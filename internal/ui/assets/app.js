@@ -29,6 +29,7 @@ const el = {
   inspName: $("insp-name"),
   inspFields: $("insp-fields"),
   inspOpen: $("insp-open"),
+  lineageSeg: $("lineage-seg"),
   inspClose: $("insp-close"),
   zoomIn: $("zoom-in"),
   zoomOut: $("zoom-out"),
@@ -45,6 +46,15 @@ const state = {
   projects: [],
   project: null,
   flow: null,
+
+  // Adjacency, both ways, rebuilt with each flow. The lineage walk needs it and
+  // the payload does not carry it: edges arrive as a flat list.
+  adj: { up: new Map(), down: new Map() },
+
+  // The lineage currently on screen, as {id, dir}, or null. Kept so that
+  // selecting another node can answer the same question about it rather than
+  // making the user ask again.
+  lineage: null,
   // Tracks the newest request so a slow response for a project the user has
   // already navigated away from cannot overwrite the current view.
   requestSeq: 0,
@@ -217,6 +227,8 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     if (seq !== state.requestSeq) return;
 
     state.flow = flow;
+    state.adj = buildAdjacency(flow);
+    state.lineage = null;
     view.setData(flow);
     renderStats(flow.stats);
     closeInspector();
@@ -254,6 +266,82 @@ function renderStats(s) {
     ' <span class="sep">·</span> ' + timing;
 }
 
+// ---- lineage ----
+//
+// The flow already knows what feeds what; lineage is only that question asked
+// out loud. The walk is a breadth-first sweep over the edges in one direction,
+// and "les deux" is the union of the two one-directional walks from the same
+// node — deliberately not a walk over the undirected graph, which would drag in
+// everything that merely shares an ancestor and light up half the project.
+
+function buildAdjacency(flow) {
+  const up = new Map();
+  const down = new Map();
+  for (const e of flow.edges || []) {
+    if (!down.has(e.from)) down.set(e.from, []);
+    down.get(e.from).push(e.to);
+    if (!up.has(e.to)) up.set(e.to, []);
+    up.get(e.to).push(e.from);
+  }
+  return { up, down };
+}
+
+function walkLineage(startId, dir) {
+  const seen = new Set([startId]);
+  for (const side of dir === "both" ? ["up", "down"] : [dir]) {
+    const adj = state.adj[side];
+    const queue = [startId];
+    while (queue.length) {
+      for (const next of adj.get(queue.pop()) || []) {
+        if (seen.has(next)) continue;
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return seen;
+}
+
+const LINEAGE_WORDS = { up: "amont", down: "aval", both: "amont et aval" };
+
+function showLineage(dir) {
+  const node = view.selected;
+  if (!node) return;
+  if (state.lineage && state.lineage.id === node.id && state.lineage.dir === dir) {
+    clearLineage();
+    return;
+  }
+  state.lineage = { id: node.id, dir };
+  const count = view.setMatches(walkLineage(node.id, dir));
+  // The text filter and the lineage both own the match set; whichever is asked
+  // for last wins, and leaving a stale query in the box would misexplain what is
+  // lit on screen.
+  el.search.value = "";
+  renderLineage();
+  toast(`${count - 1} objet(s) en ${LINEAGE_WORDS[dir]} de ${node.name}`);
+}
+
+function clearLineage() {
+  if (!state.lineage) return;
+  state.lineage = null;
+  view.setMatches(null);
+  renderLineage();
+}
+
+function renderLineage() {
+  const active = state.lineage && view.selected && state.lineage.id === view.selected.id
+    ? state.lineage.dir
+    : null;
+  for (const btn of el.lineageSeg.querySelectorAll(".seg-btn")) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.dir === active));
+  }
+}
+
+el.lineageSeg.addEventListener("click", (e) => {
+  const btn = e.target.closest(".seg-btn");
+  if (btn) showLineage(btn.dataset.dir);
+});
+
 // ---- inspector ----
 
 view.on("select", (node) => {
@@ -280,10 +368,19 @@ view.on("select", (node) => {
     .join("");
 
   el.inspOpen.href = dssURL(node);
+
+  // A lineage already on screen follows the selection: clicking through the
+  // graph with "amont" active keeps answering "and what feeds *this* one?".
+  if (state.lineage) {
+    state.lineage = { id: node.id, dir: state.lineage.dir };
+    view.setMatches(walkLineage(node.id, state.lineage.dir));
+  }
+  renderLineage();
 });
 
 function closeInspector() {
   el.inspector.hidden = true;
+  clearLineage();
 }
 
 // Deep links into DSS. A foreign object lives in its own project, so the link
@@ -424,6 +521,8 @@ view.on("viewport", (scale) => {
 // there is no need to debounce a network call — only to avoid re-rendering more
 // than once per frame, which the renderer already handles.
 el.search.addEventListener("input", () => {
+  state.lineage = null;
+  renderLineage();
   const count = view.setFilter(el.search.value);
   if (el.search.value.trim()) {
     el.search.title = `${count} objet(s) correspondent`;
@@ -514,6 +613,9 @@ document.addEventListener("keydown", (e) => {
       break;
     case "t": case "T":
       toggleTheme();
+      break;
+    case "l": case "L":
+      if (view.selected) showLineage("both");
       break;
     case "Escape":
       // Escape unwinds one layer at a time, ending at the landing page rather

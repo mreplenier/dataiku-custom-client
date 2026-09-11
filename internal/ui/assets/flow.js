@@ -25,6 +25,13 @@ const NODE_COLORS = {
 // plain rectangles drawn in one batched path per colour.
 const LOD = { TEXT: 0.5, SIMPLE: 0.22 };
 
+// A zone's label is drawn in flow coordinates, like everything else, so it stays
+// welded to its band: a label sized in screen pixels keeps its size while the
+// band grows under it, which reads as the name drifting as you zoom. Below MIN
+// it would be a smudge, and is dropped rather than shrunk — the same bargain the
+// node labels make.
+const ZONE_LABEL = { SIZE: 15, X: 14, BASELINE: 23, MIN: 0.3 };
+
 const MIN_SCALE = 0.02;
 const MAX_SCALE = 3;
 
@@ -215,6 +222,16 @@ export class FlowView {
     return this.matches.size;
   }
 
+  // setMatches lets a caller light up a set of nodes it computed itself — the
+  // lineage walk — through the same channel the text filter uses. Only one of
+  // them can own the set at a time, which is the honest constraint: the graph
+  // has one foreground.
+  setMatches(ids) {
+    this.matches = ids && ids.size ? ids : null;
+    this.schedule();
+    return this.matches ? this.matches.size : 0;
+  }
+
   // Frames the current matches, which is what makes filtering feel like
   // navigation rather than mere dimming.
   zoomToMatches(padding = 80) {
@@ -311,8 +328,12 @@ export class FlowView {
   // doing too much. Hence a wash of the zone's own colour, a hairline, and a
   // label — no fill strong enough to change how the cards inside it read.
   _drawZones(ctx, view, scale) {
-    const label = 12 / scale; // compensated, so the name stays readable zoomed out
+    const withLabel = scale >= ZONE_LABEL.MIN;
     ctx.save();
+    if (withLabel) {
+      ctx.font = `600 ${ZONE_LABEL.SIZE}px ${fontStack()}`;
+      ctx.textBaseline = "alphabetic";
+    }
     for (const z of this.zones) {
       if (z.x > view.x1 || z.x + z.w < view.x0 || z.y > view.y1 || z.y + z.h < view.y0) continue;
 
@@ -324,33 +345,47 @@ export class FlowView {
       ctx.strokeStyle = withAlpha(tint, 0.35);
       ctx.stroke();
 
-      ctx.font = `600 ${label}px ${fontStack()}`;
-      ctx.textBaseline = "alphabetic";
+      if (!withLabel) continue;
       ctx.fillStyle = withAlpha(tint, 0.9);
-      const name = truncate(ctx, z.name || z.id, z.w - 24 / scale);
-      ctx.fillText(name, z.x + 12 / scale, z.y + 20 / scale);
+      const name = truncate(ctx, z.name || z.id, z.w - 2 * ZONE_LABEL.X);
+      ctx.fillText(name, z.x + ZONE_LABEL.X, z.y + ZONE_LABEL.BASELINE);
     }
     ctx.restore();
   }
 
   _drawEdges(ctx, view, scale) {
-    const dim = this.matches !== null;
+    const filtering = this.matches !== null;
     ctx.lineWidth = Math.max(0.6, 1.1 / scale);
-    ctx.strokeStyle = dim ? this.colors["--edge-dim"] : this.colors["--edge"];
 
-    // One path for all ordinary edges: a stroke() per edge would dominate the
-    // frame on a dense flow.
-    ctx.beginPath();
+    // One path per stroke style: a stroke() per edge would dominate the frame
+    // on a dense flow. An edge with both ends inside the match set keeps the
+    // ordinary colour while the rest recede — without that, a lineage would be
+    // a set of lit nodes joined by invisible lines, which is the opposite of
+    // what was asked.
+    const inside = [];
     const highlighted = [];
+    ctx.beginPath();
     for (const e of this.edges) {
       const pts = e.points;
       if (!pts || pts.length < 2) continue;
       if (!segmentVisible(pts, view)) continue;
 
       if (this._edgeIsFocused(e)) { highlighted.push(pts); continue; }
+      if (filtering && this.matches.has(e.from) && this.matches.has(e.to)) {
+        inside.push(pts);
+        continue;
+      }
       tracePath(ctx, pts, scale);
     }
+    ctx.strokeStyle = filtering ? this.colors["--edge-dim"] : this.colors["--edge"];
     ctx.stroke();
+
+    if (inside.length) {
+      ctx.beginPath();
+      ctx.strokeStyle = this.colors["--edge"];
+      for (const pts of inside) tracePath(ctx, pts, scale);
+      ctx.stroke();
+    }
 
     if (highlighted.length) {
       ctx.beginPath();

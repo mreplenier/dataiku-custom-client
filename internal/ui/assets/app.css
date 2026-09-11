@@ -782,6 +782,44 @@ body {
   word-break: break-all;
 }
 
+/* The lineage control. A segmented group rather than three loose buttons: the
+   three answers are exclusive, and the frame around them says so before the
+   pressed state has to. */
+.lineage { margin-top: 11px; }
+.lineage-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+.seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+}
+.seg-btn {
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--radius) - 3px);
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.seg-btn:hover { background: var(--bg-hover); color: var(--text); }
+.seg-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .inspector-actions { margin-top: 11px; }
 .inspector-actions .btn { width: 100%; height: 29px; }
 
