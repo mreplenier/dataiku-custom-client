@@ -71,10 +71,14 @@ exactement le même front et la même API : seul le cadre de la fenêtre change.
 
 ## Ce que la fenêtre sait faire
 
-**Le flow, avec ses zones.** Les zones de flow DSS sont dessinées en bandes
-derrière le graphe, avec leur nom et leur couleur. Le layout range les objets
-d'une même zone ensemble, ce qui est ce qui fait qu'une bande est un rectangle et
-pas un nuage. Un projet sans zones s'affiche exactement comme avant.
+**Le flow, avec ses zones.** Chaque zone DSS reçoit un couloir horizontal à elle,
+dimensionné sur son niveau le plus chargé, et tout le placement se fait à
+l'intérieur — les bandes ne peuvent donc pas se recouvrir. Les objets sans zone
+forment leur propre couloir. Un projet sans zones s'affiche exactement comme
+avant.
+
+Les datasets sans amont ne s'empilent pas en colonne à gauche : ils sont placés
+juste avant la recipe qui les lit.
 
 **Le lineage.** Sélectionnez un objet, puis `Amont`, `Aval` ou `Les deux` dans
 l'inspecteur (ou la touche `L`) : tout ce qui n'est pas dans le lineage s'efface.
@@ -83,14 +87,23 @@ Le lineage suit la sélection, donc cliquer d'objet en objet continue de répond
 l'objet — pas un parcours du graphe non orienté, qui ramènerait tout ce qui
 partage un ancêtre.
 
-**La recherche de colonnes.** Le sélecteur `Objets / Colonnes` à côté du champ de
-recherche change ce que celui-ci cherche. En mode colonnes, les datasets qui
-contiennent une colonne correspondante restent allumés, et l'inspecteur marque
-*quelle* colonne a répondu. L'index des schémas est chargé à la première
-utilisation et mis en cache par projet.
+**La recherche de colonnes, et le lineage d'une colonne.** Le sélecteur
+`Objets / Colonnes` à côté du champ de recherche change ce que celui-ci cherche.
+En mode colonnes, les datasets qui contiennent une colonne correspondante restent
+allumés, et l'inspecteur marque *quelle* colonne a répondu. L'index des schémas
+est chargé à la première utilisation et mis en cache par projet.
+
+**Cliquer sur une colonne dans l'inspecteur suit cette colonne à travers le
+flow** : un dataset est sur le chemin si son schéma porte une colonne de ce nom,
+une recipe si elle relie deux datasets qui la portent. C'est un suivi **par nom**,
+et il faut le prendre pour ce qu'il est : une recipe SQL qui fait
+`client_id AS id` arrête la piste, parce que savoir le contraire demanderait
+d'analyser le code de chaque recipe dans chaque langage que DSS accepte.
 
 **L'éditeur de recipe.** Sur une recipe de code, `Éditer le code` (ou `E`) ouvre
-le code dans un panneau. **Il n'y a pas de bouton Enregistrer : une pause dans la
+le code dans un panneau, avec coloration syntaxique — SQL (y compris Hive,
+Impala et Spark SQL) et Python ; les autres langages à `#` (R, shell, Scala)
+reçoivent au moins les chaînes, les commentaires et les nombres. **Il n'y a pas de bouton Enregistrer : une pause dans la
 frappe suffit.** Trois choses rendent ça tenable :
 
 - la sauvegarde est débouncée, donc une rafale de frappe fait une version dans
@@ -156,6 +169,7 @@ l'OS), `-browser` (forcer le navigateur plutôt que la fenêtre native).
 | `Ctrl` + `K` | Palette de projets |
 | `/` | Filtrer le flow |
 | `L` | Lineage amont et aval de l'objet sélectionné |
+| clic sur une colonne | Suit cette colonne à travers le flow |
 | `E` | Éditer le code de la recipe sélectionnée |
 | `Ctrl` + `S` | Forcer la sauvegarde dans l'éditeur |
 | `F` | Ajuster le flow à l'écran |
@@ -257,7 +271,7 @@ internal/dss/     client de l'API publique DSS
 internal/model/   graphe interne, découplé des payloads de l'API
 internal/layout/  moteur de mise en page Sugiyama
 internal/ui/      serveur HTTP local, API JSON, front embarqué (assets/)
-                  assets/flow.js (rendu canvas), editor.js (éditeur de recipe)
+                  assets/flow.js (rendu canvas), editor.js + highlight.js
 cmd/dku-demo/     serveur DSS synthétique, pour travailler l'UI hors ligne
 ```
 

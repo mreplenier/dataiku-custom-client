@@ -209,8 +209,15 @@
         </svg>
       </button>
     </header>
-    <textarea id="editor-code" class="editor-code" spellcheck="false" autocomplete="off"
-              autocapitalize="off" wrap="off" aria-label="Code de la recipe"></textarea>
+    <!-- The coloured copy sits behind a transparent text area, both laid out
+         with the same font metrics. A text area cannot colour its own contents,
+         and this is the way to get syntax colour without giving up a real one —
+         its selection, its caret, its undo stack and its accessibility. -->
+    <div class="editor-code-wrap">
+      <pre id="editor-highlight" class="editor-code editor-highlight" aria-hidden="true"><code></code></pre>
+      <textarea id="editor-code" class="editor-code" spellcheck="false" autocomplete="off"
+                autocapitalize="off" wrap="off" aria-label="Code de la recipe"></textarea>
+    </div>
     <footer class="editor-foot">
       <span id="editor-note" class="editor-note"></span>
       <a id="editor-open" class="btn btn-quiet" target="_blank" rel="noopener">Ouvrir dans DSS</a>
