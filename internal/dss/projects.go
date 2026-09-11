@@ -1,0 +1,201 @@
+package dss
+
+import (
+	"context"
+	"net/url"
+	"sort"
+)
+
+// Project is the summary DSS returns from the project list endpoint.
+type Project struct {
+	Key         string   `json:"projectKey"`
+	Name        string   `json:"name"`
+	OwnerLogin  string   `json:"ownerLogin"`
+	Description string   `json:"shortDesc"`
+	Tags        []string `json:"tags"`
+}
+
+// ListProjects returns every project the API key can read.
+//
+// DSS documents no pagination on this endpoint and returns the complete array,
+// so there is no cursor to follow.
+func (c *Client) ListProjects(ctx context.Context) ([]Project, error) {
+	var out []Project
+	if err := c.get(ctx, "/projects/", nil, &out); err != nil {
+		return nil, err
+	}
+	// DSS returns creation order; alphabetical is what a picker needs.
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out, nil
+}
+
+// DuplicateOptions mirrors the body of the project duplication endpoint.
+//
+// Connection and code-environment remapping are the fields that matter for
+// per-developer sandboxes: a sandbox should read the same sources but must not
+// write over the shared project's managed datasets.
+type DuplicateOptions struct {
+	TargetProjectKey    string `json:"targetProjectKey"`
+	TargetProjectName   string `json:"targetProjectName,omitempty"`
+	TargetProjectFolder string `json:"targetProjectFolderId,omitempty"`
+
+	// DuplicationMode is MINIMAL, SHARING, FULL or NONE. Dataiku documents the
+	// accepted values but not their semantics, so this client defaults to
+	// MINIMAL — the least data-copying of them — and leaves the choice
+	// explicit rather than guessing on the caller's behalf.
+	DuplicationMode string `json:"duplicationMode,omitempty"`
+
+	ExportAnalysisModels bool `json:"exportAnalysisModels"`
+	ExportSavedModels    bool `json:"exportSavedModels"`
+	ExportGitRepository  bool `json:"exportGitRepository"`
+	ExportInsightsData   bool `json:"exportInsightsData"`
+	ExportUploads        bool `json:"exportUploads"`
+
+	Remapping *Remapping `json:"remapping,omitempty"`
+}
+
+// Remapping redirects connections and code environments in the duplicate.
+type Remapping struct {
+	Connections []RemapEntry `json:"connections,omitempty"`
+	CodeEnvs    []RemapEntry `json:"codeEnvs,omitempty"`
+}
+
+// RemapEntry maps one source name to a target name.
+type RemapEntry struct {
+	Source string `json:"source"`
+	Target string `json:"target"`
+}
+
+// DuplicateResult is what the duplication endpoint returns.
+type DuplicateResult struct {
+	ProjectKey          string `json:"projectKey"`
+	TargetProjectKey    string `json:"targetProjectKey"`
+	TargetProjectFolder string `json:"targetProjectFolderId"`
+}
+
+// Duplicate copies a project into a new project key.
+//
+// This requires ADMIN on the *source* project — notably not the global
+// right to create projects, which is a separate permission. That distinction
+// is what decides whether per-branch sandbox projects can be created without
+// an administrator's involvement, so callers should surface a 403 here as a
+// permission to request rather than as a failure.
+func (c *Client) Duplicate(ctx context.Context, projectKey string, opts DuplicateOptions) (*DuplicateResult, error) {
+	if opts.DuplicationMode == "" {
+		opts.DuplicationMode = "MINIMAL"
+	}
+	var out DuplicateResult
+	path := "/projects/" + escape(projectKey) + "/duplicate/"
+	if err := c.post(ctx, path, nil, opts, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Variables holds a project's two variable scopes. Standard variables travel
+// with a bundle; local ones do not and override standard ones of the same name.
+type Variables struct {
+	Standard map[string]any `json:"standard"`
+	Local    map[string]any `json:"local"`
+}
+
+// Variables reads a project's variables.
+func (c *Client) Variables(ctx context.Context, projectKey string) (*Variables, error) {
+	var out Variables
+	path := "/projects/" + escape(projectKey) + "/variables/"
+	if err := c.get(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RecipeAndPayload is a recipe's settings together with its code.
+//
+// Payload is a string in the API for both flavours of recipe: the script itself
+// for code recipes, and a JSON-encoded blob of type-specific settings for
+// visual ones. The mirror writes the two to separate files so that code recipes
+// diff line by line.
+type RecipeAndPayload struct {
+	Recipe  map[string]any `json:"recipe"`
+	Payload string         `json:"payload"`
+}
+
+// Recipe reads a recipe's settings and payload.
+//
+// DSS warns that responses may carry attributes beyond the documented ones and
+// that a write must be based on an object obtained from the matching read, so
+// the settings are kept as a generic map: unmarshalling into a struct would
+// silently discard whatever this DSS version happens to add, and writing it
+// back would erase those fields.
+func (c *Client) Recipe(ctx context.Context, projectKey, name string) (*RecipeAndPayload, error) {
+	var out RecipeAndPayload
+	path := "/projects/" + escape(projectKey) + "/recipes/" + escape(name)
+	if err := c.get(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Dataset reads a dataset's full definition, kept as a generic map for the same
+// round-tripping reason as Recipe.
+func (c *Client) Dataset(ctx context.Context, projectKey, name string) (map[string]any, error) {
+	var out map[string]any
+	path := "/projects/" + escape(projectKey) + "/datasets/" + escape(name)
+	if err := c.get(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// GitStatus is the working-copy state of a project's internal Git repository.
+type GitStatus struct {
+	CurrentBranch         string   `json:"currentBranch"`
+	Clean                 bool     `json:"clean"`
+	HasUncommittedChanges bool     `json:"hasUncommittedChanges"`
+	TrackingCount         int      `json:"trackingCount"`
+	Added                 []string `json:"added"`
+	Changed               []string `json:"changed"`
+	Removed               []string `json:"removed"`
+	Missing               []string `json:"missing"`
+	Modified              []string `json:"modified"`
+	Conflicting           []string `json:"conflicting"`
+	Untracked             []string `json:"untracked"`
+}
+
+// GitStatus reads the project's internal Git state.
+//
+// This is informational only. The checkout it describes is global to the
+// project and shared by every collaborator, which is precisely why this tool
+// does not drive branches through it; it is read so the UI can warn when
+// someone has left a project on an unexpected branch.
+//
+// Client-only endpoint: present in Dataiku's Python client from 12.4.2 but
+// absent from the published REST reference.
+func (c *Client) GitStatus(ctx context.Context, projectKey string) (*GitStatus, error) {
+	var out GitStatus
+	path := "/projects/" + escape(projectKey) + "/git/status"
+	if err := c.get(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Bundle creates an exported bundle on a design node.
+func (c *Client) Bundle(ctx context.Context, projectKey, bundleID string) error {
+	path := "/projects/" + escape(projectKey) + "/bundles/exported/" + escape(bundleID)
+	return c.put(ctx, path, nil, map[string]string{"bundleId": bundleID}, nil)
+}
+
+// ListDatasets returns the dataset names in a project.
+func (c *Client) ListDatasets(ctx context.Context, projectKey string, tags ...string) ([]map[string]any, error) {
+	q := url.Values{}
+	for _, t := range tags {
+		q.Add("tags", t)
+	}
+	var out []map[string]any
+	path := "/projects/" + escape(projectKey) + "/datasets/"
+	if err := c.get(ctx, path, q, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

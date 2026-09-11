@@ -1,0 +1,719 @@
+// Package layout computes left-to-right layered positions for a flow graph.
+//
+// The algorithm is the classic Sugiyama pipeline: break cycles, assign layers,
+// route long edges through virtual nodes, order each layer to reduce crossings,
+// then assign cross-axis coordinates. It runs entirely in Go and returns final
+// coordinates, so the renderer never computes geometry — that split is what
+// keeps large flows interactive.
+//
+// Flows read left to right in Dataiku, so layers advance along X and ordering
+// within a layer spreads along Y.
+package layout
+
+import (
+	"math"
+	"sort"
+
+	"dku/internal/model"
+)
+
+// Options controls spacing. Zero values are replaced by the defaults in
+// DefaultOptions, so callers can set only the fields they care about.
+type Options struct {
+	NodeWidth  float64
+	NodeHeight float64
+	LayerGap   float64 // horizontal space between consecutive layers
+	RowGap     float64 // minimum vertical space between nodes in a layer
+
+	// OrderSweeps is how many down/up passes the crossing-reduction phase
+	// makes. Four converges on real flows; more costs time for no visible gain.
+	OrderSweeps int
+
+	// CoordPasses is how many relaxation passes straighten the cross-axis
+	// coordinates.
+	CoordPasses int
+}
+
+// DefaultOptions are tuned for the node card size the renderer draws.
+func DefaultOptions() Options {
+	return Options{
+		NodeWidth:   180,
+		NodeHeight:  44,
+		LayerGap:    90,
+		RowGap:      22,
+		OrderSweeps: 4,
+		CoordPasses: 6,
+	}
+}
+
+func (o Options) withDefaults() Options {
+	d := DefaultOptions()
+	if o.NodeWidth <= 0 {
+		o.NodeWidth = d.NodeWidth
+	}
+	if o.NodeHeight <= 0 {
+		o.NodeHeight = d.NodeHeight
+	}
+	if o.LayerGap <= 0 {
+		o.LayerGap = d.LayerGap
+	}
+	if o.RowGap <= 0 {
+		o.RowGap = d.RowGap
+	}
+	if o.OrderSweeps <= 0 {
+		o.OrderSweeps = d.OrderSweeps
+	}
+	if o.CoordPasses <= 0 {
+		o.CoordPasses = d.CoordPasses
+	}
+	return o
+}
+
+// Point is a position in flow space. The renderer applies pan and zoom on top.
+type Point struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// Node is a laid-out node. X,Y is its top-left corner.
+type Node struct {
+	ID    string  `json:"id"`
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	W     float64 `json:"w"`
+	H     float64 `json:"h"`
+	Layer int     `json:"layer"`
+	Order int     `json:"order"`
+}
+
+// Edge is a laid-out edge. Points starts at the source node's right edge and
+// ends at the target's left edge, passing through any virtual nodes inserted
+// for a multi-layer span; the renderer turns them into a spline.
+type Edge struct {
+	From     string  `json:"from"`
+	To       string  `json:"to"`
+	Points   []Point `json:"points"`
+	Reversed bool    `json:"reversed"` // true if this was a back edge
+}
+
+// Result is a complete layout, including the bounding box the renderer needs
+// in order to fit the flow to the viewport.
+type Result struct {
+	Nodes  []Node  `json:"nodes"`
+	Edges  []Edge  `json:"edges"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+
+	// Crossings is the edge-crossing count of the chosen ordering. It is a
+	// quality signal worth surfacing: a sudden jump usually means the flow
+	// gained a shortcut edge rather than that the algorithm regressed.
+	Crossings int `json:"crossings"`
+}
+
+// vnode is a node in the working graph: either a real graph node or a virtual
+// one standing in for one hop of a long edge.
+type vnode struct {
+	real  int // index into graph.Nodes, or -1 when virtual
+	layer int
+	order int
+	y     float64
+
+	// weight biases the coordinate relaxation. Virtual nodes weigh more so
+	// that long edges come out straight instead of being bent by the real
+	// nodes around them.
+	weight float64
+
+	// id is a dense index used to key the adjacency slices.
+	id int
+}
+
+// link is one adjacent-layer connection in the working graph.
+type link struct {
+	from, to *vnode
+}
+
+// segment records how an original edge was split across virtual nodes, so that
+// emit can rebuild its polyline.
+type segment struct {
+	edgeIndex int
+	from, to  *vnode
+	virtuals  []*vnode // ordered source-to-target; empty for single-hop edges
+	reversed  bool
+}
+
+// Compute lays out the graph. It never fails: a nil or empty graph yields an
+// empty result, and disconnected components are laid out in the same layer
+// bands rather than being dropped.
+func Compute(g *model.Graph, opts Options) Result {
+	opts = opts.withDefaults()
+	if g == nil || len(g.Nodes) == 0 {
+		return Result{}
+	}
+
+	reversed := breakCycles(g)
+	layers := assignLayers(g, reversed)
+
+	work, segments := buildWorkGraph(g, layers, reversed)
+	links := buildLinks(segments)
+	adj := buildAdjacency(work, links)
+
+	crossings := orderLayers(work, adj, opts)
+	assignCoords(work, adj, opts)
+
+	res := emit(g, work, segments, opts)
+	res.Crossings = crossings
+	return res
+}
+
+// breakCycles finds the edges that close a cycle and returns them as a set of
+// edge indices. DSS flows are acyclic by construction, but cross-project and
+// partially-built flows have produced cycles in practice, and a layering pass
+// that assumes acyclicity would not terminate on them.
+func breakCycles(g *model.Graph) map[int]bool {
+	const (
+		white = 0 // unvisited
+		grey  = 1 // on the current DFS stack
+		black = 2 // finished
+	)
+	state := make([]int, len(g.Nodes))
+
+	// Adjacency by edge index rather than node index, so a detected back edge
+	// can be named.
+	out := make([][]int, len(g.Nodes))
+	for i, e := range g.Edges {
+		from := g.Index(e.From)
+		out[from] = append(out[from], i)
+	}
+
+	reversed := make(map[int]bool)
+
+	// Iterative DFS: flows get deep and we would rather not risk the stack.
+	type frame struct {
+		node int
+		next int // cursor into out[node]
+	}
+	for root := range g.Nodes {
+		if state[root] != white {
+			continue
+		}
+		state[root] = grey
+		stack := []frame{{node: root}}
+		for len(stack) > 0 {
+			top := &stack[len(stack)-1]
+			if top.next >= len(out[top.node]) {
+				state[top.node] = black
+				stack = stack[:len(stack)-1]
+				continue
+			}
+			ei := out[top.node][top.next]
+			top.next++
+			to := g.Index(g.Edges[ei].To)
+			switch state[to] {
+			case grey:
+				reversed[ei] = true // back edge; reversing it breaks the cycle
+			case white:
+				state[to] = grey
+				stack = append(stack, frame{node: to})
+			}
+		}
+	}
+	return reversed
+}
+
+// edgeEnds returns an edge's effective endpoints, honouring reversal.
+func edgeEnds(g *model.Graph, ei int, reversed map[int]bool) (from, to int) {
+	e := g.Edges[ei]
+	from, to = g.Index(e.From), g.Index(e.To)
+	if reversed[ei] {
+		from, to = to, from
+	}
+	return from, to
+}
+
+// assignLayers gives every node the longest-path layer: one past its deepest
+// predecessor. Longest-path packs every source into layer 0, which matches how
+// a flow is read — all the input datasets line up down the left edge.
+func assignLayers(g *model.Graph, reversed map[int]bool) []int {
+	n := len(g.Nodes)
+	indeg := make([]int, n)
+	succ := make([][]int, n)
+	for ei := range g.Edges {
+		from, to := edgeEnds(g, ei, reversed)
+		if from == to {
+			continue // self-loop carries no layering information
+		}
+		succ[from] = append(succ[from], to)
+		indeg[to]++
+	}
+
+	layer := make([]int, n)
+	queue := make([]int, 0, n)
+	for i := 0; i < n; i++ {
+		if indeg[i] == 0 {
+			queue = append(queue, i)
+		}
+	}
+	for len(queue) > 0 {
+		v := queue[0]
+		queue = queue[1:]
+		for _, w := range succ[v] {
+			if layer[v]+1 > layer[w] {
+				layer[w] = layer[v] + 1
+			}
+			indeg[w]--
+			if indeg[w] == 0 {
+				queue = append(queue, w)
+			}
+		}
+	}
+	// Should cycle breaking ever miss one, the stranded nodes keep layer 0
+	// rather than the function reporting failure: a slightly ugly layout beats
+	// no layout at all.
+	return layer
+}
+
+// buildWorkGraph produces the node list the ordering and coordinate phases
+// operate on, inserting one virtual node per intermediate layer of every edge
+// that spans more than one layer.
+func buildWorkGraph(g *model.Graph, layers []int, reversed map[int]bool) ([][]*vnode, []segment) {
+	maxLayer := 0
+	for _, l := range layers {
+		if l > maxLayer {
+			maxLayer = l
+		}
+	}
+	work := make([][]*vnode, maxLayer+1)
+
+	// Real nodes go in first so their relative order within a layer follows
+	// graph order, which makes the layout reproducible run to run.
+	real := make([]*vnode, len(g.Nodes))
+	for i := range g.Nodes {
+		v := &vnode{real: i, layer: layers[i], weight: 1}
+		real[i] = v
+		work[v.layer] = append(work[v.layer], v)
+	}
+
+	segments := make([]segment, 0, len(g.Edges))
+	for ei := range g.Edges {
+		from, to := edgeEnds(g, ei, reversed)
+		if from == to {
+			continue
+		}
+		seg := segment{
+			edgeIndex: ei,
+			from:      real[from],
+			to:        real[to],
+			reversed:  reversed[ei],
+		}
+		for l := layers[from] + 1; l < layers[to]; l++ {
+			v := &vnode{real: -1, layer: l, weight: 8}
+			work[l] = append(work[l], v)
+			seg.virtuals = append(seg.virtuals, v)
+		}
+		segments = append(segments, seg)
+	}
+
+	// Dense ids and initial orders.
+	id := 0
+	for l := range work {
+		for i, v := range work[l] {
+			v.order = i
+			v.id = id
+			id++
+		}
+	}
+	return work, segments
+}
+
+// buildLinks turns segments into the flat list of adjacent-layer connections.
+// A long edge contributes one link per hop through its virtual chain, which is
+// what lets crossing reduction treat it as an ordinary short edge.
+func buildLinks(segments []segment) []link {
+	links := make([]link, 0, len(segments))
+	for _, seg := range segments {
+		if len(seg.virtuals) == 0 {
+			links = append(links, link{from: seg.from, to: seg.to})
+			continue
+		}
+		links = append(links, link{from: seg.from, to: seg.virtuals[0]})
+		for i := 0; i+1 < len(seg.virtuals); i++ {
+			links = append(links, link{from: seg.virtuals[i], to: seg.virtuals[i+1]})
+		}
+		links = append(links, link{from: seg.virtuals[len(seg.virtuals)-1], to: seg.to})
+	}
+	return links
+}
+
+// adjacency holds, per work node, its neighbours in the previous and next
+// layer. Ordering and coordinate assignment both need this and rebuilding it
+// per pass would dominate the runtime.
+type adjacency struct {
+	prev [][]*vnode
+	next [][]*vnode
+}
+
+func buildAdjacency(work [][]*vnode, links []link) *adjacency {
+	count := 0
+	for _, layer := range work {
+		count += len(layer)
+	}
+	a := &adjacency{
+		prev: make([][]*vnode, count),
+		next: make([][]*vnode, count),
+	}
+	for _, l := range links {
+		a.next[l.from.id] = append(a.next[l.from.id], l.to)
+		a.prev[l.to.id] = append(a.prev[l.to.id], l.from)
+	}
+	return a
+}
+
+// orderLayers reduces edge crossings with the median heuristic, sweeping down
+// and up and keeping the best arrangement seen. The median heuristic beats
+// barycentre on the structure a DSS flow has, where datasets and recipes
+// alternate layer by layer. Returns the crossing count of the chosen ordering.
+func orderLayers(work [][]*vnode, adj *adjacency, opts Options) int {
+	best := snapshot(work)
+	bestCross := countAllCrossings(work, adj)
+
+	for sweep := 0; sweep < opts.OrderSweeps; sweep++ {
+		// Downward: order each layer against the one before it.
+		for l := 1; l < len(work); l++ {
+			sortByMedian(work[l], adj.prev)
+		}
+		// Upward: order each layer against the one after it.
+		for l := len(work) - 2; l >= 0; l-- {
+			sortByMedian(work[l], adj.next)
+		}
+		if c := countAllCrossings(work, adj); c < bestCross {
+			bestCross = c
+			best = snapshot(work)
+		}
+	}
+	restore(work, best)
+	return bestCross
+}
+
+// sortByMedian reorders one layer by the median position of each node's
+// neighbours on the given side.
+func sortByMedian(layer []*vnode, side [][]*vnode) {
+	type keyed struct {
+		v      *vnode
+		median float64
+	}
+	keys := make([]keyed, len(layer))
+	for i, v := range layer {
+		neighbours := side[v.id]
+		if len(neighbours) == 0 {
+			// No neighbour on that side: hold position, otherwise isolated
+			// nodes migrate to the top on every single sweep.
+			keys[i] = keyed{v: v, median: float64(v.order)}
+			continue
+		}
+		pos := make([]float64, len(neighbours))
+		for j, n := range neighbours {
+			pos[j] = float64(n.order)
+		}
+		sort.Float64s(pos)
+		m := len(pos) / 2
+		med := pos[m]
+		if len(pos)%2 == 0 {
+			med = (pos[m-1] + pos[m]) / 2
+		}
+		keys[i] = keyed{v: v, median: med}
+	}
+	// Stable so that equal medians preserve the previous order, which keeps
+	// successive sweeps from oscillating between equivalent arrangements.
+	sort.SliceStable(keys, func(a, b int) bool { return keys[a].median < keys[b].median })
+	for i := range keys {
+		layer[i] = keys[i].v
+		layer[i].order = i
+	}
+}
+
+// countAllCrossings sums crossings over every pair of adjacent layers.
+func countAllCrossings(work [][]*vnode, adj *adjacency) int {
+	total := 0
+	for l := 0; l+1 < len(work); l++ {
+		total += countCrossings(work[l], adj)
+	}
+	return total
+}
+
+// countCrossings counts crossing pairs among the links leaving one layer.
+// Links (u1→v1) and (u2→v2) cross when u1 sits above u2 but v1 sits below v2,
+// so counting crossings is counting inversions in the sequence of target
+// orders read in source order.
+func countCrossings(layer []*vnode, adj *adjacency) int {
+	seq := make([]int, 0, len(layer)*2)
+	for _, u := range layer {
+		targets := adj.next[u.id]
+		orders := make([]int, len(targets))
+		for i, t := range targets {
+			orders[i] = t.order
+		}
+		// Sorting within a single source is required: fanning out from one
+		// node cannot self-cross, and leaving them unsorted would count
+		// phantom inversions.
+		sort.Ints(orders)
+		seq = append(seq, orders...)
+	}
+	return countInversions(seq)
+}
+
+// countInversions is a merge sort that tallies inversions: O(n log n) rather
+// than the naive O(n²). On a wide flow layer that is the difference between an
+// interactive relayout and a visible stall.
+func countInversions(a []int) int {
+	if len(a) < 2 {
+		return 0
+	}
+	src := make([]int, len(a))
+	copy(src, a)
+	buf := make([]int, len(a))
+	return mergeCount(src, buf, 0, len(src))
+}
+
+func mergeCount(a, buf []int, lo, hi int) int {
+	if hi-lo < 2 {
+		return 0
+	}
+	mid := (lo + hi) / 2
+	count := mergeCount(a, buf, lo, mid) + mergeCount(a, buf, mid, hi)
+	i, j, k := lo, mid, lo
+	for i < mid && j < hi {
+		if a[i] <= a[j] {
+			buf[k] = a[i]
+			i++
+		} else {
+			buf[k] = a[j]
+			j++
+			count += mid - i // every remaining a[i:mid] exceeds a[j]
+		}
+		k++
+	}
+	for i < mid {
+		buf[k] = a[i]
+		i++
+		k++
+	}
+	for j < hi {
+		buf[k] = a[j]
+		j++
+		k++
+	}
+	copy(a[lo:hi], buf[lo:hi])
+	return count
+}
+
+func snapshot(work [][]*vnode) [][]*vnode {
+	out := make([][]*vnode, len(work))
+	for i, layer := range work {
+		out[i] = make([]*vnode, len(layer))
+		copy(out[i], layer)
+	}
+	return out
+}
+
+func restore(work, saved [][]*vnode) {
+	for i := range saved {
+		copy(work[i], saved[i])
+		for j, v := range work[i] {
+			v.order = j
+		}
+	}
+}
+
+// assignCoords sets the cross-axis coordinate. It starts from evenly spaced
+// rows and relaxes each node towards the weighted mean of its neighbours,
+// re-establishing the minimum separation after every pass. Virtual nodes carry
+// the heavier weight, and that is what pulls long edges into straight lines.
+//
+// The order chosen by crossing reduction is treated as fixed: relaxation moves
+// coordinates, never positions. Re-sorting by coordinate would silently undo
+// the crossing minimisation we just paid for.
+func assignCoords(work [][]*vnode, adj *adjacency, opts Options) {
+	step := opts.NodeHeight + opts.RowGap
+	for _, layer := range work {
+		for i, v := range layer {
+			v.y = float64(i) * step
+		}
+	}
+
+	for pass := 0; pass < opts.CoordPasses; pass++ {
+		// Alternate direction so neither end of the flow dominates the result.
+		if pass%2 == 0 {
+			for l := 1; l < len(work); l++ {
+				relax(work[l], adj.prev)
+				separate(work[l], step)
+			}
+		} else {
+			for l := len(work) - 2; l >= 0; l-- {
+				relax(work[l], adj.next)
+				separate(work[l], step)
+			}
+		}
+	}
+	centreLayers(work)
+}
+
+func relax(layer []*vnode, side [][]*vnode) {
+	for _, v := range layer {
+		neighbours := side[v.id]
+		if len(neighbours) == 0 {
+			continue
+		}
+		var sum, wsum float64
+		for _, n := range neighbours {
+			sum += n.y * n.weight
+			wsum += n.weight
+		}
+		v.y = sum / wsum
+	}
+}
+
+// separate enforces the minimum gap in the layer's established order. It runs
+// a downward pass to remove overlap, then pulls the block back up by the mean
+// displacement so that layers do not drift steadily downwards over passes.
+func separate(layer []*vnode, step float64) {
+	if len(layer) == 0 {
+		return
+	}
+	before := 0.0
+	for _, v := range layer {
+		before += v.y
+	}
+	for i := 1; i < len(layer); i++ {
+		if min := layer[i-1].y + step; layer[i].y < min {
+			layer[i].y = min
+		}
+	}
+	after := 0.0
+	for _, v := range layer {
+		after += v.y
+	}
+	drift := (after - before) / float64(len(layer))
+	for _, v := range layer {
+		v.y -= drift
+	}
+}
+
+// centreLayers aligns every layer's midpoint on a common axis, so the flow
+// reads as a band rather than a staircase.
+func centreLayers(work [][]*vnode) {
+	centres := make([]float64, len(work))
+	var target float64
+	occupied := 0
+	for i, layer := range work {
+		if len(layer) == 0 {
+			continue
+		}
+		centres[i] = (layer[0].y + layer[len(layer)-1].y) / 2
+		target += centres[i]
+		occupied++
+	}
+	if occupied == 0 {
+		return
+	}
+	target /= float64(occupied)
+	for i, layer := range work {
+		if len(layer) == 0 {
+			continue
+		}
+		shift := target - centres[i]
+		for _, v := range layer {
+			v.y += shift
+		}
+	}
+}
+
+// emit converts the working graph into the public Result, translating to
+// positive coordinates and rebuilding each edge's polyline.
+func emit(g *model.Graph, work [][]*vnode, segments []segment, opts Options) Result {
+	minY := math.Inf(1)
+	for _, layer := range work {
+		for _, v := range layer {
+			if v.y < minY {
+				minY = v.y
+			}
+		}
+	}
+	if math.IsInf(minY, 1) {
+		minY = 0
+	}
+
+	layerX := func(l int) float64 { return float64(l) * (opts.NodeWidth + opts.LayerGap) }
+
+	nodes := make([]Node, 0, len(g.Nodes))
+	placed := make(map[*vnode]Node, len(g.Nodes))
+	var maxX, maxY float64
+	for _, layer := range work {
+		for _, v := range layer {
+			if v.real < 0 {
+				continue
+			}
+			n := Node{
+				ID:    g.Nodes[v.real].ID,
+				X:     layerX(v.layer),
+				Y:     v.y - minY,
+				W:     opts.NodeWidth,
+				H:     opts.NodeHeight,
+				Layer: v.layer,
+				Order: v.order,
+			}
+			placed[v] = n
+			nodes = append(nodes, n)
+			if r := n.X + n.W; r > maxX {
+				maxX = r
+			}
+			if b := n.Y + n.H; b > maxY {
+				maxY = b
+			}
+		}
+	}
+	// Deterministic output order keeps the JSON payload diffable and the
+	// renderer's draw order stable.
+	sort.Slice(nodes, func(a, b int) bool {
+		if nodes[a].Layer != nodes[b].Layer {
+			return nodes[a].Layer < nodes[b].Layer
+		}
+		if nodes[a].Order != nodes[b].Order {
+			return nodes[a].Order < nodes[b].Order
+		}
+		return nodes[a].ID < nodes[b].ID
+	})
+
+	edges := make([]Edge, 0, len(segments))
+	for _, seg := range segments {
+		e := g.Edges[seg.edgeIndex]
+		from, okF := placed[seg.from]
+		to, okT := placed[seg.to]
+		if !okF || !okT {
+			continue
+		}
+
+		// The polyline always runs source-to-target in graph terms. When the
+		// edge was reversed to break a cycle, seg.from/seg.to are swapped
+		// relative to the original direction, so anchor on the geometry and
+		// let the renderer draw the arrowhead from Reversed.
+		start, end := from, to
+		pts := make([]Point, 0, len(seg.virtuals)+2)
+		pts = append(pts, Point{X: start.X + start.W, Y: start.Y + start.H/2})
+		for _, v := range seg.virtuals {
+			pts = append(pts, Point{
+				X: layerX(v.layer) + opts.NodeWidth/2,
+				Y: v.y - minY + opts.NodeHeight/2,
+			})
+		}
+		pts = append(pts, Point{X: end.X, Y: end.Y + end.H/2})
+
+		edges = append(edges, Edge{
+			From:     e.From,
+			To:       e.To,
+			Points:   pts,
+			Reversed: seg.reversed,
+		})
+	}
+
+	return Result{Nodes: nodes, Edges: edges, Width: maxX, Height: maxY}
+}

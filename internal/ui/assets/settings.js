@@ -1,0 +1,376 @@
+// The settings panel: DSS instances and their API keys, GitLab, and a plain
+// statement of where all of that is stored.
+//
+// Two rules shape the whole file. The server never sends a secret back, so a key
+// input always starts empty and is only submitted once the user types in it —
+// which is why every field carries a dirty flag rather than being read
+// unconditionally. And the effective source of each secret is spelled out under
+// the field, because a key overridden by an environment variable looks exactly
+// like a key that saved correctly until you try to use it.
+
+import { api, apiPost, escapeHTML } from "./api.js";
+
+const $ = (id) => document.getElementById(id);
+
+const el = {
+  sheet: $("settings"),
+  openBtn: $("settings-btn"),
+  closeBtn: $("sheet-close"),
+  cancelBtn: $("sheet-cancel"),
+  saveBtn: $("sheet-save"),
+  status: $("sheet-status"),
+  list: $("instance-list"),
+  addBtn: $("instance-add"),
+  defaultSelect: $("set-default"),
+  gitlabURL: $("set-gitlab-url"),
+  gitlabGroup: $("set-gitlab-group"),
+  gitlabToken: $("set-gitlab-token"),
+  gitlabTokenState: $("gitlab-token-state"),
+  storage: $("storage-info"),
+};
+
+let current = null;   // last snapshot from the server
+let onSaved = () => {};
+
+export function initSettings(hooks = {}) {
+  onSaved = hooks.onSaved || (() => {});
+
+  el.openBtn.addEventListener("click", () => open());
+  el.closeBtn.addEventListener("click", () => requestClose());
+  el.cancelBtn.addEventListener("click", () => requestClose());
+  el.saveBtn.addEventListener("click", () => save());
+  el.addBtn.addEventListener("click", addInstance);
+
+  // Clicking the scrim closes, but only the scrim: a stray click inside a form
+  // this long should never discard it.
+  el.sheet.addEventListener("click", (e) => {
+    if (e.target === el.sheet) requestClose();
+  });
+
+  // Escape is handled here rather than globally, because the global handler steps
+  // aside while the sheet is up so that typing in these fields stays typing.
+  el.sheet.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      requestClose();
+    } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      save();
+    }
+  });
+
+  // Delegated so the handlers survive every re-render of the instance list.
+  el.list.addEventListener("input", (e) => {
+    const field = e.target;
+    field.dataset.dirty = "1";
+    if (field.classList.contains("f-role")) syncRole(field);
+    if (field.classList.contains("f-name")) refreshDefaultOptions();
+    markDirty();
+  });
+  el.list.addEventListener("change", (e) => {
+    e.target.dataset.dirty = "1";
+    if (e.target.classList.contains("f-role")) syncRole(e.target);
+    markDirty();
+  });
+  el.list.addEventListener("click", (e) => {
+    const remove = e.target.closest(".f-remove");
+    if (remove) { removeInstance(remove.closest(".instance-card")); return; }
+    const test = e.target.closest(".f-test");
+    if (test) testInstance(test.closest(".instance-card"));
+  });
+
+  for (const field of [el.gitlabURL, el.gitlabGroup, el.gitlabToken]) {
+    field.addEventListener("input", () => { field.dataset.dirty = "1"; markDirty(); });
+  }
+  el.defaultSelect.addEventListener("change", markDirty);
+
+  return { open, close, isOpen: () => !el.sheet.hidden };
+}
+
+export function isSettingsOpen() {
+  return !el.sheet.hidden;
+}
+
+// ---- open / close ----
+
+export async function open() {
+  el.sheet.hidden = false;
+  setStatus("Chargement…");
+  try {
+    current = await api("/api/settings");
+    render(current);
+    setStatus("");
+  } catch (err) {
+    setStatus(err.message, "error");
+  }
+  el.list.querySelector(".f-name")?.focus();
+}
+
+function close() {
+  el.sheet.hidden = true;
+}
+
+// requestClose exists so an accidental Escape does not throw away a key the user
+// has just typed and cannot retrieve from anywhere.
+function requestClose() {
+  if (dirty() && !confirm("Des modifications non enregistrées seront perdues. Fermer quand même ?")) return;
+  close();
+}
+
+function dirty() {
+  if (el.sheet.querySelector('[data-dirty="1"]')) return true;
+  if (el.list.querySelector(".instance-card[data-new]")) return true;
+  if (el.list.dataset.removed === "1") return true;
+  return el.defaultSelect.value !== (current?.defaultInstance || "");
+}
+
+function markDirty() {
+  if (el.status.classList.contains("ok")) setStatus("");
+}
+
+function setStatus(text, kind = "") {
+  el.status.textContent = text;
+  el.status.className = "sheet-status" + (kind ? " " + kind : "");
+}
+
+// ---- render ----
+
+function render(data) {
+  el.list.innerHTML = data.instances.map(instanceCard).join("");
+  el.list.dataset.removed = "0";
+  // Select values are assigned rather than serialised into the markup: it keeps
+  // the template free of conditional attributes, which is where these things
+  // usually go wrong.
+  data.instances.forEach((inst, i) => {
+    const card = el.list.querySelector(`.instance-card[data-i="${i}"]`);
+    card.querySelector(".f-role").value = inst.role || "design";
+  });
+
+  refreshDefaultOptions(data.defaultInstance);
+
+  el.gitlabURL.value = data.gitlab.url || "";
+  el.gitlabGroup.value = data.gitlab.group || "";
+  el.gitlabToken.value = "";
+  el.gitlabToken.placeholder = data.gitlab.token.configured ? "••••••••••••••••" : "glpat-…";
+  el.gitlabToken.disabled = data.gitlab.token.fromEnv;
+  applySecretState(el.gitlabTokenState, data.gitlab.token, TOKEN_WORDS);
+
+  renderStorage(data.storage);
+
+  for (const field of el.sheet.querySelectorAll("[data-dirty]")) delete field.dataset.dirty;
+}
+
+function instanceCard(inst, i) {
+  return `<div class="instance-card" data-i="${i}" data-role="${escapeHTML(inst.role || "")}">
+  <div class="instance-head">
+    <input class="input f-name" type="text" value="${escapeHTML(inst.name || "")}"
+           placeholder="dev" aria-label="Nom de l'instance" autocomplete="off" spellcheck="false">
+    <input class="input f-url" type="url" value="${escapeHTML(inst.url || "")}"
+           placeholder="https://dss-dev.example.com" aria-label="URL" autocomplete="off" spellcheck="false">
+    <span class="select-wrap">
+      <select class="select f-role" aria-label="Rôle">
+        <option value="design">design</option>
+        <option value="automation">automation</option>
+      </select>
+    </span>
+    <button class="btn-icon f-remove" type="button" aria-label="Retirer cette instance">×</button>
+  </div>
+
+  <div class="instance-key field">
+    <span class="field-label">Clé d'API</span>
+    <div class="instance-key-row">
+      <input class="input f-key" type="password" autocomplete="new-password" spellcheck="false"
+             placeholder="${inst.key.configured ? "••••••••••••••••" : "dkuapi-…"}"
+             aria-label="Clé d'API"${inst.key.fromEnv ? " disabled" : ""}>
+      <button class="btn f-test" type="button">Tester</button>
+    </div>
+    <span class="field-state${stateClass(inst.key)}">${secretStateHTML(inst.key, KEY_WORDS)}</span>
+  </div>
+
+  <label class="check">
+    <input type="checkbox" class="f-insecure"${inst.insecureSkipVerify ? " checked" : ""}>
+    Ignorer la vérification du certificat TLS
+  </label>
+</div>`;
+}
+
+// The two secrets this panel handles do not share a gender in French — une clé,
+// un jeton — and every one of the sentences below agrees with its subject. Passing
+// the noun alone was not enough: it produced "Aucune jeton" and "Configurée" under
+// the GitLab field. Each secret carries its own agreement forms instead.
+const KEY_WORDS = { noun: "clé", none: "Aucune", given: "Fournie", set: "Configurée", it: "la" };
+const TOKEN_WORDS = { noun: "jeton", none: "Aucun", given: "Fourni", set: "Configuré", it: "le" };
+
+// secretStateHTML explains where the effective value comes from, and what the
+// next save will do about it.
+function secretStateHTML(state, w) {
+  const env = `<code>${escapeHTML(state.envVar)}</code>`;
+  if (state.fromEnv) {
+    return `${w.given} par ${env} : ce champ reste sans effet tant que la variable est définie.`;
+  }
+  if (state.configured && state.inFile) {
+    return `En clair dans <code>config.json</code> — le prochain enregistrement ${w.it} déplacera dans le trousseau.`;
+  }
+  if (state.configured) {
+    return `${w.set} (${escapeHTML(state.source || "")}).`;
+  }
+  return `${w.none} ${w.noun}. Saisissez-${w.it} ici, ou exportez ${env} pour ${w.it} garder hors du disque.`;
+}
+
+// stateClass tints the line: amber when something needs attention (an override,
+// or a key still sitting in the shareable config file), green when it is settled,
+// neutral when there is simply nothing configured yet.
+function stateClass(state) {
+  if (state.fromEnv || (state.configured && state.inFile)) return " warn";
+  return state.configured ? " ok" : "";
+}
+
+function applySecretState(node, state, w) {
+  node.innerHTML = secretStateHTML(state, w);
+  node.className = "field-state" + stateClass(state);
+}
+
+function renderStorage(storage) {
+  const pill = storage.encrypted
+    ? `<span class="pill ok">chiffré · ${escapeHTML(storage.scheme)}</span>`
+    : `<span class="pill warn">non chiffré · ${escapeHTML(storage.scheme)}</span>`;
+  el.storage.innerHTML = `
+    <div class="storage-row"><dt>Configuration</dt><dd>${escapeHTML(storage.configPath)}</dd></div>
+    <div class="storage-row"><dt>Secrets</dt><dd>${escapeHTML(storage.secretsPath)}</dd></div>
+    <div class="storage-row"><dt>Protection</dt><dd>${pill}</dd></div>
+    <div class="storage-note${storage.encrypted ? "" : " warn"}">${escapeHTML(storage.detail)}</div>`;
+}
+
+// refreshDefaultOptions rebuilds the default-instance picker from the names
+// currently typed in the form, so it cannot offer an instance that no longer
+// exists by the time the form is saved.
+function refreshDefaultOptions(preferred) {
+  const previous = preferred !== undefined ? preferred : el.defaultSelect.value;
+  const names = readCards().map((c) => c.name).filter(Boolean);
+
+  el.defaultSelect.innerHTML =
+    `<option value="">(première instance design)</option>` +
+    names.map((n) => `<option value="${escapeHTML(n)}">${escapeHTML(n)}</option>`).join("");
+  el.defaultSelect.value = names.includes(previous) ? previous : "";
+}
+
+// syncRole mirrors the role onto the card so the CSS accent stays truthful while
+// the user is still editing.
+function syncRole(select) {
+  select.closest(".instance-card").dataset.role = select.value;
+}
+
+// ---- editing ----
+
+function addInstance() {
+  const card = document.createElement("div");
+  card.innerHTML = instanceCard(
+    { name: "", url: "", role: "design", insecureSkipVerify: false,
+      key: { configured: false, envVar: "DKU_<NOM>_API_KEY" } },
+    el.list.children.length
+  );
+  const node = card.firstElementChild;
+  node.dataset.new = "1";
+  el.list.append(node);
+  node.querySelector(".f-role").value = "design";
+  node.querySelector(".f-name").focus();
+  refreshDefaultOptions();
+  markDirty();
+}
+
+function removeInstance(card) {
+  const name = card.querySelector(".f-name").value.trim() || "cette instance";
+  if (!confirm(`Retirer ${name} ? Sa clé d'API sera supprimée du trousseau à l'enregistrement.`)) return;
+  card.remove();
+  el.list.dataset.removed = "1";
+  refreshDefaultOptions();
+  markDirty();
+}
+
+// readCards turns the DOM back into plain objects. A key is included only when
+// its field was actually touched: null means "leave it alone", and an empty
+// string means "delete it".
+function readCards() {
+  return [...el.list.querySelectorAll(".instance-card")].map((card) => {
+    const keyField = card.querySelector(".f-key");
+    return {
+      card,
+      name: card.querySelector(".f-name").value.trim(),
+      url: card.querySelector(".f-url").value.trim(),
+      role: card.querySelector(".f-role").value,
+      insecureSkipVerify: card.querySelector(".f-insecure").checked,
+      apiKey: keyField.dataset.dirty === "1" ? keyField.value : null,
+    };
+  });
+}
+
+// ---- save ----
+
+async function save() {
+  const cards = readCards();
+  if (!cards.length) {
+    setStatus("Au moins une instance est nécessaire.", "error");
+    return;
+  }
+
+  const body = {
+    instances: cards.map(({ name, url, role, insecureSkipVerify, apiKey }) =>
+      ({ name, url, role, insecureSkipVerify, apiKey })),
+    gitlab: {
+      url: el.gitlabURL.value.trim(),
+      group: el.gitlabGroup.value.trim(),
+      token: el.gitlabToken.dataset.dirty === "1" ? el.gitlabToken.value : null,
+    },
+    defaultInstance: el.defaultSelect.value,
+    mirrorRoot: current?.mirrorRoot || "",
+  };
+
+  el.saveBtn.disabled = true;
+  setStatus("Enregistrement…");
+  try {
+    current = await apiPost("/api/settings", body);
+    render(current);
+    setStatus("Enregistré.", "ok");
+    onSaved(current);
+  } catch (err) {
+    setStatus(err.hint ? `${err.message} — ${err.hint}` : err.message, "error");
+  } finally {
+    el.saveBtn.disabled = false;
+  }
+}
+
+// ---- connection test ----
+
+async function testInstance(card) {
+  const btn = card.querySelector(".f-test");
+  const state = card.querySelector(".field-state");
+  const keyField = card.querySelector(".f-key");
+
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = "…";
+  state.className = "field-state";
+  state.textContent = "Connexion en cours…";
+
+  try {
+    // The form's current values are tested, not the saved ones: making the user
+    // persist a URL before they can check it gets the order backwards.
+    const res = await apiPost("/api/settings/test", {
+      name: card.querySelector(".f-name").value.trim(),
+      url: card.querySelector(".f-url").value.trim(),
+      role: card.querySelector(".f-role").value,
+      insecureSkipVerify: card.querySelector(".f-insecure").checked,
+      apiKey: keyField.dataset.dirty === "1" ? keyField.value : null,
+    });
+
+    const timing = res.latencyMs ? ` (${res.latencyMs} ms)` : "";
+    state.className = "field-state" + (res.ok ? " ok" : " warn");
+    state.textContent = res.message + timing + (res.hint ? " " + res.hint : "");
+  } catch (err) {
+    state.className = "field-state warn";
+    state.textContent = err.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}

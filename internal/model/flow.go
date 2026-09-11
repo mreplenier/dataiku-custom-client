@@ -1,0 +1,149 @@
+// Package model holds the internal representation of Dataiku objects.
+//
+// These types are deliberately independent of the DSS REST payloads: the API
+// shape varies between DSS versions and carries volatile fields we do not want
+// leaking into layout, rendering or the git mirror. Adapters in internal/dss
+// translate API responses into these types.
+package model
+
+// NodeKind distinguishes the two families of nodes a DSS flow contains.
+// A flow alternates between them: datasets are produced and consumed by
+// recipes, so any path through the graph visits the kinds in turn.
+type NodeKind uint8
+
+const (
+	KindUnknown NodeKind = iota
+	KindDataset
+	KindRecipe
+	KindManagedFolder
+	KindSavedModel
+	KindStreamingEndpoint
+	KindModelEvaluationStore
+)
+
+func (k NodeKind) String() string {
+	switch k {
+	case KindDataset:
+		return "dataset"
+	case KindRecipe:
+		return "recipe"
+	case KindManagedFolder:
+		return "managed_folder"
+	case KindSavedModel:
+		return "saved_model"
+	case KindStreamingEndpoint:
+		return "streaming_endpoint"
+	case KindModelEvaluationStore:
+		return "model_evaluation_store"
+	}
+	return "unknown"
+}
+
+// Node is one vertex of the flow.
+type Node struct {
+	// ID is unique within a project and stable across fetches, so it is safe
+	// to use as a selection anchor and as a cache key.
+	ID   string
+	Name string
+	Kind NodeKind
+
+	// SubType carries the specific flavour: for recipes the recipe type
+	// ("python", "sql_query", "sync"...), for datasets the connection type
+	// ("PostgreSQL", "Filesystem"...). Used for colour and icon choices.
+	SubType string
+
+	// Zone is the DSS flow zone this node belongs to, empty for the default
+	// zone. Zones are rendered as background bands.
+	Zone string
+
+	// ForeignProject is set when the object lives in another project, which DSS
+	// reports as a PROJECTKEY.name reference. Such nodes are read-only from
+	// this project's point of view and are drawn differently, so that a flow
+	// crossing a project boundary is obvious rather than surprising.
+	ForeignProject string
+}
+
+// Foreign reports whether the node belongs to another project.
+func (n Node) Foreign() bool { return n.ForeignProject != "" }
+
+// Edge is a directed dependency: the object produced by From is consumed by To.
+type Edge struct {
+	From string // Node.ID
+	To   string // Node.ID
+}
+
+// Graph is a whole project flow.
+//
+// Nodes is kept as a slice rather than a map so that iteration order is
+// deterministic; that matters because layout ties are broken by index and we
+// want the same flow to lay out identically between runs. index gives O(1)
+// lookup by ID.
+type Graph struct {
+	ProjectKey string
+	Nodes      []Node
+	Edges      []Edge
+
+	index map[string]int
+}
+
+// NewGraph builds a graph and its lookup index, dropping edges that reference
+// unknown nodes. DSS occasionally reports edges to objects outside the project
+// (cross-project flows); silently ignoring them keeps layout total rather than
+// making every caller handle a partial graph.
+func NewGraph(projectKey string, nodes []Node, edges []Edge) *Graph {
+	g := &Graph{
+		ProjectKey: projectKey,
+		Nodes:      nodes,
+		index:      make(map[string]int, len(nodes)),
+	}
+	for i, n := range nodes {
+		g.index[n.ID] = i
+	}
+	g.Edges = make([]Edge, 0, len(edges))
+	for _, e := range edges {
+		_, okFrom := g.index[e.From]
+		_, okTo := g.index[e.To]
+		if okFrom && okTo {
+			g.Edges = append(g.Edges, e)
+		}
+	}
+	return g
+}
+
+// Node returns the node with the given ID.
+func (g *Graph) Node(id string) (Node, bool) {
+	i, ok := g.index[id]
+	if !ok {
+		return Node{}, false
+	}
+	return g.Nodes[i], true
+}
+
+// Index returns the position of a node in Nodes, or -1.
+func (g *Graph) Index(id string) int {
+	if i, ok := g.index[id]; ok {
+		return i
+	}
+	return -1
+}
+
+// Successors returns the adjacency list keyed by node index, using indices
+// rather than IDs because the layout passes are index-driven and hot.
+func (g *Graph) Successors() [][]int {
+	adj := make([][]int, len(g.Nodes))
+	for _, e := range g.Edges {
+		from, to := g.index[e.From], g.index[e.To]
+		adj[from] = append(adj[from], to)
+	}
+	return adj
+}
+
+// Predecessors is the reverse adjacency list, keyed by node index.
+func (g *Graph) Predecessors() [][]int {
+	adj := make([][]int, len(g.Nodes))
+	for _, e := range g.Edges {
+		from, to := g.index[e.From], g.index[e.To]
+		adj[to] = append(adj[to], from)
+	}
+	return adj
+}
