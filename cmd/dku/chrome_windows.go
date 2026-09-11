@@ -8,6 +8,10 @@ package main
 // its border and its title text in the app's own colours makes the frame stop
 // announcing itself, while leaving it a real Windows frame.
 //
+// The colours follow the page's theme, which is why this is called again from
+// the frontend rather than only at startup: a light interface under a near-black
+// title bar looks like two applications stacked on top of each other.
+//
 // The alternative is a borderless window with the title bar drawn in HTML, and it
 // is deliberately not taken. WebView2 has no -webkit-app-region — that is an
 // Electron feature — so dragging, snapping, double-click-to-maximise and edge
@@ -39,17 +43,25 @@ const (
 const dwmCornerRound = 2
 
 // COLORREF packs a colour as 0x00BBGGRR, so these are the CSS tokens with their
-// bytes reversed: --bg #08090a for the caption and the border it shares with the
-// page, --text-dim #8a8f98 for the title, which should sit back rather than
-// compete with the content.
+// bytes reversed: --bg for the caption and the border it shares with the page,
+// --text-dim for the title, which should sit back rather than compete with the
+// content.
 const (
-	captionColorRef = 0x000A0908
-	titleColorRef   = 0x00988F8A
+	darkCaptionColorRef = 0x000A0908 // --bg         #08090a
+	darkTitleColorRef   = 0x00988F8A // --text-dim   #8a8f98
+
+	lightCaptionColorRef = 0x00F8F6F5 // --bg         #f5f6f8
+	lightTitleColorRef   = 0x006B635F // --text-dim   #5f636b
 )
 
-// applyDarkChrome recolours a window's non-client area. It is called after the
-// window exists, since every one of these attributes is set on an HWND.
-func applyDarkChrome(hwnd uintptr) {
+// applyChrome recolours a window's non-client area for the given theme. It is
+// called after the window exists, since every one of these attributes is set on
+// an HWND, and again whenever the page switches theme.
+//
+// It must run on the thread that owns the window. The frontend reaches it
+// through a webview binding, whose callbacks are dispatched onto the message
+// loop, so that holds.
+func applyChrome(hwnd uintptr, light bool) {
 	if hwnd == 0 || procDwmSetWindowAttribute.Find() != nil {
 		return
 	}
@@ -57,11 +69,19 @@ func applyDarkChrome(hwnd uintptr) {
 		_, _, _ = procDwmSetWindowAttribute.Call(
 			hwnd, attr, uintptr(unsafe.Pointer(&value)), unsafe.Sizeof(value))
 	}
+
+	caption, title := uint32(darkCaptionColorRef), uint32(darkTitleColorRef)
+	dark := uint32(1)
+	if light {
+		caption, title = lightCaptionColorRef, lightTitleColorRef
+		dark = 0
+	}
+
 	// Dark mode goes first: it decides how the minimise, maximise and close
 	// glyphs are drawn, which the colour attributes below cannot reach.
-	set(dwmUseImmersiveDarkMode, 1)
-	set(dwmCaptionColor, captionColorRef)
-	set(dwmBorderColor, captionColorRef)
-	set(dwmTextColor, titleColorRef)
+	set(dwmUseImmersiveDarkMode, dark)
+	set(dwmCaptionColor, caption)
+	set(dwmBorderColor, caption)
+	set(dwmTextColor, title)
 	set(dwmWindowCornerPreference, dwmCornerRound)
 }

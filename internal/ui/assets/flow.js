@@ -90,6 +90,19 @@ export class FlowView {
     this.fit();
   }
 
+  // refreshColors re-reads the palette after a theme change. Every colour the
+  // renderer uses comes from the stylesheet, but two of them are read once and
+  // kept: the palette itself, and the per-node colour baked in by
+  // _prepareLabels. Both have to be refreshed or the graph keeps the old theme
+  // while the chrome around it changes.
+  refreshColors() {
+    this.colors = readColors();
+    for (const n of this.nodes) {
+      n._color = this.colors[NODE_COLORS[n.kind] || "--node-unknown"];
+    }
+    this.schedule();
+  }
+
   // Labels are truncated once, at the node's fixed width, rather than per
   // frame: measureText is costly and the width never changes with zoom.
   _prepareLabels() {
@@ -293,7 +306,7 @@ export class FlowView {
   _drawEdges(ctx, view, scale) {
     const dim = this.matches !== null;
     ctx.lineWidth = Math.max(0.6, 1.1 / scale);
-    ctx.strokeStyle = dim ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.13)";
+    ctx.strokeStyle = dim ? this.colors["--edge-dim"] : this.colors["--edge"];
 
     // One path for all ordinary edges: a stroke() per edge would dominate the
     // frame on a dense flow.
@@ -502,7 +515,7 @@ function readColors() {
   const s = getComputedStyle(document.documentElement);
   const names = [
     "--bg", "--bg-panel", "--bg-elevated", "--border", "--border-strong",
-    "--text", "--text-dim", "--text-faint", "--accent",
+    "--text", "--text-dim", "--text-faint", "--accent", "--edge", "--edge-dim",
     "--node-dataset", "--node-recipe", "--node-folder", "--node-model",
     "--node-streaming", "--node-unknown",
   ];

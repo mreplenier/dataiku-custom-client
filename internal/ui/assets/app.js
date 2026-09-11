@@ -5,6 +5,7 @@ import { FlowView } from "./flow.js";
 import { api, escapeHTML } from "./api.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
+import { initTheme, toggleTheme, onThemeChange } from "./theme.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -16,6 +17,7 @@ const el = {
   stats: $("stats"),
   fit: $("fit"),
   refresh: $("refresh"),
+  theme: $("theme-btn"),
   canvas: $("canvas"),
   overlay: $("overlay"),
   overlayIcon: $("overlay-icon"),
@@ -401,6 +403,12 @@ el.fit.addEventListener("click", () => view.fit());
 el.refresh.addEventListener("click", () => {
   if (state.project) loadFlow(state.project, { refresh: true });
 });
+el.theme.addEventListener("click", toggleTheme);
+
+// No stylesheet rule reaches the canvas, so it does not follow a theme change on
+// its own: it has to be told to re-read the palette and repaint.
+onThemeChange(() => view.refreshColors());
+
 el.inspClose.addEventListener("click", () => view.select(null));
 el.zoomIn.addEventListener("click", () => view.zoomBy(1.25));
 el.zoomOut.addEventListener("click", () => view.zoomBy(0.8));
@@ -501,6 +509,9 @@ document.addEventListener("keydown", (e) => {
     case "r": case "R":
       if (state.project) loadFlow(state.project, { refresh: true });
       break;
+    case "t": case "T":
+      toggleTheme();
+      break;
     case "Escape":
       // Escape unwinds one layer at a time, ending at the landing page rather
       // than at a flow with nothing selected and no way back but the mouse.
@@ -533,5 +544,10 @@ function parseStartFragment(hash) {
   }
   return { settings: false, project: "" };
 }
+
+// The theme is already on screen — index.html stamps it before the first paint.
+// initTheme hands it to the two places a stylesheet rule cannot reach: the
+// native window's title bar, and the canvas.
+initTheme();
 
 boot({ project: start.project });
