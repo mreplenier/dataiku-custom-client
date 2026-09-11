@@ -3,8 +3,6 @@ package layout
 import (
 	"fmt"
 	"math"
-	"sort"
-	"strings"
 	"testing"
 	"time"
 
@@ -357,36 +355,50 @@ func zonedFan() *model.Graph {
 	return g
 }
 
-func TestZonedNodesAreContiguousWithinALayer(t *testing.T) {
-	r := Compute(zonedFan(), Options{})
+// A zone that feeds another is laid out before it: the zones are arranged by
+// the dependencies that cross between them, which is the whole point of laying
+// them out as blocks rather than describing where their nodes happened to land.
+func TestZoneOrderFollowsCrossZoneDependencies(t *testing.T) {
+	nodes := []model.Node{
+		{ID: "src", Name: "src", Kind: model.KindDataset, Zone: "up"},
+		{ID: "make", Name: "make", Kind: model.KindRecipe, Zone: "up"},
+		{ID: "mid", Name: "mid", Kind: model.KindDataset, Zone: "up"},
+		{ID: "use", Name: "use", Kind: model.KindRecipe, Zone: "down"},
+		{ID: "out", Name: "out", Kind: model.KindDataset, Zone: "down"},
+	}
+	edges := []model.Edge{
+		{From: "src", To: "make"}, {From: "make", To: "mid"},
+		{From: "mid", To: "use"}, {From: "use", To: "out"},
+	}
+	g := model.NewGraph("TEST", nodes, edges)
+	g.AttachZones([]model.Zone{{ID: "up", Name: "Amont"}, {ID: "down", Name: "Aval"}},
+		map[string]string{"src": "up", "make": "up", "mid": "up", "use": "down", "out": "down"})
 
-	// Group the laid-out nodes by layer, in vertical order, and check that the
-	// zone changes at most once going down: two runs, never interleaved.
-	byLayer := map[int][]Node{}
-	for _, n := range r.Nodes {
-		byLayer[n.Layer] = append(byLayer[n.Layer], n)
+	r := Compute(g, Options{})
+	boxes := map[string]ZoneBox{}
+	for _, b := range r.Zones {
+		boxes[b.ID] = b
 	}
-	zoneOf := func(id string) string {
-		if strings.HasPrefix(id, "a") {
-			return "za"
-		}
-		return "zb"
+	up, down := boxes["up"], boxes["down"]
+	if up.X+up.W > down.X {
+		t.Errorf("the feeding zone ends at x=%.0f but the zone it feeds starts at x=%.0f",
+			up.X+up.W, down.X)
 	}
-	for layer, nodes := range byLayer {
-		sort.Slice(nodes, func(i, j int) bool { return nodes[i].Y < nodes[j].Y })
-		changes := 0
-		for i := 1; i < len(nodes); i++ {
-			if zoneOf(nodes[i].ID) != zoneOf(nodes[i-1].ID) {
-				changes++
-			}
+}
+
+// An edge leaving its zone is marked, because it is drawn as a run between two
+// boxes rather than routed like the rest.
+func TestCrossZoneEdgesAreMarked(t *testing.T) {
+	g := zonesAcrossLayers()
+	r := Compute(g, Options{})
+	crossing := 0
+	for _, e := range r.Edges {
+		if e.Cross {
+			crossing++
 		}
-		if changes > 1 {
-			ids := make([]string, len(nodes))
-			for i, n := range nodes {
-				ids[i] = n.ID
-			}
-			t.Errorf("layer %d interleaves zones: %v", layer, ids)
-		}
+	}
+	if crossing != 3 {
+		t.Errorf("want the 3 cross-zone edges marked, got %d", crossing)
 	}
 }
 
@@ -501,28 +513,31 @@ func zonesAcrossLayers() *model.Graph {
 	return g
 }
 
-// The bands must not overlap. A zone drawn over its neighbour is worse than no
+// The boxes must not overlap. A zone drawn over its neighbour is worse than no
 // zone at all: it hides the flow it is supposed to organise.
-func TestZoneBandsNeverOverlap(t *testing.T) {
+func TestZoneBoxesNeverOverlap(t *testing.T) {
 	r := Compute(zonesAcrossLayers(), Options{})
 	if len(r.Zones) != 2 {
-		t.Fatalf("want 2 bands, got %d", len(r.Zones))
+		t.Fatalf("want 2 boxes, got %d", len(r.Zones))
 	}
-	for i, a := range r.Zones {
-		for _, b := range r.Zones[i+1:] {
-			overlapY := a.Y < b.Y+b.H && b.Y < a.Y+a.H
-			overlapX := a.X < b.X+b.W && b.X < a.X+a.W
-			if overlapY && overlapX {
-				t.Errorf("bands %s (%.0f..%.0f) and %s (%.0f..%.0f) overlap",
-					a.ID, a.Y, a.Y+a.H, b.ID, b.Y, b.Y+b.H)
+	assertNoOverlap(t, r.Zones)
+}
+
+func assertNoOverlap(t *testing.T, boxes []ZoneBox) {
+	t.Helper()
+	for i, a := range boxes {
+		for _, b := range boxes[i+1:] {
+			if a.X < b.X+b.W && b.X < a.X+a.W && a.Y < b.Y+b.H && b.Y < a.Y+a.H {
+				t.Errorf("boxes %s (x %.0f..%.0f, y %.0f..%.0f) and %s (x %.0f..%.0f, y %.0f..%.0f) overlap",
+					a.ID, a.X, a.X+a.W, a.Y, a.Y+a.H, b.ID, b.X, b.X+b.W, b.Y, b.Y+b.H)
 			}
 		}
 	}
 }
 
-// Each zone's nodes must all be inside its own band, which is the other half of
-// the same promise: disjoint bands mean nothing if a node sits outside its own.
-func TestEveryNodeStaysInItsBand(t *testing.T) {
+// Each zone's nodes must all be inside its own box, which is the other half of
+// the same promise: disjoint boxes mean nothing if a node sits outside its own.
+func TestEveryNodeStaysInItsBox(t *testing.T) {
 	g := zonesAcrossLayers()
 	r := Compute(g, Options{})
 	boxes := map[string]ZoneBox{}
@@ -535,9 +550,9 @@ func TestEveryNodeStaysInItsBand(t *testing.T) {
 		if !ok {
 			continue
 		}
-		if n.Y < box.Y || n.Y+n.H > box.Y+box.H {
-			t.Errorf("node %s (y %.0f..%.0f) is outside band %s (y %.0f..%.0f)",
-				n.ID, n.Y, n.Y+n.H, box.ID, box.Y, box.Y+box.H)
+		if n.Y < box.Y || n.Y+n.H > box.Y+box.H || n.X < box.X || n.X+n.W > box.X+box.W {
+			t.Errorf("node %s (%.0f,%.0f) is outside box %s (x %.0f..%.0f, y %.0f..%.0f)",
+				n.ID, n.X, n.Y, box.ID, box.X, box.X+box.W, box.Y, box.Y+box.H)
 		}
 	}
 }
@@ -591,24 +606,16 @@ func demoLike() *model.Graph {
 	return g
 }
 
-// The shape that broke the first attempt: wide layers, zones assigned across
-// every one of them, and extra sources hanging off recipes. Relaxation pulls a
-// group taller than its band here, which sliding alone cannot fix.
-func TestWideFlowKeepsEveryZoneInItsBand(t *testing.T) {
+// The shape both earlier attempts broke on: wide layers, zones cutting across
+// every one of them, and extra sources hanging off recipes.
+func TestWideFlowKeepsEveryZoneInItsBox(t *testing.T) {
 	g := demoLike()
 	r := Compute(g, Options{})
 
 	if len(r.Zones) != 3 {
-		t.Fatalf("want 3 bands, got %d", len(r.Zones))
+		t.Fatalf("want 3 boxes, got %d", len(r.Zones))
 	}
-	for i, a := range r.Zones {
-		for _, b := range r.Zones[i+1:] {
-			if a.Y < b.Y+b.H && b.Y < a.Y+a.H {
-				t.Errorf("bands %s (%.0f..%.0f) and %s (%.0f..%.0f) overlap vertically",
-					a.ID, a.Y, a.Y+a.H, b.ID, b.Y, b.Y+b.H)
-			}
-		}
-	}
+	assertNoOverlap(t, r.Zones)
 
 	boxes := map[string]ZoneBox{}
 	for _, b := range r.Zones {
@@ -620,9 +627,9 @@ func TestWideFlowKeepsEveryZoneInItsBand(t *testing.T) {
 		if !ok {
 			t.Fatalf("node %s has zone %q, which has no band", n.ID, meta.Zone)
 		}
-		if n.Y < box.Y || n.Y+n.H > box.Y+box.H {
-			t.Errorf("node %s (y %.0f..%.0f) escapes band %s (y %.0f..%.0f)",
-				n.ID, n.Y, n.Y+n.H, box.ID, box.Y, box.Y+box.H)
+		if n.Y < box.Y || n.Y+n.H > box.Y+box.H || n.X < box.X || n.X+n.W > box.X+box.W {
+			t.Errorf("node %s (%.0f,%.0f) escapes box %s (x %.0f..%.0f, y %.0f..%.0f)",
+				n.ID, n.X, n.Y, box.ID, box.X, box.X+box.W, box.Y, box.Y+box.H)
 		}
 	}
 }

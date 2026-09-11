@@ -71,14 +71,23 @@ exactement le même front et la même API : seul le cadre de la fenêtre change.
 
 ## Ce que la fenêtre sait faire
 
-**Le flow, avec ses zones.** Chaque zone DSS reçoit un couloir horizontal à elle,
-dimensionné sur son niveau le plus chargé, et tout le placement se fait à
-l'intérieur — les bandes ne peuvent donc pas se recouvrir. Les objets sans zone
-forment leur propre couloir. Un projet sans zones s'affiche exactement comme
-avant.
+**Le flow, avec ses zones.** Une zone n'est pas une indication sur l'endroit où
+mettre les objets : c'est une partition que les auteurs du projet ont faite
+exprès. Le layout la suit donc à la lettre — **chaque zone est disposée seule,
+comme un petit flow**, puis les zones sont disposées entre elles selon les
+dépendances qui les traversent. Les boîtes sont placées dans une grille, donc
+elles ne peuvent pas se recouvrir.
 
-Les datasets sans amont ne s'empilent pas en colonne à gauche : ils sont placés
-juste avant la recipe qui les lit.
+Dans une zone, les objets qui ne dépendent de rien d'autre *de cette zone* sont
+rangés en bloc à peu près carré plutôt qu'en colonne : une zone qui regroupe
+quarante tables lues ailleurs ne doit pas devenir une colonne de quarante cartes.
+
+Les liens qui sortent d'une zone sont tracés en pointillés, parce qu'ils vont
+droit d'une boîte à l'autre sans être routés — un trait qui passe au-dessus d'une
+zone doit se lire comme passant au-dessus, pas comme lui appartenant.
+
+Un projet sans zones garde le layout en niveaux classique, et ses datasets sans
+amont sont placés juste avant la recipe qui les lit plutôt qu'empilés à gauche.
 
 **Le lineage.** Sélectionnez un objet, puis `Amont`, `Aval` ou `Les deux` dans
 l'inspecteur (ou la touche `L`) : tout ce qui n'est pas dans le lineage s'efface.
@@ -101,9 +110,11 @@ et il faut le prendre pour ce qu'il est : une recipe SQL qui fait
 d'analyser le code de chaque recipe dans chaque langage que DSS accepte.
 
 **L'éditeur de recipe.** Sur une recipe de code, `Éditer le code` (ou `E`) ouvre
-le code dans un panneau, avec coloration syntaxique — SQL (y compris Hive,
-Impala et Spark SQL) et Python ; les autres langages à `#` (R, shell, Scala)
-reçoivent au moins les chaînes, les commentaires et les nombres. **Il n'y a pas de bouton Enregistrer : une pause dans la
+le code dans un panneau, avec coloration syntaxique. Le SQL est reconnu par le
+nom du type de recipe (tout ce qui contient `sql`, plus `hive` et `impala`), et à
+défaut de type, d'après le code lui-même. Les autres langages à `#` (R, shell,
+Scala) reçoivent au moins les chaînes, les commentaires et les nombres. Le badge
+en haut du panneau affiche le type exact renvoyé par DSS. **Il n'y a pas de bouton Enregistrer : une pause dans la
 frappe suffit.** Trois choses rendent ça tenable :
 
 - la sauvegarde est débouncée, donc une rafale de frappe fait une version dans

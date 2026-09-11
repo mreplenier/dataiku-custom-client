@@ -63,16 +63,30 @@ const SQL = {
   ],
 };
 
-// Which grammar each DSS recipe type gets. The unlisted ones fall back to the
-// Python-shaped grammar: # comments and quoted strings cover shell, R and Scala
-// well enough to be worth having, and their keywords simply do not light up.
-const GRAMMARS = {
-  sql_query: SQL,
-  sql_script: SQL,
-  hive: SQL,
-  impala: SQL,
-  spark_sql_query: SQL,
-};
+// Recipe types whose payload is SQL. Matching on the name rather than on a fixed
+// list, because DSS keeps growing SQL flavours — sql_query, sql_script,
+// spark_sql_query, and whatever a plugin adds next — and they have all been
+// named after it so far.
+const SQL_TYPE = /sql|hive|impala/i;
+
+// Anything else gets the Python-shaped grammar, which doubles as the fallback:
+// # comments and quoted strings are worth having in R, shell and Scala even when
+// their keywords do not light up.
+//
+// When the type says nothing — an unknown recipe type, or none at all — the code
+// itself is asked. A file whose first real token is SELECT or WITH is SQL, and
+// getting that right matters more than the rare Python recipe that opens with a
+// query in a docstring.
+const SQL_START = /^\s*(--[^\n]*\n|\/\*[\s\S]*?\*\/|\s)*(select|with|insert|update|delete|create)\b/i;
+
+function grammarFor(recipeType, code) {
+  if (SQL_TYPE.test(recipeType || "")) return SQL;
+  // Only the head is sniffed: the pattern has to skip leading comments, and
+  // letting an alternation like that loose on a whole file is how a regex
+  // becomes the slow part of an editor.
+  if (!recipeType && SQL_START.test(code.slice(0, 400))) return SQL;
+  return PYTHON;
+}
 
 // Above this, highlighting is dropped rather than run on every keystroke. A
 // recipe this size is generated, not written, and a laggy editor would be a
@@ -87,7 +101,7 @@ export function isHighlightable(code) {
 // the tokens worth colouring.
 export function highlight(code, recipeType) {
   if (!isHighlightable(code)) return escapeHTML(code || "");
-  const g = GRAMMARS[recipeType] || PYTHON;
+  const g = grammarFor(recipeType, code);
 
   let out = "";
   let plain = ""; // run of uncoloured characters, flushed in one piece

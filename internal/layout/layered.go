@@ -38,10 +38,16 @@ type Options struct {
 	// with a line drawn through it. It costs nothing on a flow with no zones.
 	ZoneGap float64
 
-	// ZonePad is how far a zone's band extends beyond the nodes it holds.
-	// ZonePadTop is larger because the band's label sits inside it.
+	// ZonePad is how far a zone's box extends beyond the nodes it holds.
+	// ZonePadTop is larger because the box's label sits inside it.
 	ZonePad    float64
 	ZonePadTop float64
+
+	// ZoneGapX and ZoneGapY are the space between zone boxes. They are wide:
+	// the point of laying zones out as blocks is that the eye can tell one from
+	// the next without reading a label.
+	ZoneGapX float64
+	ZoneGapY float64
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
@@ -54,8 +60,10 @@ func DefaultOptions() Options {
 		OrderSweeps: 4,
 		CoordPasses: 6,
 		ZoneGap:     34,
-		ZonePad:     18,
-		ZonePadTop:  32,
+		ZonePad:     20,
+		ZonePadTop:  36,
+		ZoneGapX:    130,
+		ZoneGapY:    90,
 	}
 }
 
@@ -88,6 +96,12 @@ func (o Options) withDefaults() Options {
 	if o.ZonePadTop <= 0 {
 		o.ZonePadTop = d.ZonePadTop
 	}
+	if o.ZoneGapX <= 0 {
+		o.ZoneGapX = d.ZoneGapX
+	}
+	if o.ZoneGapY <= 0 {
+		o.ZoneGapY = d.ZoneGapY
+	}
 	return o
 }
 
@@ -116,6 +130,11 @@ type Edge struct {
 	To       string  `json:"to"`
 	Points   []Point `json:"points"`
 	Reversed bool    `json:"reversed"` // true if this was a back edge
+
+	// Cross marks a dependency that leaves its zone. It is drawn as a straight
+	// run between two boxes rather than routed through the layout, and the
+	// renderer draws it differently so it reads as what it is.
+	Cross bool `json:"cross,omitempty"`
 }
 
 // Result is a complete layout, including the bounding box the renderer needs
@@ -165,13 +184,6 @@ type vnode struct {
 
 	// id is a dense index used to key the adjacency slices.
 	id int
-
-	// zone is the rank of the node's flow zone, shared by every node in it.
-	// Ordering sorts on it before anything else, which is what keeps a zone's
-	// nodes contiguous inside each layer and therefore its band a rectangle
-	// rather than a scattering. It is 0 everywhere on a flow with no zones, so
-	// the constraint disappears on its own.
-	zone int
 }
 
 // link is one adjacent-layer connection in the working graph.
@@ -196,12 +208,24 @@ func Compute(g *model.Graph, opts Options) Result {
 	if g == nil || len(g.Nodes) == 0 {
 		return Result{}
 	}
+	if len(g.Zones) > 0 {
+		return computeZoned(g, opts)
+	}
+	return computePlain(g, opts)
+}
+
+// computePlain is the layered pipeline over a whole graph, used directly when a
+// project has no zones and once per zone when it has.
+func computePlain(g *model.Graph, opts Options) Result {
+	opts = opts.withDefaults()
+	if g == nil || len(g.Nodes) == 0 {
+		return Result{}
+	}
 
 	reversed := breakCycles(g)
 	layers := assignLayers(g, reversed)
-	zones := zoneRanks(g)
 
-	work, segments := buildWorkGraph(g, layers, reversed, zones)
+	work, segments := buildWorkGraph(g, layers, reversed)
 	links := buildLinks(segments)
 	adj := buildAdjacency(work, links)
 
@@ -211,27 +235,6 @@ func Compute(g *model.Graph, opts Options) Result {
 	res := emit(g, work, segments, opts)
 	res.Crossings = crossings
 	return res
-}
-
-// zoneRanks numbers each node's zone, by first appearance so that the result is
-// deterministic, and returns 0 for every node when the graph has no zones.
-//
-// Nodes outside any zone share rank 0 and are therefore grouped together too:
-// DSS calls that group the default zone, and treating it as one is both what
-// DSS shows and what keeps the ordering constraint total.
-func zoneRanks(g *model.Graph) []int {
-	ranks := make([]int, len(g.Nodes))
-	if len(g.Zones) == 0 {
-		return ranks
-	}
-	byID := make(map[string]int, len(g.Zones)+1)
-	for _, z := range g.Zones {
-		byID[z.ID] = len(byID) + 1 // 0 is reserved for "no zone"
-	}
-	for i, n := range g.Nodes {
-		ranks[i] = byID[n.Zone] // unknown or empty zone -> 0
-	}
-	return ranks
 }
 
 // breakCycles finds the edges that close a cycle and returns them as a set of
@@ -383,7 +386,7 @@ func tightenSources(layer []int, succ [][]int, indeg []int) {
 // buildWorkGraph produces the node list the ordering and coordinate phases
 // operate on, inserting one virtual node per intermediate layer of every edge
 // that spans more than one layer.
-func buildWorkGraph(g *model.Graph, layers []int, reversed map[int]bool, zones []int) ([][]*vnode, []segment) {
+func buildWorkGraph(g *model.Graph, layers []int, reversed map[int]bool) ([][]*vnode, []segment) {
 	maxLayer := 0
 	for _, l := range layers {
 		if l > maxLayer {
@@ -396,7 +399,7 @@ func buildWorkGraph(g *model.Graph, layers []int, reversed map[int]bool, zones [
 	// graph order, which makes the layout reproducible run to run.
 	real := make([]*vnode, len(g.Nodes))
 	for i := range g.Nodes {
-		v := &vnode{real: i, layer: layers[i], weight: 1, zone: zones[i]}
+		v := &vnode{real: i, layer: layers[i], weight: 1}
 		real[i] = v
 		work[v.layer] = append(work[v.layer], v)
 	}
@@ -413,13 +416,8 @@ func buildWorkGraph(g *model.Graph, layers []int, reversed map[int]bool, zones [
 			to:        real[to],
 			reversed:  reversed[ei],
 		}
-		// A long edge's virtual nodes take the source's zone. An edge leaving a
-		// zone has to pass through the layers in between somewhere, and keeping
-		// it with the zone it comes from is at least deterministic — letting it
-		// float would leave it free to land in the middle of a band it has
-		// nothing to do with and split that band in two.
 		for l := layers[from] + 1; l < layers[to]; l++ {
-			v := &vnode{real: -1, layer: l, weight: 8, zone: zones[from]}
+			v := &vnode{real: -1, layer: l, weight: 8}
 			work[l] = append(work[l], v)
 			seg.virtuals = append(seg.virtuals, v)
 		}
@@ -535,19 +533,9 @@ func sortByMedian(layer []*vnode, side [][]*vnode) {
 		}
 		keys[i] = keyed{v: v, median: med}
 	}
-	// Zone before median: the zone constraint is the user's own grouping and
-	// outranks crossing reduction, which is free to arrange nodes only within
-	// the band they belong to. With no zones every rank is 0 and this is exactly
-	// the median sort it was before.
-	//
-	// Stable so that equal keys preserve the previous order, which keeps
+	// Stable so that equal medians preserve the previous order, which keeps
 	// successive sweeps from oscillating between equivalent arrangements.
-	sort.SliceStable(keys, func(a, b int) bool {
-		if keys[a].v.zone != keys[b].v.zone {
-			return keys[a].v.zone < keys[b].v.zone
-		}
-		return keys[a].median < keys[b].median
-	})
+	sort.SliceStable(keys, func(a, b int) bool { return keys[a].median < keys[b].median })
 	for i := range keys {
 		layer[i] = keys[i].v
 		layer[i].order = i
@@ -647,40 +635,19 @@ func restore(work, saved [][]*vnode) {
 	}
 }
 
-// assignCoords sets the cross-axis coordinate.
-//
-// With no zones it is the classic pass: start from evenly spaced rows, relax
-// each node towards the weighted mean of its neighbours, and re-establish the
-// minimum separation after every pass. Virtual nodes carry the heavier weight,
-// and that is what pulls long edges into straight lines.
-//
-// With zones, every one of those steps happens inside a band. Each zone gets a
-// horizontal slot up front, tall enough for the layer where it is busiest, and
-// nothing leaves it: the initial rows are laid inside the slot, separation is
-// re-established group by group, and a group that outgrows its band's floor
-// moves up as a whole rather than spilling into the zone below.
-//
-// Planning the bands first is the part that matters. Laying the flow out and
-// then pushing the zones apart — the obvious way round, and the first thing
-// tried here — leaves every band pitted with the holes its neighbours used to
-// occupy.
+// assignCoords sets the cross-axis coordinate. It starts from evenly spaced
+// rows and relaxes each node towards the weighted mean of its neighbours,
+// re-establishing the minimum separation after every pass. Virtual nodes carry
+// the heavier weight, and that is what pulls long edges into straight lines.
 //
 // The order chosen by crossing reduction is treated as fixed: relaxation moves
 // coordinates, never positions. Re-sorting by coordinate would silently undo
 // the crossing minimisation we just paid for.
 func assignCoords(work [][]*vnode, adj *adjacency, opts Options) {
 	step := opts.NodeHeight + opts.RowGap
-	bands := planBands(work, step, opts)
-
 	for _, layer := range work {
-		for _, run := range zoneRuns(layer) {
-			b := bands[run.zone]
-			// Centred in the band, so a layer where the zone is quiet reads as
-			// part of the same stream rather than as a stray row at the top.
-			top := b.top + (b.height-float64(len(run.nodes))*step)/2
-			for i, v := range run.nodes {
-				v.y = top + float64(i)*step
-			}
+		for i, v := range layer {
+			v.y = float64(i) * step
 		}
 	}
 
@@ -689,84 +656,16 @@ func assignCoords(work [][]*vnode, adj *adjacency, opts Options) {
 		if pass%2 == 0 {
 			for l := 1; l < len(work); l++ {
 				relax(work[l], adj.prev)
-				separate(work[l], step, opts.NodeHeight, bands)
+				separate(work[l], step)
 			}
 		} else {
 			for l := len(work) - 2; l >= 0; l-- {
 				relax(work[l], adj.next)
-				separate(work[l], step, opts.NodeHeight, bands)
+				separate(work[l], step)
 			}
 		}
 	}
-
-	// Centring the layers on a common axis is what keeps a flow reading as a
-	// band rather than a staircase. With zones the bands anchor everything
-	// already, and centring would drag nodes out of them.
-	if len(bands) < 2 {
-		centreLayers(work)
-	}
-}
-
-// bandSlot is the vertical space one zone owns.
-type bandSlot struct {
-	top    float64
-	height float64
-}
-
-// zoneRun is a maximal run of same-zone nodes inside a layer. Ordering sorts by
-// zone first, so a zone's nodes in a layer are exactly one such run.
-type zoneRun struct {
-	zone  int
-	nodes []*vnode
-}
-
-func zoneRuns(layer []*vnode) []zoneRun {
-	var runs []zoneRun
-	for i := 0; i < len(layer); {
-		j := i
-		for j < len(layer) && layer[j].zone == layer[i].zone {
-			j++
-		}
-		runs = append(runs, zoneRun{zone: layer[i].zone, nodes: layer[i:j]})
-		i = j
-	}
-	return runs
-}
-
-// planBands gives every zone a slot, tall enough for its busiest layer, stacked
-// in zone order — which is DSS's own order for the project's zones rather than
-// one this code invented. Zone 0, the objects in no zone, comes first.
-func planBands(work [][]*vnode, step float64, opts Options) map[int]bandSlot {
-	tallest := map[int]int{}
-	for _, layer := range work {
-		perZone := map[int]int{}
-		for _, v := range layer {
-			perZone[v.zone]++
-		}
-		for z, n := range perZone {
-			if n > tallest[z] {
-				tallest[z] = n
-			}
-		}
-	}
-
-	zones := make([]int, 0, len(tallest))
-	for z := range tallest {
-		zones = append(zones, z)
-	}
-	sort.Ints(zones)
-
-	// The gap has to clear both bands' padding, or the boxes drawn around them
-	// touch even though the nodes inside them do not.
-	gap := opts.ZonePad + opts.ZonePadTop + opts.RowGap
-	slots := make(map[int]bandSlot, len(zones))
-	top := 0.0
-	for _, z := range zones {
-		h := float64(tallest[z]) * step
-		slots[z] = bandSlot{top: top, height: h}
-		top += h + gap
-	}
-	return slots
+	centreLayers(work)
 }
 
 func relax(layer []*vnode, side [][]*vnode) {
@@ -784,79 +683,29 @@ func relax(layer []*vnode, side [][]*vnode) {
 	}
 }
 
-// separate enforces the minimum gap in the layer's established order, one zone
-// at a time, and keeps every group inside its band.
-//
-// Without zones there is a single run and a band with no floor, and this is the
-// original pass: push down to remove overlap, then pull the block back up by the
-// mean displacement so layers do not drift steadily downwards over passes.
-//
-// With zones there is a floor, and the gap pass alone cannot respect it.
-// Relaxation pulls nodes apart as readily as together and this pass only ever
-// enforces a *minimum* distance, so a group can end up taller than the band it
-// belongs to — at which point no amount of sliding will fit it, and it has to be
-// packed back to exact spacing. That costs the group its relaxation, which is
-// the right thing to give up: a straight edge is worth less than a zone that
-// means what it says.
-func separate(layer []*vnode, step, nodeH float64, bands map[int]bandSlot) {
-	bounded := len(bands) > 1
-	for _, run := range zoneRuns(layer) {
-		nodes := run.nodes
-		if len(nodes) == 0 {
-			continue
-		}
-		band := bands[run.zone]
-
-		before := 0.0
-		for _, v := range nodes {
-			before += v.y
-		}
-		for i := 1; i < len(nodes); i++ {
-			if min := nodes[i-1].y + step; nodes[i].y < min {
-				nodes[i].y = min
-			}
-		}
-
-		if bounded {
-			fitInBand(nodes, step, nodeH, band)
-			continue
-		}
-		after := 0.0
-		for _, v := range nodes {
-			after += v.y
-		}
-		drift := (after - before) / float64(len(nodes))
-		for _, v := range nodes {
-			v.y -= drift
-		}
-	}
-}
-
-// fitInBand slides a group into its band, or packs it to exact spacing when it
-// has grown too tall to fit however it is slid.
-func fitInBand(nodes []*vnode, step, nodeH float64, band bandSlot) {
-	n := len(nodes)
-	span := nodes[n-1].y - nodes[0].y + nodeH
-	if span > band.height {
-		top := band.top + (band.height-(float64(n-1)*step+nodeH))/2
-		if top < band.top {
-			top = band.top
-		}
-		for i, v := range nodes {
-			v.y = top + float64(i)*step
-		}
+// separate enforces the minimum gap in the layer's established order. It runs
+// a downward pass to remove overlap, then pulls the block back up by the mean
+// displacement so that layers do not drift steadily downwards over passes.
+func separate(layer []*vnode, step float64) {
+	if len(layer) == 0 {
 		return
 	}
-	if under := band.top - nodes[0].y; under > 0 {
-		for _, v := range nodes {
-			v.y += under
-		}
-		return
+	before := 0.0
+	for _, v := range layer {
+		before += v.y
 	}
-	if over := nodes[n-1].y + nodeH - (band.top + band.height); over > 0 {
-		for _, v := range nodes {
-			v.y -= over
+	for i := 1; i < len(layer); i++ {
+		if min := layer[i-1].y + step; layer[i].y < min {
+			layer[i].y = min
 		}
+	}
+	after := 0.0
+	for _, v := range layer {
+		after += v.y
+	}
+	drift := (after - before) / float64(len(layer))
+	for _, v := range layer {
+		v.y -= drift
 	}
 }
 
@@ -977,64 +826,5 @@ func emit(g *model.Graph, work [][]*vnode, segments []segment, opts Options) Res
 		})
 	}
 
-	return Result{
-		Nodes:  nodes,
-		Edges:  edges,
-		Width:  maxX,
-		Height: maxY,
-		Zones:  zoneBoxes(g, nodes, opts),
-	}
-}
-
-// zoneBoxes computes one band per zone from the nodes that ended up in it.
-//
-// The band is the bounding box of its nodes, padded. Nothing here guarantees
-// two bands cannot overlap — a zone whose nodes the ordering could not keep
-// contiguous would produce a tall box crossing its neighbours — but that is the
-// honest picture of a flow whose zones cut across its dependencies, and it is
-// visible rather than silently redrawn into something tidier than the truth.
-func zoneBoxes(g *model.Graph, nodes []Node, opts Options) []ZoneBox {
-	if len(g.Zones) == 0 {
-		return nil
-	}
-	type bounds struct {
-		x0, y0, x1, y1 float64
-		found          bool
-	}
-	byZone := make(map[string]*bounds, len(g.Zones))
-	for _, n := range nodes {
-		meta, ok := g.Node(n.ID)
-		if !ok || meta.Zone == "" {
-			continue
-		}
-		b := byZone[meta.Zone]
-		if b == nil {
-			b = &bounds{x0: n.X, y0: n.Y, x1: n.X + n.W, y1: n.Y + n.H, found: true}
-			byZone[meta.Zone] = b
-			continue
-		}
-		b.x0 = math.Min(b.x0, n.X)
-		b.y0 = math.Min(b.y0, n.Y)
-		b.x1 = math.Max(b.x1, n.X+n.W)
-		b.y1 = math.Max(b.y1, n.Y+n.H)
-	}
-
-	// Graph order, not map order, so the payload and the paint order are stable.
-	boxes := make([]ZoneBox, 0, len(g.Zones))
-	for _, z := range g.Zones {
-		b := byZone[z.ID]
-		if b == nil || !b.found {
-			continue
-		}
-		boxes = append(boxes, ZoneBox{
-			ID:    z.ID,
-			Name:  z.Name,
-			Color: z.Color,
-			X:     b.x0 - opts.ZonePad,
-			Y:     b.y0 - opts.ZonePadTop,
-			W:     (b.x1 - b.x0) + 2*opts.ZonePad,
-			H:     (b.y1 - b.y0) + opts.ZonePadTop + opts.ZonePad,
-		})
-	}
-	return boxes
+	return Result{Nodes: nodes, Edges: edges, Width: maxX, Height: maxY}
 }
