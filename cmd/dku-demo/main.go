@@ -33,14 +33,23 @@ type node struct {
 	Successors   []string `json:"successors"`
 }
 
-func syntheticFlow(layers, perLayer int) (string, []string) {
+func syntheticFlow(layers, perLayer int) (string, [][]string) {
 	rng := rand.New(rand.NewSource(11))
 	recipes := []string{"python", "sql_query", "sync", "join", "prepare", "group"}
 	conns := []string{"PostgreSQL", "Filesystem", "S3", "Snowflake"}
 	names := []string{"clients", "contrats", "sinistres", "primes", "agences", "garanties", "quittances", "tarifs"}
 
 	nodes := map[string]node{}
-	id := func(l, i int) string { return fmt.Sprintf("l%02dn%02d", l, i) }
+	byLayer := make([][]string, 0, layers)
+	// The ref is the object's name, as DSS spells it in a flow graph. Keeping
+	// that true here is what lets the column index, which is keyed by dataset
+	// name, line up with the graph.
+	id := func(l, i int) string {
+		if l%2 == 0 {
+			return fmt.Sprintf("%s_%d%d", names[(l*7+i)%len(names)], l, i)
+		}
+		return fmt.Sprintf("compute_%s_%d%d", names[(l*5+i)%len(names)], l, i)
+	}
 	prev := []string{}
 
 	for l := 0; l < layers; l++ {
@@ -52,14 +61,13 @@ func syntheticFlow(layers, perLayer int) (string, []string) {
 		for i := 0; i < count; i++ {
 			ref := id(l, i)
 			nd := node{Ref: ref, Predecessors: []string{}, Successors: []string{}}
+			nd.Name = ref
 			if l%2 == 0 {
 				nd.Type = "COMPUTABLE_DATASET"
 				nd.DatasetType = conns[rng.Intn(len(conns))]
-				nd.Name = fmt.Sprintf("%s_%02d", names[rng.Intn(len(names))], l*10+i)
 			} else {
 				nd.Type = "RUNNABLE_RECIPE"
 				nd.RecipeType = recipes[rng.Intn(len(recipes))]
-				nd.Name = fmt.Sprintf("compute_%s", names[rng.Intn(len(names))])
 			}
 			for _, p := range prev {
 				if rng.Intn(count) == 0 {
@@ -79,23 +87,16 @@ func syntheticFlow(layers, perLayer int) (string, []string) {
 			nodes[ref] = nd
 			cur = append(cur, ref)
 		}
+		byLayer = append(byLayer, cur)
 		prev = cur
 	}
-	refs := make([]string, 0, len(nodes))
-	for l := 0; l < layers; l++ {
-		for i := 0; i < perLayer; i++ {
-			if _, ok := nodes[id(l, i)]; ok {
-				refs = append(refs, id(l, i))
-			}
-		}
-	}
 	payload, _ := json.Marshal(map[string]any{"nodes": nodes})
-	return string(payload), refs
+	return string(payload), byLayer
 }
 
 // syntheticZones groups the generated flow by layer band, which is close enough
 // to how zones are used in practice: a stage of the pipeline, not a scattering.
-func syntheticZones(refs []string) string {
+func syntheticZones(byLayer [][]string) string {
 	type item struct {
 		ObjectID   string `json:"objectId"`
 		ObjectType string `json:"objectType"`
@@ -111,21 +112,72 @@ func syntheticZones(refs []string) string {
 		{ID: "z-prep", Name: "Préparation", Color: "#e5a83b"},
 		{ID: "z-expo", Name: "Exposition", Color: "#46c0a0"},
 	}
-	for _, ref := range refs {
-		var l, n int
-		if _, err := fmt.Sscanf(ref, "l%02dn%02d", &l, &n); err != nil {
-			continue
-		}
+	for l, refs := range byLayer {
+		z := 2
 		switch {
 		case l <= 2:
-			zones[0].Items = append(zones[0].Items, item{ref, "DATASET"})
+			z = 0
 		case l <= 5:
-			zones[1].Items = append(zones[1].Items, item{ref, "DATASET"})
-		default:
-			zones[2].Items = append(zones[2].Items, item{ref, "DATASET"})
+			z = 1
+		}
+		for _, ref := range refs {
+			zones[z].Items = append(zones[z].Items, item{ref, "DATASET"})
 		}
 	}
 	payload, _ := json.Marshal(zones)
+	return string(payload)
+}
+
+// syntheticSchemas gives every dataset a plausible schema, with a few columns
+// shared across datasets so that a column search has something to find.
+func syntheticSchemas(byLayer [][]string) string {
+	rng := rand.New(rand.NewSource(3))
+	shared := []struct{ name, typ string }{
+		{"client_id", "bigint"},
+		{"contrat_id", "bigint"},
+		{"date_effet", "date"},
+		{"montant_prime", "double"},
+	}
+	extra := []struct{ name, typ string }{
+		{"code_agence", "string"},
+		{"libelle_garantie", "string"},
+		{"taux_remise", "double"},
+		{"date_maj", "date"},
+		{"statut", "string"},
+		{"nb_sinistres", "int"},
+		{"segment", "string"},
+	}
+	type column struct {
+		Name string `json:"name"`
+		Type string `json:"type"`
+	}
+	type dataset struct {
+		Name   string `json:"name"`
+		Type   string `json:"type"`
+		Schema struct {
+			Columns []column `json:"columns"`
+		} `json:"schema"`
+	}
+
+	out := []dataset{}
+	for l, refs := range byLayer {
+		if l%2 != 0 {
+			continue // recipes have no schema
+		}
+		for _, ref := range refs {
+			var d dataset
+			d.Name = ref
+			d.Type = "PostgreSQL"
+			for _, c := range shared[:1+rng.Intn(len(shared))] {
+				d.Schema.Columns = append(d.Schema.Columns, column{c.name, c.typ})
+			}
+			for _, c := range extra[rng.Intn(3) : 3+rng.Intn(len(extra)-3)] {
+				d.Schema.Columns = append(d.Schema.Columns, column{c.name, c.typ})
+			}
+			out = append(out, d)
+		}
+	}
+	payload, _ := json.Marshal(out)
 	return string(payload)
 }
 
@@ -137,8 +189,9 @@ func main() {
 
 	// Generated once: the flow is deterministic, and the zones are derived from
 	// the refs it produced.
-	flowPayload, refs := syntheticFlow(*layers, *perLayer)
-	zonesPayload := syntheticZones(refs)
+	flowPayload, byLayer := syntheticFlow(*layers, *perLayer)
+	zonesPayload := syntheticZones(byLayer)
+	schemasPayload := syntheticSchemas(byLayer)
 
 	dss := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -146,6 +199,8 @@ func main() {
 			fmt.Fprint(w, zonesPayload)
 		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
 			fmt.Fprint(w, flowPayload)
+		case strings.HasSuffix(r.URL.Path, "/datasets/"):
+			fmt.Fprint(w, schemasPayload)
 		case strings.HasSuffix(r.URL.Path, "/projects/"):
 			fmt.Fprint(w, `[{"projectKey":"SINISTRES","name":"Sinistres","ownerLogin":"meplenier"},
 			                {"projectKey":"TARIFICATION","name":"Tarification","ownerLogin":"meplenier"},

@@ -57,6 +57,7 @@ type Server struct {
 	// so a repeat visit to the same project should be instant.
 	cacheMu sync.RWMutex
 	cache   map[string]*cachedFlow
+	columns map[string]*cachedColumns
 
 	tmpl *template.Template
 }
@@ -65,6 +66,11 @@ type cachedFlow struct {
 	payload  *FlowResponse
 	fetched  time.Time
 	graphRaw *model.Graph
+}
+
+type cachedColumns struct {
+	payload *ColumnsResponse
+	fetched time.Time
 }
 
 // CacheTTL is how long a fetched flow is reused. A flow's shape changes when
@@ -91,6 +97,7 @@ func New(cfg *config.Config, store *secret.Store) (*Server, error) {
 		token:   hex.EncodeToString(raw),
 		clients: map[string]*dss.Client{},
 		cache:   map[string]*cachedFlow{},
+		columns: map[string]*cachedColumns{},
 		tmpl:    tmpl,
 	}, nil
 }
@@ -144,6 +151,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/instances", s.guard(http.HandlerFunc(s.handleInstances)))
 	mux.Handle("/api/projects", s.guard(http.HandlerFunc(s.handleProjects)))
 	mux.Handle("/api/flow", s.guard(http.HandlerFunc(s.handleFlow)))
+	mux.Handle("/api/columns", s.guard(http.HandlerFunc(s.handleColumns)))
 	mux.Handle("/api/settings", s.guard(http.HandlerFunc(s.handleSettings)))
 	mux.Handle("/api/settings/test", s.guard(http.HandlerFunc(s.handleTestConnection)))
 
@@ -464,6 +472,93 @@ func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64) *Flow
 			FetchedAt:  time.Now().Format(time.RFC3339),
 		},
 	}
+}
+
+// ColumnsResponse is a project's dataset schemas, which is what a column search
+// runs against.
+type ColumnsResponse struct {
+	ProjectKey string              `json:"projectKey"`
+	Instance   string              `json:"instance"`
+	Datasets   []dss.DatasetSchema `json:"datasets"`
+
+	// Counts are what the UI reports back to the user after a load; computing
+	// them here keeps the frontend from walking the whole index to say how big
+	// it is.
+	DatasetCount int   `json:"datasetCount"`
+	ColumnCount  int   `json:"columnCount"`
+	FetchMS      int64 `json:"fetchMs"`
+	Cached       bool  `json:"cached"`
+}
+
+// handleColumns serves the project's column index.
+//
+// It is a separate endpoint from the flow, and deliberately not folded into it:
+// the schemas are a second, heavier request that most visits never need, and
+// paying for it on every flow open would tax the common case to serve the rare
+// one. The frontend asks for it the first time a column search or a dataset's
+// column list needs it.
+func (s *Server) handleColumns(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	projectKey := strings.TrimSpace(q.Get("project"))
+	if projectKey == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "missing project parameter"})
+		return
+	}
+	client, err := s.client(q.Get("instance"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	instanceName := client.Instance().Name
+
+	cacheKey := instanceName + "/" + projectKey
+	if q.Get("refresh") != "1" {
+		if hit := s.cachedColumns(cacheKey); hit != nil {
+			resp := *hit.payload
+			resp.Cached = true
+			writeJSON(w, http.StatusOK, &resp)
+			return
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	start := time.Now()
+	schemas, err := client.Schemas(ctx, projectKey)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	columns := 0
+	for _, d := range schemas {
+		columns += len(d.Columns)
+	}
+	resp := &ColumnsResponse{
+		ProjectKey:   projectKey,
+		Instance:     instanceName,
+		Datasets:     schemas,
+		DatasetCount: len(schemas),
+		ColumnCount:  columns,
+		FetchMS:      time.Since(start).Milliseconds(),
+	}
+
+	s.cacheMu.Lock()
+	s.columns[cacheKey] = &cachedColumns{payload: resp, fetched: time.Now()}
+	s.cacheMu.Unlock()
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) cachedColumns(key string) *cachedColumns {
+	s.cacheMu.RLock()
+	defer s.cacheMu.RUnlock()
+	hit, ok := s.columns[key]
+	if !ok || time.Since(hit.fetched) > CacheTTL {
+		return nil
+	}
+	return hit
 }
 
 // Listen binds a loopback listener. Binding to 127.0.0.1 rather than to all

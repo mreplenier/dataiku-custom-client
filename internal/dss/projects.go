@@ -199,3 +199,51 @@ func (c *Client) ListDatasets(ctx context.Context, projectKey string, tags ...st
 	}
 	return out, nil
 }
+
+// Column is one field of a dataset's schema.
+type Column struct {
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	Comment string `json:"comment,omitempty"`
+}
+
+// DatasetSchema is a dataset and the columns it holds.
+type DatasetSchema struct {
+	Name    string   `json:"name"`
+	Type    string   `json:"type,omitempty"`
+	Columns []Column `json:"columns"`
+}
+
+// Schemas returns every dataset in a project with its columns.
+//
+// One request, not one per dataset: the dataset listing already carries each
+// schema, and a project with three hundred datasets would otherwise mean three
+// hundred round trips to answer a single search.
+//
+// A dataset whose schema DSS does not know — an unconfigured external table, a
+// dataset never built — comes back with no columns rather than being dropped, so
+// that "this dataset has no columns here" stays distinguishable from "this
+// dataset does not exist".
+func (c *Client) Schemas(ctx context.Context, projectKey string) ([]DatasetSchema, error) {
+	var raw []struct {
+		Name   string `json:"name"`
+		Type   string `json:"type"`
+		Schema struct {
+			Columns []Column `json:"columns"`
+		} `json:"schema"`
+	}
+	path := "/projects/" + escape(projectKey) + "/datasets/"
+	if err := c.get(ctx, path, nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]DatasetSchema, 0, len(raw))
+	for _, d := range raw {
+		if d.Name == "" {
+			continue
+		}
+		out = append(out, DatasetSchema{Name: d.Name, Type: d.Type, Columns: d.Schema.Columns})
+	}
+	// Alphabetical: the listing order is DSS's own and means nothing to a reader.
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}

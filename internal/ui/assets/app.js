@@ -30,6 +30,10 @@ const el = {
   inspFields: $("insp-fields"),
   inspOpen: $("insp-open"),
   lineageSeg: $("lineage-seg"),
+  searchMode: $("search-mode"),
+  columns: $("insp-columns"),
+  colCount: $("insp-col-count"),
+  colList: $("insp-col-list"),
   inspClose: $("insp-close"),
   zoomIn: $("zoom-in"),
   zoomOut: $("zoom-out"),
@@ -55,6 +59,14 @@ const state = {
   // selecting another node can answer the same question about it rather than
   // making the user ask again.
   lineage: null,
+
+  // "nodes" or "columns": what the search field searches.
+  searchMode: "nodes",
+
+  // The project's column index, as {byDataset, datasets, ...}, loaded on first
+  // use and kept for the project it was loaded for. null until then.
+  columns: null,
+  columnsFor: null,
   // Tracks the newest request so a slow response for a project the user has
   // already navigated away from cannot overwrite the current view.
   requestSeq: 0,
@@ -229,6 +241,10 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     state.flow = flow;
     state.adj = buildAdjacency(flow);
     state.lineage = null;
+    if (state.columnsFor !== columnsKey(projectKey)) {
+      state.columns = null;
+      state.columnsFor = null;
+    }
     view.setData(flow);
     renderStats(flow.stats);
     closeInspector();
@@ -242,7 +258,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
       hideOverlay();
     }
     el.search.value = "";
-    view.setFilter("");
+    runSearch();
   } catch (err) {
     if (seq !== state.requestSeq) return;
     showOverlay("Chargement impossible", err.message, { hint: err.hint, error: true });
@@ -265,6 +281,128 @@ function renderStats(s) {
   el.stats.innerHTML = parts.join(' <span class="sep">·</span> ') +
     ' <span class="sep">·</span> ' + timing;
 }
+
+// ---- columns ----
+//
+// The column index is a second request, heavier than the flow and useless to
+// most visits, so it is fetched the first time something actually needs it: a
+// column search, or a dataset whose columns the inspector wants to list. The
+// server caches it per project, so the cost is paid once.
+
+function columnsKey(projectKey) {
+  return state.instance + "/" + projectKey;
+}
+
+async function ensureColumns() {
+  const key = columnsKey(state.project);
+  if (state.columns && state.columnsFor === key) return state.columns;
+  if (!state.project) return null;
+
+  const data = await api("/api/columns", { instance: state.instance, project: state.project });
+  const byDataset = new Map();
+  for (const d of data.datasets || []) byDataset.set(d.name, d.columns || []);
+  state.columns = { ...data, byDataset };
+  state.columnsFor = key;
+  return state.columns;
+}
+
+// searchColumns lights up every dataset holding a matching column. The graph can
+// only say which *dataset* matched, which is why the inspector marks the column
+// that did.
+function searchColumns(query) {
+  const q = query.trim().toLowerCase();
+  if (!q || !state.columns) {
+    view.setMatches(null);
+    return 0;
+  }
+  const hits = new Set();
+  for (const [dataset, columns] of state.columns.byDataset) {
+    if (columns.some((c) => (c.name || "").toLowerCase().includes(q))) hits.add(dataset);
+  }
+  view.setMatches(hits);
+  return hits.size;
+}
+
+async function setSearchMode(mode) {
+  if (mode === state.searchMode) return;
+  state.searchMode = mode;
+  for (const btn of el.searchMode.querySelectorAll(".seg-btn")) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.mode === mode));
+  }
+  el.search.placeholder = mode === "columns" ? "Filtrer par colonne…" : "Filtrer le flow…";
+
+  // Whichever mode is leaving takes its highlighting with it.
+  view.setFilter("");
+  view.setMatches(null);
+  state.lineage = null;
+  renderLineage();
+
+  if (mode === "columns") {
+    try {
+      const index = await ensureColumns();
+      if (index) toast(`${index.columnCount} colonnes dans ${index.datasetCount} datasets`);
+    } catch (err) {
+      toast(err.message, true);
+      return;
+    }
+  }
+  runSearch();
+  el.search.focus();
+}
+
+function runSearch() {
+  const value = el.search.value;
+  if (state.searchMode === "columns") {
+    const count = searchColumns(value);
+    el.search.title = value.trim() ? `${count} dataset(s) contiennent cette colonne` : "";
+    renderColumnList(view.selected);
+    return;
+  }
+  const count = view.setFilter(value);
+  el.search.title = value.trim() ? `${count} objet(s) correspondent` : "";
+}
+
+// renderColumnList fills the inspector's column list for a dataset, loading the
+// index if this is the first thing to need it. The node is captured so that a
+// selection that changed while the request was in flight does not get someone
+// else's columns.
+async function renderColumnList(node) {
+  if (!node || node.kind !== "dataset" || node.foreign) {
+    el.columns.hidden = true;
+    return;
+  }
+  if (!state.columns) {
+    try {
+      await ensureColumns();
+    } catch {
+      // No index, no list. The rest of the inspector is still worth showing.
+      el.columns.hidden = true;
+      return;
+    }
+    if (view.selected?.id !== node.id) return;
+  }
+
+  const columns = state.columns.byDataset.get(node.id) || [];
+  el.columns.hidden = false;
+  el.colCount.textContent = String(columns.length);
+
+  const q = state.searchMode === "columns" ? el.search.value.trim().toLowerCase() : "";
+  el.colList.innerHTML = columns.length
+    ? columns
+        .map((c) => {
+          const match = q && (c.name || "").toLowerCase().includes(q);
+          return `<li class="${match ? "match" : ""}">` +
+            `<span class="col-name">${escapeHTML(c.name || "")}</span>` +
+            `<span class="col-type">${escapeHTML(c.type || "")}</span></li>`;
+        })
+        .join("")
+    : `<li><span class="col-name">Schéma inconnu</span></li>`;
+}
+
+el.searchMode.addEventListener("click", (e) => {
+  const btn = e.target.closest(".seg-btn");
+  if (btn) setSearchMode(btn.dataset.mode);
+});
 
 // ---- lineage ----
 //
@@ -368,6 +506,7 @@ view.on("select", (node) => {
     .join("");
 
   el.inspOpen.href = dssURL(node);
+  renderColumnList(node);
 
   // A lineage already on screen follows the selection: clicking through the
   // graph with "amont" active keeps answering "and what feeds *this* one?".
@@ -380,6 +519,7 @@ view.on("select", (node) => {
 
 function closeInspector() {
   el.inspector.hidden = true;
+  el.columns.hidden = true;
   clearLineage();
 }
 
@@ -523,10 +663,7 @@ view.on("viewport", (scale) => {
 el.search.addEventListener("input", () => {
   state.lineage = null;
   renderLineage();
-  const count = view.setFilter(el.search.value);
-  if (el.search.value.trim()) {
-    el.search.title = `${count} objet(s) correspondent`;
-  }
+  runSearch();
 });
 
 el.search.addEventListener("keydown", (e) => {
@@ -535,7 +672,7 @@ el.search.addEventListener("keydown", (e) => {
     view.zoomToMatches();
   } else if (e.key === "Escape") {
     el.search.value = "";
-    view.setFilter("");
+    runSearch();
     el.canvas.focus();
   }
 });

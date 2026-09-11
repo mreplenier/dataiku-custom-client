@@ -760,7 +760,7 @@ body {
 }
 
 .fields {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
   margin: 0;
@@ -785,7 +785,7 @@ body {
 /* The lineage control. A segmented group rather than three loose buttons: the
    three answers are exclusive, and the frame around them says so before the
    pressed state has to. */
-.lineage { margin-top: 11px; }
+.lineage { margin-top: auto; padding-top: 11px; }
 .lineage-label {
   display: block;
   margin-bottom: 6px;
@@ -814,11 +814,70 @@ body {
   cursor: pointer;
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
+/* The topbar variant sizes itself to its labels instead of splitting a fixed
+   width, since it sits next to the search field rather than in a panel. */
+.seg-compact {
+  grid-template-columns: auto auto;
+  flex: 0 0 auto;
+  background: var(--bg-elevated);
+}
+.seg-compact .seg-btn { height: 22px; padding: 0 9px; }
+
 .seg-btn:hover { background: var(--bg-hover); color: var(--text); }
 .seg-btn[aria-pressed="true"] {
   background: var(--accent-soft);
   color: var(--accent);
 }
+
+/* The column list. It is the one part of the inspector that can be long, so it
+   is the part that scrolls; everything above it keeps its size. */
+.columns {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 12px;
+}
+.columns-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+.columns-count { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.columns-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.columns-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  font-size: 11.5px;
+}
+.columns-list .col-name {
+  font-family: var(--mono);
+  color: var(--text);
+  word-break: break-all;
+}
+.columns-list .col-type {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: 10.5px;
+}
+/* The column that answered the search, marked in the list rather than only in
+   the graph — the graph can say which dataset matched, not which column. */
+.columns-list li.match { background: var(--accent-soft); }
+.columns-list li.match .col-name { color: var(--accent); }
 
 .inspector-actions { margin-top: 11px; }
 .inspector-actions .btn { width: 100%; height: 29px; }

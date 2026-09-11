@@ -53,6 +53,12 @@
   </div>
 
   <div class="topbar-group topbar-center">
+    <div id="search-mode" class="seg seg-compact" role="group" aria-label="Portée de la recherche">
+      <button class="seg-btn" type="button" data-mode="nodes" aria-pressed="true"
+              title="Chercher parmi les objets du flow">Objets</button>
+      <button class="seg-btn" type="button" data-mode="columns" aria-pressed="false"
+              title="Chercher parmi les colonnes des datasets">Colonnes</button>
+    </div>
     <div class="search-wrap">
       <svg class="search-icon" width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
         <circle cx="6" cy="6" r="4.2" stroke="currentColor" stroke-width="1.3" fill="none"/>
@@ -167,6 +173,12 @@
     </div>
     <h3 id="insp-name" class="inspector-name"></h3>
     <dl id="insp-fields" class="fields"></dl>
+    <div id="insp-columns" class="columns" hidden>
+      <div class="columns-head">
+        Colonnes <span id="insp-col-count" class="columns-count"></span>
+      </div>
+      <ul id="insp-col-list" class="columns-list"></ul>
+    </div>
     <div class="lineage">
       <span class="lineage-label">Lineage</span>
       <div id="lineage-seg" class="seg" role="group" aria-label="Lineage">

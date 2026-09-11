@@ -457,3 +457,80 @@ func TestUnavailableZonesDoNotFailTheFlow(t *testing.T) {
 		t.Errorf("want no bands when zones are unavailable, got %d", len(resp.Zones))
 	}
 }
+
+// schemaDSS serves two datasets, one of which has no schema at all.
+func schemaDSS(t *testing.T, hits *int32) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/datasets/"):
+			if hits != nil {
+				atomic.AddInt32(hits, 1)
+			}
+			w.Write([]byte(`[
+			  {"name":"clients","type":"PostgreSQL","schema":{"columns":[
+			     {"name":"client_id","type":"bigint"},{"name":"segment","type":"string"}]}},
+			  {"name":"brut","type":"Filesystem"}
+			]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestColumnsIndexesEveryDatasetSchema(t *testing.T) {
+	s := newTestServer(t, schemaDSS(t, nil).URL)
+	rec := request(t, s, "/api/columns?project=SALES")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	var resp ColumnsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.DatasetCount != 2 || resp.ColumnCount != 2 {
+		t.Fatalf("counts = %d datasets / %d columns, want 2 / 2", resp.DatasetCount, resp.ColumnCount)
+	}
+	// Alphabetical, so a reader is not handed DSS's own ordering.
+	if resp.Datasets[0].Name != "brut" {
+		t.Errorf("first dataset = %q, want brut", resp.Datasets[0].Name)
+	}
+	// A dataset DSS knows nothing about stays in the index with no columns:
+	// "no columns here" and "no such dataset" are different answers.
+	if len(resp.Datasets[0].Columns) != 0 {
+		t.Errorf("brut should have no columns, got %v", resp.Datasets[0].Columns)
+	}
+	if got := resp.Datasets[1].Columns[0].Name; got != "client_id" {
+		t.Errorf("clients' first column = %q", got)
+	}
+}
+
+// The index is heavier than the flow and most visits never need it, so it is
+// worth caching and worth proving it is cached.
+func TestColumnsAreCached(t *testing.T) {
+	var hits int32
+	s := newTestServer(t, schemaDSS(t, &hits).URL)
+	for i := 0; i < 3; i++ {
+		if rec := request(t, s, "/api/columns?project=SALES"); rec.Code != http.StatusOK {
+			t.Fatalf("call %d: status %d", i, rec.Code)
+		}
+	}
+	if hits != 1 {
+		t.Errorf("DSS hits = %d, want 1", hits)
+	}
+	if rec := request(t, s, "/api/columns?project=SALES&refresh=1"); rec.Code != http.StatusOK {
+		t.Fatalf("refresh: status %d", rec.Code)
+	}
+	if hits != 2 {
+		t.Errorf("after refresh, DSS hits = %d, want 2", hits)
+	}
+}
+
+func TestColumnsRequiresAProject(t *testing.T) {
+	s := newTestServer(t, schemaDSS(t, nil).URL)
+	if rec := request(t, s, "/api/columns"); rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", rec.Code)
+	}
+}
