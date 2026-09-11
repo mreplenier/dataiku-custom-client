@@ -232,6 +232,7 @@ func main() {
 	port := flag.Int("port", 7777, "port local")
 	layers := flag.Int("layers", 9, "nombre de couches du flow généré")
 	perLayer := flag.Int("width", 7, "objets par couche")
+	withZones := flag.Bool("zones", true, "servir des zones de flow")
 	flag.Parse()
 
 	// Generated once: the flow is deterministic, and the zones are derived from
@@ -242,7 +243,10 @@ func main() {
 	// something that answers a save the way DSS would.
 	var mu sync.Mutex
 	payloads := map[string]string{}
-	zonesPayload := syntheticZones(byLayer)
+	zonesPayload := "[]"
+	if *withZones {
+		zonesPayload = syntheticZones(byLayer)
+	}
 	schemasPayload := syntheticSchemas(byLayer)
 
 	dss := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
