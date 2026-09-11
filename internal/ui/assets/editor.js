@@ -20,7 +20,8 @@
 // the same payload field, and a text box over that is a way to corrupt a recipe
 // with a stray comma; they open read-only, with the reason on screen.
 
-import { api, apiPut, escapeHTML } from "./api.js";
+import { api, apiPut } from "./api.js";
+import { highlight, isHighlightable } from "./highlight.js";
 
 // Long enough that a sentence of typing is one save, short enough that a glance
 // away from the keyboard means the work is already gone.
@@ -35,6 +36,7 @@ const el = {
   status: $("editor-status"),
   close: $("editor-close"),
   code: $("editor-code"),
+  hl: $("editor-highlight"),
   note: $("editor-note"),
   open: $("editor-open"),
 };
@@ -71,6 +73,7 @@ export async function openEditor(node) {
   el.type.textContent = "…";
   el.code.value = "";
   el.code.readOnly = true;
+  paint();
   el.note.textContent = "";
   el.note.className = "editor-note";
   el.open.href = ctx.dssURL(node);
@@ -85,6 +88,7 @@ export async function openEditor(node) {
     el.type.textContent = recipe.type || "recipe";
     el.code.value = recipe.payload || "";
     el.code.readOnly = !recipe.editable;
+    paint();
     dirty = false;
 
     if (recipe.editable) {
@@ -100,6 +104,7 @@ export async function openEditor(node) {
   } catch (err) {
     current = null;
     el.code.value = "";
+    paint();
     el.note.textContent = err.hint ? `${err.message} — ${err.hint}` : err.message;
     el.note.className = "editor-note warn";
     setStatus("error", "Échec");
@@ -117,6 +122,22 @@ export async function closeEditor() {
   current = null;
   dirty = false;
   onClosed();
+}
+
+// paint redraws the coloured copy behind the text area and lines it back up.
+// Scroll has to be mirrored by hand: the two elements are stacked, not nested,
+// so only one of them receives the wheel.
+function paint() {
+  const code = el.code.value;
+  const coloured = current && isHighlightable(code);
+  el.code.classList.toggle("coloured", !!coloured);
+  el.hl.firstElementChild.innerHTML = coloured ? highlight(code, current.type) : "";
+  syncScroll();
+}
+
+function syncScroll() {
+  el.hl.scrollTop = el.code.scrollTop;
+  el.hl.scrollLeft = el.code.scrollLeft;
 }
 
 function setStatus(kind, text) {
@@ -176,6 +197,7 @@ function timeOf(iso) {
 }
 
 el.code.addEventListener("input", () => {
+  paint();
   if (!current || !current.editable) return;
   dirty = el.code.value !== current.payload;
   setStatus(dirty ? "dirty" : "saved", dirty ? "Modifié" : "À jour");
@@ -204,5 +226,7 @@ el.code.addEventListener("keydown", (e) => {
     save();
   }
 });
+
+el.code.addEventListener("scroll", syncScroll);
 
 el.close.addEventListener("click", () => closeEditor());

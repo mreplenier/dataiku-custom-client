@@ -1,0 +1,148 @@
+// Syntax highlighting for the recipe editor.
+//
+// Small on purpose. A DSS recipe is one file in one of a handful of languages,
+// and the job is to make its shape readable — where the strings end, which words
+// are the language's and which are yours — not to parse it. Anything that would
+// need a parser to get right is left alone rather than guessed at.
+//
+// The scanner runs on every keystroke, so it uses sticky regexes against the
+// original string. Slicing the remainder at each step, which reads better, turns
+// a long SQL recipe into quadratic work and makes the editor lag exactly where
+// it matters.
+
+const PYTHON_KEYWORDS = new Set([
+  "and", "as", "assert", "async", "await", "break", "class", "continue", "def",
+  "del", "elif", "else", "except", "finally", "for", "from", "global", "if",
+  "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise",
+  "return", "try", "while", "with", "yield", "True", "False", "None", "self",
+  "print", "len", "range", "int", "str", "float", "list", "dict", "set",
+]);
+
+// Uppercase in the source, matched case-insensitively: SQL is written both ways
+// and a recipe that shouts its keywords should not read differently from one
+// that does not.
+const SQL_KEYWORDS = new Set([
+  "select", "from", "where", "group", "by", "order", "having", "join", "inner",
+  "left", "right", "full", "outer", "cross", "on", "as", "and", "or", "not",
+  "in", "exists", "between", "like", "ilike", "is", "null", "case", "when",
+  "then", "else", "end", "union", "all", "distinct", "limit", "offset", "with",
+  "insert", "into", "values", "update", "coalesce", "cast", "count", "sum",
+  "avg", "min", "max", "over", "partition", "row_number", "rank", "asc", "desc",
+  "create", "table", "view", "drop", "alter", "primary", "key", "using",
+]);
+
+// Sticky rules, tried in order at the current position. First match wins, which
+// is why comments and strings come before anything that could match inside one.
+const PYTHON = {
+  keywords: PYTHON_KEYWORDS,
+  fold: false,
+  rules: [
+    ["comment", /#[^\n]*/y],
+    ["string", /([rbfu]{0,2})("""|''')[\s\S]*?(\2|$)/y],
+    ["string", /([rbfu]{0,2})"(?:\\.|[^"\\\n])*("|$)/y],
+    ["string", /([rbfu]{0,2})'(?:\\.|[^'\\\n])*('|$)/y],
+    ["decorator", /@[A-Za-z_][\w.]*/y],
+    ["number", /\d[\d_]*(\.\d+)?([eE][-+]?\d+)?/y],
+    ["word", /[A-Za-z_]\w*/y],
+  ],
+};
+
+const SQL = {
+  keywords: SQL_KEYWORDS,
+  // SQL is written in both cases; the keyword set is lowercase.
+  fold: true,
+  rules: [
+    ["comment", /--[^\n]*/y],
+    ["comment", /\/\*[\s\S]*?(\*\/|$)/y],
+    // Doubled quotes are SQL's escape, hence the alternation rather than a
+    // backslash rule: 'l''année' is one string, not two.
+    ["string", /'(?:''|[^'\n])*('|$)/y],
+    ["ident", /"(?:[^"\n])*("|$)/y],
+    ["number", /\d[\d_]*(\.\d+)?/y],
+    ["word", /[A-Za-z_]\w*/y],
+  ],
+};
+
+// Which grammar each DSS recipe type gets. The unlisted ones fall back to the
+// Python-shaped grammar: # comments and quoted strings cover shell, R and Scala
+// well enough to be worth having, and their keywords simply do not light up.
+const GRAMMARS = {
+  sql_query: SQL,
+  sql_script: SQL,
+  hive: SQL,
+  impala: SQL,
+  spark_sql_query: SQL,
+};
+
+// Above this, highlighting is dropped rather than run on every keystroke. A
+// recipe this size is generated, not written, and a laggy editor would be a
+// worse trade than plain text.
+const MAX_CHARS = 120_000;
+
+export function isHighlightable(code) {
+  return typeof code === "string" && code.length <= MAX_CHARS;
+}
+
+// highlight returns HTML for one recipe's code: escaped text with <span>s around
+// the tokens worth colouring.
+export function highlight(code, recipeType) {
+  if (!isHighlightable(code)) return escapeHTML(code || "");
+  const g = GRAMMARS[recipeType] || PYTHON;
+
+  let out = "";
+  let plain = ""; // run of uncoloured characters, flushed in one piece
+  let i = 0;
+
+  const flush = () => {
+    if (plain) {
+      out += escapeHTML(plain);
+      plain = "";
+    }
+  };
+
+  while (i < code.length) {
+    let matched = false;
+    for (const [kind, re] of g.rules) {
+      re.lastIndex = i;
+      const m = re.exec(code);
+      if (!m || m.index !== i || m[0] === "") continue;
+
+      const text = m[0];
+      let cls = kind;
+      if (kind === "word") {
+        const word = g.fold ? text.toLowerCase() : text;
+        if (g.keywords.has(word)) {
+          cls = "keyword";
+        } else if (code[i + text.length] === "(") {
+          cls = "func";
+        } else {
+          // An ordinary name: no colour, and no span to pay for either.
+          plain += text;
+          i += text.length;
+          matched = true;
+          break;
+        }
+      }
+      flush();
+      out += `<span class="tok-${cls}">${escapeHTML(text)}</span>`;
+      i += text.length;
+      matched = true;
+      break;
+    }
+    if (!matched) {
+      plain += code[i];
+      i++;
+    }
+  }
+  flush();
+
+  // A text area's last empty line has height; a <pre> ending in a newline does
+  // not render one. Without this the overlay drifts up by a line at the bottom
+  // of the file.
+  if (out.endsWith("\n") || out === "") out += " ";
+  return out;
+}
+
+function escapeHTML(s) {
+  return String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+}
