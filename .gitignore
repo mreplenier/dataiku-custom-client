@@ -1,6 +1,7 @@
 # Binaires compilés — ils se reconstruisent en une commande, cf. README.
 /dku
 /dku.exe
+/dku-demo
 /dist/
 *.exe
 *.test
