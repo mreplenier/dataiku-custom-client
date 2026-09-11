@@ -287,6 +287,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	s.clients = map[string]*dss.Client{}
 	s.cacheMu.Lock()
 	s.cache = map[string]*cachedFlow{}
+	s.columns = map[string]*cachedColumns{}
 	s.cacheMu.Unlock()
 
 	writeJSON(w, http.StatusOK, s.settingsSnapshotLocked())
