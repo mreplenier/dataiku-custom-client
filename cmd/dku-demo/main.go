@@ -177,21 +177,30 @@ func syntheticSchemas(byLayer [][]string) string {
 	}
 
 	out := []dataset{}
+	i := 0
 	for l, refs := range byLayer {
-		if l%2 != 0 {
-			continue // recipes have no schema
-		}
 		for _, ref := range refs {
+			// Recipes have no schema. Sources (ref_*) do, and they are datasets
+			// wherever they sit.
+			if l%2 != 0 && !strings.HasPrefix(ref, "ref_") {
+				continue
+			}
 			var d dataset
 			d.Name = ref
 			d.Type = "PostgreSQL"
-			for _, c := range shared[:1+rng.Intn(len(shared))] {
-				d.Schema.Columns = append(d.Schema.Columns, column{c.name, c.typ})
+			// Deterministic rather than random, so a column actually runs
+			// through a chain of datasets and column lineage has something to
+			// follow — which is the case a random schema almost never produces.
+			for k, c := range shared {
+				if (i+k)%4 != 3 {
+					d.Schema.Columns = append(d.Schema.Columns, column{c.name, c.typ})
+				}
 			}
-			for _, c := range extra[rng.Intn(3) : 3+rng.Intn(len(extra)-3)] {
+			for _, c := range extra[i%4 : 4+rng.Intn(len(extra)-4)] {
 				d.Schema.Columns = append(d.Schema.Columns, column{c.name, c.typ})
 			}
 			out = append(out, d)
+			i++
 		}
 	}
 	payload, _ := json.Marshal(out)

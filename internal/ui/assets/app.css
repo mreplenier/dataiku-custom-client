@@ -54,6 +54,14 @@
           system-ui, sans-serif;
   --mono: "JetBrains Mono", "SF Mono", "Cascadia Mono", Consolas, monospace;
 
+  /* Syntax colours for the recipe editor. Same hues as the node colours, so a
+     python recipe's card and its code belong to the same interface. */
+  --syn-comment: #6b7078;
+  --syn-string:  #46c0a0;
+  --syn-keyword: #9b7fe8;
+  --syn-number:  #e5a83b;
+  --syn-func:    #4c8dff;
+
   /* Flow edges. They are read by the canvas renderer, which is why they are
      tokens here rather than literals in flow.js: white-on-white would have made
      the light theme's graph an empty page. */
@@ -114,6 +122,12 @@
   --node-model:     #157560;
   --node-streaming: #c23a62;
   --node-unknown:   #6b7078;
+
+  --syn-comment: #757a83;
+  --syn-string:  #10715c;
+  --syn-keyword: #6b45bd;
+  --syn-number:  #9a6a10;
+  --syn-func:    #2160c4;
 
   --edge:            rgba(0, 0, 0, 0.22);
   --edge-dim:        rgba(0, 0, 0, 0.07);
@@ -876,8 +890,17 @@ body {
 }
 /* The column that answered the search, marked in the list rather than only in
    the graph — the graph can say which dataset matched, not which column. */
+.columns-list li[data-column] { cursor: pointer; }
+.columns-list li[data-column]:hover { background: var(--bg-hover); }
 .columns-list li.match { background: var(--accent-soft); }
 .columns-list li.match .col-name { color: var(--accent); }
+/* The column being followed through the flow. A left edge rather than a fill,
+   so it stays legible on top of the search highlight it may also carry. */
+.columns-list li.followed {
+  box-shadow: inset 2px 0 0 var(--accent);
+  background: var(--accent-soft);
+}
+.columns-list li.followed .col-name { color: var(--accent); }
 
 .inspector-actions {
   display: flex;
@@ -948,17 +971,24 @@ body {
 .save-state.saved  { color: var(--ok); }
 .save-state.error  { color: var(--danger); }
 
-.editor-code {
+.editor-code-wrap {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  width: 100%;
+}
+
+/* Every metric here is shared by the text area and the coloured copy behind it.
+   The two are only aligned because they are laid out identically: change one
+   padding and the colours slide off the characters. */
+.editor-code {
+  position: absolute;
+  inset: 0;
+  margin: 0;
   padding: 12px 14px;
   border: 0;
   outline: none;
   resize: none;
   background: transparent;
-  color: var(--text);
-  caret-color: var(--accent);
   font-family: var(--mono);
   font-size: 12.5px;
   line-height: 1.55;
@@ -966,7 +996,33 @@ body {
   white-space: pre;
   overflow: auto;
 }
-.editor-code[readonly] { color: var(--text-dim); }
+textarea.editor-code {
+  color: var(--text);
+  caret-color: var(--accent);
+}
+/* With colours behind it the text area writes in a transparent ink, so the
+   glyphs the eye reads are the coloured ones. Its own selection still shows,
+   which is why this is a transparent text area rather than a hidden one. */
+textarea.editor-code.coloured { color: transparent; }
+textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
+
+.editor-highlight {
+  pointer-events: none;
+  overflow: hidden;
+  color: var(--text);
+}
+.editor-highlight code {
+  font: inherit;
+  white-space: inherit;
+}
+
+.tok-comment   { color: var(--syn-comment); font-style: italic; }
+.tok-string    { color: var(--syn-string); }
+.tok-ident     { color: var(--syn-string); }
+.tok-keyword   { color: var(--syn-keyword); font-weight: 550; }
+.tok-number    { color: var(--syn-number); }
+.tok-func      { color: var(--syn-func); }
+.tok-decorator { color: var(--syn-func); }
 
 .editor-foot {
   display: flex;

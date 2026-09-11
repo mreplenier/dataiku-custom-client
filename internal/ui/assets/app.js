@@ -69,6 +69,13 @@ const state = {
   // use and kept for the project it was loaded for. null until then.
   columns: null,
   columnsFor: null,
+
+  // The column lineage on screen, as {dataset, column}, or null.
+  columnLineage: null,
+
+  // Nodes by id. The flow arrives as a list and three different questions here
+  // need to resolve an id to its kind.
+  nodeById: new Map(),
   // Tracks the newest request so a slow response for a project the user has
   // already navigated away from cannot overwrite the current view.
   requestSeq: 0,
@@ -242,6 +249,8 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
 
     state.flow = flow;
     state.adj = buildAdjacency(flow);
+    state.nodeById = new Map((flow.nodes || []).map((n) => [n.id, n]));
+    state.columnLineage = null;
     setEditorContext({ instance: state.instance, project: projectKey });
     state.lineage = null;
     if (state.columnsFor !== columnsKey(projectKey)) {
@@ -391,17 +400,103 @@ async function renderColumnList(node) {
   el.colCount.textContent = String(columns.length);
 
   const q = state.searchMode === "columns" ? el.search.value.trim().toLowerCase() : "";
+  const followed = state.columnLineage && state.columnLineage.dataset === node.id
+    ? state.columnLineage.column
+    : null;
   el.colList.innerHTML = columns.length
     ? columns
         .map((c) => {
-          const match = q && (c.name || "").toLowerCase().includes(q);
-          return `<li class="${match ? "match" : ""}">` +
-            `<span class="col-name">${escapeHTML(c.name || "")}</span>` +
+          const name = c.name || "";
+          const classes = [];
+          if (q && name.toLowerCase().includes(q)) classes.push("match");
+          if (name === followed) classes.push("followed");
+          return `<li class="${classes.join(" ")}" data-column="${escapeHTML(name)}"` +
+            ` title="Suivre ${escapeHTML(name)} dans le flow">` +
+            `<span class="col-name">${escapeHTML(name)}</span>` +
             `<span class="col-type">${escapeHTML(c.type || "")}</span></li>`;
         })
         .join("")
     : `<li><span class="col-name">Schéma inconnu</span></li>`;
 }
+
+// walkColumn follows one column through the flow, by name.
+//
+// A dataset is on the column's path when its schema holds a column of that name,
+// and a recipe is on it when it bridges two datasets that both do. What this
+// cannot see is a rename: a SQL recipe that selects `client_id AS id` ends the
+// trail here, because knowing otherwise would mean parsing every recipe's code
+// in every language DSS supports. The UI says so rather than letting the result
+// pass for more than it is.
+function walkColumn(datasetId, column) {
+  const wanted = column.toLowerCase();
+  const carries = (id) => {
+    const node = state.nodeById.get(id);
+    if (!node || node.kind !== "dataset") return false;
+    const columns = state.columns ? state.columns.byDataset.get(id) : null;
+    return !!columns && columns.some((c) => (c.name || "").toLowerCase() === wanted);
+  };
+
+  const hits = new Set([datasetId]);
+  for (const side of ["up", "down"]) {
+    const adj = state.adj[side];
+    const queue = [datasetId];
+    while (queue.length) {
+      const from = queue.pop();
+      for (const mid of adj.get(from) || []) {
+        const midNode = state.nodeById.get(mid);
+        if (!midNode) continue;
+
+        // Some flows join two data objects directly, with no recipe between.
+        if (midNode.kind === "dataset") {
+          if (carries(mid) && !hits.has(mid)) {
+            hits.add(mid);
+            queue.push(mid);
+          }
+          continue;
+        }
+
+        // A recipe is on the path only if the column comes out the other side.
+        let bridges = false;
+        for (const next of adj.get(mid) || []) {
+          if (!carries(next)) continue;
+          bridges = true;
+          if (!hits.has(next)) {
+            hits.add(next);
+            queue.push(next);
+          }
+        }
+        if (bridges) hits.add(mid);
+      }
+    }
+  }
+  return hits;
+}
+
+function showColumnLineage(datasetId, column) {
+  const active = state.columnLineage;
+  if (active && active.dataset === datasetId && active.column === column) {
+    clearColumnLineage();
+    return;
+  }
+  state.lineage = null;
+  renderLineage();
+  state.columnLineage = { dataset: datasetId, column };
+  const count = view.setMatches(walkColumn(datasetId, column));
+  renderColumnList(view.selected);
+  toast(`Colonne ${column} : ${count} objet(s) sur son chemin (suivi par nom)`);
+}
+
+function clearColumnLineage() {
+  if (!state.columnLineage) return;
+  state.columnLineage = null;
+  view.setMatches(null);
+  renderColumnList(view.selected);
+}
+
+el.colList.addEventListener("click", (e) => {
+  const row = e.target.closest("li[data-column]");
+  if (row && view.selected) showColumnLineage(view.selected.id, row.dataset.column);
+});
 
 el.searchMode.addEventListener("click", (e) => {
   const btn = e.target.closest(".seg-btn");
@@ -449,6 +544,7 @@ const LINEAGE_WORDS = { up: "amont", down: "aval", both: "amont et aval" };
 function showLineage(dir) {
   const node = view.selected;
   if (!node) return;
+  state.columnLineage = null;
   if (state.lineage && state.lineage.id === node.id && state.lineage.dir === dir) {
     clearLineage();
     return;
@@ -527,6 +623,7 @@ function closeInspector() {
   el.inspEdit.hidden = true;
   el.columns.hidden = true;
   clearLineage();
+  clearColumnLineage();
 }
 
 // Deep links into DSS. A foreign object lives in its own project, so the link
@@ -684,6 +781,7 @@ view.on("viewport", (scale) => {
 // than once per frame, which the renderer already handles.
 el.search.addEventListener("input", () => {
   state.lineage = null;
+  state.columnLineage = null;
   renderLineage();
   runSearch();
 });
