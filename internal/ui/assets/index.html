@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dataiku — flow</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+
+<!-- The session token is injected here rather than fetched, so the very first
+     API call is already authenticated and the page never renders an empty
+     state it would immediately have to replace. -->
+<script>window.DKU_TOKEN = "{{.Token}}";</script>
+
+<header class="topbar">
+  <div class="topbar-group">
+    <button id="home-btn" class="brand" type="button" title="Accueil" aria-label="Accueil">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <rect x="1.5" y="2.5" width="4" height="4" rx="1.2" fill="currentColor" opacity=".95"/>
+        <rect x="1.5" y="9.5" width="4" height="4" rx="1.2" fill="currentColor" opacity=".55"/>
+        <rect x="10.5" y="6" width="4" height="4" rx="1.2" fill="currentColor" opacity=".75"/>
+        <path d="M5.5 4.5h2.2c.9 0 1.3.5 1.3 1.4v.6M5.5 11.5h2.2c.9 0 1.3-.5 1.3-1.4v-.6"
+              stroke="currentColor" stroke-width="1.1" opacity=".45" stroke-linecap="round"/>
+      </svg>
+    </button>
+
+    <div class="select-wrap" title="Instance DSS">
+      <select id="instance" class="select" aria-label="Instance"></select>
+    </div>
+
+    <button id="project-btn" class="btn btn-quiet" aria-haspopup="listbox" aria-expanded="false">
+      <span id="project-label">Choisir un projet</span>
+      <svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+        <path d="M2.5 4L5 6.5L7.5 4" stroke="currentColor" stroke-width="1.3"
+              fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
+  </div>
+
+  <div class="topbar-group topbar-center">
+    <div class="search-wrap">
+      <svg class="search-icon" width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
+        <circle cx="6" cy="6" r="4.2" stroke="currentColor" stroke-width="1.3" fill="none"/>
+        <path d="M9.2 9.2L12.5 12.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+      </svg>
+      <input id="search" class="search" type="text" placeholder="Filtrer le flow…"
+             autocomplete="off" spellcheck="false" aria-label="Filtrer le flow">
+      <kbd class="kbd-hint">/</kbd>
+    </div>
+  </div>
+
+  <div class="topbar-group topbar-right">
+    <div id="stats" class="stats" aria-live="polite"></div>
+    <button id="fit" class="btn btn-quiet" title="Ajuster à l'écran (F)">Ajuster</button>
+    <button id="refresh" class="btn btn-quiet" title="Recharger depuis DSS (R)">
+      <svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true">
+        <path d="M12 7a5 5 0 1 1-1.6-3.7M12 1.5V4.2H9.3"
+              stroke="currentColor" stroke-width="1.3" fill="none"
+              stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
+    <button id="settings-btn" class="btn btn-quiet" title="Réglages (Ctrl+,)" aria-label="Réglages">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="2.1" stroke="currentColor" stroke-width="1.3"/>
+        <path d="M8 1.4v1.7M8 12.9v1.7M1.4 8h1.7M12.9 8h1.7M3.3 3.3l1.2 1.2M11.5 11.5l1.2 1.2M12.7 3.3l-1.2 1.2M4.5 11.5l-1.2 1.2"
+              stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+      </svg>
+    </button>
+  </div>
+</header>
+
+<main class="workspace">
+  <canvas id="canvas" tabindex="0" aria-label="Graphe du flow"></canvas>
+
+  <!-- Empty, loading and error states share one overlay so only one can ever
+       be visible; three independently toggled panels drift out of sync. -->
+  <div id="overlay" class="overlay">
+    <div class="overlay-card">
+      <div id="overlay-icon" class="overlay-icon"></div>
+      <h2 id="overlay-title" class="overlay-title"></h2>
+      <p id="overlay-body" class="overlay-body"></p>
+      <p id="overlay-hint" class="overlay-hint"></p>
+    </div>
+  </div>
+
+  <!-- The landing page. It sits above the canvas rather than replacing it, so
+       returning here does not throw away a flow that is already laid out and
+       coming back to it costs nothing. -->
+  <section id="home" class="home" hidden>
+    <div class="home-inner">
+      <header class="home-head">
+        <div class="home-title-row">
+          <h1 class="home-title">Flow</h1>
+          <span id="home-instance" class="home-instance" title="Instance active"></span>
+        </div>
+        <p id="home-sub" class="home-sub"></p>
+      </header>
+
+      <div class="home-search-wrap">
+        <svg class="search-icon" width="15" height="15" viewBox="0 0 14 14" aria-hidden="true">
+          <circle cx="6" cy="6" r="4.2" stroke="currentColor" stroke-width="1.3" fill="none"/>
+          <path d="M9.2 9.2L12.5 12.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+        </svg>
+        <input id="home-search" class="home-search" type="text" autocomplete="off"
+               spellcheck="false" aria-label="Chercher un projet"
+               placeholder="Chercher un projet, puis Entrée…">
+      </div>
+
+      <section id="home-recent-section" class="home-section" hidden>
+        <h2 class="home-section-title">Récents</h2>
+        <ul id="home-recent" class="home-grid"></ul>
+      </section>
+
+      <section class="home-section">
+        <h2 class="home-section-title">
+          Projets <span id="home-count" class="home-count"></span>
+        </h2>
+        <ul id="home-projects" class="home-grid"></ul>
+      </section>
+
+      <footer class="home-foot">
+        <span class="home-keys">
+          <kbd>↑</kbd><kbd>↓</kbd> parcourir
+          <span class="sep">·</span> <kbd>Entrée</kbd> ouvrir
+          <span class="sep">·</span> <kbd>Ctrl</kbd><kbd>K</kbd> sélecteur
+          <span class="sep">·</span> <kbd>Échap</kbd> revenir ici
+        </span>
+        <button id="home-settings" class="btn btn-quiet" type="button">Réglages</button>
+      </footer>
+    </div>
+  </section>
+
+  <aside id="inspector" class="inspector" hidden>
+    <div class="inspector-head">
+      <span id="insp-kind" class="badge"></span>
+      <button id="insp-close" class="btn-icon" aria-label="Fermer">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+    <h3 id="insp-name" class="inspector-name"></h3>
+    <dl id="insp-fields" class="fields"></dl>
+    <div class="inspector-actions">
+      <a id="insp-open" class="btn btn-primary" target="_blank" rel="noopener">Ouvrir dans DSS</a>
+    </div>
+  </aside>
+
+  <div class="zoom-ctl">
+    <button id="zoom-out" class="btn-icon" aria-label="Dézoomer">−</button>
+    <span id="zoom-level" class="zoom-level">100%</span>
+    <button id="zoom-in" class="btn-icon" aria-label="Zoomer">+</button>
+  </div>
+</main>
+
+<div id="palette" class="palette" hidden>
+  <div class="palette-inner">
+    <input id="palette-input" class="palette-input" type="text"
+           placeholder="Chercher un projet…" autocomplete="off" spellcheck="false">
+    <ul id="palette-list" class="palette-list" role="listbox"></ul>
+  </div>
+</div>
+
+<!-- Settings. The API keys are never sent back to this page, so the key inputs
+     start empty and are only submitted when the user actually types in one; the
+     rendered state line says where the effective key comes from. -->
+<div id="settings" class="sheet" hidden>
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <header class="sheet-head">
+      <h2 id="sheet-title" class="sheet-title">Réglages</h2>
+      <button id="sheet-close" class="btn-icon" aria-label="Fermer">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </header>
+
+    <div class="sheet-body">
+      <section class="sheet-section">
+        <div class="sheet-section-head">
+          <h3>Instances DSS</h3>
+          <button id="instance-add" class="btn btn-quiet">+ Ajouter</button>
+        </div>
+        <p class="sheet-note">
+          Seule une instance <em>design</em> est modifiable. Les instances
+          <em>automation</em> (int, rec, prod) sont traitées en lecture seule, pour
+          qu'une écriture accidentelle y soit impossible et pas seulement déconseillée.
+        </p>
+        <div id="instance-list" class="instance-list"></div>
+
+        <label class="field field-inline">
+          <span class="field-label">Instance par défaut</span>
+          <span class="select-wrap">
+            <select id="set-default" class="select"></select>
+          </span>
+        </label>
+      </section>
+
+      <section class="sheet-section">
+        <h3>GitLab</h3>
+        <p class="sheet-note">
+          Dépôt miroir par projet, pour travailler à plusieurs en parallèle sans se
+          voler la branche courante côté DSS.
+        </p>
+        <div class="field-grid">
+          <label class="field">
+            <span class="field-label">URL</span>
+            <input id="set-gitlab-url" class="input" type="url" placeholder="https://gitlab.example.com"
+                   autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span class="field-label">Groupe</span>
+            <input id="set-gitlab-group" class="input" type="text" placeholder="dataiku"
+                   autocomplete="off" spellcheck="false">
+          </label>
+        </div>
+        <div class="field">
+          <span class="field-label">Jeton d'accès personnel <span class="field-req">scope api</span></span>
+          <input id="set-gitlab-token" class="input" type="password" autocomplete="new-password" spellcheck="false">
+          <span id="gitlab-token-state" class="field-state"></span>
+        </div>
+      </section>
+
+      <section class="sheet-section">
+        <h3>Stockage</h3>
+        <div id="storage-info" class="storage"></div>
+      </section>
+    </div>
+
+    <footer class="sheet-foot">
+      <span id="sheet-status" class="sheet-status"></span>
+      <button id="sheet-cancel" class="btn btn-quiet">Annuler</button>
+      <button id="sheet-save" class="btn btn-primary">Enregistrer</button>
+    </footer>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,360 @@
+package ui
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"dku/internal/config"
+)
+
+// fakeDSS serves a synthetic flow of the requested size in the documented
+// payload shape: nodes keyed by ref, edges implicit in successors.
+func fakeDSS(t *testing.T, nodeCount int, hits *int32) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits != nil {
+			atomic.AddInt32(hits, 1)
+		}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
+			w.Write([]byte(syntheticFlow(nodeCount)))
+		case strings.HasSuffix(r.URL.Path, "/projects/"):
+			w.Write([]byte(`[{"projectKey":"SALES","name":"Sales"},{"projectKey":"RISK","name":"Risk"}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// syntheticFlow alternates datasets and recipes, which is the shape DSS
+// produces, and chains them so the layout has real depth to work with.
+func syntheticFlow(n int) string {
+	type node struct {
+		Ref          string   `json:"ref"`
+		Type         string   `json:"type"`
+		RecipeType   string   `json:"recipeType,omitempty"`
+		Predecessors []string `json:"predecessors"`
+		Successors   []string `json:"successors"`
+	}
+	nodes := map[string]node{}
+	name := func(i int) string { return fmt.Sprintf("obj%04d", i) }
+	for i := 0; i < n; i++ {
+		nd := node{Ref: name(i), Predecessors: []string{}, Successors: []string{}}
+		if i%2 == 0 {
+			nd.Type = "COMPUTABLE_DATASET"
+		} else {
+			nd.Type = "RUNNABLE_RECIPE"
+			nd.RecipeType = "python"
+		}
+		if i > 0 {
+			nd.Predecessors = append(nd.Predecessors, name(i-1))
+		}
+		if i < n-1 {
+			nd.Successors = append(nd.Successors, name(i+1))
+		}
+		nodes[name(i)] = nd
+	}
+	payload, _ := json.Marshal(map[string]any{"nodes": nodes})
+	return string(payload)
+}
+
+func newTestServer(t *testing.T, dssURL string) *Server {
+	t.Helper()
+	t.Setenv("DKU_DEV_API_KEY", "test-key")
+	cfg := &config.Config{
+		DefaultInstance: "dev",
+		Instances: []config.Instance{
+			{Name: "dev", URL: dssURL, Role: config.RoleDesign},
+		},
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	s, err := New(cfg, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return s
+}
+
+// request issues an authenticated call against the UI server.
+func request(t *testing.T, s *Server, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("X-DKU-Token", s.Token())
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+// A local server is reachable from any page the user has open, so an
+// unauthenticated call must be refused outright.
+func TestAPIRequiresSessionToken(t *testing.T) {
+	s := newTestServer(t, fakeDSS(t, 4, nil).URL)
+
+	for _, path := range []string{"/api/instances", "/api/projects", "/api/flow?project=SALES"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s without a token: status %d, want %d", path, rec.Code, http.StatusForbidden)
+		}
+	}
+}
+
+func TestWrongTokenIsRejected(t *testing.T) {
+	s := newTestServer(t, fakeDSS(t, 4, nil).URL)
+	req := httptest.NewRequest(http.MethodGet, "/api/instances", nil)
+	req.Header.Set("X-DKU-Token", strings.Repeat("0", 64))
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("status %d, want %d", rec.Code, http.StatusForbidden)
+	}
+}
+
+// A page on the web could hold a valid-looking token if one ever leaked; the
+// Origin check is the second line of defence.
+func TestForeignOriginIsRejected(t *testing.T) {
+	s := newTestServer(t, fakeDSS(t, 4, nil).URL)
+	req := httptest.NewRequest(http.MethodGet, "/api/instances", nil)
+	req.Header.Set("X-DKU-Token", s.Token())
+	req.Header.Set("Origin", "https://evil.example.com")
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("status %d, want %d", rec.Code, http.StatusForbidden)
+	}
+}
+
+func TestIndexServesTokenToThePage(t *testing.T) {
+	s := newTestServer(t, fakeDSS(t, 4, nil).URL)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, s.Token()) {
+		t.Error("index should carry the session token so the first API call is authenticated")
+	}
+	// The token must not be cached across restarts, when it is regenerated.
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+		t.Errorf("Cache-Control = %q, want no-store", cc)
+	}
+}
+
+func TestStaticAssetsAreEmbedded(t *testing.T) {
+	s := newTestServer(t, fakeDSS(t, 4, nil).URL)
+	for _, asset := range []string{"/static/app.css", "/static/app.js", "/static/flow.js"} {
+		req := httptest.NewRequest(http.MethodGet, asset, nil)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: status %d, want 200", asset, rec.Code)
+		}
+		if rec.Body.Len() == 0 {
+			t.Errorf("%s is empty", asset)
+		}
+	}
+}
+
+func TestFlowEndpointReturnsLaidOutNodes(t *testing.T) {
+	s := newTestServer(t, fakeDSS(t, 12, nil).URL)
+	rec := request(t, s, "/api/flow?project=SALES")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp FlowResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	if resp.ProjectKey != "SALES" {
+		t.Errorf("projectKey = %q, want SALES", resp.ProjectKey)
+	}
+	if len(resp.Nodes) != 12 {
+		t.Fatalf("want 12 nodes, got %d", len(resp.Nodes))
+	}
+	if resp.Stats.NodeCount != 12 || resp.Stats.EdgeCount != 11 {
+		t.Errorf("stats = %+v, want 12 nodes and 11 edges", resp.Stats)
+	}
+	// A chain must produce one layer per node.
+	if resp.Stats.LayerCount != 12 {
+		t.Errorf("layerCount = %d, want 12 for a chain", resp.Stats.LayerCount)
+	}
+	if resp.Width <= 0 || resp.Height <= 0 {
+		t.Errorf("bounding box should be positive, got %.1f x %.1f", resp.Width, resp.Height)
+	}
+
+	// Every node needs the metadata the renderer draws, not just coordinates.
+	for _, n := range resp.Nodes {
+		if n.Name == "" {
+			t.Errorf("node %q has no name", n.ID)
+		}
+		if n.Kind != "dataset" && n.Kind != "recipe" {
+			t.Errorf("node %q has unexpected kind %q", n.ID, n.Kind)
+		}
+		if n.W <= 0 || n.H <= 0 {
+			t.Errorf("node %q has no size", n.ID)
+		}
+	}
+}
+
+func TestFlowIsCachedAndRefreshBypassesCache(t *testing.T) {
+	var hits int32
+	s := newTestServer(t, fakeDSS(t, 6, &hits).URL)
+
+	if rec := request(t, s, "/api/flow?project=SALES"); rec.Code != http.StatusOK {
+		t.Fatalf("first call: status %d", rec.Code)
+	}
+	afterFirst := atomic.LoadInt32(&hits)
+
+	rec := request(t, s, "/api/flow?project=SALES")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("second call: status %d", rec.Code)
+	}
+	if got := atomic.LoadInt32(&hits); got != afterFirst {
+		t.Errorf("second call should be served from cache, DSS hits went %d -> %d", afterFirst, got)
+	}
+	var cached FlowResponse
+	json.Unmarshal(rec.Body.Bytes(), &cached)
+	if !cached.Stats.Cached {
+		t.Error("a cached response should say so, otherwise the refresh button looks pointless")
+	}
+
+	if rec := request(t, s, "/api/flow?project=SALES&refresh=1"); rec.Code != http.StatusOK {
+		t.Fatalf("refresh: status %d", rec.Code)
+	}
+	if got := atomic.LoadInt32(&hits); got <= afterFirst {
+		t.Error("refresh=1 should bypass the cache and hit DSS again")
+	}
+}
+
+func TestMissingProjectParameterIsABadRequest(t *testing.T) {
+	s := newTestServer(t, fakeDSS(t, 4, nil).URL)
+	rec := request(t, s, "/api/flow")
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
+// A permission failure should arrive with the specific right to ask for, since
+// that is the difference between a support ticket and a self-service fix.
+func TestForbiddenResponseCarriesAnActionableHint(t *testing.T) {
+	dssSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		w.Write([]byte(`{"message":"not authorized"}`))
+	}))
+	t.Cleanup(dssSrv.Close)
+
+	s := newTestServer(t, dssSrv.URL)
+	rec := request(t, s, "/api/flow?project=SECRET")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status %d, want 403", rec.Code)
+	}
+	var body errorResponse
+	json.Unmarshal(rec.Body.Bytes(), &body)
+	if !strings.Contains(body.Hint, "READ_CONF") {
+		t.Errorf("hint should name the missing right, got %q", body.Hint)
+	}
+}
+
+func TestUnknownProjectYieldsNotFoundWithHint(t *testing.T) {
+	dssSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"message":"no such project"}`))
+	}))
+	t.Cleanup(dssSrv.Close)
+
+	s := newTestServer(t, dssSrv.URL)
+	rec := request(t, s, "/api/flow?project=nope")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status %d, want 404", rec.Code)
+	}
+	var body errorResponse
+	json.Unmarshal(rec.Body.Bytes(), &body)
+	if body.Hint == "" {
+		t.Error("a 404 should hint at the case-sensitivity of project keys")
+	}
+}
+
+func TestInstancesReportKeyAvailability(t *testing.T) {
+	t.Setenv("DKU_DEV_API_KEY", "test-key")
+	cfg := &config.Config{
+		DefaultInstance: "dev",
+		Instances: []config.Instance{
+			{Name: "dev", URL: "https://dev.example.com", Role: config.RoleDesign},
+			{Name: "prod", URL: "https://prod.example.com", Role: config.RoleAutomation},
+		},
+	}
+	s, err := New(cfg, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	rec := request(t, s, "/api/instances")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	var body struct {
+		Instances []InstanceInfo `json:"instances"`
+		Default   string         `json:"default"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &body)
+
+	if len(body.Instances) != 2 {
+		t.Fatalf("want 2 instances, got %d", len(body.Instances))
+	}
+	dev, prod := body.Instances[0], body.Instances[1]
+	if !dev.HasKey {
+		t.Error("dev has a key in the environment and should report it")
+	}
+	if !dev.Writable {
+		t.Error("a design instance should be writable")
+	}
+	if prod.HasKey {
+		t.Error("prod has no key and should not claim one")
+	}
+	if prod.Writable {
+		t.Error("an automation instance must not be reported as writable")
+	}
+}
+
+// The layout runs server-side on every request, so its cost has to stay well
+// inside a frame even for a flow far larger than a real project.
+func BenchmarkFlowEndpoint2000Nodes(b *testing.B) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(syntheticFlow(2000)))
+	}))
+	defer srv.Close()
+
+	b.Setenv("DKU_DEV_API_KEY", "k")
+	cfg := &config.Config{
+		DefaultInstance: "dev",
+		Instances:       []config.Instance{{Name: "dev", URL: srv.URL, Role: config.RoleDesign}},
+	}
+	s, _ := New(cfg, nil)
+	handler := s.Handler()
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		// A distinct project key each time so the cache never answers.
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/flow?project=P%d", i), nil)
+		req.Header.Set("X-DKU-Token", s.Token())
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			b.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+		}
+	}
+}
