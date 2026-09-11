@@ -91,6 +91,23 @@ func syntheticFlow(layers, perLayer int) (string, [][]string, map[string]string)
 			nodes[ref] = nd
 			cur = append(cur, ref)
 		}
+		// Extra sources hanging off a recipe in this layer: real projects are
+		// full of reference tables read once, late, by one recipe.
+		if l%2 == 1 && len(cur) > 0 {
+			for k := 0; k < 3; k++ {
+				ref := fmt.Sprintf("ref_%s_%d%d", names[(l+k)%len(names)], l, k)
+				target := cur[k%len(cur)]
+				nodes[ref] = node{
+					Ref: ref, Name: ref, Type: "COMPUTABLE_DATASET",
+					DatasetType:  conns[(l+k)%len(conns)],
+					Predecessors: []string{}, Successors: []string{target},
+				}
+				t := nodes[target]
+				t.Predecessors = append(t.Predecessors, ref)
+				nodes[target] = t
+				cur = append(cur, ref)
+			}
+		}
 		byLayer = append(byLayer, cur)
 		prev = cur
 	}
@@ -112,19 +129,15 @@ func syntheticZones(byLayer [][]string) string {
 		Items []item `json:"items"`
 	}
 	zones := []zone{
-		{ID: "z-src", Name: "Sources", Color: "#4c8dff"},
-		{ID: "z-prep", Name: "Préparation", Color: "#e5a83b"},
-		{ID: "z-expo", Name: "Exposition", Color: "#46c0a0"},
+		{ID: "z-sin", Name: "Sinistres", Color: "#4c8dff"},
+		{ID: "z-tar", Name: "Tarification", Color: "#e5a83b"},
+		{ID: "z-ref", Name: "Référentiels", Color: "#46c0a0"},
 	}
-	for l, refs := range byLayer {
-		z := 2
-		switch {
-		case l <= 2:
-			z = 0
-		case l <= 5:
-			z = 1
-		}
-		for _, ref := range refs {
+	// By domain, not by stage: a zone cuts across every layer, which is how they
+	// are actually used and the case that makes naive bands overlap.
+	for _, refs := range byLayer {
+		for i, ref := range refs {
+			z := i % len(zones)
 			zones[z].Items = append(zones[z].Items, item{ref, "DATASET"})
 		}
 	}
