@@ -3,6 +3,8 @@ package layout
 import (
 	"fmt"
 	"math"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -326,5 +328,117 @@ func benchLayout(b *testing.B, g *model.Graph) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		Compute(g, Options{})
+	}
+}
+
+// zonedFan builds two independent chains that both feed one sink, with each
+// chain in its own zone. Without the zone constraint the crossing reduction is
+// free to interleave the two, which is exactly what the constraint has to stop.
+func zonedFan() *model.Graph {
+	nodes := []model.Node{
+		{ID: "a0", Name: "a0", Kind: model.KindDataset, Zone: "za"},
+		{ID: "a1", Name: "a1", Kind: model.KindRecipe, Zone: "za"},
+		{ID: "a2", Name: "a2", Kind: model.KindDataset, Zone: "za"},
+		{ID: "b0", Name: "b0", Kind: model.KindDataset, Zone: "zb"},
+		{ID: "b1", Name: "b1", Kind: model.KindRecipe, Zone: "zb"},
+		{ID: "b2", Name: "b2", Kind: model.KindDataset, Zone: "zb"},
+	}
+	edges := []model.Edge{
+		{From: "a0", To: "a1"}, {From: "a1", To: "a2"},
+		{From: "b0", To: "b1"}, {From: "b1", To: "b2"},
+		// Cross links, so the two chains are not trivially separable.
+		{From: "a0", To: "b1"}, {From: "b0", To: "a1"},
+	}
+	g := model.NewGraph("TEST", nodes, edges)
+	g.AttachZones(
+		[]model.Zone{{ID: "za", Name: "Ingestion", Color: "#4c8dff"}, {ID: "zb", Name: "Scoring", Color: "#46c0a0"}},
+		map[string]string{"a0": "za", "a1": "za", "a2": "za", "b0": "zb", "b1": "zb", "b2": "zb"},
+	)
+	return g
+}
+
+func TestZonedNodesAreContiguousWithinALayer(t *testing.T) {
+	r := Compute(zonedFan(), Options{})
+
+	// Group the laid-out nodes by layer, in vertical order, and check that the
+	// zone changes at most once going down: two runs, never interleaved.
+	byLayer := map[int][]Node{}
+	for _, n := range r.Nodes {
+		byLayer[n.Layer] = append(byLayer[n.Layer], n)
+	}
+	zoneOf := func(id string) string {
+		if strings.HasPrefix(id, "a") {
+			return "za"
+		}
+		return "zb"
+	}
+	for layer, nodes := range byLayer {
+		sort.Slice(nodes, func(i, j int) bool { return nodes[i].Y < nodes[j].Y })
+		changes := 0
+		for i := 1; i < len(nodes); i++ {
+			if zoneOf(nodes[i].ID) != zoneOf(nodes[i-1].ID) {
+				changes++
+			}
+		}
+		if changes > 1 {
+			ids := make([]string, len(nodes))
+			for i, n := range nodes {
+				ids[i] = n.ID
+			}
+			t.Errorf("layer %d interleaves zones: %v", layer, ids)
+		}
+	}
+}
+
+func TestZoneBoxCoversEveryNodeOfItsZone(t *testing.T) {
+	g := zonedFan()
+	r := Compute(g, Options{})
+
+	if len(r.Zones) != 2 {
+		t.Fatalf("want 2 zone boxes, got %d", len(r.Zones))
+	}
+	for _, box := range r.Zones {
+		if box.Name == "" {
+			t.Errorf("zone %q has no name to label the band with", box.ID)
+		}
+		for _, n := range r.Nodes {
+			meta, _ := g.Node(n.ID)
+			if meta.Zone != box.ID {
+				continue
+			}
+			if n.X < box.X || n.Y < box.Y || n.X+n.W > box.X+box.W || n.Y+n.H > box.Y+box.H {
+				t.Errorf("node %s at (%.0f,%.0f) falls outside band %s (%.0f,%.0f %.0fx%.0f)",
+					n.ID, n.X, n.Y, box.ID, box.X, box.Y, box.W, box.H)
+			}
+		}
+	}
+}
+
+// The zone constraint must cost nothing when there are no zones: that is what
+// lets it stay switched on for every flow.
+func TestGraphWithoutZonesLaysOutIdentically(t *testing.T) {
+	r := Compute(chain(12), Options{})
+	if len(r.Zones) != 0 {
+		t.Fatalf("a flow with no zones should produce no bands, got %d", len(r.Zones))
+	}
+	for _, n := range r.Nodes {
+		other := nodeByID(t, Compute(chain(12), Options{}), n.ID)
+		if n.X != other.X || n.Y != other.Y {
+			t.Fatalf("node %s moved between runs: (%.2f,%.2f) vs (%.2f,%.2f)", n.ID, n.X, n.Y, other.X, other.Y)
+		}
+	}
+}
+
+// A zone DSS reports but whose objects are not in this flow must not leave an
+// empty band floating over the graph.
+func TestZoneWithNoNodeHereIsDropped(t *testing.T) {
+	g := chain(4)
+	g.AttachZones(
+		[]model.Zone{{ID: "here", Name: "Ici"}, {ID: "elsewhere", Name: "Ailleurs"}},
+		map[string]string{"n0": "here", "n1": "here", "ghost": "elsewhere"},
+	)
+	r := Compute(g, Options{})
+	if len(r.Zones) != 1 || r.Zones[0].ID != "here" {
+		t.Fatalf("want only the zone with nodes, got %+v", r.Zones)
 	}
 }

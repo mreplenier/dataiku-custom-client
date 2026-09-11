@@ -66,6 +66,17 @@ type Node struct {
 // Foreign reports whether the node belongs to another project.
 func (n Node) Foreign() bool { return n.ForeignProject != "" }
 
+// Zone is a DSS flow zone: a named grouping of objects that the project's
+// authors made themselves, with a colour they chose. It is the one piece of
+// structure in a flow that comes from people rather than from the dependency
+// graph, which is why it is worth drawing even though it changes nothing about
+// what depends on what.
+type Zone struct {
+	ID    string
+	Name  string
+	Color string // "#rrggbb" as DSS stores it; empty when the zone has none
+}
+
 // Edge is a directed dependency: the object produced by From is consumed by To.
 type Edge struct {
 	From string // Node.ID
@@ -82,6 +93,11 @@ type Graph struct {
 	ProjectKey string
 	Nodes      []Node
 	Edges      []Edge
+
+	// Zones are the project's flow zones, in the order DSS reports them. It is
+	// empty when the project has none, or when the zones could not be read —
+	// they are decoration over a graph that is complete without them.
+	Zones []Zone
 
 	index map[string]int
 }
@@ -117,6 +133,41 @@ func (g *Graph) Node(id string) (Node, bool) {
 		return Node{}, false
 	}
 	return g.Nodes[i], true
+}
+
+// AttachZones records the project's zones and stamps each node with the zone it
+// belongs to. byRef maps a node ID to a zone ID; anything it does not mention
+// keeps an empty Zone, which is how DSS represents the default zone.
+//
+// Zones that end up with no node in this graph are dropped: DSS reports a
+// project's zones whole, including ones holding only objects the flow graph does
+// not show, and an empty band would be drawn over nothing.
+func (g *Graph) AttachZones(zones []Zone, byRef map[string]string) {
+	used := make(map[string]bool, len(zones))
+	for i := range g.Nodes {
+		zoneID, ok := byRef[g.Nodes[i].ID]
+		if !ok {
+			continue
+		}
+		g.Nodes[i].Zone = zoneID
+		used[zoneID] = true
+	}
+	g.Zones = g.Zones[:0]
+	for _, z := range zones {
+		if used[z.ID] {
+			g.Zones = append(g.Zones, z)
+		}
+	}
+}
+
+// Zone returns the zone with the given ID.
+func (g *Graph) Zone(id string) (Zone, bool) {
+	for _, z := range g.Zones {
+		if z.ID == id {
+			return z, true
+		}
+	}
+	return Zone{}, false
 }
 
 // Index returns the position of a node in Nodes, or -1.

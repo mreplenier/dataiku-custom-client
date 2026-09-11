@@ -295,6 +295,7 @@ type FlowNode struct {
 	Kind    string  `json:"kind"`
 	SubType string  `json:"subType,omitempty"`
 	Foreign string  `json:"foreign,omitempty"`
+	Zone    string  `json:"zone,omitempty"`
 	X       float64 `json:"x"`
 	Y       float64 `json:"y"`
 	W       float64 `json:"w"`
@@ -311,6 +312,10 @@ type FlowResponse struct {
 	Width      float64       `json:"width"`
 	Height     float64       `json:"height"`
 
+	// Zones are the bands to paint behind the flow, absent when the project has
+	// none or when DSS would not give them up.
+	Zones []layout.ZoneBox `json:"zones,omitempty"`
+
 	// Stats are surfaced in the UI: they make the tool's speed legible and
 	// give an immediate sense of a flow's size.
 	Stats FlowStats `json:"stats"`
@@ -322,6 +327,7 @@ type FlowStats struct {
 	EdgeCount  int    `json:"edgeCount"`
 	LayerCount int    `json:"layerCount"`
 	Crossings  int    `json:"crossings"`
+	ZoneCount  int    `json:"zoneCount"`
 	FetchMS    int64  `json:"fetchMs"`
 	LayoutMS   int64  `json:"layoutMs"`
 	Cached     bool   `json:"cached"`
@@ -357,10 +363,34 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	fetchStart := time.Now()
+
+	// The zones are fetched alongside the graph rather than after it: they are a
+	// second round trip to the same instance, and paying for it serially would
+	// show up directly in the number this page puts on screen.
+	type zoneFetch struct {
+		zones []model.Zone
+		byRef map[string]string
+		err   error
+	}
+	zoneCh := make(chan zoneFetch, 1)
+	go func() {
+		zones, byRef, err := client.FlowZones(ctx, projectKey)
+		zoneCh <- zoneFetch{zones, byRef, err}
+	}()
+
 	graph, err := client.FlowGraph(ctx, projectKey)
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	// Zones are decoration: a flow without them is complete and correct, so a
+	// failure here is logged and the graph is served anyway. The endpoint is
+	// undocumented and has moved between DSS versions, which makes this the
+	// difference between a plainer flow and no flow at all.
+	if z := <-zoneCh; z.err != nil {
+		log.Printf("ui: zones de %s/%s indisponibles: %v", instanceName, projectKey, z.err)
+	} else {
+		graph.AttachZones(z.zones, z.byRef)
 	}
 	fetchMS := time.Since(fetchStart).Milliseconds()
 
@@ -403,6 +433,7 @@ func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64) *Flow
 			Kind:    meta.Kind.String(),
 			SubType: meta.SubType,
 			Foreign: meta.ForeignProject,
+			Zone:    meta.Zone,
 			X:       ln.X,
 			Y:       ln.Y,
 			W:       ln.W,
@@ -421,11 +452,13 @@ func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64) *Flow
 		Edges:      res.Edges,
 		Width:      res.Width,
 		Height:     res.Height,
+		Zones:      res.Zones,
 		Stats: FlowStats{
 			NodeCount:  len(res.Nodes),
 			EdgeCount:  len(res.Edges),
 			LayerCount: layers,
 			Crossings:  res.Crossings,
+			ZoneCount:  len(res.Zones),
 			FetchMS:    fetchMS,
 			LayoutMS:   layoutMS,
 			FetchedAt:  time.Now().Format(time.RFC3339),

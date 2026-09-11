@@ -495,3 +495,67 @@ func TestEdgesToUnknownNodesAreDropped(t *testing.T) {
 		t.Errorf("edge to an unknown node should be dropped, got %+v", g.Edges)
 	}
 }
+
+func TestZonesAreParsedAndMappedToGraphRefs(t *testing.T) {
+	zones, byRef := buildZones("SALES", []zoneResponse{
+		{ID: "z1", Name: "Ingestion", Color: "#4c8dff", Items: []zoneItem{
+			{ObjectID: "raw_sales", ObjectType: "DATASET"},
+			{ObjectID: "clean", ObjectType: "RECIPE"},
+		}},
+		{ID: "z2", Name: "Exposition", Items: []zoneItem{
+			// A cross-project object is referenced the way the graph spells it.
+			{ObjectID: "refdata", ProjectKey: "REF", ObjectType: "DATASET"},
+			// The project's own key is not a prefix: DSS sometimes sends it.
+			{ObjectID: "mart", ProjectKey: "SALES", ObjectType: "DATASET"},
+		}},
+	})
+
+	if len(zones) != 2 {
+		t.Fatalf("want 2 zones, got %d", len(zones))
+	}
+	if zones[0].Name != "Ingestion" || zones[0].Color != "#4c8dff" {
+		t.Errorf("zone 0 = %+v", zones[0])
+	}
+	want := map[string]string{
+		"raw_sales":   "z1",
+		"clean":       "z1",
+		"REF.refdata": "z2",
+		"mart":        "z2",
+	}
+	for ref, zone := range want {
+		if got := byRef[ref]; got != zone {
+			t.Errorf("%s is in zone %q, want %q", ref, got, zone)
+		}
+	}
+}
+
+// The endpoint is undocumented and its field names have moved, so an item that
+// names itself differently must still land in its zone.
+func TestZoneItemAlternateSpellingsAreAccepted(t *testing.T) {
+	_, byRef := buildZones("SALES", []zoneResponse{
+		{ID: "z", Name: "Z", Items: []zoneItem{
+			{Ref: "by_ref"},
+			{ID: "by_id"},
+			{Name: "by_name"},
+		}},
+	})
+	for _, ref := range []string{"by_ref", "by_id", "by_name"} {
+		if byRef[ref] != "z" {
+			t.Errorf("%s was not mapped to its zone", ref)
+		}
+	}
+}
+
+// A zone with no usable identity would produce a band with nothing to label it.
+func TestNamelessZoneIsSkippedAndNamedOneFallsBackToItsID(t *testing.T) {
+	zones, _ := buildZones("SALES", []zoneResponse{
+		{Items: []zoneItem{{ObjectID: "orphan"}}},
+		{ID: "only-id", Items: []zoneItem{{ObjectID: "x"}}},
+	})
+	if len(zones) != 1 {
+		t.Fatalf("want the identifiable zone only, got %+v", zones)
+	}
+	if zones[0].Name != "only-id" {
+		t.Errorf("zone name = %q, want the id used as a fallback", zones[0].Name)
+	}
+}

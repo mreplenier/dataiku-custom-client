@@ -14,14 +14,21 @@ import (
 
 // fakeDSS serves a synthetic flow of the requested size in the documented
 // payload shape: nodes keyed by ref, edges implicit in successors.
+//
+// hits counts graph fetches only. Loading a flow also reads the zones, and the
+// caching tests are about how often the flow itself is re-read.
 func fakeDSS(t *testing.T, nodeCount int, hits *int32) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if hits != nil {
-			atomic.AddInt32(hits, 1)
-		}
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
+			// A project with no zones, which is the common case and the one the
+			// rest of these tests are not about.
+			w.Write([]byte(`[]`))
 		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
+			if hits != nil {
+				atomic.AddInt32(hits, 1)
+			}
 			w.Write([]byte(syntheticFlow(nodeCount)))
 		case strings.HasSuffix(r.URL.Path, "/projects/"):
 			w.Write([]byte(`[{"projectKey":"SALES","name":"Sales"},{"projectKey":"RISK","name":"Risk"}]`))
@@ -356,5 +363,97 @@ func BenchmarkFlowEndpoint2000Nodes(b *testing.B) {
 		if rec.Code != http.StatusOK {
 			b.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 		}
+	}
+}
+
+// zonedDSS serves a two-zone flow: three objects, the first two zoned together
+// and the third in a zone of its own.
+func zonedDSS(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
+			w.Write([]byte(`[
+			  {"id":"zin","name":"Ingestion","color":"#4c8dff",
+			   "items":[{"objectId":"src","objectType":"DATASET"},
+			            {"objectId":"clean","objectType":"RECIPE"}]},
+			  {"id":"zout","name":"Diffusion","color":"#46c0a0",
+			   "items":[{"objectId":"out","objectType":"DATASET"}]},
+			  {"id":"zempty","name":"Vide","items":[{"objectId":"absent","objectType":"DATASET"}]}
+			]`))
+		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
+			w.Write([]byte(`{"nodes":{
+			  "src":{"ref":"src","type":"COMPUTABLE_DATASET","successors":["clean"],"predecessors":[]},
+			  "clean":{"ref":"clean","type":"RUNNABLE_RECIPE","recipeType":"python","successors":["out"],"predecessors":["src"]},
+			  "out":{"ref":"out","type":"COMPUTABLE_DATASET","successors":[],"predecessors":["clean"]}
+			}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestFlowCarriesZoneBandsAndPerNodeZones(t *testing.T) {
+	s := newTestServer(t, zonedDSS(t).URL)
+	rec := request(t, s, "/api/flow?project=SALES")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	var resp FlowResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(resp.Zones) != 2 {
+		t.Fatalf("want the 2 zones that have nodes here, got %d: %+v", len(resp.Zones), resp.Zones)
+	}
+	if resp.Zones[0].Name != "Ingestion" || resp.Zones[0].Color != "#4c8dff" {
+		t.Errorf("first band = %+v, want the Ingestion zone with its colour", resp.Zones[0])
+	}
+	if resp.Stats.ZoneCount != 2 {
+		t.Errorf("stats report %d zones, want 2", resp.Stats.ZoneCount)
+	}
+
+	byID := map[string]FlowNode{}
+	for _, n := range resp.Nodes {
+		byID[n.ID] = n
+	}
+	if got := byID["src"].Zone; got != "zin" {
+		t.Errorf("src is in zone %q, want zin", got)
+	}
+	if got := byID["out"].Zone; got != "zout" {
+		t.Errorf("out is in zone %q, want zout", got)
+	}
+}
+
+// Zones are decoration over a graph that stands without them, so an instance
+// that will not serve them must still serve the flow.
+func TestUnavailableZonesDoNotFailTheFlow(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/flow/graph/") {
+			w.Write([]byte(syntheticFlow(4)))
+			return
+		}
+		// Everything else, zones included, is refused.
+		http.Error(w, `{"message":"no such endpoint"}`, http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+
+	s := newTestServer(t, srv.URL)
+	rec := request(t, s, "/api/flow?project=SALES")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	var resp FlowResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Nodes) != 4 {
+		t.Errorf("want the flow's 4 nodes, got %d", len(resp.Nodes))
+	}
+	if len(resp.Zones) != 0 {
+		t.Errorf("want no bands when zones are unavailable, got %d", len(resp.Zones))
 	}
 }
