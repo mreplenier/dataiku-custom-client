@@ -300,8 +300,7 @@ func edgeEnds(g *model.Graph, ei int, reversed map[int]bool) (from, to int) {
 }
 
 // assignLayers gives every node the longest-path layer: one past its deepest
-// predecessor. Longest-path packs every source into layer 0, which matches how
-// a flow is read — all the input datasets line up down the left edge.
+// predecessor, then pulls the sources back towards what consumes them.
 func assignLayers(g *model.Graph, reversed map[int]bool) []int {
 	n := len(g.Nodes)
 	indeg := make([]int, n)
@@ -338,7 +337,47 @@ func assignLayers(g *model.Graph, reversed map[int]bool) []int {
 	// Should cycle breaking ever miss one, the stranded nodes keep layer 0
 	// rather than the function reporting failure: a slightly ugly layout beats
 	// no layout at all.
+	tightenSources(layer, succ, indegOf(g, reversed))
 	return layer
+}
+
+func indegOf(g *model.Graph, reversed map[int]bool) []int {
+	indeg := make([]int, len(g.Nodes))
+	for ei := range g.Edges {
+		from, to := edgeEnds(g, ei, reversed)
+		if from != to {
+			indeg[to]++
+		}
+	}
+	return indeg
+}
+
+// tightenSources moves every node with no predecessor to just before its
+// earliest consumer.
+//
+// Longest-path layering puts all of them in layer 0, and on a real DSS project
+// that is a column of every input dataset down the left edge — sixty cards with
+// nothing in common but having no upstream, each one an arm's length from the
+// recipe that reads it. Moving a source to one layer before its earliest
+// consumer puts it next to the thing that explains it, and empties out the pile.
+//
+// It cannot break the layering: a source has no predecessor to violate, and it
+// still lands strictly before every successor.
+func tightenSources(layer []int, succ [][]int, indeg []int) {
+	for v := range layer {
+		if indeg[v] != 0 || len(succ[v]) == 0 {
+			continue
+		}
+		earliest := layer[succ[v][0]]
+		for _, w := range succ[v] {
+			if layer[w] < earliest {
+				earliest = layer[w]
+			}
+		}
+		if earliest-1 > layer[v] {
+			layer[v] = earliest - 1
+		}
+	}
 }
 
 // buildWorkGraph produces the node list the ordering and coordinate phases
@@ -608,19 +647,40 @@ func restore(work, saved [][]*vnode) {
 	}
 }
 
-// assignCoords sets the cross-axis coordinate. It starts from evenly spaced
-// rows and relaxes each node towards the weighted mean of its neighbours,
-// re-establishing the minimum separation after every pass. Virtual nodes carry
-// the heavier weight, and that is what pulls long edges into straight lines.
+// assignCoords sets the cross-axis coordinate.
+//
+// With no zones it is the classic pass: start from evenly spaced rows, relax
+// each node towards the weighted mean of its neighbours, and re-establish the
+// minimum separation after every pass. Virtual nodes carry the heavier weight,
+// and that is what pulls long edges into straight lines.
+//
+// With zones, every one of those steps happens inside a band. Each zone gets a
+// horizontal slot up front, tall enough for the layer where it is busiest, and
+// nothing leaves it: the initial rows are laid inside the slot, separation is
+// re-established group by group, and a group that outgrows its band's floor
+// moves up as a whole rather than spilling into the zone below.
+//
+// Planning the bands first is the part that matters. Laying the flow out and
+// then pushing the zones apart — the obvious way round, and the first thing
+// tried here — leaves every band pitted with the holes its neighbours used to
+// occupy.
 //
 // The order chosen by crossing reduction is treated as fixed: relaxation moves
 // coordinates, never positions. Re-sorting by coordinate would silently undo
 // the crossing minimisation we just paid for.
 func assignCoords(work [][]*vnode, adj *adjacency, opts Options) {
 	step := opts.NodeHeight + opts.RowGap
+	bands := planBands(work, step, opts)
+
 	for _, layer := range work {
-		for i, v := range layer {
-			v.y = float64(i) * step
+		for _, run := range zoneRuns(layer) {
+			b := bands[run.zone]
+			// Centred in the band, so a layer where the zone is quiet reads as
+			// part of the same stream rather than as a stray row at the top.
+			top := b.top + (b.height-float64(len(run.nodes))*step)/2
+			for i, v := range run.nodes {
+				v.y = top + float64(i)*step
+			}
 		}
 	}
 
@@ -629,16 +689,84 @@ func assignCoords(work [][]*vnode, adj *adjacency, opts Options) {
 		if pass%2 == 0 {
 			for l := 1; l < len(work); l++ {
 				relax(work[l], adj.prev)
-				separate(work[l], step, opts.ZoneGap)
+				separate(work[l], step, opts.NodeHeight, bands)
 			}
 		} else {
 			for l := len(work) - 2; l >= 0; l-- {
 				relax(work[l], adj.next)
-				separate(work[l], step, opts.ZoneGap)
+				separate(work[l], step, opts.NodeHeight, bands)
 			}
 		}
 	}
-	centreLayers(work)
+
+	// Centring the layers on a common axis is what keeps a flow reading as a
+	// band rather than a staircase. With zones the bands anchor everything
+	// already, and centring would drag nodes out of them.
+	if len(bands) < 2 {
+		centreLayers(work)
+	}
+}
+
+// bandSlot is the vertical space one zone owns.
+type bandSlot struct {
+	top    float64
+	height float64
+}
+
+// zoneRun is a maximal run of same-zone nodes inside a layer. Ordering sorts by
+// zone first, so a zone's nodes in a layer are exactly one such run.
+type zoneRun struct {
+	zone  int
+	nodes []*vnode
+}
+
+func zoneRuns(layer []*vnode) []zoneRun {
+	var runs []zoneRun
+	for i := 0; i < len(layer); {
+		j := i
+		for j < len(layer) && layer[j].zone == layer[i].zone {
+			j++
+		}
+		runs = append(runs, zoneRun{zone: layer[i].zone, nodes: layer[i:j]})
+		i = j
+	}
+	return runs
+}
+
+// planBands gives every zone a slot, tall enough for its busiest layer, stacked
+// in zone order — which is DSS's own order for the project's zones rather than
+// one this code invented. Zone 0, the objects in no zone, comes first.
+func planBands(work [][]*vnode, step float64, opts Options) map[int]bandSlot {
+	tallest := map[int]int{}
+	for _, layer := range work {
+		perZone := map[int]int{}
+		for _, v := range layer {
+			perZone[v.zone]++
+		}
+		for z, n := range perZone {
+			if n > tallest[z] {
+				tallest[z] = n
+			}
+		}
+	}
+
+	zones := make([]int, 0, len(tallest))
+	for z := range tallest {
+		zones = append(zones, z)
+	}
+	sort.Ints(zones)
+
+	// The gap has to clear both bands' padding, or the boxes drawn around them
+	// touch even though the nodes inside them do not.
+	gap := opts.ZonePad + opts.ZonePadTop + opts.RowGap
+	slots := make(map[int]bandSlot, len(zones))
+	top := 0.0
+	for _, z := range zones {
+		h := float64(tallest[z]) * step
+		slots[z] = bandSlot{top: top, height: h}
+		top += h + gap
+	}
+	return slots
 }
 
 func relax(layer []*vnode, side [][]*vnode) {
@@ -656,35 +784,79 @@ func relax(layer []*vnode, side [][]*vnode) {
 	}
 }
 
-// separate enforces the minimum gap in the layer's established order. It runs
-// a downward pass to remove overlap, then pulls the block back up by the mean
-// displacement so that layers do not drift steadily downwards over passes.
-func separate(layer []*vnode, step, zoneGap float64) {
-	if len(layer) == 0 {
+// separate enforces the minimum gap in the layer's established order, one zone
+// at a time, and keeps every group inside its band.
+//
+// Without zones there is a single run and a band with no floor, and this is the
+// original pass: push down to remove overlap, then pull the block back up by the
+// mean displacement so layers do not drift steadily downwards over passes.
+//
+// With zones there is a floor, and the gap pass alone cannot respect it.
+// Relaxation pulls nodes apart as readily as together and this pass only ever
+// enforces a *minimum* distance, so a group can end up taller than the band it
+// belongs to — at which point no amount of sliding will fit it, and it has to be
+// packed back to exact spacing. That costs the group its relaxation, which is
+// the right thing to give up: a straight edge is worth less than a zone that
+// means what it says.
+func separate(layer []*vnode, step, nodeH float64, bands map[int]bandSlot) {
+	bounded := len(bands) > 1
+	for _, run := range zoneRuns(layer) {
+		nodes := run.nodes
+		if len(nodes) == 0 {
+			continue
+		}
+		band := bands[run.zone]
+
+		before := 0.0
+		for _, v := range nodes {
+			before += v.y
+		}
+		for i := 1; i < len(nodes); i++ {
+			if min := nodes[i-1].y + step; nodes[i].y < min {
+				nodes[i].y = min
+			}
+		}
+
+		if bounded {
+			fitInBand(nodes, step, nodeH, band)
+			continue
+		}
+		after := 0.0
+		for _, v := range nodes {
+			after += v.y
+		}
+		drift := (after - before) / float64(len(nodes))
+		for _, v := range nodes {
+			v.y -= drift
+		}
+	}
+}
+
+// fitInBand slides a group into its band, or packs it to exact spacing when it
+// has grown too tall to fit however it is slid.
+func fitInBand(nodes []*vnode, step, nodeH float64, band bandSlot) {
+	n := len(nodes)
+	span := nodes[n-1].y - nodes[0].y + nodeH
+	if span > band.height {
+		top := band.top + (band.height-(float64(n-1)*step+nodeH))/2
+		if top < band.top {
+			top = band.top
+		}
+		for i, v := range nodes {
+			v.y = top + float64(i)*step
+		}
 		return
 	}
-	before := 0.0
-	for _, v := range layer {
-		before += v.y
-	}
-	for i := 1; i < len(layer); i++ {
-		gap := step
-		if layer[i].zone != layer[i-1].zone {
-			// Two bands meet here. The extra room is what keeps their outlines
-			// from touching, which would read as one band with a seam.
-			gap += zoneGap
+	if under := band.top - nodes[0].y; under > 0 {
+		for _, v := range nodes {
+			v.y += under
 		}
-		if min := layer[i-1].y + gap; layer[i].y < min {
-			layer[i].y = min
+		return
+	}
+	if over := nodes[n-1].y + nodeH - (band.top + band.height); over > 0 {
+		for _, v := range nodes {
+			v.y -= over
 		}
-	}
-	after := 0.0
-	for _, v := range layer {
-		after += v.y
-	}
-	drift := (after - before) / float64(len(layer))
-	for _, v := range layer {
-		v.y -= drift
 	}
 }
 

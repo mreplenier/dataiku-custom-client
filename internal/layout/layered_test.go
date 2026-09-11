@@ -442,3 +442,187 @@ func TestZoneWithNoNodeHereIsDropped(t *testing.T) {
 		t.Fatalf("want only the zone with nodes, got %+v", r.Zones)
 	}
 }
+
+// A source with no predecessors belongs next to what reads it, not in a column
+// of every input dataset down the left edge.
+func TestSourceMovesNextToItsConsumer(t *testing.T) {
+	// A long chain, plus one source feeding only its last recipe.
+	g := chain(8)
+	nodes := append([]model.Node{}, g.Nodes...)
+	nodes = append(nodes, model.Node{ID: "late_src", Name: "late_src", Kind: model.KindDataset})
+	edges := append([]model.Edge{}, g.Edges...)
+	edges = append(edges, model.Edge{From: "late_src", To: "n7"})
+
+	r := Compute(model.NewGraph("TEST", nodes, edges), Options{})
+	consumer := nodeByID(t, r, "n7")
+	source := nodeByID(t, r, "late_src")
+
+	if source.Layer != consumer.Layer-1 {
+		t.Errorf("source is in layer %d and its only consumer in %d: want one layer apart",
+			source.Layer, consumer.Layer)
+	}
+}
+
+// zonesAcrossLayers builds two zones that both span the whole flow, which is how
+// zones are actually used — a functional domain, not a stage. This is the shape
+// that made bounding-box bands overlap.
+func zonesAcrossLayers() *model.Graph {
+	var nodes []model.Node
+	var edges []model.Edge
+	byRef := map[string]string{}
+
+	for _, side := range []struct{ prefix, zone string }{{"a", "za"}, {"b", "zb"}} {
+		for i := 0; i < 8; i++ {
+			id := fmt.Sprintf("%s%d", side.prefix, i)
+			kind := model.KindDataset
+			if i%2 == 1 {
+				kind = model.KindRecipe
+			}
+			nodes = append(nodes, model.Node{ID: id, Name: id, Kind: kind})
+			byRef[id] = side.zone
+			if i > 0 {
+				edges = append(edges, model.Edge{From: fmt.Sprintf("%s%d", side.prefix, i-1), To: id})
+			}
+		}
+	}
+	// Cross-zone edges, which is what pulls a zone up in one layer and down in
+	// the next once the crossing reduction tries to honour them.
+	edges = append(edges,
+		model.Edge{From: "a1", To: "b2"},
+		model.Edge{From: "b3", To: "a4"},
+		model.Edge{From: "a5", To: "b6"},
+	)
+
+	g := model.NewGraph("TEST", nodes, edges)
+	g.AttachZones([]model.Zone{
+		{ID: "za", Name: "Domaine A", Color: "#4c8dff"},
+		{ID: "zb", Name: "Domaine B", Color: "#46c0a0"},
+	}, byRef)
+	return g
+}
+
+// The bands must not overlap. A zone drawn over its neighbour is worse than no
+// zone at all: it hides the flow it is supposed to organise.
+func TestZoneBandsNeverOverlap(t *testing.T) {
+	r := Compute(zonesAcrossLayers(), Options{})
+	if len(r.Zones) != 2 {
+		t.Fatalf("want 2 bands, got %d", len(r.Zones))
+	}
+	for i, a := range r.Zones {
+		for _, b := range r.Zones[i+1:] {
+			overlapY := a.Y < b.Y+b.H && b.Y < a.Y+a.H
+			overlapX := a.X < b.X+b.W && b.X < a.X+a.W
+			if overlapY && overlapX {
+				t.Errorf("bands %s (%.0f..%.0f) and %s (%.0f..%.0f) overlap",
+					a.ID, a.Y, a.Y+a.H, b.ID, b.Y, b.Y+b.H)
+			}
+		}
+	}
+}
+
+// Each zone's nodes must all be inside its own band, which is the other half of
+// the same promise: disjoint bands mean nothing if a node sits outside its own.
+func TestEveryNodeStaysInItsBand(t *testing.T) {
+	g := zonesAcrossLayers()
+	r := Compute(g, Options{})
+	boxes := map[string]ZoneBox{}
+	for _, b := range r.Zones {
+		boxes[b.ID] = b
+	}
+	for _, n := range r.Nodes {
+		meta, _ := g.Node(n.ID)
+		box, ok := boxes[meta.Zone]
+		if !ok {
+			continue
+		}
+		if n.Y < box.Y || n.Y+n.H > box.Y+box.H {
+			t.Errorf("node %s (y %.0f..%.0f) is outside band %s (y %.0f..%.0f)",
+				n.ID, n.Y, n.Y+n.H, box.ID, box.Y, box.Y+box.H)
+		}
+	}
+}
+
+// demoLike mimics the shape the demo server generates: wide layers, zones
+// assigned round-robin across each layer, and extra sources hanging off recipes.
+func demoLike() *model.Graph {
+	var nodes []model.Node
+	var edges []model.Edge
+	byRef := map[string]string{}
+	zoneIDs := []string{"z1", "z2", "z3"}
+	byLayer := [][]string{}
+
+	for l := 0; l < 9; l++ {
+		count := 7
+		if l%3 == 2 {
+			count = 5
+		}
+		cur := []string{}
+		for i := 0; i < count; i++ {
+			id := fmt.Sprintf("l%dn%d", l, i)
+			kind := model.KindDataset
+			if l%2 == 1 {
+				kind = model.KindRecipe
+			}
+			nodes = append(nodes, model.Node{ID: id, Name: id, Kind: kind})
+			cur = append(cur, id)
+			if l > 0 {
+				prev := byLayer[l-1]
+				edges = append(edges, model.Edge{From: prev[i%len(prev)], To: id})
+				edges = append(edges, model.Edge{From: prev[(i*3+1)%len(prev)], To: id})
+			}
+		}
+		if l%2 == 1 {
+			for k := 0; k < 3; k++ {
+				id := fmt.Sprintf("ref_l%dk%d", l, k)
+				nodes = append(nodes, model.Node{ID: id, Name: id, Kind: model.KindDataset})
+				edges = append(edges, model.Edge{From: id, To: cur[k%len(cur)]})
+				cur = append(cur, id)
+			}
+		}
+		byLayer = append(byLayer, cur)
+	}
+	for _, refs := range byLayer {
+		for i, ref := range refs {
+			byRef[ref] = zoneIDs[i%len(zoneIDs)]
+		}
+	}
+	g := model.NewGraph("TEST", nodes, edges)
+	g.AttachZones([]model.Zone{{ID: "z1", Name: "Z1"}, {ID: "z2", Name: "Z2"}, {ID: "z3", Name: "Z3"}}, byRef)
+	return g
+}
+
+// The shape that broke the first attempt: wide layers, zones assigned across
+// every one of them, and extra sources hanging off recipes. Relaxation pulls a
+// group taller than its band here, which sliding alone cannot fix.
+func TestWideFlowKeepsEveryZoneInItsBand(t *testing.T) {
+	g := demoLike()
+	r := Compute(g, Options{})
+
+	if len(r.Zones) != 3 {
+		t.Fatalf("want 3 bands, got %d", len(r.Zones))
+	}
+	for i, a := range r.Zones {
+		for _, b := range r.Zones[i+1:] {
+			if a.Y < b.Y+b.H && b.Y < a.Y+a.H {
+				t.Errorf("bands %s (%.0f..%.0f) and %s (%.0f..%.0f) overlap vertically",
+					a.ID, a.Y, a.Y+a.H, b.ID, b.Y, b.Y+b.H)
+			}
+		}
+	}
+
+	boxes := map[string]ZoneBox{}
+	for _, b := range r.Zones {
+		boxes[b.ID] = b
+	}
+	for _, n := range r.Nodes {
+		meta, _ := g.Node(n.ID)
+		box, ok := boxes[meta.Zone]
+		if !ok {
+			t.Fatalf("node %s has zone %q, which has no band", n.ID, meta.Zone)
+		}
+		if n.Y < box.Y || n.Y+n.H > box.Y+box.H {
+			t.Errorf("node %s (y %.0f..%.0f) escapes band %s (y %.0f..%.0f)",
+				n.ID, n.Y, n.Y+n.H, box.ID, box.Y, box.Y+box.H)
+		}
+	}
+}
