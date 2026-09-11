@@ -534,3 +534,185 @@ func TestColumnsRequiresAProject(t *testing.T) {
 		t.Errorf("status = %d, want 400", rec.Code)
 	}
 }
+
+// recipeDSS serves two recipes — one code, one visual — and records writes.
+func recipeDSS(t *testing.T, writes *int32) *httptest.Server {
+	t.Helper()
+	payloads := map[string]string{
+		"clean":  "print('hello')\n",
+		"joined": `{"joins":[]}`,
+	}
+	types := map[string]string{"clean": "python", "joined": "join"}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+		if _, ok := payloads[name]; !ok {
+			http.Error(w, `{"message":"no such recipe"}`, http.StatusNotFound)
+			return
+		}
+		if r.Method == http.MethodPut {
+			if writes != nil {
+				atomic.AddInt32(writes, 1)
+			}
+			var in struct {
+				Payload string `json:"payload"`
+			}
+			json.NewDecoder(r.Body).Decode(&in)
+			payloads[name] = in.Payload
+			w.Write([]byte(`{}`))
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{
+			"recipe":  map[string]any{"name": name, "type": types[name]},
+			"payload": payloads[name],
+		})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// readOnlyServer points at an automation instance, where nothing may be written.
+func readOnlyServer(t *testing.T, dssURL string) *Server {
+	t.Helper()
+	t.Setenv("DKU_PROD_API_KEY", "test-key")
+	cfg := &config.Config{
+		DefaultInstance: "prod",
+		Instances:       []config.Instance{{Name: "prod", URL: dssURL, Role: config.RoleAutomation}},
+	}
+	s, err := New(cfg, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return s
+}
+
+func put(t *testing.T, s *Server, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(string(raw)))
+	req.Header.Set("X-DKU-Token", s.Token())
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+func TestCodeRecipeIsReadableAndEditable(t *testing.T) {
+	s := newTestServer(t, recipeDSS(t, nil).URL)
+	rec := request(t, s, "/api/recipe?project=SALES&name=clean")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	var resp RecipeResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Type != "python" || resp.Payload != "print('hello')\n" {
+		t.Errorf("recipe = %+v", resp)
+	}
+	if !resp.Editable {
+		t.Errorf("a python recipe on a design instance should be editable, reason: %s", resp.Reason)
+	}
+}
+
+// A visual recipe's payload is a settings blob. Handing it to a text editor is
+// a way to corrupt a recipe with a stray comma, so it opens read-only.
+func TestVisualRecipeIsReadOnlyWithAReason(t *testing.T) {
+	s := newTestServer(t, recipeDSS(t, nil).URL)
+	rec := request(t, s, "/api/recipe?project=SALES&name=joined")
+	var resp RecipeResponse
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if resp.Editable {
+		t.Fatal("a join recipe should not be editable as text")
+	}
+	if !strings.Contains(resp.Reason, "join") {
+		t.Errorf("reason should name the recipe type, got %q", resp.Reason)
+	}
+}
+
+func TestSavingARecipeWritesItBack(t *testing.T) {
+	var writes int32
+	s := newTestServer(t, recipeDSS(t, &writes).URL)
+
+	rec := put(t, s, "/api/recipe", map[string]string{
+		"project": "SALES", "name": "clean", "payload": "print('bonjour')\n",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	var resp RecipeResponse
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if resp.SavedAt == "" {
+		t.Error("a save should report when it happened")
+	}
+	if writes != 1 {
+		t.Fatalf("DSS writes = %d, want 1", writes)
+	}
+
+	// And the new text is what a re-read returns.
+	again := request(t, s, "/api/recipe?project=SALES&name=clean")
+	json.Unmarshal(again.Body.Bytes(), &resp)
+	if resp.Payload != "print('bonjour')\n" {
+		t.Errorf("payload after save = %q", resp.Payload)
+	}
+}
+
+// Auto-save fires on a pause, not on a change, so it will be asked to save text
+// that is already in DSS. Writing anyway would fill the project's history with
+// versions of a keystroke that was undone.
+func TestSavingUnchangedTextWritesNothing(t *testing.T) {
+	var writes int32
+	s := newTestServer(t, recipeDSS(t, &writes).URL)
+	rec := put(t, s, "/api/recipe", map[string]string{
+		"project": "SALES", "name": "clean", "payload": "print('hello')\n",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	if writes != 0 {
+		t.Errorf("DSS writes = %d, want 0 for an unchanged payload", writes)
+	}
+}
+
+// The role check is the codebase's one hard rule; the editor enforces it too,
+// but a request can arrive without the editor.
+func TestSavingToANonDesignInstanceIsRefused(t *testing.T) {
+	var writes int32
+	s := readOnlyServer(t, recipeDSS(t, &writes).URL)
+	rec := put(t, s, "/api/recipe", map[string]string{
+		"project": "SALES", "name": "clean", "payload": "print('nope')\n",
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403; body %s", rec.Code, rec.Body.String())
+	}
+	if writes != 0 {
+		t.Errorf("DSS writes = %d, want 0", writes)
+	}
+}
+
+func TestSavingAVisualRecipeIsRefused(t *testing.T) {
+	var writes int32
+	s := newTestServer(t, recipeDSS(t, &writes).URL)
+	rec := put(t, s, "/api/recipe", map[string]string{
+		"project": "SALES", "name": "joined", "payload": "not json at all",
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403; body %s", rec.Code, rec.Body.String())
+	}
+	if writes != 0 {
+		t.Errorf("DSS writes = %d, want 0", writes)
+	}
+}
+
+func TestRecipeEndpointRejectsOtherMethods(t *testing.T) {
+	s := newTestServer(t, recipeDSS(t, nil).URL)
+	req := httptest.NewRequest(http.MethodPost, "/api/recipe", strings.NewReader("{}"))
+	req.Header.Set("X-DKU-Token", s.Token())
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("status = %d, want 405", rec.Code)
+	}
+}

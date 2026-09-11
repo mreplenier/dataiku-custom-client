@@ -879,8 +879,109 @@ body {
 .columns-list li.match { background: var(--accent-soft); }
 .columns-list li.match .col-name { color: var(--accent); }
 
-.inspector-actions { margin-top: 11px; }
+.inspector-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 11px;
+}
 .inspector-actions .btn { width: 100%; height: 29px; }
+
+/* ---------- recipe editor ---------- */
+
+/* A drawer rather than a modal: editing a recipe is something you do *while*
+   reading the flow, and a dialog over the graph would take that away. It sits
+   where the inspector sits, and takes its place while it is open. */
+.editor {
+  position: absolute;
+  top: 10px; right: 10px; bottom: 10px;
+  width: min(52vw, 660px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-panel) 96%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-md);
+  animation: slide-in var(--dur) var(--ease);
+  overflow: hidden;
+}
+
+.editor-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 10px 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.editor-name {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The save state. It is the only feedback an editor with no save button can
+   give, so it says which of the three things is true — not yet sent, sending,
+   safely in DSS — and never just goes quiet. */
+.save-state {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.save-state::before {
+  content: "";
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.save-state.dirty  { color: var(--warn); }
+.save-state.saving { color: var(--text-dim); }
+.save-state.saved  { color: var(--ok); }
+.save-state.error  { color: var(--danger); }
+
+.editor-code {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  caret-color: var(--accent);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  tab-size: 4;
+  white-space: pre;
+  overflow: auto;
+}
+.editor-code[readonly] { color: var(--text-dim); }
+
+.editor-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-top: 1px solid var(--border);
+}
+.editor-note {
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.editor-note.warn { color: var(--warn); }
 
 /* ---------- zoom control ---------- */
 

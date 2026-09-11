@@ -191,8 +191,30 @@
       </div>
     </div>
     <div class="inspector-actions">
-      <a id="insp-open" class="btn btn-primary" target="_blank" rel="noopener">Ouvrir dans DSS</a>
+      <button id="insp-edit" class="btn btn-primary" type="button" hidden>Éditer le code</button>
+      <a id="insp-open" class="btn" target="_blank" rel="noopener">Ouvrir dans DSS</a>
     </div>
+  </aside>
+
+  <!-- The recipe editor. It saves by itself, so it has no save button; the state
+       pill in the header is what tells you where your last keystroke got to. -->
+  <aside id="editor" class="editor" hidden>
+    <header class="editor-head">
+      <span id="editor-type" class="badge"></span>
+      <h3 id="editor-name" class="editor-name"></h3>
+      <span id="editor-status" class="save-state"></span>
+      <button id="editor-close" class="btn-icon" aria-label="Fermer l'éditeur">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </header>
+    <textarea id="editor-code" class="editor-code" spellcheck="false" autocomplete="off"
+              autocapitalize="off" wrap="off" aria-label="Code de la recipe"></textarea>
+    <footer class="editor-foot">
+      <span id="editor-note" class="editor-note"></span>
+      <a id="editor-open" class="btn btn-quiet" target="_blank" rel="noopener">Ouvrir dans DSS</a>
+    </footer>
   </aside>
 
   <div class="zoom-ctl">

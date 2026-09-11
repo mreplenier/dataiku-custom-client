@@ -136,6 +136,56 @@ func (c *Client) Recipe(ctx context.Context, projectKey, name string) (*RecipeAn
 	return &out, nil
 }
 
+// SaveRecipe writes a recipe's settings and payload back.
+//
+// What is written must be what a matching read returned, with only the intended
+// change applied: DSS responses carry attributes beyond the documented ones, and
+// a write built from a struct rather than from the read would erase whatever
+// this DSS version happens to add. Callers get that for free by passing back the
+// value Recipe returned.
+func (c *Client) SaveRecipe(ctx context.Context, projectKey, name string, rp *RecipeAndPayload) error {
+	path := "/projects/" + escape(projectKey) + "/recipes/" + escape(name)
+	return c.put(ctx, path, nil, rp, nil)
+}
+
+// codeRecipeTypes are the recipe types whose payload is a script a person wrote
+// and can edit as text.
+//
+// The others — join, group, prepare, sync and the rest of the visual recipes —
+// carry a JSON blob of settings in the same field. Handing that to a text editor
+// would be handing someone a way to corrupt a recipe with a stray comma, so
+// those are shown read-only instead.
+var codeRecipeTypes = map[string]bool{
+	"python":                true,
+	"r":                     true,
+	"sql_query":             true,
+	"sql_script":            true,
+	"hive":                  true,
+	"impala":                true,
+	"spark_sql_query":       true,
+	"pyspark":               true,
+	"sparkr":                true,
+	"spark_scala":           true,
+	"shell":                 true,
+	"streaming_spark_scala": true,
+	"cpython":               true,
+	"julia":                 true,
+}
+
+// IsCodeRecipe reports whether a recipe type's payload is editable source code.
+func IsCodeRecipe(recipeType string) bool { return codeRecipeTypes[recipeType] }
+
+// Type returns the recipe's type, which decides whether its payload is code.
+// It lives in the settings map rather than in a field of its own because the
+// whole map is round-tripped verbatim; see Recipe.
+func (r *RecipeAndPayload) Type() string {
+	if r == nil || r.Recipe == nil {
+		return ""
+	}
+	t, _ := r.Recipe["type"].(string)
+	return t
+}
+
 // Dataset reads a dataset's full definition, kept as a generic map for the same
 // round-tripping reason as Recipe.
 func (c *Client) Dataset(ctx context.Context, projectKey, name string) (map[string]any, error) {
