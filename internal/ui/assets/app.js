@@ -110,7 +110,12 @@ function toast(message, isError = false) {
 
 // ---- boot ----
 
-async function boot() {
+// boot takes the project to open, if one was named on the command line. It is
+// a parameter rather than global state because boot() is also what runs after a
+// settings change that invalidated the current instance, and that rerun should
+// land on the landing page rather than reopening a project the user has moved on
+// from.
+async function boot({ project = "" } = {}) {
   showOverlay("Connexion aux instances…", "", { spinner: true });
   try {
     const data = await api("/api/instances");
@@ -139,6 +144,15 @@ async function boot() {
     el.instance.value = usable.name;
 
     await loadProjects();
+    if (project) {
+      // Match the project list case-insensitively: DSS keys are uppercase, and
+      // `dku flow myproj` should open the flow rather than 404 on a shift key.
+      const match = state.projects.find((p) => p.projectKey.toLowerCase() === project.toLowerCase());
+      // An unmatched key is still opened, so the failure names the project the
+      // user asked for instead of silently dropping it.
+      await loadFlow(match ? match.projectKey : project);
+      return;
+    }
     // The landing page replaces what used to be an overlay telling the user to go
     // and open the project picker — an empty state standing in for a home screen.
     goHome();
@@ -497,10 +511,27 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-// `dku flow` appends #settings when it starts without a usable configuration, so
-// the first run lands on the form instead of on an empty flow view.
-if (location.hash === "#settings") {
-  settings.open();
+// `dku flow` passes the opening screen in the URL fragment: #settings when it
+// starts without a usable configuration, so the first run lands on the form
+// instead of on an empty flow view, and #project=KEY when a project was named on
+// the command line.
+const start = parseStartFragment(location.hash);
+if (start.settings) settings.open();
+
+function parseStartFragment(hash) {
+  if (hash === "#settings") return { settings: true, project: "" };
+  const prefix = "#project=";
+  if (hash.startsWith(prefix)) {
+    try {
+      return { settings: false, project: decodeURIComponent(hash.slice(prefix.length)) };
+    } catch {
+      // A malformed escape is not worth failing the whole start over; the
+      // landing page is the right place to land when we cannot tell what was
+      // asked for.
+      return { settings: false, project: "" };
+    }
+  }
+  return { settings: false, project: "" };
 }
 
-boot();
+boot({ project: start.project });

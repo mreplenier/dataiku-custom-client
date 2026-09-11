@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	neturl "net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -155,13 +156,22 @@ func loadConfigForUI() (*config.Config, bool) {
 	return fallback, true
 }
 
-// settingsFragment sends the frontend straight to the settings panel. The
-// fragment never reaches the server, so it costs nothing on the API side.
-func settingsFragment(url string, firstRun bool) string {
-	if !firstRun {
-		return url
+// startFragment tells the frontend which screen to open on. The fragment never
+// reaches the server, so it costs nothing on the API side.
+//
+// Settings win over a named project: with no usable configuration there is
+// nothing to open the project with, and landing on a failed flow would hide the
+// form that fixes it.
+func startFragment(target string, settings bool, project string) string {
+	switch {
+	case settings:
+		return target + "#settings"
+	case project != "":
+		// PathEscape rather than QueryEscape: a space must arrive as %20, which
+		// is what decodeURIComponent on the other side expects, not as a plus.
+		return target + "#project=" + neturl.PathEscape(project)
 	}
-	return url + "#settings"
+	return target
 }
 
 func cmdInit(args []string) error {
@@ -344,7 +354,7 @@ func cmdServe(args []string) error {
 	if err != nil {
 		return err
 	}
-	url := settingsFragment(fmt.Sprintf("http://%s/", ln.Addr().String()), firstRun)
+	url := startFragment(fmt.Sprintf("http://%s/", ln.Addr().String()), firstRun, "")
 	if firstRun {
 		fmt.Println("Aucune configuration utilisable : la page s'ouvrira sur les réglages.")
 	}
@@ -366,6 +376,10 @@ func cmdFlow(args []string) error {
 		return err
 	}
 
+	// A project named on the command line opens straight onto its flow, which is
+	// what a desktop shortcut per project needs.
+	project := strings.TrimSpace(fs.Arg(0))
+
 	cfg, firstRun := loadConfigForUI()
 	if *instance != "" {
 		if _, err := cfg.Instance(*instance); err != nil {
@@ -384,7 +398,7 @@ func cmdFlow(args []string) error {
 	}
 	// With no usable configuration, land on the settings panel rather than on an
 	// empty flow view with no way to explain itself.
-	url := settingsFragment(fmt.Sprintf("http://%s/", ln.Addr().String()), firstRun || *settings)
+	url := startFragment(fmt.Sprintf("http://%s/", ln.Addr().String()), firstRun || *settings, project)
 	if firstRun {
 		fmt.Println("Aucune configuration utilisable : ouverture des réglages.")
 	}
