@@ -45,6 +45,10 @@ export function apiPost(path, body) {
   return request(path, { method: "POST", body });
 }
 
+export function apiPut(path, body) {
+  return request(path, { method: "PUT", body });
+}
+
 export function escapeHTML(s) {
   return String(s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

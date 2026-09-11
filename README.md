@@ -69,6 +69,42 @@ cgo (Objective-C, GTK) pour un WebView, ce qui n'est pas dans le périmètre
 aujourd'hui. `dku` ouvre donc l'interface dans votre navigateur par défaut. C'est
 exactement le même front et la même API : seul le cadre de la fenêtre change.
 
+## Ce que la fenêtre sait faire
+
+**Le flow, avec ses zones.** Les zones de flow DSS sont dessinées en bandes
+derrière le graphe, avec leur nom et leur couleur. Le layout range les objets
+d'une même zone ensemble, ce qui est ce qui fait qu'une bande est un rectangle et
+pas un nuage. Un projet sans zones s'affiche exactement comme avant.
+
+**Le lineage.** Sélectionnez un objet, puis `Amont`, `Aval` ou `Les deux` dans
+l'inspecteur (ou la touche `L`) : tout ce qui n'est pas dans le lineage s'efface.
+Le lineage suit la sélection, donc cliquer d'objet en objet continue de répondre
+à la même question. « Les deux » est l'union des deux parcours dirigés depuis
+l'objet — pas un parcours du graphe non orienté, qui ramènerait tout ce qui
+partage un ancêtre.
+
+**La recherche de colonnes.** Le sélecteur `Objets / Colonnes` à côté du champ de
+recherche change ce que celui-ci cherche. En mode colonnes, les datasets qui
+contiennent une colonne correspondante restent allumés, et l'inspecteur marque
+*quelle* colonne a répondu. L'index des schémas est chargé à la première
+utilisation et mis en cache par projet.
+
+**L'éditeur de recipe.** Sur une recipe de code, `Éditer le code` (ou `E`) ouvre
+le code dans un panneau. **Il n'y a pas de bouton Enregistrer : une pause dans la
+frappe suffit.** Trois choses rendent ça tenable :
+
+- la sauvegarde est débouncée, donc une rafale de frappe fait une version dans
+  l'historique du projet, pas une par touche ;
+- une sauvegarde qui ne changerait rien est refusée côté serveur, donc une touche
+  et son annulation ne laissent aucune trace ;
+- la pastille d'état ne se tait jamais : elle dit laquelle de « modifié »,
+  « enregistrement » et « enregistré » est vraie.
+
+L'écriture n'est possible que sur une instance `design`, et seulement pour les
+recipes de code. Les recipes visuelles (join, group, prepare…) rangent un réglage
+JSON dans le même champ : elles s'ouvrent en lecture seule, avec la raison
+affichée. Les versions restent récupérables dans l'historique Git du projet DSS.
+
 ## Premier lancement
 
 ```sh
@@ -119,6 +155,9 @@ l'OS), `-browser` (forcer le navigateur plutôt que la fenêtre native).
 | --- | --- |
 | `Ctrl` + `K` | Palette de projets |
 | `/` | Filtrer le flow |
+| `L` | Lineage amont et aval de l'objet sélectionné |
+| `E` | Éditer le code de la recipe sélectionnée |
+| `Ctrl` + `S` | Forcer la sauvegarde dans l'éditeur |
 | `F` | Ajuster le flow à l'écran |
 | `R` | Recharger depuis DSS (ignore le cache) |
 | `Échap` | Revenir à l'accueil |
@@ -147,10 +186,12 @@ serveur DSS synthétique est fourni pour ça :
 go run ./cmd/dku-demo        # puis ouvrez l'URL affichée
 ```
 
-Il génère un flow complet en mémoire, ne parle à rien d'extérieur au processus et
-ne lit aucune configuration : c'est un outil de développement, pas une partie du
-produit. `-layers` et `-width` règlent la taille du flow généré, ce qui est le
-moyen le plus rapide de voir comment le rendu tient la charge.
+Il génère un flow complet en mémoire — zones, schémas de datasets et recipes
+comprises, y compris l'écriture d'une recipe éditée — ne parle à rien d'extérieur
+au processus et ne lit aucune configuration : c'est un outil de développement,
+pas une partie du produit. `-layers` et `-width` règlent la taille du flow
+généré, ce qui est le moyen le plus rapide de voir comment le rendu tient la
+charge.
 
 ## Où vivent les fichiers
 
@@ -216,12 +257,21 @@ internal/dss/     client de l'API publique DSS
 internal/model/   graphe interne, découplé des payloads de l'API
 internal/layout/  moteur de mise en page Sugiyama
 internal/ui/      serveur HTTP local, API JSON, front embarqué (assets/)
+                  assets/flow.js (rendu canvas), editor.js (éditeur de recipe)
 cmd/dku-demo/     serveur DSS synthétique, pour travailler l'UI hors ligne
 ```
 
+## Endpoints non documentés
+
+Trois des endpoints utilisés ici sont appelés par le client Python de Dataiku
+mais absents de la référence REST publiée : le graphe de flow, les zones de flow
+et les réglages de projet. Leur forme peut changer d'une version de DSS à
+l'autre. Les zones sont traitées comme de la décoration : si l'appel échoue, le
+flow s'affiche quand même, sans bandes.
+
 ## État d'avancement
 
-Le visualiseur de flow est complet et utilisable. Sont posés mais pas encore
-branchés : le miroir Git / GitLab (la configuration et l'écran de réglages
-existent, le code Git reste à écrire), les *flow zones*, et les sandboxes par
-développeur.
+Le visualiseur de flow, les zones, le lineage, la recherche de colonnes et
+l'éditeur de recipe sont utilisables. Restent posés mais pas branchés : le miroir
+Git / GitLab (la configuration et l'écran de réglages existent, le code Git reste
+à écrire) et les sandboxes par développeur.

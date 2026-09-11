@@ -152,6 +152,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/projects", s.guard(http.HandlerFunc(s.handleProjects)))
 	mux.Handle("/api/flow", s.guard(http.HandlerFunc(s.handleFlow)))
 	mux.Handle("/api/columns", s.guard(http.HandlerFunc(s.handleColumns)))
+	mux.Handle("/api/recipe", s.guard(http.HandlerFunc(s.handleRecipe)))
 	mux.Handle("/api/settings", s.guard(http.HandlerFunc(s.handleSettings)))
 	mux.Handle("/api/settings/test", s.guard(http.HandlerFunc(s.handleTestConnection)))
 
@@ -559,6 +560,156 @@ func (s *Server) cachedColumns(key string) *cachedColumns {
 		return nil
 	}
 	return hit
+}
+
+// RecipeResponse is one recipe's code and what may be done with it.
+type RecipeResponse struct {
+	Project string `json:"project"`
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	Payload string `json:"payload"`
+
+	// Editable is the only field the editor needs to decide what to show; the
+	// two below explain it. A recipe is editable when its payload is code and
+	// the instance it lives on is a design node.
+	Editable bool   `json:"editable"`
+	Reason   string `json:"reason,omitempty"`
+	SavedAt  string `json:"savedAt,omitempty"`
+}
+
+// recipeUpdate is the body of a save.
+type recipeUpdate struct {
+	Instance string `json:"instance"`
+	Project  string `json:"project"`
+	Name     string `json:"name"`
+	Payload  string `json:"payload"`
+}
+
+func (s *Server) handleRecipe(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		s.readRecipe(w, r)
+	case http.MethodPut:
+		s.writeRecipe(w, r)
+	default:
+		w.Header().Set("Allow", "GET, PUT")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+	}
+}
+
+func (s *Server) readRecipe(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	project := strings.TrimSpace(q.Get("project"))
+	name := strings.TrimSpace(q.Get("name"))
+	if project == "" || name == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "paramètres project et name requis"})
+		return
+	}
+	client, err := s.client(q.Get("instance"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	recipe, err := client.Recipe(ctx, project, name)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	resp := &RecipeResponse{
+		Project: project,
+		Name:    name,
+		Type:    recipe.Type(),
+		Payload: recipe.Payload,
+	}
+	resp.Editable, resp.Reason = editability(client.Instance(), recipe.Type())
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// editability answers, in one place, why a recipe may or may not be edited —
+// so the refusal the editor shows and the refusal the save enforces can never
+// disagree.
+func editability(inst config.Instance, recipeType string) (bool, string) {
+	if !inst.Writable() {
+		return false, fmt.Sprintf("L'instance %s est en lecture seule (rôle %s).", inst.Name, inst.Role)
+	}
+	if !dss.IsCodeRecipe(recipeType) {
+		return false, fmt.Sprintf("Une recipe %s n'a pas de code : son payload est un réglage JSON, à modifier dans DSS.", recipeType)
+	}
+	return true, ""
+}
+
+// writeRecipe saves a recipe's code.
+//
+// The write is built on a fresh read rather than on whatever the editor was
+// opened with: DSS requires an object obtained from a matching read, and the
+// round trip is what keeps a save from reverting a change someone else made to
+// a different part of the same recipe in the meantime.
+func (s *Server) writeRecipe(w http.ResponseWriter, r *http.Request) {
+	var body recipeUpdate
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible: " + err.Error()})
+		return
+	}
+	body.Project = strings.TrimSpace(body.Project)
+	body.Name = strings.TrimSpace(body.Name)
+	if body.Project == "" || body.Name == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et name requis"})
+		return
+	}
+
+	client, err := s.client(body.Instance)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	current, err := client.Recipe(ctx, body.Project, body.Name)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	// Checked here and not only in the editor: a request can arrive without one.
+	if ok, reason := editability(client.Instance(), current.Type()); !ok {
+		writeJSON(w, http.StatusForbidden, errorResponse{Error: reason})
+		return
+	}
+
+	if current.Payload == body.Payload {
+		// Nothing changed. Saying so beats writing a new version of the recipe
+		// into the project's history for a keystroke that was undone.
+		writeJSON(w, http.StatusOK, &RecipeResponse{
+			Project: body.Project, Name: body.Name, Type: current.Type(),
+			Payload: current.Payload, Editable: true,
+		})
+		return
+	}
+
+	current.Payload = body.Payload
+	if err := client.SaveRecipe(ctx, body.Project, body.Name, current); err != nil {
+		writeError(w, err)
+		return
+	}
+
+	// The flow's shape does not change when a recipe's code does, so the layout
+	// cache is left alone deliberately: dropping it would make every save cost a
+	// full reload of the graph.
+	writeJSON(w, http.StatusOK, &RecipeResponse{
+		Project:  body.Project,
+		Name:     body.Name,
+		Type:     current.Type(),
+		Payload:  body.Payload,
+		Editable: true,
+		SavedAt:  time.Now().Format(time.RFC3339),
+	})
 }
 
 // Listen binds a loopback listener. Binding to 127.0.0.1 rather than to all

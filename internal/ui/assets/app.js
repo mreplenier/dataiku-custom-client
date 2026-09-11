@@ -6,6 +6,7 @@ import { api, escapeHTML } from "./api.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
 import { initTheme, toggleTheme, onThemeChange } from "./theme.js";
+import { initEditor, setEditorContext, openEditor, closeEditor, isEditorOpen } from "./editor.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -29,6 +30,7 @@ const el = {
   inspName: $("insp-name"),
   inspFields: $("insp-fields"),
   inspOpen: $("insp-open"),
+  inspEdit: $("insp-edit"),
   lineageSeg: $("lineage-seg"),
   searchMode: $("search-mode"),
   columns: $("insp-columns"),
@@ -240,6 +242,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
 
     state.flow = flow;
     state.adj = buildAdjacency(flow);
+    setEditorContext({ instance: state.instance, project: projectKey });
     state.lineage = null;
     if (state.columnsFor !== columnsKey(projectKey)) {
       state.columns = null;
@@ -247,6 +250,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     }
     view.setData(flow);
     renderStats(flow.stats);
+    closeEditor();
     closeInspector();
     // Recorded on success only, so a project that failed to open never becomes a
     // suggestion on the landing page.
@@ -506,6 +510,7 @@ view.on("select", (node) => {
     .join("");
 
   el.inspOpen.href = dssURL(node);
+  el.inspEdit.hidden = node.kind !== "recipe";
   renderColumnList(node);
 
   // A lineage already on screen follows the selection: clicking through the
@@ -519,6 +524,7 @@ view.on("select", (node) => {
 
 function closeInspector() {
   el.inspector.hidden = true;
+  el.inspEdit.hidden = true;
   el.columns.hidden = true;
   clearLineage();
 }
@@ -643,6 +649,22 @@ el.fit.addEventListener("click", () => view.fit());
 el.refresh.addEventListener("click", () => {
   if (state.project) loadFlow(state.project, { refresh: true });
 });
+// The editor sits where the inspector sits, so one hides the other rather than
+// stacking: the node it is about is named in its own header.
+initEditor({
+  dssURL,
+  onClosed: () => { if (view.selected) el.inspector.hidden = false; },
+});
+
+function editSelected() {
+  const node = view.selected;
+  if (!node || node.kind !== "recipe") return;
+  el.inspector.hidden = true;
+  openEditor(node);
+}
+
+el.inspEdit.addEventListener("click", editSelected);
+
 el.theme.addEventListener("click", toggleTheme);
 
 // No stylesheet rule reaches the canvas, so it does not follow a theme change on
@@ -723,7 +745,19 @@ document.addEventListener("keydown", (e) => {
   }
   if (isSettingsOpen()) return;
 
-  const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+  // The editor owns Escape while it is open, including from inside its own text
+  // area, which the typing guard below would otherwise swallow.
+  if (isEditorOpen() && e.key === "Escape") {
+    e.preventDefault();
+    closeEditor();
+    return;
+  }
+
+  // A text area is somewhere you type: without it here, writing "refresh" in a
+  // Python recipe would reload the flow six times.
+  const typing = e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLSelectElement ||
+    e.target instanceof HTMLTextAreaElement;
 
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
@@ -753,6 +787,9 @@ document.addEventListener("keydown", (e) => {
       break;
     case "l": case "L":
       if (view.selected) showLineage("both");
+      break;
+    case "e": case "E":
+      editSelected();
       break;
     case "Escape":
       // Escape unwinds one layer at a time, ending at the landing page rather

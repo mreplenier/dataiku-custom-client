@@ -17,7 +17,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"strings"
+	"sync"
 
 	"dku/internal/config"
 	"dku/internal/ui"
@@ -33,7 +35,7 @@ type node struct {
 	Successors   []string `json:"successors"`
 }
 
-func syntheticFlow(layers, perLayer int) (string, [][]string) {
+func syntheticFlow(layers, perLayer int) (string, [][]string, map[string]string) {
 	rng := rand.New(rand.NewSource(11))
 	recipes := []string{"python", "sql_query", "sync", "join", "prepare", "group"}
 	conns := []string{"PostgreSQL", "Filesystem", "S3", "Snowflake"}
@@ -41,6 +43,7 @@ func syntheticFlow(layers, perLayer int) (string, [][]string) {
 
 	nodes := map[string]node{}
 	byLayer := make([][]string, 0, layers)
+	recipeTypes := map[string]string{}
 	// The ref is the object's name, as DSS spells it in a flow graph. Keeping
 	// that true here is what lets the column index, which is keyed by dataset
 	// name, line up with the graph.
@@ -68,6 +71,7 @@ func syntheticFlow(layers, perLayer int) (string, [][]string) {
 			} else {
 				nd.Type = "RUNNABLE_RECIPE"
 				nd.RecipeType = recipes[rng.Intn(len(recipes))]
+				recipeTypes[ref] = nd.RecipeType
 			}
 			for _, p := range prev {
 				if rng.Intn(count) == 0 {
@@ -91,7 +95,7 @@ func syntheticFlow(layers, perLayer int) (string, [][]string) {
 		prev = cur
 	}
 	payload, _ := json.Marshal(map[string]any{"nodes": nodes})
-	return string(payload), byLayer
+	return string(payload), byLayer, recipeTypes
 }
 
 // syntheticZones groups the generated flow by layer band, which is close enough
@@ -181,6 +185,24 @@ func syntheticSchemas(byLayer [][]string) string {
 	return string(payload)
 }
 
+// defaultPayload is what a freshly opened recipe holds in the demo: a code
+// recipe gets a script, a visual one gets the JSON settings blob that makes it
+// read-only in the editor.
+func defaultPayload(name, recipeType string) string {
+	switch recipeType {
+	case "python":
+		return "# " + name + "\nimport dataiku\nfrom dataiku import pandasutils as pdu\n\n" +
+			"src = dataiku.Dataset(\"clients_00\")\ndf = src.get_dataframe()\n\n" +
+			"df = df[df[\"montant_prime\"] > 0]\ndf[\"segment\"] = df[\"segment\"].fillna(\"inconnu\")\n\n" +
+			"out = dataiku.Dataset(\"" + name + "_out\")\nout.write_with_schema(df)\n"
+	case "sql_query":
+		return "SELECT client_id,\n       contrat_id,\n       SUM(montant_prime) AS prime_totale\n" +
+			"FROM   contrats_01\nWHERE  date_effet >= '2026-01-01'\nGROUP  BY client_id, contrat_id\n"
+	default:
+		return `{"joins":[{"type":"LEFT","on":[{"column":"client_id"}]}],"virtualInputs":[{"index":0},{"index":1}]}`
+	}
+}
+
 func main() {
 	port := flag.Int("port", 7777, "port local")
 	layers := flag.Int("layers", 9, "nombre de couches du flow généré")
@@ -189,12 +211,41 @@ func main() {
 
 	// Generated once: the flow is deterministic, and the zones are derived from
 	// the refs it produced.
-	flowPayload, byLayer := syntheticFlow(*layers, *perLayer)
+	flowPayload, byLayer, recipeTypes := syntheticFlow(*layers, *perLayer)
+
+	// Recipe payloads live here for the life of the process, so the editor has
+	// something that answers a save the way DSS would.
+	var mu sync.Mutex
+	payloads := map[string]string{}
 	zonesPayload := syntheticZones(byLayer)
 	schemasPayload := syntheticSchemas(byLayer)
 
 	dss := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case strings.Contains(r.URL.Path, "/recipes/") && !strings.HasSuffix(r.URL.Path, "/recipes/"):
+			name := path.Base(r.URL.Path)
+			recipeType := recipeTypes[name]
+			if recipeType == "" {
+				recipeType = "python"
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if r.Method == http.MethodPut {
+				var in struct {
+					Payload string `json:"payload"`
+				}
+				json.NewDecoder(r.Body).Decode(&in)
+				payloads[name] = in.Payload
+				fmt.Fprint(w, `{}`)
+				return
+			}
+			if _, ok := payloads[name]; !ok {
+				payloads[name] = defaultPayload(name, recipeType)
+			}
+			json.NewEncoder(w).Encode(map[string]any{
+				"recipe":  map[string]any{"name": name, "type": recipeType, "projectKey": "SINISTRES"},
+				"payload": payloads[name],
+			})
 		case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
 			fmt.Fprint(w, zonesPayload)
 		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
