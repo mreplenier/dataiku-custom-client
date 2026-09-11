@@ -33,7 +33,7 @@ type node struct {
 	Successors   []string `json:"successors"`
 }
 
-func syntheticFlow(layers, perLayer int) string {
+func syntheticFlow(layers, perLayer int) (string, []string) {
 	rng := rand.New(rand.NewSource(11))
 	recipes := []string{"python", "sql_query", "sync", "join", "prepare", "group"}
 	conns := []string{"PostgreSQL", "Filesystem", "S3", "Snowflake"}
@@ -81,7 +81,51 @@ func syntheticFlow(layers, perLayer int) string {
 		}
 		prev = cur
 	}
+	refs := make([]string, 0, len(nodes))
+	for l := 0; l < layers; l++ {
+		for i := 0; i < perLayer; i++ {
+			if _, ok := nodes[id(l, i)]; ok {
+				refs = append(refs, id(l, i))
+			}
+		}
+	}
 	payload, _ := json.Marshal(map[string]any{"nodes": nodes})
+	return string(payload), refs
+}
+
+// syntheticZones groups the generated flow by layer band, which is close enough
+// to how zones are used in practice: a stage of the pipeline, not a scattering.
+func syntheticZones(refs []string) string {
+	type item struct {
+		ObjectID   string `json:"objectId"`
+		ObjectType string `json:"objectType"`
+	}
+	type zone struct {
+		ID    string `json:"id"`
+		Name  string `json:"name"`
+		Color string `json:"color"`
+		Items []item `json:"items"`
+	}
+	zones := []zone{
+		{ID: "z-src", Name: "Sources", Color: "#4c8dff"},
+		{ID: "z-prep", Name: "Préparation", Color: "#e5a83b"},
+		{ID: "z-expo", Name: "Exposition", Color: "#46c0a0"},
+	}
+	for _, ref := range refs {
+		var l, n int
+		if _, err := fmt.Sscanf(ref, "l%02dn%02d", &l, &n); err != nil {
+			continue
+		}
+		switch {
+		case l <= 2:
+			zones[0].Items = append(zones[0].Items, item{ref, "DATASET"})
+		case l <= 5:
+			zones[1].Items = append(zones[1].Items, item{ref, "DATASET"})
+		default:
+			zones[2].Items = append(zones[2].Items, item{ref, "DATASET"})
+		}
+	}
+	payload, _ := json.Marshal(zones)
 	return string(payload)
 }
 
@@ -91,10 +135,17 @@ func main() {
 	perLayer := flag.Int("width", 7, "objets par couche")
 	flag.Parse()
 
+	// Generated once: the flow is deterministic, and the zones are derived from
+	// the refs it produced.
+	flowPayload, refs := syntheticFlow(*layers, *perLayer)
+	zonesPayload := syntheticZones(refs)
+
 	dss := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
+			fmt.Fprint(w, zonesPayload)
 		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
-			fmt.Fprint(w, syntheticFlow(*layers, *perLayer))
+			fmt.Fprint(w, flowPayload)
 		case strings.HasSuffix(r.URL.Path, "/projects/"):
 			fmt.Fprint(w, `[{"projectKey":"SINISTRES","name":"Sinistres","ownerLogin":"meplenier"},
 			                {"projectKey":"TARIFICATION","name":"Tarification","ownerLogin":"meplenier"},

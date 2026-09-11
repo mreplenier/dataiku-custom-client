@@ -244,6 +244,7 @@ function renderStats(s) {
     `<b>${s.edgeCount}</b> liens`,
     `<b>${s.layerCount}</b> niveaux`,
   ];
+  if (s.zoneCount) parts.push(`<b>${s.zoneCount}</b> zones`);
   // Surfacing the timings is not vanity: it is the claim this tool makes, and
   // showing it lets the user see when DSS itself is the slow part.
   const timing = s.cached
@@ -265,6 +266,8 @@ view.on("select", (node) => {
 
   const fields = [["Identifiant", node.id]];
   if (node.subType) fields.push(["Type", node.subType]);
+  const zone = (state.flow.zones || []).find((z) => z.id === node.zone);
+  if (zone) fields.push(["Zone", zone.name || zone.id]);
   fields.push(["Niveau", String(node.layer)]);
   if (node.foreign) fields.push(["Projet", node.foreign]);
 

@@ -35,6 +35,7 @@ export class FlowView {
 
     this.nodes = [];
     this.edges = [];
+    this.zones = [];
     this.contentW = 0;
     this.contentH = 0;
 
@@ -74,6 +75,7 @@ export class FlowView {
   setData(flow) {
     this.nodes = flow.nodes || [];
     this.edges = flow.edges || [];
+    this.zones = flow.zones || [];
     this.contentW = flow.width || 0;
     this.contentH = flow.height || 0;
     this.hover = null;
@@ -296,10 +298,38 @@ export class FlowView {
     const simple = scale < LOD.SIMPLE;
     const withText = scale >= LOD.TEXT;
 
+    if (this.zones.length) this._drawZones(ctx, view, scale);
     this._drawEdges(ctx, view, scale);
     if (simple) this._drawNodesSimple(ctx, view);
     else this._drawNodes(ctx, view, withText, scale);
 
+    ctx.restore();
+  }
+
+  // Zone bands. They are drawn first and never on top: a zone is context for
+  // the flow, and anything that competes with the nodes for attention is a band
+  // doing too much. Hence a wash of the zone's own colour, a hairline, and a
+  // label — no fill strong enough to change how the cards inside it read.
+  _drawZones(ctx, view, scale) {
+    const label = 12 / scale; // compensated, so the name stays readable zoomed out
+    ctx.save();
+    for (const z of this.zones) {
+      if (z.x > view.x1 || z.x + z.w < view.x0 || z.y > view.y1 || z.y + z.h < view.y0) continue;
+
+      const tint = z.color || this.colors["--text-faint"];
+      roundRect(ctx, z.x, z.y, z.w, z.h, 12);
+      ctx.fillStyle = withAlpha(tint, 0.07);
+      ctx.fill();
+      ctx.lineWidth = Math.max(0.6, 1 / scale);
+      ctx.strokeStyle = withAlpha(tint, 0.35);
+      ctx.stroke();
+
+      ctx.font = `600 ${label}px ${fontStack()}`;
+      ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = withAlpha(tint, 0.9);
+      const name = truncate(ctx, z.name || z.id, z.w - 24 / scale);
+      ctx.fillText(name, z.x + 12 / scale, z.y + 20 / scale);
+    }
     ctx.restore();
   }
 
@@ -522,6 +552,27 @@ function readColors() {
   const out = {};
   for (const n of names) out[n] = s.getPropertyValue(n).trim();
   return out;
+}
+
+// withAlpha turns a zone's colour into a wash. DSS stores zone colours as
+// #rrggbb, but a theme token can land here too when a zone has none, so both the
+// hex and the rgb() forms have to work; anything else is passed through and the
+// canvas decides.
+function withAlpha(color, alpha) {
+  const c = (color || "").trim();
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
+  if (hex) {
+    let h = hex[1];
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    const n = parseInt(h, 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+  }
+  const rgb = /^rgba?\(([^)]+)\)$/i.exec(c);
+  if (rgb) {
+    const [r, g, b] = rgb[1].split(",").map((v) => parseFloat(v));
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+  return c;
 }
 
 function labelFont() {

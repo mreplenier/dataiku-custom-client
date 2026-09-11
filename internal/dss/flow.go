@@ -164,3 +164,94 @@ func buildGraph(projectKey string, resp flowGraphResponse) *model.Graph {
 
 	return model.NewGraph(projectKey, nodes, edges)
 }
+
+// zoneResponse is one entry of the flow zones payload.
+//
+// Client-only endpoint: Dataiku's Python client reads it, the published REST
+// reference does not describe it, and the field names have moved between
+// versions. The alternate spellings below are read defensively for that reason —
+// a zone this client cannot name is worse than no zones at all, because the
+// graph would keep a band with no label on it.
+type zoneResponse struct {
+	ID    string     `json:"id"`
+	Name  string     `json:"name"`
+	Color string     `json:"color"`
+	Items []zoneItem `json:"items"`
+}
+
+// zoneItem is one object in a zone. objectId/objectType is the spelling the
+// probe found; ref/id/name and type are accepted as fallbacks.
+type zoneItem struct {
+	ObjectID   string `json:"objectId"`
+	ObjectType string `json:"objectType"`
+	ProjectKey string `json:"projectKey"`
+
+	Ref  string `json:"ref"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+// ref rebuilds the key this item has in the flow graph, which is what the zone
+// has to be matched against. A cross-project item carries its own project key
+// and is referenced as PROJECTKEY.name, exactly as the graph spells it.
+func (i zoneItem) ref(projectKey string) string {
+	name := firstNonEmpty(i.ObjectID, i.Ref, i.ID, i.Name)
+	if name == "" {
+		return ""
+	}
+	if i.ProjectKey != "" && i.ProjectKey != projectKey {
+		return i.ProjectKey + "." + name
+	}
+	return name
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// FlowZones returns a project's flow zones and the zone each object belongs to,
+// keyed by the reference the flow graph uses.
+//
+// Client-only endpoint, with no stability contract; see the package comment.
+func (c *Client) FlowZones(ctx context.Context, projectKey string) ([]model.Zone, map[string]string, error) {
+	var resp []zoneResponse
+	// As with the graph, the trailing slash is required.
+	path := "/projects/" + escape(projectKey) + "/flow/zones/"
+	if err := c.get(ctx, path, nil, &resp); err != nil {
+		return nil, nil, err
+	}
+	zones, byRef := buildZones(projectKey, resp)
+	return zones, byRef, nil
+}
+
+// buildZones converts the payload, and is separated from the request so it can
+// be tested against recorded responses.
+func buildZones(projectKey string, resp []zoneResponse) ([]model.Zone, map[string]string) {
+	zones := make([]model.Zone, 0, len(resp))
+	byRef := make(map[string]string)
+	for _, z := range resp {
+		id := firstNonEmpty(z.ID, z.Name)
+		if id == "" {
+			continue
+		}
+		name := firstNonEmpty(z.Name, z.ID)
+		zones = append(zones, model.Zone{ID: id, Name: name, Color: z.Color})
+		for _, item := range z.Items {
+			if ref := item.ref(projectKey); ref != "" {
+				// First zone wins. DSS holds an object in exactly one zone, so a
+				// duplicate means the payload disagrees with itself, and picking
+				// deterministically beats picking by map order.
+				if _, seen := byRef[ref]; !seen {
+					byRef[ref] = id
+				}
+			}
+		}
+	}
+	return zones, byRef
+}
