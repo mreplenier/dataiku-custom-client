@@ -132,6 +132,9 @@ func syntheticZones(byLayer [][]string) string {
 		{ID: "z-sin", Name: "Sinistres", Color: "#4c8dff"},
 		{ID: "z-tar", Name: "Tarification", Color: "#e5a83b"},
 		{ID: "z-ref", Name: "Référentiels", Color: "#46c0a0"},
+		{ID: "z-cli", Name: "Clients", Color: "#9b7fe8"},
+		{ID: "z-com", Name: "Commissions", Color: "#e86a8c"},
+		{ID: "z-rep", Name: "Reporting", Color: "#46a0c0"},
 	}
 	// By domain, not by stage: a zone cuts across every layer, which is how they
 	// are actually used and the case that makes naive bands overlap.

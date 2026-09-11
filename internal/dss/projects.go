@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"sort"
+	"strings"
 )
 
 // Project is the summary DSS returns from the project list endpoint.
@@ -173,7 +174,19 @@ var codeRecipeTypes = map[string]bool{
 }
 
 // IsCodeRecipe reports whether a recipe type's payload is editable source code.
-func IsCodeRecipe(recipeType string) bool { return codeRecipeTypes[recipeType] }
+//
+// The list above is what DSS 12 ships, but recipe types are strings a plugin can
+// add to, and every SQL flavour DSS has grown so far has been named after it. A
+// type this client has never heard of whose name says sql is far more likely to
+// be a query than a settings blob, so it is treated as code — the worst case is
+// an editor over text the user can see is not code, which is recoverable, while
+// the other way round hides a recipe behind a refusal.
+func IsCodeRecipe(recipeType string) bool {
+	if codeRecipeTypes[recipeType] {
+		return true
+	}
+	return strings.Contains(strings.ToLower(recipeType), "sql")
+}
 
 // Type returns the recipe's type, which decides whether its payload is code.
 // It lives in the settings map rather than in a field of its own because the

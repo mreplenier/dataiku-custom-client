@@ -364,6 +364,7 @@ export class FlowView {
     // what was asked.
     const inside = [];
     const highlighted = [];
+    const crossing = [];
     ctx.beginPath();
     for (const e of this.edges) {
       const pts = e.points;
@@ -371,6 +372,10 @@ export class FlowView {
       if (!segmentVisible(pts, view)) continue;
 
       if (this._edgeIsFocused(e)) { highlighted.push(pts); continue; }
+      // A dependency that leaves its zone is not routed like the others: it
+      // runs straight from one box to the next, and is drawn dashed so a line
+      // passing over a zone reads as passing over rather than belonging to it.
+      if (e.cross) { crossing.push(pts); continue; }
       if (filtering && this.matches.has(e.from) && this.matches.has(e.to)) {
         inside.push(pts);
         continue;
@@ -379,6 +384,17 @@ export class FlowView {
     }
     ctx.strokeStyle = filtering ? this.colors["--edge-dim"] : this.colors["--edge"];
     ctx.stroke();
+
+    if (crossing.length) {
+      ctx.save();
+      ctx.setLineDash([6 / scale, 5 / scale]);
+      ctx.strokeStyle = filtering ? this.colors["--edge-dim"] : this.colors["--edge"];
+      ctx.lineWidth = Math.max(0.5, 0.9 / scale);
+      ctx.beginPath();
+      for (const pts of crossing) tracePath(ctx, pts, scale);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (inside.length) {
       ctx.beginPath();
