@@ -1,7 +1,12 @@
 /* Design tokens.
    The values are deliberately low-contrast against the background and rely on
    thin borders rather than shadows for separation: that is what makes a dense
-   tool read as calm instead of noisy. */
+   tool read as calm instead of noisy.
+
+   Dark is the default and lives on bare :root; the light theme below overrides
+   only the tokens, never a rule. Every colour in this file — and every colour
+   the canvas renderer reads — has to come through one of these names, or the
+   two themes drift apart one hard-coded rgba() at a time. */
 :root {
   --bg:            #08090a;
   --bg-panel:      #0f1011;
@@ -48,7 +53,86 @@
   --font: "Inter var", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
           system-ui, sans-serif;
   --mono: "JetBrains Mono", "SF Mono", "Cascadia Mono", Consolas, monospace;
+
+  /* Flow edges. They are read by the canvas renderer, which is why they are
+     tokens here rather than literals in flow.js: white-on-white would have made
+     the light theme's graph an empty page. */
+  --edge:            rgba(255, 255, 255, 0.13);
+  --edge-dim:        rgba(255, 255, 255, 0.05);
+
+  --scrollbar:       rgba(255, 255, 255, 0.13);
+  --scrollbar-hover: rgba(255, 255, 255, 0.22);
+
+  /* Scrim behind modal surfaces, and the two shadows they cast. */
+  --scrim:     rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.6);
+  --shadow-md: 0 8px 28px rgba(0, 0, 0, 0.5);
+
+  /* color-scheme is what tells the engine that the widgets it draws itself
+     belong on this background. Without it the parts no stylesheet can reach
+     give the window away: the scrollbars, the text caret, and above all the
+     dropdown list the instance <select> opens, which is drawn by the OS. It is
+     inherited, so declaring it here reaches the whole document. */
+  color-scheme: dark;
 }
+
+/* The light theme. data-theme is stamped on <html> before first paint by the
+   inline script in index.html, so the window never flashes the other theme.
+
+   The colours are not the dark ones inverted: accents and node colours are
+   darkened rather than lightened, because a hue that reads as bright on #08090a
+   reads as washed out on white, and the node stripe is the one piece of the
+   card carrying its meaning. */
+:root[data-theme="light"] {
+  --bg:            #f5f6f8;
+  --bg-panel:      #ffffff;
+  --bg-elevated:   #ffffff;
+  --bg-hover:      #f0f1f4;
+  --bg-active:     #e5e7eb;
+
+  --border:        rgba(0, 0, 0, 0.09);
+  --border-strong: rgba(0, 0, 0, 0.17);
+
+  --text:          #16181d;
+  --text-dim:      #5f636b;
+  /* Darker than the dark theme's faint token is light: the node subtitle is
+     10.5px, and #878c95 on white sits under 3.5:1. */
+  --text-faint:    #70757e;
+
+  --accent:        #4f5bc4;
+  --accent-hover:  #434eb2;
+  --accent-fg:     #ffffff;
+  --accent-soft:   rgba(79, 91, 196, 0.10);
+
+  --danger:        #c62b30;
+  --warn:          #9a6a10;
+  --ok:            #157560;
+
+  --node-dataset:   #2563c9;
+  --node-recipe:    #b3730f;
+  --node-folder:    #6f48c4;
+  --node-model:     #157560;
+  --node-streaming: #c23a62;
+  --node-unknown:   #6b7078;
+
+  --edge:            rgba(0, 0, 0, 0.22);
+  --edge-dim:        rgba(0, 0, 0, 0.07);
+
+  --scrollbar:       rgba(0, 0, 0, 0.17);
+  --scrollbar-hover: rgba(0, 0, 0, 0.30);
+
+  --scrim:     rgba(16, 18, 22, 0.32);
+  --shadow-lg: 0 16px 48px rgba(16, 18, 22, 0.16);
+  --shadow-md: 0 8px 28px rgba(16, 18, 22, 0.12);
+
+  color-scheme: light;
+}
+
+/* One button, two icons. The one on screen is the theme a click switches *to*,
+   which is the convention every OS control for this uses; showing the current
+   theme instead reads as a status light and invites the wrong click. */
+:root[data-theme="dark"] .icon-moon,
+:root[data-theme="light"] .icon-sun { display: none; }
 
 *, *::before, *::after { box-sizing: border-box; }
 
@@ -66,16 +150,14 @@ html, body {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  /* color-scheme is what tells the engine that the widgets it draws itself belong
-     on a dark background. Without it the parts no stylesheet can reach stay light
-     and give the window away: the scrollbars, the text caret, and above all the
-     dropdown list the instance <select> opens, which is drawn by the OS. */
-  color-scheme: dark;
+  /* color-scheme is set with the other tokens on :root and inherited from there,
+     so that it changes with the theme. */
 }
 
-/* color-scheme already darkens the scrollbars; this makes them narrow and quiet
-   as well, because a full-width scrollbar down the side of the project list is
-   the widest piece of chrome on the screen and the least worth looking at. */
+/* color-scheme already tints the scrollbars for the active theme; this makes
+   them narrow and quiet as well, because a full-width scrollbar down the side of
+   the project list is the widest piece of chrome on the screen and the least
+   worth looking at. */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
@@ -84,9 +166,9 @@ html, body {
   /* Painting the thumb into the padding box leaves the border as breathing room,
      so the bar reads as inset rather than stuck to the edge. */
   background-clip: padding-box;
-  background-color: rgba(255, 255, 255, 0.13);
+  background-color: var(--scrollbar);
 }
-::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.22); }
+::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-hover); }
 ::-webkit-scrollbar-corner { background: transparent; }
 
 body {
@@ -734,7 +816,7 @@ body {
   display: grid;
   place-items: start center;
   padding-top: 14vh;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--scrim);
   animation: fade-in var(--dur) var(--ease);
   z-index: 20;
 }
@@ -749,7 +831,7 @@ body {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--shadow-lg);
   animation: rise var(--dur) var(--ease);
 }
 @keyframes rise {
@@ -827,7 +909,7 @@ body {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--scrim);
   animation: fade-in var(--dur) var(--ease);
   z-index: 25;
 }
@@ -841,7 +923,7 @@ body {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--shadow-lg);
   animation: rise var(--dur) var(--ease);
 }
 
@@ -1091,7 +1173,7 @@ body {
   background: var(--bg-elevated);
   color: var(--text);
   font-size: 12.5px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-md);
   animation: toast-in var(--dur) var(--ease);
   z-index: 30;
 }

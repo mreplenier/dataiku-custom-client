@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"log"
 	"os/exec"
 
 	"github.com/jchv/go-webview2"
@@ -44,7 +45,21 @@ func openWindow(url string) error {
 	}
 	defer w.Destroy()
 
-	applyDarkChrome(uintptr(w.Window()))
+	hwnd := uintptr(w.Window())
+	// The window is painted dark to begin with, because the theme the page will
+	// settle on lives in its own storage and is not knowable from here. The page
+	// calls straight back on load, so a light session corrects the frame within
+	// its first paint rather than showing a dark caption for the session.
+	applyChrome(hwnd, false)
+
+	// Bound functions are dispatched onto the message loop, which is what makes
+	// it safe to touch the window from here. A binding failure costs the title
+	// bar its colours and nothing else, so it must not stop the window opening.
+	if err := w.Bind("dkuSetChromeTheme", func(theme string) {
+		applyChrome(hwnd, theme == "light")
+	}); err != nil {
+		log.Printf("dku: thème de la barre de titre indisponible : %v", err)
+	}
 
 	w.Navigate(url)
 	w.Run()
