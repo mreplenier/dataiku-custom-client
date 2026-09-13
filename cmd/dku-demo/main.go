@@ -515,8 +515,15 @@ func main() {
 			}
 			// A recursive build walks upstream, so it has more steps than it has
 			// outputs. The demo makes some up, from the flow it is serving.
+			//
+			// Matched on the prefix, not on the substring: DSS spells "build
+			// this one object and nothing else" NON_RECURSIVE_FORCED_BUILD, and
+			// a Contains check finds RECURSIVE inside it. The demo then made up
+			// a whole upstream for a build that has exactly one step, and every
+			// picture it drew of that build was of something that never
+			// happened.
 			steps := refs
-			if strings.Contains(in.Type, "RECURSIVE") {
+			if strings.HasPrefix(in.Type, "RECURSIVE") {
 				steps = proj.upstreamOf(refs)
 			}
 			now := time.Now()
