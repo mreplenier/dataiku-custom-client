@@ -66,6 +66,20 @@ const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
 // end, in flow units. Below this the curve would flatten into a diagonal.
 const ZONE_LINK_REACH = 75;
 
+// The pulse that runs along a lit dependency, in screen pixels and pixels per
+// second. A lineage is a direction as much as a set, and a still line cannot
+// say which way the data goes — the arrowheads are too small to read at the
+// zoom you look at a lineage from. Short and widely spaced on purpose: this
+// should read as direction, not as traffic.
+const EDGE_PULSE = { DASH: 9, GAP: 62, SPEED: 90 };
+
+// The same pulse between zones, slower and further apart. On the map the links
+// are the subject rather than a highlight, they are long, and the arrowheads are
+// too small at that zoom to say which way anything runs — so the movement is
+// what carries the direction. It has to be calm enough to sit under a project
+// you are reading, which a highlight does not.
+const ZONE_PULSE = { DASH: 10, GAP: 130, SPEED: 62 };
+
 const ZONE_CARD = {
   TITLE_PX: 13,
   TITLE_SHARE: 0.3, // of the card's height, when 13px is more than it can give
@@ -112,6 +126,16 @@ export class FlowView {
 
     this.colors = readColors();
     this.dpr = window.devicePixelRatio || 1;
+
+    // Whether anything lit is currently animating, recomputed every frame: it
+    // is what keeps the render loop running, and what stops it.
+    this.flowing = false;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    this.motion = !still.matches;
+    still.addEventListener("change", (e) => {
+      this.motion = !e.matches;
+      this.schedule();
+    });
 
     this._bindEvents();
     this._observeResize();
@@ -473,6 +497,7 @@ export class FlowView {
     ctx.scale(scale, scale);
 
     const view = this._visibleBounds();
+    this.flowing = false;
     const progress = this._flowAmount();
     const label = clamp(progress * 2, 0, 1);
     const content = clamp(progress * 2 - 1, 0, 1);
@@ -480,7 +505,7 @@ export class FlowView {
     // The zone links go down first, so that one crossing a zone reads as
     // passing behind it rather than through it. Their ends are held clear of
     // the boxes by the layout, which is what keeps the arrowheads visible.
-    this._drawZoneLinks(ctx, view, scale);
+    this._drawZoneLinks(ctx, view, scale, 1 - progress);
     if (this.zones.length) this._drawZones(ctx, view, scale, label);
 
     let labelled = true;
@@ -499,6 +524,11 @@ export class FlowView {
     ctx.restore();
 
     if (!labelled || content < 1) this._drawNameChips(ctx);
+
+    // Something is moving, so ask for the next frame. Nothing else drives a
+    // repaint once the pointer stops, and the loop ends by itself the moment
+    // the last lit edge goes.
+    if (this.flowing) this.schedule();
   }
 
   // Names at a zoom where they no longer fit on the cards.
@@ -648,8 +678,17 @@ export class FlowView {
   // nothing the single line does not. They are neutral and thin on purpose: the
   // zone graph is the shape of the project, not its subject. Hovering a zone
   // lights what it touches.
-  _drawZoneLinks(ctx, view, scale) {
+  _drawZoneLinks(ctx, view, scale, mapAmount) {
     if (!this.zoneLinks.length || this.matches !== null) return;
+
+    // The pulse belongs to whichever picture is the subject. On the map that is
+    // these links, so they carry it; as the flow comes up underneath they are
+    // context again, and movement behind work you are reading is noise. It
+    // fades out with the map rather than switching off.
+    const pulsing = this.motion && mapAmount > 0.02;
+    this.flowing = this.flowing || pulsing;
+    const phase = (performance.now() / 1000) * ZONE_PULSE.SPEED / scale;
+
     ctx.save();
     ctx.lineCap = "round";
     for (const link of this.zoneLinks) {
@@ -671,6 +710,18 @@ export class FlowView {
       // along the last straight segment, which would aim it off the curve.
       const tip = pts[pts.length - 1];
       arrowHead(ctx, { x: tip.x - reach, y: tip.y }, tip, 9 / scale);
+
+      if (!pulsing) continue;
+      ctx.save();
+      ctx.setLineDash([ZONE_PULSE.DASH / scale, ZONE_PULSE.GAP / scale]);
+      ctx.lineDashOffset = -phase;
+      ctx.strokeStyle = touched ? this.colors["--accent"] : this.colors["--text-faint"];
+      ctx.lineWidth = (touched ? 2.8 : 2.2) / scale;
+      ctx.globalAlpha *= touched ? 1 : mapAmount;
+      ctx.beginPath();
+      traceZoneLink(ctx, pts);
+      ctx.stroke();
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -678,6 +729,12 @@ export class FlowView {
   _drawEdges(ctx, view, scale) {
     const filtering = this.matches !== null;
     ctx.lineWidth = Math.max(0.6, 1.1 / scale);
+
+    // The dash pattern's travel, in flow units, so that it advances at a
+    // steady speed on screen whatever the zoom. Every lit edge shares it, so
+    // the whole lineage moves as one thing rather than as a set of lines that
+    // happen to be animating.
+    const phase = (performance.now() / 1000) * EDGE_PULSE.SPEED / scale;
 
     // One path per stroke style: a stroke() per edge would dominate the frame
     // on a dense flow. An edge with both ends inside the match set keeps the
@@ -714,11 +771,18 @@ export class FlowView {
     ctx.strokeStyle = filtering ? this.colors["--edge-dim"] : this.colors["--edge"];
     ctx.stroke();
 
+    // Whether anything is lit at all decides both the animation and, through
+    // it, whether the next frame gets asked for.
+    const running = this.motion && (crossing.length + inside.length + highlighted.length) > 0;
+    this.flowing = this.flowing || running;
+
     // Dashed, so that a line running over a zone reads as passing over it
-    // rather than as belonging to it.
+    // rather than as belonging to it. Its dashes travel: the pattern is
+    // already there, and moving it costs one property.
     if (crossing.length) {
       ctx.save();
       ctx.setLineDash([7 / scale, 5 / scale]);
+      if (running) ctx.lineDashOffset = -phase;
       ctx.strokeStyle = this.colors["--accent"];
       ctx.lineWidth = Math.max(1, 1.4 / scale);
       ctx.beginPath();
@@ -730,22 +794,49 @@ export class FlowView {
     // An edge with both ends lit *is* the lineage. Drawing it in the accent
     // rather than merely leaving it undimmed is what turns a set of lit cards
     // into a route you can follow with your eye.
+    //
+    // The line itself steps back while the pulse runs over it, so that what
+    // moves is what you read; with the animation off it stays at full strength
+    // and the lineage is exactly what it was before.
+    const track = running ? 0.42 : 1;
     if (inside.length) {
+      ctx.globalAlpha *= track;
       ctx.beginPath();
       ctx.strokeStyle = this.colors["--accent"];
       ctx.lineWidth = Math.max(1, 1.5 / scale);
       for (const pts of inside) tracePath(ctx, pts, scale);
       ctx.stroke();
+      ctx.globalAlpha /= track;
       ctx.lineWidth = Math.max(0.6, 1.1 / scale);
     }
 
     if (highlighted.length) {
+      ctx.globalAlpha *= track;
       ctx.beginPath();
       ctx.strokeStyle = this.colors["--accent"];
       ctx.lineWidth = Math.max(1.1, 1.7 / scale);
       for (const pts of highlighted) tracePath(ctx, pts, scale);
       ctx.stroke();
+      ctx.globalAlpha /= track;
     }
+
+    // The pulse, run along the lit edges in the direction the data moves. The
+    // path is traced source to target, so a dash offset that grows negative
+    // carries it downstream — which is the way a lineage reads from either
+    // end: towards the selected object when you asked what feeds it, away from
+    // it when you asked what it feeds.
+    if (!running || !(inside.length + highlighted.length)) return;
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.strokeStyle = this.colors["--accent"];
+    ctx.lineWidth = Math.max(1.4, 2.2 / scale);
+    ctx.setLineDash([EDGE_PULSE.DASH / scale, EDGE_PULSE.GAP / scale]);
+    ctx.lineDashOffset = -phase;
+    ctx.beginPath();
+    for (const pts of inside) tracePath(ctx, pts, scale);
+    for (const pts of highlighted) tracePath(ctx, pts, scale);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // An edge is focused when it touches the selection or the hovered node,
