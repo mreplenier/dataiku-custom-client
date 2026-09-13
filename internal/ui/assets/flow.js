@@ -73,12 +73,6 @@ const ZONE_LINK_REACH = 75;
 // should read as direction, not as traffic.
 const EDGE_PULSE = { DASH: 9, GAP: 62, SPEED: 90 };
 
-// The same pulse between zones, slower and further apart. On the map the links
-// are the subject rather than a highlight, they are long, and the arrowheads are
-// too small at that zoom to say which way anything runs — so the movement is
-// what carries the direction. It has to be calm enough to sit under a project
-// you are reading, which a highlight does not.
-const ZONE_PULSE = { DASH: 10, GAP: 130, SPEED: 62 };
 
 const ZONE_CARD = {
   TITLE_PX: 13,
@@ -505,7 +499,7 @@ export class FlowView {
     // The zone links go down first, so that one crossing a zone reads as
     // passing behind it rather than through it. Their ends are held clear of
     // the boxes by the layout, which is what keeps the arrowheads visible.
-    this._drawZoneLinks(ctx, view, scale, 1 - progress);
+    this._drawZoneLinks(ctx, view, scale);
     if (this.zones.length) this._drawZones(ctx, view, scale, label);
 
     let labelled = true;
@@ -678,17 +672,8 @@ export class FlowView {
   // nothing the single line does not. They are neutral and thin on purpose: the
   // zone graph is the shape of the project, not its subject. Hovering a zone
   // lights what it touches.
-  _drawZoneLinks(ctx, view, scale, mapAmount) {
+  _drawZoneLinks(ctx, view, scale) {
     if (!this.zoneLinks.length || this.matches !== null) return;
-
-    // The pulse belongs to whichever picture is the subject. On the map that is
-    // these links, so they carry it; as the flow comes up underneath they are
-    // context again, and movement behind work you are reading is noise. It
-    // fades out with the map rather than switching off.
-    const pulsing = this.motion && mapAmount > 0.02;
-    this.flowing = this.flowing || pulsing;
-    const phase = (performance.now() / 1000) * ZONE_PULSE.SPEED / scale;
-
     ctx.save();
     ctx.lineCap = "round";
     for (const link of this.zoneLinks) {
@@ -710,18 +695,6 @@ export class FlowView {
       // along the last straight segment, which would aim it off the curve.
       const tip = pts[pts.length - 1];
       arrowHead(ctx, { x: tip.x - reach, y: tip.y }, tip, 9 / scale);
-
-      if (!pulsing) continue;
-      ctx.save();
-      ctx.setLineDash([ZONE_PULSE.DASH / scale, ZONE_PULSE.GAP / scale]);
-      ctx.lineDashOffset = -phase;
-      ctx.strokeStyle = touched ? this.colors["--accent"] : this.colors["--text-faint"];
-      ctx.lineWidth = (touched ? 2.8 : 2.2) / scale;
-      ctx.globalAlpha *= touched ? 1 : mapAmount;
-      ctx.beginPath();
-      traceZoneLink(ctx, pts);
-      ctx.stroke();
-      ctx.restore();
     }
     ctx.restore();
   }
