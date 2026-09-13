@@ -718,6 +718,82 @@ body {
 
 /* ---------- inspector ---------- */
 
+/* A build's detail, on the left.
+   The inspector answers "what is this object" and keeps the right; a job
+   answers "what is happening" and gets the other side, so that following a
+   build and reading an object are not the same seat. It lives as long as you
+   keep it open and updates under you, because that is what it is for. */
+.job-panel {
+  position: absolute;
+  top: 10px; left: 10px; bottom: 10px;
+  width: 286px;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-md);
+  animation: slide-in-left var(--dur) var(--ease);
+  z-index: 22;
+}
+@keyframes slide-in-left {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: none; }
+}
+.badge-quiet { --badge-color: var(--text-faint); }
+.job-bar { margin: 10px 0 4px; }
+.job-acts-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 12px;
+  padding-bottom: 6px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.job-acts {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.job-act {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 5px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  cursor: pointer;
+}
+.job-act:hover { background: var(--bg-hover); }
+.job-act-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border: 1.3px solid var(--text-faint);
+  border-radius: 50%;
+}
+.job-act[data-state="running"] .job-act-dot { border-color: var(--accent); background: var(--accent); }
+.job-act[data-state="done"] .job-act-dot { border-color: var(--ok); background: var(--ok); }
+.job-act[data-state="failed"] .job-act-dot { border-color: var(--danger); background: var(--danger); }
+.job-act-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.job-act[data-state="waiting"] .job-act-name { color: var(--text-dim); }
+.job-act-missing { cursor: default; }
+.job-act-missing:hover { background: transparent; }
+
 .inspector {
   position: absolute;
   top: 10px; right: 10px; bottom: 10px;
@@ -905,6 +981,195 @@ body {
 }
 .columns-list li.followed .col-name { color: var(--accent); }
 
+/* Builds in flight, and the ones that have just finished.
+   A build outlasts the panel it was started from, so its progress cannot live
+   there: it belongs in the chrome, beside the other thing that says what the
+   window is currently doing. Quiet until there is something to say. */
+.jobs-wrap { position: relative; }
+.pill-quiet {
+  background: var(--bg-elevated);
+  border-color: var(--border);
+  color: var(--text-dim);
+}
+.pill-quiet:hover { background: var(--bg-hover); }
+.pill-quiet[data-state="running"] { color: var(--accent); }
+.pill-quiet[data-state="failed"] { color: var(--danger); }
+
+.jobs-spinner {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  opacity: 0.9;
+  animation: jobs-spin 0.7s linear infinite;
+}
+.jobs-spinner[hidden] { display: none; }
+@keyframes jobs-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .jobs-spinner { animation: none; border-right-color: currentColor; opacity: 0.5; }
+}
+
+.jobs-panel {
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  z-index: 40;
+  width: 310px;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-md);
+}
+.jobs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 7px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.btn-tiny { height: 20px; padding: 0 7px; font-size: 11px; }
+.jobs-list { margin: 0; padding: 0; list-style: none; }
+.jobs-item {
+  padding: 7px 5px;
+  border-top: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  cursor: pointer;
+}
+.jobs-item:hover { background: var(--bg-hover); }
+.jobs-line { display: flex; align-items: baseline; gap: 8px; }
+
+/* What the job is writing at this instant. On a build with dependencies this is
+   the only line that changes between two looks at the panel, and it is the one
+   worth reading: a count says how far, this says where. */
+.jobs-now {
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jobs-bar {
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.jobs-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width var(--dur) var(--ease);
+}
+.jobs-item[data-state="failed"] .jobs-bar span { background: var(--danger); }
+.jobs-item[data-state="done"] .jobs-bar span { background: var(--ok); }
+.jobs-link {
+  display: inline-block;
+  margin-top: 5px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.jobs-link:hover { color: var(--accent); }
+.jobs-targets {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.jobs-state { color: var(--text-dim); font-size: 11px; white-space: nowrap; }
+.jobs-item[data-state="running"] .jobs-state { color: var(--accent); }
+.jobs-item[data-state="failed"] .jobs-state { color: var(--danger); }
+.jobs-item[data-state="done"] .jobs-state { color: var(--ok); }
+.jobs-empty { padding: 8px 4px; color: var(--text-faint); font-size: 11.5px; }
+
+/* The context menu. Right-clicking an object is how anyone expects to act on
+   one, and every action in it already exists elsewhere in the window — this is
+   about reaching them where the object is rather than across the panel. */
+.menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 194px;
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-md);
+}
+.menu-head {
+  padding: 5px 8px 7px;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  height: 27px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.menu-item:hover:not(:disabled) { background: var(--bg-hover); }
+.menu-item:disabled { color: var(--text-faint); cursor: not-allowed; }
+.menu-item .kbd-hint { margin: 0; }
+.menu-item.danger:hover:not(:disabled) { color: var(--danger); }
+.menu-sep { height: 1px; margin: 5px 4px; background: var(--border); }
+
+/* Building, which is the only thing in this window that makes Dataiku do work
+   rather than answer a question. Three actions rather than a mode: they are not
+   three ways of being in the same state, they are three different amounts of
+   compute, and the widest of them asks again before it runs. */
+.build {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+  padding-top: 13px;
+  border-top: 1px solid var(--border);
+}
+.build-row { display: flex; gap: 4px; }
+.build-btn {
+  flex: 1;
+  height: 26px;
+  padding: 0 6px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.build-btn[data-armed="true"] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.build-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.build-note {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.build-note.running { color: var(--accent); }
+.build-note.failed { color: var(--danger); }
+
 .inspector-actions {
   display: flex;
   flex-direction: column;
@@ -1066,6 +1331,36 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .editor-note.warn { color: var(--warn); }
 
 /* ---------- zoom control ---------- */
+
+/* What the marks on the cards mean.
+   The colours on a card are the one part of this window that cannot be worked
+   out by looking, so they get a key — quiet, beside the zoom, and only there
+   when the instance actually reports states worth marking. */
+.legend {
+  position: absolute;
+  left: 118px; bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  height: 29px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
+  backdrop-filter: blur(12px);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  user-select: none;
+}
+.legend-item { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.legend-dot {
+  width: 7px;
+  height: 7px;
+  border: 1.4px solid var(--mark);
+  border-radius: 50%;
+  background: var(--mark);
+}
+.legend-item[data-hollow="true"] .legend-dot { background: transparent; }
 
 .zoom-ctl {
   position: absolute;

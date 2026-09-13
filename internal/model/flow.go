@@ -39,6 +39,36 @@ func (k NodeKind) String() string {
 	return "unknown"
 }
 
+// BuildState is how up to date an object is.
+//
+// It is the one thing a flow view can say that a diagram cannot: which of these
+// tables actually holds what it claims to. DSS reports it per object, and
+// anything it reports that this client does not recognise stays Unknown — an
+// object left unmarked is honest, an object marked wrongly is not.
+type BuildState uint8
+
+const (
+	StateUnknown   BuildState = iota
+	StateEmpty                // never built, or built and then emptied
+	StateBuilt                // built, and nothing upstream has changed since
+	StateOutOfDate            // built, but something it depends on has moved on
+	StateFailed               // the last build did not finish
+)
+
+func (s BuildState) String() string {
+	switch s {
+	case StateEmpty:
+		return "empty"
+	case StateBuilt:
+		return "built"
+	case StateOutOfDate:
+		return "out_of_date"
+	case StateFailed:
+		return "failed"
+	}
+	return "unknown"
+}
+
 // Node is one vertex of the flow.
 type Node struct {
 	// ID is unique within a project and stable across fetches, so it is safe
@@ -61,6 +91,12 @@ type Node struct {
 	// this project's point of view and are drawn differently, so that a flow
 	// crossing a project boundary is obvious rather than surprising.
 	ForeignProject string
+
+	// State is how up to date the object is, and LastBuilt when it was last
+	// written, in milliseconds since the epoch as DSS counts them — zero when
+	// it never was, or when the instance did not say.
+	State     BuildState
+	LastBuilt int64
 }
 
 // Foreign reports whether the node belongs to another project.

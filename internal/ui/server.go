@@ -153,6 +153,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/flow", s.guard(http.HandlerFunc(s.handleFlow)))
 	mux.Handle("/api/columns", s.guard(http.HandlerFunc(s.handleColumns)))
 	mux.Handle("/api/recipe", s.guard(http.HandlerFunc(s.handleRecipe)))
+	mux.Handle("/api/build", s.guard(http.HandlerFunc(s.handleBuild)))
+	mux.Handle("/api/job", s.guard(http.HandlerFunc(s.handleJob)))
 	mux.Handle("/api/settings", s.guard(http.HandlerFunc(s.handleSettings)))
 	mux.Handle("/api/settings/test", s.guard(http.HandlerFunc(s.handleTestConnection)))
 
@@ -299,17 +301,24 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 // FlowNode is a laid-out node plus the metadata the renderer needs for its
 // label, colour and detail panel.
 type FlowNode struct {
-	ID      string  `json:"id"`
-	Name    string  `json:"name"`
-	Kind    string  `json:"kind"`
-	SubType string  `json:"subType,omitempty"`
-	Foreign string  `json:"foreign,omitempty"`
-	Zone    string  `json:"zone,omitempty"`
-	X       float64 `json:"x"`
-	Y       float64 `json:"y"`
-	W       float64 `json:"w"`
-	H       float64 `json:"h"`
-	Layer   int     `json:"layer"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	SubType string `json:"subType,omitempty"`
+	Foreign string `json:"foreign,omitempty"`
+	Zone    string `json:"zone,omitempty"`
+
+	// State is how up to date the object is, and LastBuilt when it was last
+	// written, in milliseconds since the epoch. Both are absent when the
+	// instance did not say — which is the case on any DSS whose flow graph does
+	// not carry them, and the flow is drawn exactly as it was before.
+	State     string  `json:"state,omitempty"`
+	LastBuilt int64   `json:"lastBuilt,omitempty"`
+	X         float64 `json:"x"`
+	Y         float64 `json:"y"`
+	W         float64 `json:"w"`
+	H         float64 `json:"h"`
+	Layer     int     `json:"layer"`
 }
 
 // FlowResponse is the complete payload for one project's flow.
@@ -448,11 +457,14 @@ func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64) *Flow
 			SubType: meta.SubType,
 			Foreign: meta.ForeignProject,
 			Zone:    meta.Zone,
-			X:       ln.X,
-			Y:       ln.Y,
-			W:       ln.W,
-			H:       ln.H,
-			Layer:   ln.Layer,
+			State:   stateName(meta.State),
+
+			LastBuilt: meta.LastBuilt,
+			X:         ln.X,
+			Y:         ln.Y,
+			W:         ln.W,
+			H:         ln.H,
+			Layer:     ln.Layer,
 		})
 		if ln.Layer+1 > layers {
 			layers = ln.Layer + 1
@@ -481,6 +493,16 @@ func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64) *Flow
 	}
 }
 
+// stateName is the build state as the frontend spells it, with Unknown left
+// empty so that it disappears from the payload entirely rather than arriving as
+// a word the renderer would have to know to ignore.
+func stateName(s model.BuildState) string {
+	if s == model.StateUnknown {
+		return ""
+	}
+	return s.String()
+}
+
 // namedZones counts the zones the project's authors actually declared. The
 // layout also returns a box for the objects DSS leaves in no zone, and putting
 // that one in the "N zones" the header shows would claim a zone nobody made.
@@ -492,6 +514,229 @@ func namedZones(boxes []layout.ZoneBox) int {
 		}
 	}
 	return n
+}
+
+// ---- building ----
+//
+// The only thing this client asks Dataiku to *do*. Everything else reads.
+//
+// A build is started and then watched: the request returns a job id and nothing
+// else, because a build of anything real outlasts an HTTP request. The frontend
+// asks about the job afterwards, and the flow's cache is dropped when the job
+// finishes, since the states it holds have just stopped being true.
+
+// buildRequest is what the frontend asks for: one object, and how far upstream
+// to go. What that resolves to is worked out here rather than sent, so that the
+// list of things a request can build is the flow the server itself fetched.
+type buildRequest struct {
+	Instance string `json:"instance"`
+	Project  string `json:"project"`
+	Object   string `json:"object"`
+	Mode     string `json:"mode"`
+}
+
+// BuildResponse names the job that was started and what it was pointed at.
+type BuildResponse struct {
+	JobID   string   `json:"jobId"`
+	Mode    string   `json:"mode"`
+	Targets []string `json:"targets"`
+}
+
+// JobResponse is where a build has got to, and what it is made of.
+//
+// A build with dependencies runs one activity per recipe it has to go through,
+// so "running" said about the whole job answers nothing. The activities are
+// passed on as the instance reported them — absent when it reported none, in
+// which case the job is what it always was: a state.
+type JobResponse struct {
+	JobID      string         `json:"jobId"`
+	State      string         `json:"state"`
+	Done       bool           `json:"done"`
+	Failed     bool           `json:"failed"`
+	Finished   int            `json:"finished"`
+	Total      int            `json:"total"`
+	Activities []dss.Activity `json:"activities,omitempty"`
+}
+
+// buildability answers, in one place, why a build may or may not be started —
+// so that the button the inspector shows and the refusal the handler enforces
+// can never disagree.
+//
+// Design nodes only. An automation node is where a bundle has been deployed and
+// where a scenario decides what runs and when; a person clicking a card in a
+// flow viewer is not that, and the mistake would be expensive rather than
+// merely wrong.
+func buildability(inst config.Instance) (bool, string) {
+	if !inst.Writable() {
+		return false, fmt.Sprintf("L'instance %s est en lecture seule (rôle %s) : les builds s'y déclenchent par scénario.", inst.Name, inst.Role)
+	}
+	return true, ""
+}
+
+// graphFor returns the project's flow, from the cache when it is warm. A build
+// needs the graph only to work out what a recipe writes, which is not worth a
+// second fetch of something the flow view has almost always just loaded.
+func (s *Server) graphFor(ctx context.Context, client *dss.Client, projectKey string) (*model.Graph, error) {
+	if hit := s.cached(client.Instance().Name + "/" + projectKey); hit != nil && hit.graphRaw != nil {
+		return hit.graphRaw, nil
+	}
+	return client.FlowGraph(ctx, projectKey)
+}
+
+// buildTargets works out what "build this" means for the object that was asked
+// about.
+//
+// A dataset is built. A recipe is not: what a recipe does is write its outputs,
+// so those are what get built — which is also what DSS does when you ask it the
+// same question in its own interface. An object that cannot be built at all is
+// refused by name, because "nothing happened" is the worst possible answer to a
+// button that was supposed to start work.
+func buildTargets(g *model.Graph, projectKey, ref string) ([]dss.BuildTarget, error) {
+	node, ok := g.Node(ref)
+	if !ok {
+		return nil, fmt.Errorf("objet %q absent du flow", ref)
+	}
+
+	refs := []model.Node{node}
+	if node.Kind == model.KindRecipe {
+		refs = refs[:0]
+		successors := g.Successors()
+		for _, i := range successors[g.Index(ref)] {
+			refs = append(refs, g.Nodes[i])
+		}
+		if len(refs) == 0 {
+			return nil, fmt.Errorf("la recipe %s n'écrit rien dans ce flow", node.Name)
+		}
+	}
+
+	targets := make([]dss.BuildTarget, 0, len(refs))
+	for _, n := range refs {
+		kind, ok := dss.BuildTargetType(n.Kind)
+		if !ok {
+			continue
+		}
+		// A foreign object belongs to its own project, and a build has to be
+		// asked for there.
+		project, name := projectKey, n.ID
+		if n.ForeignProject != "" {
+			project = n.ForeignProject
+			name = strings.TrimPrefix(n.ID, n.ForeignProject+".")
+		}
+		targets = append(targets, dss.BuildTarget{ProjectKey: project, ID: name, Type: kind})
+	}
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("%s n'est pas un objet que DSS sait construire", node.Name)
+	}
+	return targets, nil
+}
+
+func (s *Server) handleBuild(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+		return
+	}
+	var body buildRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible: " + err.Error()})
+		return
+	}
+	body.Project = strings.TrimSpace(body.Project)
+	body.Object = strings.TrimSpace(body.Object)
+	if body.Project == "" || body.Object == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et object requis"})
+		return
+	}
+	mode, err := dss.ParseBuildMode(body.Mode)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+
+	client, err := s.client(body.Instance)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	// Checked here and not only in the inspector: a request can arrive without
+	// one, and this one spends money.
+	if ok, reason := buildability(client.Instance()); !ok {
+		writeJSON(w, http.StatusForbidden, errorResponse{Error: reason})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	graph, err := s.graphFor(ctx, client, body.Project)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	targets, err := buildTargets(graph, body.Project, body.Object)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+
+	jobID, err := client.StartBuild(ctx, body.Project, targets, mode)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	names := make([]string, 0, len(targets))
+	for _, t := range targets {
+		names = append(names, t.ID)
+	}
+	log.Printf("ui: build %s sur %s/%s: %s (job %s)", mode, client.Instance().Name, body.Project, strings.Join(names, ", "), jobID)
+	writeJSON(w, http.StatusOK, &BuildResponse{JobID: jobID, Mode: string(mode), Targets: names})
+}
+
+func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	projectKey := strings.TrimSpace(q.Get("project"))
+	jobID := strings.TrimSpace(q.Get("job"))
+	if projectKey == "" || jobID == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "paramètres project et job requis"})
+		return
+	}
+	client, err := s.client(q.Get("instance"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	job, err := client.Job(ctx, projectKey, jobID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if job.Done {
+		// Whatever the flow's cache says about what is up to date, it was true
+		// before this job ran.
+		s.forget(client.Instance().Name + "/" + projectKey)
+	}
+	writeJSON(w, http.StatusOK, &JobResponse{
+		JobID:      job.ID,
+		State:      job.State,
+		Done:       job.Done,
+		Failed:     job.Failed,
+		Finished:   job.Finished,
+		Total:      job.Total,
+		Activities: job.Activities,
+	})
+}
+
+// forget drops a project's cached flow, so that the next view of it is fetched
+// rather than remembered.
+func (s *Server) forget(key string) {
+	s.cacheMu.Lock()
+	delete(s.cache, key)
+	s.cacheMu.Unlock()
 }
 
 // ColumnsResponse is a project's dataset schemas, which is what a column search

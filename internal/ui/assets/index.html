@@ -71,6 +71,20 @@
   </div>
 
   <div class="topbar-group topbar-right">
+    <div class="jobs-wrap">
+      <button id="jobs-pill" class="pill pill-quiet" type="button" hidden
+              aria-haspopup="true" aria-expanded="false" title="Builds lancés depuis cette fenêtre">
+        <span id="jobs-spinner" class="jobs-spinner" aria-hidden="true"></span>
+        <span id="jobs-pill-text"></span>
+      </button>
+      <div id="jobs-panel" class="jobs-panel" hidden role="dialog" aria-label="Builds">
+        <div class="jobs-head">
+          <span>Builds</span>
+          <button id="jobs-clear" class="btn btn-quiet btn-tiny" type="button">Effacer</button>
+        </div>
+        <ul id="jobs-list" class="jobs-list"></ul>
+      </div>
+    </div>
     <button id="lineage-pill" class="pill" type="button" hidden
             title="Effacer la mise en évidence (Échap)">
       <span id="lineage-pill-text"></span>
@@ -169,6 +183,27 @@
     </div>
   </section>
 
+  <aside id="job-panel" class="job-panel" hidden>
+    <div class="inspector-head">
+      <span class="badge badge-quiet">build</span>
+      <button id="job-close" class="btn-icon" aria-label="Fermer">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+    <h2 id="job-title" class="inspector-name"></h2>
+    <dl id="job-fields" class="fields"></dl>
+    <div class="jobs-bar job-bar"><span id="job-bar-fill"></span></div>
+    <div class="job-acts-head">
+      Activités <span id="job-acts-count" class="columns-count"></span>
+    </div>
+    <ul id="job-acts" class="job-acts"></ul>
+    <div class="inspector-actions">
+      <a id="job-open" class="btn" target="_blank" rel="noopener">Ouvrir le job dans DSS</a>
+    </div>
+  </aside>
+
   <aside id="inspector" class="inspector" hidden>
     <div class="inspector-head">
       <span id="insp-kind" class="badge"></span>
@@ -198,6 +233,18 @@
         <button class="seg-btn" type="button" data-dir="both"
                 title="Les deux sens (L)">Les deux</button>
       </div>
+    </div>
+    <div id="build" class="build" hidden>
+      <span class="lineage-label">Construire</span>
+      <div class="build-row">
+        <button class="btn build-btn" type="button" data-mode="NON_RECURSIVE_FORCED_BUILD"
+                title="Reconstruire cet objet seul, quel que soit l'état de ses entrées">Cet objet</button>
+        <button class="btn build-btn" type="button" data-mode="RECURSIVE_BUILD"
+                title="Construire en amont ce qui manque ou a vieilli, puis cet objet">Ce qui manque</button>
+        <button class="btn build-btn" type="button" data-mode="RECURSIVE_FORCED_BUILD"
+                title="Tout reconstruire en amont, même ce qui est à jour — peut durer longtemps">Tout l'amont</button>
+      </div>
+      <p id="build-note" class="build-note" hidden></p>
     </div>
     <div class="inspector-actions">
       <button id="insp-edit" class="btn btn-primary" type="button" hidden>Éditer le code</button>
@@ -232,6 +279,8 @@
       <a id="editor-open" class="btn btn-quiet" target="_blank" rel="noopener">Ouvrir dans DSS</a>
     </footer>
   </aside>
+
+  <div id="legend" class="legend" hidden></div>
 
   <div class="zoom-ctl">
     <button id="zoom-out" class="btn-icon" aria-label="Dézoomer">−</button>
@@ -325,5 +374,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script type="module" src="/static/app.js"></script>
+<div id="menu" class="menu" hidden role="menu"></div>
 </body>
 </html>

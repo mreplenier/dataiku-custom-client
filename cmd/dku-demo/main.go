@@ -19,6 +19,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"time"
 
 	"dku/internal/config"
 	"dku/internal/ui"
@@ -32,6 +33,12 @@ type node struct {
 	DatasetType  string   `json:"datasetType,omitempty"`
 	Predecessors []string `json:"predecessors"`
 	Successors   []string `json:"successors"`
+
+	// What the real flow graph carries about how up to date an object is. The
+	// spelling here is the one the adapter reads first; a real instance may use
+	// another, which is what the probe in internal/dss is for.
+	BuildState  string `json:"buildState,omitempty"`
+	LastBuiltOn int64  `json:"lastBuiltOn,omitempty"`
 }
 
 // project is the synthetic DSS this demo serves: a small insurance project,
@@ -182,6 +189,76 @@ func syntheticProject(scale int) *project {
 	return p
 }
 
+// freshen gives every dataset a build state.
+//
+// Not at random: the point of the demo is that each state can be looked at, so
+// the project is arranged to hold all of them — most of it built, one chain
+// gone stale, something never built at all, and one failure. A recipe has no
+// state of its own; what it wrote does.
+func (p *project) freshen() {
+	now := time.Now().UnixMilli()
+	const hour = int64(3600_000)
+	i := 0
+	for _, ref := range p.order {
+		n := p.nodes[ref]
+		if n.Type != "COMPUTABLE_DATASET" {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(ref, "kpi_"):
+			n.BuildState = "OUT_OF_DATE"
+			n.LastBuiltOn = now - 52*hour
+		case strings.HasPrefix(ref, "export_bi"):
+			n.BuildState = "FAILED"
+			n.LastBuiltOn = now - 3*hour
+		case strings.HasPrefix(ref, "sinistres_par_garantie"):
+			n.BuildState = "EMPTY"
+		default:
+			n.BuildState = "BUILT"
+			n.LastBuiltOn = now - int64(i%9)*hour - hour/3
+		}
+		p.nodes[ref] = n
+		i++
+	}
+}
+
+// upstreamOf is everything a recursive build of these objects would have to go
+// through, outputs included, in dependency order.
+func (p *project) upstreamOf(refs []string) []string {
+	seen := map[string]bool{}
+	var order []string
+	var walk func(string)
+	walk = func(ref string) {
+		if seen[ref] {
+			return
+		}
+		seen[ref] = true
+		for _, in := range p.nodes[ref].Predecessors {
+			walk(in)
+		}
+		// Recipes are what a job runs, but what it writes are the datasets.
+		if p.nodes[ref].Type == "COMPUTABLE_DATASET" {
+			order = append(order, ref)
+		}
+	}
+	for _, ref := range refs {
+		walk(ref)
+	}
+	return order
+}
+
+// built marks an object as freshly written, which is what a finished job does
+// to the flow it ran over.
+func (p *project) built(ref string) {
+	n, ok := p.nodes[ref]
+	if !ok {
+		return
+	}
+	n.BuildState = "BUILT"
+	n.LastBuiltOn = time.Now().UnixMilli()
+	p.nodes[ref] = n
+}
+
 func (p *project) flowJSON() string {
 	payload, _ := json.Marshal(map[string]any{"nodes": p.nodes})
 	return string(payload)
@@ -322,6 +399,41 @@ LIMIT       500
 	}
 }
 
+// demoJob is a build the demo pretends to run.
+//
+// It runs activities, one per object it has to go through, finishing them in
+// order over the job's lifetime — because a build with dependencies is a dozen
+// steps and an interface that only says "running" cannot be judged against a
+// job that is only ever "running".
+type demoJob struct {
+	started time.Time
+	done    time.Time
+	targets []string
+	steps   []string
+}
+
+// activities is where the job has got to, as the real payload spells it.
+func (j *demoJob) activities(now time.Time) map[string]any {
+	span := j.done.Sub(j.started)
+	out := map[string]any{}
+	for i, ref := range j.steps {
+		// Each step finishes a fraction of the way through, in order.
+		at := j.started.Add(span * time.Duration(i+1) / time.Duration(len(j.steps)))
+		state := "WAITING"
+		switch {
+		case now.After(at):
+			state = "DONE"
+		case i == 0 || now.After(j.started.Add(span*time.Duration(i)/time.Duration(len(j.steps)))):
+			state = "RUNNING"
+		}
+		out[fmt.Sprintf("compute_%s_NP", ref)] = map[string]any{
+			"state":         state,
+			"targetDataset": ref,
+		}
+	}
+	return out
+}
+
 func main() {
 	port := flag.Int("port", 7777, "port local")
 	scale := flag.Int("scale", 1, "nombre de fois que les chaînes de chaque zone sont répétées")
@@ -331,13 +443,17 @@ func main() {
 	// Generated once: the flow is deterministic, and the zones are derived from
 	// the refs it produced.
 	proj := syntheticProject(*scale)
-	flowPayload := proj.flowJSON()
+	proj.freshen()
 	recipeTypes := proj.recipeTypes
 
 	// Recipe payloads live here for the life of the process, so the editor has
 	// something that answers a save the way DSS would.
 	var mu sync.Mutex
 	payloads := map[string]string{}
+	// Builds the demo has been asked for. They take a few seconds, so that the
+	// interface has something to wait on.
+	jobs := map[string]*demoJob{}
+	jobSeq := 0
 	zonesPayload := "[]"
 	if *withZones {
 		zonesPayload = proj.zonesJSON()
@@ -373,7 +489,75 @@ func main() {
 		case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
 			fmt.Fprint(w, zonesPayload)
 		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
-			fmt.Fprint(w, flowPayload)
+			// Rebuilt per request rather than once: a finished job changes what
+			// the states say, and a flow view that refreshed to the same answer
+			// would make the whole feature impossible to look at.
+			mu.Lock()
+			defer mu.Unlock()
+			fmt.Fprint(w, proj.flowJSON())
+		// Jobs: started, then asked about, then finished — the shape the real
+		// API has, because a build that returned its own result would let the
+		// frontend be written in a way a real instance would then break.
+		case strings.HasSuffix(r.URL.Path, "/jobs/") && r.Method == http.MethodPost:
+			var in struct {
+				Type    string `json:"type"`
+				Outputs []struct {
+					ID string `json:"id"`
+				} `json:"outputs"`
+			}
+			json.NewDecoder(r.Body).Decode(&in)
+			mu.Lock()
+			jobSeq++
+			id := fmt.Sprintf("demo_job_%d", jobSeq)
+			refs := make([]string, 0, len(in.Outputs))
+			for _, o := range in.Outputs {
+				refs = append(refs, o.ID)
+			}
+			// A recursive build walks upstream, so it has more steps than it has
+			// outputs. The demo makes some up, from the flow it is serving.
+			steps := refs
+			if strings.Contains(in.Type, "RECURSIVE") {
+				steps = proj.upstreamOf(refs)
+			}
+			now := time.Now()
+			jobs[id] = &demoJob{
+				started: now,
+				done:    now.Add(time.Duration(2+2*len(steps)) * time.Second),
+				targets: refs,
+				steps:   steps,
+			}
+			mu.Unlock()
+			fmt.Fprintf(w, `{"id":%q}`, id)
+		case strings.Contains(r.URL.Path, "/jobs/"):
+			id := path.Base(r.URL.Path)
+			mu.Lock()
+			defer mu.Unlock()
+			job, ok := jobs[id]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			now := time.Now()
+			state := "RUNNING"
+			if now.After(job.done) {
+				state = "DONE"
+				for _, ref := range job.steps {
+					proj.built(ref)
+				}
+			}
+			// Whatever a step has finished is written, not only at the end: the
+			// flow should light up as the build walks through it.
+			acts := job.activities(now)
+			for ref, a := range acts {
+				if a.(map[string]any)["state"] == "DONE" {
+					proj.built(a.(map[string]any)["targetDataset"].(string))
+				}
+				_ = ref
+			}
+			json.NewEncoder(w).Encode(map[string]any{
+				"baseStatus": map[string]any{"jobId": id, "state": state},
+				"activities": acts,
+			})
 		case strings.HasSuffix(r.URL.Path, "/datasets/"):
 			fmt.Fprint(w, schemasPayload)
 		case strings.HasSuffix(r.URL.Path, "/projects/"):

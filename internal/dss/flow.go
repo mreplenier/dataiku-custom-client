@@ -31,6 +31,45 @@ type flowNode struct {
 
 	// DatasetType is the connection or format type on dataset nodes.
 	DatasetType string `json:"datasetType"`
+
+	// How up to date the object is, and when it was last written.
+	//
+	// Read defensively, and not because the spelling is merely uncertain: this
+	// is the same client-only endpoint as the rest of the payload, the field has
+	// carried more than one name across DSS versions, and an object wrongly
+	// marked up to date is worse than one left unmarked. Anything unrecognised
+	// falls through to StateUnknown and the object is drawn as it was before the
+	// state existed.
+	BuildState     string `json:"buildState"`
+	LastBuildState string `json:"lastBuildState"`
+	State          string `json:"state"`
+	LastBuiltOn    int64  `json:"lastBuiltOn"`
+	LastBuildTime  int64  `json:"lastBuildTime"`
+}
+
+// buildState maps what the instance said onto what this client knows.
+//
+// Matched on substrings rather than against a fixed list, for the same reason
+// nodeKindFromType is: DSS adds and renames states between versions, and a
+// state spelled OUT_OF_DATE, OUTOFDATE or NEEDS_REBUILD all mean the one thing
+// a person wants to know.
+func buildState(values ...string) model.BuildState {
+	for _, v := range values {
+		u := strings.ToUpper(strings.ReplaceAll(v, "_", ""))
+		switch {
+		case u == "":
+			continue
+		case strings.Contains(u, "FAIL"), strings.Contains(u, "ERROR"), strings.Contains(u, "ABORT"):
+			return model.StateFailed
+		case strings.Contains(u, "OUTOFDATE"), strings.Contains(u, "NEEDSREBUILD"), strings.Contains(u, "NEEDSBUILD"):
+			return model.StateOutOfDate
+		case strings.Contains(u, "EMPTY"), strings.Contains(u, "NOTBUILT"), strings.Contains(u, "NEVERBUILT"):
+			return model.StateEmpty
+		case strings.Contains(u, "BUILT"), strings.Contains(u, "OK"), strings.Contains(u, "DONE"), strings.Contains(u, "UPTODATE"):
+			return model.StateBuilt
+		}
+	}
+	return model.StateUnknown
 }
 
 // nodeKindFromType maps a DSS graph node type onto the internal kind.
@@ -121,10 +160,12 @@ func buildGraph(projectKey string, resp flowGraphResponse) *model.Graph {
 			sub = n.DatasetType
 		}
 		node := model.Node{
-			ID:      k,
-			Name:    name,
-			Kind:    nodeKindFromType(n.Type),
-			SubType: sub,
+			ID:        k,
+			Name:      name,
+			Kind:      nodeKindFromType(n.Type),
+			SubType:   sub,
+			State:     buildState(n.BuildState, n.LastBuildState, n.State),
+			LastBuilt: firstNonZero(n.LastBuiltOn, n.LastBuildTime),
 		}
 		// Only a reference to a *different* project makes the node foreign;
 		// DSS sometimes prefixes local objects with their own project key.
@@ -204,6 +245,15 @@ func (i zoneItem) ref(projectKey string) string {
 		return i.ProjectKey + "." + name
 	}
 	return name
+}
+
+func firstNonZero(values ...int64) int64 {
+	for _, v := range values {
+		if v != 0 {
+			return v
+		}
+	}
+	return 0
 }
 
 func firstNonEmpty(values ...string) string {

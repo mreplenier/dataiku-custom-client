@@ -2,7 +2,7 @@
 // handling and the inspector. The canvas itself lives in flow.js.
 
 import { FlowView } from "./flow.js";
-import { api, escapeHTML } from "./api.js";
+import { api, apiPost, escapeHTML } from "./api.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
 import { initTheme, toggleTheme, onThemeChange } from "./theme.js";
@@ -39,6 +39,24 @@ const el = {
   colCount: $("insp-col-count"),
   colList: $("insp-col-list"),
   inspClose: $("insp-close"),
+  build: $("build"),
+  buildNote: $("build-note"),
+  jobsPill: $("jobs-pill"),
+  jobsPillText: $("jobs-pill-text"),
+  jobsSpinner: $("jobs-spinner"),
+  jobsPanel: $("jobs-panel"),
+  jobsList: $("jobs-list"),
+  jobsClear: $("jobs-clear"),
+  menu: $("menu"),
+  jobPanel: $("job-panel"),
+  jobTitle: $("job-title"),
+  jobFields: $("job-fields"),
+  jobBarFill: $("job-bar-fill"),
+  jobActs: $("job-acts"),
+  jobActsCount: $("job-acts-count"),
+  jobOpen: $("job-open"),
+  jobClose: $("job-close"),
+  legend: $("legend"),
   zoomIn: $("zoom-in"),
   zoomOut: $("zoom-out"),
   zoomLevel: $("zoom-level"),
@@ -75,6 +93,14 @@ const state = {
   // Which way a lineage runs when an object is selected, and whether one runs
   // at all. Read back from the last session.
   lineageDir: "both",
+
+  // The build whose detail is open on the left, by id, or null.
+  openJob: null,
+
+  // Every build started from this window, newest first. Not one: a build takes
+  // minutes, and the whole point of starting one is to carry on doing something
+  // else while it runs.
+  jobs: [],
 
   // The column lineage on screen, as {dataset, column}, or null.
   columnLineage: null,
@@ -240,6 +266,11 @@ async function loadProjects() {
 
 async function loadFlow(projectKey, { refresh = false } = {}) {
   const seq = ++state.requestSeq;
+  // Refreshing is how you find out what changed — losing your place in the
+  // process is the opposite of what it was for. It matters most right after a
+  // build, which refreshes on your behalf: the object whose state you were
+  // watching would otherwise be the one thing you can no longer see.
+  const wasSelected = projectKey === state.project ? view.selected?.id : null;
   state.project = projectKey;
   el.projectLabel.textContent = projectKey;
   showOverlay(`Chargement de ${projectKey}…`, "", { spinner: true });
@@ -266,6 +297,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     }
     view.setData(flow);
     renderStats(flow.stats);
+    renderLegend();
     closeEditor();
     closeInspector();
     // Recorded on success only, so a project that failed to open never becomes a
@@ -279,6 +311,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     }
     el.search.value = "";
     runSearch();
+    if (wasSelected && state.nodeById.has(wasSelected)) view.select(wasSelected);
   } catch (err) {
     if (seq !== state.requestSeq) return;
     showOverlay("Chargement impossible", err.message, { hint: err.hint, error: true });
@@ -657,6 +690,527 @@ el.lineageSeg.addEventListener("click", (e) => {
   if (btn) showLineage(btn.dataset.dir);
 });
 
+// ---- building ----
+//
+// The one thing this window asks Dataiku to *do*. Three actions rather than a
+// mode: they are not three ways of being in the same state, they are three
+// different amounts of compute. The widest of them can run for hours on a real
+// project, so it arms first and runs on the second click — a modal for it would
+// be heavier than the thing it guards, and no confirmation at all would make
+// the cheapest mistake in the window the most expensive one.
+
+const STATE_WORDS = {
+  built: "À jour",
+  out_of_date: "Périmé",
+  empty: "Jamais construit",
+  failed: "Dernier build en échec",
+};
+
+const BUILD_WORDS = {
+  NON_RECURSIVE_FORCED_BUILD: "cet objet",
+  RECURSIVE_BUILD: "ce qui manque en amont",
+  RECURSIVE_FORCED_BUILD: "tout l'amont",
+};
+
+// since puts a build time in the terms anyone actually reads it in.
+function since(ms) {
+  const seconds = Math.max(0, (Date.now() - ms) / 1000);
+  const minutes = seconds / 60;
+  if (minutes < 1) return "à l'instant";
+  if (minutes < 60) return `il y a ${Math.round(minutes)} min`;
+  const hours = minutes / 60;
+  if (hours < 24) return `il y a ${Math.round(hours)} h`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "hier" : `il y a ${days} jours`;
+}
+
+// buildability answers why a build may or may not be started, in the same terms
+// the server does — the button and the refusal have to agree.
+function buildability(node) {
+  const inst = state.instances.find((i) => i.name === state.instance);
+  if (inst && !inst.writable) {
+    return [false, `L'instance ${inst.name} est en lecture seule : les builds s'y déclenchent par scénario.`];
+  }
+  if (node.foreign) {
+    return [false, `${node.name} appartient au projet ${node.foreign} : à construire depuis là.`];
+  }
+  if (node.kind === "recipe") return [true, "Construit ce que cette recipe écrit."];
+  if (node.kind === "dataset" || node.kind === "managed_folder" ||
+      node.kind === "saved_model" || node.kind === "model_evaluation_store") {
+    return [true, ""];
+  }
+  return [false, `DSS ne sait pas construire un objet de type ${node.kind.replace(/_/g, " ")}.`];
+}
+
+function renderBuild(node) {
+  disarmBuild();
+  const [can, why] = buildability(node);
+  el.build.hidden = false;
+  for (const btn of el.build.querySelectorAll(".build-btn")) btn.disabled = !can;
+  setBuildNote(why, "");
+}
+
+function setBuildNote(text, kind) {
+  el.buildNote.hidden = !text;
+  el.buildNote.textContent = text;
+  el.buildNote.className = "build-note" + (kind ? " " + kind : "");
+}
+
+function disarmBuild() {
+  for (const btn of el.build.querySelectorAll(".build-btn")) btn.removeAttribute("data-armed");
+}
+
+el.build.addEventListener("click", (e) => {
+  const btn = e.target.closest(".build-btn");
+  if (!btn || btn.disabled) return;
+  const node = view.selected;
+  if (!node) return;
+
+  // Only the one that rebuilds what is already fine asks twice. It arms here
+  // rather than opening a modal — a dialog would be heavier than the thing it
+  // guards — and it is deliberately not offered in the context menu, where
+  // there is nowhere to arm and the click would be one away from a mistake.
+  if (btn.dataset.mode === "RECURSIVE_FORCED_BUILD" && btn.dataset.armed !== "true") {
+    disarmBuild();
+    btn.dataset.armed = "true";
+    setBuildNote(`Reconstruira tout l'amont de ${node.name}, à jour ou non. Cliquez à nouveau pour lancer.`, "failed");
+    return;
+  }
+  disarmBuild();
+  runBuild(btn.dataset.mode, node);
+});
+
+async function runBuild(mode, node) {
+  const [can, why] = buildability(node);
+  if (!can) {
+    toast(why);
+    return;
+  }
+  setBuildNote(`Démarrage du build de ${BUILD_WORDS[mode]}…`, "running");
+  try {
+    const res = await apiPost("/api/build", {
+      instance: state.instance,
+      project: state.project,
+      object: node.id,
+      mode,
+    });
+    const job = {
+      id: res.jobId,
+      instance: state.instance,
+      project: state.project,
+      mode,
+      targets: res.targets || [],
+      state: "RUNNING",
+      done: false,
+      failed: false,
+      at: Date.now(),
+    };
+    state.jobs.unshift(job);
+    renderJobs();
+    setBuildNote(`Build de ${job.targets.join(", ")} lancé.`, "running");
+    toast(`Build lancé : ${job.targets.join(", ")}`);
+    watchJob(job);
+  } catch (err) {
+    setBuildNote(err.message, "failed");
+    toast(err.message);
+  }
+}
+
+// watchJob asks DSS how one build is going until it stops going. The interval
+// is loose on purpose: a build takes minutes at best, and polling it harder
+// would only make the instance answer the same thing more often.
+async function watchJob(job) {
+  try {
+    const res = await api("/api/job", { instance: job.instance, project: job.project, job: job.id });
+    if (!state.jobs.includes(job)) return;
+    job.state = res.state || job.state;
+    job.finished = res.finished || 0;
+    job.total = res.total || 0;
+    job.activities = res.activities || [];
+    if (!res.done) {
+      renderJobs();
+      setTimeout(() => watchJob(job), 3000);
+      return;
+    }
+    job.done = true;
+    job.failed = res.failed;
+    renderJobs();
+    if (job.failed) {
+      toast(`Build en échec : ${job.targets.join(", ")}`);
+      if (view.selected && job.targets.includes(view.selected.id)) {
+        setBuildNote(`Le build a échoué (${job.state.toLowerCase()}).`, "failed");
+      }
+      return;
+    }
+    toast(`Build terminé : ${job.targets.join(", ")}`);
+    // The flow's states have just stopped being true; the server dropped its
+    // cache when the job finished, so this is a real refetch.
+    if (state.project === job.project) loadFlow(job.project, { refresh: true });
+  } catch (err) {
+    job.done = true;
+    job.failed = true;
+    job.state = "INJOIGNABLE";
+    renderJobs();
+    toast(err.message);
+  }
+}
+
+// ---- following builds ----
+//
+// A build outlasts the panel it was started from, so its progress cannot live
+// there. It goes in the chrome, beside the other thing that says what the window
+// is currently doing, and the objects being written are marked on the canvas —
+// which is the answer to "where is the work happening" that a list cannot give.
+
+function runningJobs() {
+  return state.jobs.filter((j) => !j.done);
+}
+
+// writing is what a job is putting on disk right now, by name.
+function writing(job) {
+  return (job.activities || [])
+    .filter((a) => !a.done && a.state === "RUNNING")
+    .map((a) => a.target)
+    .filter(Boolean);
+}
+
+// jobRow says how far a build has got and what it is at. The rest — the logs,
+// the timings, the activity that failed and why — is what the job's own page in
+// DSS is for, and is not worth building a second, worse copy of here.
+function jobRow(j) {
+  const kind = j.done ? (j.failed ? "failed" : "done") : "running";
+  const label = j.total
+    ? `${j.finished}/${j.total}`
+    : j.done
+    ? (j.failed ? "échec" : "terminé")
+    : j.state.toLowerCase();
+  const pct = j.total ? Math.round((j.finished / j.total) * 100) : j.done ? 100 : 0;
+  const now = writing(j);
+  const line = j.done
+    ? (j.failed ? "Échec" : "Terminé") + ` · ${j.targets.join(", ")}`
+    : now.length
+    ? `En cours : ${now.join(", ")}`
+    : `Démarrage…`;
+  return `<li class="jobs-item" data-state="${kind}" data-job="${escapeHTML(j.id)}">
+    <div class="jobs-line">
+      <span class="jobs-targets">${escapeHTML(j.targets.join(", "))}</span>
+      <span class="jobs-state">${escapeHTML(label)}</span>
+    </div>
+    <div class="jobs-now">${escapeHTML(line)}</div>
+    <div class="jobs-bar"><span style="width:${pct}%"></span></div>
+    <a class="jobs-link" href="${escapeHTML(jobURL(j))}" target="_blank" rel="noopener">Voir le job dans DSS</a>
+  </li>`;
+}
+
+// jobURL is the job's own page on the instance, where its activities, their
+// logs and their timings live.
+function jobURL(job) {
+  const inst = state.instances.find((i) => i.name === job.instance);
+  if (!inst) return "#";
+  return `${inst.url.replace(/\/$/, "")}/projects/${encodeURIComponent(job.project)}/jobs/${encodeURIComponent(job.id)}/`;
+}
+
+function renderJobs() {
+  const running = runningJobs();
+  const failed = state.jobs.filter((j) => j.failed);
+  el.jobsPill.hidden = state.jobs.length === 0;
+  el.jobsSpinner.hidden = running.length === 0;
+  el.jobsPill.dataset.state = running.length ? "running" : failed.length ? "failed" : "done";
+  el.jobsPillText.textContent = running.length
+    ? `${running.length} build${running.length > 1 ? "s" : ""}`
+    : failed.length
+    ? `${failed.length} en échec`
+    : "builds terminés";
+
+  if (state.openJob) renderJobPanel();
+
+  el.jobsList.innerHTML = state.jobs.length
+    ? state.jobs.map(jobRow).join("")
+    : `<li class="jobs-empty">Aucun build lancé depuis cette fenêtre.</li>`;
+
+  // What is being written, marked where it is. A build with dependencies walks
+  // through a dozen objects on its way to the one that was asked for, and the
+  // flow showing which one it is at is the part a list cannot do.
+  const building = new Set();
+  for (const j of running) {
+    if (j.project !== state.project) continue;
+    const now = writing(j);
+    for (const ref of now.length ? now : j.targets) building.add(ref);
+  }
+  view.setBuilding(building);
+}
+
+el.jobsPill.addEventListener("click", () => {
+  const open = el.jobsPanel.hidden;
+  el.jobsPanel.hidden = !open;
+  el.jobsPill.setAttribute("aria-expanded", String(open));
+});
+
+el.jobsClear.addEventListener("click", () => {
+  state.jobs = runningJobs();
+  if (!state.jobs.some((j) => j.id === state.openJob)) closeJobPanel();
+  renderJobs();
+  if (!state.jobs.length) el.jobsPanel.hidden = true;
+});
+
+// Clicking a build frames what it is writing: the list says what is happening,
+// the flow says where.
+el.jobsList.addEventListener("click", (e) => {
+  // The link to DSS is a link; it is not a request to open anything here.
+  if (e.target.closest(".jobs-link")) return;
+  const item = e.target.closest(".jobs-item");
+  if (!item) return;
+  openJobPanel(item.dataset.job);
+  el.jobsPanel.hidden = true;
+  el.jobsPill.setAttribute("aria-expanded", "false");
+});
+
+// ---- the key ----
+//
+// The marks on a card are the one thing in this window that cannot be worked
+// out by looking at it: a small amber dot is not self-explanatory the way a
+// name or an arrow is. So they get a key — and only the ones that can actually
+// appear. An instance that reports no build state at all would otherwise be
+// given a legend for four marks it never draws, which is worse than none.
+
+const LEGEND = [
+  { state: "out_of_date", token: "--warn", label: "Périmé" },
+  { state: "failed", token: "--danger", label: "Build en échec" },
+  { state: "empty", token: "--text-faint", label: "Jamais construit", hollow: true },
+];
+
+function renderLegend() {
+  const present = new Set((state.flow?.nodes || []).map((n) => n.state).filter(Boolean));
+  const items = LEGEND.filter((it) => present.has(it.state));
+  // "En construction" is not a state the instance reports — it is one this
+  // window knows — so it belongs in the key whenever the key is shown at all.
+  if (items.length) items.push({ token: "--accent", label: "En construction" });
+
+  el.legend.hidden = !items.length;
+  el.legend.innerHTML = items
+    .map(
+      (it) => `<span class="legend-item" data-hollow="${!!it.hollow}" style="--mark: var(${it.token})">
+        <span class="legend-dot"></span>${escapeHTML(it.label)}</span>`
+    )
+    .join("");
+}
+
+// ---- a build in detail ----
+//
+// The pill says how far; this says of what. A build with dependencies is a list
+// of steps, each writing something that is on screen somewhere, so the panel is
+// also a way of moving around the flow: clicking a step goes to what it writes.
+//
+// It updates under you rather than being a snapshot, because a job that has
+// moved on since you opened it is the one thing this panel must not show.
+
+const JOB_MODES = {
+  NON_RECURSIVE_FORCED_BUILD: "cet objet seul",
+  RECURSIVE_BUILD: "ce qui manque en amont",
+  RECURSIVE_FORCED_BUILD: "tout l'amont",
+};
+
+function openJobPanel(jobID) {
+  state.openJob = jobID;
+  renderJobPanel();
+}
+
+function closeJobPanel() {
+  state.openJob = null;
+  el.jobPanel.hidden = true;
+}
+
+function actState(a) {
+  if (a.failed) return "failed";
+  if (a.done) return "done";
+  return a.state === "RUNNING" ? "running" : "waiting";
+}
+
+function renderJobPanel() {
+  const job = state.jobs.find((j) => j.id === state.openJob);
+  if (!job) {
+    closeJobPanel();
+    return;
+  }
+  el.jobPanel.hidden = false;
+  el.jobTitle.textContent = job.targets.join(", ");
+
+  const fields = [
+    ["État", job.done ? (job.failed ? "Échec" : "Terminé") : job.state.toLowerCase()],
+    ["Portée", JOB_MODES[job.mode] || job.mode],
+    ["Lancé", since(job.at)],
+  ];
+  if (job.total) fields.push(["Étapes", `${job.finished}/${job.total}`]);
+  el.jobFields.innerHTML = fields
+    .map(([k, v]) => `<div><dt>${escapeHTML(k)}</dt><dd>${escapeHTML(v)}</dd></div>`)
+    .join("");
+
+  const pct = job.total ? Math.round((job.finished / job.total) * 100) : job.done ? 100 : 0;
+  el.jobBarFill.style.width = `${pct}%`;
+  el.jobPanel.dataset.state = job.done ? (job.failed ? "failed" : "done") : "running";
+
+  const acts = job.activities || [];
+  el.jobActsCount.textContent = acts.length ? String(acts.length) : "";
+  el.jobActs.innerHTML = acts.length
+    ? acts
+        .map((a) => {
+          const name = a.target || a.id;
+          const known = state.nodeById.has(a.target) && job.project === state.project;
+          return `<li class="job-act${known ? "" : " job-act-missing"}" data-state="${actState(a)}"
+                      data-target="${escapeHTML(a.target || "")}" title="${escapeHTML(a.id)}">
+            <span class="job-act-dot"></span>
+            <span class="job-act-name">${escapeHTML(name)}</span>
+          </li>`;
+        })
+        .join("")
+    : `<li class="jobs-empty">L'instance ne détaille pas les étapes de ce job.</li>`;
+
+  el.jobOpen.href = jobURL(job);
+}
+
+el.jobClose.addEventListener("click", closeJobPanel);
+
+// A step writes something, and that something is on the canvas.
+el.jobActs.addEventListener("click", (e) => {
+  const item = e.target.closest(".job-act");
+  if (!item || item.classList.contains("job-act-missing")) return;
+  view.select(item.dataset.target);
+  view.centerOn(state.nodeById.get(item.dataset.target), Math.max(view.scale, 0.6));
+});
+
+document.addEventListener("click", (e) => {
+  if (el.jobsPanel.hidden) return;
+  if (e.target.closest(".jobs-wrap")) return;
+  el.jobsPanel.hidden = true;
+  el.jobsPill.setAttribute("aria-expanded", "false");
+});
+
+// ---- context menu ----
+//
+// Every action here already exists in the inspector. The menu is about reaching
+// them where the object is, rather than across the window — which on a flow you
+// are reading left to right is most of the distance there is.
+//
+// One thing is deliberately absent: the build that rebuilds everything upstream
+// whether it needs it or not. It is the only action in this window that can run
+// for hours, and in the inspector it arms before it runs. There is nowhere to
+// arm in a menu, and an hour of cluster time should not be one click from a
+// right-click.
+
+function closeMenu() {
+  el.menu.hidden = true;
+  el.menu.innerHTML = "";
+}
+
+function isMenuOpen() {
+  return !el.menu.hidden;
+}
+
+function menuItems({ node, zone }) {
+  if (node) {
+    const [canBuild, why] = buildability(node);
+    return [
+      { head: node.name },
+      { label: "Lineage des deux côtés", hint: "L", run: () => showLineage("both") },
+      { label: "Lineage amont", run: () => showLineage("up") },
+      { label: "Lineage aval", run: () => showLineage("down") },
+      { sep: true },
+      {
+        label: "Construire cet objet",
+        disabled: !canBuild,
+        title: why,
+        run: () => runBuild("NON_RECURSIVE_FORCED_BUILD", node),
+      },
+      {
+        label: "Construire ce qui manque",
+        disabled: !canBuild,
+        title: why,
+        run: () => runBuild("RECURSIVE_BUILD", node),
+      },
+      { sep: true },
+      {
+        label: "Éditer le code",
+        hint: "E",
+        disabled: node.kind !== "recipe",
+        run: () => editSelected(),
+      },
+      { label: "Ouvrir dans DSS", run: () => window.open(dssURL(node), "_blank", "noopener") },
+      { label: "Copier le nom", run: () => copyText(node.name) },
+    ];
+  }
+  if (zone) {
+    return [
+      { head: zone.name || "Zone par défaut" },
+      { label: "Ouvrir la zone", run: () => view.openZone(zone) },
+      { label: "Voir tout le projet", hint: "F", run: () => view.fit() },
+    ];
+  }
+  return [
+    { label: "Ajuster la vue", hint: "F", run: () => view.fit() },
+    { label: "Rafraîchir le flow", hint: "R", run: () => state.project && loadFlow(state.project, { refresh: true }) },
+  ];
+}
+
+function openMenu(target) {
+  const items = menuItems(target);
+  el.menu.innerHTML = items
+    .map((it, i) => {
+      if (it.sep) return `<div class="menu-sep"></div>`;
+      if (it.head) return `<div class="menu-head">${escapeHTML(it.head)}</div>`;
+      const hint = it.hint ? `<kbd class="kbd-hint">${escapeHTML(it.hint)}</kbd>` : "";
+      return `<button class="menu-item" type="button" role="menuitem" data-i="${i}"
+        ${it.disabled ? "disabled" : ""} title="${escapeHTML(it.title || "")}">
+        <span>${escapeHTML(it.label)}</span>${hint}</button>`;
+    })
+    .join("");
+
+  // Placed at the pointer, then pulled back inside the window: a menu that
+  // opens half off the screen is worse than one that opens slightly beside
+  // where you clicked.
+  el.menu.hidden = false;
+  el.menu.style.left = "0px";
+  el.menu.style.top = "0px";
+  const box = el.menu.getBoundingClientRect();
+  const x = Math.min(target.x, window.innerWidth - box.width - 8);
+  const y = Math.min(target.y, window.innerHeight - box.height - 8);
+  el.menu.style.left = `${Math.max(8, x)}px`;
+  el.menu.style.top = `${Math.max(8, y)}px`;
+
+  el.menu.onclick = (e) => {
+    const btn = e.target.closest(".menu-item");
+    if (!btn || btn.disabled) return;
+    closeMenu();
+    items[Number(btn.dataset.i)].run();
+  };
+}
+
+view.on("menu", openMenu);
+
+// Anything that moves the world under the menu closes it: it is anchored to a
+// point on the screen, and that point stops meaning what it meant. Losing focus
+// is not one of those things — and listening for it closes the menu before it
+// has been seen, since a right click takes focus on its way in.
+//
+// A press inside the menu is spared, and that exemption is the whole of the
+// thing working. The listener captures, so it runs before the click it is about
+// to make impossible: closing tears the buttons out of the document, and the
+// click then lands on nothing. The menu would shut with nothing having happened.
+for (const event of ["wheel", "resize"]) {
+  window.addEventListener(event, () => { if (isMenuOpen()) closeMenu(); }, true);
+}
+window.addEventListener("pointerdown", (e) => {
+  if (isMenuOpen() && !(e.target instanceof Element && e.target.closest("#menu"))) closeMenu();
+}, true);
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(`Copié : ${text}`);
+  } catch {
+    toast("Copie impossible dans ce navigateur.");
+  }
+}
+
 // ---- inspector ----
 
 view.on("select", (node) => {
@@ -677,6 +1231,8 @@ view.on("select", (node) => {
   const upstream = state.flow.edges.filter((e) => e.to === node.id).length;
   const downstream = state.flow.edges.filter((e) => e.from === node.id).length;
   fields.push(["Amont", String(upstream)], ["Aval", String(downstream)]);
+  if (node.state) fields.push(["État", STATE_WORDS[node.state] || node.state]);
+  if (node.lastBuilt) fields.push(["Construit", since(node.lastBuilt)]);
 
   el.inspFields.innerHTML = fields
     .map(([k, v]) => `<div><dt>${escapeHTML(k)}</dt><dd>${escapeHTML(v)}</dd></div>`)
@@ -684,6 +1240,7 @@ view.on("select", (node) => {
 
   el.inspOpen.href = dssURL(node);
   el.inspEdit.hidden = node.kind !== "recipe";
+  renderBuild(node);
   renderColumnList(node);
 
   // The lineage comes with the selection, in whichever direction the control is
@@ -705,6 +1262,7 @@ view.on("select", (node) => {
 function closeInspector() {
   el.inspector.hidden = true;
   el.inspEdit.hidden = true;
+  el.build.hidden = true;
   el.columns.hidden = true;
   clearLineage();
   clearColumnLineage();
@@ -977,7 +1535,9 @@ document.addEventListener("keydown", (e) => {
     case "Escape":
       // Escape unwinds one layer at a time, ending at the landing page rather
       // than at a flow with nothing selected and no way back but the mouse.
-      if (!el.palette.hidden) closePalette();
+      if (isMenuOpen()) closeMenu();
+      else if (!el.palette.hidden) closePalette();
+      else if (!el.jobPanel.hidden) closeJobPanel();
       else if (state.lineage || state.columnLineage) clearHighlight();
       else if (!el.inspector.hidden) view.select(null);
       else goHome();

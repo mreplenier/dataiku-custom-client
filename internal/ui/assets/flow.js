@@ -12,6 +12,25 @@
 //                  labels costs far more than every rectangle combined, and the
 //                  map is what you pulled back to see anyway.
 
+// What a build state is drawn as.
+//
+// Only the states worth doing something about get a mark. A project where
+// everything is built would otherwise carry a green dot on every card, which
+// says the same thing three hundred times and buries the four that do not. The
+// absence of a mark is the ordinary case; the inspector answers precisely for
+// whatever is selected, and the topbar counts what is not ordinary.
+const STATE_MARKS = {
+  out_of_date: { token: "--warn", hollow: false },
+  failed: { token: "--danger", hollow: false },
+  empty: { token: "--text-faint", hollow: true },
+};
+
+// An object a build is currently writing. Not a state DSS reports — it is what
+// this window knows and the instance does not yet, which is exactly why it is
+// worth drawing: it answers "where is the work happening" on the map rather
+// than in a list.
+const BUILDING_MARK = { token: "--accent", hollow: false };
+
 const NODE_COLORS = {
   dataset: "--node-dataset",
   recipe: "--node-recipe",
@@ -112,11 +131,14 @@ export class FlowView {
     this.selected = null;
     this.matches = null; // Set of ids when a filter is active, else null
 
+    // Objects a build is writing right now, by id.
+    this.building = new Set();
+
     this.grid = null; // spatial index for hit testing
     this.cellSize = 400;
 
     this.dirty = false;
-    this.listeners = { select: [], hover: [], viewport: [] };
+    this.listeners = { select: [], hover: [], viewport: [], menu: [] };
 
     this.colors = readColors();
     this.dpr = window.devicePixelRatio || 1;
@@ -169,6 +191,15 @@ export class FlowView {
     this.fit();
   }
 
+  // setBuilding says which objects a build is writing. The labels are prepared
+  // again rather than only redrawn: a card that has just gained a mark has to
+  // give up the room it takes, and that is decided where the name is truncated.
+  setBuilding(ids) {
+    this.building = ids && ids.size ? ids : new Set();
+    this._prepareLabels();
+    this.schedule();
+  }
+
   // refreshColors re-reads the palette after a theme change. Every colour the
   // renderer uses comes from the stylesheet, but two of them are read once and
   // kept: the palette itself, and the per-node colour baked in by
@@ -196,9 +227,13 @@ export class FlowView {
         n._sub = "";
         continue;
       }
+      n._mark = this.building.has(n.id) ? BUILDING_MARK : STATE_MARKS[n.state] || null;
       ctx.font = labelFont();
-      n._label = truncate(ctx, n.name || n.id, n.w - 26);
-      n._sub = n.subType ? truncate(ctx, n.subType, n.w - 26) : "";
+      // A marked card gives up the room the mark takes, rather than letting the
+      // two overlap at the width where the name is longest.
+      const room = n.w - (n._mark ? 40 : 26);
+      n._label = truncate(ctx, n.name || n.id, room);
+      n._sub = n.subType ? truncate(ctx, n.subType, room) : "";
     }
     ctx.restore();
   }
@@ -923,6 +958,24 @@ export class FlowView {
       ctx.stroke();
       ctx.setLineDash([]);
 
+      // The state, on the side of the card away from its name.
+      if (n._mark) {
+        const r = Math.min(4.2, n.h * 0.1);
+        const cx = n.x + n.w - r * 2.6;
+        const cy = n.y + n.h / 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        if (n._mark.hollow) {
+          // Never built reads as an outline: there is nothing in it.
+          ctx.lineWidth = Math.max(0.9, 1.4 / scale);
+          ctx.strokeStyle = this.colors[n._mark.token];
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = this.colors[n._mark.token];
+          ctx.fill();
+        }
+      }
+
       if (!withText) continue;
 
       if (n._chip) {
@@ -962,7 +1015,7 @@ export class FlowView {
       node._fitSize = key;
       node._fitLabel = chip
         ? truncate(this.ctx, recipeLabel(node), node.w - 14)
-        : truncate(this.ctx, node.name || node.id, node.w - 24);
+        : truncate(this.ctx, node.name || node.id, node.w - (node._mark ? 38 : 24));
     }
     return node._fitLabel;
   }
@@ -1061,6 +1114,18 @@ export class FlowView {
       { passive: false }
     );
 
+    // Right-clicking an object is how anyone expects to act on one. The hit
+    // test is the same as a left click's, and the object is selected on the way
+    // so that the menu and the inspector are never talking about different
+    // things.
+    c.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      const zone = this.zoneMode ? this.zoneAt(e.offsetX, e.offsetY) : null;
+      const node = this.zoneMode ? null : this.nodeAt(e.offsetX, e.offsetY);
+      if (node) this.select(node.id);
+      this._emit("menu", { node, zone, x: e.clientX, y: e.clientY });
+    });
+
     c.addEventListener("dblclick", (e) => {
       if (this.zoneMode) {
         const zone = this.zoneAt(e.offsetX, e.offsetY);
@@ -1093,6 +1158,7 @@ function readColors() {
   const names = [
     "--bg", "--bg-panel", "--bg-elevated", "--border", "--border-strong",
     "--text", "--text-dim", "--text-faint", "--accent", "--edge", "--edge-dim",
+    "--ok", "--warn", "--danger",
     "--node-dataset", "--node-recipe", "--node-folder", "--node-model",
     "--node-streaming", "--node-unknown",
   ];
