@@ -1,7 +1,7 @@
 // Application shell: instance and project selection, the flow fetch, keyboard
 // handling and the inspector. The canvas itself lives in flow.js.
 
-import { FlowView } from "./flow.js";
+import { FlowView, JOB_MARKS } from "./flow.js";
 import { api, apiPost, escapeHTML } from "./api.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
@@ -55,6 +55,7 @@ const el = {
   jobActs: $("job-acts"),
   jobActsCount: $("job-acts-count"),
   jobOpen: $("job-open"),
+  jobIsolate: $("job-isolate"),
   jobClose: $("job-close"),
   legend: $("legend"),
   isolate: $("isolate-pill"),
@@ -99,6 +100,10 @@ const state = {
   // flow on screen with a layout of just these, so it has to be remembered in
   // order to be undone.
   isolated: null,
+
+  // The build whose DAG is currently the flow on screen, by id, or null. Set
+  // alongside isolated, and what tells the poll to redraw the marks.
+  jobView: null,
 
   // The build whose detail is open on the left, by id, or null.
   openJob: null,
@@ -278,6 +283,10 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
   // watching would otherwise be the one thing you can no longer see.
   const wasSelected = projectKey === state.project ? view.selected?.id : null;
   state.project = projectKey;
+  // Loading a whole flow ends any view that was a cut of one.
+  state.isolated = null;
+  state.jobView = null;
+  view.setJobStates(null);
   el.projectLabel.textContent = projectKey;
   showOverlay(`Chargement de ${projectKey}…`, "", { spinner: true });
 
@@ -663,7 +672,10 @@ function renderPill() {
   el.isolate.hidden = state.isolated !== null || !view.matches || view.matches.size < 2;
 
   let text = "";
-  if (state.isolated) {
+  if (state.jobView) {
+    const job = state.jobs.find((j) => j.id === state.jobView);
+    text = `Build · ${job ? job.targets.join(", ") : state.jobView}`;
+  } else if (state.isolated) {
     text = `Isolé · ${state.isolated.length} objets`;
   } else if (state.columnLineage) {
     text = `Colonne ${state.columnLineage.column}`;
@@ -847,6 +859,7 @@ async function watchJob(job) {
     job.finished = res.finished || 0;
     job.total = res.total || 0;
     job.activities = res.activities || [];
+    if (state.jobView === job.id) applyJobStates();
     if (!res.done) {
       renderJobs();
       setTimeout(() => watchJob(job), 3000);
@@ -865,7 +878,12 @@ async function watchJob(job) {
     toast(`Build terminé : ${job.targets.join(", ")}`);
     // The flow's states have just stopped being true; the server dropped its
     // cache when the job finished, so this is a real refetch.
-    if (state.project === job.project) loadFlow(job.project, { refresh: true });
+    //
+    // Except when something is isolated on screen. Reloading would replace it
+    // with the whole project — throwing away a view the user asked for, to
+    // refresh states they are not currently looking at. They get the fresh flow
+    // when they leave, which is the moment it starts mattering again.
+    if (state.project === job.project && !state.isolated) loadFlow(job.project, { refresh: true });
   } catch (err) {
     if (!state.jobs.includes(job)) return;
     // Not a failure. The build is running on the instance whatever this window
@@ -933,8 +951,22 @@ function jobRow(j) {
     </div>
     <div class="jobs-now">${escapeHTML(line)}</div>
     <div class="jobs-bar"><span style="width:${pct}%"></span></div>
-    <a class="jobs-link" href="${escapeHTML(jobURL(j))}" target="_blank" rel="noopener">Voir le job dans DSS</a>
+    <div class="jobs-actions">
+      ${placeable(j) ? `<button class="jobs-flow" type="button">Voir sur le flow</button>` : ""}
+      <a class="jobs-link" href="${escapeHTML(jobURL(j))}" target="_blank" rel="noopener">Voir le job dans DSS</a>
+    </div>
   </li>`;
+}
+
+// placeable is whether a job can be laid out on the flow that is on screen.
+//
+// The cheap half of what jobGraph checks, and deliberately not a call to it:
+// this runs for every job on every poll, and building a contracted DAG to
+// decide whether to draw a button would be the most expensive thing in the
+// list. jobGraph is exact and runs once, when the button is pressed.
+function placeable(job) {
+  return job.project === state.project &&
+    (job.activities || []).some((a) => a.target && state.nodeById.has(a.target));
 }
 
 // jobURL is the job's own page on the instance, where its activities, their
@@ -995,9 +1027,19 @@ el.jobsList.addEventListener("click", (e) => {
   if (e.target.closest(".jobs-link")) return;
   const item = e.target.closest(".jobs-item");
   if (!item) return;
-  openJobPanel(item.dataset.job);
   el.jobsPanel.hidden = true;
   el.jobsPill.setAttribute("aria-expanded", "false");
+
+  // Straight to the flow, without the detail panel on the way. The list is
+  // where you are when you want to know what a build is doing, and the shape of
+  // it is an answer to that — making it reachable only from a panel you have to
+  // open first put a step between the question and the answer.
+  const job = state.jobs.find((j) => j.id === item.dataset.job);
+  if (job && e.target.closest(".jobs-flow")) {
+    isolateJob(job);
+    return;
+  }
+  openJobPanel(item.dataset.job);
 });
 
 // ---- isolating ----
@@ -1026,6 +1068,8 @@ async function enterIsolation() {
       only: ids,
     });
     state.isolated = ids;
+    state.jobView = null;
+    view.setJobStates(null);
     adoptFlow(flow);
     if (keep && state.nodeById.has(keep)) view.select(keep);
     toast(`${ids.length} objets isolés`);
@@ -1037,7 +1081,90 @@ async function enterIsolation() {
 function leaveIsolation() {
   if (!state.isolated) return;
   state.isolated = null;
+  state.jobView = null;
+  view.setJobStates(null);
   loadFlow(state.project);
+}
+
+// ---- a build, laid out as itself ----
+//
+// The panel says in what order; this says of what shape. It is the same move as
+// isolating a lineage, over a different set: the job's steps and everything the
+// flow puts between them, laid out on their own. Nothing new is drawn — the
+// canvas is already a DAG renderer, and a build's DAG is the flow cut down to
+// the build.
+//
+// Which is why this is not a diagram in the panel. A build of forty steps in a
+// 320px aside is a thumbnail; on the canvas it is the picture, with the zones
+// it crosses, the objects it skipped, and every action the flow already has.
+
+async function isolateJob(job) {
+  const dag = jobGraph(job);
+  if (!dag) {
+    toast("Ce build ne peut pas être posé sur le flow affiché.");
+    return;
+  }
+  const ids = [...dag.nodes];
+  try {
+    const flow = await apiPost("/api/subflow", {
+      instance: state.instance,
+      project: state.project,
+      only: ids,
+    });
+    state.isolated = ids;
+    state.jobView = job.id;
+    adoptFlow(flow);
+    applyJobStates();
+    const steps = dag.stages.reduce((n, stage) => n + stage.length, 0);
+    toast(`${steps} étapes en ${dag.stages.length} paliers`);
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+// applyJobStates tells the canvas how far the build has got with each object.
+// Called again on every poll, because the point of watching a job on the flow
+// is watching it move.
+//
+// Only the job's targets have a state of their own. The recipes between them
+// are not activities — DSS builds datasets, and the recipe is the doing of it —
+// so a recipe takes the state of what it writes: running while its output is
+// being written, done once it has been. Without that half the DAG would sit
+// greyed out behind a front that had already passed it.
+function applyJobStates() {
+  const job = state.jobs.find((j) => j.id === state.jobView);
+  if (!job || job.project !== state.project) {
+    view.setJobStates(null);
+    return;
+  }
+  const states = new Map();
+  for (const a of job.activities || []) {
+    if (a.target && state.nodeById.has(a.target)) states.set(a.target, actState(a));
+  }
+  for (const id of state.nodeById.keys()) {
+    if (states.has(id)) continue;
+    const inherited = downstreamState(id, states);
+    if (inherited) states.set(id, inherited);
+  }
+  view.setJobStates(states);
+  renderLegend();
+}
+
+// downstreamState finds the state of the nearest thing below a node that has
+// one. Breadth-first, so an object feeding several steps takes the state of the
+// one it reaches first rather than an arbitrary one.
+function downstreamState(id, states) {
+  const seen = new Set([id]);
+  const queue = [id];
+  for (let i = 0; i < queue.length; i++) {
+    for (const next of state.adj.down.get(queue[i]) || []) {
+      if (seen.has(next)) continue;
+      if (states.has(next)) return states.get(next);
+      seen.add(next);
+      queue.push(next);
+    }
+  }
+  return null;
 }
 
 // adoptFlow puts a flow on screen without the rest of what opening a project
@@ -1072,7 +1199,33 @@ const LEGEND = [
   { state: "empty", token: "--text-faint", label: "Jamais construit", hollow: true },
 ];
 
+// The key for a flow that is one build's DAG. It replaces the ordinary one
+// rather than joining it: in that view nothing on the canvas is saying whether
+// an object is up to date, so a key for freshness marks would be a key to marks
+// that are not drawn. The dots here are the key's own — the flow says the same
+// four things with whole cards and the lines between them.
+const JOB_LEGEND = [
+  { mark: "running", label: "En cours d'écriture" },
+  { mark: "done", label: "Construit" },
+  { mark: "failed", label: "En échec" },
+  { mark: "waiting", label: "Pas encore construit" },
+];
+
 function renderLegend() {
+  if (state.jobView) {
+    const seen = new Set((state.jobs.find((j) => j.id === state.jobView)?.activities || [])
+      .map(actState));
+    const steps = JOB_LEGEND.filter((it) => seen.has(it.mark));
+    el.legend.hidden = !steps.length;
+    el.legend.innerHTML = steps
+      .map((it) => {
+        const m = JOB_MARKS[it.mark];
+        return `<span class="legend-item" data-hollow="${!!m.hollow}" style="--mark: var(${m.token})">
+          <span class="legend-dot"></span>${escapeHTML(it.label)}</span>`;
+      })
+      .join("");
+    return;
+  }
   const present = new Set((state.flow?.nodes || []).map((n) => n.state).filter(Boolean));
   const items = LEGEND.filter((it) => present.has(it.state));
   // "En construction" is not a state the instance reports — it is one this
@@ -1119,6 +1272,105 @@ function actState(a) {
   return a.state === "RUNNING" ? "running" : "waiting";
 }
 
+// ---- the shape of a build ----
+//
+// DSS hands back a job's activities as a map and this client sorts them by id,
+// which is alphabetical and therefore says nothing about what ran when. The
+// order is not missing, though: it is already on screen. Every activity writes
+// an object in the flow, and the flow is precisely the record of what has to be
+// written before what. So the execution DAG is not fetched from anywhere — it
+// is recovered, by joining the job's targets along the paths the flow already
+// draws between them.
+//
+// The one thing that has to be got right is which objects lie *between* two
+// steps. A job builds datasets; the recipes that do the building sit between
+// them and are not activities of their own. Leaving them out would drop every
+// other node of the DAG, so they are collected on the way through.
+
+function jobGraph(job) {
+  // Only answerable against the flow the job ran on: the ids in a job for
+  // another project mean nothing here, and guessing would be worse than a list.
+  if (!job || job.project !== state.project || !state.flow) return null;
+  const acts = job.activities || [];
+  if (!acts.length) return null;
+
+  // An activity whose target this flow does not hold cannot be placed. It is
+  // kept aside rather than dropped — it ran, and the panel still has to say so.
+  const byTarget = new Map();
+  const loose = [];
+  for (const a of acts) {
+    if (a.target && state.nodeById.has(a.target) && !byTarget.has(a.target)) byTarget.set(a.target, a);
+    else loose.push(a);
+  }
+  if (!byTarget.size) return null;
+  const steps = new Set(byTarget.keys());
+
+  // Everything the build feeds off, which is the only part of the project that
+  // can lie between two of its steps. Without this the forward walk below would
+  // tour the whole downstream flow from every target it starts at.
+  const upstream = new Set(steps);
+  const rising = [...steps];
+  while (rising.length) {
+    for (const p of state.adj.up.get(rising.pop()) || []) {
+      if (upstream.has(p)) continue;
+      upstream.add(p);
+      rising.push(p);
+    }
+  }
+
+  // Contract: walk forward from each step until the next steps are reached, and
+  // keep what was walked over. A node reached here is in upstream, so it has a
+  // path to some step, and it was reached from this one — it is on the way.
+  const next = new Map();
+  const between = new Set();
+  for (const from of steps) {
+    const found = new Set();
+    const seen = new Set([from]);
+    const stack = [from];
+    while (stack.length) {
+      for (const to of state.adj.down.get(stack.pop()) || []) {
+        if (seen.has(to)) continue;
+        seen.add(to);
+        if (steps.has(to)) { found.add(to); continue; }
+        if (!upstream.has(to)) continue;
+        between.add(to);
+        stack.push(to);
+      }
+    }
+    next.set(from, [...found]);
+  }
+
+  // Longest path, so a step waits for the last of the things it depends on
+  // rather than the first. Steps sharing a depth are the ones that can run
+  // together, which is what makes the grouping worth showing.
+  const waiting = new Map([...steps].map((id) => [id, 0]));
+  for (const outs of next.values()) for (const to of outs) waiting.set(to, waiting.get(to) + 1);
+  const depth = new Map();
+  const ready = [...steps].filter((id) => !waiting.get(id));
+  for (const id of ready) depth.set(id, 0);
+  for (let i = 0; i < ready.length; i++) {
+    const id = ready[i];
+    for (const to of next.get(id) || []) {
+      depth.set(to, Math.max(depth.get(to) ?? 0, depth.get(id) + 1));
+      waiting.set(to, waiting.get(to) - 1);
+      if (!waiting.get(to)) ready.push(to);
+    }
+  }
+  // A flow is acyclic, but this one was rebuilt from a payload rather than
+  // trusted. Anything the sweep could not place goes last instead of vanishing.
+  let deepest = 0;
+  for (const d of depth.values()) deepest = Math.max(deepest, d);
+  for (const id of steps) if (!depth.has(id)) depth.set(id, deepest + 1);
+
+  const stages = [];
+  for (const [id, d] of depth) (stages[d] ||= []).push(byTarget.get(id));
+  for (const stage of stages) {
+    if (stage) stage.sort((a, b) => (a.target || "").localeCompare(b.target || ""));
+  }
+
+  return { stages: stages.filter(Boolean), loose, nodes: new Set([...steps, ...between]) };
+}
+
 function renderJobPanel() {
   const job = state.jobs.find((j) => j.id === state.openJob);
   if (!job) {
@@ -1137,6 +1389,11 @@ function renderJobPanel() {
   // reason is the only thing that leads anywhere.
   if (job.error) fields.push(["Suivi", job.error]);
   if (job.total) fields.push(["Étapes", `${job.finished}/${job.total}`]);
+  // Named, not just counted. A build writes several objects at once and which
+  // ones they are is the question the canvas answers by lighting them — this is
+  // the same answer for whoever is reading the panel rather than the flow.
+  const now = job.done ? [] : writing(job);
+  if (now.length) fields.push(["En cours", now.join(", ")]);
   el.jobFields.innerHTML = fields
     .map(([k, v]) => `<div><dt>${escapeHTML(k)}</dt><dd>${escapeHTML(v)}</dd></div>`)
     .join("");
@@ -1147,24 +1404,52 @@ function renderJobPanel() {
 
   const acts = job.activities || [];
   el.jobActsCount.textContent = acts.length ? String(acts.length) : "";
-  el.jobActs.innerHTML = acts.length
-    ? acts
-        .map((a) => {
-          const name = a.target || a.id;
-          const known = state.nodeById.has(a.target) && job.project === state.project;
-          return `<li class="job-act${known ? "" : " job-act-missing"}" data-state="${actState(a)}"
-                      data-target="${escapeHTML(a.target || "")}" title="${escapeHTML(a.id)}">
-            <span class="job-act-dot"></span>
-            <span class="job-act-name">${escapeHTML(name)}</span>
-          </li>`;
-        })
-        .join("")
-    : `<li class="jobs-empty">L'instance ne détaille pas les étapes de ce job.</li>`;
 
+  // In order when the order can be recovered, in the order DSS sent otherwise.
+  // The fallback is not a lesser version of the same thing: a list with no
+  // stage headings does not claim an order it cannot vouch for.
+  const dag = jobGraph(job);
+  el.jobActs.innerHTML = !acts.length
+    ? `<li class="jobs-empty">L'instance ne détaille pas les étapes de ce job.</li>`
+    : dag
+      ? dag.stages.map((stage, i) => stageHTML(stage, i, job)).join("") +
+        dag.loose.map((a) => actHTML(a, job)).join("")
+      : acts.map((a) => actHTML(a, job)).join("");
+
+  // Shown only once there is a DAG to show, and only while the job is on a flow
+  // that holds it.
+  el.jobIsolate.hidden = !dag;
   el.jobOpen.href = jobURL(job);
 }
 
+function stageHTML(stage, i, job) {
+  const together = stage.length > 1
+    ? `<span class="job-stage-par">${stage.length} en parallèle</span>`
+    : "";
+  // The wave being written right now is called out, because "3 en parallèle" is
+  // a fact about the plan and this is a fact about the moment.
+  const live = stage.some((a) => actState(a) === "running");
+  return `<li class="job-stage" data-live="${live}"><span>Étape ${i + 1}</span>${together}</li>` +
+    stage.map((a) => actHTML(a, job)).join("");
+}
+
+// Object ids are names, and names repeat between projects: without the project
+// guard a step of one project's build would click through to a lookalike here.
+function actHTML(a, job) {
+  const name = a.target || a.id;
+  const known = a.target && job.project === state.project && state.nodeById.has(a.target);
+  return `<li class="job-act${known ? "" : " job-act-missing"}" data-state="${actState(a)}"
+              data-target="${escapeHTML(a.target || "")}" title="${escapeHTML(a.id)}">
+    <span class="job-act-dot"></span>
+    <span class="job-act-name">${escapeHTML(name)}</span>
+  </li>`;
+}
+
 el.jobClose.addEventListener("click", closeJobPanel);
+el.jobIsolate.addEventListener("click", () => {
+  const job = state.jobs.find((j) => j.id === state.openJob);
+  if (job) isolateJob(job);
+});
 
 // A step writes something, and that something is on the canvas.
 el.jobActs.addEventListener("click", (e) => {

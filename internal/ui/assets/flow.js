@@ -31,6 +31,42 @@ const STATE_MARKS = {
 // than in a list.
 const BUILDING_MARK = { token: "--accent", hollow: false };
 
+// How a flow is drawn when what it shows is one build in progress.
+//
+// Not a dot per card. A build is a thing that happens *to* the flow, over time,
+// and a row of coloured dots says only what a list already said in words. What
+// the picture can say instead is the shape of it: the part that exists, the part
+// being written this second, and the part that is still nothing. So the drawing
+// splits across the three things a card already has.
+//
+//   the body     whether the object exists yet — solid once written, a dashed
+//                outline while it is still only planned
+//   the border   what is happening to it now — accent while it is being
+//                written, danger where it stopped
+//   the edges    how far the front has come: solid behind it, marching across
+//                it, faint ahead of it
+//
+// Read together they are a front advancing through the flow, which is the one
+// thing neither a list of steps nor a legend of dots can show.
+const JOB_ANIM = {
+  // One pass of the sweep across a card, in seconds. Slow enough to read as
+  // one object being worked on rather than a flicker.
+  SWEEP: 1.25,
+  // How far back an object that does not exist yet stands.
+  GHOST: 0.32,
+  // How strongly the sweep tints the card it crosses.
+  TINT: 0.3,
+};
+
+// The colours the key uses, which are the ones the cards and edges use. The key
+// is allowed dots; the flow is not.
+export const JOB_MARKS = {
+  running: { token: "--accent", hollow: false },
+  done: { token: "--ok", hollow: false },
+  failed: { token: "--danger", hollow: false },
+  waiting: { token: "--text-faint", hollow: true },
+};
+
 const NODE_COLORS = {
   dataset: "--node-dataset",
   recipe: "--node-recipe",
@@ -151,6 +187,15 @@ export class FlowView {
     // Objects a build is writing right now, by id.
     this.building = new Set();
 
+    // Set while the flow on screen is one build's DAG: id -> "waiting" |
+    // "running" | "done" | "failed". While it is set the whole picture is drawn
+    // as that build's progress, because in that view the only thing anything on
+    // screen is being asked is how far the job got with it.
+    this.jobStates = null;
+    // The same, rolled up per zone, so the links between boxes can carry the
+    // front at the zoom where the cards no longer can.
+    this.jobZones = null;
+
     this.grid = null; // spatial index for hit testing
     this.cellSize = 400;
 
@@ -218,6 +263,51 @@ export class FlowView {
     this.schedule();
   }
 
+  // setJobStates draws the flow as one build's progress, or stops.
+  //
+  // The zone-level roll-up is derived here rather than per frame: it changes
+  // only when the job does, and the links between boxes are drawn on every one.
+  setJobStates(states) {
+    this.jobStates = states && states.size ? states : null;
+    this.jobZones = this.jobStates ? this._rollUpZones() : null;
+    this._prepareLabels();
+    this.schedule();
+  }
+
+  // Where a whole zone has got to — as a fraction, not as a verdict.
+  //
+  // A verdict was the obvious thing and it was wrong. "Working if anything in it
+  // is working" makes every zone that spans more than a couple of layers read as
+  // working for almost the whole build, which on a real project is every zone,
+  // for the whole time. The box would be lit from the first second to the last
+  // and would have said nothing.
+  //
+  // What a box can say that a card cannot is how much of it is done. So it
+  // carries a count, and is drawn filling up. The state is kept alongside for
+  // the links between boxes, where a fraction has no meaning: a line either has
+  // work crossing it or it has not.
+  _rollUpZones() {
+    const out = new Map();
+    for (const n of this.nodes) {
+      const zone = n.zone || "";
+      let z = out.get(zone);
+      if (!z) {
+        z = { total: 0, done: 0, running: 0, failed: 0, state: "waiting" };
+        out.set(zone, z);
+      }
+      z.total++;
+      const step = this.jobStates.get(n.id) || "waiting";
+      if (step === "done") z.done++;
+      else if (step === "running") z.running++;
+      else if (step === "failed") z.failed++;
+    }
+    for (const z of out.values()) {
+      z.ratio = z.total ? z.done / z.total : 0;
+      z.state = z.failed ? "failed" : z.running ? "running" : z.done === z.total ? "done" : "waiting";
+    }
+    return out;
+  }
+
   // refreshColors re-reads the palette after a theme change. Every colour the
   // renderer uses comes from the stylesheet, but two of them are read once and
   // kept: the palette itself, and the per-node colour baked in by
@@ -245,7 +335,13 @@ export class FlowView {
         n._sub = "";
         continue;
       }
-      n._mark = this.building.has(n.id) ? BUILDING_MARK : STATE_MARKS[n.state] || null;
+      // Freshness, and nothing else. In a build view the marks are suppressed
+      // altogether: a dot saying an object is out of date, on a card that is
+      // being drawn as not yet written, is the same fact told twice and in a
+      // weaker word.
+      n._mark = this.jobStates
+        ? null
+        : this.building.has(n.id) ? BUILDING_MARK : STATE_MARKS[n.state] || null;
       ctx.font = labelFont();
       // A marked card gives up the room the mark takes, rather than letting the
       // two overlap at the width where the name is longest.
@@ -671,14 +767,83 @@ export class FlowView {
       const hovered = z === this.hoverZone || z === this.pickedZone;
       const pad = Math.min(size, z.w * 0.1, z.h * 0.2);
 
+      // A box carries a build exactly as a card does, in the same three
+      // registers. This is the whole reason the states were rolled up per zone:
+      // pulled back far enough, the boxes are all there is, and a build you can
+      // only follow by zooming into it is a build you cannot follow at all.
+      // How much of the build the box itself has to carry, which is exactly how
+      // much of it the cards inside can no longer carry.
+      //
+      // While the flow is on screen the objects say all of this themselves, one
+      // card at a time and more precisely than a box ever could; a box saying it
+      // again over the top of them is the same fact twice, in the weaker of the
+      // two voices. So it fades in as they fade out, on the same crossfade — by
+      // the time the boxes are all there is, they are carrying all of it.
+      const macro = 1 - labelAmount;
+      const build = macro > 0 && this.jobZones ? this.jobZones.get(z.id || "") : null;
+      const step = build ? build.state : null;
+      const ground = step === "waiting" ? lerp(1, JOB_ANIM.GHOST, macro) : 1;
+      ctx.globalAlpha = ground;
+
       roundRect(ctx, z.x, z.y, z.w, z.h, 14);
       ctx.fillStyle = this.colors["--bg-panel"];
       ctx.fill();
+      // The built share of the box, filled from the side the flow runs from.
+      // This is the thing a box can say that a card cannot, and the reason the
+      // roll-up counts rather than votes: a zone half written looks half
+      // written.
+      if (build && build.ratio > 0) {
+        ctx.save();
+        roundRect(ctx, z.x, z.y, z.w, z.h, 14);
+        ctx.clip();
+        const edge = Math.min(z.w * 0.12, 60);
+        const end = z.x + z.w * build.ratio;
+        const level = ctx.createLinearGradient(end - edge, 0, end, 0);
+        level.addColorStop(0, withAlpha(this.colors["--ok"], 0.11 * macro));
+        level.addColorStop(1, withAlpha(this.colors["--ok"], 0));
+        ctx.fillStyle = level;
+        ctx.fillRect(z.x, z.y, z.w * build.ratio, z.h);
+        ctx.restore();
+      }
       ctx.lineWidth = Math.max(0.8, 1 / scale);
       ctx.strokeStyle = hovered ? this.colors["--border-strong"] : this.colors["--border"];
       ctx.stroke();
 
-      if (!named) continue;
+      // The build's own border goes over that one at the crossfade's strength,
+      // rather than replacing it: two colours mixed by alpha, which is the one
+      // way to cross between them that never passes through a third.
+      const live =
+        step === "running" ? "--accent" : step === "failed" ? "--danger" : step === "done" ? "--ok" : null;
+      if (live) {
+        ctx.globalAlpha = ground * macro;
+        ctx.lineWidth = Math.max(0.8, 1.6 / scale);
+        ctx.strokeStyle = this.colors[live];
+        ctx.stroke();
+        ctx.globalAlpha = ground;
+      }
+
+      // The same band, crossing the same way. A zone is wider than a card, so
+      // it sweeps faster across the screen for the same duration — which is
+      // right: what is moving is a whole zone's worth of work.
+      if (step === "running" && this.motion) {
+        this.flowing = true;
+        const accent = this.colors["--accent"];
+        const t = (performance.now() / 1000 / JOB_ANIM.SWEEP) % 1;
+        const band = z.w * 0.5;
+        const head = z.x - band + (z.w + band * 2) * t;
+        const wash = ctx.createLinearGradient(head - band, 0, head, 0);
+        wash.addColorStop(0, withAlpha(accent, 0));
+        wash.addColorStop(0.7, withAlpha(accent, JOB_ANIM.TINT * 0.6 * macro));
+        wash.addColorStop(1, withAlpha(accent, 0));
+        ctx.save();
+        roundRect(ctx, z.x, z.y, z.w, z.h, 14);
+        ctx.clip();
+        ctx.fillStyle = wash;
+        ctx.fillRect(z.x, z.y, z.w, z.h);
+        ctx.restore();
+      }
+
+      if (!named) { ctx.globalAlpha = 1; continue; }
 
       // The name sits above the box while the flow is showing — a label that
       // has to stay readable as you pull back cannot also fit inside a padding
@@ -707,12 +872,16 @@ export class FlowView {
 
       // What the zone holds, once its objects are no longer on screen to say so
       // themselves.
-      if (labelAmount >= 1 || !withHoldings) continue;
+      if (labelAmount >= 1 || !withHoldings) { ctx.globalAlpha = 1; continue; }
       const sub = size * ZONE_CARD.SUB_RATIO;
-      ctx.globalAlpha = 1 - labelAmount;
+      ctx.globalAlpha = ground * (1 - labelAmount);
       ctx.font = `500 ${sub}px ${fontStack()}`;
       ctx.fillStyle = this.colors["--text-dim"];
-      ctx.fillText(truncate(ctx, zoneHolds(z), room), textX, baseline + sub * 1.8);
+      // During a build the second line answers the build's question rather than
+      // the project's: how many of these are written is what you pulled back to
+      // find out, and what the zone holds does not change while you watch.
+      const holds = build ? `${build.done}/${build.total} construits` : zoneHolds(z);
+      ctx.fillText(truncate(ctx, holds, room), textX, baseline + sub * 1.8);
       ctx.globalAlpha = 1;
     }
     ctx.restore();
@@ -761,7 +930,10 @@ export class FlowView {
     // does — what does this touch — so it gets the same answer, drawn the same
     // way. On the map that is the whole of what there is to ask.
     const zone = this.pickedZone || this.hoverZone;
-    const marching = this.motion && ((litPairs && litPairs.size > 0) || zone !== null);
+    // A build in progress is the third thing that sets these lines moving, and
+    // the only one that does so without anyone pointing at anything.
+    const marching =
+      this.motion && ((litPairs && litPairs.size > 0) || zone !== null || this.jobZones !== null);
     this.flowing = this.flowing || marching;
     const phase = (performance.now() / 1000) * ZONE_DASH.SPEED / scale;
 
@@ -776,9 +948,30 @@ export class FlowView {
       const onPath = touched || (litPairs && litPairs.has(link.from + "\u0000" + link.to));
       const faded = (litPairs || zone) && !onPath;
 
+      // In a build view the links answer the same question the edges do, one
+      // level up: the front has reached this box, is crossing into that one, or
+      // has not come this way yet. Without this they would be the only thing on
+      // screen drawn at full strength, and they would be saying nothing.
+      const into = this.jobZones?.get(link.to)?.state;
+      const outOf = this.jobZones?.get(link.from)?.state;
+      const step = this.jobZones
+        ? into === "failed"
+          ? "failed"
+          : into === "running"
+          ? "running"
+          : outOf === "done" && into === "done"
+          ? "done"
+          : "waiting"
+        : null;
+
       ctx.save();
-      ctx.globalAlpha = faded ? 0.22 : 1;
-      if (onPath) {
+      ctx.globalAlpha = step === "waiting" ? 0.3 : faded ? 0.22 : 1;
+      if (step && step !== "running") {
+        ctx.strokeStyle = this.colors[
+          step === "failed" ? "--danger" : step === "done" ? "--ok" : "--edge-dim"
+        ];
+        ctx.lineWidth = (step === "waiting" ? 1.6 : 1.9) / scale;
+      } else if (onPath || step === "running") {
         // Dashed and marching: one line, not a line with something on it. A
         // second stroke over a first would only muddy a colour that is already
         // saying everything it needs to.
@@ -805,7 +998,69 @@ export class FlowView {
     ctx.restore();
   }
 
+  // The edges of a build, which are where its progress is actually legible.
+  //
+  // Solid behind the front, marching across it, faint ahead of it. A glance
+  // gives you how far it has come and where it is working; the panel beside it
+  // gives you the names. Nothing here is dimmed to make a point — what is faint
+  // is faint because it does not exist yet.
+  _drawJobEdges(ctx, view, scale) {
+    const written = [];
+    const active = [];
+    const broken = [];
+    const ahead = [];
+    for (const e of this.edges) {
+      const pts = e.points;
+      // A dependency leaving its zone is drawn once, as the link between the
+      // boxes, exactly as it is everywhere else in this renderer.
+      if (!pts || pts.length < 2 || e.cross) continue;
+      if (!segmentVisible(pts, view)) continue;
+      const to = this.jobStates.get(e.to) || "waiting";
+      const from = this.jobStates.get(e.from) || "waiting";
+      if (to === "failed") broken.push(pts);
+      else if (to === "running") active.push(pts);
+      else if (to === "done" && from === "done") written.push(pts);
+      else ahead.push(pts);
+    }
+
+    const stroke = (paths, color, width, alpha = 1) => {
+      if (!paths.length) return;
+      ctx.globalAlpha *= alpha;
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(width * 0.7, width / scale);
+      for (const pts of paths) tracePath(ctx, pts, scale);
+      ctx.stroke();
+      ctx.globalAlpha /= alpha;
+    };
+
+    stroke(ahead, this.colors["--edge-dim"], 1.1, 0.5);
+    stroke(written, this.colors["--ok"], 1.5);
+    stroke(broken, this.colors["--danger"], 1.6);
+
+    if (!active.length) return;
+    const marching = this.motion;
+    this.flowing = this.flowing || marching;
+    // The track steps back under the dashes for the same reason the lineage's
+    // does: what moves is what you read.
+    stroke(active, this.colors["--accent"], 1.5, marching ? 0.42 : 1);
+    if (!marching) return;
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.strokeStyle = this.colors["--accent"];
+    ctx.lineWidth = Math.max(1.4, 2.2 / scale);
+    ctx.setLineDash([ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale]);
+    // Traced source to target, so an offset growing negative carries the dashes
+    // the way the data is being written.
+    ctx.lineDashOffset = -(performance.now() / 1000) * ZONE_DASH.SPEED / scale;
+    ctx.beginPath();
+    for (const pts of active) tracePath(ctx, pts, scale);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   _drawEdges(ctx, view, scale) {
+    if (this.jobStates) { this._drawJobEdges(ctx, view, scale); return; }
     const filtering = this.matches !== null;
     ctx.lineWidth = Math.max(0.6, 1.1 / scale);
 
@@ -970,7 +1225,14 @@ export class FlowView {
       const isSelected = n.id === selectedId;
       const isHover = n.id === hoverId;
 
-      ctx.globalAlpha = (dimmed ? 0.16 : 1) * alpha;
+      // Where this object has got to in the build, when a build is what the
+      // flow on screen is. Anything the DAG does not place is treated as not
+      // yet reached, which on a subset laid out from the job's own steps is
+      // what it is.
+      const step = this.jobStates ? this.jobStates.get(n.id) || "waiting" : null;
+      const pending = step === "waiting";
+
+      ctx.globalAlpha = (dimmed ? 0.16 : pending ? JOB_ANIM.GHOST : 1) * alpha;
 
       // A recipe is not drawn like a dataset. A dataset is a thing the project
       // holds and carries its own name; a recipe is something done between two
@@ -982,34 +1244,81 @@ export class FlowView {
       ctx.fillStyle = this.colors["--bg-elevated"];
       ctx.fill();
 
+      // What a build has already written keeps the colour of having been
+      // written. Without it "done" is drawn exactly like an ordinary card, and
+      // the only thing moving on screen is the accent front — which reads as a
+      // highlight hopping from one card to the next rather than as a flow
+      // filling up. The built part has to accumulate, or there is nothing to
+      // watch but the hop.
+      //
+      // A recipe is left out of it. You do not build a recipe — you build what
+      // it writes, which is the card beside it — so a chip claiming a build
+      // state is claiming something that does not exist. It still fades with
+      // the part of the flow that has not been reached, because that is about
+      // where the front is and not about the chip.
+      const built = step === "done" && !n._chip;
       if (n._chip) {
         ctx.fillStyle = withAlpha(n._color, 0.12);
         ctx.fill();
       } else {
+        if (built) {
+          ctx.fillStyle = withAlpha(this.colors["--ok"], 0.1);
+          ctx.fill();
+        }
         // A left stripe in the kind's colour: it survives at small sizes, where
-        // an icon would not, and keeps the card itself neutral.
+        // an icon would not, and keeps the card itself neutral. In a build the
+        // kind is not the question and the stripe answers the one that is.
         ctx.save();
         roundRect(ctx, n.x, n.y, n.w, n.h, r);
         ctx.clip();
-        ctx.fillStyle = n._color;
-        ctx.fillRect(n.x, n.y, 3, n.h);
+        ctx.fillStyle = built ? this.colors["--ok"] : n._color;
+        ctx.fillRect(n.x, n.y, built ? 4 : 3, n.h);
         ctx.restore();
       }
 
       // Border. Foreign objects get a dashed one: they belong to another
-      // project and cannot be edited from here.
-      ctx.lineWidth = (isSelected ? 1.8 : 1) / scale;
-      ctx.strokeStyle = isSelected
+      // project and cannot be edited from here — and so, in a build, does an
+      // object that has not been written yet. The two never appear together,
+      // and they mean the same shape of thing: an outline around something this
+      // view cannot show you the inside of.
+      const live =
+        n._chip ? null : step === "running" ? "--accent" : step === "failed" ? "--danger" : null;
+      ctx.lineWidth = (isSelected || live ? 1.8 : 1) / scale;
+      ctx.strokeStyle = live
+        ? this.colors[live]
+        : isSelected
         ? this.colors["--accent"]
         : isHover
         ? this.colors["--border-strong"]
         : n._chip
         ? withAlpha(n._color, 0.34)
         : this.colors["--border"];
-      if (n.foreign) ctx.setLineDash([4 / scale, 3 / scale]);
+      if (n.foreign || (pending && !n._chip)) ctx.setLineDash([4 / scale, 3 / scale]);
       roundRect(ctx, n.x, n.y, n.w, n.h, r);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // A band crossing the card while it is being written. It is the only
+      // thing on screen that says "right now" rather than "as of the last
+      // poll", and it is why the accent border is not left to do the job
+      // alone: a border is a state, a sweep is work.
+      if (step === "running" && !n._chip && this.motion) {
+        this.flowing = true;
+        const accent = this.colors["--accent"];
+        const t = (performance.now() / 1000 / JOB_ANIM.SWEEP) % 1;
+        const band = n.w * 0.5;
+        const head = n.x - band + (n.w + band * 2) * t;
+        const wash = ctx.createLinearGradient(head - band, 0, head, 0);
+        wash.addColorStop(0, withAlpha(accent, 0));
+        wash.addColorStop(0.7, withAlpha(accent, JOB_ANIM.TINT));
+        wash.addColorStop(1, withAlpha(accent, 0));
+        ctx.save();
+        roundRect(ctx, n.x, n.y, n.w, n.h, r);
+        ctx.clip();
+        ctx.fillStyle = wash;
+        ctx.fillRect(n.x, n.y, n.w, n.h);
+        ctx.restore();
+      }
 
       // The state, on the side of the card away from its name.
       if (n._mark) {

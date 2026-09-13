@@ -762,6 +762,37 @@ body {
   overflow-y: auto;
   list-style: none;
 }
+/* A stage heading, and the rule that ties the steps under it together. The
+   indent is what makes the grouping readable at a glance: a heading over a
+   flush list is a label, a heading over an indented one is a bracket. */
+.job-stage {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 10px 0 3px;
+  color: var(--text-dim);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.job-stage:first-child { margin-top: 2px; }
+/* The wave being written right now. */
+.job-stage[data-live="true"] { color: var(--accent); }
+.job-stage[data-live="true"] .job-stage-par { color: var(--accent); opacity: 0.75; }
+.job-stage-par {
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-faint);
+}
+.job-stage ~ .job-act {
+  margin-left: 7px;
+  padding-left: 9px;
+  border-left: 1px solid var(--border);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
 .job-act {
   display: flex;
   align-items: center;
@@ -1070,13 +1101,29 @@ body {
 }
 .jobs-item[data-state="failed"] .jobs-bar span { background: var(--danger); }
 .jobs-item[data-state="done"] .jobs-bar span { background: var(--ok); }
-.jobs-link {
-  display: inline-block;
+.jobs-actions {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
   margin-top: 5px;
+}
+.jobs-link {
   color: var(--text-dim);
   font-size: 11px;
 }
 .jobs-link:hover { color: var(--accent); }
+/* Carries the accent while the link beside it stays dim: this is the action the
+   row is for, and the link out to DSS is the way back to the old client. */
+.jobs-flow {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.jobs-flow:hover { text-decoration: underline; }
 .jobs-targets {
   flex: 1;
   min-width: 0;
