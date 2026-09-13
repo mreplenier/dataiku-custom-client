@@ -3,6 +3,7 @@ package layout
 import (
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -542,6 +543,56 @@ func TestZonePutsItsImportsLeftAndItsExportsRight(t *testing.T) {
 	if dump.X >= lookup.X {
 		t.Errorf("what the zone imports should come before what it exports: dump at x=%.0f, lookup at x=%.0f",
 			dump.X, lookup.X)
+	}
+}
+
+// A zone that holds nothing but objects read elsewhere has no flow of its own
+// to lay out, and nothing to line a block of them up against. Left to that, the
+// block comes out as one long row and the zone as a strip across the project.
+func TestZoneWithNoFlowOfItsOwnIsPackedNotStrungOut(t *testing.T) {
+	var nodes []model.Node
+	var edges []model.Edge
+	byRef := map[string]string{}
+
+	// Sixteen lookup tables, each read by a recipe in the other zone.
+	const count = 16
+	for i := 0; i < count; i++ {
+		table := fmt.Sprintf("lookup_%d", i)
+		reader := fmt.Sprintf("read_%d", i)
+		nodes = append(nodes,
+			model.Node{ID: table, Name: table, Kind: model.KindDataset},
+			model.Node{ID: reader, Name: reader, Kind: model.KindRecipe})
+		edges = append(edges, model.Edge{From: table, To: reader})
+		byRef[table] = "refs"
+		byRef[reader] = "work"
+	}
+	g := model.NewGraph("TEST", nodes, edges)
+	g.AttachZones([]model.Zone{{ID: "refs", Name: "Référentiels"}, {ID: "work", Name: "Traitements"}}, byRef)
+
+	r := Compute(g, Options{})
+	var box ZoneBox
+	for _, z := range r.Zones {
+		if z.ID == "refs" {
+			box = z
+		}
+	}
+	if box.ID == "" {
+		t.Fatal("the lookup zone has no box")
+	}
+	// Not a strip: the sixteen cards should read as a block, which is to say
+	// the box should not be many times wider than it is tall.
+	if ratio := box.W / box.H; ratio > 3 {
+		t.Errorf("the lookup zone came out %.0fx%.0f, a strip %.1f times wider than tall",
+			box.W, box.H, ratio)
+	}
+	rows := map[float64]int{}
+	for _, n := range r.Nodes {
+		if strings.HasPrefix(n.ID, "lookup_") {
+			rows[n.Y]++
+		}
+	}
+	if len(rows) < 2 {
+		t.Errorf("the %d lookup tables were laid out on %d row(s)", count, len(rows))
 	}
 }
 

@@ -177,10 +177,14 @@ func layoutZoneWith(g *model.Graph, z *zoneGroup, zoneOf map[string]int, opts Op
 	}
 
 	middle := computePlain(model.NewGraph(g.ProjectKey, core, g.Edges), opts)
-	rows := blockRows(middle.Height, opts)
+	parts := []Result{
+		gridLayout(imports, blockRows(len(imports), middle.Height, opts), opts),
+		middle,
+		gridLayout(exports, blockRows(len(exports), middle.Height, opts), opts),
+	}
 
 	out := Result{Crossings: middle.Crossings}
-	for _, part := range []Result{gridLayout(imports, rows, opts), middle, gridLayout(exports, rows, opts)} {
+	for _, part := range parts {
 		if len(part.Nodes) == 0 {
 			continue
 		}
@@ -191,7 +195,7 @@ func layoutZoneWith(g *model.Graph, z *zoneGroup, zoneOf map[string]int, opts Op
 		out.Height = math.Max(out.Height, part.Height)
 	}
 	x := 0.0
-	for _, part := range []Result{gridLayout(imports, rows, opts), middle, gridLayout(exports, rows, opts)} {
+	for _, part := range parts {
 		if len(part.Nodes) == 0 {
 			continue
 		}
@@ -201,19 +205,43 @@ func layoutZoneWith(g *model.Graph, z *zoneGroup, zoneOf map[string]int, opts Op
 	return out
 }
 
-// blockRows is how many cards tall a side block should be to stand level with
-// the flow it is placed against.
-func blockRows(height float64, opts Options) int {
+// blockRows is how many cards tall a side block should be.
+//
+// It stands against the zone's own flow, so it is as tall as that flow — but
+// never so short that the block comes out as a strip. A zone whose objects
+// depend on nothing else inside it has no flow to stand against at all, and
+// sixteen cards on one line is not a layout, it is a queue: the block falls
+// back to its own proportions and squares itself.
+func blockRows(count int, height float64, opts Options) int {
 	rows := int(math.Round((height + opts.RowGap) / (opts.NodeHeight + opts.RowGap)))
+	if square := squareRows(count, opts); square > rows {
+		rows = square
+	}
 	if rows < 1 {
 		return 1
 	}
 	return rows
 }
 
+// squareRows is how many rows pack n cards into a block about as wide as it is
+// tall. A block of c columns is c*cellW wide and (n/c)*cellH tall, so equal
+// sides give c = sqrt(n * cellH / cellW) — fewer columns than rows, because a
+// card is much wider than it is tall.
+func squareRows(n int, opts Options) int {
+	if n < 1 {
+		return 1
+	}
+	cellW := opts.NodeWidth + opts.LayerGap
+	cellH := opts.NodeHeight + opts.RowGap
+	columns := int(math.Round(math.Sqrt(float64(n) * cellH / cellW)))
+	if columns < 1 {
+		columns = 1
+	}
+	return (n + columns - 1) / columns
+}
+
 // gridLayout packs nodes that depend on nothing else here into a block of the
-// given height, column by column. With rows <= 0 it aims for a roughly square
-// block instead.
+// given number of rows, column by column.
 func gridLayout(nodes []model.Node, rows int, opts Options) Result {
 	if len(nodes) == 0 {
 		return Result{}
@@ -221,17 +249,11 @@ func gridLayout(nodes []model.Node, rows int, opts Options) Result {
 	cellW := opts.NodeWidth + opts.LayerGap
 	cellH := opts.NodeHeight + opts.RowGap
 
-	if rows <= 0 {
-		// c columns is c*cellW wide and (n/c)*cellH tall; equal sides give
-		// c = sqrt(n * cellH / cellW).
-		columns := int(math.Round(math.Sqrt(float64(len(nodes)) * cellH / cellW)))
-		if columns < 1 {
-			columns = 1
-		}
-		rows = (len(nodes) + columns - 1) / columns
-	}
 	if rows > len(nodes) {
 		rows = len(nodes)
+	}
+	if rows < 1 {
+		rows = 1
 	}
 
 	out := Result{Nodes: make([]Node, 0, len(nodes))}
