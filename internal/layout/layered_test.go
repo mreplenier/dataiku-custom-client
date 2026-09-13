@@ -53,16 +53,26 @@ func TestChainLayersAdvanceLeftToRight(t *testing.T) {
 	if len(r.Nodes) != 5 {
 		t.Fatalf("want 5 nodes, got %d", len(r.Nodes))
 	}
+	// Columns are as wide as what stands in them, and a recipe is narrower than
+	// a dataset, so the step is not a constant — what has to hold is that each
+	// layer clears the one before it by the gap.
 	opts := DefaultOptions()
-	step := opts.NodeWidth + opts.LayerGap
+	prev := nodeByID(t, r, "n0")
 	for i := 0; i < 5; i++ {
 		n := nodeByID(t, r, fmt.Sprintf("n%d", i))
 		if n.Layer != i {
 			t.Errorf("n%d: want layer %d, got %d", i, i, n.Layer)
 		}
-		if want := float64(i) * step; math.Abs(n.X-want) > 0.01 {
-			t.Errorf("n%d: want X %.1f, got %.1f", i, want, n.X)
+		if i == 0 {
+			if n.X != 0 {
+				t.Errorf("n0: the first layer should start at the origin, got X %.1f", n.X)
+			}
+			continue
 		}
+		if gap := n.X - (prev.X + prev.W); gap < opts.LayerGap-0.01 {
+			t.Errorf("n%d starts %.1f after n%d ends, want at least %.1f", i, gap, i-1, opts.LayerGap)
+		}
+		prev = n
 	}
 }
 
@@ -71,14 +81,18 @@ func TestChainLayersAdvanceLeftToRight(t *testing.T) {
 // it wrong produces the staircase look that makes a flow hard to read.
 func TestChainIsHorizontallyAligned(t *testing.T) {
 	r := Compute(chain(8), Options{})
-	first := nodeByID(t, r, "n0")
+	// On their centres, not their tops: a recipe chip is shorter than a dataset
+	// card, and what has to line up is the axis they share.
+	first := centreY(nodeByID(t, r, "n0"))
 	for i := 1; i < 8; i++ {
 		n := nodeByID(t, r, fmt.Sprintf("n%d", i))
-		if math.Abs(n.Y-first.Y) > 0.01 {
-			t.Errorf("n%d: Y %.2f should match n0's %.2f — chain is not aligned", i, n.Y, first.Y)
+		if math.Abs(centreY(n)-first) > 0.01 {
+			t.Errorf("n%d: centre %.2f should match n0's %.2f — chain is not aligned", i, centreY(n), first)
 		}
 	}
 }
+
+func centreY(n Node) float64 { return n.Y + n.H/2 }
 
 func TestDiamondFansOutAndBackIn(t *testing.T) {
 	// src → (a, b) → sink
@@ -103,15 +117,15 @@ func TestDiamondFansOutAndBackIn(t *testing.T) {
 	if a.Layer != 1 || b.Layer != 1 {
 		t.Errorf("a and b should share layer 1, got %d and %d", a.Layer, b.Layer)
 	}
-	if math.Abs(a.Y-b.Y) < DefaultOptions().NodeHeight {
+	if math.Abs(a.Y-b.Y) < a.H {
 		t.Errorf("a and b overlap: Y %.1f and %.1f", a.Y, b.Y)
 	}
 	// The two branches are symmetric, so src and sink should end up centred
 	// between them.
-	mid := (a.Y + b.Y) / 2
+	mid := (centreY(a) + centreY(b)) / 2
 	for _, id := range []string{"src", "sink"} {
-		if n := nodeByID(t, r, id); math.Abs(n.Y-mid) > 1.0 {
-			t.Errorf("%s: Y %.2f should be centred on %.2f between the branches", id, n.Y, mid)
+		if n := nodeByID(t, r, id); math.Abs(centreY(n)-mid) > 1.0 {
+			t.Errorf("%s: centre %.2f should be centred on %.2f between the branches", id, centreY(n), mid)
 		}
 	}
 }
@@ -386,8 +400,8 @@ func TestZoneOrderFollowsCrossZoneDependencies(t *testing.T) {
 	}
 }
 
-// An edge leaving its zone is marked, because it is drawn as a run between two
-// boxes rather than routed like the rest.
+// An edge leaving its zone is marked, because the renderer holds it back until
+// the object at one of its ends is asked about.
 func TestCrossZoneEdgesAreMarked(t *testing.T) {
 	g := zonesAcrossLayers()
 	r := Compute(g, Options{})
@@ -442,7 +456,9 @@ func TestGraphWithoutZonesLaysOutIdentically(t *testing.T) {
 }
 
 // A zone DSS reports but whose objects are not in this flow must not leave an
-// empty band floating over the graph.
+// empty band floating over the graph. The objects in no zone at all do get a
+// box — that is DSS's default zone, and without one they would have nothing
+// around them when the project is drawn as a map of its zones.
 func TestZoneWithNoNodeHereIsDropped(t *testing.T) {
 	g := chain(4)
 	g.AttachZones(
@@ -450,8 +466,172 @@ func TestZoneWithNoNodeHereIsDropped(t *testing.T) {
 		map[string]string{"n0": "here", "n1": "here", "ghost": "elsewhere"},
 	)
 	r := Compute(g, Options{})
-	if len(r.Zones) != 1 || r.Zones[0].ID != "here" {
-		t.Fatalf("want only the zone with nodes, got %+v", r.Zones)
+	ids := map[string]bool{}
+	for _, z := range r.Zones {
+		ids[z.ID] = true
+	}
+	if ids["elsewhere"] {
+		t.Errorf("a zone with no node in this flow still got a box: %+v", r.Zones)
+	}
+	if !ids["here"] || !ids[""] {
+		t.Fatalf("want a box for the zone and one for the default zone, got %+v", r.Zones)
+	}
+}
+
+// The whole point of the zone pass: the dependencies crossing between zones
+// are drawn once per pair, while the individual edges stay in the payload for
+// lineage to walk.
+func TestCrossZoneEdgesAreDrawnOncePerPair(t *testing.T) {
+	g := zonesAcrossLayers()
+	r := Compute(g, Options{})
+
+	crossing := 0
+	for _, e := range r.Edges {
+		if e.Cross {
+			crossing++
+		}
+	}
+	total := 0
+	pairs := map[[2]string]bool{}
+	for _, b := range r.ZoneLinks {
+		if pairs[[2]string{b.From, b.To}] {
+			t.Errorf("two links for the same pair %s→%s", b.From, b.To)
+		}
+		pairs[[2]string{b.From, b.To}] = true
+		if b.Count < 1 {
+			t.Errorf("link %s→%s stands for %d edges", b.From, b.To, b.Count)
+		}
+		if len(b.Points) < 2 {
+			t.Errorf("link %s→%s has %d points, want a run between two boxes", b.From, b.To, len(b.Points))
+		}
+		total += b.Count
+	}
+	if total != crossing {
+		t.Errorf("links account for %d crossing edges but the flow has %d", total, crossing)
+	}
+	if len(r.ZoneLinks) >= crossing {
+		t.Errorf("aggregating %d crossing edges produced %d links, which saves nothing", crossing, len(r.ZoneLinks))
+	}
+}
+
+// An object with no neighbour inside its own zone is one end of a crossing
+// dependency, and which end it is says where it belongs: what the zone imports
+// is read before its flow, what it exports after it.
+func TestZonePutsItsImportsLeftAndItsExportsRight(t *testing.T) {
+	nodes := []model.Node{
+		// The zone under test holds one of each and nothing else.
+		{ID: "dump", Name: "dump", Kind: model.KindDataset, Zone: "side"},
+		{ID: "lookup", Name: "lookup", Kind: model.KindDataset, Zone: "side"},
+		// A flow elsewhere that writes the first and reads the second.
+		{ID: "src", Name: "src", Kind: model.KindDataset, Zone: "main"},
+		{ID: "write", Name: "write", Kind: model.KindRecipe, Zone: "main"},
+		{ID: "read", Name: "read", Kind: model.KindRecipe, Zone: "main"},
+		{ID: "out", Name: "out", Kind: model.KindDataset, Zone: "main"},
+	}
+	edges := []model.Edge{
+		{From: "src", To: "write"}, {From: "write", To: "dump"},
+		{From: "lookup", To: "read"}, {From: "read", To: "out"},
+	}
+	g := model.NewGraph("TEST", nodes, edges)
+	g.AttachZones([]model.Zone{{ID: "main", Name: "Principal"}, {ID: "side", Name: "Annexe"}},
+		map[string]string{"dump": "side", "lookup": "side", "src": "main", "write": "main", "read": "main", "out": "main"})
+
+	r := Compute(g, Options{})
+	dump := nodeByID(t, r, "dump")
+	lookup := nodeByID(t, r, "lookup")
+	if dump.X >= lookup.X {
+		t.Errorf("what the zone imports should come before what it exports: dump at x=%.0f, lookup at x=%.0f",
+			dump.X, lookup.X)
+	}
+}
+
+// A zone link has to start and end just off the border of the box it joins, or
+// it reads as a line passing through a zone rather than as one leaving it.
+func TestZoneLinkRunsBetweenBoxBorders(t *testing.T) {
+	g := zonesAcrossLayers()
+	r := Compute(g, Options{})
+	boxes := map[string]ZoneBox{}
+	for _, z := range r.Zones {
+		boxes[z.ID] = z
+	}
+	if len(r.ZoneLinks) == 0 {
+		t.Fatal("no zone link to check")
+	}
+	// Just outside the border, by the gap that keeps the arrowhead clear of the
+	// box it points at.
+	onBorder := func(b ZoneBox, p Point) bool {
+		slack := DefaultOptions().ZoneLinkGap + 1
+		insideX := p.X >= b.X-slack && p.X <= b.X+b.W+slack
+		insideY := p.Y >= b.Y-slack && p.Y <= b.Y+b.H+slack
+		outside := p.X < b.X || p.X > b.X+b.W || p.Y < b.Y || p.Y > b.Y+b.H
+		return insideX && insideY && outside
+	}
+	for _, bd := range r.ZoneLinks {
+		last := bd.Points[len(bd.Points)-1]
+		if !onBorder(boxes[bd.From], bd.Points[0]) {
+			t.Errorf("link %s→%s starts at (%.0f,%.0f), nowhere near the source box", bd.From, bd.To, bd.Points[0].X, bd.Points[0].Y)
+		}
+		if !onBorder(boxes[bd.To], last) {
+			t.Errorf("link %s→%s ends at (%.0f,%.0f), nowhere near the target box", bd.From, bd.To, last.X, last.Y)
+		}
+	}
+}
+
+// Two zones that exchange datasets both ways still have a direction: the one
+// that carries more. Resolving the pair by weight rather than by whichever the
+// traversal reached first is what keeps a project with heavy two-way traffic
+// from collapsing into a single column of boxes.
+func TestZoneLayeringFollowsTheHeavierDirection(t *testing.T) {
+	var nodes []model.Node
+	var edges []model.Edge
+	byRef := map[string]string{}
+	add := func(id, zone string, kind model.NodeKind) {
+		nodes = append(nodes, model.Node{ID: id, Name: id, Kind: kind})
+		byRef[id] = zone
+	}
+	// Zone "a" feeds "b" four times over; "b" sends one thing back.
+	for i := 0; i < 4; i++ {
+		add(fmt.Sprintf("a%d", i), "a", model.KindDataset)
+		add(fmt.Sprintf("b%d", i), "b", model.KindRecipe)
+		edges = append(edges, model.Edge{From: fmt.Sprintf("a%d", i), To: fmt.Sprintf("b%d", i)})
+	}
+	add("back", "b", model.KindDataset)
+	add("sink", "a", model.KindRecipe)
+	edges = append(edges, model.Edge{From: "back", To: "sink"})
+
+	g := model.NewGraph("TEST", nodes, edges)
+	g.AttachZones([]model.Zone{{ID: "a", Name: "A"}, {ID: "b", Name: "B"}}, byRef)
+
+	r := Compute(g, Options{})
+	boxes := map[string]ZoneBox{}
+	for _, z := range r.Zones {
+		boxes[z.ID] = z
+	}
+	if boxes["a"].X >= boxes["b"].X {
+		t.Errorf("zone A feeds B four times to B's one, so A belongs upstream: A at x=%.0f, B at x=%.0f",
+			boxes["a"].X, boxes["b"].X)
+	}
+}
+
+// The arrangement has to start at the origin: fit-to-viewport in the renderer
+// assumes the content begins there, and relaxing the boxes moves them freely.
+func TestZoneLayoutStartsAtTheOrigin(t *testing.T) {
+	for _, g := range []*model.Graph{zonesAcrossLayers(), demoLike(), zonedFan()} {
+		r := Compute(g, Options{})
+		minX, minY := math.Inf(1), math.Inf(1)
+		for _, z := range r.Zones {
+			minX = math.Min(minX, z.X)
+			minY = math.Min(minY, z.Y)
+		}
+		if minX < -0.5 || minY < -0.5 || minX > 0.5 || minY > 0.5 {
+			t.Errorf("layout starts at (%.1f,%.1f), want the origin", minX, minY)
+		}
+		for _, n := range r.Nodes {
+			if n.X+n.W > r.Width+0.5 || n.Y+n.H > r.Height+0.5 {
+				t.Errorf("node %s (%.0f,%.0f) falls outside the reported %.0fx%.0f bounds",
+					n.ID, n.X, n.Y, r.Width, r.Height)
+			}
+		}
 	}
 }
 

@@ -7,9 +7,10 @@
 //   Batching     — draw calls are grouped by colour so fillStyle changes once
 //                  per group rather than once per node; state changes are the
 //                  expensive part of Canvas2D, not the fills.
-//   Level of detail — text is dropped below a zoom threshold. Shaping thousands
-//                  of labels costs far more than every rectangle combined, and
-//                  at that scale the text is illegible anyway.
+//   Level of detail — pulled back, a zoned project is drawn as its zones rather
+//                  than as thousands of cards two pixels wide. Shaping that many
+//                  labels costs far more than every rectangle combined, and the
+//                  map is what you pulled back to see anyway.
 
 const NODE_COLORS = {
   dataset: "--node-dataset",
@@ -21,17 +22,77 @@ const NODE_COLORS = {
   unknown: "--node-unknown",
 };
 
-// Zoom thresholds. Below TEXT the labels go; below SIMPLE the cards become
-// plain rectangles drawn in one batched path per colour.
-const LOD = { TEXT: 0.5, SIMPLE: 0.22 };
+// A flow is drawn at two levels of detail, and the threshold is the zoom at
+// which the level above it stops carrying information.
+//
+//   ZONE_MAP — below it the cards inside a zone are a few pixels of grey and say
+//              nothing, so they are not drawn: the zone boxes stay exactly where
+//              they were, their names grow, and what is left is a map of the
+//              project and what runs between its zones. FADE is the band just
+//              above it over which the map turns back into the flow, so that
+//              zooming in resolves one into the other rather than switching.
+//
+//              That band happens in two halves rather than all at once. First
+//              the zone's name shrinks and slides out above its box; only then
+//              do the contents fade in underneath. Done together, the title of
+//              a card and the first column of cards it is turning into are
+//              written over each other for the whole width of the band.
+//   SIMPLE   — below it the cards become plain rectangles in one batched path
+//              per colour. Only a flow with no zones gets that far down, since a
+//              zoned one has become its map by then.
+const LOD = { ZONE_MAP: 0.26, FADE: 0.08, SIMPLE: 0.22 };
 
-// A zone's label is drawn in flow coordinates, like everything else, so it stays
-// welded to its band: a label sized in screen pixels keeps its size while the
-// band grows under it, which reads as the name drifting as you zoom. Below MIN
-// it would be a smudge, and is dropped rather than shrunk — the same bargain the
-// node labels make.
-const ZONE_LABEL = { SIZE: 15, X: 14, BASELINE: 23, MIN: 0.3 };
+// A name stops shrinking at this many pixels on screen. Below the size it would
+// otherwise take it is a smudge, and a flow whose objects have no names is a
+// flow you cannot read — so the label keeps its size and the card loses its
+// subtitle instead. Names only give up past MAX_LABELS of them at once, where
+// they would overlap into a grey band whatever their size.
+const LABEL_MIN_PX = 9.5;
+const MAX_LABELS = 900;
 
+// The zone's name inside the flow: in flow units, so it stays welded to its box
+// rather than drifting as the box grows under it, with a floor in screen pixels
+// below which it would be a smudge.
+const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
+
+// The zone's name once the box has become a card on the project map. Here the
+// type is sized in *screen* pixels and never grows: a label that keeps its size
+// in flow units while the box shrinks under it ends up filling the card edge to
+// edge, which is what a card is not. It shrinks with the card when the card gets
+// too short to give it room, drops what it holds before dropping its name, and
+// stops being written at all once it would be unreadable — the ordinary way a
+// map sheds detail rather than piling it up.
+// How far a zone link's spline reaches sideways before turning towards the other
+// end, in flow units. Below this the curve would flatten into a diagonal.
+const ZONE_LINK_REACH = 75;
+
+// The pulse that runs along a lit dependency, in screen pixels and pixels per
+// second. A lineage is a direction as much as a set, and a still line cannot
+// say which way the data goes — the arrowheads are too small to read at the
+// zoom you look at a lineage from. Short and widely spaced on purpose: this
+// should read as direction, not as traffic.
+const EDGE_PULSE = { DASH: 9, GAP: 62, SPEED: 90 };
+
+// The same pulse between zones, slower and further apart. On the map the links
+// are the subject rather than a highlight, they are long, and the arrowheads are
+// too small at that zoom to say which way anything runs — so the movement is
+// what carries the direction. It has to be calm enough to sit under a project
+// you are reading, which a highlight does not.
+const ZONE_PULSE = { DASH: 10, GAP: 130, SPEED: 62 };
+
+const ZONE_CARD = {
+  TITLE_PX: 13,
+  TITLE_SHARE: 0.3, // of the card's height, when 13px is more than it can give
+  SUB_RATIO: 0.78,
+  SUB_MIN_PX: 54, // card height below which what the zone holds is dropped
+  MIN_PX: 6.5, // title size below which nothing is written
+};
+
+// How many lit nodes still get a name chip when zoomed out. Past this the chips
+// would overlap into a single band of text and say less than nothing.
+const MAX_NAME_CHIPS = 40;
+
+// The absolute floor, for a flow with no zones to set one of its own.
 const MIN_SCALE = 0.02;
 const MAX_SCALE = 3;
 
@@ -43,6 +104,7 @@ export class FlowView {
     this.nodes = [];
     this.edges = [];
     this.zones = [];
+    this.zoneLinks = [];
     this.contentW = 0;
     this.contentH = 0;
 
@@ -52,6 +114,7 @@ export class FlowView {
     this.offsetY = 0;
 
     this.hover = null;
+    this.hoverZone = null;
     this.selected = null;
     this.matches = null; // Set of ids when a filter is active, else null
 
@@ -63,6 +126,16 @@ export class FlowView {
 
     this.colors = readColors();
     this.dpr = window.devicePixelRatio || 1;
+
+    // Whether anything lit is currently animating, recomputed every frame: it
+    // is what keeps the render loop running, and what stops it.
+    this.flowing = false;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    this.motion = !still.matches;
+    still.addEventListener("change", (e) => {
+      this.motion = !e.matches;
+      this.schedule();
+    });
 
     this._bindEvents();
     this._observeResize();
@@ -83,9 +156,11 @@ export class FlowView {
     this.nodes = flow.nodes || [];
     this.edges = flow.edges || [];
     this.zones = flow.zones || [];
+    this.zoneLinks = flow.zoneLinks || [];
     this.contentW = flow.width || 0;
     this.contentH = flow.height || 0;
     this.hover = null;
+    this.hoverZone = null;
     this.selected = null;
     this.matches = null;
 
@@ -95,6 +170,7 @@ export class FlowView {
     for (const n of this.nodes) this.byId.set(n.id, n);
 
     this._prepareLabels();
+    this._measureCardFloor();
     this._buildIndex();
     this.fit();
   }
@@ -117,11 +193,52 @@ export class FlowView {
   _prepareLabels() {
     const ctx = this.ctx;
     ctx.save();
-    ctx.font = labelFont();
     for (const n of this.nodes) {
+      n._color = this.colors[NODE_COLORS[n.kind] || "--node-unknown"];
+      n._chip = n.kind === "recipe";
+      if (n._chip) {
+        ctx.font = chipFont();
+        n._label = truncate(ctx, recipeLabel(n), n.w - 16);
+        n._sub = "";
+        continue;
+      }
+      ctx.font = labelFont();
       n._label = truncate(ctx, n.name || n.id, n.w - 26);
       n._sub = n.subType ? truncate(ctx, n.subType, n.w - 26) : "";
-      n._color = this.colors[NODE_COLORS[n.kind] || "--node-unknown"];
+    }
+    ctx.restore();
+  }
+
+  // The zoom below which a zone card can no longer say what it is, measured
+  // rather than guessed.
+  //
+  // Both of the card's dimensions have a say. Its height has to hold the two
+  // lines; its width has to hold the longer of them — and the width is the one
+  // that bites first, because the padding and the colour dot are sized in screen
+  // pixels and so take a growing share of a box that is shrinking. Measuring the
+  // line that actually has to fit, rather than picking a minimum width and
+  // hoping, is what keeps this right for a project whose zones are named in
+  // another language or hold five-digit counts.
+  //
+  // The zone's *name* is deliberately left out of it: names are unbounded, and
+  // one long one would push the floor up for the whole project. A name that does
+  // not fit is truncated, as it is everywhere else.
+  _measureCardFloor() {
+    this._cardFloor = 0;
+    if (this.zones.length < 2) return;
+    const ctx = this.ctx;
+    ctx.save();
+    const title = ZONE_CARD.TITLE_PX;
+    ctx.font = `500 ${title * ZONE_CARD.SUB_RATIO}px ${fontStack()}`;
+    // Left padding, the dot and its gap, the line, right padding.
+    const around = title * 2 + title * 0.42 * 1.8;
+    for (const z of this.zones) {
+      const needed = around + ctx.measureText(zoneHolds(z)).width;
+      this._cardFloor = Math.max(
+        this._cardFloor,
+        needed / z.w,
+        (ZONE_CARD.SUB_MIN_PX + 3) / z.h
+      );
     }
     ctx.restore();
   }
@@ -150,6 +267,31 @@ export class FlowView {
   get viewW() { return this.canvas.clientWidth; }
   get viewH() { return this.canvas.clientHeight; }
 
+  // The zoom at which the whole project is on screen.
+  _fitScale(padding = 48) {
+    if (!this.contentW || !this.contentH) return 1;
+    const sx = (this.viewW - padding * 2) / this.contentW;
+    const sy = (this.viewH - padding * 2) / this.contentH;
+    return Math.min(sx, sy);
+  }
+
+  // How far back the view may go.
+  //
+  // Not as far as it likes. Past the point where a zone card can no longer
+  // carry its name and what it holds, pulling back costs the map the one thing
+  // it exists to say and gives nothing back — the project is already whole on
+  // screen, so there is nothing further out to see. Stopping there is what lets
+  // the cards keep their type at a fixed size instead of shrinking with the
+  // boxes until they have to start dropping lines.
+  //
+  // The floor never rises above the fit, though: a project too big for its zone
+  // cards to stay legible must still be viewable whole.
+  _minScale() {
+    const fit = this._fitScale();
+    if (!this._cardFloor) return Math.min(MIN_SCALE, fit);
+    return Math.max(MIN_SCALE, Math.min(this._cardFloor, fit));
+  }
+
   fit(padding = 48) {
     if (!this.contentW || !this.contentH) {
       this.scale = 1;
@@ -160,7 +302,7 @@ export class FlowView {
     }
     const sx = (this.viewW - padding * 2) / this.contentW;
     const sy = (this.viewH - padding * 2) / this.contentH;
-    this.scale = clamp(Math.min(sx, sy), MIN_SCALE, 1);
+    this.scale = clamp(Math.min(sx, sy), this._minScale(), 1);
     this.offsetX = (this.viewW - this.contentW * this.scale) / 2;
     this.offsetY = (this.viewH - this.contentH * this.scale) / 2;
     this.schedule();
@@ -169,7 +311,7 @@ export class FlowView {
 
   // Zoom anchored on a screen point, so the graph stays put under the cursor.
   zoomAt(factor, sx, sy) {
-    const next = clamp(this.scale * factor, MIN_SCALE, MAX_SCALE);
+    const next = clamp(this.scale * factor, this._minScale(), MAX_SCALE);
     if (next === this.scale) return;
     const fx = (sx - this.offsetX) / this.scale;
     const fy = (sy - this.offsetY) / this.scale;
@@ -185,7 +327,7 @@ export class FlowView {
   }
 
   centerOn(node, targetScale) {
-    if (targetScale) this.scale = clamp(targetScale, MIN_SCALE, MAX_SCALE);
+    if (targetScale) this.scale = clamp(targetScale, this._minScale(), MAX_SCALE);
     this.offsetX = this.viewW / 2 - (node.x + node.w / 2) * this.scale;
     this.offsetY = this.viewH / 2 - (node.y + node.h / 2) * this.scale;
     this.schedule();
@@ -246,7 +388,7 @@ export class FlowView {
     if (!(w > 0) || !(h > 0)) return;
     const sx = (this.viewW - padding * 2) / w;
     const sy = (this.viewH - padding * 2) / h;
-    this.scale = clamp(Math.min(sx, sy), MIN_SCALE, MAX_SCALE);
+    this.scale = clamp(Math.min(sx, sy), this._minScale(), MAX_SCALE);
     this.offsetX = this.viewW / 2 - (x0 + w / 2) * this.scale;
     this.offsetY = this.viewH / 2 - (y0 + h / 2) * this.scale;
     this.schedule();
@@ -254,6 +396,30 @@ export class FlowView {
   }
 
   // ---- hit testing ----
+
+  // The zone under a screen point. There are a dozen of them, so the spatial
+  // index the nodes need would cost more than the scan it saves.
+  zoneAt(sx, sy) {
+    const p = this.toFlow(sx, sy);
+    for (let i = this.zones.length - 1; i >= 0; i--) {
+      const z = this.zones[i];
+      if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h) return z;
+    }
+    return null;
+  }
+
+  // Frames one zone, at a zoom past the cross-fade so that opening a zone shows
+  // what is in it rather than a larger card.
+  openZone(z, padding = 64) {
+    const sx = (this.viewW - padding * 2) / z.w;
+    const sy = (this.viewH - padding * 2) / z.h;
+    this.scale = clamp(Math.min(sx, sy), Math.max(this._minScale(), LOD.ZONE_MAP + LOD.FADE), MAX_SCALE);
+    this.offsetX = this.viewW / 2 - (z.x + z.w / 2) * this.scale;
+    this.offsetY = this.viewH / 2 - (z.y + z.h / 2) * this.scale;
+    this.hoverZone = null;
+    this.schedule();
+    this._emit("viewport", this.scale);
+  }
 
   nodeAt(sx, sy) {
     if (!this.grid) return null;
@@ -297,6 +463,25 @@ export class FlowView {
     this.schedule();
   }
 
+  // How far through the change from map to flow the view is: 0 is the zone map,
+  // 1 is the flow, and in between is the band where one becomes the other. The
+  // first half of that band belongs to the zone labels and the second to the
+  // contents; draw() splits it.
+  //
+  // A filter or a lineage forces the flow: they are questions about particular
+  // objects, and answering one with a map of zones would be answering a
+  // different question.
+  _flowAmount() {
+    if (this.zones.length < 2 || this.matches !== null) return 1;
+    return clamp((this.scale - LOD.ZONE_MAP) / LOD.FADE, 0, 1);
+  }
+
+  // Whether the pointer is over the map rather than over the flow, which is
+  // what decides if a click selects an object or opens a zone.
+  get zoneMode() {
+    return this._flowAmount() < 0.5;
+  }
+
   draw() {
     const ctx = this.ctx;
     const { scale } = this;
@@ -312,43 +497,231 @@ export class FlowView {
     ctx.scale(scale, scale);
 
     const view = this._visibleBounds();
-    const simple = scale < LOD.SIMPLE;
-    const withText = scale >= LOD.TEXT;
+    this.flowing = false;
+    const progress = this._flowAmount();
+    const label = clamp(progress * 2, 0, 1);
+    const content = clamp(progress * 2 - 1, 0, 1);
 
-    if (this.zones.length) this._drawZones(ctx, view, scale);
-    this._drawEdges(ctx, view, scale);
-    if (simple) this._drawNodesSimple(ctx, view);
-    else this._drawNodes(ctx, view, withText, scale);
+    // The zone links go down first, so that one crossing a zone reads as
+    // passing behind it rather than through it. Their ends are held clear of
+    // the boxes by the layout, which is what keeps the arrowheads visible.
+    this._drawZoneLinks(ctx, view, scale, 1 - progress);
+    if (this.zones.length) this._drawZones(ctx, view, scale, label);
 
+    let labelled = true;
+    if (content > 0) {
+      ctx.globalAlpha = content;
+      this._drawEdges(ctx, view, scale);
+      ctx.globalAlpha = 1;
+      if (scale < LOD.SIMPLE) {
+        this._drawNodesSimple(ctx, view, content);
+        labelled = false;
+      } else {
+        labelled = this._drawNodes(ctx, view, scale, content);
+      }
+    }
+
+    ctx.restore();
+
+    if (!labelled || content < 1) this._drawNameChips(ctx);
+
+    // Something is moving, so ask for the next frame. Nothing else drives a
+    // repaint once the pointer stops, and the loop ends by itself the moment
+    // the last lit edge goes.
+    if (this.flowing) this.schedule();
+  }
+
+  // Names at a zoom where they no longer fit on the cards.
+  //
+  // Below the text threshold a label drawn in flow coordinates is a smudge, and
+  // growing it to stay readable would make it wider than the card it belongs to
+  // and turn a dense flow into overlapping text. So at that zoom only some names
+  // are drawn, each as a chip in screen coordinates: the one under the pointer,
+  // the selected one, and — capped — whatever a search or a lineage has lit,
+  // which is the case where you pulled back precisely to find something.
+  _drawNameChips(ctx) {
+    const wanted = [];
+    const seen = new Set();
+    const push = (node) => {
+      if (!node || seen.has(node.id)) return;
+      seen.add(node.id);
+      wanted.push(node);
+    };
+    push(this.hover);
+    push(this.selected);
+    if (this.matches && this.matches.size <= MAX_NAME_CHIPS) {
+      for (const n of this.nodes) {
+        if (this.matches.has(n.id)) push(n);
+      }
+    }
+    if (!wanted.length) return;
+
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.font = `500 11px ${fontStack()}`;
+    ctx.textBaseline = "middle";
+
+    const padX = 5;
+    const height = 17;
+    for (const n of wanted) {
+      const cx = (n.x + n.w / 2) * this.scale + this.offsetX;
+      const top = n.y * this.scale + this.offsetY;
+      const label = n.name || n.id;
+      const width = ctx.measureText(label).width + padX * 2;
+
+      const x = cx - width / 2;
+      const y = top - height - 4;
+      if (x + width < 0 || x > this.viewW || y + height < 0 || y > this.viewH) continue;
+
+      roundRect(ctx, x, y, width, height, 4);
+      ctx.fillStyle = this.colors["--bg-elevated"];
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = this.colors["--border-strong"];
+      ctx.stroke();
+
+      ctx.fillStyle = this.colors["--text"];
+      ctx.fillText(label, x + padX, y + height / 2 + 0.5);
+    }
     ctx.restore();
   }
 
-  // Zone bands. They are drawn first and never on top: a zone is context for
-  // the flow, and anything that competes with the nodes for attention is a band
-  // doing too much. Hence a wash of the zone's own colour, a hairline, and a
-  // label — no fill strong enough to change how the cards inside it read.
-  _drawZones(ctx, view, scale) {
-    const withLabel = scale >= ZONE_LABEL.MIN;
+  // A zone's box.
+  //
+  // One box, drawn the same way at every zoom: a surface a shade above the
+  // canvas, a hairline, a dot in the zone's colour and its name. Nothing
+  // stronger — the zone is the ground the flow sits on, and a box that competes
+  // with the cards inside it is a box doing too much. The colour appears only in
+  // the dot, which is enough to tell two zones apart and not enough to tint the
+  // work.
+  //
+  // What changes with the zoom is the name: as the contents fade out it grows
+  // into a card title and picks up what the zone holds, because at that size
+  // that is all there is left to say about it.
+  _drawZones(ctx, view, scale, labelAmount) {
+    // One size for every zone, taken from the card least able to hold it: sizing
+    // each label to its own box would set every title at a different size, which
+    // reads as an accident rather than as a scale.
+    let shortestPx = Infinity;
+    for (const z of this.zones) shortestPx = Math.min(shortestPx, z.h * scale);
+    const titlePx = Math.min(ZONE_CARD.TITLE_PX, shortestPx * ZONE_CARD.TITLE_SHARE);
+    const withHoldings = shortestPx >= ZONE_CARD.SUB_MIN_PX;
+
+    const size = lerp(
+      titlePx / scale,
+      Math.max(ZONE_LABEL.SIZE, ZONE_LABEL.MIN_PX / scale),
+      labelAmount
+    );
+    // Past the point where the card cannot give its title a readable size, the
+    // map says what it can with the boxes alone.
+    const named = titlePx >= ZONE_CARD.MIN_PX || labelAmount > 0;
     ctx.save();
-    if (withLabel) {
-      ctx.font = `600 ${ZONE_LABEL.SIZE}px ${fontStack()}`;
-      ctx.textBaseline = "alphabetic";
-    }
+    ctx.textBaseline = "alphabetic";
     for (const z of this.zones) {
       if (z.x > view.x1 || z.x + z.w < view.x0 || z.y > view.y1 || z.y + z.h < view.y0) continue;
 
-      const tint = z.color || this.colors["--text-faint"];
-      roundRect(ctx, z.x, z.y, z.w, z.h, 12);
-      ctx.fillStyle = withAlpha(tint, 0.07);
+      const hovered = z === this.hoverZone;
+      const pad = Math.min(size, z.w * 0.1, z.h * 0.2);
+
+      roundRect(ctx, z.x, z.y, z.w, z.h, 14);
+      ctx.fillStyle = this.colors["--bg-panel"];
       ctx.fill();
-      ctx.lineWidth = Math.max(0.6, 1 / scale);
-      ctx.strokeStyle = withAlpha(tint, 0.35);
+      ctx.lineWidth = Math.max(0.8, 1 / scale);
+      ctx.strokeStyle = hovered ? this.colors["--border-strong"] : this.colors["--border"];
       ctx.stroke();
 
-      if (!withLabel) continue;
-      ctx.fillStyle = withAlpha(tint, 0.9);
-      const name = truncate(ctx, z.name || z.id, z.w - 2 * ZONE_LABEL.X);
-      ctx.fillText(name, z.x + ZONE_LABEL.X, z.y + ZONE_LABEL.BASELINE);
+      if (!named) continue;
+
+      // The name sits above the box while the flow is showing — a label that
+      // has to stay readable as you pull back cannot also fit inside a padding
+      // that shrinks with the zoom, and every attempt to keep it in there ends
+      // with a zone's name written across its own first column of cards. As the
+      // contents fade it slides down into the box, which by then is empty and is
+      // exactly where a card's title belongs.
+      const dot = size * 0.42;
+      // With its holdings written under it the name is the first line of a
+      // block and sits at the top; alone, it is the whole of what the card says
+      // and belongs in the middle of it.
+      const inside = withHoldings
+        ? z.y + pad + size * 0.85
+        : z.y + z.h / 2 + size * 0.35;
+      const baseline = lerp(inside, z.y - size * 0.45, labelAmount);
+      const dotX = z.x + pad;
+      const textX = dotX + dot * 1.8;
+      ctx.fillStyle = z.color || this.colors["--text-faint"];
+      roundRect(ctx, dotX, baseline - dot, dot, dot, dot / 3);
+      ctx.fill();
+
+      ctx.font = `600 ${size}px ${fontStack()}`;
+      ctx.fillStyle = labelAmount > 0.5 ? this.colors["--text-dim"] : this.colors["--text"];
+      const room = z.x + z.w - pad - textX;
+      ctx.fillText(truncate(ctx, zoneName(z), room), textX, baseline);
+
+      // What the zone holds, once its objects are no longer on screen to say so
+      // themselves.
+      if (labelAmount >= 1 || !withHoldings) continue;
+      const sub = size * ZONE_CARD.SUB_RATIO;
+      ctx.globalAlpha = 1 - labelAmount;
+      ctx.font = `500 ${sub}px ${fontStack()}`;
+      ctx.fillStyle = this.colors["--text-dim"];
+      ctx.fillText(truncate(ctx, zoneHolds(z), room), textX, baseline + sub * 1.8);
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+  }
+
+  // What runs between the zones: one line per ordered pair.
+  //
+  // This is what makes a zoned project readable. Its hundreds of crossing
+  // dependencies all run between the same handful of boxes, so drawn one by one
+  // they are a hatch of identical lines over the flow they cross, answering
+  // nothing the single line does not. They are neutral and thin on purpose: the
+  // zone graph is the shape of the project, not its subject. Hovering a zone
+  // lights what it touches.
+  _drawZoneLinks(ctx, view, scale, mapAmount) {
+    if (!this.zoneLinks.length || this.matches !== null) return;
+
+    // The pulse belongs to whichever picture is the subject. On the map that is
+    // these links, so they carry it; as the flow comes up underneath they are
+    // context again, and movement behind work you are reading is noise. It
+    // fades out with the map rather than switching off.
+    const pulsing = this.motion && mapAmount > 0.02;
+    this.flowing = this.flowing || pulsing;
+    const phase = (performance.now() / 1000) * ZONE_PULSE.SPEED / scale;
+
+    ctx.save();
+    ctx.lineCap = "round";
+    for (const link of this.zoneLinks) {
+      const pts = link.points;
+      if (!pts || pts.length < 2) continue;
+      if (!segmentVisible(pts, view)) continue;
+
+      const touched = this.hoverZone &&
+        (this.hoverZone.id === link.from || this.hoverZone.id === link.to);
+      ctx.globalAlpha = this.hoverZone && !touched ? 0.3 : 1;
+      ctx.strokeStyle = touched ? this.colors["--accent"] : this.colors["--edge"];
+      ctx.lineWidth = (touched ? 2.2 : 1.6) / scale;
+
+      ctx.beginPath();
+      const reach = traceZoneLink(ctx, pts);
+      ctx.stroke();
+
+      // The spline arrives flat, so the head points along the axis rather than
+      // along the last straight segment, which would aim it off the curve.
+      const tip = pts[pts.length - 1];
+      arrowHead(ctx, { x: tip.x - reach, y: tip.y }, tip, 9 / scale);
+
+      if (!pulsing) continue;
+      ctx.save();
+      ctx.setLineDash([ZONE_PULSE.DASH / scale, ZONE_PULSE.GAP / scale]);
+      ctx.lineDashOffset = -phase;
+      ctx.strokeStyle = touched ? this.colors["--accent"] : this.colors["--text-faint"];
+      ctx.lineWidth = (touched ? 2.8 : 2.2) / scale;
+      ctx.globalAlpha *= touched ? 1 : mapAmount;
+      ctx.beginPath();
+      traceZoneLink(ctx, pts);
+      ctx.stroke();
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -356,6 +729,12 @@ export class FlowView {
   _drawEdges(ctx, view, scale) {
     const filtering = this.matches !== null;
     ctx.lineWidth = Math.max(0.6, 1.1 / scale);
+
+    // The dash pattern's travel, in flow units, so that it advances at a
+    // steady speed on screen whatever the zoom. Every lit edge shares it, so
+    // the whole lineage moves as one thing rather than as a set of lines that
+    // happen to be animating.
+    const phase = (performance.now() / 1000) * EDGE_PULSE.SPEED / scale;
 
     // One path per stroke style: a stroke() per edge would dominate the frame
     // on a dense flow. An edge with both ends inside the match set keeps the
@@ -371,12 +750,19 @@ export class FlowView {
       if (!pts || pts.length < 2) continue;
       if (!segmentVisible(pts, view)) continue;
 
-      if (this._edgeIsFocused(e)) { highlighted.push(pts); continue; }
-      // A dependency that leaves its zone is not routed like the others: it
-      // runs straight from one box to the next, and is drawn dashed so a line
-      // passing over a zone reads as passing over rather than belonging to it.
-      if (e.cross) { crossing.push(pts); continue; }
-      if (filtering && this.matches.has(e.from) && this.matches.has(e.to)) {
+      const focused = this._edgeIsFocused(e);
+      const lit = filtering && this.matches.has(e.from) && this.matches.has(e.to);
+      // A dependency that leaves its zone is not drawn with the rest. The
+      // traffic between two zones is already on screen as a bundle, and adding
+      // the two hundred lines it stands for would bury the flow they cross.
+      // This one comes back the moment the object at one of its ends is asked
+      // about, which is when a single line across the project says something.
+      if (e.cross) {
+        if (focused || lit) crossing.push(pts);
+        continue;
+      }
+      if (focused) { highlighted.push(pts); continue; }
+      if (lit) {
         inside.push(pts);
         continue;
       }
@@ -385,31 +771,72 @@ export class FlowView {
     ctx.strokeStyle = filtering ? this.colors["--edge-dim"] : this.colors["--edge"];
     ctx.stroke();
 
+    // Whether anything is lit at all decides both the animation and, through
+    // it, whether the next frame gets asked for.
+    const running = this.motion && (crossing.length + inside.length + highlighted.length) > 0;
+    this.flowing = this.flowing || running;
+
+    // Dashed, so that a line running over a zone reads as passing over it
+    // rather than as belonging to it. Its dashes travel: the pattern is
+    // already there, and moving it costs one property.
     if (crossing.length) {
       ctx.save();
-      ctx.setLineDash([6 / scale, 5 / scale]);
-      ctx.strokeStyle = filtering ? this.colors["--edge-dim"] : this.colors["--edge"];
-      ctx.lineWidth = Math.max(0.5, 0.9 / scale);
+      ctx.setLineDash([7 / scale, 5 / scale]);
+      if (running) ctx.lineDashOffset = -phase;
+      ctx.strokeStyle = this.colors["--accent"];
+      ctx.lineWidth = Math.max(1, 1.4 / scale);
       ctx.beginPath();
       for (const pts of crossing) tracePath(ctx, pts, scale);
       ctx.stroke();
       ctx.restore();
     }
 
+    // An edge with both ends lit *is* the lineage. Drawing it in the accent
+    // rather than merely leaving it undimmed is what turns a set of lit cards
+    // into a route you can follow with your eye.
+    //
+    // The line itself steps back while the pulse runs over it, so that what
+    // moves is what you read; with the animation off it stays at full strength
+    // and the lineage is exactly what it was before.
+    const track = running ? 0.42 : 1;
     if (inside.length) {
+      ctx.globalAlpha *= track;
       ctx.beginPath();
-      ctx.strokeStyle = this.colors["--edge"];
+      ctx.strokeStyle = this.colors["--accent"];
+      ctx.lineWidth = Math.max(1, 1.5 / scale);
       for (const pts of inside) tracePath(ctx, pts, scale);
       ctx.stroke();
+      ctx.globalAlpha /= track;
+      ctx.lineWidth = Math.max(0.6, 1.1 / scale);
     }
 
     if (highlighted.length) {
+      ctx.globalAlpha *= track;
       ctx.beginPath();
       ctx.strokeStyle = this.colors["--accent"];
       ctx.lineWidth = Math.max(1.1, 1.7 / scale);
       for (const pts of highlighted) tracePath(ctx, pts, scale);
       ctx.stroke();
+      ctx.globalAlpha /= track;
     }
+
+    // The pulse, run along the lit edges in the direction the data moves. The
+    // path is traced source to target, so a dash offset that grows negative
+    // carries it downstream — which is the way a lineage reads from either
+    // end: towards the selected object when you asked what feeds it, away from
+    // it when you asked what it feeds.
+    if (!running || !(inside.length + highlighted.length)) return;
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.strokeStyle = this.colors["--accent"];
+    ctx.lineWidth = Math.max(1.4, 2.2 / scale);
+    ctx.setLineDash([EDGE_PULSE.DASH / scale, EDGE_PULSE.GAP / scale]);
+    ctx.lineDashOffset = -phase;
+    ctx.beginPath();
+    for (const pts of inside) tracePath(ctx, pts, scale);
+    for (const pts of highlighted) tracePath(ctx, pts, scale);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // An edge is focused when it touches the selection or the hovered node,
@@ -422,59 +849,91 @@ export class FlowView {
 
   // At very low zoom a node is a couple of pixels: colour and position are the
   // only information that survives, so draw exactly that, batched per colour.
-  _drawNodesSimple(ctx, view) {
-    const groups = new Map();
+  _drawNodesSimple(ctx, view, alpha = 1) {
+    // Two passes rather than one, because what is dimmed has to be dimmed as a
+    // group: mixing alphas inside a batch would mean a fill call per node, which
+    // is the cost this whole path exists to avoid.
+    const lit = new Map();
+    const dim = new Map();
     for (const n of this.nodes) {
       if (n.x > view.x1 || n.x + n.w < view.x0 || n.y > view.y1 || n.y + n.h < view.y0) continue;
       const dimmed = this.matches !== null && !this.matches.has(n.id);
+      const groups = dimmed ? dim : lit;
       const color = dimmed ? this.colors["--text-faint"] : n._color;
       let bucket = groups.get(color);
       if (!bucket) groups.set(color, (bucket = []));
       bucket.push(n);
     }
-    for (const [color, bucket] of groups) {
-      ctx.fillStyle = color;
-      ctx.globalAlpha = 0.85;
-      ctx.beginPath();
-      for (const n of bucket) ctx.rect(n.x, n.y, n.w, n.h);
-      ctx.fill();
+    for (const [groups, opacity] of [[dim, 0.22], [lit, 0.9]]) {
+      ctx.globalAlpha = opacity * alpha;
+      for (const [color, bucket] of groups) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        for (const n of bucket) ctx.rect(n.x, n.y, n.w, n.h);
+        ctx.fill();
+      }
     }
     ctx.globalAlpha = 1;
   }
 
-  _drawNodes(ctx, view, withText, scale) {
+  // Returns whether the cards came out with their names on, which is what
+  // decides if the chips have to stand in for them.
+  _drawNodes(ctx, view, scale, alpha = 1) {
     const radius = 6;
     const filtering = this.matches !== null;
     const selectedId = this.selected?.id;
     const hoverId = this.hover?.id;
 
+    const visible = [];
+    for (const n of this.nodes) {
+      if (n.x > view.x1 || n.x + n.w < view.x0 || n.y > view.y1 || n.y + n.h < view.y0) continue;
+      visible.push(n);
+    }
+
+    // A name that would shrink below LABEL_MIN_PX keeps that size instead, in
+    // flow units, so it stays readable as you pull back. What it costs is the
+    // subtitle, which no longer fits beside a label that size — the name is the
+    // part worth keeping. Past MAX_LABELS visible cards the names would overlap
+    // into a band of grey whatever their size, so there they do give up and the
+    // chips take over for whatever is hovered, selected or lit.
+    const size = Math.max(12, LABEL_MIN_PX / scale);
+    const floored = size > 12.5;
+    const withText = visible.length <= MAX_LABELS;
     if (withText) {
-      ctx.font = labelFont();
+      ctx.font = labelFont(size);
       ctx.textBaseline = "middle";
     }
 
-    for (const n of this.nodes) {
-      if (n.x > view.x1 || n.x + n.w < view.x0 || n.y > view.y1 || n.y + n.h < view.y0) continue;
-
+    for (const n of visible) {
       const dimmed = filtering && !this.matches.has(n.id);
       const isSelected = n.id === selectedId;
       const isHover = n.id === hoverId;
 
-      ctx.globalAlpha = dimmed ? 0.3 : 1;
+      ctx.globalAlpha = (dimmed ? 0.16 : 1) * alpha;
 
-      // Card body.
-      roundRect(ctx, n.x, n.y, n.w, n.h, radius);
+      // A recipe is not drawn like a dataset. A dataset is a thing the project
+      // holds and carries its own name; a recipe is something done between two
+      // of them, and its name — compute_<output>, as DSS writes it — is the
+      // dataset beside it said twice. So it comes out as a chip carrying the
+      // operation, which is the part the flow could not otherwise tell you.
+      const r = n._chip ? 8 : radius;
+      roundRect(ctx, n.x, n.y, n.w, n.h, r);
       ctx.fillStyle = this.colors["--bg-elevated"];
       ctx.fill();
 
-      // A left stripe in the kind's colour: it survives at small sizes, where
-      // an icon would not, and keeps the card itself neutral.
-      ctx.save();
-      roundRect(ctx, n.x, n.y, n.w, n.h, radius);
-      ctx.clip();
-      ctx.fillStyle = n._color;
-      ctx.fillRect(n.x, n.y, 3, n.h);
-      ctx.restore();
+      if (n._chip) {
+        ctx.fillStyle = withAlpha(n._color, 0.12);
+        ctx.fill();
+      } else {
+        // A left stripe in the kind's colour: it survives at small sizes, where
+        // an icon would not, and keeps the card itself neutral.
+        ctx.save();
+        roundRect(ctx, n.x, n.y, n.w, n.h, r);
+        ctx.clip();
+        ctx.fillStyle = n._color;
+        ctx.fillRect(n.x, n.y, 3, n.h);
+        ctx.restore();
+      }
 
       // Border. Foreign objects get a dashed one: they belong to another
       // project and cannot be edited from here.
@@ -483,28 +942,56 @@ export class FlowView {
         ? this.colors["--accent"]
         : isHover
         ? this.colors["--border-strong"]
+        : n._chip
+        ? withAlpha(n._color, 0.34)
         : this.colors["--border"];
       if (n.foreign) ctx.setLineDash([4 / scale, 3 / scale]);
-      roundRect(ctx, n.x, n.y, n.w, n.h, radius);
+      roundRect(ctx, n.x, n.y, n.w, n.h, r);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      if (withText) {
-        const tx = n.x + 12;
-        if (n._sub) {
-          ctx.fillStyle = this.colors["--text"];
-          ctx.fillText(n._label, tx, n.y + n.h / 2 - 7);
-          ctx.font = subFont();
-          ctx.fillStyle = this.colors["--text-faint"];
-          ctx.fillText(n._sub, tx, n.y + n.h / 2 + 8);
-          ctx.font = labelFont();
-        } else {
-          ctx.fillStyle = this.colors["--text"];
-          ctx.fillText(n._label, tx, n.y + n.h / 2);
-        }
+      if (!withText) continue;
+
+      if (n._chip) {
+        ctx.font = chipFont(size * 0.92);
+        ctx.fillStyle = n._color;
+        ctx.textAlign = "center";
+        ctx.fillText(this._fittedLabel(n, size, true), n.x + n.w / 2, n.y + n.h / 2);
+        ctx.textAlign = "left";
+        ctx.font = labelFont(size);
+        continue;
+      }
+
+      const tx = n.x + 12;
+      ctx.fillStyle = this.colors["--text"];
+      if (floored) {
+        ctx.fillText(this._fittedLabel(n, size), tx, n.y + n.h / 2);
+      } else if (n._sub) {
+        ctx.fillText(n._label, tx, n.y + n.h / 2 - 7);
+        ctx.font = subFont();
+        ctx.fillStyle = this.colors["--text-faint"];
+        ctx.fillText(n._sub, tx, n.y + n.h / 2 + 8);
+        ctx.font = labelFont(size);
+      } else {
+        ctx.fillText(n._label, tx, n.y + n.h / 2);
       }
     }
     ctx.globalAlpha = 1;
+    return withText;
+  }
+
+  // The label re-truncated for a floored font size, cached on the node by
+  // rounded size: measuring is what makes text expensive, and the size only
+  // changes while the zoom is actually moving.
+  _fittedLabel(node, size, chip = false) {
+    const key = Math.round(size);
+    if (node._fitSize !== key) {
+      node._fitSize = key;
+      node._fitLabel = chip
+        ? truncate(this.ctx, recipeLabel(node), node.w - 14)
+        : truncate(this.ctx, node.name || node.id, node.w - 24);
+    }
+    return node._fitLabel;
   }
 
   // ---- events ----
@@ -537,6 +1024,25 @@ export class FlowView {
         this.schedule();
         return;
       }
+      // On the map the pointer is over zones, not over objects: the cards it
+      // would be hit-testing are not on screen.
+      if (this.zoneMode) {
+        const zone = this.zoneAt(e.offsetX, e.offsetY);
+        if (zone !== this.hoverZone) {
+          this.hoverZone = zone;
+          c.classList.toggle("over-node", !!zone);
+          this.schedule();
+        }
+        if (this.hover) {
+          this.hover = null;
+          this._emit("hover", null);
+        }
+        return;
+      }
+      if (this.hoverZone) {
+        this.hoverZone = null;
+        this.schedule();
+      }
       const hit = this.nodeAt(e.offsetX, e.offsetY);
       if (hit !== this.hover) {
         this.hover = hit;
@@ -549,10 +1055,21 @@ export class FlowView {
     c.addEventListener("pointerup", (e) => {
       dragging = false;
       c.classList.remove("panning");
-      if (!moved) this.select(this.nodeAt(e.offsetX, e.offsetY)?.id || null);
+      if (moved) return;
+      if (this.zoneMode) {
+        const zone = this.zoneAt(e.offsetX, e.offsetY);
+        if (zone) this.openZone(zone);
+        else this.select(null);
+        return;
+      }
+      this.select(this.nodeAt(e.offsetX, e.offsetY)?.id || null);
     });
 
     c.addEventListener("pointerleave", () => {
+      if (this.hoverZone) {
+        this.hoverZone = null;
+        this.schedule();
+      }
       if (this.hover) {
         this.hover = null;
         this._emit("hover", null);
@@ -572,6 +1089,12 @@ export class FlowView {
     );
 
     c.addEventListener("dblclick", (e) => {
+      if (this.zoneMode) {
+        const zone = this.zoneAt(e.offsetX, e.offsetY);
+        if (zone) this.openZone(zone);
+        else this.fit();
+        return;
+      }
       const hit = this.nodeAt(e.offsetX, e.offsetY);
       if (hit) this.centerOn(hit, Math.max(this.scale, 1));
       else this.fit();
@@ -605,10 +1128,88 @@ function readColors() {
   return out;
 }
 
-// withAlpha turns a zone's colour into a wash. DSS stores zone colours as
-// #rrggbb, but a theme token can land here too when a zone has none, so both the
-// hex and the rgb() forms have to work; anything else is passed through and the
-// canvas decides.
+function labelFont(size = 12) {
+  return `500 ${size}px ${fontStack()}`;
+}
+
+// A zone with no name is DSS's default zone: everything its authors never filed
+// anywhere. It is a real place in the flow and gets called by its name.
+function zoneName(z) {
+  return z.name || z.id || "Zone par défaut";
+}
+
+function plural(n, word) {
+  return n > 1 ? `${word}s` : word;
+}
+
+// What a zone holds, for when its objects are too small to be drawn. Zeroes are
+// left out rather than written as "0 recipes", which is a fact about nothing.
+function zoneHolds(z) {
+  const parts = [];
+  if (z.datasets) parts.push(`${z.datasets} ${plural(z.datasets, "dataset")}`);
+  if (z.recipes) parts.push(`${z.recipes} ${plural(z.recipes, "recipe")}`);
+  if (z.others) parts.push(`${z.others} ${plural(z.others, "objet")}`);
+  return parts.join(" · ");
+}
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+// traceZoneLink draws a zone link, and returns the reach of the last segment so
+// the arrowhead can be aimed along it.
+//
+// Zone links get their own spline rather than the one the object edges use.
+// There is a handful of them, they can run nearly vertically — two zones stacked
+// in the same column, or a link to a box a long way up — and a control point at
+// the horizontal midpoint degenerates into a straight diagonal exactly then. A
+// minimum reach keeps a curve a curve however the two ends happen to line up,
+// which is what makes the link read the same at every zoom.
+function traceZoneLink(ctx, pts) {
+  ctx.moveTo(pts[0].x, pts[0].y);
+  let reach = ZONE_LINK_REACH;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const dir = b.x >= a.x ? 1 : -1;
+    reach = Math.max(Math.abs(b.x - a.x) * 0.5, ZONE_LINK_REACH) * dir;
+    ctx.bezierCurveTo(a.x + reach, a.y, b.x - reach, b.y, b.x, b.y);
+  }
+  return reach;
+}
+
+// A zone link needs its direction: "these two zones exchange data" is a
+// different fact from "this one feeds that one".
+function arrowHead(ctx, from, to, size) {
+  const angle = Math.atan2(to.y - from.y, to.x - from.x);
+  const spread = 0.42;
+  ctx.beginPath();
+  ctx.moveTo(to.x, to.y);
+  ctx.lineTo(to.x - size * Math.cos(angle - spread), to.y - size * Math.sin(angle - spread));
+  ctx.lineTo(to.x - size * Math.cos(angle + spread), to.y - size * Math.sin(angle + spread));
+  ctx.closePath();
+  ctx.fillStyle = ctx.strokeStyle;
+  ctx.fill();
+}
+function subFont() {
+  return `400 10.5px ${fontStack()}`;
+}
+function chipFont(size = 11) {
+  return `500 ${size}px ${fontStack()}`;
+}
+
+// What a recipe chip says: the operation, spelled the way you would say it.
+// DSS's own type names carry a suffix that adds nothing once the word is on a
+// recipe — sql_query is a SQL recipe — and an underscore where a space belongs.
+function recipeLabel(node) {
+  return (node.subType || "recipe")
+    .replace(/_query$/, "")
+    .replace(/_/g, " ");
+}
+
+// withAlpha turns a node's colour into a wash. The palette gives them as
+// #rrggbb, but a theme token can land here too, so both that and the rgb() form
+// have to work; anything else is passed through and the canvas decides.
 function withAlpha(color, alpha) {
   const c = (color || "").trim();
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
@@ -624,13 +1225,6 @@ function withAlpha(color, alpha) {
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
   return c;
-}
-
-function labelFont() {
-  return `500 12px ${fontStack()}`;
-}
-function subFont() {
-  return `400 10.5px ${fontStack()}`;
 }
 function fontStack() {
   return getComputedStyle(document.documentElement).getPropertyValue("--font").trim() ||
@@ -671,7 +1265,10 @@ function roundRect(ctx, x, y, w, h, r) {
 // look identical.
 function tracePath(ctx, pts, scale) {
   ctx.moveTo(pts[0].x, pts[0].y);
-  if (scale < 0.35) {
+  // Straight segments only where a curve could not be seen anyway: below the
+  // simple threshold the cards are plain rectangles and the edges hairlines.
+  // Above it the flow keeps the same drawing at every zoom.
+  if (scale < LOD.SIMPLE) {
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
     return;
   }

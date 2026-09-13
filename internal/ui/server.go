@@ -321,9 +321,14 @@ type FlowResponse struct {
 	Width      float64       `json:"width"`
 	Height     float64       `json:"height"`
 
-	// Zones are the bands to paint behind the flow, absent when the project has
+	// Zones are the boxes to paint behind the flow, absent when the project has
 	// none or when DSS would not give them up.
 	Zones []layout.ZoneBox `json:"zones,omitempty"`
+
+	// ZoneLinks is what runs between zones, one entry per ordered pair. It is
+	// what the renderer draws in place of the individual dependencies crossing
+	// between boxes.
+	ZoneLinks []layout.ZoneLink `json:"zoneLinks,omitempty"`
 
 	// Stats are surfaced in the UI: they make the tool's speed legible and
 	// give an immediate sense of a flow's size.
@@ -462,17 +467,31 @@ func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64) *Flow
 		Width:      res.Width,
 		Height:     res.Height,
 		Zones:      res.Zones,
+		ZoneLinks:  res.ZoneLinks,
 		Stats: FlowStats{
 			NodeCount:  len(res.Nodes),
 			EdgeCount:  len(res.Edges),
 			LayerCount: layers,
 			Crossings:  res.Crossings,
-			ZoneCount:  len(res.Zones),
+			ZoneCount:  namedZones(res.Zones),
 			FetchMS:    fetchMS,
 			LayoutMS:   layoutMS,
 			FetchedAt:  time.Now().Format(time.RFC3339),
 		},
 	}
+}
+
+// namedZones counts the zones the project's authors actually declared. The
+// layout also returns a box for the objects DSS leaves in no zone, and putting
+// that one in the "N zones" the header shows would claim a zone nobody made.
+func namedZones(boxes []layout.ZoneBox) int {
+	n := 0
+	for _, b := range boxes {
+		if b.ID != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // ColumnsResponse is a project's dataset schemas, which is what a column search

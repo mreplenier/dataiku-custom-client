@@ -2,30 +2,27 @@ package layout
 
 // Layout for a project that has flow zones.
 //
-// A zone is not a hint about where nodes should go — it is a partition of the
-// project its authors made on purpose. So the layout follows it literally: each
-// zone is laid out on its own, as if it were a small flow, and then the zones
-// themselves are laid out against each other using the dependencies that cross
-// between them.
+// A zone is not a hint about where objects should go — it is a partition of the
+// project its authors made on purpose. The layout follows it literally, in three
+// steps that each answer one question:
 //
-// That is what makes the picture clean. Earlier attempts kept one global
-// layering and tried to keep each zone together inside it — first by drawing a
-// box around wherever a zone's nodes landed, then by reserving a horizontal band
-// for each. Both fail on a real project for the same reason: one global layering
-// answers to the dependency graph, and a zone cuts across it. The nodes go where
-// the edges pull them and the zone is left to be described after the fact, which
-// on a project with a dozen zones means a dozen overlapping rectangles.
+//	layoutZone   what does this zone look like on its own?
+//	rank/place   where does each zone go relative to the others?
+//	assemble     what runs between them?
 //
-// Here nothing has to be described after the fact. A zone's box is the box its
-// own layout produced, the boxes are placed in a grid, and they cannot overlap
-// because they are given separate cells.
+// Each zone is laid out as its own small flow, left to right, by the same
+// layered pipeline the whole graph uses when there are no zones. The zones are
+// then placed by the dependencies that cross between them: one column per rank
+// in the zone graph, the zones of a column stacked. Boxes cannot overlap because
+// the columns own disjoint bands of x and the boxes of a column own disjoint
+// bands of y — it is a property of the placement, not something checked after.
 //
-// What it costs: an edge between two zones is drawn as a straight run between
-// two boxes rather than routed around anything, and it can pass over a box in
-// between. The renderer draws those differently so they read as what they are —
-// a link leaving the zone — and the alternative, routing them, would mean
-// giving the space between zones its own channel layout for a gain no one asked
-// for.
+// What crosses between two zones is drawn once, as a single link between their
+// boxes. A real project has hundreds of such dependencies running between the
+// same handful of zones, and drawing them one by one buries the flow they cross
+// without answering anything the one link does not. The individual edges stay in
+// the result, marked Cross: lineage is a question about the graph, not about the
+// picture, and the renderer brings back the ones touching whatever is selected.
 
 import (
 	"math"
@@ -34,130 +31,208 @@ import (
 	"dku/internal/model"
 )
 
-// zoneGroup is one zone and the layout of its own sub-flow.
+// zoneGroup is one zone, the objects in it, and the layout of its own sub-flow.
 type zoneGroup struct {
-	id    string // "" for the objects DSS puts in no zone
+	id    string // "" for the objects DSS leaves in no zone
 	name  string
 	color string
 
 	nodes []model.Node
 	res   Result // laid out in the zone's own coordinates, from (0,0)
 
-	idx   int     // position in the group slice, for the small graph above
-	layer int     // column in the zone dependency graph
+	idx   int     // index in the group slice, which is how links name a zone
+	rank  int     // column in the zone graph
 	order int     // position within that column
-	x, y  float64 // where the zone's box lands in flow space
+	x, y  float64 // top-left of the zone's box, in flow space
 }
 
-func (z *zoneGroup) boxWidth(opts Options) float64 { return z.res.Width + 2*opts.ZonePad }
-func (z *zoneGroup) boxHeight(opts Options) float64 {
-	return z.res.Height + opts.ZonePadTop + opts.ZonePad
+// The box a zone occupies. It is what its own layout needs plus the padding, or
+// the minimum if that is bigger — a zone holding three cards still has a name
+// and a count to show for itself when the project is drawn as a map.
+func (z *zoneGroup) width(o Options) float64 {
+	return math.Max(z.res.Width+2*o.ZonePad, o.ZoneMinW)
+}
+
+func (z *zoneGroup) height(o Options) float64 {
+	return math.Max(z.res.Height+o.ZonePadTop+o.ZonePad, o.ZoneMinH)
+}
+
+func (z *zoneGroup) middle(o Options) float64 { return z.y + z.height(o)/2 }
+
+// origin is where the zone's own layout starts inside its box: the padding,
+// plus half of whatever the minimum size left over, so the contents sit in the
+// middle of a box that had to be bigger than them.
+func (z *zoneGroup) origin(o Options) (x, y float64) {
+	x = z.x + o.ZonePad + (z.width(o)-(z.res.Width+2*o.ZonePad))/2
+	y = z.y + o.ZonePadTop + (z.height(o)-(z.res.Height+o.ZonePadTop+o.ZonePad))/2
+	return x, y
 }
 
 func computeZoned(g *model.Graph, opts Options) Result {
 	groups, zoneOf := groupByZone(g)
-	if len(groups) < 2 {
-		// Everything in one zone: the grid would be a single cell, so this is
-		// the plain layout with a box drawn round it.
-		return withSingleBox(g, groups, computePlain(g, opts), opts)
+	if len(groups) == 0 {
+		return Result{}
 	}
-
 	for _, z := range groups {
-		z.res = layoutZone(g.ProjectKey, z.nodes, g.Edges, opts)
+		z.res = layoutZone(g, z, zoneOf, opts)
+	}
+	if len(groups) == 1 {
+		return assemble(g, groups, zoneOf, nil, opts)
 	}
 
-	layerZones(groups, zoneOf, g)
-	orderZones(groups, zoneOf, g)
-	placeZones(groups, opts)
-
-	return assemble(g, groups, zoneOf, opts)
+	links := zoneLinks(g, zoneOf)
+	rankZones(groups, links)
+	orderZones(groups, links)
+	placeZones(groups, links, opts)
+	return assemble(g, groups, zoneOf, links, opts)
 }
 
-// layoutZone lays out one zone's own sub-flow.
-//
-// Only the edges that stay inside the zone shape it; NewGraph drops the rest,
-// since their other end is not here. That leaves a question the plain pipeline
-// answers badly: what to do with the objects a zone holds that depend on nothing
-// else *in that zone*. Layering puts every one of them in layer 0, and a zone
-// grouping forty tables that are each read by a recipe somewhere else becomes a
-// single column forty cards tall — which is most of what made a real project
-// unreadable here.
-//
-// So those are taken out and packed into a block, roughly as wide as it is tall,
-// ahead of whatever structure the zone does have. They have no internal order to
-// respect, and a block reads at a glance where a column has to be scrolled.
-func layoutZone(projectKey string, nodes []model.Node, edges []model.Edge, opts Options) Result {
-	sub := model.NewGraph(projectKey, nodes, edges)
+// ---- one zone ----
 
-	degree := make(map[string]int, len(nodes))
+// layoutZone lays a zone out as its own flow.
+//
+// Only the zone's own edges shape it; the others have their far end elsewhere by
+// definition. What needs care is the objects that have no neighbour *inside* the
+// zone at all: the tables it imports and the ones it exports. The plain pipeline
+// puts every one of them in layer 0, so a zone grouping forty lookup tables read
+// by recipes elsewhere becomes a single column forty cards tall.
+//
+// So they are taken out of the layering and packed into blocks either side of
+// the zone's own flow — imports before it, exports after it, which is the order
+// they are read in. The block is shaped to the height of the flow it stands
+// against, so the zone comes out as a block rather than as a strip with a tail.
+func layoutZone(g *model.Graph, z *zoneGroup, zoneOf map[string]int, opts Options) Result {
+	res := layoutZoneWith(g, z, zoneOf, opts)
+
+	// A zone whose own flow is shorter than the smallest box it can be given
+	// would be a handful of cards adrift in an empty rectangle. Rather than
+	// centre them in the space and leave the rest blank, the zone is laid out
+	// again with its rows and columns further apart, so that the box it gets is
+	// the box it fills.
+	if spread, ok := spreadToFill(res, opts); ok {
+		res = layoutZoneWith(g, z, zoneOf, spread)
+	}
+	return res
+}
+
+// spreadToFill returns the spacing a zone's flow would need to fill the smallest
+// box it can be given, and whether that is any different from the spacing it
+// already has.
+//
+// It only goes so far. A zone of two rows stretched across the whole box has its
+// cards in opposite corners with a gap between them wider than either — which
+// reads as two unrelated objects rather than as one step following another. Past
+// ZoneSpreadMax the spacing stays where it is and the leftover becomes margin,
+// which is what a box bigger than its contents should look like anyway. A single
+// row or column is left alone: there is no gap in it to widen.
+func spreadToFill(res Result, opts Options) (Options, bool) {
+	out := opts
+	targetH := opts.ZoneMinH - opts.ZonePadTop - opts.ZonePad
+	targetW := opts.ZoneMinW - 2*opts.ZonePad
+
+	if rows := count(res.Height, opts.NodeHeight, opts.RowGap); rows > 1 && res.Height < targetH {
+		needed := (targetH - float64(rows)*opts.NodeHeight) / float64(rows-1)
+		out.RowGap = math.Min(needed, opts.RowGap*opts.ZoneSpreadMax)
+	}
+	if cols := count(res.Width, opts.NodeWidth, opts.LayerGap); cols > 1 && res.Width < targetW {
+		needed := (targetW - float64(cols)*opts.NodeWidth) / float64(cols-1)
+		out.LayerGap = math.Min(needed, opts.LayerGap*opts.ZoneSpreadMax)
+	}
+	return out, out.RowGap != opts.RowGap || out.LayerGap != opts.LayerGap
+}
+
+// count is how many cards a span of the given length holds.
+func count(span, card, gap float64) int {
+	return int(math.Round((span + gap) / (card + gap)))
+}
+
+func layoutZoneWith(g *model.Graph, z *zoneGroup, zoneOf map[string]int, opts Options) Result {
+	sub := model.NewGraph(g.ProjectKey, z.nodes, g.Edges)
+
+	inside := make(map[string]int, len(z.nodes))
 	for _, e := range sub.Edges {
-		degree[e.From]++
-		degree[e.To]++
+		inside[e.From]++
+		inside[e.To]++
 	}
-	var loose, linked []model.Node
-	for _, n := range nodes {
-		if degree[n.ID] == 0 {
-			loose = append(loose, n)
-		} else {
-			linked = append(linked, n)
+
+	// A node with no neighbour in its own zone is one end of a crossing edge:
+	// which end decides the side it goes on.
+	exported := make(map[string]bool)
+	for _, e := range g.Edges {
+		if zoneOf[e.From] == z.idx && zoneOf[e.To] != z.idx {
+			exported[e.From] = true
 		}
 	}
-	if len(loose) == 0 {
-		return computePlain(sub, opts)
-	}
 
-	block := gridLayout(loose, opts)
-	if len(linked) == 0 {
-		return block
-	}
-
-	core := computePlain(model.NewGraph(projectKey, linked, edges), opts)
-
-	// Side by side, each centred against the taller of the two.
-	height := math.Max(block.Height, core.Height)
-	blockDY := (height - block.Height) / 2
-	coreDX := block.Width + opts.LayerGap
-	coreDY := (height - core.Height) / 2
-
-	out := Result{
-		Width:     coreDX + core.Width,
-		Height:    height,
-		Crossings: core.Crossings,
-	}
-	for _, n := range block.Nodes {
-		n.Y += blockDY
-		out.Nodes = append(out.Nodes, n)
-	}
-	for _, n := range core.Nodes {
-		n.X += coreDX
-		n.Y += coreDY
-		out.Nodes = append(out.Nodes, n)
-	}
-	for _, e := range core.Edges {
-		points := make([]Point, len(e.Points))
-		for i, p := range e.Points {
-			points[i] = Point{X: p.X + coreDX, Y: p.Y + coreDY}
+	var imports, core, exports []model.Node
+	for _, n := range z.nodes {
+		switch {
+		case inside[n.ID] > 0:
+			core = append(core, n)
+		case exported[n.ID]:
+			exports = append(exports, n)
+		default:
+			imports = append(imports, n)
 		}
-		e.Points = points
-		out.Edges = append(out.Edges, e)
+	}
+
+	middle := computePlain(model.NewGraph(g.ProjectKey, core, g.Edges), opts)
+	rows := blockRows(middle.Height, opts)
+
+	out := Result{Crossings: middle.Crossings}
+	for _, part := range []Result{gridLayout(imports, rows, opts), middle, gridLayout(exports, rows, opts)} {
+		if len(part.Nodes) == 0 {
+			continue
+		}
+		if out.Width > 0 {
+			out.Width += opts.LayerGap
+		}
+		out.Width += part.Width
+		out.Height = math.Max(out.Height, part.Height)
+	}
+	x := 0.0
+	for _, part := range []Result{gridLayout(imports, rows, opts), middle, gridLayout(exports, rows, opts)} {
+		if len(part.Nodes) == 0 {
+			continue
+		}
+		appendShifted(&out, part, x, (out.Height-part.Height)/2)
+		x += part.Width + opts.LayerGap
 	}
 	return out
 }
 
-// gridLayout packs nodes that have no dependency on each other into a block,
-// column by column, proportioned so the block comes out roughly square rather
-// than as a column or a strip.
-func gridLayout(nodes []model.Node, opts Options) Result {
+// blockRows is how many cards tall a side block should be to stand level with
+// the flow it is placed against.
+func blockRows(height float64, opts Options) int {
+	rows := int(math.Round((height + opts.RowGap) / (opts.NodeHeight + opts.RowGap)))
+	if rows < 1 {
+		return 1
+	}
+	return rows
+}
+
+// gridLayout packs nodes that depend on nothing else here into a block of the
+// given height, column by column. With rows <= 0 it aims for a roughly square
+// block instead.
+func gridLayout(nodes []model.Node, rows int, opts Options) Result {
+	if len(nodes) == 0 {
+		return Result{}
+	}
 	cellW := opts.NodeWidth + opts.LayerGap
 	cellH := opts.NodeHeight + opts.RowGap
 
-	// A block of c columns is c*cellW wide and (n/c)*cellH tall; equal sides
-	// give c = sqrt(n * cellH / cellW).
-	columns := int(math.Round(math.Sqrt(float64(len(nodes)) * cellH / cellW)))
-	if columns < 1 {
-		columns = 1
+	if rows <= 0 {
+		// c columns is c*cellW wide and (n/c)*cellH tall; equal sides give
+		// c = sqrt(n * cellH / cellW).
+		columns := int(math.Round(math.Sqrt(float64(len(nodes)) * cellH / cellW)))
+		if columns < 1 {
+			columns = 1
+		}
+		rows = (len(nodes) + columns - 1) / columns
 	}
-	rows := (len(nodes) + columns - 1) / columns
+	if rows > len(nodes) {
+		rows = len(nodes)
+	}
 
 	out := Result{Nodes: make([]Node, 0, len(nodes))}
 	for i, n := range nodes {
@@ -172,18 +247,30 @@ func gridLayout(nodes []model.Node, opts Options) Result {
 			Order: row,
 		})
 	}
-	usedColumns := (len(nodes) + rows - 1) / rows
-	out.Width = float64(usedColumns)*cellW - opts.LayerGap
-	out.Height = float64(min(rows, len(nodes)))*cellH - opts.RowGap
+	columns := (len(nodes) + rows - 1) / rows
+	out.Width = float64(columns)*cellW - opts.LayerGap
+	out.Height = float64(rows)*cellH - opts.RowGap
 	return out
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
+// appendShifted copies one laid-out piece into another at an offset.
+func appendShifted(out *Result, in Result, dx, dy float64) {
+	for _, n := range in.Nodes {
+		n.X += dx
+		n.Y += dy
+		out.Nodes = append(out.Nodes, n)
 	}
-	return b
+	for _, e := range in.Edges {
+		points := make([]Point, len(e.Points))
+		for i, p := range e.Points {
+			points[i] = Point{X: p.X + dx, Y: p.Y + dy}
+		}
+		e.Points = points
+		out.Edges = append(out.Edges, e)
+	}
 }
+
+// ---- grouping ----
 
 // groupByZone splits the graph's nodes by zone, keeping DSS's own zone order and
 // putting the unzoned objects first — DSS calls that the default zone and shows
@@ -211,8 +298,8 @@ func groupByZone(g *model.Graph) ([]*zoneGroup, map[string]int) {
 	for _, n := range g.Nodes {
 		gi, ok := index[n.Zone]
 		if !ok {
-			// A zone the graph never declared. Rather than drop the node, park
-			// it with the unzoned ones, creating that group if needed.
+			// A zone the graph never declared. Parking the node with the
+			// unzoned ones beats dropping it from the flow.
 			gi, ok = index[""]
 			if !ok {
 				gi = add("", "", "")
@@ -222,7 +309,7 @@ func groupByZone(g *model.Graph) ([]*zoneGroup, map[string]int) {
 		zoneOf[n.ID] = gi
 	}
 
-	// A declared zone with nothing in this flow would be an empty cell.
+	// A declared zone holding nothing in this flow would be an empty box.
 	kept := groups[:0]
 	remap := make(map[int]int, len(groups))
 	for i, z := range groups {
@@ -239,120 +326,158 @@ func groupByZone(g *model.Graph) ([]*zoneGroup, map[string]int) {
 	return kept, zoneOf
 }
 
-// zoneEdges returns, for each zone, the zones it feeds — the dependency graph
-// one level up, with duplicates collapsed.
-func zoneEdges(g *model.Graph, zoneOf map[string]int, n int) [][]int {
-	seen := make(map[[2]int]bool)
-	out := make([][]int, n)
+// ---- the zone graph ----
+
+// zoneLink is the whole dependency from one zone to another, and how many
+// object-level edges make it up.
+//
+// The weight is what the placement reasons with. A zone that hands another a
+// single lookup table is not attached to it the way one that hands it forty is,
+// and treating those the same is how a zone graph ends up claiming an order it
+// does not have.
+type zoneLink struct {
+	from, to int
+	weight   int
+}
+
+// zoneLinks aggregates the crossing edges. The result is sorted, so everything
+// downstream of it is reproducible.
+func zoneLinks(g *model.Graph, zoneOf map[string]int) []zoneLink {
+	weight := map[[2]int]int{}
 	for _, e := range g.Edges {
 		from, okF := zoneOf[e.From]
 		to, okT := zoneOf[e.To]
 		if !okF || !okT || from == to {
 			continue
 		}
-		if seen[[2]int{from, to}] {
-			continue
-		}
-		seen[[2]int{from, to}] = true
-		out[from] = append(out[from], to)
+		weight[[2]int{from, to}]++
 	}
+	out := make([]zoneLink, 0, len(weight))
+	for pair, w := range weight {
+		out = append(out, zoneLink{from: pair[0], to: pair[1], weight: w})
+	}
+	sort.Slice(out, func(a, b int) bool {
+		if out[a].from != out[b].from {
+			return out[a].from < out[b].from
+		}
+		return out[a].to < out[b].to
+	})
 	return out
 }
 
-// layerZones puts each zone in a column: one past the deepest zone it depends
-// on. Zones can depend on each other both ways — two zones that exchange
-// datasets are common and not a mistake — so the walk carries a visiting set and
-// ignores the edges that close a cycle, exactly as the node-level layering does.
-func layerZones(groups []*zoneGroup, zoneOf map[string]int, g *model.Graph) {
-	succ := zoneEdges(g, zoneOf, len(groups))
+// rankZones gives each zone a column: one past the deepest zone it depends on.
+//
+// Two zones exchanging datasets both ways is normal and not a mistake, but it
+// leaves the zone graph cyclic and a layering pass has to ignore one of the two
+// directions. Ignoring whichever the traversal reached second is how a project
+// where every zone touches every other ends up with all its boxes in one column:
+// arbitrary choices cancel out and nothing comes out upstream of anything. The
+// lighter direction is dropped instead, which keeps the one carrying the shape.
+func rankZones(groups []*zoneGroup, links []zoneLink) {
+	succ := make([][]int, len(groups))
+	weight := make(map[[2]int]int, len(links))
+	for _, l := range links {
+		weight[[2]int{l.from, l.to}] = l.weight
+	}
+	for _, l := range links {
+		back := weight[[2]int{l.to, l.from}]
+		if back > l.weight || (back == l.weight && l.to < l.from) {
+			continue
+		}
+		succ[l.from] = append(succ[l.from], l.to)
+	}
 
+	// Longest path, relaxed over an order that respects what is left of the DAG.
+	// Three zones or more can still form a cycle; the visiting set ignores the
+	// edge that closes it, exactly as the object-level layering does.
 	const (
-		white = 0
-		grey  = 1
-		black = 2
+		unseen = iota
+		visiting
+		done
 	)
 	state := make([]int, len(groups))
-
-	// Longest path, computed by relaxing over an order that respects the DAG.
 	order := make([]int, 0, len(groups))
-	var topo func(int)
-	topo = func(v int) {
-		if state[v] != white {
+	var walk func(int)
+	walk = func(v int) {
+		if state[v] != unseen {
 			return
 		}
-		state[v] = grey
+		state[v] = visiting
 		for _, w := range succ[v] {
-			topo(w)
+			if state[w] != visiting {
+				walk(w)
+			}
 		}
-		state[v] = black
+		state[v] = done
 		order = append(order, v)
 	}
 	for v := range groups {
-		topo(v)
+		walk(v)
 	}
-	// order is reverse topological; relax from the end.
 	for i := len(order) - 1; i >= 0; i-- {
 		v := order[i]
 		for _, w := range succ[v] {
-			if groups[v].layer+1 > groups[w].layer {
-				groups[w].layer = groups[v].layer + 1
+			if groups[v].rank+1 > groups[w].rank {
+				groups[w].rank = groups[v].rank + 1
 			}
 		}
 	}
 }
 
-// orderZones decides the vertical order inside each column, by the average
-// position of the zones feeding into it. Two sweeps are plenty: a project has a
-// handful of zones, not a thousand.
-func orderZones(groups []*zoneGroup, zoneOf map[string]int, g *model.Graph) {
-	succ := zoneEdges(g, zoneOf, len(groups))
-	pred := make([][]int, len(groups))
-	for from, tos := range succ {
-		for _, to := range tos {
-			pred[to] = append(pred[to], from)
-		}
+// neighbours returns, per zone, the links reaching it from either side with the
+// far end resolved. Ordering and alignment both walk these, and both want the
+// weight along with the neighbour.
+func neighbours(count int, links []zoneLink) [][]zoneLink {
+	out := make([][]zoneLink, count)
+	for _, l := range links {
+		out[l.from] = append(out[l.from], zoneLink{from: l.from, to: l.to, weight: l.weight})
+		out[l.to] = append(out[l.to], zoneLink{from: l.to, to: l.from, weight: l.weight})
 	}
+	return out
+}
 
-	byLayer := map[int][]*zoneGroup{}
-	maxLayer := 0
+// columns groups the zones by rank, each column in its chosen order.
+func columns(groups []*zoneGroup) ([][]*zoneGroup, int) {
+	last := 0
 	for _, z := range groups {
-		byLayer[z.layer] = append(byLayer[z.layer], z)
-		if z.layer > maxLayer {
-			maxLayer = z.layer
+		if z.rank > last {
+			last = z.rank
 		}
 	}
-	index := map[*zoneGroup]int{}
-	for _, column := range byLayer {
+	out := make([][]*zoneGroup, last+1)
+	for _, z := range groups {
+		out[z.rank] = append(out[z.rank], z)
+	}
+	for _, column := range out {
+		sort.SliceStable(column, func(a, b int) bool { return column[a].order < column[b].order })
+	}
+	return out, last
+}
+
+// orderZones decides the vertical order inside each column, by the weighted mean
+// position of the zones each one exchanges with. A project has a handful of
+// zones, so a couple of sweeps converge.
+func orderZones(groups []*zoneGroup, links []zoneLink) {
+	near := neighbours(len(groups), links)
+	byRank, _ := columns(groups)
+	for _, column := range byRank {
 		for i, z := range column {
 			z.order = i
-			index[z] = i
 		}
 	}
 
 	position := make([]float64, len(groups))
-	for i, z := range groups {
-		position[i] = float64(z.order)
-	}
-
-	sweep := func(side [][]int) {
-		for l := 0; l <= maxLayer; l++ {
-			column := byLayer[l]
+	for pass := 0; pass < 3; pass++ {
+		for _, z := range groups {
+			position[z.idx] = float64(z.order)
+		}
+		for _, column := range byRank {
 			if len(column) < 2 {
 				continue
 			}
 			key := make(map[*zoneGroup]float64, len(column))
 			for _, z := range column {
-				gi := z.idx
-				neighbours := side[gi]
-				if len(neighbours) == 0 {
-					key[z] = position[gi]
-					continue
-				}
-				sum := 0.0
-				for _, n := range neighbours {
-					sum += position[n]
-				}
-				key[z] = sum / float64(len(neighbours))
+				key[z] = weightedMean(near[z.idx], position, position[z.idx])
 			}
 			sort.SliceStable(column, func(a, b int) bool { return key[column[a]] < key[column[b]] })
 			for i, z := range column {
@@ -361,84 +486,197 @@ func orderZones(groups []*zoneGroup, zoneOf map[string]int, g *model.Graph) {
 			}
 		}
 	}
-
-	for pass := 0; pass < 2; pass++ {
-		sweep(pred)
-		sweep(succ)
-	}
 }
 
-// placeZones lays the boxes out in their grid: one column per layer, as wide as
-// its widest zone, and the zones of a column stacked in the order just chosen.
-func placeZones(groups []*zoneGroup, opts Options) {
-	byLayer := map[int][]*zoneGroup{}
-	maxLayer := 0
-	for _, z := range groups {
-		byLayer[z.layer] = append(byLayer[z.layer], z)
-		if z.layer > maxLayer {
-			maxLayer = z.layer
-		}
+// weightedMean averages the value at each link's far end, weighted by how much
+// the two zones exchange. With nothing on either side it keeps its own value,
+// otherwise a zone linked to nothing drifts to the top on every sweep.
+func weightedMean(near []zoneLink, value []float64, fallback float64) float64 {
+	var sum, total float64
+	for _, l := range near {
+		w := float64(l.weight)
+		sum += value[l.to] * w
+		total += w
 	}
+	if total == 0 {
+		return fallback
+	}
+	return sum / total
+}
+
+// ---- placement ----
+
+// placeZones puts the boxes on the page: one column per rank, as wide as its
+// widest zone, the zones of a column stacked in the order just chosen — and then
+// every box slid vertically towards the zones it exchanges with.
+//
+// That last part is what stops the picture being a staircase. Stacking each
+// column from the top leaves a zone opposite whatever happens to share its rank,
+// and the links between boxes come out as long diagonals across the project.
+func placeZones(groups []*zoneGroup, links []zoneLink, opts Options) {
+	byRank, _ := columns(groups)
 
 	x := 0.0
-	for l := 0; l <= maxLayer; l++ {
-		column := byLayer[l]
-		sort.SliceStable(column, func(a, b int) bool { return column[a].order < column[b].order })
-
+	for _, column := range byRank {
 		width := 0.0
 		for _, z := range column {
-			if w := z.boxWidth(opts); w > width {
-				width = w
-			}
+			width = math.Max(width, z.width(opts))
 		}
 		y := 0.0
 		for _, z := range column {
-			z.x = x
+			// Centred in its column rather than flush left: a narrow zone in a
+			// column sized by a wide one would otherwise sit against an edge for
+			// no reason the picture explains.
+			z.x = x + (width-z.width(opts))/2
 			z.y = y
-			y += z.boxHeight(opts) + opts.ZoneGapY
+			y += z.height(opts) + opts.ZoneGapY
 		}
 		x += width + opts.ZoneGapX
 	}
+
+	alignZones(groups, byRank, links, opts)
+	normalise(groups)
 }
 
-// assemble translates every zone's local layout into flow space and adds the
-// edges that cross between zones.
-func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, opts Options) Result {
+// alignZones slides each box towards the weighted mean of the boxes it exchanges
+// with, restoring the gap between the boxes of a column after every pass. The
+// order chosen by orderZones is fixed: this moves coordinates, never ranks, and
+// the separation pass is what keeps the boxes from ever overlapping.
+func alignZones(groups []*zoneGroup, byRank [][]*zoneGroup, links []zoneLink, opts Options) {
+	near := neighbours(len(groups), links)
+	middle := make([]float64, len(groups))
+
+	const passes = 8
+	for pass := 0; pass < passes; pass++ {
+		for _, z := range groups {
+			middle[z.idx] = z.middle(opts)
+		}
+		// Alternate direction so neither end of the project dominates.
+		for i := range byRank {
+			column := byRank[i]
+			if pass%2 == 1 {
+				column = byRank[len(byRank)-1-i]
+			}
+			for _, z := range column {
+				z.y = weightedMean(near[z.idx], middle, middle[z.idx]) - z.height(opts)/2
+			}
+			separateZones(column, opts)
+			for _, z := range column {
+				middle[z.idx] = z.middle(opts)
+			}
+		}
+	}
+	centreColumns(byRank, opts)
+}
+
+// separateZones restores the gap between the boxes of a column, in their established
+// order, then pulls the column back by the mean displacement so it does not
+// drift downwards pass after pass.
+func separateZones(column []*zoneGroup, opts Options) {
+	if len(column) == 0 {
+		return
+	}
+	before := 0.0
+	for _, z := range column {
+		before += z.y
+	}
+	for i := 1; i < len(column); i++ {
+		if floor := column[i-1].y + column[i-1].height(opts) + opts.ZoneGapY; column[i].y < floor {
+			column[i].y = floor
+		}
+	}
+	after := 0.0
+	for _, z := range column {
+		after += z.y
+	}
+	drift := (after - before) / float64(len(column))
+	for _, z := range column {
+		z.y -= drift
+	}
+}
+
+// centreColumns aligns every column's midpoint on a common axis, so the project
+// reads as a band rather than as a staircase.
+func centreColumns(byRank [][]*zoneGroup, opts Options) {
+	mid := make([]float64, len(byRank))
+	var target float64
+	filled := 0
+	for i, column := range byRank {
+		if len(column) == 0 {
+			continue
+		}
+		last := column[len(column)-1]
+		mid[i] = (column[0].y + last.y + last.height(opts)) / 2
+		target += mid[i]
+		filled++
+	}
+	if filled == 0 {
+		return
+	}
+	target /= float64(filled)
+	for i, column := range byRank {
+		for _, z := range column {
+			z.y += target - mid[i]
+		}
+	}
+}
+
+// normalise translates the arrangement so it starts at the origin, which is what
+// the renderer's fit-to-viewport assumes.
+func normalise(groups []*zoneGroup) {
+	minX, minY := math.Inf(1), math.Inf(1)
+	for _, z := range groups {
+		minX = math.Min(minX, z.x)
+		minY = math.Min(minY, z.y)
+	}
+	if math.IsInf(minX, 1) {
+		return
+	}
+	for _, z := range groups {
+		z.x -= minX
+		z.y -= minY
+	}
+}
+
+// ---- assembly ----
+
+// assemble translates every zone's own layout into flow space, records the
+// boxes, and builds the one link per pair of zones that stands for everything
+// running between them.
+func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, links []zoneLink, opts Options) Result {
 	var out Result
 	placed := make(map[string]Node, len(g.Nodes))
+	boxes := make([]ZoneBox, len(groups))
 
 	for _, z := range groups {
-		ox := z.x + opts.ZonePad
-		oy := z.y + opts.ZonePadTop
-
-		for _, n := range z.res.Nodes {
-			n.X += ox
-			n.Y += oy
-			out.Nodes = append(out.Nodes, n)
-			placed[n.ID] = n
-		}
-		for _, e := range z.res.Edges {
-			points := make([]Point, len(e.Points))
-			for i, p := range e.Points {
-				points[i] = Point{X: p.X + ox, Y: p.Y + oy}
-			}
-			e.Points = points
-			out.Edges = append(out.Edges, e)
-		}
+		ox, oy := z.origin(opts)
+		appendShifted(&out, z.res, ox, oy)
 		out.Crossings += z.res.Crossings
 
-		if z.id != "" {
-			out.Zones = append(out.Zones, ZoneBox{
-				ID: z.id, Name: z.name, Color: z.color,
-				X: z.x, Y: z.y, W: z.boxWidth(opts), H: z.boxHeight(opts),
-			})
+		box := ZoneBox{
+			ID: z.id, Name: z.name, Color: z.color,
+			X: z.x, Y: z.y, W: z.width(opts), H: z.height(opts),
 		}
-		if right := z.x + z.boxWidth(opts); right > out.Width {
-			out.Width = right
+		for _, n := range z.nodes {
+			switch n.Kind {
+			case model.KindDataset:
+				box.Datasets++
+			case model.KindRecipe:
+				box.Recipes++
+			default:
+				box.Others++
+			}
 		}
-		if bottom := z.y + z.boxHeight(opts); bottom > out.Height {
-			out.Height = bottom
-		}
+		boxes[z.idx] = box
+		// The default zone gets a box like any other: DSS shows it that way, and
+		// without one the objects it holds would sit on the page with nothing
+		// around them.
+		out.Zones = append(out.Zones, box)
+		out.Width = math.Max(out.Width, box.X+box.W)
+		out.Height = math.Max(out.Height, box.Y+box.H)
+	}
+	for i := range out.Nodes {
+		placed[out.Nodes[i].ID] = out.Nodes[i]
 	}
 
 	for _, e := range g.Edges {
@@ -452,44 +690,175 @@ func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, opts O
 		if !okA || !okB {
 			continue
 		}
-		out.Edges = append(out.Edges, Edge{
-			From: e.From,
-			To:   e.To,
-			Points: []Point{
-				{X: a.X + a.W, Y: a.Y + a.H/2},
-				{X: b.X, Y: b.Y + b.H/2},
-			},
-			Cross: true,
-		})
+		out.Edges = append(out.Edges, Edge{From: e.From, To: e.To, Points: betweenNodes(a, b), Cross: true})
+	}
+
+	byRank, _ := columns(groups)
+	for _, l := range links {
+		a, b := groups[l.from], groups[l.to]
+		if points := routeZoneLink(a, b, byRank, opts); points != nil {
+			out.ZoneLinks = append(out.ZoneLinks, ZoneLink{
+				From: a.id, To: b.id, Count: l.weight, Points: points,
+			})
+		}
 	}
 
 	sort.Slice(out.Nodes, func(i, j int) bool { return out.Nodes[i].ID < out.Nodes[j].ID })
 	return out
 }
 
-// withSingleBox draws the box for a project whose objects all sit in one zone.
-func withSingleBox(g *model.Graph, groups []*zoneGroup, res Result, opts Options) Result {
-	if len(groups) != 1 || groups[0].id == "" {
-		return res
+// betweenNodes anchors a crossing edge on the sides of the two cards that face
+// each other. It is only drawn when one of its ends is being asked about, but
+// when it is drawn it should not leave from the wrong side of the card.
+func betweenNodes(a, b Node) []Point {
+	switch {
+	case b.X >= a.X+a.W:
+		return []Point{{X: a.X + a.W, Y: a.Y + a.H/2}, {X: b.X, Y: b.Y + b.H/2}}
+	case b.X+b.W <= a.X:
+		return []Point{{X: a.X, Y: a.Y + a.H/2}, {X: b.X + b.W, Y: b.Y + b.H/2}}
+	case b.Y >= a.Y:
+		return []Point{{X: a.X + a.W/2, Y: a.Y + a.H}, {X: b.X + b.W/2, Y: b.Y}}
+	default:
+		return []Point{{X: a.X + a.W/2, Y: a.Y}, {X: b.X + b.W/2, Y: b.Y + b.H}}
 	}
-	z := groups[0]
-	for i := range res.Nodes {
-		res.Nodes[i].X += opts.ZonePad
-		res.Nodes[i].Y += opts.ZonePadTop
-	}
-	for _, e := range res.Edges {
-		for i := range e.Points {
-			e.Points[i].X += opts.ZonePad
-			e.Points[i].Y += opts.ZonePadTop
+}
+
+// routeZoneLink builds the path a zone link takes between two boxes.
+//
+// A link that skips a column would otherwise run straight through whatever
+// stands in that column. Drawn behind the boxes it then disappears and comes out
+// the far side, which reads as a link starting there — the one thing the zone
+// graph must not say; drawn over them it writes a line across somebody else's
+// flow. So it is routed the way the object-level layout routes an edge spanning
+// several layers: out of the source box, through the gap between the boxes of
+// every column it crosses, and into the target. The vertical moves happen in the
+// space between columns, which is empty by construction, and inside a column the
+// path is level and in a gap.
+func routeZoneLink(a, b *zoneGroup, byRank [][]*zoneGroup, opts Options) []Point {
+	// Every link into or out of a zone uses the same anchor: the middle of the
+	// side it leaves by. A box with four links leaving it should read as one
+	// zone feeding four, not as four unrelated lines that happen to start near
+	// each other, and fanning the anchors out along the border is what makes the
+	// second reading possible.
+	from, to := anchor(a, b, opts), anchor(b, a, opts)
+
+	points := []Point{from}
+	if step := direction(a, b); step != 0 {
+		for r := a.rank + step; r != b.rank; r += step {
+			column := byRank[r]
+			if len(column) == 0 {
+				continue
+			}
+			left, right := columnEdges(column, opts)
+			// Where the link would like to be as it reaches this column, and the
+			// nearest gap that will actually let it through.
+			want := from.Y + (to.Y-from.Y)*(left-from.X)/(to.X-from.X)
+			y := freeLane(column, want, opts)
+			if step > 0 {
+				points = append(points, Point{X: left, Y: y}, Point{X: right, Y: y})
+			} else {
+				points = append(points, Point{X: right, Y: y}, Point{X: left, Y: y})
+			}
 		}
 	}
-	res.Zones = []ZoneBox{{
-		ID: z.id, Name: z.name, Color: z.color,
-		X: 0, Y: 0,
-		W: res.Width + 2*opts.ZonePad,
-		H: res.Height + opts.ZonePadTop + opts.ZonePad,
-	}}
-	res.Width += 2 * opts.ZonePad
-	res.Height += opts.ZonePadTop + opts.ZonePad
-	return res
+	points = append(points, to)
+
+	// Two zones that feed each other share both anchors, so the second link
+	// would be the first one drawn again. The one running against the flow is
+	// bowed aside — it is the exception in the project's shape and reads as one.
+	if against(a, b) {
+		points = bow(points, opts.ZoneBow)
+	}
+	return points
+}
+
+// anchor is where a link between two zones meets the first one: the middle of
+// the side facing the other, held a little clear of the border because the
+// renderer draws these links behind the boxes and an arrowhead landing exactly
+// on a border would be half swallowed by the box it points at.
+func anchor(z, towards *zoneGroup, opts Options) Point {
+	w, h := z.width(opts), z.height(opts)
+	gap := opts.ZoneLinkGap
+	switch {
+	case towards.rank > z.rank:
+		return Point{X: z.x + w + gap, Y: z.y + h/2}
+	case towards.rank < z.rank:
+		return Point{X: z.x - gap, Y: z.y + h/2}
+	case towards.y > z.y:
+		return Point{X: z.x + w/2, Y: z.y + h + gap}
+	default:
+		return Point{X: z.x + w/2, Y: z.y - gap}
+	}
+}
+
+// direction is the way the columns are walked between two zones, or 0 when they
+// share one and there is nothing in between.
+func direction(a, b *zoneGroup) int {
+	switch {
+	case b.rank > a.rank:
+		return 1
+	case b.rank < a.rank:
+		return -1
+	}
+	return 0
+}
+
+// against reports whether a link runs backwards through the project — upstream
+// in the ranks, or upwards inside a column.
+func against(a, b *zoneGroup) bool {
+	if a.rank != b.rank {
+		return b.rank < a.rank
+	}
+	return b.y < a.y
+}
+
+// bow pushes a path's middle sideways, leaving its ends where they are.
+func bow(points []Point, by float64) []Point {
+	first, last := points[0], points[len(points)-1]
+	dx, dy := last.X-first.X, last.Y-first.Y
+	d := math.Hypot(dx, dy)
+	if d == 0 {
+		return points
+	}
+	nx, ny := dy/d*by, -dx/d*by
+	out := make([]Point, 0, len(points)+1)
+	out = append(out, first)
+	if len(points) == 2 {
+		out = append(out, Point{X: (first.X+last.X)/2 + nx, Y: (first.Y+last.Y)/2 + ny})
+	}
+	for _, p := range points[1 : len(points)-1] {
+		out = append(out, Point{X: p.X + nx, Y: p.Y + ny})
+	}
+	return append(out, last)
+}
+
+// columnEdges is the horizontal span a column's boxes occupy.
+func columnEdges(column []*zoneGroup, opts Options) (left, right float64) {
+	left, right = math.Inf(1), math.Inf(-1)
+	for _, z := range column {
+		left = math.Min(left, z.x)
+		right = math.Max(right, z.x+z.width(opts))
+	}
+	return left, right
+}
+
+// freeLane is the height at which a link can cross a column without running
+// through one of its boxes: the gap nearest the height it wanted to be at. The
+// boxes of a column are stacked in order with a wide gap between them, so there
+// is always one, and above the first and below the last count as gaps too.
+func freeLane(column []*zoneGroup, want float64, opts Options) float64 {
+	best, closest := want, math.Inf(1)
+	consider := func(y float64) {
+		if d := math.Abs(y - want); d < closest {
+			best, closest = y, d
+		}
+	}
+	consider(column[0].y - opts.ZoneGapY/2)
+	for i := 1; i < len(column); i++ {
+		above := column[i-1]
+		consider((above.y + above.height(opts) + column[i].y) / 2)
+	}
+	last := column[len(column)-1]
+	consider(last.y + last.height(opts) + opts.ZoneGapY/2)
+	return best
 }

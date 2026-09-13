@@ -19,6 +19,8 @@ const el = {
   fit: $("fit"),
   refresh: $("refresh"),
   theme: $("theme-btn"),
+  pill: $("lineage-pill"),
+  pillText: $("lineage-pill-text"),
   canvas: $("canvas"),
   overlay: $("overlay"),
   overlayIcon: $("overlay-icon"),
@@ -69,6 +71,10 @@ const state = {
   // use and kept for the project it was loaded for. null until then.
   columns: null,
   columnsFor: null,
+
+  // Which way a lineage runs when an object is selected, and whether one runs
+  // at all. Read back from the last session.
+  lineageDir: "both",
 
   // The column lineage on screen, as {dataset, column}, or null.
   columnLineage: null,
@@ -251,6 +257,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     state.adj = buildAdjacency(flow);
     state.nodeById = new Map((flow.nodes || []).map((n) => [n.id, n]));
     state.columnLineage = null;
+    renderPill();
     setEditorContext({ instance: state.instance, project: projectKey });
     state.lineage = null;
     if (state.columnsFor !== columnsKey(projectKey)) {
@@ -483,6 +490,10 @@ function showColumnLineage(datasetId, column) {
   state.columnLineage = { dataset: datasetId, column };
   const count = view.setMatches(walkColumn(datasetId, column));
   renderColumnList(view.selected);
+  renderPill();
+  // Framing the result is the difference between lighting a path and showing
+  // it: a column's trail crosses zones, and what it lit is usually off screen.
+  view.zoomToMatches();
   toast(`Colonne ${column} : ${count} objet(s) sur son chemin (suivi par nom)`);
 }
 
@@ -491,6 +502,7 @@ function clearColumnLineage() {
   state.columnLineage = null;
   view.setMatches(null);
   renderColumnList(view.selected);
+  renderPill();
 }
 
 el.colList.addEventListener("click", (e) => {
@@ -541,21 +553,60 @@ function walkLineage(startId, dir) {
 
 const LINEAGE_WORDS = { up: "amont", down: "aval", both: "amont et aval" };
 
+// How selecting an object answers.
+//
+// "What does this depend on, and what depends on it" is the question the click
+// was already standing in for, so it is asked straight away rather than on
+// request. The control that used to switch the lineage on now says which way it
+// runs, and it is a preference: whatever it is set to is what the next click
+// does, and it survives a reload. "Aucun" is how the whole behaviour is turned
+// off — which is why it belongs in that control rather than in a switch beside
+// it, where it would be a second thing to understand.
+const LINEAGE_KEY = "dku.lineage";
+const LINEAGE_DIRS = ["none", "up", "down", "both"];
+
+function storedLineageDir() {
+  try {
+    const v = localStorage.getItem(LINEAGE_KEY);
+    return LINEAGE_DIRS.includes(v) ? v : "both";
+  } catch {
+    // Private modes and locked-down profiles throw rather than returning null.
+    return "both";
+  }
+}
+
+function setLineageDir(dir) {
+  state.lineageDir = dir;
+  try {
+    localStorage.setItem(LINEAGE_KEY, dir);
+  } catch {
+    // Not being able to remember the choice is no reason to refuse it.
+  }
+}
+
+// showLineage is the explicit ask — a click on the control, or the L key. It
+// frames what it lit and says how much, which a lineage that came with the
+// selection deliberately does not: see the select handler.
 function showLineage(dir) {
+  setLineageDir(dir);
   const node = view.selected;
-  if (!node) return;
-  state.columnLineage = null;
-  if (state.lineage && state.lineage.id === node.id && state.lineage.dir === dir) {
+  if (dir === "none" || !node) {
     clearLineage();
+    // clearLineage has nothing to do when nothing was lit, but the control has
+    // just changed what a click means and has to say so either way.
+    renderLineage();
     return;
   }
+  state.columnLineage = null;
   state.lineage = { id: node.id, dir };
   const count = view.setMatches(walkLineage(node.id, dir));
+  view.zoomToMatches();
   // The text filter and the lineage both own the match set; whichever is asked
   // for last wins, and leaving a stale query in the box would misexplain what is
   // lit on screen.
   el.search.value = "";
   renderLineage();
+  renderPill();
   toast(`${count - 1} objet(s) en ${LINEAGE_WORDS[dir]} de ${node.name}`);
 }
 
@@ -564,14 +615,40 @@ function clearLineage() {
   state.lineage = null;
   view.setMatches(null);
   renderLineage();
+  renderPill();
 }
 
+// renderPill keeps the topbar honest about what is lit. Both lineages and the
+// text filter share one match set, so one pill describes whichever owns it.
+function renderPill() {
+  let text = "";
+  if (state.columnLineage) {
+    text = `Colonne ${state.columnLineage.column}`;
+  } else if (state.lineage) {
+    const node = state.nodeById.get(state.lineage.id);
+    text = `Lineage ${LINEAGE_WORDS[state.lineage.dir]} · ${node ? node.name : state.lineage.id}`;
+  }
+  el.pill.hidden = !text;
+  el.pillText.textContent = text;
+}
+
+function clearHighlight() {
+  state.lineage = null;
+  state.columnLineage = null;
+  view.setMatches(null);
+  renderLineage();
+  renderColumnList(view.selected);
+  renderPill();
+}
+
+el.pill.addEventListener("click", clearHighlight);
+
+// The control shows the mode, not what happens to be lit: it answers "what does
+// clicking an object do", and that stays true after Escape has dismissed a
+// lineage. What *is* lit is the pill's job.
 function renderLineage() {
-  const active = state.lineage && view.selected && state.lineage.id === view.selected.id
-    ? state.lineage.dir
-    : null;
   for (const btn of el.lineageSeg.querySelectorAll(".seg-btn")) {
-    btn.setAttribute("aria-pressed", String(btn.dataset.dir === active));
+    btn.setAttribute("aria-pressed", String(btn.dataset.dir === state.lineageDir));
   }
 }
 
@@ -609,11 +686,18 @@ view.on("select", (node) => {
   el.inspEdit.hidden = node.kind !== "recipe";
   renderColumnList(node);
 
-  // A lineage already on screen follows the selection: clicking through the
-  // graph with "amont" active keeps answering "and what feeds *this* one?".
-  if (state.lineage) {
-    state.lineage = { id: node.id, dir: state.lineage.dir };
-    view.setMatches(walkLineage(node.id, state.lineage.dir));
+  // The lineage comes with the selection, in whichever direction the control is
+  // set to. It does not reframe the view and says nothing in the toast: you
+  // clicked something you could see, and you should still be looking at it —
+  // both of those belong to the explicit ask, not to every click.
+  if (state.lineageDir === "none") {
+    clearLineage();
+  } else {
+    state.columnLineage = null;
+    state.lineage = { id: node.id, dir: state.lineageDir };
+    view.setMatches(walkLineage(node.id, state.lineageDir));
+    el.search.value = "";
+    renderPill();
   }
   renderLineage();
 });
@@ -783,6 +867,7 @@ el.search.addEventListener("input", () => {
   state.lineage = null;
   state.columnLineage = null;
   renderLineage();
+  renderPill();
   runSearch();
 });
 
@@ -893,6 +978,7 @@ document.addEventListener("keydown", (e) => {
       // Escape unwinds one layer at a time, ending at the landing page rather
       // than at a flow with nothing selected and no way back but the mouse.
       if (!el.palette.hidden) closePalette();
+      else if (state.lineage || state.columnLineage) clearHighlight();
       else if (!el.inspector.hidden) view.select(null);
       else goHome();
       break;
@@ -926,5 +1012,10 @@ function parseStartFragment(hash) {
 // initTheme hands it to the two places a stylesheet rule cannot reach: the
 // native window's title bar, and the canvas.
 initTheme();
+
+// Which way a selection's lineage runs is remembered between sessions, so the
+// control has to show last time's answer before anything is selected.
+state.lineageDir = storedLineageDir();
+renderLineage();
 
 boot({ project: start.project });

@@ -73,21 +73,52 @@ exactement le même front et la même API : seul le cadre de la fenêtre change.
 
 **Le flow, avec ses zones.** Une zone n'est pas une indication sur l'endroit où
 mettre les objets : c'est une partition que les auteurs du projet ont faite
-exprès. Le layout la suit donc à la lettre — **chaque zone est disposée seule,
-comme un petit flow**, puis les zones sont disposées entre elles selon les
-dépendances qui les traversent. Les boîtes sont placées dans une grille, donc
-elles ne peuvent pas se recouvrir.
+exprès. Le layout la suit à la lettre, en trois temps — **chaque zone est
+disposée seule, comme un petit flow**, les zones sont ensuite placées les unes
+par rapport aux autres selon les dépendances qui les traversent, et ce qui passe
+entre elles est tracé une fois. Une colonne par rang dans le graphe des zones,
+les zones d'une colonne empilées : les boîtes ne peuvent pas se recouvrir, c'est
+une propriété du placement et pas une vérification faite après coup.
 
-Dans une zone, les objets qui ne dépendent de rien d'autre *de cette zone* sont
-rangés en bloc à peu près carré plutôt qu'en colonne : une zone qui regroupe
-quarante tables lues ailleurs ne doit pas devenir une colonne de quarante cartes.
+Dans une zone, les objets qui n'ont aucun voisin *dans cette zone* sont une
+extrémité d'un lien qui sort, et le sens dit où ils vont : ce que la zone importe
+est rangé en bloc avant son flow, ce qu'elle exporte après. Sans ça, une zone qui
+regroupe quarante tables lues ailleurs devient une colonne de quarante cartes.
 
-Les liens qui sortent d'une zone sont tracés en pointillés, parce qu'ils vont
-droit d'une boîte à l'autre sans être routés — un trait qui passe au-dessus d'une
-zone doit se lire comme passant au-dessus, pas comme lui appartenant.
+Les dépendances qui traversent les zones ne sont **pas** tracées une par une. Un
+projet réel en a des centaines et elles relient la même poignée de boîtes :
+dessinées individuellement, elles enterrent le flow qu'elles traversent sans rien
+répondre de plus qu'un trait unique. Il y a donc **un lien par paire de zones**,
+fin et neutre — le graphe des zones est la forme du projet, pas son sujet. Le
+lien réel réapparaît en pointillés dès qu'on sélectionne ou survole l'objet à
+l'une de ses extrémités, et le lineage, lui, n'a jamais cessé de le connaître.
+
+**Un dataset est une chose, une recipe est une opération.** Les dessiner de la
+même façon revient à jeter la seule distinction sur laquelle un flow est bâti. Et
+une recipe n'a presque rien à montrer d'elle-même : DSS la nomme
+`compute_<sortie>`, donc sa carte dépense une largeur entière à répéter le nom du
+dataset posé juste à côté. Ce qu'on veut savoir d'une recipe, c'est **quelle
+opération** c'est — alors elle sort en puce compacte portant son type (`join`,
+`python`, `group`), et une colonne qui ne contient que des recipes est d'autant
+plus étroite. Son nom reste à un survol ou un clic. Sur le flow de démo, ça
+raccourcit l'image de 12 %.
+
+**Le projet comme carte.** En dézoomant, les cartes d'objets font quelques pixels
+et ne disent plus rien : elles cessent d'être dessinées. Les boîtes de zone
+restent exactement où elles sont, leur nom grandit et se complète de ce qu'elles
+contiennent, et il reste une carte du projet et de ce qui circule entre ses
+zones. Cliquer une zone l'ouvre. La bascule est un fondu, donc zoomer *résout* la
+carte en flow au lieu d'en changer.
 
 Un projet sans zones garde le layout en niveaux classique, et ses datasets sans
 amont sont placés juste avant la recipe qui les lit plutôt qu'empilés à gauche.
+
+**Les noms restent lisibles.** Un nom d'objet cesse de rétrécir à ~10 px : passé
+ce seuil il garde sa taille au lieu de devenir une tache, et c'est le sous-titre
+(le type de connexion, le type de recipe) qui cède la place. Les noms ne
+disparaissent que quand il y en a plus de neuf cents à l'écran d'un coup — là où
+ils se chevaucheraient de toute façon — et ce qui est survolé, sélectionné ou
+allumé par une recherche garde alors son étiquette.
 
 **Le lineage.** Sélectionnez un objet, puis `Amont`, `Aval` ou `Les deux` dans
 l'inspecteur (ou la touche `L`) : tout ce qui n'est pas dans le lineage s'efface.
@@ -214,9 +245,18 @@ go run ./cmd/dku-demo        # puis ouvrez l'URL affichée
 Il génère un flow complet en mémoire — zones, schémas de datasets et recipes
 comprises, y compris l'écriture d'une recipe éditée — ne parle à rien d'extérieur
 au processus et ne lit aucune configuration : c'est un outil de développement,
-pas une partie du produit. `-layers` et `-width` règlent la taille du flow
-généré, ce qui est le moyen le plus rapide de voir comment le rendu tient la
-charge.
+pas une partie du produit.
+
+Le flow qu'il sert est un petit projet d'assurance écrit comme quelqu'un
+l'écrirait vraiment : une zone par étape du travail, chacune tenant sa propre
+chaîne de recipes, et ce qui passe d'une zone à l'autre est la poignée de
+datasets qu'une étape remet à la suivante. Sa forme compte plus que sa taille.
+Une version antérieure tirait des couches au hasard et répartissait les zones
+dessus en round-robin, ce qui mettait les trois quarts des dépendances *entre*
+les zones — un graphe qu'aucun vrai projet n'a, et qu'aucun layout ne peut
+dessiner proprement. `-scale N` répète les chaînes de chaque zone, ce qui permet
+de voir le rendu à la taille d'un vrai projet sans en faire un autre genre de
+graphe.
 
 ## Où vivent les fichiers
 
