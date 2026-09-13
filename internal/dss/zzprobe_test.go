@@ -102,6 +102,34 @@ func TestZZProbe(t *testing.T) {
 	}
 }
 
+// TestZZProbeJob dumps one job whole. Run it with the id of a build you have
+// just started — the one thing a job payload cannot be guessed from is a job
+// that is not running:
+//
+//	PROBE_PROJECT=MY_PROJECT PROBE_JOB=Build_xxx go test ./internal/dss -run ZZProbeJob -v
+func TestZZProbeJob(t *testing.T) {
+	job := os.Getenv("PROBE_JOB")
+	if job == "" {
+		t.Skip("no PROBE_JOB")
+	}
+	c, project := probeClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	// Both spellings, because which one answers is itself the question.
+	for _, path := range []string{
+		"/projects/" + escape(project) + "/jobs/" + escape(job) + "/",
+		"/projects/" + escape(project) + "/jobs/" + escape(job),
+	} {
+		var raw json.RawMessage
+		err := c.get(ctx, path, nil, &raw)
+		fmt.Printf("=== %s\n    err=%v %d octets\n", path, err, len(raw))
+		if err == nil && len(raw) > 0 {
+			fmt.Printf("%s\n", head(indent(raw), 120))
+		}
+	}
+}
+
 func firstKeys(m map[string]json.RawMessage, n int) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {

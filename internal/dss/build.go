@@ -217,12 +217,10 @@ func readActivities(resp jobResponse) []Activity {
 			Target: firstNonEmpty(a.TargetDataset, a.Target, a.TargetRef, a.Def.TargetDataset, a.Def.Target),
 			State:  state,
 		}
-		switch {
-		case state == "" || state == "RUNNING" || state == "WAITING" || state == "NOT_STARTED":
-		case state == "DONE" || state == "SKIPPED":
-			act.Done = true
-		default:
-			act.Done, act.Failed = true, true
+		act.Done, act.Failed = finished(state)
+		// A step DSS skipped did not run and did not fail: it had nothing to do.
+		if strings.Contains(strings.ToUpper(state), "SKIP") {
+			act.Done, act.Failed = true, false
 		}
 		out = append(out, act)
 	}
@@ -248,17 +246,28 @@ func (c *Client) Job(ctx context.Context, projectKey, jobID string) (Job, error)
 			job.Finished++
 		}
 	}
-	// Anything that is not plainly still running counts as finished, and
-	// anything that did not plainly succeed counts as failed. A build reported
-	// as finished when it is still going would be a lie the next refresh
-	// corrects; one reported as successful when it was aborted would not be.
-	switch {
-	case state == "" || state == "RUNNING" || state == "NOT_STARTED" || state == "WAITING":
-		return job, nil
-	case state == "DONE":
-		job.Done = true
-	default:
-		job.Done, job.Failed = true, true
-	}
+	job.Done, job.Failed = finished(state)
 	return job, nil
+}
+
+// finished says what a job or activity state means, and says as little as it
+// can get away with.
+//
+// Only a state that plainly names a failure counts as one. Everything else this
+// client does not recognise is left running — which is the opposite of what it
+// did at first, and the reason: DSS has more job states than any one version
+// documents, they differ between versions, and treating the unknown as failure
+// meant a build that was running perfectly well was reported as broken. A build
+// wrongly shown as still going is corrected by the next poll a few seconds
+// later. A build wrongly shown as failed sends someone looking for a problem
+// that does not exist.
+func finished(state string) (done, failed bool) {
+	u := strings.ToUpper(strings.ReplaceAll(state, "_", ""))
+	switch {
+	case strings.Contains(u, "FAIL"), strings.Contains(u, "ABORT"), strings.Contains(u, "ERROR"):
+		return true, true
+	case u == "DONE", u == "SUCCESS", strings.Contains(u, "SUCCEED"), strings.Contains(u, "FINISHED"):
+		return true, false
+	}
+	return false, false
 }
