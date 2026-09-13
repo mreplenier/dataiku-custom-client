@@ -108,6 +108,14 @@ func (p *project) source(zone, name, conn string) string {
 // the dataset it writes. DSS names such a recipe compute_<output>, and keeping
 // that true here is what makes the demo's names read like a real project's.
 func (p *project) derive(zone, out, recipeType string, inputs ...string) string {
+	return p.deriveAs(zone, out, "COMPUTABLE_DATASET", recipeType, inputs...)
+}
+
+// deriveAs is the same for a flow that writes something other than a table.
+// A real project ends in saved models, evaluation stores and folders as often
+// as it ends in datasets, and each is drawn differently — so a demo that only
+// ever produced datasets left most of the renderer unexercised.
+func (p *project) deriveAs(zone, out, objType, recipeType string, inputs ...string) string {
 	recipe := "compute_" + out
 	p.recipeTypes[recipe] = recipeType
 	p.add(zone, node{
@@ -117,13 +125,26 @@ func (p *project) derive(zone, out, recipeType string, inputs ...string) string 
 	for _, in := range inputs {
 		p.link(in, recipe)
 	}
-	p.datasets = append(p.datasets, out)
+	if objType == "COMPUTABLE_DATASET" {
+		p.datasets = append(p.datasets, out)
+	}
 	p.add(zone, node{
-		Ref: out, Name: out, Type: "COMPUTABLE_DATASET", DatasetType: "PostgreSQL",
+		Ref: out, Name: out, Type: objType, DatasetType: "PostgreSQL",
 		Predecessors: []string{}, Successors: []string{},
 	})
 	p.link(recipe, out)
 	return out
+}
+
+// foreign is an object this project reads but another one owns. DSS spells such
+// a reference PROJECTKEY.name, and the client draws it dashed and read-only —
+// which nothing in this demo used to produce, so nothing ever checked it.
+func (p *project) foreign(zone, projectKey, name string) string {
+	ref := projectKey + "." + name
+	return p.add(zone, node{
+		Ref: ref, Name: name, Type: "COMPUTABLE_DATASET", DatasetType: "PostgreSQL",
+		Predecessors: []string{}, Successors: []string{},
+	})
 }
 
 // syntheticProject builds the flow. scale repeats each zone's chains, so the
@@ -189,31 +210,152 @@ func syntheticProject(scale int) *project {
 	return p
 }
 
-// freshen gives every dataset a build state.
+// tarificationProject is the second shape a real instance holds: no zones at
+// all, and a flow that is not a pipeline but a funnel.
+//
+// It exists because the layout was only ever judged against an organised,
+// zoned project. Here everything converges — six sources into one table — and
+// then runs as a single deep chain into a model. A zoned layout and an unzoned
+// one take completely different paths through internal/layout, and only one of
+// them was ever being looked at.
+func tarificationProject() *project {
+	p := newProject()
+	const none = ""
+
+	// The funnel. A pricing project starts by assembling everything it can
+	// find about a policy into one table, which is the widest fan-in a flow
+	// ever has and the case that pushes a layer's width the hardest.
+	assiette := p.derive(none, "assiette", "join",
+		p.source(none, "src_polices", "PostgreSQL"),
+		p.source(none, "src_sinistres_hist", "S3"),
+		p.source(none, "src_clients", "PostgreSQL"),
+		p.source(none, "src_zonier", "Filesystem"),
+		p.source(none, "src_meteo", "S3"),
+		p.source(none, "src_concurrence", "Snowflake"),
+		// And one table it does not own. Cross-project reads are how a real
+		// instance actually looks, and they are read-only from here.
+		p.foreign(none, "SINISTRES", "portefeuille"),
+	)
+
+	// Then the chain. Long and narrow on purpose: the opposite of the fan-in
+	// above, and the case where a layout that spreads generously leaves a
+	// screen of empty space either side of a single column.
+	propre := p.derive(none, "assiette_nettoyee", "prepare", assiette)
+	base := p.derive(none, "features_base", "python", propre)
+	temporelles := p.derive(none, "features_temporelles", "window", base)
+	features := p.derive(none, "features", "join", base, temporelles)
+	train := p.derive(none, "train", "split", features)
+	test := p.derive(none, "test", "split", features)
+
+	modele := p.deriveAs(none, "modele_tarif", "COMPUTABLE_SAVED_MODEL", "python", train)
+	scores := p.derive(none, "scores_test", "prediction_scoring", test, modele)
+	p.deriveAs(none, "eval_tarif", "COMPUTABLE_MODEL_EVALUATION_STORE", "evaluation", scores, modele)
+	p.deriveAs(none, "grille_tarifaire", "COMPUTABLE_FOLDER", "export", scores)
+	return p
+}
+
+// risqueProject is the third shape, and the unflattering one: a project nobody
+// tidied.
+//
+// Every demo project so far has been one someone would be pleased to show. Real
+// instances are mostly not that, and the flow this client was called messy
+// against was not that — so one of the three is deliberately awkward. It holds
+// the things that actually break a layout: a zone an order of magnitude bigger
+// than its neighbours, zones holding a single chain, islands connected to
+// nothing, one table read by everything, and reads from two other projects.
+func risqueProject() *project {
+	p := newProject()
+	ingestion := p.zone("z-ingestion", "Ingestion", "#4c8dff")
+	socle := p.zone("z-socle", "Socle", "#46c0a0")
+	bale := p.zone("z-bale", "Bâle III", "#9b7fe8")
+	adhoc := p.zone("z-adhoc", "Ad-hoc", "#8a8f98")
+	exports := p.zone("z-exports", "Exports", "#e5a83b")
+
+	// One zone far bigger than the rest: ten source systems, each with its own
+	// cleaning step and nothing else. This is what makes a rank of zones too
+	// tall to sit in one column, which is the case placeZones folds.
+	systems := []string{
+		"core_banking", "titres", "credits", "depots", "derives",
+		"collateral", "limites", "contreparties", "notations", "marches",
+	}
+	conns := []string{"PostgreSQL", "S3", "Snowflake", "Filesystem"}
+	var propres []string
+	for i, sys := range systems {
+		propres = append(propres, p.derive(ingestion, sys, "prepare",
+			p.source(ingestion, "raw_"+sys, conns[i%len(conns)])))
+	}
+
+	// The table everything reads. A flow almost always has one, and it is the
+	// single worst case for edge crossings: one node with a dozen successors
+	// spread across every zone downstream of it.
+	expositions := p.derive(socle, "expositions", "join", propres...)
+	nettes := p.derive(socle, "expositions_nettes", "python", expositions,
+		p.foreign(socle, "SINISTRES", "portefeuille"))
+
+	// Three small chains in a zone, where the one above has twenty objects.
+	for _, kind := range []string{"rwa_credit", "rwa_marche", "rwa_operationnel"} {
+		p.derive(bale, kind, "group", nettes)
+	}
+	p.derive(bale, "ratio_solvabilite", "python",
+		p.derive(bale, "fonds_propres", "sql_query",
+			p.foreign(bale, "TARIFICATION", "grille_tarifaire")))
+
+	// Islands: chains that reach nothing and that nothing reaches. Every
+	// instance accumulates them, and a layout that assumes one connected
+	// component puts them somewhere absurd.
+	for _, name := range []string{"etude_bale4", "reprise_2019", "test_migration", "extract_audit"} {
+		p.derive(adhoc, name, "prepare", p.source(adhoc, "src_"+name, "Filesystem"))
+	}
+
+	// And a fan-out: one table read six different ways, which is the mirror of
+	// the fan-in in TARIFICATION.
+	for _, out := range []string{"export_acpr", "export_bce", "export_interne",
+		"export_audit", "export_finance", "export_risque"} {
+		p.derive(exports, out, "sql_query", nettes)
+	}
+	return p
+}
+
+// freshen gives every object a build state.
 //
 // Not at random: the point of the demo is that each state can be looked at, so
-// the project is arranged to hold all of them — most of it built, one chain
-// gone stale, something never built at all, and one failure. A recipe has no
-// state of its own; what it wrote does.
+// every project is arranged to hold all of them — most of it built, something
+// gone stale, something never built at all, and one failure.
+//
+// They are put on the leaves, and that is not a shortcut. A leaf is where
+// staleness actually shows up: nothing reads it, so nothing forces it to be
+// rebuilt, and it is the last thing anyone notices has stopped being true. It
+// is also what makes this rule work for any project rather than for the names
+// of the first one — which is what it used to be written against.
 func (p *project) freshen() {
 	now := time.Now().UnixMilli()
 	const hour = int64(3600_000)
+
+	leaf := 0
 	i := 0
 	for _, ref := range p.order {
 		n := p.nodes[ref]
-		if n.Type != "COMPUTABLE_DATASET" {
+		// Recipes have no state of their own; what they wrote does. Objects
+		// another project owns have one, but not one this project may speak to.
+		if n.Type == "RUNNABLE_RECIPE" || strings.Contains(ref, ".") {
 			continue
 		}
-		switch {
-		case strings.HasPrefix(ref, "kpi_"):
-			n.BuildState = "OUT_OF_DATE"
-			n.LastBuiltOn = now - 52*hour
-		case strings.HasPrefix(ref, "export_bi"):
-			n.BuildState = "FAILED"
-			n.LastBuiltOn = now - 3*hour
-		case strings.HasPrefix(ref, "sinistres_par_garantie"):
-			n.BuildState = "EMPTY"
-		default:
+		if len(n.Successors) == 0 {
+			switch leaf % 4 {
+			case 0:
+				n.BuildState = "OUT_OF_DATE"
+				n.LastBuiltOn = now - 52*hour
+			case 1:
+				n.BuildState = "FAILED"
+				n.LastBuiltOn = now - 3*hour
+			case 2:
+				n.BuildState = "EMPTY"
+			default:
+				n.BuildState = "BUILT"
+				n.LastBuiltOn = now - hour/2
+			}
+			leaf++
+		} else {
 			n.BuildState = "BUILT"
 			n.LastBuiltOn = now - int64(i%9)*hour - hour/3
 		}
@@ -224,6 +366,51 @@ func (p *project) freshen() {
 
 // upstreamOf is everything a recursive build of these objects would have to go
 // through, outputs included, in dependency order.
+// stagesOf groups the datasets a build has to write into the waves it can write
+// them in, by how deep each one sits in dataset-space. A recipe passes its
+// inputs' depth through unchanged — it is the doing of a step, not a step — so
+// two datasets fed by the same generation come out in the same wave.
+func (p *project) stagesOf(refs []string) [][]string {
+	depth := map[string]int{}
+	var deep func(string) int
+	deep = func(ref string) int {
+		if d, ok := depth[ref]; ok {
+			return d
+		}
+		depth[ref] = 0 // also the guard, should the generated flow ever cycle
+		best := 0
+		for _, in := range p.nodes[ref].Predecessors {
+			d := deep(in)
+			if p.nodes[in].Type == "COMPUTABLE_DATASET" {
+				d++
+			}
+			if d > best {
+				best = d
+			}
+		}
+		depth[ref] = best
+		return best
+	}
+
+	var stages [][]string
+	for _, ref := range refs {
+		d := deep(ref)
+		for len(stages) <= d {
+			stages = append(stages, nil)
+		}
+		stages[d] = append(stages[d], ref)
+	}
+	// A wave with nothing in it would still take its share of the job's life,
+	// and the build would stall on screen for no reason.
+	out := stages[:0]
+	for _, stage := range stages {
+		if len(stage) > 0 {
+			out = append(out, stage)
+		}
+	}
+	return out
+}
+
 func (p *project) upstreamOf(refs []string) []string {
 	seen := map[string]bool{}
 	var order []string
@@ -401,50 +588,81 @@ LIMIT       500
 
 // demoJob is a build the demo pretends to run.
 //
-// It runs activities, one per object it has to go through, finishing them in
-// order over the job's lifetime — because a build with dependencies is a dozen
-// steps and an interface that only says "running" cannot be judged against a
-// job that is only ever "running".
+// It runs activities, one per object it has to go through, finishing them over
+// the job's lifetime — because a build with dependencies is a dozen steps and
+// an interface that only says "running" cannot be judged against a job that is
+// only ever "running".
+//
+// They finish a wave at a time, not one at a time. Everything in a wave depends
+// only on earlier waves, so a real instance runs them together, and a demo that
+// walked them one by one would have the client draw a single highlight hopping
+// from card to card — a picture of this demo's shortcut rather than of a build.
 type demoJob struct {
 	started time.Time
 	done    time.Time
 	targets []string
-	steps   []string
+	stages  [][]string
 }
 
 // activities is where the job has got to, as the real payload spells it.
 func (j *demoJob) activities(now time.Time) map[string]any {
 	span := j.done.Sub(j.started)
 	out := map[string]any{}
-	for i, ref := range j.steps {
-		// Each step finishes a fraction of the way through, in order.
-		at := j.started.Add(span * time.Duration(i+1) / time.Duration(len(j.steps)))
+	for i, stage := range j.stages {
+		from := j.started.Add(span * time.Duration(i) / time.Duration(len(j.stages)))
+		to := j.started.Add(span * time.Duration(i+1) / time.Duration(len(j.stages)))
 		state := "WAITING"
 		switch {
-		case now.After(at):
+		case now.After(to):
 			state = "DONE"
-		case i == 0 || now.After(j.started.Add(span*time.Duration(i)/time.Duration(len(j.steps)))):
+		case now.After(from):
 			state = "RUNNING"
 		}
-		out[fmt.Sprintf("compute_%s_NP", ref)] = map[string]any{
-			"state":         state,
-			"targetDataset": ref,
+		for _, ref := range stage {
+			out[fmt.Sprintf("compute_%s_NP", ref)] = map[string]any{
+				"state":         state,
+				"targetDataset": ref,
+			}
 		}
 	}
 	return out
 }
 
+// projectKeyOf pulls the project out of a DSS path, which always spells it
+// /projects/{KEY}/... — the listing endpoint being the one that does not.
+func projectKeyOf(p string) string {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	for i, s := range parts {
+		if s == "projects" && i+1 < len(parts) {
+			return parts[i+1]
+		}
+	}
+	return ""
+}
+
 func main() {
 	port := flag.Int("port", 7777, "port local")
-	scale := flag.Int("scale", 1, "nombre de fois que les chaînes de chaque zone sont répétées")
+	scale := flag.Int("scale", 1, "répétitions des chaînes de SINISTRES, pour le voir à la taille d'un vrai projet")
 	withZones := flag.Bool("zones", true, "servir des zones de flow")
 	flag.Parse()
 
-	// Generated once: the flow is deterministic, and the zones are derived from
-	// the refs it produced.
-	proj := syntheticProject(*scale)
-	proj.freshen()
-	recipeTypes := proj.recipeTypes
+	// Three projects, generated once: the flows are deterministic, and the
+	// zones are derived from the refs they produced.
+	//
+	// Three rather than one because they are three different shapes, and the
+	// layout takes a different path through each: SINISTRES is zoned and tidy,
+	// TARIFICATION has no zones and is a funnel into a model, RISQUE is the
+	// untidy one — uneven zones, islands, a table everything reads. Serving the
+	// same flow under three names, which is what this did, meant two thirds of
+	// the picker went nowhere.
+	projects := map[string]*project{
+		"SINISTRES":    syntheticProject(*scale),
+		"TARIFICATION": tarificationProject(),
+		"RISQUE":       risqueProject(),
+	}
+	for _, proj := range projects {
+		proj.freshen()
+	}
 
 	// Recipe payloads live here for the life of the process, so the editor has
 	// something that answers a save the way DSS would.
@@ -454,17 +672,30 @@ func main() {
 	// interface has something to wait on.
 	jobs := map[string]*demoJob{}
 	jobSeq := 0
-	zonesPayload := "[]"
-	if *withZones {
-		zonesPayload = proj.zonesJSON()
+	zonesPayload := map[string]string{}
+	schemasPayload := map[string]string{}
+	for key, proj := range projects {
+		zonesPayload[key] = "[]"
+		if *withZones {
+			zonesPayload[key] = proj.zonesJSON()
+		}
+		schemasPayload[key] = proj.schemasJSON()
 	}
-	schemasPayload := proj.schemasJSON()
 
 	dss := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Every DSS path but the project listing names its project, so that is
+		// where the flow to answer from comes from.
+		key := projectKeyOf(r.URL.Path)
+		proj := projects[key]
+		if proj == nil && !strings.HasSuffix(r.URL.Path, "/projects/") {
+			http.NotFound(w, r)
+			return
+		}
+
 		switch {
 		case strings.Contains(r.URL.Path, "/recipes/") && !strings.HasSuffix(r.URL.Path, "/recipes/"):
 			name := path.Base(r.URL.Path)
-			recipeType := recipeTypes[name]
+			recipeType := proj.recipeTypes[name]
 			if recipeType == "" {
 				recipeType = "python"
 			}
@@ -483,11 +714,11 @@ func main() {
 				payloads[name] = defaultPayload(name, recipeType)
 			}
 			json.NewEncoder(w).Encode(map[string]any{
-				"recipe":  map[string]any{"name": name, "type": recipeType, "projectKey": "SINISTRES"},
+				"recipe":  map[string]any{"name": name, "type": recipeType, "projectKey": key},
 				"payload": payloads[name],
 			})
 		case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
-			fmt.Fprint(w, zonesPayload)
+			fmt.Fprint(w, zonesPayload[key])
 		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
 			// Rebuilt per request rather than once: a finished job changes what
 			// the states say, and a flow view that refreshed to the same answer
@@ -526,12 +757,16 @@ func main() {
 			if strings.HasPrefix(in.Type, "RECURSIVE") {
 				steps = proj.upstreamOf(refs)
 			}
+			stages := proj.stagesOf(steps)
 			now := time.Now()
+			// Long enough that a wave spans more than one poll of the client,
+			// which is what makes a build something you watch rather than a
+			// sequence of states you catch between two refreshes.
 			jobs[id] = &demoJob{
 				started: now,
-				done:    now.Add(time.Duration(2+2*len(steps)) * time.Second),
+				done:    now.Add(time.Duration(2+4*len(stages)) * time.Second),
 				targets: refs,
-				steps:   steps,
+				stages:  stages,
 			}
 			mu.Unlock()
 			fmt.Fprintf(w, `{"id":%q}`, id)
@@ -548,8 +783,10 @@ func main() {
 			state := "RUNNING"
 			if now.After(job.done) {
 				state = "DONE"
-				for _, ref := range job.steps {
-					proj.built(ref)
+				for _, stage := range job.stages {
+					for _, ref := range stage {
+						proj.built(ref)
+					}
 				}
 			}
 			// Whatever a step has finished is written, not only at the end: the
@@ -566,7 +803,7 @@ func main() {
 				"activities": acts,
 			})
 		case strings.HasSuffix(r.URL.Path, "/datasets/"):
-			fmt.Fprint(w, schemasPayload)
+			fmt.Fprint(w, schemasPayload[key])
 		case strings.HasSuffix(r.URL.Path, "/projects/"):
 			fmt.Fprint(w, `[{"projectKey":"SINISTRES","name":"Sinistres","ownerLogin":"meplenier"},
 			                {"projectKey":"TARIFICATION","name":"Tarification","ownerLogin":"meplenier"},
@@ -642,7 +879,9 @@ setTimeout(tick, 2500);
 	}
 	url := "http://" + ln.Addr().String() + "/"
 	fmt.Printf("Démo (DSS synthétique) : %s\n", url)
-	fmt.Printf("  flow direct          : %s#project=SINISTRES\n", url)
+	fmt.Printf("  SINISTRES    zoné, rangé      : %s#project=SINISTRES\n", url)
+	fmt.Printf("  TARIFICATION sans zones, ML   : %s#project=TARIFICATION\n", url)
+	fmt.Printf("  RISQUE       zones inégales   : %s#project=RISQUE\n", url)
 	fmt.Println("Ctrl+C pour arrêter.")
 	log.Fatal(http.Serve(ln, mux))
 }
