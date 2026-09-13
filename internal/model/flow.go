@@ -196,6 +196,35 @@ func (g *Graph) AttachZones(zones []Zone, byRef map[string]string) {
 	}
 }
 
+// Subset is the graph reduced to the given objects: the edges between them, and
+// the zones that still hold something.
+//
+// What it is for is showing a lineage on its own. A lineage drawn in place
+// answers where the path runs through the project; one laid out by itself
+// answers what the path is, which on a real flow is unreadable otherwise —
+// the lit objects are a hundred cards apart with everything between them
+// greyed. The two are different questions and the second needs its own layout,
+// not a filter over the first one's.
+func (g *Graph) Subset(keep map[string]bool) *Graph {
+	nodes := make([]Node, 0, len(keep))
+	for _, n := range g.Nodes {
+		if keep[n.ID] {
+			nodes = append(nodes, n)
+		}
+	}
+	sub := NewGraph(g.ProjectKey, nodes, g.Edges)
+	used := make(map[string]bool, len(g.Zones))
+	for _, n := range nodes {
+		used[n.Zone] = true
+	}
+	for _, z := range g.Zones {
+		if used[z.ID] {
+			sub.Zones = append(sub.Zones, z)
+		}
+	}
+	return sub
+}
+
 // Zone returns the zone with the given ID.
 func (g *Graph) Zone(id string) (Zone, bool) {
 	for _, z := range g.Zones {

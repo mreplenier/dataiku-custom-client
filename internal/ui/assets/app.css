@@ -21,10 +21,10 @@
   --text-dim:      #8a8f98;
   --text-faint:    #5c6066;
 
-  --accent:        #5e6ad2;
-  --accent-hover:  #6e79d6;
+  --accent:        #6b58d9;
+  --accent-hover:  #7c6be0;
   --accent-fg:     #ffffff;
-  --accent-soft:   rgba(94, 106, 210, 0.14);
+  --accent-soft:   rgba(107, 88, 217, 0.14);
 
   --danger:        #e5484d;
   --warn:          #e5a83b;
@@ -107,10 +107,10 @@
      10.5px, and #878c95 on white sits under 3.5:1. */
   --text-faint:    #70757e;
 
-  --accent:        #4f5bc4;
-  --accent-hover:  #434eb2;
+  --accent:        #5c49c9;
+  --accent-hover:  #4e3cb4;
   --accent-fg:     #ffffff;
-  --accent-soft:   rgba(79, 91, 196, 0.10);
+  --accent-soft:   rgba(92, 73, 201, 0.10);
 
   --danger:        #c62b30;
   --warn:          #9a6a10;

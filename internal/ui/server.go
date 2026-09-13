@@ -153,6 +153,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/flow", s.guard(http.HandlerFunc(s.handleFlow)))
 	mux.Handle("/api/columns", s.guard(http.HandlerFunc(s.handleColumns)))
 	mux.Handle("/api/recipe", s.guard(http.HandlerFunc(s.handleRecipe)))
+	mux.Handle("/api/subflow", s.guard(http.HandlerFunc(s.handleSubflow)))
 	mux.Handle("/api/build", s.guard(http.HandlerFunc(s.handleBuild)))
 	mux.Handle("/api/job", s.guard(http.HandlerFunc(s.handleJob)))
 	mux.Handle("/api/settings", s.guard(http.HandlerFunc(s.handleSettings)))
@@ -516,6 +517,59 @@ func namedZones(boxes []layout.ZoneBox) int {
 	return n
 }
 
+// subflowRequest names the objects to lay out on their own.
+//
+// A POST rather than a query: a lineage on a real project runs to hundreds of
+// objects, and their names do not fit in a URL.
+type subflowRequest struct {
+	Instance string   `json:"instance"`
+	Project  string   `json:"project"`
+	Only     []string `json:"only"`
+}
+
+// handleSubflow answers with part of a project's flow, laid out on its own.
+//
+// The layout of a subset is a different picture, not a filter over the same
+// one, so it is computed on the spot and not kept — and the flow it was cut out
+// of stays cached exactly as it was, which is what makes going back instant.
+func (s *Server) handleSubflow(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+		return
+	}
+	var body subflowRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible: " + err.Error()})
+		return
+	}
+	body.Project = strings.TrimSpace(body.Project)
+	if body.Project == "" || len(body.Only) == 0 {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et only requis"})
+		return
+	}
+
+	client, err := s.client(body.Instance)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	graph, err := s.graphFor(ctx, client, body.Project)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	keep := make(map[string]bool, len(body.Only))
+	for _, id := range body.Only {
+		keep[id] = true
+	}
+	writeJSON(w, http.StatusOK, buildFlowResponse(graph.Subset(keep), client.Instance().Name, 0))
+}
+
 // ---- building ----
 //
 // The only thing this client asks Dataiku to *do*. Everything else reads.
@@ -580,7 +634,16 @@ func (s *Server) graphFor(ctx context.Context, client *dss.Client, projectKey st
 	if hit := s.cached(client.Instance().Name + "/" + projectKey); hit != nil && hit.graphRaw != nil {
 		return hit.graphRaw, nil
 	}
-	return client.FlowGraph(ctx, projectKey)
+	graph, err := client.FlowGraph(ctx, projectKey)
+	if err != nil {
+		return nil, err
+	}
+	// Zones are decoration, so a failure here is not one: a flow without them
+	// is complete and correct, and the caller asked for the graph.
+	if zones, byRef, err := client.FlowZones(ctx, projectKey); err == nil {
+		graph.AttachZones(zones, byRef)
+	}
+	return graph, nil
 }
 
 // buildTargets works out what "build this" means for the object that was asked

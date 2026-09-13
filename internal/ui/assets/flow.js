@@ -92,6 +92,19 @@ const ZONE_LINK_REACH = 75;
 // should read as direction, not as traffic.
 const EDGE_PULSE = { DASH: 9, GAP: 62, SPEED: 90 };
 
+// A zone link a lineage runs through is drawn dashed and set marching, rather
+// than given an occasional travelling pulse like the edges inside a zone.
+//
+// The two carry the same fact and want opposite patterns for it. Inside a zone
+// the line is short and already reads as a link, so a sparse pulse is enough
+// and anything denser would be traffic. A zone link is long and crosses the
+// whole picture: a pulse every hundred and forty units is a dot that appears
+// and vanishes, while a tight dash running end to end reads at a glance as one
+// thing moving, and reads as quick because the pattern is close together.
+const ZONE_DASH = { ON: 7, OFF: 8, SPEED: 90 };
+
+
+
 
 const ZONE_CARD = {
   TITLE_PX: 13,
@@ -128,6 +141,10 @@ export class FlowView {
 
     this.hover = null;
     this.hoverZone = null;
+    // A zone picked out on the map. Hovering says what a zone touches while the
+    // pointer is on it; picking one says it after the pointer has moved on,
+    // which is what you need to read the rest of the picture.
+    this.pickedZone = null;
     this.selected = null;
     this.matches = null; // Set of ids when a filter is active, else null
 
@@ -177,6 +194,7 @@ export class FlowView {
     this.contentH = flow.height || 0;
     this.hover = null;
     this.hoverZone = null;
+    this.pickedZone = null;
     this.selected = null;
     this.matches = null;
 
@@ -223,7 +241,7 @@ export class FlowView {
       n._chip = n.kind === "recipe";
       if (n._chip) {
         ctx.font = chipFont();
-        n._label = truncate(ctx, recipeLabel(n), n.w - 16);
+        n._label = truncateMiddle(ctx, recipeLabel(n), n.w - 16);
         n._sub = "";
         continue;
       }
@@ -232,7 +250,7 @@ export class FlowView {
       // A marked card gives up the room the mark takes, rather than letting the
       // two overlap at the width where the name is longest.
       const room = n.w - (n._mark ? 40 : 26);
-      n._label = truncate(ctx, n.name || n.id, room);
+      n._label = truncateMiddle(ctx, n.name || n.id, room);
       n._sub = n.subType ? truncate(ctx, n.subType, room) : "";
     }
     ctx.restore();
@@ -440,6 +458,7 @@ export class FlowView {
   // Frames one zone, at a zoom past the cross-fade so that opening a zone shows
   // what is in it rather than a larger card.
   openZone(z, padding = 64) {
+    this.pickedZone = null;
     const sx = (this.viewW - padding * 2) / z.w;
     const sy = (this.viewH - padding * 2) / z.h;
     this.scale = clamp(Math.min(sx, sy), Math.max(this._minScale(), LOD.ZONE_MAP + LOD.FADE), MAX_SCALE);
@@ -649,7 +668,7 @@ export class FlowView {
     for (const z of this.zones) {
       if (z.x > view.x1 || z.x + z.w < view.x0 || z.y > view.y1 || z.y + z.h < view.y0) continue;
 
-      const hovered = z === this.hoverZone;
+      const hovered = z === this.hoverZone || z === this.pickedZone;
       const pad = Math.min(size, z.w * 0.1, z.h * 0.2);
 
       roundRect(ctx, z.x, z.y, z.w, z.h, 14);
@@ -699,6 +718,29 @@ export class FlowView {
     ctx.restore();
   }
 
+  // Which zone links the thing currently lit actually passes through.
+  //
+  // A lineage that leaves a zone does so by one of the links already drawn
+  // between the boxes, so that is what lights up. Returns null when nothing is
+  // lit, which is the ordinary case and the one worth not paying for.
+  _litZonePairs() {
+    const filtering = this.matches !== null;
+    const focus = this.selected?.id || this.hover?.id;
+    if (!filtering && !focus) return null;
+    const pairs = new Set();
+    for (const e of this.edges) {
+      if (!e.cross) continue;
+      const lit = filtering
+        ? this.matches.has(e.from) && this.matches.has(e.to)
+        : e.from === focus || e.to === focus;
+      if (!lit) continue;
+      const a = this.byId.get(e.from);
+      const b = this.byId.get(e.to);
+      if (a && b) pairs.add((a.zone || "") + "\u0000" + (b.zone || ""));
+    }
+    return pairs;
+  }
+
   // What runs between the zones: one line per ordered pair.
   //
   // This is what makes a zoned project readable. Its hundreds of crossing
@@ -708,7 +750,21 @@ export class FlowView {
   // zone graph is the shape of the project, not its subject. Hovering a zone
   // lights what it touches.
   _drawZoneLinks(ctx, view, scale) {
-    if (!this.zoneLinks.length || this.matches !== null) return;
+    if (!this.zoneLinks.length) return;
+
+    // A lineage crossing a zone boundary is shown by the link it crosses by.
+    // That link then carries the same pulse the lit edges do, because it is
+    // part of the same answer — and the ones it does not pass through recede,
+    // exactly as the objects around a lineage do.
+    const litPairs = this._litZonePairs();
+    // A zone under the pointer, or picked out, asks the same question a lineage
+    // does — what does this touch — so it gets the same answer, drawn the same
+    // way. On the map that is the whole of what there is to ask.
+    const zone = this.pickedZone || this.hoverZone;
+    const marching = this.motion && ((litPairs && litPairs.size > 0) || zone !== null);
+    this.flowing = this.flowing || marching;
+    const phase = (performance.now() / 1000) * ZONE_DASH.SPEED / scale;
+
     ctx.save();
     ctx.lineCap = "round";
     for (const link of this.zoneLinks) {
@@ -716,11 +772,24 @@ export class FlowView {
       if (!pts || pts.length < 2) continue;
       if (!segmentVisible(pts, view)) continue;
 
-      const touched = this.hoverZone &&
-        (this.hoverZone.id === link.from || this.hoverZone.id === link.to);
-      ctx.globalAlpha = this.hoverZone && !touched ? 0.3 : 1;
-      ctx.strokeStyle = touched ? this.colors["--accent"] : this.colors["--edge"];
-      ctx.lineWidth = (touched ? 2.2 : 1.6) / scale;
+      const touched = zone !== null && (zone.id === link.from || zone.id === link.to);
+      const onPath = touched || (litPairs && litPairs.has(link.from + "\u0000" + link.to));
+      const faded = (litPairs || zone) && !onPath;
+
+      ctx.save();
+      ctx.globalAlpha = faded ? 0.22 : 1;
+      if (onPath) {
+        // Dashed and marching: one line, not a line with something on it. A
+        // second stroke over a first would only muddy a colour that is already
+        // saying everything it needs to.
+        ctx.setLineDash([ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale]);
+        if (marching) ctx.lineDashOffset = -phase;
+        ctx.strokeStyle = this.colors["--accent"];
+        ctx.lineWidth = 2 / scale;
+      } else {
+        ctx.strokeStyle = this.colors["--edge"];
+        ctx.lineWidth = 1.6 / scale;
+      }
 
       ctx.beginPath();
       const reach = traceZoneLink(ctx, pts);
@@ -728,8 +797,10 @@ export class FlowView {
 
       // The spline arrives flat, so the head points along the axis rather than
       // along the last straight segment, which would aim it off the curve.
+      ctx.setLineDash([]);
       const tip = pts[pts.length - 1];
       arrowHead(ctx, { x: tip.x - reach, y: tip.y }, tip, 9 / scale);
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -751,7 +822,6 @@ export class FlowView {
     // what was asked.
     const inside = [];
     const highlighted = [];
-    const crossing = [];
     ctx.beginPath();
     for (const e of this.edges) {
       const pts = e.points;
@@ -760,15 +830,13 @@ export class FlowView {
 
       const focused = this._edgeIsFocused(e);
       const lit = filtering && this.matches.has(e.from) && this.matches.has(e.to);
-      // A dependency that leaves its zone is not drawn with the rest. The
-      // traffic between two zones is already on screen as a bundle, and adding
-      // the two hundred lines it stands for would bury the flow they cross.
-      // This one comes back the moment the object at one of its ends is asked
-      // about, which is when a single line across the project says something.
-      if (e.cross) {
-        if (focused || lit) crossing.push(pts);
-        continue;
-      }
+      // A dependency that leaves its zone is never drawn here, not even when it
+      // is the one being asked about. What crosses between two zones is drawn
+      // once, as the link between their boxes — and a lineage that ignored that
+      // rule to run its own straight line across the project would undo, at the
+      // moment you most need to read the picture, the thing that made it
+      // readable. The zone link it passes through lights up instead.
+      if (e.cross) continue;
       if (focused) { highlighted.push(pts); continue; }
       if (lit) {
         inside.push(pts);
@@ -781,23 +849,8 @@ export class FlowView {
 
     // Whether anything is lit at all decides both the animation and, through
     // it, whether the next frame gets asked for.
-    const running = this.motion && (crossing.length + inside.length + highlighted.length) > 0;
+    const running = this.motion && (inside.length + highlighted.length) > 0;
     this.flowing = this.flowing || running;
-
-    // Dashed, so that a line running over a zone reads as passing over it
-    // rather than as belonging to it. Its dashes travel: the pattern is
-    // already there, and moving it costs one property.
-    if (crossing.length) {
-      ctx.save();
-      ctx.setLineDash([7 / scale, 5 / scale]);
-      if (running) ctx.lineDashOffset = -phase;
-      ctx.strokeStyle = this.colors["--accent"];
-      ctx.lineWidth = Math.max(1, 1.4 / scale);
-      ctx.beginPath();
-      for (const pts of crossing) tracePath(ctx, pts, scale);
-      ctx.stroke();
-      ctx.restore();
-    }
 
     // An edge with both ends lit *is* the lineage. Drawing it in the accent
     // rather than merely leaving it undimmed is what turns a set of lit cards
@@ -1014,8 +1067,8 @@ export class FlowView {
     if (node._fitSize !== key) {
       node._fitSize = key;
       node._fitLabel = chip
-        ? truncate(this.ctx, recipeLabel(node), node.w - 14)
-        : truncate(this.ctx, node.name || node.id, node.w - (node._mark ? 38 : 24));
+        ? truncateMiddle(this.ctx, recipeLabel(node), node.w - 14)
+        : truncateMiddle(this.ctx, node.name || node.id, node.w - (node._mark ? 38 : 24));
     }
     return node._fitLabel;
   }
@@ -1083,9 +1136,12 @@ export class FlowView {
       c.classList.remove("panning");
       if (moved) return;
       if (this.zoneMode) {
+        // A click picks a zone out; opening it is the double click, as it is
+        // for an object. Clicking the one already picked puts it back.
         const zone = this.zoneAt(e.offsetX, e.offsetY);
-        if (zone) this.openZone(zone);
-        else this.select(null);
+        this.pickedZone = zone === this.pickedZone ? null : zone;
+        if (!zone) this.select(null);
+        this.schedule();
         return;
       }
       this.select(this.nodeAt(e.offsetX, e.offsetY)?.id || null);
@@ -1133,6 +1189,7 @@ export class FlowView {
         else this.fit();
         return;
       }
+
       const hit = this.nodeAt(e.offsetX, e.offsetY);
       if (hit) this.centerOn(hit, Math.max(this.scale, 1));
       else this.fit();
@@ -1240,10 +1297,14 @@ function chipFont(size = 11) {
 // What a recipe chip says: the operation, spelled the way you would say it.
 // DSS's own type names carry a suffix that adds nothing once the word is on a
 // recipe — sql_query is a SQL recipe — and an underscore where a space belongs.
+//
+// When the instance does not say what type a recipe is, the chip falls back to
+// its name. That is worse than the type and better than the alternative: a
+// column of chips all reading "recipe" says less than nothing, and the whole
+// reason the chip replaced the name was that the type carried more.
 function recipeLabel(node) {
-  return (node.subType || "recipe")
-    .replace(/_query$/, "")
-    .replace(/_/g, " ");
+  if (!node.subType) return node.name || node.id || "recipe";
+  return node.subType.replace(/_query$/, "").replace(/_/g, " ");
 }
 
 // withAlpha turns a node's colour into a wash. The palette gives them as
@@ -1282,6 +1343,32 @@ function truncate(ctx, text, maxWidth) {
     else hi = mid - 1;
   }
   return text.slice(0, lo) + "…";
+}
+
+// Truncation that keeps both ends of a name.
+//
+// Cutting the tail is the right thing for a title and the wrong thing for the
+// names a real project uses. Objects there are called things like
+// int_r_core_spider_t_cartes_nationales_identite, and a column of them cut to
+// the width of a card is a column of int_r_core… — every one identical, and the
+// part that says which is which thrown away. Keeping a head and a tail keeps
+// both the family and the member.
+function truncateMiddle(ctx, text, maxWidth) {
+  if (!text) return "";
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  // Grow the two ends together, tail first: the end of one of these names
+  // carries more than the beginning, which is shared with everything around it.
+  let head = 0;
+  let tail = 0;
+  for (;;) {
+    const grow = tail <= head ? [head, tail + 1] : [head + 1, tail];
+    if (grow[0] + grow[1] >= text.length) break;
+    const candidate = text.slice(0, grow[0]) + "…" + text.slice(text.length - grow[1]);
+    if (ctx.measureText(candidate).width > maxWidth) break;
+    [head, tail] = grow;
+  }
+  if (head + tail === 0) return truncate(ctx, text, maxWidth);
+  return text.slice(0, head) + "…" + text.slice(text.length - tail);
 }
 
 function clamp(v, lo, hi) {

@@ -57,6 +57,7 @@ const el = {
   jobOpen: $("job-open"),
   jobClose: $("job-close"),
   legend: $("legend"),
+  isolate: $("isolate-pill"),
   zoomIn: $("zoom-in"),
   zoomOut: $("zoom-out"),
   zoomLevel: $("zoom-level"),
@@ -93,6 +94,11 @@ const state = {
   // Which way a lineage runs when an object is selected, and whether one runs
   // at all. Read back from the last session.
   lineageDir: "both",
+
+  // The objects currently shown on their own, or null. Isolating replaces the
+  // flow on screen with a layout of just these, so it has to be remembered in
+  // order to be undone.
+  isolated: null,
 
   // The build whose detail is open on the left, by id, or null.
   openJob: null,
@@ -654,8 +660,12 @@ function clearLineage() {
 // renderPill keeps the topbar honest about what is lit. Both lineages and the
 // text filter share one match set, so one pill describes whichever owns it.
 function renderPill() {
+  el.isolate.hidden = state.isolated !== null || !view.matches || view.matches.size < 2;
+
   let text = "";
-  if (state.columnLineage) {
+  if (state.isolated) {
+    text = `Isolé · ${state.isolated.length} objets`;
+  } else if (state.columnLineage) {
     text = `Colonne ${state.columnLineage.column}`;
   } else if (state.lineage) {
     const node = state.nodeById.get(state.lineage.id);
@@ -674,7 +684,10 @@ function clearHighlight() {
   renderPill();
 }
 
-el.pill.addEventListener("click", clearHighlight);
+el.pill.addEventListener("click", () => {
+  if (state.isolated) leaveIsolation();
+  else clearHighlight();
+});
 
 // The control shows the mode, not what happens to be lit: it answers "what does
 // clicking an object do", and that stays true after Escape has dismissed a
@@ -819,10 +832,17 @@ async function runBuild(mode, node) {
 // watchJob asks DSS how one build is going until it stops going. The interval
 // is loose on purpose: a build takes minutes at best, and polling it harder
 // would only make the instance answer the same thing more often.
+// How many times in a row asking about a job may fail before this window gives
+// up watching it. The build itself is unaffected — it is running on the
+// instance, not here — so giving up means losing sight of it, not losing it.
+const JOB_POLL_RETRIES = 4;
+
 async function watchJob(job) {
   try {
     const res = await api("/api/job", { instance: job.instance, project: job.project, job: job.id });
     if (!state.jobs.includes(job)) return;
+    job.errors = 0;
+    job.error = "";
     job.state = res.state || job.state;
     job.finished = res.finished || 0;
     job.total = res.total || 0;
@@ -847,11 +867,21 @@ async function watchJob(job) {
     // cache when the job finished, so this is a real refetch.
     if (state.project === job.project) loadFlow(job.project, { refresh: true });
   } catch (err) {
-    job.done = true;
-    job.failed = true;
-    job.state = "INJOIGNABLE";
+    if (!state.jobs.includes(job)) return;
+    // Not a failure. The build is running on the instance whatever this window
+    // can or cannot ask about it, and calling it failed sends someone looking
+    // for a problem that is not there — which is exactly what this did.
+    job.errors = (job.errors || 0) + 1;
+    job.error = err.message;
+    if (job.errors < JOB_POLL_RETRIES) {
+      renderJobs();
+      setTimeout(() => watchJob(job), 3000);
+      return;
+    }
+    job.watching = false;
+    job.state = "SUIVI INTERROMPU";
     renderJobs();
-    toast(err.message);
+    toast(`Suivi du build perdu : ${err.message}`);
   }
 }
 
@@ -863,7 +893,7 @@ async function watchJob(job) {
 // which is the answer to "where is the work happening" that a list cannot give.
 
 function runningJobs() {
-  return state.jobs.filter((j) => !j.done);
+  return state.jobs.filter((j) => !j.done && j.watching !== false);
 }
 
 // writing is what a job is putting on disk right now, by name.
@@ -878,15 +908,20 @@ function writing(job) {
 // the timings, the activity that failed and why — is what the job's own page in
 // DSS is for, and is not worth building a second, worse copy of here.
 function jobRow(j) {
-  const kind = j.done ? (j.failed ? "failed" : "done") : "running";
-  const label = j.total
+  const lost = j.watching === false;
+  const kind = j.failed ? "failed" : j.done ? "done" : "running";
+  const label = lost
+    ? "suivi perdu"
+    : j.total
     ? `${j.finished}/${j.total}`
     : j.done
     ? (j.failed ? "échec" : "terminé")
     : j.state.toLowerCase();
   const pct = j.total ? Math.round((j.finished / j.total) * 100) : j.done ? 100 : 0;
   const now = writing(j);
-  const line = j.done
+  const line = lost
+    ? `Ce build tourne toujours sur l'instance : ${j.error}`
+    : j.done
     ? (j.failed ? "Échec" : "Terminé") + ` · ${j.targets.join(", ")}`
     : now.length
     ? `En cours : ${now.join(", ")}`
@@ -965,6 +1000,64 @@ el.jobsList.addEventListener("click", (e) => {
   el.jobsPill.setAttribute("aria-expanded", "false");
 });
 
+// ---- isolating ----
+//
+// Dimming and isolating answer two different questions. Dimming says where a
+// path runs through the project, and keeps every object where it was. Isolating
+// says what the path is, and to do that it has to throw the rest away — on a
+// real project a lineage is a hundred cards apart with everything between them
+// greyed, and no amount of dimming makes that readable.
+//
+// So this is not a filter over the picture on screen: the server lays the
+// subset out on its own, as a flow in its own right, zones included. Coming
+// back is instant because the whole project never left its cache.
+
+async function enterIsolation() {
+  const ids = [...(view.matches || [])];
+  if (ids.length < 2) {
+    toast("Rien à isoler : allumez d'abord un lineage ou une recherche.");
+    return;
+  }
+  const keep = view.selected?.id;
+  try {
+    const flow = await apiPost("/api/subflow", {
+      instance: state.instance,
+      project: state.project,
+      only: ids,
+    });
+    state.isolated = ids;
+    adoptFlow(flow);
+    if (keep && state.nodeById.has(keep)) view.select(keep);
+    toast(`${ids.length} objets isolés`);
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+function leaveIsolation() {
+  if (!state.isolated) return;
+  state.isolated = null;
+  loadFlow(state.project);
+}
+
+// adoptFlow puts a flow on screen without the rest of what opening a project
+// does — no overlay, no history, no search reset. Isolating is a change of
+// view, not a change of project.
+function adoptFlow(flow) {
+  state.flow = flow;
+  state.adj = buildAdjacency(flow);
+  state.nodeById = new Map((flow.nodes || []).map((n) => [n.id, n]));
+  state.lineage = null;
+  state.columnLineage = null;
+  view.setData(flow);
+  renderStats(flow.stats);
+  renderLegend();
+  renderPill();
+  renderLineage();
+}
+
+el.isolate.addEventListener("click", enterIsolation);
+
 // ---- the key ----
 //
 // The marks on a card are the one thing in this window that cannot be worked
@@ -1040,6 +1133,9 @@ function renderJobPanel() {
     ["Portée", JOB_MODES[job.mode] || job.mode],
     ["Lancé", since(job.at)],
   ];
+  // Shown rather than swallowed: when this window cannot follow a build, the
+  // reason is the only thing that leads anywhere.
+  if (job.error) fields.push(["Suivi", job.error]);
   if (job.total) fields.push(["Étapes", `${job.finished}/${job.total}`]);
   el.jobFields.innerHTML = fields
     .map(([k, v]) => `<div><dt>${escapeHTML(k)}</dt><dd>${escapeHTML(v)}</dd></div>`)
@@ -1114,6 +1210,14 @@ function menuItems({ node, zone }) {
       { label: "Lineage des deux côtés", hint: "L", run: () => showLineage("both") },
       { label: "Lineage amont", run: () => showLineage("up") },
       { label: "Lineage aval", run: () => showLineage("down") },
+      {
+        label: "Isoler le lineage",
+        hint: "I",
+        run: () => {
+          showLineage("both");
+          enterIsolation();
+        },
+      },
       { sep: true },
       {
         label: "Construire cet objet",
@@ -1247,7 +1351,7 @@ view.on("select", (node) => {
   // set to. It does not reframe the view and says nothing in the toast: you
   // clicked something you could see, and you should still be looking at it —
   // both of those belong to the explicit ask, not to every click.
-  if (state.lineageDir === "none") {
+  if (state.lineageDir === "none" || state.isolated) {
     clearLineage();
   } else {
     state.columnLineage = null;
@@ -1532,12 +1636,21 @@ document.addEventListener("keydown", (e) => {
     case "e": case "E":
       editSelected();
       break;
+    case "i": case "I":
+      if (state.isolated) leaveIsolation();
+      else enterIsolation();
+      break;
     case "Escape":
       // Escape unwinds one layer at a time, ending at the landing page rather
       // than at a flow with nothing selected and no way back but the mouse.
       if (isMenuOpen()) closeMenu();
       else if (!el.palette.hidden) closePalette();
       else if (!el.jobPanel.hidden) closeJobPanel();
+      else if (state.isolated) leaveIsolation();
+      else if (view.pickedZone) {
+        view.pickedZone = null;
+        view.schedule();
+      }
       else if (state.lineage || state.columnLineage) clearHighlight();
       else if (!el.inspector.hidden) view.select(null);
       else goHome();
