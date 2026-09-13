@@ -93,7 +93,7 @@ type Options struct {
 // DefaultOptions are tuned for the node card size the renderer draws.
 func DefaultOptions() Options {
 	return Options{
-		NodeWidth:    180,
+		NodeWidth:    210,
 		NodeHeight:   44,
 		RecipeWidth:  108,
 		RecipeHeight: 30,

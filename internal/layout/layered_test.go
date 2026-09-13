@@ -596,6 +596,70 @@ func TestZoneWithNoFlowOfItsOwnIsPackedNotStrungOut(t *testing.T) {
 	}
 }
 
+// A project whose first stage is a dozen ingestion zones would stand a dozen
+// boxes tall and two wide. At the zoom where all of that fits, each box is too
+// small to carry its own name and the map stops being one, so a rank that tall
+// is folded into several columns instead.
+func TestATallRankIsFoldedIntoColumns(t *testing.T) {
+	var nodes []model.Node
+	var edges []model.Edge
+	byRef := map[string]string{}
+	var zones []model.Zone
+
+	// Fourteen source zones, each feeding the one that collects them.
+	nodes = append(nodes,
+		model.Node{ID: "collect", Name: "collect", Kind: model.KindRecipe},
+		model.Node{ID: "all", Name: "all", Kind: model.KindDataset})
+	byRef["collect"], byRef["all"] = "hub", "hub"
+	zones = append(zones, model.Zone{ID: "hub", Name: "Hub"})
+	edges = append(edges, model.Edge{From: "collect", To: "all"})
+
+	const sources = 14
+	for i := 0; i < sources; i++ {
+		zone := fmt.Sprintf("src%d", i)
+		raw := fmt.Sprintf("raw_%d", i)
+		clean := fmt.Sprintf("clean_%d", i)
+		prep := fmt.Sprintf("prep_%d", i)
+		nodes = append(nodes,
+			model.Node{ID: raw, Name: raw, Kind: model.KindDataset},
+			model.Node{ID: prep, Name: prep, Kind: model.KindRecipe},
+			model.Node{ID: clean, Name: clean, Kind: model.KindDataset})
+		edges = append(edges,
+			model.Edge{From: raw, To: prep},
+			model.Edge{From: prep, To: clean},
+			model.Edge{From: clean, To: "collect"})
+		byRef[raw], byRef[prep], byRef[clean] = zone, zone, zone
+		zones = append(zones, model.Zone{ID: zone, Name: zone})
+	}
+
+	g := model.NewGraph("TEST", nodes, edges)
+	g.AttachZones(zones, byRef)
+
+	r := Compute(g, Options{})
+	if len(r.Zones) != sources+1 {
+		t.Fatalf("want %d boxes, got %d", sources+1, len(r.Zones))
+	}
+	assertNoOverlap(t, r.Zones)
+
+	if ratio := r.Height / r.Width; ratio > zoneAspectTarget+0.05 {
+		t.Errorf("the project came out %.0fx%.0f, a strip %.2f as tall as it is wide",
+			r.Width, r.Height, ratio)
+	}
+	// Folded, not reordered: the ingestion zones still all start left of the
+	// zone they feed.
+	var hub ZoneBox
+	for _, z := range r.Zones {
+		if z.ID == "hub" {
+			hub = z
+		}
+	}
+	for _, z := range r.Zones {
+		if z.ID != "hub" && z.X >= hub.X {
+			t.Errorf("%s starts at x=%.0f, not left of the zone it feeds at x=%.0f", z.ID, z.X, hub.X)
+		}
+	}
+}
+
 // A zone link has to start and end just off the border of the box it joins, or
 // it reads as a line passing through a zone rather than as one leaving it.
 func TestZoneLinkRunsBetweenBoxBorders(t *testing.T) {
