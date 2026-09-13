@@ -19,6 +19,8 @@ const el = {
   fit: $("fit"),
   refresh: $("refresh"),
   theme: $("theme-btn"),
+  pill: $("lineage-pill"),
+  pillText: $("lineage-pill-text"),
   canvas: $("canvas"),
   overlay: $("overlay"),
   overlayIcon: $("overlay-icon"),
@@ -251,6 +253,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     state.adj = buildAdjacency(flow);
     state.nodeById = new Map((flow.nodes || []).map((n) => [n.id, n]));
     state.columnLineage = null;
+    renderPill();
     setEditorContext({ instance: state.instance, project: projectKey });
     state.lineage = null;
     if (state.columnsFor !== columnsKey(projectKey)) {
@@ -483,6 +486,10 @@ function showColumnLineage(datasetId, column) {
   state.columnLineage = { dataset: datasetId, column };
   const count = view.setMatches(walkColumn(datasetId, column));
   renderColumnList(view.selected);
+  renderPill();
+  // Framing the result is the difference between lighting a path and showing
+  // it: a column's trail crosses zones, and what it lit is usually off screen.
+  view.zoomToMatches();
   toast(`Colonne ${column} : ${count} objet(s) sur son chemin (suivi par nom)`);
 }
 
@@ -491,6 +498,7 @@ function clearColumnLineage() {
   state.columnLineage = null;
   view.setMatches(null);
   renderColumnList(view.selected);
+  renderPill();
 }
 
 el.colList.addEventListener("click", (e) => {
@@ -551,11 +559,13 @@ function showLineage(dir) {
   }
   state.lineage = { id: node.id, dir };
   const count = view.setMatches(walkLineage(node.id, dir));
+  view.zoomToMatches();
   // The text filter and the lineage both own the match set; whichever is asked
   // for last wins, and leaving a stale query in the box would misexplain what is
   // lit on screen.
   el.search.value = "";
   renderLineage();
+  renderPill();
   toast(`${count - 1} objet(s) en ${LINEAGE_WORDS[dir]} de ${node.name}`);
 }
 
@@ -564,7 +574,33 @@ function clearLineage() {
   state.lineage = null;
   view.setMatches(null);
   renderLineage();
+  renderPill();
 }
+
+// renderPill keeps the topbar honest about what is lit. Both lineages and the
+// text filter share one match set, so one pill describes whichever owns it.
+function renderPill() {
+  let text = "";
+  if (state.columnLineage) {
+    text = `Colonne ${state.columnLineage.column}`;
+  } else if (state.lineage) {
+    const node = state.nodeById.get(state.lineage.id);
+    text = `Lineage ${LINEAGE_WORDS[state.lineage.dir]} · ${node ? node.name : state.lineage.id}`;
+  }
+  el.pill.hidden = !text;
+  el.pillText.textContent = text;
+}
+
+function clearHighlight() {
+  state.lineage = null;
+  state.columnLineage = null;
+  view.setMatches(null);
+  renderLineage();
+  renderColumnList(view.selected);
+  renderPill();
+}
+
+el.pill.addEventListener("click", clearHighlight);
 
 function renderLineage() {
   const active = state.lineage && view.selected && state.lineage.id === view.selected.id
@@ -783,6 +819,7 @@ el.search.addEventListener("input", () => {
   state.lineage = null;
   state.columnLineage = null;
   renderLineage();
+  renderPill();
   runSearch();
 });
 
@@ -893,6 +930,7 @@ document.addEventListener("keydown", (e) => {
       // Escape unwinds one layer at a time, ending at the landing page rather
       // than at a flow with nothing selected and no way back but the mouse.
       if (!el.palette.hidden) closePalette();
+      else if (state.lineage || state.columnLineage) clearHighlight();
       else if (!el.inspector.hidden) view.select(null);
       else goHome();
       break;

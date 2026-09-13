@@ -22,8 +22,20 @@ import (
 type Options struct {
 	NodeWidth  float64
 	NodeHeight float64
-	LayerGap   float64 // horizontal space between consecutive layers
-	RowGap     float64 // minimum vertical space between nodes in a layer
+
+	// RecipeWidth and RecipeHeight are the size of a recipe, which is not drawn
+	// like a dataset and does not need the room of one.
+	//
+	// A dataset is a thing and a recipe is something done to it, and drawing
+	// them the same way throws away the one distinction a flow is built on. A
+	// recipe also has almost nothing of its own to show: DSS names it
+	// compute_<output>, so its card spends a full width repeating the name of
+	// the dataset sitting next to it. What is worth knowing about a recipe is
+	// which operation it is, and that fits in a chip.
+	RecipeWidth  float64
+	RecipeHeight float64
+	LayerGap     float64 // horizontal space between consecutive layers
+	RowGap       float64 // minimum vertical space between nodes in a layer
 
 	// OrderSweeps is how many down/up passes the crossing-reduction phase
 	// makes. Four converges on real flows; more costs time for no visible gain.
@@ -39,31 +51,70 @@ type Options struct {
 	ZoneGap float64
 
 	// ZonePad is how far a zone's box extends beyond the nodes it holds.
-	// ZonePadTop is larger because the box's label sits inside it.
+	// ZonePadTop is a little larger, because that is where the zone's name comes
+	// to rest once the box has become a card on the project map.
 	ZonePad    float64
 	ZonePadTop float64
 
-	// ZoneGapX and ZoneGapY are the space between zone boxes. They are wide:
-	// the point of laying zones out as blocks is that the eye can tell one from
-	// the next without reading a label.
+	// ZoneGapX and ZoneGapY are the space between zone boxes. They are wide on
+	// purpose: the point of laying zones out as blocks is that the eye can tell
+	// one from the next without reading a label, and the space between them is
+	// also the room the links running between them have to turn in.
 	ZoneGapX float64
 	ZoneGapY float64
+
+	// ZoneMinW and ZoneMinH are the smallest a zone's box may be, whatever it
+	// holds. A zone of two cards would otherwise come out as a sliver, and a
+	// sliver has nowhere to put the zone's name and what it holds once the
+	// project is drawn as a map of its zones — the box would be all title and no
+	// room. A zone holding less than the minimum has its own flow spread out to
+	// fill the box rather than centred in it.
+	ZoneMinW float64
+	ZoneMinH float64
+
+	// ZoneSpreadMax is how far the spacing inside a zone may be opened up to
+	// fill that minimum, as a multiple of the ordinary spacing. Without a limit
+	// a zone of four cards has them pushed into the four corners of its box,
+	// which reads as four unrelated objects rather than as a chain. Past the
+	// limit the flow keeps its spacing and is centred in what is left over.
+	ZoneSpreadMax float64
+
+	// ZoneBow is how far the middle of a zone link is pushed aside when it runs
+	// against the flow, so that two zones feeding each other do not draw the
+	// same path twice — every link shares the one anchor in the middle of the
+	// side it leaves by, so the two directions would otherwise coincide.
+	// ZoneLinkGap holds a link's ends clear of the boxes, so the arrowhead is
+	// not swallowed by the box it points at: the renderer draws these links
+	// behind the boxes.
+	ZoneBow     float64
+	ZoneLinkGap float64
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
 func DefaultOptions() Options {
 	return Options{
-		NodeWidth:   180,
-		NodeHeight:  44,
-		LayerGap:    90,
-		RowGap:      22,
-		OrderSweeps: 4,
-		CoordPasses: 6,
-		ZoneGap:     34,
-		ZonePad:     20,
-		ZonePadTop:  36,
-		ZoneGapX:    130,
-		ZoneGapY:    90,
+		NodeWidth:    180,
+		NodeHeight:   44,
+		RecipeWidth:  108,
+		RecipeHeight: 30,
+		LayerGap:     90,
+		RowGap:       28,
+		OrderSweeps:  4,
+		CoordPasses:  6,
+		ZoneGap:      34,
+		ZonePad:      20,
+		ZonePadTop:   26,
+		ZoneGapX:     210,
+		ZoneGapY:     150,
+		// Big enough that a zone still reads as a card — its name and what it
+		// holds, with room around them — when the whole project is on screen and
+		// then some. A zone with less in it than that is spread out to fill it
+		// rather than left adrift in it.
+		ZoneMinW:      560,
+		ZoneMinH:      340,
+		ZoneSpreadMax: 2,
+		ZoneBow:       46,
+		ZoneLinkGap:   12,
 	}
 }
 
@@ -74,6 +125,12 @@ func (o Options) withDefaults() Options {
 	}
 	if o.NodeHeight <= 0 {
 		o.NodeHeight = d.NodeHeight
+	}
+	if o.RecipeWidth <= 0 {
+		o.RecipeWidth = d.RecipeWidth
+	}
+	if o.RecipeHeight <= 0 {
+		o.RecipeHeight = d.RecipeHeight
 	}
 	if o.LayerGap <= 0 {
 		o.LayerGap = d.LayerGap
@@ -101,6 +158,21 @@ func (o Options) withDefaults() Options {
 	}
 	if o.ZoneGapY <= 0 {
 		o.ZoneGapY = d.ZoneGapY
+	}
+	if o.ZoneMinW <= 0 {
+		o.ZoneMinW = d.ZoneMinW
+	}
+	if o.ZoneMinH <= 0 {
+		o.ZoneMinH = d.ZoneMinH
+	}
+	if o.ZoneSpreadMax <= 0 {
+		o.ZoneSpreadMax = d.ZoneSpreadMax
+	}
+	if o.ZoneBow <= 0 {
+		o.ZoneBow = d.ZoneBow
+	}
+	if o.ZoneLinkGap <= 0 {
+		o.ZoneLinkGap = d.ZoneLinkGap
 	}
 	return o
 }
@@ -131,10 +203,31 @@ type Edge struct {
 	Points   []Point `json:"points"`
 	Reversed bool    `json:"reversed"` // true if this was a back edge
 
-	// Cross marks a dependency that leaves its zone. It is drawn as a straight
-	// run between two boxes rather than routed through the layout, and the
-	// renderer draws it differently so it reads as what it is.
+	// Cross marks a dependency that leaves its zone. It is kept in the payload
+	// because lineage and the inspector's counts are questions about the graph,
+	// not about the picture — but it is not what the renderer draws by default.
+	// The traffic between two zones is drawn once, as a Bundle; the individual
+	// link appears when the object at one of its ends is asked about.
 	Cross bool `json:"cross,omitempty"`
+}
+
+// ZoneLink is everything running from one zone to another, drawn once.
+//
+// A project of a dozen zones has a few hundred dependencies crossing between
+// them, and drawing each one buries the flow they cross without answering
+// anything: "what does this zone feed" disappears into two hundred identical
+// straight lines. One link per ordered pair of zones gives the same answer at a
+// glance and costs nothing, because the individual edges are still in Edges and
+// come back for whichever object is selected.
+//
+// Points runs between the two boxes' borders, held clear of them and offset to
+// the left of the direction of travel so that two zones feeding each other read
+// as two lanes rather than one line drawn twice.
+type ZoneLink struct {
+	From   string  `json:"from"` // zone ID, "" for the default zone
+	To     string  `json:"to"`
+	Count  int     `json:"count"` // object-level dependencies it stands for
+	Points []Point `json:"points"`
 }
 
 // Result is a complete layout, including the bounding box the renderer needs
@@ -150,23 +243,44 @@ type Result struct {
 	// gained a shortcut edge rather than that the algorithm regressed.
 	Crossings int `json:"crossings"`
 
-	// Zones are the bands to paint behind the nodes, one per flow zone that has
-	// at least one node here. They are boxes rather than outlines of the exact
-	// node set: a zone whose nodes are contiguous — which the ordering above
-	// works to keep true — reads as a band, and a box is what the eye resolves
-	// at a glance.
+	// Zones are the boxes to paint behind the nodes, one per flow zone that has
+	// at least one node here, plus one for the objects DSS leaves in no zone.
+	// Each is the box that zone's own layout produced, so a box holds exactly
+	// its zone and nothing else.
 	Zones []ZoneBox `json:"zones,omitempty"`
+
+	// ZoneLinks is the zone-level dependency graph: what the renderer draws
+	// between the boxes, in place of the crossing edges themselves.
+	ZoneLinks []ZoneLink `json:"zoneLinks,omitempty"`
 }
 
-// ZoneBox is one flow zone's band, in the same coordinate space as the nodes.
+// ZoneBox is one flow zone's box, in the same coordinate space as the nodes.
+//
+// The counts are carried here because pulled back far enough a zone is drawn as
+// a card rather than as a box around readable cards, and "42 datasets, 30
+// recipes" is then the only thing left worth saying about it. Counting in the
+// layout rather than in the renderer keeps the renderer free of any question
+// about what a node is.
 type ZoneBox struct {
-	ID    string  `json:"id"`
+	ID    string  `json:"id"` // "" for the objects DSS puts in no zone
 	Name  string  `json:"name"`
 	Color string  `json:"color,omitempty"`
 	X     float64 `json:"x"`
 	Y     float64 `json:"y"`
 	W     float64 `json:"w"`
 	H     float64 `json:"h"`
+
+	Datasets int `json:"datasets"`
+	Recipes  int `json:"recipes"`
+	Others   int `json:"others"`
+}
+
+// sizeOf is how much room an object takes, which depends on what it is.
+func sizeOf(kind model.NodeKind, opts Options) (w, h float64) {
+	if kind == model.KindRecipe {
+		return opts.RecipeWidth, opts.RecipeHeight
+	}
+	return opts.NodeWidth, opts.NodeHeight
 }
 
 // vnode is a node in the working graph: either a real graph node or a virtual
@@ -753,8 +867,33 @@ func emit(g *model.Graph, work [][]*vnode, segments []segment, opts Options) Res
 		minY = 0
 	}
 
-	layerX := func(l int) float64 { return float64(l) * (opts.NodeWidth + opts.LayerGap) }
-
+	// A column is as wide as the widest thing in it, so a layer holding only
+	// recipes takes a recipe's width rather than a dataset's. On a DSS flow,
+	// where datasets and recipes alternate layer by layer, that is most of the
+	// layers — and it is what keeps a chain of six steps from being drawn as six
+	// full-width cards.
+	columnW := make([]float64, len(work))
+	columnX := make([]float64, len(work))
+	x := 0.0
+	for l, layer := range work {
+		w := 0.0
+		for _, v := range layer {
+			if v.real < 0 {
+				continue
+			}
+			if nw, _ := sizeOf(g.Nodes[v.real].Kind, opts); nw > w {
+				w = nw
+			}
+		}
+		if w == 0 {
+			// Nothing real here: the layer exists only to route long edges
+			// through, and needs no more room than a point.
+			w = opts.RecipeWidth
+		}
+		columnW[l] = w
+		columnX[l] = x
+		x += w + opts.LayerGap
+	}
 	nodes := make([]Node, 0, len(g.Nodes))
 	placed := make(map[*vnode]Node, len(g.Nodes))
 	var maxX, maxY float64
@@ -763,12 +902,15 @@ func emit(g *model.Graph, work [][]*vnode, segments []segment, opts Options) Res
 			if v.real < 0 {
 				continue
 			}
+			nw, nh := sizeOf(g.Nodes[v.real].Kind, opts)
 			n := Node{
-				ID:    g.Nodes[v.real].ID,
-				X:     layerX(v.layer),
-				Y:     v.y - minY,
-				W:     opts.NodeWidth,
-				H:     opts.NodeHeight,
+				ID: g.Nodes[v.real].ID,
+				// Centred in its column, and on the row: a chip and a card in
+				// the same layer should share an axis, not an edge.
+				X:     columnX[v.layer] + (columnW[v.layer]-nw)/2,
+				Y:     v.y - minY + (opts.NodeHeight-nh)/2,
+				W:     nw,
+				H:     nh,
 				Layer: v.layer,
 				Order: v.order,
 			}
@@ -812,7 +954,7 @@ func emit(g *model.Graph, work [][]*vnode, segments []segment, opts Options) Res
 		pts = append(pts, Point{X: start.X + start.W, Y: start.Y + start.H/2})
 		for _, v := range seg.virtuals {
 			pts = append(pts, Point{
-				X: layerX(v.layer) + opts.NodeWidth/2,
+				X: columnX[v.layer] + columnW[v.layer]/2,
 				Y: v.y - minY + opts.NodeHeight/2,
 			})
 		}
