@@ -104,7 +104,7 @@ func DefaultOptions() Options {
 		ZoneGap:      34,
 		ZonePad:      20,
 		ZonePadTop:   26,
-		ZoneGapX:     210,
+		ZoneGapX:     320,
 		ZoneGapY:     150,
 		// Big enough that a zone still reads as a card — its name and what it
 		// holds, with room around them — when the whole project is on screen and
