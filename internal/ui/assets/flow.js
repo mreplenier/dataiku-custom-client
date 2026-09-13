@@ -101,7 +101,7 @@ const EDGE_PULSE = { DASH: 9, GAP: 62, SPEED: 90 };
 // whole picture: a pulse every hundred and forty units is a dot that appears
 // and vanishes, while a tight dash running end to end reads at a glance as one
 // thing moving, and reads as quick because the pattern is close together.
-const ZONE_DASH = { ON: 7, OFF: 8, SPEED: 90 };
+const ZONE_DASH = { ON: 7, OFF: 8, SPEED: 74 };
 
 
 
