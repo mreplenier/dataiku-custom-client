@@ -206,6 +206,12 @@ export class FlowView {
     // name only says *where* once it is on the flow.
     this.doomed = null;
 
+    // The verdict of a comparison against another instance, as ref -> status,
+    // or null. Only the objects that differ are in it: a flow where every card
+    // carried a verdict would say nothing, and what the view is for is the few
+    // that stand out.
+    this.diff = null;
+
     this.grid = null; // spatial index for hit testing
     this.cellSize = 400;
 
@@ -254,6 +260,7 @@ export class FlowView {
     this.matches = null;
     this.ghosts = null;
     this.doomed = null;
+    this.diff = null;
     this.gap = 0;
 
     // Index nodes by id once: edges reference ids, and resolving them per frame
@@ -1275,7 +1282,11 @@ export class FlowView {
       const step = this.jobStates ? this.jobStates.get(n.id) || "waiting" : null;
       const pending = step === "waiting";
 
-      ctx.globalAlpha = (dimmed ? 0.16 : pending ? JOB_ANIM.GHOST : 1) * alpha;
+      // While a comparison is on, what matches recedes. It is almost the whole
+      // project on a healthy one, and leaving it at full strength would make the
+      // handful that differ a needle in it.
+      const settled = this.diff && !this.diff.has(n.id);
+      ctx.globalAlpha = (dimmed ? 0.16 : settled ? 0.3 : pending ? JOB_ANIM.GHOST : 1) * alpha;
 
       // A recipe is not drawn like a dataset. A dataset is a thing the project
       // holds and carries its own name; a recipe is something done between two
@@ -1291,13 +1302,23 @@ export class FlowView {
       // colour and a recipe's own colour are the same colour — an amber border
       // on an amber chip says nothing — so what carries the mark is the fill,
       // which nothing else on a card is using.
-      const tint = this.doomed
-        ? this.doomed.going.has(n.id)
+      // A comparison and a pending deletion use the same two channels — a tint
+      // and a border — because they are the same kind of statement about a card
+      // and only one of them is ever on screen. What differs is the vocabulary:
+      // here, what only this instance has is what a deployment would add, what
+      // only the other has is what it would leave behind, and amber is the
+      // middle case in both.
+      let tint = null;
+      if (this.doomed) {
+        tint = this.doomed.going.has(n.id)
           ? "--danger"
           : this.doomed.breaking.has(n.id)
           ? "--warn"
-          : null
-        : null;
+          : null;
+      } else if (this.diff) {
+        const verdict = this.diff.get(n.id);
+        tint = verdict === "only_here" ? "--ok" : verdict === "changed" ? "--warn" : null;
+      }
       if (tint) {
         // Heavier for what breaks than for what goes, which looks backwards and
         // is not: what goes also gets a dashed red border, and a recipe chip is
@@ -1472,6 +1493,12 @@ export class FlowView {
   // project on every keystroke to show one card would cost far more than it
   // tells. So the ghost sits one column right of its furthest input, which is
   // where the real layout will put it in the ordinary case.
+  // setDiff paints the flow by a comparison with another instance, or stops.
+  setDiff(states) {
+    this.diff = states && states.size ? states : null;
+    this.schedule();
+  }
+
   // setDoomed marks a pending deletion, or clears it.
   setDoomed(preview) {
     this.doomed = preview

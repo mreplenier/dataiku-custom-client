@@ -1662,6 +1662,101 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .cp-code-wrap .editor-code { font-size: 12px; }
 
+/* ---------- comparing two instances ---------- */
+
+.pill-wrap { position: relative; display: inline-flex; }
+
+/* Wider than the jobs panel: what it holds is sentences about what differs, not
+   a column of names, and a difference cut in half is a difference you have to
+   go and look up somewhere else. */
+.diff-panel { width: min(46vw, 460px); max-height: 66vh; overflow-y: auto; }
+
+.diff-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.diff-item {
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.diff-item:last-child { border-bottom: 0; }
+.diff-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+/* Except the one verdict that has nothing to click through to. */
+.diff-only_there .diff-row { cursor: default; }
+.diff-dot {
+  flex: 0 0 auto;
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--mark, var(--text-faint));
+}
+.diff-changed     { --mark: var(--warn); }
+.diff-only_here   { --mark: var(--ok); }
+.diff-only_there  { --mark: transparent; }
+.diff-only_there .diff-dot { border: 1px solid var(--text-faint); }
+.diff-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.diff-status { flex: 0 0 auto; color: var(--text-faint); font-size: 10.5px; }
+.diff-code-btn {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.diff-code-btn:hover { background: var(--bg-hover); color: var(--text); }
+.diff-reason {
+  display: block;
+  padding-left: 14px;
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.diff-reason.warn { color: var(--warn); }
+.diff-empty { color: var(--text-faint); font-size: 11.5px; line-height: 1.5; }
+
+/* The code of one recipe, compared line by line — the comparison itself is done
+   in Go, this only paints it. */
+.diff-code {
+  margin: 7px 0 2px 14px;
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+  max-height: 260px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.dl { display: flex; gap: 6px; white-space: pre; }
+.dl-mark { flex: 0 0 auto; width: 7px; color: var(--text-faint); }
+.dl-keep { color: var(--text-dim); }
+.dl-add  { color: var(--ok); }
+.dl-del  { color: var(--danger); }
+/* A folded run of identical lines. It is not code, so it does not read as code. */
+.dl-fold {
+  color: var(--text-faint);
+  font-family: var(--font);
+  font-size: 10.5px;
+  font-style: italic;
+}
+
 /* ---------- deleting ---------- */
 
 /* The one panel in this window that guards something irreversible, so it is the

@@ -19,6 +19,9 @@ import {
   initRemovePanel, setRemoveContext, openRemovePanel, closeRemovePanel,
   isRemoveOpen, removePreview, toggleTarget,
 } from "./remove.js";
+import {
+  initDiff, setDiffContext, compareWith, clearDiff, isDiffOn, diffStates,
+} from "./diff.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -47,6 +50,8 @@ const el = {
   inspEdit: $("insp-edit"),
   inspSettings: $("insp-settings"),
   inspDelete: $("insp-delete"),
+  compare: $("compare-btn"),
+  diffPill: $("diff-pill"),
   zoneBox: $("zone-box"),
   zoneSelect: $("zone-select"),
   zoneNewRow: $("zone-new-row"),
@@ -329,6 +334,10 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     setDatasetContext({ instance: state.instance, project: projectKey });
     setComposerContext({ instance: state.instance, project: projectKey });
     setRemoveContext({ instance: state.instance, project: projectKey });
+    setDiffContext({ instance: state.instance, project: projectKey });
+    // A comparison is an answer about one project on one pair of instances, and
+    // it stops being true the moment any of the three changes.
+    clearDiff();
     closeRemovePanel();
     // A composition belongs to the project it was started in: its inputs are
     // that project's datasets, and carrying them into another one would offer to
@@ -1273,6 +1282,61 @@ function downstreamState(id, states) {
 // adoptFlow puts a flow on screen without the rest of what opening a project
 // does — no overlay, no history, no search reset. Isolating is a change of
 // view, not a change of project.
+// ---- comparing with another instance ----
+
+initDiff({
+  onPainted: () => {
+    view.setDiff(diffStates());
+    renderLegend();
+  },
+  // Clicking a difference goes to the object rather than only naming it: the
+  // list says what differs, the flow says where, and the two are worth joining
+  // with one click.
+  onPick: (ref) => {
+    const node = state.nodeById.get(ref);
+    if (!node) return;
+    view.select(ref);
+    view.centerOn(node);
+  },
+});
+
+// The instances worth comparing against: every other one that has a usable key.
+function comparableInstances() {
+  return state.instances.filter((i) => i.name !== state.instance && i.hasKey);
+}
+
+function openCompareMenu() {
+  if (!state.project) {
+    toast("Ouvrez un projet d'abord.");
+    return;
+  }
+  const others = comparableInstances();
+  if (!others.length) {
+    toast("Aucune autre instance configurée avec une clé utilisable.");
+    return;
+  }
+  const items = [{ head: "Comparer ce projet à" }];
+  for (const inst of others) {
+    items.push({
+      label: inst.name,
+      title: inst.url,
+      run: async () => {
+        try {
+          await compareWith(inst.name);
+        } catch (err) {
+          toast(err.message, true);
+        }
+      },
+    });
+  }
+  if (isDiffOn()) {
+    items.push({ sep: true });
+    items.push({ label: "Arrêter la comparaison", run: () => clearDiff() });
+  }
+  const box = el.compare.getBoundingClientRect();
+  openMenu({ items, x: box.left, y: box.bottom + 6 });
+}
+
 function adoptFlow(flow) {
   state.flow = flow;
   state.adj = buildAdjacency(flow);
@@ -1314,7 +1378,35 @@ const JOB_LEGEND = [
   { mark: "waiting", label: "Pas encore construit" },
 ];
 
+// The key for a flow painted by a comparison. Like the build's, it replaces the
+// ordinary one rather than joining it: in that view the colours are not saying
+// whether an object is up to date, and a key to marks that are not drawn is
+// worse than none.
+const DIFF_LEGEND = [
+  { status: "only_here", token: "--ok", label: "Seulement ici" },
+  { status: "changed", token: "--warn", label: "Différent" },
+  { status: "only_there", token: "--text-faint", label: "Seulement là-bas", hollow: true },
+];
+
 function renderLegend() {
+  if (isDiffOn()) {
+    const states = diffStates() || new Map();
+    const present = new Set(states.values());
+    // What only the other instance has is in the key even though nothing on the
+    // canvas carries it: it is the one verdict the flow cannot show, and the key
+    // is where someone finds out the list holds more than the picture.
+    const items = DIFF_LEGEND.filter(
+      (it) => present.has(it.status) || it.status === "only_there"
+    );
+    el.legend.hidden = false;
+    el.legend.innerHTML = items
+      .map(
+        (it) => `<span class="legend-item" data-hollow="${!!it.hollow}" style="--mark: var(${it.token})">
+          <span class="legend-dot"></span>${escapeHTML(it.label)}</span>`
+      )
+      .join("");
+    return;
+  }
   if (state.jobView) {
     const seen = new Set((state.jobs.find((j) => j.id === state.jobView)?.activities || [])
       .map(actState));
@@ -1745,7 +1837,10 @@ function menuItems({ node, zone }) {
 }
 
 function openMenu(target) {
-  const items = menuItems(target);
+  // A caller may bring its own entries. The menu is a way of putting a short
+  // list of actions at a point on the screen; what those actions are is not
+  // always a question about an object.
+  const items = target.items || menuItems(target);
   el.menu.innerHTML = items
     .map((it, i) => {
       if (it.sep) return `<div class="menu-sep"></div>`;
@@ -2240,6 +2335,7 @@ function settingsForSelected() {
 el.inspEdit.addEventListener("click", editSelected);
 el.inspSettings.addEventListener("click", settingsForSelected);
 el.inspDelete.addEventListener("click", deleteSelected);
+el.compare.addEventListener("click", openCompareMenu);
 
 el.theme.addEventListener("click", toggleTheme);
 
@@ -2443,6 +2539,7 @@ document.addEventListener("keydown", (e) => {
       // than at a flow with nothing selected and no way back but the mouse.
       if (isMenuOpen()) closeMenu();
       else if (isComposerOpen()) { closeComposer(); view.setGhosts(null); }
+      else if (isDiffOn()) clearDiff();
       else if (!el.palette.hidden) closePalette();
       else if (!el.jobPanel.hidden) closeJobPanel();
       else if (state.isolated) leaveIsolation();

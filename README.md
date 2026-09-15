@@ -404,6 +404,43 @@ poser l'objet dans une zone est ce qui le sort de la précédente. Le flow est
 rechargé ensuite, parce que changer un objet de zone change toute la mise en
 page — chaque zone est disposée seule, puis placée par rapport aux autres.
 
+**Comparer le projet à une autre instance.** C'est la question qu'on se pose
+avant chaque déploiement — *est-ce que ce qui tourne en prod est bien le projet
+que j'ai sous les yeux ?* — et jusqu'ici elle se répondait en ouvrant deux
+onglets, ce qui trouve le dataset manquant et rate celui dont le schéma a pris
+une colonne en douce.
+
+`Comparer`, à côté du sélecteur d'instance, liste les autres instances
+configurées. La comparaison se lit à deux endroits :
+
+- **le flow**, peint par le verdict : vert ce qui n'existe qu'ici, ambre ce qui
+  diffère, et tout ce qui correspond — sur un projet sain, la quasi-totalité —
+  s'efface, pour que le peu qui diffère ressorte ;
+- **la liste**, sous la pastille, les écarts d'abord, avec pour chacun ce qui
+  diffère **en toutes lettres** : « type sql_query ici, python sur prod »,
+  « adresse snowflake_prod:ANALYTICS.DKU.SINISTRES_SCORES ici,
+  snowflake_rec:… sur prod », « schéma différent : 1 de plus ici ». C'est aussi
+  le seul endroit où peuvent apparaître les objets qui **n'existent que sur
+  l'autre instance** : ils n'ont pas de carte sur ce flow, puisqu'ils n'en font
+  pas partie.
+
+Deux instantanés, **deux requêtes chacun** (le graphe et le listing des
+datasets), lancés **en parallèle** : ce sont deux machines, et les enchaîner
+ferait attendre la somme de deux allers-retours pour rien. Sont comparés la
+présence, le type de recipe, le schéma déclaré, l'adresse, et quelle recipe écrit
+quoi. Un dataset qui ne déclare rien d'un côté n'est pas signalé comme ayant
+perdu toutes ses colonnes : il n'a jamais été construit, c'est autre chose.
+
+Le **code** d'une recipe est délibérément hors de ce calcul — ce serait une
+requête par recipe, soit quatre cents allers-retours pour répondre à une question
+qu'on n'a pas encore posée. Le bouton `code` sur une recipe modifiée la pose pour
+celle-là, et la comparaison ligne à ligne est calculée en Go comme le reste, avec
+les longues suites de lignes identiques repliées en « … 28 lignes identiques ».
+
+Rien n'est mis en cache ici : une comparaison sert au moment de déployer, c'est
+exactement le moment où une réponse vieille de cinq minutes vaut moins que pas de
+réponse.
+
 ## Premier lancement
 
 ```sh
@@ -499,7 +536,16 @@ go run ./cmd/dku-demo        # puis ouvrez l'URL affichée
 Il génère un flow complet en mémoire — zones, schémas de datasets et recipes
 comprises, y compris l'écriture d'une recipe éditée — ne parle à rien d'extérieur
 au processus et ne lit aucune configuration : c'est un outil de développement,
-pas une partie du produit.
+pas une partie du produit. La création, la suppression et le rangement en zones
+y **changent vraiment le flow** : c'est la seule façon de regarder ce que ces
+actions font, puisque ce qu'elles produisent est une forme.
+
+Il sert **deux instances**, `dev` et `prod`, et c'est délibéré : la comparaison
+entre instances ne se regarde pas sur une démo qui n'en a qu'une. `prod` porte
+les mêmes projets tels qu'ils seraient quelques semaines après un déploiement —
+une étape ajoutée depuis sur design y manque, un export que personne n'a nettoyé
+y traîne encore, une table a été repointée, un schéma a pris une colonne et une
+recipe a été réécrite en Python.
 
 Le flow qu'il sert est un petit projet d'assurance écrit comme quelqu'un
 l'écrirait vraiment : une zone par étape du travail, chacune tenant sa propre

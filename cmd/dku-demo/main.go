@@ -650,33 +650,14 @@ func projectKeyOf(p string) string {
 	return ""
 }
 
-func main() {
-	port := flag.Int("port", 7777, "port local")
-	scale := flag.Int("scale", 1, "répétitions des chaînes de SINISTRES, pour le voir à la taille d'un vrai projet")
-	withZones := flag.Bool("zones", true, "servir des zones de flow")
-	flag.Parse()
-
-	// Three projects, generated once: the flows are deterministic, and the
-	// zones are derived from the refs they produced.
-	//
-	// Three rather than one because they are three different shapes, and the
-	// layout takes a different path through each: SINISTRES is zoned and tidy,
-	// TARIFICATION has no zones and is a funnel into a model, RISQUE is the
-	// untidy one — uneven zones, islands, a table everything reads. Serving the
-	// same flow under three names, which is what this did, meant two thirds of
-	// the picker went nowhere.
-	projects := map[string]*project{
-		"SINISTRES":    syntheticProject(*scale),
-		"TARIFICATION": tarificationProject(),
-		"RISQUE":       risqueProject(),
-	}
-	for _, proj := range projects {
-		proj.settleSchemas()
-		proj.freshen()
-	}
-
-	// Recipe payloads live here for the life of the process, so the editor has
-	// something that answers a save the way DSS would.
+// newDSS serves one synthetic DSS instance over the given projects.
+//
+// A function rather than a block of main so the demo can run two of them: the
+// flow comparison is between instances, and a feature that needs two instances
+// cannot be looked at on a demo that only has one. Each server owns its own
+// payloads and its own jobs — they are two machines, and sharing either would
+// make one instance's saves show up on the other.
+func newDSS(projects map[string]*project, withZones bool) *httptest.Server {
 	var mu sync.Mutex
 	payloads := map[string]string{}
 	// Builds the demo has been asked for. They take a few seconds, so that the
@@ -684,7 +665,7 @@ func main() {
 	jobs := map[string]*demoJob{}
 	jobSeq := 0
 
-	dss := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Every DSS path but the project listing names its project, so that is
 		// where the flow to answer from comes from.
 		key := projectKeyOf(r.URL.Path)
@@ -814,7 +795,7 @@ func main() {
 			// Rebuilt per request for the same reason the graph is: a rename
 			// moves an object, and a zone listing answered from start-up would
 			// put it back where it no longer is.
-			if !*withZones {
+			if !withZones {
 				fmt.Fprint(w, "[]")
 				return
 			}
@@ -960,12 +941,52 @@ func main() {
 			http.NotFound(w, r)
 		}
 	}))
-	defer dss.Close()
+}
+
+func main() {
+	port := flag.Int("port", 7777, "port local")
+	scale := flag.Int("scale", 1, "répétitions des chaînes de SINISTRES, pour le voir à la taille d'un vrai projet")
+	withZones := flag.Bool("zones", true, "servir des zones de flow")
+	flag.Parse()
+
+	// Three projects, generated once: the flows are deterministic, and the
+	// zones are derived from the refs they produced.
+	//
+	// Three rather than one because they are three different shapes, and the
+	// layout takes a different path through each: SINISTRES is zoned and tidy,
+	// TARIFICATION has no zones and is a funnel into a model, RISQUE is the
+	// untidy one — uneven zones, islands, a table everything reads. Serving the
+	// same flow under three names, which is what this did, meant two thirds of
+	// the picker went nowhere.
+	projects := map[string]*project{
+		"SINISTRES":    syntheticProject(*scale),
+		"TARIFICATION": tarificationProject(),
+		"RISQUE":       risqueProject(),
+	}
+	for _, proj := range projects {
+		proj.settleSchemas()
+		proj.freshen()
+	}
+
+	// Recipe payloads live here for the life of the process, so the editor has
+	// something that answers a save the way DSS would.
+	// Two instances, because the flow comparison is between two of them: a
+	// design node holding the project as it is being worked on, and an
+	// automation node holding the version that was deployed a while ago — which
+	// is exactly the pair someone reaches for this feature to look at.
+	design := newDSS(projects, *withZones)
+	defer design.Close()
+	deployed := newDSS(driftedProjects(*scale), *withZones)
+	defer deployed.Close()
 
 	os.Setenv("DKU_DEV_API_KEY", "demo")
+	os.Setenv("DKU_PROD_API_KEY", "demo")
 	cfg := &config.Config{
 		DefaultInstance: "dev",
-		Instances:       []config.Instance{{Name: "dev", URL: dss.URL, Role: config.RoleDesign}},
+		Instances: []config.Instance{
+			{Name: "dev", URL: design.URL, Role: config.RoleDesign},
+			{Name: "prod", URL: deployed.URL, Role: config.RoleAutomation},
+		},
 	}
 	srv, err := ui.New(cfg, nil)
 	if err != nil {

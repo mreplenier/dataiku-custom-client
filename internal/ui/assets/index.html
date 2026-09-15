@@ -42,6 +42,10 @@
     <div class="select-wrap" title="Instance DSS">
       <select id="instance" class="select" aria-label="Instance"></select>
     </div>
+    <!-- Comparer ce projet à une autre instance. La question se pose avant chaque
+         déploiement et ne se répond aujourd'hui qu'en ouvrant deux onglets. -->
+    <button id="compare-btn" class="btn btn-quiet" type="button"
+            title="Comparer ce projet à une autre instance">Comparer</button>
 
     <button id="project-btn" class="btn btn-quiet" aria-haspopup="listbox" aria-expanded="false">
       <span id="project-label">Choisir un projet</span>
@@ -83,6 +87,21 @@
           <button id="jobs-clear" class="btn btn-quiet btn-tiny" type="button">Effacer</button>
         </div>
         <ul id="jobs-list" class="jobs-list"></ul>
+      </div>
+    </div>
+    <div class="pill-wrap">
+      <button id="diff-pill" class="pill pill-quiet" type="button" hidden
+              aria-haspopup="dialog" aria-expanded="false"></button>
+      <!-- La liste des écarts. Sous la pastille plutôt que dans le panneau de
+           droite : on clique un écart pour aller voir l'objet, et l'inspecteur
+           doit rester libre de s'ouvrir dessus. -->
+      <div id="diff-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Différences">
+        <div class="jobs-head">
+          <span id="diff-title" class="jobs-title"></span>
+          <button id="diff-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
+        </div>
+        <p id="diff-note" class="ds-hint" hidden></p>
+        <ul id="diff-list" class="diff-list"></ul>
       </div>
     </div>
     <button id="isolate-pill" class="pill pill-quiet" type="button" hidden
