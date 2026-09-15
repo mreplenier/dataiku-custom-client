@@ -215,8 +215,12 @@ el.list.addEventListener("click", (e) => {
   onPick(item.dataset.ref);
 });
 
-// Anything that moves the world under the panel closes it, as for the menu.
-window.addEventListener("wheel", () => { el.panel.hidden = true; }, true);
+// A press outside closes it. Deliberately not the wheel, which is the rule the
+// context menu has and which does not transfer: that menu is placed at a point
+// on the canvas, so scrolling moves the world out from under it. This panel is
+// anchored to its pill in the topbar, which does not move — and it has its own
+// scrollbar, so closing on the wheel would close it on the one gesture someone
+// makes to read the bottom of the list.
 window.addEventListener("pointerdown", (e) => {
   if (el.panel.hidden) return;
   if (e.target instanceof Element && e.target.closest("#diff-panel, #diff-pill")) return;

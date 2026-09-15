@@ -67,12 +67,16 @@ continuer à marcher sans règle dupliquée.
 
 Trois pièges qui ont chacun coûté un aller-retour :
 
-- **Une règle écrite pour un contexte fuit dans un autre.** `.kbd-hint` en
+- **Une règle écrite pour un contexte fuit dans un autre.** C'est de loin la
+  cause la plus fréquente ici, et elle ne se limite pas au CSS : `.kbd-hint` en
   `position: absolute` (pensé pour le champ de recherche) sortait du flux dans le
-  menu ; `.field + .field { margin-top }` désalignait les grilles. Avant d'ajouter
-  une section, lire ce que font ses voisines immédiates et **copier leur modèle de
-  boîte** au lieu d'inventer un espacement — dans l'inspecteur, `.build` est la
-  référence.
+  menu ; `.field + .field { margin-top }` désalignait les grilles ; et la règle
+  « la molette ferme le menu contextuel » recopiée sur un panneau qui, lui, a sa
+  propre barre de défilement le fermait au moment précis où on le lisait. Avant
+  d'ajouter une section ou de recopier un comportement, lire ce que font ses
+  voisines immédiates et **copier leur modèle de boîte** plutôt qu'inventer un
+  espacement — dans l'inspecteur, `.build` est la référence — et se demander ce
+  que la règle recopiée supposait de son contexte d'origine.
 - **`--warn` et `--node-recipe` sont la même couleur.** Une bordure ambre sur une
   puce de recipe ne dit rien ; c'est le fond de la carte qui porte la marque.
 - **Une colonne flex qui manque de place rétrécit ses enfants**, sauf ceux qui
