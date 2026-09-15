@@ -878,17 +878,7 @@ function armBuild(btn, node) {
   btn.textContent = "Confirmer";
   // Worded for both ways in: the button is clicked, the shortcut is pressed, and
   // the note is the same note.
-  // Lit as well as counted. This press is the last one before hours of compute,
-  // and a number is a weaker thing to check than the picture of what it means.
-  const touched = previewImpact("RECURSIVE_FORCED_BUILD", { note: false })
-    || impactOf(node, "RECURSIVE_FORCED_BUILD");
-  const ms = estimateOf(touched);
-  setBuildNote(
-    `Reconstruira ${touched.size} objets en amont de ${node.name}, à jour ou non` +
-      (ms ? `, soit ≈ ${humanMS(ms)}` : "") +
-      ". Confirmez pour lancer.",
-    "failed"
-  );
+  setBuildNote(`Reconstruira tout l'amont de ${node.name}, à jour ou non. Confirmez pour lancer.`, "failed");
   armTimer = setTimeout(() => {
     disarmBuild();
     setBuildNote("", "");
@@ -903,132 +893,7 @@ function disarmBuild() {
     btn.removeAttribute("data-label");
     btn.removeAttribute("data-armed");
   }
-  // After the flags are cleared, not before: while one is set the preview is
-  // the confirmation and refuses to come down.
-  endPreview();
 }
-
-// ---- what a build would touch, before it touches it ----
-//
-// The three build buttons are three amounts of compute, and until now the only
-// way to find out which was which was to run one and read the job panel
-// afterwards. That is the wrong order: the widest of them can run for hours.
-//
-// So hovering a button lights, on the flow, exactly what pressing it would
-// rewrite — and says how many and, when the durations have been read, roughly
-// how long. Everything it needs is already here: the upstream walk the lineage
-// uses, the states the cards are already drawn with, and the history the
-// durations view loaded.
-
-// impactOf is the set of objects a build of this scope would write.
-//
-// The middle scope is the honest approximation of the three. DSS decides what is
-// out of date by comparing timestamps this client never sees, so what is offered
-// here is what the flow *says*: anything upstream that is empty, out of date or
-// failed, plus everything downstream of those within the walk. An object DSS
-// considers stale for a reason the flow does not show will be built and is not
-// counted, which is why the number is written as an estimate.
-function impactOf(node, mode) {
-  if (mode === "NON_RECURSIVE_FORCED_BUILD") return new Set([node.id]);
-
-  const upstream = walkLineage(node.id, "up");
-  if (mode === "RECURSIVE_FORCED_BUILD") return upstream;
-
-  // RECURSIVE_BUILD: only what is not already built, and whatever sits between
-  // those and the target — a fresh object downstream of a stale one is rebuilt
-  // too, because its input is about to change under it.
-  const stale = new Set();
-  for (const ref of upstream) {
-    const n = state.nodeById.get(ref);
-    if (!n) continue;
-    if (n.kind === "recipe") continue;
-    if (n.state && n.state !== "built") stale.add(ref);
-  }
-  if (!stale.size) return new Set([node.id]);
-
-  const touched = new Set([node.id]);
-  const queue = [...stale];
-  while (queue.length) {
-    const ref = queue.pop();
-    if (touched.has(ref)) continue;
-    touched.add(ref);
-    for (const next of state.adj.down.get(ref) || []) {
-      if (upstream.has(next) || next === node.id) queue.push(next);
-    }
-  }
-  return touched;
-}
-
-// estimateOf is how long that set would take: the longest chain of durations
-// through it, not the sum.
-//
-// The sum is what it costs in compute; the chain is what it costs in wall clock,
-// and someone looking at a build button before pressing it is asking the second
-// question. Returns null when the durations have not been read — an estimate
-// nobody has the numbers for is worse than no estimate.
-function estimateOf(touched) {
-  if (!isTimingOn()) return null;
-  const cost = new Map();
-  let longest = 0;
-  // The flow arrives topologically ordered by layer, so one pass suffices.
-  const ordered = (state.flow?.nodes || []).filter((n) => touched.has(n.id));
-  for (const n of ordered) {
-    let inbound = 0;
-    for (const pred of state.adj.up.get(n.id) || []) {
-      if (cost.has(pred)) inbound = Math.max(inbound, cost.get(pred));
-    }
-    const own = timingOf(n.id)?.lastMs || 0;
-    cost.set(n.id, inbound + own);
-    longest = Math.max(longest, inbound + own);
-  }
-  return longest || null;
-}
-
-// previewImpact lights what a scope would touch, keeping whatever was lit so it
-// can be put back: a preview that destroyed the lineage someone was reading
-// would cost more than it tells.
-let litBeforePreview = null;
-
-function previewImpact(mode, { note = true } = {}) {
-  const node = view.selected;
-  if (!node) return null;
-  const [can] = buildability(node);
-  if (!can) return null;
-  const touched = impactOf(node, mode);
-  if (litBeforePreview === null) litBeforePreview = view.matches;
-  view.setMatches(touched);
-  if (note) setBuildNote(impactSentence(touched, mode), "");
-  return touched;
-}
-
-function impactSentence(touched, mode) {
-  const n = touched.size;
-  const objects = `${n} objet${n > 1 ? "s" : ""}`;
-  const ms = estimateOf(touched);
-  const when = ms ? ` · ≈ ${humanMS(ms)}` : "";
-  if (mode === "RECURSIVE_BUILD" && n === 1) {
-    return "Rien à reprendre en amont : seul cet objet serait construit.";
-  }
-  return `Écrirait ${objects}${when}.`;
-}
-
-// endPreview puts back whatever was lit — unless a button is armed, in which
-// case the preview *is* the confirmation and has to outlive the pointer leaving
-// the button. It is taken down when the arming is.
-function endPreview() {
-  if (litBeforePreview === null) return;
-  if (el.build.querySelector('.build-btn[data-armed="true"]')) return;
-  view.setMatches(litBeforePreview);
-  litBeforePreview = null;
-  setBuildNote(view.selected ? buildability(view.selected)[1] : "", "");
-}
-
-el.build.addEventListener("pointerover", (e) => {
-  const btn = e.target.closest(".build-btn");
-  if (!btn || btn.disabled) return;
-  previewImpact(btn.dataset.mode);
-});
-el.build.addEventListener("pointerleave", endPreview);
 
 el.build.addEventListener("click", (e) => {
   const btn = e.target.closest(".build-btn");
