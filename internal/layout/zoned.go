@@ -580,6 +580,16 @@ func placeRanks(byRank [][]*zoneGroup, opts Options) {
 // with, restoring the gap between the boxes of a column after every pass. The
 // order chosen by orderZones is fixed: this moves coordinates, never ranks, and
 // the separation pass is what keeps the boxes from ever overlapping.
+//
+// A zone nothing links to is the case worth being careful about. It has no
+// weighted mean to aim at, so it takes the height of its column — not the height
+// it happens to be at. Aiming a box at its own current position sounds like
+// leaving it alone and is not: separateZones pulls the whole column back by the
+// displacement it had to introduce, so a box that re-targets itself every pass
+// *integrates* that correction instead of being re-pulled out of it. On a real
+// project it climbed four hundred units a pass and ended up alone in the sky
+// above the flow it belongs to, with the column it came from stretched out
+// underneath to reach it.
 func alignZones(groups []*zoneGroup, byRank [][]*zoneGroup, links []zoneLink, opts Options) {
 	near := neighbours(len(groups), links)
 	middle := make([]float64, len(groups))
@@ -595,8 +605,9 @@ func alignZones(groups []*zoneGroup, byRank [][]*zoneGroup, links []zoneLink, op
 			if pass%2 == 1 {
 				column = byRank[len(byRank)-1-i]
 			}
+			anchor := anchorOf(column, near, middle)
 			for _, z := range column {
-				z.y = weightedMean(near[z.idx], middle, middle[z.idx]) - z.height(opts)/2
+				z.y = weightedMean(near[z.idx], middle, anchor) - z.height(opts)/2
 			}
 			separateZones(column, opts)
 			for _, z := range column {
@@ -605,6 +616,31 @@ func alignZones(groups []*zoneGroup, byRank [][]*zoneGroup, links []zoneLink, op
 		}
 	}
 	centreColumns(byRank, opts)
+}
+
+// anchorOf is where a box with nothing to aim at should aim: the middle of the
+// zones in its column that *do* have somewhere to be. Failing that — a whole
+// column of zones joined to nothing — the middle of the column itself, which at
+// least keeps them together and stays put from one pass to the next.
+func anchorOf(column []*zoneGroup, near [][]zoneLink, middle []float64) float64 {
+	var sum float64
+	var n int
+	for _, z := range column {
+		if len(near[z.idx]) > 0 {
+			sum += middle[z.idx]
+			n++
+		}
+	}
+	if n > 0 {
+		return sum / float64(n)
+	}
+	for _, z := range column {
+		sum += middle[z.idx]
+	}
+	if len(column) == 0 {
+		return 0
+	}
+	return sum / float64(len(column))
 }
 
 // separateZones restores the gap between the boxes of a column, in their established

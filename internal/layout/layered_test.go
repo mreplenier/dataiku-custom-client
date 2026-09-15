@@ -3,6 +3,7 @@ package layout
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -942,6 +943,100 @@ func TestWideFlowKeepsEveryZoneInItsBox(t *testing.T) {
 		if n.Y < box.Y || n.Y+n.H > box.Y+box.H || n.X < box.X || n.X+n.W > box.X+box.W {
 			t.Errorf("node %s (%.0f,%.0f) escapes box %s (x %.0f..%.0f, y %.0f..%.0f)",
 				n.ID, n.X, n.Y, box.ID, box.X, box.X+box.W, box.Y, box.Y+box.H)
+		}
+	}
+}
+
+// A zone nothing links to has no reason to be at any particular height, and
+// aiming it at the height it happens to be at is not the same as leaving it
+// alone: the separation pass pulls a column back by the displacement it had to
+// introduce, so a box that re-targets itself every pass integrates that
+// correction instead of being pulled out of it. It climbed four hundred units a
+// pass and ended up alone in the sky above the project, with its own column
+// stretched out underneath to reach it — which is what a "Zone par défaut"
+// holding a few stray objects looked like on a real instance.
+func TestAZoneWithNoLinksStaysWithItsColumn(t *testing.T) {
+	var nodes []model.Node
+	var edges []model.Edge
+	byRef := map[string]string{}
+
+	// A hub that three source zones feed, and a tail after it.
+	nodes = append(nodes,
+		model.Node{ID: "hub_r", Name: "hub_r", Kind: model.KindRecipe},
+		model.Node{ID: "hub_d", Name: "hub_d", Kind: model.KindDataset},
+		model.Node{ID: "tail_r", Name: "tail_r", Kind: model.KindRecipe},
+		model.Node{ID: "tail_d", Name: "tail_d", Kind: model.KindDataset})
+	byRef["hub_r"], byRef["hub_d"] = "hub", "hub"
+	byRef["tail_r"], byRef["tail_d"] = "tail", "tail"
+	edges = append(edges,
+		model.Edge{From: "hub_r", To: "hub_d"},
+		model.Edge{From: "hub_d", To: "tail_r"},
+		model.Edge{From: "tail_r", To: "tail_d"})
+
+	// Source zones of uneven size, so the column is not uniform, plus one zone
+	// joined to nothing at all.
+	fill := func(zone string, n int, into string) {
+		for i := 0; i < n; i++ {
+			ds := fmt.Sprintf("%s_d%d", zone, i)
+			rc := fmt.Sprintf("%s_r%d", zone, i)
+			nodes = append(nodes,
+				model.Node{ID: ds, Name: ds, Kind: model.KindDataset},
+				model.Node{ID: rc, Name: rc, Kind: model.KindRecipe})
+			edges = append(edges, model.Edge{From: ds, To: rc})
+			byRef[ds], byRef[rc] = zone, zone
+			if into != "" {
+				edges = append(edges, model.Edge{From: rc, To: into})
+			}
+		}
+	}
+	fill("params", 1, "hub_r")
+	fill("newsrc", 6, "hub_r")
+	fill("oldsrc", 1, "hub_r")
+	fill("orphan", 2, "")
+
+	g := model.NewGraph("TEST", nodes, edges)
+	g.AttachZones([]model.Zone{
+		{ID: "orphan", Name: "Zone par défaut"},
+		{ID: "params", Name: "Paramètres"},
+		{ID: "newsrc", Name: "New sources"},
+		{ID: "oldsrc", Name: "Old sources"},
+		{ID: "hub", Name: "Comparaison"},
+		{ID: "tail", Name: "Sortie"},
+	}, byRef)
+
+	r := Compute(g, Options{})
+	opts := Options{}.withDefaults()
+	assertNoOverlap(t, r.Zones)
+
+	byID := map[string]ZoneBox{}
+	for _, z := range r.Zones {
+		byID[z.ID] = z
+	}
+
+	// The whole rank-0 column, in order, with no space between two boxes beyond
+	// the gap. A void anywhere in it is the defect, wherever the orphan landed.
+	column := []ZoneBox{}
+	for _, id := range []string{"orphan", "params", "newsrc", "oldsrc"} {
+		z := byID[id]
+		if z.ID == "" {
+			t.Fatalf("zone %s manquante: %+v", id, r.Zones)
+		}
+		column = append(column, z)
+	}
+	sort.Slice(column, func(a, b int) bool { return column[a].Y < column[b].Y })
+	for i := 1; i < len(column); i++ {
+		void := column[i].Y - (column[i-1].Y + column[i-1].H)
+		if void > opts.ZoneGapY*1.5 {
+			t.Errorf("trou de %.0f entre %s et %s, pour un écart attendu de %.0f",
+				void, column[i-1].Name, column[i].Name, opts.ZoneGapY)
+		}
+	}
+
+	// And they all still share their column.
+	axis := column[0].X + column[0].W/2
+	for _, z := range column {
+		if math.Abs((z.X+z.W/2)-axis) > 1 {
+			t.Errorf("%s n'est pas sur l'axe de sa colonne: %.0f vs %.0f", z.Name, z.X+z.W/2, axis)
 		}
 	}
 }
