@@ -491,6 +491,33 @@ Le sous-titre a deux formulations et prend celle qui tient : une boîte large di
 « 11 min 24 s · 11 min 08 s d'attente », une boîte étroite dit « 23 min 44 s ».
 Tronquer aurait coupé la seconde moitié, qui est celle qui dit quoi faire.
 
+**La palette.** Tout ce que cette fenêtre sait faire est atteignable par un
+raccourci, et c'est exactement le problème : un raccourci n'est atteignable que
+par quelqu'un qui sait déjà qu'il existe. Il y en a une quinzaine, et le menu
+contextuel qui aurait pu les lister reste court exprès.
+
+`Ctrl+K` est donc l'autre porte — une touche, on tape ce qu'on veut, Entrée — et
+c'est la porte qui **apprend** les raccourcis plutôt que de les remplacer :
+chaque entrée porte le sien.
+
+Elle cherche **trois sortes de choses à la fois**, et c'est le but plutôt qu'une
+commodité : `sinistres_scores` est un objet, `construire` est une commande et
+`RISQUE` est un projet ; quelqu'un qui ouvre la palette a l'un des trois en tête
+et aucune envie de préciser lequel. `>` restreint aux commandes et `@` aux
+objets, pour quand celui qu'on veut est enterré sous cent autres.
+
+Les commandes qui portent sur l'objet sélectionné viennent en tête **et le
+nomment** — « Construire cet objet · sinistres_scores » —, parce que la palette
+s'ouvre au milieu d'une pensée et qu'une commande sans son objet est une question
+plutôt qu'une réponse. Celles qui n'ont pas de sens sur la sélection courante ne
+sont pas grisées : elles ne sont pas là.
+
+Le classement est tout ce qui décide si c'est agréable : un préfixe tapé bat un
+début de mot, un début de mot bat des lettres éparpillées, et à égalité le
+libellé le plus court gagne — donc `sc` trouve `scores` avant
+`sinistres_collecte`, et `cse` trouve `compute_sinistres_export` sans qu'on ait
+tapé les tirets bas.
+
 ## Premier lancement
 
 ```sh
@@ -539,7 +566,7 @@ l'OS), `-browser` (forcer le navigateur plutôt que la fenêtre native).
 
 | Touche | Action |
 | --- | --- |
-| `Ctrl` + `K` | Palette de projets |
+| `Ctrl` + `K` | Palette : objets, projets et commandes |
 | `/` | Filtrer le flow |
 | `L` | Lineage amont et aval de l'objet sélectionné |
 | clic sur une colonne | Suit cette colonne à travers le flow |

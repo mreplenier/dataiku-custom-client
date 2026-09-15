@@ -26,6 +26,9 @@ import {
   initTiming, setTimingContext, loadTiming, clearTiming, isTimingOn,
   heatLevels, zoneHeat, timingOf,
 } from "./timing.js";
+import {
+  initPalette, openPalette, closePalette, isPaletteOpen, togglePalette,
+} from "./palette.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -93,9 +96,6 @@ const el = {
   zoomIn: $("zoom-in"),
   zoomOut: $("zoom-out"),
   zoomLevel: $("zoom-level"),
-  palette: $("palette"),
-  paletteInput: $("palette-input"),
-  paletteList: $("palette-list"),
   toast: $("toast"),
 };
 
@@ -2116,109 +2116,100 @@ function nodeColor(kind) {
 
 // ---- command palette ----
 
-let paletteIndex = 0;
-let paletteRows = [];
+// ---- the palette ----
+//
+// Everything here is reachable from a shortcut, which is the problem: a shortcut
+// is only reachable by someone who knows it exists. This is the other door, and
+// it teaches the shortcuts rather than replacing them — every entry carries its
+// own.
+//
+// The entries are rebuilt on every keystroke rather than kept, because half of
+// them depend on what is selected and a palette offering to build an object that
+// is no longer selected would be worse than one that offers less.
 
-function openPalette() {
-  if (!state.projects.length) {
-    toast("Aucun projet accessible avec cette clé", true);
-    return;
+initPalette({ source: paletteEntries });
+
+function paletteEntries() {
+  const node = view.selected;
+  const out = [];
+  const add = (label, hint, run, sub = "") =>
+    out.push({ kind: "command", label, hint, run, sub, weight: 1.15 });
+
+  // What can be done to the selected object comes first and says which object it
+  // means: the palette is opened mid-thought, and "Construire cet objet" with no
+  // object named is a question rather than an answer.
+  if (node) {
+    const [canBuild] = buildability(node);
+    if (canBuild) {
+      add("Construire cet objet", "B", () => runBuild("NON_RECURSIVE_FORCED_BUILD", node), node.name);
+      add("Construire ce qui manque", "⇧B", () => runBuild("RECURSIVE_BUILD", node), node.name);
+      add("Tout reconstruire en amont…", "⌥B", () => forcedBuildSelected(), node.name);
+    }
+    if (node.kind === "recipe") add("Éditer le code", "E", () => editSelected(), node.name);
+    if (node.kind === "dataset" && !node.foreign) {
+      add("Réglages du dataset", "S", () => settingsForSelected(), node.name);
+      add("Nouvelle recipe à partir d'ici", "N", () => compose("recipe"), node.name);
+    }
+    if (!node.foreign) {
+      add("Changer de zone…", "", () => focusZone(), node.name);
+      add("Supprimer…", "Suppr", () => deleteSelected(), node.name);
+    }
+    add("Lineage des deux côtés", "L", () => showLineage("both"), node.name);
+    add("Lineage amont", "", () => showLineage("up"), node.name);
+    add("Lineage aval", "", () => showLineage("down"), node.name);
+    add("Isoler le lineage", "I", () => { showLineage("both"); enterIsolation(); }, node.name);
+    add("Ouvrir dans DSS", "", () => window.open(dssURL(node), "_blank", "noopener"), node.name);
   }
-  el.palette.hidden = false;
-  el.paletteInput.value = "";
-  renderPalette("");
-  el.paletteInput.focus();
-}
 
-function closePalette() {
-  el.palette.hidden = true;
-  el.canvas.focus();
-}
-
-function renderPalette(query) {
-  const q = query.trim().toLowerCase();
-  paletteRows = state.projects.filter((p) =>
-    !q || p.projectKey.toLowerCase().includes(q) || (p.name || "").toLowerCase().includes(q)
-  );
-  paletteIndex = 0;
-
-  if (!paletteRows.length) {
-    el.paletteList.innerHTML = `<li class="palette-empty">Aucun projet ne correspond</li>`;
-    return;
+  if (state.project) {
+    add("Nouveau dataset", "⇧N", () => compose("dataset"));
+    add("Durées de build", "", () => showTimings());
+    for (const inst of comparableInstances()) {
+      add(`Comparer à ${inst.name}`, "", async () => {
+        try {
+          clearTiming();
+          await compareWith(inst.name);
+        } catch (err) {
+          toast(err.message, true);
+        }
+      }, inst.url);
+    }
+    add("Rafraîchir le flow", "R", () => loadFlow(state.project, { refresh: true }));
+    add("Ajuster à l'écran", "F", () => view.fit());
+    add("Chercher une colonne", "", () => { setSearchMode("columns"); el.search.focus(); });
   }
-  el.paletteList.innerHTML = paletteRows
-    .slice(0, 200)
-    .map((p, i) => `<li role="option" aria-selected="${i === 0}" data-i="${i}">
-        <span class="key">${highlight(p.projectKey, q)}</span>
-        <span class="name">${highlight(p.name || "", q)}</span>
-      </li>`)
-    .join("");
-}
+  add("Thème clair / sombre", "T", () => toggleTheme());
+  add("Réglages", "Ctrl+,", () => settings.open());
+  add("Accueil", "Échap", () => goHome());
 
-function highlight(text, q) {
-  if (!q) return escapeHTML(text);
-  const i = text.toLowerCase().indexOf(q);
-  if (i < 0) return escapeHTML(text);
-  return escapeHTML(text.slice(0, i)) +
-    "<mark>" + escapeHTML(text.slice(i, i + q.length)) + "</mark>" +
-    escapeHTML(text.slice(i + q.length));
-}
-
-function movePalette(delta) {
-  if (!paletteRows.length) return;
-  paletteIndex = (paletteIndex + delta + paletteRows.length) % paletteRows.length;
-  const items = el.paletteList.querySelectorAll("li[data-i]");
-  items.forEach((li, i) => li.setAttribute("aria-selected", String(i === paletteIndex)));
-  items[paletteIndex]?.scrollIntoView({ block: "nearest" });
-}
-
-function choosePalette() {
-  const p = paletteRows[paletteIndex];
-  if (!p) return;
-  closePalette();
-  loadFlow(p.projectKey);
-}
-
-// ---- wiring ----
-
-el.instance.addEventListener("change", async () => {
-  state.instance = el.instance.value;
-  try {
-    await loadProjects();
-    state.project = null;
-    state.flow = null;
-    view.setData({ nodes: [], edges: [], width: 0, height: 0 });
-    el.projectLabel.textContent = "Choisir un projet";
-    el.stats.textContent = "";
-    goHome();
-  } catch (err) {
-    showOverlay("Chargement des projets impossible", err.message, { hint: err.hint, error: true });
+  // The objects of the flow on screen. Weighted just under the commands so that
+  // a word matching both shows the verb first — there is one "Supprimer" and
+  // there may be four hundred datasets.
+  for (const n of state.flow?.nodes || []) {
+    out.push({
+      kind: "node",
+      label: n.id,
+      sub: n.subType || n.kind,
+      weight: 1,
+      run: () => {
+        view.select(n.id);
+        const fresh = state.nodeById.get(n.id);
+        if (fresh) view.centerOn(fresh);
+      },
+    });
   }
-});
 
-el.projectBtn.addEventListener("click", openPalette);
-el.fit.addEventListener("click", () => view.fit());
-el.refresh.addEventListener("click", () => {
-  if (state.project) loadFlow(state.project, { refresh: true });
-});
-// The editor sits where the inspector sits, so one hides the other rather than
-// stacking: the node it is about is named in its own header.
-initEditor({
-  dssURL,
-  onClosed: () => { if (view.selected) el.inspector.hidden = false; },
-});
-
-// A rename changes every id in the flow that named the dataset, and a new
-// connection changes how its card is drawn — so both end in a reload rather than
-// in a patched-up view. It is one request, and it is the only way the window can
-// be sure it is showing the project rather than its memory of it.
-initDatasetPanel({
-  onRenamed: (oldName, newName) => {
-    toast(`${oldName} renommé en ${newName}`);
-    if (state.project) loadFlow(state.project, { refresh: true });
-  },
-  onSaved: () => { if (state.project) loadFlow(state.project, { refresh: true }); },
-});
+  for (const p of state.projects) {
+    out.push({
+      kind: "project",
+      label: p.projectKey,
+      sub: p.name || "",
+      weight: p.projectKey === state.project ? 0.5 : 0.9,
+      run: () => loadFlow(p.projectKey),
+    });
+  }
+  return out;
+}
 
 function editSelected() {
   const node = view.selected;
@@ -2495,25 +2486,6 @@ el.search.addEventListener("keydown", (e) => {
   }
 });
 
-el.paletteInput.addEventListener("input", () => renderPalette(el.paletteInput.value));
-el.paletteInput.addEventListener("keydown", (e) => {
-  switch (e.key) {
-    case "ArrowDown": e.preventDefault(); movePalette(1); break;
-    case "ArrowUp":   e.preventDefault(); movePalette(-1); break;
-    case "Enter":     e.preventDefault(); choosePalette(); break;
-    case "Escape":    e.preventDefault(); closePalette(); break;
-  }
-});
-el.paletteList.addEventListener("click", (e) => {
-  const li = e.target.closest("li[data-i]");
-  if (!li) return;
-  paletteIndex = Number(li.dataset.i);
-  choosePalette();
-});
-el.palette.addEventListener("click", (e) => {
-  if (e.target === el.palette) closePalette();
-});
-
 // The settings sheet owns the keyboard while it is up, so its own inputs keep
 // working and the flow shortcuts cannot fire behind it.
 const settings = initSettings({
@@ -2581,7 +2553,7 @@ document.addEventListener("keydown", (e) => {
 
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
-    el.palette.hidden ? openPalette() : closePalette();
+    togglePalette();
     return;
   }
   // The landing page has its own search field and its own arrow-key handling, so
@@ -2663,7 +2635,7 @@ document.addEventListener("keydown", (e) => {
       else if (isComposerOpen()) { closeComposer(); view.setGhosts(null); }
       else if (isDiffOn()) clearDiff();
       else if (isTimingOn()) clearTiming();
-      else if (!el.palette.hidden) closePalette();
+      else if (isPaletteOpen()) closePalette();
       else if (!el.jobPanel.hidden) closeJobPanel();
       else if (state.isolated) leaveIsolation();
       else if (view.pickedZone) {

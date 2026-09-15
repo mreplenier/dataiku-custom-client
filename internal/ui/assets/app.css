@@ -1794,6 +1794,24 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   font-style: italic;
 }
 
+/* The palette's group headings. It searches three kinds of thing at once, and
+   without a heading a list of commands and object names reads as one list of
+   things that are all the same kind. */
+.palette-group {
+  display: block;
+  cursor: default;
+  padding: 9px 12px 3px;
+  color: var(--text-faint);
+  font-size: 10px;
+  font-weight: 550;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.palette-group:first-child { padding-top: 4px; }
+/* Each entry carries its own shortcut: this is the door that teaches them, not
+   the one that replaces them. */
+.palette-list .kbd-hint { position: static; margin: 0 0 0 auto; flex: 0 0 auto; }
+
 /* ---------- durations ---------- */
 
 /* The two numbers, and the gap between them is the answer to "does this project
@@ -2103,13 +2121,16 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   scroll-margin: 5px;
 }
 .palette-list li[aria-selected="true"] { background: var(--accent-soft); }
-.palette-list li:hover { background: var(--bg-hover); }
+.palette-list li:not(.palette-group):hover { background: var(--bg-hover); }
 .palette-list .key {
   color: var(--text);
   font-family: var(--mono);
   font-size: 12px;
   font-weight: 500;
 }
+/* A command's label is a sentence, not an identifier. Monospace is right for the
+   names of things DSS holds and wrong for a verb. */
+.palette-list li[data-kind="command"] .key { font-family: var(--font); font-size: 12.5px; }
 .palette-list .name {
   flex: 1 1 auto;
   overflow: hidden;
