@@ -408,6 +408,11 @@ var keywords = map[string]bool{
 	"last": true, "with": true, "exists": true, "any": true, "some": true,
 }
 
+// LooksLikeKeyword is isKeyword, exported for the one caller outside this
+// package that has a reason to ask: the demo's test, which checks that no
+// generated query comes back claiming a column named AND.
+func LooksLikeKeyword(word string) bool { return isKeyword(word) }
+
 func isKeyword(word string) bool {
 	return keywords[strings.ToLower(strings.Trim(word, `"`))]
 }

@@ -93,6 +93,14 @@ type FromRef struct {
 // Only SELECT statements. A script of several statements, an INSERT, anything
 // with a shape this does not recognise comes back unparsed and says why.
 func ReadQueryColumns(sql string) *QueryColumns {
+	return readQuery(sql, 0)
+}
+
+// maxNesting stops a query that refers to itself from taking the process with
+// it. Six is deeper than any query anyone writes by hand.
+const maxNesting = 6
+
+func readQuery(sql string, depth int) *QueryColumns {
 	clean := stripComments(sql)
 	if strings.TrimSpace(clean) == "" {
 		return &QueryColumns{Reason: "requête vide"}
@@ -105,7 +113,6 @@ func ReadQueryColumns(sql string) *QueryColumns {
 	}
 
 	out := &QueryColumns{Parsed: true}
-	out.From = sel.from
 	for _, item := range sel.items {
 		if item.star {
 			out.Star = true
@@ -117,57 +124,83 @@ func ReadQueryColumns(sql string) *QueryColumns {
 		out.Columns = append(out.Columns, item.origin)
 	}
 
-	// Resolve through the CTEs. A query written with WITH names none of the real
-	// tables in its final SELECT, so without this the trail stops at the first
-	// `base` or `agrege` and reports it as a table nobody can find.
-	if len(ctes) > 0 {
-		out.resolveCTEs(ctes, 0)
+	// What the FROM names that is not a real table: a CTE, or a subquery written
+	// in place. They are the same problem — a name in the output list that
+	// resolves to another query's output list — and are resolved together.
+	//
+	// Both matter more than they look. A query written with WITH names none of
+	// its real tables in the final SELECT, and `FROM (SELECT … ) x` is how
+	// anyone writes a window function they then filter on. Stopping at either
+	// loses the table the trail was following.
+	inner := map[string]*QueryColumns{}
+	var real []FromRef
+	if depth < maxNesting {
+		for _, f := range sel.from {
+			var sub *QueryColumns
+			switch {
+			case f.sub != "":
+				sub = readQuery(f.sub, depth+1)
+			default:
+				if body, isCTE := ctes[strings.ToLower(f.Table)]; isCTE {
+					sub = readQuery(carryCTEs(ctes, body), depth+1)
+				}
+			}
+			if sub == nil {
+				real = append(real, f.FromRef)
+				continue
+			}
+			if !sub.Parsed {
+				continue
+			}
+			for _, name := range []string{f.Alias, f.Table} {
+				if name != "" {
+					inner[strings.ToLower(name)] = sub
+				}
+			}
+			// Hoisted without their aliases: an alias belongs to the scope it
+			// was written in, and at this level `r` names nothing. Callers match
+			// on the table, and a qualifier that resolves to nothing would be a
+			// claim this cannot support.
+			for _, inner := range sub.From {
+				real = append(real, FromRef{Table: inner.Table})
+			}
+		}
+	} else {
+		for _, f := range sel.from {
+			real = append(real, f.FromRef)
+		}
+	}
+	out.From = dedupeFrom(real)
+	if len(inner) > 0 {
+		out.resolve(inner)
 	}
 	return out
 }
 
-// maxCTEDepth stops a query that refers to itself from taking the process with
-// it. Six is deeper than any query anyone writes by hand.
-const maxCTEDepth = 6
-
-// resolveCTEs rewrites every source that points at a CTE into whatever that CTE
-// read, following as far as the real tables.
-func (q *QueryColumns) resolveCTEs(ctes map[string]string, depth int) {
-	if depth >= maxCTEDepth {
-		return
+// resolve rewrites every source that points at a CTE or a subquery into whatever
+// that query read, so the trail comes out naming real columns of real tables.
+func (q *QueryColumns) resolve(inner map[string]*QueryColumns) {
+	// A single inner source is the one case where an unqualified name has only
+	// one place it can have come from. That is not a guess: there is nowhere
+	// else for it to be.
+	var only *QueryColumns
+	distinct := map[*QueryColumns]bool{}
+	for _, sub := range inner {
+		distinct[sub] = true
 	}
-	// Which aliases in this query's FROM are CTEs rather than tables.
-	inner := map[string]*QueryColumns{}
-	var real []FromRef
-	for _, f := range q.From {
-		body, isCTE := ctes[strings.ToLower(f.Table)]
-		if !isCTE {
-			real = append(real, f)
-			continue
-		}
-		sub := ReadQueryColumns(carryCTEs(ctes, body))
-		if sub.Parsed {
-			inner[strings.ToLower(nonEmpty(f.Alias, f.Table))] = sub
-			inner[strings.ToLower(f.Table)] = sub
-			real = append(real, sub.From...)
+	if len(distinct) == 1 {
+		for sub := range distinct {
+			only = sub
 		}
 	}
-	if len(inner) == 0 {
-		return
-	}
-	q.From = dedupeFrom(real)
 
 	for i := range q.Columns {
 		var resolved []ColumnRef
 		derived := q.Columns[i].Derived
 		for _, src := range q.Columns[i].Sources {
 			sub := inner[strings.ToLower(src.Qualifier)]
-			if sub == nil && len(inner) == 1 && src.Qualifier == "" {
-				// Unqualified, and there is only one thing it could have come
-				// from. That is not a guess: there is nowhere else.
-				for _, only := range inner {
-					sub = only
-				}
+			if sub == nil && src.Qualifier == "" {
+				sub = only
 			}
 			if sub == nil {
 				resolved = append(resolved, src)
@@ -175,21 +208,24 @@ func (q *QueryColumns) resolveCTEs(ctes map[string]string, depth int) {
 			}
 			found := false
 			for _, col := range sub.Columns {
-				if strings.EqualFold(col.Name, src.Column) {
+				if col.Name != "" && strings.EqualFold(col.Name, src.Column) {
 					resolved = append(resolved, col.Sources...)
 					derived = derived || col.Derived
 					found = true
 					break
 				}
 			}
-			if !found {
-				// The CTE passed everything through, so the name it was asked
-				// for is the name it read.
-				if sub.Star {
-					resolved = append(resolved, ColumnRef{Column: src.Column})
-				} else {
-					resolved = append(resolved, src)
-				}
+			if found {
+				continue
+			}
+			// Not in its output list. If that list was a star the name it was
+			// asked for is the name it read; otherwise the source is kept as it
+			// was, which is the honest thing to report about a column the inner
+			// query does not appear to produce.
+			if sub.Star {
+				resolved = append(resolved, ColumnRef{Column: src.Column})
+			} else {
+				resolved = append(resolved, src)
 			}
 		}
 		q.Columns[i].Sources = dedupeRefs(resolved)
@@ -231,7 +267,14 @@ type selectItem struct {
 
 type parsedSelect struct {
 	items []selectItem
-	from  []FromRef
+	from  []fromItem
+}
+
+// fromItem is one entry of a FROM: a table, or a subquery written in place with
+// the text of the query it holds.
+type fromItem struct {
+	FromRef
+	sub string
 }
 
 // parseSelect reads the last top-level SELECT of a body and its FROM.
@@ -297,8 +340,10 @@ func readItem(item string) selectItem {
 	}
 
 	// A plain column reference, qualified or not: the one case that is a rename
-	// rather than a computation.
-	if ref, ok := plainRef(expr); ok {
+	// rather than a computation. A keyword that parses as one — CURRENT_DATE,
+	// TRUE — is not a column, and calling it one would put a source on a trail
+	// that reads nothing.
+	if ref, ok := plainRef(expr); ok && !isKeyword(ref.Column) {
 		name := alias
 		if name == "" {
 			name = ref.Column
@@ -365,7 +410,7 @@ func plainRef(expr string) (ColumnRef, bool) {
 }
 
 // readFrom reads the tables of a FROM clause, stopping where the clause does.
-func readFrom(part string) []FromRef {
+func readFrom(part string) []fromItem {
 	end := len(part)
 	for _, stop := range []string{"where", "group by", "having", "order by", "limit", "window", "qualify", "union", "fetch"} {
 		if at := firstTopLevel(part, stop); at >= 0 && at < end {
@@ -374,7 +419,7 @@ func readFrom(part string) []FromRef {
 	}
 	part = part[:end]
 
-	var out []FromRef
+	var out []fromItem
 	// Split on commas and on every flavour of JOIN. What joins to what does not
 	// matter here: the question is only which tables are in play.
 	for _, piece := range splitJoins(part) {
@@ -384,15 +429,31 @@ func readFrom(part string) []FromRef {
 			}
 		}
 	}
-	return dedupeFrom(out)
+	return out
 }
 
-func readFromItem(one string) (FromRef, bool) {
+func readFromItem(one string) (fromItem, bool) {
 	s := strings.TrimSpace(one)
-	if s == "" || strings.HasPrefix(s, "(") {
-		// A subquery in a FROM. Not read: following into one is a different
-		// piece of work, and claiming its columns would be guessing.
-		return FromRef{}, false
+	if s == "" {
+		return fromItem{}, false
+	}
+	// A subquery written in place. Its body is kept so the caller can read it
+	// the same way it reads a CTE, and its alias is how the outer query names
+	// the columns that come out of it.
+	if strings.HasPrefix(s, "(") {
+		end := matchParen(s)
+		if end < 0 {
+			return fromItem{}, false
+		}
+		item := fromItem{sub: s[1:end]}
+		rest := splitTopLevelFields(strings.TrimSpace(s[end+1:]))
+		switch {
+		case len(rest) >= 2 && strings.EqualFold(rest[0], "as"):
+			item.Alias = unquoteIdent(rest[1])
+		case len(rest) >= 1 && isBareIdent(rest[0]):
+			item.Alias = unquoteIdent(rest[0])
+		}
+		return item, true
 	}
 	// Drop anything after ON — that is a join condition, not a table.
 	if at := firstTopLevel(s, "on"); at >= 0 {
@@ -403,16 +464,16 @@ func readFromItem(one string) (FromRef, bool) {
 	}
 	fields := splitTopLevelFields(s)
 	if len(fields) == 0 {
-		return FromRef{}, false
+		return fromItem{}, false
 	}
-	ref := FromRef{Table: lastSegment(fields[0])}
+	ref := fromItem{FromRef: FromRef{Table: lastSegment(fields[0])}}
 	if len(fields) >= 3 && strings.EqualFold(fields[1], "as") {
 		ref.Alias = unquoteIdent(fields[2])
 	} else if len(fields) >= 2 && isBareIdent(fields[1]) && !isKeyword(fields[1]) {
 		ref.Alias = unquoteIdent(fields[1])
 	}
 	if ref.Table == "" {
-		return FromRef{}, false
+		return fromItem{}, false
 	}
 	return ref, true
 }

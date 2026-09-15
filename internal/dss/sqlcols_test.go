@@ -1,0 +1,282 @@
+package dss
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+// origins renders a parse as "out <- src, src" lines, which is the whole of what
+// the trail needs and reads as the claim being made.
+func origins(q *QueryColumns) string {
+	var b strings.Builder
+	for _, c := range q.Columns {
+		fmt.Fprintf(&b, "%s <-", c.Name)
+		for _, s := range c.Sources {
+			if s.Qualifier != "" {
+				fmt.Fprintf(&b, " %s.%s", s.Qualifier, s.Column)
+			} else {
+				fmt.Fprintf(&b, " %s", s.Column)
+			}
+		}
+		if c.Derived {
+			b.WriteString(" (calculé)")
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func tables(q *QueryColumns) string {
+	var out []string
+	for _, f := range q.From {
+		if f.Alias != "" {
+			out = append(out, f.Table+" "+f.Alias)
+			continue
+		}
+		out = append(out, f.Table)
+	}
+	return strings.Join(out, ", ")
+}
+
+// The four shapes a SELECT item can take, which is most of what a real query is
+// made of.
+func TestReadsPlainColumnsAndRenames(t *testing.T) {
+	q := ReadQueryColumns(`
+		SELECT client_id,
+		       c."nom",
+		       c.client_id AS id,
+		       "montant prime" AS montant
+		FROM clients AS c`)
+	if !q.Parsed {
+		t.Fatalf("non lue: %s", q.Reason)
+	}
+	want := "client_id <- client_id\nnom <- c.nom\nid <- c.client_id\nmontant <- montant prime\n"
+	if got := origins(q); got != want {
+		t.Errorf("origines =\n%s\nattendait\n%s", got, want)
+	}
+	// A rename is not a computation, and the trail says so.
+	for _, c := range q.Columns {
+		if c.Derived {
+			t.Errorf("%s est marquée calculée alors que c'est un renommage", c.Name)
+		}
+	}
+}
+
+// The case the whole feature exists for: a name that changes on the way through.
+func TestFollowsARenameThroughAnExpression(t *testing.T) {
+	q := ReadQueryColumns(`
+		SELECT SUM(montant_prime) AS ca,
+		       COALESCE(t.remise, 0) AS remise,
+		       CASE WHEN nb_sinistres > 3 THEN 'RISQUE' ELSE segment END AS classe,
+		       CURRENT_DATE AS date_calcul
+		FROM contrats t`)
+	if !q.Parsed {
+		t.Fatalf("non lue: %s", q.Reason)
+	}
+	got := origins(q)
+	for _, want := range []string{
+		"ca <- montant_prime (calculé)",
+		"remise <- t.remise (calculé)",
+		"classe <- nb_sinistres segment (calculé)",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q absent de:\n%s", want, got)
+		}
+	}
+	// A column made of nothing reads nothing, and is not given an invented
+	// source to make the trail look continuous.
+	if !strings.Contains(got, "date_calcul <- (calculé)") {
+		t.Errorf("date_calcul a des sources qu'elle n'a pas:\n%s", got)
+	}
+}
+
+func TestReadsStarAndItsQualifier(t *testing.T) {
+	q := ReadQueryColumns(`SELECT b.*, h.nb AS nb_evenements FROM base b LEFT JOIN hist h ON h.id = b.id`)
+	if !q.Star || strings.Join(q.StarQualifiers, ",") != "b" {
+		t.Errorf("étoile = %v %v", q.Star, q.StarQualifiers)
+	}
+	if got := origins(q); got != "nb_evenements <- h.nb\n" {
+		t.Errorf("origines = %q", got)
+	}
+	if got := tables(q); got != "base b, hist h" {
+		t.Errorf("tables = %q", got)
+	}
+}
+
+// The FROM is read for what a caller has to match against a dataset's address:
+// the last segment of the name, and the alias.
+func TestReadsQualifiedTableNames(t *testing.T) {
+	q := ReadQueryColumns(`
+		SELECT s."contrat_id"
+		FROM "ANALYTICS"."DKU"."SINISTRES_GARANTIES" AS s
+		LEFT JOIN "ANALYTICS"."DKU"."QUITTANCES" q ON q."contrat_id" = s."contrat_id"
+		WHERE s."date_effet" IS NOT NULL`)
+	if got := tables(q); got != "SINISTRES_GARANTIES s, QUITTANCES q" {
+		t.Errorf("tables = %q", got)
+	}
+	// The WHERE is not a source of columns: only the output list is.
+	if got := origins(q); got != "contrat_id <- s.contrat_id\n" {
+		t.Errorf("origines = %q", got)
+	}
+}
+
+// A query written with WITH names none of its real tables in the final SELECT.
+// Without following through, every trail would stop at a CTE nobody can find.
+func TestFollowsThroughCTEs(t *testing.T) {
+	q := ReadQueryColumns(`
+		WITH base AS (
+		    SELECT client_id AS cid, montant_prime FROM clients
+		),
+		agrege AS (
+		    SELECT cid, SUM(montant_prime) AS total FROM base GROUP BY cid
+		)
+		SELECT a.cid AS identifiant, a.total AS ca
+		FROM agrege a`)
+	if !q.Parsed {
+		t.Fatalf("non lue: %s", q.Reason)
+	}
+	got := origins(q)
+	// Two hops: identifiant <- cid <- client_id, and ca <- total <- montant_prime.
+	if !strings.Contains(got, "identifiant <- client_id") {
+		t.Errorf("le renommage à travers deux CTE est perdu:\n%s", got)
+	}
+	if !strings.Contains(got, "ca <- montant_prime (calculé)") {
+		t.Errorf("l'agrégation à travers deux CTE est perdue:\n%s", got)
+	}
+	// And the tables it really reads, not the CTEs.
+	if got := tables(q); !strings.Contains(got, "clients") || strings.Contains(got, "agrege") {
+		t.Errorf("tables = %q, attendait la vraie table", got)
+	}
+}
+
+// A CTE that passes everything through keeps the trail going rather than
+// stopping it at a name it does not list.
+func TestACTEThatSelectsStarPassesNamesThrough(t *testing.T) {
+	q := ReadQueryColumns(`
+		WITH tout AS (SELECT * FROM clients)
+		SELECT t.nom AS libelle FROM tout t`)
+	if got := origins(q); got != "libelle <- nom\n" {
+		t.Errorf("origines = %q", got)
+	}
+	if got := tables(q); got != "clients" {
+		t.Errorf("tables = %q", got)
+	}
+}
+
+// Comments carry commas, quotes and the word SELECT. None of it is syntax.
+func TestCommentsAreNotSyntax(t *testing.T) {
+	q := ReadQueryColumns(`
+		-- SELECT a, b FROM autre_chose
+		SELECT montant /* , remise */ AS m
+		FROM contrats -- WHERE faux
+		`)
+	if got := origins(q); got != "m <- montant\n" {
+		t.Errorf("origines = %q", got)
+	}
+	if got := tables(q); got != "contrats" {
+		t.Errorf("tables = %q", got)
+	}
+}
+
+// A comma inside a call is not a separator, and a quoted string is not a name.
+func TestBracketsAndStringsAreNotSeparators(t *testing.T) {
+	q := ReadQueryColumns(`
+		SELECT COALESCE(a, b, 'valeur, avec virgule') AS x,
+		       ROUND(AVG(montant), 2) AS moyenne
+		FROM t`)
+	if len(q.Columns) != 2 {
+		t.Fatalf("%d colonnes, en attendait 2: %s", len(q.Columns), origins(q))
+	}
+	got := origins(q)
+	if !strings.Contains(got, "x <- a b (calculé)") {
+		t.Errorf("la chaîne a été lue comme une colonne:\n%s", got)
+	}
+	if !strings.Contains(got, "moyenne <- montant (calculé)") {
+		t.Errorf("moyenne =\n%s", got)
+	}
+}
+
+// The rule the file rests on: never guess.
+func TestRefusesWhatItCannotRead(t *testing.T) {
+	for _, sql := range []string{"", "   ", "INSERT INTO t VALUES (1)", "DROP TABLE t"} {
+		q := ReadQueryColumns(sql)
+		if q.Parsed {
+			t.Errorf("%q a été lue alors qu'elle n'est pas un SELECT", sql)
+		}
+		if q.Reason == "" {
+			t.Errorf("%q refusée sans dire pourquoi", sql)
+		}
+	}
+}
+
+// A subquery written in the FROM is the same problem as a CTE — a name in the
+// output list that resolves to another query's output list — and is followed the
+// same way. It is how anyone writes a window function they then filter on, which
+// makes it far too common to stop at.
+func TestFollowsIntoASubqueryInTheFrom(t *testing.T) {
+	q := ReadQueryColumns(`SELECT x.a AS v FROM (SELECT b AS a FROM t) x`)
+	if !q.Parsed {
+		t.Fatalf("non lue: %s", q.Reason)
+	}
+	if got := origins(q); got != "v <- b\n" {
+		t.Errorf("origines = %q, attendait la colonne de la vraie table", got)
+	}
+	if got := tables(q); got != "t" {
+		t.Errorf("tables = %q", got)
+	}
+}
+
+// The shape the demo's own generated SQL uses, and the one that found this: a
+// CTE whose body is a subquery, read through twice over.
+func TestFollowsThroughACTEOverASubquery(t *testing.T) {
+	q := ReadQueryColumns(`
+		WITH dedoublonnees AS (
+		    SELECT * FROM (
+		        SELECT r.*, ROW_NUMBER() OVER (PARTITION BY "contrat_id") AS n
+		        FROM "portefeuille_tarife" AS r
+		    ) AS x
+		    WHERE x.n = 1
+		),
+		cumuls AS (
+		    SELECT "statut", SUM("nb_lignes") AS nb_lignes_total
+		    FROM dedoublonnees GROUP BY "statut"
+		)
+		SELECT c."statut", c.nb_lignes_total
+		FROM cumuls AS c`)
+	if got := tables(q); got != "portefeuille_tarife" {
+		t.Errorf("tables = %q, attendait la table au bout de la chaîne", got)
+	}
+	if got := origins(q); !strings.Contains(got, "nb_lignes_total <- nb_lignes (calculé)") {
+		t.Errorf("origines =\n%s", got)
+	}
+}
+
+// And the limit, stated rather than hidden: a subquery this cannot read leaves
+// the source where it was instead of inventing one.
+func TestAnUnreadableSubqueryLeavesTheSourceAlone(t *testing.T) {
+	q := ReadQueryColumns(`SELECT x.a AS v FROM (INSERT INTO t VALUES (1)) x`)
+	if !q.Parsed {
+		t.Fatalf("non lue: %s", q.Reason)
+	}
+	if got := origins(q); got != "v <- x.a\n" {
+		t.Errorf("origines = %q", got)
+	}
+	if got := tables(q); got != "" {
+		t.Errorf("tables = %q, attendait rien plutôt qu'une invention", got)
+	}
+}
+
+// The outer SELECT is the one that writes the output; one in a WHERE is not it.
+func TestTakesTheOutermostSelect(t *testing.T) {
+	q := ReadQueryColumns(`
+		SELECT contrat_id, montant
+		FROM contrats
+		WHERE client_id IN (SELECT id FROM clients_actifs)`)
+	if got := origins(q); got != "contrat_id <- contrat_id\nmontant <- montant\n" {
+		t.Errorf("origines = %q", got)
+	}
+	if got := tables(q); got != "contrats" {
+		t.Errorf("tables = %q", got)
+	}
+}
