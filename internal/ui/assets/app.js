@@ -22,6 +22,10 @@ import {
 import {
   initDiff, setDiffContext, compareWith, clearDiff, isDiffOn, diffStates,
 } from "./diff.js";
+import {
+  initTiming, setTimingContext, loadTiming, clearTiming, isTimingOn,
+  heatLevels, timingOf,
+} from "./timing.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -51,6 +55,7 @@ const el = {
   inspSettings: $("insp-settings"),
   inspDelete: $("insp-delete"),
   compare: $("compare-btn"),
+  timingBtn: $("timing-btn"),
   diffPill: $("diff-pill"),
   zoneBox: $("zone-box"),
   zoneSelect: $("zone-select"),
@@ -141,6 +146,11 @@ const state = {
 
   // The column lineage on screen, as {dataset, column}, or null.
   columnLineage: null,
+
+  // The critical path currently lit, as a list of refs, or null. It is lit with
+  // the same mechanism as a lineage — it is the same kind of answer — so it has
+  // to be cleared alongside one.
+  critical: null,
 
   // Nodes by id. The flow arrives as a list and three different questions here
   // need to resolve an id to its kind.
@@ -335,9 +345,12 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     setComposerContext({ instance: state.instance, project: projectKey });
     setRemoveContext({ instance: state.instance, project: projectKey });
     setDiffContext({ instance: state.instance, project: projectKey });
+    setTimingContext({ instance: state.instance, project: projectKey });
     // A comparison is an answer about one project on one pair of instances, and
-    // it stops being true the moment any of the three changes.
+    // it stops being true the moment any of the three changes. The durations are
+    // about one project's history, and go the same way.
     clearDiff();
+    clearTiming();
     closeRemovePanel();
     // A composition belongs to the project it was started in: its inputs are
     // that project's datasets, and carrying them into another one would offer to
@@ -716,6 +729,8 @@ function renderPill() {
     text = `Build · ${job ? job.targets.join(", ") : state.jobView}`;
   } else if (state.isolated) {
     text = `Isolé · ${state.isolated.length} objets`;
+  } else if (state.critical) {
+    text = `Chemin le plus long · ${state.critical.length} objets`;
   } else if (state.columnLineage) {
     text = `Colonne ${state.columnLineage.column}`;
   } else if (state.lineage) {
@@ -757,6 +772,7 @@ function setPillLabel(text) {
 function clearHighlight() {
   state.lineage = null;
   state.columnLineage = null;
+  state.critical = null;
   view.setMatches(null);
   renderLineage();
   renderColumnList(view.selected);
@@ -1328,6 +1344,54 @@ initDiff({
   },
 });
 
+// ---- durations ----
+//
+// The two painted views — the comparison and the durations — are mutually
+// exclusive on purpose. Both take over every card on screen, and a flow trying
+// to say "this differs from prod" and "this takes nine minutes" with the same
+// colours would say neither.
+
+initTiming({
+  onPainted: () => {
+    view.setHeat(heatLevels());
+    renderLegend();
+  },
+  onPick: (ref) => {
+    const node = state.nodeById.get(ref);
+    if (!node) return;
+    view.select(ref);
+    view.centerOn(node);
+  },
+  // The chain is shown the way a lineage is: it is the same kind of answer, a
+  // route through the project, and it already has a control that says what is
+  // lit and a key to turn it off.
+  onCritical: (chain) => {
+    state.lineage = null;
+    state.columnLineage = null;
+    state.critical = chain;
+    view.setMatches(new Set(chain));
+    el.search.value = "";
+    renderPill();
+  },
+});
+
+async function showTimings() {
+  if (!state.project) {
+    toast("Ouvrez un projet d'abord.");
+    return;
+  }
+  if (isTimingOn()) {
+    clearTiming();
+    return;
+  }
+  clearDiff();
+  try {
+    await loadTiming();
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
 // The instances worth comparing against: every other one that has a usable key.
 function comparableInstances() {
   return state.instances.filter((i) => i.name !== state.instance && i.hasKey);
@@ -1350,6 +1414,7 @@ function openCompareMenu() {
       title: inst.url,
       run: async () => {
         try {
+          clearTiming();
           await compareWith(inst.name);
         } catch (err) {
           toast(err.message, true);
@@ -1417,6 +1482,15 @@ const DIFF_LEGEND = [
 ];
 
 function renderLegend() {
+  if (isTimingOn()) {
+    el.legend.hidden = false;
+    el.legend.innerHTML =
+      `<span class="legend-item">rapide</span>` +
+      `<span class="legend-ramp" aria-hidden="true"></span>` +
+      `<span class="legend-item">lent</span>` +
+      `<span class="legend-item" style="--mark: var(--accent)"><span class="legend-dot"></span>chemin le plus long</span>`;
+    return;
+  }
   if (isDiffOn()) {
     const states = diffStates() || new Map();
     const present = new Set(states.values());
@@ -1945,6 +2019,13 @@ view.on("select", (node) => {
   const upstream = state.flow.edges.filter((e) => e.to === node.id).length;
   const downstream = state.flow.edges.filter((e) => e.from === node.id).length;
   fields.push(["Amont", String(upstream)], ["Aval", String(downstream)]);
+  // What it costs, when the durations have been read. In the inspector rather
+  // than only in the panel: the panel is the top forty, and the question "and
+  // this one?" is asked of whatever is selected.
+  const timing = timingOf(node.id);
+  if (timing) {
+    fields.push(["Durée", `${humanMS(timing.lastMs)} (moy. ${humanMS(timing.meanMs)})`]);
+  }
   if (node.state) fields.push(["État", STATE_WORDS[node.state] || node.state]);
   if (node.lastBuilt) fields.push(["Construit", since(node.lastBuilt)]);
 
@@ -1968,6 +2049,7 @@ view.on("select", (node) => {
     clearLineage();
   } else {
     state.columnLineage = null;
+    state.critical = null;
     state.lineage = { id: node.id, dir: state.lineageDir };
     view.setMatches(walkLineage(node.id, state.lineageDir));
     el.search.value = "";
@@ -1975,6 +2057,17 @@ view.on("select", (node) => {
   }
   renderLineage();
 });
+
+// humanMS says a duration the way the panel and the server do.
+function humanMS(ms) {
+  if (!ms || ms <= 0) return "—";
+  if (ms < 1000) return `${ms} ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
+  if (ms < 3_600_000) {
+    return `${Math.floor(ms / 60_000)} min ${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")} s`;
+  }
+  return `${Math.floor(ms / 3_600_000)} h ${String(Math.floor((ms % 3_600_000) / 60_000)).padStart(2, "0")} min`;
+}
 
 function closeInspector() {
   el.inspector.hidden = true;
@@ -2364,6 +2457,7 @@ el.inspEdit.addEventListener("click", editSelected);
 el.inspSettings.addEventListener("click", settingsForSelected);
 el.inspDelete.addEventListener("click", deleteSelected);
 el.compare.addEventListener("click", openCompareMenu);
+el.timingBtn.addEventListener("click", showTimings);
 
 el.theme.addEventListener("click", toggleTheme);
 
@@ -2568,6 +2662,7 @@ document.addEventListener("keydown", (e) => {
       if (isMenuOpen()) closeMenu();
       else if (isComposerOpen()) { closeComposer(); view.setGhosts(null); }
       else if (isDiffOn()) clearDiff();
+      else if (isTimingOn()) clearTiming();
       else if (!el.palette.hidden) closePalette();
       else if (!el.jobPanel.hidden) closeJobPanel();
       else if (state.isolated) leaveIsolation();

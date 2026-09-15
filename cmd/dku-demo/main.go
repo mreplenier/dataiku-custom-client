@@ -853,6 +853,23 @@ func newDSS(projects map[string]*project, withZones bool) *httptest.Server {
 			}
 			mu.Unlock()
 			fmt.Fprintf(w, `{"id":%q}`, id)
+		// The job listing, and the past builds behind it. A history this window
+		// can read is what the durations view is drawn from, and a demo whose
+		// jobs only live while you watch them would show it an empty panel.
+		case strings.HasSuffix(r.URL.Path, "/jobs/"):
+			mu.Lock()
+			defer mu.Unlock()
+			fmt.Fprint(w, proj.jobsJSON(time.Now()))
+		case strings.Contains(r.URL.Path, "/jobs/history_"):
+			id := path.Base(strings.TrimSuffix(r.URL.Path, "/"))
+			mu.Lock()
+			defer mu.Unlock()
+			body, ok := proj.historyJSON(id, time.Now())
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprint(w, body)
 		case strings.Contains(r.URL.Path, "/jobs/"):
 			id := path.Base(r.URL.Path)
 			mu.Lock()

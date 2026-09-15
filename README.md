@@ -441,6 +441,42 @@ Rien n'est mis en cache ici : une comparaison sert au moment de déployer, c'est
 exactement le moment où une réponse vieille de cinq minutes vaut moins que pas de
 réponse.
 
+**Où passe la nuit de calcul.** Un flow dit ce qui dépend de quoi. Il ne dit pas
+ce que ça coûte — et sur un projet qui construit pendant quatre heures, c'est
+*la* question. DSS a la réponse, éparpillée dans l'historique des jobs : chacun
+se décompose en activités, chaque activité écrit un objet et porte une heure de
+début et de fin. Personne ne la lit, parce que la lire veut dire ouvrir vingt
+jobs et faire l'addition.
+
+`Durées`, dans la barre du haut, la fait. Elle sort sous deux formes :
+
+- **La chaleur.** Chaque carte est peinte par le temps qu'elle a pris, sur un
+  dégradé du vert au rouge du thème. Ça tranche une discussion au lieu de
+  l'ouvrir : le coin coûteux d'un projet n'est presque jamais là où on le croit.
+  L'échelle est en **racine carrée** du rapport au plus lent — en linéaire, un
+  projet dont la pire étape fait douze minutes dessine tout le reste au ras du
+  bas et donne deux cartes rouges sur un champ vert, ce qui est exact et
+  illisible.
+- **Le chemin le plus long.** La chaîne de durées la plus longue à travers le
+  flow, c'est-à-dire ce qu'un build complet attend réellement. C'est la seule
+  partie de la liste qui dit **quoi faire** : une heure gagnée sur ce qui n'est
+  pas sur cette chaîne ne change l'heure de fin de rien. Il s'allume sur le flow
+  avec le mécanisme du lineage, parce que c'est la même sorte de réponse — un
+  parcours dans le projet.
+
+Le panneau donne le total (la somme des dernières durées, soit le travail) et la
+longueur du chemin critique (soit l'attente) : **l'écart entre les deux est ce
+qui tourne en parallèle**. Chaque objet y porte sa dernière durée, sa moyenne et
+le nombre de builds sur lesquels elle est calculée — une moyenne sur trois builds
+de ce matin et une sur vingt du mois dernier ne sont pas la même affirmation. Et
+la durée de l'objet sélectionné apparaît dans l'inspecteur, parce que la liste
+est un top quarante et que la question « et celui-ci ? » se pose de n'importe
+lequel.
+
+Les builds **en échec sont écartés** : un job qui s'est arrêté au milieu dit
+combien de temps ses étapes ont pris avant de s'arrêter, ce qui n'est pas combien
+de temps elles prennent.
+
 ## Premier lancement
 
 ```sh
@@ -546,6 +582,14 @@ les mêmes projets tels qu'ils seraient quelques semaines après un déploiement
 une étape ajoutée depuis sur design y manque, un export que personne n'a nettoyé
 y traîne encore, une table a été repointée, un schéma a pris une colonne et une
 recipe a été réécrite en Python.
+
+Il sert aussi une **quinzaine de builds nocturnes passés**, avec des durées
+déterministes tirées du nom de chaque objet — donc la même carte de chaleur d'une
+fois sur l'autre — et **inégales comme un vrai projet l'est** : deux ou trois
+étapes coûtent plus que toutes les autres réunies, et ce ne sont pas celles de la
+fin. Un historique où tout aurait pris quatre secondes montrerait un flow uniforme
+et ne prouverait rien d'une vue dont le seul travail est de rendre le coin coûteux
+évident.
 
 Le flow qu'il sert est un petit projet d'assurance écrit comme quelqu'un
 l'écrirait vraiment : une zone par étape du travail, chacune tenant sa propre

@@ -1794,6 +1794,76 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   font-style: italic;
 }
 
+/* ---------- durations ---------- */
+
+/* The two numbers, and the gap between them is the answer to "does this project
+   parallelise": the sum is the work, the chain is the wait. */
+.timing-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 4px 9px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+.timing-summary b { color: var(--text); font-weight: 550; }
+.timing-critical-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 4px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.timing-critical-box .ds-hint { flex: 1 1 auto; margin: 0; }
+.timing-critical-box .btn { flex: 0 0 auto; }
+
+.timing-item { padding: 7px 4px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.timing-item:last-child { border-bottom: 0; }
+.timing-item:hover { background: var(--bg-hover); }
+.timing-row { display: flex; align-items: baseline; gap: 8px; }
+.timing-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.timing-ms {
+  flex: 0 0 auto;
+  color: var(--text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+/* The bar is the comparison the numbers cannot make on their own: twelve minutes
+   against nine seconds is a ratio nobody reads off two figures. */
+.timing-bar {
+  height: 3px;
+  margin: 5px 0 4px;
+  border-radius: 2px;
+  background: var(--bg-active);
+  overflow: hidden;
+}
+.timing-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--ok), var(--warn) 55%, var(--danger));
+}
+.timing-sub { color: var(--text-faint); font-size: 10.5px; }
+/* On the chain the build waits for. Marked in the list as well as on the flow:
+   the list is where someone decides what to work on. */
+.timing-critical .timing-name { color: var(--accent); }
+
+/* The key for a flow painted by duration: a ramp, not a set of dots, because
+   what it is showing is continuous. */
+.legend-ramp {
+  width: 78px; height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--ok), var(--warn) 55%, var(--danger));
+}
+
 /* ---------- deleting ---------- */
 
 /* The one panel in this window that guards something irreversible, so it is the

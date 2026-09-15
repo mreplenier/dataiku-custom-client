@@ -212,6 +212,11 @@ export class FlowView {
     // that stand out.
     this.diff = null;
 
+    // How long each object takes to build, as 0..1 against the slowest, or null.
+    // A separate channel from the diff because they are different questions and
+    // only one is ever being asked.
+    this.heat = null;
+
     this.grid = null; // spatial index for hit testing
     this.cellSize = 400;
 
@@ -261,6 +266,7 @@ export class FlowView {
     this.ghosts = null;
     this.doomed = null;
     this.diff = null;
+    this.heat = null;
     this.gap = 0;
 
     // Index nodes by id once: edges reference ids, and resolving them per frame
@@ -1285,7 +1291,8 @@ export class FlowView {
       // While a comparison is on, what matches recedes. It is almost the whole
       // project on a healthy one, and leaving it at full strength would make the
       // handful that differ a needle in it.
-      const settled = this.diff && !this.diff.has(n.id);
+      const settled =
+        (this.diff && !this.diff.has(n.id)) || (this.heat && !this.heat.has(n.id));
       ctx.globalAlpha = (dimmed ? 0.16 : settled ? 0.3 : pending ? JOB_ANIM.GHOST : 1) * alpha;
 
       // A recipe is not drawn like a dataset. A dataset is a thing the project
@@ -1309,6 +1316,7 @@ export class FlowView {
       // only the other has is what it would leave behind, and amber is the
       // middle case in both.
       let tint = null;
+      let tintColor = null;
       if (this.doomed) {
         tint = this.doomed.going.has(n.id)
           ? "--danger"
@@ -1318,12 +1326,19 @@ export class FlowView {
       } else if (this.diff) {
         const verdict = this.diff.get(n.id);
         tint = verdict === "only_here" ? "--ok" : verdict === "changed" ? "--warn" : null;
+      } else if (this.heat) {
+        // A ramp rather than three buckets: what this view answers is "how much
+        // of the night is this one", and a threshold would turn a continuous
+        // answer into a verdict that moves when the threshold does.
+        const level = this.heat.get(n.id);
+        if (level !== undefined) tintColor = heatColour(this.colors, level);
       }
-      if (tint) {
+      if (tint) tintColor = this.colors[tint];
+      if (tintColor) {
         // Heavier for what breaks than for what goes, which looks backwards and
         // is not: what goes also gets a dashed red border, and a recipe chip is
         // already amber, so the warn tint has to work harder to be seen at all.
-        ctx.fillStyle = withAlpha(this.colors[tint], tint === "--warn" ? 0.34 : 0.2);
+        ctx.fillStyle = withAlpha(tintColor, tint === "--warn" ? 0.34 : this.heat ? 0.42 : 0.2);
         ctx.fill();
       }
 
@@ -1370,10 +1385,10 @@ export class FlowView {
       // will not be there. It outranks selection and hover: while that question
       // is on screen it is the only question, and the answer has to be legible
       // on a card the pointer is nowhere near.
-      const doom = tint;
+      const doom = tint || (this.heat && tintColor ? "heat" : null);
       ctx.lineWidth = (isSelected || live || doom ? 1.8 : 1) / scale;
       ctx.strokeStyle = doom
-        ? this.colors[doom]
+        ? tintColor
         : live
         ? this.colors[live]
         : isSelected
@@ -1388,6 +1403,7 @@ export class FlowView {
       // already on its way out, so that "part" and "casse" cannot be confused
       // for one another by colour alone.
       if (doom === "--danger") ctx.setLineDash([5 / scale, 3 / scale]);
+      if (doom === "heat") ctx.lineWidth = 1.4 / scale;
       roundRect(ctx, n.x, n.y, n.w, n.h, r);
       ctx.stroke();
       ctx.setLineDash([]);
@@ -1493,6 +1509,12 @@ export class FlowView {
   // project on every keystroke to show one card would cost far more than it
   // tells. So the ghost sits one column right of its furthest input, which is
   // where the real layout will put it in the ordinary case.
+  // setHeat paints the flow by how long each object takes, or stops.
+  setHeat(levels) {
+    this.heat = levels && levels.size ? levels : null;
+    this.schedule();
+  }
+
   // setDiff paints the flow by a comparison with another instance, or stops.
   setDiff(states) {
     this.diff = states && states.size ? states : null;
@@ -1805,6 +1827,33 @@ function readColors() {
   const out = {};
   for (const n of names) out[n] = s.getPropertyValue(n).trim();
   return out;
+}
+
+// heatColour is the ramp a duration is drawn in: the theme's own three, green
+// through amber to red, so the scale belongs to the palette rather than being a
+// fourth vocabulary invented for one view.
+function heatColour(colors, t) {
+  const level = Math.max(0, Math.min(1, t));
+  return level < 0.5
+    ? mixHex(colors["--ok"], colors["--warn"], level * 2)
+    : mixHex(colors["--warn"], colors["--danger"], (level - 0.5) * 2);
+}
+
+// mixHex blends two #rrggbb colours. The tokens are hex, which is the only
+// reason this is three lines rather than a colour library.
+function mixHex(a, b, t) {
+  const parse = (hex) => {
+    const v = parseInt(hex.trim().replace("#", ""), 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  };
+  try {
+    const [r1, g1, b1] = parse(a);
+    const [r2, g2, b2] = parse(b);
+    const m = (x, y) => Math.round(x + (y - x) * t);
+    return `rgb(${m(r1, r2)}, ${m(g1, g2)}, ${m(b1, b2)})`;
+  } catch {
+    return a;
+  }
 }
 
 function labelFont(size = 12) {
