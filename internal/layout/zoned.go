@@ -13,7 +13,8 @@ package layout
 // Each zone is laid out as its own small flow, left to right, by the same
 // layered pipeline the whole graph uses when there are no zones. The zones are
 // then placed by the dependencies that cross between them: one column per rank
-// in the zone graph, the zones of a column stacked. Boxes cannot overlap because
+// in the zone graph — always one, so that two zones side by side always means
+// one feeds the other — and the zones of a column stacked. Boxes cannot overlap because
 // the columns own disjoint bands of x and the boxes of a column own disjoint
 // bands of y — it is a property of the placement, not something checked after.
 //
@@ -528,139 +529,51 @@ func weightedMean(near []zoneLink, value []float64, fallback float64) float64 {
 
 // ---- placement ----
 
-// zoneAspectTarget is how tall the whole arrangement may be relative to its
-// width before a rank gets folded into more columns. A screen is wider than it
-// is tall, and a map that does not fit on one is not a map.
-const zoneAspectTarget = 0.62
-
 // placeZones puts the boxes on the page, then slides each one vertically
 // towards the zones it exchanges with.
 //
-// That last part is what stops the picture being a staircase. Stacking every
-// rank from the top leaves a zone opposite whatever happens to share its rank,
-// and the links between boxes come out as long diagonals across the project.
+// One column per rank, always: zones at the same depth in the dependency graph
+// stand one above the other, aligned. That is the property the whole zoned
+// layout is for — the horizontal axis means "what comes after what", so two
+// zones side by side must mean one feeds the other, and only that.
 //
-// A rank is not always one column. A project whose first stage is fifteen
-// ingestion zones would otherwise stand fifteen boxes tall and three wide, and
-// at the zoom where all of it fits each box is too small to carry its own name
-// — the map stops being a map. So a rank that would make the picture a tall
-// strip is folded into several columns instead, until the whole thing is about
-// as wide as a screen. The rank order is untouched: every column of a rank is
-// still left of the next rank, and it still reads left to right.
+// This used to fold a tall rank into several columns to keep the picture from
+// becoming a strip, which made the arrangement fit a screen at the cost of the
+// one thing it was saying: a project with twelve ingestion zones came out with
+// them in three columns, and nothing on screen distinguished those columns from
+// three stages of a pipeline. A tall project is a tall project; the map view and
+// the zoom are what deal with its size.
+//
+// The vertical slide afterwards is what stops the picture being a staircase.
+// Stacking every rank from the top leaves a zone opposite whatever happens to
+// share its rank, and the links between boxes come out as long diagonals across
+// the project.
 func placeZones(groups []*zoneGroup, links []zoneLink, opts Options) {
 	byRank, _ := columns(groups)
-
-	folds := make([]int, len(byRank))
-	for i := range folds {
-		folds[i] = 1
-	}
-	// Fold the tallest rank one step further until the picture is no longer a
-	// strip. Bounded by the number of zones: each pass folds one rank once
-	// more, and a rank cannot be folded past one box per column.
-	for pass := 0; pass < len(groups); pass++ {
-		w, h := placeRanks(byRank, folds, opts)
-		if h <= w*zoneAspectTarget {
-			break
-		}
-		tallest, height := -1, 0.0
-		for i, rank := range byRank {
-			if folds[i] >= len(rank) {
-				continue
-			}
-			if ch := rankHeight(rank, folds[i], opts); ch > height {
-				tallest, height = i, ch
-			}
-		}
-		if tallest < 0 {
-			break
-		}
-		folds[tallest]++
-	}
-	placeRanks(byRank, folds, opts)
-
-	alignZones(groups, columnsOf(byRank, folds, opts), links, opts)
+	placeRanks(byRank, opts)
+	alignZones(groups, byRank, links, opts)
 	normalise(groups)
 }
 
-// fold splits a rank into n columns of about equal height, keeping the order
-// the crossing-reduction pass chose: contiguous groups, because reordering here
-// would undo it.
-func fold(rank []*zoneGroup, n int, opts Options) [][]*zoneGroup {
-	if n <= 1 || len(rank) <= 1 {
-		return [][]*zoneGroup{rank}
-	}
-	if n > len(rank) {
-		n = len(rank)
-	}
-	total := 0.0
-	for _, z := range rank {
-		total += z.height(opts) + opts.ZoneGapY
-	}
-	target := total / float64(n)
-
-	out := make([][]*zoneGroup, 0, n)
-	current := []*zoneGroup{}
-	running := 0.0
-	for i, z := range rank {
-		step := z.height(opts) + opts.ZoneGapY
-		// Start a new column once this one has had its share — unless what is
-		// left would not fill the columns still to come.
-		if len(current) > 0 && running+step/2 > target && len(out) < n-1 && len(rank)-i >= n-len(out) {
-			out = append(out, current)
-			current, running = []*zoneGroup{}, 0
-		}
-		current = append(current, z)
-		running += step
-	}
-	return append(out, current)
-}
-
-// columnsOf is every column of every rank, flat. Separation and alignment work
-// on columns, and after folding a rank is no longer one of them.
-func columnsOf(byRank [][]*zoneGroup, folds []int, opts Options) [][]*zoneGroup {
-	var out [][]*zoneGroup
-	for i, rank := range byRank {
-		out = append(out, fold(rank, folds[i], opts)...)
-	}
-	return out
-}
-
-// rankHeight is how tall a rank stands when folded into n columns.
-func rankHeight(rank []*zoneGroup, n int, opts Options) float64 {
-	tallest := 0.0
-	for _, column := range fold(rank, n, opts) {
-		h := 0.0
-		for _, z := range column {
-			h += z.height(opts) + opts.ZoneGapY
-		}
-		tallest = math.Max(tallest, h)
-	}
-	return tallest - opts.ZoneGapY
-}
-
-// placeRanks writes every box's position and returns the size of what it drew.
-func placeRanks(byRank [][]*zoneGroup, folds []int, opts Options) (width, height float64) {
+// placeRanks writes every box's position: one column per rank, left to right.
+func placeRanks(byRank [][]*zoneGroup, opts Options) {
 	x := 0.0
-	for i, rank := range byRank {
-		for _, column := range fold(rank, folds[i], opts) {
-			w := 0.0
-			for _, z := range column {
-				w = math.Max(w, z.width(opts))
-			}
-			y := 0.0
-			for _, z := range column {
-				// Centred in its column rather than flush left: a narrow zone
-				// in a column sized by a wide one would otherwise sit against
-				// an edge for no reason the picture explains.
-				z.x = x + (w-z.width(opts))/2
-				z.y = y
-				y += z.height(opts) + opts.ZoneGapY
-			}
-			height = math.Max(height, y-opts.ZoneGapY)
-			x += w + opts.ZoneGapX
+	for _, column := range byRank {
+		w := 0.0
+		for _, z := range column {
+			w = math.Max(w, z.width(opts))
 		}
+		y := 0.0
+		for _, z := range column {
+			// Centred in its column rather than flush left: a narrow zone in a
+			// column sized by a wide one would otherwise sit against an edge
+			// for no reason the picture explains.
+			z.x = x + (w-z.width(opts))/2
+			z.y = y
+			y += z.height(opts) + opts.ZoneGapY
+		}
+		x += w + opts.ZoneGapX
 	}
-	return x - opts.ZoneGapX, height
 }
 
 // alignZones slides each box towards the weighted mean of the boxes it exchanges

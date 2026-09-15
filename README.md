@@ -76,9 +76,17 @@ mettre les objets : c'est une partition que les auteurs du projet ont faite
 exprès. Le layout la suit à la lettre, en trois temps — **chaque zone est
 disposée seule, comme un petit flow**, les zones sont ensuite placées les unes
 par rapport aux autres selon les dépendances qui les traversent, et ce qui passe
-entre elles est tracé une fois. Une colonne par rang dans le graphe des zones,
-les zones d'une colonne empilées : les boîtes ne peuvent pas se recouvrir, c'est
-une propriété du placement et pas une vérification faite après coup.
+entre elles est tracé une fois. **Une colonne par rang dans le graphe des zones —
+toujours une**, les zones d'une colonne empilées : les boîtes ne peuvent pas se
+recouvrir, c'est une propriété du placement et pas une vérification faite après
+coup.
+
+Ce « toujours » est le point. L'axe horizontal ne veut dire qu'une chose : *ce qui
+vient après quoi*. Deux zones côte à côte signifient donc que l'une alimente
+l'autre, et rien d'autre. Un projet dont le premier étage compte quatorze zones
+d'ingestion sort en bande haute, et c'est la bonne réponse : le découper en trois
+colonnes le ferait tenir dans un écran au prix de la seule chose que l'image
+disait. La carte du projet, en dézoomant, est ce qui répond à la taille.
 
 Dans une zone, les objets qui n'ont aucun voisin *dans cette zone* sont une
 extrémité d'un lien qui sort, et le sens dit où ils vont : ce que la zone importe

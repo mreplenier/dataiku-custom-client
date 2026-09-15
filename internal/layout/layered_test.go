@@ -596,11 +596,11 @@ func TestZoneWithNoFlowOfItsOwnIsPackedNotStrungOut(t *testing.T) {
 	}
 }
 
-// A project whose first stage is a dozen ingestion zones would stand a dozen
-// boxes tall and two wide. At the zoom where all of that fits, each box is too
-// small to carry its own name and the map stops being one, so a rank that tall
-// is folded into several columns instead.
-func TestATallRankIsFoldedIntoColumns(t *testing.T) {
+// Zones at the same depth stand in one column, aligned. It is the property the
+// horizontal axis carries: two boxes side by side means one feeds the other, so
+// fourteen zones that all feed the same hub and depend on nothing must not be
+// spread across several columns however tall that makes the picture.
+func TestZonesOfTheSameRankShareAColumn(t *testing.T) {
 	var nodes []model.Node
 	var edges []model.Edge
 	byRef := map[string]string{}
@@ -641,22 +641,39 @@ func TestATallRankIsFoldedIntoColumns(t *testing.T) {
 	}
 	assertNoOverlap(t, r.Zones)
 
-	if ratio := r.Height / r.Width; ratio > zoneAspectTarget+0.05 {
-		t.Errorf("the project came out %.0fx%.0f, a strip %.2f as tall as it is wide",
-			r.Width, r.Height, ratio)
-	}
-	// Folded, not reordered: the ingestion zones still all start left of the
-	// zone they feed.
 	var hub ZoneBox
+	byID := map[string]ZoneBox{}
 	for _, z := range r.Zones {
+		byID[z.ID] = z
 		if z.ID == "hub" {
 			hub = z
 		}
 	}
+	// Every source zone shares one x band, and the hub is to the right of all of
+	// them. Two x bands among the sources would be two columns, which is the
+	// thing this is about.
+	spans := map[float64]int{}
 	for _, z := range r.Zones {
-		if z.ID != "hub" && z.X >= hub.X {
+		if z.ID == "hub" {
+			continue
+		}
+		if z.X >= hub.X {
 			t.Errorf("%s starts at x=%.0f, not left of the zone it feeds at x=%.0f", z.ID, z.X, hub.X)
 		}
+		spans[z.X+z.W/2]++
+	}
+	if len(spans) != 1 {
+		t.Errorf("les zones sources occupent %d axes verticaux, en attendait 1: %v", len(spans), spans)
+	}
+	// And stacked, in one run, with no two boxes sharing a row.
+	tops := map[float64]int{}
+	for id, z := range byID {
+		if id != "hub" {
+			tops[z.Y]++
+		}
+	}
+	if len(tops) != sources {
+		t.Errorf("%d hauteurs distinctes pour %d zones empilées", len(tops), sources)
 	}
 }
 
