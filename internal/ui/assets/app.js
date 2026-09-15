@@ -71,6 +71,7 @@ const el = {
   columns: $("insp-columns"),
   colCount: $("insp-col-count"),
   colList: $("insp-col-list"),
+  trail: $("insp-trail"),
   inspClose: $("insp-close"),
   build: $("build"),
   buildNote: $("build-note"),
@@ -579,22 +580,94 @@ function walkColumn(datasetId, column) {
   return hits;
 }
 
-function showColumnLineage(datasetId, column) {
+// ---- following a column ----
+//
+// This used to follow the column's *name*: a dataset was on the path if its
+// schema carried a column so called. It said so out loud, and it stopped at
+// every `client_id AS id` — which is the place someone opens a trail to
+// understand.
+//
+// The server now reads the recipes along the way and answers with the real hops,
+// the renames included. It is a request rather than a walk over what the page
+// already has, because what the page has is the flow and not the code: the
+// answer needs the queries, and only the handful the trail actually crosses.
+async function showColumnLineage(datasetId, column) {
   const active = state.columnLineage;
   if (active && active.dataset === datasetId && active.column === column) {
     clearColumnLineage();
     return;
   }
   state.lineage = null;
+  state.critical = null;
   renderLineage();
-  state.columnLineage = { dataset: datasetId, column };
-  const count = view.setMatches(walkColumn(datasetId, column));
+  state.columnLineage = { dataset: datasetId, column, loading: true, steps: [], lost: [] };
   renderColumnList(view.selected);
   renderPill();
-  // Framing the result is the difference between lighting a path and showing
-  // it: a column's trail crosses zones, and what it lit is usually off screen.
-  view.zoomToMatches();
-  toast(`Colonne ${column} : ${count} objet(s) sur son chemin (suivi par nom)`);
+
+  try {
+    const trail = await api("/api/column", {
+      instance: state.instance,
+      project: state.project,
+      dataset: datasetId,
+      column,
+    });
+    // A second column clicked while this was in flight wins.
+    const now = state.columnLineage;
+    if (!now || now.dataset !== datasetId || now.column !== column) return;
+
+    state.columnLineage = {
+      dataset: datasetId, column,
+      steps: trail.steps || [],
+      lost: trail.lost || [],
+    };
+    view.setMatches(new Set(trail.objects || [datasetId]));
+    renderColumnList(view.selected);
+    renderTrail();
+    renderPill();
+    // Framing the result is the difference between lighting a path and showing
+    // it: a column's trail crosses zones, and what it lit is usually off screen.
+    view.zoomToMatches();
+  } catch (err) {
+    clearColumnLineage();
+    toast(err.message, true);
+  }
+}
+
+// renderTrail writes the hops under the column list: where the column comes
+// from, what it becomes, and — the part that matters most — where the reading
+// stopped and why.
+function renderTrail() {
+  const trail = state.columnLineage;
+  el.trail.hidden = !trail || trail.loading;
+  if (!trail || trail.loading) return;
+
+  const hop = (s) => `<li class="trail-hop${s.derived ? " trail-derived" : ""}">
+      <span class="trail-col">${escapeHTML(s.fromDataset)}.<b>${escapeHTML(s.fromColumn)}</b></span>
+      <span class="trail-arrow" aria-hidden="true">↓</span>
+      <span class="trail-via">${escapeHTML(s.recipe)}${s.derived ? " · calculé" : ""}</span>
+      <span class="trail-col">${escapeHTML(s.toDataset)}.<b>${escapeHTML(s.toColumn)}</b></span>
+    </li>`;
+
+  const lost = (l) => `<li class="trail-lost">
+      <span class="trail-col">${escapeHTML(l.dataset)}.<b>${escapeHTML(l.column)}</b></span>
+      <span class="trail-why">${escapeHTML(l.reason)}</span>
+    </li>`;
+
+  const parts = [];
+  if (trail.steps.length) {
+    parts.push(`<h4 class="ds-legend">Son chemin <span class="ds-count">${trail.steps.length}</span></h4>`);
+    parts.push(`<ul class="trail-list">${trail.steps.map(hop).join("")}</ul>`);
+  }
+  if (trail.lost.length) {
+    // Never folded away. A trail that ends without saying where reads as a trail
+    // that ended because there was nothing more.
+    parts.push(`<h4 class="ds-legend">Où la lecture s'arrête</h4>`);
+    parts.push(`<ul class="trail-list">${trail.lost.map(lost).join("")}</ul>`);
+  }
+  if (!parts.length) {
+    parts.push(`<p class="ds-hint">Aucune recipe SQL ne porte cette colonne ailleurs.</p>`);
+  }
+  el.trail.innerHTML = parts.join("");
 }
 
 function clearColumnLineage() {
@@ -602,6 +675,7 @@ function clearColumnLineage() {
   state.columnLineage = null;
   view.setMatches(null);
   renderColumnList(view.selected);
+  renderTrail();
   renderPill();
 }
 
@@ -732,7 +806,9 @@ function renderPill() {
   } else if (state.critical) {
     text = `Chemin le plus long · ${state.critical.length} objets`;
   } else if (state.columnLineage) {
-    text = `Colonne ${state.columnLineage.column}`;
+    text = state.columnLineage.loading
+      ? `Colonne ${state.columnLineage.column} · lecture des recipes…`
+      : `Colonne ${state.columnLineage.column}`;
   } else if (state.lineage) {
     const node = state.nodeById.get(state.lineage.id);
     text = `Lineage ${LINEAGE_WORDS[state.lineage.dir]} · ${node ? node.name : state.lineage.id}`;
@@ -2074,6 +2150,7 @@ function closeInspector() {
   el.inspEdit.hidden = true;
   el.inspSettings.hidden = true;
   el.inspDelete.hidden = true;
+  el.trail.hidden = true;
   el.zoneBox.hidden = true;
   el.build.hidden = true;
   el.columns.hidden = true;

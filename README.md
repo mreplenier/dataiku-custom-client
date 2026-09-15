@@ -142,11 +142,40 @@ allumés, et l'inspecteur marque *quelle* colonne a répondu. L'index des schém
 est chargé à la première utilisation et mis en cache par projet.
 
 **Cliquer sur une colonne dans l'inspecteur suit cette colonne à travers le
-flow** : un dataset est sur le chemin si son schéma porte une colonne de ce nom,
-une recipe si elle relie deux datasets qui la portent. C'est un suivi **par nom**,
-et il faut le prendre pour ce qu'il est : une recipe SQL qui fait
-`client_id AS id` arrête la piste, parce que savoir le contraire demanderait
-d'analyser le code de chaque recipe dans chaque langage que DSS accepte.
+flow — en lisant les recipes.** Ce suivi se faisait autrefois **par nom** : un
+dataset était sur le chemin si son schéma portait une colonne ainsi appelée. Il
+le disait, et il s'arrêtait à chaque `client_id AS id` — c'est-à-dire à l'endroit
+précis où l'on ouvre une piste pour comprendre.
+
+Le serveur lit maintenant la requête de chaque recipe traversée et rend les
+vrais sauts, renommages compris. L'inspecteur les affiche en chaîne :
+
+```
+quittances.montant_prime
+  ↓ compute_sinistres_scores · calculé
+sinistres_scores.score
+```
+
+Le mot `calculé` n'est pas décoratif : « ca vient de montant, agrégé » n'est pas
+le même fait que « id vient de client_id », et la piste garde la différence.
+
+**Ce qu'elle sait lire** : `a`, `t.a`, `a AS b`, `*`, `t.*`, une expression sur
+plusieurs colonnes, les CTE, et les sous-requêtes écrites dans le `FROM` — les
+deux dernières comptent plus qu'il n'y paraît, puisqu'une requête écrite avec
+`WITH` ne nomme aucune vraie table dans son `SELECT` final.
+
+**Ce qu'elle refuse de deviner**, et c'est la moitié honnête de la
+fonctionnalité : une colonne sans préfixe dans une jointure de quatre tables
+appartient à l'une d'elles, et choisir serait inventer. Chaque impasse est donc
+affichée, avec son endroit et sa raison, sous « Où la lecture s'arrête » — une
+recipe qui n'est pas du SQL, une colonne que la requête ne produit pas, une table
+qui ne correspond à aucune entrée. **Une piste qui s'arrête sans dire où se lit
+comme une piste qui s'arrête parce qu'il n'y avait plus rien.**
+
+La difficulté n'est d'ailleurs pas le parcours, c'est le raccord entre deux
+vocabulaires : une requête nomme des **tables**, un flow nomme des **datasets**,
+et rien ne les relie que l'adresse du dataset — ce pour quoi le calcul lit aussi
+le listing des datasets.
 
 **L'éditeur de recipe.** Sur une recipe de code, `Éditer le code` (ou `E`) ouvre
 le code dans un panneau, avec coloration syntaxique. Le SQL est reconnu par le
