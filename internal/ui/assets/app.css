@@ -226,8 +226,18 @@ body {
 }
 
 .topbar-group { display: flex; align-items: center; gap: 7px; min-width: 0; }
+/* Never gives. This group is the identity of what is on screen — which instance,
+   which project — and a bar that squeezed it would be a bar that loses the
+   answer to "where am I" in order to keep a count. It shrank below its content
+   and its children slid under the group beside it. */
+.topbar-left { flex: 0 0 auto; }
 .topbar-center { flex: 1 1 auto; justify-content: center; }
-.topbar-right { flex: 0 0 auto; }
+/* Shrinkable, and that is the point: this group holds the pills, and a pill
+   carries an object's name — which on a real instance is sixty characters. With
+   the group fixed, the name pushed and the search field was crushed to its
+   magnifier. Every group may now give ground, and what stops them giving all of
+   it is the floor on the search below. */
+.topbar-right { flex: 0 1 auto; min-width: 0; }
 
 /* The mark doubles as the way back to the landing page, which is where a logo
    leads in every other tool, so it is a real button rather than a decoration. */
@@ -338,6 +348,7 @@ body {
   display: flex;
   align-items: center;
   width: 100%;
+  min-width: 190px;
   max-width: 400px;
 }
 
@@ -388,10 +399,16 @@ body {
 
 /* ---------- stats ---------- */
 
+/* The counts. First to give ground when the bar runs out of room, and it is the
+   right order: everything else here is a control or the name of something, and
+   this is the only part nobody acts on. It loses its tail rather than wrapping
+   or pushing. */
 .stats {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-faint);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
@@ -1017,6 +1034,25 @@ body {
    there: it belongs in the chrome, beside the other thing that says what the
    window is currently doing. Quiet until there is something to say. */
 .jobs-wrap { position: relative; }
+/* Bounded, and scoped to the topbar — `.pill` is also the name of the small
+   state pill in the settings sheet, two different components sharing one class.
+   What a pill says is "this mode is on, click to leave it"; the name it carries
+   is context, and context is what gives way when the room runs out.
+
+   The lineage pill gets a floor as well, because it is the only one whose text
+   is unbounded and the only one that can be squeezed to nothing: below this it
+   would be a dot and a cross. */
+.topbar .pill { max-width: min(34vw, 380px); }
+#lineage-pill { min-width: 124px; }
+
+/* The two halves of a name cut in the middle. The head takes what room is left
+   and ellipsises; the tail never shrinks, so the end of the name — the half that
+   tells it apart — always survives. */
+#lineage-pill-text { display: inline-flex; min-width: 0; }
+.pill-head { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill-tail { flex: 0 0 auto; white-space: pre; }
+/* Whatever else gives way, the cross does not: it is the way out. */
+.pill > svg { flex: 0 0 auto; }
 .pill-quiet {
   background: var(--bg-elevated);
   border-color: var(--border);
@@ -1265,6 +1301,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   height: 22px;
   padding: 0 7px 0 9px;
   border: 1px solid transparent;

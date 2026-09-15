@@ -723,7 +723,35 @@ function renderPill() {
     text = `Lineage ${LINEAGE_WORDS[state.lineage.dir]} · ${node ? node.name : state.lineage.id}`;
   }
   el.pill.hidden = !text;
-  el.pillText.textContent = text;
+  setPillLabel(text);
+}
+
+// How many characters of the end are kept when a name has to be cut. Enough for
+// the suffix that distinguishes these names from each other —
+// `_prepared_for_comparison`, `_par_agence` — and no more.
+const PILL_TAIL = 15;
+
+// setPillLabel writes the pill's text so that a long name is cut **in the
+// middle** rather than at the end.
+//
+// It is the rule this window already applies to the same names on the canvas,
+// and for the same reason: `syn_t_gds_tr_input_data_sharing_list_prepared_for_
+// comparison` shares its beginning with everything around it, and the half that
+// tells it apart is the one an ellipsis at the end throws away.
+//
+// Done with two spans rather than by measuring: the first takes the room that is
+// left and ellipsises, the second never shrinks. The browser does the arithmetic,
+// so it stays right through a window resize without anything listening for one.
+function setPillLabel(text) {
+  el.pill.title = text ? `${text} — cliquer pour effacer (Échap)` : "";
+  const cut = text.length - PILL_TAIL;
+  if (text.length <= 34 || cut <= 0) {
+    el.pillText.textContent = text;
+    return;
+  }
+  el.pillText.innerHTML =
+    `<span class="pill-head">${escapeHTML(text.slice(0, cut))}</span>` +
+    `<span class="pill-tail">${escapeHTML(text.slice(cut))}</span>`;
 }
 
 function clearHighlight() {
