@@ -1417,8 +1417,21 @@ body {
 
 /* Every metric here is shared by the text area and the coloured copy behind it.
    The two are only aligned because they are laid out identically: change one
-   padding and the colours slide off the characters. */
+   padding and the colours slide off the characters.
+
+   That includes the two below, and they are the ones that bit. The page sets
+   `letter-spacing: -0.006em` and a pair of font features on the body, for Inter;
+   a <pre> inherits both and a <textarea> inherits neither, so the painted copy
+   was tracked about 0.08px tighter per character than the text behind it. Over a
+   sixty-character line that is five pixels — the caret drifting away from its
+   own glyph, further the longer the line, which is exactly how it was reported.
+   Both are pinned here rather than left to inheritance: the rule is that the two
+   layers cannot differ, and a property neither of them names is a property that
+   can. */
 .editor-code {
+  letter-spacing: normal;
+  font-feature-settings: normal;
+  font-variant-ligatures: none;
   position: absolute;
   inset: 0;
   margin: 0;
