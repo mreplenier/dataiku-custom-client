@@ -71,7 +71,9 @@ const el = {
   columns: $("insp-columns"),
   colCount: $("insp-col-count"),
   colList: $("insp-col-list"),
-  trail: $("insp-trail"),
+  trailPill: $("trail-pill"),
+  trailPanel: $("trail-panel"),
+  trailList: $("trail-list"),
   inspClose: $("insp-close"),
   build: $("build"),
   buildNote: $("build-note"),
@@ -621,9 +623,13 @@ async function showColumnLineage(datasetId, column) {
       lost: trail.lost || [],
     };
     view.setMatches(new Set(trail.objects || [datasetId]));
+    view.setTrail(trailNames(state.columnLineage));
     renderColumnList(view.selected);
-    renderTrail();
     renderPill();
+    // The dead ends do not fit on a card, and they are the half of the answer
+    // that has to be read rather than glanced at. They go where the other
+    // read-me lists go: under the pill that says a trail is on.
+    renderTrailPanel();
     // Framing the result is the difference between lighting a path and showing
     // it: a column's trail crosses zones, and what it lit is usually off screen.
     view.zoomToMatches();
@@ -633,50 +639,78 @@ async function showColumnLineage(datasetId, column) {
   }
 }
 
-// renderTrail writes the hops under the column list: where the column comes
-// from, what it becomes, and — the part that matters most — where the reading
-// stopped and why.
-function renderTrail() {
-  const trail = state.columnLineage;
-  el.trail.hidden = !trail || trail.loading;
-  if (!trail || trail.loading) return;
+// trailNames is what the flow paints: for each object the column crosses, the
+// name it has there.
+//
+// On the cards rather than in a list beside them, and that is the whole point of
+// the change: a trail is a path through the graph, the renames happen *at* the
+// hops, and the inspector's column list is a column list — three hundred pixels
+// wide, about the dataset in front of you, and the wrong place to read a route
+// across a project.
+function trailNames(trail) {
+  const out = new Map();
+  // A set per object, not a name: one dataset can be on the trail under several
+  // names at once — a query reading both its date and its amount puts two of its
+  // columns on the same path — and showing whichever arrived last would be
+  // showing one of two true answers with no way to tell.
+  const at = (ref) => {
+    let entry = out.get(ref);
+    if (!entry) {
+      entry = { names: new Set(), derived: false, lost: false };
+      out.set(ref, entry);
+    }
+    return entry;
+  };
 
-  const hop = (s) => `<li class="trail-hop${s.derived ? " trail-derived" : ""}">
-      <span class="trail-col">${escapeHTML(s.fromDataset)}.<b>${escapeHTML(s.fromColumn)}</b></span>
-      <span class="trail-arrow" aria-hidden="true">↓</span>
-      <span class="trail-via">${escapeHTML(s.recipe)}${s.derived ? " · calculé" : ""}</span>
-      <span class="trail-col">${escapeHTML(s.toDataset)}.<b>${escapeHTML(s.toColumn)}</b></span>
-    </li>`;
+  at(trail.dataset).names.add(trail.column);
+  for (const s of trail.steps || []) {
+    at(s.fromDataset).names.add(s.fromColumn);
+    const to = at(s.toDataset);
+    to.names.add(s.toColumn);
+    // The mark travels with the column it was computed into.
+    to.derived = to.derived || !!s.derived;
+  }
+  for (const l of trail.lost || []) {
+    const stop = at(l.dataset);
+    stop.names.add(l.column);
+    stop.lost = true;
+  }
 
-  const lost = (l) => `<li class="trail-lost">
-      <span class="trail-col">${escapeHTML(l.dataset)}.<b>${escapeHTML(l.column)}</b></span>
-      <span class="trail-why">${escapeHTML(l.reason)}</span>
-    </li>`;
-
-  const parts = [];
-  if (trail.steps.length) {
-    parts.push(`<h4 class="ds-legend">Son chemin <span class="ds-count">${trail.steps.length}</span></h4>`);
-    parts.push(`<ul class="trail-list">${trail.steps.map(hop).join("")}</ul>`);
+  for (const entry of out.values()) {
+    entry.name = [...entry.names].join(", ");
   }
-  if (trail.lost.length) {
-    // Never folded away. A trail that ends without saying where reads as a trail
-    // that ended because there was nothing more.
-    parts.push(`<h4 class="ds-legend">Où la lecture s'arrête</h4>`);
-    parts.push(`<ul class="trail-list">${trail.lost.map(lost).join("")}</ul>`);
-  }
-  if (!parts.length) {
-    parts.push(`<p class="ds-hint">Aucune recipe SQL ne porte cette colonne ailleurs.</p>`);
-  }
-  el.trail.innerHTML = parts.join("");
+  return out;
 }
 
 function clearColumnLineage() {
   if (!state.columnLineage) return;
   state.columnLineage = null;
   view.setMatches(null);
+  view.setTrail(null);
   renderColumnList(view.selected);
-  renderTrail();
+  renderTrailPanel();
   renderPill();
+}
+
+// renderTrailPanel lists where the reading stopped, and nothing else: the hops
+// themselves are on the flow, where they mean something.
+function renderTrailPanel() {
+  const trail = state.columnLineage;
+  const lost = trail && !trail.loading ? trail.lost : [];
+  el.trailPill.hidden = !lost || !lost.length;
+  if (!lost || !lost.length) {
+    el.trailPanel.hidden = true;
+    return;
+  }
+  el.trailPill.textContent = `${lost.length} impasse${lost.length > 1 ? "s" : ""}`;
+  el.trailList.innerHTML = lost
+    .map(
+      (l) => `<li class="trail-lost">
+        <span class="trail-col">${escapeHTML(l.dataset)}.<b>${escapeHTML(l.column)}</b></span>
+        <span class="trail-why">${escapeHTML(l.reason)}</span>
+      </li>`
+    )
+    .join("");
 }
 
 el.colList.addEventListener("click", (e) => {
@@ -2150,7 +2184,6 @@ function closeInspector() {
   el.inspEdit.hidden = true;
   el.inspSettings.hidden = true;
   el.inspDelete.hidden = true;
-  el.trail.hidden = true;
   el.zoneBox.hidden = true;
   el.build.hidden = true;
   el.columns.hidden = true;
@@ -2526,6 +2559,19 @@ el.inspSettings.addEventListener("click", settingsForSelected);
 el.inspDelete.addEventListener("click", deleteSelected);
 el.compare.addEventListener("click", openCompareMenu);
 el.timingBtn.addEventListener("click", showTimings);
+
+el.trailPill.addEventListener("click", () => {
+  el.trailPanel.hidden = !el.trailPanel.hidden;
+  el.trailPill.setAttribute("aria-expanded", String(!el.trailPanel.hidden));
+});
+$("trail-close").addEventListener("click", () => { el.trailPanel.hidden = true; });
+// A press outside closes it — and not the wheel, for the reason written out in
+// diff.js: this panel has its own scrollbar.
+window.addEventListener("pointerdown", (e) => {
+  if (el.trailPanel.hidden) return;
+  if (e.target instanceof Element && e.target.closest("#trail-panel, #trail-pill")) return;
+  el.trailPanel.hidden = true;
+}, true);
 
 el.theme.addEventListener("click", toggleTheme);
 

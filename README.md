@@ -148,16 +148,18 @@ le disait, et il s'arrêtait à chaque `client_id AS id` — c'est-à-dire à l'
 précis où l'on ouvre une piste pour comprendre.
 
 Le serveur lit maintenant la requête de chaque recipe traversée et rend les
-vrais sauts, renommages compris. L'inspecteur les affiche en chaîne :
+vrais sauts, renommages compris. **Ça s'affiche sur le flow, pas à côté** : sous
+chaque carte allumée, le nom que la colonne porte *là*. On lit la piste en
+suivant le chemin — `montant_prime` sur `quittances`, `score` sur
+`sinistres_scores` — parce qu'une piste est un parcours, que les renommages ont
+lieu *aux* sauts, et qu'une liste de trois cents pixels de large à côté du flow
+est le mauvais endroit pour lire une route à travers un projet.
 
-```
-quittances.montant_prime
-  ↓ compute_sinistres_scores · calculé
-sinistres_scores.score
-```
-
-Le mot `calculé` n'est pas décoratif : « ca vient de montant, agrégé » n'est pas
-le même fait que « id vient de client_id », et la piste garde la différence.
+Le nom apparaît en **ambre** quand la recipe qui l'a produit l'a *calculé* plutôt
+que recopié : « ca vient de montant, agrégé » n'est pas le même fait que « id
+vient de client_id », et la piste garde la différence. Un dataset peut porter
+plusieurs noms à la fois — une requête qui lit à la fois sa date et son montant
+met deux de ses colonnes sur le même chemin — et ils sont tous affichés.
 
 **Ce qu'elle sait lire** : `a`, `t.a`, `a AS b`, `*`, `t.*`, une expression sur
 plusieurs colonnes, les CTE, et les sous-requêtes écrites dans le `FROM` — les
@@ -167,9 +169,10 @@ deux dernières comptent plus qu'il n'y paraît, puisqu'une requête écrite ave
 **Ce qu'elle refuse de deviner**, et c'est la moitié honnête de la
 fonctionnalité : une colonne sans préfixe dans une jointure de quatre tables
 appartient à l'une d'elles, et choisir serait inventer. Chaque impasse est donc
-affichée, avec son endroit et sa raison, sous « Où la lecture s'arrête » — une
-recipe qui n'est pas du SQL, une colonne que la requête ne produit pas, une table
-qui ne correspond à aucune entrée. **Une piste qui s'arrête sans dire où se lit
+affichée, avec son endroit et sa raison. La carte où ça s'arrête porte un `?`, et
+une pastille « N impasses » ouvre la liste des raisons — une recipe qui n'est pas
+du SQL, une colonne que la requête ne produit pas, une table qui ne correspond à
+aucune entrée. **Une piste qui s'arrête sans dire où se lit
 comme une piste qui s'arrête parce qu'il n'y avait plus rien.**
 
 La difficulté n'est d'ailleurs pas le parcours, c'est le raccord entre deux

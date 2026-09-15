@@ -218,6 +218,12 @@ export class FlowView {
     this.heat = null;
     this.heatZones = null;
 
+    // A column's trail: for each object it crosses, what that column is called
+    // *there*. The renames are the whole answer, and they belong on the cards
+    // rather than in a list beside them — a trail is a path, and a path is a
+    // thing this window already knows how to draw.
+    this.trail = null;
+
     this.grid = null; // spatial index for hit testing
     this.cellSize = 400;
 
@@ -269,6 +275,7 @@ export class FlowView {
     this.diff = null;
     this.heat = null;
     this.heatZones = null;
+    this.trail = null;
     this.gap = 0;
 
     // Index nodes by id once: edges reference ids, and resolving them per frame
@@ -1500,6 +1507,30 @@ export class FlowView {
         continue;
       }
 
+      // The column's name here, when a trail is being followed. Under the
+      // card's own name, in the accent — and in amber where the recipe that
+      // produced it computed it rather than copied it, which is the one
+      // distinction the trail exists to keep.
+      if (this.trail) {
+        const here = this.trail.get(n.id);
+        if (here && !n._chip) {
+          const sub = subFont();
+          ctx.save();
+          ctx.font = sub;
+          ctx.fillStyle = here.lost
+            ? this.colors["--warn"]
+            : here.derived
+            ? this.colors["--warn"]
+            : this.colors["--accent"];
+          ctx.fillText(
+            truncateMiddle(ctx, here.lost ? here.name + " ?" : here.name, n.w - 24),
+            n.x + 12,
+            n.y + n.h + 9
+          );
+          ctx.restore();
+        }
+      }
+
       const tx = n.x + 12;
       ctx.fillStyle = this.colors["--text"];
       if (floored) {
@@ -1558,6 +1589,13 @@ export class FlowView {
   setHeat(levels, zones) {
     this.heat = levels && levels.size ? levels : null;
     this.heatZones = zones && zones.size ? zones : null;
+    this.schedule();
+  }
+
+  // setTrail names a column on every object it passes through, or stops.
+  setTrail(names) {
+    this.trail = names && names.size ? names : null;
+    this._prepareLabels();
     this.schedule();
   }
 

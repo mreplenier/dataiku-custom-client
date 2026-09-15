@@ -1742,61 +1742,22 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .cp-code-wrap .editor-code { font-size: 12px; }
 
-/* ---------- a column's trail ---------- */
+/* ---------- where a column's trail stops ---------- */
 
-/* The hops a column makes, read out of the recipes. A vertical chain rather than
-   a table: the inspector is narrow, and what is being shown is a sequence — the
-   shape should say so before the words do. */
-.trail {
-  margin-top: 13px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-.trail .ds-legend { margin-top: 10px; }
-.trail .ds-legend:first-child { margin-top: 0; }
-.trail-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  max-height: 260px;
-  overflow-y: auto;
-}
-.trail-hop {
-  display: grid;
-  grid-template-columns: 11px 1fr;
-  grid-template-areas: "from from" "arrow via" "to to";
-  gap: 1px 6px;
-  font-size: 11px;
-}
-.trail-col { grid-area: from; font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
-.trail-col b { color: var(--text); font-weight: 550; }
-.trail-hop .trail-col:last-child { grid-area: to; }
-.trail-arrow { grid-area: arrow; color: var(--text-faint); line-height: 1.1; }
-/* The recipe it went through, and whether the column was computed rather than
-   copied. "ca vient de montant, agrégé" is a different fact from "id vient de
-   client_id", and the trail keeps the difference. */
-.trail-via {
-  grid-area: via;
-  color: var(--text-faint);
-  font-size: 10.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.trail-derived .trail-via { color: var(--warn); }
-
-/* Where the reading stopped. In the warn colour and never folded: this is the
-   honest half of the feature. */
+/* The hops themselves are painted on the flow, on the cards they happen at.
+   What is left here is the half that has to be read rather than glanced at: the
+   places the reading could not go further, and why. */
 .trail-lost {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding-left: 9px;
+  padding: 7px 0 7px 9px;
   border-left: 2px solid var(--warn);
+  border-bottom: 1px solid var(--border);
 }
+.trail-lost:last-child { border-bottom: 0; }
+.trail-col { font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+.trail-col b { color: var(--text); font-weight: 550; }
 .trail-why { color: var(--text-faint); font-size: 10.5px; line-height: 1.45; }
 
 /* ---------- comparing two instances ---------- */

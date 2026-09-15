@@ -94,6 +94,22 @@
         <ul id="jobs-list" class="jobs-list"></ul>
       </div>
     </div>
+    <!-- Les impasses d'une trace de colonne. Les sauts eux-mêmes sont sur le
+         flow, où ils veulent dire quelque chose ; ce qui reste ici est la moitié
+         qui se lit — l'endroit où la lecture s'est arrêtée et pourquoi. Jamais
+         replié : une trace qui finit sans dire où se lit comme une trace qui
+         finit parce qu'il n'y avait plus rien. -->
+    <div class="pill-wrap">
+      <button id="trail-pill" class="pill pill-quiet" type="button" hidden
+              aria-haspopup="dialog" aria-expanded="false"></button>
+      <div id="trail-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Impasses">
+        <div class="jobs-head">
+          <span class="jobs-title">Où la lecture s'arrête</span>
+          <button id="trail-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
+        </div>
+        <ul id="trail-list" class="diff-list"></ul>
+      </div>
+    </div>
     <div class="pill-wrap">
       <button id="timing-pill" class="pill pill-quiet" type="button" hidden
               aria-haspopup="dialog" aria-expanded="false"></button>
@@ -263,11 +279,7 @@
       </div>
       <ul id="insp-col-list" class="columns-list"></ul>
     </div>
-    <!-- Le chemin d'une colonne : ses sauts réels, lus dans les recipes, et
-         l'endroit où la lecture s'arrête. Ce dernier n'est jamais replié — une
-         trace qui finit sans dire où se lit comme une trace qui finit parce
-         qu'il n'y avait plus rien. -->
-    <div id="insp-trail" class="trail" hidden></div>
+
     <div class="lineage">
       <span class="lineage-label">Lineage</span>
       <div id="lineage-seg" class="seg" role="group" aria-label="Lineage">
