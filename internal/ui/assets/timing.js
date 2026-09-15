@@ -53,10 +53,6 @@ export function isTimingOn() {
   return !!current;
 }
 
-export function criticalPath() {
-  return current && current.critical ? current.critical.slice() : null;
-}
-
 // heatLevels is what the flow paints itself with: ref → 0..1 against the slowest
 // object.
 //

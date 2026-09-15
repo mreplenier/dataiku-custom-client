@@ -36,7 +36,7 @@ export function theme() {
   return media.matches ? "light" : "dark";
 }
 
-export function setMode(next) {
+function setMode(next) {
   try {
     if (next === "system") localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, next);

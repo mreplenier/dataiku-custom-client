@@ -790,9 +790,10 @@ PROBE_PROJECT=MON_PROJET PROBE_DATASET=clients   go test ./internal/dss -run ZZP
 
 ## État d'avancement
 
-Le visualiseur de flow, les zones, le lineage, la recherche de colonnes,
-l'éditeur de recipe avec sa question de schéma de sortie, les builds, les
-réglages de dataset, la création (datasets et recipes), la suppression et le
-rangement en zones sont utilisables. Restent posés mais pas branchés : le miroir
+Le visualiseur de flow, les zones, le lineage, la recherche de colonnes, la
+trace d'une colonne à travers le SQL, l'éditeur de recipe avec sa question de
+schéma de sortie, les builds, les réglages de dataset, la création (datasets et
+recipes), la suppression, le rangement en zones, la comparaison entre deux
+instances, les durées de build et la palette de commandes sont utilisables. Restent posés mais pas branchés : le miroir
 Git / GitLab (la configuration et l'écran de réglages existent, le code Git reste
 à écrire) et les sandboxes par développeur.

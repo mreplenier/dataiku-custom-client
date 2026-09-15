@@ -30,6 +30,23 @@ copier, refuser et le dire, plutôt que de poster une définition inventée.
 Corollaire pour la **suppression et les zones** : on propose un *plan* lisible
 avant d'agir, et l'exécution ne fait que ce que le plan a nommé.
 
+## L'autre règle : ne jamais deviner
+
+Plusieurs fonctionnalités d'ici répondent à partir d'une lecture imparfaite — le
+SQL d'une recipe, ce que DSS considère comme périmé, ce que deux listings peuvent
+dire de la différence entre deux instances. Chaque fois, la même règle :
+
+**Ce qui n'a pas pu être lu est dit, à l'endroit où ça s'est arrêté.** Une trace
+de colonne qui signale « colonne sans préfixe dans une jointure de deux tables :
+impossible de trancher » est utile. Une trace qui choisit une des deux est pire
+que pas de trace, parce qu'elle sera crue.
+
+En pratique : une estimation porte un `≈`, une colonne calculée est marquée comme
+telle plutôt que présentée comme un renommage, une création sans modèle à copier
+refuse au lieu d'inventer une définition, et toute impasse a son propre affichage
+qui n'est jamais replié. Le code le dit aussi — `Lost`, `Reason`, `Note`,
+`Partial` existent dans les réponses pour ça.
+
 ## Vérifier sans instance DSS
 
 `cmd/dku-demo` sert un DSS synthétique complet : trois projets de formes
