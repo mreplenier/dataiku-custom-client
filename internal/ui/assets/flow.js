@@ -695,8 +695,20 @@ export class FlowView {
   // growing it to stay readable would make it wider than the card it belongs to
   // and turn a dense flow into overlapping text. So at that zoom only some names
   // are drawn, each as a chip in screen coordinates: the one under the pointer,
-  // the selected one, and — capped — whatever a search or a lineage has lit,
-  // which is the case where you pulled back precisely to find something.
+  // the selected one, and whatever a search or a lineage has lit — which is the
+  // case where you pulled back precisely to find something.
+  //
+  // **As many as fit, and not one more.** The chips are a fixed size on screen
+  // while the cards they belong to shrink with the zoom, so pulling back far
+  // enough always reaches the point where they would sit on top of each other —
+  // and a lineage of thirty objects reaches it quickly. Each one is placed only
+  // where it lands clear of those already down; the rest are left out, exactly
+  // as the on-card labels are. Zooming in is what brings them back.
+  //
+  // Order decides which survive, so it is not the order the nodes happen to be
+  // in: the pointer first, then the selection, then the lit objects nearest the
+  // selection. What you asked about keeps its name, and so does what is around
+  // it.
   _drawNameChips(ctx) {
     const wanted = [];
     const seen = new Set();
@@ -708,9 +720,18 @@ export class FlowView {
     push(this.hover);
     push(this.selected);
     if (this.matches && this.matches.size <= MAX_NAME_CHIPS) {
+      const lit = [];
       for (const n of this.nodes) {
-        if (this.matches.has(n.id)) push(n);
+        if (this.matches.has(n.id) && !seen.has(n.id)) lit.push(n);
       }
+      const anchor = this.selected || this.hover || lit[0];
+      if (anchor) {
+        const ax = anchor.x + anchor.w / 2;
+        const ay = anchor.y + anchor.h / 2;
+        const far = (n) => (n.x + n.w / 2 - ax) ** 2 + (n.y + n.h / 2 - ay) ** 2;
+        lit.sort((a, b) => far(a) - far(b));
+      }
+      for (const n of lit) push(n);
     }
     if (!wanted.length) return;
 
@@ -721,15 +742,35 @@ export class FlowView {
 
     const padX = 5;
     const height = 17;
+    const gap = 3;
+    const placed = [];
+    const clear = (x, y, w) => {
+      for (const r of placed) {
+        if (x < r.x + r.w + gap && x + w + gap > r.x &&
+            y < r.y + height + gap && y + height + gap > r.y) return false;
+      }
+      return true;
+    };
+
     for (const n of wanted) {
       const cx = (n.x + n.w / 2) * this.scale + this.offsetX;
       const top = n.y * this.scale + this.offsetY;
+      const bottom = (n.y + n.h) * this.scale + this.offsetY;
       const label = n.name || n.id;
       const width = ctx.measureText(label).width + padX * 2;
-
       const x = cx - width / 2;
-      const y = top - height - 4;
-      if (x + width < 0 || x > this.viewW || y + height < 0 || y > this.viewH) continue;
+      if (x + width < 0 || x > this.viewW) continue;
+
+      // Above the card, or below it when above is taken. The second chance is
+      // worth having: on a chain running left to right it is what lets every
+      // other name through instead of every third one.
+      let y = top - height - 4;
+      if (!clear(x, y, width)) {
+        y = bottom + 4;
+        if (!clear(x, y, width)) continue;
+      }
+      if (y + height < 0 || y > this.viewH) continue;
+      placed.push({ x, y, w: width });
 
       roundRect(ctx, x, y, width, height, 4);
       ctx.fillStyle = this.colors["--bg-elevated"];
@@ -744,18 +785,6 @@ export class FlowView {
     ctx.restore();
   }
 
-  // A zone's box.
-  //
-  // One box, drawn the same way at every zoom: a surface a shade above the
-  // canvas, a hairline, a dot in the zone's colour and its name. Nothing
-  // stronger — the zone is the ground the flow sits on, and a box that competes
-  // with the cards inside it is a box doing too much. The colour appears only in
-  // the dot, which is enough to tell two zones apart and not enough to tint the
-  // work.
-  //
-  // What changes with the zoom is the name: as the contents fade out it grows
-  // into a card title and picks up what the zone holds, because at that size
-  // that is all there is left to say about it.
   _drawZones(ctx, view, scale, labelAmount) {
     // One size for every zone, taken from the card least able to hold it: sizing
     // each label to its own box would set every title at a different size, which
