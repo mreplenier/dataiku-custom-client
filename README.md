@@ -194,9 +194,33 @@ La touche nue fait le build le plus étroit, et les modificateurs l'élargissent
 une touche de plus, une quantité de calcul de plus. Les trois sont aussi dans le
 menu contextuel d'un objet.
 
+**Survoler un bouton dit ce qu'il ferait.** Les trois sont trois quantités de
+calcul, et jusqu'ici la seule façon de savoir laquelle était laquelle était d'en
+lancer une et de lire le panneau du job *après* — ce qui est le mauvais ordre,
+puisque la plus large peut tourner des heures. Le survol allume donc sur le flow
+exactement ce que l'appui réécrirait, et l'écrit : « Écrirait 32 objets
+· ≈ 12 min 47 s ».
+
+L'estimation est le **chemin le plus long dans ce sous-graphe**, pas la somme :
+la somme est ce que ça coûte en calcul, la chaîne est ce que ça coûte en temps,
+et quelqu'un qui regarde un bouton avant d'appuyer pose la seconde question. Elle
+n'apparaît que si les durées ont été lues — une estimation dont personne n'a les
+chiffres vaut moins que pas d'estimation.
+
+La portée du milieu est une **approximation assumée** : DSS décide de ce qui est
+périmé en comparant des horodatages que ce client ne voit pas, donc ce qui est
+proposé est ce que le flow *dit* — ce qui est vide, périmé ou en échec en amont,
+plus ce qui en dépend. D'où le « ≈ », et d'où le fait que sur un projet à jour la
+réponse soit « Rien à reprendre en amont : seul cet objet serait construit ».
+
+L'aperçu remet en place ce qui était allumé quand le pointeur repart — un aperçu
+qui détruirait le lineage qu'on était en train de lire coûterait plus qu'il
+n'apprend — **sauf quand le bouton est armé** : là, l'aperçu *est* la
+confirmation, et il reste tant qu'elle n'est pas retombée.
+
 La dernière **s'arme avant de partir** : le premier clic (ou le premier `Alt`+`B`,
 ou l'entrée `Tout reconstruire en amont…` du menu) transforme le bouton en
-`Confirmer` et affiche ce qu'elle va faire, le second la lance, et l'armement
+`Confirmer`, allume les objets concernés et affiche ce qu'elle va faire, le second la lance, et l'armement
 retombe au bout de quelques secondes. Sur un vrai projet
 elle peut tourner des heures ; une modale serait plus lourde que ce qu'elle
 protège, et aucune confirmation ferait de la plus grosse dépense de la fenêtre
