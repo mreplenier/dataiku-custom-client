@@ -2556,23 +2556,6 @@ document.addEventListener("keydown", (e) => {
     togglePalette();
     return;
   }
-  // The editor's two shortcuts, mapped onto the prefixes the palette already
-  // has. Ctrl+P means "go to a thing" and Ctrl+Shift+P means "run a command" to
-  // anyone who spends their day in VS Code, and there is no reason to make them
-  // unlearn it — but they are aliases rather than a second palette, because two
-  // doors onto two different lists is the editor's answer to a problem this
-  // window does not have.
-  //
-  // Ctrl+K stays the one in the documentation: it is the convention for an
-  // application rather than an editor, and it is the only one of the three no
-  // browser reserves. Ctrl+P is Print — overridden here, and a print dialog over
-  // the flow the day that fails — and Ctrl+Shift+P is Firefox's private window,
-  // which cannot be overridden at all.
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") {
-    e.preventDefault();
-    openPalette(e.shiftKey ? "> " : "@ ");
-    return;
-  }
   // The landing page has its own search field and its own arrow-key handling, so
   // the flow shortcuts stay out of its way — Ctrl+K above is the one exception,
   // since the palette is useful from anywhere.

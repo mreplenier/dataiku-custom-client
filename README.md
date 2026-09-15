@@ -512,16 +512,6 @@ s'ouvre au milieu d'une pensée et qu'une commande sans son objet est une questi
 plutôt qu'une réponse. Celles qui n'ont pas de sens sur la sélection courante ne
 sont pas grisées : elles ne sont pas là.
 
-`Ctrl+P` et `Ctrl+Maj+P` ouvrent la même palette, préremplie sur `@` et sur `>` :
-c'est ce que ces deux touches veulent dire pour quelqu'un qui passe sa journée
-dans VS Code, et il n'y a pas de raison de le lui faire désapprendre. Ce sont des
-alias, pas une seconde palette — deux portes vers deux listes différentes est la
-réponse d'un éditeur à un problème que cette fenêtre n'a pas. `Ctrl+K` reste
-celui de la documentation : c'est la convention d'une *application* plutôt que
-d'un éditeur, et c'est le seul des trois qu'aucun navigateur ne réserve —
-`Ctrl+P` est *Imprimer*, et `Ctrl+Maj+P` est la fenêtre privée de Firefox, qui
-elle ne s'intercepte pas.
-
 Le classement est tout ce qui décide si c'est agréable : un préfixe tapé bat un
 début de mot, un début de mot bat des lettres éparpillées, et à égalité le
 libellé le plus court gagne — donc `sc` trouve `scores` avant
@@ -577,8 +567,6 @@ l'OS), `-browser` (forcer le navigateur plutôt que la fenêtre native).
 | Touche | Action |
 | --- | --- |
 | `Ctrl` + `K` | Palette : objets, projets et commandes |
-| `Ctrl` + `P` | La même, préremplie sur les objets (réflexe VS Code) |
-| `Ctrl` + `Maj` + `P` | La même, préremplie sur les commandes |
 | `/` | Filtrer le flow |
 | `L` | Lineage amont et aval de l'objet sélectionné |
 | clic sur une colonne | Suit cette colonne à travers le flow |
