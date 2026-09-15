@@ -19,7 +19,9 @@ func timingServer(t *testing.T) *Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
-			w.Write([]byte(`[]`))
+			w.Write([]byte(`[{"id":"amont","name":"Amont","items":[{"objectId":"a","objectType":"DATASET"}]},
+			                 {"id":"aval","name":"Aval","items":[{"objectId":"b","objectType":"DATASET"},
+			                                                     {"objectId":"r","objectType":"RECIPE"}]}]`))
 		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
 			w.Write([]byte(timingFlow))
 		case strings.HasSuffix(r.URL.Path, "/jobs/"):
@@ -70,6 +72,27 @@ func TestTimingAddsUpTheHistoryAndFindsTheChain(t *testing.T) {
 	// Said once, here, rather than three times in the page.
 	if resp.TotalText != "900 ms" || resp.CriticalText == "" {
 		t.Errorf("textes = %q / %q", resp.TotalText, resp.CriticalText)
+	}
+
+	// Rolled up per zone, for the zoom where the cards are gone and the boxes
+	// are all there is: heaviest first, with each one's share and how much of
+	// the wait is inside it.
+	if len(resp.Zones) != 2 {
+		t.Fatalf("zones = %+v", resp.Zones)
+	}
+	aval := resp.Zones[0]
+	if aval.ID != "aval" || aval.Total != 800 {
+		t.Errorf("zone la plus lourde = %+v", aval)
+	}
+	if aval.Share < 0.88 || aval.Share > 0.89 {
+		t.Errorf("part = %.3f, attendait 800/900", aval.Share)
+	}
+	// The chain runs through both, so both carry some of the wait.
+	if aval.Critical != 800 || resp.Zones[1].Critical != 100 {
+		t.Errorf("attente par zone = %d / %d", aval.Critical, resp.Zones[1].Critical)
+	}
+	if aval.Text != "800 ms" || aval.CriticalText != "800 ms" {
+		t.Errorf("textes de zone = %q / %q", aval.Text, aval.CriticalText)
 	}
 }
 

@@ -216,6 +216,7 @@ export class FlowView {
     // A separate channel from the diff because they are different questions and
     // only one is ever being asked.
     this.heat = null;
+    this.heatZones = null;
 
     this.grid = null; // spatial index for hit testing
     this.cellSize = 400;
@@ -267,6 +268,7 @@ export class FlowView {
     this.doomed = null;
     this.diff = null;
     this.heat = null;
+    this.heatZones = null;
     this.gap = 0;
 
     // Index nodes by id once: edges reference ids, and resolving them per frame
@@ -848,6 +850,26 @@ export class FlowView {
       // This is the thing a box can say that a card cannot, and the reason the
       // roll-up counts rather than votes: a zone half written looks half
       // written.
+      // The zone's share of the night, filled from the side the flow runs from —
+      // the same device a build uses for the share it has written, and for the
+      // same reason: a zone that eats two fifths of the build should look two
+      // fifths full. It fades in as the cards fade out, so at the zoom where
+      // they are still readable they keep saying it themselves.
+      const cost = macro > 0 && this.heatZones ? this.heatZones.get(z.id || "") : null;
+      if (cost && cost.share > 0) {
+        ctx.save();
+        roundRect(ctx, z.x, z.y, z.w, z.h, 14);
+        ctx.clip();
+        const colour = heatColour(this.colors, cost.level);
+        const edge = Math.min(z.w * 0.12, 60);
+        const end = z.x + z.w * cost.share;
+        const level = ctx.createLinearGradient(end - edge, 0, end, 0);
+        level.addColorStop(0, withAlpha(colour, 0.22 * macro));
+        level.addColorStop(1, withAlpha(colour, 0));
+        ctx.fillStyle = level;
+        ctx.fillRect(z.x, z.y, z.w * cost.share, z.h);
+        ctx.restore();
+      }
       if (build && build.ratio > 0) {
         ctx.save();
         roundRect(ctx, z.x, z.y, z.w, z.h, 14);
@@ -868,6 +890,16 @@ export class FlowView {
       // The build's own border goes over that one at the crossfade's strength,
       // rather than replacing it: two colours mixed by alpha, which is the one
       // way to cross between them that never passes through a third.
+      // A zone the longest chain runs through is the zone to work on, whatever
+      // the others cost — so it is the one thing a box says in the accent.
+      if (cost && cost.critical) {
+        ctx.globalAlpha = ground * macro;
+        ctx.lineWidth = Math.max(0.8, 1.6 / scale);
+        ctx.strokeStyle = this.colors["--accent"];
+        ctx.stroke();
+        ctx.globalAlpha = ground;
+      }
+
       const live =
         step === "running" ? "--accent" : step === "failed" ? "--danger" : step === "done" ? "--ok" : null;
       if (live) {
@@ -936,7 +968,15 @@ export class FlowView {
       // During a build the second line answers the build's question rather than
       // the project's: how many of these are written is what you pulled back to
       // find out, and what the zone holds does not change while you watch.
-      const holds = build ? `${build.done}/${build.total} construits` : zoneHolds(z);
+      // The second line answers whichever question is on screen. During a build
+      // it is how much of the zone is written; with the durations on it is what
+      // the zone costs; otherwise it is what the zone holds, which is what a map
+      // of a project is for when nothing else is being asked.
+      const holds = build
+        ? `${build.done}/${build.total} construits`
+        : cost
+        ? widest(ctx, [cost.long, cost.text], room)
+        : zoneHolds(z);
       ctx.fillText(truncate(ctx, holds, room), textX, baseline + sub * 1.8);
       ctx.globalAlpha = 1;
     }
@@ -1510,8 +1550,14 @@ export class FlowView {
   // tells. So the ghost sits one column right of its furthest input, which is
   // where the real layout will put it in the ordinary case.
   // setHeat paints the flow by how long each object takes, or stops.
-  setHeat(levels) {
+  //
+  // Two maps, because the flow is drawn at two scales and the cards vanish at
+  // the one where the question gets most interesting: a project's expensive
+  // corner is usually a whole zone, and pulled back far enough the boxes are all
+  // there is to say so.
+  setHeat(levels, zones) {
     this.heat = levels && levels.size ? levels : null;
+    this.heatZones = zones && zones.size ? zones : null;
     this.schedule();
   }
 
@@ -1854,6 +1900,20 @@ function mixHex(a, b, t) {
   } catch {
     return a;
   }
+}
+
+// widest returns the first of several wordings that fits the room available,
+// falling back to the last one truncated.
+//
+// It exists because truncation cuts the end, and the end is where the
+// interesting half of a sentence usually is: "23 min · 12 min d'attente" cut to
+// fit becomes "23 min · 12 min…", which has spent the room it had on saying the
+// number twice.
+function widest(ctx, options, room) {
+  for (const text of options) {
+    if (ctx.measureText(text).width <= room) return text;
+  }
+  return truncate(ctx, options[options.length - 1], room);
 }
 
 function labelFont(size = 12) {

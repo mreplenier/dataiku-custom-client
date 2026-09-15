@@ -477,6 +477,20 @@ Les builds **en échec sont écartés** : un job qui s'est arrêté au milieu di
 combien de temps ses étapes ont pris avant de s'arrêter, ce qui n'est pas combien
 de temps elles prennent.
 
+**Et en vue macro, ce sont les zones qui répondent.** En dézoomant, les cartes
+cessent d'être dessinées — or c'est précisément l'échelle à laquelle on
+réorganise un projet, et donc celle où la question devient intéressante : le coin
+coûteux d'un projet est presque toujours une *zone*. Chaque boîte se **remplit de
+sa part de la nuit** (même dispositif que la part construite pendant un build :
+une zone qui mange deux cinquièmes du calcul a l'air remplie aux deux
+cinquièmes), son sous-titre devient ce qu'elle coûte, et elle **se borde
+d'accent** quand le chemin le plus long la traverse — parce que c'est là qu'il
+faut travailler, quoi que coûtent les autres.
+
+Le sous-titre a deux formulations et prend celle qui tient : une boîte large dit
+« 11 min 24 s · 11 min 08 s d'attente », une boîte étroite dit « 23 min 44 s ».
+Tronquer aurait coupé la seconde moitié, qui est celle qui dit quoi faire.
+
 ## Premier lancement
 
 ```sh

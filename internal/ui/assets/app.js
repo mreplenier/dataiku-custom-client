@@ -24,7 +24,7 @@ import {
 } from "./diff.js";
 import {
   initTiming, setTimingContext, loadTiming, clearTiming, isTimingOn,
-  heatLevels, timingOf,
+  heatLevels, zoneHeat, timingOf,
 } from "./timing.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1353,7 +1353,7 @@ initDiff({
 
 initTiming({
   onPainted: () => {
-    view.setHeat(heatLevels());
+    view.setHeat(heatLevels(), zoneHeat());
     renderLegend();
   },
   onPick: (ref) => {

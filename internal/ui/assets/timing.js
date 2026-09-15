@@ -74,6 +74,31 @@ export function heatLevels() {
   return out;
 }
 
+// zoneHeat is the same answer for the zoom where the cards are gone.
+//
+// Against the *heaviest zone* rather than against the project's total, because
+// what a box is being asked at that zoom is "is this the expensive one" — and a
+// project split into eight zones would otherwise draw all eight pale.
+export function zoneHeat() {
+  if (!current || !current.zones || !current.zones.length) return null;
+  const heaviest = current.zones[0].total || 1;
+  const out = new Map();
+  for (const z of current.zones) {
+    out.set(z.id || "", {
+      level: Math.sqrt(z.total / heaviest),
+      share: z.share,
+      // Two wordings, longest first: a wide box says what the zone costs *and*
+      // how much of the wait is inside it, a narrow one says the cost. Picking
+      // rather than truncating, because what gets cut off the end of the long
+      // one is the half that says what to do.
+      text: z.text,
+      long: z.criticalText ? `${z.text} · ${z.criticalText} d'attente` : z.text,
+      critical: z.critical > 0,
+    });
+  }
+  return out;
+}
+
 // timingOf is what the inspector shows about one object.
 export function timingOf(ref) {
   if (!current) return null;
