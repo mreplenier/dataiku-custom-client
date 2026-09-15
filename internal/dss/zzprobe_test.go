@@ -130,6 +130,80 @@ func TestZZProbeJob(t *testing.T) {
 	}
 }
 
+// TestZZProbeSchema asks a real instance the two questions the schema flow is
+// written against, and prints what it answers.
+//
+// Neither endpoint is in the published REST reference — they are the ones
+// Dataiku's Python client reaches as recipe.compute_schema_updates() — so what
+// they are called and what shape they answer in can only be settled against an
+// instance. Point it at a SQL recipe:
+//
+//	PROBE_PROJECT=MY_PROJECT PROBE_RECIPE=compute_x go test ./internal/dss -run ZZProbeSchema -v
+//
+// Nothing here writes: the update is read and printed, never applied.
+func TestZZProbeSchema(t *testing.T) {
+	recipe := os.Getenv("PROBE_RECIPE")
+	if recipe == "" {
+		t.Skip("no PROBE_RECIPE")
+	}
+	c, project := probeClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	base := "/projects/" + escape(project) + "/recipes/" + escape(recipe)
+
+	for _, path := range []string{
+		base + "/schema-update",
+		base + "/schema-update/",
+	} {
+		var raw json.RawMessage
+		err := c.get(ctx, path, nil, &raw)
+		fmt.Printf("=== %-60s err=%v %d octets\n", path, err, len(raw))
+		if err == nil && len(raw) > 0 {
+			fmt.Printf("%s\n", head(indent(raw), 80))
+		}
+	}
+
+	// And what this client reads out of it.
+	updates, err := c.OutputSchemaUpdates(ctx, project, recipe)
+	fmt.Printf("=== OutputSchemaUpdates err=%v n=%d\n", err, len(updates))
+	for _, u := range updates {
+		fmt.Printf("    %s (%s) +%v -%v ~%v\n", u.Object, u.Type, u.Added, u.Removed, u.Changed)
+	}
+}
+
+// TestZZProbeDataset dumps one dataset's definition whole, which is what the
+// settings panel is written against:
+//
+//	PROBE_PROJECT=MY_PROJECT PROBE_DATASET=clients go test ./internal/dss -run ZZProbeDataset -v
+//
+// Read-only: it prints the definition and the settings this client lifts out of
+// it, and renames nothing.
+func TestZZProbeDataset(t *testing.T) {
+	name := os.Getenv("PROBE_DATASET")
+	if name == "" {
+		t.Skip("no PROBE_DATASET")
+	}
+	c, project := probeClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	def, err := c.Dataset(ctx, project, name)
+	if err != nil {
+		t.Fatalf("dataset: %v", err)
+	}
+	raw, _ := json.Marshal(def)
+	fmt.Printf("=== définition de %s\n%s\n", name, head(indent(raw), 120))
+
+	settings, err := c.DatasetSettings(ctx, project, name)
+	fmt.Printf("=== DatasetSettings err=%v\n", err)
+	if err == nil {
+		out, _ := json.Marshal(settings)
+		fmt.Printf("%s\n", indent(out))
+	}
+	conns, err := c.ProjectConnections(ctx, project)
+	fmt.Printf("=== connexions du projet err=%v %v\n", err, conns)
+}
+
 func firstKeys(m map[string]json.RawMessage, n int) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {

@@ -178,6 +178,12 @@ func (c *Client) put(ctx context.Context, path string, query url.Values, body, o
 	return c.do(ctx, http.MethodPut, path, query, body, out)
 }
 
+// del performs a DELETE. It carries no body: DSS takes what is to be deleted in
+// the path and its options in the query string.
+func (c *Client) del(ctx context.Context, path string, query url.Values) error {
+	return c.do(ctx, http.MethodDelete, path, query, nil, nil)
+}
+
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body, out any) error {
 	var encoded []byte
 	if body != nil {

@@ -53,12 +53,34 @@ type node struct {
 // like when someone has organised it, and it is what the layout has to be
 // judged against.
 type project struct {
-	nodes       map[string]node
-	order       []string // insertion order, so the payload is stable
-	zones       []zoneDef
-	zoneOf      map[string]string
+	nodes    map[string]node
+	order    []string // insertion order, so the payload is stable
+	zones    []zoneDef
+	zoneOf   map[string]string
+	datasets []string
+
+	// What each recipe is. recipeKinds holds the step it stands for — a join, an
+	// aggregate, a scoring — and recipeTypes the DSS type it is served as, which
+	// for everything that can be written as a query is sql_query. The two are
+	// kept apart because the kind is what the payload is written from: it is the
+	// difference between a four-line copy and a hundred and fifty lines of rules.
 	recipeTypes map[string]string
-	datasets    []string
+	recipeKinds map[string]string
+	datasetIdx  map[string]int
+
+	// What someone has changed about a dataset from the settings panel: its
+	// connection and table, its description, its tags. Kept apart from the flow
+	// itself, which knows a dataset by name and by connection type and nothing
+	// else.
+	datasetParams map[string]map[string]any
+	datasetDesc   map[string]string
+	datasetTags   map[string][]string
+
+	// What a schema update has changed. A dataset's columns are derived from
+	// where it sits in the project, until someone accepts an update on it —
+	// after which the demo has to keep answering with what it agreed to, or the
+	// question it just answered would come straight back.
+	schemaOverride map[string][]column
 }
 
 type zoneDef struct {
@@ -67,9 +89,15 @@ type zoneDef struct {
 
 func newProject() *project {
 	return &project{
-		nodes:       map[string]node{},
-		zoneOf:      map[string]string{},
-		recipeTypes: map[string]string{},
+		nodes:          map[string]node{},
+		zoneOf:         map[string]string{},
+		recipeTypes:    map[string]string{},
+		recipeKinds:    map[string]string{},
+		datasetIdx:     map[string]int{},
+		schemaOverride: map[string][]column{},
+		datasetParams:  map[string]map[string]any{},
+		datasetDesc:    map[string]string{},
+		datasetTags:    map[string][]string{},
 	}
 }
 
@@ -85,6 +113,17 @@ func (p *project) add(zone string, n node) string {
 	return n.Ref
 }
 
+// dataset records a table this project holds, in the order it was written. The
+// order is what columnsOf hands each dataset its columns from, and the SQL is
+// written from those same columns.
+func (p *project) dataset(name string) {
+	if _, ok := p.datasetIdx[name]; ok {
+		return
+	}
+	p.datasetIdx[name] = len(p.datasets)
+	p.datasets = append(p.datasets, name)
+}
+
 func (p *project) link(from, to string) {
 	f := p.nodes[from]
 	f.Successors = append(f.Successors, to)
@@ -97,7 +136,7 @@ func (p *project) link(from, to string) {
 // source is a dataset nothing in the project produces: a table read from a
 // connection.
 func (p *project) source(zone, name, conn string) string {
-	p.datasets = append(p.datasets, name)
+	p.dataset(name)
 	return p.add(zone, node{
 		Ref: name, Name: name, Type: "COMPUTABLE_DATASET", DatasetType: conn,
 		Predecessors: []string{}, Successors: []string{},
@@ -107,17 +146,23 @@ func (p *project) source(zone, name, conn string) string {
 // derive builds one step of a flow: the recipe that reads the given inputs and
 // the dataset it writes. DSS names such a recipe compute_<output>, and keeping
 // that true here is what makes the demo's names read like a real project's.
-func (p *project) derive(zone, out, recipeType string, inputs ...string) string {
-	return p.deriveAs(zone, out, "COMPUTABLE_DATASET", recipeType, inputs...)
+//
+// kind is what the step does — a copy, a join, an aggregate — and not a DSS
+// recipe type: every kind that can be written as a query is served as a SQL
+// recipe, and the kind is what says how long that query is. See sql.go.
+func (p *project) derive(zone, out, kind string, inputs ...string) string {
+	return p.deriveAs(zone, out, "COMPUTABLE_DATASET", kind, inputs...)
 }
 
 // deriveAs is the same for a flow that writes something other than a table.
 // A real project ends in saved models, evaluation stores and folders as often
 // as it ends in datasets, and each is drawn differently — so a demo that only
 // ever produced datasets left most of the renderer unexercised.
-func (p *project) deriveAs(zone, out, objType, recipeType string, inputs ...string) string {
+func (p *project) deriveAs(zone, out, objType, kind string, inputs ...string) string {
 	recipe := "compute_" + out
+	recipeType := recipeTypeOf(kind)
 	p.recipeTypes[recipe] = recipeType
+	p.recipeKinds[recipe] = kind
 	p.add(zone, node{
 		Ref: recipe, Name: recipe, Type: "RUNNABLE_RECIPE", RecipeType: recipeType,
 		Predecessors: []string{}, Successors: []string{},
@@ -126,10 +171,15 @@ func (p *project) deriveAs(zone, out, objType, recipeType string, inputs ...stri
 		p.link(in, recipe)
 	}
 	if objType == "COMPUTABLE_DATASET" {
-		p.datasets = append(p.datasets, out)
+		p.dataset(out)
 	}
+	// What a recipe writes lands in the warehouse, whatever its inputs were read
+	// from. That is how the instances this client is used against are actually
+	// laid out — a handful of source systems, one place everything computed goes
+	// — and it is what makes the demo's datasets show the address a Snowflake
+	// table really has: a connection, a catalog, a schema and a table.
 	p.add(zone, node{
-		Ref: out, Name: out, Type: objType, DatasetType: "PostgreSQL",
+		Ref: out, Name: out, Type: objType, DatasetType: "Snowflake",
 		Predecessors: []string{}, Successors: []string{},
 	})
 	p.link(recipe, out)
@@ -168,21 +218,21 @@ func syntheticProject(scale int) *project {
 		conn := func(i int) string { return conns[(v+i)%len(conns)] }
 
 		// Collecte: one chain per source system, raw table to clean dataset.
-		clients := p.derive(collecte, "clients"+s, "prepare",
+		clients := p.derive(collecte, "clients"+s, "clean",
 			p.source(collecte, "src_clients"+s, conn(0)))
-		contratsClean := p.derive(collecte, "contrats"+s, "prepare",
+		contratsClean := p.derive(collecte, "contrats"+s, "clean",
 			p.source(collecte, "src_contrats"+s, conn(1)))
-		sinistresClean := p.derive(collecte, "sinistres"+s, "prepare",
+		sinistresClean := p.derive(collecte, "sinistres"+s, "clean",
 			p.source(collecte, "src_sinistres"+s, conn(2)))
-		quittances := p.derive(collecte, "quittances"+s, "sync",
+		quittances := p.derive(collecte, "quittances"+s, "copy",
 			p.source(collecte, "src_quittances"+s, conn(3)))
 
 		// Référentiels: the lookup tables every other zone joins against.
-		agences := p.derive(referentiels, "agences"+s, "prepare",
+		agences := p.derive(referentiels, "agences"+s, "clean",
 			p.source(referentiels, "ref_agences"+s, "Snowflake"))
-		garanties := p.derive(referentiels, "garanties"+s, "prepare",
+		garanties := p.derive(referentiels, "garanties"+s, "clean",
 			p.source(referentiels, "ref_garanties"+s, "Snowflake"))
-		tarifs := p.derive(referentiels, "tarifs"+s, "sql_query",
+		tarifs := p.derive(referentiels, "tarifs"+s, "pivot",
 			p.source(referentiels, "ref_tarifs"+s, "PostgreSQL"))
 
 		// Contrats: the portfolio, enriched by joins and then read several ways.
@@ -190,22 +240,22 @@ func syntheticProject(scale int) *project {
 		// uses and fans back out from it, which is what gives it its shape.
 		contratsClients := p.derive(contrats, "contrats_clients"+s, "join", contratsClean, clients)
 		contratsEnrichis := p.derive(contrats, "contrats_enrichis"+s, "join", contratsClients, agences)
-		contratsParClient := p.derive(contrats, "contrats_par_client"+s, "group", contratsEnrichis)
-		p.derive(contrats, "contrats_actifs"+s, "python", contratsEnrichis)
-		p.derive(contrats, "contrats_par_agence"+s, "group", contratsEnrichis)
+		contratsParClient := p.derive(contrats, "contrats_par_client"+s, "aggregate", contratsEnrichis)
+		p.derive(contrats, "contrats_actifs"+s, "window", contratsEnrichis)
+		p.derive(contrats, "contrats_par_agence"+s, "aggregate", contratsEnrichis)
 
 		// Sinistres: claims, scored and aggregated the same way.
 		sinistresGaranties := p.derive(sinistres, "sinistres_garanties"+s, "join", sinistresClean, garanties)
-		sinistresScores := p.derive(sinistres, "sinistres_scores"+s, "python", sinistresGaranties, quittances)
-		sinistresParClient := p.derive(sinistres, "sinistres_par_client"+s, "group", sinistresScores)
-		p.derive(sinistres, "sinistres_par_garantie"+s, "group", sinistresScores)
+		sinistresScores := p.derive(sinistres, "sinistres_scores"+s, "score", sinistresGaranties, quittances)
+		sinistresParClient := p.derive(sinistres, "sinistres_par_client"+s, "aggregate", sinistresScores)
+		p.derive(sinistres, "sinistres_par_garantie"+s, "aggregate", sinistresScores)
 
 		// Reporting: what the business actually opens.
 		portefeuille := p.derive(reporting, "portefeuille"+s, "join", contratsParClient, sinistresParClient)
 		portefeuilleTarife := p.derive(reporting, "portefeuille_tarife"+s, "join", portefeuille, tarifs)
-		p.derive(reporting, "kpi_agence"+s, "group", portefeuilleTarife)
-		p.derive(reporting, "kpi_segment"+s, "group", portefeuilleTarife)
-		p.derive(reporting, "export_bi"+s, "sql_query", portefeuilleTarife)
+		p.derive(reporting, "kpi_agence"+s, "aggregate", portefeuilleTarife)
+		p.derive(reporting, "kpi_segment"+s, "aggregate", portefeuilleTarife)
+		p.derive(reporting, "export_bi"+s, "report", portefeuilleTarife)
 	}
 	return p
 }
@@ -240,8 +290,8 @@ func tarificationProject() *project {
 	// Then the chain. Long and narrow on purpose: the opposite of the fan-in
 	// above, and the case where a layout that spreads generously leaves a
 	// screen of empty space either side of a single column.
-	propre := p.derive(none, "assiette_nettoyee", "prepare", assiette)
-	base := p.derive(none, "features_base", "python", propre)
+	propre := p.derive(none, "assiette_nettoyee", "clean", assiette)
+	base := p.derive(none, "features_base", "score", propre)
 	temporelles := p.derive(none, "features_temporelles", "window", base)
 	features := p.derive(none, "features", "join", base, temporelles)
 	train := p.derive(none, "train", "split", features)
@@ -281,7 +331,7 @@ func risqueProject() *project {
 	conns := []string{"PostgreSQL", "S3", "Snowflake", "Filesystem"}
 	var propres []string
 	for i, sys := range systems {
-		propres = append(propres, p.derive(ingestion, sys, "prepare",
+		propres = append(propres, p.derive(ingestion, sys, "clean",
 			p.source(ingestion, "raw_"+sys, conns[i%len(conns)])))
 	}
 
@@ -289,29 +339,29 @@ func risqueProject() *project {
 	// single worst case for edge crossings: one node with a dozen successors
 	// spread across every zone downstream of it.
 	expositions := p.derive(socle, "expositions", "join", propres...)
-	nettes := p.derive(socle, "expositions_nettes", "python", expositions,
+	nettes := p.derive(socle, "expositions_nettes", "score", expositions,
 		p.foreign(socle, "SINISTRES", "portefeuille"))
 
 	// Three small chains in a zone, where the one above has twenty objects.
 	for _, kind := range []string{"rwa_credit", "rwa_marche", "rwa_operationnel"} {
-		p.derive(bale, kind, "group", nettes)
+		p.derive(bale, kind, "aggregate", nettes)
 	}
-	p.derive(bale, "ratio_solvabilite", "python",
-		p.derive(bale, "fonds_propres", "sql_query",
+	p.derive(bale, "ratio_solvabilite", "score",
+		p.derive(bale, "fonds_propres", "report",
 			p.foreign(bale, "TARIFICATION", "grille_tarifaire")))
 
 	// Islands: chains that reach nothing and that nothing reaches. Every
 	// instance accumulates them, and a layout that assumes one connected
 	// component puts them somewhere absurd.
 	for _, name := range []string{"etude_bale4", "reprise_2019", "test_migration", "extract_audit"} {
-		p.derive(adhoc, name, "prepare", p.source(adhoc, "src_"+name, "Filesystem"))
+		p.derive(adhoc, name, "clean", p.source(adhoc, "src_"+name, "Filesystem"))
 	}
 
 	// And a fan-out: one table read six different ways, which is the mirror of
 	// the fan-in in TARIFICATION.
 	for _, out := range []string{"export_acpr", "export_bce", "export_interne",
 		"export_audit", "export_finance", "export_risque"} {
-		p.derive(exports, out, "sql_query", nettes)
+		p.derive(exports, out, "report", nettes)
 	}
 	return p
 }
@@ -476,17 +526,26 @@ func (p *project) zonesJSON() string {
 	return string(payload)
 }
 
-// schemasJSON gives every dataset a plausible schema, with a few columns shared
-// down a chain so that a column search and a column lineage have something real
-// to follow.
-func (p *project) schemasJSON() string {
-	shared := []struct{ name, typ string }{
+// column is one field of a dataset's schema. The demo makes these up, and then
+// writes its recipes' SQL from them: a query that selected a column the flow
+// does not carry would make the editor and the column search disagree about the
+// same project.
+type column struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+var (
+	// sharedColumns run down a chain, so a column search and a column lineage
+	// have something real to follow.
+	sharedColumns = []column{
 		{"client_id", "bigint"},
 		{"contrat_id", "bigint"},
 		{"date_effet", "date"},
 		{"montant_prime", "double"},
 	}
-	extra := []struct{ name, typ string }{
+	// extraColumns are what a dataset carries on top of them.
+	extraColumns = []column{
 		{"code_agence", "string"},
 		{"libelle_garantie", "string"},
 		{"taux_remise", "double"},
@@ -495,95 +554,46 @@ func (p *project) schemasJSON() string {
 		{"nb_sinistres", "int"},
 		{"segment", "string"},
 	}
-	type column struct {
-		Name string `json:"name"`
-		Type string `json:"type"`
-	}
-	type dataset struct {
-		Name   string `json:"name"`
-		Type   string `json:"type"`
-		Schema struct {
-			Columns []column `json:"columns"`
-		} `json:"schema"`
-	}
+)
 
-	out := make([]dataset, 0, len(p.datasets))
-	for i, name := range p.datasets {
-		var d dataset
-		d.Name = name
-		d.Type = p.nodes[name].DatasetType
-		for k, c := range shared {
-			// Every dataset drops one shared column, a different one each time,
-			// so a column's trail through the flow has ends rather than running
-			// everywhere.
-			if (i+k)%5 != 4 {
-				d.Schema.Columns = append(d.Schema.Columns, column{c.name, c.typ})
-			}
+// columnsOf is the schema the demo gives one dataset. It is derived from where
+// the dataset sits in the project rather than stored, so it is the same answer
+// every time it is asked — which matters, because both the schema endpoint and
+// the SQL written into the recipes are read from here.
+func (p *project) columnsOf(name string) []column {
+	if cols, ok := p.schemaOverride[name]; ok {
+		return cols
+	}
+	i, ok := p.datasetIdx[name]
+	if !ok {
+		return nil
+	}
+	var cols []column
+	for k, c := range sharedColumns {
+		// Every dataset drops one shared column, a different one each time,
+		// so a column's trail through the flow has ends rather than running
+		// everywhere.
+		if (i+k)%5 != 4 {
+			cols = append(cols, c)
 		}
-		for k := 0; k < 3+i%4; k++ {
-			c := extra[(i+k)%len(extra)]
-			d.Schema.Columns = append(d.Schema.Columns, column{c.name, c.typ})
-		}
-		out = append(out, d)
+	}
+	for k := 0; k < 3+i%4; k++ {
+		cols = append(cols, extraColumns[(i+k)%len(extraColumns)])
+	}
+	return cols
+}
+
+// datasetsJSON is the project's dataset listing, which a real instance answers
+// with the complete definition of each one — not just its schema. The client
+// reads the connections out of it to suggest them in the settings panel, so a
+// listing trimmed to columns would leave that panel with nothing to offer.
+func (p *project) datasetsJSON() string {
+	out := make([]map[string]any, 0, len(p.datasets))
+	for _, name := range p.datasets {
+		out = append(out, p.datasetDef(name))
 	}
 	payload, _ := json.Marshal(out)
 	return string(payload)
-}
-
-// defaultPayload is what a freshly opened recipe holds in the demo: a code
-// recipe gets a script, a visual one gets the JSON settings blob that makes it
-// read-only in the editor.
-//
-// The SQL is deliberately not a one-liner. It is there to be looked at in the
-// editor, so it carries the things colouring has to get right — line and block
-// comments, a string with a doubled quote inside it, quoted identifiers,
-// keywords in both cases, functions, numbers and a window clause.
-func defaultPayload(name, recipeType string) string {
-	if strings.Contains(recipeType, "sql") || recipeType == "hive" || recipeType == "impala" {
-		return `-- ` + name + `
--- Prime totale par client sur l'exercice courant, avec le rang par agence.
-/* Les contrats résiliés sont exclus : leur montant reste en base
-   jusqu'à la clôture, et les compter fausserait le cumul. */
-WITH contrats_actifs AS (
-    SELECT  c.client_id,
-            c.contrat_id,
-            c.code_agence,
-            c.montant_prime,
-            c.date_effet
-    FROM    contrats_01 AS c
-    WHERE   c.statut <> 'RESILIE'
-      AND   c.date_effet >= DATE '2026-01-01'
-      AND   c.libelle_garantie NOT LIKE '%%l''ancien contrat%%'
-)
-SELECT      a."libelle" AS agence,
-            ca.client_id,
-            COUNT(DISTINCT ca.contrat_id)                        AS nb_contrats,
-            SUM(ca.montant_prime)                                AS prime_totale,
-            ROUND(AVG(ca.montant_prime), 2)                      AS prime_moyenne,
-            ROW_NUMBER() OVER (PARTITION BY a."libelle"
-                               ORDER BY SUM(ca.montant_prime) DESC) AS rang
-FROM        contrats_actifs ca
-INNER JOIN  agences_04 AS a  ON a.code_agence = ca.code_agence
-LEFT JOIN   clients_00 AS cl ON cl.client_id  = ca.client_id
-WHERE       COALESCE(cl.segment, 'inconnu') <> 'interne'
-GROUP BY    a."libelle", ca.client_id
-HAVING      SUM(ca.montant_prime) > 1000
-ORDER BY    prime_totale DESC
-LIMIT       500
-`
-	}
-	switch recipeType {
-	case "python":
-		return "# " + name + "\nimport dataiku\nimport pandas as pd\n\n" +
-			"src = dataiku.Dataset(\"clients_00\")\ndf = src.get_dataframe()\n\n" +
-			"# Les primes nulles viennent des contrats en cours de saisie.\n" +
-			"df = df[df[\"montant_prime\"] > 0]\n" +
-			"df[\"segment\"] = df[\"segment\"].fillna(\"inconnu\")\n" +
-			"df[\"prime_annuelle\"] = df[\"montant_prime\"] * 12\n\n" +
-			"out = dataiku.Dataset(\"" + name + "_out\")\nout.write_with_schema(df)\n"
-	default:
-		return `{"joins":[{"type":"LEFT","on":[{"column":"client_id"}]}],"virtualInputs":[{"index":0},{"index":1}]}`
-	}
 }
 
 // demoJob is a build the demo pretends to run.
@@ -661,6 +671,7 @@ func main() {
 		"RISQUE":       risqueProject(),
 	}
 	for _, proj := range projects {
+		proj.settleSchemas()
 		proj.freshen()
 	}
 
@@ -672,15 +683,6 @@ func main() {
 	// interface has something to wait on.
 	jobs := map[string]*demoJob{}
 	jobSeq := 0
-	zonesPayload := map[string]string{}
-	schemasPayload := map[string]string{}
-	for key, proj := range projects {
-		zonesPayload[key] = "[]"
-		if *withZones {
-			zonesPayload[key] = proj.zonesJSON()
-		}
-		schemasPayload[key] = proj.schemasJSON()
-	}
 
 	dss := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Every DSS path but the project listing names its project, so that is
@@ -693,11 +695,102 @@ func main() {
 		}
 
 		switch {
+		// Asked after every save, and answered before the recipe route below
+		// sees it: the path names a recipe, and path.Base would read the action
+		// as the recipe's name.
+		case strings.HasSuffix(r.URL.Path, "/schema-update"):
+			name := path.Base(strings.TrimSuffix(r.URL.Path, "/schema-update"))
+			mu.Lock()
+			defer mu.Unlock()
+			body, ok := payloads[name]
+			if !ok {
+				body = proj.payload(name)
+			}
+			fmt.Fprint(w, proj.schemaUpdateJSON(name, body))
+		case strings.HasSuffix(r.URL.Path, "/actions/updateOutputSchema"):
+			var in map[string]any
+			json.NewDecoder(r.Body).Decode(&in)
+			mu.Lock()
+			defer mu.Unlock()
+			proj.applySchemaUpdate(in)
+			fmt.Fprint(w, `{}`)
+		// Deleting. Before the read routes below, which match the same paths and
+		// would answer a DELETE with the object it was asked to remove.
+		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/recipes/"):
+			mu.Lock()
+			defer mu.Unlock()
+			name := path.Base(r.URL.Path)
+			if !proj.removeObject(name) {
+				http.NotFound(w, r)
+				return
+			}
+			delete(payloads, name)
+			fmt.Fprint(w, `{}`)
+		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/datasets/"):
+			mu.Lock()
+			defer mu.Unlock()
+			name := path.Base(r.URL.Path)
+			if !proj.removeObject(name) {
+				http.NotFound(w, r)
+				return
+			}
+			// dropData is read and ignored on purpose: there is no table behind
+			// this demo to drop. What matters here is that the client sends it
+			// only where it is allowed to, and that is checked in its own tests.
+			_ = r.URL.Query().Get("dropData")
+			fmt.Fprint(w, `{}`)
+		// Moving an object into a zone. The path carries the zone, the body the
+		// object, in the spelling the zone listing answers with.
+		case strings.HasSuffix(r.URL.Path, "/items") && strings.Contains(r.URL.Path, "/flow/zones/"):
+			var in struct {
+				ObjectID string `json:"objectId"`
+			}
+			json.NewDecoder(r.Body).Decode(&in)
+			zone := path.Base(strings.TrimSuffix(r.URL.Path, "/items"))
+			mu.Lock()
+			defer mu.Unlock()
+			if !proj.moveToZone(in.ObjectID, zone) {
+				http.Error(w, `{"message":"déplacement impossible"}`, http.StatusBadRequest)
+				return
+			}
+			fmt.Fprint(w, `{}`)
+		case strings.HasSuffix(r.URL.Path, "/flow/zones/") && r.Method == http.MethodPost:
+			var in struct {
+				Name string `json:"name"`
+			}
+			json.NewDecoder(r.Body).Decode(&in)
+			mu.Lock()
+			defer mu.Unlock()
+			id, name, ok := proj.createZone(in.Name)
+			if !ok {
+				http.Error(w, `{"message":"zone impossible à créer"}`, http.StatusBadRequest)
+				return
+			}
+			fmt.Fprintf(w, `{"id":%q,"name":%q,"color":"#8a8f98"}`, id, name)
+		// Creating a recipe. Before the single-recipe case below, which would
+		// otherwise read the trailing slash as a recipe named "recipes".
+		case strings.HasSuffix(r.URL.Path, "/recipes/") && r.Method == http.MethodPost:
+			var in struct {
+				Prototype map[string]any `json:"recipePrototype"`
+			}
+			json.NewDecoder(r.Body).Decode(&in)
+			mu.Lock()
+			defer mu.Unlock()
+			name, ok := proj.createRecipe(in.Prototype)
+			if !ok {
+				http.Error(w, `{"message":"recipe impossible à créer ici"}`, http.StatusBadRequest)
+				return
+			}
+			// Created with no code. The client writes it in the save that
+			// follows, and until then the editor should show what a new recipe
+			// really holds, which is nothing.
+			payloads[name] = ""
+			fmt.Fprintf(w, `{"name":%q}`, name)
 		case strings.Contains(r.URL.Path, "/recipes/") && !strings.HasSuffix(r.URL.Path, "/recipes/"):
 			name := path.Base(r.URL.Path)
 			recipeType := proj.recipeTypes[name]
 			if recipeType == "" {
-				recipeType = "python"
+				recipeType = "sql_query"
 			}
 			mu.Lock()
 			defer mu.Unlock()
@@ -711,14 +804,23 @@ func main() {
 				return
 			}
 			if _, ok := payloads[name]; !ok {
-				payloads[name] = defaultPayload(name, recipeType)
+				payloads[name] = proj.payload(name)
 			}
 			json.NewEncoder(w).Encode(map[string]any{
 				"recipe":  map[string]any{"name": name, "type": recipeType, "projectKey": key},
 				"payload": payloads[name],
 			})
 		case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
-			fmt.Fprint(w, zonesPayload[key])
+			// Rebuilt per request for the same reason the graph is: a rename
+			// moves an object, and a zone listing answered from start-up would
+			// put it back where it no longer is.
+			if !*withZones {
+				fmt.Fprint(w, "[]")
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			fmt.Fprint(w, proj.zonesJSON())
 		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
 			// Rebuilt per request rather than once: a finished job changes what
 			// the states say, and a flow view that refreshed to the same answer
@@ -802,8 +904,54 @@ func main() {
 				"baseStatus": map[string]any{"jobId": id, "state": state},
 				"activities": acts,
 			})
+		case strings.HasSuffix(r.URL.Path, "/datasets/") && r.Method == http.MethodPost:
+			var in map[string]any
+			json.NewDecoder(r.Body).Decode(&in)
+			mu.Lock()
+			defer mu.Unlock()
+			name, ok := proj.createDataset(in, "")
+			if !ok {
+				http.Error(w, `{"message":"dataset impossible à créer ici"}`, http.StatusBadRequest)
+				return
+			}
+			fmt.Fprintf(w, `{"name":%q}`, name)
 		case strings.HasSuffix(r.URL.Path, "/datasets/"):
-			fmt.Fprint(w, schemasPayload[key])
+			// Rebuilt per request, because accepting a schema update changes it.
+			mu.Lock()
+			defer mu.Unlock()
+			fmt.Fprint(w, proj.datasetsJSON())
+		case strings.HasSuffix(r.URL.Path, "/actions/rename"):
+			var in struct {
+				OldName string `json:"oldName"`
+				NewName string `json:"newName"`
+			}
+			json.NewDecoder(r.Body).Decode(&in)
+			mu.Lock()
+			defer mu.Unlock()
+			if !proj.renameDataset(in.OldName, in.NewName) {
+				http.Error(w, `{"message":"renommage impossible"}`, http.StatusBadRequest)
+				return
+			}
+			fmt.Fprint(w, `{}`)
+		case strings.Contains(r.URL.Path, "/datasets/"):
+			// One dataset's definition: read to fill the settings panel, written
+			// back from it. The client reads it on a schema update too, which it
+			// cannot do against the listing.
+			name := path.Base(r.URL.Path)
+			mu.Lock()
+			defer mu.Unlock()
+			if _, ok := proj.nodes[name]; !ok {
+				http.NotFound(w, r)
+				return
+			}
+			if r.Method == http.MethodPut {
+				var in map[string]any
+				json.NewDecoder(r.Body).Decode(&in)
+				proj.saveDatasetDef(name, in)
+				fmt.Fprint(w, `{}`)
+				return
+			}
+			json.NewEncoder(w).Encode(proj.datasetDef(name))
 		case strings.HasSuffix(r.URL.Path, "/projects/"):
 			fmt.Fprint(w, `[{"projectKey":"SINISTRES","name":"Sinistres","ownerLogin":"meplenier"},
 			                {"projectKey":"TARIFICATION","name":"Tarification","ownerLogin":"meplenier"},
@@ -859,8 +1007,19 @@ if (p.get("type")) steps.push((w, d) => {
   input.value = p.get("type");
   input.dispatchEvent(new w.Event("input", {bubbles: true}));
 });
+// The shortcuts are read from e.code, not from e.key — the physical key is the
+// shortcut — so the driver has to send both. An upper-case letter is the same
+// key with shift held, which is how ⇧B and ⇧N are reached.
+// A named key — Delete, Escape, Enter — as one press. The keys parameter is a
+// string of characters and cannot spell one.
+for (const named of (p.get("press") || "").split("|").filter(Boolean)) {
+  steps.push((w, d) => d.dispatchEvent(new w.KeyboardEvent("keydown", {key: named, code: named, bubbles: true})));
+}
 for (const k of (p.get("keys") || "")) {
-  steps.push((w, d) => d.dispatchEvent(new w.KeyboardEvent("keydown", {key: k, bubbles: true})));
+  const letter = /^[a-zA-Z]$/.test(k);
+  steps.push((w, d) => d.dispatchEvent(new w.KeyboardEvent("keydown", {
+    key: k, code: letter ? "Key" + k.toUpperCase() : "",
+    shiftKey: letter && k === k.toUpperCase(), bubbles: true})));
 }
 if (p.get("x") && p.get("late")) steps.push(clickNode);
 let i = 0;

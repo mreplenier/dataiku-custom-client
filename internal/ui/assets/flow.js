@@ -196,11 +196,21 @@ export class FlowView {
     // front at the zoom where the cards no longer can.
     this.jobZones = null;
 
+    // What the composer is proposing, placed in flow coordinates, or null. It is
+    // not part of the flow: it is drawn over it, dashed, and disappears when the
+    // panel closes without anything having been created.
+    this.ghosts = null;
+
+    // What a pending deletion would take, and what it would break. Two sets, or
+    // null. Drawn on the cards themselves because the panel lists names, and a
+    // name only says *where* once it is on the flow.
+    this.doomed = null;
+
     this.grid = null; // spatial index for hit testing
     this.cellSize = 400;
 
     this.dirty = false;
-    this.listeners = { select: [], hover: [], viewport: [], menu: [] };
+    this.listeners = { select: [], hover: [], viewport: [], menu: [], pick: [] };
 
     this.colors = readColors();
     this.dpr = window.devicePixelRatio || 1;
@@ -242,6 +252,9 @@ export class FlowView {
     this.pickedZone = null;
     this.selected = null;
     this.matches = null;
+    this.ghosts = null;
+    this.doomed = null;
+    this.gap = 0;
 
     // Index nodes by id once: edges reference ids, and resolving them per frame
     // through a linear scan is what turns a large flow quadratic.
@@ -663,6 +676,7 @@ export class FlowView {
       } else {
         labelled = this._drawNodes(ctx, view, scale, content);
       }
+      this._drawGhosts(ctx, scale, content);
     }
 
     ctx.restore();
@@ -1244,6 +1258,25 @@ export class FlowView {
       ctx.fillStyle = this.colors["--bg-elevated"];
       ctx.fill();
 
+      // A pending deletion tints the card, and not only its border. The warn
+      // colour and a recipe's own colour are the same colour — an amber border
+      // on an amber chip says nothing — so what carries the mark is the fill,
+      // which nothing else on a card is using.
+      const tint = this.doomed
+        ? this.doomed.going.has(n.id)
+          ? "--danger"
+          : this.doomed.breaking.has(n.id)
+          ? "--warn"
+          : null
+        : null;
+      if (tint) {
+        // Heavier for what breaks than for what goes, which looks backwards and
+        // is not: what goes also gets a dashed red border, and a recipe chip is
+        // already amber, so the warn tint has to work harder to be seen at all.
+        ctx.fillStyle = withAlpha(this.colors[tint], tint === "--warn" ? 0.34 : 0.2);
+        ctx.fill();
+      }
+
       // What a build has already written keeps the colour of having been
       // written. Without it "done" is drawn exactly like an ordinary card, and
       // the only thing moving on screen is the accent front — which reads as a
@@ -1283,8 +1316,15 @@ export class FlowView {
       // view cannot show you the inside of.
       const live =
         n._chip ? null : step === "running" ? "--accent" : step === "failed" ? "--danger" : null;
-      ctx.lineWidth = (isSelected || live ? 1.8 : 1) / scale;
-      ctx.strokeStyle = live
+      // A card about to be deleted, or about to be left reading something that
+      // will not be there. It outranks selection and hover: while that question
+      // is on screen it is the only question, and the answer has to be legible
+      // on a card the pointer is nowhere near.
+      const doom = tint;
+      ctx.lineWidth = (isSelected || live || doom ? 1.8 : 1) / scale;
+      ctx.strokeStyle = doom
+        ? this.colors[doom]
+        : live
         ? this.colors[live]
         : isSelected
         ? this.colors["--accent"]
@@ -1294,6 +1334,10 @@ export class FlowView {
         ? withAlpha(n._color, 0.34)
         : this.colors["--border"];
       if (n.foreign || (pending && !n._chip)) ctx.setLineDash([4 / scale, 3 / scale]);
+      // Struck through, in the sense a list is: what is going is drawn as
+      // already on its way out, so that "part" and "casse" cannot be confused
+      // for one another by colour alone.
+      if (doom === "--danger") ctx.setLineDash([5 / scale, 3 / scale]);
       roundRect(ctx, n.x, n.y, n.w, n.h, r);
       ctx.stroke();
       ctx.setLineDash([]);
@@ -1382,6 +1426,172 @@ export class FlowView {
     return node._fitLabel;
   }
 
+  // ---- what is about to exist ----
+  //
+  // The composer proposes a step of the flow, and this is where that proposal is
+  // shown on the flow itself rather than only in the panel: the new dataset and
+  // the recipe that writes it, dashed, wired to the inputs that were picked.
+  //
+  // It is worth the code because of what it catches. Reading "sinistres_joined,
+  // sur snowflake_prod" in a form tells you nothing about whether it is the
+  // right step; seeing it land two columns to the right of the two tables it
+  // reads, in the zone they are in, answers that before anything has been
+  // written to DSS.
+  //
+  // The placement is this file's own, not the server's layout: a layout the
+  // server has not computed yet cannot be fetched, and re-laying out the whole
+  // project on every keystroke to show one card would cost far more than it
+  // tells. So the ghost sits one column right of its furthest input, which is
+  // where the real layout will put it in the ordinary case.
+  // setDoomed marks a pending deletion, or clears it.
+  setDoomed(preview) {
+    this.doomed = preview
+      ? { going: new Set(preview.going || []), breaking: new Set(preview.breaking || []) }
+      : null;
+    this.schedule();
+  }
+
+  setGhosts(preview) {
+    this.ghosts = preview && this.nodes.length ? this._placeGhosts(preview) : null;
+    this.schedule();
+  }
+
+  _placeGhosts(p) {
+    const ins = (p.inputs || []).map((id) => this.byId.get(id)).filter(Boolean);
+    const dataset = this._sampleBox("dataset");
+    const recipe = this._sampleBox("recipe");
+    const gap = this._columnGap();
+
+    let x, y;
+    if (ins.length) {
+      x = Math.max(...ins.map((n) => n.x + n.w)) + gap;
+      y = ins.reduce((sum, n) => sum + n.y + n.h / 2, 0) / ins.length;
+    } else {
+      // Nothing to hang it off: beside the project rather than inside it.
+      x = this.contentW + gap;
+      y = this.contentH / 2;
+    }
+
+    // One column right of the inputs is where the real layout will put it — and
+    // it is also, on a flow of any size, where something already is. So the pair
+    // slides down together until it stands clear. Drawing it over a card would
+    // be worse than useless: the one thing the ghost is for is being read as
+    // something that is not there yet, and two overlapping cards read as a
+    // rendering fault.
+    // Only the part that is actually being drawn needs room: with an existing
+    // output there is just the recipe chip to place, and sliding a whole card's
+    // width clear of the flow would push it somewhere it is not going.
+    const width = p.existingOutput ? recipe.w : (p.recipe ? recipe.w + gap : 0) + dataset.w;
+    y = this._freeBand(x, width, y, Math.max(dataset.h, recipe.h), gap);
+
+    // An output that already exists is on the flow already. Drawing a ghost of it
+    // would be drawing a second copy of a card the eye can see, so the wire runs
+    // to the real one instead — which is also the picture that answers the
+    // question being asked: *that* table is the one about to be written.
+    const target = p.existingOutput ? this.byId.get(p.dataset) : null;
+
+    const boxes = [];
+    const edges = [];
+    let chip = null;
+    if (p.recipe) {
+      chip = { x, y: y - recipe.h / 2, w: recipe.w, h: recipe.h, label: p.recipe, chip: true };
+      boxes.push(chip);
+      x += recipe.w + gap;
+    }
+    let out;
+    if (target) {
+      out = { x: target.x, y: target.y, w: target.w, h: target.h, label: target.name, real: true };
+    } else {
+      out = { x, y: y - dataset.h / 2, w: dataset.w, h: dataset.h, label: p.dataset };
+      boxes.push(out);
+    }
+
+    const head = chip || out;
+    for (const n of ins) {
+      edges.push([{ x: n.x + n.w, y: n.y + n.h / 2 }, { x: head.x, y }]);
+    }
+    if (chip) edges.push([{ x: chip.x + chip.w, y }, { x: out.x, y: out.y + out.h / 2 }]);
+    return { boxes, edges };
+  }
+
+  // _freeBand slides a band of the given width down from y until nothing is in
+  // it, and gives up rather than running off the project: below everything is
+  // still a place a ghost can be read, and a loop that could not end is not.
+  _freeBand(x, w, y, h, gap) {
+    const step = h + gap / 2;
+    for (let i = 0; i < 60; i++) {
+      const top = y - h / 2 - 6;
+      const bottom = y + h / 2 + 6;
+      let hit = false;
+      for (const n of this.nodes) {
+        if (n.x > x + w || n.x + n.w < x || n.y > bottom || n.y + n.h < top) continue;
+        hit = true;
+        break;
+      }
+      if (!hit) return y;
+      y += step;
+    }
+    return this.contentH + h;
+  }
+
+  // A ghost is the size the real thing will be, measured off one that exists
+  // rather than written down here — card sizes come from the server's layout and
+  // a constant would be wrong the day it changes.
+  _sampleBox(kind) {
+    for (const n of this.nodes) {
+      if (n.kind === kind) return { w: n.w, h: n.h };
+    }
+    return kind === "recipe" ? { w: 58, h: 22 } : { w: 150, h: 34 };
+  }
+
+  // The distance between two columns, read off the first edge that spans one.
+  _columnGap() {
+    if (this.gap) return this.gap;
+    for (const n of this.nodes) {
+      const from = this.byId.get((this.edges.find((e) => e.to === n.id) || {}).from);
+      if (from && n.x > from.x + from.w) {
+        this.gap = n.x - (from.x + from.w);
+        return this.gap;
+      }
+    }
+    this.gap = 48;
+    return this.gap;
+  }
+
+  _drawGhosts(ctx, scale, alpha) {
+    const g = this.ghosts;
+    if (!g) return;
+    ctx.save();
+    ctx.setLineDash([5 / scale, 4 / scale]);
+    ctx.strokeStyle = this.colors["--accent"];
+    ctx.lineWidth = Math.max(0.9, 1.4 / scale);
+
+    ctx.globalAlpha = 0.75 * alpha;
+    ctx.beginPath();
+    for (const [a, b] of g.edges) tracePath(ctx, [a, b], scale);
+    ctx.stroke();
+
+    for (const box of g.boxes) {
+      roundRect(ctx, box.x, box.y, box.w, box.h, box.chip ? 8 : 6);
+      ctx.globalAlpha = 0.92 * alpha;
+      ctx.fillStyle = this.colors["--bg-elevated"];
+      ctx.fill();
+      ctx.globalAlpha = alpha;
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    const size = Math.max(11, LABEL_MIN_PX / scale);
+    ctx.font = labelFont(size);
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = this.colors["--accent"];
+    for (const box of g.boxes) {
+      const text = truncateMiddle(ctx, box.label, box.w - 14);
+      ctx.fillText(text, box.x + 7, box.y + box.h / 2);
+    }
+    ctx.restore();
+  }
+
   // ---- events ----
 
   _bindEvents() {
@@ -1453,7 +1663,15 @@ export class FlowView {
         this.schedule();
         return;
       }
-      this.select(this.nodeAt(e.offsetX, e.offsetY)?.id || null);
+      const hit = this.nodeAt(e.offsetX, e.offsetY);
+      // A shift-click is a second gesture over the same cards: it adds and
+      // removes rather than selecting. Shift rather than ctrl because on macOS
+      // ctrl-click *is* the right click, and the menu would open under it.
+      if (hit && e.shiftKey) {
+        this._emit("pick", hit);
+        return;
+      }
+      this.select(hit?.id || null);
     });
 
     c.addEventListener("pointerleave", () => {

@@ -203,6 +203,8 @@
     <ul id="job-acts" class="job-acts"></ul>
     <div class="inspector-actions">
       <button id="job-isolate" class="btn btn-primary" type="button" hidden>Voir sur le flow</button>
+      <button id="job-retry" class="btn" type="button" hidden
+              title="Relancer ce build : les mêmes objets, la même portée">Relancer</button>
       <a id="job-open" class="btn" target="_blank" rel="noopener">Ouvrir le job dans DSS</a>
     </div>
   </aside>
@@ -237,21 +239,43 @@
                 title="Les deux sens (L)">Les deux</button>
       </div>
     </div>
+    <!-- La zone de l'objet. Une zone est une partition que les auteurs du projet
+         ont faite exprès, et tout le layout la suit à la lettre : un objet rangé
+         dans la mauvaise zone est disposé avec un travail qui n'est pas le sien.
+         Le corriger doit donc tenir en un geste, et il est ici — là où on
+         regarde l'objet. -->
+    <div id="zone-box" class="zone-box" hidden>
+      <span class="lineage-label">Zone</span>
+      <div class="zone-row">
+        <span class="select-wrap">
+          <select id="zone-select" class="select" aria-label="Zone de l'objet"></select>
+        </span>
+      </div>
+      <div id="zone-new-row" class="zone-row" hidden>
+        <input id="zone-new" class="input" spellcheck="false" autocomplete="off"
+               placeholder="Nom de la nouvelle zone">
+        <button id="zone-create" class="btn btn-tiny" type="button">Créer</button>
+      </div>
+      <p id="zone-note" class="build-note" hidden></p>
+    </div>
     <div id="build" class="build" hidden>
       <span class="lineage-label">Construire</span>
       <div class="build-row">
         <button class="btn build-btn" type="button" data-mode="NON_RECURSIVE_FORCED_BUILD"
-                title="Reconstruire cet objet seul, quel que soit l'état de ses entrées">Cet objet</button>
+                title="Reconstruire cet objet seul, quel que soit l'état de ses entrées (B)">Cet objet</button>
         <button class="btn build-btn" type="button" data-mode="RECURSIVE_BUILD"
-                title="Construire en amont ce qui manque ou a vieilli, puis cet objet">Ce qui manque</button>
+                title="Construire en amont ce qui manque ou a vieilli, puis cet objet (Maj+B)">Ce qui manque</button>
         <button class="btn build-btn" type="button" data-mode="RECURSIVE_FORCED_BUILD"
-                title="Tout reconstruire en amont, même ce qui est à jour — peut durer longtemps">Tout l'amont</button>
+                title="Tout reconstruire en amont, même ce qui est à jour — peut durer longtemps (Alt+B)">Tout l'amont</button>
       </div>
       <p id="build-note" class="build-note" hidden></p>
     </div>
     <div class="inspector-actions">
       <button id="insp-edit" class="btn btn-primary" type="button" hidden>Éditer le code</button>
+      <button id="insp-settings" class="btn" type="button" hidden title="Réglages du dataset (S)">Réglages</button>
       <a id="insp-open" class="btn" target="_blank" rel="noopener">Ouvrir dans DSS</a>
+      <button id="insp-delete" class="btn btn-quiet btn-danger-quiet" type="button"
+              title="Supprimer cet objet (Suppr)">Supprimer</button>
     </div>
   </aside>
 
@@ -277,9 +301,238 @@
       <textarea id="editor-code" class="editor-code" spellcheck="false" autocomplete="off"
                 autocapitalize="off" wrap="off" aria-label="Code de la recipe"></textarea>
     </div>
+    <!-- The question DSS's own editor asks after a save, and that this one used
+         not to ask at all: the recipe now writes columns its output dataset does
+         not declare. It sits in the editor rather than in a modal — it is about
+         the code just typed, and it should not take the keyboard away from it. -->
+    <div id="editor-schema" class="schema-ask" hidden>
+      <div class="schema-ask-head">
+        <span class="schema-ask-title">Le schéma de sortie a changé</span>
+        <button id="schema-dismiss" class="btn-icon" aria-label="Laisser le schéma en l'état">
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+      <div id="schema-ask-body" class="schema-ask-body"></div>
+      <div class="schema-ask-actions">
+        <button id="schema-apply" class="btn btn-primary btn-tiny">Mettre à jour le schéma</button>
+        <button id="schema-recreate" class="btn btn-tiny schema-recreate" hidden>Recréer la table (vide les données)</button>
+        <span id="schema-ask-note" class="schema-ask-note"></span>
+      </div>
+    </div>
     <footer class="editor-foot">
       <span id="editor-note" class="editor-note"></span>
       <a id="editor-open" class="btn btn-quiet" target="_blank" rel="noopener">Ouvrir dans DSS</a>
+    </footer>
+  </aside>
+
+  <!-- A dataset's settings. Same geometry as the recipe editor, because it is
+       the same act: leaving the flow to work on one object, without leaving the
+       flow. It saves on demand rather than by itself — a connection or a name is
+       a structural change, and those are not things to commit by pausing. -->
+  <aside id="dsettings" class="editor dsettings" hidden>
+    <header class="editor-head">
+      <span id="ds-type" class="badge"></span>
+      <h3 id="ds-title" class="editor-name"></h3>
+      <span id="ds-status" class="save-state"></span>
+      <button id="ds-close" class="btn-icon" aria-label="Fermer les réglages">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </header>
+
+    <div class="ds-body">
+      <section class="ds-section">
+        <h4 class="ds-legend">Identité</h4>
+        <div class="field">
+          <label class="field-label" for="ds-name">Nom</label>
+          <div class="ds-row">
+            <input id="ds-name" class="input mono" spellcheck="false" autocomplete="off">
+            <button id="ds-rename" class="btn btn-tiny" type="button" disabled>Renommer</button>
+          </div>
+          <p class="ds-hint">Renommer réécrit aussi les recipes qui lisent ou écrivent ce dataset.</p>
+        </div>
+      </section>
+
+      <section class="ds-section">
+        <h4 class="ds-legend">Stockage</h4>
+        <!-- Built from the dataset rather than written out here: a Snowflake
+             table is a connection, a catalog, a schema and a table; a PostgreSQL
+             one has no catalog; a filesystem one has a path and no table at all.
+             A fixed form would be missing a field on half the instances and
+             offering an empty one on the other half. -->
+        <div id="ds-storage" class="field-grid ds-grid"></div>
+        <datalist id="ds-connections"></datalist>
+        <p id="ds-managed" class="ds-hint" hidden></p>
+      </section>
+
+      <section class="ds-section">
+        <h4 class="ds-legend">Description</h4>
+        <div class="field">
+          <textarea id="ds-desc" class="input ds-textarea" rows="2" spellcheck="false"
+                    placeholder="À quoi sert ce dataset ?"></textarea>
+        </div>
+        <div class="field">
+          <label class="field-label" for="ds-tags">Tags</label>
+          <input id="ds-tags" class="input" spellcheck="false" autocomplete="off"
+                 placeholder="séparés par des virgules">
+          <div id="ds-tag-chips" class="ds-chips"></div>
+        </div>
+      </section>
+
+      <section class="ds-section">
+        <h4 class="ds-legend">Colonnes <span id="ds-col-count" class="ds-count"></span></h4>
+        <ul id="ds-columns" class="ds-columns"></ul>
+        <p class="ds-hint">Le schéma est écrit par la recipe qui produit ce dataset.</p>
+      </section>
+    </div>
+
+    <footer class="editor-foot">
+      <span id="ds-note" class="editor-note"></span>
+      <button id="ds-save" class="btn btn-primary" type="button">Enregistrer</button>
+    </footer>
+  </aside>
+
+  <!-- Le composeur : ce qui crée un dataset ou une recipe.
+
+       Il occupe la même place que l'éditeur et que les réglages, parce que c'est
+       le même geste — travailler sur un objet sans quitter le flow. Ce qui le
+       distingue : l'objet n'existe pas encore, donc tout ce qu'il montre est une
+       proposition, calculée en Go à partir du projet, et tout est modifiable
+       avant de valider. Rien n'est écrit dans DSS tant que « Créer » n'a pas
+       été pressé. -->
+  <aside id="compose" class="editor compose" hidden>
+    <header class="editor-head">
+      <span id="cp-badge" class="badge">nouveau</span>
+      <h3 id="cp-title" class="editor-name">Nouvelle recipe</h3>
+      <span id="cp-status" class="save-state"></span>
+      <button id="cp-close" class="btn-icon" aria-label="Fermer le composeur">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </header>
+
+    <div class="cp-modes">
+      <div id="cp-kind" class="seg" role="group" aria-label="Ce qu'on crée">
+        <button class="seg-btn" type="button" data-kind="recipe" aria-pressed="true"
+                title="Une opération et la table qu'elle écrit">Recipe</button>
+        <button class="seg-btn" type="button" data-kind="dataset" aria-pressed="false"
+                title="Une table qui existe déjà sur une connexion">Dataset</button>
+      </div>
+    </div>
+
+    <div class="ds-body">
+      <!-- Les entrées sont ce à partir de quoi on crée, et elles arrivent
+           pré-remplies par la sélection : sur un flow, on clique d'abord ce
+           qu'on veut transformer. -->
+      <section id="cp-inputs-sec" class="ds-section">
+        <h4 class="ds-legend">Entrées <span id="cp-in-count" class="ds-count"></span></h4>
+        <div id="cp-inputs" class="cp-chips"></div>
+        <p class="ds-hint">Maj+clic sur un dataset du flow pour l'ajouter ou l'enlever.</p>
+      </section>
+
+      <section class="ds-section">
+        <h4 class="ds-legend">Sortie</h4>
+        <div class="field">
+          <label class="field-label" for="cp-name">Nom</label>
+          <!-- La liste propose les datasets du projet : une recipe écrit aussi
+               bien dans une table qui existe déjà que dans une qu'elle crée, et
+               taper un nom existant suffit à basculer de l'un à l'autre. -->
+          <input id="cp-name" class="input mono" spellcheck="false" autocomplete="off"
+                 list="cp-datasets" placeholder="nom_du_dataset">
+          <datalist id="cp-datasets"></datalist>
+        </div>
+        <p id="cp-out-state" class="ds-hint" hidden></p>
+        <!-- Même construction que les réglages : les champs d'adresse sont ceux
+             que la connexion utilise vraiment, pas une liste écrite d'avance. -->
+        <div id="cp-storage" class="field-grid ds-grid"></div>
+        <datalist id="cp-connections"></datalist>
+        <p id="cp-addr-hint" class="ds-hint" hidden></p>
+      </section>
+
+      <section id="cp-code-sec" class="ds-section">
+        <h4 class="ds-legend">Code <span id="cp-rtype" class="ds-count"></span></h4>
+        <div class="editor-code-wrap cp-code-wrap">
+          <pre id="cp-highlight" class="editor-code editor-highlight" aria-hidden="true"><code></code></pre>
+          <textarea id="cp-code" class="editor-code" spellcheck="false" autocomplete="off"
+                    autocapitalize="off" wrap="off" aria-label="Code de la recipe à créer"></textarea>
+        </div>
+      </section>
+    </div>
+
+    <footer class="editor-foot">
+      <span id="cp-note" class="editor-note"></span>
+      <button id="cp-create" class="btn btn-primary" type="button">Créer</button>
+    </footer>
+  </aside>
+
+  <!-- La suppression.
+
+       C'est la seule action de cette fenêtre qui ne se rattrape pas, et la seule
+       dont les conséquences touchent des objets que personne n'a nommés. D'où ce
+       panneau plutôt qu'une modale « êtes-vous sûr » : il y a une liste à lire —
+       ce qui part, ce qui casse, ce qui reste orphelin — et une question à
+       trancher sur les données. Le bouton s'arme avant de partir, comme celui du
+       rebuild complet. -->
+  <aside id="remove" class="editor removal" hidden>
+    <header class="editor-head">
+      <span class="badge badge-danger">suppression</span>
+      <h3 id="rm-title" class="editor-name"></h3>
+      <span id="rm-status" class="save-state"></span>
+      <button id="rm-close" class="btn-icon" aria-label="Annuler la suppression">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </header>
+
+    <div class="ds-body">
+      <section class="ds-section">
+        <h4 class="ds-legend">Ce qui part <span id="rm-count" class="ds-count"></span></h4>
+        <ul id="rm-objects" class="rm-list"></ul>
+        <p class="ds-hint">Maj+clic sur le flow pour en ajouter ou en retirer.</p>
+      </section>
+
+      <!-- Listées, jamais supprimées : une recipe est le code de quelqu'un, et la
+           portée d'une suppression doit s'arrêter là où commence son travail. -->
+      <section id="rm-breaks-sec" class="ds-section" hidden>
+        <h4 class="ds-legend">Ce qui casse <span id="rm-breaks-count" class="ds-count"></span></h4>
+        <ul id="rm-breaks" class="rm-list"></ul>
+        <p class="ds-hint">Ces recipes liront quelque chose qui n'existera plus. Elles restent en place.</p>
+      </section>
+
+      <section id="rm-orphans-sec" class="ds-section" hidden>
+        <h4 class="ds-legend">Ce qui n'aura plus de producteur</h4>
+        <ul id="rm-orphans" class="rm-list"></ul>
+        <p class="ds-hint">Ces datasets gardent leurs données ; plus rien ne les réécrira.</p>
+      </section>
+
+      <!-- La question des données est distincte de celle de la définition, et
+           elle n'est posée que là où on peut y répondre sans détruire ce que ce
+           projet ne possède pas : un dataset qui ne fait que lire la table de
+           quelqu'un d'autre n'a pas de table à lâcher. -->
+      <section id="rm-data-sec" class="ds-section" hidden>
+        <h4 class="ds-legend">Les données</h4>
+        <label class="rm-choice">
+          <input type="radio" name="rm-data" value="keep" checked>
+          <span><strong>Garder les tables.</strong> Seules les définitions partent de DSS ;
+            les tables restent là où elles sont.</span>
+        </label>
+        <label class="rm-choice rm-choice-danger">
+          <input type="radio" name="rm-data" value="drop">
+          <span><strong>Supprimer aussi les tables.</strong> Les données partent avec
+            l'objet, et ne reviennent pas.</span>
+        </label>
+        <ul id="rm-tables" class="rm-list rm-tables"></ul>
+      </section>
+    </div>
+
+    <footer class="editor-foot">
+      <span id="rm-note" class="editor-note"></span>
+      <button id="rm-go" class="btn btn-danger" type="button">Supprimer</button>
     </footer>
   </aside>
 

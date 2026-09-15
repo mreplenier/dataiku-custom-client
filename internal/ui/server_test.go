@@ -101,6 +101,16 @@ func request(t *testing.T, s *Server, path string) *httptest.ResponseRecorder {
 	return rec
 }
 
+func post(t *testing.T, s *Server, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	req.Header.Set("X-DKU-Token", s.Token())
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
 // A local server is reachable from any page the user has open, so an
 // unauthenticated call must be refused outright.
 func TestAPIRequiresSessionToken(t *testing.T) {
@@ -714,5 +724,48 @@ func TestRecipeEndpointRejectsOtherMethods(t *testing.T) {
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Errorf("status = %d, want 405", rec.Code)
+	}
+}
+
+// A relaunch asks for several objects at once, and it has to come back as one
+// job: a retry that started three separate builds would not be the same build.
+func TestBuildOfSeveralObjectsStartsOneJob(t *testing.T) {
+	var started int
+	var body map[string]any
+	dssSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/jobs/") && r.Method == http.MethodPost:
+			started++
+			json.NewDecoder(r.Body).Decode(&body)
+			w.Write([]byte(`{"id":"Build_1"}`))
+		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
+			w.Write([]byte(`{"nodes":{
+			  "src":{"ref":"src","type":"COMPUTABLE_DATASET","successors":["clean"],"predecessors":[]},
+			  "clean":{"ref":"clean","type":"RUNNABLE_RECIPE","recipeType":"sql_query","successors":["out"],"predecessors":["src"]},
+			  "out":{"ref":"out","type":"COMPUTABLE_DATASET","successors":[],"predecessors":["clean"]}
+			}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(dssSrv.Close)
+
+	s := newTestServer(t, dssSrv.URL)
+	// "out" twice over: once by name, once as what the recipe writes. One job,
+	// and one target in it.
+	rec := post(t, s, "/api/build", `{"project":"SALES","objects":["src","clean","out"],
+	                                  "mode":"RECURSIVE_FORCED_BUILD"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	if started != 1 {
+		t.Fatalf("DSS was asked to start %d jobs, want 1", started)
+	}
+	outputs, _ := body["outputs"].([]any)
+	if len(outputs) != 2 {
+		t.Errorf("job carries %d outputs, want src and out once each: %v", len(outputs), outputs)
+	}
+	if body["type"] != "RECURSIVE_FORCED_BUILD" {
+		t.Errorf("type = %v, want the mode that was asked for", body["type"])
 	}
 }

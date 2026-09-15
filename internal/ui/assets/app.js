@@ -7,6 +7,18 @@ import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
 import { initTheme, toggleTheme, onThemeChange } from "./theme.js";
 import { initEditor, setEditorContext, openEditor, closeEditor, isEditorOpen } from "./editor.js";
+import {
+  initDatasetPanel, setDatasetContext, openDatasetPanel,
+  closeDatasetPanel, isDatasetPanelOpen,
+} from "./dataset.js";
+import {
+  initComposer, setComposerContext, openComposer, closeComposer,
+  isComposerOpen, composerPreview, toggleInput,
+} from "./compose.js";
+import {
+  initRemovePanel, setRemoveContext, openRemovePanel, closeRemovePanel,
+  isRemoveOpen, removePreview, toggleTarget,
+} from "./remove.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -33,6 +45,14 @@ const el = {
   inspFields: $("insp-fields"),
   inspOpen: $("insp-open"),
   inspEdit: $("insp-edit"),
+  inspSettings: $("insp-settings"),
+  inspDelete: $("insp-delete"),
+  zoneBox: $("zone-box"),
+  zoneSelect: $("zone-select"),
+  zoneNewRow: $("zone-new-row"),
+  zoneNew: $("zone-new"),
+  zoneCreate: $("zone-create"),
+  zoneNote: $("zone-note"),
   lineageSeg: $("lineage-seg"),
   searchMode: $("search-mode"),
   columns: $("insp-columns"),
@@ -57,6 +77,7 @@ const el = {
   jobOpen: $("job-open"),
   jobIsolate: $("job-isolate"),
   jobClose: $("job-close"),
+  jobRetry: $("job-retry"),
   legend: $("legend"),
   isolate: $("isolate-pill"),
   zoomIn: $("zoom-in"),
@@ -305,6 +326,14 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     state.columnLineage = null;
     renderPill();
     setEditorContext({ instance: state.instance, project: projectKey });
+    setDatasetContext({ instance: state.instance, project: projectKey });
+    setComposerContext({ instance: state.instance, project: projectKey });
+    setRemoveContext({ instance: state.instance, project: projectKey });
+    closeRemovePanel();
+    // A composition belongs to the project it was started in: its inputs are
+    // that project's datasets, and carrying them into another one would offer to
+    // create a recipe reading objects that are not there.
+    closeComposer();
     state.lineage = null;
     if (state.columnsFor !== columnsKey(projectKey)) {
       state.columns = null;
@@ -314,6 +343,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     renderStats(flow.stats);
     renderLegend();
     closeEditor();
+    closeDatasetPanel();
     closeInspector();
     // Recorded on success only, so a project that failed to open never becomes a
     // suggestion on the landing page.
@@ -781,8 +811,35 @@ function setBuildNote(text, kind) {
   el.buildNote.className = "build-note" + (kind ? " " + kind : "");
 }
 
+// The armed state says so in the button's own label rather than only in a
+// colour: a red border is a warning, and "Confirmer" is an instruction. It also
+// expires — an armed button left on screen while someone reads the note is a
+// trap the next click springs, and the cost of re-arming is one click.
+const ARM_TIMEOUT = 6000;
+let armTimer = null;
+
+function armBuild(btn, node) {
+  disarmBuild();
+  btn.dataset.armed = "true";
+  btn.dataset.label = btn.textContent;
+  btn.textContent = "Confirmer";
+  // Worded for both ways in: the button is clicked, the shortcut is pressed, and
+  // the note is the same note.
+  setBuildNote(`Reconstruira tout l'amont de ${node.name}, à jour ou non. Confirmez pour lancer.`, "failed");
+  armTimer = setTimeout(() => {
+    disarmBuild();
+    setBuildNote("", "");
+  }, ARM_TIMEOUT);
+}
+
 function disarmBuild() {
-  for (const btn of el.build.querySelectorAll(".build-btn")) btn.removeAttribute("data-armed");
+  clearTimeout(armTimer);
+  armTimer = null;
+  for (const btn of el.build.querySelectorAll(".build-btn")) {
+    if (btn.dataset.label) btn.textContent = btn.dataset.label;
+    btn.removeAttribute("data-label");
+    btn.removeAttribute("data-armed");
+  }
 }
 
 el.build.addEventListener("click", (e) => {
@@ -796,14 +853,56 @@ el.build.addEventListener("click", (e) => {
   // guards — and it is deliberately not offered in the context menu, where
   // there is nowhere to arm and the click would be one away from a mistake.
   if (btn.dataset.mode === "RECURSIVE_FORCED_BUILD" && btn.dataset.armed !== "true") {
-    disarmBuild();
-    btn.dataset.armed = "true";
-    setBuildNote(`Reconstruira tout l'amont de ${node.name}, à jour ou non. Cliquez à nouveau pour lancer.`, "failed");
+    armBuild(btn, node);
     return;
   }
   disarmBuild();
   runBuild(btn.dataset.mode, node);
 });
+
+// buildSelected is the keyboard's way in. It refuses out loud rather than doing
+// nothing: a shortcut that silently does not fire is indistinguishable from one
+// that does not exist.
+function buildSelected(mode) {
+  const node = view.selected;
+  if (!node) {
+    toast("Sélectionnez un objet à construire.");
+    return;
+  }
+  runBuild(mode, node);
+}
+
+// forcedBuildSelected arms the widest build, then runs it on a second press.
+//
+// It arms the panel's own button rather than keeping a state of its own, so that
+// what the keyboard did is visible where the same action lives — and so the
+// second press and a second click are the same press.
+function forcedBuildSelected() {
+  const node = view.selected;
+  if (!node) {
+    toast("Sélectionnez un objet à construire.");
+    return;
+  }
+  const [can, why] = buildability(node);
+  if (!can) {
+    toast(why);
+    return;
+  }
+  // The editor may be covering the inspector; the button has to be on screen for
+  // the armed state to mean anything.
+  closeEditor();
+  closeDatasetPanel();
+  el.inspector.hidden = false;
+  const btn = el.build.querySelector('.build-btn[data-mode="RECURSIVE_FORCED_BUILD"]');
+  if (!btn) return;
+  if (btn.dataset.armed === "true") {
+    disarmBuild();
+    runBuild("RECURSIVE_FORCED_BUILD", node);
+    return;
+  }
+  armBuild(btn, node);
+  toast(`Alt+B à nouveau pour tout reconstruire en amont de ${node.name}`);
+}
 
 async function runBuild(mode, node) {
   const [can, why] = buildability(node);
@@ -824,6 +923,10 @@ async function runBuild(mode, node) {
       instance: state.instance,
       project: state.project,
       mode,
+      // What was asked for, kept beside what DSS answered: the targets are the
+      // objects a job writes, and relaunching means asking the same question
+      // again — which is the node that was clicked, not its outputs.
+      refs: [node.id],
       targets: res.targets || [],
       state: "RUNNING",
       done: false,
@@ -1398,6 +1501,12 @@ function renderJobPanel() {
     .map(([k, v]) => `<div><dt>${escapeHTML(k)}</dt><dd>${escapeHTML(v)}</dd></div>`)
     .join("");
 
+  // Offered once the job has stopped. Relaunching one that is still running
+  // would put two builds of the same objects on the instance at once, which is
+  // never what "retry" means.
+  el.jobRetry.hidden = !job.done;
+  el.jobRetry.disabled = false;
+
   const pct = job.total ? Math.round((job.finished / job.total) * 100) : job.done ? 100 : 0;
   el.jobBarFill.style.width = `${pct}%`;
   el.jobPanel.dataset.state = job.done ? (job.failed ? "failed" : "done") : "running";
@@ -1446,6 +1555,50 @@ function actHTML(a, job) {
 }
 
 el.jobClose.addEventListener("click", closeJobPanel);
+
+// retryJob runs the same build again: the same objects, the same scope, on the
+// same project — which is the whole point, and why the objects come from what
+// was asked for rather than from what the failed job managed to write.
+async function retryJob(id) {
+  const job = state.jobs.find((j) => j.id === id);
+  if (!job) return;
+  const objects = job.refs?.length ? job.refs : job.targets;
+  if (!objects?.length) {
+    toast("Ce build ne dit pas sur quoi il portait : relancez-le depuis l'objet.");
+    return;
+  }
+  el.jobRetry.disabled = true;
+  try {
+    const res = await apiPost("/api/build", {
+      instance: job.instance,
+      project: job.project,
+      objects,
+      mode: job.mode,
+    });
+    const again = {
+      id: res.jobId,
+      instance: job.instance,
+      project: job.project,
+      mode: job.mode,
+      refs: objects,
+      targets: res.targets || job.targets,
+      state: "RUNNING",
+      done: false,
+      failed: false,
+      at: Date.now(),
+    };
+    state.jobs.unshift(again);
+    renderJobs();
+    openJobPanel(again.id);
+    toast(`Build relancé : ${again.targets.join(", ")}`);
+    watchJob(again);
+  } catch (err) {
+    el.jobRetry.disabled = false;
+    toast(err.message);
+  }
+}
+
+el.jobRetry.addEventListener("click", () => retryJob(state.openJob));
 el.jobIsolate.addEventListener("click", () => {
   const job = state.jobs.find((j) => j.id === state.openJob);
   if (job) isolateJob(job);
@@ -1506,15 +1659,29 @@ function menuItems({ node, zone }) {
       { sep: true },
       {
         label: "Construire cet objet",
+        hint: "B",
         disabled: !canBuild,
         title: why,
         run: () => runBuild("NON_RECURSIVE_FORCED_BUILD", node),
       },
       {
         label: "Construire ce qui manque",
+        hint: "⇧B",
         disabled: !canBuild,
         title: why,
         run: () => runBuild("RECURSIVE_BUILD", node),
+      },
+      // The widest one is in the menu too, and it still arms rather than
+      // running: the ellipsis says a confirmation follows, and the confirming
+      // press lands on the panel's button, where what is about to happen is
+      // written out. A menu entry that started hours of compute on one click,
+      // right under the two cheap ones, would be the easiest mistake here.
+      {
+        label: "Tout reconstruire en amont…",
+        hint: "⌥B",
+        disabled: !canBuild,
+        title: why,
+        run: () => forcedBuildSelected(),
       },
       { sep: true },
       {
@@ -1523,8 +1690,42 @@ function menuItems({ node, zone }) {
         disabled: node.kind !== "recipe",
         run: () => editSelected(),
       },
+      {
+        label: "Réglages du dataset",
+        hint: "S",
+        disabled: node.kind !== "dataset" || !!node.foreign,
+        run: () => settingsForSelected(),
+      },
+      // Creating, from the object it would read. On a recipe the entry is not
+      // offered rather than offered and refused: a recipe is not an input.
+      {
+        label: "Nouvelle recipe à partir d'ici",
+        hint: "N",
+        disabled: node.kind !== "dataset",
+        run: () => compose("recipe"),
+      },
+      // One entry, not a list. The zones of a real project are a dozen lines,
+      // and a right-click that answers with a dozen lines is a right-click you
+      // have to read — while the thing it was opened for is two entries above.
+      // So the menu points at the control instead of reproducing it.
+      {
+        label: "Changer de zone…",
+        disabled: !!node.foreign,
+        run: () => focusZone(),
+      },
       { label: "Ouvrir dans DSS", run: () => window.open(dssURL(node), "_blank", "noopener") },
       { label: "Copier le nom", run: () => copyText(node.name) },
+      { sep: true },
+      // Last, and on its own: the one entry here that destroys something should
+      // not sit between two it could be mistaken for. It opens the panel rather
+      // than deleting — there is nowhere to arm in a menu.
+      {
+        label: "Supprimer…",
+        hint: "Suppr",
+        disabled: !!node.foreign,
+        danger: true,
+        run: () => deleteSelected(),
+      },
     ];
   }
   if (zone) {
@@ -1535,6 +1736,9 @@ function menuItems({ node, zone }) {
     ];
   }
   return [
+    { label: "Nouvelle recipe", hint: "N", run: () => compose("recipe") },
+    { label: "Nouveau dataset", hint: "⇧N", run: () => compose("dataset") },
+    { sep: true },
     { label: "Ajuster la vue", hint: "F", run: () => view.fit() },
     { label: "Rafraîchir le flow", hint: "R", run: () => state.project && loadFlow(state.project, { refresh: true }) },
   ];
@@ -1547,7 +1751,7 @@ function openMenu(target) {
       if (it.sep) return `<div class="menu-sep"></div>`;
       if (it.head) return `<div class="menu-head">${escapeHTML(it.head)}</div>`;
       const hint = it.hint ? `<kbd class="kbd-hint">${escapeHTML(it.hint)}</kbd>` : "";
-      return `<button class="menu-item" type="button" role="menuitem" data-i="${i}"
+      return `<button class="menu-item${it.danger ? " menu-item-danger" : ""}" type="button" role="menuitem" data-i="${i}"
         ${it.disabled ? "disabled" : ""} title="${escapeHTML(it.title || "")}">
         <span>${escapeHTML(it.label)}</span>${hint}</button>`;
     })
@@ -1612,8 +1816,6 @@ view.on("select", (node) => {
 
   const fields = [["Identifiant", node.id]];
   if (node.subType) fields.push(["Type", node.subType]);
-  const zone = (state.flow.zones || []).find((z) => z.id === node.zone);
-  if (zone) fields.push(["Zone", zone.name || zone.id]);
   fields.push(["Niveau", String(node.layer)]);
   if (node.foreign) fields.push(["Projet", node.foreign]);
 
@@ -1629,6 +1831,9 @@ view.on("select", (node) => {
 
   el.inspOpen.href = dssURL(node);
   el.inspEdit.hidden = node.kind !== "recipe";
+  el.inspSettings.hidden = node.kind !== "dataset" || !!node.foreign;
+  el.inspDelete.hidden = !!node.foreign;
+  renderZoneBox(node);
   renderBuild(node);
   renderColumnList(node);
 
@@ -1651,6 +1856,9 @@ view.on("select", (node) => {
 function closeInspector() {
   el.inspector.hidden = true;
   el.inspEdit.hidden = true;
+  el.inspSettings.hidden = true;
+  el.inspDelete.hidden = true;
+  el.zoneBox.hidden = true;
   el.build.hidden = true;
   el.columns.hidden = true;
   clearLineage();
@@ -1784,14 +1992,254 @@ initEditor({
   onClosed: () => { if (view.selected) el.inspector.hidden = false; },
 });
 
+// A rename changes every id in the flow that named the dataset, and a new
+// connection changes how its card is drawn — so both end in a reload rather than
+// in a patched-up view. It is one request, and it is the only way the window can
+// be sure it is showing the project rather than its memory of it.
+initDatasetPanel({
+  onRenamed: (oldName, newName) => {
+    toast(`${oldName} renommé en ${newName}`);
+    if (state.project) loadFlow(state.project, { refresh: true });
+  },
+  onSaved: () => { if (state.project) loadFlow(state.project, { refresh: true }); },
+});
+
 function editSelected() {
   const node = view.selected;
   if (!node || node.kind !== "recipe") return;
+  closeDatasetPanel();
+  closeComposer();
   el.inspector.hidden = true;
   openEditor(node);
 }
 
+// ---- creating ----
+//
+// The composer takes the same place as the editor and the settings panel, and
+// for the same reason they take it from each other: three panels stacked over
+// the same flow would leave it unclear which one the next keystroke belongs to.
+//
+// It opens on the selection. Asking for a recipe with a dataset selected means
+// deriving from that dataset — there is no other thing it could mean — so the
+// selection arrives as the first input rather than as a question.
+function compose(kind) {
+  if (!state.project) {
+    toast("Ouvrez un projet d'abord.");
+    return;
+  }
+  closeEditor();
+  closeDatasetPanel();
+  el.inspector.hidden = true;
+  openComposer({ kind, from: view.selected, existing: ownDatasets() });
+}
+
+// ownDatasets is what the output field can name: this project's own datasets,
+// each with the recipe that writes it when there is one. DSS gives a dataset
+// exactly one producer, so that second half is what tells the panel, before
+// anything is sent, that a name is spoken for.
+function ownDatasets() {
+  const flow = state.flow;
+  if (!flow) return [];
+  const writers = new Map();
+  for (const e of flow.edges || []) {
+    const from = state.nodeById.get(e.from);
+    if (from && from.kind === "recipe") writers.set(e.to, from.name);
+  }
+  return (flow.nodes || [])
+    .filter((n) => n.kind === "dataset" && !n.foreign)
+    .map((n) => ({ name: n.id, writtenBy: writers.get(n.id) || "" }));
+}
+
+initComposer({
+  // A creation changes the shape of the flow, so the flow is fetched again
+  // rather than patched: what was created has a place in a layout this window
+  // has not computed. The new object is then selected, because the next thing
+  // anyone does with it is look at it.
+  onCreated: async (created) => {
+    // Three different things can have happened, and the toast is the only place
+    // they are told apart: a dataset alone, a dataset and the recipe that writes
+    // it, or a recipe that writes a dataset which was already there.
+    toast(
+      created.reused
+        ? `${created.recipe} créée, elle écrit ${created.name}`
+        : created.recipe
+        ? `${created.name} et ${created.recipe} créés`
+        : `${created.name} créé`
+    );
+    view.setGhosts(null);
+    await loadFlow(state.project, { refresh: true });
+    view.select(created.name);
+    const node = state.nodeById.get(created.name);
+    if (node) view.centerOn(node);
+  },
+  // Every keystroke in the panel moves what the flow is showing: the ghost is
+  // the proposal, and it has to be the current one to be worth drawing.
+  onChanged: () => view.setGhosts(composerPreview()),
+});
+
+// Shift-click on the flow adds or removes an object from whichever panel is
+// asking for a set — the composer's inputs, or what a deletion would take. When
+// neither is open it is an ordinary click, so the gesture costs nothing the rest
+// of the time.
+view.on("pick", (node) => {
+  if (toggleInput(node)) {
+    view.setGhosts(composerPreview());
+    return;
+  }
+  if (toggleTarget(node)) {
+    view.setDoomed(removePreview());
+    return;
+  }
+  view.select(node?.id || null);
+});
+
+// ---- deleting ----
+
+function deleteSelected() {
+  const node = view.selected;
+  if (!node) {
+    toast("Sélectionnez un objet à supprimer.");
+    return;
+  }
+  closeEditor();
+  closeDatasetPanel();
+  closeComposer();
+  el.inspector.hidden = true;
+  openRemovePanel(node);
+}
+
+initRemovePanel({
+  onRemoved: async (res) => {
+    const n = res.deleted.length;
+    toast(`${n} objet${n > 1 ? "s" : ""} supprimé${n > 1 ? "s" : ""}${res.dropData ? ", tables comprises" : ""}`);
+    view.setDoomed(null);
+    view.select(null);
+    if (state.project) await loadFlow(state.project, { refresh: true });
+  },
+  onChanged: () => view.setDoomed(removePreview()),
+});
+
+// ---- zones ----
+//
+// A zone is a partition the project's authors made on purpose, and the layout
+// follows it to the letter — so an object in the wrong zone is laid out with
+// work that is not its own, and the dependency that matters is demoted to a thin
+// line between two boxes. Which makes this a one-gesture fix, in the place where
+// the object is being looked at.
+
+function renderZoneBox(node) {
+  const zones = state.flow?.zones || [];
+  const movable = node && !node.foreign;
+  el.zoneBox.hidden = !movable;
+  el.zoneNote.hidden = true;
+  el.zoneNewRow.hidden = true;
+  if (!movable) return;
+
+  const current = node.zone || "";
+  const options = zones
+    .map((z) => `<option value="${escapeHTML(z.id)}"${z.id === current ? " selected" : ""}>${escapeHTML(z.name || z.id)}</option>`)
+    .join("");
+  // A project with no zones still gets the control: the first zone has to be
+  // creatable from somewhere, and this is where someone is standing when they
+  // decide two halves of a flow are two things.
+  const none = current ? "" : `<option value="" selected>Zone par défaut</option>`;
+  el.zoneSelect.innerHTML = none + options + `<option value="__new__">Nouvelle zone…</option>`;
+}
+
+async function moveToZone({ zone = "", newZone = "" }) {
+  const node = view.selected;
+  if (!node) return;
+  el.zoneSelect.disabled = true;
+  el.zoneNote.hidden = false;
+  el.zoneNote.className = "build-note";
+  el.zoneNote.textContent = "Déplacement…";
+  try {
+    const res = await apiPost("/api/zone/move", {
+      instance: state.instance,
+      project: state.project,
+      zone,
+      newZone,
+      objects: [node.id],
+    });
+    // Named rather than identified: a zone's id is a slug nobody chose, and the
+    // toast is the only confirmation this move gets.
+    const known = (state.flow?.zones || []).find((z) => z.id === res.zone);
+    toast(`${node.name} déplacé vers ${res.name || known?.name || res.zone}`);
+    // The whole layout changes when an object changes zone — every zone is laid
+    // out on its own and then placed against the others — so this is a reload,
+    // not a repaint. The selection is restored on the other side.
+    const keep = node.id;
+    await loadFlow(state.project, { refresh: true });
+    view.select(keep);
+  } catch (err) {
+    el.zoneNote.className = "build-note warn";
+    el.zoneNote.textContent = err.message;
+  } finally {
+    el.zoneSelect.disabled = false;
+  }
+}
+
+// focusZone puts the cursor on the zone control rather than opening a copy of it
+// somewhere else. The inspector is where the object is already being looked at,
+// and there is exactly one place in this window where an object's zone is set.
+function focusZone() {
+  if (!view.selected || view.selected.foreign) return;
+  closeEditor();
+  closeDatasetPanel();
+  closeComposer();
+  closeRemovePanel();
+  el.inspector.hidden = false;
+  el.zoneSelect.scrollIntoView({ block: "nearest" });
+  el.zoneSelect.focus();
+}
+
+el.zoneSelect.addEventListener("change", () => {
+  const value = el.zoneSelect.value;
+  if (value === "__new__") {
+    el.zoneNewRow.hidden = false;
+    el.zoneNew.value = "";
+    el.zoneNew.focus();
+    return;
+  }
+  el.zoneNewRow.hidden = true;
+  if (value === (view.selected?.zone || "")) return;
+  moveToZone({ zone: value });
+});
+
+el.zoneCreate.addEventListener("click", () => {
+  const name = el.zoneNew.value.trim();
+  if (!name) {
+    el.zoneNew.focus();
+    return;
+  }
+  moveToZone({ newZone: name });
+});
+el.zoneNew.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); el.zoneCreate.click(); }
+});
+
+// The settings panel and the editor sit in the same place, so one opening closes
+// the other. Two stacked panels over the same object would leave it unclear
+// which of them the next keystroke belongs to.
+function settingsForSelected() {
+  const node = view.selected;
+  if (!node) {
+    toast("Sélectionnez un dataset.");
+    return;
+  }
+  if (node.kind !== "dataset") {
+    toast(`${node.name} n'est pas un dataset : ses réglages ne s'ouvrent pas ici.`);
+    return;
+  }
+  closeEditor();
+  closeComposer();
+  el.inspector.hidden = true;
+  openDatasetPanel(node);
+}
+
 el.inspEdit.addEventListener("click", editSelected);
+el.inspSettings.addEventListener("click", settingsForSelected);
+el.inspDelete.addEventListener("click", deleteSelected);
 
 el.theme.addEventListener("click", toggleTheme);
 
@@ -1882,6 +2330,30 @@ document.addEventListener("keydown", (e) => {
     closeEditor();
     return;
   }
+  if (isDatasetPanelOpen() && e.key === "Escape") {
+    e.preventDefault();
+    closeDatasetPanel();
+    if (view.selected) el.inspector.hidden = false;
+    return;
+  }
+  // Escape cancels a pending deletion outright. It is the panel where backing
+  // out has to be the easiest thing in the room.
+  if (isRemoveOpen() && e.key === "Escape") {
+    e.preventDefault();
+    closeRemovePanel();
+    view.setDoomed(null);
+    if (view.selected) el.inspector.hidden = false;
+    return;
+  }
+  // The composer owns Escape while it is up, including from inside its own code
+  // area — and closing it takes the ghost off the flow with it.
+  if (isComposerOpen() && e.key === "Escape") {
+    e.preventDefault();
+    closeComposer();
+    view.setGhosts(null);
+    if (view.selected) el.inspector.hidden = false;
+    return;
+  }
 
   // A text area is somewhere you type: without it here, writing "refresh" in a
   // Python recipe would reload the flow six times.
@@ -1899,6 +2371,44 @@ document.addEventListener("keydown", (e) => {
   // since the palette is useful from anywhere.
   if (isHomeOpen()) return;
   if (typing) return;
+
+  // Building, by keyboard. Read from e.code rather than e.key because Alt+B on a
+  // Mac types ∫ — the physical key is the shortcut, not the character it makes.
+  //
+  //   B        this object and nothing else
+  //   Maj+B    what has changed upstream, then this object
+  //   Alt+B    everything upstream, rebuilt whether it needs it or not
+  //
+  // The bare key is the narrowest build, and the modifiers widen it: one more
+  // key, one more amount of compute. The widest one arms rather than firing,
+  // exactly as its button does — it can run for hours on a real project, and a
+  // keystroke is not a decision anyone made on purpose. A second Alt+B launches it.
+  // Deleting. Both keys, because they are the same key: the one at the top right
+  // of a Mac keyboard is labelled delete and reports Backspace, and a shortcut
+  // that only answered to the other one would be a shortcut that does not exist
+  // on half the machines this runs on. Neither fires anything by itself — they
+  // open the panel, where the button then has to be armed.
+  if ((e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    deleteSelected();
+    return;
+  }
+
+  // Creating. N is the step that follows what is selected — a recipe reading it
+  // — and Maj+N is the other kind of creation, a table this project does not
+  // compute. Read from e.code for the same reason the build keys are: the
+  // physical key is the shortcut.
+  if (e.code === "KeyN" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    compose(e.shiftKey ? "dataset" : "recipe");
+    return;
+  }
+  if (e.code === "KeyB" && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    if (e.altKey) forcedBuildSelected();
+    else buildSelected(e.shiftKey ? "RECURSIVE_BUILD" : "NON_RECURSIVE_FORCED_BUILD");
+    return;
+  }
 
   switch (e.key) {
     case "/":
@@ -1921,6 +2431,9 @@ document.addEventListener("keydown", (e) => {
     case "e": case "E":
       editSelected();
       break;
+    case "s": case "S":
+      settingsForSelected();
+      break;
     case "i": case "I":
       if (state.isolated) leaveIsolation();
       else enterIsolation();
@@ -1929,6 +2442,7 @@ document.addEventListener("keydown", (e) => {
       // Escape unwinds one layer at a time, ending at the landing page rather
       // than at a flow with nothing selected and no way back but the mouse.
       if (isMenuOpen()) closeMenu();
+      else if (isComposerOpen()) { closeComposer(); view.setGhosts(null); }
       else if (!el.palette.hidden) closePalette();
       else if (!el.jobPanel.hidden) closeJobPanel();
       else if (state.isolated) leaveIsolation();

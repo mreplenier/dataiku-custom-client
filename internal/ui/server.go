@@ -153,6 +153,14 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/flow", s.guard(http.HandlerFunc(s.handleFlow)))
 	mux.Handle("/api/columns", s.guard(http.HandlerFunc(s.handleColumns)))
 	mux.Handle("/api/recipe", s.guard(http.HandlerFunc(s.handleRecipe)))
+	mux.Handle("/api/recipe/schema", s.guard(http.HandlerFunc(s.handleRecipeSchema)))
+	mux.Handle("/api/dataset", s.guard(http.HandlerFunc(s.handleDataset)))
+	mux.Handle("/api/dataset/rename", s.guard(http.HandlerFunc(s.handleDatasetRename)))
+	mux.Handle("/api/create", s.guard(http.HandlerFunc(s.handleCreate)))
+	mux.Handle("/api/create/draft", s.guard(http.HandlerFunc(s.handleDraft)))
+	mux.Handle("/api/delete", s.guard(http.HandlerFunc(s.handleRemove)))
+	mux.Handle("/api/delete/plan", s.guard(http.HandlerFunc(s.handleRemovalPlan)))
+	mux.Handle("/api/zone/move", s.guard(http.HandlerFunc(s.handleZoneMove)))
 	mux.Handle("/api/subflow", s.guard(http.HandlerFunc(s.handleSubflow)))
 	mux.Handle("/api/build", s.guard(http.HandlerFunc(s.handleBuild)))
 	mux.Handle("/api/job", s.guard(http.HandlerFunc(s.handleJob)))
@@ -587,6 +595,13 @@ type buildRequest struct {
 	Project  string `json:"project"`
 	Object   string `json:"object"`
 	Mode     string `json:"mode"`
+
+	// Objects is how a build of several things at once is asked for — which is
+	// what relaunching one is, since a job started from a recipe already has as
+	// many targets as the recipe writes. One request and one job, rather than
+	// one job per object: a retry that came back as three separate builds would
+	// not be the same build.
+	Objects []string `json:"objects,omitempty"`
 }
 
 // BuildResponse names the job that was started and what it was pointed at.
@@ -706,7 +721,12 @@ func (s *Server) handleBuild(w http.ResponseWriter, r *http.Request) {
 	}
 	body.Project = strings.TrimSpace(body.Project)
 	body.Object = strings.TrimSpace(body.Object)
-	if body.Project == "" || body.Object == "" {
+	refs := body.Objects
+	if body.Object != "" {
+		refs = append([]string{body.Object}, refs...)
+	}
+	refs = uniqueNonEmpty(refs)
+	if body.Project == "" || len(refs) == 0 {
 		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et object requis"})
 		return
 	}
@@ -736,10 +756,22 @@ func (s *Server) handleBuild(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	targets, err := buildTargets(graph, body.Project, body.Object)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
-		return
+	var targets []dss.BuildTarget
+	seen := map[string]bool{}
+	for _, ref := range refs {
+		found, err := buildTargets(graph, body.Project, ref)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+			return
+		}
+		for _, t := range found {
+			key := t.ProjectKey + "/" + t.ID
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			targets = append(targets, t)
+		}
 	}
 
 	jobID, err := client.StartBuild(ctx, body.Project, targets, mode)
@@ -792,6 +824,22 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		Total:      job.Total,
 		Activities: job.Activities,
 	})
+}
+
+// uniqueNonEmpty keeps the order it was given and drops repeats, so that asking
+// for the same object twice does not send DSS a job that builds it twice.
+func uniqueNonEmpty(refs []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		ref = strings.TrimSpace(ref)
+		if ref == "" || seen[ref] {
+			continue
+		}
+		seen[ref] = true
+		out = append(out, ref)
+	}
+	return out
 }
 
 // forget drops a project's cached flow, so that the next view of it is fetched
@@ -889,6 +937,202 @@ func (s *Server) cachedColumns(key string) *cachedColumns {
 	return hit
 }
 
+// DatasetResponse is a dataset's settings and what may be done with them.
+//
+// Connections come with it rather than from a second request: the panel needs
+// them the moment it opens, and they are the project's own — a dataset being
+// re-pointed is nearly always moving to a connection the project already uses.
+type DatasetResponse struct {
+	Project     string               `json:"project"`
+	Settings    *dss.DatasetSettings `json:"settings"`
+	Connections []string             `json:"connections,omitempty"`
+	Editable    bool                 `json:"editable"`
+	Reason      string               `json:"reason,omitempty"`
+	SavedAt     string               `json:"savedAt,omitempty"`
+}
+
+// datasetUpdate is the body of a settings save.
+type datasetUpdate struct {
+	Instance string              `json:"instance"`
+	Project  string              `json:"project"`
+	Name     string              `json:"name"`
+	Settings dss.DatasetSettings `json:"settings"`
+}
+
+// datasetRename is the body of a rename, which is deliberately its own request:
+// it rewrites every recipe that reads or writes the dataset, and folding it into
+// the save would make a typed-over name field do far more than it looks like.
+type datasetRename struct {
+	Instance string `json:"instance"`
+	Project  string `json:"project"`
+	Name     string `json:"name"`
+	NewName  string `json:"newName"`
+}
+
+func (s *Server) handleDataset(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		s.readDataset(w, r)
+	case http.MethodPut:
+		s.writeDataset(w, r)
+	default:
+		w.Header().Set("Allow", "GET, PUT")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+	}
+}
+
+func (s *Server) readDataset(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	project := strings.TrimSpace(q.Get("project"))
+	name := strings.TrimSpace(q.Get("name"))
+	if project == "" || name == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "paramètres project et name requis"})
+		return
+	}
+	client, err := s.client(q.Get("instance"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	settings, err := client.DatasetSettings(ctx, project, name)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	resp := &DatasetResponse{Project: project, Settings: settings}
+	resp.Editable, resp.Reason = datasetEditability(client.Instance())
+	// A project whose datasets cannot be listed is not a failure of this panel:
+	// the settings are already on screen, and the suggestions are a convenience.
+	if conns, err := client.ProjectConnections(ctx, project); err == nil {
+		resp.Connections = conns
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// datasetEditability answers, in one place, why a dataset's settings may or may
+// not be changed. Same rule as a build and a recipe save: a design node is where
+// a project is edited, and an automation node is where a bundle is run.
+func datasetEditability(inst config.Instance) (bool, string) {
+	if !inst.Writable() {
+		return false, fmt.Sprintf("L'instance %s est en lecture seule (rôle %s) : ses objets se modifient depuis le nœud de design.", inst.Name, inst.Role)
+	}
+	return true, ""
+}
+
+func (s *Server) writeDataset(w http.ResponseWriter, r *http.Request) {
+	var body datasetUpdate
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible: " + err.Error()})
+		return
+	}
+	body.Project = strings.TrimSpace(body.Project)
+	body.Name = strings.TrimSpace(body.Name)
+	if body.Project == "" || body.Name == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et name requis"})
+		return
+	}
+	client, err := s.client(body.Instance)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	if ok, reason := datasetEditability(client.Instance()); !ok {
+		writeJSON(w, http.StatusForbidden, errorResponse{Error: reason})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	if err := client.SaveDatasetSettings(ctx, body.Project, body.Name, &body.Settings); err != nil {
+		writeError(w, err)
+		return
+	}
+	// A connection change shows in the flow — it is what a dataset's card is
+	// coloured and labelled by — so the cached graph no longer describes the
+	// project it came from.
+	s.forget(client.Instance().Name + "/" + body.Project)
+
+	settings, err := client.DatasetSettings(ctx, body.Project, body.Name)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	log.Printf("ui: réglages de %s/%s enregistrés sur %s", body.Project, body.Name, client.Instance().Name)
+	writeJSON(w, http.StatusOK, &DatasetResponse{
+		Project:  body.Project,
+		Settings: settings,
+		Editable: true,
+		SavedAt:  time.Now().Format(time.RFC3339),
+	})
+}
+
+// handleDatasetRename renames a dataset and everything that points at it.
+func (s *Server) handleDatasetRename(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+		return
+	}
+	var body datasetRename
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible: " + err.Error()})
+		return
+	}
+	body.Project = strings.TrimSpace(body.Project)
+	body.Name = strings.TrimSpace(body.Name)
+	body.NewName = strings.TrimSpace(body.NewName)
+	if body.Project == "" || body.Name == "" || body.NewName == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project, name et newName requis"})
+		return
+	}
+	if body.NewName == body.Name {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "le nouveau nom est le nom actuel"})
+		return
+	}
+	client, err := s.client(body.Instance)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	if ok, reason := datasetEditability(client.Instance()); !ok {
+		writeJSON(w, http.StatusForbidden, errorResponse{Error: reason})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	if err := client.RenameDataset(ctx, body.Project, body.Name, body.NewName); err != nil {
+		writeError(w, err)
+		return
+	}
+	// Every recipe around it has just been rewritten, so nothing cached about
+	// this project is true any more — neither the graph nor the column index.
+	key := client.Instance().Name + "/" + body.Project
+	s.forget(key)
+	s.cacheMu.Lock()
+	delete(s.columns, key)
+	s.cacheMu.Unlock()
+
+	settings, err := client.DatasetSettings(ctx, body.Project, body.NewName)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	log.Printf("ui: %s/%s renommé en %s sur %s", body.Project, body.Name, body.NewName, client.Instance().Name)
+	writeJSON(w, http.StatusOK, &DatasetResponse{
+		Project:  body.Project,
+		Settings: settings,
+		Editable: true,
+		SavedAt:  time.Now().Format(time.RFC3339),
+	})
+}
+
 // RecipeResponse is one recipe's code and what may be done with it.
 type RecipeResponse struct {
 	Project string `json:"project"`
@@ -902,6 +1146,12 @@ type RecipeResponse struct {
 	Editable bool   `json:"editable"`
 	Reason   string `json:"reason,omitempty"`
 	SavedAt  string `json:"savedAt,omitempty"`
+
+	// Schema is what DSS would change about the recipe's outputs now that its
+	// code has changed — the question its own interface asks after every save,
+	// and which this client used not to ask at all. Empty when nothing has to
+	// change, which is the ordinary case.
+	Schema []dss.SchemaUpdate `json:"schema,omitempty"`
 }
 
 // recipeUpdate is the body of a save.
@@ -1029,14 +1279,135 @@ func (s *Server) writeRecipe(w http.ResponseWriter, r *http.Request) {
 	// The flow's shape does not change when a recipe's code does, so the layout
 	// cache is left alone deliberately: dropping it would make every save cost a
 	// full reload of the graph.
-	writeJSON(w, http.StatusOK, &RecipeResponse{
+	resp := &RecipeResponse{
 		Project:  body.Project,
 		Name:     body.Name,
 		Type:     current.Type(),
 		Payload:  body.Payload,
 		Editable: true,
 		SavedAt:  time.Now().Format(time.RFC3339),
-	})
+	}
+
+	// And then the question DSS asks itself after a save: does what this recipe
+	// now writes still fit what its outputs declare? An instance that will not
+	// answer leaves the save exactly as successful as it was — the code is in
+	// DSS either way, and refusing to report that because a follow-up question
+	// went unanswered would be reporting the wrong thing.
+	if updates, err := client.OutputSchemaUpdates(ctx, body.Project, body.Name); err != nil {
+		log.Printf("ui: schéma de sortie de %s/%s illisible: %v", body.Project, body.Name, err)
+	} else {
+		resp.Schema = updates
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// schemaRequest is the answer to the schema question: which outputs to update,
+// and whether a table that cannot be altered in place may be dropped.
+type schemaRequest struct {
+	Instance        string   `json:"instance"`
+	Project         string   `json:"project"`
+	Name            string   `json:"name"`
+	Objects         []string `json:"objects"`
+	DropAndRecreate bool     `json:"dropAndRecreate"`
+}
+
+// SchemaResponse says what was done, object by object.
+type SchemaResponse struct {
+	Updated []string           `json:"updated"`
+	Pending []dss.SchemaUpdate `json:"pending,omitempty"`
+}
+
+// handleRecipeSchema is the yes and the no of the question a save raises.
+//
+// GET re-asks it — the editor needs that after reopening a recipe someone left
+// with the question unanswered. POST applies it, to the outputs that were named
+// and to no others: an update drops and recreates a managed table when the
+// connection cannot alter it in place, and that is not something to do to an
+// object nobody pointed at.
+func (s *Server) handleRecipeSchema(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		q := r.URL.Query()
+		project, name := strings.TrimSpace(q.Get("project")), strings.TrimSpace(q.Get("name"))
+		client, err := s.client(q.Get("instance"))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+			return
+		}
+		if project == "" || name == "" {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: "paramètres project et name requis"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		updates, err := client.OutputSchemaUpdates(ctx, project, name)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, &SchemaResponse{Updated: []string{}, Pending: updates})
+
+	case http.MethodPost:
+		var body schemaRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible: " + err.Error()})
+			return
+		}
+		body.Project = strings.TrimSpace(body.Project)
+		body.Name = strings.TrimSpace(body.Name)
+		if body.Project == "" || body.Name == "" {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et name requis"})
+			return
+		}
+		client, err := s.client(body.Instance)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+			return
+		}
+		// A schema update writes to the project, so it is refused on a read-only
+		// instance for the same reason a save is.
+		if ok, reason := buildability(client.Instance()); !ok {
+			writeJSON(w, http.StatusForbidden, errorResponse{Error: reason})
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		defer cancel()
+
+		// Re-asked rather than taken from the request: the schema DSS wants is
+		// its answer, not the browser's, and the recipe may have been saved
+		// again since the question was put on screen.
+		updates, err := client.OutputSchemaUpdates(ctx, body.Project, body.Name)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		wanted := map[string]bool{}
+		for _, o := range body.Objects {
+			wanted[o] = true
+		}
+
+		resp := &SchemaResponse{Updated: []string{}}
+		for _, u := range updates {
+			if len(wanted) > 0 && !wanted[u.Object] {
+				resp.Pending = append(resp.Pending, u)
+				continue
+			}
+			if err := client.ApplyOutputSchema(ctx, body.Project, body.Name, u, body.DropAndRecreate); err != nil {
+				writeError(w, err)
+				return
+			}
+			resp.Updated = append(resp.Updated, u.Object)
+		}
+		if len(resp.Updated) > 0 {
+			log.Printf("ui: schéma mis à jour sur %s/%s: %s", client.Instance().Name, body.Project, strings.Join(resp.Updated, ", "))
+		}
+		writeJSON(w, http.StatusOK, resp)
+
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+	}
 }
 
 // Listen binds a loopback listener. Binding to 127.0.0.1 rather than to all

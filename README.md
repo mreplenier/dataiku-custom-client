@@ -155,10 +155,246 @@ frappe suffit.** Trois choses rendent ça tenable :
 - la pastille d'état ne se tait jamais : elle dit laquelle de « modifié »,
   « enregistrement » et « enregistré » est vraie.
 
+**Le schéma de sortie.** Une recipe SQL écrit les colonnes que son `SELECT`
+renvoie, et changer le `SELECT` met le dataset de sortie en décalage avec elle :
+c'est la question que DSS pose lui-même après chaque enregistrement, et que ce
+client ne posait pas du tout — le build lancé ensuite échouait sur un schéma dont
+personne n'avait parlé. Après une sauvegarde, le panneau demande donc ce qu'il
+faut en faire, colonne par colonne (`+ score`, `− segment`, `prime (int → double)`)
+plutôt qu'en comptant : « 3 colonnes » se dit pareil qu'on en ajoute trois ou
+qu'on en supprime trois, et une seule des deux fait hésiter. Rien n'est appliqué
+sans réponse. Quand la table ne peut pas être modifiée sur place, DSS le dit et
+un second bouton — nommé en toutes lettres, jamais le bouton principal — propose
+de la recréer, ce qui vide les données déjà écrites.
+
 L'écriture n'est possible que sur une instance `design`, et seulement pour les
 recipes de code. Les recipes visuelles (join, group, prepare…) rangent un réglage
 JSON dans le même champ : elles s'ouvrent en lecture seule, avec la raison
 affichée. Les versions restent récupérables dans l'historique Git du projet DSS.
+
+**Lancer un build.** L'inspecteur propose trois actions, et pas un mode à
+choisir : ce sont trois quantités de calcul différentes, pas trois façons d'être
+dans le même état.
+
+| Action | Touche | Ce que DSS reçoit | Ce que ça fait |
+| --- | --- | --- | --- |
+| `Cet objet` | `B` | `NON_RECURSIVE_FORCED_BUILD` | reconstruit l'objet seul, quel que soit l'état de ses entrées |
+| `Ce qui manque` | `Maj` + `B` | `RECURSIVE_BUILD` | remonte l'amont et construit ce qui manque ou a vieilli |
+| `Tout l'amont` | `Alt` + `B` | `RECURSIVE_FORCED_BUILD` | reconstruit tout l'amont, à jour ou non |
+
+La touche nue fait le build le plus étroit, et les modificateurs l'élargissent :
+une touche de plus, une quantité de calcul de plus. Les trois sont aussi dans le
+menu contextuel d'un objet.
+
+La dernière **s'arme avant de partir** : le premier clic (ou le premier `Alt`+`B`,
+ou l'entrée `Tout reconstruire en amont…` du menu) transforme le bouton en
+`Confirmer` et affiche ce qu'elle va faire, le second la lance, et l'armement
+retombe au bout de quelques secondes. Sur un vrai projet
+elle peut tourner des heures ; une modale serait plus lourde que ce qu'elle
+protège, et aucune confirmation ferait de la plus grosse dépense de la fenêtre
+son geste le plus facile.
+
+Le build est suivi ensuite : la pastille de la barre du haut compte les jobs en
+cours, et le panneau d'un job donne son état, sa **portée** — laquelle des trois
+a été envoyée — et ses étapes, une par recipe traversée, remises dans l'ordre
+d'exécution en les recollant sur le flow. Si une portée « tout l'amont » ne fait
+qu'une seule étape, c'est là que ça se voit.
+
+Un job terminé propose `Relancer` : les mêmes objets, la même portée, le même
+projet. Les objets relancés sont ceux qui avaient été *demandés*, pas ceux que le
+job a réussi à écrire — c'est la même question reposée, ce qui est précisément ce
+qu'on attend après un échec. Le bouton n'apparaît pas tant que le job tourne :
+relancer un build en cours mettrait deux builds des mêmes objets sur l'instance.
+
+**Les réglages d'un dataset.** `Réglages` dans l'inspecteur (ou la touche `S`)
+ouvre, à la place de l'éditeur et avec la même géométrie, ce qu'un dataset *est* :
+où il vit, sa description, ses tags, et le schéma qu'il déclare — celui-ci en
+lecture, puisque c'est la recipe en amont qui l'écrit.
+
+**Les champs d'adresse sont lus sur le dataset, pas écrits en dur.** Ce qui
+localise une table n'est pas le même d'une connexion à l'autre : un dataset
+Snowflake, c'est une connexion, une base (`catalog`), un schéma et une table ; un
+dataset PostgreSQL n'a pas de base ; un dataset fichier a un chemin et pas de
+table du tout ; sur S3 c'est un bucket et un préfixe. Le panneau affiche donc les
+champs que la définition porte réellement, dans l'ordre de l'adresse — du plus
+large au plus précis — et **n'en écrit aucun qui n'existait pas** : une requête
+qui demanderait une table sur un dataset qui n'en a pas est ignorée plutôt que
+d'inventer un réglage. Le champ Connexion propose les connexions que le projet
+utilise déjà, lues sur ses propres datasets : la liste des connexions de
+l'instance est réservée aux administrateurs, et un dataset qu'on redirige va
+presque toujours vers une connexion déjà en place.
+
+Deux choix à connaître :
+
+- **Rien ne part tout seul.** Contrairement à l'éditeur de code, ce panneau a un
+  bouton `Enregistrer`. Une demi-connexion, c'est un dataset qui ne pointe nulle
+  part ; ce n'est pas une frappe qu'on annule d'une touche.
+- **Renommer est une action à part**, avec son propre bouton. DSS réécrit toutes
+  les recipes qui lisent ou écrivent le dataset : un champ texte qui ferait ça en
+  perdant le focus serait un champ texte qui réorganise un projet. Le flow est
+  rechargé ensuite, parce que tous les identifiants qui nommaient l'objet
+  viennent de changer.
+
+Comme le build et l'éditeur, les deux ne sont proposés que sur une instance
+`design` et sur un objet du projet courant : un dataset d'un autre projet se
+modifie depuis là-bas.
+
+**Créer, en corrigeant une proposition plutôt qu'en remplissant un formulaire.**
+Dans DSS, une nouvelle recipe se paie en quatre boîtes de dialogue — un type, une
+entrée, une sortie, une connexion — et débouche sur un éditeur vide, c'est-à-dire
+à l'endroit où le travail commence. Or les quatre réponses sont déjà lisibles sur
+le flow qui est à l'écran au moment où on demande la recipe.
+
+Le composeur (`N`, ou le clic droit) n'en pose donc aucune. Il s'ouvre avec la
+sélection en entrée, la sortie **déjà nommée**, **déjà adressée** sur la connexion
+où ce projet calcule, et une **requête déjà écrite** sur les vraies colonnes des
+entrées. Tout est modifiable ; le panneau est là pour être corrigé, pas rempli.
+
+Le brouillon est calculé en Go, pour la même raison que la mise en page : tout ce
+qu'il lui faut — les colonnes de chaque dataset, les adresses, les habitudes du
+projet — est à une requête de ce processus et à plusieurs allers-retours de la
+page. Concrètement il répond :
+
+- **Où ça va.** La connexion la plus utilisée par les datasets que le projet
+  *calcule*, et non celle d'où les entrées sont lues : lire six systèmes sources
+  et écrire un entrepôt est le cas ordinaire, et proposer la source reviendrait à
+  proposer d'écrire dans la base de quelqu'un d'autre. Le catalogue et le schéma
+  sont recopiés d'un voisin, et **la table prend l'orthographe des voisines** —
+  un entrepôt écrit en majuscules garde ses majuscules.
+- **Comment ça s'appelle.** `<entrée>_prepared` sur une entrée, `<entrée>_joined`
+  sur plusieurs, et jamais un nom déjà pris.
+- **Ce que ça fait.** Un `SELECT` des colonnes déclarées, qui nomme les vraies
+  tables qualifiées (`"ANALYTICS"."DKU"."CLIENTS"`), avec un `LEFT JOIN` par
+  entrée supplémentaire sur la colonne que les deux partagent — un identifiant
+  d'abord, puisque deux tables qui partagent `date_maj` partagent une coïncidence
+  et deux tables qui partagent `contrat_id` partagent un contrat. Si les entrées
+  ne sont pas des tables (des fichiers, du S3), c'est une recipe Python avec ses
+  `get_dataframe()` et son `write_with_schema()`.
+- **Ce qu'il a dû deviner**, dit en toutes lettres en bas du panneau : une clé de
+  jointure inventée, un dataset qui ne déclare aucune colonne. Le brouillon ne
+  fait jamais semblant d'être sûr.
+
+**La sortie peut être un dataset qui existe déjà.** Une recipe écrit aussi bien
+dans une table déjà déclarée que dans une qu'elle crée — remplir une table
+préparée à l'avance, ou remplacer la recipe qui l'écrivait — et un client
+incapable de faire ça est un client qu'on quitte à mi-chemin. Le champ `Nom`
+propose donc les datasets du projet : en nommer un bascule le panneau, qui le dit
+(« ref_tarifs existe déjà : cette recipe l'écrira ») et **retire les champs
+d'adresse**, puisqu'ils appartiennent à un dataset que ce panneau ne crée pas.
+Côté DSS, la première moitié de l'opération devient une lecture : rien n'est créé
+et, surtout, **rien n'est réécrit** — pas même l'adresse, sans quoi « écris dans
+cette table » deviendrait un enregistrement que personne n'a demandé.
+
+Un cas est arrêté avant l'envoi : DSS ne donne qu'un seul producteur à un
+dataset, donc nommer une sortie **déjà écrite** par une autre recipe est refusé
+sur place, en nommant la recipe en question, plutôt qu'après avoir écrit le code.
+
+Le nom de la recipe suit celui de la sortie (`compute_<sortie>`, la convention de
+DSS) — l'en-tête du SQL compris, tant qu'on n'a pas touché au code.
+
+Ajouter une entrée (`Maj` + clic sur le flow, ou la croix d'une puce pour
+l'enlever) **réécrit la proposition** — sauf les champs auxquels on a déjà touché.
+Un champ édité est acquis : c'est toute la règle, et c'est ce qui permet de
+redessiner la requête à chaque entrée ajoutée sans jamais détruire ce qui vient
+d'être tapé.
+
+**Et ça se voit sur le flow avant d'exister.** Pendant que le composeur est
+ouvert, la sortie et la recipe sont dessinées en pointillés à l'endroit où elles
+vont atterrir, reliées à leurs entrées, glissées vers le bas jusqu'à une place
+libre. Quand la sortie existe déjà, elle n'est pas redessinée : le trait va
+jusqu'à la carte qui est là, ce qui est justement la réponse à la question posée
+— c'est *cette* table qui va être écrite. Lire « sinistres_joined, sur snowflake_prod » dans un formulaire ne dit
+rien de la justesse du geste ; voir la carte se poser deux colonnes à droite des
+deux tables qu'elle lit, dans leur zone, répond avant que quoi que ce soit n'ait
+été écrit dans DSS.
+
+L'onglet `Dataset` du même panneau crée l'autre chose qu'on crée : une table que
+le projet ne calcule pas. Même construction d'adresse, et la table suit le nom
+tant qu'on ne l'a pas corrigée — un dataset `clients_scores` dont la table
+s'appelle encore autre chose parce que le brouillon l'avait proposée avant le
+renommage est le genre d'écart que personne ne remarque pendant un an.
+
+**Comment c'est écrit dans DSS.** Une création est deux appels, dans cet ordre :
+la sortie, puis la recipe qui l'écrit — DSS refuse une recipe qui pointe vers
+rien, alors qu'un dataset que personne n'écrit n'est qu'un dataset vide. Si le
+second échoue, le premier reste, visible sur le flow, et le message dit
+laquelle des deux moitiés a eu lieu.
+
+Surtout, **une nouvelle définition de dataset est la copie d'une définition qui
+marche déjà sur cette connexion**, avec l'identité, l'historique et les données
+retirés — le nom, la description, les tags, le `versionTag`, les colonnes, le
+partitionnement, les sondes de métriques. C'est la même règle que partout
+ailleurs ici (*ce qu'on écrit est ce qu'une lecture a rendu*), et c'est ce qui
+fait qu'un dataset créé est correct sur les connecteurs que ce client ne connaît
+pas : une définition DSS fait trente champs, la plupart spécifiques à un
+connecteur, et un client qui en inventerait une à partir d'une structure de
+quatre champs écrirait un dataset qui marche là où il a été testé et nulle part
+ailleurs. Quand il n'y a rien à copier — le premier dataset d'un projet sur une
+connexion — la création le **refuse et le dit**, plutôt que de poster une
+définition inventée.
+
+**Supprimer, en voyant d'abord ce que ça veut dire.** C'est la seule action de
+cette fenêtre qui ne se rattrape pas, et la seule dont les conséquences touchent
+des objets que personne n'a nommés. D'où un panneau (`Suppr`, ou `Supprimer` dans
+l'inspecteur, ou le menu) plutôt qu'une modale « êtes-vous sûr » : la réponse
+honnête à cette question tient en trois listes que personne n'a encore vues.
+
+- **Ce qui part.** Supprimer un dataset n'est jamais seulement ça : la recipe qui
+  l'écrit se retrouverait sans sortie, et DSS ne sait pas ouvrir une recipe sans
+  sortie. Elle est donc emportée avec — et la ligne dit pourquoi, pour que le
+  panneau n'ait pas l'air d'avoir ajouté quelque chose de son propre chef.
+- **Ce qui casse.** Les recipes qui *lisent* ce qui part sont listées et **ne sont
+  pas supprimées**. C'est le bon comportement — une recipe est le code de
+  quelqu'un — et c'est surtout ce qu'il vaut mieux savoir avant qu'après :
+  c'est ainsi qu'une suppression dans un coin du projet arrête un build dans un
+  autre.
+- **Ce qui n'aura plus de producteur**, quand on supprime une recipe sans sa
+  sortie. Ce n'est pas une erreur : le dataset garde ses données, et c'est
+  parfois exactement le but.
+
+Les trois listes sont aussi **sur le flow** : ce qui part est teinté en rouge et
+bordé de pointillés, ce qui casse est teinté en ambre. Le panneau donne des noms,
+le flow dit *où*.
+
+**Les données sont une question à part.** Un dataset *managed* possède sa table :
+supprimer la définition seule laisse une table que plus personne ne voit depuis
+DSS. Le panneau propose donc les deux, explicitement — garder les tables, ou les
+supprimer avec l'objet, en les nommant (`ANALYTICS.DKU.SINISTRES_SCORES`). Et il
+ne le propose **que** pour un dataset managed : lâcher la table d'un dataset qui
+ne fait que *lire* celle de quelqu'un d'autre détruirait des données que ce projet
+ne possède pas. Le refus est aussi dans le serveur, pas seulement dans le
+panneau — une requête peut arriver sans lui.
+
+Le bouton **s'arme** avant de partir, comme celui du rebuild complet, et pour la
+même raison poussée d'un cran : là-bas une erreur coûte une heure de calcul, ici
+elle coûte une table. Le premier appui écrit ce qui va se passer, le second le
+fait, et l'armement retombe au bout de quelques secondes.
+
+`Maj` + clic sur le flow ajoute ou retire un objet de la suppression, et le plan
+est **recalculé à chaque fois** : les conséquences de supprimer deux objets ne
+sont pas celles de supprimer chacun d'eux, puisque l'un peut être ce que l'autre
+aurait cassé.
+
+**Changer un objet de zone.** Une zone n'est pas une indication de mise en page,
+c'est une partition que les auteurs du projet ont faite exprès, et le layout la
+suit à la lettre — donc un objet rangé dans la mauvaise zone est disposé avec un
+travail qui n'est pas le sien, et la dépendance qui compte est reléguée à un
+trait fin entre deux boîtes. Le corriger tient en un geste :
+
+- le sélecteur **Zone** de l'inspecteur, là où on est déjà en train de regarder
+  l'objet. Il liste les zones du projet et `Nouvelle zone…`, qui crée la zone et
+  y déplace l'objet dans la foulée — le moment où l'on décide que deux moitiés
+  d'un flow sont deux choses est le moment où l'on veut en sortir une ;
+- le **menu contextuel**, avec une entrée `Changer de zone…` — une entrée, pas
+  une liste : les zones d'un vrai projet font une dizaine de lignes, et un clic
+  droit qui répond par une dizaine de lignes est un clic droit qu'il faut lire.
+  Elle pose le curseur sur le sélecteur ci-dessus plutôt que d'en ouvrir une
+  copie ailleurs.
+
+DSS tient un objet dans exactement une zone, donc le déplacement est un ajout :
+poser l'objet dans une zone est ce qui le sort de la précédente. Le flow est
+rechargé ensuite, parce que changer un objet de zone change toute la mise en
+page — chaque zone est disposée seule, puis placée par rapport aux autres.
 
 ## Premier lancement
 
@@ -214,6 +450,16 @@ l'OS), `-browser` (forcer le navigateur plutôt que la fenêtre native).
 | clic sur une colonne | Suit cette colonne à travers le flow |
 | `E` | Éditer le code de la recipe sélectionnée |
 | `Ctrl` + `S` | Forcer la sauvegarde dans l'éditeur |
+| `S` | Réglages du dataset sélectionné |
+| `N` | Nouvelle recipe, à partir de l'objet sélectionné |
+| `Maj` + `N` | Nouveau dataset (une table qui existe déjà) |
+| `Suppr` / `Retour arrière` | Supprimer l'objet sélectionné (ouvre le panneau) |
+| `Maj` + clic | Ajoute ou enlève un objet de ce que compose ou supprime le panneau ouvert |
+| `Ctrl` + `Entrée` | Créer, depuis n'importe où dans le composeur |
+| `B` | Construire l'objet sélectionné seul |
+| `Maj` + `B` | Construire ce qui a changé en amont, puis l'objet sélectionné |
+| `Alt` + `B` | Tout reconstruire en amont — arme d'abord, se lance au second appui |
+| `Relancer` (panneau de job) | Relancer un build terminé à l'identique |
 | `F` | Ajuster le flow à l'écran |
 | `R` | Recharger depuis DSS (ignore le cache) |
 | `Échap` | Revenir à l'accueil |
@@ -257,6 +503,20 @@ les zones — un graphe qu'aucun vrai projet n'a, et qu'aucun layout ne peut
 dessiner proprement. `-scale N` répète les chaînes de chaque zone, ce qui permet
 de voir le rendu à la taille d'un vrai projet sans en faire un autre genre de
 graphe.
+
+**Toutes les recipes qui peuvent s'écrire en SQL en sont**, et ce qui change de
+l'une à l'autre, c'est la longueur : d'une recopie de quatre lignes à cent
+cinquante lignes de règles de scoring. C'est l'éditeur qu'on ouvre une recipe
+pour voir, et un flow dont les recipes étaient à moitié visuelles ne lui donnait
+que deux ou trois requêtes — toujours les mêmes, toujours de la même taille.
+Les requêtes sont générées à partir du flow lui-même : les entrées d'une étape
+sont les tables de son `FROM`, et les colonnes qu'elle sélectionne sont celles
+que les schémas de la démo donnent à ces tables. La démo répond aussi à la
+question du schéma de sortie et aux réglages d'un dataset, renommage compris,
+pour que ces écrans-là se regardent sans instance. Ce qui reste non-SQL est la
+queue du projet de tarification — entraînement, scoring, évaluation, export :
+une recipe SQL n'écrit pas un modèle, et prétendre le contraire donnerait à la
+démo un flow qu'aucune instance ne peut tenir.
 
 ## Où vivent les fichiers
 
@@ -328,15 +588,43 @@ cmd/dku-demo/     serveur DSS synthétique, pour travailler l'UI hors ligne
 
 ## Endpoints non documentés
 
-Trois des endpoints utilisés ici sont appelés par le client Python de Dataiku
-mais absents de la référence REST publiée : le graphe de flow, les zones de flow
-et les réglages de projet. Leur forme peut changer d'une version de DSS à
-l'autre. Les zones sont traitées comme de la décoration : si l'appel échoue, le
-flow s'affiche quand même, sans bandes.
+Plusieurs des endpoints utilisés ici sont appelés par le client Python de Dataiku
+mais absents de la référence REST publiée : le graphe de flow, les zones de flow,
+les réglages de projet, la mise à jour du schéma de sortie d'une recipe
+(`/recipes/{nom}/schema-update` et `/recipes/{nom}/actions/updateOutputSchema`),
+le renommage d'un dataset (`/datasets/{nom}/actions/rename`) et la création d'une
+recipe (`POST /recipes/`, avec un corps `{recipePrototype, creationSettings}`,
+ce que poste le `DSSRecipeCreator` du client Python) et le déplacement d'un objet
+entre zones (`POST /flow/zones/{id}/items`, plus `POST /flow/zones/` pour en
+créer une). L'item posté est orthographié comme l'item *lu* — `objectId`,
+`objectType`, `projectKey` — ce qui est la même règle de round-trip que partout
+ailleurs ici.
+
+La suppression, elle, est documentée : `DELETE /projects/{clé}/datasets/{nom}`
+avec le paramètre `dropData`, et `DELETE /projects/{clé}/recipes/{nom}`. Leur forme peut
+changer d'une version de DSS à l'autre, et c'est pour ça que les charges utiles
+sont renvoyées telles quelles plutôt que modélisées champ par champ. Les zones
+sont traitées comme de la décoration : si l'appel échoue, le flow s'affiche quand
+même, sans bandes ; de même, une instance qui ne répond pas sur le schéma de
+sortie laisse la sauvegarde de la recipe aussi réussie qu'elle l'était.
+
+`creationSettings` est laissé vide volontairement : c'est là que DSS sait créer
+aussi les sorties, et ce client les crée lui-même, un endpoint à la fois, pour
+qu'un échec dise laquelle des deux moitiés a eu lieu.
+
+Pour vérifier ce qu'une instance réelle répond sur ces trois-là, les sondes de
+`internal/dss/zzprobe_test.go` impriment les charges utiles sans rien écrire :
+
+```sh
+PROBE_PROJECT=MON_PROJET PROBE_RECIPE=compute_x  go test ./internal/dss -run ZZProbeSchema -v
+PROBE_PROJECT=MON_PROJET PROBE_DATASET=clients   go test ./internal/dss -run ZZProbeDataset -v
+```
 
 ## État d'avancement
 
-Le visualiseur de flow, les zones, le lineage, la recherche de colonnes et
-l'éditeur de recipe sont utilisables. Restent posés mais pas branchés : le miroir
+Le visualiseur de flow, les zones, le lineage, la recherche de colonnes,
+l'éditeur de recipe avec sa question de schéma de sortie, les builds, les
+réglages de dataset, la création (datasets et recipes), la suppression et le
+rangement en zones sont utilisables. Restent posés mais pas branchés : le miroir
 Git / GitLab (la configuration et l'écran de réglages existent, le code Git reste
 à écrire) et les sandboxes par développeur.
