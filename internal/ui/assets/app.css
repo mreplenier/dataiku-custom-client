@@ -8,18 +8,34 @@
    the canvas renderer reads — has to come through one of these names, or the
    two themes drift apart one hard-coded rgba() at a time. */
 :root {
-  --bg:            #08090a;
-  --bg-panel:      #0f1011;
-  --bg-elevated:   #16171a;
-  --bg-hover:      #1c1d21;
-  --bg-active:     #23242a;
+  /* The ladder of surfaces, and it is a ladder rather than five colours: each
+     rung sits about seven points above the one below, and that constant step is
+     what makes a panel read as *above* the canvas rather than as a different
+     shade of it.
 
-  --border:        rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.12);
+     It used to start at #08090a, which is very nearly black — darker than the
+     theme it is modelled on, and dark enough that the shadows under the panels
+     had nothing to fall on. The whole ladder is lifted here, with its steps
+     kept: the canvas is a dark neutral with a faint blue cast, not a void. */
+  --bg:            #0f1011;
+  --bg-panel:      #17181a;
+  --bg-elevated:   #1d1e21;
+  --bg-hover:      #242529;
+  --bg-active:     #2b2c31;
+
+  /* Lifted with it. A border is a fraction of white over the ground, so raising
+     the ground costs it contrast — these are the same lines at the same
+     strength, not a heavier hand. */
+  --border:        rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.145);
 
   --text:          #f7f8f8;
   --text-dim:      #8a8f98;
-  --text-faint:    #5c6066;
+  /* Lifted with the ground, and by exactly enough to stay where it was: on the
+     old near-black it read at 3.15:1, which is the floor for text this small,
+     and raising the background alone had dropped it to 3.01. The hue is
+     untouched — the same desaturated blue-grey, four points brighter. */
+  --text-faint:    #60646a;
 
   --accent:        #6b58d9;
   --accent-hover:  #7c6be0;
@@ -65,14 +81,14 @@
   /* Flow edges. They are read by the canvas renderer, which is why they are
      tokens here rather than literals in flow.js: white-on-white would have made
      the light theme's graph an empty page. */
-  --edge:            rgba(255, 255, 255, 0.13);
-  --edge-dim:        rgba(255, 255, 255, 0.05);
+  --edge:            rgba(255, 255, 255, 0.15);
+  --edge-dim:        rgba(255, 255, 255, 0.06);
 
   --scrollbar:       rgba(255, 255, 255, 0.13);
   --scrollbar-hover: rgba(255, 255, 255, 0.22);
 
   /* Scrim behind modal surfaces, and the two shadows they cast. */
-  --scrim:     rgba(0, 0, 0, 0.55);
+  --scrim:     rgba(0, 0, 0, 0.62);
   --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.6);
   --shadow-md: 0 8px 28px rgba(0, 0, 0, 0.5);
 

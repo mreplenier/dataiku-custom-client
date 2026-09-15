@@ -58,9 +58,16 @@ raison du choix. Un commentaire qui paraphrase la ligne suivante n'a pas sa plac
 
 ## Interface : le thème Linear est acquis
 
-Le système de tokens en tête de `internal/ui/assets/app.css` — fond quasi noir,
-bordures fines, accent violet, Inter + JetBrains Mono, une seule durée
-d'animation — est un choix arrêté. Toute UI nouvelle réutilise les primitives
+Le système de tokens en tête de `internal/ui/assets/app.css` — fond sombre
+neutre à légère dominante bleue, bordures fines, accent violet, Inter +
+JetBrains Mono, une seule durée d'animation — est un choix arrêté.
+
+Les cinq fonds sont une **échelle** et pas cinq couleurs : chaque barreau est
+environ sept points au-dessus du précédent, et c'est ce pas constant qui fait
+qu'un panneau se lit *au-dessus* du canvas plutôt que comme une autre nuance de
+celui-ci. Toucher un barreau veut dire toucher les cinq, et vérifier ensuite que
+`--text-faint` tient toujours ses 3,2:1 sur le fond — un fond relevé coûte du
+contraste à tout ce qui est posé dessus. Toute UI nouvelle réutilise les primitives
 existantes (`.btn`, `.input`, `.field`, `.badge`, `.editor-*`, `.seg`) et passe
 par les tokens, jamais par des valeurs littérales. Les deux thèmes doivent
 continuer à marcher sans règle dupliquée.
