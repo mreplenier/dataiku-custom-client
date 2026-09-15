@@ -164,6 +164,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/diff", s.guard(http.HandlerFunc(s.handleDiff)))
 	mux.Handle("/api/diff/recipe", s.guard(http.HandlerFunc(s.handleRecipeDiff)))
 	mux.Handle("/api/timing", s.guard(http.HandlerFunc(s.handleTiming)))
+	mux.Handle("/api/column", s.guard(http.HandlerFunc(s.handleColumnTrail)))
 	mux.Handle("/api/subflow", s.guard(http.HandlerFunc(s.handleSubflow)))
 	mux.Handle("/api/build", s.guard(http.HandlerFunc(s.handleBuild)))
 	mux.Handle("/api/job", s.guard(http.HandlerFunc(s.handleJob)))

@@ -209,7 +209,14 @@ func (q *QueryColumns) resolve(inner map[string]*QueryColumns) {
 			found := false
 			for _, col := range sub.Columns {
 				if col.Name != "" && strings.EqualFold(col.Name, src.Column) {
-					resolved = append(resolved, col.Sources...)
+					// Through the inner query's own FROM on the way out. Its
+					// sources are qualified by *its* aliases — `h`, `b`, `r` —
+					// and those name nothing in this scope. Carrying them
+					// outward unchanged is how a trail ends up reporting that a
+					// column comes from a table called "h".
+					for _, inner := range col.Sources {
+						resolved = append(resolved, sub.unalias(inner))
+					}
 					derived = derived || col.Derived
 					found = true
 					break
@@ -223,7 +230,10 @@ func (q *QueryColumns) resolve(inner map[string]*QueryColumns) {
 			// was, which is the honest thing to report about a column the inner
 			// query does not appear to produce.
 			if sub.Star {
-				resolved = append(resolved, ColumnRef{Column: src.Column})
+				// Through the same translation as a named column: a star passes
+				// the name through, and the table it passed it through from is
+				// exactly what the trail is after.
+				resolved = append(resolved, sub.unalias(ColumnRef{Column: src.Column}))
 			} else {
 				resolved = append(resolved, src)
 			}
@@ -231,6 +241,31 @@ func (q *QueryColumns) resolve(inner map[string]*QueryColumns) {
 		q.Columns[i].Sources = dedupeRefs(resolved)
 		q.Columns[i].Derived = derived
 	}
+}
+
+// unalias replaces a source's qualifier with the table that alias stood for in
+// this query, so the reference means something to whoever reads it next.
+func (q *QueryColumns) unalias(ref ColumnRef) ColumnRef {
+	if ref.Qualifier == "" {
+		// Unqualified, and one table in play: naming it is not a guess, and it
+		// is what keeps the trail going through the common case.
+		if len(q.From) == 1 {
+			ref.Qualifier = q.From[0].Table
+		}
+		return ref
+	}
+	for _, f := range q.From {
+		if f.Alias != "" && strings.EqualFold(f.Alias, ref.Qualifier) {
+			ref.Qualifier = f.Table
+			return ref
+		}
+		if strings.EqualFold(f.Table, ref.Qualifier) {
+			return ref
+		}
+	}
+	// An alias this query does not have: it came from further in and cannot be
+	// resolved here. Left as it is, so that what reads it can say so.
+	return ref
 }
 
 // carryCTEs puts the WITH block back in front of a CTE's body, so that a CTE

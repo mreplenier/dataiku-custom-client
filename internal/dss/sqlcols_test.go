@@ -138,10 +138,13 @@ func TestFollowsThroughCTEs(t *testing.T) {
 	}
 	got := origins(q)
 	// Two hops: identifiant <- cid <- client_id, and ca <- total <- montant_prime.
-	if !strings.Contains(got, "identifiant <- client_id") {
+	// Qualified with the table they really came from, not with the CTE's own
+	// alias — an alias means nothing outside the query that declared it, and a
+	// trail that carried one outward would report a table called "a".
+	if !strings.Contains(got, "identifiant <- clients.client_id") {
 		t.Errorf("le renommage à travers deux CTE est perdu:\n%s", got)
 	}
-	if !strings.Contains(got, "ca <- montant_prime (calculé)") {
+	if !strings.Contains(got, "ca <- clients.montant_prime (calculé)") {
 		t.Errorf("l'agrégation à travers deux CTE est perdue:\n%s", got)
 	}
 	// And the tables it really reads, not the CTEs.
@@ -156,7 +159,7 @@ func TestACTEThatSelectsStarPassesNamesThrough(t *testing.T) {
 	q := ReadQueryColumns(`
 		WITH tout AS (SELECT * FROM clients)
 		SELECT t.nom AS libelle FROM tout t`)
-	if got := origins(q); got != "libelle <- nom\n" {
+	if got := origins(q); got != "libelle <- clients.nom\n" {
 		t.Errorf("origines = %q", got)
 	}
 	if got := tables(q); got != "clients" {
@@ -219,7 +222,7 @@ func TestFollowsIntoASubqueryInTheFrom(t *testing.T) {
 	if !q.Parsed {
 		t.Fatalf("non lue: %s", q.Reason)
 	}
-	if got := origins(q); got != "v <- b\n" {
+	if got := origins(q); got != "v <- t.b\n" {
 		t.Errorf("origines = %q, attendait la colonne de la vraie table", got)
 	}
 	if got := tables(q); got != "t" {
@@ -247,7 +250,7 @@ func TestFollowsThroughACTEOverASubquery(t *testing.T) {
 	if got := tables(q); got != "portefeuille_tarife" {
 		t.Errorf("tables = %q, attendait la table au bout de la chaîne", got)
 	}
-	if got := origins(q); !strings.Contains(got, "nb_lignes_total <- nb_lignes (calculé)") {
+	if got := origins(q); !strings.Contains(got, "nb_lignes_total <- portefeuille_tarife.nb_lignes (calculé)") {
 		t.Errorf("origines =\n%s", got)
 	}
 }
