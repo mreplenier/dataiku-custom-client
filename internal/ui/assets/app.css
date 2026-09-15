@@ -16,7 +16,21 @@
      It used to start at #08090a, which is very nearly black — darker than the
      theme it is modelled on, and dark enough that the shadows under the panels
      had nothing to fall on. The whole ladder is lifted here, with its steps
-     kept: the canvas is a dark neutral with a faint blue cast, not a void. */
+     kept: the canvas is a dark neutral with a faint blue cast, not a void.
+
+     The values are not a taste. They were sampled out of a screenshot of the
+     theme this one follows, whose own surfaces measure:
+
+         header, sidebar   #0f1112  #111213
+         content           #18191a
+         elevated card     #1b1d1e
+         raised bubble     #252628
+
+     Which is this ladder, rung for rung — the canvas sits where their chrome
+     sits, because that is what our panels float over. Anyone tempted to lift it
+     again should sample first: one attempt put the canvas at #1a1a1b, which is
+     where *their content* sits, and every panel above it then had nowhere left
+     to go. */
   --bg:            #0f1011;
   --bg-panel:      #17181a;
   --bg-elevated:   #1d1e21;
