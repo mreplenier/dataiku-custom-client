@@ -301,9 +301,17 @@ func splitQualified(expr string) []string {
 
 // identifiers pulls out every name in an expression that reads like a column:
 // not a keyword, not a number, not immediately followed by an opening bracket —
-// which is how a function is told from a column without a list of functions.
+// which is how a function is told from a column without a list of functions —
+// and not the word after AS or OVER.
+//
+// Those last two are one rule twice: **after AS comes an alias or a type, and
+// after OVER comes a window**, and neither is ever a column. Without it
+// `CAST(x AS BIGINT)` reports a column called BIGINT and `LAG(m) OVER w` reports
+// one called w, which is the kind of claim a trail would carry all the way to
+// someone's screen.
 func identifiers(expr string) []ColumnRef {
 	var out []ColumnRef
+	previous := ""
 	s := expr
 	for i := 0; i < len(s); {
 		switch {
@@ -330,11 +338,17 @@ func identifiers(expr string) []ColumnRef {
 			// A name followed by ( is a call, and its own name is not a column.
 			rest := strings.TrimLeft(s[i:], " \t\n\r")
 			if strings.HasPrefix(rest, "(") {
+				previous = strings.ToLower(parts.parts[len(parts.parts)-1])
 				continue
 			}
 			names := parts.parts
 			last := names[len(names)-1]
+			after := previous
+			previous = strings.ToLower(last)
 			if isKeyword(last) {
+				continue
+			}
+			if after == "as" || after == "over" {
 				continue
 			}
 			ref := ColumnRef{Column: last}
@@ -406,6 +420,7 @@ var keywords = map[string]bool{
 	"all": true, "rows": true, "range": true, "preceding": true, "following": true,
 	"unbounded": true, "current": true, "row": true, "nulls": true, "first": true,
 	"last": true, "with": true, "exists": true, "any": true, "some": true,
+	"window": true, "limit": true, "offset": true, "qualify": true,
 }
 
 // LooksLikeKeyword is isKeyword, exported for the one caller outside this

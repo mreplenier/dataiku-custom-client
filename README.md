@@ -680,6 +680,20 @@ l'une à l'autre, c'est la longueur : d'une recopie de quatre lignes à cent
 cinquante lignes de règles de scoring. C'est l'éditeur qu'on ouvre une recipe
 pour voir, et un flow dont les recipes étaient à moitié visuelles ne lui donnait
 que deux ou trois requêtes — toujours les mêmes, toujours de la même taille.
+**Les colonnes d'une table sont celles de ce que la table est.** Elles étaient
+distribuées par arithmétique — la position d'un dataset dans le projet décidait
+lesquelles des onze qu'il recevait, modulo quatre. C'était déterministe, la seule
+chose qu'on leur demandait, et ça produisait une table de référence tarifaire
+portant un code d'agence, une table de garanties comptant des sinistres, et des
+requêtes qui les lisaient — puisque le SQL est généré *à partir* de ces colonnes.
+Un flow dont les recipes lisent des colonnes que leurs entrées n'ont aucune
+raison de porter est un flow illisible, et chaque fonctionnalité construite
+dessus héritait du non-sens. Un petit vocabulaire (`vocabulary.go`) donne
+maintenant à chaque table les colonnes de ce qu'elle est, les clés partagées là
+où deux entités sont vraiment liées — un contrat porte l'identifiant de son
+client, une quittance celui de son contrat — et le reste suit tout seul, puisque
+le schéma d'un dataset calculé est déjà ce que produit le `SELECT` de sa recipe.
+
 Les requêtes sont générées à partir du flow lui-même : les entrées d'une étape
 sont les tables de son `FROM`, et les colonnes qu'elle sélectionne sont celles
 que les schémas de la démo donnent à ces tables. La démo répond aussi à la

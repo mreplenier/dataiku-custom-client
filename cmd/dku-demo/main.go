@@ -536,23 +536,18 @@ type column struct {
 }
 
 var (
-	// sharedColumns run down a chain, so a column search and a column lineage
-	// have something real to follow.
+	// sharedColumns are the keys that run between entities that really are
+	// related — a contract carries its client's id, a claim carries its
+	// contract's. They are listed here because the SQL generator reaches for one
+	// when it needs something to join or group on, and a join on a column only
+	// one side holds is not a join.
 	sharedColumns = []column{
 		{"client_id", "bigint"},
 		{"contrat_id", "bigint"},
+		{"contrepartie_id", "bigint"},
+		{"code_zone", "string"},
 		{"date_effet", "date"},
 		{"montant_prime", "double"},
-	}
-	// extraColumns are what a dataset carries on top of them.
-	extraColumns = []column{
-		{"code_agence", "string"},
-		{"libelle_garantie", "string"},
-		{"taux_remise", "double"},
-		{"date_maj", "date"},
-		{"statut", "string"},
-		{"nb_sinistres", "int"},
-		{"segment", "string"},
 	}
 )
 
@@ -564,23 +559,21 @@ func (p *project) columnsOf(name string) []column {
 	if cols, ok := p.schemaOverride[name]; ok {
 		return cols
 	}
-	i, ok := p.datasetIdx[name]
-	if !ok {
+	if _, ok := p.datasetIdx[name]; !ok {
+		// An object another project owns, spelt PROJECTKEY.name. It has columns
+		// — they are just not this project's to compute — and a query reading it
+		// has to read something. Without this the SQL generator had no columns
+		// for a foreign input and wrote the ones it had lying around, which is
+		// how RISQUE came to read a client_id out of a tariff grid.
+		if at := strings.LastIndex(name, "."); at >= 0 {
+			return columnsFor(name[at+1:])
+		}
 		return nil
 	}
-	var cols []column
-	for k, c := range sharedColumns {
-		// Every dataset drops one shared column, a different one each time,
-		// so a column's trail through the flow has ends rather than running
-		// everywhere.
-		if (i+k)%5 != 4 {
-			cols = append(cols, c)
-		}
-	}
-	for k := 0; k < 3+i%4; k++ {
-		cols = append(cols, extraColumns[(i+k)%len(extraColumns)])
-	}
-	return cols
+	// From what the table is, not from where it sits. See vocabulary.go: a
+	// derived dataset gets its schema from its recipe's SELECT instead, through
+	// settleSchemas, so this only ever answers for the tables the project reads.
+	return columnsFor(name)
 }
 
 // datasetsJSON is the project's dataset listing, which a real instance answers

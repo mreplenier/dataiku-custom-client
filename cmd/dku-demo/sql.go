@@ -309,6 +309,25 @@ func firstOr(cols []column, fallback string) string {
 	return fallback
 }
 
+// pick is the column a query should key on, chosen **from the columns in hand**.
+//
+// The fallbacks used to be literals — "client_id", "code_agence" — which made
+// the generator structurally able to name a column its input does not have: a
+// tariff grid has neither, so a query over it grouped by a client id that was
+// nowhere in it. The last resort is now the first column there is, and a dataset
+// with no columns at all gets no query rather than an invented one.
+func pick(cols []column, kinds ...func([]column) []column) string {
+	for _, kind := range kinds {
+		if got := kind(cols); len(got) > 0 {
+			return got[0].Name
+		}
+	}
+	if len(cols) > 0 {
+		return cols[0].Name
+	}
+	return ""
+}
+
 // castOf is how a raw column is read: the cleaning step's whole job, one column
 // at a time.
 func castOf(alias string, c column) string {
@@ -358,7 +377,7 @@ func (s *step) copyQuery() {
 func (s *step) cleanQuery() {
 	in := s.first()
 	cols := s.cols(in)
-	key := firstOr(keys(cols), "client_id")
+	key := pick(cols, keys, dims)
 	s.header(
 		"Mise au propre de "+in+" : types, libellés et valeurs manquantes.",
 		"",
@@ -419,10 +438,10 @@ func (s *step) joinQuery() {
 		names[i] = cteName(in)
 	}
 	left := s.cols(s.first())
-	joinKey := "client_id"
-	if k := keys(left); len(k) > 0 {
-		joinKey = k[0].Name
-	}
+	// From the left-hand table's own columns: each join below only uses it on a
+	// side that has it, and a key taken from anywhere else would name a column
+	// that is nowhere in the query.
+	joinKey := pick(left, keys, dims)
 	s.header(
 		"Rapprochement de " + strings.Join(short(s.inputs), ", ") + ".",
 	)
@@ -529,7 +548,7 @@ func groupColumn(out string, cols []column) string {
 			}
 		}
 	}
-	return firstOr(dims(cols), "code_agence")
+	return pick(cols, dims, keys)
 }
 
 // aggregateQuery is the shape a reporting zone is mostly made of.
@@ -602,7 +621,7 @@ func (s *step) aggregateQuery() {
 func (s *step) windowQuery() {
 	in := s.first()
 	cols := s.cols(in)
-	part := firstOr(keys(cols), "client_id")
+	part := pick(cols, keys, dims)
 	ord := firstOr(dates(cols), "date_effet")
 	meas := firstOr(measures(cols), "montant_prime")
 	s.header(
@@ -643,7 +662,7 @@ func (s *step) windowQuery() {
 func (s *step) splitQuery() {
 	in := s.first()
 	cols := s.cols(in)
-	key := firstOr(keys(cols), "client_id")
+	key := pick(cols, keys, dims)
 	side, part := "80 %", "<"
 	if strings.Contains(s.out, "test") {
 		side, part = "20 %", ">="
@@ -747,7 +766,7 @@ func (s *step) reportQuery() {
 	in := s.first()
 	cols := s.cols(in)
 	dim := firstOr(dims(cols), "code_agence")
-	key := firstOr(keys(cols), "client_id")
+	key := pick(cols, keys, dims)
 	meas := firstOr(measures(cols), "montant_prime")
 	ord := firstOr(dates(cols), "date_effet")
 
@@ -835,7 +854,7 @@ func (s *step) reportQuery() {
 func (s *step) scoreQuery() {
 	in := s.first()
 	cols := s.cols(in)
-	key := firstOr(keys(cols), "client_id")
+	key := pick(cols, keys, dims)
 	dim := firstOr(dims(cols), "code_agence")
 	meas := firstOr(measures(cols), "montant_prime")
 	ord := firstOr(dates(cols), "date_effet")
