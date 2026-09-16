@@ -12,8 +12,12 @@
 // the only place the objects that exist *only on the other instance* can appear
 // at all: they have no card on this flow, because they are not in it.
 //
-// Everything is computed in Go, including the line-by-line comparison of a
-// recipe's code. This file renders.
+// Everything is computed in Go. This file renders.
+//
+// What is deliberately not here: the line-by-line comparison of a recipe's code.
+// It lives in the editor, on the recipe itself, where the code it is about is —
+// and it is asked for one recipe at a time, so that reading a diff never costs a
+// request per recipe of the project.
 
 import { api, escapeHTML } from "./api.js";
 
@@ -39,7 +43,6 @@ let ctx = { instance: null, project: null };
 let onPainted = () => {};
 let onPick = () => {};
 let current = null; // the diff as the server last computed it
-let expanded = null; // the recipe whose code is open, by ref
 
 export function initDiff(options = {}) {
   onPainted = options.onPainted || onPainted;
@@ -70,7 +73,6 @@ export function diffStates() {
 
 export function clearDiff() {
   current = null;
-  expanded = null;
   el.pill.hidden = true;
   el.panel.hidden = true;
   onPainted();
@@ -89,7 +91,6 @@ export async function compareWith(instance) {
       against: instance,
     });
     current = diff;
-    expanded = null;
     render();
     onPainted();
   } catch (err) {
@@ -127,65 +128,14 @@ function row(o) {
   const reasons = (o.reasons || [])
     .map((r) => `<span class="diff-reason">${escapeHTML(r)}</span>`)
     .join("");
-  // Only a recipe that differs has code to compare, and only one that exists on
-  // both sides: there is nothing to put beside a recipe the other instance has
-  // never heard of.
-  const code =
-    o.kind === "recipe" && o.status === "changed"
-      ? `<button class="diff-code-btn" type="button" data-code="${escapeHTML(o.ref)}">code</button>`
-      : "";
-  const open = expanded && expanded.ref === o.ref
-    ? `<div class="diff-code">${codeHTML(expanded)}</div>`
-    : "";
   return `<li class="diff-item diff-${escapeHTML(o.status)}" data-ref="${escapeHTML(o.ref)}">
       <div class="diff-row">
         <span class="diff-dot" aria-hidden="true"></span>
         <span class="diff-name">${escapeHTML(o.name)}</span>
         <span class="diff-status">${escapeHTML(WORDS[o.status] || o.status)}</span>
-        ${code}
       </div>
-      ${reasons}${open}
+      ${reasons}
     </li>`;
-}
-
-function codeHTML(state) {
-  if (state.loading) return `<span class="diff-reason">Lecture des deux côtés…</span>`;
-  if (state.error) return `<span class="diff-reason warn">${escapeHTML(state.error)}</span>`;
-  if (state.identical) return `<span class="diff-reason">Le code est identique des deux côtés.</span>`;
-  if (state.tooLong) {
-    return `<span class="diff-reason warn">Le code diffère, mais il est trop long pour être comparé ligne à ligne.</span>`;
-  }
-  return (state.lines || [])
-    .map((l) => {
-      const kind = l.kind === "+" ? "add" : l.kind === "-" ? "del" : l.kind === "@" ? "fold" : "keep";
-      const mark = l.kind === "@" ? "" : l.kind;
-      return `<div class="dl dl-${kind}"><span class="dl-mark">${escapeHTML(mark)}</span>${escapeHTML(l.text)}</div>`;
-    })
-    .join("");
-}
-
-async function showCode(ref) {
-  if (expanded && expanded.ref === ref) {
-    expanded = null;
-    render();
-    return;
-  }
-  expanded = { ref, loading: true };
-  render();
-  try {
-    const diff = await api("/api/diff/recipe", {
-      instance: ctx.instance,
-      project: ctx.project,
-      against: current.there,
-      name: ref,
-    });
-    if (!expanded || expanded.ref !== ref) return;
-    expanded = { ref, ...diff };
-  } catch (err) {
-    if (!expanded || expanded.ref !== ref) return;
-    expanded = { ref, error: err.message };
-  }
-  render();
 }
 
 // ---- wiring ----
@@ -202,11 +152,6 @@ el.close.addEventListener("click", () => {
 });
 
 el.list.addEventListener("click", (e) => {
-  const codeBtn = e.target.closest(".diff-code-btn");
-  if (codeBtn) {
-    showCode(codeBtn.dataset.code);
-    return;
-  }
   const item = e.target.closest(".diff-item");
   if (!item) return;
   // An object that only exists on the other instance has no card to go to, and

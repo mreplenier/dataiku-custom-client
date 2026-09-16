@@ -511,9 +511,9 @@ perdu toutes ses colonnes : il n'a jamais été construit, c'est autre chose.
 
 Le **code** d'une recipe est délibérément hors de ce calcul — ce serait une
 requête par recipe, soit quatre cents allers-retours pour répondre à une question
-qu'on n'a pas encore posée. Le bouton `code` sur une recipe modifiée la pose pour
-celle-là, et la comparaison ligne à ligne est calculée en Go comme le reste, avec
-les longues suites de lignes identiques repliées en « … 28 lignes identiques ».
+qu'on n'a pas encore posée. Il se compare une recipe à la fois, dans l'éditeur
+(voir *Comparer ce code à une autre instance*), et sans qu'il y ait besoin
+d'avoir lancé cette comparaison-ci.
 
 Rien n'est mis en cache ici : une comparaison sert au moment de déployer, c'est
 exactement le moment où une réponse vieille de cinq minutes vaut moins que pas de
