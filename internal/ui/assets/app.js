@@ -2436,6 +2436,11 @@ function paletteEntries() {
 initEditor({
   dssURL,
   onClosed: () => { if (view.selected) el.inspector.hidden = false; },
+  // The editor compares one recipe to another instance on its own, without a
+  // flow comparison having to run. What it does not own is the instance list or
+  // the menu to pick from it, so both are handed to it.
+  instancesToCompare: comparableInstances,
+  openInstanceMenu: openMenu,
 });
 
 // A rename changes every id in the flow that named the dataset, and a new

@@ -19,6 +19,14 @@
 // Only code recipes are editable. The visual ones carry a JSON settings blob in
 // the same payload field, and a text box over that is a way to corrupt a recipe
 // with a stray comma; they open read-only, with the reason on screen.
+//
+// The panel also answers the question the flow comparison cannot: *is this
+// recipe the same on the other instance?* Two listings see a recipe's name, type
+// and schema, never a line of its code — so a query edited here and never
+// deployed reads as identical over there. It is asked here rather than in the
+// comparison panel because that is where the recipe is being read, it costs two
+// requests instead of two per recipe of the project, and it needs no comparison
+// running: the panel knows the project and the name, which is all it takes.
 
 import { api, apiPost, apiPut, escapeHTML } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
@@ -37,6 +45,10 @@ const el = {
   close: $("editor-close"),
   code: $("editor-code"),
   hl: $("editor-highlight"),
+  compare: $("editor-compare"),
+  modeCode: $("editor-mode-code"),
+  modeDiff: $("editor-mode-diff"),
+  diff: $("editor-diff"),
   note: $("editor-note"),
   open: $("editor-open"),
   schema: $("editor-schema"),
@@ -54,10 +66,20 @@ let saving = false;
 let timer = null;
 let onClosed = () => {};
 let pendingSchema = null; // the outputs DSS says no longer match the code
+// The comparison, when one has been asked for on this recipe: which instance it
+// was read against and what came back. Dropped whenever the panel changes
+// recipe — it is an answer about one recipe on one pair of instances.
+let compare = null;
+// Supplied by app.js, which owns the instance list and the menu primitive. The
+// editor knows neither, and should not: it knows a recipe.
+let instancesToCompare = () => [];
+let openInstanceMenu = null;
 
 export function initEditor(options = {}) {
   ctx = { ...ctx, ...options };
   onClosed = options.onClosed || onClosed;
+  instancesToCompare = options.instancesToCompare || instancesToCompare;
+  openInstanceMenu = options.openInstanceMenu || openInstanceMenu;
 }
 
 export function setEditorContext({ instance, project }) {
@@ -76,6 +98,9 @@ export async function openEditor(node) {
   const name = node.id.includes(".") ? node.id.split(".").pop() : node.id;
 
   el.panel.hidden = false;
+  showCode();
+  compare = null;
+  renderCompareControl();
   el.name.textContent = node.name || name;
   el.type.textContent = "…";
   el.code.value = "";
@@ -92,6 +117,7 @@ export async function openEditor(node) {
     if (el.panel.hidden || el.name.textContent !== (node.name || name)) return;
 
     current = { ...recipe, project };
+    renderCompareControl();
     clearSchemaAsk();
     el.type.textContent = recipe.type || "recipe";
     el.code.value = recipe.payload || "";
@@ -139,6 +165,8 @@ export async function closeEditor() {
   el.panel.hidden = true;
   current = null;
   dirty = false;
+  compare = null;
+  showCode();
   clearSchemaAsk();
   onClosed();
 }
@@ -259,6 +287,164 @@ el.code.addEventListener("keydown", (e) => {
 el.code.addEventListener("scroll", syncScroll);
 
 el.close.addEventListener("click", () => closeEditor());
+
+// ---- the same recipe, on another instance ----
+
+// renderCompareControl shows the toggle only where it means something: a recipe
+// is loaded, and there is another instance with a usable key to compare it to.
+function renderCompareControl() {
+  const targets = current ? instancesToCompare() : [];
+  el.compare.hidden = !targets.length;
+  if (!targets.length) return;
+  const on = !el.diff.hidden;
+  el.modeCode.setAttribute("aria-pressed", String(!on));
+  el.modeDiff.setAttribute("aria-pressed", String(on));
+  // The second segment names the instance once one is chosen, because from then
+  // on "Comparer" is no longer what it does — it shows a comparison to prod.
+  el.modeDiff.textContent = compare ? compare.instance : "Comparer";
+}
+
+// askForComparison: one other instance is not a choice, and a menu to make it
+// would be a click in the way. More than one and the menu is the control.
+function askForComparison() {
+  const targets = instancesToCompare();
+  if (!targets.length) return;
+  if (targets.length === 1) {
+    compareAgainst(targets[0].name);
+    return;
+  }
+  if (!openInstanceMenu) return;
+  const box = el.modeDiff.getBoundingClientRect();
+  openInstanceMenu({
+    x: box.left,
+    y: box.bottom + 6,
+    items: [
+      { head: "Comparer ce code à" },
+      ...targets.map((inst) => ({
+        label: inst.name,
+        title: inst.url,
+        run: () => compareAgainst(inst.name),
+      })),
+    ],
+  });
+}
+
+async function compareAgainst(instance) {
+  if (!current) return;
+  const recipe = current;
+  // Against what DSS holds, not against a buffer: a pending keystroke would
+  // otherwise show up as a difference with the other instance, which it is not.
+  if (dirty) await save();
+  if (current !== recipe) return;
+
+  compare = { instance, loading: true };
+  showDiff();
+  renderCompareControl();
+  el.diff.innerHTML = `<div class="ed-note">Lecture de ${escapeHTML(recipe.name)} sur ${escapeHTML(instance)}…</div>`;
+  try {
+    const answer = await api("/api/diff/recipe", {
+      instance: ctx.instance,
+      project: recipe.project,
+      name: recipe.name,
+      against: instance,
+    });
+    if (current !== recipe || !compare || compare.instance !== instance) return;
+    compare = { instance, ...answer };
+  } catch (err) {
+    if (current !== recipe || !compare || compare.instance !== instance) return;
+    compare = { instance, error: err.hint ? `${err.message} — ${err.hint}` : err.message };
+  }
+  renderDiff();
+}
+
+function renderDiff() {
+  if (!compare) return;
+  const other = escapeHTML(compare.instance);
+  if (compare.error) {
+    el.diff.innerHTML = `<div class="ed-note warn">${escapeHTML(compare.error)}</div>`;
+    setDiffNote(`Comparaison à ${compare.instance} impossible.`, "warn");
+    return;
+  }
+  if (compare.identical) {
+    el.diff.innerHTML = `<div class="ed-note">Ce code est le même sur ${other}, ligne pour ligne.</div>`;
+    setDiffNote(`Identique à ${compare.instance}.`, "");
+    return;
+  }
+  if (compare.tooLong) {
+    el.diff.innerHTML =
+      `<div class="ed-note warn">Le code diffère de celui de ${other}, mais les deux sont trop longs
+       pour être comparés ligne à ligne.</div>`;
+    setDiffNote(`Différent de ${compare.instance}.`, "warn");
+    return;
+  }
+  const type = current ? current.type : "";
+  let added = 0;
+  let removed = 0;
+  el.diff.innerHTML = (compare.lines || [])
+    .map((l) => {
+      if (l.kind === "@") {
+        return `<div class="ed-line ed-fold"><span class="ed-mark"></span>${escapeHTML(l.text)}</div>`;
+      }
+      const kind = l.kind === "+" ? "ed-add" : l.kind === "-" ? "ed-del" : "ed-keep";
+      if (l.kind === "+") added++;
+      if (l.kind === "-") removed++;
+      // Coloured line by line rather than as one block: a diff is not a text, its
+      // lines come from two files, and highlighting the concatenation would leak
+      // an unterminated string from one side onto the other.
+      const code = isHighlightable(l.text) ? highlight(l.text, type) : escapeHTML(l.text);
+      return `<div class="ed-line ${kind}"><span class="ed-mark">${escapeHTML(l.kind.trim())}</span><code>${code}</code></div>`;
+    })
+    .join("");
+  setDiffNote(
+    `${ctx.instance} → ${compare.instance} · +${added} ici, −${removed} là-bas · lecture seule.`,
+    ""
+  );
+}
+
+// setDiffNote writes in the footer where the save hint goes. What it replaced is
+// put back by showCode, so leaving the comparison leaves the panel as it was.
+function setDiffNote(text, kind) {
+  el.note.textContent = text;
+  el.note.className = "editor-note" + (kind ? " " + kind : "");
+}
+
+function showDiff() {
+  el.diff.hidden = false;
+  el.code.hidden = true;
+  el.hl.hidden = true;
+  setStatus("", "Comparaison");
+  renderCompareControl();
+}
+
+function showCode() {
+  el.diff.hidden = true;
+  el.code.hidden = false;
+  el.hl.hidden = false;
+  if (!current) return;
+  if (current.editable) {
+    el.note.textContent = "Sauvegarde automatique. Ctrl+S pour forcer.";
+    el.note.className = "editor-note";
+    setStatus(dirty ? "dirty" : "saved", dirty ? "Modifié" : "À jour");
+    el.code.focus();
+  } else {
+    el.note.textContent = current.reason || "Lecture seule.";
+    el.note.className = "editor-note warn";
+    setStatus("", "Lecture seule");
+  }
+  renderCompareControl();
+}
+
+el.modeCode.addEventListener("click", showCode);
+el.modeDiff.addEventListener("click", () => {
+  // Already read once against this instance: show it again rather than read it
+  // twice. Choosing another instance goes back through the menu.
+  if (compare && !compare.loading && instancesToCompare().length === 1) {
+    showDiff();
+    renderDiff();
+    return;
+  }
+  askForComparison();
+});
 
 // ---- the output-schema question ----
 //

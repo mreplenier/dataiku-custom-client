@@ -1457,6 +1457,41 @@ textarea.editor-code {
 textarea.editor-code.coloured { color: transparent; }
 textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 
+/* The comparison, in the place the code was. Same metrics as the two layers it
+   replaces — it is the same text, read rather than typed — but it scrolls on its
+   own, since there is no text area under it to mirror. */
+.editor-diff {
+  overflow: auto;
+  white-space: pre;
+  color: var(--text);
+}
+/* One line of it. The syntax colours stay on the text: what says a line was
+   added or removed is the mark in front of it and the tint behind it, not the
+   colour of the SQL — repainting the whole line would cost exactly what showing
+   the diff in the code was for. */
+.ed-line { display: flex; gap: 8px; padding: 0 14px; margin: 0 -14px; }
+.ed-mark { flex: 0 0 auto; width: 8px; color: var(--text-faint); user-select: none; }
+.ed-add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.ed-add .ed-mark { color: var(--ok); }
+.ed-del { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.ed-del .ed-mark { color: var(--danger); }
+/* A folded run of identical lines is not code, so it does not read as code. */
+.ed-fold {
+  color: var(--text-faint);
+  font-family: var(--font);
+  font-size: 10.5px;
+  font-style: italic;
+}
+.ed-note {
+  padding: 12px 14px;
+  color: var(--text-faint);
+  font-family: var(--font);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: normal;
+}
+.ed-note.warn { color: var(--warn); }
+
 .editor-highlight {
   pointer-events: none;
   overflow: hidden;

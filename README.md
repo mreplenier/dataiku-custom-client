@@ -224,6 +224,23 @@ frappe suffit.** Trois choses rendent ça tenable :
 - la pastille d'état ne se tait jamais : elle dit laquelle de « modifié »,
   « enregistrement » et « enregistré » est vraie.
 
+**Comparer ce code à une autre instance**, sans rien lancer d'autre. Le sélecteur
+`Code | Comparer` en tête du panneau lit la même recipe sur l'instance choisie et
+affiche le diff **à la place du code** : les lignes ajoutées et retirées portent
+un fond et une marque, la **coloration syntaxique est gardée** — c'est du SQL
+qu'on lit, pas une liste de lignes — et les longues suites identiques sont
+repliées en « … 28 lignes identiques ». Le pied de panneau dit contre quoi et
+combien : « dev → prod · +4 ici, −2 là-bas · lecture seule ».
+
+C'est ici et pas dans le panneau de comparaison, et pour trois raisons : la
+question se pose sur une recipe qu'on est en train de lire, la réponse tient dans
+la largeur du code plutôt que dans une boîte de 260 px, et **il n'y a rien à
+activer** — deux lectures, contre deux par recipe du projet si la comparaison de
+flow devait s'en charger. Quand plusieurs instances sont configurées, le bouton
+ouvre la liste ; quand il n'y en a qu'une autre, il compare directement. Une
+frappe en attente est enregistrée avant la lecture, sinon elle ressortirait comme
+une différence avec l'autre instance, ce qu'elle n'est pas.
+
 **Le schéma de sortie.** Une recipe SQL écrit les colonnes que son `SELECT`
 renvoie, et changer le `SELECT` met le dataset de sortie en décalage avec elle :
 c'est la question que DSS pose lui-même après chaque enregistrement, et que ce

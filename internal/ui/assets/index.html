@@ -339,6 +339,15 @@
     <header class="editor-head">
       <span id="editor-type" class="badge"></span>
       <h3 id="editor-name" class="editor-name"></h3>
+      <!-- Comparer ce code à une autre instance. Ici et pas dans le panneau de
+           comparaison : la question se pose sur une recipe qu'on est en train de
+           lire, elle coûte deux lectures, et elle n'a pas besoin qu'une
+           comparaison de flow tourne pour avoir une réponse. -->
+      <div id="editor-compare" class="seg seg-compact" role="group"
+           aria-label="Comparer ce code à une autre instance" hidden>
+        <button id="editor-mode-code" class="seg-btn" type="button" aria-pressed="true">Code</button>
+        <button id="editor-mode-diff" class="seg-btn" type="button" aria-pressed="false">Comparer</button>
+      </div>
       <span id="editor-status" class="save-state"></span>
       <button id="editor-close" class="btn-icon" aria-label="Fermer l'éditeur">
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -354,6 +363,12 @@
       <pre id="editor-highlight" class="editor-code editor-highlight" aria-hidden="true"><code></code></pre>
       <textarea id="editor-code" class="editor-code" spellcheck="false" autocomplete="off"
                 autocapitalize="off" wrap="off" aria-label="Code de la recipe"></textarea>
+      <!-- La comparaison prend la place du code plutôt que de s'ouvrir à côté :
+           l'aside fait 420 px, deux colonnes y tomberaient à 200 et le SQL y
+           passerait à la ligne partout. Les couleurs de syntaxe sont gardées et
+           ce sont les fonds qui portent le + et le −. -->
+      <div id="editor-diff" class="editor-code editor-diff" hidden tabindex="0"
+           role="region" aria-label="Comparaison du code"></div>
     </div>
     <!-- The question DSS's own editor asks after a save, and that this one used
          not to ask at all: the recipe now writes columns its output dataset does
