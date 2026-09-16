@@ -129,53 +129,6 @@ func sideWithoutSchemas(a, b *dss.Snapshot) string {
 	return ""
 }
 
-// handleCodeDiff compares the code of every recipe the two instances share.
-//
-// Its own endpoint, and its own click, for the reason written at the top of
-// internal/dss/diffcode.go: it is two reads per recipe, so it is asked for
-// rather than folded into the comparison. The timeout is the longest in this
-// server — a project of four hundred recipes against an instance across a VPN
-// is a lot of round trips, and the alternative to waiting is deploying without
-// having looked.
-func (s *Server) handleCodeDiff(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", "GET")
-		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
-		return
-	}
-	q := r.URL.Query()
-	project := strings.TrimSpace(q.Get("project"))
-	against := strings.TrimSpace(q.Get("against"))
-	if project == "" || against == "" {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "paramètres project et against requis"})
-		return
-	}
-	here, err := s.client(q.Get("instance"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
-		return
-	}
-	there, err := s.client(against)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
-		return
-	}
-	if here.Instance().Name == there.Instance().Name {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "comparer une instance à elle-même ne dit rien"})
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
-	defer cancel()
-
-	diff, err := dss.CompareCode(ctx, here, there, project)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, diff)
-}
-
 // handleRecipeDiff is the drill-down: one recipe's code on both sides.
 //
 // Its own endpoint rather than part of the comparison, because it is one request
