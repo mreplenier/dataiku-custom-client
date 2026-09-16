@@ -2667,6 +2667,47 @@ function settingsForSelected() {
   openDatasetPanel(node);
 }
 
+// The instance picker. Changing instance changes everything the window is about
+// — the projects, the flow, and every answer computed from them — so it goes
+// back to the project list rather than carrying a selection across to an
+// instance where it may not exist.
+el.instance.addEventListener("change", async () => {
+  state.instance = el.instance.value;
+  try {
+    await loadProjects();
+    state.project = null;
+    state.flow = null;
+    // What is on screen was about the other instance. The comparison and the
+    // durations are the two that would otherwise survive the change and go on
+    // answering about a pair of instances that is no longer the one selected.
+    clearColumnLineage();
+    clearDiff();
+    clearTiming();
+    closeEditor();
+    closeDatasetPanel();
+    closeComposer();
+    closeRemovePanel();
+    closeInspector();
+    view.setData({ nodes: [], edges: [], width: 0, height: 0 });
+    el.projectLabel.textContent = "Choisir un projet";
+    el.stats.textContent = "";
+    renderPill();
+    goHome();
+  } catch (err) {
+    showOverlay("Chargement des projets impossible", err.message, { hint: err.hint, error: true });
+  }
+});
+
+// The three topbar controls that go with it, and that went the same way: the
+// project button opens the palette — which is the project chooser now that it
+// mixes projects, objects and commands — and the two on the right do what F and
+// R do, for whoever reaches for the button rather than the key.
+el.projectBtn.addEventListener("click", () => openPalette());
+el.fit.addEventListener("click", () => view.fit());
+el.refresh.addEventListener("click", () => {
+  if (state.project) loadFlow(state.project, { refresh: true });
+});
+
 el.inspEdit.addEventListener("click", editSelected);
 el.inspSettings.addEventListener("click", settingsForSelected);
 el.inspDelete.addEventListener("click", deleteSelected);
