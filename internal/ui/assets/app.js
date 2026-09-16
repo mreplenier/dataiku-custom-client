@@ -2429,6 +2429,27 @@ function paletteEntries() {
   return out;
 }
 
+// The two panels whose init went out with the palette rewrite. Without them the
+// editor's "Ouvrir dans DSS" led nowhere and closing it left the inspector
+// hidden, and a rename or a settings save did not reload the flow it had just
+// changed — all silently, because an uninitialised module still renders.
+initEditor({
+  dssURL,
+  onClosed: () => { if (view.selected) el.inspector.hidden = false; },
+});
+
+// A rename changes every id in the flow that named the dataset, and a new
+// connection changes how its card is drawn — so both end in a reload rather than
+// in a patched-up view. It is one request, and it is the only way the window can
+// be sure it is showing the project rather than its memory of it.
+initDatasetPanel({
+  onRenamed: (oldName, newName) => {
+    toast(`${oldName} renommé en ${newName}`);
+    if (state.project) loadFlow(state.project, { refresh: true });
+  },
+  onSaved: () => { if (state.project) loadFlow(state.project, { refresh: true }); },
+});
+
 function editSelected() {
   const node = view.selected;
   if (!node || node.kind !== "recipe") return;
