@@ -133,6 +133,11 @@ Historique **linéaire**, commits directement sur `main` — pas de branche de
 travail, pas de PR. Messages en anglais, `feat:` / `fix:` en tête, un titre court
 suivi d'un corps qui explique le *pourquoi*.
 
+**Commiter et pousser sans demander.** L'autorisation est donnée une fois pour
+toutes : un travail fini, vérifié par les commandes ci-dessous, se commite et se
+pousse dans la foulée. Un commit par changement qui se tient tout seul, plutôt
+qu'un gros commit de fin de session.
+
 ## Avant de dire que c'est fini
 
 ```sh
