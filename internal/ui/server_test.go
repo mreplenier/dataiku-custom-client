@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"dku/internal/config"
+	"dku/internal/dss"
+	"dku/internal/model"
 )
 
 // fakeDSS serves a synthetic flow of the requested size in the documented
@@ -767,5 +769,38 @@ func TestBuildOfSeveralObjectsStartsOneJob(t *testing.T) {
 	}
 	if body["type"] != "RECURSIVE_FORCED_BUILD" {
 		t.Errorf("type = %v, want the mode that was asked for", body["type"])
+	}
+}
+
+// A build's steps and the flow do not have to spell an object the same way, and
+// on a real instance they do not: the job says SPIDER.clients where the flow
+// says clients. Unreconciled, every step lands on no card — nothing lights up
+// while the build runs, and the button that lays the build out on the flow never
+// appears.
+func TestAlignTargetsPutsStepsOnTheFlowsOwnNames(t *testing.T) {
+	g := model.NewGraph("SPIDER", []model.Node{
+		{ID: "clients", Name: "clients", Kind: model.KindDataset},
+		{ID: "AUTRE.tarifs", Name: "tarifs", Kind: model.KindDataset, ForeignProject: "AUTRE"},
+	}, nil)
+
+	acts := []dss.Activity{
+		{ID: "a1", Target: "SPIDER.clients"}, // prefixed by the job, bare in the flow
+		{ID: "a2", Target: "AUTRE.tarifs"},   // already the flow's name
+		{ID: "a3", Target: "ailleurs"},       // in no flow of ours
+		{ID: "a4"},                           // says nothing at all
+	}
+	if placed := alignTargets(g, "SPIDER", acts); placed != 2 {
+		t.Errorf("%d étapes posées, attendait 2", placed)
+	}
+	if acts[0].Target != "clients" {
+		t.Errorf("cible préfixée = %q, attendait le nom du flow", acts[0].Target)
+	}
+	if acts[1].Target != "AUTRE.tarifs" {
+		t.Errorf("cible étrangère = %q, ne devait pas bouger", acts[1].Target)
+	}
+	// Left as DSS spelled it: it may be an object this flow simply does not
+	// hold, and renaming it to something absent would only hide that.
+	if acts[2].Target != "ailleurs" || acts[3].Target != "" {
+		t.Errorf("cibles inconnues = %q / %q", acts[2].Target, acts[3].Target)
 	}
 }

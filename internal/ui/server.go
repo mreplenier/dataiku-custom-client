@@ -819,6 +819,13 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	// Put each step on the flow this window is showing, while the flow is still
+	// there to ask: the cache is dropped a few lines below when the job ends.
+	if hit := s.cached(client.Instance().Name + "/" + projectKey); hit != nil && hit.graphRaw != nil {
+		if placed := alignTargets(hit.graphRaw, projectKey, job.Activities); placed == 0 && len(job.Activities) > 0 && job.Note == "" {
+			job.Note = fmt.Sprintf("Aucune des %d étapes de ce build ne porte le nom d'un objet de ce flow : il ne peut pas être posé dessus.", len(job.Activities))
+		}
+	}
 	if job.Done {
 		// Whatever the flow's cache says about what is up to date, it was true
 		// before this job ran.
@@ -834,6 +841,43 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		Activities: job.Activities,
 		Note:       job.Note,
 	})
+}
+
+// alignTargets renames what each step of a build says it writes to the name that
+// object has in the flow on screen.
+//
+// The two do not have to agree, and on a real instance they do not: the job
+// payload says SPIDER.int_r_core_t_personnes while the flow keys the same
+// dataset bare, or the other way round. Every step then lands on no card — the
+// canvas lights nothing while the build walks through it, and the button that
+// lays the build out on the flow never appears at all, because it only appears
+// once at least one step has been placed.
+//
+// Matched against the flow itself rather than by a rule about prefixes: the flow
+// is the only thing that can say what an object is called here. A step that
+// matches nothing is left exactly as DSS spelled it — it may well be an object
+// this flow does not contain, and renaming it to something that is not there
+// would only hide that.
+func alignTargets(g *model.Graph, projectKey string, acts []dss.Activity) int {
+	placed := 0
+	for i, a := range acts {
+		if a.Target == "" {
+			continue
+		}
+		for _, candidate := range []string{
+			a.Target,
+			strings.TrimPrefix(a.Target, projectKey+"."),
+			projectKey + "." + a.Target,
+		} {
+			if _, ok := g.Node(candidate); !ok {
+				continue
+			}
+			acts[i].Target = candidate
+			placed++
+			break
+		}
+	}
+	return placed
 }
 
 // uniqueNonEmpty keeps the order it was given and drops repeats, so that asking

@@ -304,6 +304,15 @@ qui faisait qu'un build récursif revenait en barre à zéro, sans rien dessous.
 objet construit dans un autre projet est ramené au nom que le flow lui donne
 (`PROJET.objet`), sans quoi son étape ne tombe sur aucune carte.
 
+Et le nom qu'une étape donne à ce qu'elle écrit est **rapproché du flow affiché**
+avant d'être posé dessus : un job dit `SPIDER.clients` là où le graphe dit
+`clients`, et les deux orthographes n'ont pas à s'accorder. Sans ce raccord,
+chaque étape tombe à côté de toutes les cartes — rien ne s'allume pendant que le
+build traverse le projet, et le bouton `Voir sur le flow` n'apparaît jamais,
+puisqu'il n'apparaît qu'une fois une étape posée. Une étape qui ne correspond à
+rien garde le nom que DSS lui a donné : c'est peut-être un objet que ce flow ne
+contient pas, et la renommer vers un objet absent ne ferait que le cacher.
+
 Et quand il n'y a rien à lire, c'est dit à l'endroit où ça s'arrête : « DSS n'a
 pas détaillé ce build en étapes : seul son état est suivi. La réponse ne portait
 que : baseStatus, globalState. » Une liste vide et un build qui n'a pas démarré

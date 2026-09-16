@@ -623,10 +623,15 @@ func (j *demoJob) activities(now time.Time, projectKey string) map[string]any {
 		out[fmt.Sprintf("compute_%s_NP", ref)] = map[string]any{
 			"state": state,
 			"def": map[string]any{
+				// Prefixed with the project's own key, which is how a real
+				// instance spells it here — and which the flow graph does not
+				// do, so the two names have to be reconciled against the flow
+				// before a step can be put on a card. A demo that spelled both
+				// sides the same way would never exercise that.
 				"targets": []any{map[string]any{
 					"projectKey": projectKey,
 					"type":       "DATASET",
-					"id":         ref,
+					"id":         projectKey + "." + ref,
 				}},
 			},
 		}
