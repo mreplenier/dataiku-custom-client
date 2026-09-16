@@ -392,19 +392,24 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
 
 function renderStats(s) {
   if (!s) { el.stats.textContent = ""; return; }
+  // Marked by how much each one is worth keeping when the bar runs out of room:
+  // the counts that matter are how much there is and how it is wired, and the
+  // rest goes first. The CSS does the dropping, by width.
   const parts = [
-    `<b>${s.nodeCount}</b> objets`,
-    `<b>${s.edgeCount}</b> liens`,
-    `<b>${s.layerCount}</b> niveaux`,
+    `<span class="stat"><b>${s.nodeCount}</b> objets</span>`,
+    `<span class="stat"><b>${s.edgeCount}</b> liens</span>`,
+    `<span class="stat stat-minor"><b>${s.layerCount}</b> niveaux</span>`,
   ];
-  if (s.zoneCount) parts.push(`<b>${s.zoneCount}</b> zones`);
+  if (s.zoneCount) parts.push(`<span class="stat stat-minor"><b>${s.zoneCount}</b> zones</span>`);
   // Surfacing the timings is not vanity: it is the claim this tool makes, and
   // showing it lets the user see when DSS itself is the slow part.
   const timing = s.cached
-    ? `<span class="cached">cache</span>`
-    : `${s.fetchMs} ms API <span class="sep">·</span> ${s.layoutMs} ms layout`;
-  el.stats.innerHTML = parts.join(' <span class="sep">·</span> ') +
-    ' <span class="sep">·</span> ' + timing;
+    ? `<span class="stat stat-timing cached">cache</span>`
+    : `<span class="stat stat-timing">${s.fetchMs} ms API <span class="sep">·</span> ${s.layoutMs} ms layout</span>`;
+  // No separators written here: the dot is drawn by the CSS between two counts
+  // that are both showing, so a count the bar had to drop does not leave its
+  // dot behind.
+  el.stats.innerHTML = parts.join("") + timing;
 }
 
 // ---- columns ----

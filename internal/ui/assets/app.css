@@ -256,11 +256,30 @@ body {
 }
 
 .topbar-group { display: flex; align-items: center; gap: 7px; min-width: 0; }
-/* Never gives. This group is the identity of what is on screen — which instance,
-   which project — and a bar that squeezed it would be a bar that loses the
-   answer to "where am I" in order to keep a count. It shrank below its content
-   and its children slid under the group beside it. */
-.topbar-left { flex: 0 0 auto; }
+/* Gives last, not never. This group is the identity of what is on screen —
+   which instance, which project — so a bar short of room takes it from the
+   counts, then from the search field, and only then from here: the shrink
+   factor is a quarter of everyone else's, which is what "last" means in a flex
+   row. It used to refuse outright, because when it did give, its children slid
+   out from under it — but that was the spill fixed on .search-wrap below, and
+   a group that cannot give at all is what pushes the bar past the window on a
+   project whose key is thirty characters long. What gives inside it is the
+   project label, which ellipsises; everything else in it is a fixed width. */
+.topbar-left { flex: 0 0.25 auto; min-width: 0; }
+.topbar-left > .btn, .topbar-left > .select-wrap { flex: 0 0 auto; }
+#project-btn { flex: 0 1 auto; min-width: 0; }
+/* Bounded, because a project key is as long as someone decided it would be and
+   the bar is not. Cut at the end here and not in the middle as the pills do:
+   these keys are told apart by their beginning, and the menu carries the whole
+   of it anyway. */
+#project-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 200px;
+}
+
 .topbar-center { flex: 1 1 auto; justify-content: center; }
 /* Shrinkable, and that is the point: this group holds the pills, and a pill
    carries an object's name — which on a real instance is sixty characters. With
@@ -373,13 +392,19 @@ body {
 
 /* ---------- search ---------- */
 
+/* The field gives ground with its group, and that is the whole point.
+   `min-width: 190px` here is what broke the bar on a real project: the group is
+   allowed to shrink, the field inside it was not, so the content stayed 330 px
+   wide inside a 230 px box — and `justify-content: center` spilled the overflow
+   out of *both* ends. The mode switch slid under the project button on the left
+   and the field slid under the jobs pill on the right, at 1512 px by 25 px each.
+   A floor belongs in the basis, not in a minimum that cannot be honoured. */
 .search-wrap {
   position: relative;
   display: flex;
   align-items: center;
-  width: 100%;
-  min-width: 190px;
-  max-width: 400px;
+  flex: 1 1 400px;
+  min-width: 110px;
 }
 
 .search-icon {
@@ -446,6 +471,34 @@ body {
 }
 .stats b { color: var(--text-dim); font-weight: 500; }
 .stats .sep { opacity: 0.35; }
+/* The dot between two counts belongs to the pair, not to either one: written
+   this way, a count that the bar has dropped takes its separator with it and
+   the line never reads « 1066 objets · · cache ». */
+.stats .stat { display: inline-flex; align-items: center; gap: 10px; }
+.stats .stat + .stat::before { content: "·"; opacity: 0.35; }
+
+/* What the counts drop, and in what order, when the bar runs out of room.
+   They are the widest block up there — four counts and two timings come to
+   440 px — and they are also the least urgent thing in it: the shape of the
+   project does not change while you work, and the pills next to them say what
+   is happening right now. So they go before the search field is squeezed, the
+   least useful first, rather than everything being clipped at once. */
+@media (max-width: 1750px) {
+  .stats .stat-minor { display: none; }
+}
+@media (max-width: 1500px) {
+  .stats .stat-timing { display: none; }
+}
+@media (max-width: 1360px) {
+  .stats { display: none; }
+}
+/* Last resort, once the counts are gone and there is still not enough: the
+   field goes down to a width that shows what you typed and little else. It is
+   not comfortable — it is what keeps the bar from spilling over itself, which
+   is worse. */
+@media (max-width: 1250px) {
+  .search-wrap { min-width: 84px; }
+}
 
 /* A cached response is worth showing: it explains why a view appeared
    instantly, and makes the refresh button's purpose obvious. */
@@ -1080,6 +1133,11 @@ body {
    tells it apart — always survives. */
 #lineage-pill-text { display: inline-flex; min-width: 0; }
 .pill-head { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The builds pill gives ground like the others rather than holding its two
+   words at full width while the bar runs out: it is the one pill whose text is
+   the same three states over and over, so half of it still reads. */
+#jobs-pill { min-width: 0; }
+#jobs-pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .pill-tail { flex: 0 0 auto; white-space: pre; }
 /* Whatever else gives way, the cross does not: it is the way out. */
 .pill > svg { flex: 0 0 auto; }

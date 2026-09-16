@@ -702,6 +702,22 @@ Sous Windows, la barre de titre de la fenêtre est repeinte avec le reste : elle
 est dessinée par le système et non par la page, donc le front prévient le code Go
 qui la recolore.
 
+## La barre du haut quand il manque de la place
+
+Elle porte beaucoup : l'instance, le projet, deux vues, la recherche, les
+pastilles de ce qui tourne, les compteurs. Sur un vrai projet — une pastille de
+lineage qui porte un nom de soixante caractères, quatre compteurs à quatre
+chiffres — tout cela ne tient plus, et **ce qui manque de place doit céder du
+terrain, pas déborder sur son voisin**.
+
+L'ordre est fixé : les compteurs partent en premier, les moins utiles d'abord
+(les niveaux et les zones, puis les temps, puis le bloc entier), parce que la
+forme du projet ne change pas pendant qu'on travaille et que les pastilles à côté
+disent ce qui se passe *maintenant*. Ensuite le champ de recherche se resserre.
+En dernier seulement, le nom du projet s'abrège. Les noms d'objets, eux, sont
+coupés **au milieu** : `syn_t_gds_..._prepared_for_comparison` se distingue de
+ses voisins par sa fin, qu'une coupe à la fin jetterait.
+
 ## Voir l'interface sans instance DSS
 
 La majeure partie du travail sur l'interface n'a pas besoin de Dataiku. Un
