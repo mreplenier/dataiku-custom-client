@@ -1497,7 +1497,10 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   overflow: hidden;
   color: var(--text);
 }
+/* A block, because the copy is put where the text is with a transform and a
+   transform does not apply to an inline box. */
 .editor-highlight code {
+  display: block;
   font: inherit;
   white-space: inherit;
 }

@@ -224,6 +224,14 @@ frappe suffit.** Trois choses rendent ça tenable :
 - la pastille d'état ne se tait jamais : elle dit laquelle de « modifié »,
   « enregistrement » et « enregistré » est vraie.
 
+Ce qu'on lit est une **copie colorée posée derrière une zone de saisie
+transparente**, et les deux ne tiennent ensemble que si elles partagent chaque
+mesure : même police, même interlettrage, même remplissage. La copie est
+*déplacée* et non défilée — la zone de saisie porte des barres de défilement, pas
+la copie, donc les deux n'ont pas la même hauteur utile et le navigateur bloquait
+la copie dix pixels avant le bas d'une longue recipe : en bas du fichier, chaque
+glyphe se retrouvait sur la couleur de la ligne au-dessus.
+
 **Comparer ce code à une autre instance**, sans rien lancer d'autre. Le sélecteur
 `Code | Comparer` en tête du panneau lit la même recipe sur l'instance choisie et
 affiche le diff **à la place du code** : les lignes ajoutées et retirées portent

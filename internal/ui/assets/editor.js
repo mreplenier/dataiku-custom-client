@@ -187,9 +187,18 @@ function paint() {
   syncScroll();
 }
 
+// syncScroll puts the coloured copy where the text is.
+//
+// It moves the copy rather than scrolling it, and the difference is the whole
+// bug: the text area carries scrollbars and the <pre> behind it does not, so the
+// two have different client heights — ten pixels, the width this page gives a
+// scrollbar — and therefore different maximum scroll offsets. At the bottom of a
+// long recipe the browser clamped the copy ten pixels short of the text, and
+// every glyph sat on the colour of the line above it. Nothing clamps a
+// transform.
 function syncScroll() {
-  el.hl.scrollTop = el.code.scrollTop;
-  el.hl.scrollLeft = el.code.scrollLeft;
+  el.hl.firstElementChild.style.transform =
+    `translate(${-el.code.scrollLeft}px, ${-el.code.scrollTop}px)`;
 }
 
 function setStatus(kind, text) {
