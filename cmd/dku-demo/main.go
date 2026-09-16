@@ -607,10 +607,37 @@ type demoJob struct {
 	stages  [][]string
 }
 
-// activities is where the job has got to, as the real payload spells it.
-func (j *demoJob) activities(now time.Time) map[string]any {
-	span := j.done.Sub(j.started)
+// activities is where the job has got to, in the shape a real instance answers
+// with: under `globalState`, and each step naming what it writes as a reference
+// object rather than as a bare name.
+//
+// Deliberately not the flat shape with a plain `targetDataset`, which is what
+// this demo used to send — that is the shape the *history* endpoint uses, and it
+// is still served there. A demo that spells a payload more simply than DSS does
+// is the thing that hides the bug: the client read the easy shape, the real
+// instance sent this one, and a recursive build came back as a progress bar at
+// zero with nothing under it.
+func (j *demoJob) activities(now time.Time, projectKey string) map[string]any {
 	out := map[string]any{}
+	for ref, state := range j.stepStates(now) {
+		out[fmt.Sprintf("compute_%s_NP", ref)] = map[string]any{
+			"state": state,
+			"def": map[string]any{
+				"targets": []any{map[string]any{
+					"projectKey": projectKey,
+					"type":       "DATASET",
+					"id":         ref,
+				}},
+			},
+		}
+	}
+	return out
+}
+
+// stepStates is what each object of the build is up to, by name.
+func (j *demoJob) stepStates(now time.Time) map[string]string {
+	span := j.done.Sub(j.started)
+	out := map[string]string{}
 	for i, stage := range j.stages {
 		from := j.started.Add(span * time.Duration(i) / time.Duration(len(j.stages)))
 		to := j.started.Add(span * time.Duration(i+1) / time.Duration(len(j.stages)))
@@ -622,10 +649,7 @@ func (j *demoJob) activities(now time.Time) map[string]any {
 			state = "RUNNING"
 		}
 		for _, ref := range stage {
-			out[fmt.Sprintf("compute_%s_NP", ref)] = map[string]any{
-				"state":         state,
-				"targetDataset": ref,
-			}
+			out[ref] = state
 		}
 	}
 	return out
@@ -884,16 +908,14 @@ func newDSS(projects map[string]*project, withZones bool) *httptest.Server {
 			}
 			// Whatever a step has finished is written, not only at the end: the
 			// flow should light up as the build walks through it.
-			acts := job.activities(now)
-			for ref, a := range acts {
-				if a.(map[string]any)["state"] == "DONE" {
-					proj.built(a.(map[string]any)["targetDataset"].(string))
+			for ref, st := range job.stepStates(now) {
+				if st == "DONE" {
+					proj.built(ref)
 				}
-				_ = ref
 			}
 			json.NewEncoder(w).Encode(map[string]any{
-				"baseStatus": map[string]any{"jobId": id, "state": state},
-				"activities": acts,
+				"baseStatus":  map[string]any{"jobId": id, "state": state},
+				"globalState": map[string]any{"activities": job.activities(now, key)},
 			})
 		case strings.HasSuffix(r.URL.Path, "/datasets/") && r.Method == http.MethodPost:
 			var in map[string]any

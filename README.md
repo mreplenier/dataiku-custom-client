@@ -286,6 +286,21 @@ a été envoyée — et ses étapes, une par recipe traversée, remises dans l'o
 d'exécution en les recollant sur le flow. Si une portée « tout l'amont » ne fait
 qu'une seule étape, c'est là que ça se voit.
 
+**Les étapes sont cherchées, pas lues à une adresse fixe.** Selon la version, DSS
+les met au premier niveau de la réponse, sous `globalState` ou sous `baseStatus`,
+sous forme de dictionnaire ou de liste, et chaque étape nomme ce qu'elle écrit
+d'une demi-douzaine de façons — un nom nu, ou une référence portant projet, type
+et identifiant. La réponse est donc parcourue à la recherche de ce qui s'appelle
+« activities », plutôt que lue à un chemin qu'il aurait fallu deviner : c'est ce
+qui faisait qu'un build récursif revenait en barre à zéro, sans rien dessous. Un
+objet construit dans un autre projet est ramené au nom que le flow lui donne
+(`PROJET.objet`), sans quoi son étape ne tombe sur aucune carte.
+
+Et quand il n'y a rien à lire, c'est dit à l'endroit où ça s'arrête : « DSS n'a
+pas détaillé ce build en étapes : seul son état est suivi. La réponse ne portait
+que : baseStatus, globalState. » Une liste vide et un build qui n'a pas démarré
+se ressemblent trop pour qu'on laisse le panneau choisir pour vous.
+
 Un job terminé propose `Relancer` : les mêmes objets, la même portée, le même
 projet. Les objets relancés sont ceux qui avaient été *demandés*, pas ceux que le
 job a réussi à écrire — c'est la même question reposée, ce qui est précisément ce

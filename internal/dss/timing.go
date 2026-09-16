@@ -154,50 +154,27 @@ func (c *Client) ListJobs(ctx context.Context, projectKey string) ([]JobSummary,
 	return out, nil
 }
 
-// timedActivity is one activity with the times DSS records on it.
-//
-// Declared on its own rather than embedding jobActivity, which is what it looked
-// like it should do. Embedding puts that type's `state` field one level deep,
-// and anything declared here under the same JSON name wins over it — so a
-// version of this that read the times out of a nested `state` object made every
-// activity fail to parse the moment DSS sent `"state": "DONE"`, a string. It
-// failed silently, per activity, and the whole view came back empty.
-//
-// The times are read from the top level of the activity, which is where the
-// Python client reads them. A DSS that keeps them somewhere else will show no
-// durations rather than wrong ones, and ZZProbeJob is how to find out.
-type timedActivity struct {
-	TargetDataset string `json:"targetDataset"`
-	Target        string `json:"target"`
-	TargetRef     string `json:"targetRef"`
-	Def           struct {
-		TargetDataset string `json:"targetDataset"`
-		Target        string `json:"target"`
-	} `json:"def"`
-
-	StartTime int64 `json:"startTime"`
-	EndTime   int64 `json:"endTime"`
-}
-
 // jobDurations reads one job and returns how long each object it wrote took.
+//
+// The activities are read by the same pair — findActivities and jobActivity —
+// that the live build panel uses, and deliberately so: the two views ask the
+// same payload the same question, and when they each had their own reader, a
+// version of DSS that moved the activities broke one of them and not the other.
 func (c *Client) jobDurations(ctx context.Context, projectKey, jobID string) (map[string]int64, int64, error) {
-	var resp jobResponse
+	var raw json.RawMessage
 	path := "/projects/" + escape(projectKey) + "/jobs/" + escape(jobID) + "/"
-	if err := c.get(ctx, path, nil, &resp); err != nil {
+	if err := c.get(ctx, path, nil, &raw); err != nil {
 		return nil, 0, err
 	}
-	raw := resp.Activities
-	if len(raw) == 0 {
-		raw = resp.Globals.Activities
-	}
-	out := make(map[string]int64, len(raw))
+	blobs, _ := findActivities(raw)
+	out := make(map[string]int64, len(blobs))
 	var last int64
-	for _, blob := range raw {
-		var a timedActivity
-		if err := json.Unmarshal(blob, &a); err != nil {
+	for _, blob := range blobs {
+		var a jobActivity
+		if err := json.Unmarshal(blob.Raw, &a); err != nil {
 			continue
 		}
-		target := firstNonEmpty(a.TargetDataset, a.Target, a.TargetRef, a.Def.TargetDataset, a.Def.Target)
+		target := a.target(projectKey)
 		start, end := a.StartTime, a.EndTime
 		if target == "" || start <= 0 || end <= start {
 			continue

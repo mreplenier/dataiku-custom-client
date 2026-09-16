@@ -629,6 +629,11 @@ type JobResponse struct {
 	Finished   int            `json:"finished"`
 	Total      int            `json:"total"`
 	Activities []dss.Activity `json:"activities,omitempty"`
+
+	// Note is what the instance did not say about this build — no steps at all,
+	// or steps that do not name what they write. Passed through and shown: an
+	// empty list of steps and a build that has not started look the same.
+	Note string `json:"note,omitempty"`
 }
 
 // buildability answers, in one place, why a build may or may not be started —
@@ -827,6 +832,7 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		Finished:   job.Finished,
 		Total:      job.Total,
 		Activities: job.Activities,
+		Note:       job.Note,
 	})
 }
 

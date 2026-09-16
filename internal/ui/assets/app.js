@@ -1233,6 +1233,10 @@ async function watchJob(job) {
     job.finished = res.finished || 0;
     job.total = res.total || 0;
     job.activities = res.activities || [];
+    // What the instance did not say about this build, kept as it was said. A
+    // recursive build whose steps came back empty looks exactly like one that
+    // has not started, and this is the difference.
+    job.note = res.note || "";
     if (state.jobView === job.id) applyJobStates();
     if (!res.done) {
       renderJobs();
@@ -1317,6 +1321,11 @@ function jobRow(j) {
     ? (j.failed ? "Échec" : "Terminé") + ` · ${j.targets.join(", ")}`
     : now.length
     ? `En cours : ${now.join(", ")}`
+    : j.note
+    // Short here, in full in the panel: the row has one line, and "Démarrage…"
+    // said forever about a build whose steps will never arrive is a lie the
+    // width of the list.
+    ? `Étapes non détaillées par l'instance`
     : `Démarrage…`;
   return `<li class="jobs-item" data-state="${kind}" data-job="${escapeHTML(j.id)}">
     <div class="jobs-line">
@@ -1931,11 +1940,17 @@ function renderJobPanel() {
   // stage headings does not claim an order it cannot vouch for.
   const dag = jobGraph(job);
   el.jobActs.innerHTML = !acts.length
-    ? `<li class="jobs-empty">L'instance ne détaille pas les étapes de ce job.</li>`
+    ? `<li class="jobs-empty">${escapeHTML(job.note || "L'instance ne détaille pas les étapes de ce job.")}</li>`
     : dag
       ? dag.stages.map((stage, i) => stageHTML(stage, i, job)).join("") +
         dag.loose.map((a) => actHTML(a, job)).join("")
       : acts.map((a) => actHTML(a, job)).join("");
+  // Steps that do not say what they write are followed all the same, but they
+  // cannot be lit on the flow — said under the list rather than left to look
+  // like a build running over nothing.
+  if (acts.length && job.note) {
+    el.jobActs.innerHTML += `<li class="jobs-empty">${escapeHTML(job.note)}</li>`;
+  }
 
   // Shown only once there is a DAG to show, and only while the job is on a flow
   // that holds it.

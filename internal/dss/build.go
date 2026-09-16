@@ -12,6 +12,7 @@ package dss
 // nothing else; whether the thing worked is a separate question asked later.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -141,6 +142,13 @@ type Job struct {
 	Activities []Activity `json:"activities,omitempty"`
 	Finished   int        `json:"finished"`
 	Total      int        `json:"total"`
+
+	// Note says what could not be read of this job, and is shown as it is. A
+	// recursive build whose steps came back empty looks exactly like a build
+	// that has not started yet — same empty list, same bar at zero — and the
+	// difference between "nothing has happened" and "this instance did not say"
+	// is the whole answer someone is looking at the panel for.
+	Note string `json:"note,omitempty"`
 }
 
 // Activity is one step of a job: a recipe being run to write something.
@@ -155,10 +163,10 @@ type Activity struct {
 // jobResponse reads the job payload from either shape DSS has used: the status
 // nested under baseStatus, or flat at the top level.
 //
-// The activities are read as raw JSON and decoded one by one, because this part
-// of the payload is the least documented and the most likely to differ between
-// versions — and a job whose activities cannot be read should still report the
-// one thing that was never in doubt, which is whether it is still running.
+// It stops at the state. The activities are not a field here because there is no
+// one field they are in — see findActivities — and a job whose activities cannot
+// be read should still report the one thing that was never in doubt, which is
+// whether it is still running.
 type jobResponse struct {
 	BaseStatus struct {
 		JobID string    `json:"jobId"`
@@ -167,58 +175,238 @@ type jobResponse struct {
 	ID    string    `json:"id"`
 	JobID string    `json:"jobId"`
 	State stateName `json:"state"`
+}
 
-	Activities map[string]json.RawMessage `json:"activities"`
-	Globals    struct {
-		Activities map[string]json.RawMessage `json:"activities"`
-	} `json:"globalState"`
+// activityBlob is one activity as the instance sent it, under the id it was
+// filed with.
+type activityBlob struct {
+	ID  string
+	Raw json.RawMessage
+}
+
+// findActivities pulls a job's steps out of its payload, wherever they are.
+//
+// A build of one object is its own single step, so this only ever shows up on a
+// recursive build — which is exactly the build worth watching, and the one that
+// came back as a bar at zero with nothing under it.
+//
+// Three things vary here and none of them is in the published reference: the
+// activities sit at the top level on some versions and under `globalState` or
+// `baseStatus` on others; they come as a map keyed by activity id or as a list;
+// and an activity names what it writes in half a dozen ways. So the payload is
+// *searched* for whatever is called "activities" rather than read from a path
+// this client would have had to guess. Breadth-first, so the shallowest wins,
+// and bounded in depth and width, because it runs on every poll of a payload
+// whose shape is not known.
+//
+// The second return is the field names the payload did carry. It is what lets
+// the window say "DSS sent these fields and none of them were the steps"
+// instead of showing an empty list as though the build had none.
+func findActivities(raw json.RawMessage) ([]activityBlob, []string) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		return nil, nil
+	}
+	fields := make([]string, 0, len(top))
+	for k := range top {
+		fields = append(fields, k)
+	}
+	sort.Strings(fields)
+
+	const maxDepth, maxObjects = 5, 400
+	level, seen := []map[string]json.RawMessage{top}, 0
+	for depth := 0; depth < maxDepth && len(level) > 0; depth++ {
+		var next []map[string]json.RawMessage
+		for _, obj := range level {
+			if blobs := activitiesIn(obj["activities"]); len(blobs) > 0 {
+				return blobs, fields
+			}
+			// Sorted, so that two payloads with the same shape are walked in the
+			// same order and the answer does not depend on map iteration.
+			keys := make([]string, 0, len(obj))
+			for k := range obj {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				var child map[string]json.RawMessage
+				if json.Unmarshal(obj[k], &child) != nil || len(child) == 0 {
+					continue
+				}
+				if seen++; seen > maxObjects {
+					return nil, fields
+				}
+				next = append(next, child)
+			}
+		}
+		level = next
+	}
+	return nil, fields
+}
+
+// activitiesIn reads the activities container, whichever of the two shapes it
+// is: a map from activity id to activity, or a list of them.
+func activitiesIn(raw json.RawMessage) []activityBlob {
+	if len(raw) == 0 {
+		return nil
+	}
+	var byID map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &byID); err == nil {
+		ids := make([]string, 0, len(byID))
+		for id := range byID {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		out := make([]activityBlob, 0, len(ids))
+		for _, id := range ids {
+			out = append(out, activityBlob{ID: id, Raw: byID[id]})
+		}
+		return out
+	}
+	var list []json.RawMessage
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil
+	}
+	out := make([]activityBlob, 0, len(list))
+	for i, blob := range list {
+		var named struct {
+			ActivityID string `json:"activityId"`
+			ID         string `json:"id"`
+		}
+		json.Unmarshal(blob, &named)
+		id := firstNonEmpty(named.ActivityID, named.ID)
+		if id == "" {
+			id = fmt.Sprintf("#%d", i+1)
+		}
+		out = append(out, activityBlob{ID: id, Raw: blob})
+	}
+	return out
+}
+
+// objectRef is what an activity says it writes, across the shapes DSS has used
+// for it: a bare name, and a reference object naming the project, the type and
+// the id.
+//
+// It never fails to decode. A shape this does not know costs the name of one
+// target, never the reading of the activity that carries it — the same rule as
+// stateName, and for the same reason: a field that turned out to be an object
+// where a string was expected used to make the whole activity disappear, which
+// is how a build ends up with steps that write nothing.
+type objectRef struct {
+	Project string
+	ID      string
+}
+
+func (r *objectRef) UnmarshalJSON(b []byte) error {
+	*r = objectRef{}
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 {
+		return nil
+	}
+	switch b[0] {
+	case '"':
+		var s string
+		if json.Unmarshal(b, &s) == nil {
+			r.ID = s
+		}
+	case '{':
+		var o struct {
+			ProjectKey string `json:"projectKey"`
+			ID         string `json:"id"`
+			Name       string `json:"name"`
+			Ref        string `json:"ref"`
+		}
+		if json.Unmarshal(b, &o) == nil {
+			r.Project, r.ID = o.ProjectKey, firstNonEmpty(o.ID, o.Name, o.Ref)
+		}
+	}
+	return nil
+}
+
+// ref is the name this object has in the flow graph: bare in its own project,
+// prefixed with the project key when it belongs to another one. That is how the
+// graph keys a foreign object, and it is what makes a build that reaches into
+// another project land on the right card instead of on none.
+func (r objectRef) ref(projectKey string) string {
+	if r.ID == "" {
+		return ""
+	}
+	if r.Project != "" && r.Project != projectKey && !strings.Contains(r.ID, ".") {
+		return r.Project + "." + r.ID
+	}
+	return r.ID
 }
 
 // jobActivity is one activity, read across the spellings DSS has used for the
-// two things worth knowing: where it has got to, and what it is writing.
+// three things worth knowing: where it has got to, what it is writing, and how
+// long it took.
 //
 // The states go through stateName for the reason the listing's do: a field DSS
 // spells as a boolean in some version should cost the state of that one step,
-// never the decoding of everything around it.
+// never the decoding of everything around it. The targets go through objectRef
+// for the same reason, one shape down.
+//
+// The times are read from the top level of the activity, which is where the
+// Python client reads them. A DSS that keeps them somewhere else shows no
+// durations rather than wrong ones, and ZZProbeJob is how to find out.
 type jobActivity struct {
 	State         stateName `json:"state"`
 	ActivityState stateName `json:"activityState"`
 
-	TargetDataset string `json:"targetDataset"`
-	Target        string `json:"target"`
-	TargetRef     string `json:"targetRef"`
+	TargetDataset objectRef   `json:"targetDataset"`
+	Target        objectRef   `json:"target"`
+	TargetRef     objectRef   `json:"targetRef"`
+	Targets       []objectRef `json:"targets"`
 	Def           struct {
-		TargetDataset string `json:"targetDataset"`
-		Target        string `json:"target"`
+		TargetDataset objectRef   `json:"targetDataset"`
+		Target        objectRef   `json:"target"`
+		Targets       []objectRef `json:"targets"`
 	} `json:"def"`
+
+	StartTime int64 `json:"startTime"`
+	EndTime   int64 `json:"endTime"`
 }
 
-// readActivities turns whichever activity map the instance sent into a sorted
-// list, so the panel that shows them does not reshuffle on every poll.
-func readActivities(resp jobResponse) []Activity {
-	raw := resp.Activities
-	if len(raw) == 0 {
-		raw = resp.Globals.Activities
+// target is the one object this step writes, by its name in the flow.
+//
+// An activity that writes several — a recipe with more than one output — is
+// reported by the first of them rather than by all: what this answers is "where
+// is the build right now", and one card lit per step is the answer to that.
+func (a jobActivity) target(projectKey string) string {
+	refs := []objectRef{a.TargetDataset, a.Target, a.TargetRef, a.Def.TargetDataset, a.Def.Target}
+	refs = append(refs, a.Targets...)
+	refs = append(refs, a.Def.Targets...)
+	for _, r := range refs {
+		if ref := r.ref(projectKey); ref != "" {
+			return ref
+		}
 	}
-	if len(raw) == 0 {
-		return nil
-	}
-	ids := make([]string, 0, len(raw))
-	for id := range raw {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	return ""
+}
 
-	out := make([]Activity, 0, len(ids))
-	for _, id := range ids {
+// readActivities turns the activities the instance sent into a list in a fixed
+// order, so the panel that shows them does not reshuffle on every poll. The
+// second return is what could not be read, said out loud.
+func readActivities(raw json.RawMessage, projectKey string) ([]Activity, string) {
+	blobs, fields := findActivities(raw)
+	if len(blobs) == 0 {
+		note := "DSS n'a pas détaillé ce build en étapes : seul son état est suivi."
+		if len(fields) > 0 {
+			note += " La réponse ne portait que : " + strings.Join(fields, ", ") + "."
+		}
+		return nil, note
+	}
+
+	out := make([]Activity, 0, len(blobs))
+	for _, blob := range blobs {
 		var a jobActivity
-		if err := json.Unmarshal(raw[id], &a); err != nil {
+		if err := json.Unmarshal(blob.Raw, &a); err != nil {
 			continue
 		}
 		state := strings.ToUpper(firstNonEmpty(string(a.State), string(a.ActivityState)))
 		act := Activity{
-			ID:     id,
-			Target: firstNonEmpty(a.TargetDataset, a.Target, a.TargetRef, a.Def.TargetDataset, a.Def.Target),
+			ID:     blob.ID,
+			Target: a.target(projectKey),
 			State:  state,
 		}
 		act.Done, act.Failed = finished(state)
@@ -228,21 +416,44 @@ func readActivities(resp jobResponse) []Activity {
 		}
 		out = append(out, act)
 	}
-	return out
+
+	named := 0
+	for _, a := range out {
+		if a.Target != "" {
+			named++
+		}
+	}
+	// Steps without a target are counted and followed all the same — but they
+	// cannot be put on the flow, and a canvas that lights nothing while a build
+	// runs through it would otherwise look like a build going nowhere.
+	if named == 0 && len(out) > 0 {
+		return out, fmt.Sprintf("DSS ne dit pas ce que les %d étapes de ce build écrivent : la progression est suivie, pas sa place sur le flow.", len(out))
+	}
+	return out, ""
 }
 
 // Job asks how a build is getting on.
+//
+// The payload is kept as raw JSON and read twice: once through a struct for the
+// state, which every version spells the same way, and once by searching for the
+// activities, which no two versions agree on.
 func (c *Client) Job(ctx context.Context, projectKey, jobID string) (Job, error) {
-	var resp jobResponse
+	var raw json.RawMessage
 	path := "/projects/" + escape(projectKey) + "/jobs/" + escape(jobID) + "/"
-	if err := c.get(ctx, path, nil, &resp); err != nil {
+	if err := c.get(ctx, path, nil, &raw); err != nil {
 		return Job{}, err
 	}
+	var resp jobResponse
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return Job{}, fmt.Errorf("réponse du job %s illisible: %w", jobID, err)
+	}
 	state := strings.ToUpper(firstNonEmpty(string(resp.BaseStatus.State), string(resp.State)))
+	acts, note := readActivities(raw, projectKey)
 	job := Job{
 		ID:         firstNonEmpty(resp.BaseStatus.JobID, resp.ID, resp.JobID, jobID),
 		State:      state,
-		Activities: readActivities(resp),
+		Activities: acts,
+		Note:       note,
 	}
 	job.Total = len(job.Activities)
 	for _, a := range job.Activities {

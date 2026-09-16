@@ -79,6 +79,32 @@ func TestCriticalPathOfAProjectNeverBuiltIsEmpty(t *testing.T) {
 	}
 }
 
+// The durations are read out of the same payload the live build panel reads, so
+// they have to survive the same shape: activities under globalState, naming what
+// they wrote with a reference object. A version of this that only knew the flat
+// shape showed an empty durations view against a real instance.
+func TestTimingsReadTheNestedActivityShape(t *testing.T) {
+	listing := `[{"id":"j1","state":"DONE","stableState":true,"startTime":1000,"endTime":1900}]`
+	detail := `{"baseStatus":{"jobId":"j1","state":"DONE"},"globalState":{"activities":{
+	  "compute_clients_NP":{"state":"DONE","startTime":1000,"endTime":1600,
+	    "def":{"targets":[{"projectKey":"P","type":"DATASET","id":"clients"}]}}}}}`
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/jobs/") {
+			w.Write([]byte(listing))
+			return
+		}
+		w.Write([]byte(detail))
+	}))
+
+	tm, err := c.Timings(context.Background(), "P", 0)
+	if err != nil {
+		t.Fatalf("Timings: %v", err)
+	}
+	if len(tm.Objects) != 1 || tm.Objects[0].Ref != "clients" || tm.Objects[0].LastMS != 600 {
+		t.Fatalf("objets = %+v", tm.Objects)
+	}
+}
+
 // The aggregation: the last run, the mean, the max, and a total that is what one
 // full run costs.
 func TestTimingsAddUpTheRecentBuilds(t *testing.T) {
