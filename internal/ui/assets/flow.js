@@ -516,6 +516,19 @@ export class FlowView {
     return { x: (sx - this.offsetX) / this.scale, y: (sy - this.offsetY) / this.scale };
   }
 
+  // Where a node is on screen, for the one thing the canvas cannot do: put a DOM
+  // element next to a card. A tooltip with real text in it — selectable, wrapped,
+  // syntax-coloured — is worth the crossing.
+  screenRect(node) {
+    if (!node) return null;
+    return {
+      x: node.x * this.scale + this.offsetX,
+      y: node.y * this.scale + this.offsetY,
+      w: node.w * this.scale,
+      h: node.h * this.scale,
+    };
+  }
+
   // Visible region in flow coordinates, grown by a margin so that a node just
   // off screen still contributes its edge stubs.
   _visibleBounds(margin = 200) {

@@ -155,6 +155,26 @@ suivant le chemin — `montant_prime` sur `quittances`, `score` sur
 lieu *aux* sauts, et qu'une liste de trois cents pixels de large à côté du flow
 est le mauvais endroit pour lire une route à travers un projet.
 
+**Survoler une carte allumée donne l'étape en détail** : quelle recipe a écrit
+cette colonne ici, à partir de quelles colonnes, et avec quelle expression —
+colorée par le moteur de l'éditeur, parce qu'un fragment de recipe doit
+ressembler à la recipe dont il vient.
+
+```
+score                                    LA CALCULE
+via compute_sinistres_scores
+  ROUND(100.0 * (s.score_brut - b.score_min)
+        / NULLIF(b.score_max - b.score_min, 0), 1)
+quittances.montant_sinistre · sinistres_garanties.date_survenance
+```
+
+Au survol plutôt qu'en permanence : une expression SQL ne tient pas sous une
+carte de quatre-vingt-dix pixels, et un panneau toujours ouvert répéterait ce que
+les cartes disent déjà. L'expression est affichée **une fois** avec ses sources
+en dessous, et non une fois par source — une colonne de sortie a une expression
+et peut lire plusieurs colonnes à travers elle ; la répéter faisait passer une
+jointure pour trois calculs différents.
+
 Le nom apparaît en **ambre** quand la recipe qui l'a produit l'a *calculé* plutôt
 que recopié : « ca vient de montant, agrégé » n'est pas le même fait que « id
 vient de client_id », et la piste garde la différence. Un dataset peut porter

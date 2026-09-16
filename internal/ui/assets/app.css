@@ -1742,6 +1742,62 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .cp-code-wrap .editor-code { font-size: 12px; }
 
+/* ---------- one step of a column's trail ---------- */
+
+/* Beside the card it is about, and only while a trail is being read. */
+.trail-card {
+  position: fixed;
+  z-index: 55;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 9px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-panel) 97%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  animation: slide-in var(--dur) var(--ease);
+}
+.tc-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tc-name { font-family: var(--mono); font-size: 12px; color: var(--text); font-weight: 550; }
+/* Copied, computed, or lost — the three things a hop can be, and the one word
+   that tells them apart. */
+.tc-kind { flex: 0 0 auto; font-size: 10px; letter-spacing: 0.02em; text-transform: uppercase; }
+.tc-copied  { color: var(--accent); }
+.tc-derived { color: var(--warn); }
+.tc-warn    { color: var(--warn); }
+
+.tc-hop { margin-top: 8px; }
+.tc-from { font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+.tc-from b { color: var(--text); font-weight: 550; }
+.tc-via { color: var(--text-faint); font-family: var(--font); font-size: 10.5px; }
+/* The expression, coloured by the editor's own highlighter: a fragment of a
+   recipe should look like the recipe it came from. */
+.tc-expr {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tc-stop {
+  padding-left: 8px;
+  border-left: 2px solid var(--warn);
+  color: var(--text-faint);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
 /* ---------- where a column's trail stops ---------- */
 
 /* The hops themselves are painted on the flow, on the cards they happen at.

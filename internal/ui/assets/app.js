@@ -3,6 +3,7 @@
 
 import { FlowView, JOB_MARKS } from "./flow.js";
 import { api, apiPost, escapeHTML } from "./api.js";
+import { highlight as highlightCode } from "./highlight.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
 import { initTheme, toggleTheme, onThemeChange } from "./theme.js";
@@ -72,6 +73,7 @@ const el = {
   colCount: $("insp-col-count"),
   colList: $("insp-col-list"),
   trailPill: $("trail-pill"),
+  trailCard: $("trail-card"),
   trailPanel: $("trail-panel"),
   trailList: $("trail-list"),
   inspClose: $("insp-close"),
@@ -656,7 +658,7 @@ function trailNames(trail) {
   const at = (ref) => {
     let entry = out.get(ref);
     if (!entry) {
-      entry = { names: new Set(), derived: false, lost: false };
+      entry = { names: new Set(), derived: false, lost: false, hops: [], reasons: [] };
       out.set(ref, entry);
     }
     return entry;
@@ -669,11 +671,17 @@ function trailNames(trail) {
     to.names.add(s.toColumn);
     // The mark travels with the column it was computed into.
     to.derived = to.derived || !!s.derived;
+    // And the hop itself is kept, because it is what the card shows: which
+    // recipe wrote this column here, out of what, and with what expression.
+    to.hops.push(s);
+    at(s.recipe).hops.push(s);
+    at(s.recipe).names.add(s.toColumn);
   }
   for (const l of trail.lost || []) {
     const stop = at(l.dataset);
     stop.names.add(l.column);
     stop.lost = true;
+    stop.reasons.push(l.reason);
   }
 
   for (const entry of out.values()) {
@@ -687,9 +695,105 @@ function clearColumnLineage() {
   state.columnLineage = null;
   view.setMatches(null);
   view.setTrail(null);
+  el.trailCard.hidden = true;
   renderColumnList(view.selected);
   renderTrailPanel();
   renderPill();
+}
+
+// ---- the card that explains one hop ----
+//
+// The names on the cards say *what* the column is called at each step. They
+// cannot say *how* it got there — the expression is a line of SQL, and a line of
+// SQL does not go under a card ninety pixels wide.
+//
+// So it is a hover card. The detail is there for whoever wants it, one object at
+// a time, and the flow stays a flow: the alternative was either a permanently
+// open panel repeating what the cards already say, or cards carrying expressions
+// nobody asked for.
+function showTrailCard(node) {
+  const trail = state.columnLineage;
+  const here = trail && !trail.loading && view.trail ? view.trail.get(node?.id) : null;
+  if (!here) {
+    el.trailCard.hidden = true;
+    return;
+  }
+
+  // A recipe is not a column, so the verdict is not about it: it *computes* or it
+  // *copies*. Saying "recopié" of a recipe — which is what a shared word did —
+  // reads as a claim about the recipe rather than about what it did.
+  const isRecipe = node.kind === "recipe";
+  const derived = here.derived || here.hops.some((h) => h.derived);
+  const kind = here.lost ? "warn" : derived ? "derived" : "copied";
+  const word = here.lost
+    ? "lecture interrompue"
+    : isRecipe
+    ? derived ? "la calcule" : "la recopie"
+    : derived ? "calculé" : "recopié";
+
+  const parts = [
+    `<div class="tc-head">
+       <span class="tc-name">${escapeHTML([...here.names].join(", "))}</span>
+       <span class="tc-kind tc-${kind}">${escapeHTML(word)}</span>
+     </div>`,
+  ];
+
+  // Grouped by the expression that produced the column, not by source. One
+  // output column has one expression and may read several columns through it —
+  // printing it once per source said the same line three times and made a join
+  // look like three different computations.
+  const blocks = new Map();
+  for (const hop of here.hops) {
+    const key = hop.recipe + "|" + (hop.expr || "") + "|" + hop.toColumn;
+    let block = blocks.get(key);
+    if (!block) {
+      block = { recipe: hop.recipe, expr: hop.expr, to: hop.toColumn, from: [] };
+      blocks.set(key, block);
+    }
+    const label = hop.fromDataset + "." + hop.fromColumn;
+    if (!block.from.includes(label)) block.from.push(label);
+  }
+  for (const block of blocks.values()) {
+    parts.push(`<div class="tc-hop">
+      <div class="tc-from"><span class="tc-via">via ${escapeHTML(block.recipe)}</span></div>
+      ${block.expr ? `<pre class="tc-expr"><code>${highlightSQL(block.expr)}</code></pre>` : ""}
+      <div class="tc-from">${block.from.map((f) => {
+        const at = f.lastIndexOf(".");
+        return `${escapeHTML(f.slice(0, at))}.<b>${escapeHTML(f.slice(at + 1))}</b>`;
+      }).join(" · ")}</div>
+    </div>`);
+  }
+  if (!here.hops.length && !here.lost) {
+    parts.push(`<div class="tc-hop"><span class="tc-via">Colonne d'origine : rien en amont ne la produit.</span></div>`);
+  }
+  for (const reason of here.reasons) {
+    parts.push(`<div class="tc-hop tc-stop">${escapeHTML(reason)}</div>`);
+  }
+
+  el.trailCard.innerHTML = parts.join("");
+  el.trailCard.hidden = false;
+
+  // Beside the card it is about, pulled back inside the window — the same rule
+  // the context menu follows, and for the same reason.
+  const rect = view.screenRect(node);
+  const box = el.trailCard.getBoundingClientRect();
+  const canvas = el.canvas.getBoundingClientRect();
+  let x = canvas.left + rect.x + rect.w + 12;
+  if (x + box.width > window.innerWidth - 8) x = canvas.left + rect.x - box.width - 12;
+  let y = canvas.top + rect.y - 6;
+  y = Math.min(Math.max(8, y), window.innerHeight - box.height - 8);
+  el.trailCard.style.left = `${Math.max(8, x)}px`;
+  el.trailCard.style.top = `${y}px`;
+}
+
+// highlightSQL colours an expression with the editor's own highlighter, so a
+// fragment of a recipe looks like the recipe it came from.
+function highlightSQL(expr) {
+  try {
+    return highlightCode(expr, "sql_query");
+  } catch {
+    return escapeHTML(expr);
+  }
 }
 
 // renderTrailPanel lists where the reading stopped, and nothing else: the hops
@@ -2398,6 +2502,11 @@ initComposer({
 // asking for a set — the composer's inputs, or what a deletion would take. When
 // neither is open it is an ordinary click, so the gesture costs nothing the rest
 // of the time.
+// The card follows the pointer from card to card while a trail is up, and
+// answers with nothing anywhere else: it is about one trail, and a tooltip that
+// appeared over an object with nothing to say would be a tooltip in the way.
+view.on("hover", (node) => showTrailCard(node));
+
 view.on("pick", (node) => {
   if (toggleInput(node)) {
     view.setGhosts(composerPreview());
