@@ -77,16 +77,42 @@ type JobSummary struct {
 	End   int64  `json:"end,omitempty"`
 }
 
+// stateName reads a field that is supposed to name a job state, across the
+// types DSS has given it.
+//
+// `stableState` is why this exists: on a real instance it is a boolean — "this
+// job has settled" — while elsewhere it carries the state name, and a plain
+// string field made the whole listing fail to decode, which took the durations
+// view down with it.
+//
+// Anything that is not a string decodes to empty rather than to its literal
+// text: `true` is not a state, and a state invented from it would be believed.
+// The state is then read from the fields that do name one.
+type stateName string
+
+func (s *stateName) UnmarshalJSON(b []byte) error {
+	*s = ""
+	if len(b) == 0 || b[0] != '"' {
+		return nil
+	}
+	var str string
+	if err := json.Unmarshal(b, &str); err != nil {
+		return err
+	}
+	*s = stateName(str)
+	return nil
+}
+
 // jobListEntry reads the listing defensively. DSS has moved these fields
 // between the entry and a nested `def` across versions, and a listing this
 // client cannot read is a feature that silently reports no history at all.
 type jobListEntry struct {
-	ID          string `json:"id"`
-	JobID       string `json:"jobId"`
-	State       string `json:"state"`
-	StableState string `json:"stableState"`
-	StartTime   int64  `json:"startTime"`
-	EndTime     int64  `json:"endTime"`
+	ID          string    `json:"id"`
+	JobID       string    `json:"jobId"`
+	State       stateName `json:"state"`
+	StableState stateName `json:"stableState"`
+	StartTime   int64     `json:"startTime"`
+	EndTime     int64     `json:"endTime"`
 	Def         struct {
 		ID        string `json:"id"`
 		Name      string `json:"name"`
@@ -94,10 +120,10 @@ type jobListEntry struct {
 	} `json:"def"`
 	Name       string `json:"name"`
 	BaseStatus struct {
-		JobID     string `json:"jobId"`
-		State     string `json:"state"`
-		StartTime int64  `json:"startTime"`
-		EndTime   int64  `json:"endTime"`
+		JobID     string    `json:"jobId"`
+		State     stateName `json:"state"`
+		StartTime int64     `json:"startTime"`
+		EndTime   int64     `json:"endTime"`
 	} `json:"baseStatus"`
 }
 
@@ -117,7 +143,7 @@ func (c *Client) ListJobs(ctx context.Context, projectKey string) ([]JobSummary,
 		out = append(out, JobSummary{
 			ID:    id,
 			Name:  firstNonEmpty(e.Def.Name, e.Name),
-			State: strings.ToUpper(firstNonEmpty(e.StableState, e.State, e.BaseStatus.State)),
+			State: strings.ToUpper(firstNonEmpty(string(e.StableState), string(e.State), string(e.BaseStatus.State))),
 			Start: firstNonZero(e.StartTime, e.BaseStatus.StartTime),
 			End:   firstNonZero(e.EndTime, e.BaseStatus.EndTime),
 		})

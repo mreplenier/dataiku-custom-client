@@ -138,6 +138,28 @@ func TestTimingsAddUpTheRecentBuilds(t *testing.T) {
 	}
 }
 
+// The shape a real instance sends: `stableState` is a boolean, and the state is
+// named by `state`. A listing read as a string there decoded to nothing at all,
+// and the whole durations view came back as an error.
+func TestListJobsReadsTheRealListingShape(t *testing.T) {
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"id":"j2","state":"DONE","stableState":true,"startTime":2000,"endTime":2900},
+		                 {"id":"j1","state":"RUNNING","stableState":false,"startTime":1000}]`))
+	}))
+
+	jobs, err := c.ListJobs(context.Background(), "P")
+	if err != nil {
+		t.Fatalf("ListJobs: %v", err)
+	}
+	if len(jobs) != 2 {
+		t.Fatalf("%d builds lus, attendait 2", len(jobs))
+	}
+	// The state comes from the field that names one; `true` never becomes a state.
+	if jobs[0].State != "DONE" || jobs[1].State != "RUNNING" {
+		t.Errorf("états = %q et %q", jobs[0].State, jobs[1].State)
+	}
+}
+
 // A job that cannot be read costs that job, not the answer.
 func TestTimingsSurviveAnUnreadableJob(t *testing.T) {
 	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

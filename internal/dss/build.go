@@ -161,12 +161,12 @@ type Activity struct {
 // one thing that was never in doubt, which is whether it is still running.
 type jobResponse struct {
 	BaseStatus struct {
-		JobID string `json:"jobId"`
-		State string `json:"state"`
+		JobID string    `json:"jobId"`
+		State stateName `json:"state"`
 	} `json:"baseStatus"`
-	ID    string `json:"id"`
-	JobID string `json:"jobId"`
-	State string `json:"state"`
+	ID    string    `json:"id"`
+	JobID string    `json:"jobId"`
+	State stateName `json:"state"`
 
 	Activities map[string]json.RawMessage `json:"activities"`
 	Globals    struct {
@@ -176,9 +176,13 @@ type jobResponse struct {
 
 // jobActivity is one activity, read across the spellings DSS has used for the
 // two things worth knowing: where it has got to, and what it is writing.
+//
+// The states go through stateName for the reason the listing's do: a field DSS
+// spells as a boolean in some version should cost the state of that one step,
+// never the decoding of everything around it.
 type jobActivity struct {
-	State         string `json:"state"`
-	ActivityState string `json:"activityState"`
+	State         stateName `json:"state"`
+	ActivityState stateName `json:"activityState"`
 
 	TargetDataset string `json:"targetDataset"`
 	Target        string `json:"target"`
@@ -211,7 +215,7 @@ func readActivities(resp jobResponse) []Activity {
 		if err := json.Unmarshal(raw[id], &a); err != nil {
 			continue
 		}
-		state := strings.ToUpper(firstNonEmpty(a.State, a.ActivityState))
+		state := strings.ToUpper(firstNonEmpty(string(a.State), string(a.ActivityState)))
 		act := Activity{
 			ID:     id,
 			Target: firstNonEmpty(a.TargetDataset, a.Target, a.TargetRef, a.Def.TargetDataset, a.Def.Target),
@@ -234,7 +238,7 @@ func (c *Client) Job(ctx context.Context, projectKey, jobID string) (Job, error)
 	if err := c.get(ctx, path, nil, &resp); err != nil {
 		return Job{}, err
 	}
-	state := strings.ToUpper(firstNonEmpty(resp.BaseStatus.State, resp.State))
+	state := strings.ToUpper(firstNonEmpty(string(resp.BaseStatus.State), string(resp.State)))
 	job := Job{
 		ID:         firstNonEmpty(resp.BaseStatus.JobID, resp.ID, resp.JobID, jobID),
 		State:      state,

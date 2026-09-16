@@ -60,9 +60,15 @@ func runDuration(name string, run int) int64 {
 
 // jobsJSON is the project's job listing, newest first.
 func (p *project) jobsJSON(now time.Time) string {
+	// The shape a real instance sends, which is not the one this demo sent at
+	// first: `state` names the state, and `stableState` is a **boolean** saying
+	// the job has settled. Spelling stableState as the state name here is what
+	// hid, until an instance was in front of it, a client that could not decode
+	// the listing at all.
 	type entry struct {
 		ID          string `json:"id"`
-		StableState string `json:"stableState"`
+		State       string `json:"state"`
+		StableState bool   `json:"stableState"`
 		StartTime   int64  `json:"startTime"`
 		EndTime     int64  `json:"endTime"`
 		Def         struct {
@@ -75,11 +81,11 @@ func (p *project) jobsJSON(now time.Time) string {
 		start, end := p.runWindow(now, run)
 		var e entry
 		e.ID = fmt.Sprintf("history_%d", run)
-		e.StableState = "DONE"
+		e.State, e.StableState = "DONE", true
 		// One night in the middle went wrong, because a history where every
 		// build succeeded would never exercise the rule that drops the failures.
 		if run == 3 {
-			e.StableState = "FAILED"
+			e.State = "FAILED"
 		}
 		e.StartTime = start
 		e.EndTime = end
