@@ -187,3 +187,131 @@ func TestTraceFollowsThroughASelectStar(t *testing.T) {
 		t.Errorf("l'étoile n'a pas laissé passer le nom:\n%s", got)
 	}
 }
+
+// ---- a `*` over a join ----
+
+// Two inputs joined into one output, which is where a star stops being obvious:
+// the column passed through, and which side it came from is not in the query.
+const traceJoinFlow = `{"nodes":{
+ "clients":{"ref":"clients","type":"COMPUTABLE_DATASET","predecessors":[],"successors":["jointure"]},
+ "contrats":{"ref":"contrats","type":"COMPUTABLE_DATASET","predecessors":[],"successors":["jointure"]},
+ "jointure":{"ref":"jointure","type":"RUNNABLE_RECIPE","recipeType":"sql_query",
+   "predecessors":["clients","contrats"],"successors":["a"]},
+ "a":{"ref":"a","type":"COMPUTABLE_DATASET","predecessors":["jointure"],"successors":[]}
+}}`
+
+// joinDatasets, with declared schemas: `email` is only on clients, `montant`
+// only on contrats, `client_id` on both.
+func joinDatasets(withSchema bool) string {
+	schema := func(cols ...string) string {
+		if !withSchema {
+			return ""
+		}
+		var b strings.Builder
+		b.WriteString(`,"schema":{"columns":[`)
+		for i, c := range cols {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			b.WriteString(`{"name":"` + c + `","type":"string"}`)
+		}
+		b.WriteString(`]}`)
+		return b.String()
+	}
+	return `[
+ {"name":"clients","type":"Snowflake","params":{"connection":"snow","schema":"DKU","table":"CLIENTS"}` +
+		schema("client_id", "email") + `},
+ {"name":"contrats","type":"Snowflake","params":{"connection":"snow","schema":"DKU","table":"CONTRATS"}` +
+		schema("client_id", "montant") + `},
+ {"name":"a","type":"Snowflake","params":{"connection":"snow","schema":"DKU","table":"A"}` +
+		schema("client_id", "email", "montant") + `}
+]`
+}
+
+func joinClient(t *testing.T, sql string, withSchema bool) (*Client, *model.Graph) {
+	t.Helper()
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
+			w.Write([]byte(`[]`))
+		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
+			w.Write([]byte(traceJoinFlow))
+		case strings.HasSuffix(r.URL.Path, "/datasets/"):
+			w.Write([]byte(joinDatasets(withSchema)))
+		case strings.Contains(r.URL.Path, "/recipes/"):
+			out, _ := json.Marshal(map[string]any{
+				"recipe":  map[string]any{"name": "jointure", "type": "sql_query"},
+				"payload": sql,
+			})
+			w.Write(out)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	g, err := c.FlowGraph(context.Background(), "P")
+	if err != nil {
+		t.Fatalf("FlowGraph: %v", err)
+	}
+	return c, g
+}
+
+// The rule: a query that does not name its columns has not lost them. A star
+// over a join is not a dead end, and the schemas say which side carried it.
+func TestTraceGoesThroughAStarOverAJoin(t *testing.T) {
+	c, g := joinClient(t, `SELECT * FROM "DKU"."CLIENTS" c JOIN "DKU"."CONTRATS" k ON c.client_id = k.client_id`, true)
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "a", "email")
+	if len(tr.Lost) != 0 {
+		t.Fatalf("une étoile a été comptée comme impasse : %+v", tr.Lost)
+	}
+	if got := steps(tr); !strings.Contains(got, "clients.email → a.email") {
+		t.Errorf("l'étoile n'a pas ramené la colonne à son dataset:\n%s", got)
+	}
+	if strings.Contains(steps(tr), "contrats") {
+		t.Errorf("contrats ne déclare pas email et se retrouve sur le chemin:\n%s", steps(tr))
+	}
+}
+
+// A qualified star carries its own side and not what is joined to it.
+func TestTraceFollowsAQualifiedStarToItsOwnSide(t *testing.T) {
+	c, g := joinClient(t, `SELECT k.* FROM "DKU"."CLIENTS" c JOIN "DKU"."CONTRATS" k ON c.client_id = k.client_id`, true)
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "a", "client_id")
+	got := steps(tr)
+	if len(tr.Lost) != 0 {
+		t.Fatalf("impasse sur une étoile qualifiée : %+v", tr.Lost)
+	}
+	if !strings.Contains(got, "contrats.client_id → a.client_id") || strings.Contains(got, "clients.") {
+		t.Errorf("k.* a ramené autre chose que le côté k:\n%s", got)
+	}
+}
+
+// Nothing to narrow it with: both sides are shown, and the hop says why rather
+// than presenting one of them as the answer.
+func TestTraceSaysWhenAStarCannotBeNarrowed(t *testing.T) {
+	c, g := joinClient(t, `SELECT * FROM "DKU"."CLIENTS" c JOIN "DKU"."CONTRATS" k ON c.client_id = k.client_id`, false)
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "a", "email")
+	if len(tr.Lost) != 0 {
+		t.Fatalf("impasse alors que la colonne passe : %+v", tr.Lost)
+	}
+	got := steps(tr)
+	if !strings.Contains(got, "clients.email → a.email") || !strings.Contains(got, "contrats.email → a.email") {
+		t.Errorf("les deux côtés devraient être montrés:\n%s", got)
+	}
+	for _, s := range tr.Steps {
+		if s.Note == "" {
+			t.Errorf("étape sans note sur une étoile non tranchée : %+v", s)
+		}
+	}
+}
+
+// Downstream, a qualified star carries only what it covers.
+func TestTraceDownThroughAQualifiedStar(t *testing.T) {
+	c, g := joinClient(t, `SELECT c.* FROM "DKU"."CLIENTS" c JOIN "DKU"."CONTRATS" k ON c.client_id = k.client_id`, true)
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "contrats", "montant")
+	if got := steps(tr); strings.Contains(got, "→ a.montant") {
+		t.Errorf("c.* ne porte pas les colonnes de contrats:\n%s", got)
+	}
+}

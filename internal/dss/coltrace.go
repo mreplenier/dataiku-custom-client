@@ -60,6 +60,13 @@ type TrailStep struct {
 	// Expr is what the recipe wrote, when that is worth showing: the expression
 	// a derived column came out of.
 	Expr string `json:"expr,omitempty"`
+
+	// Note is what is worth knowing about *how* this hop was read, when the
+	// query did not name the column: a `SELECT *` carries it without spelling
+	// it, and where it came from was then settled by the schemas rather than by
+	// the query. The hop is real either way; the note is how it was established,
+	// and it is shown rather than folded away.
+	Note string `json:"note,omitempty"`
 }
 
 // LostEnd is a place the trail could not go further.
@@ -173,6 +180,7 @@ func (t *tracer) walkUp(ctx context.Context, trail *ColumnTrail, dataset, column
 			trail.Lost = append(trail.Lost, LostEnd{Dataset: dataset, Column: column, Recipe: recipe, Reason: q.Reason})
 			continue
 		}
+		inputs := t.datasetInputs(recipe)
 		origin := findOrigin(q, column)
 		if origin == nil {
 			if !q.Star {
@@ -182,12 +190,18 @@ func (t *tracer) walkUp(ctx context.Context, trail *ColumnTrail, dataset, column
 				})
 				continue
 			}
-			// A SELECT * passes names through unchanged.
-			origin = &ColumnOrigin{Name: column, Sources: []ColumnRef{{Column: column}}}
+			// A `*` carries the column without naming it, and a query that does
+			// not name its columns is not a query that lost them: the column is
+			// in the star. This hops straight over the recipe rather than
+			// stopping — the reason the walk goes through the star on its own
+			// path is that an unnamed column has no qualifier to resolve, so
+			// which input it came from is settled by the inputs themselves.
+			t.objects[recipe] = true
+			t.walkUpStar(ctx, trail, q, inputs, recipe, dataset, column, depth)
+			continue
 		}
 		t.objects[recipe] = true
 
-		inputs := t.datasetInputs(recipe)
 		if len(origin.Sources) == 0 {
 			trail.Lost = append(trail.Lost, LostEnd{
 				Dataset: dataset, Column: column, Recipe: recipe,
@@ -214,6 +228,96 @@ func (t *tracer) walkUp(ctx context.Context, trail *ColumnTrail, dataset, column
 			})
 			t.walkUp(ctx, trail, from, src.Column, depth+1)
 		}
+	}
+}
+
+// walkUpStar follows a column back through a `SELECT *`.
+//
+// The star says the column passed through; it does not say from which of the
+// tables read. What answers that is the declared schema of each of them — a star
+// emits the columns of what it reads, so an input whose schema has no column of
+// this name did not produce it. That is a reading, not a guess, and where it
+// leaves more than one input standing the trail goes through all of them and
+// says so on the hop rather than picking one.
+func (t *tracer) walkUpStar(ctx context.Context, trail *ColumnTrail, q *QueryColumns, inputs []string, recipe, dataset, column string, depth int) {
+	covered, why := t.starCovers(q, inputs)
+	if len(covered) == 0 {
+		trail.Lost = append(trail.Lost, LostEnd{
+			Dataset: dataset, Column: column, Recipe: recipe, Reason: why,
+		})
+		return
+	}
+	from, note := t.narrowToSchema(covered, column)
+	for _, src := range from {
+		t.steps++
+		t.objects[src] = true
+		trail.Steps = append(trail.Steps, TrailStep{
+			Recipe:      recipe,
+			FromDataset: src, FromColumn: column,
+			ToDataset: dataset, ToColumn: column,
+			Note: note,
+		})
+		t.walkUp(ctx, trail, src, column, depth+1)
+	}
+}
+
+// starCovers is the datasets a query's stars pass through, which is every input
+// under a bare `*` and only the named ones under `a.*`.
+func (t *tracer) starCovers(q *QueryColumns, inputs []string) ([]string, string) {
+	if len(inputs) == 0 {
+		return nil, "cette recipe ne lit aucun dataset de ce projet"
+	}
+	if q.StarBare || len(q.StarQualifiers) == 0 {
+		return inputs, ""
+	}
+	var out []string
+	var missed []string
+	for _, qualifier := range q.StarQualifiers {
+		name, table := t.datasetFor(q, inputs, qualifier)
+		if name == "" {
+			missed = append(missed, table)
+			continue
+		}
+		if !contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	if len(out) == 0 {
+		return nil, "« " + strings.Join(missed, ", ") + ".* » ne correspond à aucun des datasets que cette recipe lit"
+	}
+	return out, ""
+}
+
+// narrowToSchema keeps, of the datasets a star covers, those whose declared
+// schema carries the column — and says what it could not settle.
+func (t *tracer) narrowToSchema(covered []string, column string) ([]string, string) {
+	if len(covered) == 1 {
+		return covered, ""
+	}
+	var declared []string
+	for _, name := range covered {
+		s := t.tables[name]
+		if s == nil {
+			continue
+		}
+		for _, col := range s.Columns {
+			if strings.EqualFold(col.Name, column) {
+				declared = append(declared, name)
+				break
+			}
+		}
+	}
+	all := strings.Join(covered, ", ")
+	switch {
+	case len(declared) == 1:
+		return declared, "colonne portée par « * » : de " + all + ", seul " + declared[0] + " la déclare"
+	case len(declared) > 1:
+		return declared, "colonne portée par « * » : " + strings.Join(declared, " et ") + " la déclarent, les deux chemins sont montrés"
+	default:
+		// No schema says anything. The star does carry the column — the hop is
+		// real — but which input it came out of is not readable, so every one of
+		// them is shown and the hop says that is what this is.
+		return covered, "colonne portée par « * » : aucun schéma déclaré ne dit laquelle de " + all + " la porte"
 	}
 }
 
@@ -247,8 +351,14 @@ func (t *tracer) walkDown(ctx context.Context, trail *ColumnTrail, dataset, colu
 				}
 			}
 		}
+		// The star, if this dataset is under it. Downstream there is nothing to
+		// settle: a `*` over what it reads emits this column, under this name.
+		// `a.*` is the one case that needs asking, because it carries a and not
+		// what is joined to it.
 		if q.Star {
-			carried = append(carried, ColumnOrigin{Name: column, Sources: []ColumnRef{{Column: column}}})
+			if covered, _ := t.starCovers(q, inputs); contains(covered, dataset) {
+				carried = append(carried, ColumnOrigin{Name: column, Sources: []ColumnRef{{Column: column}}})
+			}
 		}
 		if len(carried) == 0 {
 			continue
@@ -310,29 +420,49 @@ func (t *tracer) resolve(q *QueryColumns, inputs []string, ref ColumnRef) (strin
 			strings.Join(inputs, ", ") + " : impossible de dire laquelle sans exécuter la requête"
 	}
 
-	// The alias, then the table it stands for.
-	table := ref.Qualifier
+	name, table := t.datasetFor(q, inputs, ref.Qualifier)
+	if name == "" {
+		return "", "« " + table + " » ne correspond à aucun des datasets que cette recipe lit"
+	}
+	return name, ""
+}
+
+// datasetFor is the qualifier half of that join, on its own because a star has a
+// qualifier and no column: the alias, then the table it stands for, then the
+// dataset whose address is that table. The table is returned either way, so a
+// failure can say what it was looking for.
+func (t *tracer) datasetFor(q *QueryColumns, inputs []string, qualifier string) (name, table string) {
+	table = qualifier
 	for _, f := range q.From {
-		if f.Alias != "" && strings.EqualFold(f.Alias, ref.Qualifier) {
+		if f.Alias != "" && strings.EqualFold(f.Alias, qualifier) {
 			table = f.Table
 			break
 		}
-		if strings.EqualFold(f.Table, ref.Qualifier) {
+		if strings.EqualFold(f.Table, qualifier) {
 			table = f.Table
 			break
 		}
 	}
 	for _, name := range inputs {
 		if strings.EqualFold(name, table) {
-			return name, ""
+			return name, table
 		}
 		if s := t.tables[name]; s != nil {
 			if got := fieldValue(s.Storage, "table"); got != "" && strings.EqualFold(got, table) {
-				return name, ""
+				return name, table
 			}
 		}
 	}
-	return "", "« " + table + " » ne correspond à aucun des datasets que cette recipe lit"
+	return "", table
+}
+
+func contains(list []string, want string) bool {
+	for _, got := range list {
+		if got == want {
+			return true
+		}
+	}
+	return false
 }
 
 // findOrigin is the query's account of one of its output columns.

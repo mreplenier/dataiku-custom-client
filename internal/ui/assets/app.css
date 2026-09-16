@@ -1790,6 +1790,14 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* How a hop was read, when the query did not name the column. Not a warning —
+   the hop happened — so it carries none of the marks .tc-stop does. */
+.tc-note {
+  margin-top: 3px;
+  color: var(--text-faint);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
 .tc-stop {
   padding-left: 8px;
   border-left: 2px solid var(--warn);

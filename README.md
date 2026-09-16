@@ -186,10 +186,19 @@ plusieurs colonnes, les CTE, et les sous-requêtes écrites dans le `FROM` — l
 deux dernières comptent plus qu'il n'y paraît, puisqu'une requête écrite avec
 `WITH` ne nomme aucune vraie table dans son `SELECT` final.
 
+**Une requête qui ne nomme pas ses colonnes ne les a pas perdues.** Un `SELECT *`
+porte la colonne sans l'écrire : la piste le traverse au lieu de s'y arrêter. Ce
+qu'il reste à trancher, c'est de quelle entrée elle venait, et ce sont les
+**schémas déclarés** qui le disent — une étoile sort les colonnes de ce qu'elle
+lit, donc une entrée dont le schéma n'a pas cette colonne ne l'a pas produite.
+`t.*` ne porte que son côté de la jointure. Quand plusieurs entrées la déclarent,
+ou qu'aucun schéma ne tranche, **tous les chemins possibles sont montrés** et
+l'étape le dit sur sa carte plutôt que d'en choisir un.
+
 **Ce qu'elle refuse de deviner**, et c'est la moitié honnête de la
-fonctionnalité : une colonne sans préfixe dans une jointure de quatre tables
-appartient à l'une d'elles, et choisir serait inventer. Chaque impasse est donc
-affichée, avec son endroit et sa raison. La carte où ça s'arrête porte un `?`, et
+fonctionnalité : une colonne *nommée* sans préfixe dans une jointure de quatre
+tables appartient à l'une d'elles, et choisir serait inventer. Chaque impasse
+est donc affichée, avec son endroit et sa raison. La carte où ça s'arrête porte un `?`, et
 une pastille « N impasses » ouvre la liste des raisons — une recipe qui n'est pas
 du SQL, une colonne que la requête ne produit pas, une table qui ne correspond à
 aucune entrée. **Une piste qui s'arrête sans dire où se lit

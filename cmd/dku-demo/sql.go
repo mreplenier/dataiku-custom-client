@@ -475,26 +475,38 @@ func (s *step) joinQuery() {
 		s.w.w(")")
 	}
 
-	// The SELECT: everything the first input carries, then whatever each of the
-	// others adds that is not already there.
-	seen := map[string]bool{}
-	items := []item{}
+	// The SELECT. Most of these name their columns; one join in three writes a
+	// star instead, which is what people do when the join is only a
+	// rapprochement — and it is the shape the column trail has to cross without
+	// calling it a dead end, so the demo has to be able to hold one.
 	left = atMost(left, 12)
-	for _, c := range left {
-		seen[c.Name] = true
-		items = append(items, item{names[0] + "." + id(c.Name), ""})
-	}
-	for i := 1; i < len(s.inputs); i++ {
-		for _, c := range atMost(s.cols(s.inputs[i]), 12) {
-			if seen[c.Name] {
-				continue
-			}
+	if star := s.r.next(3) == 0; star {
+		s.w.w(
+			"/* Toutes les colonnes des deux côtés : ce qui est gardé est décidé",
+			"   plus loin, et lister ici ne ferait que le lister deux fois. */",
+			"SELECT  *",
+		)
+	} else {
+		// Everything the first input carries, then whatever each of the others
+		// adds that is not already there.
+		seen := map[string]bool{}
+		items := []item{}
+		for _, c := range left {
 			seen[c.Name] = true
-			items = append(items, item{names[i] + "." + id(c.Name), ""})
+			items = append(items, item{names[0] + "." + id(c.Name), ""})
 		}
+		for i := 1; i < len(s.inputs); i++ {
+			for _, c := range atMost(s.cols(s.inputs[i]), 12) {
+				if seen[c.Name] {
+					continue
+				}
+				seen[c.Name] = true
+				items = append(items, item{names[i] + "." + id(c.Name), ""})
+			}
+		}
+		s.w.w("SELECT")
+		s.w.selectList("        ", items)
 	}
-	s.w.w("SELECT")
-	s.w.selectList("        ", items)
 	s.w.w("FROM    " + names[0])
 	for i := 1; i < len(s.inputs); i++ {
 		cols := s.cols(s.inputs[i])

@@ -744,10 +744,13 @@ function showTrailCard(node) {
   // look like three different computations.
   const blocks = new Map();
   for (const hop of here.hops) {
-    const key = hop.recipe + "|" + (hop.expr || "") + "|" + hop.toColumn;
+    // The note joins the key: a hop read through a star and one read from a
+    // named column are two different accounts of the same output column, and
+    // merging them would print one of the two explanations over both.
+    const key = hop.recipe + "|" + (hop.expr || "") + "|" + hop.toColumn + "|" + (hop.note || "");
     let block = blocks.get(key);
     if (!block) {
-      block = { recipe: hop.recipe, expr: hop.expr, to: hop.toColumn, from: [] };
+      block = { recipe: hop.recipe, expr: hop.expr, to: hop.toColumn, note: hop.note, from: [] };
       blocks.set(key, block);
     }
     const label = hop.fromDataset + "." + hop.fromColumn;
@@ -761,6 +764,7 @@ function showTrailCard(node) {
         const at = f.lastIndexOf(".");
         return `${escapeHTML(f.slice(0, at))}.<b>${escapeHTML(f.slice(at + 1))}</b>`;
       }).join(" · ")}</div>
+      ${block.note ? `<div class="tc-note">${escapeHTML(block.note)}</div>` : ""}
     </div>`);
   }
   if (!here.hops.length && !here.lost) {

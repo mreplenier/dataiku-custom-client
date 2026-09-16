@@ -66,7 +66,12 @@ type QueryColumns struct {
 	// everything it reads, and its output columns are not knowable from the
 	// query alone. Qualifiers holds what was in front of the stars, so
 	// `SELECT a.*, b.x` can still say which side the rest came from.
+	//
+	// StarBare tells `SELECT *` from `SELECT a.*`, which the qualifier list
+	// alone cannot: `SELECT *, b.*` and `SELECT b.*` both leave `b` in it, and
+	// the first covers every table read while the second covers one.
 	Star           bool     `json:"star,omitempty"`
+	StarBare       bool     `json:"starBare,omitempty"`
 	StarQualifiers []string `json:"starQualifiers,omitempty"`
 
 	// From is the tables the final SELECT reads, by alias. A CTE that was
@@ -116,7 +121,9 @@ func readQuery(sql string, depth int) *QueryColumns {
 	for _, item := range sel.items {
 		if item.star {
 			out.Star = true
-			if item.starQualifier != "" {
+			if item.starQualifier == "" {
+				out.StarBare = true
+			} else {
 				out.StarQualifiers = append(out.StarQualifiers, item.starQualifier)
 			}
 			continue
