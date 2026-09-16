@@ -1896,6 +1896,20 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 
 /* The code of one recipe, compared line by line — the comparison itself is done
    in Go, this only paints it. */
+/* The bar that offers the code comparison. Same box as .timing-critical-box —
+   a hint that takes the room and a button that does not — written out rather
+   than shared: the two are alike today and belong to different panels. */
+.diff-code-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 4px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.diff-code-bar .ds-hint { flex: 1 1 auto; margin: 0; }
+.diff-code-bar .btn { flex: 0 0 auto; }
+
 .diff-code {
   margin: 7px 0 2px 14px;
   padding: 7px 0;

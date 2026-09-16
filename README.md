@@ -492,11 +492,26 @@ présence, le type de recipe, le schéma déclaré, l'adresse, et quelle recipe 
 quoi. Un dataset qui ne déclare rien d'un côté n'est pas signalé comme ayant
 perdu toutes ses colonnes : il n'a jamais été construit, c'est autre chose.
 
-Le **code** d'une recipe est délibérément hors de ce calcul — ce serait une
+Le **code** d'une recipe est délibérément hors de ce calcul-là — ce serait une
 requête par recipe, soit quatre cents allers-retours pour répondre à une question
-qu'on n'a pas encore posée. Le bouton `code` sur une recipe modifiée la pose pour
-celle-là, et la comparaison ligne à ligne est calculée en Go comme le reste, avec
-les longues suites de lignes identiques repliées en « … 28 lignes identiques ».
+qu'on n'a pas encore posée. Mais c'est la question qui compte : une recipe qui
+porte le même nom, le même type et le même schéma des deux côtés peut très bien
+ne pas contenir le même SQL, et deux listings ne le verront jamais. Le bouton
+**`Comparer le code`**, en tête du panneau, la pose pour toutes les recipes d'un
+coup — il annonce combien il va en lire, puisque c'est une lecture par recipe et
+par instance — et les lectures partent ensemble, retenues par le seul plafond de
+concurrence du client.
+
+Ce qui en sort rejoint la liste : une recipe que les listings donnaient pour
+identique et dont le code diffère **devient « modifié »**, sur sa carte comme
+dans la liste, avec le compte des lignes qui ont bougé (« code différent : +4 −2
+lignes »). Une recipe visuelle dit « paramètres différents », ce qui n'est pas la
+même chose à aller voir. Une recipe qu'un des deux côtés n'a pas rendue est
+**nommée avec le côté qui a refusé** plutôt que comptée comme identique.
+
+Le bouton `code` sur une de ces lignes ouvre la comparaison ligne à ligne, elle
+aussi calculée en Go, avec les longues suites de lignes identiques repliées en
+« … 28 lignes identiques ».
 
 Rien n'est mis en cache ici : une comparaison sert au moment de déployer, c'est
 exactement le moment où une réponse vieille de cinq minutes vaut moins que pas de

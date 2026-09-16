@@ -135,6 +135,13 @@
           <button id="diff-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
         </div>
         <p id="diff-note" class="ds-hint" hidden></p>
+        <!-- Comparer aussi le code des recipes. Un bouton et non un calcul
+             d'office : c'est deux lectures par recipe, et sur un gros projet
+             c'est la seule chose ici qui se compte en centaines d'appels. -->
+        <div id="diff-code-bar" class="diff-code-bar" hidden>
+          <span id="diff-code-note" class="ds-hint"></span>
+          <button id="diff-code-all" class="btn btn-tiny" type="button"></button>
+        </div>
         <ul id="diff-list" class="diff-list"></ul>
       </div>
     </div>
