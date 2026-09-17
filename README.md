@@ -135,7 +135,9 @@ build.
 
 `N` crée une recipe à partir de l'objet sélectionné : `dku` propose un nom, une
 sortie, une adresse et un SQL de départ — on corrige, on ne remplit pas. La
-sortie apparaît **en pointillés sur le flow** avant d'exister.
+sortie apparaît **en pointillés sur le flow** avant d'exister, **dans la zone de
+ses entrées** : le cadre de la zone s'agrandit pour l'accueillir, et c'est bien
+là qu'elle est rangée à la création.
 
 `Suppr` ouvre un plan lisible avant d'agir : ce qui part, ce qui casse, ce qui
 n'aura plus de producteur. Les données d'un dataset *managed* sont une case à

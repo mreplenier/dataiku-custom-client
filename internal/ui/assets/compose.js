@@ -55,6 +55,9 @@ const el = {
 let ctx = { instance: null, project: null };
 let onCreated = () => {};
 let onChanged = () => {};
+// Where the inputs live, supplied by app.js: the composer knows object names,
+// the flow knows which zone each one is in.
+let zoneOf = () => null;
 
 // What is being composed. `touched` is the whole of the re-drafting rule: a key
 // in it is a field the user has made their own, and no draft overwrites it.
@@ -77,6 +80,7 @@ let state = {
 export function initComposer(options = {}) {
   onCreated = options.onCreated || onCreated;
   onChanged = options.onChanged || onChanged;
+  zoneOf = options.zoneOf || zoneOf;
 }
 
 export function setComposerContext({ instance, project }) {
@@ -183,7 +187,12 @@ function renderOutputState() {
   if (!found) {
     el.outState.hidden = state.kind !== "recipe" || !name;
     el.outState.className = "ds-hint";
-    el.outState.textContent = name ? `${name} sera créé.` : "";
+    const zone = zoneOf(state.inputs);
+    el.outState.textContent = name
+      ? zone
+        ? `${name} sera créé dans la zone ${zone.name}.`
+        : `${name} sera créé.`
+      : "";
     return;
   }
   el.outState.hidden = false;
@@ -458,6 +467,9 @@ async function create() {
       recipeType: state.recipeType,
       payload: state.kind === "recipe" ? el.code.value : "",
       reuseOutput: reusing(),
+      // Created in the zone its inputs are in — which is what the flow has been
+      // drawing since the name was typed, the ghosts inside that zone's box.
+      zone: (zoneOf(state.inputs) || {}).id || "",
     });
     setStatus("saved", "Créé");
     closeComposer();

@@ -57,6 +57,13 @@ type createRequest struct {
 	// ReuseOutput says the named output already exists and is to be written by
 	// this recipe rather than created.
 	ReuseOutput bool `json:"reuseOutput"`
+
+	// Zone is where the new objects belong: the zone the inputs are in, when
+	// they agree on one. The page decides it because the page is where the
+	// inputs are read from, and it is sent because the window draws the new
+	// objects inside that zone before they exist — a picture it then has to
+	// make true.
+	Zone string `json:"zone,omitempty"`
 }
 
 // CreateResponse says what now exists.
@@ -69,6 +76,14 @@ type CreateResponse struct {
 	// Reused says the output was written into rather than created, so that what
 	// is reported back names the one thing that actually came into being.
 	Reused bool `json:"reused,omitempty"`
+
+	// Zone is the zone the new objects were filed into, and ZoneNote what
+	// stopped that when something did. A creation that worked and a filing that
+	// did not is still a creation: the object exists, it is simply in the
+	// default zone, and saying so is better than either failing the lot or
+	// letting the flow redraw somewhere the user did not expect.
+	Zone     string `json:"zone,omitempty"`
+	ZoneNote string `json:"zoneNote,omitempty"`
 }
 
 // handleDraft answers "what would this look like".
@@ -203,6 +218,26 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "kind doit être dataset ou recipe"})
 		return
+	}
+
+	// Into the zone its inputs are in. Best effort on purpose, and after the
+	// fact: the object exists either way, and a zone is where it is filed, not
+	// what it is.
+	if zone := strings.TrimSpace(body.Zone); zone != "" {
+		var refs []dss.ZoneRef
+		if resp.Name != "" && !resp.Reused {
+			refs = append(refs, dss.ZoneRef{ProjectKey: body.Project, ObjectID: resp.Name, ObjectType: "DATASET"})
+		}
+		if resp.Recipe != "" {
+			refs = append(refs, dss.ZoneRef{ProjectKey: body.Project, ObjectID: resp.Recipe, ObjectType: "RECIPE"})
+		}
+		if len(refs) > 0 {
+			if _, err := client.MoveToZone(ctx, body.Project, zone, refs); err != nil {
+				resp.ZoneNote = "créé, mais pas rangé dans la zone : " + err.Error()
+			} else {
+				resp.Zone = zone
+			}
+		}
 	}
 
 	s.invalidate(client.Instance().Name + "/" + body.Project)

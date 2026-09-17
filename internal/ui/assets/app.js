@@ -2591,6 +2591,23 @@ initComposer({
   // Every keystroke in the panel moves what the flow is showing: the ghost is
   // the proposal, and it has to be the current one to be worth drawing.
   onChanged: () => view.setGhosts(composerPreview()),
+
+  // Which zone the new objects will be filed into: the one their inputs are in,
+  // and only when the inputs agree on one. Two inputs from two zones say nothing
+  // about where their output belongs, so nothing is claimed and DSS files it
+  // where it files things by default.
+  zoneOf: (ids) => {
+    const zones = new Set();
+    for (const id of ids || []) {
+      const node = state.nodeById.get(id);
+      if (!node || !node.zone) return null;
+      zones.add(node.zone);
+    }
+    if (zones.size !== 1) return null;
+    const id = [...zones][0];
+    const zone = (view.zones || []).find((z) => z.id === id);
+    return { id, name: zone ? zone.name || id : id };
+  },
 });
 
 // Shift-click on the flow adds or removes an object from whichever panel is

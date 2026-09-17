@@ -463,6 +463,16 @@ Un champ édité est acquis : c'est toute la règle, et c'est ce qui permet de
 redessiner la requête à chaque entrée ajoutée sans jamais détruire ce qui vient
 d'être tapé.
 
+**Et ça naît dans la zone de ses entrées.** Le cadre de la zone s'agrandit pour
+tenir les objets en pointillés, et la création les y range vraiment — sans quoi
+le dessin serait une promesse que rien ne tient. La condition : que toutes les
+entrées soient d'accord sur une zone. Deux entrées de deux zones ne disent rien
+de l'endroit où leur sortie va, alors rien n'est avancé et DSS range comme il
+range d'habitude. Et si le rangement échoue alors que la création a marché, c'est
+dit — l'objet existe, il est juste dans la zone par défaut, et c'est une
+meilleure réponse que d'échouer le tout ou de laisser le flow se redessiner
+ailleurs que là où on l'attendait.
+
 **Et ça se voit sur le flow avant d'exister.** Pendant que le composeur est
 ouvert, la sortie et la recipe sont dessinées en pointillés à l'endroit où elles
 vont atterrir, reliées à leurs entrées, glissées vers le bas jusqu'à une place

@@ -150,6 +150,11 @@ const ZONE_CARD = {
   MIN_PX: 6.5, // title size below which nothing is written
 };
 
+// The air a zone box keeps around the objects being created inside it, in flow
+// units. The same order as the padding the layout leaves around real objects:
+// what is about to exist should sit in the box the way what exists already does.
+const ZONE_GHOST_PAD = 22;
+
 // How many lit nodes still get a name chip when zoomed out. Past this the chips
 // would overlap into a single band of text and say less than nothing.
 const MAX_NAME_CHIPS = 40;
@@ -166,6 +171,8 @@ export class FlowView {
     this.nodes = [];
     this.edges = [];
     this.zones = [];
+    // A zone box grown to hold objects that do not exist yet; see _growZoneFor.
+    this.zoneGrown = null;
     this.zoneLinks = [];
     this.contentW = 0;
     this.contentH = 0;
@@ -844,10 +851,15 @@ export class FlowView {
     const named = titlePx >= ZONE_CARD.MIN_PX || labelAmount > 0;
     ctx.save();
     ctx.textBaseline = "alphabetic";
-    for (const z of this.zones) {
+    for (const zone of this.zones) {
+      // The box as it is drawn: the zone's own rectangle, or the one grown to
+      // hold the objects being created inside it. Identity stays with `zone`;
+      // everything geometric reads `z`.
+      const grown = this.zoneGrown && this.zoneGrown.get(zone.id || "");
+      const z = grown ? { ...zone, ...grown } : zone;
       if (z.x > view.x1 || z.x + z.w < view.x0 || z.y > view.y1 || z.y + z.h < view.y0) continue;
 
-      const hovered = z === this.hoverZone || z === this.pickedZone;
+      const hovered = zone === this.hoverZone || zone === this.pickedZone;
       const pad = Math.min(size, z.w * 0.1, z.h * 0.2);
 
       // A box carries a build exactly as a card does, in the same three
@@ -1632,8 +1644,38 @@ export class FlowView {
   }
 
   setGhosts(preview) {
+    this.zoneGrown = null;
     this.ghosts = preview && this.nodes.length ? this._placeGhosts(preview) : null;
     this.schedule();
+  }
+
+  // The zone a pair of ghosts belongs to, and the box it needs to hold them.
+  //
+  // A new object is created in the zone its inputs are in, so it is drawn there
+  // — and a zone box is a rectangle around what it holds, which now holds one
+  // more thing. Without this the ghost stands in the air beside the box it is
+  // about to be part of, which reads as *outside* the zone: the opposite of what
+  // is about to happen.
+  //
+  // Only when the inputs agree on a zone. Two inputs from two zones say nothing
+  // about where their output goes, and growing one of the two boxes over the
+  // other's objects would be a picture of something that is not going to happen.
+  _growZoneFor(ins, boxes) {
+    if (!boxes.length || !ins.length || this.zones.length < 2) return;
+    const id = ins[0].zone || "";
+    if (ins.some((n) => (n.zone || "") !== id)) return;
+    const zone = this.zones.find((z) => (z.id || "") === id);
+    if (!zone) return;
+
+    const pad = ZONE_GHOST_PAD;
+    let x0 = zone.x, y0 = zone.y, x1 = zone.x + zone.w, y1 = zone.y + zone.h;
+    for (const b of boxes) {
+      x0 = Math.min(x0, b.x - pad);
+      y0 = Math.min(y0, b.y - pad);
+      x1 = Math.max(x1, b.x + b.w + pad);
+      y1 = Math.max(y1, b.y + b.h + pad);
+    }
+    this.zoneGrown = new Map([[id, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }]]);
   }
 
   _placeGhosts(p) {
@@ -1691,6 +1733,7 @@ export class FlowView {
       edges.push([{ x: n.x + n.w, y: n.y + n.h / 2 }, { x: head.x, y }]);
     }
     if (chip) edges.push([{ x: chip.x + chip.w, y }, { x: out.x, y: out.y + out.h / 2 }]);
+    this._growZoneFor(ins, boxes);
     return { boxes, edges };
   }
 
