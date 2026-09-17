@@ -240,6 +240,15 @@ qu'on lit, pas une liste de lignes — et les longues suites identiques sont
 repliées en « … 28 lignes identiques ». Le pied de panneau dit contre quoi et
 combien : « dev → prod · +4 ici, −2 là-bas · lecture seule ».
 
+**La comparaison suit ce qu'on écrit.** Elle est relue à chaque enregistrement —
+donc à chaque pause dans la frappe — et le panneau n'attend pas qu'on ferme la
+recipe pour se mettre à jour. Une comparaison garde le texte dont elle est la
+réponse : si le code a bougé depuis, le bouton relit au lieu de remontrer une
+réponse périmée, y compris quand on clique avant que la sauvegarde ne soit
+partie — elle part alors d'abord. Une relecture que personne n'a demandée et qui
+échoue laisse en place la réponse précédente plutôt que de remplacer un diff par
+une erreur sous un panneau qu'on ne regarde pas.
+
 C'est ici et pas dans le panneau de comparaison, et pour trois raisons : la
 question se pose sur une recipe qu'on est en train de lire, la réponse tient dans
 la largeur du code plutôt que dans une boîte de 260 px, et **il n'y a rien à

@@ -243,6 +243,9 @@ async function save() {
       return;
     }
     setStatus("saved", res.savedAt ? `Enregistré à ${timeOf(res.savedAt)}` : "À jour");
+    // The other half of what a save changes: a comparison open on this recipe
+    // is now about a text that no longer exists.
+    refreshComparison();
     // What DSS's own editor puts on screen at this point: the recipe now writes
     // something its output does not declare, and someone has to say what to do
     // about it. It waits for the typing to stop — a decision put under a caret
@@ -350,6 +353,19 @@ async function compareAgainst(instance) {
   showDiff();
   renderCompareControl();
   el.diff.innerHTML = `<div class="ed-note">Lecture de ${escapeHTML(recipe.name)} sur ${escapeHTML(instance)}…</div>`;
+  await readComparison(recipe, instance);
+  renderDiff();
+}
+
+// readComparison reads the recipe on both sides and keeps the answer, together
+// with **the text it is an answer about**.
+//
+// That last part is what makes the comparison re-readable rather than a
+// snapshot: `of` is compared to what is in the field, and a diff computed
+// against a version of the code that no longer exists is never shown as though
+// it were current.
+async function readComparison(recipe, instance, { keepOnError = false } = {}) {
+  const of = el.code.value;
   try {
     const answer = await api("/api/diff/recipe", {
       instance: ctx.instance,
@@ -358,12 +374,37 @@ async function compareAgainst(instance) {
       against: instance,
     });
     if (current !== recipe || !compare || compare.instance !== instance) return;
-    compare = { instance, ...answer };
+    compare = { instance, of, ...answer };
   } catch (err) {
     if (current !== recipe || !compare || compare.instance !== instance) return;
-    compare = { instance, error: err.hint ? `${err.message} — ${err.hint}` : err.message };
+    // A read nobody asked for keeps the answer it already had rather than
+    // replacing it with an error: that answer is still an answer, about an older
+    // text, and its `of` is what makes the next click read again.
+    if (keepOnError) return;
+    compare = { instance, of, error: err.hint ? `${err.message} — ${err.hint}` : err.message };
   }
-  renderDiff();
+}
+
+// refreshComparison re-reads the comparison after a save, when one is open on
+// this recipe.
+//
+// The code that was compared is not the code that is there any more, and the
+// panel used to keep showing the old answer until the recipe was closed and
+// opened again. Read at the save rather than at the next click because the save
+// is the moment the two texts stopped matching, and because the answer is then
+// already there when the comparison is asked for.
+//
+// Quiet on purpose: nothing switches view, and a failure leaves the last answer
+// alone rather than replacing a diff with an error under a panel nobody is
+// looking at. The next click reads again anyway.
+async function refreshComparison() {
+  if (!compare || compare.loading || !current) return;
+  const recipe = current;
+  const instance = compare.instance;
+  const wasShowing = !el.diff.hidden;
+  await readComparison(recipe, instance, { keepOnError: true });
+  if (current !== recipe || !compare || compare.instance !== instance) return;
+  if (wasShowing && !el.diff.hidden) renderDiff();
 }
 
 function renderDiff() {
@@ -445,9 +486,11 @@ function showCode() {
 
 el.modeCode.addEventListener("click", showCode);
 el.modeDiff.addEventListener("click", () => {
-  // Already read once against this instance: show it again rather than read it
-  // twice. Choosing another instance goes back through the menu.
-  if (compare && !compare.loading && instancesToCompare().length === 1) {
+  // Already read against this instance, about the text that is still in the
+  // field: show it again rather than read it twice. Anything else — the code
+  // has changed since, or there are several instances and the menu is the
+  // control — goes and reads.
+  if (compare && !compare.loading && compare.of === el.code.value && instancesToCompare().length === 1) {
     showDiff();
     renderDiff();
     return;
