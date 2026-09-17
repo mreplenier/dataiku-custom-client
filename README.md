@@ -1,1066 +1,262 @@
-# dku — client rapide pour Dataiku DSS
+# dku — le flow Dataiku, dans une vraie fenêtre
 
-Un client desktop pour DSS, écrit en Go, dont le seul objectif est que le flow
-d'un gros projet reste fluide. Le pari : **tout le calcul se fait en Go, le
-navigateur ne fait que peindre**.
+`dku` remplace l'interface web de Dataiku DSS pour tout ce qui tourne autour du
+**flow** : le lire, le fouiller, l'éditer, le construire, et le comparer à une
+autre instance. Un seul exécutable, rien à installer à côté.
 
-Concrètement, le serveur local récupère le graphe via l'API publique DSS, en
-calcule la mise en page complète (algorithme de Sugiyama : couches, réduction
-des croisements, routage des arêtes longues) et envoie au front des coordonnées
-**déjà finales**. Le renderer Canvas se contente de dessiner, avec culling,
-batching par couleur et niveau de détail au zoom. C'est ce découpage qui fait
-tenir plusieurs milliers de nœuds à 60 fps là où un moteur de layout côté
-navigateur s'effondre.
+- **Ça reste fluide** sur un projet de plusieurs milliers d'objets — la mise en
+  page est calculée en Go et le navigateur ne fait que peindre.
+- **Ça écrit aussi**, pas seulement lire : éditer une recipe, créer, supprimer,
+  lancer un build, changer un objet de zone.
+- **Ça ne devine jamais.** Quand une réponse est incomplète, c'est écrit à
+  l'endroit où la lecture s'est arrêtée, plutôt qu'un blanc qu'on croirait vide.
 
-L'interface s'ouvre dans une vraie fenêtre Windows (WebView2), ou dans le
-navigateur par défaut partout ailleurs.
+Le pourquoi de chaque choix est dans [CONCEPTION.md](CONCEPTION.md). Ce fichier-ci
+est le mode d'emploi.
 
 ---
 
-## Prérequis
+## Démarrer
 
-- **Go 1.27 ou plus récent** — c'est la seule dépendance de build.
-  Vérifiez avec `go version`.
-- Rien d'autre : pas de Node, pas de bundler, pas de compilateur C. Le front est
-  écrit en JavaScript natif et embarqué dans le binaire par `go:embed`.
-- **Pour exécuter sous Windows** : le runtime *Edge WebView2*. Il est déjà là sur
-  Windows 11 et sur les Windows 10 à jour. S'il manque, `dku` bascule tout seul
-  sur le navigateur par défaut plutôt que d'échouer.
-
-## Construire l'exécutable
-
-### Sous Windows (le cas normal)
-
-```bat
-go build -ldflags="-s -w -H=windowsgui" -o dku.exe ./cmd/dku
-```
-
-Puis double-cliquez sur `dku.exe`, ou lancez-le depuis un terminal.
-
-Les deux options de `-ldflags` comptent :
-
-- `-s -w` retire les tables de debug — le binaire passe de 15 à 10 Mo.
-- `-H=windowsgui` empêche la console noire d'apparaître à côté de la fenêtre au
-  double-clic. Le binaire reste utilisable en ligne de commande : il rattache la
-  console de son terminal parent quand il en a un, donc `dku projects` affiche
-  bien sa sortie, et `dku projects > liste.txt` fonctionne aussi.
-
-Sans ces options, un simple `go build ./cmd/dku` marche très bien pour tester.
-
-### Depuis un Mac ou un Linux, pour Windows
-
-Le code Windows n'utilise aucun C : la compilation croisée fonctionne
-directement, sans toolchain supplémentaire.
+Il faut **Go 1.27+**, et rien d'autre : pas de Node, pas de bundler, pas de
+compilateur C.
 
 ```sh
+# Windows (le cas normal)
+go build -ldflags="-s -w -H=windowsgui" -o dku.exe ./cmd/dku
+
+# macOS / Linux
+go build -o dku ./cmd/dku
+
+# Depuis un Mac, pour Windows — la compilation croisée marche telle quelle
 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H=windowsgui" -o dist/dku.exe ./cmd/dku
 ```
 
-Copiez le `.exe` produit sur la machine Windows, c'est tout — il est autonome.
-
-### Pour macOS ou Linux
+Puis :
 
 ```sh
-go build -o dku ./cmd/dku
+dku                 # ouvre la fenêtre
+dku flow SINISTRES  # ouvre directement ce projet
 ```
 
-Le binaire fonctionne, mais **sans fenêtre native** : macOS et Linux demandent du
-cgo (Objective-C, GTK) pour un WebView, ce qui n'est pas dans le périmètre
-aujourd'hui. `dku` ouvre donc l'interface dans votre navigateur par défaut. C'est
-exactement le même front et la même API : seul le cadre de la fenêtre change.
+Sous Windows la fenêtre est native (WebView2, déjà présent sur Windows 10 à jour
+et 11) ; ailleurs, `dku` ouvre votre navigateur par défaut sur la même interface.
 
-## Ce que la fenêtre sait faire
+**Au premier lancement**, la fenêtre s'ouvre sur les réglages. Deux choses à
+renseigner : vos instances (un nom court, l'URL de base sans `/public/api`, et un
+rôle `design` ou `automation`) et **une clé d'API par instance** — de préférence
+personnelle, elle hérite de vos droits et apparaît sous votre nom dans les logs.
+Le bouton `Tester` valide sans quitter l'écran.
 
-**Le flow, avec ses zones.** Une zone n'est pas une indication sur l'endroit où
-mettre les objets : c'est une partition que les auteurs du projet ont faite
-exprès. Le layout la suit à la lettre, en trois temps — **chaque zone est
-disposée seule, comme un petit flow**, les zones sont ensuite placées les unes
-par rapport aux autres selon les dépendances qui les traversent, et ce qui passe
-entre elles est tracé une fois. **Une colonne par rang dans le graphe des zones —
-toujours une**, les zones d'une colonne empilées : les boîtes ne peuvent pas se
-recouvrir, c'est une propriété du placement et pas une vérification faite après
-coup.
+---
 
-Ce « toujours » est le point. L'axe horizontal ne veut dire qu'une chose : *ce qui
-vient après quoi*. Deux zones côte à côte signifient donc que l'une alimente
-l'autre, et rien d'autre. Un projet dont le premier étage compte quatorze zones
-d'ingestion sort en bande haute, et c'est la bonne réponse : le découper en trois
-colonnes le ferait tenir dans un écran au prix de la seule chose que l'image
-disait. La carte du projet, en dézoomant, est ce qui répond à la taille.
+## Ce que ça sait faire
 
-Dans une zone, les objets qui n'ont aucun voisin *dans cette zone* sont une
-extrémité d'un lien qui sort, et le sens dit où ils vont : ce que la zone importe
-est rangé en bloc avant son flow, ce qu'elle exporte après. Sans ça, une zone qui
-regroupe quarante tables lues ailleurs devient une colonne de quarante cartes.
+### Voir
 
-Les dépendances qui traversent les zones ne sont **pas** tracées une par une. Un
-projet réel en a des centaines et elles relient la même poignée de boîtes :
-dessinées individuellement, elles enterrent le flow qu'elles traversent sans rien
-répondre de plus qu'un trait unique. Il y a donc **un lien par paire de zones**,
-fin et neutre — le graphe des zones est la forme du projet, pas son sujet. Le
-lien réel réapparaît en pointillés dès qu'on sélectionne ou survole l'objet à
-l'une de ses extrémités, et le lineage, lui, n'a jamais cessé de le connaître.
+**Le flow, avec ses zones**, dessiné pour être lu : les datasets sont des cartes,
+les recipes des puces posées sur le lien, et la couleur dit l'état de build
+(à jour, périmé, jamais construit, en échec). En dézoomant, les cartes deviennent
+des points puis les **zones** prennent le relais : on voit la forme du projet au
+lieu d'une galaxie de rectangles.
 
-**Un dataset est une chose, une recipe est une opération.** Les dessiner de la
-même façon revient à jeter la seule distinction sur laquelle un flow est bâti. Et
-une recipe n'a presque rien à montrer d'elle-même : DSS la nomme
-`compute_<sortie>`, donc sa carte dépense une largeur entière à répéter le nom du
-dataset posé juste à côté. Ce qu'on veut savoir d'une recipe, c'est **quelle
-opération** c'est — alors elle sort en puce compacte portant son type (`join`,
-`python`, `group`), et une colonne qui ne contient que des recipes est d'autant
-plus étroite. Son nom reste à un survol ou un clic. Sur le flow de démo, ça
-raccourcit l'image de 12 %.
+**Le lineage.** Sélectionnez un objet, puis `Amont`, `Aval` ou `Les deux` : tout
+ce qui n'est pas sur le chemin s'efface. `Isoler` va plus loin et redispose ce
+chemin **pour lui seul**, comme un flow à part entière.
 
-**Le projet comme carte.** En dézoomant, les cartes d'objets font quelques pixels
-et ne disent plus rien : elles cessent d'être dessinées. Les boîtes de zone
-restent exactement où elles sont, leur nom grandit et se complète de ce qu'elles
-contiennent, et il reste une carte du projet et de ce qui circule entre ses
-zones. Cliquer une zone l'ouvre. La bascule est un fondu, donc zoomer *résout* la
-carte en flow au lieu d'en changer.
-
-Un projet sans zones garde le layout en niveaux classique, et ses datasets sans
-amont sont placés juste avant la recipe qui les lit plutôt qu'empilés à gauche.
-
-**Les noms restent lisibles.** Un nom d'objet cesse de rétrécir à ~10 px : passé
-ce seuil il garde sa taille au lieu de devenir une tache, et c'est le sous-titre
-(le type de connexion, le type de recipe) qui cède la place. Les noms ne
-disparaissent que quand il y en a plus de neuf cents à l'écran d'un coup — là où
-ils se chevaucheraient de toute façon — et ce qui est survolé, sélectionné ou
-allumé par une recherche garde alors son étiquette.
-
-**Le lineage.** Sélectionnez un objet, puis `Amont`, `Aval` ou `Les deux` dans
-l'inspecteur (ou la touche `L`) : tout ce qui n'est pas dans le lineage s'efface.
-Le lineage suit la sélection, donc cliquer d'objet en objet continue de répondre
-à la même question. « Les deux » est l'union des deux parcours dirigés depuis
-l'objet — pas un parcours du graphe non orienté, qui ramènerait tout ce qui
-partage un ancêtre.
-
-**La recherche de colonnes, et le lineage d'une colonne.** Le sélecteur
-`Objets / Colonnes` à côté du champ de recherche change ce que celui-ci cherche.
-En mode colonnes, les datasets qui contiennent une colonne correspondante restent
-allumés, et l'inspecteur marque *quelle* colonne a répondu. L'index des schémas
-est chargé à la première utilisation et mis en cache par projet.
-
-**Cliquer sur une colonne dans l'inspecteur suit cette colonne à travers le
-flow — en lisant les recipes.** Ce suivi se faisait autrefois **par nom** : un
-dataset était sur le chemin si son schéma portait une colonne ainsi appelée. Il
-le disait, et il s'arrêtait à chaque `client_id AS id` — c'est-à-dire à l'endroit
-précis où l'on ouvre une piste pour comprendre.
-
-Le serveur lit maintenant la requête de chaque recipe traversée et rend les
-vrais sauts, renommages compris. **Ça s'affiche sur le flow, pas à côté** : sous
-chaque carte allumée, le nom que la colonne porte *là*. On lit la piste en
-suivant le chemin — `montant_prime` sur `quittances`, `score` sur
-`sinistres_scores` — parce qu'une piste est un parcours, que les renommages ont
-lieu *aux* sauts, et qu'une liste de trois cents pixels de large à côté du flow
-est le mauvais endroit pour lire une route à travers un projet.
-
-**Survoler une carte allumée donne l'étape en détail** : quelle recipe a écrit
-cette colonne ici, à partir de quelles colonnes, et avec quelle expression —
-colorée par le moteur de l'éditeur, parce qu'un fragment de recipe doit
-ressembler à la recipe dont il vient.
-
-```
-score                                    LA CALCULE
-via compute_sinistres_scores
-  ROUND(100.0 * (s.score_brut - b.score_min)
-        / NULLIF(b.score_max - b.score_min, 0), 1)
-quittances.montant_sinistre · sinistres_garanties.date_survenance
-```
-
-Au survol plutôt qu'en permanence : une expression SQL ne tient pas sous une
-carte de quatre-vingt-dix pixels, et un panneau toujours ouvert répéterait ce que
-les cartes disent déjà. L'expression est affichée **une fois** avec ses sources
-en dessous, et non une fois par source — une colonne de sortie a une expression
-et peut lire plusieurs colonnes à travers elle ; la répéter faisait passer une
-jointure pour trois calculs différents.
-
-Le nom apparaît en **ambre** quand la recipe qui l'a produit l'a *calculé* plutôt
-que recopié : « ca vient de montant, agrégé » n'est pas le même fait que « id
-vient de client_id », et la piste garde la différence. Un dataset peut porter
-plusieurs noms à la fois — une requête qui lit à la fois sa date et son montant
-met deux de ses colonnes sur le même chemin — et ils sont tous affichés.
-
-**Ce qu'elle sait lire** : `a`, `t.a`, `a AS b`, `*`, `t.*`, une expression sur
-plusieurs colonnes, les CTE, et les sous-requêtes écrites dans le `FROM` — les
-deux dernières comptent plus qu'il n'y paraît, puisqu'une requête écrite avec
-`WITH` ne nomme aucune vraie table dans son `SELECT` final.
-
-**Une requête qui ne nomme pas ses colonnes ne les a pas perdues.** Un `SELECT *`
-porte la colonne sans l'écrire : la piste le traverse au lieu de s'y arrêter. Ce
-qu'il reste à trancher, c'est de quelle entrée elle venait, et ce sont les
-**schémas déclarés** qui le disent — une étoile sort les colonnes de ce qu'elle
-lit, donc une entrée dont le schéma n'a pas cette colonne ne l'a pas produite.
-`t.*` ne porte que son côté de la jointure. Quand plusieurs entrées la déclarent,
-ou qu'aucun schéma ne tranche, **tous les chemins possibles sont montrés** et
-l'étape le dit sur sa carte plutôt que d'en choisir un.
-
-**Ce qu'elle refuse de deviner**, et c'est la moitié honnête de la
-fonctionnalité : une colonne *nommée* sans préfixe dans une jointure de quatre
-tables appartient à l'une d'elles, et choisir serait inventer. Chaque impasse
-est donc affichée, avec son endroit et sa raison. La carte où ça s'arrête porte un `?`, et
-une pastille « N impasses » ouvre la liste des raisons — une recipe qui n'est pas
-du SQL, une colonne que la requête ne produit pas, une table qui ne correspond à
-aucune entrée. **Une piste qui s'arrête sans dire où se lit
-comme une piste qui s'arrête parce qu'il n'y avait plus rien.**
-
-La difficulté n'est d'ailleurs pas le parcours, c'est le raccord entre deux
-vocabulaires : une requête nomme des **tables**, un flow nomme des **datasets**,
-et rien ne les relie que l'adresse du dataset — ce pour quoi le calcul lit aussi
-le listing des datasets.
-
-**L'éditeur de recipe.** Sur une recipe de code, `Éditer le code` (ou `E`) ouvre
-le code dans un panneau, avec coloration syntaxique. Le SQL est reconnu par le
-nom du type de recipe (tout ce qui contient `sql`, plus `hive` et `impala`), et à
-défaut de type, d'après le code lui-même. Les autres langages à `#` (R, shell,
-Scala) reçoivent au moins les chaînes, les commentaires et les nombres. Le badge
-en haut du panneau affiche le type exact renvoyé par DSS. **Il n'y a pas de bouton Enregistrer : une pause dans la
-frappe suffit.** Trois choses rendent ça tenable :
-
-- la sauvegarde est débouncée, donc une rafale de frappe fait une version dans
-  l'historique du projet, pas une par touche ;
-- une sauvegarde qui ne changerait rien est refusée côté serveur, donc une touche
-  et son annulation ne laissent aucune trace ;
-- la pastille d'état ne se tait jamais : elle dit laquelle de « modifié »,
-  « enregistrement » et « enregistré » est vraie.
-
-Ce qu'on lit est une **copie colorée posée derrière une zone de saisie
-transparente**, et les deux ne tiennent ensemble que si elles partagent chaque
-mesure : même police, même interlettrage, même remplissage. La copie est
-*déplacée* et non défilée — la zone de saisie porte des barres de défilement, pas
-la copie, donc les deux n'ont pas la même hauteur utile et le navigateur bloquait
-la copie dix pixels avant le bas d'une longue recipe : en bas du fichier, chaque
-glyphe se retrouvait sur la couleur de la ligne au-dessus.
-
-**Les lignes sont numérotées**, comme dans un éditeur de code. La gouttière est
-une troisième couche du même texte, sur les mêmes mesures et déplacée de la même
-façon ; elle s'élargit d'un caractère quand le nombre de lignes gagne un chiffre,
-et elle ne se sélectionne pas avec le code — une recipe copiée avec un numéro
-devant chaque ligne n'est plus une recipe. **Le numéro de la ligne où est le
-curseur s'allume** : c'est le seul repère qui bouge pendant la frappe, et il
-bouge dans la colonne qu'on ne lit pas, là où une bande en travers du code se
-battrait avec les couleurs de syntaxe.
-
-**La comparaison a la même gouttière, en deux colonnes** : ce fichier-ci d'abord,
-l'autre instance ensuite. La première est exactement celle qu'on lisait dans le
-code un clic plus tôt, la seconde dit où la même ligne se trouve là-bas — et une
-ligne que l'un des deux côtés est seul à avoir n'est numérotée que de ce côté-là,
-dans la couleur de sa marque. C'est comme ça que le décalage se lit : `12 | 11`,
-puis `13 | 12`, dit qu'on a pris une ligne d'avance. Les numéros sont calculés en
-Go avec le reste de la comparaison, les replis n'en portent pas (un repli n'est
-une ligne d'aucun des deux fichiers), et un bandeau collé en haut rappelle quelle
-colonne est quelle instance.
-
-**Comparer ce code à une autre instance**, sans rien lancer d'autre. Le sélecteur
-`Code | Comparer` en tête du panneau lit la même recipe sur l'instance choisie et
-affiche le diff **à la place du code** : les lignes ajoutées et retirées portent
-un fond et une marque, la **coloration syntaxique est gardée** — c'est du SQL
-qu'on lit, pas une liste de lignes — et les longues suites identiques sont
-repliées en « … 28 lignes identiques ». Le pied de panneau dit contre quoi et
-combien : « dev → prod · +4 ici, −2 là-bas · lecture seule ».
-
-**La comparaison suit ce qu'on écrit.** Elle est relue à chaque enregistrement —
-donc à chaque pause dans la frappe — et le panneau n'attend pas qu'on ferme la
-recipe pour se mettre à jour. Une comparaison garde le texte dont elle est la
-réponse : si le code a bougé depuis, le bouton relit au lieu de remontrer une
-réponse périmée, y compris quand on clique avant que la sauvegarde ne soit
-partie — elle part alors d'abord. Une relecture que personne n'a demandée et qui
-échoue laisse en place la réponse précédente plutôt que de remplacer un diff par
-une erreur sous un panneau qu'on ne regarde pas.
-
-C'est ici et pas dans le panneau de comparaison, et pour trois raisons : la
-question se pose sur une recipe qu'on est en train de lire, la réponse tient dans
-la largeur du code plutôt que dans une boîte de 260 px, et **il n'y a rien à
-activer** — deux lectures, contre deux par recipe du projet si la comparaison de
-flow devait s'en charger. Quand plusieurs instances sont configurées, le bouton
-ouvre la liste ; quand il n'y en a qu'une autre, il compare directement. Une
-frappe en attente est enregistrée avant la lecture, sinon elle ressortirait comme
-une différence avec l'autre instance, ce qu'elle n'est pas.
-
-**Le schéma de sortie.** Une recipe SQL écrit les colonnes que son `SELECT`
-renvoie, et changer le `SELECT` met le dataset de sortie en décalage avec elle :
-c'est la question que DSS pose lui-même après chaque enregistrement, et que ce
-client ne posait pas du tout — le build lancé ensuite échouait sur un schéma dont
-personne n'avait parlé. Après une sauvegarde, le panneau demande donc ce qu'il
-faut en faire, colonne par colonne (`+ score`, `− segment`, `prime (int → double)`)
-plutôt qu'en comptant : « 3 colonnes » se dit pareil qu'on en ajoute trois ou
-qu'on en supprime trois, et une seule des deux fait hésiter. Rien n'est appliqué
-sans réponse. Quand la table ne peut pas être modifiée sur place, DSS le dit et
-un second bouton — nommé en toutes lettres, jamais le bouton principal — propose
-de la recréer, ce qui vide les données déjà écrites.
-
-L'écriture n'est possible que sur une instance `design`, et seulement pour les
-recipes de code. Les recipes visuelles (join, group, prepare…) rangent un réglage
-JSON dans le même champ : elles s'ouvrent en lecture seule, avec la raison
-affichée. Les versions restent récupérables dans l'historique Git du projet DSS.
-
-**Lancer un build.** L'inspecteur propose trois actions, et pas un mode à
-choisir : ce sont trois quantités de calcul différentes, pas trois façons d'être
-dans le même état.
-
-| Action | Touche | Ce que DSS reçoit | Ce que ça fait |
-| --- | --- | --- | --- |
-| `Cet objet` | `B` | `NON_RECURSIVE_FORCED_BUILD` | reconstruit l'objet seul, quel que soit l'état de ses entrées |
-| `Ce qui manque` | `Maj` + `B` | `RECURSIVE_BUILD` | remonte l'amont et construit ce qui manque ou a vieilli |
-| `Tout l'amont` | `Alt` + `B` | `RECURSIVE_FORCED_BUILD` | reconstruit tout l'amont, à jour ou non |
-
-La touche nue fait le build le plus étroit, et les modificateurs l'élargissent :
-une touche de plus, une quantité de calcul de plus. Les trois sont aussi dans le
-menu contextuel d'un objet.
-
-La dernière **s'arme avant de partir** : le premier clic (ou le premier `Alt`+`B`,
-ou l'entrée `Tout reconstruire en amont…` du menu) transforme le bouton en
-`Confirmer` et affiche ce qu'elle va faire, le second la lance, et l'armement
-retombe au bout de quelques secondes. Sur un vrai projet
-elle peut tourner des heures ; une modale serait plus lourde que ce qu'elle
-protège, et aucune confirmation ferait de la plus grosse dépense de la fenêtre
-son geste le plus facile.
-
-Le build est suivi ensuite : la pastille de la barre du haut compte les jobs en
-cours, et le panneau d'un job donne son état, sa **portée** — laquelle des trois
-a été envoyée — et ses étapes, une par recipe traversée, remises dans l'ordre
-d'exécution en les recollant sur le flow. Si une portée « tout l'amont » ne fait
-qu'une seule étape, c'est là que ça se voit.
-
-**Les étapes sont cherchées, pas lues à une adresse fixe.** Selon la version, DSS
-les met au premier niveau de la réponse, sous `globalState` ou sous `baseStatus`,
-sous forme de dictionnaire ou de liste, et chaque étape nomme ce qu'elle écrit
-d'une demi-douzaine de façons — un nom nu, ou une référence portant projet, type
-et identifiant. La réponse est donc parcourue à la recherche de ce qui s'appelle
-« activities », plutôt que lue à un chemin qu'il aurait fallu deviner : c'est ce
-qui faisait qu'un build récursif revenait en barre à zéro, sans rien dessous. Un
-objet construit dans un autre projet est ramené au nom que le flow lui donne
-(`PROJET.objet`), sans quoi son étape ne tombe sur aucune carte.
-
-Et le nom qu'une étape donne à ce qu'elle écrit est **rapproché du flow affiché**
-avant d'être posé dessus : un job dit `SPIDER.clients` là où le graphe dit
-`clients`, et les deux orthographes n'ont pas à s'accorder. Sans ce raccord,
-chaque étape tombe à côté de toutes les cartes — rien ne s'allume pendant que le
-build traverse le projet, et le bouton `Voir sur le flow` n'apparaît jamais,
-puisqu'il n'apparaît qu'une fois une étape posée. Une étape qui ne correspond à
-rien garde le nom que DSS lui a donné : c'est peut-être un objet que ce flow ne
-contient pas, et la renommer vers un objet absent ne ferait que le cacher.
-
-Et quand il n'y a rien à lire, c'est dit à l'endroit où ça s'arrête : « DSS n'a
-pas détaillé ce build en étapes : seul son état est suivi. La réponse ne portait
-que : baseStatus, globalState. » Une liste vide et un build qui n'a pas démarré
-se ressemblent trop pour qu'on laisse le panneau choisir pour vous.
-
-Un job terminé propose `Relancer` : les mêmes objets, la même portée, le même
-projet. Les objets relancés sont ceux qui avaient été *demandés*, pas ceux que le
-job a réussi à écrire — c'est la même question reposée, ce qui est précisément ce
-qu'on attend après un échec. Le bouton n'apparaît pas tant que le job tourne :
-relancer un build en cours mettrait deux builds des mêmes objets sur l'instance.
-
-**Les réglages d'un dataset.** `Réglages` dans l'inspecteur (ou la touche `S`)
-ouvre, à la place de l'éditeur et avec la même géométrie, ce qu'un dataset *est* :
-où il vit, sa description, ses tags, et le schéma qu'il déclare — celui-ci en
-lecture, puisque c'est la recipe en amont qui l'écrit.
-
-**Les champs d'adresse sont lus sur le dataset, pas écrits en dur.** Ce qui
-localise une table n'est pas le même d'une connexion à l'autre : un dataset
-Snowflake, c'est une connexion, une base (`catalog`), un schéma et une table ; un
-dataset PostgreSQL n'a pas de base ; un dataset fichier a un chemin et pas de
-table du tout ; sur S3 c'est un bucket et un préfixe. Le panneau affiche donc les
-champs que la définition porte réellement, dans l'ordre de l'adresse — du plus
-large au plus précis — et **n'en écrit aucun qui n'existait pas** : une requête
-qui demanderait une table sur un dataset qui n'en a pas est ignorée plutôt que
-d'inventer un réglage. Le champ Connexion propose les connexions que le projet
-utilise déjà, lues sur ses propres datasets : la liste des connexions de
-l'instance est réservée aux administrateurs, et un dataset qu'on redirige va
-presque toujours vers une connexion déjà en place.
-
-Deux choix à connaître :
-
-- **Rien ne part tout seul.** Contrairement à l'éditeur de code, ce panneau a un
-  bouton `Enregistrer`. Une demi-connexion, c'est un dataset qui ne pointe nulle
-  part ; ce n'est pas une frappe qu'on annule d'une touche.
-- **Renommer est une action à part**, avec son propre bouton. DSS réécrit toutes
-  les recipes qui lisent ou écrivent le dataset : un champ texte qui ferait ça en
-  perdant le focus serait un champ texte qui réorganise un projet. Le flow est
-  rechargé ensuite, parce que tous les identifiants qui nommaient l'objet
-  viennent de changer.
-
-Comme le build et l'éditeur, les deux ne sont proposés que sur une instance
-`design` et sur un objet du projet courant : un dataset d'un autre projet se
-modifie depuis là-bas.
-
-**Créer, en corrigeant une proposition plutôt qu'en remplissant un formulaire.**
-Dans DSS, une nouvelle recipe se paie en quatre boîtes de dialogue — un type, une
-entrée, une sortie, une connexion — et débouche sur un éditeur vide, c'est-à-dire
-à l'endroit où le travail commence. Or les quatre réponses sont déjà lisibles sur
-le flow qui est à l'écran au moment où on demande la recipe.
-
-Le composeur (`N`, ou le clic droit) n'en pose donc aucune. Il s'ouvre avec la
-sélection en entrée, la sortie **déjà nommée**, **déjà adressée** sur la connexion
-où ce projet calcule, et une **requête déjà écrite** sur les vraies colonnes des
-entrées. Tout est modifiable ; le panneau est là pour être corrigé, pas rempli.
-
-Le brouillon est calculé en Go, pour la même raison que la mise en page : tout ce
-qu'il lui faut — les colonnes de chaque dataset, les adresses, les habitudes du
-projet — est à une requête de ce processus et à plusieurs allers-retours de la
-page. Concrètement il répond :
-
-- **Où ça va.** La connexion la plus utilisée par les datasets que le projet
-  *calcule*, et non celle d'où les entrées sont lues : lire six systèmes sources
-  et écrire un entrepôt est le cas ordinaire, et proposer la source reviendrait à
-  proposer d'écrire dans la base de quelqu'un d'autre. Le catalogue et le schéma
-  sont recopiés d'un voisin, et **la table prend l'orthographe des voisines** —
-  un entrepôt écrit en majuscules garde ses majuscules.
-- **Comment ça s'appelle.** `<entrée>_prepared` sur une entrée, `<entrée>_joined`
-  sur plusieurs, et jamais un nom déjà pris.
-- **Ce que ça fait.** Un `SELECT` des colonnes déclarées, qui nomme les vraies
-  tables qualifiées (`"ANALYTICS"."DKU"."CLIENTS"`), avec un `LEFT JOIN` par
-  entrée supplémentaire sur la colonne que les deux partagent — un identifiant
-  d'abord, puisque deux tables qui partagent `date_maj` partagent une coïncidence
-  et deux tables qui partagent `contrat_id` partagent un contrat. Si les entrées
-  ne sont pas des tables (des fichiers, du S3), c'est une recipe Python avec ses
-  `get_dataframe()` et son `write_with_schema()`.
-- **Ce qu'il a dû deviner**, dit en toutes lettres en bas du panneau : une clé de
-  jointure inventée, un dataset qui ne déclare aucune colonne. Le brouillon ne
-  fait jamais semblant d'être sûr.
-
-**La sortie peut être un dataset qui existe déjà.** Une recipe écrit aussi bien
-dans une table déjà déclarée que dans une qu'elle crée — remplir une table
-préparée à l'avance, ou remplacer la recipe qui l'écrivait — et un client
-incapable de faire ça est un client qu'on quitte à mi-chemin. Le champ `Nom`
-propose donc les datasets du projet : en nommer un bascule le panneau, qui le dit
-(« ref_tarifs existe déjà : cette recipe l'écrira ») et **retire les champs
-d'adresse**, puisqu'ils appartiennent à un dataset que ce panneau ne crée pas.
-Côté DSS, la première moitié de l'opération devient une lecture : rien n'est créé
-et, surtout, **rien n'est réécrit** — pas même l'adresse, sans quoi « écris dans
-cette table » deviendrait un enregistrement que personne n'a demandé.
-
-Un cas est arrêté avant l'envoi : DSS ne donne qu'un seul producteur à un
-dataset, donc nommer une sortie **déjà écrite** par une autre recipe est refusé
-sur place, en nommant la recipe en question, plutôt qu'après avoir écrit le code.
-
-Le nom de la recipe suit celui de la sortie (`compute_<sortie>`, la convention de
-DSS) — l'en-tête du SQL compris, tant qu'on n'a pas touché au code.
-
-Ajouter une entrée (`Maj` + clic sur le flow, ou la croix d'une puce pour
-l'enlever) **réécrit la proposition** — sauf les champs auxquels on a déjà touché.
-Un champ édité est acquis : c'est toute la règle, et c'est ce qui permet de
-redessiner la requête à chaque entrée ajoutée sans jamais détruire ce qui vient
-d'être tapé.
-
-**Et ça se voit sur le flow avant d'exister.** Pendant que le composeur est
-ouvert, la sortie et la recipe sont dessinées en pointillés à l'endroit où elles
-vont atterrir, reliées à leurs entrées, glissées vers le bas jusqu'à une place
-libre. Quand la sortie existe déjà, elle n'est pas redessinée : le trait va
-jusqu'à la carte qui est là, ce qui est justement la réponse à la question posée
-— c'est *cette* table qui va être écrite. Lire « sinistres_joined, sur snowflake_prod » dans un formulaire ne dit
-rien de la justesse du geste ; voir la carte se poser deux colonnes à droite des
-deux tables qu'elle lit, dans leur zone, répond avant que quoi que ce soit n'ait
-été écrit dans DSS.
-
-L'onglet `Dataset` du même panneau crée l'autre chose qu'on crée : une table que
-le projet ne calcule pas. Même construction d'adresse, et la table suit le nom
-tant qu'on ne l'a pas corrigée — un dataset `clients_scores` dont la table
-s'appelle encore autre chose parce que le brouillon l'avait proposée avant le
-renommage est le genre d'écart que personne ne remarque pendant un an.
-
-**Comment c'est écrit dans DSS.** Une création est deux appels, dans cet ordre :
-la sortie, puis la recipe qui l'écrit — DSS refuse une recipe qui pointe vers
-rien, alors qu'un dataset que personne n'écrit n'est qu'un dataset vide. Si le
-second échoue, le premier reste, visible sur le flow, et le message dit
-laquelle des deux moitiés a eu lieu.
-
-Surtout, **une nouvelle définition de dataset est la copie d'une définition qui
-marche déjà sur cette connexion**, avec l'identité, l'historique et les données
-retirés — le nom, la description, les tags, le `versionTag`, les colonnes, le
-partitionnement, les sondes de métriques. C'est la même règle que partout
-ailleurs ici (*ce qu'on écrit est ce qu'une lecture a rendu*), et c'est ce qui
-fait qu'un dataset créé est correct sur les connecteurs que ce client ne connaît
-pas : une définition DSS fait trente champs, la plupart spécifiques à un
-connecteur, et un client qui en inventerait une à partir d'une structure de
-quatre champs écrirait un dataset qui marche là où il a été testé et nulle part
-ailleurs. Quand il n'y a rien à copier — le premier dataset d'un projet sur une
-connexion — la création le **refuse et le dit**, plutôt que de poster une
-définition inventée.
-
-**Supprimer, en voyant d'abord ce que ça veut dire.** C'est la seule action de
-cette fenêtre qui ne se rattrape pas, et la seule dont les conséquences touchent
-des objets que personne n'a nommés. D'où un panneau (`Suppr`, ou `Supprimer` dans
-l'inspecteur, ou le menu) plutôt qu'une modale « êtes-vous sûr » : la réponse
-honnête à cette question tient en trois listes que personne n'a encore vues.
-
-- **Ce qui part.** Supprimer un dataset n'est jamais seulement ça : la recipe qui
-  l'écrit se retrouverait sans sortie, et DSS ne sait pas ouvrir une recipe sans
-  sortie. Elle est donc emportée avec — et la ligne dit pourquoi, pour que le
-  panneau n'ait pas l'air d'avoir ajouté quelque chose de son propre chef.
-- **Ce qui casse.** Les recipes qui *lisent* ce qui part sont listées et **ne sont
-  pas supprimées**. C'est le bon comportement — une recipe est le code de
-  quelqu'un — et c'est surtout ce qu'il vaut mieux savoir avant qu'après :
-  c'est ainsi qu'une suppression dans un coin du projet arrête un build dans un
-  autre.
-- **Ce qui n'aura plus de producteur**, quand on supprime une recipe sans sa
-  sortie. Ce n'est pas une erreur : le dataset garde ses données, et c'est
-  parfois exactement le but.
-
-Les trois listes sont aussi **sur le flow** : ce qui part est teinté en rouge et
-bordé de pointillés, ce qui casse est teinté en ambre. Le panneau donne des noms,
-le flow dit *où*.
-
-**Les données sont une question à part.** Un dataset *managed* possède sa table :
-supprimer la définition seule laisse une table que plus personne ne voit depuis
-DSS. Le panneau propose donc les deux, explicitement — garder les tables, ou les
-supprimer avec l'objet, en les nommant (`ANALYTICS.DKU.SINISTRES_SCORES`). Et il
-ne le propose **que** pour un dataset managed : lâcher la table d'un dataset qui
-ne fait que *lire* celle de quelqu'un d'autre détruirait des données que ce projet
-ne possède pas. Le refus est aussi dans le serveur, pas seulement dans le
-panneau — une requête peut arriver sans lui.
-
-Le bouton **s'arme** avant de partir, comme celui du rebuild complet, et pour la
-même raison poussée d'un cran : là-bas une erreur coûte une heure de calcul, ici
-elle coûte une table. Le premier appui écrit ce qui va se passer, le second le
-fait, et l'armement retombe au bout de quelques secondes.
-
-`Maj` + clic sur le flow ajoute ou retire un objet de la suppression, et le plan
-est **recalculé à chaque fois** : les conséquences de supprimer deux objets ne
-sont pas celles de supprimer chacun d'eux, puisque l'un peut être ce que l'autre
-aurait cassé.
-
-**Changer un objet de zone.** Une zone n'est pas une indication de mise en page,
-c'est une partition que les auteurs du projet ont faite exprès, et le layout la
-suit à la lettre — donc un objet rangé dans la mauvaise zone est disposé avec un
-travail qui n'est pas le sien, et la dépendance qui compte est reléguée à un
-trait fin entre deux boîtes. Le corriger tient en un geste :
-
-- le sélecteur **Zone** de l'inspecteur, là où on est déjà en train de regarder
-  l'objet. Il liste les zones du projet et `Nouvelle zone…`, qui crée la zone et
-  y déplace l'objet dans la foulée — le moment où l'on décide que deux moitiés
-  d'un flow sont deux choses est le moment où l'on veut en sortir une ;
-- le **menu contextuel**, avec une entrée `Changer de zone…` — une entrée, pas
-  une liste : les zones d'un vrai projet font une dizaine de lignes, et un clic
-  droit qui répond par une dizaine de lignes est un clic droit qu'il faut lire.
-  Elle pose le curseur sur le sélecteur ci-dessus plutôt que d'en ouvrir une
-  copie ailleurs.
-
-DSS tient un objet dans exactement une zone, donc le déplacement est un ajout :
-poser l'objet dans une zone est ce qui le sort de la précédente. Le flow est
-rechargé ensuite, parce que changer un objet de zone change toute la mise en
-page — chaque zone est disposée seule, puis placée par rapport aux autres.
-
-**Comparer le projet à une autre instance.** C'est la question qu'on se pose
-avant chaque déploiement — *est-ce que ce qui tourne en prod est bien le projet
-que j'ai sous les yeux ?* — et jusqu'ici elle se répondait en ouvrant deux
-onglets, ce qui trouve le dataset manquant et rate celui dont le schéma a pris
-une colonne en douce.
-
-`Comparer`, à côté du sélecteur d'instance, liste les autres instances
-configurées. La comparaison se lit à deux endroits :
-
-- **le flow**, peint par le verdict : vert ce qui n'existe qu'ici, ambre ce qui
-  diffère, et tout ce qui correspond — sur un projet sain, la quasi-totalité —
-  s'efface, pour que le peu qui diffère ressorte ;
-- **la liste**, sous la pastille, les écarts d'abord, avec pour chacun ce qui
-  diffère **en toutes lettres** : « type sql_query ici, python sur prod »,
-  « adresse snowflake_prod:ANALYTICS.DKU.SINISTRES_SCORES ici,
-  snowflake_rec:… sur prod », « schéma différent : 1 de plus ici ». C'est aussi
-  le seul endroit où peuvent apparaître les objets qui **n'existent que sur
-  l'autre instance** : ils n'ont pas de carte sur ce flow, puisqu'ils n'en font
-  pas partie.
-
-Deux instantanés, **deux requêtes chacun** (le graphe et le listing des
-datasets), lancés **en parallèle** : ce sont deux machines, et les enchaîner
-ferait attendre la somme de deux allers-retours pour rien. Sont comparés la
-présence, le type de recipe, le schéma déclaré, l'adresse, et quelle recipe écrit
-quoi. Un dataset qui ne déclare rien d'un côté n'est pas signalé comme ayant
-perdu toutes ses colonnes : il n'a jamais été construit, c'est autre chose.
-
-**Puis le code, en seconde passe.** C'est la moitié chère — deux requêtes par
-recipe, lancées ensemble sous le plafond de concurrence du client — et c'est
-pour ça que c'est une passe à part et pas un instantané. Mais ce n'est pas une
-option : une requête modifiée ici et jamais déployée est **identique pour tout ce
-que deux listings peuvent voir**, et c'est exactement l'écart que quelqu'un qui
-compare avant un déploiement cherche. Une recipe dont le code diffère devient un
-écart, avec de quoi juger en un coup d'œil — « code différent : +4 ici, −2
-là-bas » — et rien de plus : le diff ligne à ligne reste dans l'éditeur, où on le
-lit sur toute la largeur.
-
-Ce que la passe n'a pas pu faire est dit : une recipe dont le code n'a pas pu
-être lu d'un côté n'est jamais comptée comme identique, elle porte la raison sur
-sa ligne ; et au-delà de 400 recipes de code, le reste n'est pas ouvert et le
-panneau annonce combien. « Leur code correspond » et « leur code n'a jamais été
-ouvert » se ressemblent trop pour qu'on laisse le silence répondre.
-
-**Et la liste se filtre par type.** Une rangée de boutons au-dessus — `Tout`,
-`Datasets`, `Recipes`, et ce qu'il y a d'autre — avec le compte de chacun. Seuls
-les types qui ont réellement un écart sont proposés, et la rangée disparaît quand
-il n'y en a qu'un : un filtre qui ne filtre rien est une ligne de plus à lire
-pour rien.
-
-Rien n'est mis en cache ici : une comparaison sert au moment de déployer, c'est
-exactement le moment où une réponse vieille de cinq minutes vaut moins que pas de
-réponse.
-
-**Où passe la nuit de calcul.** Un flow dit ce qui dépend de quoi. Il ne dit pas
-ce que ça coûte — et sur un projet qui construit pendant quatre heures, c'est
-*la* question. DSS a la réponse, éparpillée dans l'historique des jobs : chacun
-se décompose en activités, chaque activité écrit un objet et porte une heure de
-début et de fin. Personne ne la lit, parce que la lire veut dire ouvrir vingt
-jobs et faire l'addition.
-
-`Durées`, dans la barre du haut, la fait. Elle sort sous deux formes :
-
-- **La chaleur.** Chaque carte est peinte par le temps qu'elle a pris, sur un
-  dégradé du vert au rouge du thème. Ça tranche une discussion au lieu de
-  l'ouvrir : le coin coûteux d'un projet n'est presque jamais là où on le croit.
-  L'échelle est en **racine carrée** du rapport au plus lent — en linéaire, un
-  projet dont la pire étape fait douze minutes dessine tout le reste au ras du
-  bas et donne deux cartes rouges sur un champ vert, ce qui est exact et
-  illisible.
-- **Le chemin le plus long.** La chaîne de durées la plus longue à travers le
-  flow, c'est-à-dire ce qu'un build complet attend réellement. C'est la seule
-  partie de la liste qui dit **quoi faire** : une heure gagnée sur ce qui n'est
-  pas sur cette chaîne ne change l'heure de fin de rien. Il s'allume sur le flow
-  avec le mécanisme du lineage, parce que c'est la même sorte de réponse — un
-  parcours dans le projet.
-
-Le panneau donne le total (la somme des dernières durées, soit le travail) et la
-longueur du chemin critique (soit l'attente) : **l'écart entre les deux est ce
-qui tourne en parallèle**. Chaque objet y porte sa dernière durée, sa moyenne et
-le nombre de builds sur lesquels elle est calculée — une moyenne sur trois builds
-de ce matin et une sur vingt du mois dernier ne sont pas la même affirmation. Et
-la durée de l'objet sélectionné apparaît dans l'inspecteur, parce que la liste
-est un top quarante et que la question « et celui-ci ? » se pose de n'importe
-lequel.
-
-Les builds **en échec sont écartés** : un job qui s'est arrêté au milieu dit
-combien de temps ses étapes ont pris avant de s'arrêter, ce qui n'est pas combien
-de temps elles prennent.
-
-**Et en vue macro, ce sont les zones qui répondent.** En dézoomant, les cartes
-cessent d'être dessinées — or c'est précisément l'échelle à laquelle on
-réorganise un projet, et donc celle où la question devient intéressante : le coin
-coûteux d'un projet est presque toujours une *zone*. Chaque boîte se **remplit de
-sa part de la nuit** (même dispositif que la part construite pendant un build :
-une zone qui mange deux cinquièmes du calcul a l'air remplie aux deux
-cinquièmes), son sous-titre devient ce qu'elle coûte, et elle **se borde
-d'accent** quand le chemin le plus long la traverse — parce que c'est là qu'il
-faut travailler, quoi que coûtent les autres.
-
-Le sous-titre a deux formulations et prend celle qui tient : une boîte large dit
-« 11 min 24 s · 11 min 08 s d'attente », une boîte étroite dit « 23 min 44 s ».
-Tronquer aurait coupé la seconde moitié, qui est celle qui dit quoi faire.
-
-**La palette.** Tout ce que cette fenêtre sait faire est atteignable par un
-raccourci, et c'est exactement le problème : un raccourci n'est atteignable que
-par quelqu'un qui sait déjà qu'il existe. Il y en a une quinzaine, et le menu
-contextuel qui aurait pu les lister reste court exprès.
-
-`Ctrl+K` est donc l'autre porte — une touche, on tape ce qu'on veut, Entrée — et
-c'est la porte qui **apprend** les raccourcis plutôt que de les remplacer :
-chaque entrée porte le sien.
-
-Elle cherche **trois sortes de choses à la fois**, et c'est le but plutôt qu'une
-commodité : `sinistres_scores` est un objet, `construire` est une commande et
-`RISQUE` est un projet ; quelqu'un qui ouvre la palette a l'un des trois en tête
-et aucune envie de préciser lequel. `>` restreint aux commandes et `@` aux
-objets, pour quand celui qu'on veut est enterré sous cent autres.
-
-Les commandes qui portent sur l'objet sélectionné viennent en tête **et le
-nomment** — « Construire cet objet · sinistres_scores » —, parce que la palette
-s'ouvre au milieu d'une pensée et qu'une commande sans son objet est une question
-plutôt qu'une réponse. Celles qui n'ont pas de sens sur la sélection courante ne
-sont pas grisées : elles ne sont pas là.
-
-Le classement est tout ce qui décide si c'est agréable : un préfixe tapé bat un
-début de mot, un début de mot bat des lettres éparpillées, et à égalité le
-libellé le plus court gagne — donc `sc` trouve `scores` avant
-`sinistres_collecte`, et `cse` trouve `compute_sinistres_export` sans qu'on ait
-tapé les tirets bas.
-
-## Premier lancement
-
-```sh
-dku          # ou dku flow
-```
-
-Sans configuration, la fenêtre s'ouvre directement sur les **réglages**. Il y a
-deux choses à renseigner :
-
-1. **Vos instances DSS** — un nom court (`dev`, `int`, `rec`, `prod`), l'URL de
-   base (sans `/public/api`) et un rôle : `design` (lecture/écriture) ou
-   `automation` (lecture seule).
-2. **Une clé d'API par instance.** Préférez une clé *personnelle* à une clé
-   projet : elle hérite exactement de vos droits et apparaît sous votre nom dans
-   les logs.
-
-Le bouton **Tester** valide une instance sans quitter l'écran.
-
-Si vous préférez un fichier à éditer à la main :
-
-```sh
-dku init             # écrit un config.json d'exemple et affiche son chemin
-```
+### Chercher
+
+`/` filtre le flow. `Ctrl`+`K` ouvre la **palette** : objets, projets et commandes
+dans le même champ. Le sélecteur `Objets | Colonnes` fait chercher parmi les
+colonnes de tous les datasets du projet.
+
+### Suivre une colonne
+
+Cliquez une colonne dans l'inspecteur : `dku` la suit **à travers les recipes**,
+en lisant leur SQL — pas en cherchant son nom ailleurs. Il comprend les
+renommages (`client_id AS id`), les expressions, les CTE, les sous-requêtes, les
+`UNION` et les `SELECT *`.
+
+Survolez une carte allumée pour voir l'étape en détail : quelle recipe, depuis
+quelle colonne, avec quelle expression. Et **ce qu'il n'a pas pu lire est dit** :
+« colonne sans préfixe dans une jointure de deux tables : impossible de
+trancher » est une réponse utile ; une réponse inventée serait crue.
+
+### Éditer une recipe
+
+`E` ouvre le code, coloré, avec les **numéros de ligne** et la ligne du curseur
+allumée. **Pas de bouton Enregistrer** : une pause dans la frappe suffit, et la
+pastille d'état dit toujours laquelle de « modifié », « enregistrement » et
+« enregistré » est vraie.
+
+`Code | Comparer` lit la même recipe sur une autre instance et affiche le **diff
+à la place du code** : fonds verts et rouges, coloration syntaxique gardée,
+numéros de ligne **des deux côtés** (ici, puis là-bas), suites identiques
+repliées. Il se relit à chaque enregistrement.
+
+Après une sauvegarde, si le `SELECT` ne correspond plus au schéma déclaré de la
+sortie, `dku` le dit et propose de le mettre à jour — jamais tout seul.
+
+### Construire
+
+Trois portées, dans l'inspecteur ou au clavier :
+
+| | Ce que ça construit |
+| --- | --- |
+| `B` | cet objet seul |
+| `Maj`+`B` | ce qui manque ou a vieilli en amont, puis lui |
+| `Alt`+`B` | tout l'amont, de force — **s'arme d'abord**, part au second appui |
+
+Le build est suivi ensuite : la pastille compte les jobs, le panneau donne
+l'avancement étape par étape, et **le flow s'allume** au fur et à mesure que le
+build le traverse. `Voir sur le flow` repose le build sur le canvas, dans son
+ordre d'exécution.
+
+### Comparer deux instances
+
+`Comparer` répond à la question d'avant chaque déploiement — *est-ce que prod
+porte bien ce que j'ai sous les yeux ?* — en deux instantanés lus en parallèle :
+
+- **le flow se peint** par le verdict : seulement ici, seulement là-bas,
+  différent, et le reste s'efface ;
+- **la liste** dit ce qui diffère en toutes lettres (« type sql_query ici, python
+  sur prod », « schéma différent : 1 de plus ici »), se filtre par type, et
+  compare aussi **le code des recipes** — une requête modifiée et jamais
+  déployée est identique pour tout le reste.
+
+### Savoir où passe la nuit
+
+`Durées` additionne l'historique des jobs et peint le flow par le temps passé.
+Il donne le coût d'un run complet et surtout le **chemin critique** : la chaîne
+qui décide de l'heure de fin, la seule où accélérer quelque chose accélère le
+build.
+
+### Créer, supprimer, ranger
+
+`N` crée une recipe à partir de l'objet sélectionné : `dku` propose un nom, une
+sortie, une adresse et un SQL de départ — on corrige, on ne remplit pas. La
+sortie apparaît **en pointillés sur le flow** avant d'exister.
+
+`Suppr` ouvre un plan lisible avant d'agir : ce qui part, ce qui casse, ce qui
+n'aura plus de producteur. Les données d'un dataset *managed* sont une case à
+part, décochée.
+
+Et le menu d'une carte permet de la changer de **zone**, ce qui déplace vraiment
+l'objet dans DSS.
+
+---
+
+## Raccourcis
+
+| Touche | Action |
+| --- | --- |
+| `Ctrl`+`K` | Palette : objets, projets, commandes |
+| `/` | Filtrer le flow |
+| `L` | Lineage amont et aval |
+| clic sur une colonne | Suivre cette colonne à travers le flow |
+| `E` | Éditer le code de la recipe |
+| `Ctrl`+`S` | Forcer la sauvegarde |
+| `S` | Réglages du dataset |
+| `N` / `Maj`+`N` | Nouvelle recipe / nouveau dataset |
+| `Maj`+clic | Ajouter ou enlever un objet du panneau ouvert |
+| `Ctrl`+`Entrée` | Créer, depuis n'importe où dans le composeur |
+| `B` / `Maj`+`B` / `Alt`+`B` | Construire (les trois portées) |
+| `Suppr` | Supprimer l'objet sélectionné |
+| `F` / `R` | Ajuster à l'écran / recharger depuis DSS |
+| `T` / `Ctrl`+`,` | Thème / réglages |
+| `Échap` | Revenir à l'accueil |
 
 ## Les commandes
 
 | Commande | Ce qu'elle fait |
 | --- | --- |
-| `dku` / `dku flow [projet]` | Ouvre le visualiseur de flow |
-| `dku settings` | Ouvre directement les réglages |
-| `dku serve` | Démarre seulement le serveur local, sans fenêtre |
-| `dku init` | Crée un fichier de configuration d'exemple |
-| `dku instances` | Liste les instances et l'état de leurs clés |
-| `dku projects` | Liste les projets accessibles |
-| `dku check` | Vérifie l'accès API et les droits de duplication |
-| `dku help` | Affiche l'aide |
+| `dku` / `dku flow [projet]` | Ouvre le flow |
+| `dku settings` | Ouvre les réglages |
+| `dku serve` | Le serveur local seul, sans fenêtre |
+| `dku init` | Écrit un `config.json` d'exemple |
+| `dku instances` / `dku projects` | Liste les instances / les projets |
+| `dku check` | Vérifie l'accès API et les droits |
 
-`dku flow SINISTRES` ouvre directement le flow du projet nommé, sans passer par
-l'écran d'accueil — de quoi faire un raccourci par projet. La casse n'a pas
-d'importance.
+Options communes : `-instance <nom>`, `-port <n>` (0 = port libre), `-browser`.
 
-Options communes : `-instance <nom>`, `-port <n>` (0 = port libre choisi par
-l'OS), `-browser` (forcer le navigateur plutôt que la fenêtre native).
+---
 
-## Raccourcis clavier
-
-| Touche | Action |
-| --- | --- |
-| `Ctrl` + `K` | Palette : objets, projets et commandes |
-| `/` | Filtrer le flow |
-| `L` | Lineage amont et aval de l'objet sélectionné |
-| clic sur une colonne | Suit cette colonne à travers le flow |
-| `E` | Éditer le code de la recipe sélectionnée |
-| `Ctrl` + `S` | Forcer la sauvegarde dans l'éditeur |
-| `S` | Réglages du dataset sélectionné |
-| `N` | Nouvelle recipe, à partir de l'objet sélectionné |
-| `Maj` + `N` | Nouveau dataset (une table qui existe déjà) |
-| `Suppr` / `Retour arrière` | Supprimer l'objet sélectionné (ouvre le panneau) |
-| `Maj` + clic | Ajoute ou enlève un objet de ce que compose ou supprime le panneau ouvert |
-| `Ctrl` + `Entrée` | Créer, depuis n'importe où dans le composeur |
-| `B` | Construire l'objet sélectionné seul |
-| `Maj` + `B` | Construire ce qui a changé en amont, puis l'objet sélectionné |
-| `Alt` + `B` | Tout reconstruire en amont — arme d'abord, se lance au second appui |
-| `Relancer` (panneau de job) | Relancer un build terminé à l'identique |
-| `F` | Ajuster le flow à l'écran |
-| `R` | Recharger depuis DSS (ignore le cache) |
-| `Échap` | Revenir à l'accueil |
-| `T` | Thème clair / sombre |
-| `Ctrl` + `,` | Réglages |
-
-## Thème clair et thème sombre
-
-Le bouton soleil / lune de la barre du haut (ou la touche `T`) bascule entre les
-deux. L'icône affichée est celle du thème vers lequel le clic vous emmène.
-
-Tant que vous n'avez rien choisi, l'application suit le thème du système — sous
-Windows, le réglage « Mode application » de Windows. Dès que vous cliquez, votre
-choix prend le dessus et il est retenu pour les lancements suivants.
-
-Sous Windows, la barre de titre de la fenêtre est repeinte avec le reste : elle
-est dessinée par le système et non par la page, donc le front prévient le code Go
-qui la recolore.
-
-## La barre du haut quand il manque de la place
-
-Elle porte beaucoup : l'instance, le projet, deux vues, la recherche, les
-pastilles de ce qui tourne, les compteurs. Sur un vrai projet — une pastille de
-lineage qui porte un nom de soixante caractères, quatre compteurs à quatre
-chiffres — tout cela ne tient plus, et **ce qui manque de place doit céder du
-terrain, pas déborder sur son voisin**.
-
-L'ordre est fixé : les compteurs partent en premier, les moins utiles d'abord
-(les niveaux et les zones, puis les temps, puis le bloc entier), parce que la
-forme du projet ne change pas pendant qu'on travaille et que les pastilles à côté
-disent ce qui se passe *maintenant*. Ils partent **entiers ou pas du tout** : un
-bloc qui rétrécissait dans sa propre boîte coupait « 1200 liens » au milieu du
-nombre, et un compte auquel on ne peut pas se fier vaut moins que pas de compte.
-Ensuite les pastilles cèdent, la plus longue d'abord — celle qui porte un nom
-d'objet. Puis le champ de recherche se resserre. En dernier seulement, le nom du
-projet s'abrège. Les noms d'objets, eux, sont coupés **au milieu** :
-`syn_t_gds_..._prepared_for_comparison` se distingue de ses voisins par sa fin,
-qu'une coupe à la fin jetterait.
-
-Une pastille cède *à trois endroits* : l'enveloppe qui place son panneau, le
-bouton, et le texte dedans. Il suffit qu'un des trois refuse pour que la barre
-reparte hors de l'écran — c'est ce que faisait la pastille de comparaison, 145 px
-de « dev → prod · 7 écarts » qui ne lâchaient pas un pixel.
-
-**Et ce qui ne tient plus passe dans un menu, pas hors de l'écran.** En dessous
-de 1150 px, les trois actions qui portent un mot — `Comparer`, `Durées`,
-`Ajuster` — laissent la place à un bouton `⋯` ; en dessous de 1000 px, les icônes
-de droite (recharger, thème, réglages) les y rejoignent. Le menu **contient
-exactement ce que la barre a dû cacher** : il est construit à l'ouverture à
-partir de ce qui n'est pas à l'écran, et non d'une liste tenue à la main qui se
-serait désaccordée au premier réglage déplacé. Chaque entrée appuie sur le
-contrôle qu'elle remplace, et rappelle son raccourci. La barre tient ainsi
-entière jusqu'à **800 px** avec les cinq pastilles allumées à la fois et un nom
-d'objet de soixante caractères, et jusqu'à 940 px avec en plus une clé de projet
-de trente caractères.
-
-## Voir l'interface sans instance DSS
-
-La majeure partie du travail sur l'interface n'a pas besoin de Dataiku. Un
-serveur DSS synthétique est fourni pour ça :
-
-```sh
-go run ./cmd/dku-demo        # puis ouvrez l'URL affichée
-```
-
-Il génère un flow complet en mémoire — zones, schémas de datasets et recipes
-comprises, y compris l'écriture d'une recipe éditée — ne parle à rien d'extérieur
-au processus et ne lit aucune configuration : c'est un outil de développement,
-pas une partie du produit. La création, la suppression et le rangement en zones
-y **changent vraiment le flow** : c'est la seule façon de regarder ce que ces
-actions font, puisque ce qu'elles produisent est une forme.
-
-Il sert **deux instances**, `dev` et `prod`, et c'est délibéré : la comparaison
-entre instances ne se regarde pas sur une démo qui n'en a qu'une. `prod` porte
-les mêmes projets tels qu'ils seraient quelques semaines après un déploiement —
-une étape ajoutée depuis sur design y manque, un export que personne n'a nettoyé
-y traîne encore, une table a été repointée, un schéma a pris une colonne et une
-recipe a été réécrite en Python.
-
-Il sert aussi une **quinzaine de builds nocturnes passés**, avec des durées
-déterministes tirées du nom de chaque objet — donc la même carte de chaleur d'une
-fois sur l'autre — et **inégales comme un vrai projet l'est** : deux ou trois
-étapes coûtent plus que toutes les autres réunies, et ce ne sont pas celles de la
-fin. Un historique où tout aurait pris quatre secondes montrerait un flow uniforme
-et ne prouverait rien d'une vue dont le seul travail est de rendre le coin coûteux
-évident.
-
-Le flow qu'il sert est un petit projet d'assurance écrit comme quelqu'un
-l'écrirait vraiment : une zone par étape du travail, chacune tenant sa propre
-chaîne de recipes, et ce qui passe d'une zone à l'autre est la poignée de
-datasets qu'une étape remet à la suivante. Sa forme compte plus que sa taille.
-Une version antérieure tirait des couches au hasard et répartissait les zones
-dessus en round-robin, ce qui mettait les trois quarts des dépendances *entre*
-les zones — un graphe qu'aucun vrai projet n'a, et qu'aucun layout ne peut
-dessiner proprement. `-scale N` répète les chaînes de chaque zone, ce qui permet
-de voir le rendu à la taille d'un vrai projet sans en faire un autre genre de
-graphe.
-
-**Toutes les recipes qui peuvent s'écrire en SQL en sont**, et ce qui change de
-l'une à l'autre, c'est la longueur : d'une recopie de quatre lignes à cent
-cinquante lignes de règles de scoring. C'est l'éditeur qu'on ouvre une recipe
-pour voir, et un flow dont les recipes étaient à moitié visuelles ne lui donnait
-que deux ou trois requêtes — toujours les mêmes, toujours de la même taille.
-**Les colonnes d'une table sont celles de ce que la table est.** Elles étaient
-distribuées par arithmétique — la position d'un dataset dans le projet décidait
-lesquelles des onze qu'il recevait, modulo quatre. C'était déterministe, la seule
-chose qu'on leur demandait, et ça produisait une table de référence tarifaire
-portant un code d'agence, une table de garanties comptant des sinistres, et des
-requêtes qui les lisaient — puisque le SQL est généré *à partir* de ces colonnes.
-Un flow dont les recipes lisent des colonnes que leurs entrées n'ont aucune
-raison de porter est un flow illisible, et chaque fonctionnalité construite
-dessus héritait du non-sens. Un petit vocabulaire (`vocabulary.go`) donne
-maintenant à chaque table les colonnes de ce qu'elle est, les clés partagées là
-où deux entités sont vraiment liées — un contrat porte l'identifiant de son
-client, une quittance celui de son contrat — et le reste suit tout seul, puisque
-le schéma d'un dataset calculé est déjà ce que produit le `SELECT` de sa recipe.
-
-Les requêtes sont générées à partir du flow lui-même : les entrées d'une étape
-sont les tables de son `FROM`, et les colonnes qu'elle sélectionne sont celles
-que les schémas de la démo donnent à ces tables. La démo répond aussi à la
-question du schéma de sortie et aux réglages d'un dataset, renommage compris,
-pour que ces écrans-là se regardent sans instance. Ce qui reste non-SQL est la
-queue du projet de tarification — entraînement, scoring, évaluation, export :
-une recipe SQL n'écrit pas un modèle, et prétendre le contraire donnerait à la
-démo un flow qu'aucune instance ne peut tenir.
-
-## Où vivent les fichiers
+## Où vivent vos clés
 
 | | Windows | macOS / Linux |
 | --- | --- | --- |
 | Configuration | `%APPDATA%\dku\config.json` | `~/.config/dku/config.json` |
 | Secrets | `%APPDATA%\dku\secrets.json` | `~/.config/dku/secrets.json` |
 
-`DKU_CONFIG_DIR` remplace ce répertoire — pratique pour faire cohabiter deux
-configurations ou pour tester sans toucher à la vraie.
+Les clés d'API **ne sont jamais écrites dans `config.json`** : elles vivent à
+part, chiffrées par DPAPI sous Windows (donc liées à votre compte : le fichier
+copié ailleurs est inutilisable). Ailleurs, il n'y a pas d'équivalent sans
+dépendance et l'écran de réglages le dit franchement. `config.json` ne contient
+donc que des URL et des rôles : il se partage sans caviardage.
 
-**Les clés d'API ne sont jamais écrites dans `config.json`** : elles vivent dans
-`secrets.json`, chiffrées par DPAPI sous Windows (donc liées à votre compte
-Windows — le fichier copié ailleurs est inutilisable). Sur les autres plateformes
-il n'existe pas d'équivalent sans dépendance, les valeurs y sont en clair dans un
-fichier lisible par vous seul, et l'écran de réglages le dit franchement plutôt
-que de laisser croire à une protection qui n'existe pas.
+Une variable d'environnement passe avant tout le reste, pour une clé le temps
+d'une session : `DKU_DEV_API_KEY` pour l'instance `dev`. `DKU_CONFIG_DIR` change
+de répertoire de configuration.
 
-Ce découpage veut dire que `config.json` ne contient que des URL et des rôles :
-il se partage avec un collègue ou se versionne sans avoir à le caviarder.
+**Le serveur local** n'écoute que sur `127.0.0.1`, sur un port choisi par l'OS,
+et exige un jeton de session tiré à chaque démarrage. Une page ouverte à côté
+dans votre navigateur ne peut pas s'en servir pour parler à DSS en votre nom.
 
-### Variables d'environnement
+---
 
-Elles sont prioritaires sur tout le reste, ce qui permet d'injecter une clé pour
-une seule session sans jamais l'écrire sur le disque :
+## Comment c'est fait
 
-| Variable | Rôle |
-| --- | --- |
-| `DKU_<INSTANCE>_API_KEY` | Clé d'API (`DKU_DEV_API_KEY` pour l'instance `dev`) |
-| `DKU_GITLAB_TOKEN` | Jeton GitLab |
-| `DKU_CONFIG_DIR` | Répertoire de configuration alternatif |
-
-## Tests
-
-```sh
-go test ./...        # ~70 tests : client DSS, layout, secrets, serveur, réglages
-go vet ./...
-```
-
-Tout tourne hors-ligne : aucun test n'a besoin d'une instance DSS, les appels
-passent par des serveurs HTTP locaux. Vous pouvez donc valider une modification
-depuis n'importe quelle machine.
-
-Une exception : `TestZZProbe` est une sonde jetable qui interroge une vraie
-instance pour découvrir la forme d'un payload non documenté. Elle se saute
-d'elle-même tant que `PROBE_PROJECT` n'est pas défini.
-
-## Sécurité du serveur local
-
-Le serveur n'écoute que sur `127.0.0.1`, sur un port choisi par l'OS. Chaque
-démarrage tire un jeton de session, injecté dans la page et exigé en en-tête sur
-tous les appels d'API ; les requêtes venant d'une autre origine sont refusées.
-Une page web ouverte à côté dans votre navigateur ne peut donc pas se servir de
-ce serveur pour parler à DSS en votre nom.
-
-## Structure du code
-
-```
-cmd/dku/          CLI, fenêtre WebView2, DPI, console, thème de la barre de titre
-internal/config/  configuration multi-instances, rôles, résolution des clés
-internal/secret/  trousseau chiffré (DPAPI sous Windows)
-internal/dss/     client de l'API publique DSS
-internal/model/   graphe interne, découplé des payloads de l'API
-internal/layout/  moteur de mise en page Sugiyama
-internal/ui/      serveur HTTP local, API JSON, front embarqué (assets/)
-                  assets/flow.js (rendu canvas), editor.js + highlight.js
-cmd/dku-demo/     serveur DSS synthétique, pour travailler l'UI hors ligne
-```
-
-### Le partage, en une image
-
-Un seul exécutable : il ouvre une fenêtre native — WebView2 sous Windows, WebKit
-sous macOS —, sert son propre front sur `127.0.0.1` et parle à DSS. **Tout ce qui
-se calcule se calcule en Go ; le navigateur peint.**
+Un seul programme Go : il ouvre la fenêtre, sert sa propre page, parle à DSS.
+**Tout le calcul est en Go ; la page peint.**
 
 ```mermaid
 flowchart LR
-    subgraph front["Navigateur embarqué — JavaScript natif, sans framework ni bundler"]
-        direction TB
-        appjs["app.js<br/>état global, barre du haut, inspecteur,<br/>menus, jobs, lineage de colonne"]
-        flowjs["flow.js<br/>canvas 2D : zoom, niveaux de détail,<br/>zones, sélection"]
-        mods["editor · compose · dataset · diff · timing<br/>remove · settings · palette · home<br/>highlight · gutter · theme · api"]
-        page["index.html · app.css<br/>structure des panneaux,<br/>thème Linear en tokens"]
-    end
-
-    subgraph exe["Exécutable Go — tout le calcul, et le front embarqué par go:embed"]
-        direction TB
-        uisrv["internal/ui<br/>serveur HTTP local, routes /api/*,<br/>garde par token, cache de flow"]
-        layout["internal/layout<br/>Sugiyama : la mise en page part<br/>en coordonnées finales"]
-        modelg["internal/model<br/>Graph, NodeKind<br/>découplé des payloads DSS"]
-        dssc["internal/dss<br/>flow, datasets, recipes, jobs, durées,<br/>zones, comparaison, lecture du SQL"]
-        conf["internal/config · internal/secret<br/>instances, rôles, clés<br/>DPAPI sous Windows"]
-        uisrv --> layout --> modelg
-        uisrv --> dssc
-        conf --> dssc
-    end
-
-    subgraph inst["Instances DSS"]
-        direction TB
-        dev["dev — design node<br/>lecture et écriture"]
-        prod["prod — rôle lecture seule<br/>les builds s'y lancent par scénario"]
-        demo["cmd/dku-demo<br/>DSS synthétique : mute pour de vrai,<br/>/preset et /drive pour les tests"]
-    end
-
-    appjs -- "GET /api/… · X-DKU-Token" --> uisrv
-    uisrv -- "JSON prêt à peindre" --> appjs
-    dssc -- "REST + clé API" --> dev
-    dssc -- "REST + clé API" --> prod
-    dssc -. "en développement" .-> demo
+    F["La page<br/>HTML · CSS · JavaScript<br/>elle dessine, elle ne calcule pas"]
+    G["Le programme Go<br/>lit DSS, calcule la mise en page,<br/>compare, suit les colonnes"]
+    D["Votre instance DSS"]
+    F -- "/api/… en JSON" --> G
+    G -- "cartes déjà placées" --> F
+    G -- "API REST + clé" --> D
 ```
 
-Ce que ça donne à l'ouverture d'un projet — une requête du front, deux vers DSS,
-et une mise en page calculée avant l'envoi :
-
-```mermaid
-sequenceDiagram
-    participant F as Front — JS
-    participant S as Serveur local — Go
-    participant D as DSS
-    F->>S: GET /api/flow?project=SPIDER
-    par Deux lectures en parallèle
-        S->>D: GET /projects/SPIDER/flow/graph/
-    and
-        S->>D: GET /projects/SPIDER/flow/zones/
-    end
-    D-->>S: graphe + zones (des zones illisibles = un flow sans bandes)
-    S->>S: model.Graph → layout Sugiyama → x, y définitifs
-    S-->>F: JSON : cartes placées, liens, états de build, compteurs
-    F->>F: canvas.paint() — aucun calcul de position
+```
+cmd/dku/          la CLI et la fenêtre
+internal/dss/     tout ce qui parle à DSS
+internal/layout/  la mise en page (Sugiyama)
+internal/model/   le graphe interne
+internal/ui/      le serveur local + le front (assets/)
+internal/config/  instances, rôles, clés
+cmd/dku-demo/     un DSS synthétique, pour travailler sans instance
 ```
 
-Et la règle qui prime, côté écriture : **ce qu'on écrit dans DSS est ce qu'une
-lecture correspondante a rendu**, avec seulement les champs modifiés remplacés —
-jamais un corps construit depuis une structure Go, parce qu'une réponse DSS porte
-des champs que la référence ne documente pas.
-
-```mermaid
-sequenceDiagram
-    participant F as Front — JS
-    participant S as Serveur local — Go
-    participant D as DSS
-    F->>S: PUT /api/recipe (le code tapé)
-    S->>D: GET /projects/…/recipes/compute_x
-    D-->>S: définition complète (map[string]any)
-    S->>S: on remplace le seul champ payload
-    S->>D: PUT la même définition, entière
-    D-->>S: OK + schéma de sortie à revoir
-    S-->>F: enregistré à 17:12 · colonnes à mettre à jour ?
-```
-
-| Où | Langage | Ce qui s'y fait |
-| --- | --- | --- |
-| `cmd/`, `internal/` | **Go** | tout le calcul : lecture DSS, mise en page, comparaisons, trace de colonne, durées, écritures |
-| `internal/ui/assets/*.js` | **JavaScript natif** (modules ES, `go:embed`) | le rendu et les gestes : canvas, panneaux, menus, raccourcis |
-| `internal/ui/assets/app.css` | **CSS** | thème Linear en tokens, un seul jeu pour les deux thèmes |
-| `internal/ui/assets/index.html` | **HTML** | la structure des panneaux, rien de dynamique |
-
-Pas de framework, pas de bundler, pas d'étape de build côté front : le binaire
-Go *est* l'application, et `go build` suffit.
-
-## Endpoints non documentés
-
-Plusieurs des endpoints utilisés ici sont appelés par le client Python de Dataiku
-mais absents de la référence REST publiée : le graphe de flow, les zones de flow,
-les réglages de projet, la mise à jour du schéma de sortie d'une recipe
-(`/recipes/{nom}/schema-update` et `/recipes/{nom}/actions/updateOutputSchema`),
-le renommage d'un dataset (`/datasets/{nom}/actions/rename`) et la création d'une
-recipe (`POST /recipes/`, avec un corps `{recipePrototype, creationSettings}`,
-ce que poste le `DSSRecipeCreator` du client Python) et le déplacement d'un objet
-entre zones (`POST /flow/zones/{id}/items`, plus `POST /flow/zones/` pour en
-créer une). L'item posté est orthographié comme l'item *lu* — `objectId`,
-`objectType`, `projectKey` — ce qui est la même règle de round-trip que partout
-ailleurs ici.
-
-La suppression, elle, est documentée : `DELETE /projects/{clé}/datasets/{nom}`
-avec le paramètre `dropData`, et `DELETE /projects/{clé}/recipes/{nom}`. Leur forme peut
-changer d'une version de DSS à l'autre, et c'est pour ça que les charges utiles
-sont renvoyées telles quelles plutôt que modélisées champ par champ. Les zones
-sont traitées comme de la décoration : si l'appel échoue, le flow s'affiche quand
-même, sans bandes ; de même, une instance qui ne répond pas sur le schéma de
-sortie laisse la sauvegarde de la recipe aussi réussie qu'elle l'était.
-
-`creationSettings` est laissé vide volontairement : c'est là que DSS sait créer
-aussi les sorties, et ce client les crée lui-même, un endpoint à la fois, pour
-qu'un échec dise laquelle des deux moitiés a eu lieu.
-
-Pour vérifier ce qu'une instance réelle répond sur ces trois-là, les sondes de
-`internal/dss/zzprobe_test.go` impriment les charges utiles sans rien écrire :
+**Travailler sans instance DSS** : le démo sert trois projets complets, avec des
+recipes SQL réelles, un historique de builds et deux instances qui divergent.
 
 ```sh
-PROBE_PROJECT=MON_PROJET PROBE_RECIPE=compute_x  go test ./internal/dss -run ZZProbeSchema -v
-PROBE_PROJECT=MON_PROJET PROBE_DATASET=clients   go test ./internal/dss -run ZZProbeDataset -v
+go build -o /tmp/demo ./cmd/dku-demo && /tmp/demo -port 7777
 ```
 
-## État d'avancement
+**Vérifier** :
 
-Le visualiseur de flow, les zones, le lineage, la recherche de colonnes, la
-trace d'une colonne à travers le SQL, l'éditeur de recipe avec sa question de
-schéma de sortie, les builds, les réglages de dataset, la création (datasets et
-recipes), la suppression, le rangement en zones, la comparaison entre deux
-instances, les durées de build et la palette de commandes sont utilisables. Restent posés mais pas branchés : le miroir
-Git / GitLab (la configuration et l'écran de réglages existent, le code Git reste
-à écrire) et les sandboxes par développeur.
+```sh
+gofmt -l .   # ne doit rien afficher
+go vet ./...
+go test ./...
+```
+
+Tout tourne hors ligne : aucun test n'a besoin d'une instance DSS.
+
+---
+
+## Bon à savoir
+
+- Plusieurs endpoints utilisés ici (graphe de flow, zones, création de recipe…)
+  sont appelés par le client Python de Dataiku mais **absents de la référence
+  REST publiée**. Leur forme peut changer d'une version à l'autre ; `dku` renvoie
+  les charges utiles telles quelles et ne construit jamais un corps d'écriture
+  depuis une structure figée.
+- Ce qui échoue sur un endpoint accessoire ne fait pas échouer le principal : des
+  zones illisibles donnent un flow sans bandes, pas une erreur.
+- Git / GitLab : la configuration et l'écran existent, le reste est à venir.
+
+Le détail de tout ça — et les raisons — est dans [CONCEPTION.md](CONCEPTION.md).

@@ -3,7 +3,8 @@
 `dku` est un **client de remplacement** pour l'interface web de Dataiku DSS, pas
 un visualiseur branché sur l'API. Quand un choix de conception est ouvert, prendre
 celui qui sert cette ambition plutôt que le plus petit changement, et le mener
-jusqu'au bout — layout, rendu, tests, README — plutôt que d'empiler des options.
+jusqu'au bout — layout, rendu, tests, documentation — plutôt que d'empiler des
+options.
 
 Le pari technique : **tout le calcul se fait en Go, le navigateur ne fait que
 peindre.** La mise en page du flow est calculée côté serveur et envoyée en
@@ -67,7 +68,7 @@ jetable, avant / après.
 ## Conventions de langue
 
 - Code, noms d'identifiants, commentaires, messages de commit : **anglais**.
-- Textes d'interface, README, messages d'erreur montrés à l'utilisateur :
+- Textes d'interface, documentation, messages d'erreur montrés à l'utilisateur :
   **français**.
 
 Les commentaires expliquent *pourquoi*, pas *quoi* : la contrainte, le piège, la
@@ -146,5 +147,14 @@ go vet ./...
 go test ./...
 ```
 
-Et le README à jour : il documente ce que la fenêtre sait faire, dans le même
-registre que le reste. Une fonctionnalité non documentée n'est pas terminée.
+Et la documentation à jour, qui est en **deux fichiers et pas un** :
+
+- `README.md` est le **mode d'emploi**, et il tient en une page. Une
+  fonctionnalité s'y ajoute en deux à quatre lignes : ce qu'elle fait, comment on
+  s'en sert. Pas de justification, pas de piège, pas d'histoire — c'est ce qui
+  l'avait fait enfler à mille lignes.
+- `CONCEPTION.md` est le **pourquoi** : les choix, ce qu'ils ont coûté, les
+  pièges qui les ont dictés. Tout ce qui commence par « parce que » va là.
+
+Une fonctionnalité non documentée n'est pas terminée ; une fonctionnalité dont le
+README explique les raisons est documentée au mauvais endroit.
