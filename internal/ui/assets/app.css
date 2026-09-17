@@ -1748,6 +1748,49 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .ed-note.warn { color: var(--warn); }
 
+/* The schema comparison, in the dataset panel. The same rows as a code diff —
+   same gutter, same marks, same tints — because it is the same question asked
+   about the other half of what a dataset is, and two answers that look alike are
+   two answers someone reads the same way. */
+.ds-diff {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 14px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre;
+  color: var(--text);
+}
+.ds-diff-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+/* The type sits at the right end of the row, where a column list already puts
+   it: what is compared first is the name, and the type is what you look at next.
+   The width is not fixed, because a `decimal(18,4)` and a `string` are not the
+   same length and padding to the longest would leave a gutter of nothing. */
+.ds-diff-type { margin-left: auto; padding-left: 12px; color: var(--text-faint); }
+/* Beside the name and not beside the type, so that the types stay in one column
+   down the whole panel: a tag that pushed them left on the rows that carry it
+   would break the one alignment a schema is read by. */
+.ds-diff-moved {
+  flex: 0 0 auto;
+  padding-left: 10px;
+  color: var(--warn);
+  font-family: var(--font);
+  font-size: 10.5px;
+}
+/* A column both sides carry with different types. Its own tint, because it is
+   neither an addition nor a removal: the column is there, it is not the same
+   column. */
+.ed-changed { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.ed-changed .ed-side {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--warn) 14%, transparent),
+    color-mix(in srgb, var(--warn) 14%, transparent)
+  );
+}
+.ed-changed .ed-mark { color: var(--warn); }
+
 .editor-highlight {
   pointer-events: none;
   overflow: hidden;

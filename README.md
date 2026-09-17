@@ -94,6 +94,14 @@ pastille d'état dit toujours laquelle de « modifié », « enregistrement » e
 numéros de ligne **des deux côtés** (ici, puis là-bas), suites identiques
 repliées. Il se relit à chaque enregistrement.
 
+Le panneau d'un dataset a le même bouton pour son **schéma** : `Réglages |
+Comparer` met les colonnes des deux instances côte à côte, avec leur **position
+de chaque côté**, les ajouts et les retraits, les types qui ont changé
+(`double → string`) et les colonnes simplement **déplacées** — un écart qu'un
+compte de colonnes ne voit pas, et qui casse une recipe qui écrit par position.
+La connexion et la table sont comparées en même temps : un schéma identique sur
+une autre table n'est pas un schéma identique.
+
 Après une sauvegarde, si le `SELECT` ne correspond plus au schéma déclaré de la
 sortie, `dku` le dit et propose de le mettre à jour — jamais tout seul.
 

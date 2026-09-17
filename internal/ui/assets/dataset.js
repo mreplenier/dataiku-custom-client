@@ -35,6 +35,12 @@ const el = {
   tags: $("ds-tags"),
   chips: $("ds-tag-chips"),
   columns: $("ds-columns"),
+  body: $("ds-body"),
+  compare: $("ds-compare"),
+  modeSettings: $("ds-mode-settings"),
+  modeDiff: $("ds-mode-diff"),
+  diff: $("ds-diff"),
+  diffHead: $("ds-diff-head"),
   colCount: $("ds-col-count"),
   note: $("ds-note"),
   save: $("ds-save"),
@@ -44,10 +50,21 @@ let ctx = { instance: null, project: null };
 let current = null; // the settings as the server last confirmed them
 let onRenamed = () => {};
 let onSaved = () => {};
+// The comparison, when one has been asked for on this dataset: which instance it
+// was read against and what came back. Dropped whenever the panel changes
+// dataset — it is an answer about one schema on one pair of instances.
+let compare = null;
+// Supplied by app.js, which owns the instance list and the menu primitive — the
+// same arrangement as the recipe editor's, and for the same reason: this panel
+// knows a dataset, not a configuration.
+let instancesToCompare = () => [];
+let openInstanceMenu = null;
 
 export function initDatasetPanel(options = {}) {
   onRenamed = options.onRenamed || onRenamed;
   onSaved = options.onSaved || onSaved;
+  instancesToCompare = options.instancesToCompare || instancesToCompare;
+  openInstanceMenu = options.openInstanceMenu || openInstanceMenu;
 }
 
 export function setDatasetContext({ instance, project }) {
@@ -62,6 +79,8 @@ export function isDatasetPanelOpen() {
 export function closeDatasetPanel() {
   el.panel.hidden = true;
   current = null;
+  compare = null;
+  showSettings();
 }
 
 // openDatasetPanel shows one dataset's settings. Only a dataset this project
@@ -78,6 +97,8 @@ export async function openDatasetPanel(node) {
   el.title.textContent = node.name;
   el.type.textContent = node.subType || "dataset";
   current = null;
+  compare = null;
+  showSettings();
   setStatus("", "Chargement…");
   setNote("", "");
   el.save.disabled = true;
@@ -117,6 +138,8 @@ function fill(res) {
   el.connections.innerHTML = (res.connections || [])
     .map((c) => `<option value="${escapeHTML(c)}"></option>`)
     .join("");
+
+  renderCompareControl();
 
   const columns = s.columns || [];
   el.colCount.textContent = columns.length ? String(columns.length) : "";
@@ -246,6 +269,10 @@ el.save.addEventListener("click", async () => {
       },
     });
     fill(res);
+    // The comparison on hand was about the schema as it was: the next click
+    // reads again rather than showing an answer about a dataset that has since
+    // moved connection.
+    if (compare) compare = { ...compare, stale: true };
     setStatus("saved", "Enregistré");
     // The connection is what a dataset's card is drawn from, so the flow has to
     // be told rather than left showing what it was.
@@ -271,6 +298,7 @@ el.rename.addEventListener("click", async () => {
       newName,
     });
     fill(res);
+    if (compare) compare = { ...compare, stale: true };
     setStatus("saved", "Renommé");
     setNote(`${oldName} est désormais ${newName}. Les recipes qui le lisent ont suivi.`, "");
     // Every id in the flow that named this dataset has just changed, so the
@@ -282,6 +310,169 @@ el.rename.addEventListener("click", async () => {
     setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
     el.rename.disabled = false;
   }
+});
+
+// ---- the same schema, on another instance ----
+//
+// What a recipe's editor does for code, on what a dataset has that is worth
+// comparing: its columns, their types, their order, and the table they live in.
+// Asked here rather than in the flow comparison for the same three reasons — the
+// question is about the object on screen, it costs two reads, and it needs no
+// comparison to be running.
+
+function renderCompareControl() {
+  const targets = current ? instancesToCompare() : [];
+  el.compare.hidden = !targets.length;
+  if (!targets.length) return;
+  const on = !el.diff.hidden;
+  el.modeSettings.setAttribute("aria-pressed", String(!on));
+  el.modeDiff.setAttribute("aria-pressed", String(on));
+  el.modeDiff.textContent = compare ? compare.instance : "Comparer";
+}
+
+function askForComparison() {
+  const targets = instancesToCompare();
+  if (!targets.length) return;
+  if (targets.length === 1) {
+    compareAgainst(targets[0].name);
+    return;
+  }
+  if (!openInstanceMenu) return;
+  const box = el.modeDiff.getBoundingClientRect();
+  openInstanceMenu({
+    x: box.left,
+    y: box.bottom + 6,
+    items: [
+      { head: "Comparer ce schéma à" },
+      ...targets.map((inst) => ({
+        label: inst.name,
+        title: inst.url,
+        run: () => compareAgainst(inst.name),
+      })),
+    ],
+  });
+}
+
+async function compareAgainst(instance) {
+  if (!current) return;
+  const name = current.savedName;
+  compare = { instance, loading: true };
+  el.diffHead.innerHTML = "";
+  showDiff();
+  renderCompareControl();
+  el.diff.innerHTML = `<div class="ed-note">Lecture de ${escapeHTML(name)} sur ${escapeHTML(instance)}…</div>`;
+  try {
+    const answer = await api("/api/diff/dataset", {
+      instance: ctx.instance,
+      project: ctx.project,
+      name,
+      against: instance,
+    });
+    if (!current || current.savedName !== name || !compare || compare.instance !== instance) return;
+    compare = { instance, ...answer };
+  } catch (err) {
+    if (!current || current.savedName !== name || !compare || compare.instance !== instance) return;
+    compare = { instance, error: err.hint ? `${err.message} — ${err.hint}` : err.message };
+  }
+  renderDiff();
+}
+
+const COL_KIND = { "+": "ed-add", "-": "ed-del", "~": "ed-changed" };
+
+function renderDiff() {
+  if (!compare) return;
+  el.diffHead.innerHTML = "";
+  el.diffHead.hidden = true;
+  if (compare.error) {
+    el.diff.innerHTML = `<div class="ed-note warn">${escapeHTML(compare.error)}</div>`;
+    setNote(`Comparaison à ${compare.instance} impossible.`, "warn");
+    return;
+  }
+
+  // What is true of the dataset as a whole goes above the columns: a schema that
+  // matches on a table that is not the same table is not a match, and reading
+  // the columns alone would say it was.
+  const head = [];
+  if (compare.hereType !== compare.thereType) {
+    head.push(`type ${compare.hereType || "?"} ici, ${compare.thereType || "?"} sur ${compare.instance}`);
+  }
+  if (compare.hereAddress !== compare.thereAddress) {
+    head.push(`adresse ${compare.hereAddress || "?"} ici, ${compare.thereAddress || "?"} sur ${compare.instance}`);
+  }
+  if (compare.note) head.push(compare.note);
+
+  const columns = compare.columns || [];
+  const widest = columns.reduce((n, c) => Math.max(n, c.herePos || 0, c.therePos || 0), 0);
+  el.diff.style.setProperty("--gut-w", String(Math.max(widest, 1)).length + "ch");
+
+  const rows = columns
+    .map((c) => {
+      const kind = COL_KIND[c.kind] || "ed-keep";
+      const mark = c.kind.trim() || (c.moved ? "" : "");
+      const type =
+        c.kind === "~"
+          ? `<span class="ds-diff-type">${escapeHTML(c.hereType || "?")} → ${escapeHTML(c.thereType || "?")}</span>`
+          : `<span class="ds-diff-type">${escapeHTML(c.hereType || c.thereType || "")}</span>`;
+      // A column both sides have, somewhere else: not an addition, not a
+      // removal, and the difference a reader is least likely to spot alone.
+      const moved = c.moved ? `<span class="ds-diff-moved">déplacée</span>` : "";
+      return (
+        `<div class="ed-line ${kind}">` +
+        `<span class="ed-side">` +
+        `<span class="ed-num ed-num-here">${c.herePos || ""}</span>` +
+        `<span class="ed-num ed-num-there">${c.therePos || ""}</span>` +
+        `<span class="ed-mark">${escapeHTML(mark)}</span></span>` +
+        `<span class="ds-diff-name">${escapeHTML(c.name)}</span>${moved}${type}</div>`
+      );
+    })
+    .join("");
+
+  el.diff.innerHTML =
+    (head.length
+      ? `<div class="ed-note warn">${head.map(escapeHTML).join("<br>")}</div>`
+      : "") +
+    (columns.length
+      ? `<div class="ed-rows">${rows}</div>`
+      : `<div class="ed-note">Aucune colonne déclarée d'un côté comme de l'autre.</div>`);
+
+  if (columns.length) {
+    el.diffHead.innerHTML =
+      `Position de la colonne : <b>${escapeHTML(compare.here || ctx.instance)}</b>, puis <b>${escapeHTML(compare.there || compare.instance)}</b>`;
+    el.diffHead.hidden = el.diff.hidden;
+  }
+  setNote(`${compare.summary} · lecture seule.`, compare.identical ? "" : "warn");
+}
+
+function showDiff() {
+  el.diff.hidden = false;
+  el.body.hidden = true;
+  el.save.hidden = true;
+  el.diffHead.hidden = !el.diffHead.innerHTML;
+  setStatus("", "Comparaison");
+  renderCompareControl();
+}
+
+function showSettings() {
+  el.diff.hidden = true;
+  el.diffHead.hidden = true;
+  el.body.hidden = false;
+  el.save.hidden = false;
+  if (!current) return;
+  setNote("", "");
+  setStatus("", current.editable ? "" : "Lecture seule");
+  renderCompareControl();
+}
+
+el.modeSettings.addEventListener("click", showSettings);
+el.modeDiff.addEventListener("click", () => {
+  // Already read against this instance, and nothing has been saved since: show
+  // it again rather than read it twice.
+  if (compare && !compare.loading && !compare.stale && instancesToCompare().length === 1) {
+    showDiff();
+    renderDiff();
+    return;
+  }
+  askForComparison();
 });
 
 el.close.addEventListener("click", () => closeDatasetPanel());

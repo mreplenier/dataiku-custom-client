@@ -163,6 +163,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/zone/move", s.guard(http.HandlerFunc(s.handleZoneMove)))
 	mux.Handle("/api/diff", s.guard(http.HandlerFunc(s.handleDiff)))
 	mux.Handle("/api/diff/recipe", s.guard(http.HandlerFunc(s.handleRecipeDiff)))
+	mux.Handle("/api/diff/dataset", s.guard(http.HandlerFunc(s.handleDatasetDiff)))
 	mux.Handle("/api/timing", s.guard(http.HandlerFunc(s.handleTiming)))
 	mux.Handle("/api/column", s.guard(http.HandlerFunc(s.handleColumnTrail)))
 	mux.Handle("/api/subflow", s.guard(http.HandlerFunc(s.handleSubflow)))

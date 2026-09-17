@@ -67,7 +67,43 @@ func driftedProjects(scale int) map[string]*project {
 	// removed before it runs is a column it puts straight back.
 	trim(projects["SINISTRES"], "portefeuille_tarife", 1)
 	trim(projects["TARIFICATION"], "features_temporelles", 2)
+
+	// The two drifts a column count cannot see, and that the schema comparison
+	// exists for: a column that changed type where it stands, and two columns
+	// that swapped places. Both leave the schema the same size, so the flow
+	// comparison says nothing about them — and a recipe that writes by position
+	// cares about the second one more than about a column added at the end.
+	retypeColumn(projects["SINISTRES"], "contrats_enrichis", "montant_prime", "string")
+	swapColumns(projects["SINISTRES"], "contrats_enrichis", 1, 2)
 	return projects
+}
+
+// retypeColumn changes one column's type and leaves everything else where it is.
+func retypeColumn(p *project, dataset, name, newType string) {
+	if p == nil {
+		return
+	}
+	cols := append([]column{}, p.columnsOf(dataset)...)
+	for i := range cols {
+		if cols[i].Name == name {
+			cols[i].Type = newType
+			p.schemaOverride[dataset] = cols
+			return
+		}
+	}
+}
+
+// swapColumns exchanges two columns of a declared schema.
+func swapColumns(p *project, dataset string, i, j int) {
+	if p == nil {
+		return
+	}
+	cols := append([]column{}, p.columnsOf(dataset)...)
+	if i < 0 || j < 0 || i >= len(cols) || j >= len(cols) {
+		return
+	}
+	cols[i], cols[j] = cols[j], cols[i]
+	p.schemaOverride[dataset] = cols
 }
 
 // repoint moves a dataset's address without touching anything else.

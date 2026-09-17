@@ -296,6 +296,17 @@ ouvre la liste ; quand il n'y en a qu'une autre, il compare directement. Une
 frappe en attente est enregistrée avant la lecture, sinon elle ressortirait comme
 une différence avec l'autre instance, ce qu'elle n'est pas.
 
+**Le schéma, comparé à une autre instance.** Le même geste que pour le code, sur
+l'autre moitié de ce qu'est un dataset. Comparé **par nom et pas par position**,
+et c'est toute la différence avec un diff ligne à ligne de deux listes : une
+colonne déplacée n'est pas une colonne ajoutée et une colonne retirée, c'est la
+même colonne ailleurs — et ça compte, parce qu'une recipe qui écrit en
+`INSERT … SELECT *` alimente un schéma par position. Une colonne dont le type a
+changé est une ligne qui le dit, pas deux lignes qui ne disent rien. Le type du
+dataset et son adresse sont comparés avec : un schéma identique sur une table qui
+n'est pas la même table n'est pas un schéma identique. Et un côté qui ne déclare
+rien n'a pas perdu ses colonnes — il n'a jamais été construit, ce qui est dit.
+
 **Le schéma de sortie.** Une recipe SQL écrit les colonnes que son `SELECT`
 renvoie, et changer le `SELECT` met le dataset de sortie en décalage avec elle :
 c'est la question que DSS pose lui-même après chaque enregistrement, et que ce

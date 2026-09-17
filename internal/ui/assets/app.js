@@ -2518,6 +2518,11 @@ initDatasetPanel({
     if (state.project) loadFlow(state.project, { refresh: true });
   },
   onSaved: () => { if (state.project) loadFlow(state.project, { refresh: true }); },
+  // The same two things the editor needs to compare against another instance:
+  // the list, and the menu to pick from it. Neither belongs to a panel about one
+  // object.
+  instancesToCompare: comparableInstances,
+  openInstanceMenu: openMenu,
 });
 
 function editSelected() {

@@ -431,6 +431,15 @@
     <header class="editor-head">
       <span id="ds-type" class="badge"></span>
       <h3 id="ds-title" class="editor-name"></h3>
+      <!-- Comparer le schéma de ce dataset à une autre instance. Même geste que
+           le « Code | Comparer » d'une recipe, sur ce qu'un dataset a de
+           comparable : ses colonnes, leurs types, leur ordre, et l'adresse où
+           elles vivent. -->
+      <div id="ds-compare" class="seg seg-compact" role="group"
+           aria-label="Comparer ce schéma à une autre instance" hidden>
+        <button id="ds-mode-settings" class="seg-btn" type="button" aria-pressed="true">Réglages</button>
+        <button id="ds-mode-diff" class="seg-btn" type="button" aria-pressed="false">Comparer</button>
+      </div>
       <span id="ds-status" class="save-state"></span>
       <button id="ds-close" class="btn-icon" aria-label="Fermer les réglages">
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -439,7 +448,11 @@
       </button>
     </header>
 
-    <div class="ds-body">
+    <div id="ds-diff-head" class="editor-diff-head" hidden></div>
+    <div id="ds-diff" class="ds-diff" hidden tabindex="0" role="region"
+         aria-label="Comparaison du schéma"></div>
+
+    <div id="ds-body" class="ds-body">
       <section class="ds-section">
         <h4 class="ds-legend">Identité</h4>
         <div class="field">

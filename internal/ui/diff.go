@@ -223,3 +223,65 @@ func (s *Server) handleRecipeDiff(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, diff)
 }
+
+// DatasetDiffResponse is one dataset's schema on two instances, with the verdict
+// already written out: the panel shows the sentence, it does not compose it.
+type DatasetDiffResponse struct {
+	*dss.DatasetDiff
+
+	Here    string `json:"here"`
+	There   string `json:"there"`
+	Summary string `json:"summary"`
+}
+
+// handleDatasetDiff is the same drill-down as the recipe's, for a schema.
+//
+// Its own endpoint for the same reason: it is two requests for one object, and
+// the comparison of a whole project already says which datasets differ and by
+// how many columns. This is asked about the one that is on screen.
+func (s *Server) handleDatasetDiff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+		return
+	}
+	q := r.URL.Query()
+	project := strings.TrimSpace(q.Get("project"))
+	name := strings.TrimSpace(q.Get("name"))
+	against := strings.TrimSpace(q.Get("against"))
+	if project == "" || name == "" || against == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "paramètres project, name et against requis"})
+		return
+	}
+	here, err := s.client(q.Get("instance"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	there, err := s.client(against)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	diff, err := dss.CompareDataset(ctx, here, there, project, name)
+	if err != nil {
+		if dss.IsNotFound(err) {
+			writeJSON(w, http.StatusNotFound, errorResponse{
+				Error: "le dataset " + name + " est introuvable sur " + there.Instance().Name,
+			})
+			return
+		}
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, &DatasetDiffResponse{
+		DatasetDiff: diff,
+		Here:        here.Instance().Name,
+		There:       there.Instance().Name,
+		Summary:     diff.Summary(here.Instance().Name, there.Instance().Name),
+	})
+}
