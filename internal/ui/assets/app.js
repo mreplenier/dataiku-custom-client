@@ -40,6 +40,7 @@ const el = {
   search: $("search"),
   stats: $("stats"),
   fit: $("fit"),
+  more: $("more-btn"),
   refresh: $("refresh"),
   theme: $("theme-btn"),
   pill: $("lineage-pill"),
@@ -2759,6 +2760,38 @@ el.inspSettings.addEventListener("click", settingsForSelected);
 el.inspDelete.addEventListener("click", deleteSelected);
 el.compare.addEventListener("click", openCompareMenu);
 el.timingBtn.addEventListener("click", showTimings);
+
+// The bar's overflow, and the rule that makes it trustworthy: it holds **exactly
+// what the bar had to hide**, worked out from what is off screen at the moment
+// it opens rather than from a list kept in step by hand — one that would go
+// stale the first time a breakpoint moved.
+//
+// Each entry presses the control it stands for instead of repeating what that
+// control does, so the two can never disagree. The shortcuts are spelled out
+// because this is also where someone finds out there is one.
+const OVERFLOW = [
+  ["Comparer à une autre instance…", "", () => el.compare],
+  ["Durées de build", "", () => el.timingBtn],
+  ["Ajuster à l'écran", "F", () => el.fit],
+  ["Recharger depuis DSS", "R", () => el.refresh],
+  ["Thème clair / sombre", "T", () => el.theme],
+  ["Réglages", "Ctrl+,", () => $("settings-btn")],
+];
+
+el.more.addEventListener("click", () => {
+  const items = OVERFLOW.filter(([, , node]) => node() && !node().offsetParent).map(
+    ([label, hint, node]) => ({ label, hint, run: () => node().click() })
+  );
+  if (!items.length) return;
+  const box = el.more.getBoundingClientRect();
+  openMenu({
+    // The menu pulls itself back inside the window on its own, so this only has
+    // to say where it belongs: under the button it came out of.
+    x: box.left,
+    y: box.bottom + 6,
+    items,
+  });
+});
 
 el.trailPill.addEventListener("click", () => {
   el.trailPanel.hidden = !el.trailPanel.hidden;

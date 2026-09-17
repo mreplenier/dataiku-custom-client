@@ -500,6 +500,28 @@ body {
   .search-wrap { min-width: 84px; }
 }
 
+/* And below that, the three actions that carry a word rather than a glyph —
+   Comparer, Durées, Ajuster — move into a menu.
+   
+   They are 200 px of the bar between them, which is the difference between a
+   window that holds its right-hand end and one that pushes it off the screen.
+   Dropping them outright is not an option and neither is shrinking them to
+   nothing: what leaves the bar has to still have a door, which is what the ⋯
+   button is. The icons stay, because a glyph at 32 px is not what runs the bar
+   out of room. */
+#more-btn { display: none; }
+@media (max-width: 1150px) {
+  #compare-btn, #timing-btn, #fit { display: none; }
+  #more-btn { display: inline-flex; }
+}
+/* And narrower still, the icons follow them in. They are small — three of them
+   come to a hundred pixels — which is why they go last and not first, and it is
+   also why the ⋯ button stays: one glyph is what a bar this narrow can afford,
+   and everything behind it is one press away. */
+@media (max-width: 1000px) {
+  #refresh, #theme-btn, #settings-btn { display: none; }
+}
+
 /* A cached response is worth showing: it explains why a view appeared
    instantly, and makes the refresh button's purpose obvious. */
 .stats .cached { color: var(--ok); }

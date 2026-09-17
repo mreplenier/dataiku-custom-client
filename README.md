@@ -755,6 +755,17 @@ En dernier seulement, le nom du projet s'abrège. Les noms d'objets, eux, sont
 coupés **au milieu** : `syn_t_gds_..._prepared_for_comparison` se distingue de
 ses voisins par sa fin, qu'une coupe à la fin jetterait.
 
+**Et ce qui ne tient plus passe dans un menu, pas hors de l'écran.** En dessous
+de 1150 px, les trois actions qui portent un mot — `Comparer`, `Durées`,
+`Ajuster` — laissent la place à un bouton `⋯` ; en dessous de 1000 px, les icônes
+de droite (recharger, thème, réglages) les y rejoignent. Le menu **contient
+exactement ce que la barre a dû cacher** : il est construit à l'ouverture à
+partir de ce qui n'est pas à l'écran, et non d'une liste tenue à la main qui se
+serait désaccordée au premier réglage déplacé. Chaque entrée appuie sur le
+contrôle qu'elle remplace, et rappelle son raccourci. La barre tient ainsi
+entière jusqu'à **780 px** avec les deux pastilles allumées, et jusqu'à 940 px
+avec une clé de projet de trente caractères.
+
 ## Voir l'interface sans instance DSS
 
 La majeure partie du travail sur l'interface n'a pas besoin de Dataiku. Un
