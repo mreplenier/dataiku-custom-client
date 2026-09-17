@@ -413,8 +413,13 @@ body {
   position: relative;
   display: flex;
   align-items: center;
+  /* Grows to fill what the bar has spare, up to a point: a filter field that
+     runs half the width of the window is a text editor, and the names it
+     holds are twenty characters. The floor is in the basis rather than in a
+     minimum — see the comment above — but the ceiling is a ceiling. */
   flex: 1 1 400px;
   min-width: 110px;
+  max-width: 400px;
 }
 
 .search-icon {
@@ -1651,7 +1656,6 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .ed-line {
   display: flex;
-  gap: 8px;
   padding: 0 14px;
   margin: 0 -14px;
 }
@@ -1671,6 +1675,10 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   gap: 8px;
   flex: 0 0 auto;
   padding-left: 14px;
+  /* The same distance between the mark and the code as the editor puts between
+     its numbers and its code — 14 px — because it is the same gutter and the eye
+     crosses it the same way. */
+  padding-right: 14px;
   margin-left: -14px;
   background-color: var(--bg-panel);
 }
@@ -1695,23 +1703,20 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 /* Which column is which, said once and kept in view while you scroll — the
    alternative was a tooltip over the whole diff, which gets in the way of the
    one thing the panel is for. */
-.ed-caption {
-  /* Stuck in both directions: it names the two columns it sits over, so it has
-     to stay over them whichever way the code is scrolled. */
-  position: sticky;
-  top: 0;
-  left: 0;
-  z-index: 2;
-  width: max-content;
-  padding: 0 14px 6px;
-  margin: 0 -14px;
-  background: var(--bg-panel);
+/* The band under the header that says which column of numbers is which
+   instance. In the panel's chrome and not over the code: floating it on the text
+   made a sticker that covered the line it sat on, and it had to be pinned in two
+   directions to stay put. A band has nothing to stay put against. */
+.editor-diff-head {
+  flex: 0 0 auto;
+  padding: 6px 14px 7px;
+  border-bottom: 1px solid var(--border);
   color: var(--text-faint);
   font-family: var(--font);
   font-size: 10.5px;
   white-space: nowrap;
 }
-.ed-caption b { color: var(--text-dim); font-weight: 550; }
+.editor-diff-head b { color: var(--text-dim); font-weight: 550; }
 .ed-add { background: var(--diff-add); }
 .ed-del { background: var(--diff-del); }
 /* The sticky strip carries its line's tint over an opaque base rather than the

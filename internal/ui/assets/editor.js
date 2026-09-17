@@ -51,6 +51,7 @@ const el = {
   modeCode: $("editor-mode-code"),
   modeDiff: $("editor-mode-diff"),
   diff: $("editor-diff"),
+  diffHead: $("editor-diff-head"),
   note: $("editor-note"),
   open: $("editor-open"),
   schema: $("editor-schema"),
@@ -363,6 +364,10 @@ async function compareAgainst(instance) {
   if (current !== recipe) return;
 
   compare = { instance, loading: true };
+  // Cleared before the read rather than after it: the band names the instance
+  // the numbers belong to, and it must not name the previous one while the next
+  // is being read.
+  el.diffHead.innerHTML = "";
   showDiff();
   renderCompareControl();
   el.diff.innerHTML = `<div class="ed-note">Lecture de ${escapeHTML(recipe.name)} sur ${escapeHTML(instance)}…</div>`;
@@ -422,6 +427,9 @@ async function refreshComparison() {
 
 function renderDiff() {
   if (!compare) return;
+  // Nothing to head when there is no two-column gutter under it.
+  el.diffHead.innerHTML = "";
+  el.diffHead.hidden = true;
   const other = escapeHTML(compare.instance);
   if (compare.error) {
     el.diff.innerHTML = `<div class="ed-note warn">${escapeHTML(compare.error)}</div>`;
@@ -470,13 +478,17 @@ function renderDiff() {
     `<span class="ed-num ed-num-there">${l.there || ""}</span>` +
     `<span class="ed-mark">${mark}</span></span>`;
 
-  const caption =
-    `<div class="ed-caption">Lignes : <b>${escapeHTML(ctx.instance)}</b>, puis <b>${escapeHTML(compare.instance)}</b></div>`;
+  // Which column is which, in the panel's own chrome rather than on the code:
+  // an opaque label floating over the text is a sticker, and it covered the line
+  // it sat on.
+  el.diffHead.innerHTML =
+    `Numéros de ligne : <b>${escapeHTML(ctx.instance)}</b>, puis <b>${escapeHTML(compare.instance)}</b>`;
+  el.diffHead.hidden = el.diff.hidden;
 
   // The rows live in a box as wide as the widest of them, so that every tint
   // runs the full width of the scroll rather than stopping where its own line
   // happens to end.
-  el.diff.innerHTML = caption + `<div class="ed-rows">` + lines
+  el.diff.innerHTML = `<div class="ed-rows">` + lines
     .map((l) => {
       if (l.kind === "@") {
         return `<div class="ed-line ed-fold">${gutter(l, "")}<span>${escapeHTML(l.text)}</span></div>`;
@@ -507,6 +519,7 @@ function setDiffNote(text, kind) {
 
 function showDiff() {
   el.diff.hidden = false;
+  el.diffHead.hidden = !el.diffHead.innerHTML;
   el.code.hidden = true;
   el.hl.hidden = true;
   el.gutter.hidden = true;
@@ -516,6 +529,7 @@ function showDiff() {
 
 function showCode() {
   el.diff.hidden = true;
+  el.diffHead.hidden = true;
   el.code.hidden = false;
   el.hl.hidden = false;
   el.gutter.hidden = false;
