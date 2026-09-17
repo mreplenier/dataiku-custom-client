@@ -324,6 +324,11 @@ export class FlowView {
   _rollUpZones() {
     const out = new Map();
     for (const n of this.nodes) {
+      // Datasets only. A build writes objects; a recipe is the writing of one,
+      // and it carries the state of what it writes rather than a state of its
+      // own. Counting them doubled every zone's total with steps that are not
+      // steps — « 12/19 » where the build had nine things to write.
+      if (n.kind === "recipe") continue;
       const zone = n.zone || "";
       let z = out.get(zone);
       if (!z) {

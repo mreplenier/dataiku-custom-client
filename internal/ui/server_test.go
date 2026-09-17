@@ -3,11 +3,13 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"dku/internal/config"
 	"dku/internal/dss"
@@ -802,5 +804,74 @@ func TestAlignTargetsPutsStepsOnTheFlowsOwnNames(t *testing.T) {
 	// hold, and renaming it to something absent would only hide that.
 	if acts[2].Target != "ailleurs" || acts[3].Target != "" {
 		t.Errorf("cibles inconnues = %q / %q", acts[2].Target, acts[3].Target)
+	}
+}
+
+// An instance that keys its own objects `PROJECT.name` in the flow graph — and
+// there are such instances. Two things have to hold: DSS is asked to build the
+// bare name, since it is already being told which project; and the steps that
+// come back land on the flow whatever spelling they arrive in, however long the
+// build has been running.
+func TestBuildAndJobOnAnInstanceThatPrefixesItsObjects(t *testing.T) {
+	const flow = `{"nodes":{
+	  "SALES.src":{"ref":"SALES.src","type":"COMPUTABLE_DATASET","successors":["SALES.r"]},
+	  "SALES.r":{"ref":"SALES.r","type":"RUNNABLE_RECIPE","recipeType":"sql_query",
+	    "predecessors":["SALES.src"],"successors":["SALES.out"]},
+	  "SALES.out":{"ref":"SALES.out","type":"COMPUTABLE_DATASET","predecessors":["SALES.r"]}
+	}}`
+	var asked string
+	dss := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
+			w.Write([]byte(`[]`))
+		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
+			w.Write([]byte(flow))
+		case strings.HasSuffix(r.URL.Path, "/jobs/") && r.Method == http.MethodPost:
+			body, _ := io.ReadAll(r.Body)
+			asked = string(body)
+			w.Write([]byte(`{"id":"job1"}`))
+		case strings.Contains(r.URL.Path, "/jobs/job1"):
+			// The steps come back prefixed, which is how such an instance
+			// spells them.
+			w.Write([]byte(`{"baseStatus":{"state":"RUNNING"},"globalState":{"activities":{
+			  "a1":{"state":"RUNNING","def":{"targets":[{"projectKey":"SALES","id":"SALES.out"}]}}}}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer dss.Close()
+
+	s := newTestServer(t, dss.URL)
+	if rec := request(t, s, "/api/flow?project=SALES"); rec.Code != http.StatusOK {
+		t.Fatalf("flow: %d", rec.Code)
+	}
+	rec := post(t, s, "/api/build", `{"project":"SALES","object":"SALES.out","mode":"RECURSIVE_BUILD"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("build: %d %s", rec.Code, rec.Body.String())
+	}
+	// Bare, because DSS is already being told which project this is.
+	if !strings.Contains(asked, `"id":"out"`) {
+		t.Errorf("demande de build = %s", asked)
+	}
+
+	// The flow's names are still available to place the steps once the cache has
+	// aged out — a build outlasts a minute, and its steps kept arriving while
+	// nothing lit up any more.
+	s.cacheMu.Lock()
+	for _, hit := range s.cache {
+		hit.fetched = time.Now().Add(-2 * CacheTTL)
+	}
+	s.cacheMu.Unlock()
+
+	rec = request(t, s, "/api/job?project=SALES&job=job1")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("job: %d", rec.Code)
+	}
+	var job JobResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &job); err != nil {
+		t.Fatal(err)
+	}
+	if len(job.Activities) != 1 || job.Activities[0].Target != "SALES.out" {
+		t.Errorf("étapes = %+v", job.Activities)
 	}
 }

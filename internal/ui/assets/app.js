@@ -949,7 +949,7 @@ function renderPill() {
   let text = "";
   if (state.jobView) {
     const job = state.jobs.find((j) => j.id === state.jobView);
-    text = `Build · ${job ? job.targets.join(", ") : state.jobView}`;
+    text = `Build · ${job ? job.targets.map((ref) => objectLabel(job, ref)).join(", ") : state.jobView}`;
   } else if (state.isolated) {
     text = `Isolé · ${state.isolated.length} objets`;
   } else if (state.critical) {
@@ -1211,10 +1211,15 @@ async function runBuild(mode, node) {
       failed: false,
       at: Date.now(),
     };
+    // What DSS answered, in the flow's own spelling: an instance that prefixes
+    // its objects with the project key answers with the prefix, and the canvas
+    // knows the cards by the names the graph gave them.
+    job.targets = job.targets.map((ref) => flowRef(job, ref));
     state.jobs.unshift(job);
     renderJobs();
-    setBuildNote(`Build de ${job.targets.join(", ")} lancé.`, "running");
-    toast(`Build lancé : ${job.targets.join(", ")}`);
+    const named = job.targets.map((ref) => objectLabel(job, ref)).join(", ");
+    setBuildNote(`Build de ${named} lancé.`, "running");
+    toast(`Build lancé : ${named}`);
     watchJob(job);
   } catch (err) {
     setBuildNote(err.message, "failed");
@@ -1239,7 +1244,10 @@ async function watchJob(job) {
     job.state = res.state || job.state;
     job.finished = res.finished || 0;
     job.total = res.total || 0;
-    job.activities = res.activities || [];
+    // Through the flow's own names on the way in, so that everything after this
+    // — the panel, the canvas, the isolated build — works on refs the flow
+    // recognises rather than on whatever spelling the instance used.
+    job.activities = (res.activities || []).map((a) => ({ ...a, target: flowRef(job, a.target) }));
     // What the instance did not say about this build, kept as it was said. A
     // recursive build whose steps came back empty looks exactly like one that
     // has not started, and this is the difference.
@@ -1254,13 +1262,13 @@ async function watchJob(job) {
     job.failed = res.failed;
     renderJobs();
     if (job.failed) {
-      toast(`Build en échec : ${job.targets.join(", ")}`);
+      toast(`Build en échec : ${job.targets.map((ref) => objectLabel(job, ref)).join(", ")}`);
       if (view.selected && job.targets.includes(view.selected.id)) {
         setBuildNote(`Le build a échoué (${job.state.toLowerCase()}).`, "failed");
       }
       return;
     }
-    toast(`Build terminé : ${job.targets.join(", ")}`);
+    toast(`Build terminé : ${job.targets.map((ref) => objectLabel(job, ref)).join(", ")}`);
     // The flow's states have just stopped being true; the server dropped its
     // cache when the job finished, so this is a real refetch.
     //
@@ -1299,6 +1307,41 @@ function runningJobs() {
   return state.jobs.filter((j) => !j.done && j.watching !== false);
 }
 
+// flowRef maps a name DSS used for an object onto the name this flow uses for
+// it.
+//
+// The two do not always agree: some instances prefix an object with its own
+// project key — `SIA_GB2K.int_v_core_t_contrats` — in a job's steps, in the flow
+// graph, or in one and not the other. The server reconciles them when it still
+// has the flow at hand, and this is the half that always can: the graph on
+// screen is right here, and it is the only thing that can say what an object is
+// called in the picture the user is looking at.
+//
+// A name that matches nothing is left exactly as DSS spelled it: it may well be
+// an object this flow does not hold.
+function flowRef(job, ref) {
+  if (!ref || job.project !== state.project) return ref;
+  if (state.nodeById.has(ref)) return ref;
+  const prefix = job.project + ".";
+  if (ref.startsWith(prefix) && state.nodeById.has(ref.slice(prefix.length))) {
+    return ref.slice(prefix.length);
+  }
+  if (state.nodeById.has(prefix + ref)) return prefix + ref;
+  return ref;
+}
+
+// objectLabel is how an object is written in the window: the short name the flow
+// gives it, and the raw reference only when the flow does not hold it.
+//
+// Not `label`: jobRow already has a local `label` for the state it prints, and a
+// function shadowed by a string in the one place that calls it most is a
+// "label is not a function" thrown inside a render, swallowed by the caller's
+// own try, and a build that silently stopped being followed.
+function objectLabel(job, ref) {
+  const node = job.project === state.project ? state.nodeById.get(ref) : null;
+  return (node && node.name) || ref;
+}
+
 // writing is what a job is putting on disk right now, by name.
 function writing(job) {
   return (job.activities || [])
@@ -1325,9 +1368,9 @@ function jobRow(j) {
   const line = lost
     ? `Ce build tourne toujours sur l'instance : ${j.error}`
     : j.done
-    ? (j.failed ? "Échec" : "Terminé") + ` · ${j.targets.join(", ")}`
+    ? (j.failed ? "Échec" : "Terminé") + ` · ${j.targets.map((ref) => objectLabel(j, ref)).join(", ")}`
     : now.length
-    ? `En cours : ${now.join(", ")}`
+    ? `En cours : ${now.map((ref) => objectLabel(j, ref)).join(", ")}`
     : j.note
     // Short here, in full in the panel: the row has one line, and "Démarrage…"
     // said forever about a build whose steps will never arrive is a lie the
@@ -1336,7 +1379,7 @@ function jobRow(j) {
     : `Démarrage…`;
   return `<li class="jobs-item" data-state="${kind}" data-job="${escapeHTML(j.id)}">
     <div class="jobs-line">
-      <span class="jobs-targets">${escapeHTML(j.targets.join(", "))}</span>
+      <span class="jobs-targets">${escapeHTML(j.targets.map((ref) => objectLabel(j, ref)).join(", "))}</span>
       <span class="jobs-state">${escapeHTML(label)}</span>
     </div>
     <div class="jobs-now">${escapeHTML(line)}</div>
@@ -1909,7 +1952,7 @@ function renderJobPanel() {
     return;
   }
   el.jobPanel.hidden = false;
-  el.jobTitle.textContent = job.targets.join(", ");
+  el.jobTitle.textContent = job.targets.map((ref) => objectLabel(job, ref)).join(", ");
 
   const fields = [
     ["État", job.done ? (job.failed ? "Échec" : "Terminé") : job.state.toLowerCase()],
@@ -1924,7 +1967,7 @@ function renderJobPanel() {
   // ones they are is the question the canvas answers by lighting them — this is
   // the same answer for whoever is reading the panel rather than the flow.
   const now = job.done ? [] : writing(job);
-  if (now.length) fields.push(["En cours", now.join(", ")]);
+  if (now.length) fields.push(["En cours", now.map((ref) => objectLabel(job, ref)).join(", ")]);
   el.jobFields.innerHTML = fields
     .map(([k, v]) => `<div><dt>${escapeHTML(k)}</dt><dd>${escapeHTML(v)}</dd></div>`)
     .join("");
@@ -1979,7 +2022,7 @@ function stageHTML(stage, i, job) {
 // Object ids are names, and names repeat between projects: without the project
 // guard a step of one project's build would click through to a lookalike here.
 function actHTML(a, job) {
-  const name = a.target || a.id;
+  const name = a.target ? objectLabel(job, a.target) : a.id;
   const known = a.target && job.project === state.project && state.nodeById.has(a.target);
   return `<li class="job-act${known ? "" : " job-act-missing"}" data-state="${actState(a)}"
               data-target="${escapeHTML(a.target || "")}" title="${escapeHTML(a.id)}">
@@ -2024,7 +2067,7 @@ async function retryJob(id) {
     state.jobs.unshift(again);
     renderJobs();
     openJobPanel(again.id);
-    toast(`Build relancé : ${again.targets.join(", ")}`);
+    toast(`Build relancé : ${again.targets.map((ref) => objectLabel(again, ref)).join(", ")}`);
     watchJob(again);
   } catch (err) {
     el.jobRetry.disabled = false;

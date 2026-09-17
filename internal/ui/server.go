@@ -439,6 +439,19 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// graphForNames is the cached graph, however old, for the one question age does
+// not spoil: what an object is called. Everything else about a flow — what is up
+// to date, what exists — goes through cached() and its TTL.
+func (s *Server) graphForNames(key string) *model.Graph {
+	s.cacheMu.RLock()
+	defer s.cacheMu.RUnlock()
+	hit, ok := s.cache[key]
+	if !ok {
+		return nil
+	}
+	return hit.graphRaw
+}
+
 func (s *Server) cached(key string) *cachedFlow {
 	s.cacheMu.RLock()
 	defer s.cacheMu.RUnlock()
@@ -703,8 +716,11 @@ func buildTargets(g *model.Graph, projectKey, ref string) ([]dss.BuildTarget, er
 			continue
 		}
 		// A foreign object belongs to its own project, and a build has to be
-		// asked for there.
-		project, name := projectKey, n.ID
+		// asked for there. A local one is asked for by its bare name: some
+		// instances key their own objects `PROJECT.name` in the flow graph, and
+		// what DSS wants in a job request is the name inside the project it is
+		// already being told about.
+		project, name := projectKey, strings.TrimPrefix(n.ID, projectKey+".")
 		if n.ForeignProject != "" {
 			project = n.ForeignProject
 			name = strings.TrimPrefix(n.ID, n.ForeignProject+".")
@@ -819,10 +835,15 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	// Put each step on the flow this window is showing, while the flow is still
-	// there to ask: the cache is dropped a few lines below when the job ends.
-	if hit := s.cached(client.Instance().Name + "/" + projectKey); hit != nil && hit.graphRaw != nil {
-		if placed := alignTargets(hit.graphRaw, projectKey, job.Activities); placed == 0 && len(job.Activities) > 0 && job.Note == "" {
+	// Put each step on the flow this window is showing.
+	//
+	// Read past the cache's age on purpose: what is asked of it here is what
+	// objects are *called*, and names do not go stale in a minute the way build
+	// states do. With the TTL enforced, a build longer than sixty seconds stopped
+	// being placed on the flow halfway through — the steps kept arriving and
+	// nothing lit up any more.
+	if hit := s.graphForNames(client.Instance().Name + "/" + projectKey); hit != nil {
+		if placed := alignTargets(hit, projectKey, job.Activities); placed == 0 && len(job.Activities) > 0 && job.Note == "" {
 			job.Note = fmt.Sprintf("Aucune des %d étapes de ce build ne porte le nom d'un objet de ce flow : il ne peut pas être posé dessus.", len(job.Activities))
 		}
 	}
