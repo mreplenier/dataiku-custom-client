@@ -360,6 +360,10 @@
          and this is the way to get syntax colour without giving up a real one —
          its selection, its caret, its undo stack and its accessibility. -->
     <div class="editor-code-wrap">
+      <!-- Les numéros de ligne. aria-hidden : une ligne de code et son numéro
+           sont une seule chose à lire, et un lecteur d'écran qui énumère les
+           numéros lit le double du texte pour la même information. -->
+      <div id="editor-gutter" class="editor-gutter" aria-hidden="true"><div></div></div>
       <pre id="editor-highlight" class="editor-code editor-highlight" aria-hidden="true"><code></code></pre>
       <textarea id="editor-code" class="editor-code" spellcheck="false" autocomplete="off"
                 autocapitalize="off" wrap="off" aria-label="Code de la recipe"></textarea>
@@ -525,6 +529,7 @@
       <section id="cp-code-sec" class="ds-section">
         <h4 class="ds-legend">Code <span id="cp-rtype" class="ds-count"></span></h4>
         <div class="editor-code-wrap cp-code-wrap">
+          <div id="cp-gutter" class="editor-gutter" aria-hidden="true"><div></div></div>
           <pre id="cp-highlight" class="editor-code editor-highlight" aria-hidden="true"><code></code></pre>
           <textarea id="cp-code" class="editor-code" spellcheck="false" autocomplete="off"
                     autocapitalize="off" wrap="off" aria-label="Code de la recipe à créer"></textarea>

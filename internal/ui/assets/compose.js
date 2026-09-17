@@ -23,6 +23,7 @@
 
 import { api, apiPost, escapeHTML } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
+import { syncGutter, moveGutter } from "./gutter.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -45,6 +46,7 @@ const el = {
   codeSec: $("cp-code-sec"),
   code: $("cp-code"),
   hl: $("cp-highlight"),
+  gutter: $("cp-gutter"),
   rtype: $("cp-rtype"),
   note: $("cp-note"),
   create: $("cp-create"),
@@ -389,6 +391,7 @@ function paint() {
   // line and a <pre> does not, and without it every glyph past the end of a long
   // draft lands on the wrong colour.
   el.hl.firstElementChild.innerHTML = coloured ? highlight(code, state.recipeType) + "\n" : "";
+  syncGutter(el.gutter, el.code);
   syncScroll();
 }
 
@@ -404,6 +407,7 @@ function paint() {
 function syncScroll() {
   el.hl.firstElementChild.style.transform =
     `translate(${-el.code.scrollLeft}px, ${-el.code.scrollTop}px)`;
+  moveGutter(el.gutter, el.code);
 }
 
 function setStatus(kind, text) {

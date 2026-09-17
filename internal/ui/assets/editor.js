@@ -30,6 +30,7 @@
 
 import { api, apiPost, apiPut, escapeHTML } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
+import { syncGutter, moveGutter } from "./gutter.js";
 
 // Long enough that a sentence of typing is one save, short enough that a glance
 // away from the keyboard means the work is already gone.
@@ -45,6 +46,7 @@ const el = {
   close: $("editor-close"),
   code: $("editor-code"),
   hl: $("editor-highlight"),
+  gutter: $("editor-gutter"),
   compare: $("editor-compare"),
   modeCode: $("editor-mode-code"),
   modeDiff: $("editor-mode-diff"),
@@ -184,6 +186,7 @@ function paint() {
   // until the end of a long recipe, where the text area can scroll a line
   // further than the colours and every glyph lands on the wrong colour.
   el.hl.firstElementChild.innerHTML = coloured ? highlight(code, current.type) + "\n" : "";
+  syncGutter(el.gutter, el.code);
   syncScroll();
 }
 
@@ -199,6 +202,9 @@ function paint() {
 function syncScroll() {
   el.hl.firstElementChild.style.transform =
     `translate(${-el.code.scrollLeft}px, ${-el.code.scrollTop}px)`;
+  // The numbers follow the lines up and down and stay put sideways: a gutter
+  // that scrolled with the text would leave the window on a long line.
+  moveGutter(el.gutter, el.code);
 }
 
 function setStatus(kind, text) {
@@ -462,6 +468,7 @@ function showDiff() {
   el.diff.hidden = false;
   el.code.hidden = true;
   el.hl.hidden = true;
+  el.gutter.hidden = true;
   setStatus("", "Comparaison");
   renderCompareControl();
 }
@@ -470,6 +477,7 @@ function showCode() {
   el.diff.hidden = true;
   el.code.hidden = false;
   el.hl.hidden = false;
+  el.gutter.hidden = false;
   if (!current) return;
   if (current.editable) {
     el.note.textContent = "Sauvegarde automatique. Ctrl+S pour forcer.";

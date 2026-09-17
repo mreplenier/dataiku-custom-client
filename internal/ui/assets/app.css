@@ -1471,6 +1471,10 @@ body {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
+  /* The room the line numbers take, in characters of the code's own font. Set
+     from the page as the count of lines gains a digit, and read back by the
+     three layers that have to start after it. */
+  --gut-w: 1ch;
 }
 
 /* Every metric here is shared by the text area and the coloured copy behind it.
@@ -1508,6 +1512,45 @@ body {
 textarea.editor-code {
   color: var(--text);
   caret-color: var(--accent);
+}
+
+/* The line numbers. Same metrics as the two layers beside them — this is the
+   third layer of the same text and it lines up for the same reasons — with the
+   left padding turned into the gutter's own room.
+
+   Quiet on purpose: `--text-faint` is the dimmest thing this theme has, which is
+   what a column of numbers you are not reading should be. They are never
+   selected with the code: a copy of a recipe with a number in front of every
+   line is not a recipe. */
+.editor-gutter {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: calc(var(--gut-w) + 20px);
+  padding: 12px 8px 12px 0;
+  overflow: hidden;
+  text-align: right;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  letter-spacing: normal;
+  font-feature-settings: normal;
+  font-variant-ligatures: none;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+  user-select: none;
+  pointer-events: none;
+}
+/* The strip is moved rather than scrolled, like the coloured copy. */
+.editor-gutter > div { will-change: transform; }
+/* The code starts after the gutter. The comparison does not — it has no gutter
+   of its own, since its lines come from two files and a single column of
+   numbers would have to pick one of them to be about. */
+textarea.editor-code,
+.editor-highlight {
+  padding-left: calc(var(--gut-w) + 26px);
 }
 /* With colours behind it the text area writes in a transparent ink, so the
    glyphs the eye reads are the coloured ones. Its own selection still shows,
@@ -1836,7 +1879,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   border-radius: var(--radius);
   overflow: hidden;
 }
-.cp-code-wrap .editor-code { font-size: 12px; }
+.cp-code-wrap .editor-code, .cp-code-wrap .editor-gutter { font-size: 12px; }
 
 /* ---------- one step of a column's trail ---------- */
 

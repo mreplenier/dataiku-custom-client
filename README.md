@@ -232,6 +232,14 @@ la copie, donc les deux n'ont pas la même hauteur utile et le navigateur bloqua
 la copie dix pixels avant le bas d'une longue recipe : en bas du fichier, chaque
 glyphe se retrouvait sur la couleur de la ligne au-dessus.
 
+**Les lignes sont numérotées**, comme dans un éditeur de code. La gouttière est
+une troisième couche du même texte, sur les mêmes mesures et déplacée de la même
+façon ; elle s'élargit d'un caractère quand le nombre de lignes gagne un chiffre,
+elle ne se sélectionne pas avec le code — une recipe copiée avec un numéro devant
+chaque ligne n'est plus une recipe — et elle s'efface en mode comparaison : les
+lignes d'un diff viennent de deux fichiers, et une seule colonne de numéros
+devrait choisir lequel des deux elle raconte.
+
 **Comparer ce code à une autre instance**, sans rien lancer d'autre. Le sélecteur
 `Code | Comparer` en tête du panneau lit la même recipe sur l'instance choisie et
 affiche le diff **à la place du code** : les lignes ajoutées et retirées portent
