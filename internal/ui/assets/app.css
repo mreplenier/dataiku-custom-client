@@ -2280,18 +2280,37 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    The colours on a card are the one part of this window that cannot be worked
    out by looking, so they get a key — quiet, beside the zoom, and only there
    when the instance actually reports states worth marking. */
-.legend {
+/* The boxes laid over the bottom left of the canvas.
+   
+   A row, because they are a row: they used to be two absolute positions, one of
+   which hard-coded the other's width — `left: 118px` — while neither knew the
+   other's height. The zoom control came to 32 px and the legend to 29, three
+   pixels of misalignment on two boxes sitting side by side. Here the height and
+   the glass are written once, for whatever the dock holds. */
+.canvas-dock {
   position: absolute;
-  left: 118px; bottom: 10px;
+  left: 10px;
+  bottom: 10px;
   display: flex;
   align-items: center;
-  gap: 13px;
-  height: 29px;
-  padding: 0 11px;
+  gap: 8px;
+  max-width: calc(100% - 20px);
+}
+.canvas-dock > * {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 30px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
   backdrop-filter: blur(12px);
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 0 11px;
   color: var(--text-dim);
   font-size: 11.5px;
   user-select: none;
@@ -2307,16 +2326,10 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .legend-item[data-hollow="true"] .legend-dot { background: transparent; }
 
 .zoom-ctl {
-  position: absolute;
-  left: 10px; bottom: 10px;
   display: flex;
   align-items: center;
   gap: 1px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
-  backdrop-filter: blur(12px);
+  padding: 0 2px;
   user-select: none;
 }
 .zoom-level {

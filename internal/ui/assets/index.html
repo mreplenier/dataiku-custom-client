@@ -616,12 +616,18 @@
        toujours ouvert répéterait ce que les cartes disent déjà. -->
   <div id="trail-card" class="trail-card" hidden role="tooltip"></div>
 
-  <div id="legend" class="legend" hidden></div>
+  <!-- Les deux boîtes posées sur le canvas, dans une rangée plutôt qu'à deux
+       positions absolues : c'est la rangée qui garantit qu'elles ont la même
+       hauteur et le même écart, et non deux réglages qui se supposaient l'un
+       l'autre. -->
+  <div class="canvas-dock">
+    <div class="zoom-ctl">
+      <button id="zoom-out" class="btn-icon" aria-label="Dézoomer">−</button>
+      <span id="zoom-level" class="zoom-level">100%</span>
+      <button id="zoom-in" class="btn-icon" aria-label="Zoomer">+</button>
+    </div>
 
-  <div class="zoom-ctl">
-    <button id="zoom-out" class="btn-icon" aria-label="Dézoomer">−</button>
-    <span id="zoom-level" class="zoom-level">100%</span>
-    <button id="zoom-in" class="btn-icon" aria-label="Zoomer">+</button>
+    <div id="legend" class="legend" hidden></div>
   </div>
 </main>
 
