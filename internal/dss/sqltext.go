@@ -241,6 +241,46 @@ func splitOnWord(s, word string) []string {
 	}
 }
 
+// setOps are the words that make one query out of several. A query built with
+// them has as many output lists as it has branches, lined up by position.
+var setOps = []string{"union", "intersect", "except", "minus"}
+
+// splitSetOps cuts a query into its branches at the top level, and returns it
+// whole when there are none.
+//
+// The leading ALL or DISTINCT of a branch is dropped with the keyword: it says
+// how the rows are merged, which is not something a column's origin depends on.
+func splitSetOps(s string) []string {
+	parts := []string{s}
+	for _, word := range setOps {
+		var next []string
+		for _, part := range parts {
+			next = append(next, splitOnWord(part, word)...)
+		}
+		parts = next
+	}
+	if len(parts) == 1 {
+		return parts
+	}
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		for _, word := range []string{"all", "distinct"} {
+			if hasWordPrefix(part, word) {
+				part = strings.TrimSpace(part[len(word):])
+			}
+		}
+		// A branch someone wrote in brackets is the same branch.
+		if strings.HasPrefix(part, "(") && matchParen(part) == len(part)-1 {
+			part = strings.TrimSpace(part[1 : len(part)-1])
+		}
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
 // matchParen returns the index of the bracket closing the one at position 0.
 func matchParen(s string) int {
 	if len(s) == 0 || s[0] != '(' {

@@ -110,6 +110,7 @@ func (c *Client) TraceColumn(ctx context.Context, projectKey string, graph *mode
 	r.tables = c.datasetsByName(ctx, projectKey)
 
 	r.objects[dataset] = true
+	r.prefetch(ctx, dataset)
 	r.walkUp(ctx, trail, dataset, column, 0)
 	r.walkDown(ctx, trail, dataset, column, 0)
 
@@ -161,6 +162,63 @@ func (t *tracer) query(ctx context.Context, recipe string) *QueryColumns {
 	t.queries[recipe] = q
 	t.mu.Unlock()
 	return q
+}
+
+// maxPrefetch is how many recipes are read up front. Sixty-four covers the whole
+// neighbourhood of a column on any project anyone has opened this on, and it is
+// a burst the client's own concurrency limit already holds down to a trickle.
+const maxPrefetch = 64
+
+// prefetch reads the recipes around the starting dataset in one wave.
+//
+// The walk is a chain of round trips otherwise: read a recipe, learn which
+// dataset to go to, read the next. Every one of those waits for the one before
+// it, and on an instance across a VPN a trail of ten hops is ten times the
+// latency for reads that could all have been asked for at once — the graph
+// already says which recipes are in the neighbourhood, before a single one of
+// them is read.
+//
+// Nothing is guessed here and nothing is wasted that the walk would not have
+// asked for anyway in the usual case: it reads the recipes *around* the column,
+// nearest first, and stops at sixty-four. Past that the walk falls back to
+// reading them one at a time, exactly as it did.
+func (t *tracer) prefetch(ctx context.Context, dataset string) {
+	names := t.nearby(dataset, maxPrefetch)
+	var wg sync.WaitGroup
+	for _, name := range names {
+		wg.Add(1)
+		go func(name string) {
+			defer wg.Done()
+			t.query(ctx, name)
+		}(name)
+	}
+	wg.Wait()
+}
+
+// nearby is the recipes around a dataset, nearest first, in both directions.
+func (t *tracer) nearby(dataset string, limit int) []string {
+	seen := map[string]bool{dataset: true}
+	out := make([]string, 0, limit)
+	frontier := []string{dataset}
+	for len(frontier) > 0 && len(out) < limit {
+		var next []string
+		for _, ref := range frontier {
+			for _, neighbour := range append(append([]string{}, t.up[ref]...), t.down[ref]...) {
+				if seen[neighbour] {
+					continue
+				}
+				seen[neighbour] = true
+				next = append(next, neighbour)
+				if t.kinds[neighbour] == model.KindRecipe {
+					if out = append(out, neighbour); len(out) == limit {
+						return out
+					}
+				}
+			}
+		}
+		frontier = next
+	}
+	return out
 }
 
 // walkUp answers "where does this column come from".

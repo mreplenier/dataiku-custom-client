@@ -111,7 +111,31 @@ func readQuery(sql string, depth int) *QueryColumns {
 		return &QueryColumns{Reason: "requête vide"}
 	}
 
+	// `INSERT INTO cible (a, b) SELECT x, y FROM …` is how a SQL *script*
+	// recipe writes its output, and the names that come out of it are the ones
+	// in the brackets, not the ones in the SELECT. Read the query and rename by
+	// position — which is what the statement itself does.
+	if names, rest, ok := insertTargets(clean); ok {
+		q := readQuery(rest, depth)
+		for i := range q.Columns {
+			if i < len(names) {
+				q.Columns[i].Name = names[i]
+			}
+		}
+		return q
+	}
+
 	ctes, body := splitCTEs(clean)
+
+	// A query built with UNION — or INTERSECT, or EXCEPT — is several queries,
+	// and SQL lines their output lists up by position: column N of the result
+	// reads column N of every branch. Reading one of them, which is what taking
+	// the last SELECT amounted to, dropped the other half of the lineage without
+	// saying a word about it.
+	if branches := splitSetOps(body); len(branches) > 1 && depth < maxNesting {
+		return mergeBranches(ctes, branches, depth)
+	}
+
 	sel := parseSelect(body)
 	if sel == nil {
 		return &QueryColumns{Reason: "aucun SELECT lisible dans cette requête"}
@@ -146,7 +170,13 @@ func readQuery(sql string, depth int) *QueryColumns {
 			var sub *QueryColumns
 			switch {
 			case f.sub != "":
-				sub = readQuery(f.sub, depth+1)
+				// With the WITH block carried in, because a subquery written
+				// inside a query that has CTEs reads those CTEs. Without it,
+				// `FROM ( SELECT r.* FROM retenues r ) AS x` came back saying
+				// the column comes from a table called `retenues` — a name that
+				// matches no dataset on any instance, so the trail died at the
+				// one hop that was supposed to cross the query.
+				sub = readQuery(carryCTEs(ctes, f.sub), depth+1)
 			default:
 				if body, isCTE := ctes[strings.ToLower(f.Table)]; isCTE {
 					sub = readQuery(carryCTEs(ctes, body), depth+1)
@@ -180,6 +210,61 @@ func readQuery(sql string, depth int) *QueryColumns {
 	out.From = dedupeFrom(real)
 	if len(inner) > 0 {
 		out.resolve(inner)
+	}
+	return out
+}
+
+// mergeBranches reads every branch of a set operation and folds them into one
+// answer.
+//
+// By position, because that is what SQL says a UNION is: the name comes from the
+// first branch that gives one — which is also the name the result carries — and
+// the sources are everything every branch reads into that position. A column of
+// a UNION really does come from two places, and the trail should show both.
+//
+// A branch that could not be read is said rather than dropped: what comes back
+// is the lineage of the branches that *were* read, carrying the reason the
+// others were not.
+func mergeBranches(ctes map[string]string, branches []string, depth int) *QueryColumns {
+	out := &QueryColumns{}
+	var unread []string
+	for _, branch := range branches {
+		sub := readQuery(carryCTEs(ctes, branch), depth+1)
+		if !sub.Parsed {
+			unread = append(unread, sub.Reason)
+			continue
+		}
+		out.Parsed = true
+		out.Star = out.Star || sub.Star
+		out.StarBare = out.StarBare || sub.StarBare
+		out.StarQualifiers = append(out.StarQualifiers, sub.StarQualifiers...)
+		out.From = append(out.From, sub.From...)
+		for i, col := range sub.Columns {
+			if i == len(out.Columns) {
+				out.Columns = append(out.Columns, ColumnOrigin{Name: col.Name, Expr: col.Expr})
+			}
+			if out.Columns[i].Name == "" {
+				out.Columns[i].Name = col.Name
+			}
+			// Through the branch's own FROM on the way out: a branch reading
+			// one table says where its columns come from even when it did not
+			// qualify them, and a merged list of bare names would leave the
+			// caller to guess which branch each came from.
+			for _, src := range col.Sources {
+				out.Columns[i].Sources = append(out.Columns[i].Sources, sub.unalias(src))
+			}
+			out.Columns[i].Derived = out.Columns[i].Derived || col.Derived
+		}
+	}
+	for i := range out.Columns {
+		out.Columns[i].Sources = dedupeRefs(out.Columns[i].Sources)
+	}
+	out.From = dedupeFrom(out.From)
+	if len(unread) > 0 {
+		out.Reason = "une branche de l'union n'a pas pu être lue : " + strings.Join(unread, " ; ")
+	}
+	if !out.Parsed && out.Reason == "" {
+		out.Reason = "aucune branche lisible dans cette union"
 	}
 	return out
 }
@@ -273,6 +358,45 @@ func (q *QueryColumns) unalias(ref ColumnRef) ColumnRef {
 	// An alias this query does not have: it came from further in and cannot be
 	// resolved here. Left as it is, so that what reads it can say so.
 	return ref
+}
+
+// insertTargets reads the column list of an INSERT INTO and hands back the query
+// that feeds it.
+//
+// Only the one shape, and only when it is the whole statement: anything else —
+// an INSERT with no column list, a script of several statements — is left to be
+// read as it was, because renaming columns by position out of a statement this
+// did not fully understand is the kind of guess that gets believed.
+func insertTargets(sql string) (names []string, rest string, ok bool) {
+	trimmed := strings.TrimSpace(sql)
+	if !hasWordPrefix(strings.ToLower(trimmed), "insert") {
+		return nil, "", false
+	}
+	open := strings.Index(trimmed, "(")
+	if open < 0 {
+		return nil, "", false
+	}
+	end := matchParen(trimmed[open:])
+	if end < 0 {
+		return nil, "", false
+	}
+	list := trimmed[open+1 : open+end]
+	after := strings.TrimSpace(trimmed[open+end+1:])
+	lower := strings.ToLower(after)
+	if !hasWordPrefix(lower, "select") && !hasWordPrefix(lower, "with") && !strings.HasPrefix(after, "(") {
+		return nil, "", false
+	}
+	for _, raw := range splitTopLevel(list, ',') {
+		name := unquoteIdent(strings.TrimSpace(raw))
+		if name == "" || !isBareIdent(name) && !strings.HasPrefix(strings.TrimSpace(raw), "\"") {
+			return nil, "", false
+		}
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return nil, "", false
+	}
+	return names, after, true
 }
 
 // carryCTEs puts the WITH block back in front of a CTE's body, so that a CTE

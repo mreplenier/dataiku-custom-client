@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"dku/internal/model"
+	"sync"
+	"time"
 )
 
 // A flow of three steps, where the column is renamed once and aggregated once:
@@ -313,5 +315,66 @@ func TestTraceDownThroughAQualifiedStar(t *testing.T) {
 	tr, _ := c.TraceColumn(context.Background(), "P", g, "contrats", "montant")
 	if got := steps(tr); strings.Contains(got, "→ a.montant") {
 		t.Errorf("c.* ne porte pas les colonnes de contrats:\n%s", got)
+	}
+}
+
+// A chain of recipes, each writing what the next one reads: the shape a trail
+// actually walks.
+const traceChainFlow = `{"nodes":{
+ "src":{"ref":"src","type":"COMPUTABLE_DATASET","successors":["r1"]},
+ "r1":{"ref":"r1","type":"RUNNABLE_RECIPE","recipeType":"sql_query","predecessors":["src"],"successors":["mid"]},
+ "mid":{"ref":"mid","type":"COMPUTABLE_DATASET","predecessors":["r1"],"successors":["r2","r3"]},
+ "r2":{"ref":"r2","type":"RUNNABLE_RECIPE","recipeType":"sql_query","predecessors":["mid"],"successors":["out"]},
+ "out":{"ref":"out","type":"COMPUTABLE_DATASET","predecessors":["r2"]},
+ "r3":{"ref":"r3","type":"RUNNABLE_RECIPE","recipeType":"sql_query","predecessors":["mid"],"successors":["aussi"]},
+ "aussi":{"ref":"aussi","type":"COMPUTABLE_DATASET","predecessors":["r3"]}
+}}`
+
+// The recipes of a trail are read in one wave rather than one after the other.
+//
+// It is the difference between a trail that answers and one you wait for: every
+// read used to wait for the one before it, and on an instance across a VPN that
+// is the whole cost of the feature.
+func TestTraceReadsTheRecipesTogether(t *testing.T) {
+	var mu sync.Mutex
+	inFlight, peak := 0, 0
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
+			w.Write([]byte(`[]`))
+		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
+			w.Write([]byte(traceChainFlow))
+		case strings.HasSuffix(r.URL.Path, "/datasets/"):
+			w.Write([]byte(`[]`))
+		case strings.Contains(r.URL.Path, "/recipes/"):
+			mu.Lock()
+			inFlight++
+			if inFlight > peak {
+				peak = inFlight
+			}
+			mu.Unlock()
+			// Long enough that a sequential walk could not overlap two of them
+			// by accident, short enough not to slow the suite down.
+			time.Sleep(40 * time.Millisecond)
+			mu.Lock()
+			inFlight--
+			mu.Unlock()
+			w.Write([]byte(`{"recipe":{"name":"r","type":"sql_query"},"payload":"SELECT client_id FROM T"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	g, err := c.FlowGraph(context.Background(), "P")
+	if err != nil {
+		t.Fatalf("FlowGraph: %v", err)
+	}
+
+	if _, err := c.TraceColumn(context.Background(), "P", g, "mid", "client_id"); err != nil {
+		t.Fatalf("TraceColumn: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if peak < 2 {
+		t.Errorf("%d lecture(s) de recipe à la fois : les recipes du voisinage doivent partir ensemble", peak)
 	}
 }

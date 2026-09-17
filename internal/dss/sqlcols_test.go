@@ -283,3 +283,95 @@ func TestTakesTheOutermostSelect(t *testing.T) {
 		t.Errorf("tables = %q", got)
 	}
 }
+
+// A CTE read from inside a subquery. The shape is everywhere on a real
+// instance — `FROM ( SELECT r.*, ROW_NUMBER() … FROM retenues r ) AS x` — and
+// without the WITH block carried into the subquery, the trail came out saying
+// the column comes from a table called `retenues`: a name no dataset on any
+// instance carries, so the trail died at the hop that was meant to cross the
+// query.
+func TestSubqueryReadsTheQuerysCTEs(t *testing.T) {
+	q := ReadQueryColumns(`
+WITH retenues AS (
+    SELECT * FROM "ANALYTICS"."DKU"."PORTEFEUILLE" WHERE statut <> 'RESILIE'
+), dedoublonnees AS (
+    SELECT * FROM (
+        SELECT r.*, ROW_NUMBER() OVER (PARTITION BY r.contrat_id ORDER BY r.date_effet DESC) AS n
+        FROM retenues r
+    ) AS x
+    WHERE x.n = 1
+)
+SELECT d.contrat_id, d.taux FROM dedoublonnees d`)
+
+	if !q.Parsed {
+		t.Fatalf("non lue : %s", q.Reason)
+	}
+	if len(q.From) != 1 || q.From[0].Table != "PORTEFEUILLE" {
+		t.Errorf("tables = %+v, attendait la vraie table et non le nom de la CTE", q.From)
+	}
+	for _, col := range q.Columns {
+		if len(col.Sources) != 1 || col.Sources[0].Qualifier != "PORTEFEUILLE" {
+			t.Errorf("%s ← %+v", col.Name, col.Sources)
+		}
+	}
+}
+
+// A UNION is several queries, and SQL lines their output lists up by position.
+// Reading one of them — which is what taking the last SELECT amounted to —
+// dropped half the lineage without saying so.
+func TestUnionReadsEveryBranch(t *testing.T) {
+	q := ReadQueryColumns(`
+SELECT id, nom FROM "DB"."S"."CLIENTS"
+UNION ALL
+SELECT client_id AS id, raison_sociale AS nom FROM "DB"."S"."PROSPECTS"`)
+
+	if !q.Parsed {
+		t.Fatalf("non lue : %s", q.Reason)
+	}
+	if len(q.Columns) != 2 {
+		t.Fatalf("colonnes = %+v", q.Columns)
+	}
+	got := map[string]bool{}
+	for _, src := range q.Columns[0].Sources {
+		got[src.Qualifier+"."+src.Column] = true
+	}
+	// Each branch says where its own column comes from: the first branch reads
+	// CLIENTS.id, the second PROSPECTS.client_id, and the result reads both.
+	if !got["CLIENTS.id"] || !got["PROSPECTS.client_id"] {
+		t.Errorf("sources de id = %+v", q.Columns[0].Sources)
+	}
+	if len(q.From) != 2 {
+		t.Errorf("tables = %+v, attendait les deux branches", q.From)
+	}
+}
+
+// A union whose branches are stars carries both tables too — the case a flow
+// splits an upsert into: the rows kept on one side, the deletions on the other.
+func TestUnionOfStarsCarriesBothTables(t *testing.T) {
+	q := ReadQueryColumns(`
+SELECT * FROM "DB"."S"."UPDATES" WHERE op <> 'nc'
+UNION ALL
+SELECT * FROM "DB"."S"."DELETIONS"`)
+
+	if !q.Star || !q.StarBare {
+		t.Errorf("étoile = %+v", q)
+	}
+	if len(q.From) != 2 {
+		t.Errorf("tables = %+v", q.From)
+	}
+}
+
+// `INSERT INTO cible (a, b) SELECT x, y …` is how a SQL script writes its
+// output: the names that come out are the ones in the brackets.
+func TestInsertNamesItsOutputColumns(t *testing.T) {
+	q := ReadQueryColumns(`
+INSERT INTO "DB"."S"."CIBLE" (id, nom)
+SELECT client_id, raison_sociale FROM "DB"."S"."CLIENTS"`)
+
+	if len(q.Columns) != 2 || q.Columns[0].Name != "id" || q.Columns[1].Name != "nom" {
+		t.Fatalf("colonnes = %+v", q.Columns)
+	}
+	if q.Columns[0].Sources[0].Column != "client_id" {
+		t.Errorf("source de id = %+v", q.Columns[0].Sources)
+	}
+}
