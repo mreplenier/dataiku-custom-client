@@ -2109,6 +2109,16 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   line-height: 1.5;
 }
 .diff-reason.warn { color: var(--warn); }
+
+/* The filter row, between the note and the list. Left-aligned and sized to its
+   labels rather than stretched across the panel: it is a filter over a list, not
+   a mode the panel is in. */
+.diff-kinds {
+  justify-self: start;
+  width: max-content;
+  max-width: 100%;
+  margin-bottom: 8px;
+}
 .diff-empty { color: var(--text-faint); font-size: 11.5px; line-height: 1.5; }
 
 /* The palette's group headings. It searches three kinds of thing at once, and

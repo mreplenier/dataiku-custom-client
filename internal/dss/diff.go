@@ -15,17 +15,18 @@ package dss
 // difference can be tested exhaustively, which is the only part of this worth
 // being sure about.
 //
-// What is compared is what two requests can see: presence, kind, the recipe's
+// What two requests can see is compared first: presence, kind, the recipe's
 // type, the declared schema, the address, and which recipe writes what. A
-// recipe's *code* is deliberately not in here: it is one request per recipe, and
-// on a project of four hundred that is four hundred round trips to answer a
-// question that has not been asked yet. It is asked per recipe, on demand.
+// recipe's *code* is not in a snapshot, because it is one request per recipe per
+// side and a snapshot is meant to be two requests — it is a second pass,
+// CompareCode, run over the recipes the first pass found on both sides.
 
 import (
 	"context"
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"dku/internal/model"
 )
@@ -221,14 +222,22 @@ func DiffSnapshots(here, there *Snapshot) *FlowDiff {
 		})
 	}
 
-	rank := map[string]int{DiffChanged: 0, DiffOnlyHere: 1, DiffOnlyThere: 2, DiffSame: 3}
-	sort.SliceStable(out.Objects, func(i, j int) bool {
-		if rank[out.Objects[i].Status] != rank[out.Objects[j].Status] {
-			return rank[out.Objects[i].Status] < rank[out.Objects[j].Status]
-		}
-		return out.Objects[i].Ref < out.Objects[j].Ref
-	})
+	sortObjects(out.Objects)
 	return out
+}
+
+// sortObjects is the order a comparison is read in: what differs first, then
+// what only one side has, then the rest, each alphabetically. In a function of
+// its own because the code pass can turn a match into a difference after the
+// fact, and the two orderings must be the same one.
+func sortObjects(objects []DiffObject) {
+	rank := map[string]int{DiffChanged: 0, DiffOnlyHere: 1, DiffOnlyThere: 2, DiffSame: 3}
+	sort.SliceStable(objects, func(i, j int) bool {
+		if rank[objects[i].Status] != rank[objects[j].Status] {
+			return rank[objects[i].Status] < rank[objects[j].Status]
+		}
+		return objects[i].Ref < objects[j].Ref
+	})
 }
 
 // compare is the whole definition of "different", and it is deliberately short.
@@ -443,6 +452,148 @@ func fold(lines []DiffLine) []DiffLine {
 	}
 	flush()
 	return out
+}
+
+// CodeVerdict is what the bulk pass found about one recipe's code: whether it
+// differs, and by how much. Not *how* it differs — the lines themselves are a
+// second question, asked one recipe at a time in the editor, and carrying four
+// hundred diffs through a listing to show a number would be paying for a diff
+// nobody has opened.
+type CodeVerdict struct {
+	Differs bool   `json:"differs,omitempty"`
+	Added   int    `json:"added,omitempty"`   // lines only here
+	Removed int    `json:"removed,omitempty"` // lines only there
+	Note    string `json:"note,omitempty"`    // what stopped it, when something did
+}
+
+// MaxCodeRecipes bounds the bulk pass. Two requests per recipe is fine for the
+// thirty a real project has and is a burst nobody asked for at a thousand.
+//
+// What is left out is *counted by the caller* — len(names) against the verdicts
+// returned — and said in the panel. A comparison that quietly stopped looking at
+// the four hundred and first recipe would be reporting "no code difference"
+// about code it never read.
+const MaxCodeRecipes = 400
+
+// CompareCode reads the code of every recipe named, on both instances, and says
+// which ones differ.
+//
+// This is the expensive half of a comparison and it is why it is a pass of its
+// own: two requests per recipe, run together under the client's own concurrency
+// limit rather than one after the other, because they are independent reads of
+// two different machines.
+//
+// A recipe whose code cannot be read on one side is reported as unread, by name,
+// and never as identical. That is the whole point of the note: "we could not
+// look" and "we looked and it matches" are the same silence otherwise, and only
+// one of them is safe to deploy on.
+func CompareCode(ctx context.Context, here, there *Client, projectKey string, names []string) map[string]CodeVerdict {
+	if len(names) > MaxCodeRecipes {
+		names = names[:MaxCodeRecipes]
+	}
+	out := make(map[string]CodeVerdict, len(names))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, name := range names {
+		wg.Add(1)
+		go func(name string) {
+			defer wg.Done()
+			v := codeVerdict(ctx, here, there, projectKey, name)
+			mu.Lock()
+			out[name] = v
+			mu.Unlock()
+		}(name)
+	}
+	wg.Wait()
+	return out
+}
+
+func codeVerdict(ctx context.Context, here, there *Client, projectKey, name string) CodeVerdict {
+	type read struct {
+		payload string
+		err     error
+	}
+	left, right := make(chan read, 1), make(chan read, 1)
+	go func() {
+		r, err := here.Recipe(ctx, projectKey, name)
+		left <- read{payloadOf(r), err}
+	}()
+	go func() {
+		r, err := there.Recipe(ctx, projectKey, name)
+		right <- read{payloadOf(r), err}
+	}()
+	a, b := <-left, <-right
+
+	switch {
+	case a.err != nil:
+		return CodeVerdict{Note: "code non lu ici : " + a.err.Error()}
+	case b.err != nil:
+		return CodeVerdict{Note: "code non lu sur " + there.Instance().Name + " : " + b.err.Error()}
+	case a.payload == b.payload:
+		return CodeVerdict{}
+	}
+
+	v := CodeVerdict{Differs: true}
+	left2, right2 := strings.Split(a.payload, "\n"), strings.Split(b.payload, "\n")
+	if len(left2) > maxDiffLines || len(right2) > maxDiffLines {
+		v.Note = "trop long pour être compté ligne à ligne"
+		return v
+	}
+	for _, l := range diffLines(left2, right2) {
+		switch l.Kind {
+		case "+":
+			v.Added++
+		case "-":
+			v.Removed++
+		}
+	}
+	return v
+}
+
+func payloadOf(r *RecipeAndPayload) string {
+	if r == nil {
+		return ""
+	}
+	return r.Payload
+}
+
+// AddCodeDiff folds the bulk pass into a comparison already made.
+//
+// A recipe that matched on everything two listings can see and whose code does
+// not match becomes a difference here — which is the case the whole pass exists
+// for: a query edited and never deployed reads as identical from a listing. The
+// order is rebuilt afterwards, because an object that has just become a
+// difference belongs at the top with the others.
+func AddCodeDiff(d *FlowDiff, verdicts map[string]CodeVerdict) {
+	if d == nil || len(verdicts) == 0 {
+		return
+	}
+	for i := range d.Objects {
+		v, ok := verdicts[d.Objects[i].Ref]
+		if !ok {
+			continue
+		}
+		switch {
+		case v.Note != "" && !v.Differs:
+			// Nothing is claimed about a code that could not be read: the note
+			// is added to whatever verdict the listings gave.
+			d.Objects[i].Reasons = append(d.Objects[i].Reasons, v.Note)
+		case v.Differs:
+			reason := "code différent"
+			if v.Added > 0 || v.Removed > 0 {
+				reason = fmt.Sprintf("code différent : +%d ici, −%d là-bas", v.Added, v.Removed)
+			} else if v.Note != "" {
+				reason = "code différent (" + v.Note + ")"
+			}
+			d.Objects[i].Reasons = append(d.Objects[i].Reasons, reason)
+			if d.Objects[i].Status == DiffSame {
+				d.Objects[i].Status = DiffChanged
+				d.Counts.Same--
+				d.Counts.Changed++
+			}
+		}
+	}
+	sortObjects(d.Objects)
 }
 
 // CompareRecipe reads one recipe's payload from two instances.

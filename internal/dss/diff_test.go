@@ -276,3 +276,72 @@ func TestIdenticalRecipesAreNotComparedLineByLine(t *testing.T) {
 		t.Errorf("diff = %+v", d)
 	}
 }
+
+// The bulk pass: the code of every recipe, on both sides, in one go — and the
+// case it exists for, a recipe that matches on everything two listings can see
+// and whose query has been edited here and never deployed.
+func TestCompareCodeFindsWhatTheListingsCannotSee(t *testing.T) {
+	payload := func(code string) string {
+		return `{"recipe":{"name":"r","type":"sql_query"},"payload":"` + code + `"}`
+	}
+	here, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "/recipes/edite"):
+			w.Write([]byte(payload("SELECT a\\nFROM t\\nWHERE x > 1")))
+		case strings.Contains(r.URL.Path, "/recipes/illisible"):
+			w.Write([]byte(payload("SELECT 1")))
+		default:
+			w.Write([]byte(payload("SELECT 1")))
+		}
+	}))
+	there, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "/recipes/edite"):
+			w.Write([]byte(payload("SELECT a\\nFROM t")))
+		case strings.Contains(r.URL.Path, "/recipes/illisible"):
+			http.Error(w, "boom", http.StatusInternalServerError)
+		default:
+			w.Write([]byte(payload("SELECT 1")))
+		}
+	}))
+
+	verdicts := CompareCode(context.Background(), here, there, "P",
+		[]string{"edite", "pareil", "illisible"})
+
+	if v := verdicts["edite"]; !v.Differs || v.Added != 1 || v.Removed != 0 {
+		t.Errorf("recipe éditée = %+v, attendait une ligne de plus ici", v)
+	}
+	if v := verdicts["pareil"]; v.Differs || v.Note != "" {
+		t.Errorf("recipe identique = %+v", v)
+	}
+	// Never silently identical: a code that could not be read is said so.
+	if v := verdicts["illisible"]; v.Differs || !strings.Contains(v.Note, "non lu") {
+		t.Errorf("recipe illisible = %+v", v)
+	}
+}
+
+// Folding the bulk pass into a comparison already made: a match becomes a
+// difference, the counts follow, and it moves up to where the differences are.
+func TestAddCodeDiffPromotesAMatchToADifference(t *testing.T) {
+	d := &FlowDiff{
+		Objects: []DiffObject{
+			{Ref: "a_dataset", Kind: "dataset", Status: DiffOnlyHere},
+			{Ref: "z_recipe", Kind: "recipe", Status: DiffSame},
+		},
+		Counts: DiffCounts{Same: 1, OnlyHere: 1},
+	}
+	AddCodeDiff(d, map[string]CodeVerdict{
+		"z_recipe": {Differs: true, Added: 4, Removed: 2},
+	})
+
+	if d.Counts.Same != 0 || d.Counts.Changed != 1 {
+		t.Errorf("comptes = %+v", d.Counts)
+	}
+	// Changed first, whatever the alphabet says.
+	if d.Objects[0].Ref != "z_recipe" || d.Objects[0].Status != DiffChanged {
+		t.Fatalf("ordre = %+v", d.Objects)
+	}
+	if got := strings.Join(d.Objects[0].Reasons, " "); !strings.Contains(got, "+4 ici, −2 là-bas") {
+		t.Errorf("raison = %q", got)
+	}
+}

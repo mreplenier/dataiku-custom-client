@@ -30,6 +30,7 @@ const el = {
   title: $("diff-title"),
   note: $("diff-note"),
   list: $("diff-list"),
+  kinds: $("diff-kinds"),
   close: $("diff-close"),
 };
 
@@ -40,10 +41,23 @@ const WORDS = {
   same: "identique",
 };
 
+// What each kind of object is called in the filter. Only the kinds that turn up
+// in a real flow are named; anything else keeps the word DSS gave it rather than
+// being filed under a category this window made up.
+const KINDS = {
+  dataset: "Datasets",
+  recipe: "Recipes",
+  managed_folder: "Dossiers",
+  saved_model: "Modèles",
+  streaming_endpoint: "Flux",
+  model_evaluation_store: "Évaluations",
+};
+
 let ctx = { instance: null, project: null };
 let onPainted = () => {};
 let onPick = () => {};
 let current = null; // the diff as the server last computed it
+let kind = "all"; // the type being read, when the list is filtered down to one
 
 export function initDiff(options = {}) {
   onPainted = options.onPainted || onPainted;
@@ -74,6 +88,7 @@ export function diffStates() {
 
 export function clearDiff() {
   current = null;
+  kind = "all";
   el.pill.hidden = true;
   el.panel.hidden = true;
   onPainted();
@@ -92,6 +107,7 @@ export async function compareWith(instance) {
       against: instance,
     });
     current = diff;
+    kind = "all";
     render();
     onPainted();
   } catch (err) {
@@ -114,15 +130,63 @@ function render() {
   el.pill.title = `${c.same} identiques, ${c.changed} modifiés, ${c.onlyHere} seulement ici, ${c.onlyThere} seulement sur ${current.there}`;
 
   el.title.textContent = `${current.here} → ${current.there}`;
-  el.note.hidden = !current.note;
-  el.note.textContent = current.note || "";
+  const note = [current.note, codeNote()].filter(Boolean).join(" ");
+  el.note.hidden = !note;
+  el.note.textContent = note;
 
   const rows = current.objects.filter((o) => o.status !== "same");
+  renderKinds(rows);
   if (!rows.length) {
-    el.list.innerHTML = `<li class="diff-empty">Les deux instances portent le même projet, au détail près de ce que deux listings peuvent voir.</li>`;
+    el.list.innerHTML = `<li class="diff-empty">Les deux instances portent le même projet, code des recipes compris.</li>`;
     return;
   }
-  el.list.innerHTML = rows.map(row).join("");
+  const shown = rows.filter((o) => kind === "all" || o.kind === kind);
+  if (!shown.length) {
+    el.list.innerHTML = `<li class="diff-empty">Aucun écart de ce type.</li>`;
+    return;
+  }
+  el.list.innerHTML = shown.map(row).join("");
+}
+
+// codeNote says what the code pass did, because "no code difference" and "the
+// code was never read" are the same silence in a list and only one of them is
+// safe to deploy on.
+function codeNote() {
+  if (!current.codeRead && !current.codeUnread && !current.codeSkipped) return "";
+  const out = [`Code comparé sur ${current.codeRead} recipe${current.codeRead > 1 ? "s" : ""}.`];
+  if (current.codeUnread) {
+    out.push(`${current.codeUnread} dont le code n'a pas pu être lu des deux côtés — c'est dit sur la ligne de l'objet.`);
+  }
+  if (current.codeSkipped) {
+    out.push(`${current.codeSkipped} de plus n'ont pas été ouvertes : au-delà, la lecture est un tir de requêtes que personne n'a demandé.`);
+  }
+  return out.join(" ");
+}
+
+// renderKinds offers one filter per kind that actually has a difference, with
+// what it holds. Not a fixed list of every kind DSS knows: a filter that would
+// empty the list whatever you click is a control that does nothing, and three
+// quarters of a fixed list is that.
+function renderKinds(rows) {
+  const counts = new Map();
+  for (const o of rows) counts.set(o.kind, (counts.get(o.kind) || 0) + 1);
+  // One kind is no choice, and the list already says which it is.
+  el.kinds.hidden = counts.size < 2;
+  if (el.kinds.hidden) {
+    kind = "all";
+    return;
+  }
+  if (kind !== "all" && !counts.has(kind)) kind = "all";
+
+  const button = (value, label, n) =>
+    `<button class="seg-btn" type="button" data-kind="${escapeHTML(value)}"
+       aria-pressed="${value === kind}">${escapeHTML(label)} <span class="ds-count">${n}</span></button>`;
+  el.kinds.innerHTML =
+    button("all", "Tout", rows.length) +
+    [...counts]
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, n]) => button(k, KINDS[k] || k, n))
+      .join("");
 }
 
 function row(o) {
@@ -150,6 +214,13 @@ el.pill.addEventListener("click", () => {
 el.close.addEventListener("click", () => {
   el.panel.hidden = true;
   el.pill.setAttribute("aria-expanded", "false");
+});
+
+el.kinds.addEventListener("click", (e) => {
+  const btn = e.target.closest(".seg-btn");
+  if (!btn) return;
+  kind = btn.dataset.kind;
+  render();
 });
 
 el.list.addEventListener("click", (e) => {

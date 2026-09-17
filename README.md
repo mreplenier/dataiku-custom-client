@@ -569,11 +569,27 @@ présence, le type de recipe, le schéma déclaré, l'adresse, et quelle recipe 
 quoi. Un dataset qui ne déclare rien d'un côté n'est pas signalé comme ayant
 perdu toutes ses colonnes : il n'a jamais été construit, c'est autre chose.
 
-Le **code** d'une recipe est délibérément hors de ce calcul — ce serait une
-requête par recipe, soit quatre cents allers-retours pour répondre à une question
-qu'on n'a pas encore posée. Il se compare une recipe à la fois, dans l'éditeur
-(voir *Comparer ce code à une autre instance*), et sans qu'il y ait besoin
-d'avoir lancé cette comparaison-ci.
+**Puis le code, en seconde passe.** C'est la moitié chère — deux requêtes par
+recipe, lancées ensemble sous le plafond de concurrence du client — et c'est
+pour ça que c'est une passe à part et pas un instantané. Mais ce n'est pas une
+option : une requête modifiée ici et jamais déployée est **identique pour tout ce
+que deux listings peuvent voir**, et c'est exactement l'écart que quelqu'un qui
+compare avant un déploiement cherche. Une recipe dont le code diffère devient un
+écart, avec de quoi juger en un coup d'œil — « code différent : +4 ici, −2
+là-bas » — et rien de plus : le diff ligne à ligne reste dans l'éditeur, où on le
+lit sur toute la largeur.
+
+Ce que la passe n'a pas pu faire est dit : une recipe dont le code n'a pas pu
+être lu d'un côté n'est jamais comptée comme identique, elle porte la raison sur
+sa ligne ; et au-delà de 400 recipes de code, le reste n'est pas ouvert et le
+panneau annonce combien. « Leur code correspond » et « leur code n'a jamais été
+ouvert » se ressemblent trop pour qu'on laisse le silence répondre.
+
+**Et la liste se filtre par type.** Une rangée de boutons au-dessus — `Tout`,
+`Datasets`, `Recipes`, et ce qu'il y a d'autre — avec le compte de chacun. Seuls
+les types qui ont réellement un écart sont proposés, et la rangée disparaît quand
+il n'y en a qu'un : un filtre qui ne filtre rien est une ligne de plus à lire
+pour rien.
 
 Rien n'est mis en cache ici : une comparaison sert au moment de déployer, c'est
 exactement le moment où une réponse vieille de cinq minutes vaut moins que pas de

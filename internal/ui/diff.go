@@ -14,6 +14,7 @@ package ui
 import (
 	"context"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -30,6 +31,19 @@ type DiffResponse struct {
 	// differences, which would read as "nothing else differs".
 	Partial bool   `json:"partial,omitempty"`
 	Note    string `json:"note,omitempty"`
+
+	// CodeRead is how many recipes had their code read on both sides, and
+	// CodeUnread how many could not be. Said out loud for the same reason as the
+	// rest: "no code difference" and "the code was never read" look the same in
+	// a list, and only one of them is safe to deploy on.
+	CodeRead   int `json:"codeRead,omitempty"`
+	CodeUnread int `json:"codeUnread,omitempty"`
+
+	// CodeSkipped is how many recipes the pass did not reach at all, because a
+	// project can have more of them than two requests each is reasonable for.
+	// Counted rather than passed over: the difference between "their code
+	// matches" and "their code was never opened" is the whole point.
+	CodeSkipped int `json:"codeSkipped,omitempty"`
 }
 
 // handleDiff compares the project on two instances.
@@ -105,7 +119,47 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		resp.Partial = true
 		resp.Note = "Les datasets de " + missing + " n'ont pas pu être lus : ni les schémas ni les adresses ne sont comparés."
 	}
+
+	// The second pass, over the recipes the first found on both sides. It is the
+	// expensive half — two requests per recipe — and it is here rather than in
+	// the snapshot for that reason, but it is not optional: a query edited here
+	// and never deployed matches on everything two listings can see, which is
+	// exactly the difference someone comparing before a deployment is looking
+	// for.
+	if names := codeRecipes(a.snap, b.snap); len(names) > 0 {
+		verdicts := dss.CompareCode(ctx, here, there, project, names)
+		dss.AddCodeDiff(resp.FlowDiff, verdicts)
+		for _, v := range verdicts {
+			if v.Note != "" && !v.Differs {
+				resp.CodeUnread++
+				continue
+			}
+			resp.CodeRead++
+		}
+		resp.CodeSkipped = len(names) - len(verdicts)
+	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// codeRecipes names the recipes worth a second read: a code recipe, present on
+// both instances, and of the same type on both — two recipes of different types
+// sharing a name are already reported as a difference, and comparing a SQL query
+// to a Python script line by line would say nothing that "type sql_query ici,
+// python là-bas" has not said better.
+func codeRecipes(a, b *dss.Snapshot) []string {
+	var names []string
+	for ref, here := range a.Objects {
+		there, ok := b.Objects[ref]
+		if !ok || here.Kind != "recipe" || there.Kind != "recipe" {
+			continue
+		}
+		if here.SubType != there.SubType || !dss.IsCodeRecipe(here.SubType) {
+			continue
+		}
+		names = append(names, ref)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // sideWithoutSchemas names an instance whose dataset listing came back empty

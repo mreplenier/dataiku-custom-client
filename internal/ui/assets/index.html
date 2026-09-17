@@ -135,6 +135,11 @@
           <button id="diff-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
         </div>
         <p id="diff-note" class="ds-hint" hidden></p>
+        <!-- De quoi lire la liste par type quand elle est longue. Les types
+             proposés sont ceux qui ont réellement un écart : un filtre qui ne
+             filtre rien est une entrée de plus à lire pour rien. -->
+        <div id="diff-kinds" class="seg seg-compact diff-kinds" role="group"
+             aria-label="Filtrer par type" hidden></div>
         <ul id="diff-list" class="diff-list"></ul>
       </div>
     </div>
