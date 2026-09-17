@@ -23,7 +23,7 @@
 
 import { api, apiPost, escapeHTML } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
-import { syncGutter, moveGutter } from "./gutter.js";
+import { syncGutter, moveGutter, markActive } from "./gutter.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -529,6 +529,11 @@ el.code.addEventListener("input", () => {
   paint();
 });
 el.code.addEventListener("scroll", syncScroll);
+
+document.addEventListener("selectionchange", () => {
+  if (document.activeElement === el.code) markActive(el.gutter, el.code);
+});
+el.code.addEventListener("click", () => markActive(el.gutter, el.code));
 
 // Ctrl+Enter creates, from anywhere in the panel including the code area. It is
 // the one shortcut here: everything else is a field, and a panel that committed

@@ -30,7 +30,7 @@
 
 import { api, apiPost, apiPut, escapeHTML } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
-import { syncGutter, moveGutter } from "./gutter.js";
+import { syncGutter, moveGutter, markActive } from "./gutter.js";
 
 // Long enough that a sentence of typing is one save, short enough that a glance
 // away from the keyboard means the work is already gone.
@@ -304,6 +304,13 @@ el.code.addEventListener("keydown", (e) => {
 
 el.code.addEventListener("scroll", syncScroll);
 
+// The caret moves for more reasons than typing — a click, an arrow key, a drag —
+// and only the document hears about all of them.
+document.addEventListener("selectionchange", () => {
+  if (document.activeElement === el.code) markActive(el.gutter, el.code);
+});
+el.code.addEventListener("click", () => markActive(el.gutter, el.code));
+
 el.close.addEventListener("click", () => closeEditor());
 
 // ---- the same recipe, on another instance ----
@@ -434,12 +441,32 @@ function renderDiff() {
     return;
   }
   const type = current ? current.type : "";
+  const lines = compare.lines || [];
   let added = 0;
   let removed = 0;
-  el.diff.innerHTML = (compare.lines || [])
+  // The gutter is as wide as the highest line number on either side, in
+  // characters of the code's own font — the same rule and the same custom
+  // property as the editor's own gutter, so the two views read as one thing.
+  let widest = 0;
+  for (const l of lines) widest = Math.max(widest, l.here || 0, l.there || 0);
+  el.diff.style.setProperty("--gut-w", String(Math.max(widest, 1)).length + "ch");
+
+  // Two columns: this file first, the other instance second. That order is the
+  // point — the first column is the very column that was under the code a click
+  // ago, so a line number read in the editor is in the same place here, and the
+  // second says where the same line sits over there. A line only one side has is
+  // numbered on that side alone, which is what makes the drift readable.
+  const gutter = (l) =>
+    `<span class="ed-num ed-num-here">${l.here || ""}</span>` +
+    `<span class="ed-num ed-num-there">${l.there || ""}</span>`;
+
+  const caption =
+    `<div class="ed-caption">Lignes : <b>${escapeHTML(ctx.instance)}</b>, puis <b>${escapeHTML(compare.instance)}</b></div>`;
+
+  el.diff.innerHTML = caption + lines
     .map((l) => {
       if (l.kind === "@") {
-        return `<div class="ed-line ed-fold"><span class="ed-mark"></span>${escapeHTML(l.text)}</div>`;
+        return `<div class="ed-line ed-fold">${gutter(l)}<span class="ed-mark"></span>${escapeHTML(l.text)}</div>`;
       }
       const kind = l.kind === "+" ? "ed-add" : l.kind === "-" ? "ed-del" : "ed-keep";
       if (l.kind === "+") added++;
@@ -448,7 +475,7 @@ function renderDiff() {
       // lines come from two files, and highlighting the concatenation would leak
       // an unterminated string from one side onto the other.
       const code = isHighlightable(l.text) ? highlight(l.text, type) : escapeHTML(l.text);
-      return `<div class="ed-line ${kind}"><span class="ed-mark">${escapeHTML(l.kind.trim())}</span><code>${code}</code></div>`;
+      return `<div class="ed-line ${kind}">${gutter(l)}<span class="ed-mark">${escapeHTML(l.kind.trim())}</span><code>${code}</code></div>`;
     })
     .join("");
   setDiffNote(

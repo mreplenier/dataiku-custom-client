@@ -24,12 +24,41 @@ export function syncGutter(gutter, code) {
   const lines = countLines(code.value);
   if (gutter.dataset.lines !== String(lines)) {
     gutter.dataset.lines = String(lines);
-    gutter.firstElementChild.textContent = numbers(lines);
+    gutter.firstElementChild.innerHTML = numbers(lines);
     // On the wrapper, because the code layers need it too: the text starts
     // where the gutter ends.
     gutter.parentElement.style.setProperty("--gut-w", String(lines).length + "ch");
   }
+  markActive(gutter, code);
   moveGutter(gutter, code);
+}
+
+// markActive lights the number of the line the caret is on.
+//
+// The cue every code editor gives, and the cheapest one there is: the column is
+// already there and reading it is already a habit. Nothing else moves — no band
+// across the code, which would fight the syntax colours and, behind a
+// transparent text area, would have to be drawn on a third layer to stay
+// aligned with them.
+//
+// The newlines are counted rather than the text split, because this runs on
+// every keystroke and every arrow key: a split of eighty kilobytes to find out
+// that the caret moved one character is eighty kilobytes of garbage per press.
+export function markActive(gutter, code) {
+  const line = lineAt(code.value, code.selectionStart);
+  const was = gutter.querySelector(".is-active");
+  const now = gutter.firstElementChild.children[line - 1];
+  if (was === now) return;
+  if (was) was.classList.remove("is-active");
+  if (now) now.classList.add("is-active");
+}
+
+function lineAt(text, index) {
+  let n = 1;
+  for (let i = 0; i < index && i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) n++;
+  }
+  return n;
 }
 
 export function moveGutter(gutter, code) {
@@ -46,8 +75,12 @@ function countLines(text) {
   return n;
 }
 
+// One element per number, so that the line the caret is on can be told apart
+// without the strip being redrawn. It is more nodes than a single run of text,
+// and fewer than the coloured copy in front of it already holds for one screen
+// of SQL.
 function numbers(lines) {
   const out = new Array(lines);
-  for (let i = 0; i < lines; i++) out[i] = i + 1;
-  return out.join("\n");
+  for (let i = 0; i < lines; i++) out[i] = `<span>${i + 1}</span>`;
+  return out.join("");
 }

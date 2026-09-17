@@ -333,6 +333,19 @@ type RecipeDiff struct {
 type DiffLine struct {
 	Kind string `json:"kind"`
 	Text string `json:"text"`
+
+	// Here and There are what line this is in each of the two files, counted
+	// from one, and zero on the side that does not have it. Both are zero on a
+	// folded run, which is not a line of either file.
+	//
+	// Two numbers and not one, because a diff is about two texts: a line is the
+	// fortieth here and the thirty-eighth over there, and a single column would
+	// have to pick which of those it means. It is computed here for the same
+	// reason the rest is — the page paints, it does not count — and it is the
+	// only way the answer "your file has drifted by two lines" is readable at
+	// all.
+	Here  int `json:"here,omitempty"`
+	There int `json:"there,omitempty"`
 }
 
 // maxDiffLines is where a line-by-line comparison stops being worth its cost.
@@ -368,21 +381,21 @@ func diffLines(a, b []string) []DiffLine {
 	for i < len(a) && j < len(b) {
 		switch {
 		case a[i] == b[j]:
-			out = append(out, DiffLine{Kind: " ", Text: a[i]})
+			out = append(out, DiffLine{Kind: " ", Text: a[i], Here: i + 1, There: j + 1})
 			i, j = i+1, j+1
 		case lcs[i+1][j] >= lcs[i][j+1]:
-			out = append(out, DiffLine{Kind: "+", Text: a[i]})
+			out = append(out, DiffLine{Kind: "+", Text: a[i], Here: i + 1})
 			i++
 		default:
-			out = append(out, DiffLine{Kind: "-", Text: b[j]})
+			out = append(out, DiffLine{Kind: "-", Text: b[j], There: j + 1})
 			j++
 		}
 	}
 	for ; i < len(a); i++ {
-		out = append(out, DiffLine{Kind: "+", Text: a[i]})
+		out = append(out, DiffLine{Kind: "+", Text: a[i], Here: i + 1})
 	}
 	for ; j < len(b); j++ {
-		out = append(out, DiffLine{Kind: "-", Text: b[j]})
+		out = append(out, DiffLine{Kind: "-", Text: b[j], There: j + 1})
 	}
 	return fold(out)
 }

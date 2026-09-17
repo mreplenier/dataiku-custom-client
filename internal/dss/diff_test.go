@@ -2,6 +2,7 @@ package dss
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -219,6 +220,44 @@ func TestRecipeLinesAreComparedAndFolded(t *testing.T) {
 	for _, l := range lines {
 		if l.Kind == "@" && !strings.Contains(l.Text, "28 lignes identiques") {
 			t.Errorf("repli = %q", l.Text)
+		}
+	}
+}
+
+// Each line says where it is in each of the two files — and where it is *not*.
+// A diff is about two texts, and the whole use of the numbers is reading that
+// one side has drifted from the other.
+func TestDiffLinesCarryBothSidesNumbering(t *testing.T) {
+	a := []string{"un", "deux", "ajoutée ici", "trois"}
+	b := []string{"un", "deux", "trois", "et une de plus là-bas"}
+
+	lines := diffLines(a, b)
+	got := make([]string, 0, len(lines))
+	for _, l := range lines {
+		got = append(got, fmt.Sprintf("%s%d/%d", l.Kind, l.Here, l.There))
+	}
+	// "un" et "deux" des deux côtés, la ligne ajoutée numérotée ici seulement,
+	// "trois" à la ligne 4 ici et 3 là-bas — le décalage se lit —, et la
+	// dernière numérotée là-bas seulement.
+	want := " 1/1  2/2 +3/0  4/3 -0/4"
+	if strings.Join(got, " ") != want {
+		t.Errorf("numérotation = %q, attendait %q", strings.Join(got, " "), want)
+	}
+}
+
+// A folded run is not a line of either file, so it carries no number at all
+// rather than the number of the first line it swallowed.
+func TestFoldedRunsAreNotNumbered(t *testing.T) {
+	var a, b []string
+	for i := 0; i < 30; i++ {
+		a = append(a, "identique")
+		b = append(b, "identique")
+	}
+	a = append(a, "seulement ici")
+
+	for _, l := range diffLines(a, b) {
+		if l.Kind == "@" && (l.Here != 0 || l.There != 0) {
+			t.Errorf("repli numéroté %d/%d", l.Here, l.There)
 		}
 	}
 }

@@ -235,10 +235,21 @@ glyphe se retrouvait sur la couleur de la ligne au-dessus.
 **Les lignes sont numérotées**, comme dans un éditeur de code. La gouttière est
 une troisième couche du même texte, sur les mêmes mesures et déplacée de la même
 façon ; elle s'élargit d'un caractère quand le nombre de lignes gagne un chiffre,
-elle ne se sélectionne pas avec le code — une recipe copiée avec un numéro devant
-chaque ligne n'est plus une recipe — et elle s'efface en mode comparaison : les
-lignes d'un diff viennent de deux fichiers, et une seule colonne de numéros
-devrait choisir lequel des deux elle raconte.
+et elle ne se sélectionne pas avec le code — une recipe copiée avec un numéro
+devant chaque ligne n'est plus une recipe. **Le numéro de la ligne où est le
+curseur s'allume** : c'est le seul repère qui bouge pendant la frappe, et il
+bouge dans la colonne qu'on ne lit pas, là où une bande en travers du code se
+battrait avec les couleurs de syntaxe.
+
+**La comparaison a la même gouttière, en deux colonnes** : ce fichier-ci d'abord,
+l'autre instance ensuite. La première est exactement celle qu'on lisait dans le
+code un clic plus tôt, la seconde dit où la même ligne se trouve là-bas — et une
+ligne que l'un des deux côtés est seul à avoir n'est numérotée que de ce côté-là,
+dans la couleur de sa marque. C'est comme ça que le décalage se lit : `12 | 11`,
+puis `13 | 12`, dit qu'on a pris une ligne d'avance. Les numéros sont calculés en
+Go avec le reste de la comparaison, les replis n'en portent pas (un repli n'est
+une ligne d'aucun des deux fichiers), et un bandeau collé en haut rappelle quelle
+colonne est quelle instance.
 
 **Comparer ce code à une autre instance**, sans rien lancer d'autre. Le sélecteur
 `Code | Comparer` en tête du panneau lit la même recipe sur l'instance choisie et

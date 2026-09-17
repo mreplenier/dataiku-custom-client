@@ -1545,6 +1545,11 @@ textarea.editor-code {
 }
 /* The strip is moved rather than scrolled, like the coloured copy. */
 .editor-gutter > div { will-change: transform; }
+.editor-gutter span { display: block; }
+/* The line the caret is on. The only thing that moves as you type, and it moves
+   in the one column you are not reading — a band across the code would fight the
+   syntax colours for the line you are actually looking at. */
+.editor-gutter .is-active { color: var(--text); }
 /* The code starts after the gutter. The comparison does not — it has no gutter
    of its own, since its lines come from two files and a single column of
    numbers would have to pick one of them to be about. */
@@ -1572,6 +1577,39 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    the diff in the code was for. */
 .ed-line { display: flex; gap: 8px; padding: 0 14px; margin: 0 -14px; }
 .ed-mark { flex: 0 0 auto; width: 8px; color: var(--text-faint); user-select: none; }
+/* The same gutter as the editor's, in the view that needs two of them: a line is
+   the fortieth here and the thirty-eighth over there, and one column would have
+   to pick which of those it means. Same width rule, same dimmest ink, same
+   refusal to be selected with the code. */
+.ed-num {
+  flex: 0 0 auto;
+  width: var(--gut-w, 2ch);
+  text-align: right;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+/* The number of a line only one side has takes the colour of its mark: it is the
+   half of the pair that says which of the two files this line is in. */
+.ed-add .ed-num-here { color: color-mix(in srgb, var(--ok) 70%, var(--text-faint)); }
+.ed-del .ed-num-there { color: color-mix(in srgb, var(--danger) 70%, var(--text-faint)); }
+
+/* Which column is which, said once and kept in view while you scroll — the
+   alternative was a tooltip over the whole diff, which gets in the way of the
+   one thing the panel is for. */
+.ed-caption {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0 14px 6px;
+  margin: 0 -14px;
+  background: var(--bg-panel);
+  color: var(--text-faint);
+  font-family: var(--font);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.ed-caption b { color: var(--text-dim); font-weight: 550; }
 .ed-add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .ed-add .ed-mark { color: var(--ok); }
 .ed-del { background: color-mix(in srgb, var(--danger) 14%, transparent); }
@@ -1583,6 +1621,10 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   font-size: 10.5px;
   font-style: italic;
 }
+/* The fold's own gutter keeps the code's font, or its two empty columns would be
+   a different width from every other row's and the numbers would step in and
+   out as you read down. */
+.ed-fold .ed-num, .ed-fold .ed-mark { font-family: var(--mono); font-size: 12.5px; }
 .ed-note {
   padding: 12px 14px;
   color: var(--text-faint);
