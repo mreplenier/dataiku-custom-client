@@ -255,6 +255,21 @@ Go avec le reste de la comparaison, les replis n'en portent pas (un repli n'est
 une ligne d'aucun des deux fichiers), et un bandeau collé en haut rappelle quelle
 colonne est quelle instance.
 
+**Rien de tout ça ne défile latéralement.** Les numéros, la marque et le bandeau
+restent collés au bord pendant que le code glisse dessous — une gouttière qui
+part avec le texte n'est plus une gouttière — et chaque ligne est aussi large que
+la plus large d'entre elles, sinon son fond vert ou rouge s'arrête là où sa
+propre ligne finit et le diff se décolore au milieu du panneau. Deux détails qui
+coûtent une ligne de CSS chacun et sans lesquels la vue ne tient pas dès qu'une
+requête dépasse la largeur : le décalage d'un `position: sticky` se mesure depuis
+la zone de défilement, pas depuis la marge du texte, et une ligne ne peut pas
+connaître la largeur de ses voisines — leur parent commun, si.
+
+**Et chaque côté est coloré dans sa propre langue.** Une recipe peut être en SQL
+ici et en Python là-bas : c'est un écart courant entre deux instances, et c'est
+précisément le cas où colorer tout le diff avec un seul des deux langages peint
+la moitié des lignes dans une syntaxe qui n'est pas la leur.
+
 **Comparer ce code à une autre instance**, sans rien lancer d'autre. Le sélecteur
 `Code | Comparer` en tête du panneau lit la même recipe sur l'instance choisie et
 affiche le diff **à la place du code** : les lignes ajoutées et retirées portent

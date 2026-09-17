@@ -440,7 +440,12 @@ function renderDiff() {
     setDiffNote(`Différent de ${compare.instance}.`, "warn");
     return;
   }
-  const type = current ? current.type : "";
+  // Each side's own language: a line that only exists over there is written in
+  // the recipe that is over there, and painting it with this one's syntax is
+  // painting Python as SQL. They are usually the same and the difference is
+  // exactly the case worth getting right.
+  const hereType = compare.hereType || (current ? current.type : "");
+  const thereType = compare.thereType || hereType;
   const lines = compare.lines || [];
   let added = 0;
   let removed = 0;
@@ -456,17 +461,25 @@ function renderDiff() {
   // ago, so a line number read in the editor is in the same place here, and the
   // second says where the same line sits over there. A line only one side has is
   // numbered on that side alone, which is what makes the drift readable.
-  const gutter = (l) =>
+  // The numbers and the mark travel together, in one box that stays against the
+  // left edge while the code scrolls sideways under it. Three sticky cells would
+  // each need to know the width of the ones before it; one does not.
+  const gutter = (l, mark) =>
+    `<span class="ed-side">` +
     `<span class="ed-num ed-num-here">${l.here || ""}</span>` +
-    `<span class="ed-num ed-num-there">${l.there || ""}</span>`;
+    `<span class="ed-num ed-num-there">${l.there || ""}</span>` +
+    `<span class="ed-mark">${mark}</span></span>`;
 
   const caption =
     `<div class="ed-caption">Lignes : <b>${escapeHTML(ctx.instance)}</b>, puis <b>${escapeHTML(compare.instance)}</b></div>`;
 
-  el.diff.innerHTML = caption + lines
+  // The rows live in a box as wide as the widest of them, so that every tint
+  // runs the full width of the scroll rather than stopping where its own line
+  // happens to end.
+  el.diff.innerHTML = caption + `<div class="ed-rows">` + lines
     .map((l) => {
       if (l.kind === "@") {
-        return `<div class="ed-line ed-fold">${gutter(l)}<span class="ed-mark"></span>${escapeHTML(l.text)}</div>`;
+        return `<div class="ed-line ed-fold">${gutter(l, "")}<span>${escapeHTML(l.text)}</span></div>`;
       }
       const kind = l.kind === "+" ? "ed-add" : l.kind === "-" ? "ed-del" : "ed-keep";
       if (l.kind === "+") added++;
@@ -474,10 +487,11 @@ function renderDiff() {
       // Coloured line by line rather than as one block: a diff is not a text, its
       // lines come from two files, and highlighting the concatenation would leak
       // an unterminated string from one side onto the other.
+      const type = l.kind === "-" ? thereType : hereType;
       const code = isHighlightable(l.text) ? highlight(l.text, type) : escapeHTML(l.text);
-      return `<div class="ed-line ${kind}">${gutter(l)}<span class="ed-mark">${escapeHTML(l.kind.trim())}</span><code>${code}</code></div>`;
+      return `<div class="ed-line ${kind}">${gutter(l, escapeHTML(l.kind.trim()))}<code>${code}</code></div>`;
     })
-    .join("");
+    .join("") + `</div>`;
   setDiffNote(
     `${ctx.instance} → ${compare.instance} · +${added} ici, −${removed} là-bas · lecture seule.`,
     ""

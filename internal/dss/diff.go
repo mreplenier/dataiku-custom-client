@@ -320,6 +320,15 @@ type RecipeDiff struct {
 	Here  string `json:"here"`
 	There string `json:"there"`
 
+	// HereType and ThereType are what kind of recipe each side is. Both, and not
+	// one, because they can differ — a query here and a Python script over
+	// there is a real thing that happens between two instances — and the page
+	// colours each line with the language of the side it came from. Coloured
+	// with one of the two, half the diff is painted in a syntax it is not
+	// written in.
+	HereType  string `json:"hereType,omitempty"`
+	ThereType string `json:"thereType,omitempty"`
+
 	// Identical short-circuits the panel: two long payloads that match are worth
 	// saying so about rather than rendering twice.
 	Identical bool `json:"identical"`
@@ -614,6 +623,8 @@ func CompareRecipe(ctx context.Context, here, there *Client, projectKey, name st
 		Name:      name,
 		Here:      a.Payload,
 		There:     b.Payload,
+		HereType:  a.Type(),
+		ThereType: b.Type(),
 		Identical: a.Payload == b.Payload,
 	}
 	if out.Identical {

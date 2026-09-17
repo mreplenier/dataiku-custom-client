@@ -60,6 +60,13 @@
   --warn:          #e5a83b;
   --ok:            #46c0a0;
 
+  /* The two tints of a comparison. A token and not a literal in the diff rules,
+     because the same 14% that reads as a clear green page in the light theme is
+     barely there on a dark one: what is constant is the *strength* of the
+     signal, not the number. */
+  --diff-add: color-mix(in srgb, var(--ok) 22%, transparent);
+  --diff-del: color-mix(in srgb, var(--danger) 22%, transparent);
+
   /* Node colours, also read by the canvas renderer through getComputedStyle so
      that the graph and the chrome can never drift apart. */
   --node-dataset:   #4c8dff;
@@ -145,6 +152,9 @@
   --danger:        #c62b30;
   --warn:          #9a6a10;
   --ok:            #157560;
+
+  --diff-add: color-mix(in srgb, var(--ok) 13%, transparent);
+  --diff-del: color-mix(in srgb, var(--danger) 13%, transparent);
 
   --node-dataset:   #2563c9;
   --node-recipe:    #b3730f;
@@ -1631,7 +1641,39 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    added or removed is the mark in front of it and the tint behind it, not the
    colour of the SQL — repainting the whole line would cost exactly what showing
    the diff in the code was for. */
-.ed-line { display: flex; gap: 8px; padding: 0 14px; margin: 0 -14px; }
+/* The rows sit in a box as wide as the widest of them, and each row fills that
+   box. Sized row by row, a tint stopped where its own line ended: scrolled
+   sideways, the diff was green up to the middle of the panel and plain after.
+   A row cannot know the width of its neighbours; their common parent can. */
+.ed-rows {
+  width: max-content;
+  min-width: 100%;
+}
+.ed-line {
+  display: flex;
+  gap: 8px;
+  padding: 0 14px;
+  margin: 0 -14px;
+}
+/* The numbers and the mark, held against the left edge while the code scrolls
+   under them — the gutter of an editor does not scroll sideways with the text.
+   Opaque, so what passes behind it passes behind it: the tint is mixed into the
+   background here rather than laid over it, so the strip reads as part of its
+   own line. */
+.ed-side {
+  position: sticky;
+  /* Stuck at the panel's edge and not at its text margin: sticky offsets are
+     measured from the scrollport, so `left: 0` parks it 14 px in and leaves a
+     strip of scrolled code showing beside the numbers. */
+  left: -14px;
+  z-index: 1;
+  display: flex;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding-left: 14px;
+  margin-left: -14px;
+  background-color: var(--bg-panel);
+}
 .ed-mark { flex: 0 0 auto; width: 8px; color: var(--text-faint); user-select: none; }
 /* The same gutter as the editor's, in the view that needs two of them: a line is
    the fortieth here and the thirty-eighth over there, and one column would have
@@ -1654,9 +1696,13 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    alternative was a tooltip over the whole diff, which gets in the way of the
    one thing the panel is for. */
 .ed-caption {
+  /* Stuck in both directions: it names the two columns it sits over, so it has
+     to stay over them whichever way the code is scrolled. */
   position: sticky;
   top: 0;
-  z-index: 1;
+  left: 0;
+  z-index: 2;
+  width: max-content;
   padding: 0 14px 6px;
   margin: 0 -14px;
   background: var(--bg-panel);
@@ -1666,9 +1712,15 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   white-space: nowrap;
 }
 .ed-caption b { color: var(--text-dim); font-weight: 550; }
-.ed-add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.ed-add { background: var(--diff-add); }
+.ed-del { background: var(--diff-del); }
+/* The sticky strip carries its line's tint over an opaque base rather than the
+   tint alone: it has scrolled code passing behind it, and a translucent gutter
+   would show it. Painted as an image over that base, so the one token says the
+   colour in both places. */
+.ed-add .ed-side { background-image: linear-gradient(var(--diff-add), var(--diff-add)); }
+.ed-del .ed-side { background-image: linear-gradient(var(--diff-del), var(--diff-del)); }
 .ed-add .ed-mark { color: var(--ok); }
-.ed-del { background: color-mix(in srgb, var(--danger) 14%, transparent); }
 .ed-del .ed-mark { color: var(--danger); }
 /* A folded run of identical lines is not code, so it does not read as code. */
 .ed-fold {
