@@ -930,6 +930,97 @@ internal/ui/      serveur HTTP local, API JSON, front embarqué (assets/)
 cmd/dku-demo/     serveur DSS synthétique, pour travailler l'UI hors ligne
 ```
 
+### Le partage, en une image
+
+Un seul exécutable : il ouvre une fenêtre native — WebView2 sous Windows, WebKit
+sous macOS —, sert son propre front sur `127.0.0.1` et parle à DSS. **Tout ce qui
+se calcule se calcule en Go ; le navigateur peint.**
+
+```mermaid
+flowchart LR
+    subgraph front["Navigateur embarqué — JavaScript natif, sans framework ni bundler"]
+        direction TB
+        appjs["app.js<br/>état global, barre du haut, inspecteur,<br/>menus, jobs, lineage de colonne"]
+        flowjs["flow.js<br/>canvas 2D : zoom, niveaux de détail,<br/>zones, sélection"]
+        mods["editor · compose · dataset · diff · timing<br/>remove · settings · palette · home<br/>highlight · gutter · theme · api"]
+        page["index.html · app.css<br/>structure des panneaux,<br/>thème Linear en tokens"]
+    end
+
+    subgraph exe["Exécutable Go — tout le calcul, et le front embarqué par go:embed"]
+        direction TB
+        uisrv["internal/ui<br/>serveur HTTP local, routes /api/*,<br/>garde par token, cache de flow"]
+        layout["internal/layout<br/>Sugiyama : la mise en page part<br/>en coordonnées finales"]
+        modelg["internal/model<br/>Graph, NodeKind<br/>découplé des payloads DSS"]
+        dssc["internal/dss<br/>flow, datasets, recipes, jobs, durées,<br/>zones, comparaison, lecture du SQL"]
+        conf["internal/config · internal/secret<br/>instances, rôles, clés<br/>DPAPI sous Windows"]
+        uisrv --> layout --> modelg
+        uisrv --> dssc
+        conf --> dssc
+    end
+
+    subgraph inst["Instances DSS"]
+        direction TB
+        dev["dev — design node<br/>lecture et écriture"]
+        prod["prod — rôle lecture seule<br/>les builds s'y lancent par scénario"]
+        demo["cmd/dku-demo<br/>DSS synthétique : mute pour de vrai,<br/>/preset et /drive pour les tests"]
+    end
+
+    appjs -- "GET /api/… · X-DKU-Token" --> uisrv
+    uisrv -- "JSON prêt à peindre" --> appjs
+    dssc -- "REST + clé API" --> dev
+    dssc -- "REST + clé API" --> prod
+    dssc -. "en développement" .-> demo
+```
+
+Ce que ça donne à l'ouverture d'un projet — une requête du front, deux vers DSS,
+et une mise en page calculée avant l'envoi :
+
+```mermaid
+sequenceDiagram
+    participant F as Front — JS
+    participant S as Serveur local — Go
+    participant D as DSS
+    F->>S: GET /api/flow?project=SPIDER
+    par Deux lectures en parallèle
+        S->>D: GET /projects/SPIDER/flow/graph/
+    and
+        S->>D: GET /projects/SPIDER/flow/zones/
+    end
+    D-->>S: graphe + zones (des zones illisibles = un flow sans bandes)
+    S->>S: model.Graph → layout Sugiyama → x, y définitifs
+    S-->>F: JSON : cartes placées, liens, états de build, compteurs
+    F->>F: canvas.paint() — aucun calcul de position
+```
+
+Et la règle qui prime, côté écriture : **ce qu'on écrit dans DSS est ce qu'une
+lecture correspondante a rendu**, avec seulement les champs modifiés remplacés —
+jamais un corps construit depuis une structure Go, parce qu'une réponse DSS porte
+des champs que la référence ne documente pas.
+
+```mermaid
+sequenceDiagram
+    participant F as Front — JS
+    participant S as Serveur local — Go
+    participant D as DSS
+    F->>S: PUT /api/recipe (le code tapé)
+    S->>D: GET /projects/…/recipes/compute_x
+    D-->>S: définition complète (map[string]any)
+    S->>S: on remplace le seul champ payload
+    S->>D: PUT la même définition, entière
+    D-->>S: OK + schéma de sortie à revoir
+    S-->>F: enregistré à 17:12 · colonnes à mettre à jour ?
+```
+
+| Où | Langage | Ce qui s'y fait |
+| --- | --- | --- |
+| `cmd/`, `internal/` | **Go** | tout le calcul : lecture DSS, mise en page, comparaisons, trace de colonne, durées, écritures |
+| `internal/ui/assets/*.js` | **JavaScript natif** (modules ES, `go:embed`) | le rendu et les gestes : canvas, panneaux, menus, raccourcis |
+| `internal/ui/assets/app.css` | **CSS** | thème Linear en tokens, un seul jeu pour les deux thèmes |
+| `internal/ui/assets/index.html` | **HTML** | la structure des panneaux, rien de dynamique |
+
+Pas de framework, pas de bundler, pas d'étape de build côté front : le binaire
+Go *est* l'application, et `go build` suffit.
+
 ## Endpoints non documentés
 
 Plusieurs des endpoints utilisés ici sont appelés par le client Python de Dataiku
