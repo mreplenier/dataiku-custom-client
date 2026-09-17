@@ -24,6 +24,7 @@ const $ = (id) => document.getElementById(id);
 
 const el = {
   pill: $("timing-pill"),
+  pillText: $("timing-pill-text"),
   panel: $("timing-panel"),
   title: $("timing-title"),
   summary: $("timing-summary"),
@@ -111,7 +112,7 @@ export function clearTiming() {
 export async function loadTiming() {
   if (!ctx.project) return;
   el.pill.hidden = false;
-  el.pill.textContent = "Lecture des builds…";
+  el.pillText.textContent = "Lecture des builds…";
   try {
     const timing = await api("/api/timing", { instance: ctx.instance, project: ctx.project });
     current = timing;
@@ -119,7 +120,7 @@ export async function loadTiming() {
     onPainted();
   } catch (err) {
     current = null;
-    el.pill.textContent = "Durées indisponibles";
+    el.pillText.textContent = "Durées indisponibles";
     el.pill.title = err.message;
     onPainted();
     throw err;
@@ -128,14 +129,14 @@ export async function loadTiming() {
 
 function render() {
   if (!current.objects || !current.objects.length) {
-    el.pill.textContent = "Aucun build dans l'historique";
+    el.pillText.textContent = "Aucun build dans l'historique";
     el.pill.title = "";
     el.list.innerHTML = `<li class="diff-empty">DSS ne garde aucun build terminé pour ce projet : il n'y a rien à mesurer.</li>`;
     el.summary.textContent = "";
     el.critical.hidden = true;
     return;
   }
-  el.pill.textContent = `Durées · ${current.totalText}`;
+  el.pillText.textContent = `Durées · ${current.totalText}`;
   el.pill.title = `${current.jobs} builds lus`;
 
   el.title.textContent = `Durées · ${current.jobs} builds`;

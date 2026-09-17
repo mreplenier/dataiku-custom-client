@@ -750,10 +750,19 @@ terrain, pas déborder sur son voisin**.
 L'ordre est fixé : les compteurs partent en premier, les moins utiles d'abord
 (les niveaux et les zones, puis les temps, puis le bloc entier), parce que la
 forme du projet ne change pas pendant qu'on travaille et que les pastilles à côté
-disent ce qui se passe *maintenant*. Ensuite le champ de recherche se resserre.
-En dernier seulement, le nom du projet s'abrège. Les noms d'objets, eux, sont
-coupés **au milieu** : `syn_t_gds_..._prepared_for_comparison` se distingue de
-ses voisins par sa fin, qu'une coupe à la fin jetterait.
+disent ce qui se passe *maintenant*. Ils partent **entiers ou pas du tout** : un
+bloc qui rétrécissait dans sa propre boîte coupait « 1200 liens » au milieu du
+nombre, et un compte auquel on ne peut pas se fier vaut moins que pas de compte.
+Ensuite les pastilles cèdent, la plus longue d'abord — celle qui porte un nom
+d'objet. Puis le champ de recherche se resserre. En dernier seulement, le nom du
+projet s'abrège. Les noms d'objets, eux, sont coupés **au milieu** :
+`syn_t_gds_..._prepared_for_comparison` se distingue de ses voisins par sa fin,
+qu'une coupe à la fin jetterait.
+
+Une pastille cède *à trois endroits* : l'enveloppe qui place son panneau, le
+bouton, et le texte dedans. Il suffit qu'un des trois refuse pour que la barre
+reparte hors de l'écran — c'est ce que faisait la pastille de comparaison, 145 px
+de « dev → prod · 7 écarts » qui ne lâchaient pas un pixel.
 
 **Et ce qui ne tient plus passe dans un menu, pas hors de l'écran.** En dessous
 de 1150 px, les trois actions qui portent un mot — `Comparer`, `Durées`,
@@ -763,8 +772,9 @@ exactement ce que la barre a dû cacher** : il est construit à l'ouverture à
 partir de ce qui n'est pas à l'écran, et non d'une liste tenue à la main qui se
 serait désaccordée au premier réglage déplacé. Chaque entrée appuie sur le
 contrôle qu'elle remplace, et rappelle son raccourci. La barre tient ainsi
-entière jusqu'à **780 px** avec les deux pastilles allumées, et jusqu'à 940 px
-avec une clé de projet de trente caractères.
+entière jusqu'à **800 px** avec les cinq pastilles allumées à la fois et un nom
+d'objet de soixante caractères, et jusqu'à 940 px avec en plus une clé de projet
+de trente caractères.
 
 ## Voir l'interface sans instance DSS
 

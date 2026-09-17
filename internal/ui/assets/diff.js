@@ -25,6 +25,7 @@ const $ = (id) => document.getElementById(id);
 
 const el = {
   pill: $("diff-pill"),
+  pillText: $("diff-pill-text"),
   panel: $("diff-panel"),
   title: $("diff-title"),
   note: $("diff-note"),
@@ -82,7 +83,7 @@ export function clearDiff() {
 export async function compareWith(instance) {
   if (!ctx.project) return;
   el.pill.hidden = false;
-  el.pill.textContent = `Comparaison à ${instance}…`;
+  el.pillText.textContent = `Comparaison à ${instance}…`;
   el.pill.dataset.state = "";
   try {
     const diff = await api("/api/diff", {
@@ -95,7 +96,7 @@ export async function compareWith(instance) {
     onPainted();
   } catch (err) {
     current = null;
-    el.pill.textContent = `Comparaison impossible`;
+    el.pillText.textContent = `Comparaison impossible`;
     el.pill.dataset.state = "failed";
     el.pill.title = err.message;
     onPainted();
@@ -107,7 +108,7 @@ function render() {
   const c = current.counts;
   const total = c.changed + c.onlyHere + c.onlyThere;
   el.pill.dataset.state = total ? "failed" : "";
-  el.pill.textContent = total
+  el.pillText.textContent = total
     ? `${current.here} → ${current.there} · ${total} écart${total > 1 ? "s" : ""}`
     : `${current.here} → ${current.there} · identiques`;
   el.pill.title = `${c.same} identiques, ${c.changed} modifiés, ${c.onlyHere} seulement ici, ${c.onlyThere} seulement sur ${current.there}`;

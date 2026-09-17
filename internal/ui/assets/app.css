@@ -461,6 +461,12 @@ body {
 .stats {
   display: flex;
   align-items: center;
+  /* Whole or gone. It used to shrink with the bar and clip inside its own box,
+     which turned « 1200 liens » into « 1200 » cut through the middle of a
+     number — a count you cannot trust is worse than a count you do not have.
+     What it gives instead is written below, by width: the least useful of them
+     first, then the block. */
+  flex: 0 0 auto;
   gap: 10px;
   min-width: 0;
   overflow: hidden;
@@ -1147,8 +1153,27 @@ body {
    The lineage pill gets a floor as well, because it is the only one whose text
    is unbounded and the only one that can be squeezed to nothing: below this it
    would be a dot and a cross. */
-.topbar .pill { max-width: min(34vw, 380px); }
+.topbar .pill { max-width: min(34vw, 380px); min-width: 0; }
 #lineage-pill { min-width: 124px; }
+
+/* Every pill gives ground, and it has to be said three times over because three
+   boxes are between the bar and the text: the wrapper that positions the panel
+   under the pill, the pill itself, and the span that holds the words. A single
+   one of them refusing to shrink is enough to push the end of the bar off the
+   window — which is exactly what the comparison pill did, 145 px of "dev → prod
+   · 7 écarts" that would not give a pixel.
+   
+   The longest gives first: the lineage pill carries an object's name, which on a
+   real instance is sixty characters, and it is the one built to be cut in the
+   middle. The others only start giving once it has reached its floor. */
+.topbar .pill-wrap, .topbar .jobs-wrap { min-width: 0; }
+.topbar .pill > span:not(.jobs-spinner) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#lineage-pill { flex-shrink: 8; }
 
 /* The two halves of a name cut in the middle. The head takes what room is left
    and ellipsises; the tail never shrinks, so the end of the name — the half that
@@ -1173,6 +1198,7 @@ body {
 .pill-quiet[data-state="failed"] { color: var(--danger); }
 
 .jobs-spinner {
+  flex: 0 0 auto;
   width: 9px;
   height: 9px;
   border: 1.5px solid currentColor;

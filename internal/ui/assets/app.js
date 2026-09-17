@@ -74,6 +74,7 @@ const el = {
   colCount: $("insp-col-count"),
   colList: $("insp-col-list"),
   trailPill: $("trail-pill"),
+  trailPillText: $("trail-pill-text"),
   trailCard: $("trail-card"),
   trailPanel: $("trail-panel"),
   trailList: $("trail-list"),
@@ -816,7 +817,7 @@ function renderTrailPanel() {
     el.trailPanel.hidden = true;
     return;
   }
-  el.trailPill.textContent = `${lost.length} impasse${lost.length > 1 ? "s" : ""}`;
+  el.trailPillText.textContent = `${lost.length} impasse${lost.length > 1 ? "s" : ""}`;
   el.trailList.innerHTML = lost
     .map(
       (l) => `<li class="trail-lost">
