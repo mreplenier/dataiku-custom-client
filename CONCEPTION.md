@@ -829,9 +829,13 @@ deux. L'icône affichée est celle du thème vers lequel le clic vous emmène �
 celle des réglages, à côté, est une paire de curseurs et non un engrenage : à
 13 px, un engrenage est un cercle à rayons, c'est-à-dire le soleil d'à côté.
 
-Tant que vous n'avez rien choisi, l'application suit le thème du système — sous
-Windows, le réglage « Mode application » de Windows. Dès que vous cliquez, votre
-choix prend le dessus et il est retenu pour les lancements suivants.
+**Clair par défaut**, jusqu'à ce que vous choisissiez, et ensuite ce que vous
+avez choisi, pour de bon. L'application suivait le thème du système jusqu'au
+premier clic, et cela faisait dépendre le défaut d'un réglage que la plupart des
+gens n'ont jamais ouvert : la moitié des bureaux où elle arrive sont sombres
+parce que le système l'était, pas parce que quelqu'un l'a voulu. Un outil qu'on
+lit plus qu'on ne le tape veut le fond clair par défaut ; la bascule est à une
+touche pour l'autre moitié.
 
 Sous Windows, la barre de titre de la fenêtre est repeinte avec le reste : elle
 est dessinée par le système et non par la page, donc le front prévient le code Go

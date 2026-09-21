@@ -46,11 +46,12 @@ func openWindow(url string) error {
 	defer w.Destroy()
 
 	hwnd := uintptr(w.Window())
-	// The window is painted dark to begin with, because the theme the page will
-	// settle on lives in its own storage and is not knowable from here. The page
-	// calls straight back on load, so a light session corrects the frame within
-	// its first paint rather than showing a dark caption for the session.
-	applyChrome(hwnd, false)
+	// The window is painted light to begin with — the page's default — because
+	// the theme it will settle on lives in its own storage and is not knowable
+	// from here. The page calls straight back on load, so a dark session corrects
+	// the frame within its first paint rather than showing a light caption for
+	// the session.
+	applyChrome(hwnd, true)
 
 	// Bound functions are dispatched onto the message loop, which is what makes
 	// it safe to touch the window from here. A binding failure costs the title

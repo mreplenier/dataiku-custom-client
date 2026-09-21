@@ -1,21 +1,18 @@
 <!DOCTYPE html>
-<html lang="fr" data-theme="dark">
+<html lang="fr" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dataiku — flow</title>
 <!-- The theme is stamped before the stylesheet paints. Doing it here rather than
      in app.js, which is a module and therefore deferred, is what keeps a window
-     set to the light theme from flashing dark on every open. -->
+     set to the dark theme from flashing light on every open. -->
 <script>
   (function () {
     try {
       var m = localStorage.getItem("dku.theme");
-      if (m !== "dark" && m !== "light") {
-        m = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-      }
-      document.documentElement.dataset.theme = m;
-    } catch (e) { /* the dark default already on <html> stands */ }
+      if (m === "dark" || m === "light") document.documentElement.dataset.theme = m;
+    } catch (e) { /* the light default already on <html> stands */ }
   })();
 </script>
 <link rel="stylesheet" href="/static/app.css">
