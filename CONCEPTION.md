@@ -825,7 +825,9 @@ l'OS), `-browser` (forcer le navigateur plutôt que la fenêtre native).
 ## Thème clair et thème sombre
 
 Le bouton soleil / lune de la barre du haut (ou la touche `T`) bascule entre les
-deux. L'icône affichée est celle du thème vers lequel le clic vous emmène.
+deux. L'icône affichée est celle du thème vers lequel le clic vous emmène — et
+celle des réglages, à côté, est une paire de curseurs et non un engrenage : à
+13 px, un engrenage est un cercle à rayons, c'est-à-dire le soleil d'à côté.
 
 Tant que vous n'avez rien choisi, l'application suit le thème du système — sous
 Windows, le réglage « Mode application » de Windows. Dès que vous cliquez, votre
