@@ -1061,7 +1061,7 @@ for (const sel of (p.get("clicks") || "").split("|").filter(Boolean)) {
   steps.push((w, d) => d.querySelector(sel).click());
 }
 if (p.get("type")) steps.push((w, d) => {
-  const input = d.getElementById(p.get("into") || "search");
+  const input = d.getElementById(p.get("into") || "palette-input");
   input.value = p.get("type");
   input.dispatchEvent(new w.Event("input", {bubbles: true}));
 });
@@ -1070,8 +1070,10 @@ if (p.get("type")) steps.push((w, d) => {
 // key with shift held, which is how ⇧B and ⇧N are reached.
 // A named key — Delete, Escape, Enter — as one press. The keys parameter is a
 // string of characters and cannot spell one.
+// Sent to whatever has focus, as a real press would be: Enter in the palette
+// belongs to the palette's input, not to the document.
 for (const named of (p.get("press") || "").split("|").filter(Boolean)) {
-  steps.push((w, d) => d.dispatchEvent(new w.KeyboardEvent("keydown", {key: named, code: named, bubbles: true})));
+  steps.push((w, d) => (d.activeElement || d).dispatchEvent(new w.KeyboardEvent("keydown", {key: named, code: named, bubbles: true})));
 }
 for (const k of (p.get("keys") || "")) {
   const letter = /^[a-zA-Z]$/.test(k);
@@ -1080,6 +1082,15 @@ for (const k of (p.get("keys") || "")) {
     shiftKey: letter && k === k.toUpperCase(), bubbles: true})));
 }
 if (p.get("x") && p.get("late")) steps.push(clickNode);
+// probe=<js> runs last, with w and d in scope, and writes what it returns under
+// the frame — so a --dump-dom of this page reads the app's state out without
+// the cross-origin wall a page of its own would hit.
+if (p.get("probe")) steps.push((w, d) => {
+  const pre = document.body.appendChild(document.createElement("pre"));
+  pre.id = "probe";
+  try { pre.textContent = String(new Function("w", "d", p.get("probe"))(w, d)); }
+  catch (e) { pre.textContent = "ERR " + e; }
+});
 let i = 0;
 const tick = () => {
   const w = document.getElementById("app").contentWindow;

@@ -62,20 +62,18 @@
   </div>
 
   <div class="topbar-group topbar-center">
-    <div id="search-mode" class="seg seg-compact" role="group" aria-label="Portée de la recherche">
-      <button class="seg-btn" type="button" data-mode="nodes" aria-pressed="true"
-              title="Chercher parmi les objets du flow">Objets</button>
-      <button class="seg-btn" type="button" data-mode="columns" aria-pressed="false"
-              title="Chercher parmi les colonnes des datasets">Colonnes</button>
-    </div>
+    <!-- Looks like a field and is a door: the one search lives in the palette,
+         and this is where someone who does not know Ctrl+K finds it. -->
     <div class="search-wrap">
-      <svg class="search-icon" width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
-        <circle cx="6" cy="6" r="4.2" stroke="currentColor" stroke-width="1.3" fill="none"/>
-        <path d="M9.2 9.2L12.5 12.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
-      </svg>
-      <input id="search" class="search" type="text" placeholder="Filtrer le flow…"
-             autocomplete="off" spellcheck="false" aria-label="Filtrer le flow">
-      <kbd class="kbd-hint">/</kbd>
+      <button id="search-btn" class="search search-btn" type="button"
+              title="Rechercher un objet, une colonne, un projet, une commande (Ctrl+K ou /)">
+        <svg class="search-icon" width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
+          <circle cx="6" cy="6" r="4.2" stroke="currentColor" stroke-width="1.3" fill="none"/>
+          <path d="M9.2 9.2L12.5 12.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+        </svg>
+        <span class="search-label">Rechercher…</span>
+        <kbd id="search-kbd" class="kbd-hint">Ctrl K</kbd>
+      </button>
     </div>
   </div>
 
@@ -670,9 +668,12 @@
 <div id="palette" class="palette" hidden>
   <div class="palette-inner">
     <input id="palette-input" class="palette-input" type="text"
-           placeholder="Un objet, un projet, une commande —  &gt; commandes,  @ objets"
-           autocomplete="off" spellcheck="false">
+           placeholder="Un dataset, une recipe, une colonne, un projet, une commande…"
+           autocomplete="off" spellcheck="false" aria-label="Rechercher">
+    <div id="palette-kinds" class="seg seg-compact palette-kinds" role="group"
+         aria-label="Portée de la recherche"></div>
     <ul id="palette-list" class="palette-list" role="listbox"></ul>
+    <button id="palette-foot" class="palette-foot" type="button" hidden></button>
   </div>
 </div>
 

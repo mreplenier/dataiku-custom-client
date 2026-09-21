@@ -28,7 +28,8 @@ import {
   heatLevels, zoneHeat, timingOf,
 } from "./timing.js";
 import {
-  initPalette, openPalette, closePalette, isPaletteOpen, togglePalette,
+  initPalette, openPalette, closePalette, isPaletteOpen, togglePalette, refreshPalette,
+  match as matchText,
 } from "./palette.js";
 
 const $ = (id) => document.getElementById(id);
@@ -37,7 +38,8 @@ const el = {
   instance: $("instance"),
   projectBtn: $("project-btn"),
   projectLabel: $("project-label"),
-  search: $("search"),
+  searchBtn: $("search-btn"),
+  searchKbd: $("search-kbd"),
   stats: $("stats"),
   fit: $("fit"),
   more: $("more-btn"),
@@ -69,7 +71,6 @@ const el = {
   zoneCreate: $("zone-create"),
   zoneNote: $("zone-note"),
   lineageSeg: $("lineage-seg"),
-  searchMode: $("search-mode"),
   columns: $("insp-columns"),
   colCount: $("insp-col-count"),
   colList: $("insp-col-list"),
@@ -122,8 +123,12 @@ const state = {
   // making the user ask again.
   lineage: null,
 
-  // "nodes" or "columns": what the search field searches.
-  searchMode: "nodes",
+  // What the palette lit on the flow and left there, or null: a text filter
+  // as {query, kind, count}, and a column as {column, count} — the datasets
+  // holding a column of that name. Kept so the pill can say what is lit and
+  // the inspector can mark which column answered.
+  filter: null,
+  columnSearch: null,
 
   // The project's column index, as {byDataset, datasets, ...}, loaded on first
   // use and kept for the project it was loaded for. null until then.
@@ -383,8 +388,9 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     } else {
       hideOverlay();
     }
-    el.search.value = "";
-    runSearch();
+    state.filter = null;
+    state.columnSearch = null;
+    view.setMatches(null);
     if (wasSelected && state.nodeById.has(wasSelected)) view.select(wasSelected);
   } catch (err) {
     if (seq !== state.requestSeq) return;
@@ -438,60 +444,67 @@ async function ensureColumns() {
   return state.columns;
 }
 
-// searchColumns lights up every dataset holding a matching column. The graph can
-// only say which *dataset* matched, which is why the inspector marks the column
-// that did.
-function searchColumns(query) {
-  const q = query.trim().toLowerCase();
-  if (!q || !state.columns) {
-    view.setMatches(null);
-    return 0;
-  }
+// datasetsWithColumn is what the column search lights: the graph can only say
+// which *dataset* answered, which is why the inspector marks the column that
+// did.
+function datasetsWithColumn(column) {
+  const want = column.toLowerCase();
   const hits = new Set();
-  for (const [dataset, columns] of state.columns.byDataset) {
-    if (columns.some((c) => (c.name || "").toLowerCase().includes(q))) hits.add(dataset);
+  for (const [dataset, columns] of state.columns?.byDataset || []) {
+    if (columns.some((c) => (c.name || "").toLowerCase() === want)) hits.add(dataset);
   }
-  view.setMatches(hits);
-  return hits.size;
+  return hits;
 }
 
-async function setSearchMode(mode) {
-  if (mode === state.searchMode) return;
-  state.searchMode = mode;
-  for (const btn of el.searchMode.querySelectorAll(".seg-btn")) {
-    btn.setAttribute("aria-pressed", String(btn.dataset.mode === mode));
-  }
-  el.search.placeholder = mode === "columns" ? "Filtrer par colonne…" : "Filtrer le flow…";
-
-  // Whichever mode is leaving takes its highlighting with it.
-  view.setFilter("");
-  view.setMatches(null);
+// showColumnSearch lights every dataset holding the column and frames them —
+// the answer the palette gives to `:montant`.
+function showColumnSearch(column) {
+  const hits = datasetsWithColumn(column);
   state.lineage = null;
+  state.columnLineage = null;
+  state.critical = null;
+  state.filter = null;
+  state.columnSearch = { column, count: hits.size };
+  view.setMatches(hits);
+  view.zoomToMatches();
   renderLineage();
+  renderColumnList(view.selected);
+  renderPill();
+}
 
-  if (mode === "columns") {
-    try {
-      const index = await ensureColumns();
-      if (index) toast(`${index.columnCount} colonnes dans ${index.datasetCount} datasets`);
-    } catch (err) {
-      toast(err.message, true);
-      return;
+// filterNodes is the text filter of the flow: every object whose name, id or
+// subtype the palette would list for the query, narrowed to one kind when the
+// palette was. The same matcher as the list, typos included, so what lights
+// is what was on screen a moment ago — minus the scattered-letters tier, which
+// ranks fine in a list and lights half the flow as a set.
+function filterNodes(q, kind) {
+  const hits = new Set();
+  if (!q) return hits;
+  for (const n of state.flow?.nodes || []) {
+    if (kind && n.kind !== kind) continue;
+    for (const text of [n.name, n.id, n.subType || ""]) {
+      const m = matchText(text, q);
+      if (m.score > 0 && m.tier !== "scattered") { hits.add(n.id); break; }
     }
   }
-  runSearch();
-  el.search.focus();
+  return hits;
 }
 
-function runSearch() {
-  const value = el.search.value;
-  if (state.searchMode === "columns") {
-    const count = searchColumns(value);
-    el.search.title = value.trim() ? `${count} dataset(s) contiennent cette colonne` : "";
-    renderColumnList(view.selected);
-    return;
-  }
-  const count = view.setFilter(value);
-  el.search.title = value.trim() ? `${count} objet(s) correspondent` : "";
+// showFilter leaves the palette's query on the flow: what matched stays lit and
+// framed after the palette has closed, which is what makes a search over a
+// hundred `sinistres_*` objects navigation rather than a list.
+function showFilter(q, kind) {
+  const hits = filterNodes(q, kind);
+  state.lineage = null;
+  state.columnLineage = null;
+  state.critical = null;
+  state.columnSearch = null;
+  state.filter = { query: q, kind, count: hits.size };
+  view.setMatches(hits);
+  view.zoomToMatches();
+  renderLineage();
+  renderColumnList(view.selected);
+  renderPill();
 }
 
 // renderColumnList fills the inspector's column list for a dataset, loading the
@@ -518,7 +531,7 @@ async function renderColumnList(node) {
   el.columns.hidden = false;
   el.colCount.textContent = String(columns.length);
 
-  const q = state.searchMode === "columns" ? el.search.value.trim().toLowerCase() : "";
+  const q = state.columnSearch ? state.columnSearch.column.toLowerCase() : "";
   const followed = state.columnLineage && state.columnLineage.dataset === node.id
     ? state.columnLineage.column
     : null;
@@ -527,7 +540,7 @@ async function renderColumnList(node) {
         .map((c) => {
           const name = c.name || "";
           const classes = [];
-          if (q && name.toLowerCase().includes(q)) classes.push("match");
+          if (q && name.toLowerCase() === q) classes.push("match");
           if (name === followed) classes.push("followed");
           return `<li class="${classes.join(" ")}" data-column="${escapeHTML(name)}"` +
             ` title="Suivre ${escapeHTML(name)} dans le flow">` +
@@ -833,11 +846,6 @@ el.colList.addEventListener("click", (e) => {
   if (row && view.selected) showColumnLineage(view.selected.id, row.dataset.column);
 });
 
-el.searchMode.addEventListener("click", (e) => {
-  const btn = e.target.closest(".seg-btn");
-  if (btn) setSearchMode(btn.dataset.mode);
-});
-
 // ---- lineage ----
 //
 // The flow already knows what feeds what; lineage is only that question asked
@@ -925,9 +933,10 @@ function showLineage(dir) {
   const count = view.setMatches(walkLineage(node.id, dir));
   view.zoomToMatches();
   // The text filter and the lineage both own the match set; whichever is asked
-  // for last wins, and leaving a stale query in the box would misexplain what is
+  // for last wins, and a pill still naming the other would misexplain what is
   // lit on screen.
-  el.search.value = "";
+  state.filter = null;
+  state.columnSearch = null;
   renderLineage();
   renderPill();
   toast(`${count - 1} objet(s) en ${LINEAGE_WORDS[dir]} de ${node.name}`);
@@ -961,6 +970,10 @@ function renderPill() {
   } else if (state.lineage) {
     const node = state.nodeById.get(state.lineage.id);
     text = `Lineage ${LINEAGE_WORDS[state.lineage.dir]} · ${node ? node.name : state.lineage.id}`;
+  } else if (state.columnSearch) {
+    text = `Colonne ${state.columnSearch.column} · ${state.columnSearch.count} datasets`;
+  } else if (state.filter) {
+    text = `« ${state.filter.query} » · ${state.filter.count} objets`;
   }
   el.pill.hidden = !text;
   setPillLabel(text);
@@ -998,6 +1011,8 @@ function clearHighlight() {
   state.lineage = null;
   state.columnLineage = null;
   state.critical = null;
+  state.filter = null;
+  state.columnSearch = null;
   view.setMatches(null);
   renderLineage();
   renderColumnList(view.selected);
@@ -1646,8 +1661,9 @@ initTiming({
     state.lineage = null;
     state.columnLineage = null;
     state.critical = chain;
+    state.filter = null;
+    state.columnSearch = null;
     view.setMatches(new Set(chain));
-    el.search.value = "";
     renderPill();
   },
 });
@@ -2334,8 +2350,9 @@ view.on("select", (node) => {
     state.columnLineage = null;
     state.critical = null;
     state.lineage = { id: node.id, dir: state.lineageDir };
+    state.filter = null;
+    state.columnSearch = null;
     view.setMatches(walkLineage(node.id, state.lineageDir));
-    el.search.value = "";
     renderPill();
   }
   renderLineage();
@@ -2397,14 +2414,13 @@ function nodeColor(kind) {
     .getPropertyValue(map[kind] || "--node-unknown").trim();
 }
 
-// ---- command palette ----
-
 // ---- the palette ----
 //
 // Everything here is reachable from a shortcut, which is the problem: a shortcut
 // is only reachable by someone who knows it exists. This is the other door, and
 // it teaches the shortcuts rather than replacing them — every entry carries its
-// own.
+// own. It is also the only search: the objects of the flow, their columns, the
+// projects of the instance and the commands all come out of the same field.
 //
 // The entries are rebuilt on every keystroke rather than kept, because half of
 // them depend on what is selected and a palette offering to build an object that
@@ -2412,7 +2428,18 @@ function nodeColor(kind) {
 
 initPalette({ source: paletteEntries });
 
-function paletteEntries() {
+function paletteEntries({ kind, q }) {
+  // Columns are the one kind that has to be fetched, and the palette is the
+  // first thing to ask for them on most visits. It is told to wait rather than
+  // shown nothing, and re-read when the index lands — under the same query.
+  if (kind === "column") {
+    if (!state.project) return { notice: "Ouvrez un projet pour chercher une colonne." };
+    if (!state.columns || state.columnsFor !== columnsKey(state.project)) {
+      ensureColumns().then(refreshPalette, (err) => toast(err.message, true));
+      return { notice: "Lecture des schémas…" };
+    }
+  }
+
   const node = view.selected;
   const out = [];
   const add = (label, hint, run, sub = "") =>
@@ -2459,7 +2486,7 @@ function paletteEntries() {
     }
     add("Rafraîchir le flow", "R", () => loadFlow(state.project, { refresh: true }));
     add("Ajuster à l'écran", "F", () => view.fit());
-    add("Chercher une colonne", "", () => { setSearchMode("columns"); el.search.focus(); });
+    add("Chercher une colonne…", ":", () => openPalette(":"));
   }
   add("Thème clair / sombre", "T", () => toggleTheme());
   add("Réglages", "Ctrl+,", () => settings.open());
@@ -2470,9 +2497,9 @@ function paletteEntries() {
   // there may be four hundred datasets.
   for (const n of state.flow?.nodes || []) {
     out.push({
-      kind: "node",
+      kind: n.kind === "recipe" ? "recipe" : "dataset",
       label: n.id,
-      sub: n.subType || n.kind,
+      sub: (n.subType || n.kind) + (n.foreign ? " · d'un autre projet" : ""),
       weight: 1,
       run: () => {
         view.select(n.id);
@@ -2480,6 +2507,49 @@ function paletteEntries() {
         if (fresh) view.centerOn(fresh);
       },
     });
+  }
+
+  // And the query itself, left on the flow: when it matches more than one
+  // object, the palette's footer offers to light them all rather than pick
+  // one — the old filter field, as a part of the search that replaced it.
+  // Only when a kind of object is what is being searched: a command or a
+  // project is not something the flow can be filtered on.
+  if (q && (kind === null || kind === "dataset" || kind === "recipe")) {
+    const count = filterNodes(q, kind).size;
+    if (count > 1) {
+      out.push({
+        pinned: true,
+        label: `Allumer tout ce qui répond à « ${q} »`,
+        sub: `${count} objets`,
+        run: () => showFilter(q, kind),
+      });
+    }
+  }
+
+  // Columns, one entry per name rather than per dataset: what the flow can
+  // show is the datasets a column runs through, and that is one answer for
+  // `montant`, not eleven.
+  if (kind === "column") {
+    const datasets = new Map();
+    for (const [dataset, columns] of state.columns.byDataset) {
+      for (const c of columns) {
+        const name = c.name || "";
+        if (!name) continue;
+        const key = name.toLowerCase();
+        let hit = datasets.get(key);
+        if (!hit) datasets.set(key, (hit = { name, type: c.type || "", in: [] }));
+        hit.in.push(dataset);
+      }
+    }
+    for (const c of datasets.values()) {
+      out.push({
+        kind: "column",
+        label: c.name,
+        sub: c.in.length === 1 ? c.in[0] : `${c.in.length} datasets`,
+        weight: 1,
+        run: () => showColumnSearch(c.name),
+      });
+    }
   }
 
   for (const p of state.projects) {
@@ -2886,27 +2956,10 @@ view.on("viewport", (scale) => {
   el.zoomLevel.textContent = Math.round(scale * 100) + "%";
 });
 
-// Filtering is applied as the user types. It runs over an in-memory array, so
-// there is no need to debounce a network call — only to avoid re-rendering more
-// than once per frame, which the renderer already handles.
-el.search.addEventListener("input", () => {
-  state.lineage = null;
-  state.columnLineage = null;
-  renderLineage();
-  renderPill();
-  runSearch();
-});
-
-el.search.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") {
-    e.preventDefault();
-    view.zoomToMatches();
-  } else if (e.key === "Escape") {
-    el.search.value = "";
-    runSearch();
-    el.canvas.focus();
-  }
-});
+// The field in the bar is a door to the palette, and its hint names the key the
+// machine actually has: ⌘ where there is one, Ctrl elsewhere.
+el.searchBtn.addEventListener("click", () => openPalette());
+if (/Mac|iPhone|iPad/.test(navigator.platform)) el.searchKbd.textContent = "⌘K";
 
 // The settings sheet owns the keyboard while it is up, so its own inputs keep
 // working and the flow shortcuts cannot fire behind it.
@@ -3023,10 +3076,11 @@ document.addEventListener("keydown", (e) => {
   }
 
   switch (e.key) {
+    // The same door as Ctrl+K, for the hand that reaches for the key the old
+    // filter field answered to.
     case "/":
       e.preventDefault();
-      el.search.focus();
-      el.search.select();
+      openPalette();
       break;
     case "f": case "F":
       view.fit();
@@ -3064,7 +3118,7 @@ document.addEventListener("keydown", (e) => {
         view.pickedZone = null;
         view.schedule();
       }
-      else if (state.lineage || state.columnLineage) clearHighlight();
+      else if (state.lineage || state.columnLineage || state.filter || state.columnSearch) clearHighlight();
       else if (!el.inspector.hidden) view.select(null);
       else goHome();
       break;

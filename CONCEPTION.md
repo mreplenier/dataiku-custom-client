@@ -139,11 +139,15 @@ Le lineage suit la sélection, donc cliquer d'objet en objet continue de répond
 l'objet — pas un parcours du graphe non orienté, qui ramènerait tout ce qui
 partage un ancêtre.
 
-**La recherche de colonnes, et le lineage d'une colonne.** Le sélecteur
-`Objets / Colonnes` à côté du champ de recherche change ce que celui-ci cherche.
-En mode colonnes, les datasets qui contiennent une colonne correspondante restent
-allumés, et l'inspecteur marque *quelle* colonne a répondu. L'index des schémas
-est chargé à la première utilisation et mis en cache par projet.
+**La recherche de colonnes, et le lineage d'une colonne.** `:` dans la palette
+cherche parmi les colonnes de tous les datasets du projet — une entrée par
+*nom* de colonne et non par dataset, parce que ce que le flow peut montrer,
+c'est les datasets qu'une colonne traverse, et c'est une réponse pour
+`montant_prime`, pas sept. Choisir une entrée allume ces datasets, les cadre,
+et l'inspecteur marque *quelle* colonne a répondu. L'index des schémas est
+chargé la première fois que la palette le demande — elle affiche « Lecture des
+schémas… » plutôt que rien, parce que « rien ne correspond » et « pas encore lu »
+sont deux réponses différentes — et mis en cache par projet.
 
 **Cliquer sur une colonne dans l'inspecteur suit cette colonne à travers le
 flow — en lisant les recipes.** Ce suivi se faisait autrefois **par nom** : un
@@ -685,20 +689,45 @@ Le sous-titre a deux formulations et prend celle qui tient : une boîte large di
 « 11 min 24 s · 11 min 08 s d'attente », une boîte étroite dit « 23 min 44 s ».
 Tronquer aurait coupé la seconde moitié, qui est celle qui dit quoi faire.
 
-**La palette.** Tout ce que cette fenêtre sait faire est atteignable par un
-raccourci, et c'est exactement le problème : un raccourci n'est atteignable que
-par quelqu'un qui sait déjà qu'il existe. Il y en a une quinzaine, et le menu
-contextuel qui aurait pu les lister reste court exprès.
+**La palette, qui est la seule recherche.** Tout ce que cette fenêtre sait
+faire est atteignable par un raccourci, et c'est exactement le problème : un
+raccourci n'est atteignable que par quelqu'un qui sait déjà qu'il existe. Il y
+en a une quinzaine, et le menu contextuel qui aurait pu les lister reste court
+exprès.
 
 `Ctrl+K` est donc l'autre porte — une touche, on tape ce qu'on veut, Entrée — et
 c'est la porte qui **apprend** les raccourcis plutôt que de les remplacer :
 chaque entrée porte le sien.
 
-Elle cherche **trois sortes de choses à la fois**, et c'est le but plutôt qu'une
-commodité : `sinistres_scores` est un objet, `construire` est une commande et
-`RISQUE` est un projet ; quelqu'un qui ouvre la palette a l'un des trois en tête
-et aucune envie de préciser lequel. `>` restreint aux commandes et `@` aux
-objets, pour quand celui qu'on veut est enterré sous cent autres.
+Il y avait deux champs : celui-ci et un filtre dans la barre du haut, ouvert par
+`/`, avec son propre sélecteur `Objets / Colonnes`. Les deux répondaient à la
+même question — « où est `sinistres_scores` » — avec des touches différentes,
+des résultats différents et un mode colonnes que seul l'un des deux avait. Il
+n'y a plus qu'un champ. Ce qui reste dans la barre est un bouton dessiné comme
+un champ : c'est là que quelqu'un qui ne connaît pas `Ctrl+K` le trouve, et
+`/` y mène aussi, pour la main qui allait chercher l'ancien filtre.
+
+Elle cherche **cinq sortes de choses à la fois**, et c'est le but plutôt qu'une
+commodité : `sinistres_scores` est un dataset, `montant_prime` une colonne,
+`construire` une commande et `RISQUE` un projet ; quelqu'un qui ouvre la
+palette a l'un d'eux en tête et aucune envie de préciser lequel. Un sigle en
+tête restreint à une sorte — `>` commandes, `@` datasets, `!` recipes, `:`
+colonnes, `#` projets — pour quand celle qu'on veut est enterrée sous cent
+autres. Les sigles ne s'inventent pas : une rangée de puces sous le champ les
+porte, et cliquer une puce écrit le sigle ; `Tab` passe de l'une à l'autre sans
+lâcher le clavier. Les résultats sont groupés par sorte, chaque groupe à la
+place que son meilleur résultat lui vaut, pour qu'un titre n'apparaisse qu'une
+fois — classés à plat, datasets et recipes s'entrelaçaient et la liste se lisait
+« Datasets, Recipes, Datasets ».
+
+**Ce que faisait l'ancien filtre — allumer sur le flow tout ce qui répond —
+est un pied de palette, pas une ligne.** Quand la requête répond à plus d'un
+objet, le pied dit combien et propose de tous les allumer (`Maj+Entrée`, ou un
+clic). Pas une ligne, parce qu'une ligne en tête aurait pris `Entrée` à l'objet
+dont on vient de taper le nom, et pas une ligne en queue, parce qu'on ne la
+verrait pas sous deux cents résultats. Le filtre allumé reste sur le flow après
+la fermeture de la palette, avec sa pastille — « `sinistres` · 11 objets » —,
+et `Échap` l'éteint comme un lineage.
 
 Les commandes qui portent sur l'objet sélectionné viennent en tête **et le
 nomment** — « Construire cet objet · sinistres_scores » —, parce que la palette
@@ -707,10 +736,20 @@ plutôt qu'une réponse. Celles qui n'ont pas de sens sur la sélection courante
 sont pas grisées : elles ne sont pas là.
 
 Le classement est tout ce qui décide si c'est agréable : un préfixe tapé bat un
-début de mot, un début de mot bat des lettres éparpillées, et à égalité le
-libellé le plus court gagne — donc `sc` trouve `scores` avant
-`sinistres_collecte`, et `cse` trouve `compute_sinistres_export` sans qu'on ait
-tapé les tirets bas.
+début de mot, un début de mot bat une faute de frappe, une faute de frappe bat
+des lettres éparpillées, et à égalité le libellé le plus court gagne — donc `sc`
+trouve `scores` avant `sinistres_collecte`, `sinsitres` trouve `sinistres`, et
+`cse` trouve `compute_sinistres_export` sans qu'on ait tapé les tirets bas.
+
+**La tolérance aux fautes est bornée par la longueur.** Une faute à partir de
+cinq lettres, deux à partir de dix : à quatre lettres et une faute, `mont`
+trouvait tous les `ont` du projet. Elle compte une transposition pour une faute
+et non deux, parce que c'est celle qu'une main rapide fait le plus. Et elle ne
+s'applique pas au filtre du flow avec le niveau « lettres éparpillées » : dans
+une liste classée, `cse` en dixième position ne gêne personne ; sur le flow,
+c'est la moitié du projet allumée d'un coup. Ce qui est souligné dans une ligne
+est la partie qui a répondu, faute comprise — c'est pour les lignes qui sont là
+malgré une faute que c'est le plus utile.
 
 ## Premier lancement
 
@@ -760,8 +799,9 @@ l'OS), `-browser` (forcer le navigateur plutôt que la fenêtre native).
 
 | Touche | Action |
 | --- | --- |
-| `Ctrl` + `K` | Palette : objets, projets et commandes |
-| `/` | Filtrer le flow |
+| `Ctrl` + `K` / `/` | Palette : datasets, recipes, colonnes, projets et commandes |
+| `Tab` (palette) | Sorte suivante — `Maj` + `Tab` la précédente |
+| `Maj` + `Entrée` (palette) | Allumer sur le flow tout ce qui répond à la requête |
 | `L` | Lineage amont et aval de l'objet sélectionné |
 | clic sur une colonne | Suit cette colonne à travers le flow |
 | `E` | Éditer le code de la recipe sélectionnée |
@@ -810,7 +850,7 @@ disent ce qui se passe *maintenant*. Ils partent **entiers ou pas du tout** : un
 bloc qui rétrécissait dans sa propre boîte coupait « 1200 liens » au milieu du
 nombre, et un compte auquel on ne peut pas se fier vaut moins que pas de compte.
 Ensuite les pastilles cèdent, la plus longue d'abord — celle qui porte un nom
-d'objet. Puis le champ de recherche se resserre. En dernier seulement, le nom du
+d'objet. Puis le bouton de recherche se resserre. En dernier seulement, le nom du
 projet s'abrège. Les noms d'objets, eux, sont coupés **au milieu** :
 `syn_t_gds_..._prepared_for_comparison` se distingue de ses voisins par sa fin,
 qu'une coupe à la fin jetterait.

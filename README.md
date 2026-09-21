@@ -66,9 +66,12 @@ chemin **pour lui seul**, comme un flow à part entière.
 
 ### Chercher
 
-`/` filtre le flow. `Ctrl`+`K` ouvre la **palette** : objets, projets et commandes
-dans le même champ. Le sélecteur `Objets | Colonnes` fait chercher parmi les
-colonnes de tous les datasets du projet.
+`Ctrl`+`K` (ou `/`, ou le champ de la barre) ouvre la **palette** : datasets,
+recipes, colonnes, projets et commandes dans le même champ, avec tolérance aux
+fautes de frappe. Un sigle en tête restreint à une sorte — `@` datasets, `!`
+recipes, `:` colonnes, `#` projets, `>` commandes — et `Tab` passe de l'une à
+l'autre. `Entrée` ouvre le premier résultat ; `Maj`+`Entrée` allume sur le flow
+tout ce qui répond.
 
 ### Suivre une colonne
 
@@ -160,8 +163,8 @@ l'objet dans DSS.
 
 | Touche | Action |
 | --- | --- |
-| `Ctrl`+`K` | Palette : objets, projets, commandes |
-| `/` | Filtrer le flow |
+| `Ctrl`+`K` / `/` | Palette : datasets, recipes, colonnes, projets, commandes |
+| `Maj`+`Entrée` (palette) | Allumer sur le flow tout ce qui répond |
 | `L` | Lineage amont et aval |
 | clic sur une colonne | Suivre cette colonne à travers le flow |
 | `E` | Éditer le code de la recipe |
