@@ -2542,7 +2542,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 .palette-inner {
-  width: min(520px, calc(100vw - 32px));
+  width: min(560px, calc(100vw - 32px));
   max-height: 62vh;
   display: flex;
   flex-direction: column;
@@ -2573,13 +2573,15 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .palette-input:focus { outline: none; }
 
 /* The kinds, as the bar's segmented control laid under the field: same box,
-   same pressed state, one more thing per chip — the sigil that types it. Left
-   to size itself to its labels, and allowed to wrap on a window too narrow for
-   six of them rather than pushing the palette wider. */
+   same pressed state, one more thing per chip — the sigil that types it. One
+   line, always: six chips that wrap read as two rows of unrelated buttons,
+   and a second row costs the list its first result. So the chips are packed
+   tighter than the bar's, and on a window too narrow for all six it is the
+   labels that give, not the line. */
 .palette-kinds {
   flex: 0 0 auto;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 2px;
   margin: 8px 12px 3px;
   border-radius: var(--radius);
@@ -2587,8 +2589,16 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .palette-kinds .seg-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 7px;
 }
+.palette-kinds .seg-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-kinds .palette-sigil { flex: 0 0 auto; }
 .palette-sigil {
   display: grid;
   place-items: center;

@@ -331,11 +331,11 @@ function renderFoot(entry) {
 // is on the chip because the chip is where someone learns it.
 function renderKinds(active) {
   el.kinds.innerHTML =
-    `<button class="seg-btn" type="button" data-kind="" aria-pressed="${active === null}">Tout</button>` +
+    `<button class="seg-btn" type="button" data-kind="" aria-pressed="${active === null}"><span>Tout</span></button>` +
     KINDS.map((k) =>
       `<button class="seg-btn" type="button" data-kind="${k.kind}" aria-pressed="${active === k.kind}"
         title="Taper ${k.sigil} en tête de la recherche">
-        <kbd class="palette-sigil">${escapeHTML(k.sigil)}</kbd>${escapeHTML(k.label)}</button>`
+        <kbd class="palette-sigil">${escapeHTML(k.sigil)}</kbd><span>${escapeHTML(k.label)}</span></button>`
     ).join("");
 }
 
