@@ -81,6 +81,13 @@ type project struct {
 	// after which the demo has to keep answering with what it agreed to, or the
 	// question it just answered would come straight back.
 	schemaOverride map[string][]column
+
+	// What the project runs on its own, in the order it was written: see
+	// scenarios.go. They live on the project rather than in the server's own
+	// maps because the two instances hold two sets of projects, and a scenario
+	// switched off on the automation node must stay switched off there alone.
+	scenarios     map[string]*scenario
+	scenarioOrder []string
 }
 
 type zoneDef struct {
@@ -98,6 +105,7 @@ func newProject() *project {
 		datasetParams:  map[string]map[string]any{},
 		datasetDesc:    map[string]string{},
 		datasetTags:    map[string][]string{},
+		scenarios:      map[string]*scenario{},
 	}
 }
 
@@ -966,6 +974,67 @@ func newDSS(projects map[string]*project, withZones bool, locked string) *httpte
 				"baseStatus":  map[string]any{"jobId": id, "state": state},
 				"globalState": map[string]any{"activities": job.activities(now, key)},
 			})
+		// Scenarios. Answered from the project itself, so that a save changes
+		// what the next read returns for the life of the process — the same rule
+		// the recipe editor is held to.
+		//
+		// The three specific paths come first, and the one that matches any
+		// scenario last: it reads the id with path.Base, which on
+		// .../scenarios/X/payload would read the action as the scenario.
+		case strings.HasSuffix(r.URL.Path, "/get-last-runs/") && strings.Contains(r.URL.Path, "/scenarios/"):
+			id := path.Base(strings.TrimSuffix(r.URL.Path, "/get-last-runs/"))
+			mu.Lock()
+			defer mu.Unlock()
+			if proj.scenarios[id] == nil {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprint(w, proj.scenarioRunsJSON(key, id, time.Now()))
+		case strings.HasSuffix(r.URL.Path, "/payload") && strings.Contains(r.URL.Path, "/scenarios/"):
+			id := path.Base(strings.TrimSuffix(r.URL.Path, "/payload"))
+			mu.Lock()
+			defer mu.Unlock()
+			s := proj.scenarios[id]
+			// A step-based scenario has no script and no payload endpoint, here
+			// as on a real instance — which is what the client's "the payload
+			// could not be read" case has to be told apart from.
+			if s == nil || !s.hasScript() {
+				http.NotFound(w, r)
+				return
+			}
+			if r.Method == http.MethodPut {
+				var in string
+				json.NewDecoder(r.Body).Decode(&in)
+				s.payload = in
+				fmt.Fprint(w, `{}`)
+				return
+			}
+			json.NewEncoder(w).Encode(s.payload)
+		case strings.HasSuffix(r.URL.Path, "/scenarios/"):
+			mu.Lock()
+			defer mu.Unlock()
+			fmt.Fprint(w, proj.scenariosJSON())
+		case strings.Contains(r.URL.Path, "/scenarios/"):
+			id := path.Base(r.URL.Path)
+			mu.Lock()
+			defer mu.Unlock()
+			s := proj.scenarios[id]
+			if s == nil {
+				http.NotFound(w, r)
+				return
+			}
+			if r.Method == http.MethodPut {
+				var in map[string]any
+				json.NewDecoder(r.Body).Decode(&in)
+				// Kept whole, not merged into anything: the client's contract is
+				// that it sends back what it was given with the changed fields
+				// replaced, and a demo that rebuilt the settings from the fields
+				// it knows would hide the exact loss that rule exists to prevent.
+				s.settings = in
+				fmt.Fprint(w, `{}`)
+				return
+			}
+			json.NewEncoder(w).Encode(s.settings)
 		case strings.HasSuffix(r.URL.Path, "/datasets/") && r.Method == http.MethodPost:
 			var in map[string]any
 			json.NewDecoder(r.Body).Decode(&in)
@@ -1050,6 +1119,9 @@ func main() {
 		proj.freshen()
 	}
 	linkForeign(projects)
+	// Scenarios after the flow: a step names objects by the refs the flow
+	// settled on, borrowed ones included.
+	withScenarios(projects)
 
 	// Recipe payloads live here for the life of the process, so the editor has
 	// something that answers a save the way DSS would.

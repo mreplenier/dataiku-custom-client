@@ -68,6 +68,33 @@ func driftedProjects(scale int) map[string]*project {
 	trim(projects["SINISTRES"], "portefeuille_tarife", 1)
 	trim(projects["TARIFICATION"], "features_temporelles", 2)
 
+	// Scenarios drift differently from flows: nobody rewrites one, it is left in
+	// another state. Switched off after an incident, moved into the night window
+	// and never moved back, a step nobody removed, one written since and never
+	// deployed.
+	withScenarios(projects)
+
+	if p := projects["SINISTRES"]; p != nil {
+		// The silent production failure, and the reason a scenario comparison is
+		// worth having at all: the nightly build is off here and on over there.
+		// Both flows read the same, and nothing has been built for a fortnight.
+		setScenarioActive(p, "BUILD_NOCTURNE", false)
+	}
+	if p := projects["TARIFICATION"]; p != nil {
+		setTriggerHour(p, "ALERTE_DERIVE", 5)
+	}
+	if p := projects["RISQUE"]; p != nil {
+		// A step dropped from design since, still running here every month.
+		appendStep(p, "BALE_MENSUEL", scenarioStep("s-finrep", "Export FINREP", "exec_sql", true,
+			map[string]any{
+				"connection": "pg_dwh",
+				"sql":        "INSERT INTO dku.finrep SELECT * FROM dku.rwa_credit",
+			}))
+		// And one written on design since the deployment, which this instance
+		// has never heard of.
+		dropScenario(p, "CONTROLES_QUOTIDIENS")
+	}
+
 	// The two drifts a column count cannot see, and that the schema comparison
 	// exists for: a column that changed type where it stands, and two columns
 	// that swapped places. Both leave the schema the same size, so the flow
@@ -145,4 +172,61 @@ func retype(p *project, name, recipeType string) {
 	n := p.nodes[name]
 	n.RecipeType = recipeType
 	p.nodes[name] = n
+}
+
+// setScenarioActive switches a scenario on or off where it stands.
+func setScenarioActive(p *project, id string, active bool) {
+	if s := p.scenarios[id]; s != nil {
+		s.settings["active"] = active
+	}
+}
+
+// setTriggerHour moves the hour of a scenario's first temporal trigger, and
+// leaves everything else — the period, the minute, the other triggers — alone.
+func setTriggerHour(p *project, id string, hour int) {
+	s := p.scenarios[id]
+	if s == nil {
+		return
+	}
+	for _, raw := range triggersOf(s) {
+		params, ok := raw["params"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if _, has := numAt(params, "hour"); has {
+			params["hour"] = hour
+			return
+		}
+	}
+}
+
+// appendStep adds a step at the end of a scenario, which is what a step dropped
+// from design looks like from the far side of a deployment.
+func appendStep(p *project, id string, added map[string]any) {
+	s := p.scenarios[id]
+	if s == nil {
+		return
+	}
+	params, ok := s.settings["params"].(map[string]any)
+	if !ok {
+		return
+	}
+	steps, _ := params["steps"].([]any)
+	params["steps"] = append(steps, added)
+}
+
+// dropScenario removes a scenario entirely, for the one that exists on design
+// and nowhere else.
+func dropScenario(p *project, id string) {
+	if _, held := p.scenarios[id]; !held {
+		return
+	}
+	delete(p.scenarios, id)
+	kept := p.scenarioOrder[:0]
+	for _, other := range p.scenarioOrder {
+		if other != id {
+			kept = append(kept, other)
+		}
+	}
+	p.scenarioOrder = kept
 }

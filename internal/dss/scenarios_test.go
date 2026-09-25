@@ -1,7 +1,10 @@
 package dss
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -178,5 +181,31 @@ func TestAScriptScenarioSaysItCannotBeRead(t *testing.T) {
 	}
 	if len(v.Builds) != 0 {
 		t.Errorf("builds = %v, want none claimed", v.Builds)
+	}
+}
+
+// The outcome is nested under `result` on the instances seen so far. A run that
+// carries it at the root means the same thing; one that carries it nowhere has
+// to come back unmarked, because an empty outcome read as a success is how a
+// failing nightly build goes unnoticed.
+func TestARunsOutcomeIsFoundWhereverItSits(t *testing.T) {
+	for _, c := range []struct{ name, payload, want string }{
+		{"sous result", `{"runId":"r1","result":{"outcome":"FAILED"}}`, "FAILED"},
+		{"à la racine", `{"runId":"r1","outcome":"success"}`, "SUCCESS"},
+		{"nulle part", `{"runId":"r1"}`, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			c2, srv := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprintf(w, "[%s]", c.payload)
+			}))
+			_ = srv
+			runs, err := c2.ScenarioRuns(context.Background(), "P", "S", 5)
+			if err != nil {
+				t.Fatalf("ScenarioRuns: %v", err)
+			}
+			if len(runs) != 1 || runs[0].Outcome != c.want {
+				t.Errorf("runs = %+v, want outcome %q", runs, c.want)
+			}
+		})
 	}
 }

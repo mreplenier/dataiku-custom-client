@@ -182,12 +182,18 @@ type ScenarioView struct {
 	Type   string `json:"type"`
 	Active bool   `json:"active"`
 
+	// All three are lists, empty rather than absent: a caller that has to guard
+	// against null before iterating or counting will forget, and a scenario
+	// with no steps at all is a real shape — that is what a script-bodied one
+	// looks like.
 	Triggers []TriggerView `json:"triggers"`
 	Steps    []StepView    `json:"steps"`
 
 	// Builds is every flow ref the readable steps write, deduplicated. It is
-	// what the coverage of a flow is painted from.
-	Builds []string `json:"builds,omitempty"`
+	// what the coverage of a flow is painted from — by the callers that also
+	// check Active, because a scenario that is switched off builds nothing at
+	// all, whatever its steps say.
+	Builds []string `json:"builds"`
 
 	// Partial is true when a step's effect could not be read, which means this
 	// scenario may write objects that are not in Builds. Every count drawn from
@@ -205,10 +211,13 @@ type ScenarioView struct {
 // not.
 func ReadScenario(settings map[string]any) *ScenarioView {
 	v := &ScenarioView{
-		ID:     firstString(settings, "id", "scenarioId"),
-		Name:   firstString(settings, "name", "id"),
-		Type:   firstString(settings, "type", "scenarioType"),
-		Active: boolAt(settings, "active", "enabled"),
+		ID:       firstString(settings, "id", "scenarioId"),
+		Name:     firstString(settings, "name", "id"),
+		Type:     firstString(settings, "type", "scenarioType"),
+		Active:   boolAt(settings, "active", "enabled"),
+		Triggers: []TriggerView{},
+		Steps:    []StepView{},
+		Builds:   []string{},
 	}
 	if settings == nil {
 		v.Note = "scénario illisible : aucune définition n'a été rendue."
@@ -599,13 +608,29 @@ func (c *Client) ScenarioRuns(ctx context.Context, projectKey, id string, limit 
 	}
 	out := make([]ScenarioRun, 0, len(raw))
 	for _, r := range raw {
+		// The outcome sits under `result` on the instances seen so far and at
+		// the root on none of them — but a run that reports one at the root is
+		// reporting the same thing, and a run reporting neither has to come
+		// back unmarked rather than as a success.
+		result, _ := r["result"].(map[string]any)
 		run := ScenarioRun{
 			ID:      firstString(r, "runId", "id"),
-			Outcome: strings.ToUpper(firstString(r, "outcome", "result", "status")),
+			Outcome: strings.ToUpper(firstString(r, "outcome", "status")),
 			Trigger: firstString(r, "triggerType", "trigger"),
+		}
+		if run.Outcome == "" && result != nil {
+			run.Outcome = strings.ToUpper(firstString(result, "outcome", "status"))
 		}
 		run.Start, _ = int64At(r, "start", "startTime", "started")
 		run.End, _ = int64At(r, "end", "endTime", "ended")
+		if result != nil {
+			if run.Start == 0 {
+				run.Start, _ = int64At(result, "start", "startTime")
+			}
+			if run.End == 0 {
+				run.End, _ = int64At(result, "end", "endTime")
+			}
+		}
 		out = append(out, run)
 	}
 	return out, nil
