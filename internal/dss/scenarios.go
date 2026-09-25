@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"dku/internal/model"
 )
 
 // Scenarios: what a project runs on its own, and what that touches.
@@ -646,4 +648,88 @@ func int64At(m map[string]any, keys ...string) (int64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// RunScenario asks DSS to run one now.
+//
+// The answer carries whatever handle this version uses for the run it just
+// started; it is returned as read rather than reshaped, because the only thing
+// this client does with it is ask about it again.
+func (c *Client) RunScenario(ctx context.Context, projectKey, id string) (string, error) {
+	path := "/projects/" + escape(projectKey) + "/scenarios/" + escape(id) + "/run"
+	var out map[string]any
+	if err := c.post(ctx, path, nil, map[string]any{}, &out); err != nil {
+		return "", err
+	}
+	return firstString(out, "runId", "id", "triggerId"), nil
+}
+
+// ---- coverage ----
+
+// Coverage is what builds what, and what nothing builds.
+type Coverage struct {
+	// ByObject maps a flow ref to the active scenarios that build it, in id
+	// order. Inactive scenarios are absent on purpose: one that is switched off
+	// declares what it would build and builds nothing.
+	ByObject map[string][]string `json:"byObject"`
+
+	// Orphans are objects that a recipe produces — so something is meant to
+	// build them — and that no active scenario does.
+	//
+	// Objects with no producer are not orphans. A source table nobody builds is
+	// a source table, and listing it here would bury the real answer under
+	// every input the project has.
+	Orphans []string `json:"orphans"`
+
+	// Unsure names the scenarios that write something this client could not
+	// read. They are the reason Orphans is a list of candidates and not a
+	// proof: an object on it may be built by one of these every night.
+	Unsure []string `json:"unsure"`
+}
+
+// CoverageOf crosses what the scenarios say they build with what the flow says
+// is built at all.
+func CoverageOf(g *model.Graph, scenarios []*ScenarioView) *Coverage {
+	cov := &Coverage{ByObject: map[string][]string{}, Orphans: []string{}, Unsure: []string{}}
+	for _, s := range scenarios {
+		if s == nil {
+			continue
+		}
+		if s.Partial {
+			cov.Unsure = append(cov.Unsure, s.ID)
+		}
+		if !s.Active {
+			continue
+		}
+		for _, ref := range s.Builds {
+			cov.ByObject[ref] = append(cov.ByObject[ref], s.ID)
+		}
+	}
+	for _, list := range cov.ByObject {
+		sort.Strings(list)
+	}
+	sort.Strings(cov.Unsure)
+
+	if g == nil {
+		return cov
+	}
+	// Produced by a recipe is what makes an object one somebody meant to build.
+	produced := map[string]bool{}
+	kind := make(map[string]model.NodeKind, len(g.Nodes))
+	for _, n := range g.Nodes {
+		kind[n.ID] = n.Kind
+	}
+	for _, e := range g.Edges {
+		if kind[e.From] == model.KindRecipe {
+			produced[e.To] = true
+		}
+	}
+	for _, n := range g.Nodes {
+		if n.Kind == model.KindRecipe || !produced[n.ID] || len(cov.ByObject[n.ID]) > 0 {
+			continue
+		}
+		cov.Orphans = append(cov.Orphans, n.ID)
+	}
+	sort.Strings(cov.Orphans)
+	return cov
 }

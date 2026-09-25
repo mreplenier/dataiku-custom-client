@@ -284,6 +284,7 @@ export class FlowView {
     this.ghosts = null;
     this.doomed = null;
     this.diff = null;
+    this.coverage = null;
     this.heat = null;
     this.heatZones = null;
     this.trail = null;
@@ -1413,6 +1414,15 @@ export class FlowView {
       } else if (this.diff) {
         const verdict = this.diff.get(n.id);
         tint = verdict === "only_here" ? "--ok" : verdict === "changed" ? "--warn" : null;
+      } else if (this.coverage) {
+        // Two states and a silence. Built by something that runs on its own is
+        // the ordinary case and gets the quiet green; built by nothing that
+        // does, while a recipe writes it, is the whole point of the view and
+        // gets the amber. An object no recipe produces is neither — it is a
+        // source, and painting it would bury the answer under every input the
+        // project has.
+        const verdict = this.coverage.get(n.id);
+        tint = verdict === "covered" ? "--ok" : verdict === "orphan" ? "--warn" : null;
       } else if (this.heat) {
         // A ramp rather than three buckets: what this view answers is "how much
         // of the night is this one", and a threshold would turn a continuous
@@ -1642,6 +1652,13 @@ export class FlowView {
   // setDiff paints the flow by a comparison with another instance, or stops.
   setDiff(states) {
     this.diff = states && states.size ? states : null;
+    this.schedule();
+  }
+
+  // What builds what, painted. Same slot as the comparison — they are the same
+  // kind of statement about a card and only one is ever on screen.
+  setCoverage(states) {
+    this.coverage = states && states.size ? states : null;
     this.schedule();
   }
 

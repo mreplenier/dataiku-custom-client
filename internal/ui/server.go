@@ -159,6 +159,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/search/code", s.guard(http.HandlerFunc(s.handleCodeSearch)))
 	mux.Handle("/api/scenarios", s.guard(http.HandlerFunc(s.handleScenarios)))
 	mux.Handle("/api/scenario", s.guard(http.HandlerFunc(s.handleScenario)))
+	mux.Handle("/api/scenario/run", s.guard(http.HandlerFunc(s.handleScenarioRun)))
 	mux.Handle("/api/columns", s.guard(http.HandlerFunc(s.handleColumns)))
 	mux.Handle("/api/recipe", s.guard(http.HandlerFunc(s.handleRecipe)))
 	mux.Handle("/api/recipe/schema", s.guard(http.HandlerFunc(s.handleRecipeSchema)))

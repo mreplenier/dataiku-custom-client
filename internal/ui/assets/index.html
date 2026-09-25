@@ -106,6 +106,28 @@
       </div>
     </div>
     <div class="pill-wrap">
+      <button id="scenarios-pill" class="pill pill-quiet" type="button" hidden
+              aria-haspopup="dialog" aria-expanded="false"
+              title="Ce que ce projet construit tout seul (A)"><span id="scenarios-pill-text"></span></button>
+      <!-- La liste des scénarios, sous la pastille : on la lit en gardant le
+           flow en vue, et cliquer une ligne allume ce que ce scénario
+           construit. Le scénario lui-même s'ouvre à droite — deux surfaces,
+           parce que ce sont deux gestes. -->
+      <div id="scenarios-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Scénarios">
+        <div class="jobs-head">
+          <span id="scenarios-title" class="jobs-title"></span>
+          <button id="scenarios-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
+        </div>
+        <div id="scenarios-summary" class="timing-summary"></div>
+        <div id="scenarios-gap" class="instance-gap" hidden></div>
+        <ul id="scenarios-list" class="diff-list"></ul>
+        <div class="scenarios-foot">
+          <button id="scenarios-coverage" class="btn btn-quiet btn-tiny" type="button"
+                  aria-pressed="false">Peindre la couverture</button>
+        </div>
+      </div>
+    </div>
+    <div class="pill-wrap">
       <button id="timing-pill" class="pill pill-quiet" type="button" hidden
               aria-haspopup="dialog" aria-expanded="false"><span id="timing-pill-text"></span></button>
       <div id="timing-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Durées">
@@ -647,6 +669,54 @@
        à partir de quoi, et avec quelle expression. Au survol plutôt qu'en
        permanence — une expression SQL ne tient pas sous une carte, et un panneau
        toujours ouvert répéterait ce que les cartes disent déjà. -->
+  <!-- Un scénario ouvert. Même emplacement que l'inspecteur et l'éditeur : on
+       le lit en travaillant dessus, pas en survolant le flow. -->
+  <aside id="scenario" class="editor scenario" hidden>
+    <header class="editor-head">
+      <span id="scen-type" class="badge"></span>
+      <h3 id="scen-name" class="editor-name"></h3>
+      <div id="scen-modes" class="seg seg-compact" role="group" aria-label="Ce qu'on regarde du scénario">
+        <button id="scen-mode-steps" class="seg-btn" type="button" aria-pressed="true">Étapes</button>
+        <button id="scen-mode-raw" class="seg-btn" type="button" aria-pressed="false">Définition</button>
+        <button id="scen-mode-diff" class="seg-btn" type="button" aria-pressed="false" hidden>Comparer</button>
+      </div>
+      <span id="scen-status" class="save-state"></span>
+      <button id="scen-close" class="btn-icon" aria-label="Fermer le scénario">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </header>
+
+    <!-- L'état et le déclencheur : les deux choses qu'on change vraiment. Elles
+         remplacent un champ dans ce qu'une relecture vient de rendre. -->
+    <div class="scen-strip">
+      <button id="scen-active" class="scen-toggle" type="button" aria-pressed="false">
+        <span class="scen-dot" aria-hidden="true"></span><span id="scen-active-text"></span>
+      </button>
+      <div id="scen-triggers" class="scen-triggers"></div>
+    </div>
+
+    <div id="scen-steps" class="scen-body"></div>
+
+    <div id="scen-raw-wrap" class="editor-code-wrap" hidden>
+      <div id="scen-gutter" class="editor-gutter" aria-hidden="true"><div></div></div>
+      <pre id="scen-highlight" class="editor-code editor-highlight" aria-hidden="true"><code></code></pre>
+      <textarea id="scen-raw" class="editor-code" spellcheck="false" autocomplete="off"
+                autocapitalize="off" wrap="off" aria-label="Définition du scénario"></textarea>
+    </div>
+    <div id="scen-diff" class="editor-code editor-diff" hidden tabindex="0"
+         role="region" aria-label="Comparaison de la définition"></div>
+
+    <div id="scen-runs" class="scen-runs"></div>
+
+    <footer class="editor-foot">
+      <span id="scen-note" class="editor-note"></span>
+      <button id="scen-run" class="btn btn-quiet" type="button">Lancer</button>
+      <a id="scen-open" class="btn btn-quiet" target="_blank" rel="noopener">Ouvrir dans DSS</a>
+    </footer>
+  </aside>
+
   <div id="trail-card" class="trail-card" hidden role="tooltip"></div>
 
   <!-- Les deux boîtes posées sur le canvas, dans une rangée plutôt qu'à deux

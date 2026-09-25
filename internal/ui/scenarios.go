@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -35,6 +36,12 @@ type ScenarioListResponse struct {
 	// reason a coverage map is not a proof: an object nothing appears to build
 	// may be built by one of these.
 	Lost []dss.Unread `json:"lost,omitempty"`
+
+	// Coverage crosses what the scenarios build with what the flow says is
+	// built at all. Computed here rather than in the browser for the usual
+	// reason, and because it needs the graph, which the browser has only as
+	// coordinates.
+	Coverage *dss.Coverage `json:"coverage,omitempty"`
 }
 
 func (s *Server) handleScenarios(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +86,11 @@ func (s *Server) handleScenarios(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 
-	resp := &ScenarioListResponse{Project: project, Instance: client.Instance().Name}
+	resp := &ScenarioListResponse{
+		Project:   project,
+		Instance:  client.Instance().Name,
+		Scenarios: []*dss.ScenarioView{},
+	}
 	for i := range list {
 		if views[i] != nil {
 			resp.Scenarios = append(resp.Scenarios, views[i])
@@ -87,6 +98,15 @@ func (s *Server) handleScenarios(w http.ResponseWriter, r *http.Request) {
 		}
 		resp.Lost = append(resp.Lost, lost[i])
 	}
+
+	// The graph, for the half of the coverage the scenarios cannot supply: what
+	// is built at all. Its absence costs the orphans, not the listing — the
+	// scenarios and what each of them builds are already the larger half.
+	graph, err := s.graphFor(ctx, client, project)
+	if err != nil {
+		log.Printf("ui: flow de %s indisponible, couverture sans orphelins: %v", project, err)
+	}
+	resp.Coverage = dss.CoverageOf(graph, resp.Scenarios)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -357,4 +377,69 @@ func stepsOf(settings map[string]any) ([]map[string]any, error) {
 		out = append(out, step)
 	}
 	return out, nil
+}
+
+// ScenarioRunResponse is what starting a scenario gives back.
+type ScenarioRunResponse struct {
+	Project string `json:"project"`
+	ID      string `json:"id"`
+	RunID   string `json:"runId,omitempty"`
+
+	// Note says what could not be learned of the run that was just started. DSS
+	// answers a trigger with a handle whose spelling varies, and a run that
+	// started but cannot be named afterwards is worth saying out loud rather
+	// than leaving as an empty id the panel would poll forever.
+	Note string `json:"note,omitempty"`
+}
+
+func (s *Server) handleScenarioRun(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+		return
+	}
+	var body struct {
+		Instance string `json:"instance"`
+		Project  string `json:"project"`
+		ID       string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible : " + err.Error()})
+		return
+	}
+	body.Project, body.ID = strings.TrimSpace(body.Project), strings.TrimSpace(body.ID)
+	if body.Project == "" || body.ID == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et id requis"})
+		return
+	}
+	client, err := s.client(body.Instance)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	// Running a scenario is the one thing here that makes an instance do work
+	// nobody asked it for at that moment, so the same rule as a build: an
+	// automation node is where deployed things run on their own schedule, and
+	// starting one by hand from this window is not what this client is for.
+	if !client.Instance().Writable() {
+		writeJSON(w, http.StatusForbidden, errorResponse{
+			Error: "Cette instance est en lecture seule : ses scénarios s'y déclenchent seuls.",
+		})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	runID, err := client.RunScenario(ctx, body.Project, body.ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	resp := &ScenarioRunResponse{Project: body.Project, ID: body.ID, RunID: runID}
+	if runID == "" {
+		resp.Note = "Scénario lancé, mais l'instance n'a pas nommé l'exécution : son avancement se lit dans l'historique."
+	}
+	log.Printf("ui: scénario %s/%s lancé sur %s (run %q)", body.Project, body.ID, client.Instance().Name, runID)
+	writeJSON(w, http.StatusOK, resp)
 }

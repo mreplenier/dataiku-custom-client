@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"dku/internal/model"
 )
 
 func settingsOf(t *testing.T, payload string) map[string]any {
@@ -207,5 +209,86 @@ func TestARunsOutcomeIsFoundWhereverItSits(t *testing.T) {
 				t.Errorf("runs = %+v, want outcome %q", runs, c.want)
 			}
 		})
+	}
+}
+
+func viewsOf(t *testing.T, payloads ...string) []*ScenarioView {
+	t.Helper()
+	out := make([]*ScenarioView, 0, len(payloads))
+	for _, p := range payloads {
+		out = append(out, ReadScenario(settingsOf(t, p)))
+	}
+	return out
+}
+
+// clients is a source: a recipe writes actifs, nothing writes clients.
+func coverageGraph() *model.Graph {
+	return model.NewGraph("P", []model.Node{
+		{ID: "clients", Kind: model.KindDataset},
+		{ID: "compute_actifs", Kind: model.KindRecipe},
+		{ID: "actifs", Kind: model.KindDataset},
+		{ID: "compute_kpi", Kind: model.KindRecipe},
+		{ID: "kpi", Kind: model.KindDataset},
+	}, []model.Edge{
+		{From: "clients", To: "compute_actifs"}, {From: "compute_actifs", To: "actifs"},
+		{From: "actifs", To: "compute_kpi"}, {From: "compute_kpi", To: "kpi"},
+	})
+}
+
+// A source table nobody builds is a source table. Listing it as an orphan would
+// bury the real answer under every input the project has.
+func TestAnObjectNoRecipeProducesIsNotAnOrphan(t *testing.T) {
+	cov := CoverageOf(coverageGraph(), viewsOf(t,
+		`{"id":"NUIT","active":true,"params":{"steps":[
+           {"type":"build_flowitem","params":{"builds":[{"itemId":"actifs"}]}}]}}`))
+
+	if len(cov.Orphans) != 1 || cov.Orphans[0] != "kpi" {
+		t.Fatalf("orphans = %v, want kpi alone — clients has no producer", cov.Orphans)
+	}
+	if got := cov.ByObject["actifs"]; len(got) != 1 || got[0] != "NUIT" {
+		t.Errorf("coverage of actifs = %v, want NUIT", got)
+	}
+}
+
+// A scenario that is switched off declares what it would build and builds
+// nothing. Counting it would report a table as covered when nothing has
+// written it since the day somebody turned the scenario off.
+func TestAnInactiveScenarioCoversNothing(t *testing.T) {
+	cov := CoverageOf(coverageGraph(), viewsOf(t,
+		`{"id":"ETEINT","active":false,"params":{"steps":[
+           {"type":"build_flowitem","params":{"builds":[{"itemId":"actifs"},{"itemId":"kpi"}]}}]}}`))
+
+	if len(cov.ByObject) != 0 {
+		t.Errorf("coverage = %v, want nothing covered", cov.ByObject)
+	}
+	if len(cov.Orphans) != 2 {
+		t.Errorf("orphans = %v, want both built objects", cov.Orphans)
+	}
+}
+
+// The orphan list is a list of candidates, not a proof, and the reason is the
+// scenarios whose steps could not be read.
+func TestOrphansCarryTheScenariosThatMightDisproveThem(t *testing.T) {
+	cov := CoverageOf(coverageGraph(), viewsOf(t,
+		`{"id":"OPAQUE","active":true,"params":{"steps":[{"type":"custom_python"}]}}`))
+
+	if len(cov.Unsure) != 1 || cov.Unsure[0] != "OPAQUE" {
+		t.Fatalf("unsure = %v, want the unreadable scenario named", cov.Unsure)
+	}
+	if len(cov.Orphans) != 2 {
+		t.Errorf("orphans = %v, want both — but the list is a question, not an answer", cov.Orphans)
+	}
+}
+
+// Two scenarios building the same object both appear: which of them ran last
+// night is a different question from which of them is meant to.
+func TestAnObjectBuiltTwiceNamesBoth(t *testing.T) {
+	cov := CoverageOf(coverageGraph(), viewsOf(t,
+		`{"id":"B","active":true,"params":{"steps":[{"type":"build_flowitem","params":{"builds":[{"itemId":"kpi"}]}}]}}`,
+		`{"id":"A","active":true,"params":{"steps":[{"type":"build_flowitem","params":{"builds":[{"itemId":"kpi"}]}}]}}`))
+
+	got := cov.ByObject["kpi"]
+	if len(got) != 2 || got[0] != "A" || got[1] != "B" {
+		t.Errorf("coverage of kpi = %v, want both, in id order", got)
 	}
 }

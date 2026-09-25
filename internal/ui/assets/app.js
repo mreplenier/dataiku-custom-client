@@ -31,6 +31,13 @@ import {
   initPalette, openPalette, closePalette, isPaletteOpen, togglePalette, refreshPalette,
   match as matchText,
 } from "./palette.js";
+import {
+  initScenarios, setScenariosContext, openScenariosPanel, closeScenariosPanel,
+  isScenariosPanelOpen, clearCoverage, isCoveragePainted, loadScenarios, scenariosLoaded,
+} from "./scenarios.js";
+import {
+  initScenario, setScenarioContext, openScenarioId, closeScenario, isScenarioOpen,
+} from "./scenario.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -158,6 +165,11 @@ const state = {
 
   // The column lineage on screen, as {dataset, column}, or null.
   columnLineage: null,
+
+  // Le scénario dont la couverture est allumée sur le flow, ou null. Il partage
+  // le canal des correspondances avec le lineage et les filtres, donc la
+  // pastille a besoin de savoir lequel le possède.
+  scenarioLit: null,
 
   // The last code search, as {q, res, loading, error}, or null. Kept because
   // the palette asks its source again on every keystroke and the answer to
@@ -348,6 +360,15 @@ function setPanelContexts(projectKey) {
   setRemoveContext(ctx);
   setDiffContext(ctx);
   setTimingContext(ctx);
+  setScenariosContext(ctx);
+  setScenarioContext({ ...ctx, dssURL: () => instanceURL() });
+}
+
+// instanceURL is the base of the instance currently selected, for the deep
+// links panels build themselves.
+function instanceURL() {
+  const inst = state.instances.find((i) => i.name === state.instance);
+  return inst ? inst.url.replace(/\/$/, "") : "#";
 }
 
 async function loadFlow(projectKey, { refresh = false } = {}) {
@@ -578,6 +599,7 @@ function lightCodeHits(res) {
   state.columnLineage = null;
   state.critical = null;
   state.columnSearch = null;
+  state.scenarioLit = null;
   state.filter = { query: res.query, kind: "code", count: hits.size };
   view.setMatches(hits);
   view.zoomToMatches();
@@ -598,6 +620,7 @@ function showColumnSearch(column) {
   state.columnLineage = null;
   state.critical = null;
   state.filter = null;
+  state.scenarioLit = null;
   state.columnSearch = { column, count: hits.size };
   view.setMatches(hits);
   view.zoomToMatches();
@@ -1070,6 +1093,7 @@ function showLineage(dir) {
     return;
   }
   state.columnLineage = null;
+  state.scenarioLit = null;
   state.lineage = { id: node.id, dir };
   const count = view.setMatches(walkLineage(node.id, dir));
   view.zoomToMatches();
@@ -1114,6 +1138,10 @@ function renderPill() {
   } else if (state.lineage) {
     const node = state.nodeById.get(state.lineage.id);
     text = `Lineage ${LINEAGE_WORDS[state.lineage.dir]} · ${node ? node.name : state.lineage.id}`;
+  } else if (state.scenarioLit) {
+    text = state.scenarioLit.kind === "orphans"
+      ? `Aucun scénario · ${state.scenarioLit.count} objets`
+      : `Scénario ${state.scenarioLit.name} · ${state.scenarioLit.count} objets`;
   } else if (state.columnSearch) {
     text = `Colonne ${state.columnSearch.column} · ${state.columnSearch.count} datasets`;
   } else if (state.filter) {
@@ -1157,6 +1185,7 @@ function clearHighlight() {
   state.critical = null;
   state.filter = null;
   state.columnSearch = null;
+  state.scenarioLit = null;
   view.setMatches(null);
   renderLineage();
   renderColumnList(view.selected);
@@ -1976,6 +2005,13 @@ const JOB_LEGEND = [
 // ordinary one rather than joining it: in that view the colours are not saying
 // whether an object is up to date, and a key to marks that are not drawn is
 // worse than none.
+// Two states and a silence: an object no recipe produces is a source, and
+// painting it would bury the answer under every input the project has.
+const COVERAGE_LEGEND = [
+  { token: "--ok", label: "Construit par un scénario actif" },
+  { token: "--warn", label: "Construit par aucun" },
+];
+
 const DIFF_LEGEND = [
   { status: "only_here", token: "--ok", label: "Seulement ici" },
   { status: "changed", token: "--warn", label: "Différent" },
@@ -1983,6 +2019,14 @@ const DIFF_LEGEND = [
 ];
 
 function renderLegend() {
+  if (isCoveragePainted()) {
+    el.legend.hidden = false;
+    el.legend.innerHTML = COVERAGE_LEGEND
+      .map((it) => `<span class="legend-item" style="--mark: var(${it.token})">
+        <span class="legend-dot"></span>${escapeHTML(it.label)}</span>`)
+      .join("");
+    return;
+  }
   if (isTimingOn()) {
     el.legend.hidden = false;
     el.legend.innerHTML =
@@ -2414,6 +2458,14 @@ function menuItems({ node, zone }) {
         disabled: !!node.foreign,
         run: () => focusZone(),
       },
+      // Une entrée, pas une liste : quand plusieurs scénarios construisent
+      // l'objet, elle ouvre le premier et le panneau montre les autres.
+      ...(scenariosBuilding(node.id).length
+        ? [{
+            label: `Voir le scénario ${scenariosBuilding(node.id)[0]}`,
+            run: () => openScenario(scenariosBuilding(node.id)[0]),
+          }]
+        : []),
       { label: "Ouvrir dans DSS", run: () => window.open(dssURL(node), "_blank", "noopener") },
       { label: "Copier le nom", run: () => copyText(node.name) },
       { sep: true },
@@ -2533,6 +2585,14 @@ view.on("select", (node) => {
   if (timing) {
     fields.push(["Durée", `${humanMS(timing.lastMs)} (moy. ${humanMS(timing.meanMs)})`]);
   }
+  // Qui construit ça. La question qu'on se pose en regardant une table, et une
+  // ligne absente quand la réponse est « personne » serait un blanc qu'on
+  // lirait comme « pas encore chargé » — elle n'apparaît donc que lorsque les
+  // scénarios ont été lus.
+  if (scenariosLoaded()) {
+    const by = scenariosBuilding(node.id);
+    if (by.length) fields.push(["Construit par", by.join(", ")]);
+  }
   if (node.state) fields.push(["État", STATE_WORDS[node.state] || node.state]);
   if (node.lastBuilt) fields.push(["Construit", since(node.lastBuilt)]);
 
@@ -2560,6 +2620,7 @@ view.on("select", (node) => {
     state.lineage = { id: node.id, dir: state.lineageDir };
     state.filter = null;
     state.columnSearch = null;
+    state.scenarioLit = null;
     view.setMatches(walkLineage(node.id, state.lineageDir));
   }
   // Unconditionally: with no lineage lit, clearLineage has nothing to do and
@@ -2623,6 +2684,64 @@ function nodeColor(kind) {
   };
   return getComputedStyle(document.documentElement)
     .getPropertyValue(map[kind] || "--node-unknown").trim();
+}
+
+// ---- les scénarios ----
+
+// openScenario prend le slot de droite, que se partagent l'inspecteur,
+// l'éditeur, les réglages, le composeur et la suppression.
+function openScenario(id) {
+  closeEditor();
+  closeDatasetPanel();
+  closeComposer();
+  closeRemovePanel();
+  el.inspector.hidden = true;
+  openScenarioId(id);
+}
+
+// lightScenario met sur le flow ce qu'un scénario construit, par le même canal
+// qu'un lineage : c'est la même sorte de réponse, un ensemble d'objets, et la
+// pastille doit pouvoir dire lequel des deux est allumé.
+function lightScenario(what) {
+  const hits = new Set();
+  for (const ref of what.refs || []) {
+    if (state.nodeById.has(ref)) hits.add(ref);
+  }
+  state.lineage = null;
+  state.columnLineage = null;
+  state.critical = null;
+  state.columnSearch = null;
+  state.filter = null;
+  state.scenarioLit = { ...what, count: hits.size, missing: (what.refs || []).length - hits.size };
+  view.setMatches(hits);
+  view.zoomToMatches();
+  renderPill();
+  if (state.scenarioLit.missing) {
+    // Un scénario peut construire l'objet d'un autre projet, et le flow à
+    // l'écran ne l'a pas. Le compte qui rétrécit sans le dire se lirait comme
+    // « il en construit moins ».
+    toast(`${hits.size} allumés ici sur ${(what.refs || []).length} : le reste est dans d'autres projets.`);
+  }
+}
+
+function paintCoverage(coverage) {
+  if (!coverage) {
+    view.setCoverage(null);
+    renderLegend();
+    return;
+  }
+  const states = new Map();
+  for (const ref of Object.keys(coverage.byObject || {})) states.set(ref, "covered");
+  for (const ref of coverage.orphans || []) states.set(ref, "orphan");
+  view.setCoverage(states);
+  renderLegend();
+}
+
+// scenariosBuilding answers the question asked while looking at a table: what
+// builds this. Read off the coverage the list already fetched — asking again
+// per selection would be one request per click for an answer that does not move.
+function scenariosBuilding(ref) {
+  return scenariosLoaded()?.coverage?.byObject?.[ref] || [];
 }
 
 // ---- the palette ----
@@ -2708,6 +2827,7 @@ function paletteEntries({ kind, q }) {
     add("Rafraîchir le flow", "R", () => loadFlow(state.project, { refresh: true }));
     add("Ajuster à l'écran", "F", () => view.fit());
     add("Chercher une colonne…", ":", () => openPalette(":"));
+    add("Scénarios du projet", "A", () => openScenariosPanel());
   }
   // Not gated on a project: the code search covers the instance, and it is the
   // one thing here that is worth doing before choosing where to look.
@@ -3261,6 +3381,24 @@ const settings = initSettings({
 
 // initHome runs before boot() so that boot can show the landing page. The home
 // screen knows nothing about loading a flow; it hands back a project key.
+// Les scénarios : la liste sous une pastille, un scénario ouvert à droite.
+initScenarios({
+  onOpen: (id) => openScenario(id),
+  onLight: (what) => lightScenario(what),
+  onCoverage: (coverage) => paintCoverage(coverage),
+});
+
+initScenario({
+  onChanged: () => {
+    // Ce qu'un scénario construit vient peut-être de changer, donc la liste et
+    // la couverture aussi. Relue plutôt que rafistolée : c'est une requête par
+    // scénario, et c'est le prix d'une réponse juste.
+    loadScenarios({ refresh: true })
+      .then(() => { if (isCoveragePainted()) paintCoverage(scenariosLoaded()?.coverage); })
+      .catch(() => {});
+  },
+});
+
 const home = initHome({
   onOpen: (projectKey) => loadFlow(projectKey),
   onSettings: () => settings.open(),
@@ -3375,6 +3513,9 @@ document.addEventListener("keydown", (e) => {
     case "r": case "R":
       if (state.project) loadFlow(state.project, { refresh: true });
       break;
+    case "a": case "A":
+      if (state.project) openScenariosPanel();
+      break;
     case "t": case "T":
       toggleTheme();
       break;
@@ -3400,6 +3541,9 @@ document.addEventListener("keydown", (e) => {
       else if (isTimingOn()) clearTiming();
       else if (isPaletteOpen()) closePalette();
       else if (!el.jobPanel.hidden) closeJobPanel();
+      else if (isScenariosPanelOpen()) closeScenariosPanel();
+      else if (isScenarioOpen()) closeScenario();
+      else if (isCoveragePainted()) clearCoverage();
       else if (state.isolated) leaveIsolation();
       else if (view.pickedZone) {
         view.pickedZone = null;
