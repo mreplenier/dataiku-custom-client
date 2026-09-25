@@ -813,7 +813,42 @@ pas d'heure à modifier**. Écrire une heure dans une forme que personne n'a lue
 la façon dont un déclencheur d'un type inconnu se fait discrètement réécrire en
 un type connu.
 
-### Éditer : des contrôles ciblés, et le JSON pour le reste
+### Éditer une étape, c'est la désigner sur le flow
+
+Une étape de construction est **une sélection du flow plus un ordre**. C'est la
+seule chose qu'elle est, et c'est ce que l'éditeur de DSS ne montre jamais : on y
+ajoute un objet en ouvrant une fenêtre modale et en cherchant un nom dans une
+liste plate, sans voir le graphe dont on le tire.
+
+Ici, cliquer une étape l'ouvre : ses objets deviennent des puces, son mode un
+menu, et ce qu'elle construit s'allume sur le canvas. `Maj`+clic sur une carte
+l'ajoute, `Maj`+clic sur une carte allumée la retire — le geste que le composeur
+et la suppression utilisent déjà, pointé sur l'image. C'est le vrai gain sur
+Dataiku, et il ne coûte rien : le canal de mise en évidence et l'événement de
+sélection multiple existaient tous les deux.
+
+Trois choses en découlent, toutes par la même règle que le reste du dépôt :
+
+- **Ajouter une étape, c'est en dupliquer une.** Une étape porte une douzaine de
+  champs que ce client ne lit pas — `runConditionStatuses`, `maxRetriesOnFail`,
+  `refreshHiveMetastore` — et une étape écrite ici serait une charge utile que
+  personne n'a vu DSS accepter.
+- **Ajouter un objet copie la forme d'un item déjà là.** Un item de construction
+  est plus qu'un nom : il porte sa spec de partition et ce que cette version de
+  DSS y ajoute. Sans rien à copier, on refuse.
+- **Un mode qu'on ne sait pas nommer en français n'est pas proposé.** Un menu qui
+  affiche `NON_RECURSIVE_FORCED_BUILD` demande de connaître le vocabulaire de
+  DSS, ce que cette fenêtre existe pour éviter.
+
+Le JSON reste, mais à sa place : **par étape**, derrière `⋯`, vingt lignes au
+lieu de deux cents. La définition entière est encore à un onglet, pour les
+déclencheurs d'un type inconnu et les rapporteurs, que rien d'autre n'atteint.
+
+Et une chose que DSS garde dans deux écrans séparés : une étape montre ce que
+ses objets ont coûté au dernier build. L'historique des jobs le sait, l'éditeur
+de scénario ne l'a jamais dit.
+
+### Éditer le reste : des contrôles ciblés, et le JSON au bout
 
 Un formulaire par type d'étape, comme DSS en a un, est en tension directe avec la
 règle du round-trip : un formulaire bâti sur les N champs que cette version

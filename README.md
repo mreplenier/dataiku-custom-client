@@ -145,10 +145,18 @@ pu être lu le dit** : une étape Python écrit ce qu'elle veut sans le déclare
 donc la couverture d'un scénario qui en contient est marquée incomplète plutôt
 que présentée comme entière.
 
-Ce qu'on change souvent a son contrôle : la bascule `Actif`, l'heure d'un
-déclencheur, la case d'une étape. Le reste s'édite dans `Définition`, la charge
-utile telle que DSS l'a rendue. `Nouveau…` **copie** un scénario qui marche déjà
-ici — jamais une définition inventée — et le crée inactif. `Lancer` s'arme.
+**Une étape se compose sur le flow.** Cliquez-la : ses objets deviennent des
+puces qu'on retire d'un clic, son mode un menu en français, et ce qu'elle
+construit s'allume sur le canvas. `Maj`+clic sur une carte l'ajoute à l'étape,
+`Maj`+clic sur une carte allumée la retire — on désigne dans l'image au lieu de
+chercher un nom dans une liste. Les étapes se déplacent (`↑` `↓`), se dupliquent
+et se suppriment, et chacune montre ce que ses objets ont coûté au dernier build.
+
+Le reste a son contrôle aussi : la bascule `Actif`, l'heure d'un déclencheur, la
+case d'une étape. Et pour ce qui n'en a pas, `⋯` montre la définition de l'étape
+seule, `Définition` celle du scénario entier. `Nouveau…` **copie** un scénario
+qui marche déjà ici — jamais une définition inventée — et le crée inactif.
+`Lancer` s'arme.
 
 ### Comparer deux instances
 
