@@ -130,6 +130,24 @@ l'avancement étape par étape, et **le flow s'allume** au fur et à mesure que 
 build le traverse. `Voir sur le flow` repose le build sur le canvas, dans son
 ordre d'exécution.
 
+### Ce qui tourne tout seul
+
+`A` ouvre les **scénarios** du projet : quand chacun part, en toutes lettres, et
+ce qu'il construit. Cliquer une ligne allume sur le flow ce que ce scénario
+écrit ; `Peindre la couverture` colore tout le flow — vert ce qu'un scénario
+actif construit, ambre ce qu'une recipe produit et qu'aucun scénario ne
+construit. **C'est l'ambre qui est intéressant.**
+
+Un scénario ouvert se lit en phrases, une étape par ligne, et **ce qui n'a pas
+pu être lu le dit** : une étape Python écrit ce qu'elle veut sans le déclarer,
+donc la couverture d'un scénario qui en contient est marquée incomplète plutôt
+que présentée comme entière.
+
+Ce qu'on change souvent a son contrôle : la bascule `Actif`, l'heure d'un
+déclencheur, la case d'une étape. Le reste s'édite dans `Définition`, la charge
+utile telle que DSS l'a rendue. `Nouveau…` **copie** un scénario qui marche déjà
+ici — jamais une définition inventée — et le crée inactif. `Lancer` s'arme.
+
 ### Comparer deux instances
 
 `Comparer` répond à la question d'avant chaque déploiement — *est-ce que prod
@@ -141,6 +159,10 @@ porte bien ce que j'ai sous les yeux ?* — en deux instantanés lus en parallè
   sur prod », « schéma différent : 1 de plus ici »), se filtre par type, et
   compare aussi **le code des recipes** — une requête modifiée et jamais
   déployée est identique pour tout le reste.
+
+Les **scénarios** y sont aussi, et c'est peut-être le plus utile : un scénario
+actif ici et désactivé sur prod laisse deux flows qui se lisent pareil et une
+instance qui a discrètement cessé de se construire.
 
 ### Savoir où passe la nuit
 
@@ -183,6 +205,7 @@ l'objet dans DSS.
 | `B` / `Maj`+`B` / `Alt`+`B` | Construire (les trois portées) |
 | `Suppr` | Supprimer l'objet sélectionné |
 | `F` / `R` | Ajuster à l'écran / recharger depuis DSS |
+| `A` | Scénarios du projet |
 | `T` / `Ctrl`+`,` | Thème / réglages |
 | `Échap` | Revenir à l'accueil |
 

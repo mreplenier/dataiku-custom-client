@@ -751,6 +751,116 @@ c'est la moitié du projet allumée d'un coup. Ce qui est souligné dans une lig
 est la partie qui a répondu, faute comprise — c'est pour les lignes qui sont là
 malgré une faute que c'est le plus utile.
 
+## Les scénarios
+
+Un scénario est la seule chose de DSS qui écrit dans le flow sans que personne
+ne l'ait demandé. D'où deux questions qu'un flow seul ne peut pas poser : qu'est-ce
+que ce scénario construit, et — celle que personne ne peut poser aujourd'hui —
+**qu'est-ce qu'aucun scénario ne construit**.
+
+Ce qui a été écrit ici n'est pas un gestionnaire de scénarios : DSS en a déjà un,
+et en refaire une version donnerait la même chose en moins bien. Ce qui manquait,
+c'est de mettre les scénarios **sur le flow**.
+
+### La lecture est à trois valeurs, pas à deux
+
+Répondre à ces deux questions veut dire lire des étapes, et une étape n'est
+lisible que parfois. `build_flowitem` nomme les objets qu'elle écrit ; `exec_sql`
+et `custom_python` écrivent ce que leur code écrit et ne nomment rien. Alors une
+étape **construit des objets nommés**, ou **est comprise et ne construit rien**,
+ou **n'est pas comprise du tout** — et seule la troisième rend la couverture d'un
+scénario partielle.
+
+Confondre les deux dernières ferait dire à ce client « aucun scénario ne
+construit cette table » à propos d'une table qu'un Python écrit toutes les nuits.
+C'est la pire des réponses fausses : une réponse assurée. Par la même règle, une
+étape de construction qui ne nomme rien de résoluble est une **lacune**, pas une
+construction de rien.
+
+### Les orphelins sont une question, pas une preuve
+
+Un objet est orphelin quand **une recipe le produit** — donc quelqu'un a voulu
+qu'il se construise — et qu'aucun scénario actif ne le construit. Un objet
+qu'aucune recipe ne produit n'est pas orphelin : c'est une source, et le lister
+noierait la réponse sous toutes les entrées du projet.
+
+Et la liste porte ce qui pourrait la démentir : les scénarios dont une étape n'a
+pas pu être lue sont nommés au-dessus, jamais repliés, parce que l'un d'eux écrit
+peut-être un des objets qu'elle appelle orphelins.
+
+**Un scénario inactif ne couvre rien.** Il déclare ce qu'il construirait ; il ne
+construit rien. Le compter dirait qu'une table est couverte alors que plus rien
+ne l'a écrite depuis le jour où on a éteint le scénario.
+
+### Les déclencheurs : nommer plutôt qu'inventer
+
+C'est le seul endroit de cette fonctionnalité où une réponse inventée serait crue
+et suivie d'effet. « Tous les jours à 02:00 » est une phrase que personne ne
+revérifie. Donc une période n'est mise en mots que lorsque les champs trouvés en
+composent une, et tout le reste revient **nommé avec sa période explicitement non
+lue**. Un déclencheur mensuel du démo sort ainsi en « Tous les mois · jour du mois
+non lu », et c'est voulu.
+
+Corollaire à l'écriture : un déclencheur dont la forme n'a pas été lue **n'offre
+pas d'heure à modifier**. Écrire une heure dans une forme que personne n'a lue est
+la façon dont un déclencheur d'un type inconnu se fait discrètement réécrire en
+un type connu.
+
+### Éditer : des contrôles ciblés, et le JSON pour le reste
+
+Un formulaire par type d'étape, comme DSS en a un, est en tension directe avec la
+règle du round-trip : un formulaire bâti sur les N champs que cette version
+connaît supprime le reste de ce que DSS envoie. Alors ce qu'on change vraiment —
+l'état actif, l'heure d'un déclencheur, une étape éteinte — a un vrai contrôle, et
+**ce contrôle envoie un changement nommé** : le front dit « étape 3 éteinte », le
+serveur relit le scénario et va modifier ce champ-là dans la carte qu'il vient
+d'obtenir. Tout ce qu'il ne touche pas repart exactement comme DSS l'a envoyé.
+
+Le reste s'édite dans la charge utile elle-même, relue comme du JSON avant d'être
+envoyée. C'est la seule fois où le front envoie un corps entier, et c'est
+légitime : ce corps **est** l'édition par l'utilisateur d'une lecture.
+
+Vérifié en pratique : après un changement d'état, `versionTag`, `tags`,
+`checklists` et `projectKey` sont intacts dans la définition renvoyée — des
+champs que ce client ne lit jamais.
+
+### Créer, c'est copier
+
+La même règle que pour les datasets, et pour une raison plus forte encore : la
+forme d'un scénario bouge d'une version de DSS à l'autre bien plus que celle d'un
+dataset. Un scénario neuf est donc la **copie** d'un scénario qui marche déjà sur
+l'instance visée, avec l'identité et l'historique retirés. Il n'y a pas de modèle
+littéral de dernier recours comme pour les datasets : quand il n'y a rien à
+copier, on refuse et on le dit.
+
+Et la copie arrive **inactive**, quel que soit l'original. Créer quelque chose qui
+se met à écrire dans le flow sur un horaire que personne n'a encore lu n'est pas
+un défaut qu'on devrait avoir à défaire.
+
+### Comparer
+
+La différence qui compte le plus avant un déploiement n'est pas dans le flow. Un
+scénario actif sur design et éteint sur automation laisse deux flows qui se
+lisent à l'identique et une instance qui a cessé de se construire. Les scénarios
+sont donc des objets de la comparaison, avec leur propre clé — un scénario et un
+dataset peuvent porter le même nom sans être la même chose — et ce qui est comparé
+est ce sur quoi on agit : l'état actif d'abord et dans ces mots, les déclencheurs
+en phrases, les étapes ligne à ligne.
+
+### Ce que la sonde décidera
+
+La liste des scénarios est dans la référence REST publiée ; les étapes et les
+déclencheurs n'y sont pas. Les formes mises en mots ici sont celles que le démo
+sert, et rien de plus n'est prétendu :
+
+```sh
+PROBE_PROJECT=MON_PROJET go test ./internal/dss -run ZZProbeScenarios -v
+```
+
+Elle imprime le listing, un scénario entier, sa charge utile et ses dernières
+exécutions, sans rien écrire. Ce qu'elle dira fera grandir la liste des périodes
+qu'on accepte de traduire — et rien d'autre ne devrait la faire grandir.
+
 ## Chercher dans le code
 
 La palette répond à « comment ça s'appelle ». La question qu'on se pose bien plus
@@ -873,6 +983,7 @@ l'OS), `-browser` (forcer le navigateur plutôt que la fenêtre native).
 | `Alt` + `B` | Tout reconstruire en amont — arme d'abord, se lance au second appui |
 | `Relancer` (panneau de job) | Relancer un build terminé à l'identique |
 | `F` | Ajuster le flow à l'écran |
+| `A` | Scénarios du projet : ce qui tourne tout seul, et ce que ça construit |
 | `R` | Recharger depuis DSS (ignore le cache) |
 | `Échap` | Revenir à l'accueil |
 | `T` | Thème clair / sombre |
@@ -1178,7 +1289,12 @@ le renommage d'un dataset (`/datasets/{nom}/actions/rename`) et la création d'u
 recipe (`POST /recipes/`, avec un corps `{recipePrototype, creationSettings}`,
 ce que poste le `DSSRecipeCreator` du client Python) et le déplacement d'un objet
 entre zones (`POST /flow/zones/{id}/items`, plus `POST /flow/zones/` pour en
-créer une). L'item posté est orthographié comme l'item *lu* — `objectId`,
+créer une). Côté scénarios, la liste est documentée mais **ce qu'un scénario
+est** ne l'est pas : ses réglages (`/scenarios/{id}/`), son script
+(`/scenarios/{id}/payload`) et ses dernières exécutions
+(`/scenarios/{id}/get-last-runs/`) sont lus défensivement, et la sonde
+`ZZProbeScenarios` existe pour voir ce qu'une vraie instance en dit avant
+d'écrire quoi que ce soit dessus. L'item posté est orthographié comme l'item *lu* — `objectId`,
 `objectType`, `projectKey` — ce qui est la même règle de round-trip que partout
 ailleurs ici.
 
@@ -1208,7 +1324,8 @@ Le visualiseur de flow, les zones, le lineage, la recherche de colonnes, la
 trace d'une colonne à travers le SQL, l'éditeur de recipe avec sa question de
 schéma de sortie, les builds, les réglages de dataset, la création (datasets et
 recipes), la suppression, le rangement en zones, la comparaison entre deux
-instances, les durées de build, la palette de commandes et la recherche dans le
-code sont utilisables. Restent posés mais pas branchés : le miroir Git / GitLab
+instances, les durées de build, la palette de commandes, la recherche dans le
+code et les scénarios — lecture, couverture, édition, création et comparaison —
+sont utilisables. Restent posés mais pas branchés : le miroir Git / GitLab
 (la configuration et l'écran de réglages existent, le code Git reste à écrire) et
 les sandboxes par développeur.

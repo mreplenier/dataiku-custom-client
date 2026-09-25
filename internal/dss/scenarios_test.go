@@ -292,3 +292,54 @@ func TestAnObjectBuiltTwiceNamesBoth(t *testing.T) {
 		t.Errorf("coverage of kpi = %v, want both, in id order", got)
 	}
 }
+
+// A new scenario is a copy of one that already works here, with the identity
+// and the history removed — and everything else, including the fields this
+// version has never heard of, carried over untouched.
+func TestACopiedScenarioKeepsTheShapeAndDropsTheIdentity(t *testing.T) {
+	const payload = `{
+      "id": "NUIT", "name": "Nuit", "type": "step_based", "active": true,
+      "versionTag": {"versionNumber": 7}, "lastRun": {"outcome": "SUCCESS"},
+      "aFieldThisVersionInvented": {"deep": [1, 2]},
+      "triggers": [{"type": "temporal", "params": {"hour": 2}}],
+      "params": {"steps": [{"type": "build_flowitem"}]}
+    }`
+	out := cleanScenario(settingsOf(t, payload), "NUIT_BIS", "Nuit bis")
+
+	if out["id"] != "NUIT_BIS" || out["name"] != "Nuit bis" {
+		t.Errorf("identity = %v/%v, want the new one", out["id"], out["name"])
+	}
+	for _, gone := range []string{"versionTag", "lastRun"} {
+		if _, ok := out[gone]; ok {
+			t.Errorf("%s survived the copy", gone)
+		}
+	}
+	// The shape is the whole point of copying rather than writing one.
+	if _, ok := out["aFieldThisVersionInvented"]; !ok {
+		t.Error("a field this client does not know was dropped: that is what copying is for")
+	}
+	if out["type"] != "step_based" || out["triggers"] == nil || out["params"] == nil {
+		t.Errorf("out = %#v, want the model's shape", out)
+	}
+	// Created switched off: something that starts writing on a schedule nobody
+	// has read is not a default anyone should have to undo.
+	if out["active"] != false {
+		t.Errorf("active = %v, want false", out["active"])
+	}
+	// And the model is untouched.
+	src := settingsOf(t, payload)
+	if src["id"] != "NUIT" {
+		t.Error("the copy modified its model")
+	}
+}
+
+// Nothing to copy is an answer, not a gap to be filled with a template.
+func TestCreatingWithNoModelRefuses(t *testing.T) {
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("a refusal must not have reached the instance: %s", r.URL.Path)
+	}))
+	_, err := c.NewScenario(context.Background(), "P", "", "NEW", "New")
+	if err == nil || !strings.Contains(err.Error(), "aucun scénario à copier") {
+		t.Fatalf("err = %v, want a refusal naming why", err)
+	}
+}

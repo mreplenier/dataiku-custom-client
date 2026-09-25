@@ -3392,6 +3392,9 @@ initScenarios({
   onOpen: (id) => openScenario(id),
   onLight: (what) => lightScenario(what),
   onCoverage: (coverage) => paintCoverage(coverage),
+  onCreate: ({ from, id }) => apiPost("/api/scenario/create", {
+    instance: state.instance, project: state.project, from, id, name: id,
+  }),
 });
 
 initScenario({

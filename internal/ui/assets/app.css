@@ -2381,7 +2381,15 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .scen-run-took { color: var(--text-faint); }
 .scen-run-outcome { margin-left: auto; color: var(--text-dim); }
 
-.scenarios-foot { display: flex; justify-content: flex-end; padding-top: 8px; }
+.scenarios-foot { display: flex; justify-content: space-between; gap: 8px; padding-top: 8px; }
+.scen-new {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 4px 4px;
+  border-top: 1px solid var(--border);
+}
+.scen-new-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .scen-row.off .diff-name { color: var(--text-dim); }
 .instance-gap {
   display: flex;

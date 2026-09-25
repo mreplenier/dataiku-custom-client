@@ -443,3 +443,76 @@ func (s *Server) handleScenarioRun(w http.ResponseWriter, r *http.Request) {
 	log.Printf("ui: scénario %s/%s lancé sur %s (run %q)", body.Project, body.ID, client.Instance().Name, runID)
 	writeJSON(w, http.StatusOK, resp)
 }
+
+// scenarioCreate is a new scenario, asked for as a copy of one that already
+// works on this instance.
+type scenarioCreate struct {
+	Instance string `json:"instance"`
+	Project  string `json:"project"`
+	From     string `json:"from"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+}
+
+func (s *Server) handleScenarioCreate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+		return
+	}
+	var body scenarioCreate
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible : " + err.Error()})
+		return
+	}
+	body.Project = strings.TrimSpace(body.Project)
+	body.ID = strings.TrimSpace(body.ID)
+	body.From = strings.TrimSpace(body.From)
+	body.Name = strings.TrimSpace(body.Name)
+	if body.Name == "" {
+		body.Name = body.ID
+	}
+	if body.Project == "" || body.ID == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et id requis"})
+		return
+	}
+	client, err := s.client(body.Instance)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	if ok, reason := scenarioEditability(client.Instance()); !ok {
+		writeJSON(w, http.StatusForbidden, errorResponse{Error: reason})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	if _, err := client.NewScenario(ctx, body.Project, body.From, body.ID, body.Name); err != nil {
+		writeError(w, err)
+		return
+	}
+	log.Printf("ui: scénario %s/%s créé sur %s, copié de %s",
+		body.Project, body.ID, client.Instance().Name, body.From)
+
+	// Re-read rather than echo what was posted: what the instance kept is the
+	// only account of the new scenario worth showing, and it is what the panel
+	// will be editing a second later.
+	def, err := client.ScenarioDef(ctx, body.Project, body.ID)
+	if err != nil {
+		writeJSON(w, http.StatusOK, &ScenarioResponse{
+			Project: body.Project, ID: body.ID, Editable: true,
+			Reason: "Scénario créé, mais sa relecture a échoué : rouvrez-le depuis la liste.",
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, &ScenarioResponse{
+		Project:  body.Project,
+		ID:       body.ID,
+		View:     dss.ReadScenario(def.Settings),
+		Settings: def.Settings,
+		Payload:  def.Payload, PayloadRead: def.PayloadRead,
+		Editable: true,
+	})
+}

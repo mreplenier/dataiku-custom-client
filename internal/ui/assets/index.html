@@ -121,7 +121,27 @@
         <div id="scenarios-summary" class="timing-summary"></div>
         <div id="scenarios-gap" class="instance-gap" hidden></div>
         <ul id="scenarios-list" class="diff-list"></ul>
+        <!-- Créer, c'est copier. Un scénario neuf est la copie d'un scénario
+             qui marche déjà ici, avec l'identité et l'historique retirés —
+             jamais une définition écrite par ce client, dont la forme bouge
+             d'une version de DSS à l'autre. -->
+        <div id="scenarios-new" class="scen-new" hidden>
+          <label class="field">
+            <span>Copier</span>
+            <select id="scen-new-from" class="input"></select>
+          </label>
+          <label class="field">
+            <span>Identifiant</span>
+            <input id="scen-new-id" class="input" type="text" autocomplete="off"
+                   spellcheck="false" placeholder="BUILD_MATIN">
+          </label>
+          <div class="scen-new-actions">
+            <span id="scen-new-note" class="ds-hint"></span>
+            <button id="scen-new-go" class="btn btn-primary btn-tiny" type="button">Créer</button>
+          </div>
+        </div>
         <div class="scenarios-foot">
+          <button id="scenarios-add" class="btn btn-quiet btn-tiny" type="button">Nouveau…</button>
           <button id="scenarios-coverage" class="btn btn-quiet btn-tiny" type="button"
                   aria-pressed="false">Peindre la couverture</button>
         </div>

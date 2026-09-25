@@ -1013,6 +1013,30 @@ func newDSS(projects map[string]*project, withZones bool, locked string) *httpte
 		case strings.HasSuffix(r.URL.Path, "/scenarios/"):
 			mu.Lock()
 			defer mu.Unlock()
+			// Creating, which DSS does by posting a whole definition to the
+			// collection. The demo keeps it exactly as it arrives, for the same
+			// reason a save does: the client's claim is that it posts a copy of
+			// a definition this instance already accepted, and a demo that
+			// rebuilt it from the fields it knows could not show that failing.
+			if r.Method == http.MethodPost {
+				var in map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+					http.Error(w, `{"message":"definition illisible"}`, http.StatusBadRequest)
+					return
+				}
+				id, _ := in["id"].(string)
+				if id == "" {
+					http.Error(w, `{"message":"id manquant"}`, http.StatusBadRequest)
+					return
+				}
+				if proj.scenarios[id] != nil {
+					http.Error(w, `{"message":"a scenario with this id already exists"}`, http.StatusConflict)
+					return
+				}
+				proj.addScenario(&scenario{settings: in})
+				fmt.Fprintf(w, `{"id":%q}`, id)
+				return
+			}
 			fmt.Fprint(w, proj.scenariosJSON())
 		case strings.Contains(r.URL.Path, "/scenarios/"):
 			id := path.Base(r.URL.Path)

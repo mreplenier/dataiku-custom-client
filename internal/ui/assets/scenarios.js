@@ -28,10 +28,16 @@ const el = {
   list: $("scenarios-list"),
   close: $("scenarios-close"),
   coverage: $("scenarios-coverage"),
+  add: $("scenarios-add"),
+  newBox: $("scenarios-new"),
+  newFrom: $("scen-new-from"),
+  newId: $("scen-new-id"),
+  newNote: $("scen-new-note"),
+  newGo: $("scen-new-go"),
 };
 
 let ctx = { instance: null, project: null };
-let hooks = { onOpen: () => {}, onLight: () => {}, onCoverage: () => {} };
+let hooks = { onOpen: () => {}, onLight: () => {}, onCoverage: () => {}, onCreate: async () => null };
 let current = null;
 let painting = false;
 
@@ -41,6 +47,9 @@ export function initScenarios(options = {}) {
   el.pill.addEventListener("click", () => (el.panel.hidden ? openPanel() : closeScenariosPanel()));
   el.close.addEventListener("click", closeScenariosPanel);
   el.coverage.addEventListener("click", toggleCoverage);
+  el.add.addEventListener("click", toggleNew);
+  el.newGo.addEventListener("click", create);
+  el.newId.addEventListener("keydown", (e) => { if (e.key === "Enter") create(); });
   el.list.addEventListener("click", (e) => {
     const row = e.target.closest("[data-scenario]");
     if (!row) return;
@@ -126,6 +135,49 @@ export function clearCoverage() {
   el.coverage.setAttribute("aria-pressed", "false");
   el.coverage.textContent = "Peindre la couverture";
   hooks.onCoverage(null);
+}
+
+// Créer n'offre pas de formulaire quand il n'y a rien à copier : c'est une
+// réponse, pas une case à remplir plus tard.
+function toggleNew() {
+  const models = current?.scenarios || [];
+  if (!models.length) {
+    el.newBox.hidden = false;
+    el.newFrom.innerHTML = "";
+    el.newNote.textContent =
+      "Ce projet n'a aucun scénario : le premier se crée dans DSS, les suivants s'en inspireront.";
+    el.newGo.disabled = true;
+    return;
+  }
+  el.newBox.hidden = !el.newBox.hidden;
+  if (el.newBox.hidden) return;
+  el.newGo.disabled = false;
+  el.newNote.textContent = "";
+  el.newFrom.innerHTML = models
+    .map((m) => `<option value="${escapeHTML(m.id)}">${escapeHTML(m.name || m.id)}</option>`)
+    .join("");
+  el.newId.value = "";
+  el.newId.focus();
+}
+
+async function create() {
+  const id = el.newId.value.trim();
+  if (!id) {
+    el.newNote.textContent = "Donnez un identifiant au nouveau scénario.";
+    return;
+  }
+  el.newGo.disabled = true;
+  el.newNote.textContent = "Création…";
+  try {
+    const res = await hooks.onCreate({ from: el.newFrom.value, id });
+    el.newBox.hidden = true;
+    await loadScenarios({ refresh: true });
+    if (res?.id) hooks.onOpen(res.id);
+  } catch (err) {
+    el.newNote.textContent = err.message;
+  } finally {
+    el.newGo.disabled = false;
+  }
 }
 
 function openPanel() {

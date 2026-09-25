@@ -733,3 +733,59 @@ func CoverageOf(g *model.Graph, scenarios []*ScenarioView) *Coverage {
 	sort.Strings(cov.Orphans)
 	return cov
 }
+
+// ---- creating ----
+
+// NewScenario is a scenario built from one that already works here.
+//
+// The rule this file shares with dataset creation: a new definition is a *copy*
+// of one the instance already accepts, with the identity and the history
+// removed — never a literal written here. A scenario's shape moves between DSS
+// versions far more than a dataset's, and a body invented in this client is
+// exactly the guessed payload the round-trip rule exists to prevent.
+//
+// So when there is nothing to copy, this refuses and says why. That is not a
+// gap to be filled later with a template; it is the answer.
+func (c *Client) NewScenario(ctx context.Context, projectKey, from, id, name string) (map[string]any, error) {
+	if from == "" {
+		return nil, fmt.Errorf("aucun scénario à copier : le premier scénario d'un projet se crée dans DSS, les suivants s'en inspireront")
+	}
+	source, err := c.ScenarioDef(ctx, projectKey, from)
+	if err != nil {
+		return nil, fmt.Errorf("modèle %s illisible : %w", from, err)
+	}
+	def := cleanScenario(source.Settings, id, name)
+
+	path := "/projects/" + escape(projectKey) + "/scenarios/"
+	var out map[string]any
+	if err := c.post(ctx, path, nil, def, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// cleanScenario strips from a copied definition everything that belonged to the
+// scenario it was copied from rather than to the shape being reused.
+//
+// Two kinds of thing go. What identifies the original — its id, its name, the
+// version DSS is tracking it at — because a copy that kept them would be a
+// second scenario claiming to be the first. And what is its *past*: the last
+// run, the next one DSS had planned. A copy has no history, and one carrying
+// its model's would be a lie the first run would then have to argue with.
+//
+// The new scenario comes back **inactive**, whatever the original was. Creating
+// something that starts writing to the flow on a schedule nobody has read yet
+// is not a default anyone should have to undo.
+func cleanScenario(def map[string]any, id, name string) map[string]any {
+	out := deepCopy(def)
+	for _, key := range []string{
+		"versionTag", "creationTag", "checklists", "customFields",
+		"lastRun", "nextRun", "lastRunOn", "lastSuccessfulRun",
+	} {
+		delete(out, key)
+	}
+	out["id"] = id
+	out["name"] = name
+	out["active"] = false
+	return out
+}
