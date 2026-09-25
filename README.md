@@ -64,14 +64,28 @@ lieu d'une galaxie de rectangles.
 ce qui n'est pas sur le chemin s'efface. `Isoler` va plus loin et redispose ce
 chemin **pour lui seul**, comme un flow à part entière.
 
+**Toute l'instance d'un coup.** `Voir toute l'instance`, sur l'accueil ou dans la
+palette, dessine tous les projets dans un seul flow, une bande par projet, avec
+les dépendances qui les traversent — la réponse à « qui lit cette table ? », que
+le flow d'un projet ne peut pas donner. Le lineage et `Isoler` y traversent les
+projets ; ce que la vue ne couvre pas (un projet que votre clé ne peut pas lire,
+par exemple) est nommé dans sa pastille.
+
 ### Chercher
 
 `Ctrl`+`K` (ou `/`, ou le champ de la barre) ouvre la **palette** : datasets,
-recipes, colonnes, projets et commandes dans le même champ, avec tolérance aux
-fautes de frappe. Un sigle en tête restreint à une sorte — `@` datasets, `!`
-recipes, `:` colonnes, `#` projets, `>` commandes — et `Tab` passe de l'une à
-l'autre. `Entrée` ouvre le premier résultat ; `Maj`+`Entrée` allume sur le flow
-tout ce qui répond.
+recipes, colonnes, projets, code et commandes dans le même champ, avec tolérance
+aux fautes de frappe. Un sigle en tête restreint à une sorte — `@` datasets, `!`
+recipes, `:` colonnes, `#` projets, `$` code, `>` commandes — et `Tab` passe de
+l'une à l'autre. `Entrée` ouvre le premier résultat ; `Maj`+`Entrée` allume sur
+le flow tout ce qui répond.
+
+**Dans le code, pas seulement dans les noms.** `$statut` cherche la chaîne dans
+le SQL et le Python de **toutes les recipes de l'instance**, et répond avec le
+numéro de ligne et la ligne elle-même. `Entrée` ouvre la recipe, en changeant de
+projet si besoin. L'index se construit en arrière-plan : tant qu'il n'est pas
+complet, la palette dit combien de recipes ont été lues plutôt que de faire
+croire à une réponse entière.
 
 ### Suivre une colonne
 
