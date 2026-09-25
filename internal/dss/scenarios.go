@@ -1,0 +1,558 @@
+package dss
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// Scenarios: what a project runs on its own, and what that touches.
+//
+// A scenario is the only thing in DSS that writes to the flow without anybody
+// asking. Which makes two questions worth answering that a flow alone cannot:
+// what does this scenario build, and — the one nobody can ask today — what does
+// *no* scenario build.
+//
+// Answering either means reading steps, and a step is only sometimes readable.
+// `build_flowitem` names the objects it writes; `exec_sql` and `custom_python`
+// write whatever their code writes and name nothing. So the reading here is
+// deliberately three-valued: a step builds known objects, or is understood and
+// builds nothing, or is not understood at all — and only the last one makes a
+// scenario's coverage partial. Folding the third into the second would let this
+// client say "no scenario builds this table" about a table a Python step writes
+// every night, which is the worst kind of wrong answer: a confident one.
+//
+// The settings travel as map[string]any for the usual reason — a write is what
+// a read returned with only the changed fields replaced, and a struct of the
+// fields this version happens to know would delete the rest.
+
+// Scenario is one entry of the project's scenario listing.
+type Scenario struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+
+	// Type is "step_based" or "custom_python" on the instances seen so far, and
+	// decides what the payload is: a list of steps, or a script.
+	Type string `json:"type"`
+
+	Active bool `json:"active"`
+}
+
+// ListScenarios returns the project's scenarios.
+func (c *Client) ListScenarios(ctx context.Context, projectKey string) ([]Scenario, error) {
+	var raw []map[string]any
+	path := "/projects/" + escape(projectKey) + "/scenarios/"
+	if err := c.get(ctx, path, nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]Scenario, 0, len(raw))
+	for _, s := range raw {
+		out = append(out, Scenario{
+			ID:     firstString(s, "id", "scenarioId"),
+			Name:   firstString(s, "name", "id"),
+			Type:   firstString(s, "type", "scenarioType"),
+			Active: boolAt(s, "active", "enabled"),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+// ScenarioDefinition is one scenario as DSS holds it: its settings, verbatim,
+// and — for a scenario whose body is a script rather than steps — that script.
+//
+// Both halves are kept as they arrived. The settings are the round-trip unit;
+// the payload is a separate endpoint on every instance seen so far, and a
+// scenario that has none simply has an empty one.
+type ScenarioDefinition struct {
+	Settings map[string]any `json:"settings"`
+	Payload  string         `json:"payload,omitempty"`
+
+	// PayloadRead says whether the payload endpoint answered. A script that
+	// could not be read and a scenario that has no script are the same empty
+	// string otherwise, and only one of them is safe to save back.
+	PayloadRead bool `json:"payloadRead"`
+}
+
+// ScenarioDef reads one scenario whole.
+//
+// The payload is fetched only for the types that have one, and a failure there
+// costs the script rather than the scenario: the settings alone already answer
+// what it builds and when.
+func (c *Client) ScenarioDef(ctx context.Context, projectKey, id string) (*ScenarioDefinition, error) {
+	base := "/projects/" + escape(projectKey) + "/scenarios/" + escape(id)
+	def := &ScenarioDefinition{}
+	if err := c.get(ctx, base+"/", nil, &def.Settings); err != nil {
+		return nil, err
+	}
+	if !scenarioHasScript(def.Settings) {
+		return def, nil
+	}
+	var payload string
+	if err := c.get(ctx, base+"/payload", nil, &payload); err == nil {
+		def.Payload, def.PayloadRead = payload, true
+	}
+	return def, nil
+}
+
+// scenarioHasScript reports whether this scenario's body is a script. Matched
+// on a substring rather than against a fixed list, for the same reason
+// IsCodeRecipe is: the type is a string DSS has extended before.
+func scenarioHasScript(settings map[string]any) bool {
+	t := strings.ToLower(firstString(settings, "type", "scenarioType"))
+	return strings.Contains(t, "python") || strings.Contains(t, "custom")
+}
+
+// SaveScenario writes a scenario's settings back.
+//
+// What is written must be what ScenarioDef returned with only the intended
+// change applied; see the note on the package. Callers get that by passing back
+// the map they were given.
+func (c *Client) SaveScenario(ctx context.Context, projectKey, id string, settings map[string]any) error {
+	path := "/projects/" + escape(projectKey) + "/scenarios/" + escape(id) + "/"
+	return c.put(ctx, path, nil, settings, nil)
+}
+
+// SaveScenarioPayload writes a script-bodied scenario's script.
+func (c *Client) SaveScenarioPayload(ctx context.Context, projectKey, id, payload string) error {
+	path := "/projects/" + escape(projectKey) + "/scenarios/" + escape(id) + "/payload"
+	return c.put(ctx, path, nil, payload, nil)
+}
+
+// ---- reading what a scenario does ----
+
+// StepEffect is how well a step's effect on the flow is understood.
+type StepEffect string
+
+const (
+	// StepBuilds names objects it writes.
+	StepBuilds StepEffect = "builds"
+	// StepNoBuild is understood and writes nothing to the flow.
+	StepNoBuild StepEffect = "no_build"
+	// StepUnread is not understood: it may write anything, and says so.
+	StepUnread StepEffect = "unread"
+)
+
+// StepView is one step, as much of it as could be read.
+type StepView struct {
+	Index   int        `json:"index"`
+	Name    string     `json:"name"`
+	Type    string     `json:"type"`
+	Enabled bool       `json:"enabled"`
+	Effect  StepEffect `json:"effect"`
+
+	// Summary is the step in one line of French, for the panel.
+	Summary string `json:"summary"`
+
+	// Builds are the flow refs this step writes, when it says so.
+	Builds []string `json:"builds,omitempty"`
+
+	// Scenarios are the scenarios this step runs, which is how scenario chains
+	// are read.
+	Scenarios []string `json:"scenarios,omitempty"`
+
+	// Reason is why the effect could not be read. Set exactly when Effect is
+	// StepUnread, and shown rather than folded away.
+	Reason string `json:"reason,omitempty"`
+}
+
+// TriggerView is one trigger, phrased when it can be and named when it cannot.
+type TriggerView struct {
+	Type    string `json:"type"`
+	Active  bool   `json:"active"`
+	Summary string `json:"summary"`
+
+	// Datasets are what a change-triggered scenario watches.
+	Datasets []string `json:"datasets,omitempty"`
+
+	// Reason is why the schedule could not be put into words. A trigger whose
+	// period is not understood is named and left without one rather than given
+	// an hour it does not have.
+	Reason string `json:"reason,omitempty"`
+}
+
+// ScenarioView is everything that can be said about a scenario without
+// guessing. It is derived from the settings and never written back.
+type ScenarioView struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Active bool   `json:"active"`
+
+	Triggers []TriggerView `json:"triggers"`
+	Steps    []StepView    `json:"steps"`
+
+	// Builds is every flow ref the readable steps write, deduplicated. It is
+	// what the coverage of a flow is painted from.
+	Builds []string `json:"builds,omitempty"`
+
+	// Partial is true when a step's effect could not be read, which means this
+	// scenario may write objects that are not in Builds. Every count drawn from
+	// Builds has to carry it.
+	Partial bool `json:"partial"`
+
+	// Note is what could not be read of the scenario as a whole.
+	Note string `json:"note,omitempty"`
+}
+
+// ReadScenario interprets a scenario's settings.
+//
+// Pure, and separate from the fetch, because the rules that matter are here:
+// which steps name what they write, and what is said about the ones that do
+// not.
+func ReadScenario(settings map[string]any) *ScenarioView {
+	v := &ScenarioView{
+		ID:     firstString(settings, "id", "scenarioId"),
+		Name:   firstString(settings, "name", "id"),
+		Type:   firstString(settings, "type", "scenarioType"),
+		Active: boolAt(settings, "active", "enabled"),
+	}
+	if settings == nil {
+		v.Note = "scénario illisible : aucune définition n'a été rendue."
+		return v
+	}
+
+	for i, raw := range mapsAt(settings, "triggers") {
+		v.Triggers = append(v.Triggers, readTrigger(raw, i))
+	}
+
+	params, _ := settings["params"].(map[string]any)
+	steps := mapsAt(params, "steps")
+	if params == nil {
+		// A script-bodied scenario has no steps, and that is not a gap. One
+		// that should have had them and did not is.
+		if !scenarioHasScript(settings) {
+			v.Note = "aucun paramètre lisible dans ce scénario : ni étapes, ni rapporteurs."
+		}
+	}
+	seen := map[string]bool{}
+	for i, raw := range steps {
+		step := readStep(raw, i)
+		v.Steps = append(v.Steps, step)
+		if step.Effect == StepUnread && step.Enabled {
+			v.Partial = true
+		}
+		// Only an enabled step builds anything. A disabled one is in the list
+		// because somebody may re-enable it, not because it runs.
+		if !step.Enabled {
+			continue
+		}
+		for _, ref := range step.Builds {
+			if !seen[ref] {
+				seen[ref] = true
+				v.Builds = append(v.Builds, ref)
+			}
+		}
+	}
+	sort.Strings(v.Builds)
+
+	if scenarioHasScript(settings) {
+		// A script writes whatever it writes and declares nothing, so a
+		// scenario of this kind covers nothing this client can name — which is
+		// a fact about the reading, not about the scenario.
+		v.Partial = true
+		if v.Note == "" {
+			v.Note = "scénario écrit en code : ce qu'il construit n'est pas déclaré et ne peut pas être lu d'ici."
+		}
+	}
+	return v
+}
+
+// buildStepTypes are the step types that write to the flow and say what they
+// write. Everything else either provably writes nothing or is unreadable, and
+// the two are kept apart by knownIdleSteps below.
+var buildStepTypes = map[string]bool{
+	"build_flowitem": true,
+	"build":          true,
+}
+
+// knownIdleSteps are the step types this client understands well enough to say
+// they put nothing new in the flow. Being on this list is a claim, so it holds
+// only the ones whose whole job is something else.
+var knownIdleSteps = map[string]string{
+	"send_report":               "Envoie un rapport",
+	"compute_metrics":           "Calcule des métriques",
+	"check_dataset":             "Exécute des contrôles",
+	"set_project_variables":     "Modifie des variables de projet",
+	"define_scenario_variables": "Définit des variables de scénario",
+	"kill_scenario":             "Arrête un scénario",
+	"create_bundle":             "Crée un bundle",
+	"package_api_service":       "Paquette un service d'API",
+}
+
+func readStep(raw map[string]any, i int) StepView {
+	step := StepView{
+		Index:   i + 1,
+		Type:    firstString(raw, "type", "stepType"),
+		Name:    firstString(raw, "name", "id"),
+		Enabled: !boolAt(raw, "disabled") && boolDefault(raw, true, "enabled", "active"),
+	}
+	if step.Name == "" {
+		step.Name = step.Type
+	}
+	params, _ := raw["params"].(map[string]any)
+
+	switch {
+	case buildStepTypes[step.Type]:
+		step.Effect = StepBuilds
+		step.Builds = buildRefs(params)
+		step.Summary = buildSummary(step.Builds, firstString(params, "buildMode"))
+		if len(step.Builds) == 0 {
+			// The step is a build and named nothing this client could resolve,
+			// which is a gap rather than a build of nothing.
+			step.Effect = StepUnread
+			step.Reason = "étape de construction dont les objets n'ont pas pu être lus"
+		}
+	case step.Type == "run_scenario":
+		step.Effect = StepNoBuild
+		step.Scenarios = scenarioRefs(params)
+		if len(step.Scenarios) > 0 {
+			step.Summary = "Lance " + strings.Join(step.Scenarios, ", ")
+		} else {
+			step.Summary = "Lance un autre scénario"
+		}
+	case step.Type == "clear_items":
+		// Emptying is a write, and not a build: the objects end up with no
+		// data. Naming them matters, claiming they are covered does not.
+		step.Effect = StepNoBuild
+		refs := buildRefs(params)
+		step.Summary = "Vide " + humanRefs(refs)
+	case knownIdleSteps[step.Type] != "":
+		step.Effect = StepNoBuild
+		step.Summary = knownIdleSteps[step.Type]
+	default:
+		step.Effect = StepUnread
+		step.Summary = "Étape " + step.Type
+		step.Reason = "étape " + step.Type + " : ce qu'elle écrit n'est pas déclaré"
+	}
+	return step
+}
+
+// buildRefs reads the objects a build step names, in the flow's own spelling.
+func buildRefs(params map[string]any) []string {
+	var out []string
+	for _, item := range mapsAt(params, "builds", "items", "objects") {
+		name := firstString(item, "itemId", "id", "name", "datasetName")
+		if name == "" {
+			continue
+		}
+		// A step may name an object of another project, which the flow spells
+		// PROJECTKEY.name — the same convention everywhere else here.
+		if project := firstString(item, "projectKey"); project != "" {
+			name = project + "." + name
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+func scenarioRefs(params map[string]any) []string {
+	var out []string
+	if id := firstString(params, "scenarioId", "scenario"); id != "" {
+		out = append(out, id)
+	}
+	for _, item := range mapsAt(params, "scenarios") {
+		if id := firstString(item, "scenarioId", "id", "name"); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// buildModeWords are the build modes in the words the rest of this window uses
+// for them. An unrecognised mode leaves the summary without one rather than
+// mislabelling what a scenario does to a table every night.
+var buildModeWords = map[string]string{
+	"RECURSIVE_BUILD":            "ce qui manque en amont",
+	"RECURSIVE_FORCED_BUILD":     "tout l'amont, de force",
+	"NON_RECURSIVE_FORCED_BUILD": "cet objet seul",
+	"RECURSIVE_MISSING_ONLY":     "ce qui manque en amont",
+}
+
+func buildSummary(refs []string, mode string) string {
+	out := "Construit " + humanRefs(refs)
+	if words := buildModeWords[strings.ToUpper(mode)]; words != "" {
+		out += " — " + words
+	}
+	return out
+}
+
+// humanRefs names the first object and counts the rest: a step that builds
+// forty datasets has a name worth reading and thirty-nine that are not.
+func humanRefs(refs []string) string {
+	switch len(refs) {
+	case 0:
+		return "des objets non nommés"
+	case 1:
+		return refs[0]
+	}
+	return fmt.Sprintf("%s et %d autre(s)", refs[0], len(refs)-1)
+}
+
+func readTrigger(raw map[string]any, i int) TriggerView {
+	t := TriggerView{
+		Type:   firstString(raw, "type", "triggerType"),
+		Active: boolDefault(raw, true, "active", "enabled"),
+	}
+	params, _ := raw["params"].(map[string]any)
+	if params == nil {
+		params = raw
+	}
+
+	switch t.Type {
+	case "temporal":
+		t.Summary, t.Reason = temporalWords(params)
+	case "dataset_modified", "dataset_change":
+		t.Datasets = buildRefs(params)
+		if len(t.Datasets) == 0 {
+			t.Datasets = stringsAt(params, "datasetsRefs", "datasets")
+		}
+		if len(t.Datasets) == 0 {
+			t.Summary = "Quand un dataset change"
+			t.Reason = "déclencheur sur changement dont les datasets n'ont pas pu être lus"
+		} else {
+			t.Summary = "Quand " + humanRefs(t.Datasets) + " change"
+		}
+	case "":
+		t.Type = fmt.Sprintf("déclencheur %d", i+1)
+		t.Reason = "déclencheur sans type lisible"
+	default:
+		// Named, not phrased. There are trigger types this client has never
+		// seen and will not invent a schedule for.
+		t.Summary = "Déclencheur " + t.Type
+		t.Reason = "déclencheur " + t.Type + " : sa période n'est pas lue ici"
+	}
+	return t
+}
+
+// temporalWords puts a time trigger into words, and refuses to when the fields
+// it found do not add up to one.
+//
+// This is the single place in the scenario reading where an invented answer
+// would be believed and acted on — "tous les jours à 02:00" is the sort of
+// sentence nobody re-checks. So it phrases only the shapes whose fields are all
+// present and unambiguous, and everything else comes back named with its period
+// unread. The probe in zzprobe_test.go is what will grow this list; until it
+// has been run against a real instance, the shapes below are the ones the demo
+// serves and nothing more is claimed.
+func temporalWords(params map[string]any) (summary, reason string) {
+	hour, hasHour := intAt(params, "hour", "startHour")
+	minute, _ := intAt(params, "minute", "startMinute")
+	unit := strings.ToUpper(firstString(params, "repeatFrequencyUnit", "unit", "frequency"))
+	every, hasEvery := intAt(params, "repeatFrequency", "every")
+
+	at := fmt.Sprintf("%02dh%02d", hour, minute)
+	switch unit {
+	case "DAILY", "DAY", "DAYS":
+		if !hasHour {
+			return "Tous les jours", "heure du déclencheur quotidien non lue"
+		}
+		if hasEvery && every > 1 {
+			return fmt.Sprintf("Tous les %d jours à %s", every, at), ""
+		}
+		return "Tous les jours à " + at, ""
+	case "HOURLY", "HOUR", "HOURS":
+		if hasEvery && every > 1 {
+			return fmt.Sprintf("Toutes les %d heures", every), ""
+		}
+		return "Toutes les heures", ""
+	case "WEEKLY", "WEEK", "WEEKS":
+		days := stringsAt(params, "daysOfWeek", "days")
+		if len(days) == 0 {
+			return "Toutes les semaines", "jours de la semaine non lus"
+		}
+		if !hasHour {
+			return "Le " + strings.Join(daysInFrench(days), ", "), "heure du déclencheur hebdomadaire non lue"
+		}
+		return "Le " + strings.Join(daysInFrench(days), ", ") + " à " + at, ""
+	case "MONTHLY", "MONTH", "MONTHS":
+		return "Tous les mois", "jour du mois non lu"
+	}
+	if hasHour {
+		// An hour and no period: worth showing, and explicitly not a schedule.
+		return "À " + at, "période du déclencheur non lue : seule l'heure a pu être lue"
+	}
+	return "Déclencheur temporel", "période du déclencheur non lue"
+}
+
+var frenchDays = map[string]string{
+	"MONDAY": "lundi", "TUESDAY": "mardi", "WEDNESDAY": "mercredi",
+	"THURSDAY": "jeudi", "FRIDAY": "vendredi", "SATURDAY": "samedi", "SUNDAY": "dimanche",
+}
+
+func daysInFrench(days []string) []string {
+	out := make([]string, 0, len(days))
+	for _, d := range days {
+		if fr := frenchDays[strings.ToUpper(d)]; fr != "" {
+			out = append(out, fr)
+		} else {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// ---- small readers over the untyped payload ----
+
+func boolAt(m map[string]any, keys ...string) bool {
+	return boolDefault(m, false, keys...)
+}
+
+func boolDefault(m map[string]any, fallback bool, keys ...string) bool {
+	for _, k := range keys {
+		if b, ok := m[k].(bool); ok {
+			return b
+		}
+	}
+	return fallback
+}
+
+func intAt(m map[string]any, keys ...string) (int, bool) {
+	for _, k := range keys {
+		switch v := m[k].(type) {
+		case float64:
+			return int(v), true
+		case int:
+			return v, true
+		}
+	}
+	return 0, false
+}
+
+// mapsAt reads a list of objects under the first key that holds one.
+func mapsAt(m map[string]any, keys ...string) []map[string]any {
+	for _, k := range keys {
+		list, ok := m[k].([]any)
+		if !ok {
+			continue
+		}
+		out := make([]map[string]any, 0, len(list))
+		for _, item := range list {
+			if entry, ok := item.(map[string]any); ok {
+				out = append(out, entry)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func stringsAt(m map[string]any, keys ...string) []string {
+	for _, k := range keys {
+		list, ok := m[k].([]any)
+		if !ok {
+			continue
+		}
+		out := make([]string, 0, len(list))
+		for _, item := range list {
+			if s, ok := item.(string); ok && s != "" {
+				out = append(out, s)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return nil
+}

@@ -1,0 +1,182 @@
+package dss
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func settingsOf(t *testing.T, payload string) map[string]any {
+	t.Helper()
+	var out map[string]any
+	if err := json.Unmarshal([]byte(payload), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	return out
+}
+
+const nightlyScenario = `{
+  "id": "NUIT", "name": "Nuit", "type": "step_based", "active": true,
+  "triggers": [
+    {"type": "temporal", "active": true,
+     "params": {"repeatFrequencyUnit": "DAILY", "hour": 2, "minute": 0}}
+  ],
+  "params": {"steps": [
+    {"id": "s1", "type": "build_flowitem", "name": "Socle",
+     "params": {"buildMode": "RECURSIVE_BUILD",
+                "builds": [{"type": "DATASET", "itemId": "sinistres_scores"},
+                           {"type": "DATASET", "itemId": "kpi_agence"}]}},
+    {"id": "s2", "type": "send_report", "name": "Rapport"},
+    {"id": "s3", "type": "custom_python", "name": "Post-traitement"}
+  ]}
+}`
+
+func TestAScenarioSaysWhatItBuildsAndWhatItCouldNotRead(t *testing.T) {
+	v := ReadScenario(settingsOf(t, nightlyScenario))
+
+	if v.ID != "NUIT" || !v.Active {
+		t.Fatalf("scenario = %+v, want the active NUIT", v)
+	}
+	want := []string{"kpi_agence", "sinistres_scores"}
+	if strings.Join(v.Builds, ",") != strings.Join(want, ",") {
+		t.Errorf("builds = %v, want %v, sorted", v.Builds, want)
+	}
+	if !v.Partial {
+		t.Error("a scenario holding a python step covers more than it can name, and has to say so")
+	}
+
+	if len(v.Steps) != 3 {
+		t.Fatalf("steps = %d, want 3", len(v.Steps))
+	}
+	if v.Steps[0].Effect != StepBuilds {
+		t.Errorf("step 1 = %+v, want a build", v.Steps[0])
+	}
+	// The mode is in the summary because "builds it every night" and "rebuilds
+	// it from scratch every night" are different facts about the same table.
+	if !strings.Contains(v.Steps[0].Summary, "ce qui manque en amont") {
+		t.Errorf("summary = %q, want the build mode in it", v.Steps[0].Summary)
+	}
+	// Understood and idle is not the same as not understood: only the second
+	// makes the coverage partial.
+	if v.Steps[1].Effect != StepNoBuild || v.Steps[1].Reason != "" {
+		t.Errorf("step 2 = %+v, want a step known to build nothing", v.Steps[1])
+	}
+	if v.Steps[2].Effect != StepUnread || v.Steps[2].Reason == "" {
+		t.Errorf("step 3 = %+v, want an unread step carrying its reason", v.Steps[2])
+	}
+}
+
+// A disabled step is in the list because somebody may switch it back on, not
+// because it runs. It covers nothing, and it does not make the scenario
+// partial either — what is not running cannot be writing.
+func TestADisabledStepNeitherBuildsNorObscures(t *testing.T) {
+	const payload = `{"id":"S","type":"step_based","params":{"steps":[
+      {"type":"build_flowitem","enabled":false,
+       "params":{"builds":[{"itemId":"clients"}]}},
+      {"type":"custom_python","enabled":false}
+    ]}}`
+	v := ReadScenario(settingsOf(t, payload))
+	if len(v.Builds) != 0 {
+		t.Errorf("builds = %v, want none: the step is switched off", v.Builds)
+	}
+	if v.Partial {
+		t.Error("a disabled python step writes nothing, so it hides nothing")
+	}
+	if v.Steps[0].Enabled {
+		t.Error("the step's own state must still say it is off")
+	}
+}
+
+// A build step that names nothing this client can resolve is a gap, not a build
+// of nothing. Folding it into "builds nothing" would let the coverage claim a
+// table is unbuilt while this very step writes it.
+func TestABuildStepThatNamesNothingIsAGap(t *testing.T) {
+	const payload = `{"id":"S","type":"step_based","params":{"steps":[
+      {"type":"build_flowitem","params":{"buildMode":"RECURSIVE_BUILD"}}
+    ]}}`
+	v := ReadScenario(settingsOf(t, payload))
+	if v.Steps[0].Effect != StepUnread {
+		t.Errorf("step = %+v, want it marked unread", v.Steps[0])
+	}
+	if !v.Partial {
+		t.Error("the scenario's coverage is partial when a build step is unreadable")
+	}
+}
+
+// A step may build another project's object, which the flow spells the same way
+// everywhere else here.
+func TestACrossProjectBuildKeepsTheFlowSpelling(t *testing.T) {
+	const payload = `{"id":"S","type":"step_based","params":{"steps":[
+      {"type":"build_flowitem","params":{"builds":[
+        {"type":"DATASET","projectKey":"SOURCE","itemId":"clients"}]}}
+    ]}}`
+	v := ReadScenario(settingsOf(t, payload))
+	if len(v.Builds) != 1 || v.Builds[0] != "SOURCE.clients" {
+		t.Errorf("builds = %v, want SOURCE.clients", v.Builds)
+	}
+}
+
+func TestAChainedScenarioIsRead(t *testing.T) {
+	const payload = `{"id":"S","type":"step_based","params":{"steps":[
+      {"type":"run_scenario","params":{"scenarioId":"AVAL"}}
+    ]}}`
+	v := ReadScenario(settingsOf(t, payload))
+	if len(v.Steps[0].Scenarios) != 1 || v.Steps[0].Scenarios[0] != "AVAL" {
+		t.Errorf("step = %+v, want the scenario it runs", v.Steps[0])
+	}
+	if v.Steps[0].Effect != StepNoBuild {
+		t.Errorf("effect = %q, want no_build: what AVAL builds is AVAL's to say", v.Steps[0].Effect)
+	}
+}
+
+// The one place an invented answer would be believed and acted on. A schedule
+// is phrased only when the fields found add up to one.
+func TestATriggerIsNamedRatherThanGivenAnHourItDoesNotHave(t *testing.T) {
+	for _, c := range []struct {
+		name, params, summary string
+		wantReason            bool
+	}{
+		{"quotidien", `{"repeatFrequencyUnit":"DAILY","hour":2,"minute":0}`, "Tous les jours à 02h00", false},
+		{"toutes les 4 heures", `{"repeatFrequencyUnit":"HOURLY","repeatFrequency":4}`, "Toutes les 4 heures", false},
+		{"hebdomadaire", `{"repeatFrequencyUnit":"WEEKLY","daysOfWeek":["MONDAY","FRIDAY"],"hour":6,"minute":30}`, "Le lundi, vendredi à 06h30", false},
+		{"unité inconnue", `{"repeatFrequencyUnit":"FORTNIGHTLY","hour":2,"minute":0}`, "À 02h00", true},
+		{"rien de lisible", `{}`, "Déclencheur temporel", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			payload := `{"id":"S","triggers":[{"type":"temporal","params":` + c.params + `}]}`
+			v := ReadScenario(settingsOf(t, payload))
+			got := v.Triggers[0]
+			if got.Summary != c.summary {
+				t.Errorf("summary = %q, want %q", got.Summary, c.summary)
+			}
+			if (got.Reason != "") != c.wantReason {
+				t.Errorf("reason = %q, wantReason = %v", got.Reason, c.wantReason)
+			}
+		})
+	}
+}
+
+// A trigger type this client has never seen is named, not given a schedule.
+func TestAnUnknownTriggerTypeIsNamedNotPhrased(t *testing.T) {
+	const payload = `{"id":"S","triggers":[{"type":"custom_python","active":true}]}`
+	v := ReadScenario(settingsOf(t, payload))
+	if v.Triggers[0].Reason == "" {
+		t.Error("an unread period has to say so")
+	}
+	if strings.Contains(v.Triggers[0].Summary, "h") && strings.Contains(v.Triggers[0].Summary, "0") {
+		t.Errorf("summary = %q, want no invented hour", v.Triggers[0].Summary)
+	}
+}
+
+// A scenario whose body is a script declares nothing about the flow. Reporting
+// it as covering nothing would read as "this scenario is idle".
+func TestAScriptScenarioSaysItCannotBeRead(t *testing.T) {
+	const payload = `{"id":"S","name":"S","type":"custom_python","active":true}`
+	v := ReadScenario(settingsOf(t, payload))
+	if !v.Partial || v.Note == "" {
+		t.Errorf("view = %+v, want it marked partial with a note", v)
+	}
+	if len(v.Builds) != 0 {
+		t.Errorf("builds = %v, want none claimed", v.Builds)
+	}
+}

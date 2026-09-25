@@ -240,3 +240,69 @@ func head(s string, lines int) string {
 	}
 	return s
 }
+
+// TestZZProbeScenarios dumps a project's scenarios whole.
+//
+// The listing is in the published reference; what a scenario *is* — its
+// triggers, its steps and their parameters — is not, and it is the part every
+// reading of a scenario has to be written against. Step types are strings a
+// plugin can add to and DSS has renamed trigger fields between versions, so
+// nothing here should be guessed from the Python client's source.
+//
+// Prints the listing, then one scenario's settings in full, then its payload
+// and its last runs:
+//
+//	PROBE_PROJECT=MY_PROJECT go test ./internal/dss -run ZZProbeScenarios -v
+//
+// PROBE_SCENARIO picks which one; without it, the first of the listing. Ask it
+// of a project whose scenarios are not all alike — a step-based one and a
+// custom Python one answer very differently.
+func TestZZProbeScenarios(t *testing.T) {
+	c, project := probeClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	base := "/projects/" + escape(project)
+
+	var listing []map[string]any
+	if err := c.get(ctx, base+"/scenarios/", nil, &listing); err != nil {
+		fmt.Printf("=== scenarios/ err=%v\n", err)
+		return
+	}
+	fmt.Printf("=== scenarios/: %d\n", len(listing))
+	// The whole of the first entry, then just the shape of the rest: the
+	// listing's own fields are the cheap half of the answer.
+	if len(listing) > 0 {
+		raw, _ := json.Marshal(listing[0])
+		fmt.Printf("--- première entrée du listing\n%s\n", indent(raw))
+	}
+	for _, s := range listing {
+		fmt.Printf("    %-28s type=%-16v active=%v\n", s["id"], s["type"], s["active"])
+	}
+
+	want := os.Getenv("PROBE_SCENARIO")
+	if want == "" && len(listing) > 0 {
+		want, _ = listing[0]["id"].(string)
+	}
+	if want == "" {
+		fmt.Println("=== aucun scénario à ouvrir")
+		return
+	}
+
+	// The settings, the payload and the runs, each tried separately: a 404 on
+	// one of them is an answer about this DSS version, not a failure of the
+	// probe.
+	for _, path := range []string{
+		base + "/scenarios/" + escape(want) + "/",
+		base + "/scenarios/" + escape(want) + "/payload",
+		base + "/scenarios/" + escape(want) + "/light",
+		base + "/scenarios/" + escape(want) + "/get-last-runs/",
+	} {
+		var raw json.RawMessage
+		start := time.Now()
+		err := c.get(ctx, path, nil, &raw)
+		fmt.Printf("=== %-64s err=%v %7d octets en %v\n", path, err, len(raw), time.Since(start))
+		if err == nil && len(raw) > 0 {
+			fmt.Printf("%s\n", head(indent(raw), 120))
+		}
+	}
+}
