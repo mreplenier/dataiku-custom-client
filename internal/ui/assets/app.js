@@ -1665,23 +1665,31 @@ el.jobsList.addEventListener("click", (e) => {
 function isolationSet() {
   const node = view.selected;
   const lit = view.matches;
-  if (!node) return [...(lit || [])];
+  if (!node) return { ids: [...(lit || [])], lineage: false };
   const narrow = state.lineage && state.lineage.dir !== "both";
   if (!lit || lit.size < 2 || narrow) {
     // walkLineage rather than showLineage: the direction the control is set to
     // is the user's, and isolating is not the moment to rewrite it.
-    return [...walkLineage(node.id, "both")];
+    return { ids: [...walkLineage(node.id, "both")], lineage: true };
   }
-  return [...lit];
+  // Whether what was already lit is a lineage decides whether it can be lit
+  // again on the other side of the isolation: a set that is a path lights up
+  // as one, a set of unrelated matches does not.
+  return { ids: [...lit], lineage: state.lineage !== null };
 }
 
 async function enterIsolation() {
-  const ids = isolationSet();
+  const { ids, lineage } = isolationSet();
   if (ids.length < 2) {
     toast("Rien à isoler : sélectionnez un objet, ou allumez un lineage ou une recherche.");
     return;
   }
   const keep = view.selected?.id;
+  // The scale you were reading at. Isolating takes away what is not on the
+  // path; it is not a request to be shown the path from far away, and fitting
+  // a fresh layout to the viewport is exactly that — you look at a card, press
+  // a key, and land three zoom levels out.
+  const scale = view.scale;
   try {
     const flow = await apiPost("/api/subflow", {
       instance: state.instance,
@@ -1691,8 +1699,22 @@ async function enterIsolation() {
     state.isolated = ids;
     state.jobView = null;
     view.setJobStates(null);
-    adoptFlow(flow);
-    if (keep && state.nodeById.has(keep)) view.select(keep);
+
+    const landing = keep && (flow.nodes || []).some((n) => n.id === keep);
+    adoptFlow(flow, { frame: !landing });
+    if (landing) {
+      view.select(keep);
+      view.centerOn(keep, scale);
+      // And the path is lit again on the new layout. adoptFlow cleared it —
+      // the ids are the same but the flow is not — and without this the edges
+      // sit there unanimated until the lineage control is clicked again, which
+      // is a click to be told something you just asked for.
+      if (lineage) {
+        state.lineage = { id: keep, dir: "both" };
+        view.setMatches(walkLineage(keep, "both"));
+        renderPill();
+      }
+    }
     toast(`${ids.length} objets isolés`);
   } catch (err) {
     toast(err.message);
@@ -1909,13 +1931,13 @@ function openCompareMenu() {
   openMenu({ items, x: box.left, y: box.bottom + 6 });
 }
 
-function adoptFlow(flow) {
+function adoptFlow(flow, opts) {
   state.flow = flow;
   state.adj = buildAdjacency(flow);
   state.nodeById = new Map((flow.nodes || []).map((n) => [n.id, n]));
   state.lineage = null;
   state.columnLineage = null;
-  view.setData(flow);
+  view.setData(flow, opts);
   renderStats(flow.stats);
   renderLegend();
   renderPill();

@@ -265,7 +265,11 @@ export class FlowView {
 
   // ---- data ----
 
-  setData(flow) {
+  // frame: false leaves the viewport where it is instead of fitting the new
+  // content to it. For a flow that replaces another the caller then has to say
+  // where to look, and isolating does: at the object you were already on, at
+  // the scale you were already reading it at.
+  setData(flow, { frame = true } = {}) {
     this.nodes = flow.nodes || [];
     this.edges = flow.edges || [];
     this.zones = flow.zones || [];
@@ -293,7 +297,8 @@ export class FlowView {
     this._prepareLabels();
     this._measureCardFloor();
     this._buildIndex();
-    this.fit();
+    if (frame) this.fit();
+    else this.schedule();
   }
 
   // setBuilding says which objects a build is writing. The labels are prepared
@@ -516,7 +521,12 @@ export class FlowView {
     this.zoomAt(factor, this.viewW / 2, this.viewH / 2);
   }
 
+  // Takes a node or its id. Callers hold one or the other depending on where
+  // they came from, and a string reaching the arithmetic below sets the offsets
+  // to NaN, which paints nothing at all.
   centerOn(node, targetScale) {
+    if (typeof node === "string") node = this.byId.get(node);
+    if (!node) return;
     if (targetScale) this.scale = clamp(targetScale, this._minScale(), MAX_SCALE);
     this.offsetX = this.viewW / 2 - (node.x + node.w / 2) * this.scale;
     this.offsetY = this.viewH / 2 - (node.y + node.h / 2) * this.scale;
