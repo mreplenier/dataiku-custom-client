@@ -164,6 +164,12 @@ const state = {
   // The column lineage on screen, as {dataset, column}, or null.
   columnLineage: null,
 
+  // The last code search, as {q, res, loading, error}, or null. Kept because
+  // the palette asks its source again on every keystroke and the answer to
+  // this one comes from the server: without somewhere to land, an arriving
+  // result would have nowhere to be shown.
+  codeSearch: null,
+
   // The critical path currently lit, as a list of refs, or null. It is lit with
   // the same mechanism as a lineage — it is the same kind of answer — so it has
   // to be cleared alongside one.
@@ -464,6 +470,71 @@ async function ensureColumns(projectKey = state.project) {
   return state.columns;
 }
 
+// ---- searching the code ----
+//
+// The palette finds an object by its name. This finds it by what is written
+// inside it — the table nobody has finished migrating off, the filter on a
+// status code, the join everyone copy-pasted — across every project of the
+// instance at once, which is a question DSS cannot be asked at all.
+//
+// The server holds the index and does the matching; here there is only the
+// asking. The first query on an instance starts the index and comes back with
+// part of it, so the notice says how far it has got and the query is asked
+// again as it fills.
+
+function runCodeSearch(q) {
+  if (state.codeSearch && state.codeSearch.q === q) return;
+  state.codeSearch = { q, loading: true, res: null, error: null };
+  api("/api/search/code", { instance: state.instance, q })
+    .then((res) => {
+      // A slower answer to an older query must not replace a newer one.
+      if (!state.codeSearch || state.codeSearch.q !== q) return;
+      state.codeSearch = { q, loading: false, res, error: null };
+      refreshPalette();
+      // While the index is still filling, the same query is worth asking again:
+      // the answer grows. Once it is whole, asking again would only repeat it.
+      if (!res.progress.done) setTimeout(() => {
+        if (state.codeSearch && state.codeSearch.q === q) {
+          state.codeSearch = null;
+          runCodeSearch(q);
+        }
+      }, 1200);
+    })
+    .catch((err) => {
+      if (!state.codeSearch || state.codeSearch.q !== q) return;
+      state.codeSearch = { q, loading: false, res: null, error: err.message };
+      refreshPalette();
+    });
+}
+
+// codeNotice is what the palette shows instead of rows: while the index is
+// being built, and while it is incomplete, in both cases naming the number
+// rather than a spinner — "sur 412 recipes lues" is the difference between an
+// empty answer and an empty answer you can trust.
+function codeNotice(cs) {
+  if (cs.error) return cs.error;
+  if (cs.loading) return "Lecture du code de l'instance…";
+  const p = cs.res.progress;
+  if (!p.done) return `Indexation en cours : ${p.read} recipes sur ${p.total} lues…`;
+  return null;
+}
+
+// revealRef opens whatever a code hit points at, from wherever the window is:
+// the object may be in the flow on screen, in the instance view under its long
+// name, or in a project that is not loaded at all.
+function revealRef(ref, project, name) {
+  for (const id of [ref, state.project === project ? name : null]) {
+    if (id && state.nodeById.has(id)) {
+      view.select(id);
+      view.centerOn(id);
+      return Promise.resolve(state.nodeById.get(id));
+    }
+  }
+  // Not in the flow on screen: it lives in a project this window is not
+  // showing, so the window goes there.
+  return openProjectFlow(project, name);
+}
+
 // datasetsWithColumn is what the column search lights: the graph can only say
 // which *dataset* answered, which is why the inspector marks the column that
 // did.
@@ -474,6 +545,32 @@ function datasetsWithColumn(column) {
     if (columns.some((c) => (c.name || "").toLowerCase() === want)) hits.add(dataset);
   }
   return hits;
+}
+
+// lightCodeHits puts the search's answer on the flow. The hits are named the
+// instance's way, PROJECTKEY.name, and a project's own flow names its objects
+// without the prefix — so both spellings are tried, and whichever the flow on
+// screen uses is the one that lights.
+function lightCodeHits(res) {
+  const hits = new Set();
+  for (const hit of res.hits) {
+    if (state.nodeById.has(hit.ref)) hits.add(hit.ref);
+    else if (state.project === hit.project && state.nodeById.has(hit.name)) hits.add(hit.name);
+  }
+  state.lineage = null;
+  state.columnLineage = null;
+  state.critical = null;
+  state.columnSearch = null;
+  state.filter = { query: res.query, kind: "code", count: hits.size };
+  view.setMatches(hits);
+  view.zoomToMatches();
+  renderPill();
+  if (hits.size < res.matched) {
+    // The gap is the point: the rest are in projects this flow does not hold,
+    // and a count that quietly shrank would read as fewer matches rather than
+    // as a narrower picture.
+    toast(`${hits.size} allumées ici sur ${res.matched} dans l'instance — la vue instance les montre toutes.`);
+  }
 }
 
 // showColumnSearch lights every dataset holding the column and frames them —
@@ -1615,11 +1712,12 @@ function leaveInstanceView() {
 // openProjectFlow is the bridge out of the instance view: an object is
 // interesting, and what to do about it happens in its own project's flow.
 function openProjectFlow(projectKey, focus) {
-  loadFlow(projectKey).then(() => {
+  return loadFlow(projectKey).then(() => {
     if (focus && state.nodeById.has(focus)) {
       view.select(focus);
       view.centerOn(focus);
     }
+    return state.nodeById.get(focus) || null;
   });
 }
 
@@ -2565,6 +2663,16 @@ function paletteEntries({ kind, q }) {
     }
   }
 
+  // The code search is asked of the server, not of what is already loaded, and
+  // a one-letter query would ask it of every recipe of the instance for an
+  // answer nobody wants.
+  if (kind === "code") {
+    if (q.length < 2) return { notice: "Tapez au moins deux caractères à chercher dans le code." };
+    runCodeSearch(q);
+    const notice = codeNotice(state.codeSearch);
+    if (notice) return { notice };
+  }
+
   const node = view.selected;
   const out = [];
   const add = (label, hint, run, sub = "") =>
@@ -2620,6 +2728,10 @@ function paletteEntries({ kind, q }) {
     add("Ajuster à l'écran", "F", () => view.fit());
     add("Chercher une colonne…", ":", () => openPalette(":"));
   }
+  // Not gated on a project: the code search covers the instance, and it is the
+  // one thing here that is worth doing before choosing where to look.
+  add("Chercher dans le code…", "$", () => openPalette("$"),
+      "dans les recipes de toute l'instance");
   if (isInstanceView()) {
     add("Quitter la vue instance", "Échap", () => leaveInstanceView());
     add("Relire l'instance", "R", () => enterInstanceView({ refresh: true }));
@@ -2630,6 +2742,47 @@ function paletteEntries({ kind, q }) {
   add("Thème clair / sombre", "T", () => toggleTheme());
   add("Réglages", "Ctrl+,", () => settings.open());
   add("Accueil", "Échap", () => goHome());
+
+  // What the code search found. These carry their own rank: the server matched
+  // inside the recipe's source, which is not on the row, so letting the palette
+  // score the row against the query would rank the answer by the wrong string.
+  if (kind === "code" && state.codeSearch?.res) {
+    const res = state.codeSearch.res;
+    res.hits.forEach((hit, i) => {
+      const line = hit.lines[0];
+      const where = line ? `${line.n}: ${line.before}${line.match}${line.after}` : "";
+      out.push({
+        kind: "code",
+        label: hit.ref,
+        sub: hit.count > 1 ? `${hit.count} fois · ${where}` : where,
+        // The server's order, kept: it ranked these, and the row is not what
+        // it matched.
+        rank: res.hits.length - i,
+        // Opening the editor is the follow-through: you searched the code, so
+        // the code is what you want to be looking at. It waits for the flow,
+        // because reaching the object may mean loading another project first.
+        run: () => revealRef(hit.ref, hit.project, hit.name).then((node) => node && openEditor(node)),
+      });
+    });
+    if (res.matched > res.hits.length) {
+      out.push({
+        kind: "code",
+        label: `${res.matched} recipes contiennent « ${q} »`,
+        sub: `les ${res.hits.length} premières sont listées`,
+        rank: 0.5,
+        run: () => lightCodeHits(res),
+      });
+    }
+    if (res.hits.length > 1) {
+      out.push({
+        kind: "code",
+        pinned: true,
+        label: `Allumer sur le flow les ${res.matched} recipes qui contiennent « ${q} »`,
+        sub: res.progress.done ? "" : `index incomplet : ${res.progress.read} recipes sur ${res.progress.total}`,
+        run: () => lightCodeHits(res),
+      });
+    }
+  }
 
   // The objects of the flow on screen. Weighted just under the commands so that
   // a word matching both shows the verb first — there is one "Supprimer" and

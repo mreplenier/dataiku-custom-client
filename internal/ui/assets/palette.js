@@ -45,6 +45,7 @@ export const KINDS = [
   { kind: "recipe", sigil: "!", label: "Recipes", empty: "Aucune recipe ne correspond" },
   { kind: "column", sigil: ":", label: "Colonnes", empty: "Aucune colonne ne correspond" },
   { kind: "project", sigil: "#", label: "Projets", empty: "Aucun projet ne correspond" },
+  { kind: "code", sigil: "$", label: "Code", empty: "Aucune recipe ne contient ça" },
 ];
 const BY_SIGIL = new Map(KINDS.map((k) => [k.sigil, k]));
 const BY_KIND = new Map(KINDS.map((k) => [k.kind, k]));
@@ -273,6 +274,14 @@ function render(query) {
     .map((e) => {
       // The subtitle is searched too, at a discount: a project is found by its
       // name as readily as by its key, and an object by its type.
+      // A source that did its own matching says so with a rank of its own, and
+      // keeps its order. The code search is the case: it matched inside a
+      // recipe's source, which is not on the row, so scoring the row's text
+      // against the query would rank an answer by a string it never searched —
+      // and drop the ones whose name happens not to contain the query at all.
+      if (e.rank != null) {
+        return { entry: e, rank: e.rank, span: null, subSpan: null };
+      }
       const onLabel = match(e.label, q);
       const onSub = e.sub ? match(e.sub, q) : NONE;
       const best = Math.max(onLabel.score, onSub.score * 0.6);

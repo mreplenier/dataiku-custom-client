@@ -59,6 +59,10 @@ type Server struct {
 	cache   map[string]*cachedFlow
 	columns map[string]*cachedColumns
 
+	// search holds one code index per instance. Separate from cache because it
+	// is filled in the background and outlives the request that started it.
+	search *searchStore
+
 	tmpl *template.Template
 }
 
@@ -103,6 +107,7 @@ func New(cfg *config.Config, store *secret.Store) (*Server, error) {
 		clients: map[string]*dss.Client{},
 		cache:   map[string]*cachedFlow{},
 		columns: map[string]*cachedColumns{},
+		search:  newSearchStore(),
 		tmpl:    tmpl,
 	}, nil
 }
@@ -157,6 +162,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/projects", s.guard(http.HandlerFunc(s.handleProjects)))
 	mux.Handle("/api/flow", s.guard(http.HandlerFunc(s.handleFlow)))
 	mux.Handle("/api/instance", s.guard(http.HandlerFunc(s.handleInstance)))
+	mux.Handle("/api/search/code", s.guard(http.HandlerFunc(s.handleCodeSearch)))
 	mux.Handle("/api/columns", s.guard(http.HandlerFunc(s.handleColumns)))
 	mux.Handle("/api/recipe", s.guard(http.HandlerFunc(s.handleRecipe)))
 	mux.Handle("/api/recipe/schema", s.guard(http.HandlerFunc(s.handleRecipeSchema)))
@@ -1376,6 +1382,14 @@ func (s *Server) writeRecipe(w http.ResponseWriter, r *http.Request) {
 	if err := client.SaveRecipe(ctx, body.Project, body.Name, current); err != nil {
 		writeError(w, err)
 		return
+	}
+
+	// The code index, on the other hand, is exactly what did change. Updated in
+	// place rather than dropped: a search run right after a save should find the
+	// query as the recipe now reads, and rebuilding the whole instance's index
+	// for one recipe would cost a thousand requests for one.
+	if ix := s.search.known(client.Instance().Name); ix != nil {
+		ix.Replace(body.Project+"."+body.Name, body.Payload)
 	}
 
 	// The flow's shape does not change when a recipe's code does, so the layout
