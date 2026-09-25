@@ -51,6 +51,7 @@ const KINDS = {
   saved_model: "Modèles",
   streaming_endpoint: "Flux",
   model_evaluation_store: "Évaluations",
+  scenario: "Scénarios",
 };
 
 let ctx = { instance: null, project: null };

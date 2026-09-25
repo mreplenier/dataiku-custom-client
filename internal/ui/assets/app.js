@@ -1866,6 +1866,12 @@ initDiff({
   // list says what differs, the flow says where, and the two are worth joining
   // with one click.
   onPick: (ref) => {
+    // Un scénario n'est pas sur le canvas : la différence se lit dans son
+    // panneau, qui est le seul endroit où elle veut dire quelque chose.
+    if (ref.startsWith("scenario:")) {
+      openScenario(ref.slice("scenario:".length));
+      return;
+    }
     const node = state.nodeById.get(ref);
     if (!node) return;
     view.select(ref);

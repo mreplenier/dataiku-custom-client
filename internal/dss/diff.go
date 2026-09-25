@@ -56,6 +56,19 @@ type ObjectState struct {
 	// something else on the other instance.
 	Address  string `json:"address,omitempty"`
 	Producer string `json:"producer,omitempty"`
+
+	// Active is whether this object runs on its own, for the one kind that can
+	// be switched off: a scenario. A pointer because false and "this kind of
+	// object has no such state" are different things, and the comparison must
+	// not read the second as the first.
+	Active *bool `json:"active,omitempty"`
+
+	// Schedule and Steps are a scenario in words — when it runs, and what it
+	// does, one line per step. Compared as text because that is what a person
+	// reading the difference has to act on, and because a step whose effect
+	// could not be read still has a line, so a change to it is still seen.
+	Schedule []string `json:"schedule,omitempty"`
+	Steps    []string `json:"steps,omitempty"`
 }
 
 // FlowDiff is the answer: every object of either side, and what differs.
@@ -140,6 +153,24 @@ func (c *Client) SnapshotFlow(ctx context.Context, projectKey string) (*Snapshot
 			Kind:     n.Kind.String(),
 			SubType:  n.SubType,
 			Producer: producer[n.ID],
+		}
+	}
+
+	// The scenarios, which the flow graph knows nothing about. They are compared
+	// because the difference that matters most before a deployment is not in the
+	// flow at all: a scenario active here and switched off over there leaves two
+	// flows that read identically and one instance that has quietly stopped
+	// building itself.
+	//
+	// A failure here costs the scenarios, not the diff — the same rule the
+	// dataset listing follows below.
+	if scenarios, err := c.ListScenarios(ctx, projectKey); err == nil {
+		for _, sc := range scenarios {
+			def, err := c.ScenarioDef(ctx, projectKey, sc.ID)
+			if err != nil {
+				continue
+			}
+			snap.Objects[ScenarioRef(sc.ID)] = scenarioState(sc.ID, ReadScenario(def.Settings))
 		}
 	}
 
@@ -240,6 +271,80 @@ func sortObjects(objects []DiffObject) {
 	})
 }
 
+// ScenarioRef is how a scenario is keyed in a snapshot.
+//
+// Prefixed, because a scenario and a dataset may share a name and are not the
+// same object — and because nothing on the canvas carries this ref, which is
+// exactly right: a scenario is not on the flow, and the difference is read in
+// the list.
+func ScenarioRef(id string) string { return "scenario:" + id }
+
+func scenarioState(id string, v *ScenarioView) ObjectState {
+	active := v.Active
+	st := ObjectState{
+		Ref:     ScenarioRef(id),
+		Name:    v.Name,
+		Kind:    "scenario",
+		SubType: v.Type,
+		Active:  &active,
+	}
+	if st.Name == "" {
+		st.Name = id
+	}
+	for _, t := range v.Triggers {
+		words := t.Summary
+		if t.Reason != "" {
+			words += " (" + t.Reason + ")"
+		}
+		st.Schedule = append(st.Schedule, words)
+	}
+	for _, step := range v.Steps {
+		words := step.Summary
+		if !step.Enabled {
+			words += " [désactivée]"
+		}
+		st.Steps = append(st.Steps, words)
+	}
+	return st
+}
+
+// compareScenario is what differs between two scenarios of the same name.
+func compareScenario(a, b ObjectState, there string) []string {
+	var reasons []string
+	if a.Active != nil && b.Active != nil && *a.Active != *b.Active {
+		// First, and in these words: it is the difference a deployment does not
+		// carry and that neither flow shows.
+		if *a.Active {
+			reasons = append(reasons, fmt.Sprintf("actif ici, désactivé sur %s", there))
+		} else {
+			reasons = append(reasons, fmt.Sprintf("désactivé ici, actif sur %s", there))
+		}
+	}
+	if strings.Join(a.Schedule, " | ") != strings.Join(b.Schedule, " | ") {
+		reasons = append(reasons, fmt.Sprintf("déclencheur « %s » ici, « %s » sur %s",
+			joinOrNone(a.Schedule), joinOrNone(b.Schedule), there))
+	}
+	switch {
+	case len(a.Steps) != len(b.Steps):
+		reasons = append(reasons, fmt.Sprintf("%d étapes ici, %d sur %s", len(a.Steps), len(b.Steps), there))
+	default:
+		for i := range a.Steps {
+			if a.Steps[i] != b.Steps[i] {
+				reasons = append(reasons, fmt.Sprintf("étape %d : « %s » ici, « %s » sur %s",
+					i+1, a.Steps[i], b.Steps[i], there))
+			}
+		}
+	}
+	return reasons
+}
+
+func joinOrNone(words []string) string {
+	if len(words) == 0 {
+		return "aucun"
+	}
+	return strings.Join(words, ", ")
+}
+
 // compare is the whole definition of "different", and it is deliberately short.
 // Everything it reports is something a deployment would have to account for;
 // anything it cannot see from two listings is not guessed at.
@@ -251,6 +356,9 @@ func compare(a, b ObjectState, there string) []string {
 		// Two different kinds of object sharing a name have nothing else worth
 		// comparing: the rest of the fields are not about the same thing.
 		return reasons
+	}
+	if a.Kind == "scenario" {
+		return compareScenario(a, b, there)
 	}
 	if a.SubType != b.SubType && (a.SubType != "" && b.SubType != "") {
 		reasons = append(reasons, fmt.Sprintf("type %s ici, %s sur %s", a.SubType, b.SubType, there))

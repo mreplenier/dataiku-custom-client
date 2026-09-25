@@ -345,3 +345,81 @@ func TestAddCodeDiffPromotesAMatchToADifference(t *testing.T) {
 		t.Errorf("raison = %q", got)
 	}
 }
+
+func boolPtr(b bool) *bool { return &b }
+
+func scenarioOf(id string, active bool, schedule, steps []string) ObjectState {
+	return ObjectState{
+		Ref: ScenarioRef(id), Name: id, Kind: "scenario", SubType: "step_based",
+		Active: boolPtr(active), Schedule: schedule, Steps: steps,
+	}
+}
+
+// The difference a deployment does not carry and that neither flow shows: two
+// projects that read identically, and one instance that has quietly stopped
+// building itself.
+func TestAScenarioSwitchedOffOnTheOtherSideIsTheFirstThingSaid(t *testing.T) {
+	a := scenarioOf("NUIT", true, []string{"Tous les jours à 02h00"}, []string{"Construit x"})
+	b := scenarioOf("NUIT", false, []string{"Tous les jours à 02h00"}, []string{"Construit x"})
+
+	reasons := compare(a, b, "prod")
+	if len(reasons) != 1 {
+		t.Fatalf("reasons = %v, want exactly the one that matters", reasons)
+	}
+	if reasons[0] != "actif ici, désactivé sur prod" {
+		t.Errorf("reason = %q", reasons[0])
+	}
+}
+
+func TestATriggerMovedIsReportedInWords(t *testing.T) {
+	a := scenarioOf("NUIT", true, []string{"Tous les jours à 02h00"}, nil)
+	b := scenarioOf("NUIT", true, []string{"Tous les jours à 05h00"}, nil)
+
+	reasons := compare(a, b, "prod")
+	if len(reasons) != 1 || !strings.Contains(reasons[0], "02h00") || !strings.Contains(reasons[0], "05h00") {
+		t.Errorf("reasons = %v, want both hours named", reasons)
+	}
+}
+
+// A step count that differs is one fact; a step that changed in place is
+// another, and saying which one changed is what makes the difference
+// actionable.
+func TestAStepThatChangedInPlaceNamesItsNumber(t *testing.T) {
+	a := scenarioOf("NUIT", true, nil, []string{"Construit x", "Envoie un rapport"})
+	b := scenarioOf("NUIT", true, nil, []string{"Construit x", "Étape exec_sql"})
+
+	reasons := compare(a, b, "prod")
+	if len(reasons) != 1 || !strings.Contains(reasons[0], "étape 2") {
+		t.Fatalf("reasons = %v, want step 2 named", reasons)
+	}
+}
+
+func TestAnExtraStepIsCounted(t *testing.T) {
+	a := scenarioOf("NUIT", true, nil, []string{"Construit x"})
+	b := scenarioOf("NUIT", true, nil, []string{"Construit x", "Étape exec_sql"})
+
+	reasons := compare(a, b, "prod")
+	if len(reasons) != 1 || !strings.Contains(reasons[0], "1 étapes ici, 2 sur prod") {
+		t.Errorf("reasons = %v, want the counts", reasons)
+	}
+}
+
+// Two identical scenarios are identical: the comparison must not invent a
+// difference out of fields that do not apply to this kind of object.
+func TestTwoIdenticalScenariosDifferInNothing(t *testing.T) {
+	a := scenarioOf("NUIT", true, []string{"Tous les jours à 02h00"}, []string{"Construit x"})
+	if reasons := compare(a, a, "prod"); len(reasons) != 0 {
+		t.Errorf("reasons = %v, want none", reasons)
+	}
+}
+
+// A dataset has no active flag, and the scenario comparison must not run over
+// one: false and "not applicable" are different, which is why Active is a
+// pointer.
+func TestADatasetIsNotComparedAsAScenario(t *testing.T) {
+	a := ObjectState{Ref: "clients", Name: "clients", Kind: "dataset", SubType: "Snowflake"}
+	b := ObjectState{Ref: "clients", Name: "clients", Kind: "dataset", SubType: "Snowflake"}
+	if reasons := compare(a, b, "prod"); len(reasons) != 0 {
+		t.Errorf("reasons = %v, want none", reasons)
+	}
+}
