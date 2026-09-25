@@ -92,6 +92,12 @@ type Node struct {
 	// crossing a project boundary is obvious rather than surprising.
 	ForeignProject string
 
+	// Project is the project that owns this object. It is set only in a graph
+	// that spans several of them, where there is no single project to fall back
+	// on: a node there is nobody's local object, so where to go to open it has
+	// to travel with the node rather than with the graph.
+	Project string
+
 	// State is how up to date the object is, and LastBuilt when it was last
 	// written, in milliseconds since the epoch as DSS counts them — zero when
 	// it never was, or when the instance did not say.
@@ -101,6 +107,19 @@ type Node struct {
 
 // Foreign reports whether the node belongs to another project.
 func (n Node) Foreign() bool { return n.ForeignProject != "" }
+
+// Owner is the project to address this object to. In a single-project graph
+// that is the graph's project, unless DSS reported the object as belonging to
+// another one; in an instance-wide graph every node carries its own.
+func (n Node) Owner(graphKey string) string {
+	if n.Project != "" {
+		return n.Project
+	}
+	if n.ForeignProject != "" {
+		return n.ForeignProject
+	}
+	return graphKey
+}
 
 // Zone is a DSS flow zone: a named grouping of objects that the project's
 // authors made themselves, with a colour they chose. It is the one piece of

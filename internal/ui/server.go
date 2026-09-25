@@ -66,6 +66,11 @@ type cachedFlow struct {
 	payload  *FlowResponse
 	fetched  time.Time
 	graphRaw *model.Graph
+
+	// instance is set when this entry is an instance-wide flow rather than a
+	// project's, and carries the part of that answer FlowResponse has no room
+	// for: which projects it covers, and which it does not.
+	instance *InstanceResponse
 }
 
 type cachedColumns struct {
@@ -151,6 +156,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/instances", s.guard(http.HandlerFunc(s.handleInstances)))
 	mux.Handle("/api/projects", s.guard(http.HandlerFunc(s.handleProjects)))
 	mux.Handle("/api/flow", s.guard(http.HandlerFunc(s.handleFlow)))
+	mux.Handle("/api/instance", s.guard(http.HandlerFunc(s.handleInstance)))
 	mux.Handle("/api/columns", s.guard(http.HandlerFunc(s.handleColumns)))
 	mux.Handle("/api/recipe", s.guard(http.HandlerFunc(s.handleRecipe)))
 	mux.Handle("/api/recipe/schema", s.guard(http.HandlerFunc(s.handleRecipeSchema)))
@@ -322,6 +328,12 @@ type FlowNode struct {
 	Foreign string `json:"foreign,omitempty"`
 	Zone    string `json:"zone,omitempty"`
 
+	// Project is the project to address this object to, sent only when it is
+	// not the flow's own — which is every node of an instance-wide flow, and
+	// the foreign ones of a project's. The frontend reads `project` ?? the
+	// current project, so the one rule covers both views.
+	Project string `json:"project,omitempty"`
+
 	// State is how up to date the object is, and LastBuilt when it was last
 	// written, in milliseconds since the epoch. Both are absent when the
 	// instance did not say — which is the case on any DSS whose flow graph does
@@ -483,6 +495,7 @@ func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64) *Flow
 			Kind:    meta.Kind.String(),
 			SubType: meta.SubType,
 			Foreign: meta.ForeignProject,
+			Project: elsewhere(meta, graph.ProjectKey),
 			Zone:    meta.Zone,
 			State:   stateName(meta.State),
 
