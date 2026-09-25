@@ -3425,6 +3425,11 @@ initScenario({
   },
   // Le type que DSS attend pour l'objet ajouté, lu du flow plutôt que deviné.
   objectKind: (node) => DSS_OBJECT_TYPES[node.kind] || "DATASET",
+  instancesToCompare: () => comparableInstances(),
+  pickInstance: (box, targets, choose) => openMenu({
+    items: targets.map((i) => ({ label: i.name, sub: i.url, run: () => choose(i.name) })),
+    x: box.left, y: box.bottom + 6,
+  }),
   onChanged: () => {
     // Ce qu'un scénario construit vient peut-être de changer, donc la liste et
     // la couverture aussi. Relue plutôt que rafistolée : c'est une requête par

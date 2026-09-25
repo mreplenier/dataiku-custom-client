@@ -2445,6 +2445,27 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   white-space: pre;
 }
 
+.scen-text-wrap { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.scen-text-head {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 7px 12px 0;
+}
+.scen-text {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 9px 14px 14px;
+  color: var(--text);
+  font: 400 11.5px/1.7 var(--font-mono);
+  white-space: pre-wrap;
+}
+/* Les commentaires du rendu : ce sont eux qui disent ce que la vue ne porte
+   pas, donc ils sont en retrait sans être effacés. */
+.scen-text { --comment: var(--text-faint); }
+
 .scen-runs { flex: 0 0 auto; padding: 8px 14px 10px; border-top: 1px solid var(--border); }
 .scen-runs-head {
   margin-bottom: 5px;

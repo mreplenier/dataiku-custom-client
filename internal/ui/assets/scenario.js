@@ -26,8 +26,12 @@ const el = {
   name: $("scen-name"),
   modes: $("scen-modes"),
   modeSteps: $("scen-mode-steps"),
-  modeRaw: $("scen-mode-raw"),
+  modeText: $("scen-mode-text"),
   modeDiff: $("scen-mode-diff"),
+  textWrap: $("scen-text-wrap"),
+  text: $("scen-text"),
+  copy: $("scen-copy"),
+  rawToggle: $("scen-raw-toggle"),
   status: $("scen-status"),
   close: $("scen-close"),
   active: $("scen-active"),
@@ -40,13 +44,18 @@ const el = {
   raw: $("scen-raw"),
   diff: $("scen-diff"),
   runs: $("scen-runs"),
+  strip: document.querySelector(".scen-strip"),
+  diffWrap: $("scen-diff-wrap"),
   note: $("scen-note"),
   run: $("scen-run"),
   open: $("scen-open"),
 };
 
 let ctx = { instance: null, project: null, dssURL: () => "#" };
-let hooks = { onChanged: () => {}, onLit: () => {}, objectKind: () => "", known: () => false };
+let hooks = {
+  onChanged: () => {}, onLit: () => {}, objectKind: () => "",
+  instancesToCompare: () => [], pickInstance: () => {},
+};
 let current = null; // la dernière réponse du serveur
 let mode = "steps";
 let armed = false;
@@ -61,6 +70,9 @@ let saveTimer = null;
 // le composeur et la suppression utilisent déjà.
 let activeStep = null;
 
+// La comparaison en cours, comme {instance, …la réponse}, ou null.
+let compare = null;
+
 const OUTCOME_WORDS = {
   SUCCESS: "Réussi", FAILED: "Échec", WARNING: "Avertissement",
   ABORTED: "Interrompu", RUNNING: "En cours",
@@ -71,8 +83,10 @@ export function initScenario(options = {}) {
 
   el.close.addEventListener("click", closeScenario);
   el.modeSteps.addEventListener("click", () => setMode("steps"));
-  el.modeRaw.addEventListener("click", () => setMode("raw"));
-  el.modeDiff.addEventListener("click", () => setMode("diff"));
+  el.modeText.addEventListener("click", () => setMode("text"));
+  el.modeDiff.addEventListener("click", () => askForComparison());
+  el.copy.addEventListener("click", copyText);
+  el.rawToggle.addEventListener("click", () => setMode(mode === "raw" ? "text" : "raw"));
   el.active.addEventListener("click", toggleActive);
   el.run.addEventListener("click", runScenario);
 
@@ -172,10 +186,15 @@ function fill(res) {
   renderRuns(res);
   if (activeStep !== null) hooks.onLit(stepAt(activeStep)?.builds || []);
 
+  el.text.textContent = res.text || "";
   el.raw.readOnly = !res.editable;
   el.raw.value = JSON.stringify(res.settings || {}, null, 2);
   paintRaw();
   syncGutter(el.gutter, el.raw);
+  renderCompareControl();
+  // Une comparaison portait sur la définition d'avant : on la relit au clic
+  // plutôt que de montrer une réponse sur un scénario qui a changé depuis.
+  if (compare) compare = null;
 
   hooks.onChanged(res);
 }
@@ -521,14 +540,122 @@ function disarm() {
 
 function setMode(next) {
   mode = next;
-  for (const [btn, name] of [[el.modeSteps, "steps"], [el.modeRaw, "raw"], [el.modeDiff, "diff"]]) {
-    btn.setAttribute("aria-pressed", String(mode === name));
-  }
+  el.modeSteps.setAttribute("aria-pressed", String(mode === "steps"));
+  // La définition et le JSON sont la même question posée à deux niveaux de
+  // détail, donc le même onglet : le second est derrière un bouton du premier.
+  el.modeText.setAttribute("aria-pressed", String(mode === "text" || mode === "raw"));
+  el.modeDiff.setAttribute("aria-pressed", String(mode === "diff"));
+
   el.steps.hidden = mode !== "steps";
   el.runs.hidden = mode !== "steps";
+  el.textWrap.hidden = mode !== "text" && mode !== "raw";
+  el.text.hidden = mode !== "text";
   el.rawWrap.hidden = mode !== "raw";
-  el.diff.hidden = mode !== "diff";
+  el.diffWrap.hidden = mode !== "diff";
+  // L'état et le déclencheur disparaissent pendant la comparaison : ils parlent
+  // de cette instance-ci, et la question posée porte sur les deux.
+  el.strip.hidden = mode === "diff";
+  el.rawToggle.textContent = mode === "raw" ? "Voir la définition" : "Voir le JSON";
   if (mode === "raw") syncGutter(el.gutter, el.raw);
+}
+
+function copyText() {
+  navigator.clipboard?.writeText(el.text.textContent || "").then(
+    () => { el.note.textContent = "Définition copiée."; },
+    () => { el.note.textContent = "Copie impossible."; },
+  );
+}
+
+// ---- le même scénario, sur une autre instance ----
+//
+// Comparer deux définitions JSON répondrait par trois cents lignes dont les
+// vingt qui comptent sont enterrées : `versionTag` diffère entre deux instances
+// quoi qu'il arrive, et chaque `lastModifiedOn` aussi. C'est le paragraphe qu'on
+// compare, parce que c'est lui qui est l'objet d'un déploiement.
+
+function renderCompareControl() {
+  const targets = current ? hooks.instancesToCompare() : [];
+  el.modeDiff.hidden = !targets.length;
+  el.modeDiff.textContent = compare ? compare.instance : "Comparer";
+}
+
+function askForComparison() {
+  if (compare) {
+    setMode("diff");
+    return;
+  }
+  const targets = hooks.instancesToCompare();
+  if (!targets.length) return;
+  if (targets.length === 1) {
+    compareAgainst(targets[0].name);
+    return;
+  }
+  hooks.pickInstance(el.modeDiff.getBoundingClientRect(), targets, compareAgainst);
+}
+
+async function compareAgainst(instance) {
+  if (!current) return;
+  compare = { instance, loading: true };
+  setMode("diff");
+  renderCompareControl();
+  el.diff.innerHTML = `<div class="ed-note">Lecture de ${escapeHTML(current.id)} sur ${escapeHTML(instance)}…</div>`;
+  try {
+    const answer = await api("/api/diff/scenario", {
+      instance: ctx.instance, project: ctx.project, id: current.id, against: instance,
+    });
+    if (!current || compare?.instance !== instance) return;
+    compare = { instance, ...answer };
+  } catch (err) {
+    compare = { instance, error: err.hint ? `${err.message} — ${err.hint}` : err.message };
+  }
+  renderCompareControl();
+  renderScenarioDiff();
+}
+
+function renderScenarioDiff() {
+  if (!compare) return;
+  const other = escapeHTML(compare.instance);
+  if (compare.error) {
+    el.diff.innerHTML = `<div class="ed-note warn">${escapeHTML(compare.error)}</div>`;
+    return;
+  }
+  if (compare.missing) {
+    el.diff.innerHTML = compare.missing === "there"
+      ? `<div class="ed-note warn">Ce scénario n'existe pas sur ${other}.</div>`
+      : `<div class="ed-note warn">Ce scénario n'existe que sur ${other}.</div>`;
+    return;
+  }
+  if (compare.identical) {
+    el.diff.innerHTML = `<div class="ed-note">Même définition sur ${other}, ligne pour ligne.</div>`;
+    return;
+  }
+  // Les mêmes classes que le diff d'une recipe : c'est le même objet à l'écran,
+  // deux colonnes de numéros et une marque, et en inventer d'autres donnerait
+  // deux diffs qui ne se ressemblent pas dans la même fenêtre.
+  const lines = compare.lines || [];
+  let widest = 0;
+  for (const l of lines) widest = Math.max(widest, l.here || 0, l.there || 0);
+  el.diff.style.setProperty("--gut-w", String(Math.max(widest, 1)).length + "ch");
+
+  const gutter = (l, mark) =>
+    `<span class="ed-side">` +
+    `<span class="ed-num ed-num-here">${l.here || ""}</span>` +
+    `<span class="ed-num ed-num-there">${l.there || ""}</span>` +
+    `<span class="ed-mark">${mark}</span></span>`;
+
+  el.diff.innerHTML = `<div class="ed-rows">` + lines
+    .map((l) => {
+      if (l.kind === "@") {
+        return `<div class="ed-line ed-fold">${gutter(l, "")}<span>${escapeHTML(l.text)}</span></div>`;
+      }
+      const kind = l.kind === "+" ? "ed-add" : l.kind === "-" ? "ed-del" : "ed-keep";
+      // Pas de coloration syntaxique : ce n'est pas du code, c'est une phrase
+      // par ligne, et la grammaire de Python appliquée dessus colorerait des
+      // mots français au hasard.
+      return `<div class="ed-line ${kind}">${gutter(l, escapeHTML(l.kind.trim()))}` +
+        `<code>${escapeHTML(l.text)}</code></div>`;
+    })
+    .join("") + `</div>`;
 }
 
 function paintRaw() {

@@ -122,6 +122,11 @@ type ScenarioResponse struct {
 	// than summarised for the same reason it is stored whole.
 	Settings map[string]any `json:"settings"`
 
+	// Text is the definition as a paragraph of configuration: the handful of
+	// fields that matter, in the words the rest of the window uses. Rendered
+	// here for the same reason everything else is — the page paints.
+	Text string `json:"text"`
+
 	Payload     string `json:"payload,omitempty"`
 	PayloadRead bool   `json:"payloadRead"`
 
@@ -174,6 +179,7 @@ func (s *Server) readScenario(w http.ResponseWriter, r *http.Request) {
 		ID:          id,
 		View:        dss.ReadScenario(def.Settings),
 		Settings:    def.Settings,
+		Text:        dss.RenderScenario(def.Settings),
 		Payload:     def.Payload,
 		PayloadRead: def.PayloadRead,
 	}
@@ -351,6 +357,7 @@ func (s *Server) writeScenario(w http.ResponseWriter, r *http.Request) {
 		ID:          body.ID,
 		View:        dss.ReadScenario(settings),
 		Settings:    settings,
+		Text:        dss.RenderScenario(settings),
 		Payload:     current.Payload,
 		PayloadRead: current.PayloadRead,
 		Editable:    true,
@@ -695,6 +702,7 @@ func (s *Server) handleScenarioCreate(w http.ResponseWriter, r *http.Request) {
 		ID:       body.ID,
 		View:     dss.ReadScenario(def.Settings),
 		Settings: def.Settings,
+		Text:     dss.RenderScenario(def.Settings),
 		Payload:  def.Payload, PayloadRead: def.PayloadRead,
 		Editable: true,
 	})
@@ -822,4 +830,40 @@ func deepCopyValue(v any) any {
 		return out
 	}
 	return v
+}
+
+func (s *Server) handleScenarioDiff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+		return
+	}
+	q := r.URL.Query()
+	project := strings.TrimSpace(q.Get("project"))
+	id := strings.TrimSpace(q.Get("id"))
+	against := strings.TrimSpace(q.Get("against"))
+	if project == "" || id == "" || against == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "paramètres project, id et against requis"})
+		return
+	}
+	here, err := s.client(q.Get("instance"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	there, err := s.client(against)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	diff, err := dss.CompareScenario(ctx, here, there, project, id)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, diff)
 }

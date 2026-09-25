@@ -692,7 +692,7 @@
       <h3 id="scen-name" class="editor-name"></h3>
       <div id="scen-modes" class="seg seg-compact" role="group" aria-label="Ce qu'on regarde du scénario">
         <button id="scen-mode-steps" class="seg-btn" type="button" aria-pressed="true">Étapes</button>
-        <button id="scen-mode-raw" class="seg-btn" type="button" aria-pressed="false">Définition</button>
+        <button id="scen-mode-text" class="seg-btn" type="button" aria-pressed="false">Définition</button>
         <button id="scen-mode-diff" class="seg-btn" type="button" aria-pressed="false" hidden>Comparer</button>
       </div>
       <span id="scen-status" class="save-state"></span>
@@ -714,14 +714,30 @@
 
     <div id="scen-steps" class="scen-body"></div>
 
+    <!-- La définition comme paragraphe de configuration : la poignée de champs
+         qui comptent, dans les mots du reste de la fenêtre. C'est une vue, et
+         sa dernière ligne dit ce qu'elle ne porte pas. -->
+    <div id="scen-text-wrap" class="scen-text-wrap" hidden>
+      <div class="scen-text-head">
+        <button id="scen-copy" class="btn btn-quiet btn-tiny" type="button">Copier</button>
+        <button id="scen-raw-toggle" class="btn btn-quiet btn-tiny" type="button">Voir le JSON</button>
+      </div>
+      <pre id="scen-text" class="scen-text"></pre>
+    </div>
+
     <div id="scen-raw-wrap" class="editor-code-wrap" hidden>
       <div id="scen-gutter" class="editor-gutter" aria-hidden="true"><div></div></div>
       <pre id="scen-highlight" class="editor-code editor-highlight" aria-hidden="true"><code></code></pre>
       <textarea id="scen-raw" class="editor-code" spellcheck="false" autocomplete="off"
                 autocapitalize="off" wrap="off" aria-label="Définition du scénario"></textarea>
     </div>
-    <div id="scen-diff" class="editor-code editor-diff" hidden tabindex="0"
-         role="region" aria-label="Comparaison de la définition"></div>
+    <!-- Dans son propre conteneur relatif : la classe du diff se positionne en
+         absolu, et sans bloc de référence à elle, elle se pose par-dessus le
+         panneau entier. -->
+    <div id="scen-diff-wrap" class="editor-code-wrap" hidden>
+      <div id="scen-diff" class="editor-code editor-diff" tabindex="0"
+           role="region" aria-label="Comparaison de la définition"></div>
+    </div>
 
     <div id="scen-runs" class="scen-runs"></div>
 
