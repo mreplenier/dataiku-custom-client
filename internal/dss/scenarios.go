@@ -3,7 +3,9 @@ package dss
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -555,4 +557,68 @@ func stringsAt(m map[string]any, keys ...string) []string {
 		}
 	}
 	return nil
+}
+
+// ---- history ----
+
+// ScenarioRun is one past execution.
+type ScenarioRun struct {
+	ID string `json:"id"`
+
+	// Outcome is SUCCESS, FAILED, WARNING or ABORTED as DSS spells them, and
+	// empty when the instance did not say — a run left unmarked is honest, one
+	// marked wrongly is not.
+	Outcome string `json:"outcome,omitempty"`
+
+	// Start and End are milliseconds since the epoch, zero when unknown. A run
+	// still going has an end of zero, which is not a duration of zero.
+	Start int64 `json:"start,omitempty"`
+	End   int64 `json:"end,omitempty"`
+
+	// Trigger is what set it off, when DSS says so: a schedule and a hand are
+	// different explanations for the same run.
+	Trigger string `json:"trigger,omitempty"`
+}
+
+// Running reports whether this run had not finished when it was read.
+func (r ScenarioRun) Running() bool { return r.End == 0 && r.Start != 0 }
+
+// ScenarioRuns reads a scenario's recent executions, newest first.
+//
+// Client-only endpoint, like most of what a scenario is: read defensively and
+// treated as decoration over the settings, which already answer what a scenario
+// builds and when it is meant to.
+func (c *Client) ScenarioRuns(ctx context.Context, projectKey, id string, limit int) ([]ScenarioRun, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	var raw []map[string]any
+	path := "/projects/" + escape(projectKey) + "/scenarios/" + escape(id) + "/get-last-runs/"
+	if err := c.get(ctx, path, url.Values{"limit": {strconv.Itoa(limit)}}, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]ScenarioRun, 0, len(raw))
+	for _, r := range raw {
+		run := ScenarioRun{
+			ID:      firstString(r, "runId", "id"),
+			Outcome: strings.ToUpper(firstString(r, "outcome", "result", "status")),
+			Trigger: firstString(r, "triggerType", "trigger"),
+		}
+		run.Start, _ = int64At(r, "start", "startTime", "started")
+		run.End, _ = int64At(r, "end", "endTime", "ended")
+		out = append(out, run)
+	}
+	return out, nil
+}
+
+func int64At(m map[string]any, keys ...string) (int64, bool) {
+	for _, k := range keys {
+		switch v := m[k].(type) {
+		case float64:
+			return int64(v), true
+		case int64:
+			return v, true
+		}
+	}
+	return 0, false
 }

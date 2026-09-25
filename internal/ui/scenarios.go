@@ -1,0 +1,360 @@
+package ui
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"dku/internal/dss"
+)
+
+// The scenario endpoints.
+//
+// Two shapes, because two questions are asked. The listing reads every
+// scenario of a project and returns what each of them builds, which is what the
+// flow is painted from — and the reading is parallel because it is one request
+// per scenario and the answer is useless in pieces. Opening one returns its
+// settings verbatim alongside that reading: the interpretation is for the eye,
+// the settings are what gets written back.
+//
+// Writing is a re-read, a named change, and a save. The frontend never sends a
+// settings blob it has been holding: the one place it does is the raw editor,
+// where the blob *is* the user's edit.
+
+// ScenarioListResponse is every scenario of a project, read.
+type ScenarioListResponse struct {
+	Project   string              `json:"project"`
+	Instance  string              `json:"instance"`
+	Scenarios []*dss.ScenarioView `json:"scenarios"`
+
+	// Lost is the scenarios whose settings could not be read. They are the
+	// reason a coverage map is not a proof: an object nothing appears to build
+	// may be built by one of these.
+	Lost []dss.Unread `json:"lost,omitempty"`
+}
+
+func (s *Server) handleScenarios(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	project := strings.TrimSpace(q.Get("project"))
+	if project == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "paramètre project requis"})
+		return
+	}
+	client, err := s.client(q.Get("instance"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	list, err := client.ListScenarios(ctx, project)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	// One request per scenario, run together: they are independent reads and
+	// the client's own concurrency limit is what keeps them from becoming a
+	// burst. A scenario that cannot be read costs that scenario, and is named.
+	views := make([]*dss.ScenarioView, len(list))
+	lost := make([]dss.Unread, len(list))
+	var wg sync.WaitGroup
+	for i, sc := range list {
+		wg.Add(1)
+		go func(i int, sc dss.Scenario) {
+			defer wg.Done()
+			def, err := client.ScenarioDef(ctx, project, sc.ID)
+			if err != nil {
+				lost[i] = dss.Unread{Ref: sc.ID, Reason: "définition illisible : " + err.Error()}
+				return
+			}
+			views[i] = dss.ReadScenario(def.Settings)
+		}(i, sc)
+	}
+	wg.Wait()
+
+	resp := &ScenarioListResponse{Project: project, Instance: client.Instance().Name}
+	for i := range list {
+		if views[i] != nil {
+			resp.Scenarios = append(resp.Scenarios, views[i])
+			continue
+		}
+		resp.Lost = append(resp.Lost, lost[i])
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// ScenarioResponse is one scenario open: what it does, and what it is.
+type ScenarioResponse struct {
+	Project string            `json:"project"`
+	ID      string            `json:"id"`
+	View    *dss.ScenarioView `json:"view"`
+
+	// Settings is the definition exactly as DSS returned it. It is what the raw
+	// editor shows and what a save is built from, and it is sent whole rather
+	// than summarised for the same reason it is stored whole.
+	Settings map[string]any `json:"settings"`
+
+	Payload     string `json:"payload,omitempty"`
+	PayloadRead bool   `json:"payloadRead"`
+
+	Runs []dss.ScenarioRun `json:"runs,omitempty"`
+
+	// RunsNote says why there is no history rather than leaving an empty list
+	// to be read as "it has never run".
+	RunsNote string `json:"runsNote,omitempty"`
+
+	Editable bool   `json:"editable"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+func (s *Server) handleScenario(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		s.readScenario(w, r)
+	case http.MethodPut:
+		s.writeScenario(w, r)
+	default:
+		w.Header().Set("Allow", "GET, PUT")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+	}
+}
+
+func (s *Server) readScenario(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	project := strings.TrimSpace(q.Get("project"))
+	id := strings.TrimSpace(q.Get("id"))
+	if project == "" || id == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "paramètres project et id requis"})
+		return
+	}
+	client, err := s.client(q.Get("instance"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	def, err := client.ScenarioDef(ctx, project, id)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	resp := &ScenarioResponse{
+		Project:     project,
+		ID:          id,
+		View:        dss.ReadScenario(def.Settings),
+		Settings:    def.Settings,
+		Payload:     def.Payload,
+		PayloadRead: def.PayloadRead,
+	}
+	resp.Editable, resp.Reason = scenarioEditability(client.Instance())
+
+	// The history is decoration over a definition that is already complete:
+	// failing to read it costs the runs, not the scenario.
+	if runs, err := client.ScenarioRuns(ctx, project, id, 10); err != nil {
+		resp.RunsNote = "historique illisible : " + err.Error()
+	} else {
+		resp.Runs = runs
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// scenarioEditability answers the same question editability does for recipes,
+// and in the same terms: an automation node holds what was deployed, and
+// editing it there is how the next deployment silently loses the change.
+func scenarioEditability(inst interface{ Writable() bool }) (bool, string) {
+	if !inst.Writable() {
+		return false, "Cette instance est en lecture seule : un scénario s'y modifie par déploiement, pas à la main."
+	}
+	return true, ""
+}
+
+// scenarioUpdate is one named change to one scenario.
+//
+// Exactly one of the fields below is acted on, and the server re-reads the
+// scenario before applying it. That is the round trip: what is written is what
+// a read returned with only the named field replaced, and never a body the
+// frontend has been holding — except for Settings, where the body *is* the
+// user's edit of exactly such a read.
+type scenarioUpdate struct {
+	Instance string `json:"instance"`
+	Project  string `json:"project"`
+	ID       string `json:"id"`
+
+	Active   *bool          `json:"active,omitempty"`
+	Step     *stepToggle    `json:"step,omitempty"`
+	Trigger  *triggerTime   `json:"trigger,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
+	Payload  *string        `json:"payload,omitempty"`
+}
+
+type stepToggle struct {
+	Index   int  `json:"index"` // 1-based, as the panel numbers them
+	Enabled bool `json:"enabled"`
+}
+
+type triggerTime struct {
+	Index  int `json:"index"` // 1-based
+	Hour   int `json:"hour"`
+	Minute int `json:"minute"`
+}
+
+func (s *Server) writeScenario(w http.ResponseWriter, r *http.Request) {
+	var body scenarioUpdate
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible : " + err.Error()})
+		return
+	}
+	body.Project = strings.TrimSpace(body.Project)
+	body.ID = strings.TrimSpace(body.ID)
+	if body.Project == "" || body.ID == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et id requis"})
+		return
+	}
+	client, err := s.client(body.Instance)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	if ok, reason := scenarioEditability(client.Instance()); !ok {
+		writeJSON(w, http.StatusForbidden, errorResponse{Error: reason})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	current, err := client.ScenarioDef(ctx, body.Project, body.ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	// The script is its own endpoint and its own save.
+	if body.Payload != nil {
+		if !current.PayloadRead {
+			writeJSON(w, http.StatusConflict, errorResponse{
+				Error: "le script de ce scénario n'a pas pu être relu : enregistrer écraserait quelque chose qui n'a pas été vu.",
+			})
+			return
+		}
+		if *body.Payload != current.Payload {
+			if err := client.SaveScenarioPayload(ctx, body.Project, body.ID, *body.Payload); err != nil {
+				writeError(w, err)
+				return
+			}
+			current.Payload = *body.Payload
+		}
+	}
+
+	settings := current.Settings
+	changed := false
+	if body.Settings != nil {
+		settings, changed = body.Settings, true
+	} else {
+		if changed, err = applyScenarioChange(settings, body); err != nil {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+			return
+		}
+	}
+	if changed {
+		if err := client.SaveScenario(ctx, body.Project, body.ID, settings); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
+
+	writeJSON(w, http.StatusOK, &ScenarioResponse{
+		Project:     body.Project,
+		ID:          body.ID,
+		View:        dss.ReadScenario(settings),
+		Settings:    settings,
+		Payload:     current.Payload,
+		PayloadRead: current.PayloadRead,
+		Editable:    true,
+	})
+}
+
+// applyScenarioChange replaces one field of a definition that was just read.
+//
+// It reaches into the map rather than rebuilding it, which is the whole point:
+// everything it does not touch goes back exactly as DSS sent it, including the
+// fields this client has never heard of.
+func applyScenarioChange(settings map[string]any, body scenarioUpdate) (bool, error) {
+	switch {
+	case body.Active != nil:
+		if cur, ok := settings["active"].(bool); ok && cur == *body.Active {
+			return false, nil
+		}
+		settings["active"] = *body.Active
+		return true, nil
+
+	case body.Step != nil:
+		steps, err := stepsOf(settings)
+		if err != nil {
+			return false, err
+		}
+		if body.Step.Index < 1 || body.Step.Index > len(steps) {
+			return false, fmt.Errorf("étape %d : ce scénario en a %d", body.Step.Index, len(steps))
+		}
+		step := steps[body.Step.Index-1]
+		step["enabled"] = body.Step.Enabled
+		// Some versions spell the same state the other way round. Leaving a
+		// stale "disabled" beside a fresh "enabled" would make the result
+		// depend on which one the instance reads first.
+		if _, ok := step["disabled"]; ok {
+			step["disabled"] = !body.Step.Enabled
+		}
+		return true, nil
+
+	case body.Trigger != nil:
+		triggers, _ := settings["triggers"].([]any)
+		if body.Trigger.Index < 1 || body.Trigger.Index > len(triggers) {
+			return false, fmt.Errorf("déclencheur %d : ce scénario en a %d", body.Trigger.Index, len(triggers))
+		}
+		trigger, ok := triggers[body.Trigger.Index-1].(map[string]any)
+		if !ok {
+			return false, fmt.Errorf("déclencheur %d illisible", body.Trigger.Index)
+		}
+		params, ok := trigger["params"].(map[string]any)
+		if !ok {
+			// No params to reach into: the hour would have to be written into a
+			// shape that was never read, which is how a trigger of a kind this
+			// client does not know gets quietly rewritten.
+			return false, fmt.Errorf("déclencheur %d : sa forme n'a pas été lue, son heure ne peut pas être changée d'ici", body.Trigger.Index)
+		}
+		params["hour"] = body.Trigger.Hour
+		params["minute"] = body.Trigger.Minute
+		return true, nil
+	}
+	return false, fmt.Errorf("aucune modification demandée")
+}
+
+func stepsOf(settings map[string]any) ([]map[string]any, error) {
+	params, ok := settings["params"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("ce scénario n'a pas d'étapes lisibles")
+	}
+	raw, ok := params["steps"].([]any)
+	if !ok {
+		return nil, fmt.Errorf("ce scénario n'a pas d'étapes lisibles")
+	}
+	out := make([]map[string]any, 0, len(raw))
+	for _, item := range raw {
+		step, ok := item.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("une étape de ce scénario est illisible")
+		}
+		out = append(out, step)
+	}
+	return out, nil
+}
