@@ -1106,7 +1106,10 @@ function clearLineage() {
 // renderPill keeps the topbar honest about what is lit. Both lineages and the
 // text filter share one match set, so one pill describes whichever owns it.
 function renderPill() {
-  el.isolate.hidden = state.isolated !== null || !view.matches || view.matches.size < 2;
+  // Offered whenever isolating has something to work on, which since a lineage
+  // is walked on demand means: any selection at all, or anything lit.
+  el.isolate.hidden = state.isolated !== null ||
+    (!view.selected && (!view.matches || view.matches.size < 2));
 
   let text = "";
   if (state.jobView) {
@@ -1658,10 +1661,36 @@ el.jobsList.addEventListener("click", (e) => {
 // subset out on its own, as a flow in its own right, zones included. Coming
 // back is instant because the whole project never left its cache.
 
+// isolationSet is what isolating throws the rest of the project away for.
+//
+// **A lineage isolates both ways by default.** Isolating asks "what is this
+// path", and a path has two ends: what this object is built from, and what is
+// built from it. Which way the lineage control happens to point is a preference
+// about what a click lights in place — a narrower question, and not the one
+// being asked when everything else is about to leave the screen. So a one-way
+// lineage is widened, and one is walked from the selection when nothing is lit
+// at all.
+//
+// What is never widened is a match set that is not a lineage: a column trail, a
+// code search, a filter, the critical path. Those were asked for in so many
+// words, and isolating exactly them is the point.
+function isolationSet() {
+  const node = view.selected;
+  const lit = view.matches;
+  if (!node) return [...(lit || [])];
+  const narrow = state.lineage && state.lineage.dir !== "both";
+  if (!lit || lit.size < 2 || narrow) {
+    // walkLineage rather than showLineage: the direction the control is set to
+    // is the user's, and isolating is not the moment to rewrite it.
+    return [...walkLineage(node.id, "both")];
+  }
+  return [...lit];
+}
+
 async function enterIsolation() {
-  const ids = [...(view.matches || [])];
+  const ids = isolationSet();
   if (ids.length < 2) {
-    toast("Rien à isoler : allumez d'abord un lineage ou une recherche.");
+    toast("Rien à isoler : sélectionnez un objet, ou allumez un lineage ou une recherche.");
     return;
   }
   const keep = view.selected?.id;
@@ -2609,8 +2638,11 @@ view.on("select", (node) => {
     state.filter = null;
     state.columnSearch = null;
     view.setMatches(walkLineage(node.id, state.lineageDir));
-    renderPill();
   }
+  // Unconditionally: with no lineage lit, clearLineage has nothing to do and
+  // returns early, and the pill still has to hear that something is selected —
+  // isolating walks a lineage on demand, so a selection alone is enough.
+  renderPill();
   renderLineage();
 });
 
@@ -2739,7 +2771,7 @@ function paletteEntries({ kind, q }) {
     add("Lineage des deux côtés", "L", () => showLineage("both"), node.name);
     add("Lineage amont", "", () => showLineage("up"), node.name);
     add("Lineage aval", "", () => showLineage("down"), node.name);
-    add("Isoler le lineage", "I", () => { showLineage("both"); enterIsolation(); }, node.name);
+    add("Isoler le lineage", "I", () => enterIsolation(), node.name);
     add("Ouvrir dans DSS", "", () => window.open(dssURL(node), "_blank", "noopener"), node.name);
     // From the instance view, what to *do* about an object happens in the flow
     // that owns it: that is where its zone, its neighbours and the write paths
