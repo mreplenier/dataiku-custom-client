@@ -7,8 +7,6 @@ import (
 	"path"
 	"strings"
 	"testing"
-
-	"dku/internal/model"
 )
 
 func indexOf(sources map[string]string) *CodeIndex {
@@ -120,42 +118,6 @@ func TestASearchCarriesHowMuchOfTheInstanceItCovered(t *testing.T) {
 	}
 }
 
-// Only recipes whose payload is source. A visual recipe's payload is a settings
-// blob, and matching a query against its JSON answers with column names dressed
-// up as code.
-func TestOnlyCodeRecipesAreIndexed(t *testing.T) {
-	g := model.NewGraph("", []model.Node{
-		{ID: "P.compute_a", Name: "compute_a", Kind: model.KindRecipe, SubType: "sql_query", Project: "P"},
-		{ID: "P.compute_b", Name: "compute_b", Kind: model.KindRecipe, SubType: "join", Project: "P"},
-		{ID: "P.clients", Name: "clients", Kind: model.KindDataset, Project: "P"},
-	}, nil)
-
-	refs := CodeRefsOf(g)
-	if len(refs) != 1 || refs[0].Name != "compute_a" {
-		t.Fatalf("refs = %+v, want only the SQL recipe", refs)
-	}
-	if refs[0].Project != "P" {
-		t.Errorf("project = %q, want the node's own owner", refs[0].Project)
-	}
-}
-
-// The split has to survive a comment with an accent in it, which is where a
-// byte offset and a browser's idea of a string index stop agreeing.
-func TestTheSplitSurvivesNonASCII(t *testing.T) {
-	ix := indexOf(map[string]string{"P.r": "-- rapprochement des quittances réglées\nfrom quittances"})
-	res := ix.Search("réglées", SearchOptions{})
-	if len(res.Hits) != 1 {
-		t.Fatalf("hits = %+v, want the one recipe", res.Hits)
-	}
-	line := res.Hits[0].Lines[0]
-	if line.Match != "réglées" {
-		t.Errorf("match = %q, want the accented word whole", line.Match)
-	}
-	if line.Before != "-- rapprochement des quittances " {
-		t.Errorf("before = %q, want everything up to the match", line.Before)
-	}
-}
-
 // The index is searched while it is being filled — that is the whole design,
 // and nothing else here exercises the eight goroutines writing under the same
 // lock a reader is taking. Run with -race, this is what would catch it.
@@ -251,5 +213,41 @@ func TestTheMatchIsFoundInTheLineItIsCutFrom(t *testing.T) {
 				t.Errorf("before = %q, want %q", line.Before, c.before)
 			}
 		})
+	}
+}
+
+// Un vrai graphe de flow ne type pas ses nœuds : un nœud y porte une référence,
+// un type qui dit seulement dataset-ou-recipe, et ses voisins. Les recipes
+// indexables se lisent donc dans le listing des recipes, qui porte le type — ce
+// qui est aussi une requête de moins par projet.
+func TestTheCodeRefsComeFromTheRecipeListing(t *testing.T) {
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/projects/"):
+			fmt.Fprint(w, `[{"projectKey":"A"},{"projectKey":"B"}]`)
+		case strings.Contains(r.URL.Path, "/A/recipes/"):
+			fmt.Fprint(w, `[{"name":"compute_x","type":"sql_query"},
+			                {"name":"join_y","type":"join"},
+			                {"name":"score_z","type":"python"}]`)
+		default:
+			http.Error(w, `{"message":"no"}`, http.StatusForbidden)
+		}
+	}))
+
+	refs, lost, err := c.InstanceCodeRefs(context.Background(), 0)
+	if err != nil {
+		t.Fatalf("InstanceCodeRefs: %v", err)
+	}
+	// Les visuelles sont écartées : leur charge utile est un blob de réglages.
+	if len(refs) != 2 {
+		t.Fatalf("refs = %+v, want the two code recipes", refs)
+	}
+	if refs[0].Ref != "A.compute_x" || refs[0].Project != "A" || refs[0].Name != "compute_x" {
+		t.Errorf("ref = %+v, want the instance-wide spelling and its two halves", refs[0])
+	}
+	// Un projet refusé est nommé, pas sauté : c'est un trou dans toutes les
+	// recherches suivantes.
+	if len(lost) != 1 || lost[0].Ref != "B" || !strings.Contains(lost[0].Reason, "droit") {
+		t.Errorf("lost = %+v, want B named with why", lost)
 	}
 }

@@ -110,18 +110,16 @@ func (s *Server) handleCodeSearch(w http.ResponseWriter, r *http.Request) {
 
 	ix := s.search.lookup(instanceName, q.Get("refresh") == "1")
 	if ix == nil {
-		// The graph says what to read, and it is fetched *before* anything is
-		// registered: a failure here must leave the store as it was, or the
-		// next half hour of searches answers out of an index nothing will ever
-		// fill.
+		// What to read, and it is fetched *before* anything is registered: a
+		// failure here must leave the store as it was, or the next half hour of
+		// searches answers out of an index nothing will ever fill.
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
-		inst, err := client.InstanceFlow(ctx, dss.InstanceOptions{})
+		refs, lost, err := client.InstanceCodeRefs(ctx, 0)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
-		refs := dss.CodeRefsOf(inst.Graph)
 
 		// Detached from the request: the fill outlives the search that started
 		// it, which is the whole point of answering from a partial index.
@@ -129,8 +127,8 @@ func (s *Server) handleCodeSearch(w http.ResponseWriter, r *http.Request) {
 		// A project that could not be read is a hole in every search from now
 		// on, and there is no other screen that would say so: the code search
 		// is the only thing here that reads the whole instance.
-		for _, lost := range inst.Lost {
-			ix.MarkUnread(lost.Key, lost.Reason)
+		for _, l := range lost {
+			ix.MarkUnread(l.Ref, l.Reason)
 		}
 		fillCtx, fillCancel := context.WithTimeout(context.Background(), indexBudget)
 		s.search.install(instanceName, ix, fillCancel)

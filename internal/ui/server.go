@@ -425,11 +425,24 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 		zoneCh <- zoneFetch{zones, byRef, err}
 	}()
 
+	// What each object is, which the flow graph does not carry on the instances
+	// probed so far. Fetched alongside for the same reason the zones are, and
+	// costing what they cost when it fails: the types, not the flow.
+	typeCh := make(chan *dss.ObjectTypes, 1)
+	go func() {
+		types, err := client.ObjectTypes(ctx, projectKey)
+		if err != nil {
+			log.Printf("ui: types de %s/%s indisponibles: %v", instanceName, projectKey, err)
+		}
+		typeCh <- types
+	}()
+
 	graph, err := client.FlowGraph(ctx, projectKey)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
+	(<-typeCh).AttachTypes(graph)
 	// Zones are decoration: a flow without them is complete and correct, so a
 	// failure here is logged and the graph is served anyway. The endpoint is
 	// undocumented and has moved between DSS versions, which makes this the
@@ -686,10 +699,13 @@ func (s *Server) graphFor(ctx context.Context, client *dss.Client, projectKey st
 	if err != nil {
 		return nil, err
 	}
-	// Zones are decoration, so a failure here is not one: a flow without them
-	// is complete and correct, and the caller asked for the graph.
+	// Zones and types are both decoration over a graph that is complete without
+	// them: a failure on either is not one, and the caller asked for the graph.
 	if zones, byRef, err := client.FlowZones(ctx, projectKey); err == nil {
 		graph.AttachZones(zones, byRef)
+	}
+	if types, err := client.ObjectTypes(ctx, projectKey); err == nil {
+		types.AttachTypes(graph)
 	}
 	return graph, nil
 }

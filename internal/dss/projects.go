@@ -5,6 +5,9 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
+
+	"dku/internal/model"
 )
 
 // Project is the summary DSS returns from the project list endpoint.
@@ -309,4 +312,100 @@ func (c *Client) Schemas(ctx context.Context, projectKey string) ([]DatasetSchem
 	// Alphabetical: the listing order is DSS's own and means nothing to a reader.
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+// ObjectTypes is what each object of a project is, read from the listings.
+//
+// The flow graph is supposed to carry this on each node — `recipeType` on a
+// recipe, `datasetType` on a dataset — and on the instances probed so far it
+// carries neither: a node has a ref, a type that only says dataset-or-recipe,
+// and its neighbours. Which left every recipe without its operation, every
+// dataset without its connection, the flow comparison with nothing to compare,
+// and the code search unable to tell a SQL recipe from a visual one — so it
+// indexed nothing at all.
+//
+// The listings do carry it, one request each, and that is cheap enough to pay
+// for every flow. Keyed by bare name and split by kind, because the graph
+// spells an object of the current project either way and a recipe may share a
+// name with a dataset.
+type ObjectTypes struct {
+	Recipes  map[string]string
+	Datasets map[string]string
+}
+
+// RecipeTypes is each recipe of a project and what kind it is. One request.
+func (c *Client) RecipeTypes(ctx context.Context, projectKey string) (map[string]string, error) {
+	return c.listTypes(ctx, "/projects/"+escape(projectKey)+"/recipes/")
+}
+
+// DatasetTypes is each dataset of a project and what it is stored on.
+func (c *Client) DatasetTypes(ctx context.Context, projectKey string) (map[string]string, error) {
+	return c.listTypes(ctx, "/projects/"+escape(projectKey)+"/datasets/")
+}
+
+func (c *Client) listTypes(ctx context.Context, path string) (map[string]string, error) {
+	var raw []map[string]any
+	if err := c.get(ctx, path, nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(raw))
+	for _, entry := range raw {
+		name, kind := firstString(entry, "name"), firstString(entry, "type")
+		if name != "" && kind != "" {
+			out[name] = kind
+		}
+	}
+	return out, nil
+}
+
+// ObjectTypes reads both listings, together.
+func (c *Client) ObjectTypes(ctx context.Context, projectKey string) (*ObjectTypes, error) {
+	out := &ObjectTypes{Recipes: map[string]string{}, Datasets: map[string]string{}}
+	var recipeErr, datasetErr error
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		if m, err := c.RecipeTypes(ctx, projectKey); err != nil {
+			recipeErr = err
+		} else {
+			out.Recipes = m
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		if m, err := c.DatasetTypes(ctx, projectKey); err != nil {
+			datasetErr = err
+		} else {
+			out.Datasets = m
+		}
+	}()
+	wg.Wait()
+
+	// Half an answer is worth having: recipes without dataset types still give
+	// the chips and the code search.
+	if recipeErr != nil && datasetErr != nil {
+		return nil, recipeErr
+	}
+	return out, nil
+}
+
+// AttachTypes fills in what the flow graph left empty. Anything it has no entry
+// for keeps the empty type it already had, which is how an object that is in
+// the flow and not in the listing stays unmarked rather than mislabelled.
+func (t *ObjectTypes) AttachTypes(g *model.Graph) {
+	if t == nil || g == nil {
+		return
+	}
+	for i := range g.Nodes {
+		if g.Nodes[i].SubType != "" {
+			continue
+		}
+		switch g.Nodes[i].Kind {
+		case model.KindRecipe:
+			g.Nodes[i].SubType = t.Recipes[g.Nodes[i].Name]
+		case model.KindDataset:
+			g.Nodes[i].SubType = t.Datasets[g.Nodes[i].Name]
+		}
+	}
 }

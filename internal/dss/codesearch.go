@@ -2,12 +2,11 @@ package dss
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
-
-	"dku/internal/model"
 )
 
 // Searching the code, not the names.
@@ -27,36 +26,31 @@ import (
 // whole — a search over nine hundred recipes out of a thousand is an answer,
 // as long as it says it is nine hundred.
 
+// DefaultMaxProjects caps how many projects one instance-wide read covers.
+//
+// Each project is one round trip, and an instance with three hundred of them
+// would spend a minute before the first answer. The cap is not silent: whatever
+// it leaves out is named among the unread.
+const DefaultMaxProjects = 80
+
+// readFailure turns a fetch error into something worth showing, keeping the two
+// cases a reader acts on differently apart.
+func readFailure(err error) string {
+	switch {
+	case IsForbidden(err):
+		return "cette clé d'API n'a pas le droit de lire ce projet"
+	case IsNotFound(err):
+		return "projet listé mais sans flow lisible"
+	}
+	return "flow illisible : " + err.Error()
+}
+
 // CodeRef names one recipe to read.
 type CodeRef struct {
 	Ref     string // the instance graph's spelling, PROJECTKEY.name
 	Project string
 	Name    string
 	Type    string
-}
-
-// CodeRefsOf picks the recipes worth reading out of a graph: the ones whose
-// payload is source someone wrote. A visual recipe's payload is a settings blob,
-// and matching a query against its JSON would answer with column names dressed
-// up as code.
-func CodeRefsOf(g *model.Graph) []CodeRef {
-	if g == nil {
-		return nil
-	}
-	out := make([]CodeRef, 0, len(g.Nodes))
-	for _, n := range g.Nodes {
-		if n.Kind != model.KindRecipe || !IsCodeRecipe(n.SubType) {
-			continue
-		}
-		owner := n.Owner(g.ProjectKey)
-		name := n.Name
-		if name == "" {
-			_, name = splitRef(n.ID)
-		}
-		out = append(out, CodeRef{Ref: n.ID, Project: owner, Name: name, Type: n.SubType})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Ref < out[j].Ref })
-	return out
 }
 
 // CodeIndex is the source of every code recipe that could be read.
@@ -380,4 +374,66 @@ func foldEnd(line string, at int, needle string) int {
 		}
 	}
 	return 0
+}
+
+// InstanceCodeRefs is every code recipe of an instance.
+//
+// Read from each project's recipe listing rather than from its flow graph: the
+// listing is one request, carries the recipe type the graph does not, and says
+// nothing about the shape of the flow, which this has no use for. Going through
+// the graphs is what left the search indexing nothing at all on an instance
+// whose graph does not type its nodes.
+//
+// A project that cannot be read is named rather than skipped: it is a hole in
+// every search from then on, and the search is the only thing here that reads
+// the whole instance.
+func (c *Client) InstanceCodeRefs(ctx context.Context, max int) ([]CodeRef, []Unread, error) {
+	projects, err := c.ListProjects(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var lost []Unread
+	if max <= 0 {
+		max = DefaultMaxProjects
+	}
+	if len(projects) > max {
+		for _, p := range projects[max:] {
+			lost = append(lost, Unread{
+				Ref:    p.Key,
+				Reason: fmt.Sprintf("au-delà du plafond de %d projets : cette instance en a %d", max, len(projects)),
+			})
+		}
+		projects = projects[:max]
+	}
+
+	types := make([]map[string]string, len(projects))
+	errs := make([]error, len(projects))
+	var wg sync.WaitGroup
+	for i, p := range projects {
+		wg.Add(1)
+		go func(i int, key string) {
+			defer wg.Done()
+			types[i], errs[i] = c.RecipeTypes(ctx, key)
+		}(i, p.Key)
+	}
+	wg.Wait()
+
+	var refs []CodeRef
+	for i, p := range projects {
+		if errs[i] != nil {
+			lost = append(lost, Unread{Ref: p.Key, Reason: readFailure(errs[i])})
+			continue
+		}
+		for name, kind := range types[i] {
+			if !IsCodeRecipe(kind) {
+				continue
+			}
+			refs = append(refs, CodeRef{
+				Ref: p.Key + "." + name, Project: p.Key, Name: name, Type: kind,
+			})
+		}
+	}
+	sort.Slice(refs, func(i, j int) bool { return refs[i].Ref < refs[j].Ref })
+	sort.Slice(lost, func(i, j int) bool { return lost[i].Ref < lost[j].Ref })
+	return refs, lost, nil
 }

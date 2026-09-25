@@ -870,21 +870,18 @@ statut, la jointure que tout le monde a recopiée. DSS a une recherche de
 catalogue ; elle ne lit pas à l'intérieur d'une recipe. Aujourd'hui, on répond à
 ça en ouvrant les recipes une par une, ou pas du tout.
 
-C'est faisable ici parce que le code est déjà à portée : on lit le graphe de
-chaque projet, on les recoud sur les références `PROJETX.objet` que DSS épelle
-déjà, et le graphe qui en sort nomme chaque recipe de l'instance et dit
-lesquelles sont du code. Le client qui en lit une pour l'éditeur en lit mille de
-la même façon. `$` dans la palette les cherche toutes.
+C'est faisable ici parce que le code est déjà à portée : le listing des recipes
+d'un projet donne leurs noms **et leurs types**, donc lesquelles sont du code, en
+une requête. Le client qui en lit une pour l'éditeur en lit mille de la même
+façon. `$` dans la palette les cherche toutes.
 
-Cette lecture multi-projets a d'abord été **une vue** : tous les projets dessinés
-dans un seul flow, une bande par projet. Elle marchait, elle répondait à « qui lit
-cette table ? », et elle n'a servi à personne — le flow d'un projet est déjà la
-bonne échelle pour travailler, et l'instance entière était une image qu'on
-regarde une fois. La vue a été retirée ; la lecture est restée, parce que la
-recherche en dépend. Ce qui reste d'elle est dans l'historique Git, et la règle
-qu'elle a coûté cher à trouver est toujours dans `internal/dss/instance.go` :
-quand deux projets décrivent le même objet, **c'est la copie de son propriétaire
-qui gagne**, parce que c'est la seule qui porte un état de build et un vrai type.
+Ce passage par le listing n'est pas le premier essai. La recherche lisait
+d'abord le *graphe de flow* de chaque projet, recousu en un seul — ce qui avait
+été une vue, tous les projets dessinés ensemble, retirée depuis. Une sonde sur
+une vraie instance a montré que ce chemin ne pouvait pas marcher : le graphe n'y
+type pas ses nœuds, donc aucune recipe n'y était jugée indexable et la recherche
+ne trouvait **rien du tout**. Le listing coûte une requête de moins par projet et
+porte ce qui manquait.
 
 Un projet que la clé ne peut pas lire est un trou dans toutes les recherches
 suivantes, et plus aucun écran ne le dirait : il est donc nommé dans les
@@ -1278,6 +1275,38 @@ sequenceDiagram
 
 Pas de framework, pas de bundler, pas d'étape de build côté front : le binaire
 Go *est* l'application, et `go build` suffit.
+
+## Ce qu'une vraie instance répond, et ce qu'elle ne répond pas
+
+Une sonde sur une instance de design réelle a corrigé plusieurs suppositions.
+Deux méritent d'être connues parce qu'elles changent ce que la fenêtre peut
+montrer.
+
+**Le graphe de flow ne type pas ses nœuds.** Un nœud y porte `ref`, `fullId`, un
+`type` qui dit seulement `COMPUTABLE_DATASET` ou `RUNNABLE_RECIPE`, et ses
+voisins. Pas de `recipeType`, pas de `datasetType`. Ce qui laissait chaque recipe
+sans son opération, chaque dataset sans sa connexion, la comparaison de flow sans
+rien à comparer sur le type, et la recherche dans le code incapable de
+distinguer une recipe SQL d'une visuelle — donc n'indexant rien.
+
+Les listings, eux, le portent : `/recipes/` rend `python`, `sql_query`,
+`sql_script`, et `/datasets/` rend la connexion. Une requête chacun, payée à
+chaque flow, et le type revient. Un objet présent dans le flow et absent du
+listing garde un type vide plutôt qu'un type deviné.
+
+**L'état de build n'est rendu nulle part.** Ni sur les nœuds du graphe, ni sur
+`/flow/state/`, `/flow/build-state/` ou `/flow/recipes-and-datasets-state/`, qui
+répondent 404. Le client le laisse donc inconnu — ce qu'il a toujours fait, par
+la règle « un objet non marqué est honnête, un objet mal marqué ne l'est pas ».
+En pratique, sur cette version de DSS, les couleurs d'état ne s'allument pas et
+les durées de build prennent le relais pour lire un flow. C'est une limite de
+l'instance, pas du client, et elle est écrite ici pour qu'on ne la cherche pas
+ailleurs.
+
+Ce qui marche tel quel, vérifié sur un projet de 1 068 objets : le graphe et ses
+1 071 arêtes, les 124 zones et leurs 1 066 objets rangés, les jobs — dont l'id
+est dans `def.id` et les bornes dans `startTime`/`endTime`, que l'adaptateur
+lisait déjà —, les durées, et les 11 457 colonnes de ses 566 schémas.
 
 ## Endpoints non documentés
 

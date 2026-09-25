@@ -56,7 +56,9 @@ Le bouton `Tester` valide sans quitter l'écran.
 
 **Le flow, avec ses zones**, dessiné pour être lu : les datasets sont des cartes,
 les recipes des puces posées sur le lien, et la couleur dit l'état de build
-(à jour, périmé, jamais construit, en échec). En dézoomant, les cartes deviennent
+(à jour, périmé, jamais construit, en échec) — **sur les instances où DSS le
+rend** ; certaines ne le rendent pas, et rien n'est alors marqué plutôt que
+marqué au hasard. En dézoomant, les cartes deviennent
 des points puis les **zones** prennent le relais : on voit la forme du projet au
 lieu d'une galaxie de rectangles.
 
