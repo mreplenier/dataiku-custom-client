@@ -120,7 +120,7 @@ func TestObjectOfAProjectOutsideTheViewStaysForeign(t *testing.T) {
 		t.Errorf("foreign = %q, want SOURCE — its project is not in the view", n.ForeignProject)
 	}
 
-	lost := outsiders(g, []Project{{Key: "CONSUMER"}})
+	lost := outsiders(g, []Project{{Key: "CONSUMER"}}, nil)
 	if len(lost) != 1 || lost[0].Key != "SOURCE" {
 		t.Fatalf("lost = %+v, want SOURCE named as pointed at but not held", lost)
 	}
@@ -129,14 +129,17 @@ func TestObjectOfAProjectOutsideTheViewStaysForeign(t *testing.T) {
 		t.Error("a loss the view points at must be marked as such")
 	}
 
-	// It is counted under its own project, not under the one that reads it.
-	for _, p := range projects {
-		if p.Key == "SOURCE" && p.Datasets != 1 {
-			t.Errorf("SOURCE = %+v, want its one dataset counted there", p)
-		}
-		if p.Key == "CONSUMER" && (p.Datasets != 1 || p.Recipes != 1) {
-			t.Errorf("CONSUMER = %+v, want 1 dataset and 1 recipe", p)
-		}
+	// And a project that was never read is not one of the view's projects,
+	// however many of its objects are on screen.
+	if len(projects) != 1 || projects[0].Key != "CONSUMER" {
+		t.Fatalf("projects = %+v, want only the one that was read", projects)
+	}
+	if projects[0].Datasets != 1 || projects[0].Recipes != 1 {
+		t.Errorf("CONSUMER = %+v, want 1 dataset and 1 recipe", projects[0])
+	}
+	// It still gets a band, because its objects need one to say whose they are.
+	if len(g.Zones) != 2 {
+		t.Errorf("zones = %+v, want a band for SOURCE too", g.Zones)
 	}
 }
 
@@ -206,5 +209,18 @@ func TestCapIsReportedRatherThanSilent(t *testing.T) {
 	}
 	if len(out.Lost) != 2 {
 		t.Fatalf("lost = %+v, want the two left out named", out.Lost)
+	}
+}
+
+// A project the instance refused is named once, with the reason that explains
+// it — not twice, the second time with a weaker one.
+func TestARefusedProjectIsNotAlsoReportedAsAbsent(t *testing.T) {
+	g, _ := MergeProjects(
+		[]Project{{Key: "CONSUMER"}},
+		[]*model.Graph{graphOf(t, "CONSUMER", consumerPayload)},
+	)
+	already := []LostProject{{Key: "SOURCE", Reason: "cette clé d'API n'a pas le droit de lire ce projet"}}
+	if extra := outsiders(g, []Project{{Key: "CONSUMER"}}, already); len(extra) != 0 {
+		t.Errorf("outsiders = %+v, want nothing: SOURCE is already named", extra)
 	}
 }

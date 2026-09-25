@@ -133,7 +133,7 @@ func (c *Client) InstanceFlow(ctx context.Context, opts InstanceOptions) (*Insta
 	}
 
 	out.Graph, out.Projects = MergeProjects(read, kept)
-	out.Lost = append(out.Lost, outsiders(out.Graph, read)...)
+	out.Lost = append(out.Lost, outsiders(out.Graph, read, out.Lost)...)
 	markReferenced(out.Graph, out.Lost)
 	sort.Slice(out.Lost, func(i, j int) bool { return out.Lost[i].Key < out.Lost[j].Key })
 	return out, nil
@@ -334,8 +334,16 @@ func MergeProjects(projects []Project, graphs []*model.Graph) (*model.Graph, []I
 	sort.Strings(keys)
 	summary := make([]InstanceProject, 0, len(keys))
 	for _, key := range keys {
+		// Every owner gets a band, including one whose own graph was never read:
+		// its objects are on screen and a band is what says whose they are.
 		merged.Zones = append(merged.Zones, model.Zone{ID: key, Name: counts[key].Name})
-		summary = append(summary, *counts[key])
+		// Only the ones actually read are projects *in* the view. The others
+		// are dead ends, and they are reported as losses rather than counted
+		// here — "3 projets lus" over two graphs would be the one number in
+		// this answer that is not true.
+		if inView[key] {
+			summary = append(summary, *counts[key])
+		}
 	}
 	return merged, summary
 }
@@ -343,12 +351,18 @@ func MergeProjects(projects []Project, graphs []*model.Graph) (*model.Graph, []I
 // outsiders are the projects the view points at without holding: an object of
 // theirs is on screen, reached from a project that was read, but their own graph
 // never was. They are a loss like any other and are named as one.
-func outsiders(g *model.Graph, read []Project) []LostProject {
+func outsiders(g *model.Graph, read []Project, already []LostProject) []LostProject {
 	inView := make(map[string]bool, len(read))
 	for _, p := range read {
 		inView[p.Key] = true
 	}
-	seen := map[string]bool{}
+	// A project refused by the instance is already named, with the reason that
+	// actually explains it. Naming it a second time as merely "not in the view"
+	// would bury the reason under a weaker restatement of it.
+	seen := make(map[string]bool, len(already))
+	for _, l := range already {
+		seen[l.Key] = true
+	}
 	var out []LostProject
 	for _, n := range g.Nodes {
 		if n.ForeignProject == "" || inView[n.ForeignProject] || seen[n.ForeignProject] {

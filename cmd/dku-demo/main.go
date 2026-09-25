@@ -197,6 +197,38 @@ func (p *project) foreign(zone, projectKey, name string) string {
 	})
 }
 
+// linkForeign makes every borrowed object describe the one it stands for.
+//
+// DSS reports a cross-project reference with the object's real type, because it
+// reads it from the project that holds it. This demo handed every one of them
+// the same "PostgreSQL dataset", and nothing ever noticed — no view held the
+// placeholder and the original at once. The instance view does, and there the
+// two copies disagreed about what the object even is: a managed folder on one
+// side, a dataset on the other.
+//
+// Only the type is copied. The build state deliberately is not: a project that
+// merely reads a table is not told when it was last written, which is exactly
+// why the instance view is worth having.
+func linkForeign(projects map[string]*project) {
+	for _, proj := range projects {
+		for ref, n := range proj.nodes {
+			key, name, ok := strings.Cut(ref, ".")
+			owner := projects[key]
+			if !ok || owner == nil {
+				continue
+			}
+			real, held := owner.nodes[name]
+			if !held {
+				continue
+			}
+			n.Type = real.Type
+			n.DatasetType = real.DatasetType
+			n.RecipeType = real.RecipeType
+			proj.nodes[ref] = n
+		}
+	}
+}
+
 // syntheticProject builds the flow. scale repeats each zone's chains, so the
 // same shape can be looked at at the size of a real project without becoming a
 // different kind of graph.
@@ -679,7 +711,12 @@ func projectKeyOf(p string) string {
 // cannot be looked at on a demo that only has one. Each server owns its own
 // payloads and its own jobs — they are two machines, and sharing either would
 // make one instance's saves show up on the other.
-func newDSS(projects map[string]*project, withZones bool) *httptest.Server {
+// locked is a project the API key may list but not read, which is the ordinary
+// state of a real instance: a design node holds projects a given key has no
+// READ on. Nothing but the instance view depends on it, and the instance view
+// depends on it entirely — it is the one thing that view can get wrong, by
+// looking complete while a project is missing from it.
+func newDSS(projects map[string]*project, withZones bool, locked string) *httptest.Server {
 	var mu sync.Mutex
 	payloads := map[string]string{}
 	// Builds the demo has been asked for. They take a few seconds, so that the
@@ -694,6 +731,13 @@ func newDSS(projects map[string]*project, withZones bool) *httptest.Server {
 		proj := projects[key]
 		if proj == nil && !strings.HasSuffix(r.URL.Path, "/projects/") {
 			http.NotFound(w, r)
+			return
+		}
+		// A locked project is listed and refused, the way DSS refuses a project
+		// the key has no READ on — 403, not 404, because the two mean different
+		// things to whoever is reading the answer.
+		if locked != "" && key == locked {
+			http.Error(w, `{"message":"You do not have permission to read this project"}`, http.StatusForbidden)
 			return
 		}
 
@@ -984,6 +1028,7 @@ func main() {
 	port := flag.Int("port", 7777, "port local")
 	scale := flag.Int("scale", 1, "répétitions des chaînes de SINISTRES, pour le voir à la taille d'un vrai projet")
 	withZones := flag.Bool("zones", true, "servir des zones de flow")
+	locked := flag.String("locked", "", "un projet listé mais refusé en lecture, pour voir ce que la vue instance dit de ce qui lui manque")
 	flag.Parse()
 
 	// Three projects, generated once: the flows are deterministic, and the
@@ -1004,6 +1049,7 @@ func main() {
 		proj.settleSchemas()
 		proj.freshen()
 	}
+	linkForeign(projects)
 
 	// Recipe payloads live here for the life of the process, so the editor has
 	// something that answers a save the way DSS would.
@@ -1011,9 +1057,11 @@ func main() {
 	// design node holding the project as it is being worked on, and an
 	// automation node holding the version that was deployed a while ago — which
 	// is exactly the pair someone reaches for this feature to look at.
-	design := newDSS(projects, *withZones)
+	design := newDSS(projects, *withZones, *locked)
 	defer design.Close()
-	deployed := newDSS(driftedProjects(*scale), *withZones)
+	drifted := driftedProjects(*scale)
+	linkForeign(drifted)
+	deployed := newDSS(drifted, *withZones, *locked)
 	defer deployed.Close()
 
 	os.Setenv("DKU_DEV_API_KEY", "demo")

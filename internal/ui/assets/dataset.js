@@ -16,6 +16,7 @@
 //   that reads or writes the dataset when a name changes; a text field that did
 //   that on blur would be a text field that reorganises a project.
 
+import { addressOf } from "./instance.js";
 import { api, apiPost, apiPut, escapeHTML } from "./api.js";
 
 const $ = (id) => document.getElementById(id);
@@ -48,6 +49,10 @@ const el = {
 
 let ctx = { instance: null, project: null };
 let current = null; // the settings as the server last confirmed them
+// The project this panel is talking to. Usually the window's, but in the
+// instance view every object on screen belongs to some other one, so it is
+// read off the node and kept for as long as the panel is open.
+let owner = null;
 let onRenamed = () => {};
 let onSaved = () => {};
 // The comparison, when one has been asked for on this dataset: which instance it
@@ -93,6 +98,9 @@ export async function openDatasetPanel(node) {
     return;
   }
 
+  const address = addressOf(node, ctx.project);
+  owner = address.project;
+
   el.panel.hidden = false;
   el.title.textContent = node.name;
   el.type.textContent = node.subType || "dataset";
@@ -107,8 +115,8 @@ export async function openDatasetPanel(node) {
   try {
     const res = await api("/api/dataset", {
       instance: ctx.instance,
-      project: ctx.project,
-      name: node.id,
+      project: owner,
+      name: address.name,
     });
     if (el.panel.hidden || el.title.textContent !== node.name) return;
     fill(res);
@@ -259,7 +267,7 @@ el.save.addEventListener("click", async () => {
   try {
     const res = await apiPut("/api/dataset", {
       instance: ctx.instance,
-      project: ctx.project,
+      project: owner,
       name: current.savedName,
       settings: {
         name: current.savedName,
@@ -293,7 +301,7 @@ el.rename.addEventListener("click", async () => {
   try {
     const res = await apiPost("/api/dataset/rename", {
       instance: ctx.instance,
-      project: ctx.project,
+      project: owner,
       name: oldName,
       newName,
     });
@@ -364,7 +372,7 @@ async function compareAgainst(instance) {
   try {
     const answer = await api("/api/diff/dataset", {
       instance: ctx.instance,
-      project: ctx.project,
+      project: owner,
       name,
       against: instance,
     });

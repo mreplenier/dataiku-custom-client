@@ -138,6 +138,26 @@
         <ul id="diff-list" class="diff-list"></ul>
       </div>
     </div>
+    <div class="pill-wrap">
+      <button id="instance-pill" class="pill pill-quiet" type="button" hidden
+              aria-haspopup="dialog" aria-expanded="false"
+              title="Les projets de cette vue, et ceux qui en manquent"><span id="instance-pill-text"></span></button>
+      <!-- Ce que la vue instance couvre, et ce qu'elle ne couvre pas. Le second
+           n'est pas repliable : un flow auquel il manque trois projets sur
+           quatorze ressemble exactement à un flow complet. -->
+      <div id="instance-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Vue instance">
+        <div class="jobs-head">
+          <span id="instance-title" class="jobs-title"></span>
+          <button id="instance-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
+        </div>
+        <div id="instance-summary" class="timing-summary"></div>
+        <div id="instance-lost" class="instance-lost" hidden></div>
+        <ul id="instance-list" class="diff-list"></ul>
+        <div class="instance-foot">
+          <button id="instance-leave" class="btn btn-quiet btn-tiny" type="button"></button>
+        </div>
+      </div>
+    </div>
     <button id="isolate-pill" class="pill pill-quiet" type="button" hidden
             title="N'afficher que ces objets, disposés pour eux-mêmes (I)">Isoler</button>
     <button id="lineage-pill" class="pill" type="button" hidden
@@ -237,6 +257,8 @@
       <section class="home-section">
         <h2 class="home-section-title">
           Projets <span id="home-count" class="home-count"></span>
+          <button id="home-instance-btn" class="btn btn-quiet btn-tiny home-instance-btn" type="button"
+                  title="Tous les projets dans un seul flow, avec les liens entre eux">Voir toute l'instance</button>
         </h2>
         <ul id="home-projects" class="home-grid"></ul>
       </section>

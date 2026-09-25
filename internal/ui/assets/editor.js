@@ -28,6 +28,7 @@
 // requests instead of two per recipe of the project, and it needs no comparison
 // running: the panel knows the project and the name, which is all it takes.
 
+import { addressOf } from "./instance.js";
 import { api, apiPost, apiPut, escapeHTML } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
@@ -96,9 +97,9 @@ export function isEditorOpen() {
 
 export async function openEditor(node) {
   if (!node || node.kind !== "recipe") return;
-  // A recipe in another project is read from that project, not this one.
-  const project = node.foreign || ctx.project;
-  const name = node.id.includes(".") ? node.id.split(".").pop() : node.id;
+  // A recipe in another project is read from that project, not this one — and
+  // in the instance view that is every recipe on screen.
+  const { project, name } = addressOf(node, ctx.project);
 
   el.panel.hidden = false;
   showCode();

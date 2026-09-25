@@ -583,8 +583,8 @@ func (s *Server) handleSubflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body.Project = strings.TrimSpace(body.Project)
-	if body.Project == "" || len(body.Only) == 0 {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et only requis"})
+	if len(body.Only) == 0 {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champ only requis"})
 		return
 	}
 
@@ -597,8 +597,21 @@ func (s *Server) handleSubflow(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 
-	graph, err := s.graphFor(ctx, client, body.Project)
-	if err != nil {
+	// No project means the instance-wide flow, and isolating there is the whole
+	// point of having it: a lineage that runs through four projects is the one
+	// nobody can read in place, because three quarters of what is dimmed around
+	// it belongs to projects the chain only passes through.
+	var graph *model.Graph
+	if body.Project == "" {
+		hit := s.cached(instanceCacheKey(client.Instance().Name))
+		if hit == nil || hit.graphRaw == nil {
+			writeJSON(w, http.StatusConflict, errorResponse{
+				Error: "la vue instance n'est plus en cache : relisez-la avant d'isoler",
+			})
+			return
+		}
+		graph = hit.graphRaw
+	} else if graph, err = s.graphFor(ctx, client, body.Project); err != nil {
 		writeError(w, err)
 		return
 	}
