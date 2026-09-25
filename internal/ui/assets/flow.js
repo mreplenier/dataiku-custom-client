@@ -2021,6 +2021,20 @@ function labelFont(size = 12) {
 
 // A zone with no name is DSS's default zone: everything its authors never filed
 // anywhere. It is a real place in the flow and gets called by its name.
+// addressOf is where to send a request about a node.
+//
+// DSS spells an object another project owns as PROJECTKEY.name, and a flow
+// carries a handful of those alongside its own. Everything that reads or writes
+// one has to send the request to the project that holds it, under the name that
+// project knows it by — which is the ref without the prefix.
+export function addressOf(node, fallback) {
+  const project = node.foreign || fallback || "";
+  const prefix = project + ".";
+  const name = project && node.id.startsWith(prefix) ? node.id.slice(prefix.length) : node.id;
+  return { project, name };
+}
+
+
 function zoneName(z) {
   return z.name || z.id || "Zone par défaut";
 }

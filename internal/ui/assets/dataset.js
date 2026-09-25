@@ -16,7 +16,7 @@
 //   that reads or writes the dataset when a name changes; a text field that did
 //   that on blur would be a text field that reorganises a project.
 
-import { addressOf } from "./instance.js";
+import { addressOf } from "./flow.js";
 import { api, apiPost, apiPut, escapeHTML } from "./api.js";
 
 const $ = (id) => document.getElementById(id);

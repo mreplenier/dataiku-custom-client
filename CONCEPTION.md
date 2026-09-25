@@ -751,77 +751,6 @@ c'est la moitié du projet allumée d'un coup. Ce qui est souligné dans une lig
 est la partie qui a répondu, faute comprise — c'est pour les lignes qui sont là
 malgré une faute que c'est le plus utile.
 
-## L'instance entière, en un seul flow
-
-Le flow d'un projet s'arrête à la frontière du projet parce que celui de DSS s'y
-arrête. Un objet qu'un autre projet possède revient comme une référence
-`PROJETX.table`, sans rien derrière : pas de producteur, pas d'amont, pas d'état.
-C'est une frontière de DSS, pas une frontière des données — la table est bien
-lue trois projets plus loin, et **« qui lit cette table ? » n'a de réponse nulle
-part**, ni ici ni dans l'interface web, dont la vue de flow contient un projet
-par construction.
-
-Alors on lit le graphe de chaque projet, en parallèle, et on les recoud sur les
-références que DSS épelle déjà. **Rien n'est déduit** : le lien qui part de
-`SINISTRES.portefeuille` vers `TARIFICATION` existe parce que le graphe de
-TARIFICATION le déclare lui-même. Ce que la fusion ajoute, c'est que les deux
-bouts sont dans la même image — et une règle pour décider laquelle des copies
-d'un objet est la bonne : **celle de son propriétaire**, parce que c'est la seule
-qui porte un état de build, un type de recipe et une date. La copie que voit le
-projet qui l'emprunte est un substitut, et un substitut qui gagnerait
-écraserait la vérité par un « dataset PostgreSQL » générique.
-
-### Pourquoi ça n'a presque rien coûté à dessiner
-
-Parce que la mise en page zonée fait déjà exactement ça : partitionner un graphe,
-disposer chaque partie pour elle-même, et placer les parties selon ce qui circule
-entre elles. Une bande par projet, et l'image se dessine toute seule — y compris
-les liens entre bandes, qui deviennent le trafic entre projets, et la carte des
-zones, qui devient la carte de l'instance.
-
-Les bandes de projet **ne portent pas de couleur**. DSS donne à une zone de flow
-la couleur que ses auteurs ont choisie ; il n'en donne aucune à un projet. En
-inventer une serait la seule chose fabriquée à l'écran.
-
-### Ce que ça a coûté : l'adressage
-
-Dans un flow d'instance, un nœud n'est l'objet local de personne. Où envoyer une
-requête à son sujet doit donc **voyager avec le nœud** : c'est `addressOf`, une
-règle unique par laquelle passent l'éditeur, le panneau de dataset, l'index des
-colonnes, le build et le lien vers DSS. Le flow d'un projet épelle déjà ses
-objets empruntés de la même façon, `PROJETX.table`, donc la règle couvre les deux
-vues au lieu d'ajouter un cas à chacune.
-
-L'index des colonnes a été le piège : il était implicitement celui du projet de
-la fenêtre. Dans cette vue, le dataset sous le curseur appartient à un autre
-projet, et lire les schémas du projet courant aurait répondu à propos d'**une
-autre table qui porte le même nom**.
-
-### Isoler marche, créer et supprimer non
-
-Isoler traverse les projets, et c'est là que ça compte le plus : une chaîne qui
-court à travers quatre projets est précisément celle qu'on ne peut pas lire sur
-place, parce que les trois quarts de ce qui est estompé autour appartiennent à
-des projets que la chaîne ne fait que traverser.
-
-Créer, supprimer et ranger en zone ne traversent pas. Ce sont des gestes **à
-propos d'un projet** — il leur faut un endroit où poser un nouveau dataset, une
-liste de zones où choisir, un plan tracé sur un flow. La vue en contient une
-douzaine et n'en est aucun. Plutôt que d'en choisir un à la place de
-l'utilisateur, elle propose la porte vers le flow qui possède l'objet.
-
-### Ce qui manque est nommé
-
-Un flow auquel il manque trois des quatorze projets d'une instance ressemble
-**exactement** à un flow complet. C'est la seule façon dont cette vue peut
-tromper, alors ce qu'elle ne couvre pas est écrit sur la pastille et détaillé
-dans un bloc qui ne se replie pas : un projet que la clé ne peut pas lire, un
-projet au-delà du plafond, un projet demandé par un nom qui n'est pas dans la
-liste, et un projet dont des objets sont à l'écran parce que quelqu'un les lit
-alors que son propre graphe n'a jamais été lu. Les deux derniers cas se
-distinguent : un projet absent que rien ne pointe ne coûte rien à l'image ; un
-projet absent que l'on pointe y laisse des impasses.
-
 ## Chercher dans le code
 
 La palette répond à « comment ça s'appelle ». La question qu'on se pose bien plus
@@ -831,10 +760,25 @@ statut, la jointure que tout le monde a recopiée. DSS a une recherche de
 catalogue ; elle ne lit pas à l'intérieur d'une recipe. Aujourd'hui, on répond à
 ça en ouvrant les recipes une par une, ou pas du tout.
 
-C'est faisable ici parce que le code est déjà à portée : le graphe d'instance
-nomme chaque recipe et dit lesquelles sont du code, et le client qui en lit une
-pour l'éditeur en lit mille de la même façon. `$` dans la palette les cherche
-toutes.
+C'est faisable ici parce que le code est déjà à portée : on lit le graphe de
+chaque projet, on les recoud sur les références `PROJETX.objet` que DSS épelle
+déjà, et le graphe qui en sort nomme chaque recipe de l'instance et dit
+lesquelles sont du code. Le client qui en lit une pour l'éditeur en lit mille de
+la même façon. `$` dans la palette les cherche toutes.
+
+Cette lecture multi-projets a d'abord été **une vue** : tous les projets dessinés
+dans un seul flow, une bande par projet. Elle marchait, elle répondait à « qui lit
+cette table ? », et elle n'a servi à personne — le flow d'un projet est déjà la
+bonne échelle pour travailler, et l'instance entière était une image qu'on
+regarde une fois. La vue a été retirée ; la lecture est restée, parce que la
+recherche en dépend. Ce qui reste d'elle est dans l'historique Git, et la règle
+qu'elle a coûté cher à trouver est toujours dans `internal/dss/instance.go` :
+quand deux projets décrivent le même objet, **c'est la copie de son propriétaire
+qui gagne**, parce que c'est la seule qui porte un état de build et un vrai type.
+
+Un projet que la clé ne peut pas lire est un trou dans toutes les recherches
+suivantes, et plus aucun écran ne le dirait : il est donc nommé dans les
+résultats, au même endroit que les recipes illisibles.
 
 **L'index se construit en arrière-plan et la recherche répond de ce qui est
 arrivé.** Bloquer jusqu'à ce qu'il soit complet, ce serait une minute entre une
@@ -860,8 +804,8 @@ Deux choix qui ont chacun une raison :
 Un résultat ouvre la recipe, en chargeant d'abord son projet quand il est dans un
 projet que la fenêtre ne montre pas. `Maj`+`Entrée` les allume toutes sur le
 flow, et dit combien des correspondances le flow à l'écran **ne peut pas**
-contenir : c'est l'argument pour la vue instance, présenté là où il se fait
-sentir.
+contenir — parce qu'une recherche qui trouve vingt-sept recipes et n'en allume
+que neuf, sans le dire, se lit comme neuf correspondances.
 
 ## Premier lancement
 
@@ -1008,8 +952,8 @@ actions font, puisque ce qu'elles produisent est une forme.
 
 Il sait aussi **refuser un projet** — `-locked SINISTRES` le liste et répond 403
 en lecture, exactement comme DSS le fait pour une clé sans READ. C'est la seule
-façon de regarder ce que la vue instance dit de ce qui lui manque sans avoir sous
-la main une instance qui refuse vraiment quelque chose.
+façon de vérifier que la recherche dans le code dit ce qu'elle ne couvre pas,
+sans avoir sous la main une instance qui refuse vraiment quelque chose.
 
 Il sert **deux instances**, `dev` et `prod`, et c'est délibéré : la comparaison
 entre instances ne se regarde pas sur une démo qui n'en a qu'une. `prod` porte
@@ -1264,14 +1208,7 @@ Le visualiseur de flow, les zones, le lineage, la recherche de colonnes, la
 trace d'une colonne à travers le SQL, l'éditeur de recipe avec sa question de
 schéma de sortie, les builds, les réglages de dataset, la création (datasets et
 recipes), la suppression, le rangement en zones, la comparaison entre deux
-instances, les durées de build, la palette de commandes, la vue de l'instance
-entière et la recherche dans le code sont utilisables. Restent posés mais pas
-branchés : le miroir Git / GitLab (la configuration et l'écran de réglages
-existent, le code Git reste à écrire) et les sandboxes par développeur.
-
-La vue instance est en lecture et en navigation : on y cherche, on y suit un
-lineage à travers les projets, on y isole une chaîne, on y ouvre une recipe et on
-y lance un build. Créer, supprimer et ranger en zone restent dans le flow d'un
-projet, pour la raison dite plus haut. La recherche de colonnes aussi : elle
-interroge les schémas d'un projet, et les lire tous serait une rafale de requêtes
-silencieuse pour une question qui a une réponse moins chère — ouvrir le projet.
+instances, les durées de build, la palette de commandes et la recherche dans le
+code sont utilisables. Restent posés mais pas branchés : le miroir Git / GitLab
+(la configuration et l'écran de réglages existent, le code Git reste à écrire) et
+les sandboxes par développeur.

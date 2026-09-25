@@ -110,7 +110,7 @@ func TestALongLineIsCutAroundTheMatch(t *testing.T) {
 func TestASearchCarriesHowMuchOfTheInstanceItCovered(t *testing.T) {
 	ix := NewCodeIndex()
 	ix.Replace("P.a", "from contrats")
-	ix.lost = append(ix.lost, LostRecipe{Ref: "P.b", Reason: "recipe illisible"})
+	ix.lost = append(ix.lost, Unread{Ref: "P.b", Reason: "recipe illisible"})
 	res := ix.Search("contrats", SearchOptions{})
 	if res.Progress.Done {
 		t.Error("an index still filling must not report itself as whole")

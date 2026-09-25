@@ -68,14 +68,15 @@ type CodeIndex struct {
 	total int64
 	read  int64
 
-	lost []LostRecipe
+	lost []Unread
 	done bool
 }
 
-// LostRecipe is a recipe whose code the index does not hold, and why. Without
-// it a search is quietly narrower than it claims: a query that matches nothing
-// and a query that matches nothing *in what was read* are the same empty list.
-type LostRecipe struct {
+// Unread is something the index does not hold, and why — a recipe whose code
+// could not be read, or a whole project that could not be. Without it a search
+// is quietly narrower than it claims: a query that matches nothing and a query
+// that matches nothing *in what was read* are the same empty list.
+type Unread struct {
 	Ref    string `json:"ref"`
 	Reason string `json:"reason"`
 }
@@ -94,6 +95,15 @@ func NewCodeIndex() *CodeIndex {
 	return &CodeIndex{sources: map[string]string{}}
 }
 
+// MarkUnread records something that will never be indexed — a project the key
+// cannot read, most often. Called before the fill starts, so the very first
+// search already says what it does not cover.
+func (ix *CodeIndex) MarkUnread(ref, reason string) {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	ix.lost = append(ix.lost, Unread{Ref: ref, Reason: reason})
+}
+
 // Progress reports how much of the instance the index holds.
 func (ix *CodeIndex) Progress() Progress {
 	ix.mu.RLock()
@@ -101,11 +111,11 @@ func (ix *CodeIndex) Progress() Progress {
 	return Progress{Read: int(atomic.LoadInt64(&ix.read)), Total: int(atomic.LoadInt64(&ix.total)), Done: ix.done}
 }
 
-// Lost is every recipe the index could not read.
-func (ix *CodeIndex) Lost() []LostRecipe {
+// Lost is everything the index could not read.
+func (ix *CodeIndex) Lost() []Unread {
 	ix.mu.RLock()
 	defer ix.mu.RUnlock()
-	return append([]LostRecipe(nil), ix.lost...)
+	return append([]Unread(nil), ix.lost...)
 }
 
 // Fill reads each recipe's payload into the index. It is meant to run in a
@@ -128,7 +138,7 @@ func (ix *CodeIndex) Fill(ctx context.Context, c *Client, refs []CodeRef) {
 				rp, err := c.Recipe(ctx, ref.Project, ref.Name)
 				ix.mu.Lock()
 				if err != nil {
-					ix.lost = append(ix.lost, LostRecipe{Ref: ref.Ref, Reason: readFailure(err)})
+					ix.lost = append(ix.lost, Unread{Ref: ref.Ref, Reason: readFailure(err)})
 				} else {
 					ix.put(ref.Ref, rp.Payload)
 				}
@@ -228,10 +238,10 @@ type CodeResult struct {
 	Matched  int      `json:"matched"`
 	Progress Progress `json:"progress"`
 
-	// Lost is the recipes whose code the index does not hold. Carried on every
-	// search rather than only on the first: a narrower search is still narrower
-	// an hour later.
-	Lost []LostRecipe `json:"lost,omitempty"`
+	// Lost is what the index does not hold — recipes it could not read, and
+	// projects it was never allowed to. Carried on every search rather than
+	// only on the first: a narrower search is still narrower an hour later.
+	Lost []Unread `json:"lost,omitempty"`
 }
 
 // maxLineText is how much of a long line is worth carrying back. A generated

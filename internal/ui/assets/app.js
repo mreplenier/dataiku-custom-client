@@ -1,7 +1,7 @@
 // Application shell: instance and project selection, the flow fetch, keyboard
 // handling and the inspector. The canvas itself lives in flow.js.
 
-import { FlowView, JOB_MARKS } from "./flow.js";
+import { FlowView, JOB_MARKS, addressOf } from "./flow.js";
 import { api, apiPost, escapeHTML } from "./api.js";
 import { highlight as highlightCode } from "./highlight.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
@@ -31,11 +31,6 @@ import {
   initPalette, openPalette, closePalette, isPaletteOpen, togglePalette, refreshPalette,
   match as matchText,
 } from "./palette.js";
-import {
-  initInstance, setInstanceContext, enterInstanceView as loadInstanceView,
-  leaveInstanceView as dropInstanceView, isInstanceView, isInstancePanelOpen,
-  closeInstancePanel, addressOf,
-} from "./instance.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -353,7 +348,6 @@ function setPanelContexts(projectKey) {
   setRemoveContext(ctx);
   setDiffContext(ctx);
   setTimingContext(ctx);
-  setInstanceContext(ctx);
 }
 
 async function loadFlow(projectKey, { refresh = false } = {}) {
@@ -366,7 +360,6 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
   state.project = projectKey;
   // Loading a whole flow ends any view that was a cut of one — or, for the
   // instance view, a flow made of several.
-  dropInstanceView();
   setPanelContexts(projectKey);
   state.isolated = null;
   state.jobView = null;
@@ -438,12 +431,7 @@ function renderStats(s) {
     `<span class="stat"><b>${s.edgeCount}</b> liens</span>`,
     `<span class="stat stat-minor"><b>${s.layerCount}</b> niveaux</span>`,
   ];
-  // The bands are zones in a project's flow and projects in the instance's, and
-  // calling the second "zones" would be the bar disagreeing with the picture.
-  if (s.zoneCount) {
-    const band = isInstanceView() ? "projets" : "zones";
-    parts.push(`<span class="stat stat-minor"><b>${s.zoneCount}</b> ${band}</span>`);
-  }
+  if (s.zoneCount) parts.push(`<span class="stat stat-minor"><b>${s.zoneCount}</b> zones</span>`);
   // Surfacing the timings is not vanity: it is the claim this tool makes, and
   // showing it lets the user see when DSS itself is the slow part.
   const timing = s.cached
@@ -1695,11 +1683,9 @@ async function enterIsolation() {
   }
   const keep = view.selected?.id;
   try {
-    // No project in the instance view: the subset is cut out of the whole
-    // instance's flow, which is where the lit chain lives.
     const flow = await apiPost("/api/subflow", {
       instance: state.instance,
-      project: isInstanceView() ? "" : state.project,
+      project: state.project,
       only: ids,
     });
     state.isolated = ids;
@@ -1718,64 +1704,12 @@ function leaveIsolation() {
   state.isolated = null;
   state.jobView = null;
   view.setJobStates(null);
-  // Isolating from the instance view comes back to it, not to a project: the
-  // chain that was isolated ran through several, and landing in one of them
-  // would be an answer to a question nobody asked.
-  if (isInstanceView()) enterInstanceView();
-  else loadFlow(state.project);
+  loadFlow(state.project);
 }
 
-// ---- the instance, as one flow ----
-//
-// Taken the same way isolation is: the server lays out a flow in its own right
-// and this adopts it, without touching which project the window came from. That
-// is what makes leaving it instant and unambiguous — the project is still there
-// to go back to.
-
-async function enterInstanceView({ refresh = false } = {}) {
-  // The same sequencer loadFlow uses. Without it the two race: a slow project
-  // answering after a fast instance one repaints the project's flow under a
-  // pill that still says "Instance", with every guard this view installs still
-  // switched on.
-  const seq = ++state.requestSeq;
-  showOverlay(
-    "Lecture de l'instance",
-    `Le flow de chaque projet de ${state.instance}, puis les liens entre eux.`,
-    { spinner: true },
-  );
-  try {
-    const seen = await loadInstanceView({ refresh, accept: () => seq === state.requestSeq });
-    if (!seen) return;
-    hideOverlay();
-    el.projectLabel.textContent = `${state.instance} · toute l'instance`;
-    const lost = seen.lost.length;
-    toast(
-      lost
-        ? `${seen.projects.length} projets · ${lost} hors de la vue, détaillés dans la pastille`
-        : `${seen.projects.length} projets, ${seen.nodes} objets`,
-    );
-  } catch (err) {
-    if (seq !== state.requestSeq) return;
-    showOverlay("Instance illisible", err.message, { hint: err.hint, error: true });
-  }
-}
-
-// Leaving puts back the project the window was on. With none — the view was
-// entered from the landing page — there is nothing to put back, so it goes
-// there instead of leaving an empty canvas behind.
-function leaveInstanceView() {
-  if (!isInstanceView()) return;
-  dropInstanceView();
-  if (state.project) loadFlow(state.project);
-  else {
-    state.flow = null;
-    view.setData({ nodes: [], edges: [], width: 0, height: 0 });
-    goHome();
-  }
-}
-
-// openProjectFlow is the bridge out of the instance view: an object is
-// interesting, and what to do about it happens in its own project's flow.
+// openProjectFlow loads another project and lands on one of its objects. It is
+// what a code search result needs: the recipe that matched may live in a
+// project this window is not showing.
 function openProjectFlow(projectKey, focus) {
   return loadFlow(projectKey).then(() => {
     if (focus && state.nodeById.has(focus)) {
@@ -2446,7 +2380,7 @@ function menuItems({ node, zone }) {
       {
         label: "Nouvelle recipe à partir d'ici",
         hint: "N",
-        disabled: node.kind !== "dataset" || isInstanceView(),
+        disabled: node.kind !== "dataset",
         run: () => compose("recipe"),
       },
       // One entry, not a list. The zones of a real project are a dozen lines,
@@ -2455,20 +2389,9 @@ function menuItems({ node, zone }) {
       // So the menu points at the control instead of reproducing it.
       {
         label: "Changer de zone…",
-        disabled: !!node.foreign || isInstanceView(),
+        disabled: !!node.foreign,
         run: () => focusZone(),
       },
-      // The way out of the instance view, on the object that made you want it.
-      // One entry, and only where it means something.
-      ...(isInstanceView() && addressOf(node, state.project).project
-        ? [{
-            label: `Ouvrir le flow de ${addressOf(node, state.project).project}`,
-            run: () => {
-              const there = addressOf(node, state.project);
-              openProjectFlow(there.project, there.name);
-            },
-          }]
-        : []),
       { label: "Ouvrir dans DSS", run: () => window.open(dssURL(node), "_blank", "noopener") },
       { label: "Copier le nom", run: () => copyText(node.name) },
       { sep: true },
@@ -2478,35 +2401,17 @@ function menuItems({ node, zone }) {
       {
         label: "Supprimer…",
         hint: "Suppr",
-        disabled: !!node.foreign || isInstanceView(),
+        disabled: !!node.foreign,
         danger: true,
         run: () => deleteSelected(),
       },
     ];
   }
   if (zone) {
-    // In the instance view a band is a project, so the entries are about a
-    // project — going into its own flow, above all.
-    if (isInstanceView()) {
-      return [
-        { head: zone.name || zone.id },
-        { label: "Ouvrir cette bande", run: () => view.openZone(zone) },
-        { label: `Ouvrir le flow de ${zone.id}`, run: () => openProjectFlow(zone.id) },
-        { label: "Voir toute l'instance", hint: "F", run: () => view.fit() },
-      ];
-    }
     return [
       { head: zone.name || "Zone par défaut" },
       { label: "Ouvrir la zone", run: () => view.openZone(zone) },
       { label: "Voir tout le projet", hint: "F", run: () => view.fit() },
-    ];
-  }
-  if (isInstanceView()) {
-    return [
-      { label: "Ajuster la vue", hint: "F", run: () => view.fit() },
-      { label: "Relire l'instance", hint: "R", run: () => enterInstanceView({ refresh: true }) },
-      { sep: true },
-      { label: "Quitter la vue instance", hint: "Échap", run: () => leaveInstanceView() },
     ];
   }
   return [
@@ -2594,11 +2499,7 @@ view.on("select", (node) => {
   const fields = [["Identifiant", node.id]];
   if (node.subType) fields.push(["Type", node.subType]);
   fields.push(["Niveau", String(node.layer)]);
-  // In the instance view every object belongs to some project and none of them
-  // is the window's, so the row is always worth showing; in a project's own flow
-  // it only means something for the objects borrowed from elsewhere.
-  const owner = addressOf(node, state.project);
-  if (node.project || node.foreign) fields.push(["Projet", owner.project]);
+  if (node.foreign) fields.push(["Projet", node.foreign]);
 
   const upstream = state.flow.edges.filter((e) => e.to === node.id).length;
   const downstream = state.flow.edges.filter((e) => e.from === node.id).length;
@@ -2620,7 +2521,7 @@ view.on("select", (node) => {
   el.inspOpen.href = dssURL(node);
   el.inspEdit.hidden = node.kind !== "recipe";
   el.inspSettings.hidden = node.kind !== "dataset" || !!node.foreign;
-  el.inspDelete.hidden = !!node.foreign || isInstanceView();
+  el.inspDelete.hidden = !!node.foreign;
   renderZoneBox(node);
   renderBuild(node);
   renderColumnList(node);
@@ -2721,12 +2622,6 @@ function paletteEntries({ kind, q }) {
   // first thing to ask for them on most visits. It is told to wait rather than
   // shown nothing, and re-read when the index lands — under the same query.
   if (kind === "column") {
-    // A column search is asked of one project's schemas. The instance view has
-    // a dozen, and reading them all would be a silent burst of requests for a
-    // question that has a cheaper answer: open the project.
-    if (isInstanceView()) {
-      return { notice: "Les colonnes se cherchent dans un projet : ouvrez-en un d'abord." };
-    }
     if (!state.project) return { notice: "Ouvrez un projet pour chercher une colonne." };
     if (!state.columns || state.columnsFor !== columnsKey(state.project)) {
       ensureColumns().then(refreshPalette, (err) => toast(err.message, true));
@@ -2762,9 +2657,9 @@ function paletteEntries({ kind, q }) {
     if (node.kind === "recipe") add("Éditer le code", "E", () => editSelected(), node.name);
     if (node.kind === "dataset" && !node.foreign) {
       add("Réglages du dataset", "S", () => settingsForSelected(), node.name);
-      if (!isInstanceView()) add("Nouvelle recipe à partir d'ici", "N", () => compose("recipe"), node.name);
+      add("Nouvelle recipe à partir d'ici", "N", () => compose("recipe"), node.name);
     }
-    if (!node.foreign && !isInstanceView()) {
+    if (!node.foreign) {
       add("Changer de zone…", "", () => focusZone(), node.name);
       add("Supprimer…", "Suppr", () => deleteSelected(), node.name);
     }
@@ -2773,18 +2668,6 @@ function paletteEntries({ kind, q }) {
     add("Lineage aval", "", () => showLineage("down"), node.name);
     add("Isoler le lineage", "I", () => enterIsolation(), node.name);
     add("Ouvrir dans DSS", "", () => window.open(dssURL(node), "_blank", "noopener"), node.name);
-    // From the instance view, what to *do* about an object happens in the flow
-    // that owns it: that is where its zone, its neighbours and the write paths
-    // are.
-    if (isInstanceView()) {
-      const owner = addressOf(node, state.project).project;
-      // The bare name, not node.id: the flow being opened is a project's own,
-      // and it knows its objects without the PROJECTKEY prefix.
-      if (owner) {
-        add(`Ouvrir le flow de ${owner}`, "",
-            () => openProjectFlow(owner, addressOf(node, state.project).name), node.name);
-      }
-    }
   }
 
   if (state.project) {
@@ -2808,13 +2691,6 @@ function paletteEntries({ kind, q }) {
   // one thing here that is worth doing before choosing where to look.
   add("Chercher dans le code…", "$", () => openPalette("$"),
       "dans les recipes de toute l'instance");
-  if (isInstanceView()) {
-    add("Quitter la vue instance", "Échap", () => leaveInstanceView());
-    add("Relire l'instance", "R", () => enterInstanceView({ refresh: true }));
-  } else {
-    add("Voir toute l'instance", "", () => enterInstanceView(),
-        "tous les projets dans un seul flow");
-  }
   add("Thème clair / sombre", "T", () => toggleTheme());
   add("Réglages", "Ctrl+,", () => settings.open());
   add("Accueil", "Échap", () => goHome());
@@ -2841,6 +2717,17 @@ function paletteEntries({ kind, q }) {
         run: () => revealRef(hit.ref, hit.project, hit.name).then((node) => node && openEditor(node)),
       });
     });
+    // What the search does not cover, said where the search is. There is no
+    // other screen that would say it.
+    if (res.lost?.length) {
+      out.push({
+        kind: "code",
+        label: `Ce que la recherche ne couvre pas · ${res.lost.length}`,
+        sub: res.lost.slice(0, 2).map((l) => `${l.ref} — ${l.reason}`).join(" · "),
+        rank: 0.4,
+        run: () => toast(res.lost.map((l) => `${l.ref} : ${l.reason}`).join("\n"), true),
+      });
+    }
     if (res.matched > hits.length) {
       out.push({
         kind: "code",
@@ -2982,23 +2869,7 @@ function editSelected() {
 // It opens on the selection. Asking for a recipe with a dataset selected means
 // deriving from that dataset — there is no other thing it could mean — so the
 // selection arrives as the first input rather than as a question.
-// Creating, deleting and re-zoning are gestures about a project, not about an
-// object: they need somewhere to put a new dataset, a list of zones to choose
-// from, a plan drawn over one flow. The instance view has a dozen projects and
-// no single one of its own, so rather than pick one on the user's behalf it
-// sends them to the flow that owns what they were looking at.
-function projectGesture(what) {
-  if (!isInstanceView()) return true;
-  const node = view.selected;
-  const owner = node ? addressOf(node, state.project).project : "";
-  toast(owner
-    ? `${what} se fait depuis le flow de ${owner} : ouvrez-le d'abord.`
-    : `${what} se fait depuis le flow d'un projet : ouvrez-en un d'abord.`);
-  return false;
-}
-
 function compose(kind) {
-  if (!projectGesture("Créer un objet")) return;
   if (!state.project) {
     toast("Ouvrez un projet d'abord.");
     return;
@@ -3099,7 +2970,6 @@ function deleteSelected() {
     toast("Sélectionnez un objet à supprimer.");
     return;
   }
-  if (!projectGesture("Supprimer")) return;
   closeEditor();
   closeDatasetPanel();
   closeComposer();
@@ -3128,10 +2998,7 @@ initRemovePanel({
 
 function renderZoneBox(node) {
   const zones = state.flow?.zones || [];
-  // In the instance view the bands are projects, not zones, and DSS has no
-  // gesture for moving an object from one project to another — so the control
-  // is not shown rather than shown and refused.
-  const movable = node && !node.foreign && !isInstanceView();
+  const movable = node && !node.foreign;
   el.zoneBox.hidden = !movable;
   el.zoneNote.hidden = true;
   el.zoneNewRow.hidden = true;
@@ -3245,7 +3112,6 @@ function settingsForSelected() {
 // instance where it may not exist.
 el.instance.addEventListener("change", async () => {
   state.instance = el.instance.value;
-  dropInstanceView();
   // Before anything can be opened against the new instance. A panel still
   // holding the old one would write a recipe to the box you just left, and a
   // design/automation pair shares project keys by construction, so the request
@@ -3376,22 +3242,8 @@ const settings = initSettings({
 const home = initHome({
   onOpen: (projectKey) => loadFlow(projectKey),
   onSettings: () => settings.open(),
-  onInstance: () => enterInstanceView(),
 });
 
-initInstance({
-  onAdopt: (flow) => {
-    state.isolated = null;
-    state.jobView = null;
-    view.setJobStates(null);
-    adoptFlow(flow);
-  },
-  onLeave: () => {
-    el.projectLabel.textContent = state.project || "Projet";
-  },
-  onLeaveRequested: () => leaveInstanceView(),
-  onOpenProject: (projectKey) => openProjectFlow(projectKey),
-});
 
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === ",") {
@@ -3499,8 +3351,7 @@ document.addEventListener("keydown", (e) => {
       view.fit();
       break;
     case "r": case "R":
-      if (isInstanceView()) enterInstanceView({ refresh: true });
-      else if (state.project) loadFlow(state.project, { refresh: true });
+      if (state.project) loadFlow(state.project, { refresh: true });
       break;
     case "t": case "T":
       toggleTheme();
@@ -3527,7 +3378,6 @@ document.addEventListener("keydown", (e) => {
       else if (isTimingOn()) clearTiming();
       else if (isPaletteOpen()) closePalette();
       else if (!el.jobPanel.hidden) closeJobPanel();
-      else if (isInstancePanelOpen()) closeInstancePanel();
       else if (state.isolated) leaveIsolation();
       else if (view.pickedZone) {
         view.pickedZone = null;
@@ -3535,7 +3385,6 @@ document.addEventListener("keydown", (e) => {
       }
       else if (state.lineage || state.columnLineage || state.filter || state.columnSearch) clearHighlight();
       else if (!el.inspector.hidden) view.select(null);
-      else if (isInstanceView()) leaveInstanceView();
       else goHome();
       break;
   }

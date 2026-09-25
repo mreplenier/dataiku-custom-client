@@ -29,7 +29,6 @@ const el = {
   projects: $("home-projects"),
   count: $("home-count"),
   settingsBtn: $("home-settings"),
-  instanceBtn: $("home-instance-btn"),
   homeBtn: $("home-btn"),
 };
 
@@ -42,16 +41,7 @@ let visible = [];
 let cursor = 0;
 
 export function initHome(h = {}) {
-  hooks = {
-    onOpen: h.onOpen || (() => {}),
-    onSettings: h.onSettings || (() => {}),
-    onInstance: h.onInstance || (() => {}),
-  };
-
-  el.instanceBtn.addEventListener("click", () => {
-    hide();
-    hooks.onInstance();
-  });
+  hooks = { onOpen: h.onOpen || (() => {}), onSettings: h.onSettings || (() => {}) };
 
   el.search.addEventListener("input", () => {
     renderProjects();

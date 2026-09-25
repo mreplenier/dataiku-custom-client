@@ -70,11 +70,6 @@ type cachedFlow struct {
 	payload  *FlowResponse
 	fetched  time.Time
 	graphRaw *model.Graph
-
-	// instance is set when this entry is an instance-wide flow rather than a
-	// project's, and carries the part of that answer FlowResponse has no room
-	// for: which projects it covers, and which it does not.
-	instance *InstanceResponse
 }
 
 type cachedColumns struct {
@@ -161,7 +156,6 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/instances", s.guard(http.HandlerFunc(s.handleInstances)))
 	mux.Handle("/api/projects", s.guard(http.HandlerFunc(s.handleProjects)))
 	mux.Handle("/api/flow", s.guard(http.HandlerFunc(s.handleFlow)))
-	mux.Handle("/api/instance", s.guard(http.HandlerFunc(s.handleInstance)))
 	mux.Handle("/api/search/code", s.guard(http.HandlerFunc(s.handleCodeSearch)))
 	mux.Handle("/api/columns", s.guard(http.HandlerFunc(s.handleColumns)))
 	mux.Handle("/api/recipe", s.guard(http.HandlerFunc(s.handleRecipe)))
@@ -334,12 +328,6 @@ type FlowNode struct {
 	Foreign string `json:"foreign,omitempty"`
 	Zone    string `json:"zone,omitempty"`
 
-	// Project is the project to address this object to, sent only when it is
-	// not the flow's own — which is every node of an instance-wide flow, and
-	// the foreign ones of a project's. The frontend reads `project` ?? the
-	// current project, so the one rule covers both views.
-	Project string `json:"project,omitempty"`
-
 	// State is how up to date the object is, and LastBuilt when it was last
 	// written, in milliseconds since the epoch. Both are absent when the
 	// instance did not say — which is the case on any DSS whose flow graph does
@@ -501,7 +489,6 @@ func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64) *Flow
 			Kind:    meta.Kind.String(),
 			SubType: meta.SubType,
 			Foreign: meta.ForeignProject,
-			Project: elsewhere(meta, graph.ProjectKey),
 			Zone:    meta.Zone,
 			State:   stateName(meta.State),
 
@@ -589,8 +576,8 @@ func (s *Server) handleSubflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body.Project = strings.TrimSpace(body.Project)
-	if len(body.Only) == 0 {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champ only requis"})
+	if body.Project == "" || len(body.Only) == 0 {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et only requis"})
 		return
 	}
 
@@ -603,27 +590,14 @@ func (s *Server) handleSubflow(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 
-	// No project means the instance-wide flow, and isolating there is the whole
-	// point of having it: a lineage that runs through four projects is the one
-	// nobody can read in place, because three quarters of what is dimmed around
-	// it belongs to projects the chain only passes through.
+	graph, err := s.graphFor(ctx, client, body.Project)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
 	keep := make(map[string]bool, len(body.Only))
 	for _, id := range body.Only {
 		keep[id] = true
-	}
-
-	var graph *model.Graph
-	if body.Project == "" {
-		graph = s.instanceGraphHolding(client.Instance().Name, keep)
-		if graph == nil {
-			writeJSON(w, http.StatusConflict, errorResponse{
-				Error: "la vue instance n'est plus en cache : relisez-la avant d'isoler",
-			})
-			return
-		}
-	} else if graph, err = s.graphFor(ctx, client, body.Project); err != nil {
-		writeError(w, err)
-		return
 	}
 	writeJSON(w, http.StatusOK, buildFlowResponse(graph.Subset(keep), client.Instance().Name, 0))
 }

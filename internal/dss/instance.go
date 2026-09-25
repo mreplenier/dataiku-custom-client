@@ -10,20 +10,26 @@ import (
 	"dku/internal/model"
 )
 
-// The flow of a whole instance, stitched from the projects that make it up.
+// Reading a whole instance: every project's graph, joined into one.
 //
 // DSS answers "what does this project depend on" and stops at the project
 // border: an object another project owns comes back as a PROJECTKEY.name
-// reference with no successors of its own, and the flow ends there. That border
-// is DSS's, not the data's — the table really is read three projects away, and
-// "who consumes this" is a question the web interface cannot answer at all,
-// because its flow view has one project in it by construction.
+// reference with no successors of its own. That is fine for drawing one
+// project, and useless for any question asked of the instance — which is what
+// the code search asks, since it has to know every recipe there is before it
+// can read one.
 //
-// Nothing here is inferred. The link from SINISTRES.portefeuille into
-// TARIFICATION exists because TARIFICATION's own graph reports it; this file
-// only puts both ends in the same picture. What it does add is the rule for
-// deciding which of the several copies of an object is the real one: the copy
-// its owner reported, because that is the only one carrying a build state.
+// So this fetches every project's graph and joins them on the references DSS
+// already spells. Nothing here is inferred: the link from SINISTRES.portefeuille
+// into TARIFICATION exists because TARIFICATION's own graph reports it. What
+// this adds is the rule for deciding which of the several copies of an object
+// is the real one: the copy its owner reported, because that is the only one
+// carrying a build state and a true type.
+//
+// The merged graph is laid out as a flow in its own right — one band per
+// project — and was drawn that way for a while. The view is gone; the reading
+// stayed, because the search needs it and because a graph that knows what the
+// instance holds is worth more than the picture was.
 
 // DefaultMaxProjects caps how many projects one instance view reads.
 //

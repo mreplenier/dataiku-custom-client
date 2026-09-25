@@ -64,13 +64,6 @@ lieu d'une galaxie de rectangles.
 ce qui n'est pas sur le chemin s'efface. `Isoler` va plus loin et redispose ce
 chemin **pour lui seul**, comme un flow à part entière.
 
-**Toute l'instance d'un coup.** `Voir toute l'instance`, sur l'accueil ou dans la
-palette, dessine tous les projets dans un seul flow, une bande par projet, avec
-les dépendances qui les traversent — la réponse à « qui lit cette table ? », que
-le flow d'un projet ne peut pas donner. Le lineage et `Isoler` y traversent les
-projets ; ce que la vue ne couvre pas (un projet que votre clé ne peut pas lire,
-par exemple) est nommé dans sa pastille.
-
 ### Chercher
 
 `Ctrl`+`K` (ou `/`, ou le champ de la barre) ouvre la **palette** : datasets,

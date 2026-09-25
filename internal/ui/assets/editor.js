@@ -28,7 +28,7 @@
 // requests instead of two per recipe of the project, and it needs no comparison
 // running: the panel knows the project and the name, which is all it takes.
 
-import { addressOf } from "./instance.js";
+import { addressOf } from "./flow.js";
 import { api, apiPost, apiPut, escapeHTML } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";

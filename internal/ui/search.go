@@ -126,6 +126,12 @@ func (s *Server) handleCodeSearch(w http.ResponseWriter, r *http.Request) {
 		// Detached from the request: the fill outlives the search that started
 		// it, which is the whole point of answering from a partial index.
 		ix = dss.NewCodeIndex()
+		// A project that could not be read is a hole in every search from now
+		// on, and there is no other screen that would say so: the code search
+		// is the only thing here that reads the whole instance.
+		for _, lost := range inst.Lost {
+			ix.MarkUnread(lost.Key, lost.Reason)
+		}
 		fillCtx, fillCancel := context.WithTimeout(context.Background(), indexBudget)
 		s.search.install(instanceName, ix, fillCancel)
 		go func() {
