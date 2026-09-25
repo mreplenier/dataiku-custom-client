@@ -1,6 +1,10 @@
 package dss
 
 import (
+	"context"
+	"fmt"
+	"net/http"
+	"path"
 	"strings"
 	"testing"
 
@@ -149,5 +153,77 @@ func TestTheSplitSurvivesNonASCII(t *testing.T) {
 	}
 	if line.Before != "-- rapprochement des quittances " {
 		t.Errorf("before = %q, want everything up to the match", line.Before)
+	}
+}
+
+// The index is searched while it is being filled — that is the whole design,
+// and nothing else here exercises the eight goroutines writing under the same
+// lock a reader is taking. Run with -race, this is what would catch it.
+func TestSearchingWhileTheIndexFills(t *testing.T) {
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := path.Base(r.URL.Path)
+		fmt.Fprintf(w, `{"recipe":{"type":"sql_query"},"payload":"-- %s\nselect * from contrats"}`, name)
+	}))
+
+	refs := make([]CodeRef, 200)
+	for i := range refs {
+		name := fmt.Sprintf("compute_%03d", i)
+		refs[i] = CodeRef{Ref: "P." + name, Project: "P", Name: name, Type: "sql_query"}
+	}
+
+	ix := NewCodeIndex()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ix.Fill(context.Background(), c, refs)
+	}()
+
+	// Search throughout, including before the first answer and after the last.
+	for reading := true; reading; {
+		select {
+		case <-done:
+			reading = false
+		default:
+		}
+		res := ix.Search("contrats", SearchOptions{MaxHits: 500})
+		if res.Matched > len(refs) {
+			t.Fatalf("matched = %d, more than the %d recipes there are", res.Matched, len(refs))
+		}
+		if res.Progress.Read > res.Progress.Total {
+			t.Fatalf("progress = %+v: read more than there is to read", res.Progress)
+		}
+	}
+	<-done
+
+	res := ix.Search("contrats", SearchOptions{MaxHits: 500})
+	if !res.Progress.Done {
+		t.Error("the index reports itself unfinished after Fill returned")
+	}
+	if res.Matched != len(refs) {
+		t.Errorf("matched = %d, want all %d once the fill is done", res.Matched, len(refs))
+	}
+	if len(res.Lost) != 0 {
+		t.Errorf("lost = %+v, want none: every read succeeded", res.Lost)
+	}
+}
+
+// A cancelled fill stops, and says it is done rather than leaving a search
+// waiting for recipes that will never arrive.
+func TestACancelledFillStillSettles(t *testing.T) {
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"recipe":{"type":"sql_query"},"payload":"select 1"}`)
+	}))
+	refs := make([]CodeRef, 500)
+	for i := range refs {
+		refs[i] = CodeRef{Ref: fmt.Sprintf("P.r%03d", i), Project: "P", Name: fmt.Sprintf("r%03d", i)}
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	ix := NewCodeIndex()
+	ix.Fill(ctx, c, refs)
+
+	if p := ix.Progress(); !p.Done {
+		t.Errorf("progress = %+v, want done: nothing more is coming", p)
 	}
 }
