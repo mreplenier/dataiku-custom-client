@@ -327,11 +327,22 @@ func applyScenarioChange(settings map[string]any, body scenarioUpdate) (bool, er
 			return false, fmt.Errorf("étape %d : ce scénario en a %d", body.Step.Index, len(steps))
 		}
 		step := steps[body.Step.Index-1]
-		step["enabled"] = body.Step.Enabled
-		// Some versions spell the same state the other way round. Leaving a
-		// stale "disabled" beside a fresh "enabled" would make the result
-		// depend on which one the instance reads first.
-		if _, ok := step["disabled"]; ok {
+		_, hasEnabled := step["enabled"]
+		_, hasDisabled := step["disabled"]
+		if !hasEnabled && !hasDisabled {
+			// The step has no on/off field of its own, and writing one in would
+			// be writing a field this instance does not read: the switch would
+			// appear to work and do nothing. Same refusal as a trigger whose
+			// shape was never read.
+			return false, fmt.Errorf("étape %d : cette instance ne porte pas d'état activé/désactivé sur ses étapes, il ne peut pas être écrit d'ici", body.Step.Index)
+		}
+		if hasEnabled {
+			step["enabled"] = body.Step.Enabled
+		}
+		// Both are kept in step when both are there: a stale "disabled" beside
+		// a fresh "enabled" would make the result depend on which one the
+		// instance reads first.
+		if hasDisabled {
 			step["disabled"] = !body.Step.Enabled
 		}
 		return true, nil

@@ -10,11 +10,18 @@ package main
 // rather than three copies of a nightly build. One holds a python step, one is
 // nothing but a script, one is switched off, one runs another.
 //
-// The payloads are spelled the way DSS spells them: a step's objects under
-// `builds` with an `itemId`, a schedule under `params` with `repeatFrequencyUnit`
-// and `hour`, a step switched off with `enabled: false`. The client tolerates
-// other spellings for each of those, and a demo that used them would be proving
-// the fallbacks work and nothing about the shape a real instance sends.
+// The payloads are spelled the way a real instance spells them, which a probe
+// against one settled: a step's objects under `builds` with an `itemId`, its
+// build mode under `jobType`, a change trigger typed `ds_modified` with what it
+// watches under `watches`, a schedule under `params` with `frequency` —値
+// capitalised as "Monthly", not shouted — and `hour`. The client tolerates a few
+// other spellings; a demo that used them would be proving the fallbacks work and
+// nothing about what arrives from DSS.
+//
+// One exception, and it is deliberate. No step of any real project probed
+// carried `enabled` or `disabled`, so most steps here carry none either and the
+// client offers no switch for them. One scenario does carry it, because the
+// client has to keep working on an instance that does.
 //
 // They also carry fields nothing here reads — `versionTag`, `runConditionType`,
 // `maxRetriesOnFail`. That is the point: a write is what a read returned with
@@ -92,11 +99,11 @@ func (p *project) addSinistresScenarios(key string) {
 	p.addScenario(&scenario{
 		settings: scenarioSettings(key, "BUILD_NOCTURNE", "Build nocturne", "step_based", true,
 			[]any{trigger("t-nuit", "Chaque nuit", "temporal", map[string]any{
-				"repeatFrequency":     1,
-				"repeatFrequencyUnit": "DAILY",
-				"hour":                2,
-				"minute":              30,
-				"timezone":            "SERVER",
+				"repeatFrequency": 1,
+				"frequency":       "Daily",
+				"hour":            2,
+				"minute":          30,
+				"timezone":        "SERVER",
 			})},
 			[]any{
 				p.buildStep("s-socle", "Socle sinistres", "RECURSIVE_BUILD", true,
@@ -117,12 +124,11 @@ func (p *project) addSinistresScenarios(key string) {
 	// scenario: the chain is read from the step, not from a list somewhere.
 	p.addScenario(&scenario{
 		settings: scenarioSettings(key, "REFRESH_SINISTRES", "Rafraîchissement sinistres", "step_based", true,
-			[]any{trigger("t-maj", "Quand la source bouge", "dataset_modified", map[string]any{
-				// DSS's own name for the field. The client reads it as a list of
-				// dataset names, which is the spelling served here; the probe in
-				// internal/dss is what will confirm or correct that against a
-				// real instance.
-				"datasetsRefs": anyOf(p.refs("src_sinistres", "src_quittances")),
+			[]any{trigger("t-maj", "Quand la source bouge", "ds_modified", map[string]any{
+				// What a real instance answers: the watched objects under
+				// `watches`, in the same {itemId, type} shape a build step uses.
+				"triggerWhenAllFire": false,
+				"watches":            p.watchItems("src_sinistres", "src_quittances"),
 			})},
 			[]any{
 				p.buildStep("s-scores", "Scores sinistres", "RECURSIVE_BUILD", true,
@@ -138,11 +144,11 @@ func (p *project) addSinistresScenarios(key string) {
 		lastRunFailed: true,
 		settings: scenarioSettings(key, "EXPORT_HEBDO", "Export hebdomadaire", "step_based", false,
 			[]any{trigger("t-hebdo", "Lundi et vendredi", "temporal", map[string]any{
-				"repeatFrequency":     1,
-				"repeatFrequencyUnit": "WEEKLY",
-				"daysOfWeek":          []any{"MONDAY", "FRIDAY"},
-				"hour":                6,
-				"minute":              15,
+				"repeatFrequency": 1,
+				"frequency":       "Weekly",
+				"daysOfWeek":      []any{"MONDAY", "FRIDAY"},
+				"hour":            6,
+				"minute":          15,
 			})},
 			[]any{
 				p.buildStep("s-export", "Export BI", "RECURSIVE_FORCED_BUILD", true,
@@ -159,8 +165,8 @@ func (p *project) addTarificationScenarios(key string) {
 	p.addScenario(&scenario{
 		settings: scenarioSettings(key, "SCORING_TARIFS", "Scoring tarifaire", "step_based", true,
 			[]any{trigger("t-4h", "Toutes les quatre heures", "temporal", map[string]any{
-				"repeatFrequency":     4,
-				"repeatFrequencyUnit": "HOURLY",
+				"repeatFrequency": 4,
+				"frequency":       "Hourly",
 			})},
 			[]any{
 				p.buildStep("s-scores", "Scores et grille", "RECURSIVE_BUILD", true,
@@ -179,29 +185,38 @@ func (p *project) addTarificationScenarios(key string) {
 		payload: alerteDerivePython,
 		settings: scenarioSettings(key, "ALERTE_DERIVE", "Alerte dérive", "custom_python", true,
 			[]any{trigger("t-matin", "Chaque matin", "temporal", map[string]any{
-				"repeatFrequency":     1,
-				"repeatFrequencyUnit": "DAILY",
-				"hour":                7,
-				"minute":              0,
+				"repeatFrequency": 1,
+				"frequency":       "Daily",
+				"hour":            7,
+				"minute":          0,
 			})},
 			nil),
 	})
 }
 
 func (p *project) addRisqueScenarios(key string) {
-	// A month is a period the client names without putting a date on, an SQL
-	// step is one it cannot read at all, and one object here belongs to another
-	// project: the untidy project gets the untidy scenario.
+	// Two triggers, on purpose. The monthly one is a real shape a real instance
+	// answers with, and the client puts it into words. The second is a kind it
+	// has never seen: it comes back named, with its period explicitly unread,
+	// which is the behaviour that matters most and which nothing else here
+	// would exercise. An SQL step is one the client cannot read at all, and one
+	// object belongs to another project: the untidy project gets the untidy
+	// scenario.
 	p.addScenario(&scenario{
 		lastRunFailed: false,
 		settings: scenarioSettings(key, "BALE_MENSUEL", "Bâle III mensuel", "step_based", true,
-			[]any{trigger("t-mois", "Le 5 du mois", "temporal", map[string]any{
-				"repeatFrequency":     1,
-				"repeatFrequencyUnit": "MONTHLY",
-				"dayOfMonth":          5,
-				"hour":                3,
-				"minute":              0,
-			})},
+			[]any{
+				trigger("t-mois", "La première semaine", "temporal", map[string]any{
+					"repeatFrequency": 1,
+					"frequency":       "Monthly",
+					"monthlyRunOn":    "FIRST_WEEK",
+					"hour":            3,
+					"minute":          0,
+				}),
+				trigger("t-sonde", "Quand la sonde le dit", "custom_python", map[string]any{
+					"script": "# décide en Python s'il faut partir\n",
+				}),
+			},
 			[]any{
 				p.buildStep("s-rwa", "RWA", "RECURSIVE_FORCED_BUILD", true,
 					p.refs("rwa_credit", "rwa_marche", "rwa_operationnel")...),
@@ -220,10 +235,10 @@ func (p *project) addRisqueScenarios(key string) {
 	p.addScenario(&scenario{
 		settings: scenarioSettings(key, "CONTROLES_QUOTIDIENS", "Contrôles quotidiens", "step_based", true,
 			[]any{trigger("t-matin", "Avant l'ouverture", "temporal", map[string]any{
-				"repeatFrequency":     1,
-				"repeatFrequencyUnit": "DAILY",
-				"hour":                5,
-				"minute":              15,
+				"repeatFrequency": 1,
+				"frequency":       "Daily",
+				"hour":            5,
+				"minute":          15,
 			})},
 			[]any{
 				scenarioStep("s-integrite", "Contrôles d'intégrité", "check_dataset", true,
@@ -341,8 +356,9 @@ func (p *project) buildStep(id, name, mode string, enabled bool, refs ...string)
 		items = append(items, p.buildItem(ref))
 	}
 	return scenarioStep(id, name, "build_flowitem", enabled, map[string]any{
-		"buildMode": mode,
-		"builds":    items,
+		// jobType, not buildMode: that is what a real instance answers with.
+		"jobType": mode,
+		"builds":  items,
 	})
 }
 
@@ -402,6 +418,16 @@ func (p *project) refs(bases ...string) []string {
 	out := make([]string, 0, len(bases))
 	for _, base := range bases {
 		out = append(out, p.ref(base))
+	}
+	return out
+}
+
+// watchItems is what a change trigger watches, in the same {itemId, type} shape
+// a build step's objects use — which is what a real instance answers.
+func (p *project) watchItems(bases ...string) []any {
+	out := make([]any, 0, len(bases))
+	for _, base := range bases {
+		out = append(out, p.buildItem(p.ref(base)))
 	}
 	return out
 }
@@ -534,7 +560,7 @@ func scenarioSchedule(s *scenario, id string) (hour, minute int) {
 func scenarioPeriod(s *scenario) time.Duration {
 	for _, raw := range triggersOf(s) {
 		params, _ := raw["params"].(map[string]any)
-		unit, _ := params["repeatFrequencyUnit"].(string)
+		unit, _ := params["frequency"].(string)
 		every, ok := numAt(params, "repeatFrequency")
 		if !ok || every < 1 {
 			every = 1

@@ -343,3 +343,85 @@ func TestCreatingWithNoModelRefuses(t *testing.T) {
 		t.Fatalf("err = %v, want a refusal naming why", err)
 	}
 }
+
+// ---- ce qu'une vraie instance a dit ----
+//
+// Les quatre formes ci-dessous viennent d'une sonde sur une instance réelle, et
+// chacune corrige une supposition de ce client. Les noms sont réécrits ; les
+// clés et les valeurs d'énumération sont celles qui ont été lues.
+
+// Le mode de build est sous jobType. Sous buildMode, il n'était jamais lu — et
+// « construit cette table toutes les nuits » et « la reconstruit entièrement
+// toutes les nuits » ne sont pas la même phrase.
+func TestTheBuildModeIsReadFromJobType(t *testing.T) {
+	const payload = `{"id":"S","type":"step_based","params":{"steps":[
+      {"type":"build_flowitem","name":"Step #1","params":{
+         "jobType":"RECURSIVE_FORCED_BUILD","autoUpdateSchemaBeforeEachRecipeRun":false,
+         "builds":[{"itemId":"extraction","partitionsSpec":"","type":"DATASET"}]}}]}}`
+	v := ReadScenario(settingsOf(t, payload))
+	if !strings.Contains(v.Steps[0].Summary, "tout l'amont, de force") {
+		t.Errorf("summary = %q, want the mode named", v.Steps[0].Summary)
+	}
+}
+
+// Le déclencheur sur changement s'appelle ds_modified et met ce qu'il surveille
+// sous `watches`, avec la même forme {itemId, type} qu'une étape de build.
+func TestTheChangeTriggerIsReadUnderItsRealName(t *testing.T) {
+	const payload = `{"id":"S","triggers":[{"type":"ds_modified","active":true,"delay":900,
+      "params":{"triggerWhenAllFire":false,
+                "watches":[{"itemId":"extraction","partitionsSpec":"","type":"DATASET"}]}}]}`
+	v := ReadScenario(settingsOf(t, payload))
+	tr := v.Triggers[0]
+	if len(tr.Datasets) != 1 || tr.Datasets[0] != "extraction" {
+		t.Fatalf("datasets = %v, want what it watches", tr.Datasets)
+	}
+	if tr.Reason != "" {
+		t.Errorf("reason = %q, want none: this one was read", tr.Reason)
+	}
+}
+
+// Mensuel se met en mots quand l'instance dit quelle semaine. Noter aussi la
+// casse : elle répond "Monthly", pas "MONTHLY".
+func TestAMonthlyTriggerIsPhrasedWhenTheWeekIsGiven(t *testing.T) {
+	const payload = `{"id":"S","triggers":[{"type":"temporal","params":{
+      "frequency":"Monthly","monthlyRunOn":"FIRST_WEEK","hour":6,"minute":0,
+      "daysOfWeek":["MONDAY"],"timezone":"SERVER"}}]}`
+	v := ReadScenario(settingsOf(t, payload))
+	tr := v.Triggers[0]
+	if tr.Summary != "Tous les mois, la première semaine à 06h00" || tr.Reason != "" {
+		t.Errorf("trigger = %+v", tr)
+	}
+}
+
+// Et quand elle ne le dit pas, le jour reste non lu plutôt qu'inventé.
+func TestAMonthlyTriggerWithNoWeekKeepsItsDayUnread(t *testing.T) {
+	const payload = `{"id":"S","triggers":[{"type":"temporal","params":{"frequency":"Monthly"}}]}`
+	v := ReadScenario(settingsOf(t, payload))
+	if v.Triggers[0].Reason == "" {
+		t.Error("want the unread day said")
+	}
+}
+
+// Aucune étape d'aucun des quatre projets sondés ne porte enabled ni disabled.
+// Une case qui a l'air de marcher et n'écrit rien est pire que pas de case.
+func TestAStepWithNoOnOffFieldIsNotToggleable(t *testing.T) {
+	const payload = `{"id":"S","type":"step_based","params":{"steps":[
+      {"type":"build_flowitem","id":"build_x","name":"Step #1","maxRetriesOnFail":0,
+       "runConditionType":"RUN_IF_STATUS_MATCH","params":{"builds":[{"itemId":"x"}]}}]}}`
+	v := ReadScenario(settingsOf(t, payload))
+	if v.Steps[0].Toggleable {
+		t.Error("want it not offered: the instance carries no such field")
+	}
+	// Et elle compte quand même comme active, parce qu'elle tourne.
+	if !v.Steps[0].Enabled || len(v.Builds) != 1 {
+		t.Errorf("step = %+v, builds = %v, want it counted as running", v.Steps[0], v.Builds)
+	}
+}
+
+func TestAStepThatCarriesTheFieldIsToggleable(t *testing.T) {
+	const payload = `{"id":"S","type":"step_based","params":{"steps":[
+      {"type":"build_flowitem","enabled":true,"params":{"builds":[{"itemId":"x"}]}}]}}`
+	if !ReadScenario(settingsOf(t, payload)).Steps[0].Toggleable {
+		t.Error("want it offered where the instance carries it")
+	}
+}

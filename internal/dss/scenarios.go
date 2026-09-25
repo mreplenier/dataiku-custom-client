@@ -156,6 +156,15 @@ type StepView struct {
 	// are read.
 	Scenarios []string `json:"scenarios,omitempty"`
 
+	// Toggleable is whether this step carries an on/off field of its own.
+	//
+	// It usually does not: four real projects held not one step with `enabled`
+	// or `disabled` on it. Writing one in would be writing a field the instance
+	// does not read — a switch that appears to work and does nothing, which is
+	// worse than no switch. So the control is offered only where the instance
+	// has shown the field exists, the same rule a trigger's hour follows.
+	Toggleable bool `json:"toggleable"`
+
 	// Reason is why the effect could not be read. Set exactly when Effect is
 	// StepUnread, and shown rather than folded away.
 	Reason string `json:"reason,omitempty"`
@@ -295,11 +304,14 @@ var knownIdleSteps = map[string]string{
 }
 
 func readStep(raw map[string]any, i int) StepView {
+	_, hasEnabled := raw["enabled"]
+	_, hasDisabled := raw["disabled"]
 	step := StepView{
-		Index:   i + 1,
-		Type:    firstString(raw, "type", "stepType"),
-		Name:    firstString(raw, "name", "id"),
-		Enabled: !boolAt(raw, "disabled") && boolDefault(raw, true, "enabled", "active"),
+		Index:      i + 1,
+		Type:       firstString(raw, "type", "stepType"),
+		Name:       firstString(raw, "name", "id"),
+		Enabled:    !boolAt(raw, "disabled") && boolDefault(raw, true, "enabled", "active"),
+		Toggleable: hasEnabled || hasDisabled,
 	}
 	if step.Name == "" {
 		step.Name = step.Type
@@ -310,7 +322,9 @@ func readStep(raw map[string]any, i int) StepView {
 	case buildStepTypes[step.Type]:
 		step.Effect = StepBuilds
 		step.Builds = buildRefs(params)
-		step.Summary = buildSummary(step.Builds, firstString(params, "buildMode"))
+		// jobType is what a real instance calls it; buildMode is read too
+		// because it costs nothing and this client had guessed that first.
+		step.Summary = buildSummary(step.Builds, firstString(params, "jobType", "buildMode"))
 		if len(step.Builds) == 0 {
 			// The step is a build and named nothing this client could resolve,
 			// which is a gap rather than a build of nothing.
@@ -345,7 +359,7 @@ func readStep(raw map[string]any, i int) StepView {
 // buildRefs reads the objects a build step names, in the flow's own spelling.
 func buildRefs(params map[string]any) []string {
 	var out []string
-	for _, item := range mapsAt(params, "builds", "items", "objects") {
+	for _, item := range mapsAt(params, "builds", "watches", "items", "objects") {
 		name := firstString(item, "itemId", "id", "name", "datasetName")
 		if name == "" {
 			continue
@@ -416,7 +430,9 @@ func readTrigger(raw map[string]any, i int) TriggerView {
 	switch t.Type {
 	case "temporal":
 		t.Summary, t.Reason = temporalWords(params)
-	case "dataset_modified", "dataset_change":
+	case "ds_modified", "dataset_modified", "dataset_change":
+		// A real instance spells it ds_modified and puts what it watches under
+		// `watches`, with the same {itemId, type} shape a build step uses.
 		t.Datasets = buildRefs(params)
 		if len(t.Datasets) == 0 {
 			t.Datasets = stringsAt(params, "datasetsRefs", "datasets")
@@ -480,13 +496,33 @@ func temporalWords(params map[string]any) (summary, reason string) {
 		}
 		return "Le " + strings.Join(daysInFrench(days), ", ") + " à " + at, ""
 	case "MONTHLY", "MONTH", "MONTHS":
-		return "Tous les mois", "jour du mois non lu"
+		when := monthlyWords[strings.ToUpper(firstString(params, "monthlyRunOn"))]
+		if when == "" {
+			return "Tous les mois", "jour du mois non lu"
+		}
+		if !hasHour {
+			return "Tous les mois, " + when, "heure du déclencheur mensuel non lue"
+		}
+		return "Tous les mois, " + when + " à " + at, ""
 	}
 	if hasHour {
 		// An hour and no period: worth showing, and explicitly not a schedule.
 		return "À " + at, "période du déclencheur non lue : seule l'heure a pu être lue"
 	}
 	return "Déclencheur temporel", "période du déclencheur non lue"
+}
+
+// monthlyRunOn is how DSS says which part of the month. Only the spellings a
+// real instance has been seen to answer with are translated; anything else
+// leaves the trigger monthly and its day unread.
+var monthlyWords = map[string]string{
+	"FIRST_WEEK":  "la première semaine",
+	"SECOND_WEEK": "la deuxième semaine",
+	"THIRD_WEEK":  "la troisième semaine",
+	"FOURTH_WEEK": "la quatrième semaine",
+	"LAST_WEEK":   "la dernière semaine",
+	"LAST_DAY":    "le dernier jour",
+	"ON_THE_DAY":  "le jour dit",
 }
 
 var frenchDays = map[string]string{

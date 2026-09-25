@@ -185,11 +185,23 @@ func TestTheSetHoldsTheThreeShapesOfScenario(t *testing.T) {
 	if views["SINISTRES/"+chained].Active {
 		t.Error("le scénario enchaîné devait être celui qui est éteint")
 	}
-	// A trigger whose period cannot be put into words says so, and is not given
-	// an hour it does not have.
+	// Deux déclencheurs, et les deux comportements qui comptent. Le mensuel est
+	// une forme qu'une vraie instance rend, et elle se met en mots. Le second
+	// est d'un type que ce client n'a jamais vu : il revient nommé, avec sa
+	// période explicitement non lue, plutôt qu'avec une heure inventée.
 	monthly := views["RISQUE/BALE_MENSUEL"]
-	if monthly == nil || len(monthly.Triggers) == 0 || monthly.Triggers[0].Reason == "" {
-		t.Errorf("bâle mensuel = %+v, attendait une période nommée et non traduite", monthly)
+	if monthly == nil || len(monthly.Triggers) != 2 {
+		t.Fatalf("bâle mensuel = %+v, attendait deux déclencheurs", monthly)
+	}
+	if monthly.Triggers[0].Reason != "" || !strings.Contains(monthly.Triggers[0].Summary, "première semaine") {
+		t.Errorf("mensuel = %+v, attendait une période lue", monthly.Triggers[0])
+	}
+	unread := monthly.Triggers[1]
+	if unread.Reason == "" {
+		t.Errorf("déclencheur inconnu = %+v, attendait sa période dite non lue", unread)
+	}
+	if strings.Contains(unread.Summary, "h0") {
+		t.Errorf("déclencheur inconnu = %q, attendait aucune heure inventée", unread.Summary)
 	}
 }
 

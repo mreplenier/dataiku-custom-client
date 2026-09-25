@@ -219,15 +219,20 @@ function renderSteps(v) {
       || "Ce scénario n'a pas d'étapes lisibles.")}</p>`;
     return;
   }
-  const locked = current?.editable ? "0" : "1";
   el.steps.innerHTML = steps
     .map((s) => {
       const why = s.reason ? `<div class="scen-step-why">${escapeHTML(s.reason)}</div>` : "";
+      // La case n'est offerte que si l'instance porte elle-même l'état de
+      // l'étape. La plupart ne le portent pas, et une case qui a l'air de
+      // marcher sans rien écrire est pire que pas de case.
+      const locked = !current?.editable || !s.toggleable ? "1" : "0";
+      const title = locked === "1"
+        ? "Cette instance ne porte pas d'état activé/désactivé sur ses étapes"
+        : (s.enabled ? "Désactiver cette étape" : "Activer cette étape");
       return `<div class="scen-step${s.enabled ? "" : " off"}" data-step="${s.index}"
                    data-on="${s.enabled ? 1 : 0}" data-locked="${locked}"
-                   role="button" tabindex="0"
-                   title="${s.enabled ? "Désactiver cette étape" : "Activer cette étape"}">
-        <span class="scen-check" aria-hidden="true">${s.enabled ? "☑" : "☐"}</span>
+                   role="button" tabindex="0" title="${escapeHTML(title)}">
+        <span class="scen-check" aria-hidden="true">${s.toggleable ? (s.enabled ? "☑" : "☐") : "·"}</span>
         <span class="scen-step-n">${s.index}</span>
         <span class="scen-step-body">
           <span class="scen-step-text">${escapeHTML(s.summary || s.type)}</span>

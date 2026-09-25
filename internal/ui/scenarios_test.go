@@ -118,3 +118,19 @@ func TestAnEmptyUpdateIsRefused(t *testing.T) {
 		t.Error("want a refusal rather than a save of nothing")
 	}
 }
+
+// Sur une vraie instance, une étape ne porte pas d'état activé/désactivé. Y en
+// écrire un serait écrire un champ que l'instance ne lit pas : l'interrupteur
+// aurait l'air de marcher et ne ferait rien.
+func TestTogglingAStepWithNoSuchFieldIsRefused(t *testing.T) {
+	settings := defOf(t, `{"id":"S","params":{"steps":[
+      {"type":"build_flowitem","id":"build_x","params":{"builds":[{"itemId":"x"}]}}]}}`)
+	_, err := applyScenarioChange(settings, scenarioUpdate{Step: &stepToggle{Index: 1}})
+	if err == nil {
+		t.Fatal("want a refusal rather than a field invented for it")
+	}
+	steps, _ := stepsOf(settings)
+	if _, ok := steps[0]["enabled"]; ok {
+		t.Error("the refusal must not have left an enabled field behind")
+	}
+}
