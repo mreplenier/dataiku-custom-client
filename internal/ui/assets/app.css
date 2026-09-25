@@ -2342,27 +2342,108 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 
 .scen-body { flex: 1 1 auto; overflow-y: auto; padding: 8px 10px; }
 .scen-empty { margin: 4px 4px 10px; color: var(--text-faint); font-size: 11.5px; }
-.scen-step {
+.scen-step { border-radius: var(--radius-sm); font-size: 12px; }
+.scen-step-head {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   padding: 6px 5px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
   cursor: pointer;
 }
-.scen-step:hover { background: var(--bg-hover); }
-.scen-step[data-locked="1"] { cursor: default; }
-.scen-step[data-locked="1"]:hover { background: none; }
+.scen-step-head:hover { background: var(--bg-hover); }
+/* L'étape en cours de composition se distingue par son fond, pas par une
+   bordure : une bordure sur une ligne de liste déplace tout ce qui suit d'un
+   pixel à chaque clic. */
+.scen-step.open { background: var(--bg-elevated); }
+.scen-step.open .scen-step-head { background: none; }
 /* Une étape éteinte reste lisible : elle est dans la liste parce que quelqu'un
    peut la rallumer, pas comme une trace de ce qui n'existe plus. */
 .scen-step.off { color: var(--text-faint); }
-.scen-check { flex: 0 0 auto; color: var(--text-dim); }
+.scen-check {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  cursor: pointer;
+}
+.scen-check-fixed { color: var(--text-faint); cursor: default; }
 .scen-step.off .scen-check { color: var(--text-faint); }
 .scen-step-n { flex: 0 0 auto; width: 14px; color: var(--text-faint); font: 500 11px var(--font-mono); }
-.scen-step-body { min-width: 0; }
+.scen-step-body { flex: 1 1 auto; min-width: 0; }
 .scen-step-text { display: block; }
 .scen-step-why { margin-top: 2px; color: var(--warn); font-size: 11px; }
+.scen-step-cost { flex: 0 0 auto; color: var(--text-faint); font-size: 11px; }
+
+/* Les outils n'apparaissent qu'au survol ou sur l'étape ouverte : cinq boutons
+   par ligne sur huit lignes, c'est quarante cibles pour une liste qu'on lit. */
+.scen-step-tools { display: flex; gap: 1px; flex: 0 0 auto; opacity: 0; }
+.scen-step-head:hover .scen-step-tools,
+.scen-step.open .scen-step-tools { opacity: 1; }
+.scen-step-tools button {
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.scen-step-tools button:hover:not(:disabled) { background: var(--bg-active); color: var(--text); }
+.scen-step-tools button:disabled { opacity: 0.3; cursor: default; }
+.scen-step-tools button.danger:hover { color: var(--danger); }
+
+.scen-step-open { padding: 0 5px 8px 27px; display: flex; flex-direction: column; gap: 7px; }
+.scen-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.scen-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  padding: 1px 3px 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+.scen-chip-x {
+  padding: 0 3px;
+  border: 0;
+  background: none;
+  color: var(--text-faint);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.scen-chip-x:hover { color: var(--danger); }
+.scen-mode {
+  align-self: flex-start;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: 500 11.5px var(--font);
+}
+.scen-pick-hint { color: var(--accent); font-size: 11px; }
+.scen-step-raw {
+  max-height: 220px;
+  margin: 0;
+  overflow: auto;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  font: 400 10.5px/1.5 var(--font-mono);
+  white-space: pre;
+}
 
 .scen-runs { flex: 0 0 auto; padding: 8px 14px 10px; border-top: 1px solid var(--border); }
 .scen-runs-head {

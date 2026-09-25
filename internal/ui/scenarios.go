@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -215,6 +216,58 @@ type scenarioUpdate struct {
 	Trigger  *triggerTime   `json:"trigger,omitempty"`
 	Settings map[string]any `json:"settings,omitempty"`
 	Payload  *string        `json:"payload,omitempty"`
+
+	// The edits that spare the raw JSON. Each is one named change to one step,
+	// applied to the definition the server has just re-read — the same contract
+	// as the three above, over the part of a scenario people actually change.
+	Mode    *stepMode    `json:"mode,omitempty"`
+	Objects *stepObjects `json:"objects,omitempty"`
+	Move    *stepMove    `json:"move,omitempty"`
+	Remove  *stepRef     `json:"remove,omitempty"`
+	Copy    *stepRef     `json:"copy,omitempty"`
+	Raw     *stepRaw     `json:"raw,omitempty"`
+}
+
+// stepMode changes what a build step does to what it builds.
+type stepMode struct {
+	Index int    `json:"index"`
+	Mode  string `json:"mode"`
+}
+
+// stepObjects adds or removes one object from a build step.
+type stepObjects struct {
+	Index int    `json:"index"`
+	Add   string `json:"add,omitempty"`
+	Drop  string `json:"drop,omitempty"`
+
+	// Kind is what the flow says the added object is, so the item written
+	// carries the type DSS expects rather than a guess at it.
+	Kind string `json:"kind,omitempty"`
+}
+
+type stepMove struct {
+	Index int `json:"index"`
+	To    int `json:"to"`
+}
+
+type stepRef struct {
+	Index int `json:"index"`
+}
+
+// stepRaw replaces one step whole, from its own JSON. The escape hatch, cut
+// down from the whole scenario to the twenty lines of one step.
+type stepRaw struct {
+	Index int            `json:"index"`
+	Step  map[string]any `json:"step"`
+}
+
+// buildModes are the modes this client offers, in DSS's spelling. Only the ones
+// it can also name in French: a mode offered and then displayed as a raw
+// constant is a control that asks the user to know DSS's vocabulary.
+var buildModes = []string{
+	"RECURSIVE_BUILD",
+	"RECURSIVE_FORCED_BUILD",
+	"NON_RECURSIVE_FORCED_BUILD",
 }
 
 type stepToggle struct {
@@ -345,6 +398,125 @@ func applyScenarioChange(settings map[string]any, body scenarioUpdate) (bool, er
 		if hasDisabled {
 			step["disabled"] = !body.Step.Enabled
 		}
+		return true, nil
+
+	case body.Mode != nil:
+		step, err := stepAt(settings, body.Mode.Index)
+		if err != nil {
+			return false, err
+		}
+		if !slices.Contains(buildModes, body.Mode.Mode) {
+			return false, fmt.Errorf("mode de construction inconnu : %s", body.Mode.Mode)
+		}
+		params, err := stepParams(step, body.Mode.Index)
+		if err != nil {
+			return false, err
+		}
+		// jobType where the instance put it, and only there: writing both
+		// spellings would leave a scenario carrying two modes, and which one
+		// wins would be DSS's business rather than the user's.
+		key := "jobType"
+		if _, ok := params["buildMode"]; ok {
+			key = "buildMode"
+		}
+		if cur, _ := params[key].(string); cur == body.Mode.Mode {
+			return false, nil
+		}
+		params[key] = body.Mode.Mode
+		return true, nil
+
+	case body.Objects != nil:
+		step, err := stepAt(settings, body.Objects.Index)
+		if err != nil {
+			return false, err
+		}
+		params, err := stepParams(step, body.Objects.Index)
+		if err != nil {
+			return false, err
+		}
+		return changeBuilds(params, *body.Objects)
+
+	case body.Move != nil:
+		steps, err := stepsOf(settings)
+		if err != nil {
+			return false, err
+		}
+		from, to := body.Move.Index-1, body.Move.To-1
+		if from < 0 || from >= len(steps) || to < 0 || to >= len(steps) {
+			return false, fmt.Errorf("étape %d → %d : ce scénario en a %d", body.Move.Index, body.Move.To, len(steps))
+		}
+		if from == to {
+			return false, nil
+		}
+		order := make([]any, 0, len(steps))
+		for i, st := range steps {
+			if i != from {
+				order = append(order, st)
+			}
+		}
+		order = append(order[:to], append([]any{steps[from]}, order[to:]...)...)
+		settings["params"].(map[string]any)["steps"] = order
+		return true, nil
+
+	case body.Remove != nil:
+		steps, err := stepsOf(settings)
+		if err != nil {
+			return false, err
+		}
+		if body.Remove.Index < 1 || body.Remove.Index > len(steps) {
+			return false, fmt.Errorf("étape %d : ce scénario en a %d", body.Remove.Index, len(steps))
+		}
+		order := make([]any, 0, len(steps)-1)
+		for i, st := range steps {
+			if i != body.Remove.Index-1 {
+				order = append(order, st)
+			}
+		}
+		settings["params"].(map[string]any)["steps"] = order
+		return true, nil
+
+	case body.Copy != nil:
+		// Adding a step is copying one, for the same reason creating a scenario
+		// is copying one: a step's shape carries a dozen fields this client does
+		// not read, and one written here would be a payload nobody has seen DSS
+		// accept. The copy keeps everything but the id, which has to be its own.
+		steps, err := stepsOf(settings)
+		if err != nil {
+			return false, err
+		}
+		if body.Copy.Index < 1 || body.Copy.Index > len(steps) {
+			return false, fmt.Errorf("étape %d : ce scénario en a %d", body.Copy.Index, len(steps))
+		}
+		clone := deepCopyMap(steps[body.Copy.Index-1])
+		if id, _ := clone["id"].(string); id != "" {
+			clone["id"] = id + "_copie"
+		}
+		if name, _ := clone["name"].(string); name != "" {
+			clone["name"] = name + " (copie)"
+		}
+		order := make([]any, 0, len(steps)+1)
+		for i, st := range steps {
+			order = append(order, st)
+			if i == body.Copy.Index-1 {
+				order = append(order, clone)
+			}
+		}
+		settings["params"].(map[string]any)["steps"] = order
+		return true, nil
+
+	case body.Raw != nil:
+		steps, err := stepsOf(settings)
+		if err != nil {
+			return false, err
+		}
+		if body.Raw.Index < 1 || body.Raw.Index > len(steps) {
+			return false, fmt.Errorf("étape %d : ce scénario en a %d", body.Raw.Index, len(steps))
+		}
+		if body.Raw.Step == nil {
+			return false, fmt.Errorf("étape %d : définition vide", body.Raw.Index)
+		}
+		raw := settings["params"].(map[string]any)["steps"].([]any)
+		raw[body.Raw.Index-1] = body.Raw.Step
 		return true, nil
 
 	case body.Trigger != nil:
@@ -526,4 +698,128 @@ func (s *Server) handleScenarioCreate(w http.ResponseWriter, r *http.Request) {
 		Payload:  def.Payload, PayloadRead: def.PayloadRead,
 		Editable: true,
 	})
+}
+
+// stepAt is one step of a definition, by the number the panel shows.
+func stepAt(settings map[string]any, index int) (map[string]any, error) {
+	steps, err := stepsOf(settings)
+	if err != nil {
+		return nil, err
+	}
+	if index < 1 || index > len(steps) {
+		return nil, fmt.Errorf("étape %d : ce scénario en a %d", index, len(steps))
+	}
+	return steps[index-1], nil
+}
+
+// stepParams is a step's parameters, and refuses to make one up.
+//
+// A step whose params were never read is one whose shape this client does not
+// hold. Creating the map to write into it would be inventing the half of the
+// step that matters.
+func stepParams(step map[string]any, index int) (map[string]any, error) {
+	params, ok := step["params"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("étape %d : ses paramètres n'ont pas été lus, ils ne peuvent pas être modifiés d'ici", index)
+	}
+	return params, nil
+}
+
+// changeBuilds adds or drops one object from a build step.
+//
+// Adding copies the shape of an item already in the scenario rather than
+// writing one: a build item carries fields beyond the name — the partition
+// spec, and whatever this DSS version adds — and a copy keeps them. With
+// nothing to copy anywhere in the scenario, this refuses, the same way creating
+// a scenario refuses without a model.
+func changeBuilds(params map[string]any, want stepObjects) (bool, error) {
+	items, _ := params["builds"].([]any)
+
+	if want.Drop != "" {
+		kept := make([]any, 0, len(items))
+		dropped := false
+		for _, raw := range items {
+			if item, ok := raw.(map[string]any); ok && buildItemRef(item) == want.Drop {
+				dropped = true
+				continue
+			}
+			kept = append(kept, raw)
+		}
+		if !dropped {
+			return false, fmt.Errorf("%s n'est pas construit par cette étape", want.Drop)
+		}
+		params["builds"] = kept
+		return true, nil
+	}
+
+	if want.Add == "" {
+		return false, fmt.Errorf("aucun objet à ajouter ni à retirer")
+	}
+	for _, raw := range items {
+		if item, ok := raw.(map[string]any); ok && buildItemRef(item) == want.Add {
+			return false, nil
+		}
+	}
+	model := firstBuildItem(items)
+	if model == nil {
+		return false, fmt.Errorf("cette étape ne construit encore rien : ajoutez le premier objet depuis DSS, les suivants s'en inspireront")
+	}
+	item := deepCopyMap(model)
+	project, name, crossed := strings.Cut(want.Add, ".")
+	if crossed {
+		item["projectKey"], item["itemId"] = project, name
+	} else {
+		delete(item, "projectKey")
+		item["itemId"] = want.Add
+	}
+	if want.Kind != "" {
+		item["type"] = want.Kind
+	}
+	params["builds"] = append(items, item)
+	return true, nil
+}
+
+// buildItemRef spells a build item the way the flow spells the object.
+func buildItemRef(item map[string]any) string {
+	name, _ := item["itemId"].(string)
+	if name == "" {
+		name, _ = item["id"].(string)
+	}
+	if project, _ := item["projectKey"].(string); project != "" {
+		return project + "." + name
+	}
+	return name
+}
+
+func firstBuildItem(items []any) map[string]any {
+	for _, raw := range items {
+		if item, ok := raw.(map[string]any); ok {
+			return item
+		}
+	}
+	return nil
+}
+
+// deepCopyMap copies a payload so that an edit to the copy cannot reach the one
+// that was read.
+func deepCopyMap(in map[string]any) map[string]any {
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = deepCopyValue(v)
+	}
+	return out
+}
+
+func deepCopyValue(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		return deepCopyMap(t)
+	case []any:
+		out := make([]any, len(t))
+		for i, item := range t {
+			out[i] = deepCopyValue(item)
+		}
+		return out
+	}
+	return v
 }

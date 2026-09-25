@@ -37,6 +37,7 @@ import {
 } from "./scenarios.js";
 import {
   initScenario, setScenarioContext, openScenarioId, closeScenario, isScenarioOpen,
+  toggleScenarioObject,
 } from "./scenario.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1142,6 +1143,8 @@ function renderPill() {
   } else if (state.scenarioLit) {
     text = state.scenarioLit.kind === "orphans"
       ? `Aucun scénario · ${state.scenarioLit.count} objets`
+      : state.scenarioLit.kind === "step"
+      ? `Étape · ${state.scenarioLit.count} objets — Maj+clic pour composer`
       : `Scénario ${state.scenarioLit.name} · ${state.scenarioLit.count} objets`;
   } else if (state.columnSearch) {
     text = `Colonne ${state.columnSearch.column} · ${state.columnSearch.count} datasets`;
@@ -2695,6 +2698,17 @@ function nodeColor(kind) {
 
 // ---- les scénarios ----
 
+// DSS_OBJECT_TYPES est le mot qu'une étape de scénario emploie pour ce que le
+// flow appelle autrement. Un objet ajouté sous le mauvais type est une étape
+// qui échouera à la première exécution.
+const DSS_OBJECT_TYPES = {
+  dataset: "DATASET",
+  managed_folder: "MANAGED_FOLDER",
+  saved_model: "SAVED_MODEL",
+  streaming_endpoint: "STREAMING_ENDPOINT",
+  model_evaluation_store: "MODEL_EVALUATION_STORE",
+};
+
 // openScenario prend le slot de droite, que se partagent l'inspecteur,
 // l'éditeur, les réglages, le composeur et la suppression.
 function openScenario(id) {
@@ -3100,6 +3114,9 @@ initComposer({
 view.on("hover", (node) => showTrailCard(node));
 
 view.on("pick", (node) => {
+  // Le panneau de scénario d'abord : composer une étape est le seul de ces
+  // trois gestes qui porte sur un objet déjà dans le flow.
+  if (toggleScenarioObject(node)) return;
   if (toggleInput(node)) {
     view.setGhosts(composerPreview());
     return;
@@ -3398,6 +3415,16 @@ initScenarios({
 });
 
 initScenario({
+  // Ce qu'une étape construit, allumé sur le flow pendant qu'on la compose.
+  onLit: (refs) => {
+    if (refs === null) {
+      clearHighlight();
+      return;
+    }
+    lightScenario({ kind: "step", id: "", name: "étape", refs });
+  },
+  // Le type que DSS attend pour l'objet ajouté, lu du flow plutôt que deviné.
+  objectKind: (node) => DSS_OBJECT_TYPES[node.kind] || "DATASET",
   onChanged: () => {
     // Ce qu'un scénario construit vient peut-être de changer, donc la liste et
     // la couverture aussi. Relue plutôt que rafistolée : c'est une requête par

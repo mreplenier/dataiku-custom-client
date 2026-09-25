@@ -134,3 +134,161 @@ func TestTogglingAStepWithNoSuchFieldIsRefused(t *testing.T) {
 		t.Error("the refusal must not have left an enabled field behind")
 	}
 }
+
+const buildStepDef = `{"id":"S","params":{"steps":[
+  {"type":"build_flowitem","id":"build_1","name":"Step #1","maxRetriesOnFail":0,
+   "runConditionType":"RUN_IF_STATUS_MATCH",
+   "params":{"jobType":"RECURSIVE_BUILD","refreshHiveMetastore":true,
+             "builds":[{"itemId":"clients","partitionsSpec":"","type":"DATASET"}]}},
+  {"type":"send_report","id":"report","params":{}}
+]}}`
+
+// Ajouter un objet copie la forme d'un item déjà là plutôt que d'en écrire un :
+// un item porte plus que le nom — la spec de partition, et ce que cette version
+// de DSS y ajoute — et une copie les garde.
+func TestAddingAnObjectCopiesTheShapeOfOneAlreadyThere(t *testing.T) {
+	settings := defOf(t, buildStepDef)
+	changed, err := applyScenarioChange(settings, scenarioUpdate{
+		Objects: &stepObjects{Index: 1, Add: "contrats", Kind: "DATASET"},
+	})
+	if err != nil || !changed {
+		t.Fatalf("= %v, %v", changed, err)
+	}
+	steps, _ := stepsOf(settings)
+	builds := steps[0]["params"].(map[string]any)["builds"].([]any)
+	if len(builds) != 2 {
+		t.Fatalf("builds = %v, want two", builds)
+	}
+	added := builds[1].(map[string]any)
+	if added["itemId"] != "contrats" || added["type"] != "DATASET" {
+		t.Errorf("added = %#v", added)
+	}
+	if _, ok := added["partitionsSpec"]; !ok {
+		t.Error("la forme du modèle n'a pas été copiée : partitionsSpec manque")
+	}
+	// Et le modèle n'a pas bougé.
+	if builds[0].(map[string]any)["itemId"] != "clients" {
+		t.Error("l'ajout a modifié l'item qui lui servait de modèle")
+	}
+}
+
+// Un objet d'un autre projet s'écrit en deux moitiés, comme DSS l'attend.
+func TestAddingACrossProjectObjectSplitsTheRef(t *testing.T) {
+	settings := defOf(t, buildStepDef)
+	applyScenarioChange(settings, scenarioUpdate{
+		Objects: &stepObjects{Index: 1, Add: "AUTRE.table", Kind: "DATASET"},
+	})
+	steps, _ := stepsOf(settings)
+	builds := steps[0]["params"].(map[string]any)["builds"].([]any)
+	added := builds[len(builds)-1].(map[string]any)
+	if added["projectKey"] != "AUTRE" || added["itemId"] != "table" {
+		t.Errorf("added = %#v, want the two halves", added)
+	}
+}
+
+// Sans rien à copier, on refuse — la même règle que créer un scénario sans
+// modèle.
+func TestAddingToAStepThatBuildsNothingRefuses(t *testing.T) {
+	settings := defOf(t, `{"id":"S","params":{"steps":[
+      {"type":"build_flowitem","params":{"jobType":"RECURSIVE_BUILD"}}]}}`)
+	_, err := applyScenarioChange(settings, scenarioUpdate{
+		Objects: &stepObjects{Index: 1, Add: "clients", Kind: "DATASET"},
+	})
+	if err == nil {
+		t.Fatal("want a refusal rather than an item written from nothing")
+	}
+}
+
+func TestDroppingAnObjectLeavesTheOthers(t *testing.T) {
+	settings := defOf(t, buildStepDef)
+	applyScenarioChange(settings, scenarioUpdate{Objects: &stepObjects{Index: 1, Add: "contrats"}})
+	changed, err := applyScenarioChange(settings, scenarioUpdate{Objects: &stepObjects{Index: 1, Drop: "clients"}})
+	if err != nil || !changed {
+		t.Fatalf("= %v, %v", changed, err)
+	}
+	steps, _ := stepsOf(settings)
+	builds := steps[0]["params"].(map[string]any)["builds"].([]any)
+	if len(builds) != 1 || builds[0].(map[string]any)["itemId"] != "contrats" {
+		t.Errorf("builds = %v, want contrats alone", builds)
+	}
+}
+
+// Le mode s'écrit là où l'instance l'a mis. Écrire les deux orthographes
+// laisserait un scénario portant deux modes, et lequel gagne serait l'affaire de
+// DSS plutôt que celle de l'utilisateur.
+func TestTheModeIsWrittenWhereItWasRead(t *testing.T) {
+	settings := defOf(t, buildStepDef)
+	applyScenarioChange(settings, scenarioUpdate{
+		Mode: &stepMode{Index: 1, Mode: "RECURSIVE_FORCED_BUILD"},
+	})
+	steps, _ := stepsOf(settings)
+	params := steps[0]["params"].(map[string]any)
+	if params["jobType"] != "RECURSIVE_FORCED_BUILD" {
+		t.Errorf("jobType = %v", params["jobType"])
+	}
+	if _, ok := params["buildMode"]; ok {
+		t.Error("une seconde orthographe a été introduite")
+	}
+	if params["refreshHiveMetastore"] != true {
+		t.Error("le reste des paramètres a bougé")
+	}
+}
+
+// Dupliquer une étape la copie entière — c'est le seul moyen d'en ajouter une
+// sans écrire une charge utile que personne n'a vue DSS accepter — et lui donne
+// une identité propre.
+func TestDuplicatingAStepKeepsItsShapeAndChangesItsIdentity(t *testing.T) {
+	settings := defOf(t, buildStepDef)
+	changed, err := applyScenarioChange(settings, scenarioUpdate{Copy: &stepRef{Index: 1}})
+	if err != nil || !changed {
+		t.Fatalf("= %v, %v", changed, err)
+	}
+	steps, _ := stepsOf(settings)
+	if len(steps) != 3 {
+		t.Fatalf("steps = %d, want 3", len(steps))
+	}
+	clone := steps[1]
+	if clone["id"] == steps[0]["id"] {
+		t.Error("la copie a gardé l'identifiant de son modèle")
+	}
+	if clone["runConditionType"] != "RUN_IF_STATUS_MATCH" {
+		t.Error("la copie a perdu un champ que ce client ne lit pas")
+	}
+	// Et modifier la copie ne touche pas l'original.
+	clone["params"].(map[string]any)["jobType"] = "AUTRE"
+	if steps[0]["params"].(map[string]any)["jobType"] != "RECURSIVE_BUILD" {
+		t.Error("la copie partage ses paramètres avec son modèle")
+	}
+}
+
+func TestMovingAStepReordersThem(t *testing.T) {
+	settings := defOf(t, buildStepDef)
+	applyScenarioChange(settings, scenarioUpdate{Move: &stepMove{Index: 1, To: 2}})
+	steps, _ := stepsOf(settings)
+	if steps[0]["type"] != "send_report" || steps[1]["type"] != "build_flowitem" {
+		t.Errorf("order = %v/%v", steps[0]["type"], steps[1]["type"])
+	}
+}
+
+func TestRemovingAStepLeavesTheOthers(t *testing.T) {
+	settings := defOf(t, buildStepDef)
+	applyScenarioChange(settings, scenarioUpdate{Remove: &stepRef{Index: 1}})
+	steps, _ := stepsOf(settings)
+	if len(steps) != 1 || steps[0]["type"] != "send_report" {
+		t.Errorf("steps = %v", steps)
+	}
+}
+
+// Une étape dont les paramètres n'ont pas été lus n'en reçoit pas : créer la
+// carte pour écrire dedans serait inventer la moitié de l'étape qui compte.
+func TestAStepWithNoReadableParamsRefusesTheChange(t *testing.T) {
+	settings := defOf(t, `{"id":"S","params":{"steps":[{"type":"build_flowitem"}]}}`)
+	_, err := applyScenarioChange(settings, scenarioUpdate{Mode: &stepMode{Index: 1, Mode: "RECURSIVE_BUILD"}})
+	if err == nil {
+		t.Fatal("want a refusal")
+	}
+	steps, _ := stepsOf(settings)
+	if _, ok := steps[0]["params"]; ok {
+		t.Error("le refus a laissé une carte de paramètres derrière lui")
+	}
+}

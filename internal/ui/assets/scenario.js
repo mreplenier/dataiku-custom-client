@@ -16,6 +16,7 @@
 import { api, apiPut, apiPost, escapeHTML } from "./api.js";
 import { highlight } from "./highlight.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
+import { timingOf } from "./timing.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -45,11 +46,20 @@ const el = {
 };
 
 let ctx = { instance: null, project: null, dssURL: () => "#" };
-let hooks = { onChanged: () => {}, onLit: () => {} };
+let hooks = { onChanged: () => {}, onLit: () => {}, objectKind: () => "", known: () => false };
 let current = null; // la dernière réponse du serveur
 let mode = "steps";
 let armed = false;
 let saveTimer = null;
+
+// L'étape qu'on est en train de composer, par son numéro, ou null.
+//
+// C'est le vrai gain sur l'éditeur de DSS : une étape de construction est une
+// *sélection du flow*, et on la compose en désignant sur l'image plutôt qu'en
+// cherchant des noms dans une liste modale. L'étape choisie allume ce qu'elle
+// construit, et `Maj`+clic sur une carte l'ajoute ou la retire — le geste que
+// le composeur et la suppression utilisent déjà.
+let activeStep = null;
 
 const OUTCOME_WORDS = {
   SUCCESS: "Réussi", FAILED: "Échec", WARNING: "Avertissement",
@@ -68,10 +78,10 @@ export function initScenario(options = {}) {
 
   // Une case d'étape et une heure de déclencheur : déléguées, parce que les
   // deux listes sont reconstruites à chaque réponse du serveur.
-  el.steps.addEventListener("click", (e) => {
-    const row = e.target.closest("[data-step]");
-    if (!row || row.dataset.locked === "1") return;
-    change({ step: { index: Number(row.dataset.step), enabled: row.dataset.on !== "1" } });
+  el.steps.addEventListener("click", onStepClick);
+  el.steps.addEventListener("change", (e) => {
+    const select = e.target.closest("select[data-mode]");
+    if (select) change({ mode: { index: Number(select.dataset.mode), mode: select.value } });
   });
   el.triggers.addEventListener("change", (e) => {
     const input = e.target.closest("input[data-trigger]");
@@ -110,6 +120,7 @@ export function openScenarioId(id) {
 export function closeScenario() {
   el.panel.hidden = true;
   current = null;
+  activeStep = null;
   disarm();
   clearTimeout(saveTimer);
 }
@@ -121,6 +132,7 @@ export function scenarioBuilds() {
 
 async function load(id) {
   el.panel.hidden = false;
+  activeStep = null;
   disarm();
   setMode("steps");
   el.name.textContent = id;
@@ -153,8 +165,12 @@ function fill(res) {
 
   renderActive(v);
   renderTriggers(v);
+  // L'étape en cours de composition reste celle qu'on avait choisie, si elle
+  // existe encore après le changement qu'on vient d'enregistrer.
+  if (activeStep !== null && !stepAt(activeStep)) activeStep = null;
   renderSteps(v);
   renderRuns(res);
+  if (activeStep !== null) hooks.onLit(stepAt(activeStep)?.builds || []);
 
   el.raw.readOnly = !res.editable;
   el.raw.value = JSON.stringify(res.settings || {}, null, 2);
@@ -212,6 +228,85 @@ function readableHour(t) {
   return m ? `${m[1]}:${m[2]}` : null;
 }
 
+// BUILD_MODES sont les modes qu'on propose, avec leurs mots. Un mode affiché
+// sous sa constante DSS serait un contrôle qui demande de connaître DSS.
+const BUILD_MODES = [
+  ["RECURSIVE_BUILD", "ce qui manque en amont"],
+  ["RECURSIVE_FORCED_BUILD", "tout l'amont, de force"],
+  ["NON_RECURSIVE_FORCED_BUILD", "cet objet seul"],
+];
+
+function onStepClick(e) {
+  const row = e.target.closest("[data-step]");
+  if (!row) return;
+  const index = Number(row.dataset.step);
+
+  const chip = e.target.closest("[data-drop]");
+  if (chip) {
+    change({ objects: { index, drop: chip.dataset.drop } });
+    return;
+  }
+  const act = e.target.closest("[data-act]");
+  if (act) {
+    switch (act.dataset.act) {
+      case "up": change({ move: { index, to: index - 1 } }); return;
+      case "down": change({ move: { index, to: index + 1 } }); return;
+      case "copy": change({ copy: { index } }); return;
+      case "drop": change({ remove: { index } }); return;
+      case "toggle": change({ step: { index, enabled: row.dataset.on !== "1" } }); return;
+      case "raw": toggleRaw(index); return;
+    }
+  }
+  // Sinon : on choisit l'étape. Elle allume ce qu'elle construit, et devient
+  // celle que Maj+clic compose.
+  setActiveStep(activeStep === index ? null : index);
+}
+
+function setActiveStep(index) {
+  activeStep = index;
+  renderSteps(current?.view || {});
+  const step = stepAt(index);
+  hooks.onLit(step ? step.builds || [] : null);
+}
+
+function stepAt(index) {
+  return (current?.view?.steps || []).find((s) => s.index === index) || null;
+}
+
+// toggleScenarioObject is Maj+click on the flow, when a build step is being
+// composed. Returns true when it took the click.
+export function toggleScenarioObject(node) {
+  if (el.panel.hidden || !node || activeStep === null || !current?.editable) return false;
+  const step = stepAt(activeStep);
+  if (!step || step.effect !== "builds") return false;
+  const held = (step.builds || []).includes(node.id);
+  change(held
+    ? { objects: { index: activeStep, drop: node.id } }
+    : { objects: { index: activeStep, add: node.id, kind: hooks.objectKind(node) } });
+  return true;
+}
+
+// stepCost is what this step's objects took, last time they were built. DSS
+// keeps the durations in the job history and the steps in the scenario, and
+// never puts the two together.
+function stepCost(step) {
+  let total = 0;
+  let known = 0;
+  for (const ref of step.builds || []) {
+    const t = timingOf(ref);
+    if (t) {
+      total += t.lastMs;
+      known++;
+    }
+  }
+  if (!known) return "";
+  const s = Math.round(total / 1000);
+  const words = s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+  // Le ≈ n'est pas de la modestie : c'est la dernière durée connue de chaque
+  // objet, pas une mesure de cette étape, et certains objets peuvent manquer.
+  return known === (step.builds || []).length ? `≈ ${words}` : `≈ ${words} (sur ${known})`;
+}
+
 function renderSteps(v) {
   const steps = v.steps || [];
   if (!steps.length) {
@@ -219,28 +314,91 @@ function renderSteps(v) {
       || "Ce scénario n'a pas d'étapes lisibles.")}</p>`;
     return;
   }
-  el.steps.innerHTML = steps
-    .map((s) => {
-      const why = s.reason ? `<div class="scen-step-why">${escapeHTML(s.reason)}</div>` : "";
-      // La case n'est offerte que si l'instance porte elle-même l'état de
-      // l'étape. La plupart ne le portent pas, et une case qui a l'air de
-      // marcher sans rien écrire est pire que pas de case.
-      const locked = !current?.editable || !s.toggleable ? "1" : "0";
-      const title = locked === "1"
-        ? "Cette instance ne porte pas d'état activé/désactivé sur ses étapes"
-        : (s.enabled ? "Désactiver cette étape" : "Activer cette étape");
-      return `<div class="scen-step${s.enabled ? "" : " off"}" data-step="${s.index}"
-                   data-on="${s.enabled ? 1 : 0}" data-locked="${locked}"
-                   role="button" tabindex="0" title="${escapeHTML(title)}">
-        <span class="scen-check" aria-hidden="true">${s.toggleable ? (s.enabled ? "☑" : "☐") : "·"}</span>
-        <span class="scen-step-n">${s.index}</span>
-        <span class="scen-step-body">
-          <span class="scen-step-text">${escapeHTML(s.summary || s.type)}</span>
-          ${why}
-        </span>
-      </div>`;
-    })
+  const editable = !!current?.editable;
+  el.steps.innerHTML = steps.map((s) => renderStep(s, steps.length, editable)).join("");
+}
+
+function renderStep(s, count, editable) {
+  const open = s.index === activeStep;
+  const why = s.reason ? `<div class="scen-step-why">${escapeHTML(s.reason)}</div>` : "";
+  const cost = stepCost(s);
+
+  // La case n'est offerte que si l'instance porte elle-même l'état de l'étape.
+  // La plupart ne le portent pas, et une case qui a l'air de marcher sans rien
+  // écrire est pire que pas de case.
+  const check = s.toggleable
+    ? `<button class="scen-check" type="button" data-act="toggle"
+         title="${s.enabled ? "Désactiver" : "Activer"} cette étape">${s.enabled ? "☑" : "☐"}</button>`
+    : `<span class="scen-check scen-check-fixed" aria-hidden="true">·</span>`;
+
+  const chips = (s.builds || [])
+    .map((ref) => `<span class="scen-chip">${escapeHTML(ref)}${editable
+      ? `<button class="scen-chip-x" type="button" data-drop="${escapeHTML(ref)}"
+           aria-label="Retirer ${escapeHTML(ref)}">×</button>`
+      : ""}</span>`)
     .join("");
+
+  const modeSel = editable && s.effect === "builds"
+    ? `<select class="scen-mode" data-mode="${s.index}" aria-label="Mode de construction">${
+        BUILD_MODES.map(([value, words]) =>
+          `<option value="${value}"${s.summary.includes(words) ? " selected" : ""}>${words}</option>`).join("")
+      }</select>`
+    : "";
+
+  const tools = editable
+    ? `<span class="scen-step-tools">
+         <button type="button" data-act="up" ${s.index === 1 ? "disabled" : ""} title="Monter">↑</button>
+         <button type="button" data-act="down" ${s.index === count ? "disabled" : ""} title="Descendre">↓</button>
+         <button type="button" data-act="copy" title="Dupliquer cette étape">⧉</button>
+         <button type="button" data-act="raw" title="Voir la définition de cette étape">⋯</button>
+         <button type="button" data-act="drop" class="danger" title="Supprimer cette étape">✕</button>
+       </span>`
+    : "";
+
+  const hint = open && s.effect === "builds" && editable
+    ? `<div class="scen-pick-hint">Maj + clic sur une carte du flow pour l'ajouter ou la retirer</div>`
+    : "";
+
+  return `<div class="scen-step${s.enabled ? "" : " off"}${open ? " open" : ""}"
+               data-step="${s.index}" data-on="${s.enabled ? 1 : 0}">
+    <div class="scen-step-head" role="button" tabindex="0">
+      ${check}
+      <span class="scen-step-n">${s.index}</span>
+      <span class="scen-step-body">
+        <span class="scen-step-text">${escapeHTML(stepTitle(s, open))}</span>
+        ${why}
+      </span>
+      ${cost ? `<span class="scen-step-cost" title="Dernière durée connue de ces objets">${escapeHTML(cost)}</span>` : ""}
+      ${tools}
+    </div>
+    ${open ? `<div class="scen-step-open">
+      ${chips ? `<div class="scen-chips">${chips}</div>` : ""}
+      ${modeSel}
+      ${hint}
+      <pre class="scen-step-raw" data-raw="${s.index}" hidden></pre>
+    </div>` : ""}
+  </div>`;
+}
+
+// stepTitle est ce que fait l'étape. Repliée, elle nomme ses objets — c'est la
+// seule chose qu'on lit d'une liste d'étapes. Ouverte, ils sont en puces juste
+// dessous et les répéter ne dirait rien de plus.
+function stepTitle(s, open) {
+  if (s.effect !== "builds" || !open) return s.summary || s.type;
+  const n = (s.builds || []).length;
+  return n === 1 ? "Construit 1 objet" : `Construit ${n} objets`;
+}
+
+function toggleRaw(index) {
+  const box = el.steps.querySelector(`[data-raw="${index}"]`);
+  if (!box) return;
+  if (!box.hidden) {
+    box.hidden = true;
+    return;
+  }
+  const steps = (current?.settings?.params?.steps) || [];
+  box.textContent = JSON.stringify(steps[index - 1] ?? {}, null, 2);
+  box.hidden = false;
 }
 
 // L'historique dit ce qui s'est passé, pas ce qui est prévu. Une exécution sans
