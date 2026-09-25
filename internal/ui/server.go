@@ -607,23 +607,23 @@ func (s *Server) handleSubflow(w http.ResponseWriter, r *http.Request) {
 	// point of having it: a lineage that runs through four projects is the one
 	// nobody can read in place, because three quarters of what is dimmed around
 	// it belongs to projects the chain only passes through.
+	keep := make(map[string]bool, len(body.Only))
+	for _, id := range body.Only {
+		keep[id] = true
+	}
+
 	var graph *model.Graph
 	if body.Project == "" {
-		hit := s.cached(instanceCacheKey(client.Instance().Name))
-		if hit == nil || hit.graphRaw == nil {
+		graph = s.instanceGraphHolding(client.Instance().Name, keep)
+		if graph == nil {
 			writeJSON(w, http.StatusConflict, errorResponse{
 				Error: "la vue instance n'est plus en cache : relisez-la avant d'isoler",
 			})
 			return
 		}
-		graph = hit.graphRaw
 	} else if graph, err = s.graphFor(ctx, client, body.Project); err != nil {
 		writeError(w, err)
 		return
-	}
-	keep := make(map[string]bool, len(body.Only))
-	for _, id := range body.Only {
-		keep[id] = true
 	}
 	writeJSON(w, http.StatusOK, buildFlowResponse(graph.Subset(keep), client.Instance().Name, 0))
 }

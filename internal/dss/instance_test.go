@@ -224,3 +224,72 @@ func TestARefusedProjectIsNotAlsoReportedAsAbsent(t *testing.T) {
 		t.Errorf("outsiders = %+v, want nothing: SOURCE is already named", extra)
 	}
 }
+
+// A prefix that looks like a project key but names no project of this instance
+// is part of the object's own name. Taking it at face value used to mint a
+// project: a band, a row, and a line in the panel whose whole job is saying
+// what is missing — all naming something that does not exist.
+func TestAnUnknownPrefixIsNotAProject(t *testing.T) {
+	const payload = `{"nodes":{
+      "ARCHIVE.clients": {"ref":"ARCHIVE.clients","type":"COMPUTABLE_DATASET"}
+    }}`
+	all := []Project{{Key: "A", Name: "A"}}
+	g, projects := MergeProjects(all, []*model.Graph{graphOf(t, "A", payload)}, all...)
+
+	n, ok := g.Node("A.ARCHIVE.clients")
+	if !ok {
+		t.Fatalf("nodes = %+v, want the object owned by A under its own name", g.Nodes)
+	}
+	if n.Project != "A" || n.Foreign() {
+		t.Errorf("node = %+v, want A's own object", n)
+	}
+	if len(projects) != 1 || projects[0].Key != "A" {
+		t.Fatalf("projects = %+v, want A alone", projects)
+	}
+	if lost := outsiders(g, all, nil); len(lost) != 0 {
+		t.Errorf("lost = %+v, want nothing: ARCHIVE is not a project", lost)
+	}
+}
+
+// Without the instance's project listing there is nothing to check a prefix
+// against, and a cross-project reference has to be read as one — which is all a
+// single project's graph ever has to go on.
+func TestWithoutTheListingAPrefixIsStillTakenAsAProject(t *testing.T) {
+	g, _ := MergeProjects(
+		[]Project{{Key: "CONSUMER"}},
+		[]*model.Graph{graphOf(t, "CONSUMER", consumerPayload)},
+	)
+	if _, ok := g.Node("SOURCE.clients"); !ok {
+		t.Errorf("nodes = %+v, want the borrowed object under its own project", g.Nodes)
+	}
+}
+
+// A project that was read and turned out to be empty is a project of this view.
+// Counted nowhere, it would be a project nobody can tell was looked at.
+func TestAProjectReadAndFoundEmptyIsStillCounted(t *testing.T) {
+	all := []Project{{Key: "A", Name: "A"}, {Key: "EMPTY", Name: "Vide"}}
+	g, projects := MergeProjects(all, []*model.Graph{
+		graphOf(t, "A", `{"nodes":{"clients":{"ref":"clients","type":"COMPUTABLE_DATASET"}}}`),
+		model.NewGraph("EMPTY", nil, nil),
+	}, all...)
+
+	if len(projects) != 2 {
+		t.Fatalf("projects = %+v, want both — one of them empty", projects)
+	}
+	var empty *InstanceProject
+	for i := range projects {
+		if projects[i].Key == "EMPTY" {
+			empty = &projects[i]
+		}
+	}
+	if empty == nil {
+		t.Fatal("the empty project is missing from the summary")
+	}
+	if empty.Datasets+empty.Recipes+empty.Others != 0 {
+		t.Errorf("EMPTY = %+v, want nothing counted in it", *empty)
+	}
+	// And no band, because there would be nothing inside it.
+	if len(g.Zones) != 1 || g.Zones[0].ID != "A" {
+		t.Errorf("zones = %+v, want a band only for the project that has objects", g.Zones)
+	}
+}

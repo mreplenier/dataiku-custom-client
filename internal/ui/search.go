@@ -41,30 +41,45 @@ type searchStore struct {
 
 func newSearchStore() *searchStore { return &searchStore{by: map[string]*searchIndex{}} }
 
-// get returns the instance's index, starting one if there is none or if the one
-// there has gone stale. start is called with the index to fill, outside the
-// lock, only when a new one was made.
-func (s *searchStore) get(instance string, fresh bool) (*dss.CodeIndex, bool) {
+// lookup returns the instance's index, or nil when there is none, when the one
+// there has gone stale, or when a fresh one was asked for. It registers
+// nothing: an index is only installed once there is something to fill it with,
+// so a failed first search cannot leave an empty one behind to be served for
+// the next half hour.
+func (s *searchStore) lookup(instance string, fresh bool) *dss.CodeIndex {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cur, ok := s.by[instance]
 	if ok && !fresh && time.Since(cur.started) < codeIndexTTL {
-		return cur.ix, false
+		return cur.ix
 	}
-	if ok && cur.cancel != nil {
-		cur.cancel()
-	}
-	ix := dss.NewCodeIndex()
-	s.by[instance] = &searchIndex{ix: ix, started: time.Now()}
-	return ix, true
+	return nil
 }
 
-func (s *searchStore) setCancel(instance string, cancel context.CancelFunc) {
+// install puts an index in place and stops whatever was filling the one it
+// replaces. The index and its cancel go in together: registering the index
+// first and attaching its cancel seconds later left a window where a second
+// request saw nothing to cancel and then had its own entry overwritten.
+func (s *searchStore) install(instance string, ix *dss.CodeIndex, cancel context.CancelFunc) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if cur, ok := s.by[instance]; ok {
-		cur.cancel = cancel
+	if cur, ok := s.by[instance]; ok && cur.cancel != nil {
+		cur.cancel()
 	}
+	s.by[instance] = &searchIndex{ix: ix, started: time.Now(), cancel: cancel}
+}
+
+// forget drops every index, which a settings change has to do: they are keyed
+// by instance name and their contents depend on the URL and the key behind it.
+func (s *searchStore) forget() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, cur := range s.by {
+		if cur.cancel != nil {
+			cur.cancel()
+		}
+	}
+	s.by = map[string]*searchIndex{}
 }
 
 // known returns the instance's index if it has one, without starting anything.
@@ -93,11 +108,12 @@ func (s *Server) handleCodeSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	instanceName := client.Instance().Name
 
-	ix, started := s.search.get(instanceName, q.Get("refresh") == "1")
-	if started {
-		// The graph says what to read. It comes from the same cache the instance
-		// view fills, so opening that view first makes this free — and not
-		// having opened it only costs the one graph fetch per project.
+	ix := s.search.lookup(instanceName, q.Get("refresh") == "1")
+	if ix == nil {
+		// The graph says what to read, and it is fetched *before* anything is
+		// registered: a failure here must leave the store as it was, or the
+		// next half hour of searches answers out of an index nothing will ever
+		// fill.
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
 		inst, err := client.InstanceFlow(ctx, dss.InstanceOptions{})
@@ -109,8 +125,9 @@ func (s *Server) handleCodeSearch(w http.ResponseWriter, r *http.Request) {
 
 		// Detached from the request: the fill outlives the search that started
 		// it, which is the whole point of answering from a partial index.
+		ix = dss.NewCodeIndex()
 		fillCtx, fillCancel := context.WithTimeout(context.Background(), indexBudget)
-		s.search.setCancel(instanceName, fillCancel)
+		s.search.install(instanceName, ix, fillCancel)
 		go func() {
 			defer fillCancel()
 			ix.Fill(fillCtx, client, refs)

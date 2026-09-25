@@ -130,8 +130,7 @@ func (ix *CodeIndex) Fill(ctx context.Context, c *Client, refs []CodeRef) {
 				if err != nil {
 					ix.lost = append(ix.lost, LostRecipe{Ref: ref.Ref, Reason: readFailure(err)})
 				} else {
-					ix.sources[ref.Ref] = rp.Payload
-					ix.order = append(ix.order, ref.Ref)
+					ix.put(ref.Ref, rp.Payload)
 				}
 				ix.mu.Unlock()
 				atomic.AddInt64(&ix.read, 1)
@@ -156,9 +155,25 @@ func (ix *CodeIndex) Fill(ctx context.Context, c *Client, refs []CodeRef) {
 func (ix *CodeIndex) finish() {
 	ix.mu.Lock()
 	ix.done = true
-	sort.Strings(ix.order)
 	sort.Slice(ix.lost, func(i, j int) bool { return ix.lost[i].Ref < ix.lost[j].Ref })
 	ix.mu.Unlock()
+}
+
+// put records one recipe's source, keeping order sorted.
+//
+// Sorted as it fills rather than once at the end: the recipes arrive in
+// whatever order eight goroutines finish in, and a search run while the index
+// is still filling would otherwise return a different sixty each time it is
+// asked — so the palette's list reshuffles under the cursor every time the
+// query is re-asked. Callers hold the write lock.
+func (ix *CodeIndex) put(ref, code string) {
+	if _, known := ix.sources[ref]; !known {
+		at := sort.SearchStrings(ix.order, ref)
+		ix.order = append(ix.order, "")
+		copy(ix.order[at+1:], ix.order[at:])
+		ix.order[at] = ref
+	}
+	ix.sources[ref] = code
 }
 
 // Replace overwrites one recipe's source, so that a recipe saved from the
@@ -167,11 +182,7 @@ func (ix *CodeIndex) finish() {
 func (ix *CodeIndex) Replace(ref, code string) {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
-	if _, known := ix.sources[ref]; !known {
-		ix.order = append(ix.order, ref)
-		sort.Strings(ix.order)
-	}
-	ix.sources[ref] = code
+	ix.put(ref, code)
 }
 
 // CodeHit is one recipe whose source matches, with the lines that did.
@@ -241,7 +252,10 @@ func (ix *CodeIndex) Search(query string, opts SearchOptions) *CodeResult {
 	if opts.MaxLines <= 0 {
 		opts.MaxLines = 3
 	}
-	res := &CodeResult{Query: query, Progress: ix.Progress(), Lost: ix.Lost()}
+	// Hits is a list, empty rather than absent: a caller that has to guard
+	// against null before counting will forget, and the count is the whole
+	// answer when nothing matched.
+	res := &CodeResult{Query: query, Hits: []CodeHit{}, Progress: ix.Progress(), Lost: ix.Lost()}
 	needle := strings.ToLower(strings.TrimSpace(query))
 	if needle == "" {
 		return res
@@ -261,15 +275,15 @@ func (ix *CodeIndex) Search(query string, opts SearchOptions) *CodeResult {
 		project, name := splitRef(ref)
 		hit := CodeHit{Ref: ref, Project: project, Name: name}
 		for i, line := range strings.Split(code, "\n") {
-			at := strings.Index(strings.ToLower(line), needle)
-			if at < 0 {
+			lower := strings.ToLower(line)
+			if !strings.Contains(lower, needle) {
 				continue
 			}
-			hit.Count += strings.Count(strings.ToLower(line), needle)
+			hit.Count += strings.Count(lower, needle)
 			if len(hit.Lines) >= opts.MaxLines {
 				continue
 			}
-			before, match, after := cutAround(line, at, len(needle))
+			before, match, after := cutAround(line, needle)
 			hit.Lines = append(hit.Lines, CodeLine{N: i + 1, Before: before, Match: match, After: after})
 		}
 		res.Hits = append(res.Hits, hit)
@@ -279,44 +293,81 @@ func (ix *CodeIndex) Search(query string, opts SearchOptions) *CodeResult {
 
 // cutAround cuts a line down to something a one-line row can show, and splits
 // it at the match. An ellipsis marks each end that had to be dropped.
-func cutAround(line string, at, width int) (before, match, after string) {
+//
+// The line is normalised first — tabs expanded, indentation dropped — and the
+// match is located afterwards, on the string the offsets will actually index.
+// Locating it before cost an offset wrong by three per leading tab, which is
+// every indented line of SQL there is, and wrong again by however many bytes
+// lowercasing happens to add on a line that is not ASCII.
+func cutAround(line, needle string) (before, match, after string) {
 	line = strings.ReplaceAll(strings.TrimRight(line, " \t\r"), "\t", "    ")
-	trimmed := strings.TrimLeft(line, " ")
-	at -= len(line) - len(trimmed)
+	line = strings.TrimLeft(line, " ")
+
+	at, end := indexFold(line, needle)
 	if at < 0 {
-		at = 0
-	}
-	line = trimmed
-	if at+width > len(line) {
-		width = len(line) - at
+		// The needle was found in the line as searched and not in this one,
+		// which means it straddled the indentation that was just dropped.
+		// Showing the line whole beats dropping it; the empty match is the
+		// caller's signal that there is nothing to underline.
+		return line, "", ""
 	}
 
-	start, end := 0, len(line)
+	start, stop := 0, len(line)
 	if len(line) > maxLineText {
 		start = at - maxLineText/3
 		if start < 0 {
 			start = 0
 		}
-		end = start + maxLineText
-		if end > len(line) {
-			end, start = len(line), len(line)-maxLineText
+		stop = start + maxLineText
+		if stop > len(line) {
+			stop, start = len(line), len(line)-maxLineText
 		}
 		// The match itself is never cut: a row showing half a table name is
 		// worse than a row showing less of the line around it.
 		if start > at {
 			start = at
 		}
-		if end < at+width {
-			end = at + width
+		if stop < end {
+			stop = end
 		}
 	}
 
-	before, match, after = line[start:at], line[at:at+width], line[at+width:end]
+	before, match, after = line[start:at], line[at:end], line[end:stop]
 	if start > 0 {
 		before = "…" + before
 	}
-	if end < len(line) {
+	if stop < len(line) {
 		after += "…"
 	}
 	return before, match, after
+}
+
+// indexFold is strings.Index, case-insensitively, returning both ends of the
+// match **in the string it was given**.
+//
+// Not strings.Index over a lowercased copy: lowercasing can change a string's
+// byte length — İ is two bytes and folds to three — so an offset taken in the
+// copy indexes the wrong place in the original, and the slice can land
+// mid-rune. Scanning the original costs a line's length times the needle's,
+// on lines that are already known to hold it.
+func indexFold(line, needle string) (at, end int) {
+	for at = 0; at < len(line); at++ {
+		if end = foldEnd(line, at, needle); end > at {
+			return at, end
+		}
+	}
+	return -1, -1
+}
+
+// foldEnd returns where a match for needle starting at `at` ends, or 0. The
+// window is grown a byte at a time because the match's length in the line is
+// not the needle's whenever case folding is involved; a couple of bytes per
+// rune is as far as folding ever moves it.
+func foldEnd(line string, at int, needle string) int {
+	for end := at; end <= len(line) && end-at <= len(needle)*2+4; end++ {
+		if strings.ToLower(line[at:end]) == needle {
+			return end
+		}
+	}
+	return 0
 }

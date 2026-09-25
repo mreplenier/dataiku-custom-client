@@ -132,7 +132,7 @@ func (c *Client) InstanceFlow(ctx context.Context, opts InstanceOptions) (*Insta
 		kept = append(kept, graphs[i])
 	}
 
-	out.Graph, out.Projects = MergeProjects(read, kept)
+	out.Graph, out.Projects = MergeProjects(read, kept, all...)
 	out.Lost = append(out.Lost, outsiders(out.Graph, read, out.Lost)...)
 	markReferenced(out.Graph, out.Lost)
 	sort.Slice(out.Lost, func(i, j int) bool { return out.Lost[i].Key < out.Lost[j].Key })
@@ -209,12 +209,29 @@ func readFailure(err error) string {
 // It is separate from the fetching so it can be tested on hand-built graphs,
 // which is where the rules that matter live: what an object's identity is across
 // projects, and which copy of it wins.
-func MergeProjects(projects []Project, graphs []*model.Graph) (*model.Graph, []InstanceProject) {
+func MergeProjects(projects []Project, graphs []*model.Graph, known ...Project) (*model.Graph, []InstanceProject) {
 	names := make(map[string]string, len(projects))
 	inView := make(map[string]bool, len(projects))
 	for _, p := range projects {
 		names[p.Key] = p.Name
 		inView[p.Key] = true
+	}
+	// known is every project the instance has, read or not: a project left out
+	// of the view is still a project, and an object of its is still its own.
+	// Without it — in a test, or when the listing could not be read — any
+	// uppercase prefix is taken at face value, which is what this used to do
+	// everywhere.
+	// knowsProjects is what makes it possible to tell a project key from a name
+	// that merely looks like one. Without the listing — in a test, or when it
+	// could not be read — any uppercase prefix is taken at face value, which is
+	// all a single project's graph ever has to go on.
+	knowsProjects := len(known) > 0
+	referenced := make(map[string]bool, len(known))
+	for _, p := range known {
+		referenced[p.Key] = true
+		if names[p.Key] == "" {
+			names[p.Key] = p.Name
+		}
 	}
 
 	// A node is identified instance-wide by its owner and its bare name, which
@@ -241,8 +258,15 @@ func MergeProjects(projects []Project, graphs []*model.Graph) (*model.Graph, []I
 		canon[gi] = make(map[string]string, len(g.Nodes))
 		for _, n := range g.Nodes {
 			owner, name := splitRef(n.ID)
-			if owner == "" {
-				owner = key
+			// splitRef accepts any uppercase prefix before the first dot,
+			// because from one project's graph that is all there is to go on.
+			// Here there is more: a prefix that names no project of this
+			// instance is part of the object's own name, and attributing it
+			// would mint a project — a band, a row, and a line in the panel
+			// whose whole job is saying what is missing, all naming something
+			// that does not exist.
+			if owner == "" || (knowsProjects && !inView[owner] && !referenced[owner]) {
+				owner, name = key, n.ID
 			}
 			ref := owner + "." + name
 			canon[gi][n.ID] = ref
@@ -302,7 +326,17 @@ func MergeProjects(projects []Project, graphs []*model.Graph) (*model.Graph, []I
 	// wrong instance object. Each node carries its own owner instead.
 	merged := model.NewGraph("", nodes, edges)
 
+	// Seeded from what was read rather than from what has nodes: a project read
+	// and found empty is a project of this view, and one that appeared in
+	// neither list would be a project nobody can tell was looked at.
 	counts := map[string]*InstanceProject{}
+	for _, p := range projects {
+		name := p.Name
+		if name == "" {
+			name = p.Key
+		}
+		counts[p.Key] = &InstanceProject{Key: p.Key, Name: name}
+	}
 	for _, n := range merged.Nodes {
 		p := counts[n.Project]
 		if p == nil {
@@ -334,9 +368,13 @@ func MergeProjects(projects []Project, graphs []*model.Graph) (*model.Graph, []I
 	sort.Strings(keys)
 	summary := make([]InstanceProject, 0, len(keys))
 	for _, key := range keys {
-		// Every owner gets a band, including one whose own graph was never read:
-		// its objects are on screen and a band is what says whose they are.
-		merged.Zones = append(merged.Zones, model.Zone{ID: key, Name: counts[key].Name})
+		// Every owner with something to show gets a band, including one whose
+		// own graph was never read: its objects are on screen and a band is what
+		// says whose they are. A project read and found empty gets none — there
+		// would be nothing inside it — but it is still counted below.
+		if counts[key].Datasets+counts[key].Recipes+counts[key].Others > 0 {
+			merged.Zones = append(merged.Zones, model.Zone{ID: key, Name: counts[key].Name})
+		}
 		// Only the ones actually read are projects *in* the view. The others
 		// are dead ends, and they are reported as losses rather than counted
 		// here — "3 projets lus" over two graphs would be the one number in

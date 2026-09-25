@@ -278,8 +278,9 @@ async function boot({ project = "" } = {}) {
     state.instance = usable.name;
     el.instance.value = usable.name;
     // Set here and not only in loadFlow: the instance view can be opened from
-    // the landing page, before any project has been — or after one failed to.
-    setInstanceContext({ instance: state.instance, project: null });
+    // the landing page, before any project has been — or after one failed to,
+    // and every panel it can open writes somewhere.
+    setPanelContexts(null);
 
     await loadProjects();
     if (project) {
@@ -337,6 +338,24 @@ async function loadProjects() {
   home.setContext({ instance: state.instance, projects: state.projects });
 }
 
+// setPanelContexts tells every panel which instance and project it is looking
+// at.
+//
+// One function because the instance half of that pair is what a panel *writes*
+// to, and a panel left holding a stale one saves a recipe to the wrong DSS.
+// This used to be six calls inside loadFlow, which was safe only as long as a
+// flow could not reach the screen any other way — and the instance view does.
+function setPanelContexts(projectKey) {
+  const ctx = { instance: state.instance, project: projectKey };
+  setEditorContext(ctx);
+  setDatasetContext(ctx);
+  setComposerContext(ctx);
+  setRemoveContext(ctx);
+  setDiffContext(ctx);
+  setTimingContext(ctx);
+  setInstanceContext(ctx);
+}
+
 async function loadFlow(projectKey, { refresh = false } = {}) {
   const seq = ++state.requestSeq;
   // Refreshing is how you find out what changed — losing your place in the
@@ -348,7 +367,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
   // Loading a whole flow ends any view that was a cut of one — or, for the
   // instance view, a flow made of several.
   dropInstanceView();
-  setInstanceContext({ instance: state.instance, project: projectKey });
+  setPanelContexts(projectKey);
   state.isolated = null;
   state.jobView = null;
   view.setJobStates(null);
@@ -369,12 +388,6 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     state.nodeById = new Map((flow.nodes || []).map((n) => [n.id, n]));
     state.columnLineage = null;
     renderPill();
-    setEditorContext({ instance: state.instance, project: projectKey });
-    setDatasetContext({ instance: state.instance, project: projectKey });
-    setComposerContext({ instance: state.instance, project: projectKey });
-    setRemoveContext({ instance: state.instance, project: projectKey });
-    setDiffContext({ instance: state.instance, project: projectKey });
-    setTimingContext({ instance: state.instance, project: projectKey });
     // A comparison is an answer about one project on one pair of instances, and
     // it stops being true the moment any of the three changes. The durations are
     // about one project's history, and go the same way.
@@ -482,7 +495,13 @@ async function ensureColumns(projectKey = state.project) {
 // part of it, so the notice says how far it has got and the query is asked
 // again as it fills.
 
-function runCodeSearch(q) {
+// MAX_CODE_POLLS bounds the re-asking. An index that stops growing — because
+// the instance went away, or because the fill was cancelled — would otherwise
+// be asked every 1.2 s for as long as the window is open, and the answer would
+// never change.
+const MAX_CODE_POLLS = 60;
+
+function runCodeSearch(q, polls = 0) {
   if (state.codeSearch && state.codeSearch.q === q) return;
   state.codeSearch = { q, loading: true, res: null, error: null };
   api("/api/search/code", { instance: state.instance, q })
@@ -492,11 +511,18 @@ function runCodeSearch(q) {
       state.codeSearch = { q, loading: false, res, error: null };
       refreshPalette();
       // While the index is still filling, the same query is worth asking again:
-      // the answer grows. Once it is whole, asking again would only repeat it.
-      if (!res.progress.done) setTimeout(() => {
+      // the answer grows. Once it is whole — or once nobody is looking, or once
+      // the ceiling is reached — asking again would only repeat it.
+      //
+      // Not conditioned on read < total: a freshly installed index reports
+      // 0 of 0 until the fill has been told what to read, and treating that as
+      // "finished growing" stops the polling before it ever starts.
+      if (res.progress.done || polls >= MAX_CODE_POLLS) return;
+      setTimeout(() => {
+        if (!isPaletteOpen()) return;
         if (state.codeSearch && state.codeSearch.q === q) {
           state.codeSearch = null;
-          runCodeSearch(q);
+          runCodeSearch(q, polls + 1);
         }
       }, 1200);
     })
@@ -515,8 +541,11 @@ function codeNotice(cs) {
   if (cs.error) return cs.error;
   if (cs.loading) return "Lecture du code de l'instance…";
   const p = cs.res.progress;
-  if (!p.done) return `Indexation en cours : ${p.read} recipes sur ${p.total} lues…`;
-  return null;
+  if (p.done) return null;
+  // Total not yet known: the index exists but has not been told what to read.
+  if (p.total === 0) return "Lecture du code de l'instance…";
+  if (p.read >= p.total) return null;
+  return `Indexation en cours : ${p.read} recipes sur ${p.total} lues…`;
 }
 
 // revealRef opens whatever a code hit points at, from wherever the window is:
@@ -553,7 +582,7 @@ function datasetsWithColumn(column) {
 // screen uses is the one that lights.
 function lightCodeHits(res) {
   const hits = new Set();
-  for (const hit of res.hits) {
+  for (const hit of res.hits || []) {
     if (state.nodeById.has(hit.ref)) hits.add(hit.ref);
     else if (state.project === hit.project && state.nodeById.has(hit.name)) hits.add(hit.name);
   }
@@ -1675,13 +1704,19 @@ function leaveIsolation() {
 // to go back to.
 
 async function enterInstanceView({ refresh = false } = {}) {
+  // The same sequencer loadFlow uses. Without it the two race: a slow project
+  // answering after a fast instance one repaints the project's flow under a
+  // pill that still says "Instance", with every guard this view installs still
+  // switched on.
+  const seq = ++state.requestSeq;
   showOverlay(
     "Lecture de l'instance",
     `Le flow de chaque projet de ${state.instance}, puis les liens entre eux.`,
     { spinner: true },
   );
   try {
-    const seen = await loadInstanceView({ refresh });
+    const seen = await loadInstanceView({ refresh, accept: () => seq === state.requestSeq });
+    if (!seen) return;
     hideOverlay();
     el.projectLabel.textContent = `${state.instance} · toute l'instance`;
     const lost = seen.lost.length;
@@ -1691,6 +1726,7 @@ async function enterInstanceView({ refresh = false } = {}) {
         : `${seen.projects.length} projets, ${seen.nodes} objets`,
     );
   } catch (err) {
+    if (seq !== state.requestSeq) return;
     showOverlay("Instance illisible", err.message, { hint: err.hint, error: true });
   }
 }
@@ -2398,7 +2434,10 @@ function menuItems({ node, zone }) {
       ...(isInstanceView() && addressOf(node, state.project).project
         ? [{
             label: `Ouvrir le flow de ${addressOf(node, state.project).project}`,
-            run: () => openProjectFlow(addressOf(node, state.project).project, node.id),
+            run: () => {
+              const there = addressOf(node, state.project);
+              openProjectFlow(there.project, there.name);
+            },
           }]
         : []),
       { label: "Ouvrir dans DSS", run: () => window.open(dssURL(node), "_blank", "noopener") },
@@ -2707,7 +2746,12 @@ function paletteEntries({ kind, q }) {
     // are.
     if (isInstanceView()) {
       const owner = addressOf(node, state.project).project;
-      if (owner) add(`Ouvrir le flow de ${owner}`, "", () => openProjectFlow(owner, node.id), node.name);
+      // The bare name, not node.id: the flow being opened is a project's own,
+      // and it knows its objects without the PROJECTKEY prefix.
+      if (owner) {
+        add(`Ouvrir le flow de ${owner}`, "",
+            () => openProjectFlow(owner, addressOf(node, state.project).name), node.name);
+      }
     }
   }
 
@@ -2748,7 +2792,8 @@ function paletteEntries({ kind, q }) {
   // score the row against the query would rank the answer by the wrong string.
   if (kind === "code" && state.codeSearch?.res) {
     const res = state.codeSearch.res;
-    res.hits.forEach((hit, i) => {
+    const hits = res.hits || [];
+    hits.forEach((hit, i) => {
       const line = hit.lines[0];
       const where = line ? `${line.n}: ${line.before}${line.match}${line.after}` : "";
       out.push({
@@ -2757,23 +2802,23 @@ function paletteEntries({ kind, q }) {
         sub: hit.count > 1 ? `${hit.count} fois · ${where}` : where,
         // The server's order, kept: it ranked these, and the row is not what
         // it matched.
-        rank: res.hits.length - i,
+        rank: hits.length - i,
         // Opening the editor is the follow-through: you searched the code, so
         // the code is what you want to be looking at. It waits for the flow,
         // because reaching the object may mean loading another project first.
         run: () => revealRef(hit.ref, hit.project, hit.name).then((node) => node && openEditor(node)),
       });
     });
-    if (res.matched > res.hits.length) {
+    if (res.matched > hits.length) {
       out.push({
         kind: "code",
         label: `${res.matched} recipes contiennent « ${q} »`,
-        sub: `les ${res.hits.length} premières sont listées`,
+        sub: `les ${hits.length} premières sont listées`,
         rank: 0.5,
         run: () => lightCodeHits(res),
       });
     }
-    if (res.hits.length > 1) {
+    if (hits.length > 1) {
       out.push({
         kind: "code",
         pinned: true,
@@ -3169,7 +3214,14 @@ function settingsForSelected() {
 el.instance.addEventListener("change", async () => {
   state.instance = el.instance.value;
   dropInstanceView();
-  setInstanceContext({ instance: state.instance, project: null });
+  // Before anything can be opened against the new instance. A panel still
+  // holding the old one would write a recipe to the box you just left, and a
+  // design/automation pair shares project keys by construction, so the request
+  // would succeed.
+  setPanelContexts(null);
+  // The code index was built from the other instance's recipes, and its hits
+  // name projects that may not exist here.
+  state.codeSearch = null;
   try {
     await loadProjects();
     state.project = null;
@@ -3305,6 +3357,7 @@ initInstance({
   onLeave: () => {
     el.projectLabel.textContent = state.project || "Projet";
   },
+  onLeaveRequested: () => leaveInstanceView(),
   onOpenProject: (projectKey) => openProjectFlow(projectKey),
 });
 

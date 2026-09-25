@@ -227,3 +227,29 @@ func TestACancelledFillStillSettles(t *testing.T) {
 		t.Errorf("progress = %+v, want done: nothing more is coming", p)
 	}
 }
+
+// The offset used to be taken on a lowercased copy of the line and then used to
+// slice the original. Both of these moved it: a leading tab, because the line is
+// normalised before it is cut, and a rune that grows when it is lowered.
+func TestTheMatchIsFoundInTheLineItIsCutFrom(t *testing.T) {
+	for _, c := range []struct{ name, code, query, want, before string }{
+		{"ligne indentée", "\tselect foo from bar", "foo", "foo", "select "},
+		{"deux tabulations", "\t\twhere statut = 'CLOS'", "statut", "statut", "where "},
+		{"casse mélangée", "select MontantPrime from t", "montantprime", "MontantPrime", "select "},
+		{"rune qui grandit en minuscule", "select İX orders here", "orders", "orders", "select İX "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			res := indexOf(map[string]string{"P.r": c.code}).Search(c.query, SearchOptions{})
+			if len(res.Hits) != 1 || len(res.Hits[0].Lines) != 1 {
+				t.Fatalf("hits = %+v, want one line", res.Hits)
+			}
+			line := res.Hits[0].Lines[0]
+			if line.Match != c.want {
+				t.Errorf("match = %q, want %q", line.Match, c.want)
+			}
+			if line.Before != c.before {
+				t.Errorf("before = %q, want %q", line.Before, c.before)
+			}
+		})
+	}
+}

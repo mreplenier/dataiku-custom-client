@@ -280,15 +280,19 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.cfg = next
-	// Both caches are keyed by instance name but their contents depend on the
-	// URL and the key, so a settings change invalidates them wholesale. Rebuilding
-	// costs one round trip and is obviously correct, which a targeted eviction
-	// would not be.
+	// Every cache here is keyed by instance name but holds what came back from
+	// a URL and a key, so a settings change invalidates them wholesale.
+	// Rebuilding costs one round trip and is obviously correct, which a
+	// targeted eviction would not be.
 	s.clients = map[string]*dss.Client{}
 	s.cacheMu.Lock()
 	s.cache = map[string]*cachedFlow{}
 	s.columns = map[string]*cachedColumns{}
 	s.cacheMu.Unlock()
+	// The code index included: it is the longest-lived of them, and a recipe
+	// saved afterwards would patch the old instance's sources with the new
+	// one's payload.
+	s.search.forget()
 
 	writeJSON(w, http.StatusOK, s.settingsSnapshotLocked())
 }

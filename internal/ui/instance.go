@@ -2,7 +2,9 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -19,9 +21,28 @@ import (
 // the one thing that had to travel with the nodes is which project to address
 // each of them to.
 
-// instanceCacheKey is where an instance-wide flow is kept. A project key is
-// uppercase letters, digits and underscores, so "*" cannot collide with one.
-func instanceCacheKey(instance string) string { return instance + "/*" }
+// instanceCacheKey is where an instance-wide flow is kept.
+//
+// The marker is a NUL rather than a "*": nothing validates the project
+// parameter of /api/flow, so any printable marker is a project key somebody can
+// ask for, and asking for it would write a project's graph into the slot the
+// instance view reads from.
+const instanceMarker = "\x00instance"
+
+func instanceCacheKey(instance string) string { return instance + "/" + instanceMarker }
+
+// narrowedCacheKey is where a view of *some* of an instance's projects is kept.
+// Both the selection and the cap go into it, sorted: a narrowed view served as
+// a whole one is the one cache mistake this feature can make, because the two
+// are indistinguishable once drawn.
+func narrowedCacheKey(instance string, opts dss.InstanceOptions) string {
+	if len(opts.Only) == 0 && opts.Max <= 0 {
+		return instanceCacheKey(instance)
+	}
+	only := append([]string(nil), opts.Only...)
+	sort.Strings(only)
+	return fmt.Sprintf("%s/%s?only=%s&max=%d", instance, instanceMarker, strings.Join(only, ","), opts.Max)
+}
 
 // InstanceResponse is the instance flow plus what it does and does not cover.
 type InstanceResponse struct {
@@ -68,10 +89,7 @@ func (s *Server) handleInstance(w http.ResponseWriter, r *http.Request) {
 
 	// A narrowed view is its own picture and must not be served from, or
 	// overwrite, the whole instance's.
-	cacheKey := instanceCacheKey(instanceName)
-	if len(opts.Only) > 0 {
-		cacheKey += "?" + strings.Join(opts.Only, ",")
-	}
+	cacheKey := narrowedCacheKey(instanceName, opts)
 	if q.Get("refresh") != "1" {
 		if hit := s.cached(cacheKey); hit != nil && hit.instance != nil {
 			flow := *hit.instance.FlowResponse
@@ -106,4 +124,34 @@ func (s *Server) handleInstance(w http.ResponseWriter, r *http.Request) {
 	s.cacheMu.Unlock()
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// instanceGraphHolding finds the instance-wide graph a set of objects came
+// from, whichever selection of projects it was read with.
+//
+// Looked up by content rather than by key because the caller cannot say which
+// key: isolating sends the ids that are lit, not the query that produced the
+// picture they are lit on. Age is not checked, for the same reason
+// graphForNames does not check it — the subset is a question about shape, and
+// the shape being subsetted is the one on screen.
+func (s *Server) instanceGraphHolding(instance string, keep map[string]bool) *model.Graph {
+	s.cacheMu.RLock()
+	defer s.cacheMu.RUnlock()
+	prefix := instance + "/" + instanceMarker
+	for key, hit := range s.cache {
+		if !strings.HasPrefix(key, prefix) || hit.graphRaw == nil {
+			continue
+		}
+		holds := true
+		for id := range keep {
+			if _, ok := hit.graphRaw.Node(id); !ok {
+				holds = false
+				break
+			}
+		}
+		if holds {
+			return hit.graphRaw
+		}
+	}
+	return nil
 }

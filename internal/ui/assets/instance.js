@@ -32,7 +32,7 @@ const el = {
 };
 
 let ctx = { instance: null, project: null };
-let hooks = { onAdopt: () => {}, onLeave: () => {}, onOpenProject: () => {} };
+let hooks = { onAdopt: () => {}, onLeave: () => {}, onLeaveRequested: () => {}, onOpenProject: () => {} };
 let current = null;
 
 export function initInstance(options = {}) {
@@ -40,7 +40,11 @@ export function initInstance(options = {}) {
 
   el.pill.addEventListener("click", () => (el.panel.hidden ? openPanel() : closeInstancePanel()));
   el.close.addEventListener("click", closeInstancePanel);
-  el.leave.addEventListener("click", () => leaveInstanceView());
+  // Not this module's leaveInstanceView: that one only drops what is kept here
+  // and hides the pill, which would leave the instance flow on the canvas with
+  // every guard that depends on this view already switched off. Putting a
+  // project's flow back is the caller's to do.
+  el.leave.addEventListener("click", () => hooks.onLeaveRequested());
   el.list.addEventListener("click", (e) => {
     const item = e.target.closest("[data-project]");
     if (!item) return;
@@ -75,10 +79,14 @@ export function addressOf(node, fallback) {
   return { project, name };
 }
 
-export async function enterInstanceView({ refresh = false } = {}) {
+// accept is asked once the answer is in and before anything is shown: the
+// caller may have moved on to another flow while this one was in the air, and
+// a superseded read must neither paint nor become the view.
+export async function enterInstanceView({ refresh = false, accept = () => true } = {}) {
   const params = { instance: ctx.instance };
   if (refresh) params.refresh = "1";
   const flow = await api("/api/instance", params);
+  if (!accept()) return null;
   current = { projects: flow.projects || [], lost: flow.lost || [], nodes: flow.nodes.length };
   render();
   hooks.onAdopt(flow);
