@@ -43,8 +43,6 @@ const $ = (id) => document.getElementById(id);
 
 const el = {
   instance: $("instance"),
-  projectBtn: $("project-btn"),
-  projectLabel: $("project-label"),
   searchBtn: $("search-btn"),
   searchKbd: $("search-kbd"),
   stats: $("stats"),
@@ -385,7 +383,10 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
   state.isolated = null;
   state.jobView = null;
   view.setJobStates(null);
-  el.projectLabel.textContent = projectKey;
+  // Le projet n'a plus de place dans la barre — le sélecteur y a cédé la sienne
+  // aux scénarios, et la palette est la porte d'entrée. Il reste dans le titre
+  // de la fenêtre, qui est l'endroit où un nom de document se lit.
+  document.title = `${projectKey} — Dataiku`;
   showOverlay(`Chargement de ${projectKey}…`, "", { spinner: true });
 
   try {
@@ -3284,7 +3285,7 @@ el.instance.addEventListener("change", async () => {
     closeRemovePanel();
     closeInspector();
     view.setData({ nodes: [], edges: [], width: 0, height: 0 });
-    el.projectLabel.textContent = "Choisir un projet";
+    document.title = "Dataiku — flow";
     el.stats.textContent = "";
     renderPill();
     goHome();
@@ -3297,7 +3298,6 @@ el.instance.addEventListener("change", async () => {
 // project button opens the palette — which is the project chooser now that it
 // mixes projects, objects and commands — and the two on the right do what F and
 // R do, for whoever reaches for the button rather than the key.
-el.projectBtn.addEventListener("click", () => openPalette());
 el.fit.addEventListener("click", () => view.fit());
 el.refresh.addEventListener("click", () => {
   if (state.project) loadFlow(state.project, { refresh: true });

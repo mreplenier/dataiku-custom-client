@@ -762,6 +762,13 @@ Ce qui a été écrit ici n'est pas un gestionnaire de scénarios : DSS en a dé
 et en refaire une version donnerait la même chose en moins bien. Ce qui manquait,
 c'est de mettre les scénarios **sur le flow**.
 
+La liste pend d'un **bouton** de la barre, pas d'une pastille. Les pastilles y
+disent ce qui est allumé *en ce moment* — une comparaison en cours, un lineage,
+un build — et s'effacent quand ce n'est plus vrai. Les scénarios d'un projet sont
+là en permanence : c'est un bouton, à côté de `Comparer` et `Durées`. Il a pris
+la place du sélecteur de projet, que la palette rend inutile ; le nom du projet
+ouvert est passé dans le titre de la fenêtre.
+
 ### La lecture est à trois valeurs, pas à deux
 
 Répondre à ces deux questions veut dire lire des étapes, et une étape n'est

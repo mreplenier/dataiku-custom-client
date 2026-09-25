@@ -134,7 +134,7 @@ ordre d'exécution.
 
 ### Ce qui tourne tout seul
 
-`A` ouvre les **scénarios** du projet : quand chacun part, en toutes lettres, et
+Le bouton **Scénarios** de la barre (ou `A`) ouvre les scénarios du projet : quand chacun part, en toutes lettres, et
 ce qu'il construit. Cliquer une ligne allume sur le flow ce que ce scénario
 écrit ; `Peindre la couverture` colore tout le flow — vert ce qu'un scénario
 actif construit, ambre ce qu'une recipe produit et qu'aucun scénario ne

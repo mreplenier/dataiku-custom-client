@@ -49,13 +49,50 @@
     <button id="timing-btn" class="btn btn-quiet" type="button"
             title="Durées de build, par objet">Durées</button>
 
-    <button id="project-btn" class="btn btn-quiet" aria-haspopup="listbox" aria-expanded="false">
-      <span id="project-label">Choisir un projet</span>
-      <svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-        <path d="M2.5 4L5 6.5L7.5 4" stroke="currentColor" stroke-width="1.3"
-              fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-    </button>
+    <!-- Ce qui tourne tout seul. Un bouton comme ses voisins et pas une
+         pastille : les pastilles de la barre disent ce qui est *allumé* en ce
+         moment, et les scénarios d'un projet sont là en permanence. -->
+    <div class="pill-wrap">
+      <button id="scenarios-btn" class="btn btn-quiet" type="button" hidden
+              aria-haspopup="dialog" aria-expanded="false"
+              title="Ce que ce projet construit tout seul (A)">Scénarios</button>
+      <!-- La liste, sous le bouton : on la lit en gardant le flow en vue, et
+           cliquer une ligne allume ce que ce scénario construit. Le scénario
+           lui-même s'ouvre à droite — deux surfaces, deux gestes. -->
+      <div id="scenarios-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Scénarios">
+        <div class="jobs-head">
+          <span id="scenarios-title" class="jobs-title"></span>
+          <button id="scenarios-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
+        </div>
+        <div id="scenarios-summary" class="timing-summary"></div>
+        <div id="scenarios-gap" class="instance-gap" hidden></div>
+        <ul id="scenarios-list" class="diff-list"></ul>
+        <!-- Créer, c'est copier. Un scénario neuf est la copie d'un scénario
+             qui marche déjà ici, avec l'identité et l'historique retirés —
+             jamais une définition écrite par ce client, dont la forme bouge
+             d'une version de DSS à l'autre. -->
+        <div id="scenarios-new" class="scen-new" hidden>
+          <label class="field">
+            <span>Copier</span>
+            <select id="scen-new-from" class="input"></select>
+          </label>
+          <label class="field">
+            <span>Identifiant</span>
+            <input id="scen-new-id" class="input" type="text" autocomplete="off"
+                   spellcheck="false" placeholder="BUILD_MATIN">
+          </label>
+          <div class="scen-new-actions">
+            <span id="scen-new-note" class="ds-hint"></span>
+            <button id="scen-new-go" class="btn btn-primary btn-tiny" type="button">Créer</button>
+          </div>
+        </div>
+        <div class="scenarios-foot">
+          <button id="scenarios-add" class="btn btn-quiet btn-tiny" type="button">Nouveau…</button>
+          <button id="scenarios-coverage" class="btn btn-quiet btn-tiny" type="button"
+                  aria-pressed="false">Peindre la couverture</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="topbar-group topbar-center">
@@ -103,48 +140,6 @@
           <button id="trail-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
         </div>
         <ul id="trail-list" class="diff-list"></ul>
-      </div>
-    </div>
-    <div class="pill-wrap">
-      <button id="scenarios-pill" class="pill pill-quiet" type="button" hidden
-              aria-haspopup="dialog" aria-expanded="false"
-              title="Ce que ce projet construit tout seul (A)"><span id="scenarios-pill-text"></span></button>
-      <!-- La liste des scénarios, sous la pastille : on la lit en gardant le
-           flow en vue, et cliquer une ligne allume ce que ce scénario
-           construit. Le scénario lui-même s'ouvre à droite — deux surfaces,
-           parce que ce sont deux gestes. -->
-      <div id="scenarios-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Scénarios">
-        <div class="jobs-head">
-          <span id="scenarios-title" class="jobs-title"></span>
-          <button id="scenarios-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
-        </div>
-        <div id="scenarios-summary" class="timing-summary"></div>
-        <div id="scenarios-gap" class="instance-gap" hidden></div>
-        <ul id="scenarios-list" class="diff-list"></ul>
-        <!-- Créer, c'est copier. Un scénario neuf est la copie d'un scénario
-             qui marche déjà ici, avec l'identité et l'historique retirés —
-             jamais une définition écrite par ce client, dont la forme bouge
-             d'une version de DSS à l'autre. -->
-        <div id="scenarios-new" class="scen-new" hidden>
-          <label class="field">
-            <span>Copier</span>
-            <select id="scen-new-from" class="input"></select>
-          </label>
-          <label class="field">
-            <span>Identifiant</span>
-            <input id="scen-new-id" class="input" type="text" autocomplete="off"
-                   spellcheck="false" placeholder="BUILD_MATIN">
-          </label>
-          <div class="scen-new-actions">
-            <span id="scen-new-note" class="ds-hint"></span>
-            <button id="scen-new-go" class="btn btn-primary btn-tiny" type="button">Créer</button>
-          </div>
-        </div>
-        <div class="scenarios-foot">
-          <button id="scenarios-add" class="btn btn-quiet btn-tiny" type="button">Nouveau…</button>
-          <button id="scenarios-coverage" class="btn btn-quiet btn-tiny" type="button"
-                  aria-pressed="false">Peindre la couverture</button>
-        </div>
       </div>
     </div>
     <div class="pill-wrap">

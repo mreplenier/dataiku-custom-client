@@ -19,8 +19,7 @@ import { api, escapeHTML } from "./api.js";
 const $ = (id) => document.getElementById(id);
 
 const el = {
-  pill: $("scenarios-pill"),
-  pillText: $("scenarios-pill-text"),
+  btn: $("scenarios-btn"),
   panel: $("scenarios-panel"),
   title: $("scenarios-title"),
   summary: $("scenarios-summary"),
@@ -44,7 +43,15 @@ let painting = false;
 export function initScenarios(options = {}) {
   hooks = { ...hooks, ...options };
 
-  el.pill.addEventListener("click", () => (el.panel.hidden ? openPanel() : closeScenariosPanel()));
+  // Le clic charge puis ouvre. Ouvrir sans charger est ce qui faisait un
+  // panneau vide sur un projet qui a cent quarante scénarios.
+  el.btn.addEventListener("click", () => {
+    if (!el.panel.hidden) {
+      closeScenariosPanel();
+      return;
+    }
+    openScenariosPanel();
+  });
   el.close.addEventListener("click", closeScenariosPanel);
   el.coverage.addEventListener("click", toggleCoverage);
   el.add.addEventListener("click", toggleNew);
@@ -76,15 +83,9 @@ export function setScenariosContext({ instance, project }) {
     el.coverage.setAttribute("aria-pressed", "false");
     el.coverage.textContent = "Peindre la couverture";
   }
-  // La pastille s'affiche dès qu'il y a un projet, et ne charge rien : c'est
-  // une requête par scénario, et la plupart des visites ne la posent jamais.
-  el.pill.hidden = !ctx.project;
-  if (!current) {
-    el.pill.textContent = "";
-    el.pill.appendChild(el.pillText);
-    el.pillText.textContent = "Scénarios";
-    el.pill.dataset.state = "";
-  }
+  // Le bouton s'affiche dès qu'il y a un projet, et ne charge rien : c'est une
+  // requête par scénario, et la plupart des visites ne la posent jamais.
+  el.btn.hidden = !ctx.project;
 }
 
 export function isScenariosPanelOpen() {
@@ -112,9 +113,9 @@ export async function loadScenarios({ refresh = false } = {}) {
 }
 
 export async function openScenariosPanel() {
-  el.pill.hidden = false;
-  el.pillText.textContent = "Scénarios";
+  el.btn.hidden = false;
   openPanel();
+  el.list.innerHTML = `<li class="diff-empty">Lecture des scénarios…</li>`;
   try {
     await loadScenarios();
   } catch (err) {
@@ -124,7 +125,7 @@ export async function openScenariosPanel() {
 
 export function closeScenariosPanel() {
   el.panel.hidden = true;
-  el.pill.setAttribute("aria-expanded", "false");
+  el.btn.setAttribute("aria-expanded", "false");
 }
 
 // clearCoverage puts the flow back. Separate from closing the panel: the paint
@@ -182,7 +183,7 @@ async function create() {
 
 function openPanel() {
   el.panel.hidden = false;
-  el.pill.setAttribute("aria-expanded", "true");
+  el.btn.setAttribute("aria-expanded", "true");
 }
 
 function toggleCoverage() {
@@ -213,11 +214,7 @@ function render() {
   const cov = current.coverage || { byObject: {}, orphans: [], unsure: [] };
   const active = scenarios.filter((s) => s.active).length;
 
-  el.pill.hidden = false;
-  el.pillText.textContent = scenarios.length
-    ? `Scénarios · ${active}/${scenarios.length}`
-    : "Scénarios · aucun";
-  el.pill.dataset.state = cov.orphans.length ? "warn" : "";
+  el.btn.hidden = false;
   el.title.textContent = `Scénarios de ${current.project}`;
 
   el.summary.innerHTML =

@@ -277,7 +277,6 @@ body {
    project label, which ellipsises; everything else in it is a fixed width. */
 .topbar-left { flex: 0 0.25 auto; min-width: 0; }
 .topbar-left > .btn, .topbar-left > .select-wrap { flex: 0 0 auto; }
-#project-btn { flex: 0 1 auto; min-width: 0; }
 /* Bounded, because a project key is as long as someone decided it would be and
    the bar is not. Cut at the end here and not in the middle as the pills do:
    these keys are told apart by their beginning, and the menu carries the whole
@@ -1232,9 +1231,6 @@ body {
 .pill-quiet:hover { background: var(--bg-hover); }
 .pill-quiet[data-state="running"] { color: var(--accent); }
 .pill-quiet[data-state="failed"] { color: var(--danger); }
-/* Une vue à qui il manque quelque chose n'est pas un style, c'est un état :
-   il passe par le même canal que les deux au-dessus. */
-.pill-quiet[data-state="warn"] { color: var(--warn); }
 
 .jobs-spinner {
   flex: 0 0 auto;
@@ -2188,6 +2184,11 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 /* ---------- comparing two instances ---------- */
 
 .pill-wrap { position: relative; display: inline-flex; }
+
+/* Les panneaux de la barre sont calés à droite parce que leurs pastilles y
+   vivent. Celui des scénarios pend d'un bouton du groupe de gauche : calé à
+   droite, il sortait de l'écran par la gauche. */
+#scenarios-panel { right: auto; left: 0; }
 
 /* Wider than the jobs panel: what it holds is sentences about what differs, not
    a column of names, and a difference cut in half is a difference you have to
