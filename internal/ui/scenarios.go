@@ -223,6 +223,11 @@ type scenarioUpdate struct {
 	Settings map[string]any `json:"settings,omitempty"`
 	Payload  *string        `json:"payload,omitempty"`
 
+	// Text is the configuration paragraph, edited. It is not written: it is
+	// compared to the rendering of the definition the server re-reads, and each
+	// difference becomes one of the named changes above.
+	Text *string `json:"text,omitempty"`
+
 	// The edits that spare the raw JSON. Each is one named change to one step,
 	// applied to the definition the server has just re-read — the same contract
 	// as the three above, over the part of a scenario people actually change.
@@ -337,9 +342,26 @@ func (s *Server) writeScenario(w http.ResponseWriter, r *http.Request) {
 
 	settings := current.Settings
 	changed := false
-	if body.Settings != nil {
+	switch {
+	case body.Text != nil:
+		plan, err := planScenarioText(settings, *body.Text)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+			return
+		}
+		for _, step := range plan {
+			did, err := applyScenarioChange(settings, step)
+			if err != nil {
+				// Half of a plan applied is worse than none: the refusal names
+				// the step that could not be made, and the rest is not tried.
+				writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+				return
+			}
+			changed = changed || did
+		}
+	case body.Settings != nil:
 		settings, changed = body.Settings, true
-	} else {
+	default:
 		if changed, err = applyScenarioChange(settings, body); err != nil {
 			writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
 			return
@@ -866,4 +888,93 @@ func (s *Server) handleScenarioDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, diff)
+}
+
+// ---- enregistrer le texte ----
+//
+// Le texte n'est jamais écrit dans DSS. On rend la définition telle qu'elle
+// vient d'être relue, on parse les deux, et chaque différence devient l'un des
+// changements nommés que le chemin d'écriture possède déjà. Ce qui arrive à DSS
+// reste donc la charge utile qui a été lue, avec des champs remplacés.
+//
+// Ce que le texte ne sait pas exprimer est refusé en disant où le faire. Il sert
+// à changer le *contenu* — quels objets, quel mode, actif ou non ; l'ordre, les
+// ajouts et les suppressions d'étapes sont à un clic dans le panneau, et les
+// exprimer ici demanderait de deviner quelle étape est devenue quelle autre.
+
+// planScenarioEdits turns two parses into the changes that take one to the
+// other, or says why it cannot.
+func planScenarioEdits(before, after *dss.ScenarioText) ([]scenarioUpdate, error) {
+	var plan []scenarioUpdate
+
+	if after.ID != before.ID {
+		return nil, fmt.Errorf("le scénario ne peut pas être renommé d'ici : %q est devenu %q", before.ID, after.ID)
+	}
+	if after.Name != before.Name {
+		return nil, fmt.Errorf("le nom d'un scénario ne se change pas depuis ce texte")
+	}
+	if !slices.Equal(after.Triggers, before.Triggers) {
+		return nil, fmt.Errorf("les déclencheurs se changent dans le panneau : leur période a une grammaire que ce texte ne sait pas écrire")
+	}
+	if after.Active != before.Active {
+		active := after.Active
+		plan = append(plan, scenarioUpdate{Active: &active})
+	}
+
+	if len(after.Steps) != len(before.Steps) {
+		return nil, fmt.Errorf("ce texte a %d étapes et le scénario en a %d : ajouter, dupliquer ou supprimer une étape se fait dans le panneau",
+			len(after.Steps), len(before.Steps))
+	}
+
+	for i := range before.Steps {
+		was, now := before.Steps[i], after.Steps[i]
+		index := i + 1
+
+		if (len(was.Builds) > 0) != (len(now.Builds) > 0) {
+			return nil, fmt.Errorf("étape %d : ce texte en change la nature, ce qui ne se fait pas d'ici", index)
+		}
+		if len(was.Builds) == 0 && was.Line != now.Line {
+			return nil, fmt.Errorf("étape %d : cette étape se lit ici et se modifie dans sa définition (⋯)", index)
+		}
+		if was.Enabled != now.Enabled {
+			plan = append(plan, scenarioUpdate{Step: &stepToggle{Index: index, Enabled: now.Enabled}})
+		}
+		if now.Mode != "" && now.Mode != was.Mode {
+			mode := dss.ModeConstant(now.Mode)
+			if mode == "" {
+				return nil, fmt.Errorf("étape %d : mode inconnu %q", index, now.Mode)
+			}
+			plan = append(plan, scenarioUpdate{Mode: &stepMode{Index: index, Mode: mode}})
+		}
+		// Les retraits d'abord : ajouter puis retirer laisserait passer un texte
+		// qui remplace tous les objets par un seul, en refusant sur l'étape
+		// « ne construit plus rien » alors qu'elle en aura un à la fin.
+		for _, ref := range was.Builds {
+			if !slices.Contains(now.Builds, ref) {
+				plan = append(plan, scenarioUpdate{Objects: &stepObjects{Index: index, Drop: ref}})
+			}
+		}
+		for _, ref := range now.Builds {
+			if !slices.Contains(was.Builds, ref) {
+				plan = append(plan, scenarioUpdate{Objects: &stepObjects{Index: index, Add: ref}})
+			}
+		}
+	}
+	return plan, nil
+}
+
+// planScenarioText renders the definition as it stands, parses both sides, and
+// returns the changes that take one to the other.
+func planScenarioText(settings map[string]any, text string) ([]scenarioUpdate, error) {
+	before, err := dss.ParseScenario(dss.RenderScenario(settings))
+	if err != nil {
+		// The rendering is this client's own and should always parse. That it
+		// did not is a bug here, and saying so beats blaming what was typed.
+		return nil, fmt.Errorf("la définition actuelle n'a pas pu être relue : %w", err)
+	}
+	after, err := dss.ParseScenario(text)
+	if err != nil {
+		return nil, err
+	}
+	return planScenarioEdits(before, after)
 }

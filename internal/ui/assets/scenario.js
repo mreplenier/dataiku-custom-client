@@ -105,6 +105,15 @@ export function initScenario(options = {}) {
     change({ trigger: { index: Number(input.dataset.trigger), hour, minute } });
   });
 
+  // Le texte s'enregistre à la pause, comme le code d'une recipe. Ce qui part
+  // n'est pas le texte : c'est la liste des changements nommés qui mènent de la
+  // définition relue à celle-ci.
+  el.text.addEventListener("input", () => {
+    setStatus("dirty", "Modifié");
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveText, 1100);
+  });
+
   el.raw.addEventListener("input", () => {
     setStatus("dirty", "Modifié");
     markActive(el.gutter, el.raw);
@@ -186,7 +195,7 @@ function fill(res) {
   renderRuns(res);
   if (activeStep !== null) hooks.onLit(stepAt(activeStep)?.builds || []);
 
-  el.text.textContent = res.text || "";
+  el.text.value = res.text || "";
   el.raw.readOnly = !res.editable;
   el.raw.value = JSON.stringify(res.settings || {}, null, 2);
   paintRaw();
@@ -487,6 +496,33 @@ function toggleActive() {
   change({ active: !current.view.active });
 }
 
+// saveText envoie le paragraphe. Le serveur rend la définition telle qu'elle est
+// maintenant, compare les deux, et n'applique que des changements nommés — donc
+// ce qui atteint DSS reste la charge utile qui a été lue.
+//
+// Un refus laisse le texte tel quel : c'est ce que l'utilisateur a tapé, et
+// l'écraser par le rendu lui reprendrait son édition en même temps qu'on lui
+// explique pourquoi elle ne passe pas.
+async function saveText() {
+  if (!current || !current.editable) return;
+  const sent = el.text.value;
+  setStatus("saving", "Enregistrement…");
+  try {
+    const res = await apiPut("/api/scenario", {
+      instance: ctx.instance, project: ctx.project, id: current.id, text: sent,
+    });
+    // Un texte qui n'a rien changé ne doit pas être réécrit sous le curseur.
+    const moved = el.text.value !== sent;
+    fill(res);
+    if (moved) el.text.value = sent;
+    setStatus("saved", "Enregistré");
+    el.note.textContent = "";
+  } catch (err) {
+    setStatus("error", "Refusé");
+    el.note.textContent = err.hint ? `${err.message} — ${err.hint}` : err.message;
+  }
+}
+
 // La définition part telle qu'elle est tapée, après avoir été relue comme du
 // JSON : un objet mal formé n'est pas envoyé, et le message dit où ça coince
 // plutôt que de laisser DSS refuser un corps qu'il ne comprend pas.
@@ -560,7 +596,7 @@ function setMode(next) {
 }
 
 function copyText() {
-  navigator.clipboard?.writeText(el.text.textContent || "").then(
+  navigator.clipboard?.writeText(el.text.value || "").then(
     () => { el.note.textContent = "Définition copiée."; },
     () => { el.note.textContent = "Copie impossible."; },
   );

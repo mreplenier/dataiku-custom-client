@@ -2452,19 +2452,21 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   gap: 6px;
   padding: 7px 12px 0;
 }
+/* Éditable : le paragraphe est ce qu'on modifie, le JSON est le recours. */
 .scen-text {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   margin: 0;
   padding: 9px 14px 14px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
   color: var(--text);
   font: 400 11.5px/1.7 var(--font-mono);
-  white-space: pre-wrap;
+  tab-size: 2;
 }
-/* Les commentaires du rendu : ce sont eux qui disent ce que la vue ne porte
-   pas, donc ils sont en retrait sans être effacés. */
-.scen-text { --comment: var(--text-faint); }
 
 .scen-runs { flex: 0 0 auto; padding: 8px 14px 10px; border-top: 1px solid var(--border); }
 .scen-runs-head {

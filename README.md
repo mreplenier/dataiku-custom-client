@@ -152,9 +152,17 @@ construit s'allume sur le canvas. `Maj`+clic sur une carte l'ajoute à l'étape,
 chercher un nom dans une liste. Les étapes se déplacent (`↑` `↓`), se dupliquent
 et se suppriment, et chacune montre ce que ses objets ont coûté au dernier build.
 
+`Définition` montre le scénario **comme un fichier de paramétrage** — une
+vingtaine de lignes lisibles au lieu de quelques centaines de JSON — et il
+s'édite : une pause dans la frappe suffit. Ce qui part n'est pas le texte, ce
+sont les changements qu'il exprime ; ce qu'il ne sait pas exprimer est refusé en
+disant où le faire. Sa dernière ligne compte ce qu'il ne porte pas, parce que
+c'est une vue et pas la définition. `Comparer` met deux instances côte à côte
+sur ce texte-là, ce qui rend l'écart lisible en trois lignes.
+
 Le reste a son contrôle aussi : la bascule `Actif`, l'heure d'un déclencheur, la
-case d'une étape. Et pour ce qui n'en a pas, `⋯` montre la définition de l'étape
-seule, `Définition` celle du scénario entier. `Nouveau…` **copie** un scénario
+case d'une étape. Et `⋯` montre le JSON d'une étape seule, `Voir le JSON` celui
+du scénario entier. `Nouveau…` **copie** un scénario
 qui marche déjà ici — jamais une définition inventée — et le crée inactif.
 `Lancer` s'arme.
 

@@ -3,6 +3,7 @@ package dss
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -254,4 +255,171 @@ func CompareScenario(ctx context.Context, here, there *Client, projectKey, id st
 	}
 	out.Lines = DiffScenarioText(out.Here, out.There)
 	return out, nil
+}
+
+// ---- lire le texte ----
+
+// ParseScenario reads the paragraph back.
+//
+// A parser for one fixed, shallow shape rather than a YAML one: the schema is
+// four keys and a list, the repository carries no dependency for this, and a
+// general parser would accept a hundred documents this format has no meaning
+// for. What it does not understand, it refuses on, naming the line — an edit
+// half-applied is worse than one refused.
+func ParseScenario(text string) (*ScenarioText, error) {
+	out := &ScenarioText{}
+	section := ""
+	for n, raw := range strings.Split(text, "\n") {
+		line := strings.TrimRight(raw, " \t\r")
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		at := func(what string) error {
+			return fmt.Errorf("ligne %d : %s — %q", n+1, what, trimmed)
+		}
+
+		// A top-level key: no indentation.
+		if !strings.HasPrefix(line, " ") && !strings.HasPrefix(trimmed, "-") {
+			key, value, ok := strings.Cut(trimmed, ":")
+			if !ok {
+				return nil, at("ni clé ni entrée de liste")
+			}
+			key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+			section = ""
+			switch key {
+			case "scénario", "scenario":
+				out.ID = value
+			case "nom":
+				out.Name = value
+			case "actif":
+				b, err := parseOui(value)
+				if err != nil {
+					return nil, at(err.Error())
+				}
+				out.Active = b
+			case "déclencheurs", "declencheurs":
+				section = "triggers"
+			case "étapes", "etapes":
+				section = "steps"
+			default:
+				return nil, at("clé inconnue " + key)
+			}
+			continue
+		}
+
+		switch section {
+		case "triggers":
+			if !strings.HasPrefix(trimmed, "- ") {
+				return nil, at("entrée de déclencheur attendue")
+			}
+			out.Triggers = append(out.Triggers, commentless(strings.TrimPrefix(trimmed, "- ")))
+		case "steps":
+			if strings.HasPrefix(trimmed, "- ") {
+				step, err := parseStepHead(commentless(strings.TrimPrefix(trimmed, "- ")))
+				if err != nil {
+					return nil, at(err.Error())
+				}
+				out.Steps = append(out.Steps, step)
+				continue
+			}
+			if len(out.Steps) == 0 {
+				return nil, at("attribut d'étape sans étape")
+			}
+			if err := parseStepAttr(&out.Steps[len(out.Steps)-1], commentless(trimmed)); err != nil {
+				return nil, at(err.Error())
+			}
+		default:
+			return nil, at("ligne hors de toute section")
+		}
+	}
+	if out.ID == "" {
+		return nil, fmt.Errorf("la première ligne doit nommer le scénario (scénario: …)")
+	}
+	return out, nil
+}
+
+func parseStepHead(body string) (ScenarioTextStep, error) {
+	step := ScenarioTextStep{Enabled: true}
+	if rest, ok := strings.CutPrefix(body, "construit:"); ok {
+		for _, name := range strings.Split(rest, ",") {
+			if name = strings.TrimSpace(name); name != "" {
+				step.Builds = append(step.Builds, name)
+			}
+		}
+		if len(step.Builds) == 0 {
+			return step, fmt.Errorf("une étape de construction sans objet")
+		}
+		return step, nil
+	}
+	// Anything else is a step this format shows and does not edit. It is kept
+	// as it reads so that moving or removing it is still expressible.
+	step.Line = body
+	return step, nil
+}
+
+func parseStepAttr(step *ScenarioTextStep, body string) error {
+	key, value, ok := strings.Cut(body, ":")
+	if !ok {
+		return fmt.Errorf("attribut d'étape attendu")
+	}
+	key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+	switch key {
+	case "mode":
+		if !slices.Contains(modeList(), value) {
+			return fmt.Errorf("mode inconnu %q", value)
+		}
+		step.Mode = value
+	case "désactivée", "desactivee":
+		b, err := parseOui(value)
+		if err != nil {
+			return err
+		}
+		step.Enabled = !b
+	default:
+		return fmt.Errorf("attribut d'étape inconnu %q", key)
+	}
+	return nil
+}
+
+func modeList() []string {
+	return []string{"ce qui manque en amont", "tout l'amont, de force", "cet objet seul"}
+}
+
+// ModeConstant is the DSS spelling of a mode named in French, for turning a
+// parsed line back into a named change.
+func ModeConstant(words string) string {
+	for k, v := range modeWords {
+		if v == words && k != "RECURSIVE_MISSING_ONLY" {
+			return k
+		}
+	}
+	return ""
+}
+
+func parseOui(value string) (bool, error) {
+	switch strings.ToLower(value) {
+	case "oui", "true", "yes":
+		return true, nil
+	case "non", "false", "no":
+		return false, nil
+	}
+	return false, fmt.Errorf("attendait oui ou non, pas %q", value)
+}
+
+// commentless drops a trailing comment, which the rendering writes and a reader
+// may leave in place.
+func commentless(s string) string {
+	if i := strings.Index(s, "#"); i >= 0 {
+		s = s[:i]
+	}
+	return strings.TrimSpace(s)
+}
+
+// TextOf is a step as the rendering writes it, for comparing two parses.
+func (s ScenarioTextStep) TextOf() string {
+	if len(s.Builds) > 0 {
+		return "construit:" + strings.Join(s.Builds, ",") + "|" + s.Mode
+	}
+	return s.Line
 }

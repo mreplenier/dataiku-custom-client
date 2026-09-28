@@ -813,6 +813,75 @@ pas d'heure à modifier**. Écrire une heure dans une forme que personne n'a lue
 la façon dont un déclencheur d'un type inconnu se fait discrètement réécrire en
 un type connu.
 
+### Un scénario se lit comme un fichier de paramétrage
+
+La définition que DSS rend fait quelques centaines de lignes de JSON dont quatre
+cinquièmes sont des champs que personne ne modifie — `creationTag`,
+`runConditionStatuses`, `refreshHiveMetastore` — et la poignée qui compte y est
+enterrée. D'où un **rendu** : cette poignée, dans les mots du reste de la
+fenêtre, assez court pour se lire d'un coup d'œil et se coller dans un ticket.
+
+```
+scénario: BUILD_NOCTURNE
+actif: oui
+
+déclencheurs:
+  - Tous les jours à 02h30
+
+étapes:
+  - construit: sinistres_scores, portefeuille_tarife
+    mode: ce qui manque en amont
+  - envoie un rapport
+```
+
+**C'est une vue, et elle le dit.** Sa dernière ligne compte les champs qu'elle ne
+porte pas et nomme les premiers, parce qu'un lecteur qui la prend pour le
+scénario entier prendra le diff de deux d'entre elles pour toute la différence.
+
+#### La tension avec la règle du round-trip, et sa résolution
+
+Un rendu est une projection avec perte. Écrire depuis lui, ce serait reconstruire
+une charge utile depuis une structure de N champs — exactement ce que la règle
+qui prime sur les autres interdit.
+
+Alors on n'écrit pas depuis lui. **Enregistrer un texte modifié, c'est rendre la
+définition telle qu'elle vient d'être relue, parser les deux, et transformer
+chaque différence en l'un des changements nommés que le chemin d'écriture
+possède déjà.** Ce qui atteint DSS reste la charge utile qui a été lue, avec des
+champs remplacés. Le texte n'est qu'une façon d'exprimer quels changements on
+veut.
+
+Ce qui en découle : **ce que le texte ne sait pas exprimer est refusé en disant
+où le faire**, jamais appliqué à moitié. Renommer un scénario, changer un
+déclencheur, ajouter ou supprimer une étape, changer la nature d'une étape :
+autant de refus qui nomment le panneau, où chacun de ces gestes est à un clic.
+Le texte sert à changer le *contenu* — quels objets, quel mode, actif ou non.
+
+Deux détails qui comptent plus qu'ils n'en ont l'air :
+
+- **Un texte inchangé ne produit aucun changement.** Sans ça, ouvrir le panneau
+  et le fermer écrirait une version de plus dans l'historique du projet.
+- **Un refus laisse le texte tel quel.** C'est ce que l'utilisateur a tapé, et
+  l'écraser par le rendu lui reprendrait son édition au moment même où on lui
+  explique pourquoi elle ne passe pas.
+
+#### Le parseur
+
+Écrit à la main pour une forme fixe et plate, plutôt qu'une bibliothèque YAML :
+le schéma fait quatre clés et une liste, le dépôt ne porte aucune dépendance
+pour ça, et un parseur généraliste accepterait cent documents auxquels ce format
+ne donne aucun sens. Ce qu'il ne comprend pas, il le refuse **en nommant la
+ligne**.
+
+#### Et le diff devient un vrai diff
+
+Comparer deux définitions JSON répondrait par trois cents lignes dont les vingt
+qui comptent sont enterrées : `versionTag` diffère entre deux instances quoi
+qu'il arrive, et chaque `lastModifiedOn` aussi. Comparer les rendus est une
+comparaison de textes, avec la machinerie que le code d'une recipe utilise
+déjà — suites identiques repliées, deux colonnes de numéros, et les mêmes
+classes pour que les deux diffs de cette fenêtre se ressemblent.
+
 ### Éditer une étape, c'est la désigner sur le flow
 
 Une étape de construction est **une sélection du flow plus un ordre**. C'est la
