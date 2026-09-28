@@ -1168,6 +1168,93 @@ entière jusqu'à **800 px** avec les cinq pastilles allumées à la fois et un 
 d'objet de soixante caractères, et jusqu'à 940 px avec en plus une clé de projet
 de trente caractères.
 
+## L'emplacement de droite
+
+Six panneaux s'y relaient — l'inspecteur, l'éditeur de recipe, les réglages de
+dataset, le compositeur, la suppression, le détail d'un build — et ils **flottent
+par-dessus le canvas** plutôt que de le pousser. C'est ce qui rend leur largeur
+gratuite à changer, et c'est aussi ce qui a caché un défaut pendant longtemps.
+
+### La largeur se tire, mais pas partout
+
+L'inspecteur n'a pas de poignée, et c'est un choix plutôt qu'un oubli : ce qu'il
+montre est **borné et connu** — des champs, une liste de colonnes, les étapes
+d'un scénario — donc c'est à lui de prendre la largeur qu'il lui faut, ce que
+fait déjà son mode scénario. Une poignée là-dessus demanderait de régler à la
+main ce que le panneau sait calculer.
+
+Le code, lui, n'est pas borné. Une requête SQL avec trois niveaux de `CASE` n'a
+pas de largeur idéale connue d'avance, et le `min(52vw, 660px)` d'origine
+plafonne : sur un écran de 2560 px il en donne 660 et laisse le reste. C'est le
+seul endroit de cette fenêtre où seul celui qui lit sait combien il en veut.
+
+Une poignée n'est pas une option au sens où ce dépôt l'entend — ce n'est pas une
+case dans un écran de réglages, c'est de la manipulation directe sur l'objet, et
+le test qui compte, *est-ce que le défaut devient moins bon*, répond non. Ce qui
+en découle :
+
+- **Une seule largeur** pour tous les panneaux qui portent du code, écrite comme
+  une variable sur `:root`. Qui élargit l'éditeur veut le diff large aussi, et
+  quatre largeurs mémorisées sont quatre choses à désaccorder.
+- **Le compositeur et la suppression n'en sont pas** : ce sont des formulaires
+  ajustés à ce qu'ils contiennent, et leur geste est un clic sur le canvas.
+- **Les bornes sont en CSS, pas en JavaScript.** `max-width: calc(100vw - 360px)`
+  rattrape une largeur retenue sur un plus grand écran sans qu'aucun écouteur
+  de redimensionnement ait à exister.
+- **Le retour au défaut est sur la poignée** (double-clic), pas dans les
+  réglages : ce qui se tire à la main se remet d'un geste au même endroit.
+
+### Le cadrage doit savoir ce qui est caché
+
+Les panneaux couvrent le canvas, donc cadrer au milieu de `viewW` pose l'objet
+**derrière celui qui est ouvert** — au moment exact où on vient de le chercher.
+C'était visible sur les scénarios : allumer « Build nocturne » cadrait ses quatre
+objets sur toute la largeur, et deux d'entre eux se retrouvaient sous le panneau
+une fraction de seconde plus tard.
+
+Donc le cadrage — `fit`, `centerOn`, `zoomToMatches`, `openZone` — travaille sur
+`usableW`, la part encore en vue. Seul le cadrage : l'échelle, le test de clic et
+le rendu gardent le canvas entier, parce que le graphe sous le panneau est
+toujours là et qu'un défilement le ramène. Et `_fitScale`, qui borne le
+dézoom, aussi : un plancher qui bougerait à chaque ouverture de panneau
+dézoomerait le graphe tout seul.
+
+**La largeur est donnée à la vue comme une fonction, pas comme une valeur.**
+C'est la différence qui fait que ça marche : une valeur poussée à chaque
+ouverture arrive trop tard une fois sur deux, parce qu'allumer un scénario cadre
+le flow dans le même tour de boucle que l'ouverture du panneau. Lue au moment du
+cadrage, elle est toujours juste et aucun appelant n'a à y penser. Un premier
+essai avec un `MutationObserver` sur les attributs `hidden` a échoué pour la même
+raison : ses rappels sont des microtâches, donc livrés après le cadrage.
+
+### Fermer en cliquant ailleurs
+
+La règle existait, recopiée dans trois fichiers, et ce dépôt a déjà payé le prix
+d'un comportement recopié sans son contexte. Elle est donc écrite une fois, avec
+ses différences en paramètres — et il y en a deux, parce que « ailleurs » ne veut
+pas dire la même chose selon ce qu'on ferme :
+
+- **Ce qui se consulte** — les panneaux déroulants de la barre — se ferme sur une
+  pression n'importe où qui ne soit ni lui ni ce qui l'ouvre.
+- **Ce qui se travaille** — l'éditeur, les réglages, le détail d'un build — ne se
+  ferme que sur une pression **sur le canvas**, le seul clic qui veut dire « je
+  regarde le flow maintenant ». Le reste de la fenêtre, la barre comprise, les
+  laisse tranquilles, parce qu'on y va justement pour agir sur ce qu'ils
+  montrent.
+
+Trois exceptions, chacune pour une raison :
+
+- **Le compositeur et la suppression** se composent *sur* le flow. Leur geste est
+  un clic sur le canvas ; les fermer là-dessus les casserait.
+- **L'inspecteur** n'a besoin de rien : il suit la sélection, et une sélection
+  vidée le ferme déjà.
+- **Jamais sur la molette.** Ces panneaux ont leur propre barre de défilement, et
+  fermer sur la molette ferme au moment où on lit.
+
+Effet de bord utile : l'éditeur recouvrait l'inspecteur quand on cliquait un
+objet en gardant du code ouvert. Il se ferme maintenant, en vidant d'abord ce
+qu'il n'a pas encore enregistré, donc rien ne se perd.
+
 ## Voir l'interface sans instance DSS
 
 La majeure partie du travail sur l'interface n'a pas besoin de Dataiku. Un
@@ -1323,7 +1410,7 @@ flowchart LR
         direction TB
         appjs["app.js<br/>état global, barre du haut, inspecteur,<br/>menus, jobs, lineage de colonne"]
         flowjs["flow.js<br/>canvas 2D : zoom, niveaux de détail,<br/>zones, sélection"]
-        mods["editor · compose · dataset · diff · timing<br/>remove · settings · palette · home<br/>highlight · gutter · theme · api"]
+        mods["editor · compose · dataset · diff · timing<br/>remove · settings · palette · home · scenario(s)<br/>slot · dismiss · highlight · gutter · theme · api"]
         page["index.html · app.css<br/>structure des panneaux,<br/>thème Linear en tokens"]
     end
 

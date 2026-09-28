@@ -181,6 +181,8 @@ export class FlowView {
     this.scale = 1;
     this.offsetX = 0;
     this.offsetY = 0;
+    // What the open panels cover of the canvas; see usableW.
+    this._insetRight = () => 0;
 
     this.hover = null;
     this.hoverZone = null;
@@ -463,7 +465,32 @@ export class FlowView {
   get viewW() { return this.canvas.clientWidth; }
   get viewH() { return this.canvas.clientHeight; }
 
-  // The zoom at which the whole project is on screen.
+  // The panels float *over* the canvas rather than beside it, so the canvas is
+  // always the full window and half of it can be hidden. Framing something in
+  // the middle of viewW then puts it behind the open panel — which is exactly
+  // when it happens, since opening a panel is what one does after finding the
+  // object it is about.
+  //
+  // So framing uses the part still in sight. Only framing: the scale, the hit
+  // testing and the painting all keep the whole canvas, because the graph under
+  // the panel is still there and scrolling brings it back.
+  get usableW() {
+    const right = Math.max(0, Math.min(this._insetRight() || 0, this.viewW - 200));
+    return this.viewW - right;
+  }
+
+  // setInsetSource takes a function rather than a value, and that is the whole
+  // difference: a value pushed on every panel open arrives too late half the
+  // time — lighting a scenario frames the flow in the same turn of the loop
+  // that opens the panel, before anything could have announced it. Read at
+  // framing time it is always right, and no caller has to think about it.
+  setInsetSource(fn) {
+    if (typeof fn === "function") this._insetRight = fn;
+  }
+
+  // The zoom at which the whole project is on screen. On the whole canvas and
+  // not on usableW: this one bounds how far back the view may go, and a floor
+  // that moved every time a panel opened would zoom the graph on its own.
   _fitScale(padding = 48) {
     if (!this.contentW || !this.contentH) return 1;
     const sx = (this.viewW - padding * 2) / this.contentW;
@@ -496,10 +523,10 @@ export class FlowView {
       this.schedule();
       return;
     }
-    const sx = (this.viewW - padding * 2) / this.contentW;
+    const sx = (this.usableW - padding * 2) / this.contentW;
     const sy = (this.viewH - padding * 2) / this.contentH;
     this.scale = clamp(Math.min(sx, sy), this._minScale(), 1);
-    this.offsetX = (this.viewW - this.contentW * this.scale) / 2;
+    this.offsetX = (this.usableW - this.contentW * this.scale) / 2;
     this.offsetY = (this.viewH - this.contentH * this.scale) / 2;
     this.schedule();
     this._emit("viewport", this.scale);
@@ -519,7 +546,7 @@ export class FlowView {
   }
 
   zoomBy(factor) {
-    this.zoomAt(factor, this.viewW / 2, this.viewH / 2);
+    this.zoomAt(factor, this.usableW / 2, this.viewH / 2);
   }
 
   // Takes a node or its id. Callers hold one or the other depending on where
@@ -529,7 +556,7 @@ export class FlowView {
     if (typeof node === "string") node = this.byId.get(node);
     if (!node) return;
     if (targetScale) this.scale = clamp(targetScale, this._minScale(), MAX_SCALE);
-    this.offsetX = this.viewW / 2 - (node.x + node.w / 2) * this.scale;
+    this.offsetX = this.usableW / 2 - (node.x + node.w / 2) * this.scale;
     this.offsetY = this.viewH / 2 - (node.y + node.h / 2) * this.scale;
     this.schedule();
     this._emit("viewport", this.scale);
@@ -600,10 +627,10 @@ export class FlowView {
     }
     const w = x1 - x0, h = y1 - y0;
     if (!(w > 0) || !(h > 0)) return;
-    const sx = (this.viewW - padding * 2) / w;
+    const sx = (this.usableW - padding * 2) / w;
     const sy = (this.viewH - padding * 2) / h;
     this.scale = clamp(Math.min(sx, sy), this._minScale(), MAX_SCALE);
-    this.offsetX = this.viewW / 2 - (x0 + w / 2) * this.scale;
+    this.offsetX = this.usableW / 2 - (x0 + w / 2) * this.scale;
     this.offsetY = this.viewH / 2 - (y0 + h / 2) * this.scale;
     this.schedule();
     this._emit("viewport", this.scale);
@@ -626,10 +653,10 @@ export class FlowView {
   // what is in it rather than a larger card.
   openZone(z, padding = 64) {
     this.pickedZone = null;
-    const sx = (this.viewW - padding * 2) / z.w;
+    const sx = (this.usableW - padding * 2) / z.w;
     const sy = (this.viewH - padding * 2) / z.h;
     this.scale = clamp(Math.min(sx, sy), Math.max(this._minScale(), LOD.ZONE_MAP + LOD.FADE), MAX_SCALE);
-    this.offsetX = this.viewW / 2 - (z.x + z.w / 2) * this.scale;
+    this.offsetX = this.usableW / 2 - (z.x + z.w / 2) * this.scale;
     this.offsetY = this.viewH / 2 - (z.y + z.h / 2) * this.scale;
     this.hoverZone = null;
     this.schedule();

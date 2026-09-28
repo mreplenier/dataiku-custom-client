@@ -38,6 +38,8 @@ import {
 import {
   initScenario, setScenarioContext, openScenarioId, closeScenario, isScenarioOpen,
 } from "./scenario.js";
+import { initSlot, slotWidth } from "./slot.js";
+import { closeOnOutside, closeOnCanvas } from "./dismiss.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -2377,11 +2379,13 @@ el.jobActs.addEventListener("click", (e) => {
   view.centerOn(state.nodeById.get(item.dataset.target), Math.max(view.scale, 0.6));
 });
 
-document.addEventListener("click", (e) => {
-  if (el.jobsPanel.hidden) return;
-  if (e.target.closest(".jobs-wrap")) return;
-  el.jobsPanel.hidden = true;
-  el.jobsPill.setAttribute("aria-expanded", "false");
+closeOnOutside({
+  isOpen: () => !el.jobsPanel.hidden,
+  inside: ".jobs-wrap",
+  close: () => {
+    el.jobsPanel.hidden = true;
+    el.jobsPill.setAttribute("aria-expanded", "false");
+  },
 });
 
 // ---- context menu ----
@@ -3426,13 +3430,11 @@ el.trailPill.addEventListener("click", () => {
   el.trailPill.setAttribute("aria-expanded", String(!el.trailPanel.hidden));
 });
 $("trail-close").addEventListener("click", () => { el.trailPanel.hidden = true; });
-// A press outside closes it — and not the wheel, for the reason written out in
-// diff.js: this panel has its own scrollbar.
-window.addEventListener("pointerdown", (e) => {
-  if (el.trailPanel.hidden) return;
-  if (e.target instanceof Element && e.target.closest("#trail-panel, #trail-pill")) return;
-  el.trailPanel.hidden = true;
-}, true);
+closeOnOutside({
+  isOpen: () => !el.trailPanel.hidden,
+  inside: "#trail-panel, #trail-pill",
+  close: () => { el.trailPanel.hidden = true; },
+});
 
 el.theme.addEventListener("click", toggleTheme);
 
@@ -3483,6 +3485,25 @@ initScenario({
   onLight: (what) => lightScenario(what),
   onClosed: () => { if (state.scenarioLit) clearHighlight(); },
 });
+
+// The right-hand slot: draggable, and known to the canvas. The panels float
+// over it, so framing something in the middle of the window puts it behind
+// whichever panel is open — at the exact moment one went looking for it. The
+// width is handed over as a function, read at framing time; see setInsetSource.
+initSlot();
+view.setInsetSource(slotWidth);
+
+// What is worked in closes only on the canvas: that is the one click meaning "I
+// am looking at the flow now". The editor flushes what it has not saved before
+// closing, so nothing is lost.
+//
+// Neither the composer nor the removal panel is in this: their gesture *is* a
+// click on the canvas, and closing them on it would break them. Nor is the
+// inspector — it already follows the selection, and an emptied selection
+// closes it.
+closeOnCanvas({ isOpen: isEditorOpen, close: closeEditor });
+closeOnCanvas({ isOpen: isDatasetPanelOpen, close: closeDatasetPanel });
+closeOnCanvas({ isOpen: () => !el.jobPanel.hidden, close: closeJobPanel });
 
 const home = initHome({
   onOpen: (projectKey) => loadFlow(projectKey),

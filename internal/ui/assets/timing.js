@@ -19,6 +19,7 @@
 // a route through the project.
 
 import { api, escapeHTML } from "./api.js";
+import { closeOnOutside } from "./dismiss.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -207,11 +208,11 @@ el.list.addEventListener("click", (e) => {
   if (item) onPick(item.dataset.ref);
 });
 
-// A press outside closes it — and not the wheel, for the reason written out in
-// diff.js: this panel has its own scrollbar.
-window.addEventListener("pointerdown", (e) => {
-  if (el.panel.hidden) return;
-  if (e.target instanceof Element && e.target.closest("#timing-panel, #timing-pill")) return;
-  el.panel.hidden = true;
-  el.pill.setAttribute("aria-expanded", "false");
-}, true);
+closeOnOutside({
+  isOpen: () => !el.panel.hidden,
+  inside: "#timing-panel, #timing-pill",
+  close: () => {
+    el.panel.hidden = true;
+    el.pill.setAttribute("aria-expanded", "false");
+  },
+});

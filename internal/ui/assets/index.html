@@ -408,6 +408,11 @@
   <!-- The recipe editor. It saves by itself, so it has no save button; the state
        pill in the header is what tells you where your last keystroke got to. -->
   <aside id="editor" class="editor" hidden>
+    <!-- Le bord qu'on tire. Une seule largeur pour les panneaux qui portent du
+         code : qui élargit l'éditeur veut le diff large aussi. Double-clic pour
+         revenir au défaut. -->
+    <div class="slot-grip" role="separator" aria-orientation="vertical"
+         title="Tirer pour élargir · double-clic pour revenir au défaut"></div>
     <header class="editor-head">
       <span id="editor-type" class="badge"></span>
       <h3 id="editor-name" class="editor-name"></h3>
@@ -482,6 +487,11 @@
        flow. It saves on demand rather than by itself — a connection or a name is
        a structural change, and those are not things to commit by pausing. -->
   <aside id="dsettings" class="editor dsettings" hidden>
+    <!-- Le bord qu'on tire. Une seule largeur pour les panneaux qui portent du
+         code : qui élargit l'éditeur veut le diff large aussi. Double-clic pour
+         revenir au défaut. -->
+    <div class="slot-grip" role="separator" aria-orientation="vertical"
+         title="Tirer pour élargir · double-clic pour revenir au défaut"></div>
     <header class="editor-head">
       <span id="ds-type" class="badge"></span>
       <h3 id="ds-title" class="editor-name"></h3>

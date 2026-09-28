@@ -20,6 +20,7 @@
 // request per recipe of the project.
 
 import { api, escapeHTML } from "./api.js";
+import { closeOnOutside } from "./dismiss.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -239,9 +240,11 @@ el.list.addEventListener("click", (e) => {
 // anchored to its pill in the topbar, which does not move — and it has its own
 // scrollbar, so closing on the wheel would close it on the one gesture someone
 // makes to read the bottom of the list.
-window.addEventListener("pointerdown", (e) => {
-  if (el.panel.hidden) return;
-  if (e.target instanceof Element && e.target.closest("#diff-panel, #diff-pill")) return;
-  el.panel.hidden = true;
-  el.pill.setAttribute("aria-expanded", "false");
-}, true);
+closeOnOutside({
+  isOpen: () => !el.panel.hidden,
+  inside: "#diff-panel, #diff-pill",
+  close: () => {
+    el.panel.hidden = true;
+    el.pill.setAttribute("aria-expanded", "false");
+  },
+});

@@ -15,6 +15,7 @@
 // nommés au-dessus de la liste, jamais repliés.
 
 import { api, escapeHTML } from "./api.js";
+import { closeOnOutside } from "./dismiss.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -65,13 +66,23 @@ export function initScenarios(options = {}) {
     const row = e.target.closest("[data-scenario]");
     if (!row) return;
     const id = row.dataset.scenario;
-    // Allumer et ouvrir : on a cliqué un scénario, on veut le voir sur le flow
-    // *et* pouvoir le lire.
-    light(id);
+    // Ouvrir *puis* allumer, et l'ordre compte : allumer cadre le flow sur ce
+    // que le scénario construit, et cadrer avant que le panneau soit là posait
+    // la moitié des objets derrière lui une fraction de seconde plus tard.
     hooks.onOpen(id);
+    light(id);
   });
   el.gap.addEventListener("click", (e) => {
     if (e.target.closest("[data-orphans]")) lightOrphans();
+  });
+
+  // Une pression ailleurs la ferme, comme les autres panneaux de la barre. Pas
+  // la molette : cette liste a sa propre barre de défilement sur un projet qui
+  // a cent quarante scénarios.
+  closeOnOutside({
+    isOpen: () => !el.panel.hidden,
+    inside: "#scenarios-panel, #scenarios-btn",
+    close: closeScenariosPanel,
   });
 }
 

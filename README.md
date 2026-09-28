@@ -66,6 +66,11 @@ lieu d'une galaxie de rectangles.
 ce qui n'est pas sur le chemin s'efface. `Isoler` va plus loin et redispose ce
 chemin **pour lui seul**, comme un flow à part entière.
 
+**Les panneaux se ferment tout seuls.** Une liste déroulante de la barre se
+ferme dès qu'on presse ailleurs ; un panneau de droite se ferme quand on
+retourne au flow. Le compositeur et la suppression restent, parce que leur geste
+est justement un clic sur le flow.
+
 ### Chercher
 
 `Ctrl`+`K` (ou `/`, ou le champ de la barre) ouvre la **palette** : datasets,
@@ -105,6 +110,10 @@ trancher » est une réponse utile ; une réponse inventée serait crue.
 allumée. **Pas de bouton Enregistrer** : une pause dans la frappe suffit, et la
 pastille d'état dit toujours laquelle de « modifié », « enregistrement » et
 « enregistré » est vraie.
+
+**Le panneau se tire.** Son bord gauche s'attrape et l'élargit — une seule
+largeur pour l'éditeur et les réglages, retenue d'une fois sur l'autre.
+Double-clic sur le bord pour revenir au défaut.
 
 `Code | Comparer` lit la même recipe sur une autre instance et affiche le **diff
 à la place du code** : fonds verts et rouges, coloration syntaxique gardée,
