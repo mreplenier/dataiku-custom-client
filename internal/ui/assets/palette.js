@@ -37,14 +37,15 @@ const el = {
 
 // One sigil per kind, and the sigils are the ones two other tools already
 // taught: `>` for commands and `@` for the thing you name most (VS Code, Slack),
-// `#` for the container (Slack). `!` and `:` are the two that need no modifier
-// on an AZERTY keyboard.
+// `#` for the container (Slack). `!`, `:` and `*` are the three that need no
+// modifier on an AZERTY keyboard.
 export const KINDS = [
   { kind: "command", sigil: ">", label: "Commandes", empty: "Aucune commande ne correspond" },
   { kind: "dataset", sigil: "@", label: "Datasets", empty: "Aucun dataset ne correspond" },
   { kind: "recipe", sigil: "!", label: "Recipes", empty: "Aucune recipe ne correspond" },
   { kind: "column", sigil: ":", label: "Colonnes", empty: "Aucune colonne ne correspond" },
   { kind: "project", sigil: "#", label: "Projets", empty: "Aucun projet ne correspond" },
+  { kind: "scenario", sigil: "*", label: "Scénarios", empty: "Aucun scénario ne correspond" },
   { kind: "code", sigil: "$", label: "Code", empty: "Aucune recipe ne contient ça" },
 ];
 const BY_SIGIL = new Map(KINDS.map((k) => [k.sigil, k]));
@@ -88,8 +89,8 @@ export function togglePalette() {
 }
 
 // refreshPalette re-reads the source without touching the query. It is for the
-// source that had to go and fetch something — the column index — and now has
-// more to say about the same characters.
+// source that had to go and fetch something — the column index, the scenarios,
+// the code search — and now has more to say about the same characters.
 export function refreshPalette() {
   if (isPaletteOpen()) render(el.input.value);
 }

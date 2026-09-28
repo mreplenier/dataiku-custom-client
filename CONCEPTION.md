@@ -707,15 +707,24 @@ n'y a plus qu'un champ. Ce qui reste dans la barre est un bouton dessiné comme
 un champ : c'est là que quelqu'un qui ne connaît pas `Ctrl+K` le trouve, et
 `/` y mène aussi, pour la main qui allait chercher l'ancien filtre.
 
-Elle cherche **cinq sortes de choses à la fois**, et c'est le but plutôt qu'une
-commodité : `sinistres_scores` est un dataset, `montant_prime` une colonne,
-`construire` une commande et `RISQUE` un projet ; quelqu'un qui ouvre la
-palette a l'un d'eux en tête et aucune envie de préciser lequel. Un sigle en
-tête restreint à une sorte — `>` commandes, `@` datasets, `!` recipes, `:`
-colonnes, `#` projets — pour quand celle qu'on veut est enterrée sous cent
+Elle cherche **plusieurs sortes de choses à la fois**, et c'est le but plutôt
+qu'une commodité : `sinistres_scores` est un dataset, `montant_prime` une
+colonne, `construire` une commande, `RISQUE` un projet et `BUILD_NOCTURNE` un
+scénario ; quelqu'un qui ouvre la palette a l'un d'eux en tête et aucune envie de
+préciser lequel. Un sigle en tête restreint à une sorte — `>` commandes, `@`
+datasets, `!` recipes, `:` colonnes, `#` projets, `*` scénarios, `$` code — pour
+quand celle qu'on veut est enterrée sous cent
 autres. Les sigles ne s'inventent pas : une rangée de puces sous le champ les
 porte, et cliquer une puce écrit le sigle ; `Tab` passe de l'une à l'autre sans
-lâcher le clavier. Les résultats sont groupés par sorte, chaque groupe à la
+lâcher le clavier.
+
+**C'est cette rangée qui fixe la largeur de la palette**, et pas l'inverse. À
+560 px la septième sorte remplissait la ligne exactement ; ajouter les scénarios
+mettait les huit libellés en points de suspension d'un coup — « Comma… »,
+« Data… », et jusqu'à « T… » pour « Tout ». Une rangée de puces illisible ne
+porte plus rien, et c'était toute sa raison d'être. Le panneau est passé à
+640 px, mesuré : une ligne, huit libellés entiers. Toute nouvelle sorte se
+remesure là. Les résultats sont groupés par sorte, chaque groupe à la
 place que son meilleur résultat lui vaut, pour qu'un titre n'apparaisse qu'une
 fois — classés à plat, datasets et recipes s'entrelaçaient et la liste se lisait
 « Datasets, Recipes, Datasets ».
@@ -750,6 +759,35 @@ une liste classée, `cse` en dixième position ne gêne personne ; sur le flow,
 c'est la moitié du projet allumée d'un coup. Ce qui est souligné dans une ligne
 est la partie qui a répondu, faute comprise — c'est pour les lignes qui sont là
 malgré une faute que c'est le plus utile.
+
+### Les sortes qui coûtent une lecture
+
+Deux sortes ne sont pas dans ce qui est déjà chargé : les colonnes, qui
+demandent les schémas du projet, et les scénarios, dont chacun est une lecture
+de sa définition. Ni l'une ni l'autre ne se lit avec le flow — la plupart des
+visites ne posent jamais la question — donc **le sigle est ce qui la demande**,
+et le champ répond « Lecture des scénarios… » plutôt que « rien ne correspond » :
+les deux réponses sont différentes, et la seconde change toute seule un instant
+plus tard.
+
+Trois détails que l'absence de chacun s'est vue :
+
+- **Sans sigle, les scénarios sont quand même cherchés dès qu'ils ont été lus.**
+  La palette cherche dans ce qui est chargé — elle le fait déjà des objets du
+  flow — et une fois le panneau ouvert, les inclure ne coûte pas une requête.
+- **La lecture en vol est partagée.** La palette redemande sa source à chaque
+  frappe : sans ce partage, taper six lettres pose six fois une question qui lit
+  la définition de chaque scénario du projet.
+- **Un échec est retenu et affiché**, pas retenté à chaque lettre — le même
+  endpoint répondrait la même erreur autant de fois qu'on tape. Il est oublié au
+  prochain flow chargé, parce qu'on repart alors d'une instance qui répond.
+
+Et l'identifiant d'un scénario est dans le sous-titre, pas sur la ligne : DSS
+laisse un scénario s'appeler « Build nocturne » et s'identifier `BUILD_NOCTURNE`,
+le sous-titre est cherché lui aussi (à un rabais), donc les deux trouvent — et
+c'est le nom qu'on lit. L'état y est aussi, ce qui rend `*inactif` cherchable :
+c'est la question qu'on se pose avant un déploiement, et elle n'avait pas
+d'endroit où être posée.
 
 ## Les scénarios
 
@@ -1029,7 +1067,7 @@ l'OS), `-browser` (forcer le navigateur plutôt que la fenêtre native).
 
 | Touche | Action |
 | --- | --- |
-| `Ctrl` + `K` / `/` | Palette : datasets, recipes, colonnes, projets et commandes |
+| `Ctrl` + `K` / `/` | Palette : datasets, recipes, colonnes, projets, scénarios, code et commandes |
 | `Tab` (palette) | Sorte suivante — `Maj` + `Tab` la précédente |
 | `Maj` + `Entrée` (palette) | Allumer sur le flow tout ce qui répond à la requête |
 | `L` | Lineage amont et aval de l'objet sélectionné |

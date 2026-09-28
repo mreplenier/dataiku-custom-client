@@ -2767,7 +2767,12 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 .palette-inner {
-  width: min(560px, calc(100vw - 32px));
+  /* 640 et pas 560 : la rangée de puces tient sur une ligne et les libellés ne
+     doivent pas s'y réduire à « Comma… » — c'est là qu'on apprend les sigles.
+     À 560, la septième sorte remplissait la ligne exactement ; la huitième
+     mettait les huit libellés en points de suspension d'un coup. La largeur
+     suit donc le nombre de sortes, et toute nouvelle sorte se mesure ici. */
+  width: min(640px, calc(100vw - 32px));
   max-height: 62vh;
   display: flex;
   flex-direction: column;
@@ -2799,10 +2804,10 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 
 /* The kinds, as the bar's segmented control laid under the field: same box,
    same pressed state, one more thing per chip — the sigil that types it. One
-   line, always: six chips that wrap read as two rows of unrelated buttons,
-   and a second row costs the list its first result. So the chips are packed
-   tighter than the bar's, and on a window too narrow for all six it is the
-   labels that give, not the line. */
+   line, always: chips that wrap read as two rows of unrelated buttons, and a
+   second row costs the list its first result. So the chips are packed tighter
+   than the bar's, and on a window too narrow for all of them it is the labels
+   that give, not the line. */
 .palette-kinds {
   flex: 0 0 auto;
   display: flex;

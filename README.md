@@ -69,11 +69,16 @@ chemin **pour lui seul**, comme un flow à part entière.
 ### Chercher
 
 `Ctrl`+`K` (ou `/`, ou le champ de la barre) ouvre la **palette** : datasets,
-recipes, colonnes, projets, code et commandes dans le même champ, avec tolérance
-aux fautes de frappe. Un sigle en tête restreint à une sorte — `@` datasets, `!`
-recipes, `:` colonnes, `#` projets, `$` code, `>` commandes — et `Tab` passe de
-l'une à l'autre. `Entrée` ouvre le premier résultat ; `Maj`+`Entrée` allume sur
-le flow tout ce qui répond.
+recipes, colonnes, projets, scénarios, code et commandes dans le même champ, avec
+tolérance aux fautes de frappe. Un sigle en tête restreint à une sorte — `@`
+datasets, `!` recipes, `:` colonnes, `#` projets, `*` scénarios, `$` code, `>`
+commandes — et `Tab` passe de l'une à l'autre. `Entrée` ouvre le premier
+résultat ; `Maj`+`Entrée` allume sur le flow tout ce qui répond.
+
+**Les scénarios aussi.** `*nocturne` trouve le scénario par son nom ou par son
+identifiant, et `Entrée` l'ouvre dans l'inspecteur. Chaque ligne dit quand il
+part et combien d'objets il construit — et `*inactif` liste ceux qui ne partent
+plus, la question qu'on se pose avant un déploiement.
 
 **Dans le code, pas seulement dans les noms.** `$statut` cherche la chaîne dans
 le SQL et le Python de **toutes les recipes de l'instance**, et répond avec le
@@ -198,7 +203,7 @@ l'objet dans DSS.
 
 | Touche | Action |
 | --- | --- |
-| `Ctrl`+`K` / `/` | Palette : datasets, recipes, colonnes, projets, commandes |
+| `Ctrl`+`K` / `/` | Palette : datasets, recipes, colonnes, projets, scénarios, code, commandes |
 | `Maj`+`Entrée` (palette) | Allumer sur le flow tout ce qui répond |
 | `L` | Lineage amont et aval |
 | clic sur une colonne | Suivre cette colonne à travers le flow |

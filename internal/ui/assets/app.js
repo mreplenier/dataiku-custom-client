@@ -170,6 +170,11 @@ const state = {
   // pastille a besoin de savoir lequel le possède.
   scenarioLit: null,
 
+  // Pourquoi les scénarios n'ont pas pu être lus, ou null. La palette les
+  // demande à chaque frappe tant qu'elle ne les a pas : sans mémoire de
+  // l'échec, un endpoint en erreur serait réinterrogé à chaque lettre.
+  scenariosError: null,
+
   // The last code search, as {q, res, loading, error}, or null. Kept because
   // the palette asks its source again on every keystroke and the answer to
   // this one comes from the server: without somewhere to land, an arriving
@@ -353,6 +358,9 @@ async function loadProjects() {
 // flow could not reach the screen any other way — and the instance view does.
 function setPanelContexts(projectKey) {
   const ctx = { instance: state.instance, project: projectKey };
+  // L'échec appartenait au projet qu'on quitte : on repart d'un flow lu, donc
+  // d'une instance qui répond.
+  state.scenariosError = null;
   setEditorContext(ctx);
   setDatasetContext(ctx);
   setComposerContext(ctx);
@@ -2789,6 +2797,32 @@ function paletteEntries({ kind, q }) {
     }
   }
 
+  // Les scénarios ne sont pas dans le flow et ne sont pas lus avec lui : c'est
+  // une lecture par scénario, et la plupart des visites ne la posent jamais.
+  // Le sigle est ce qui la demande. Sans sigle, ils sont quand même dans la
+  // recherche dès qu'ils ont été lus — la palette cherche dans ce qui est
+  // chargé, comme elle le fait déjà des objets du flow — et ça ne coûte rien.
+  if (kind === "scenario") {
+    if (!state.project) return { notice: "Ouvrez un projet pour chercher un scénario." };
+    if (!scenariosLoaded()) {
+      // Une lecture qui a échoué est dite, pas retentée à chaque frappe : le
+      // même endpoint répondrait la même erreur autant de fois qu'on tape.
+      if (state.scenariosError) return { notice: state.scenariosError };
+      loadScenarios().then(refreshPalette, (err) => {
+        state.scenariosError = `Scénarios illisibles : ${err.message}`;
+        refreshPalette();
+      });
+      return { notice: "Lecture des scénarios…" };
+    }
+    // « Aucun ne correspond » et « il n'y en a aucun » ne sont pas la même
+    // réponse, et seule la seconde vaut d'arrêter de chercher. Les illisibles
+    // comptent : ils existent, et ils sont dans la liste plus bas.
+    const loaded = scenariosLoaded();
+    if (!loaded.scenarios?.length && !loaded.lost?.length) {
+      return { notice: "Ce projet n'a aucun scénario : rien n'y tourne tout seul." };
+    }
+  }
+
   // The code search is asked of the server, not of what is already loaded, and
   // a one-letter query would ask it of every recipe of the instance for an
   // answer nobody wants.
@@ -2846,6 +2880,7 @@ function paletteEntries({ kind, q }) {
     add("Rafraîchir le flow", "R", () => loadFlow(state.project, { refresh: true }));
     add("Ajuster à l'écran", "F", () => view.fit());
     add("Chercher une colonne…", ":", () => openPalette(":"));
+    add("Chercher un scénario…", "*", () => openPalette("*"));
     add("Scénarios du projet", "A", () => openScenariosPanel());
   }
   // Not gated on a project: the code search covers the instance, and it is the
@@ -2855,6 +2890,39 @@ function paletteEntries({ kind, q }) {
   add("Thème clair / sombre", "T", () => toggleTheme());
   add("Réglages", "Ctrl+,", () => settings.open());
   add("Accueil", "Échap", () => goHome());
+
+  // Les scénarios du projet. Leur identifiant est dans le sous-titre plutôt que
+  // sur la ligne : DSS laisse un scénario s'appeler « Build nocturne » et
+  // s'identifier `BUILD_NOCTURNE`, on cherche avec l'un ou l'autre, et c'est le
+  // nom qu'on lit. L'état y est aussi, ce qui rend « inactif » cherchable —
+  // c'est la question qu'on se pose avant un déploiement.
+  for (const s of scenariosLoaded()?.scenarios || []) {
+    const trigger = (s.triggers || [])[0];
+    const bits = [];
+    if (s.id !== s.name) bits.push(s.id);
+    if (!s.active) bits.push("inactif");
+    bits.push(trigger ? (trigger.summary || trigger.type) : "sans déclencheur");
+    if ((s.builds || []).length) bits.push(`${s.builds.length} objet(s)`);
+    out.push({
+      kind: "scenario",
+      label: s.name || s.id,
+      sub: bits.join(" · "),
+      weight: s.active ? 1 : 0.8,
+      run: () => openScenario(s.id),
+    });
+  }
+  // Et ceux dont la définition n'a pas pu être lue. Ils existent, ils portent un
+  // nom, et les taire ferait répondre « aucun scénario ne correspond » à
+  // quelqu'un qui tape le nom d'un scénario qui est là.
+  for (const l of scenariosLoaded()?.lost || []) {
+    out.push({
+      kind: "scenario",
+      label: l.ref,
+      sub: l.reason,
+      weight: 0.7,
+      run: () => openScenario(l.ref),
+    });
+  }
 
   // What the code search found. These carry their own rank: the server matched
   // inside the recipe's source, which is not on the row, so letting the palette

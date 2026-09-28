@@ -36,6 +36,10 @@ const el = {
 };
 
 let ctx = { instance: null, project: null };
+// La lecture en cours, partagée. La palette redemande les scénarios à chaque
+// frappe tant qu'elle n'en a pas : sans ce partage, taper six lettres pose six
+// fois une question qui lit la définition de chaque scénario du projet.
+let loading = null;
 let hooks = { onOpen: () => {}, onLight: () => {}, onCoverage: () => {}, onCreate: async () => null };
 let current = null;
 let painting = false;
@@ -78,6 +82,7 @@ export function setScenariosContext({ instance, project }) {
   if (moved) {
     // Une réponse sur un autre projet n'a rien à dire de celui-ci.
     current = null;
+    loading = null;
     painting = false;
     closeScenariosPanel();
     el.coverage.setAttribute("aria-pressed", "false");
@@ -106,10 +111,24 @@ export function isCoveragePainted() {
 export async function loadScenarios({ refresh = false } = {}) {
   if (current && !refresh) return current;
   if (!ctx.project) return null;
-  const res = await api("/api/scenarios", { instance: ctx.instance, project: ctx.project });
-  current = res;
-  render();
-  return current;
+  if (loading && !refresh) return loading;
+  const project = ctx.project;
+  const inflight = api("/api/scenarios", { instance: ctx.instance, project })
+    .then((res) => {
+      // Une réponse sur un projet qu'on a quitté entre-temps n'a rien à dire de
+      // celui qui est à l'écran.
+      if (ctx.project !== project) return null;
+      current = res;
+      render();
+      return current;
+    });
+  loading = inflight;
+  // Seulement si c'est encore celle-ci : un `refresh` demandé pendant celle-ci
+  // en a lancé une autre, et l'effacer la rendrait invisible aux suivants.
+  // Le `catch` est là pour la chaîne dérivée, pas pour l'appelant, qui reçoit
+  // `inflight` et son échec.
+  inflight.catch(() => {}).finally(() => { if (loading === inflight) loading = null; });
+  return inflight;
 }
 
 export async function openScenariosPanel() {
