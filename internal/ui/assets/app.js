@@ -37,7 +37,6 @@ import {
 } from "./scenarios.js";
 import {
   initScenario, setScenarioContext, openScenarioId, closeScenario, isScenarioOpen,
-  toggleScenarioObject,
 } from "./scenario.js";
 
 const $ = (id) => document.getElementById(id);
@@ -65,6 +64,7 @@ const el = {
   inspFields: $("insp-fields"),
   inspOpen: $("insp-open"),
   inspEdit: $("insp-edit"),
+  inspRun: $("insp-run"),
   inspSettings: $("insp-settings"),
   inspDelete: $("insp-delete"),
   compare: $("compare-btn"),
@@ -1141,11 +1141,13 @@ function renderPill() {
     const node = state.nodeById.get(state.lineage.id);
     text = `Lineage ${LINEAGE_WORDS[state.lineage.dir]} · ${node ? node.name : state.lineage.id}`;
   } else if (state.scenarioLit) {
+    const n = state.scenarioLit.count;
+    const objets = `${n} objet${n > 1 ? "s" : ""}`;
     text = state.scenarioLit.kind === "orphans"
-      ? `Aucun scénario · ${state.scenarioLit.count} objets`
+      ? `Aucun scénario · ${objets}`
       : state.scenarioLit.kind === "step"
-      ? `Étape · ${state.scenarioLit.count} objets — Maj+clic pour composer`
-      : `Scénario ${state.scenarioLit.name} · ${state.scenarioLit.count} objets`;
+      ? `${state.scenarioLit.name} · ${objets}`
+      : `Scénario ${state.scenarioLit.name} · ${objets}`;
   } else if (state.columnSearch) {
     text = `Colonne ${state.columnSearch.column} · ${state.columnSearch.count} datasets`;
   } else if (state.filter) {
@@ -2575,7 +2577,12 @@ async function copyText(text) {
 view.on("select", (node) => {
   if (!node) { closeInspector(); return; }
 
+  // L'inspecteur montre peut-être un scénario : le rendre à son autre contenu
+  // avant de le remplir, sinon les champs de l'objet seraient écrits sous une
+  // liste d'étapes restée à l'écran.
+  closeScenario();
   el.inspector.hidden = false;
+  el.inspRun.hidden = true;
   el.inspKind.textContent = node.kind.replace(/_/g, " ");
   el.inspKind.style.setProperty("--badge-color", nodeColor(node.kind));
   el.inspName.textContent = node.name;
@@ -2652,7 +2659,9 @@ function humanMS(ms) {
 }
 
 function closeInspector() {
+  closeScenario();
   el.inspector.hidden = true;
+  el.inspRun.hidden = true;
   el.inspEdit.hidden = true;
   el.inspSettings.hidden = true;
   el.inspDelete.hidden = true;
@@ -2698,25 +2707,14 @@ function nodeColor(kind) {
 
 // ---- les scénarios ----
 
-// DSS_OBJECT_TYPES est le mot qu'une étape de scénario emploie pour ce que le
-// flow appelle autrement. Un objet ajouté sous le mauvais type est une étape
-// qui échouera à la première exécution.
-const DSS_OBJECT_TYPES = {
-  dataset: "DATASET",
-  managed_folder: "MANAGED_FOLDER",
-  saved_model: "SAVED_MODEL",
-  streaming_endpoint: "STREAMING_ENDPOINT",
-  model_evaluation_store: "MODEL_EVALUATION_STORE",
-};
-
-// openScenario prend le slot de droite, que se partagent l'inspecteur,
-// l'éditeur, les réglages, le composeur et la suppression.
+// openScenario met le scénario dans l'inspecteur, à la place du corps qui
+// décrit un objet du flow. Même aside, même chrome, deux contenus : un scénario
+// se lit en regardant le flow, pas dans un panneau qui le recouvre.
 function openScenario(id) {
   closeEditor();
   closeDatasetPanel();
   closeComposer();
   closeRemovePanel();
-  el.inspector.hidden = true;
   openScenarioId(id);
 }
 
@@ -3114,9 +3112,6 @@ initComposer({
 view.on("hover", (node) => showTrailCard(node));
 
 view.on("pick", (node) => {
-  // Le panneau de scénario d'abord : composer une étape est le seul de ces
-  // trois gestes qui porte sur un objet déjà dans le flow.
-  if (toggleScenarioObject(node)) return;
   if (toggleInput(node)) {
     view.setGhosts(composerPreview());
     return;
@@ -3415,29 +3410,10 @@ initScenarios({
 });
 
 initScenario({
-  // Ce qu'une étape construit, allumé sur le flow pendant qu'on la compose.
-  onLit: (refs) => {
-    if (refs === null) {
-      clearHighlight();
-      return;
-    }
-    lightScenario({ kind: "step", id: "", name: "étape", refs });
-  },
-  // Le type que DSS attend pour l'objet ajouté, lu du flow plutôt que deviné.
-  objectKind: (node) => DSS_OBJECT_TYPES[node.kind] || "DATASET",
-  instancesToCompare: () => comparableInstances(),
-  pickInstance: (box, targets, choose) => openMenu({
-    items: targets.map((i) => ({ label: i.name, sub: i.url, run: () => choose(i.name) })),
-    x: box.left, y: box.bottom + 6,
-  }),
-  onChanged: () => {
-    // Ce qu'un scénario construit vient peut-être de changer, donc la liste et
-    // la couverture aussi. Relue plutôt que rafistolée : c'est une requête par
-    // scénario, et c'est le prix d'une réponse juste.
-    loadScenarios({ refresh: true })
-      .then(() => { if (isCoveragePainted()) paintCoverage(scenariosLoaded()?.coverage); })
-      .catch(() => {});
-  },
+  // Ce qu'une étape nomme, allumé sur le flow : c'est le pont entre la liste et
+  // le canvas, et la seule raison de lire un scénario ici plutôt que dans DSS.
+  onLight: (what) => lightScenario(what),
+  onClosed: () => { if (state.scenarioLit) clearHighlight(); },
 });
 
 const home = initHome({

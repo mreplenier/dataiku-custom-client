@@ -146,11 +146,27 @@ type StepView struct {
 	Enabled bool       `json:"enabled"`
 	Effect  StepEffect `json:"effect"`
 
-	// Summary is the step in one line of French, for the panel.
+	// Summary is the step in one line of French, for anything that shows a
+	// step without room to lay it out.
 	Summary string `json:"summary"`
+
+	// Action is the verb alone — "Construit", "Lance", "Vide". Split out of
+	// Summary because the inspector lays a step out rather than printing it:
+	// the verb is the heading, the refs are chips under it, and gluing them
+	// into one sentence here would force the page to take it apart again.
+	Action string `json:"action"`
+
+	// Mode is the build mode in French, when the step is a build and the mode
+	// is one this client can name. Empty otherwise — an unnamed mode shows no
+	// chip rather than a raw DSS constant.
+	Mode string `json:"mode,omitempty"`
 
 	// Builds are the flow refs this step writes, when it says so.
 	Builds []string `json:"builds,omitempty"`
+
+	// Clears are the flow refs this step empties. Kept apart from Builds for
+	// the reason readStep gives: emptying is a write, and not a build.
+	Clears []string `json:"clears,omitempty"`
 
 	// Scenarios are the scenarios this step runs, which is how scenario chains
 	// are read.
@@ -292,15 +308,35 @@ var buildStepTypes = map[string]bool{
 // knownIdleSteps are the step types this client understands well enough to say
 // they put nothing new in the flow. Being on this list is a claim, so it holds
 // only the ones whose whole job is something else.
+// The spellings here are the ones a real instance answers with, not the ones
+// that looked plausible: a census over 55 projects and 2903 steps turned up
+// `set_project_vars` and `define_vars` where this list had guessed
+// `set_project_variables` and `define_scenario_variables`. A key that never
+// matches costs a step its reading and shows it as unreadable forever, silently
+// — so these are only ever added from something an instance actually returned.
 var knownIdleSteps = map[string]string{
-	"send_report":               "Envoie un rapport",
-	"compute_metrics":           "Calcule des métriques",
-	"check_dataset":             "Exécute des contrôles",
-	"set_project_variables":     "Modifie des variables de projet",
-	"define_scenario_variables": "Définit des variables de scénario",
-	"kill_scenario":             "Arrête un scénario",
-	"create_bundle":             "Crée un bundle",
-	"package_api_service":       "Paquette un service d'API",
+	"send_report":         "Envoie un rapport",
+	"compute_metrics":     "Calcule des métriques",
+	"check_dataset":       "Exécute des contrôles",
+	"check_consistency":   "Vérifie la cohérence du flow",
+	"set_project_vars":    "Modifie des variables de projet",
+	"define_vars":         "Définit des variables de scénario",
+	"kill_scenario":       "Arrête un scénario",
+	"create_bundle":       "Crée un bundle",
+	"package_api_service": "Paquette un service d'API",
+}
+
+// codeSteps are the steps whose body is code. They are named — a page that
+// shows "Étape custom_python" is showing DSS's vocabulary — but they stay
+// unread: what a script writes is not declared anywhere, and 297 of the 2903
+// steps on the instance measured are one of these. Naming them without
+// downgrading them to "writes nothing" is the whole distinction the three-valued
+// reading exists for.
+var codeSteps = map[string]string{
+	"custom_python": "Exécute du Python",
+	"exec_sql":      "Exécute du SQL",
+	"exec_python":   "Exécute du Python",
+	"custom_step":   "Exécute une étape personnalisée",
 }
 
 func readStep(raw map[string]any, i int) StepView {
@@ -322,8 +358,10 @@ func readStep(raw map[string]any, i int) StepView {
 	case buildStepTypes[step.Type]:
 		step.Effect = StepBuilds
 		step.Builds = buildRefs(params)
+		step.Action = "Construit"
 		// jobType is what a real instance calls it; buildMode is read too
 		// because it costs nothing and this client had guessed that first.
+		step.Mode = buildModeWords[strings.ToUpper(firstString(params, "jobType", "buildMode"))]
 		step.Summary = buildSummary(step.Builds, firstString(params, "jobType", "buildMode"))
 		if len(step.Builds) == 0 {
 			// The step is a build and named nothing this client could resolve,
@@ -333,6 +371,7 @@ func readStep(raw map[string]any, i int) StepView {
 		}
 	case step.Type == "run_scenario":
 		step.Effect = StepNoBuild
+		step.Action = "Lance"
 		step.Scenarios = scenarioRefs(params)
 		if len(step.Scenarios) > 0 {
 			step.Summary = "Lance " + strings.Join(step.Scenarios, ", ")
@@ -343,13 +382,25 @@ func readStep(raw map[string]any, i int) StepView {
 		// Emptying is a write, and not a build: the objects end up with no
 		// data. Naming them matters, claiming they are covered does not.
 		step.Effect = StepNoBuild
-		refs := buildRefs(params)
-		step.Summary = "Vide " + humanRefs(refs)
+		step.Action = "Vide"
+		// Deliberately not Builds: emptying an object is a write, and the
+		// opposite of building it. Putting these refs in Builds would let the
+		// coverage answer "a scenario builds this every night" about a table a
+		// scenario empties every night.
+		step.Clears = buildRefs(params)
+		step.Summary = "Vide " + humanRefs(step.Clears)
 	case knownIdleSteps[step.Type] != "":
 		step.Effect = StepNoBuild
+		step.Action = knownIdleSteps[step.Type]
 		step.Summary = knownIdleSteps[step.Type]
+	case codeSteps[step.Type] != "":
+		step.Effect = StepUnread
+		step.Action = codeSteps[step.Type]
+		step.Summary = codeSteps[step.Type]
+		step.Reason = "ce que ce code écrit n'est déclaré nulle part et ne peut pas être lu d'ici"
 	default:
 		step.Effect = StepUnread
+		step.Action = "Étape " + step.Type
 		step.Summary = "Étape " + step.Type
 		step.Reason = "étape " + step.Type + " : ce qu'elle écrit n'est pas déclaré"
 	}

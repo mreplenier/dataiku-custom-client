@@ -2285,35 +2285,39 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   font-size: 11.5px;
 }
 .timing-summary b { color: var(--text); font-weight: 550; }
-/* Les scénarios. Le bandeau d'état et de déclencheur en tête du panneau, puis
-   une ligne par étape : le modèle de boîte est celui de `.build`, la référence
-   de l'inspecteur, et rien ici n'invente d'espacement. */
-.scen-strip {
+/* ---------- un scénario dans l'inspecteur ---------- */
+
+/* L'inspecteur porte deux contenus : un objet du flow, ou un scénario.
+   `display: contents` parce que le corps « objet » doit garder exactement la
+   mise en page qu'il avait quand il était seul — un vrai conteneur aurait avalé
+   le `margin-top: auto` du lineage, qui est ce qui le colle en bas. */
+#insp-node { display: contents; }
+#insp-node[hidden] { display: none; }
+
+/* Plus large pour un scénario : une étape porte des noms d'objets complets,
+   et 274 px les coupe tous. La largeur suit le contenu plutôt que l'inverse. */
+.inspector.inspector-wide { width: 344px; }
+
+.insp-scen {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 9px 14px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-panel);
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 13px;
+  min-height: 0;
+  margin-top: 9px;
+  overflow-y: auto;
 }
-.scen-toggle {
+.scen-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.scen-state {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex: 0 0 auto;
-  height: 22px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--bg-elevated);
-  color: var(--text-dim);
-  font: 500 11.5px var(--font);
-  cursor: pointer;
+  color: var(--ok);
+  font-size: 11.5px;
+  font-weight: 500;
 }
-.scen-toggle:hover:not(:disabled) { border-color: var(--border-strong); color: var(--text); }
-.scen-toggle:disabled { cursor: default; opacity: 0.6; }
-.scen-toggle[data-state="on"] { color: var(--ok); }
+.scen-state.off { color: var(--text-faint); }
 .scen-dot {
   width: 6px;
   height: 6px;
@@ -2322,169 +2326,153 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   background: var(--ok);
 }
 .scen-dot.off { background: var(--text-faint); }
-.scen-toggle[data-state="off"] .scen-dot { background: var(--text-faint); }
-
-.scen-triggers { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.scen-trigger { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text); }
-.scen-trigger.off { color: var(--text-faint); }
-.scen-trigger-text { white-space: nowrap; }
-.scen-trigger-why, .scen-trigger-none { color: var(--text-faint); font-size: 11px; }
-.scen-time {
-  height: 20px;
-  padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
-  color: var(--text);
-  font: 500 11px var(--font-mono);
+.scen-id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+  font: 400 10.5px var(--mono);
 }
-.scen-time:focus { border-color: var(--accent); outline: none; }
 
-.scen-body { flex: 1 1 auto; overflow-y: auto; padding: 8px 10px; }
-.scen-empty { margin: 4px 4px 10px; color: var(--text-faint); font-size: 11.5px; }
-.scen-step { border-radius: var(--radius-sm); font-size: 12px; }
-.scen-step-head {
+.scen-sec { flex: 0 0 auto; min-width: 0; }
+.scen-steps-sec { flex: 0 1 auto; }
+.scen-sec-head {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 6px 5px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.scen-step-head:hover { background: var(--bg-hover); }
-/* L'étape en cours de composition se distingue par son fond, pas par une
-   bordure : une bordure sur une ligne de liste déplace tout ce qui suit d'un
-   pixel à chaque clic. */
-.scen-step.open { background: var(--bg-elevated); }
-.scen-step.open .scen-step-head { background: none; }
-/* Une étape éteinte reste lisible : elle est dans la liste parce que quelqu'un
-   peut la rallumer, pas comme une trace de ce qui n'existe plus. */
-.scen-step.off { color: var(--text-faint); }
-.scen-check {
-  flex: 0 0 auto;
-  padding: 0;
-  border: 0;
-  background: none;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
   color: var(--text-dim);
-  font: inherit;
-  cursor: pointer;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
-.scen-check-fixed { color: var(--text-faint); cursor: default; }
-.scen-step.off .scen-check { color: var(--text-faint); }
-.scen-step-n { flex: 0 0 auto; width: 14px; color: var(--text-faint); font: 500 11px var(--font-mono); }
-.scen-step-body { flex: 1 1 auto; min-width: 0; }
-.scen-step-text { display: block; }
-.scen-step-why { margin-top: 2px; color: var(--warn); font-size: 11px; }
-.scen-step-cost { flex: 0 0 auto; color: var(--text-faint); font-size: 11px; }
+.scen-count {
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--bg-active);
+  color: var(--text-dim);
+  font: 500 10px var(--mono);
+  letter-spacing: 0;
+}
+.scen-empty { margin: 0; color: var(--text-faint); font-size: 11.5px; line-height: 1.5; }
 
-/* Les outils n'apparaissent qu'au survol ou sur l'étape ouverte : cinq boutons
-   par ligne sur huit lignes, c'est quarante cibles pour une liste qu'on lit. */
-.scen-step-tools { display: flex; gap: 1px; flex: 0 0 auto; opacity: 0; }
-.scen-step-head:hover .scen-step-tools,
-.scen-step.open .scen-step-tools { opacity: 1; }
-.scen-step-tools button {
+.scen-triggers { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.scen-trigger { display: flex; align-items: baseline; gap: 7px; font-size: 12px; color: var(--text); }
+.scen-trigger.off { color: var(--text-faint); }
+.scen-why { flex: 0 0 auto; color: var(--warn); font-size: 10.5px; }
+
+/* Le rail. Une suite ordonnée se montre comme une suite : le trait vertical est
+   ce qui dit que l'étape 3 vient après la 2, et une liste de cartes posées les
+   unes sous les autres ne le dit pas.
+   Le trait est porté par chaque étape *sauf la dernière*, et pas par la liste :
+   un seul trait tiré sur toute la hauteur dépasse sous la dernière pastille dès
+   qu'elle est plus haute que les autres — une étape illisible porte sa raison
+   sur deux lignes — et ce bout de trait qui ne mène nulle part se lit comme une
+   étape manquante. */
+.scen-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.scen-step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  /* De la base de cette pastille au sommet de la suivante : 2 px d'écart entre
+     les lignes plus les 5 px de retrait du haut de l'étape. */
+  top: 24px;
+  bottom: -7px;
+  left: 9px;
+  width: 1px;
+  background: var(--border-strong);
+}
+.scen-step {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  padding: 5px 5px 5px 0;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+.scen-step[data-step-refs]:not([data-step-refs="[]"]) { cursor: pointer; }
+.scen-step[data-step-refs]:not([data-step-refs="[]"]):hover { background: var(--bg-hover); }
+.scen-n {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
   width: 19px;
   height: 19px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
   color: var(--text-dim);
-  font-size: 11px;
-  line-height: 1;
-  cursor: pointer;
+  font: 500 10px var(--mono);
 }
-.scen-step-tools button:hover:not(:disabled) { background: var(--bg-active); color: var(--text); }
-.scen-step-tools button:disabled { opacity: 0.3; cursor: default; }
-.scen-step-tools button.danger:hover { color: var(--danger); }
+/* La couleur de la pastille est la seule chose qui distingue une étape qui
+   écrit dans le flow d'une étape dont personne ne sait ce qu'elle écrit. Elle
+   n'est pas décorative : l'ambre est un aveu, pas un avertissement. */
+.scen-step.builds .scen-n { border-color: var(--accent); color: var(--accent); }
+.scen-step.unread .scen-n { border-color: var(--warn); color: var(--warn); }
+/* Une étape éteinte reste lisible : elle est dans la liste parce que quelqu'un
+   peut la rallumer, pas comme une trace de ce qui n'existe plus. */
+.scen-step.off { opacity: 0.55; }
 
-.scen-step-open { padding: 0 5px 8px 27px; display: flex; flex-direction: column; gap: 7px; }
+.scen-step-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.scen-step-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.scen-action { color: var(--text); font-weight: 500; }
+.scen-tag {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: var(--bg-active);
+  color: var(--text-dim);
+  font-size: 10.5px;
+}
+.scen-tag-off { color: var(--warn); }
+.scen-why-line { margin: 0; color: var(--warn); font-size: 11px; line-height: 1.45; }
+
 .scen-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .scen-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
   max-width: 100%;
-  padding: 1px 3px 1px 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 7px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-panel);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-}
-.scen-chip-x {
-  padding: 0 3px;
-  border: 0;
-  background: none;
-  color: var(--text-faint);
-  font-size: 12px;
-  line-height: 1;
+  color: var(--text-dim);
+  font: 400 10.5px var(--mono);
   cursor: pointer;
 }
-.scen-chip-x:hover { color: var(--danger); }
-.scen-mode {
-  align-self: flex-start;
-  height: 22px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
-  color: var(--text);
-  font: 500 11.5px var(--font);
-}
-.scen-pick-hint { color: var(--accent); font-size: 11px; }
-.scen-step-raw {
-  max-height: 220px;
-  margin: 0;
-  overflow: auto;
-  padding: 7px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-  color: var(--text-dim);
-  font: 400 10.5px/1.5 var(--font-mono);
-  white-space: pre;
-}
+.scen-chip:hover { border-color: var(--accent); color: var(--text); }
+/* Un scénario appelé n'est pas un objet du flow : il ne s'allumera pas sur le
+   canvas, et la puce doit le dire avant le clic. */
+.scen-chip-scenario { border-style: dashed; }
 
-.scen-text-wrap { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
-.scen-text-head {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  padding: 7px 12px 0;
+.scen-runs-list { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.scen-run { display: flex; align-items: baseline; gap: 7px; font-size: 11.5px; }
+.scen-run-dot {
+  position: relative;
+  top: -1px;
+  width: 5px;
+  height: 5px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--text-faint);
 }
-/* Éditable : le paragraphe est ce qu'on modifie, le JSON est le recours. */
-.scen-text {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  margin: 0;
-  padding: 9px 14px 14px;
-  border: 0;
-  outline: none;
-  resize: none;
-  background: none;
-  color: var(--text);
-  font: 400 11.5px/1.7 var(--font-mono);
-  tab-size: 2;
-}
+.scen-run-dot.ok { background: var(--ok); }
+.scen-run-dot.warn { background: var(--warn); }
+.scen-run-dot.fail { background: var(--danger); }
+.scen-run-when { flex: 0 0 auto; color: var(--text); font: 400 11px var(--mono); }
+.scen-run-how { color: var(--text-faint); }
 
-.scen-runs { flex: 0 0 auto; padding: 8px 14px 10px; border-top: 1px solid var(--border); }
-.scen-runs-head {
-  margin-bottom: 5px;
-  color: var(--text-dim);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.scen-run { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 11.5px; }
-.scen-run-dot { width: 5px; height: 5px; flex: 0 0 auto; border-radius: 50%; background: var(--text-faint); }
-.scen-run-success .scen-run-dot { background: var(--ok); }
-.scen-run-failed .scen-run-dot { background: var(--danger); }
-.scen-run-warning .scen-run-dot { background: var(--warn); }
-.scen-run-when { color: var(--text); font-family: var(--font-mono); font-size: 11px; }
-.scen-run-took { color: var(--text-faint); }
-.scen-run-outcome { margin-left: auto; color: var(--text-dim); }
+.scen-note { margin: 0; color: var(--warn); font-size: 11px; line-height: 1.45; }
 
 .scenarios-foot { display: flex; justify-content: space-between; gap: 8px; padding-top: 8px; }
 .scen-new {

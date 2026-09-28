@@ -813,127 +813,83 @@ pas d'heure à modifier**. Écrire une heure dans une forme que personne n'a lue
 la façon dont un déclencheur d'un type inconnu se fait discrètement réécrire en
 un type connu.
 
-### Un scénario se lit comme un fichier de paramétrage
+### Un scénario se lit dans l'inspecteur, sur un rail
 
 La définition que DSS rend fait quelques centaines de lignes de JSON dont quatre
 cinquièmes sont des champs que personne ne modifie — `creationTag`,
-`runConditionStatuses`, `refreshHiveMetastore` — et la poignée qui compte y est
-enterrée. D'où un **rendu** : cette poignée, dans les mots du reste de la
-fenêtre, assez court pour se lire d'un coup d'œil et se coller dans un ticket.
+`runConditionStatuses`, `refreshHiveMetastore`.
 
-```
-scénario: BUILD_NOCTURNE
-actif: oui
+Deux formes ont été essayées avant celle-ci et jetées. Un panneau à quatre modes
+— formulaire d'étapes, texte, JSON brut, comparaison — qui demandait de choisir
+une représentation à chaque ouverture : quatre façons de regarder la même chose
+n'est pas un gain, c'est une décision de plus. Puis un rendu du scénario **comme
+un fichier de paramétrage**, éditable, dont les différences étaient rejouées en
+changements nommés : techniquement correct, et invivable — une vue avec perte qui
+refuse la moitié des éditions en renvoyant ailleurs est le pire des deux mondes.
 
-déclencheurs:
-  - Tous les jours à 02h30
+Ce qui reste est plus petit et tient **dans l'inspecteur**, à la place du corps
+qui décrit un objet du flow. Même aside, même chrome, deux contenus : un scénario
+se lit en regardant le flow, pas dans un panneau qui le recouvre. Le corps
+« objet » est enveloppé en `display: contents` pour garder exactement la mise en
+page qu'il avait quand il était seul — un vrai conteneur aurait avalé le
+`margin-top: auto` du lineage, qui est ce qui le colle en bas.
 
-étapes:
-  - construit: sinistres_scores, portefeuille_tarife
-    mode: ce qui manque en amont
-  - envoie un rapport
-```
+**La liste des étapes est un rail numéroté.** Un scénario est une suite ordonnée :
+l'étape 3 ne veut rien dire sans les deux qui la précèdent, et une pile de cartes
+ne le dit pas. Le trait vertical est porté par chaque étape *sauf la dernière*, et
+pas par la liste : un trait unique tiré sur toute la hauteur dépasse sous la
+dernière pastille dès qu'elle est plus haute que les autres — une étape illisible
+porte sa raison sur deux lignes — et ce bout de trait qui ne mène nulle part se lit
+comme une étape manquante.
 
-**C'est une vue, et elle le dit.** Sa dernière ligne compte les champs qu'elle ne
-porte pas et nomme les premiers, parce qu'un lecteur qui la prend pour le
-scénario entier prendra le diff de deux d'entre elles pour toute la différence.
+**La couleur de la pastille est la lecture à trois valeurs, rendue visible.**
+Violet : l'étape construit, et ses objets sont nommés dessous. Neutre : elle est
+comprise et n'écrit rien dans le flow. Ambre : ce qu'elle écrit n'a pas pu être
+lu, et la raison est en clair sous l'étape plutôt qu'en info-bulle — repliée, elle
+se lirait comme « rien à signaler ».
 
-#### La tension avec la règle du round-trip, et sa résolution
+#### Le recensement qui a fixé le périmètre
 
-Un rendu est une projection avec perte. Écrire depuis lui, ce serait reconstruire
-une charge utile depuis une structure de N champs — exactement ce que la règle
-qui prime sur les autres interdit.
+L'objection qui a fait tout recommencer était « il y a trop de types d'étapes ».
+Deux sondes en lecture sur une instance entière — 55 projets, 794 scénarios, 2903
+étapes — disent le contraire :
 
-Alors on n'écrit pas depuis lui. **Enregistrer un texte modifié, c'est rendre la
-définition telle qu'elle vient d'être relue, parser les deux, et transformer
-chaque différence en l'un des changements nommés que le chemin d'écriture
-possède déjà.** Ce qui atteint DSS reste la charge utile qui a été lue, avec des
-champs remplacés. Le texte n'est qu'une façon d'exprimer quels changements on
-veut.
+| étapes | part | type |
+|---:|---:|---|
+| 1954 | 67,3 % | `build_flowitem` |
+| 501 | 17,3 % | `run_scenario` |
+| 297 | 10,2 % | `custom_python` |
+| 79 | 2,7 % | `exec_sql` |
+| 38 | 1,3 % | `clear_items` |
+| 23 | 0,8 % | `check_dataset` |
 
-Ce qui en découle : **ce que le texte ne sait pas exprimer est refusé en disant
-où le faire**, jamais appliqué à moitié. Renommer un scénario, changer un
-déclencheur, ajouter ou supprimer une étape, changer la nature d'une étape :
-autant de refus qui nomment le panneau, où chacun de ces gestes est à un clic.
-Le texte sert à changer le *contenu* — quels objets, quel mode, actif ou non.
+Onze types en tout ; trois en couvrent 94,8 %, cinq en couvrent 99,6 %. Le
+périmètre est donc : trois types traités à fond, le reste nommé et laissé opaque.
 
-Deux détails qui comptent plus qu'ils n'en ont l'air :
+La mesure a aussi corrigé deux noms que ce code avait devinés — `set_project_vars`
+et `define_vars`, là où la liste portait `set_project_variables` et
+`define_scenario_variables`. Une clé qui ne correspond jamais coûte à l'étape sa
+lecture et l'affiche comme illisible pour toujours, en silence. Ces noms ne
+s'ajoutent donc plus que depuis ce qu'une instance a réellement renvoyé.
 
-- **Un texte inchangé ne produit aucun changement.** Sans ça, ouvrir le panneau
-  et le fermer écrirait une version de plus dans l'historique du projet.
-- **Un refus laisse le texte tel quel.** C'est ce que l'utilisateur a tapé, et
-  l'écraser par le rendu lui reprendrait son édition au moment même où on lui
-  explique pourquoi elle ne passe pas.
+Et le chiffre le plus intéressant des deux sondes : **5 % des scénarios seulement
+ont un déclencheur.** Les autres sont des sous-routines qu'un `run_scenario`
+appelle — 501 appels, dont un seul scénario qui en déclenche 57. Deux
+conséquences directes : « aucun déclencheur » est une information et se dit en
+toutes lettres plutôt que comme une liste vide ; et la puce d'un scénario appelé
+est en pointillés parce qu'elle ne fait pas ce que les autres font — un scénario
+n'est pas un objet du flow, elle ne l'allume pas sur le canvas, elle **l'ouvre**.
+C'est le seul endroit où une chaîne se remonte.
 
-#### Le parseur
+#### Ce qui n'est pas encore là
 
-Écrit à la main pour une forme fixe et plate, plutôt qu'une bibliothèque YAML :
-le schéma fait quatre clés et une liste, le dépôt ne porte aucune dépendance
-pour ça, et un parseur généraliste accepterait cent documents auxquels ce format
-ne donne aucun sens. Ce qu'il ne comprend pas, il le refuse **en nommant la
-ligne**.
-
-#### Et le diff devient un vrai diff
-
-Comparer deux définitions JSON répondrait par trois cents lignes dont les vingt
-qui comptent sont enterrées : `versionTag` diffère entre deux instances quoi
-qu'il arrive, et chaque `lastModifiedOn` aussi. Comparer les rendus est une
-comparaison de textes, avec la machinerie que le code d'une recipe utilise
-déjà — suites identiques repliées, deux colonnes de numéros, et les mêmes
-classes pour que les deux diffs de cette fenêtre se ressemblent.
-
-### Éditer une étape, c'est la désigner sur le flow
-
-Une étape de construction est **une sélection du flow plus un ordre**. C'est la
-seule chose qu'elle est, et c'est ce que l'éditeur de DSS ne montre jamais : on y
-ajoute un objet en ouvrant une fenêtre modale et en cherchant un nom dans une
-liste plate, sans voir le graphe dont on le tire.
-
-Ici, cliquer une étape l'ouvre : ses objets deviennent des puces, son mode un
-menu, et ce qu'elle construit s'allume sur le canvas. `Maj`+clic sur une carte
-l'ajoute, `Maj`+clic sur une carte allumée la retire — le geste que le composeur
-et la suppression utilisent déjà, pointé sur l'image. C'est le vrai gain sur
-Dataiku, et il ne coûte rien : le canal de mise en évidence et l'événement de
-sélection multiple existaient tous les deux.
-
-Trois choses en découlent, toutes par la même règle que le reste du dépôt :
-
-- **Ajouter une étape, c'est en dupliquer une.** Une étape porte une douzaine de
-  champs que ce client ne lit pas — `runConditionStatuses`, `maxRetriesOnFail`,
-  `refreshHiveMetastore` — et une étape écrite ici serait une charge utile que
-  personne n'a vu DSS accepter.
-- **Ajouter un objet copie la forme d'un item déjà là.** Un item de construction
-  est plus qu'un nom : il porte sa spec de partition et ce que cette version de
-  DSS y ajoute. Sans rien à copier, on refuse.
-- **Un mode qu'on ne sait pas nommer en français n'est pas proposé.** Un menu qui
-  affiche `NON_RECURSIVE_FORCED_BUILD` demande de connaître le vocabulaire de
-  DSS, ce que cette fenêtre existe pour éviter.
-
-Le JSON reste, mais à sa place : **par étape**, derrière `⋯`, vingt lignes au
-lieu de deux cents. La définition entière est encore à un onglet, pour les
-déclencheurs d'un type inconnu et les rapporteurs, que rien d'autre n'atteint.
-
-Et une chose que DSS garde dans deux écrans séparés : une étape montre ce que
-ses objets ont coûté au dernier build. L'historique des jobs le sait, l'éditeur
-de scénario ne l'a jamais dit.
-
-### Éditer le reste : des contrôles ciblés, et le JSON au bout
-
-Un formulaire par type d'étape, comme DSS en a un, est en tension directe avec la
-règle du round-trip : un formulaire bâti sur les N champs que cette version
-connaît supprime le reste de ce que DSS envoie. Alors ce qu'on change vraiment —
-l'état actif, l'heure d'un déclencheur, une étape éteinte — a un vrai contrôle, et
-**ce contrôle envoie un changement nommé** : le front dit « étape 3 éteinte », le
-serveur relit le scénario et va modifier ce champ-là dans la carte qu'il vient
-d'obtenir. Tout ce qu'il ne touche pas repart exactement comme DSS l'a envoyé.
-
-Le reste s'édite dans la charge utile elle-même, relue comme du JSON avant d'être
-envoyée. C'est la seule fois où le front envoie un corps entier, et c'est
-légitime : ce corps **est** l'édition par l'utilisateur d'une lecture.
-
-Vérifié en pratique : après un changement d'état, `versionTag`, `tags`,
-`checklists` et `projectKey` sont intacts dans la définition renvoyée — des
-champs que ce client ne lit jamais.
+Le chemin d'écriture à changements nommés du serveur est resté entier — `active`,
+`step`, `trigger`, `mode`, `objects`, `move`, `remove`, `copy`, `raw` — et
+l'interface ne l'atteint plus, sauf par `Lancer` et `Nouveau…`. C'est délibéré :
+le contrat est le bon — le front nomme un changement, le serveur relit et remplace
+ce champ-là dans la carte qu'il vient d'obtenir, tout le reste repart comme DSS
+l'a envoyé — et l'édition se rebranchera dessus. Ce qui a été retiré, c'est
+l'interface qui l'exposait, pas la garantie.
 
 ### Créer, c'est copier
 
@@ -1465,7 +1421,7 @@ trace d'une colonne à travers le SQL, l'éditeur de recipe avec sa question de
 schéma de sortie, les builds, les réglages de dataset, la création (datasets et
 recipes), la suppression, le rangement en zones, la comparaison entre deux
 instances, les durées de build, la palette de commandes, la recherche dans le
-code et les scénarios — lecture, couverture, édition, création et comparaison —
+code et les scénarios — lecture, couverture, création et comparaison —
 sont utilisables. Restent posés mais pas branchés : le miroir Git / GitLab
 (la configuration et l'écran de réglages existent, le code Git reste à écrire) et
 les sandboxes par développeur.

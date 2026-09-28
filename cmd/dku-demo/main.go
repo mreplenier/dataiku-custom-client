@@ -1189,8 +1189,12 @@ func main() {
 	mux.HandleFunc("/drive", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		project := q.Get("project")
+		if project == "" {
+			project = "SINISTRES"
+		}
 		fmt.Fprintf(w, `<style>html,body{margin:0;height:100%%}iframe{border:0;width:100vw;height:100vh}</style>
-<iframe id="app" src="/preset?theme=%s&to=%%23project%%3DSINISTRES"></iframe>
+<iframe id="app" src="/preset?theme=%s&to=%%23project%%3D%s"></iframe>
 <script>
 const p = new URLSearchParams(location.search);
 const steps = [];
@@ -1241,7 +1245,7 @@ const tick = () => {
   if (i < steps.length) { steps[i++](w, w.document); setTimeout(tick, 600); }
 };
 setTimeout(tick, 2500);
-</script>`, q.Get("theme"))
+</script>`, q.Get("theme"), project)
 	})
 	mux.Handle("/", srv.Handler())
 

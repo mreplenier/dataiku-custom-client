@@ -140,31 +140,19 @@ ce qu'il construit. Cliquer une ligne allume sur le flow ce que ce scénario
 actif construit, ambre ce qu'une recipe produit et qu'aucun scénario ne
 construit. **C'est l'ambre qui est intéressant.**
 
-Un scénario ouvert se lit en phrases, une étape par ligne, et **ce qui n'a pas
-pu être lu le dit** : une étape Python écrit ce qu'elle veut sans le déclarer,
-donc la couverture d'un scénario qui en contient est marquée incomplète plutôt
-que présentée comme entière.
+Le scénario s'ouvre **dans l'inspecteur**, comme un objet du flow : son
+déclencheur en toutes lettres, puis ses étapes sur un rail numéroté. La pastille
+de chaque étape dit ce qu'elle fait au flow — violet elle construit, neutre elle
+n'écrit rien, **ambre on ne sait pas**. Une étape Python ou SQL écrit ce qu'elle
+veut sans le déclarer, et la raison est écrite sous l'étape plutôt que passée
+sous silence ; la couverture d'un scénario qui en contient est marquée
+incomplète.
 
-**Une étape se compose sur le flow.** Cliquez-la : ses objets deviennent des
-puces qu'on retire d'un clic, son mode un menu en français, et ce qu'elle
-construit s'allume sur le canvas. `Maj`+clic sur une carte l'ajoute à l'étape,
-`Maj`+clic sur une carte allumée la retire — on désigne dans l'image au lieu de
-chercher un nom dans une liste. Les étapes se déplacent (`↑` `↓`), se dupliquent
-et se suppriment, et chacune montre ce que ses objets ont coûté au dernier build.
-
-`Définition` montre le scénario **comme un fichier de paramétrage** — une
-vingtaine de lignes lisibles au lieu de quelques centaines de JSON — et il
-s'édite : une pause dans la frappe suffit. Ce qui part n'est pas le texte, ce
-sont les changements qu'il exprime ; ce qu'il ne sait pas exprimer est refusé en
-disant où le faire. Sa dernière ligne compte ce qu'il ne porte pas, parce que
-c'est une vue et pas la définition. `Comparer` met deux instances côte à côte
-sur ce texte-là, ce qui rend l'écart lisible en trois lignes.
-
-Le reste a son contrôle aussi : la bascule `Actif`, l'heure d'un déclencheur, la
-case d'une étape. Et `⋯` montre le JSON d'une étape seule, `Voir le JSON` celui
-du scénario entier. `Nouveau…` **copie** un scénario
-qui marche déjà ici — jamais une définition inventée — et le crée inactif.
-`Lancer` s'arme.
+Les objets d'une étape sont des puces : une puce allume son objet sur le flow,
+et une puce **en pointillés est un scénario appelé — elle l'ouvre**, ce qui est
+la façon de remonter une chaîne. `Lancer` lance le scénario. `Nouveau…`
+**copie** un scénario qui marche déjà ici — jamais une définition inventée — et
+le crée inactif.
 
 ### Comparer deux instances
 

@@ -500,8 +500,17 @@ func (p *project) scenarioRunsJSON(projectKey, id string, now time.Time) string 
 		}
 		at := now.Add(-time.Duration(i) * period)
 		if period >= 24*time.Hour {
-			at = at.Truncate(24 * time.Hour).
+			// The most recent slot that has actually come round, then one
+			// period back per run. Snapping each run to the scenario's hour
+			// independently put the newest one in the future whenever that hour
+			// had not come round yet — a history reading "à venir · Réussi" —
+			// and shifting only that one made it collide with the next.
+			last := now.Truncate(24 * time.Hour).
 				Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
+			if last.After(now) {
+				last = last.Add(-period)
+			}
+			at = last.Add(-time.Duration(i) * period)
 		} else {
 			at = at.Truncate(time.Hour)
 		}
