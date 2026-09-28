@@ -2767,11 +2767,11 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 .palette-inner {
-  /* 640 et pas 560 : la rangée de puces tient sur une ligne et les libellés ne
-     doivent pas s'y réduire à « Comma… » — c'est là qu'on apprend les sigles.
-     À 560, la septième sorte remplissait la ligne exactement ; la huitième
-     mettait les huit libellés en points de suspension d'un coup. La largeur
-     suit donc le nombre de sortes, et toute nouvelle sorte se mesure ici. */
+  /* Un repli, pas la largeur : c'est la rangée de puces qui la décide, mesurée
+     à l'ouverture par fitToKinds() dans palette.js. Ce nombre-ci avait été
+     réglé en headless, où il tenait ; ailleurs, avec une autre police, il
+     mettait les huit libellés en points de suspension. Il ne sert plus qu'au
+     cas où la mesure ne donne rien. */
   width: min(640px, calc(100vw - 32px));
   max-height: 62vh;
   display: flex;

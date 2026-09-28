@@ -722,9 +722,30 @@ lâcher le clavier.
 560 px la septième sorte remplissait la ligne exactement ; ajouter les scénarios
 mettait les huit libellés en points de suspension d'un coup — « Comma… »,
 « Data… », et jusqu'à « T… » pour « Tout ». Une rangée de puces illisible ne
-porte plus rien, et c'était toute sa raison d'être. Le panneau est passé à
-640 px, mesuré : une ligne, huit libellés entiers. Toute nouvelle sorte se
-remesure là. Les résultats sont groupés par sorte, chaque groupe à la
+porte plus rien, et c'était toute sa raison d'être.
+
+Le remplacement par un nombre plus grand — 640 px, mesuré en headless — a tenu
+sur la machine qui l'avait mesuré et coupé les huit libellés sur une autre. La
+largeur d'un libellé dépend de la police qui a vraiment été chargée, et ça,
+aucun nombre écrit dans une feuille de style ne le sait. **Donc on mesure**, à
+chaque ouverture, dans le navigateur : la rangée est posée en `max-content`, on
+lit ce qu'il lui faudrait, on le rend au panneau. Vérifié en forçant une police
+nettement plus large : le panneau passe de 640 à 672 px tout seul, et rien n'est
+coupé. C'est la seule chose de cette fenêtre que le navigateur calcule au lieu
+de peindre, et c'est parce qu'elle n'est calculable nulle part ailleurs.
+
+Deux pièges, chacun payé d'un aller-retour :
+
+- **`getBoundingClientRect` rend le rectangle *transformé*.** Le panneau s'ouvre
+  sur une animation qui part de `scale(0.99)`, et la mesure prise là revenait 1 %
+  trop petite : six pixels sur six cents, moins d'un pixel par puce, et
+  exactement assez pour que six libellés sur huit s'affichent avec des points de
+  suspension. C'est `offsetWidth` qu'il faut, qui rend la taille de mise en page.
+- **Un pixel de marge par puce**, parce qu'`offsetWidth` arrondit à l'entier et
+  que chaque puce peut y perdre une fraction que le rendu, lui, ne perd pas.
+
+Sur une fenêtre trop étroite pour tout montrer, ce sont toujours les libellés qui
+cèdent et jamais la ligne : à 620 px, huit puces coupées sur une seule rangée. Les résultats sont groupés par sorte, chaque groupe à la
 place que son meilleur résultat lui vaut, pour qu'un titre n'apparaisse qu'une
 fois — classés à plat, datasets et recipes s'entrelaçaient et la liste se lisait
 « Datasets, Recipes, Datasets ».

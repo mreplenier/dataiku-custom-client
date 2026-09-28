@@ -29,6 +29,7 @@ const $ = (id) => document.getElementById(id);
 
 const el = {
   panel: $("palette"),
+  inner: $("palette").querySelector(".palette-inner"),
   input: $("palette-input"),
   kinds: $("palette-kinds"),
   list: $("palette-list"),
@@ -64,12 +65,64 @@ export function initPalette(options = {}) {
   renderKinds(null);
 }
 
+// ---- la largeur ----
+//
+// C'est la rangée de puces qui décide de la largeur de la palette, parce que
+// c'est là qu'on apprend les sigles et qu'une puce réduite à « Comma… »
+// n'apprend rien.
+//
+// Combien elle mesure, seul le navigateur le sait : la largeur d'un libellé
+// dépend de la police qui a vraiment été chargée, et Inter n'est pas toujours
+// celle-là. Un nombre en dur réglé sur une machine — 640 px, mesuré en headless
+// — mettait les huit libellés en points de suspension sur une autre, jusqu'à
+// « T… » pour « Tout ». Donc on mesure, ici, où c'est mesurable.
+//
+// C'est la seule chose de cette fenêtre que le navigateur calcule plutôt que
+// peint, et c'est parce qu'elle n'est pas calculable ailleurs : le serveur ne
+// sait pas quelle police l'utilisateur a.
+
+// MIN_WIDTH est le plancher : en dessous, ce sont les résultats qui souffrent —
+// une ligne de code trouvée doit tenir sur une ligne.
+const MIN_WIDTH = 560;
+
+function fitToKinds() {
+  // Un sous-arbre `display: none` mesure zéro : ça n'a de sens qu'ouvert.
+  if (el.panel.hidden) return;
+  // offsetWidth et pas getBoundingClientRect : le second rend le rectangle
+  // *transformé*, et le panneau s'ouvre sur une animation qui part de
+  // `scale(0.99)`. Mesuré là, tout revenait 1 % trop petit — six pixels sur
+  // six cents, soit moins d'un pixel par puce, soit exactement assez pour que
+  // six libellés sur huit s'affichent avec des points de suspension.
+  const shown = el.kinds.offsetWidth;
+  // Les marges et les bordures du panneau autour de la rangée, mesurées plutôt
+  // que recopiées de la feuille de style, où elles changeraient sans prévenir.
+  const chrome = el.inner.offsetWidth - shown;
+  // À `max-content`, aucune puce ne rétrécit : c'est la largeur qu'il faudrait.
+  el.kinds.style.width = "max-content";
+  const need = el.kinds.offsetWidth;
+  el.kinds.style.width = "";
+  if (!need) return;
+  // Un pixel par puce : offsetWidth arrondit à l'entier et chaque puce peut y
+  // perdre une fraction que le rendu, lui, ne perd pas.
+  const want = Math.max(MIN_WIDTH, need + chrome + el.kinds.children.length);
+  // Le `min` reste en CSS : une fenêtre trop étroite pour tout montrer coupe
+  // les libellés plutôt que de déborder, et c'est la bonne dégradation.
+  el.inner.style.width = `min(${want}px, calc(100vw - 32px))`;
+}
+
+// À chaque ouverture, et pas une fois pour toutes : la police peut arriver
+// après le premier rendu, la fenêtre changer de taille ou de zoom, et une
+// mesure gardée en cache serait celle d'un état qui n'est plus. Huit éléments
+// mesurés à l'ouverture d'un panneau qui se rend entièrement au même moment ne
+// se voient pas.
+
 export function isPaletteOpen() {
   return !el.panel.hidden;
 }
 
 export function openPalette(prefill = "") {
   el.panel.hidden = false;
+  fitToKinds();
   el.input.value = prefill;
   render(prefill);
   el.input.focus();
