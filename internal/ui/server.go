@@ -1091,12 +1091,19 @@ func (s *Server) cachedColumns(key string) *cachedColumns {
 // them the moment it opens, and they are the project's own — a dataset being
 // re-pointed is nearly always moving to a connection the project already uses.
 type DatasetResponse struct {
-	Project     string               `json:"project"`
-	Settings    *dss.DatasetSettings `json:"settings"`
-	Connections []string             `json:"connections,omitempty"`
-	Editable    bool                 `json:"editable"`
-	Reason      string               `json:"reason,omitempty"`
-	SavedAt     string               `json:"savedAt,omitempty"`
+	Project  string               `json:"project"`
+	Settings *dss.DatasetSettings `json:"settings"`
+
+	// Metrics is what DSS last computed about the dataset: when it was built,
+	// how long that took, how many rows it holds. Fetched alongside the
+	// settings rather than on its own endpoint because the one panel that wants
+	// it already asks for these — two reads in one round trip instead of two.
+	Metrics *dss.DatasetMetrics `json:"metrics,omitempty"`
+
+	Connections []string `json:"connections,omitempty"`
+	Editable    bool     `json:"editable"`
+	Reason      string   `json:"reason,omitempty"`
+	SavedAt     string   `json:"savedAt,omitempty"`
 }
 
 // datasetUpdate is the body of a settings save.
@@ -1153,6 +1160,7 @@ func (s *Server) readDataset(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := &DatasetResponse{Project: project, Settings: settings}
 	resp.Editable, resp.Reason = datasetEditability(client.Instance())
+	resp.Metrics = client.DatasetMetrics(ctx, project, name)
 	// A project whose datasets cannot be listed is not a failure of this panel:
 	// the settings are already on screen, and the suggestions are a convenience.
 	if conns, err := client.ProjectConnections(ctx, project); err == nil {

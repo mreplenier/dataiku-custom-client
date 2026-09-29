@@ -565,6 +565,53 @@ func (p *project) built(ref string) {
 	p.nodes[ref] = n
 }
 
+// metricsJSON est la forme qu'une vraie instance rend : une liste de métriques,
+// chacune avec son identifiant, son nom lisible et sa dernière valeur — en
+// chaîne, y compris les nombres. Un dataset jamais construit n'a aucune des
+// métriques `reporting:`, ce qui est un cas que l'interface doit savoir dire.
+func metricsJSON(n node, columns int) string {
+	type value struct {
+		Value    string `json:"value"`
+		Computed int64  `json:"computed"`
+		DataType string `json:"dataType"`
+	}
+	type metric struct {
+		Meta struct {
+			Name string `json:"name"`
+		} `json:"meta"`
+		Metric struct {
+			ID string `json:"id"`
+		} `json:"metric"`
+		LastValues []value `json:"lastValues"`
+	}
+	var out []metric
+	add := func(id, name, v string, at int64) {
+		var m metric
+		m.Meta.Name = name
+		m.Metric.ID = id
+		m.LastValues = []value{{Value: v, Computed: at, DataType: "STRING"}}
+		out = append(out, m)
+	}
+	at := n.LastBuiltOn
+	if at > 0 {
+		add("reporting:BUILD_START_DATE", "Build date",
+			time.UnixMilli(at).UTC().Format(time.RFC3339), at)
+		// Une durée qui dépend du nom, donc stable d'une lecture à l'autre, et
+		// dans le même ordre de grandeur qu'un vrai build.
+		add("reporting:BUILD_DURATION", "Build duration",
+			fmt.Sprint(20_000+newRNG("build:"+n.Ref).next(900_000)), at)
+		add("reporting:BUILD_SUCCESS", "Built",
+			fmt.Sprint(n.BuildState != "FAILED"), at)
+		add("reporting:WARNING_COUNT", "Build warning count",
+			fmt.Sprint(newRNG("warn:"+n.Ref).next(3)), at)
+		add("records:COUNT_RECORDS", "Record count",
+			fmt.Sprint(1_000+newRNG("rows:"+n.Ref).next(4_000_000)), at)
+	}
+	add("basic:COUNT_COLUMNS", "Column count", fmt.Sprint(columns), at)
+	payload, _ := json.Marshal(map[string]any{"metrics": out})
+	return string(payload)
+}
+
 func (p *project) flowJSON(withStates bool) string {
 	nodes := p.nodes
 	if !withStates {
@@ -1128,6 +1175,21 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 				return
 			}
 			fmt.Fprint(w, `{}`)
+		// Les dernières valeurs mesurées d'un dataset. La partition est le
+		// dernier segment, et « NP » est le nom d'un dataset non partitionné —
+		// c'est pour ça que les quatre premières orthographes essayées contre
+		// une vraie instance répondaient 404.
+		case strings.Contains(r.URL.Path, "/metrics/last/"):
+			// .../datasets/<nom>/metrics/last/<partition> : trois remontées.
+			name := path.Base(path.Dir(path.Dir(path.Dir(r.URL.Path))))
+			mu.Lock()
+			defer mu.Unlock()
+			n, ok := proj.nodes[name]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprint(w, metricsJSON(n, len(proj.columnsOf(name))))
 		case strings.Contains(r.URL.Path, "/datasets/"):
 			// One dataset's definition: read to fill the settings panel, written
 			// back from it. The client reads it on a schema update too, which it

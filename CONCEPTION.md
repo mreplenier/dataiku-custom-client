@@ -1229,6 +1229,55 @@ Le reste — les étiquettes, le détail du stockage, si DSS possède les donné
 est dans le panneau de réglages, qui est fait pour ça. L'inspecteur répond à
 « c'est quoi, où, et ce que ça coûte », pas à tout.
 
+#### Les métriques, qui sont la bonne source
+
+DSS calcule et garde, par dataset, la date et la durée de son dernier build, s'il
+a réussi, combien d'avertissements il a levés, et combien de lignes la table
+contient. C'est exactement ce que l'inspecteur cherchait ailleurs, et ça vient de
+DSS lui-même plutôt que d'être reconstruit.
+
+```
+reporting:BUILD_START_DATE   Build date            2026-09-17T12:56:20.022Z
+reporting:BUILD_DURATION     Build duration        4917
+reporting:BUILD_SUCCESS      Built                 true
+reporting:WARNING_COUNT      Build warning count   0
+records:COUNT_RECORDS        Record count          19 988 262
+```
+
+**La partition est le dernier segment du chemin**, et `NP` est le nom d'un
+dataset non partitionné : `/datasets/{nom}/metrics/last/NP`. C'est pour ça que
+les quatre premières orthographes essayées contre une vraie instance répondaient
+404, et c'est le genre de détail qui ne s'invente pas — il vient du client
+Python.
+
+La durée qui en sort a été **recoupée avec l'historique des jobs** sur le même
+objet : 373 650 ms des deux côtés, à la milliseconde. Deux sources indépendantes
+qui tombent d'accord, ce qui est la seule façon de croire un nombre non
+documenté.
+
+Trois précautions, toutes de la même règle :
+
+- **Une valeur absente est absente, jamais zéro.** Un dataset dont le nombre de
+  lignes n'a jamais été calculé a la métrique sans valeur, ce qui n'est pas « zéro
+  ligne » — d'où les champs `…Present` à côté des nombres.
+- **`BUILD_SUCCESS` dit que le dernier build a réussi, pas que la donnée est à
+  jour.** Rien ici ne peut dire la seconde chose, et une ligne qui afficherait
+  « à jour » à partir de ça l'inventerait. Elle dit « réussi ».
+- **Une seule source par ligne.** La métrique donne la durée du dernier build de
+  *cet* objet ; l'historique donne celle des vingt derniers builds du projet,
+  moyenne comprise. Coller la moyenne de l'un à la dernière valeur de l'autre
+  ferait une ligne qui se contredit dès qu'ils divergent.
+
+Et elles voyagent avec la définition : le panneau qui les veut demandait déjà
+`/api/dataset`, donc c'est **deux lectures dans un aller-retour** au lieu de deux.
+
+Ce que ça ne remplace **pas** : la vue Durées. Il n'existe pas de lecture en
+gros — `/projects/{clé}/metrics/last` et ses variantes répondent 404 — donc
+couvrir un projet voudrait dire cinq cent soixante-six requêtes là où
+l'historique des jobs en coûte vingt. L'historique reste la source de la vue
+d'ensemble, et les métriques celle de l'objet qu'on regarde : chacune est lue
+là où elle est la moins chère et la plus complète.
+
 #### Quand l'instance ne dit rien
 
 Une sonde en lecture sur un vrai projet a réglé trois questions d'un coup. Le

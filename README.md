@@ -77,8 +77,10 @@ dataset : son état de build — ou, sur les instances qui ne le rendent pas, **
 fait qu'elles ne le rendent pas**, écrit plutôt que passé sous silence — sa
 connexion et son adresse complète (`ANALYTICS.DKU.MA_TABLE`, ou le
 chemin), sa description, puis **la date du dernier build et sa durée** —
-`29/09 07:48 · il y a 3 h`, `3 min · moy. 4 min sur 11 builds` — et quel
-scénario le construit. Un résumé, pas un formulaire : le détail du stockage et
+`29/09 07:48 · il y a 3 h · réussi`, `14 min 43 s` — son **nombre de lignes**,
+et quel scénario le construit. Ces trois-là viennent des métriques que DSS
+calcule à chaque build, donc elles couvrent tout le projet et pas seulement ce
+que les derniers jobs ont touché. Un résumé, pas un formulaire : le détail du stockage et
 les étiquettes sont dans `Réglages`.
 
 **Les panneaux se ferment tout seuls.** Une liste déroulante de la barre se

@@ -2681,6 +2681,7 @@ function renderInspectorFields(node) {
   for (const row of datasetFields(node)) fields.push(row);
 
   const timing = timingOf(node.id);
+  const metrics = datasetMetricsOf(node);
   if (node.state) {
     fields.push(["État", STATE_WORDS[node.state] || node.state]);
   } else if (node.kind !== "recipe" && state.flow && !state.flowHasStates) {
@@ -2694,15 +2695,33 @@ function renderInspectorFields(node) {
   // compare à rien ; « 28/09 14:02 » se compare à l'heure du scénario qui aurait
   // dû le construire. Les deux tiennent sur une ligne.
   //
-  // Le flow la porte quand l'instance la rend ; sinon elle vient du dernier job
-  // qui a écrit cet objet, ce qui est la même date par un autre chemin.
-  const builtAt = node.lastBuilt || (timing && timing.lastAt);
-  if (builtAt) fields.push(["Dernier build", `${stamp(builtAt)} · ${since(builtAt)}`]);
-  // Combien de temps il met. Lu de l'historique des jobs, qui n'arrive pas avec
-  // le flow — d'où la relecture des champs quand il atterrit.
-  if (timing && timing.lastMs) {
-    const mean = timing.runs > 1 ? ` · moy. ${humanMS(timing.meanMs)} sur ${timing.runs} builds` : "";
+  // Trois sources pour la même question, dans l'ordre où elles méritent d'être
+  // crues : la métrique que DSS a calculée sur cet objet-là, puis ce que le
+  // flow porte, puis le dernier job qui l'a écrit. La première est la seule qui
+  // couvre tout le projet — l'historique s'arrête aux vingt derniers builds, ce
+  // qui sur un vrai projet fait trente-deux objets sur cinq cent soixante-six.
+  const builtAt = (metrics && metrics.builtAt) || node.lastBuilt || (timing && timing.lastAt);
+  if (builtAt) {
+    const outcome = metrics && metrics.built === "failed" ? " · en échec"
+      : metrics && metrics.built === "ok" ? " · réussi" : "";
+    fields.push(["Dernier build", `${stamp(builtAt)} · ${since(builtAt)}${outcome}`]);
+  }
+  // Une seule source par ligne, jamais deux. La métrique dit la durée du
+  // dernier build de cet objet ; l'historique dit celle des vingt derniers
+  // builds du projet, moyenne comprise. Coller la moyenne de l'un à la dernière
+  // valeur de l'autre ferait une ligne qui se contredit dès qu'ils divergent.
+  if (metrics && metrics.buildMs) {
+    fields.push(["Durée", humanMS(metrics.buildMs)]);
+  } else if (timing && timing.lastMs) {
+    const mean = timing.runs > 1
+      ? ` · moy. ${humanMS(timing.meanMs)} sur ${timing.runs} builds` : "";
     fields.push(["Durée", humanMS(timing.lastMs) + mean]);
+  }
+  if (metrics && metrics.recordsPresent) {
+    fields.push(["Lignes", metrics.records.toLocaleString("fr-FR")]);
+  }
+  if (metrics && metrics.warningsPresent && metrics.warnings > 0) {
+    fields.push(["Avertissements", String(metrics.warnings), "note"]);
   }
   // Qui construit ça. La question qu'on se pose en regardant une table, et une
   // ligne absente quand la réponse est « personne » serait un blanc qu'on
@@ -2738,6 +2757,15 @@ function stamp(ms) {
 // Rien n'est inventé : chaque ligne vient d'un champ que l'instance a rendu, et
 // une définition illisible le dit au lieu de laisser un blanc qu'on lirait
 // comme « rien à signaler ».
+// datasetMetricsOf est la moitié « ce que DSS a mesuré » de la même lecture que
+// datasetMetaOf : les deux arrivent dans la même réponse, donc il n'y a qu'un
+// aller-retour pour les deux.
+function datasetMetricsOf(node) {
+  if (node.kind !== "dataset") return null;
+  const meta = datasetMetaOf(node);
+  return meta && meta.metrics ? meta.metrics : null;
+}
+
 function datasetFields(node) {
   const meta = datasetMetaOf(node);
   if (!meta) return [];
@@ -2787,7 +2815,7 @@ function datasetMetaOf(node) {
 
   datasetMeta.set(key, null); // en vol : ne pas redemander
   api("/api/dataset", { instance: state.instance, project, name })
-    .then((res) => datasetMeta.set(key, res.settings || {}))
+    .then((res) => datasetMeta.set(key, { ...(res.settings || {}), metrics: res.metrics || null }))
     .catch((err) => datasetMeta.set(key, { unread: `illisible : ${err.message}` }))
     .finally(() => {
       if (view.selected && view.selected.id === node.id) renderInspectorFields(view.selected);
