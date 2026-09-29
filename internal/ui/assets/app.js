@@ -363,6 +363,8 @@ function setPanelContexts(projectKey) {
   // L'échec appartenait au projet qu'on quitte : on repart d'un flow lu, donc
   // d'une instance qui répond.
   state.scenariosError = null;
+  // Et les définitions gardées appartenaient à l'instance qu'on quitte.
+  datasetMeta.clear();
   setEditorContext(ctx);
   setDatasetContext(ctx);
   setComposerContext(ctx);
@@ -2600,40 +2602,7 @@ view.on("select", (node) => {
   // innerHTML plutôt que textContent : le nom porte ses points de coupure.
   el.inspName.innerHTML = softBreak(node.name);
 
-  const fields = [];
-  // L'identifiant n'est répété que lorsqu'il dit autre chose que le titre —
-  // pour un objet d'un autre projet, il porte la clé de projet devant. Sur un
-  // objet d'ici les deux sont le même mot, et la ligne ne faisait que voler
-  // deux lignes de hauteur à un nom de trente-cinq caractères.
-  if (node.id !== node.name) fields.push(["Identifiant", node.id]);
-  if (node.subType) fields.push(["Type", node.subType]);
-  fields.push(["Niveau", String(node.layer)]);
-  if (node.foreign) fields.push(["Projet", node.foreign]);
-
-  const upstream = state.flow.edges.filter((e) => e.to === node.id).length;
-  const downstream = state.flow.edges.filter((e) => e.from === node.id).length;
-  fields.push(["Amont", String(upstream)], ["Aval", String(downstream)]);
-  // What it costs, when the durations have been read. In the inspector rather
-  // than only in the panel: the panel is the top forty, and the question "and
-  // this one?" is asked of whatever is selected.
-  const timing = timingOf(node.id);
-  if (timing) {
-    fields.push(["Durée", `${humanMS(timing.lastMs)} (moy. ${humanMS(timing.meanMs)})`]);
-  }
-  // Qui construit ça. La question qu'on se pose en regardant une table, et une
-  // ligne absente quand la réponse est « personne » serait un blanc qu'on
-  // lirait comme « pas encore chargé » — elle n'apparaît donc que lorsque les
-  // scénarios ont été lus.
-  if (scenariosLoaded()) {
-    const by = scenariosBuilding(node.id);
-    if (by.length) fields.push(["Construit par", by.join(", ")]);
-  }
-  if (node.state) fields.push(["État", STATE_WORDS[node.state] || node.state]);
-  if (node.lastBuilt) fields.push(["Construit", since(node.lastBuilt)]);
-
-  el.inspFields.innerHTML = fields
-    .map(([k, v]) => `<div><dt>${escapeHTML(k)}</dt><dd>${softBreak(v)}</dd></div>`)
-    .join("");
+  renderInspectorFields(node);
 
   el.inspOpen.href = dssURL(node);
   el.inspEdit.hidden = node.kind !== "recipe";
@@ -2664,6 +2633,107 @@ view.on("select", (node) => {
   renderPill();
   renderLineage();
 });
+
+// ---- les champs de l'inspecteur ----
+
+// Ce qui se lit d'un objet, et pas ce qui se voit sur le canvas.
+//
+// Il y avait « Niveau », « Amont » et « Aval » : trois faits sur la *place* de
+// l'objet dans la mise en page, qu'un coup d'œil au flow donne déjà, et qui
+// tenaient la place de ce qu'on ne peut pas voir — où la table est vraiment, si
+// DSS en possède les données, à quoi elle sert.
+//
+// Rendu deux fois : une fois tout de suite avec ce que le flow porte, une fois
+// quand la définition du dataset arrive. Un panneau qui attendrait la seconde
+// pour afficher la première clignoterait à chaque clic.
+function renderInspectorFields(node) {
+  const fields = [];
+  // L'identifiant n'est répété que lorsqu'il dit autre chose que le titre —
+  // pour un objet d'un autre projet, il porte la clé de projet devant. Sur un
+  // objet d'ici les deux sont le même mot, et la ligne ne faisait que voler
+  // deux lignes de hauteur à un nom de trente-cinq caractères.
+  if (node.id !== node.name) fields.push(["Identifiant", node.id]);
+  if (node.subType) fields.push(["Type", node.subType]);
+  if (node.foreign) fields.push(["Projet", node.foreign]);
+
+  for (const row of datasetFields(node)) fields.push(row);
+
+  // What it costs, when the durations have been read. In the inspector rather
+  // than only in the panel: the panel is the top forty, and the question "and
+  // this one?" is asked of whatever is selected.
+  const timing = timingOf(node.id);
+  if (timing) {
+    fields.push(["Durée", `${humanMS(timing.lastMs)} (moy. ${humanMS(timing.meanMs)})`]);
+  }
+  // Qui construit ça. La question qu'on se pose en regardant une table, et une
+  // ligne absente quand la réponse est « personne » serait un blanc qu'on
+  // lirait comme « pas encore chargé » — elle n'apparaît donc que lorsque les
+  // scénarios ont été lus.
+  if (scenariosLoaded()) {
+    const by = scenariosBuilding(node.id);
+    if (by.length) fields.push(["Construit par", by.join(", ")]);
+  }
+  if (node.state) fields.push(["État", STATE_WORDS[node.state] || node.state]);
+  if (node.lastBuilt) fields.push(["Construit", since(node.lastBuilt)]);
+
+  el.inspFields.innerHTML = fields
+    .map(([k, v, kind]) => kind === "prose"
+      ? `<div><dt>${escapeHTML(k)}</dt><dd class="prose">${escapeHTML(v)}</dd></div>`
+      : `<div><dt>${escapeHTML(k)}</dt><dd>${softBreak(v)}</dd></div>`)
+    .join("");
+}
+
+// datasetFields est ce que la définition dit d'un dataset : où il est, qui
+// possède ses données, à quoi il sert. Rien n'est inventé — chaque ligne vient
+// d'un champ que l'instance a rendu, et une définition illisible le dit au lieu
+// de laisser un blanc qu'on lirait comme « rien à signaler ».
+function datasetFields(node) {
+  const meta = datasetMetaOf(node);
+  if (!meta) return [];
+  if (meta.unread) return [["Définition", meta.unread]];
+  const out = [];
+  // Une ligne par partie de l'adresse, avec le nom que le serveur lui donne :
+  // un dataset Snowflake a un catalogue, un schéma et une table, un dataset de
+  // fichiers a un chemin et pas de table du tout. Les recopier dans une liste
+  // fixe ici aurait redonné le panneau à champs fixes que le serveur évite.
+  for (const f of meta.storage || []) {
+    if (f.value) out.push([f.label, f.value]);
+  }
+  if (meta.managed !== undefined) {
+    out.push(["Données", meta.managed ? "gérées par DSS" : "externes"]);
+  }
+  if ((meta.tags || []).length) out.push(["Étiquettes", meta.tags.join(" · ")]);
+  // La seule ligne en prose de tout l'inspecteur, et donc la seule qui ne soit
+  // pas en fonte à chasse fixe : une phrase en mono se lit deux fois plus
+  // lentement, et le mono est là pour les noms qu'on recopie, pas pour du texte.
+  if (meta.shortDesc) out.push(["Description", meta.shortDesc, "prose"]);
+  return out;
+}
+
+// La définition d'un dataset, lue à la demande et gardée.
+//
+// Une lecture par objet sélectionné, et la sélection arrive à chaque clic : sans
+// ce cache, parcourir un lineage de vingt objets poserait vingt fois la même
+// question. Le jeton n'est pas nécessaire ici — c'est la clé qui décide de ce
+// qui s'affiche —, mais la sélection courante est revérifiée avant de repeindre,
+// pour qu'une réponse en retard n'écrase pas l'objet suivant.
+const datasetMeta = new Map();
+
+function datasetMetaOf(node) {
+  if (node.kind !== "dataset") return null;
+  const { project, name } = addressOf(node, state.project);
+  const key = `${state.instance}|${project}|${name}`;
+  if (datasetMeta.has(key)) return datasetMeta.get(key);
+
+  datasetMeta.set(key, null); // en vol : ne pas redemander
+  api("/api/dataset", { instance: state.instance, project, name })
+    .then((res) => datasetMeta.set(key, res.settings || {}))
+    .catch((err) => datasetMeta.set(key, { unread: `illisible : ${err.message}` }))
+    .finally(() => {
+      if (view.selected && view.selected.id === node.id) renderInspectorFields(view.selected);
+    });
+  return null;
+}
 
 // humanMS says a duration the way the panel and the server do.
 function humanMS(ms) {
@@ -3080,9 +3150,15 @@ initEditor({
 initDatasetPanel({
   onRenamed: (oldName, newName) => {
     toast(`${oldName} renommé en ${newName}`);
+    // Ce qui vient d'être changé est ce que l'inspecteur montre : garder la
+    // définition d'avant afficherait l'ancienne adresse sous le nouveau nom.
+    datasetMeta.clear();
     if (state.project) loadFlow(state.project, { refresh: true });
   },
-  onSaved: () => { if (state.project) loadFlow(state.project, { refresh: true }); },
+  onSaved: () => {
+    datasetMeta.clear();
+    if (state.project) loadFlow(state.project, { refresh: true });
+  },
   // The same two things the editor needs to compare against another instance:
   // the list, and the menu to pick from it. Neither belongs to a panel about one
   // object.

@@ -1204,6 +1204,54 @@ en découle :
 - **Le retour au défaut est sur la poignée** (double-clic), pas dans les
   réglages : ce qui se tire à la main se remet d'un geste au même endroit.
 
+### Ce qui se lit d'un objet, et ce qui se voit
+
+L'inspecteur montrait « Niveau », « Amont » et « Aval » : trois faits sur la
+*place* de l'objet dans la mise en page. Un coup d'œil au flow les donne déjà —
+c'est même tout ce que le flow fait — et ils tenaient la place de ce qu'aucun
+écran ne montre : **où la table est vraiment**, si DSS possède ses données, à
+quoi elle sert.
+
+Ce sont exactement les champs que `DatasetSettings` lit déjà pour le panneau de
+réglages, donc rien de neuf côté serveur : une ligne par partie de l'adresse,
+avec le nom que le serveur lui donne. Un dataset Snowflake a un catalogue, un
+schéma et une table ; un dataset de fichiers a un bucket et un préfixe, et pas
+de table du tout. Les recopier ici dans une liste fixe aurait redonné le panneau
+à champs fixes que le serveur existe pour éviter.
+
+La définition est lue **à la demande et gardée**. C'est une requête par objet
+sélectionné, et la sélection arrive à chaque clic : sans ce cache, parcourir un
+lineage de vingt objets poserait vingt fois la même question. Le cache tombe au
+changement de projet et à chaque enregistrement ou renommage — garder la
+définition d'avant afficherait l'ancienne adresse sous le nouveau nom.
+
+Et l'inspecteur se rend **deux fois** : une fois tout de suite avec ce que le
+flow porte, une fois quand la définition arrive. Attendre la seconde pour
+afficher la première ferait clignoter le panneau à chaque clic.
+
+#### Une seule zone qui défile par panneau
+
+Les champs avaient leur propre barre de défilement, et elle cachait la moitié de
+ce qu'on venait chercher derrière quinze pixels, pendant que le panneau, lui,
+avait de la place. Ils ne défilent plus : ils se comptent sur une main et se
+lisent d'un coup.
+
+Ce qui défile est la liste de colonnes, qui peut en compter cinquante, avec un
+plancher d'environ six lignes — et ce plancher est **sur son conteneur, pas sur
+la liste**. Posé sur la liste, c'est elle qui refusait de descendre pendant que
+son conteneur était écrasé, et elle débordait par-dessus le lineage. Une colonne
+flex sans plancher est écrasée à zéro avant que quoi que ce soit d'autre cède.
+
+Reste le dernier recours : sur une fenêtre courte, tout ne tient pas, et c'est
+le panneau entier qui défile — une seule barre, pour tout le contenu, plutôt que
+du contenu qui déborde d'une bordure arrondie.
+
+#### Une description n'est pas un identifiant
+
+C'est la seule ligne en prose de l'inspecteur, et donc la seule qui ne soit pas
+en fonte à chasse fixe. Le mono est là pour ce qu'on recopie — un nom de table,
+un schéma, un chemin ; une phrase en mono se lit deux fois plus lentement.
+
 ### Un nom de quarante caractères
 
 Les noms d'une vraie instance ne ressemblent pas à ceux du démo :

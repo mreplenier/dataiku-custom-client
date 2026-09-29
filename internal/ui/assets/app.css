@@ -1005,6 +1005,11 @@ body {
   background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
   backdrop-filter: blur(12px);
   animation: slide-in var(--dur) var(--ease);
+  /* Le dernier recours, et un seul pour tout le panneau : les champs ne
+     défilent plus et la liste de colonnes a un plancher, donc sur une fenêtre
+     courte il reste un moment où rien ne tient. Mieux vaut une barre sur le
+     panneau entier que du contenu qui déborde de sa bordure arrondie. */
+  overflow-y: auto;
 }
 @keyframes slide-in {
   from { opacity: 0; transform: translateX(6px); }
@@ -1048,10 +1053,12 @@ body {
   word-break: break-word;
 }
 
+/* Pas de barre de défilement ici : un panneau n'a qu'une zone qui défile, et
+   c'est la liste de colonnes, qui peut en compter cinquante. Ces champs-là se
+   comptent sur une main et se lisent d'un coup — les faire défiler cachait la
+   moitié de ce qu'on venait chercher derrière une barre de quinze pixels. */
 .fields {
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow-y: auto;
+  flex: 0 0 auto;
   margin: 0;
   font-size: 12px;
 }
@@ -1073,6 +1080,14 @@ body {
      défaut au milieu d'un mot, pour un segment qui ne tiendrait toujours pas.
      `break-all` coupait là où la ligne finissait, d'où `…REFEREN` puis `T`. */
   overflow-wrap: break-word;
+}
+/* Une description est une phrase, pas un identifiant : elle se lit dans la
+   fonte du reste de la fenêtre. Le mono est là pour ce qu'on recopie. */
+.fields dd.prose {
+  font-family: var(--font);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-dim);
 }
 
 /* The lineage control. A segmented group rather than three loose buttons: the
@@ -1131,7 +1146,11 @@ body {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  min-height: 0;
+  /* Le plancher est ici, sur l'enfant direct de la colonne flex du panneau, et
+     pas sur la liste : posé sur la liste, c'est elle qui refusait de descendre
+     pendant que son conteneur, lui, était écrasé — et elle débordait par-dessus
+     le lineage. Environ six lignes, plus l'en-tête. */
+  min-height: 164px;
   margin-top: 12px;
 }
 .columns-head {

@@ -109,6 +109,14 @@ func newProject() *project {
 	}
 }
 
+// describe donne à un dataset la description et les étiquettes qu'un projet
+// tenu porte. Appelé après que le flow a pris sa forme, comme les scénarios :
+// la clé est la référence sur laquelle le flow s'est arrêté.
+func (p *project) describe(ref, desc string, tags ...string) {
+	p.datasetDesc[ref] = desc
+	p.datasetTags[ref] = tags
+}
+
 func (p *project) zone(id, name, color string) string {
 	p.zones = append(p.zones, zoneDef{id, name, color})
 	return id
@@ -389,6 +397,15 @@ func risqueProject() *project {
 	p.derive(bale, "ratio_solvabilite", "score",
 		p.derive(bale, "fonds_propres", "report",
 			p.foreign(bale, "TARIFICATION", "grille_tarifaire")))
+
+	// Des étiquettes et une description, que seule une instance réelle portait
+	// jusqu'ici : l'inspecteur les montre maintenant, donc il faut pouvoir les
+	// regarder sans instance.
+	p.describe("expositions", "Expositions consolidées, toutes contreparties",
+		"socle", "quotidien")
+	p.describe("expositions_nettes", "Après compensation et garanties reçues",
+		"socle", "bâle")
+	p.describe("rwa_credit", "Actifs pondérés du risque de crédit", "bâle", "réglementaire")
 
 	// A name of the length a real instance serves, with the columns to match.
 	// Nothing reads it: it is here to be looked at, because a thirty-five

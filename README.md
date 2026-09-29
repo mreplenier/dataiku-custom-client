@@ -66,6 +66,12 @@ lieu d'une galaxie de rectangles.
 ce qui n'est pas sur le chemin s'efface. `Isoler` va plus loin et redispose ce
 chemin **pour lui seul**, comme un flow à part entière.
 
+**L'inspecteur dit où la table est vraiment.** Sélectionnez un dataset : sa
+connexion, son catalogue, son schéma et sa table — ou son bucket et son chemin —
+lus dans sa définition, avec ses étiquettes, sa description, et si DSS possède
+les données ou seulement leur définition. Plus ce que le flow sait déjà : l'état
+de build, quand, combien de temps, et quel scénario le construit.
+
 **Les panneaux se ferment tout seuls.** Une liste déroulante de la barre se
 ferme dès qu'on presse ailleurs ; un panneau de droite se ferme quand on
 retourne au flow. Le compositeur et la suppression restent, parce que leur geste
