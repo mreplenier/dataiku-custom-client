@@ -50,6 +50,13 @@ type zoneGroup struct {
 // The box a zone occupies. It is what its own layout needs plus the padding, or
 // the minimum if that is bigger — a zone holding three cards still has a name
 // and a count to show for itself when the project is drawn as a map.
+//
+// Sa largeur ne suit *pas* la longueur de son nom, contrairement à celle d'une
+// carte, et c'est une différence de nature : la carte de zone écrit son titre à
+// une taille d'écran constante, donc sa taille en unités de flow grandit à
+// mesure qu'on dézoome. Une boîte assez large pour tenir son nom à la vue carte
+// le serait dix fois trop à la vue objets. C'est au rendu de s'arranger, en
+// passant le titre sur deux lignes.
 func (z *zoneGroup) width(o Options) float64 {
 	return math.Max(z.res.Width+2*o.ZonePad, o.ZoneMinW)
 }

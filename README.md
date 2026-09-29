@@ -62,6 +62,11 @@ marqué au hasard. En dézoomant, les cartes deviennent
 des points puis les **zones** prennent le relais : on voit la forme du projet au
 lieu d'une galaxie de rectangles.
 
+**Les noms tiennent en entier.** La largeur d'une carte suit la longueur de son
+nom plutôt qu'une constante, et le titre d'une zone passe sur deux lignes quand
+il le faut — un `int_core_i_gesp_i_releves_dossiers` se lit d'un bout à l'autre
+au lieu d'être coupé en son milieu.
+
 **Le lineage.** Sélectionnez un objet, puis `Amont`, `Aval` ou `Les deux` : tout
 ce qui n'est pas sur le chemin s'efface. `Isoler` va plus loin et redispose ce
 chemin **pour lui seul**, comme un flow à part entière.

@@ -1,7 +1,7 @@
 // Application shell: instance and project selection, the flow fetch, keyboard
 // handling and the inspector. The canvas itself lives in flow.js.
 
-import { FlowView, JOB_MARKS, addressOf } from "./flow.js";
+import { FlowView, JOB_MARKS, addressOf, measureEm } from "./flow.js";
 import { api, apiPost, escapeHTML, softBreak } from "./api.js";
 import { highlight as highlightCode } from "./highlight.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
@@ -403,10 +403,18 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
   showOverlay(`Chargement de ${projectKey}…`, "", { spinner: true });
 
   try {
+    // Les polices d'abord : la largeur des cartes est calculée à partir de la
+    // largeur des noms, et mesurer avec la police de repli demanderait au
+    // serveur des cartes dimensionnées pour une police qui ne sera pas affichée.
+    // C'est une attente, une seule fois, et elle est déjà finie au second flow.
+    await document.fonts?.ready;
     const flow = await api("/api/flow", {
       instance: state.instance,
       project: projectKey,
       refresh: refresh ? "1" : "",
+      // La largeur des noms dans la police que cette fenêtre a vraiment : c'est
+      // avec ça que le serveur donne à une carte la taille de son nom.
+      em: String(measureEm()),
     });
     // A superseded response is discarded rather than rendered.
     if (seq !== state.requestSeq) return;
@@ -1742,6 +1750,7 @@ async function enterIsolation() {
       instance: state.instance,
       project: state.project,
       only: ids,
+      em: String(measureEm()),
     });
     state.isolated = ids;
     state.jobView = null;
@@ -1813,6 +1822,7 @@ async function isolateJob(job) {
       instance: state.instance,
       project: state.project,
       only: ids,
+      em: String(measureEm()),
     });
     state.isolated = ids;
     state.jobView = job.id;

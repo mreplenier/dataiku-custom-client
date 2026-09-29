@@ -366,7 +366,10 @@ func risqueProject() *project {
 	ingestion := p.zone("z-ingestion", "Ingestion", "#4c8dff")
 	socle := p.zone("z-socle", "Socle", "#46c0a0")
 	bale := p.zone("z-bale", "Bâle III", "#9b7fe8")
-	adhoc := p.zone("z-adhoc", "Ad-hoc", "#8a8f98")
+	// Un nom de zone de la longueur qu'une vraie instance porte. Les autres
+	// tiennent en un mot, et le titre replié sur deux lignes ne se vérifiait
+	// donc nulle part.
+	adhoc := p.zone("z-adhoc", "Études ad-hoc et reprises historiques", "#8a8f98")
 	exports := p.zone("z-exports", "Exports", "#e5a83b")
 
 	// One zone far bigger than the rest: ten source systems, each with its own

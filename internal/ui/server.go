@@ -19,6 +19,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -70,6 +71,11 @@ type cachedFlow struct {
 	payload  *FlowResponse
 	fetched  time.Time
 	graphRaw *model.Graph
+
+	// scale is the font calibration the payload was laid out with. The graph is
+	// independent of it, so a window with different metrics re-runs the layout
+	// on the graph already in hand rather than reading the project again.
+	scale float64
 }
 
 type cachedColumns struct {
@@ -396,12 +402,28 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 	}
 	instanceName = client.Instance().Name
 
+	// La mise en page dépend maintenant de la largeur des noms, donc de la
+	// police que la fenêtre a vraiment. La clé, elle, ne change pas : ce qui
+	// coûte cher est la lecture du projet, et elle ne dépend d'aucune police.
+	// Une fenêtre aux métriques différentes refait la mise en page sur le
+	// graphe déjà en main.
+	scale := flowScale(q.Get("em"))
 	cacheKey := instanceName + "/" + projectKey
 	if q.Get("refresh") != "1" {
-		if hit := s.cached(cacheKey); hit != nil {
+		if hit := s.cached(cacheKey); hit != nil && hit.scale == scale {
 			resp := *hit.payload
 			resp.Stats.Cached = true
 			writeJSON(w, http.StatusOK, &resp)
+			return
+		} else if hit != nil && hit.graphRaw != nil {
+			resp := buildFlowResponse(hit.graphRaw, instanceName, 0, scale)
+			resp.Stats.Cached = true
+			s.cacheMu.Lock()
+			s.cache[cacheKey] = &cachedFlow{
+				payload: resp, fetched: hit.fetched, graphRaw: hit.graphRaw, scale: scale,
+			}
+			s.cacheMu.Unlock()
+			writeJSON(w, http.StatusOK, resp)
 			return
 		}
 	}
@@ -454,10 +476,10 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 	}
 	fetchMS := time.Since(fetchStart).Milliseconds()
 
-	resp := buildFlowResponse(graph, instanceName, fetchMS)
+	resp := buildFlowResponse(graph, instanceName, fetchMS, scale)
 
 	s.cacheMu.Lock()
-	s.cache[cacheKey] = &cachedFlow{payload: resp, fetched: time.Now(), graphRaw: graph}
+	s.cache[cacheKey] = &cachedFlow{payload: resp, fetched: time.Now(), graphRaw: graph, scale: scale}
 	s.cacheMu.Unlock()
 
 	writeJSON(w, http.StatusOK, resp)
@@ -486,10 +508,29 @@ func (s *Server) cached(key string) *cachedFlow {
 	return hit
 }
 
+// flowScale turns the page's measurement of the calibration string into the
+// factor the layout corrects its advance table by.
+//
+// Bornée, et pas par prudence vague : la valeur vient d'un paramètre d'URL, et
+// une mise en page calculée avec un facteur de mille produirait des cartes plus
+// larges que le canvas et un flow que rien ne peut afficher. Hors bornes, on
+// garde la table telle qu'elle a été mesurée.
+func flowScale(em string) float64 {
+	got, err := strconv.ParseFloat(strings.TrimSpace(em), 64)
+	if err != nil || got <= 0 || layout.CalibrationWidth <= 0 {
+		return 1
+	}
+	scale := got / layout.CalibrationWidth
+	if scale < 0.5 || scale > 2 {
+		return 1
+	}
+	return scale
+}
+
 // buildFlowResponse runs the layout and merges it with node metadata.
-func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64) *FlowResponse {
+func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64, scale float64) *FlowResponse {
 	layoutStart := time.Now()
-	res := layout.Compute(graph, layout.Options{})
+	res := layout.Compute(graph, layout.Options{CharScale: scale})
 	layoutMS := time.Since(layoutStart).Milliseconds()
 
 	nodes := make([]FlowNode, 0, len(res.Nodes))
@@ -574,6 +615,10 @@ type subflowRequest struct {
 	Instance string   `json:"instance"`
 	Project  string   `json:"project"`
 	Only     []string `json:"only"`
+
+	// Em is the page's measurement of layout.CalibrationString, so that an
+	// isolated subflow gets cards sized like the flow it was cut out of.
+	Em string `json:"em,omitempty"`
 }
 
 // handleSubflow answers with part of a project's flow, laid out on its own.
@@ -616,7 +661,8 @@ func (s *Server) handleSubflow(w http.ResponseWriter, r *http.Request) {
 	for _, id := range body.Only {
 		keep[id] = true
 	}
-	writeJSON(w, http.StatusOK, buildFlowResponse(graph.Subset(keep), client.Instance().Name, 0))
+	writeJSON(w, http.StatusOK,
+		buildFlowResponse(graph.Subset(keep), client.Instance().Name, 0, flowScale(body.Em)))
 }
 
 // ---- building ----

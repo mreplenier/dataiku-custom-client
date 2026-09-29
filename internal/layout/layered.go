@@ -23,6 +23,22 @@ type Options struct {
 	NodeWidth  float64
 	NodeHeight float64
 
+	// NodeWidthMax is how wide a card may grow to hold its name whole.
+	//
+	// Bounded, and not by taste: past it, one object called
+	// int_r_core_spider_t_cartes_nationales_identite would set the width of
+	// every card in its column and of the column after it. Past the bound the
+	// renderer's middle-ellipsis takes over, which is what it is for.
+	NodeWidthMax float64
+
+	// LabelPad is what a card spends around its name — the left inset, the
+	// right one, and the room a state mark takes when the object carries one.
+	LabelPad float64
+
+	// CharScale corrects the measured advance table for the font the page
+	// actually loaded; see text.go. Zero means uncalibrated.
+	CharScale float64
+
 	// RecipeWidth and RecipeHeight are the size of a recipe, which is not drawn
 	// like a dataset and does not need the room of one.
 	//
@@ -93,7 +109,16 @@ type Options struct {
 // DefaultOptions are tuned for the node card size the renderer draws.
 func DefaultOptions() Options {
 	return Options{
-		NodeWidth:    210,
+		NodeWidth: 210,
+		// Assez pour `int_r_core_spider_t_cartes_nationales_identite`, qui est
+		// un nom réel et le plus long qu'une vraie instance ait montré ici.
+		NodeWidthMax: 390,
+		// 40 pour ce que la carte réserve autour du nom — le retrait de gauche,
+		// celui de droite, et la pastille d'état quand l'objet en porte une —
+		// plus 12 d'air. Sans cet air, un nom calculé au pixel près se retrouve
+		// à un demi-pixel de l'ellipse, et la moindre différence de rendu
+		// entre la mesure et le tracé la ramène.
+		LabelPad:     52,
 		NodeHeight:   44,
 		RecipeWidth:  108,
 		RecipeHeight: 30,
@@ -122,6 +147,12 @@ func (o Options) withDefaults() Options {
 	d := DefaultOptions()
 	if o.NodeWidth <= 0 {
 		o.NodeWidth = d.NodeWidth
+	}
+	if o.NodeWidthMax < o.NodeWidth {
+		o.NodeWidthMax = d.NodeWidthMax
+	}
+	if o.LabelPad <= 0 {
+		o.LabelPad = d.LabelPad
 	}
 	if o.NodeHeight <= 0 {
 		o.NodeHeight = d.NodeHeight
@@ -275,12 +306,28 @@ type ZoneBox struct {
 	Others   int `json:"others"`
 }
 
-// sizeOf is how much room an object takes, which depends on what it is.
-func sizeOf(kind model.NodeKind, opts Options) (w, h float64) {
-	if kind == model.KindRecipe {
+// sizeOf is how much room an object takes: what it is decides the shape, and
+// what it is called decides the width.
+//
+// A recipe is a chip carrying an operation, not a name — DSS calls it
+// compute_<output>, so its label repeats the card next to it — and its width is
+// fixed. A dataset's card exists to show a name, so it follows one.
+func sizeOf(n model.Node, opts Options) (w, h float64) {
+	if n.Kind == model.KindRecipe {
 		return opts.RecipeWidth, opts.RecipeHeight
 	}
-	return opts.NodeWidth, opts.NodeHeight
+	label := n.Name
+	if label == "" {
+		label = n.ID
+	}
+	w = opts.LabelPad + LabelWidth(label, opts.CharScale)
+	if w < opts.NodeWidth {
+		w = opts.NodeWidth
+	}
+	if w > opts.NodeWidthMax {
+		w = opts.NodeWidthMax
+	}
+	return w, opts.NodeHeight
 }
 
 // vnode is a node in the working graph: either a real graph node or a virtual
@@ -881,7 +928,7 @@ func emit(g *model.Graph, work [][]*vnode, segments []segment, opts Options) Res
 			if v.real < 0 {
 				continue
 			}
-			if nw, _ := sizeOf(g.Nodes[v.real].Kind, opts); nw > w {
+			if nw, _ := sizeOf(g.Nodes[v.real], opts); nw > w {
 				w = nw
 			}
 		}
@@ -902,7 +949,16 @@ func emit(g *model.Graph, work [][]*vnode, segments []segment, opts Options) Res
 			if v.real < 0 {
 				continue
 			}
-			nw, nh := sizeOf(g.Nodes[v.real].Kind, opts)
+			nw, nh := sizeOf(g.Nodes[v.real], opts)
+			// Toutes les cartes d'une colonne à la même largeur, celle de la
+			// plus exigeante. Chacune à la sienne, la colonne aurait les bords
+			// en dents de scie et les arêtes partiraient de six abscisses
+			// différentes — et une colonne un peu trop large se lit mieux que
+			// ça. Les puces de recipe gardent la leur : elles ne portent pas
+			// de nom à montrer.
+			if g.Nodes[v.real].Kind != model.KindRecipe {
+				nw = columnW[v.layer]
+			}
 			n := Node{
 				ID: g.Nodes[v.real].ID,
 				// Centred in its column, and on the row: a chip and a card in

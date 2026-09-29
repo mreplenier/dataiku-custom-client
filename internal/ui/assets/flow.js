@@ -184,6 +184,17 @@ export class FlowView {
     // What the open panels cover of the canvas; see usableW.
     this._insetRight = () => 0;
 
+    // Les libellés sont tronqués une fois, au chargement, et la police web
+    // arrive après. Mesurés avec la police de repli, ils sont coupés pour une
+    // police qui ne sera pas celle affichée — c'est le même piège que la rangée
+    // de puces de la palette, et ici il coupe des noms de tables. On remesure
+    // quand les polices sont là.
+    document.fonts?.ready.then(() => {
+      if (!this.nodes.length) return;
+      this._prepareLabels();
+      this.schedule();
+    });
+
     this.hover = null;
     this.hoverZone = null;
     // A zone picked out on the map. Hovering says what a zone touches while the
@@ -1031,7 +1042,21 @@ export class FlowView {
       ctx.font = `600 ${size}px ${fontStack()}`;
       ctx.fillStyle = labelAmount > 0.5 ? this.colors["--text-dim"] : this.colors["--text"];
       const room = z.x + z.w - pad - textX;
-      ctx.fillText(truncate(ctx, zoneName(z), room), textX, baseline);
+      // Sur deux lignes plutôt que coupé. Le titre d'une zone est écrit à une
+      // taille d'écran constante, donc en unités de flow il grandit à mesure
+      // qu'on dézoome : une boîte assez large pour « Incremental Noeuds Fiche
+      // Personne Physique » à la vue carte le serait dix fois trop à la vue
+      // objets. Élargir la boîte ne peut pas marcher ; replier le nom, si — et
+      // c'est le nom d'une zone qui dit ce que la boîte contient quand les
+      // cartes dedans ne sont plus lisibles.
+      const lines = wrapToTwo(ctx, zoneName(z), room);
+      const lead = size * 1.1;
+      // Deux lignes montent d'une demi-interligne pour rester centrées sur le
+      // même axe qu'une seule : sinon un titre replié descend sur ce qu'il
+      // surplombe.
+      const top = baseline - (lines.length - 1) * lead * 0.5;
+      lines.forEach((line, i) => ctx.fillText(line, textX, top + i * lead));
+      const titleLines = lines.length;
 
       // What the zone holds, once its objects are no longer on screen to say so
       // themselves.
@@ -1052,7 +1077,8 @@ export class FlowView {
         : cost
         ? widest(ctx, [cost.long, cost.text], room)
         : zoneHolds(z);
-      ctx.fillText(truncate(ctx, holds, room), textX, baseline + sub * 1.8);
+      ctx.fillText(truncate(ctx, holds, room),
+        textX, baseline + (titleLines - 1) * lead * 0.5 + sub * 1.8);
       ctx.globalAlpha = 1;
     }
     ctx.restore();
@@ -2081,6 +2107,29 @@ function labelFont(size = 12) {
 // carries a handful of those alongside its own. Everything that reads or writes
 // one has to send the request to the project that holds it, under the name that
 // project knows it by — which is the ref without the prefix.
+// La chaîne que le serveur mesure de son côté, et le seul lien entre sa table
+// de largeurs et la police que cette fenêtre a vraiment. Les deux doivent être
+// identiques au caractère près ; côté Go, c'est layout.CalibrationString.
+const CALIBRATION =
+  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-. /";
+
+// measureEm rend la largeur de cette chaîne dans la police des cartes.
+//
+// C'est ce qui permet au serveur de donner à une carte la largeur de son nom :
+// il sait combien de caractères, pas combien de pixels, parce que la police vit
+// ici. Un nombre à la place d'une table entière — le serveur met la sienne à
+// l'échelle. Et mesuré une fois les polices arrivées, sinon on calibre sur la
+// police de repli et chaque carte est dimensionnée pour une autre.
+export function measureEm(canvas) {
+  const c = (canvas || document.getElementById("canvas"))?.getContext("2d");
+  if (!c) return 0;
+  c.save();
+  c.font = labelFont();
+  const w = c.measureText(CALIBRATION).width;
+  c.restore();
+  return Math.round(w * 100) / 100;
+}
+
 export function addressOf(node, fallback) {
   const project = node.foreign || fallback || "";
   const prefix = project + ".";
@@ -2202,6 +2251,35 @@ function truncate(ctx, text, maxWidth) {
     else hi = mid - 1;
   }
   return text.slice(0, lo) + "…";
+}
+
+// wrapToTwo splits a name over at most two lines, at a space or a separator.
+//
+// Deux lignes et pas trois : au-delà, un titre de zone prend la place de ce
+// qu'il titre. Et la coupure se fait aux endroits que le nom porte déjà — une
+// espace, un underscore, un tiret — parce qu'une zone s'appelle « Incremental
+// Noeuds Fiche Personne Physique » ou « STG_ENTREPRISES_SIRENE », jamais un mot
+// de quarante lettres. Quand aucun point de coupure ne tombe au bon endroit, on
+// retombe sur la troncature, qui est ce qu'elle a toujours été.
+function wrapToTwo(ctx, text, maxWidth) {
+  if (!text) return [""];
+  if (ctx.measureText(text).width <= maxWidth) return [text];
+  // Le dernier point de coupure qui tient sur la première ligne : c'est celui
+  // qui remplit le plus la ligne du haut, donc celui qui laisse le moins à
+  // couper en bas.
+  let best = -1;
+  for (let i = 0; i < text.length; i++) {
+    if (!" _-./".includes(text[i])) continue;
+    // La coupure emporte l'espace et garde le séparateur : « STG_ » dit qu'il
+    // manque la suite, « STG » ne le dit pas.
+    const head = text[i] === " " ? text.slice(0, i) : text.slice(0, i + 1);
+    if (ctx.measureText(head).width > maxWidth) break;
+    best = i;
+  }
+  if (best < 0) return [truncate(ctx, text, maxWidth)];
+  const head = text[best] === " " ? text.slice(0, best) : text.slice(0, best + 1);
+  const tail = text.slice(best + 1);
+  return [head, truncate(ctx, tail, maxWidth)];
 }
 
 // Truncation that keeps both ends of a name.

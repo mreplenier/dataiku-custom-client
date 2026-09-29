@@ -1272,6 +1272,58 @@ C'est la seule ligne en prose de l'inspecteur, et donc la seule qui ne soit pas
 en fonte à chasse fixe. Le mono est là pour ce qu'on recopie — un nom de table,
 un schéma, un chemin ; une phrase en mono se lit deux fois plus lentement.
 
+### Une carte large comme son nom
+
+Une carte faisait 210 unités quoi qu'elle porte, et le rendu coupait le nom à ce
+qui restait. C'est le défaut que zoomer ne peut pas corriger : la carte et le
+texte grandissent ensemble, donc le rapport entre les deux ne change jamais et
+un nom coupé à 100 % l'est encore à 300 %.
+
+La largeur d'une carte suit donc son nom, bornée en haut — au-delà, un seul
+`int_r_core_spider_t_cartes_nationales_identite` fixerait la largeur de toutes
+les cartes de sa colonne et de la colonne suivante, et c'est là que la
+troncature au milieu reprend la main, ce pour quoi elle existe. Toutes les
+cartes d'une colonne prennent la même largeur, celle de la plus exigeante :
+chacune à la sienne, les bords seraient en dents de scie et les arêtes
+partiraient de six abscisses différentes.
+
+#### Mesurer un texte quand on n'a pas la police
+
+La mise en page tourne en Go, la police vit dans le navigateur. Deux choses
+rendent ça faisable, et la deuxième est celle qui compte.
+
+La table de `internal/layout/text.go` est **mesurée, pas devinée** : l'avance de
+chaque caractère d'Inter à la taille et à la graisse d'un libellé de carte, lue
+dans un contexte canvas. Et elle est **calibrée à chaque requête** — la page
+mesure une chaîne de référence avec la police qui a vraiment été chargée et
+envoie sa largeur, le serveur met sa table à l'échelle. Sans ça, ce serait
+l'erreur de la palette une deuxième fois : un nombre réglé sur les métriques
+d'une machine qui coupe tous les libellés sur une autre.
+
+La calibration ne fait **pas** partie de la clé du cache. Ce qui coûte cher est
+la lecture du projet, et elle ne dépend d'aucune police : une fenêtre aux
+métriques différentes refait la mise en page sur le graphe déjà en main.
+
+#### Et les polices arrivent après
+
+Le flow est demandé après `document.fonts.ready`, et les libellés sont remesurés
+quand les polices atterrissent. Sans ces deux-là, tout est calculé avec la
+police de repli : le serveur dimensionne les cartes pour une police qui ne sera
+pas affichée, et le rendu coupe les noms pour une autre encore.
+
+#### Le titre d'une zone, lui, se replie
+
+Une boîte de zone ne suit pas la longueur de son nom, et c'est une différence de
+nature : la carte de zone écrit son titre à une **taille d'écran constante**,
+donc sa taille en unités de flow grandit à mesure qu'on dézoome. Une boîte assez
+large pour « Incremental Noeuds Fiche Personne Physique » à la vue carte le
+serait dix fois trop à la vue objets.
+
+Le titre passe donc sur **deux lignes**, coupées aux endroits que le nom porte
+déjà — une espace, un underscore, un tiret. Deux et pas trois : au-delà, un
+titre prend la place de ce qu'il titre. Et quand deux lignes ne suffisent pas,
+la troncature reprend, ce qui reste bien mieux que le `INT_…` d'avant.
+
 ### Un nom de quarante caractères
 
 Les noms d'une vraie instance ne ressemblent pas à ceux du démo :
