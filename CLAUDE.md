@@ -1,3 +1,7 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 # Travailler sur ce dépôt
 
 `dku` est un **client de remplacement** pour l'interface web de Dataiku DSS, pas
@@ -11,6 +15,55 @@ peindre.** La mise en page du flow est calculée côté serveur et envoyée en
 coordonnées finales ; le front est du JavaScript natif embarqué par `go:embed`,
 sans framework ni bundler. Toute nouvelle fonctionnalité suit ce partage : ce qui
 demande des données ou de la logique se calcule en Go et arrive prêt à afficher.
+
+## Commandes
+
+```sh
+go build -o dku ./cmd/dku          # le client ; ./dku ouvre la fenêtre
+./dku serve                        # le serveur local seul, sans fenêtre
+./dku check                        # vérifie l'accès API et les droits
+
+go test ./...                      # toute la suite
+go test ./internal/ui -run TestAnEmptyUpdateIsRefused -v    # un seul test
+go test ./internal/dss -run 'TestA.*Step' -v               # une expression
+
+# Les sondes en lecture seule contre une vraie instance. Elles ne s'exécutent
+# que si on leur donne un projet, donc `go test ./...` ne les déclenche jamais.
+PROBE_PROJECT=MON_PROJET PROBE_INSTANCE=dev go test ./internal/dss -run ZZProbe -v
+```
+
+**Il n'y a pas d'outillage JavaScript** : pas de `package.json`, pas de bundler,
+pas de linter front, et `node` n'est pas installé ici. Une erreur de syntaxe dans
+un module ES se constate en chargeant la page dans Chrome headless — un module
+qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
+
+La seule dépendance externe est `go-webview2`, pour la fenêtre native sous
+Windows. Partout ailleurs, `dku` ouvre le navigateur.
+
+## Où vit quoi
+
+- `cmd/dku` — la ligne de commande et la fenêtre. Le reste des fichiers de ce
+  paquet est du spécifique Windows (webview, DPI, console).
+- `cmd/dku-demo` — un DSS synthétique **et** l'application, dans un seul binaire.
+  Voir « Vérifier sans instance DSS ».
+- `internal/dss` — le client DSS et **toute la lecture** : flow, schémas, trace de
+  colonne à travers le SQL, scénarios, comparaisons, durées, recherche de code.
+  Les fonctions qui interprètent sont séparées de celles qui vont chercher
+  (`ReadScenario` à côté de `ScenarioDef`), pour qu'elles se testent sans
+  instance — c'est pour ça que ce paquet a le plus de tests.
+- `internal/model` — le graphe de flow, la structure que la mise en page consomme.
+- `internal/layout` — Sugiyama par couches (`layered.go`) et partition en bandes
+  par zone (`zoned.go`). Sort des **coordonnées finales**.
+- `internal/ui` — le serveur HTTP, `//go:embed assets`, un handler par route
+  `/api/…`. C'est ici que le round-trip se joue : les handlers relisent avant
+  d'écrire.
+- `internal/config`, `internal/secret` — les instances et les clés d'API (DPAPI
+  sous Windows, fichier ailleurs).
+- `internal/ui/assets` — des modules ES natifs. `app.js` est la coquille et tient
+  l'état ; `flow.js` possède le canvas ; ensuite **un module par panneau**
+  (`editor`, `dataset`, `compose`, `remove`, `diff`, `timing`, `scenario(s)`,
+  `palette`, `home`, `settings`) plus trois transverses (`slot`, `dismiss`,
+  `api`).
 
 ## La règle qui prime sur les autres : le round-trip
 
@@ -61,9 +114,30 @@ go build -o /tmp/demo ./cmd/dku-demo && /tmp/demo -port 7799
 ```
 
 L'interface se regarde en Chrome headless (`--screenshot`, `--dump-dom`), et le
-démo expose `/drive` pour rejouer clics et touches. **Ne jamais annoncer un
-correctif d'UI sans l'avoir mesuré** — `getBoundingClientRect` dans une sonde
-jetable, avant / après.
+démo expose `/drive` pour la piloter :
+
+```
+/drive?theme=dark&project=RISQUE
+      &clicks=<sel>|<sel>     clique chaque sélecteur, 600 ms d'écart
+      &type=<texte>           écrit dans la palette (ou #into)
+      &press=Enter|Escape     une touche nommée, à ce qui a le focus
+      &keys=eb                des lettres, au document (raccourcis)
+      &x=&y=&late=1           un clic sur le canvas, avant ou après le reste
+      &probe=<js>             s'exécute en dernier avec (w, d), et ce qu'il
+                              rend s'écrit dans <pre id="probe">
+```
+
+**Ne jamais annoncer un correctif d'UI sans l'avoir mesuré** — une sonde jetable,
+avant / après. Deux pièges qui ont chacun coûté un aller-retour :
+
+- **`getBoundingClientRect` rend le rectangle *transformé*.** Les panneaux
+  s'ouvrent sur une animation qui part de `scale(0.99)` : mesuré là, tout revient
+  1 % trop petit, ce qui suffit à couper des libellés. C'est `offsetWidth` qui
+  donne la taille de mise en page.
+- **Un `probe` asynchrone doit écrire lui-même dans `#probe`** (la valeur rendue
+  est stringifiée telle quelle, donc une promesse ne dit rien). Pour mesurer ce
+  qui arrive après une requête : `setTimeout(() => { document.getElementById(
+  "probe").textContent = … }, 2000)`.
 
 ## Conventions de langue
 
@@ -73,6 +147,10 @@ jetable, avant / après.
 
 Les commentaires expliquent *pourquoi*, pas *quoi* : la contrainte, le piège, la
 raison du choix. Un commentaire qui paraphrase la ligne suivante n'a pas sa place.
+
+Écart connu : `scenario.js`, `scenarios.js` et une partie d'`app.js` ont des
+commentaires en français. C'est une dérive, pas un précédent — le nouveau code
+suit la règle.
 
 ## Interface : le thème Linear est acquis
 
@@ -107,7 +185,7 @@ Trois pièges qui ont chacun coûté un aller-retour :
 - **Une colonne flex qui manque de place rétrécit ses enfants**, sauf ceux qui
   refusent explicitement. Tout ce qui est dans un menu porte `flex: 0 0 auto`.
 
-Deux règles d'interaction :
+Quatre règles d'interaction :
 
 - **Le menu contextuel reste court et ne défile jamais.** Une entrée par action,
   jamais une liste de longueur variable : quand il faut choisir parmi N, mettre
@@ -115,6 +193,21 @@ Deux règles d'interaction :
 - **Ce qui est destructeur ou coûteux s'arme au lieu de partir.** Le premier appui
   écrit ce qui va se passer, le second le fait, l'armement retombe. C'est le cas
   du rebuild complet et de la suppression.
+- **Le graphe n'a qu'un premier plan.** Le lineage, un filtre, une comparaison,
+  la couverture d'un scénario, un build en cours passent tous par les canaux de
+  `flow.js` (`setMatches`, `setDiff`, `setCoverage`, `setJobStates`, …) et un seul
+  peut posséder l'ensemble allumé à la fois. La pastille du haut dit lequel. Une
+  fonctionnalité qui veut allumer des objets réutilise un canal ; elle n'en
+  invente pas un qui se superposerait.
+- **Les panneaux flottent par-dessus le canvas, ils ne le poussent pas.** Trois
+  conséquences qu'on retrouve autrement à la main : leur largeur est gratuite à
+  changer (`--slot-w`, tiré par `slot.js`) ; le cadrage — `fit`, `centerOn`,
+  `zoomToMatches` — travaille sur `usableW` et pas sur `viewW`, sinon il pose
+  l'objet derrière le panneau qu'on vient d'ouvrir ; et fermer en cliquant
+  ailleurs passe par `dismiss.js`, où « ailleurs » veut dire deux choses — une
+  pression n'importe où pour ce qui se consulte, une pression **sur le canvas**
+  pour ce qui se travaille. Le compositeur et la suppression sont exemptés : leur
+  geste *est* un clic sur le canvas.
 
 ## Endpoints DSS
 
