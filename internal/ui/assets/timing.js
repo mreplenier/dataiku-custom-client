@@ -119,8 +119,14 @@ export function timingOf(ref) {
 //
 // Une lecture par projet, partagée et gardée : l'inspecteur la demande à la
 // première sélection, et la vue Durées la refait pour son compte parce qu'elle,
-// elle veut aussi peindre. Vingt jobs au plus, lus en parallèle — c'est ce que
-// coûte de pouvoir dire combien de temps une table met à se construire.
+// elle veut aussi peindre.
+//
+// Et **sans les métriques**, contrairement à la vue Durées. Celle-ci en lit une
+// par dataset pour que son total couvre le projet ; l'inspecteur n'a pas besoin
+// de ça — il tient déjà la métrique de l'objet qu'il montre, par sa définition —
+// et cinq cents lectures déclenchées par un clic sur une carte seraient un coût
+// que personne n'a demandé. Ce qu'il vient chercher ici est la moyenne sur
+// plusieurs builds, que seule l'historique porte.
 export function ensureTimings() {
   if (current || history) return Promise.resolve(current || history);
   if (!ctx.project) return Promise.resolve(null);
@@ -147,13 +153,15 @@ export function clearTiming() {
   onPainted();
 }
 
-export async function loadTiming({ deep = false } = {}) {
+export async function loadTiming() {
   if (!ctx.project) return;
   el.pill.hidden = false;
-  el.pillText.textContent = deep ? "Lecture des métriques…" : "Lecture des builds…";
+  // Une lecture par dataset en plus des vingt jobs, d'où l'attente annoncée :
+  // c'est ce que coûte un total qui couvre le projet plutôt qu'un cinquième.
+  el.pillText.textContent = "Lecture des builds et des métriques…";
   try {
     const timing = await api("/api/timing", {
-      instance: ctx.instance, project: ctx.project, deep: deep ? "1" : "",
+      instance: ctx.instance, project: ctx.project, deep: "1",
     });
     current = timing;
     render();
@@ -167,41 +175,18 @@ export async function loadTiming({ deep = false } = {}) {
   }
 }
 
-// renderCoverage dit ce que le total couvre, et propose de le compléter.
+// renderCoverage dit ce que le total couvre.
 //
-// L'historique s'arrête aux vingt derniers builds du projet, ce qui sur un vrai
-// projet fait trente-deux objets sur cinq cent soixante-six : le total est alors
-// une fraction d'un run et le chemin critique la plus longue chaîne à travers
-// cette fraction. Les métriques de chaque dataset comblent le reste, au prix
-// d'une lecture par objet — donc le bouton **s'arme** avant de partir, comme le
-// rebuild complet et la suppression, et il dit combien il va en coûter.
-let armed = false;
-
+// Jamais replié, et jamais absent : l'historique s'arrête aux vingt derniers
+// builds du projet, les métriques comblent le reste, et il reste des objets
+// qu'aucune des deux ne date — ceux qui n'ont jamais été construits. Un total
+// qui porte sur une partie du projet et ressemble à un total complet est un
+// chiffre autour duquel on planifie une nuit de calcul.
 function renderCoverage() {
-  const deepen = current?.deepen || 0;
   const text = current?.coverage || "";
-  el.coverage.hidden = !text && !deepen;
-  if (el.coverage.hidden) return;
-  el.coverage.innerHTML =
-    `<span class="ds-hint">${escapeHTML(text)}</span>` +
-    (deepen
-      ? `<button id="timing-deepen" class="btn btn-tiny${armed ? " armed" : ""}" type="button">${
-          armed ? `Lire ${deepen} métriques` : "Compléter"}</button>`
-      : "");
-  const btn = $("timing-deepen");
-  if (!btn) return;
-  btn.addEventListener("click", () => {
-    if (!armed) {
-      // Le premier appui écrit ce qui va se passer, le second le fait.
-      armed = true;
-      renderCoverage();
-      return;
-    }
-    armed = false;
-    btn.disabled = true;
-    btn.textContent = "Lecture…";
-    loadTiming({ deep: true }).catch(() => {});
-  });
+  el.coverage.hidden = !text;
+  if (!text) return;
+  el.coverage.innerHTML = `<span class="ds-hint">${escapeHTML(text)}</span>`;
 }
 
 function render() {

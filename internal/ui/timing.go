@@ -34,11 +34,8 @@ type TimingResponse struct {
 	// the number it needs before it can draw the first card.
 	Slowest int64 `json:"slowest,omitempty"`
 
-	// Deep says this answer includes the per-dataset metrics, and Deepen how
-	// many reads asking for them would cost — which is what the button that
-	// offers it says before it goes.
-	Deep   bool `json:"deep,omitempty"`
-	Deepen int  `json:"deepen,omitempty"`
+	// Deep says this answer includes the per-dataset metrics.
+	Deep bool `json:"deep,omitempty"`
 
 	// Zones is the same answer rolled up, for the zoom where the cards are gone
 	// and the boxes are all there is. A project's expensive corner is usually a
@@ -83,9 +80,14 @@ func (s *Server) handleTiming(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jobs, _ := strconv.Atoi(q.Get("jobs"))
-	// La lecture profonde : une métrique par dataset du projet. Elle est chère —
-	// cinq cent soixante-six lectures sur un vrai projet — donc elle ne part que
-	// demandée, et le bouton qui la demande s'arme avant de partir.
+	// Les métriques de chaque dataset, en plus de l'historique. C'est ce que la
+	// vue Durées demande : sans elles, son total ne couvre que les objets des
+	// vingt derniers builds — 32 sur 566 sur un vrai projet — et se lit pourtant
+	// comme le coût d'un run entier.
+	//
+	// Ce n'est pas le défaut de l'endpoint pour autant : l'inspecteur lit les
+	// mêmes durées en silence à chaque sélection, et il n'a pas besoin de ça —
+	// il tient déjà la métrique de l'objet qu'il montre, par sa définition.
 	deep := q.Get("deep") == "1"
 
 	// Twenty job reads against an instance that may be slow, and it is asked for
@@ -136,13 +138,6 @@ func (s *Server) handleTiming(w http.ResponseWriter, r *http.Request) {
 			resp.Slowest = o.LastMS
 		}
 	}
-	// Combien de lectures la version profonde coûterait, pour que le bouton qui
-	// la propose puisse le dire avant de partir.
-	resp.Deepen = datasets - len(timing.Objects)
-	if resp.Deepen < 0 || deep {
-		resp.Deepen = 0
-	}
-
 	if len(durations) > 0 && graph != nil {
 		timing.Critical, timing.CriticalMS = dss.CriticalPath(graph, durations)
 	}

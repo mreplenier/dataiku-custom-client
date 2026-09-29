@@ -1287,13 +1287,18 @@ derniers builds ont touchés. Le reste du projet — 15 objets — n'y était pa
 total ne couvre pas un run complet. » C'est la phrase que la règle du dépôt
 demandait depuis le début et qui manquait.
 
-**Et elle se complète.** Un bouton lit la métrique de chaque objet que
-l'historique n'a pas atteint. Il n'existe pas de lecture en gros —
+**Et les métriques sont lues d'office.** Il n'existe pas de lecture en gros —
 `/projects/{clé}/metrics/last` et ses variantes répondent 404 — donc c'est une
-requête par dataset, et c'est cher : le bouton **s'arme** avant de partir, comme
-le rebuild complet et la suppression, et dit combien il va en coûter (« Lire 15
-métriques »). Après, la phrase change : « 43 objets datés : 28 par les 11
-derniers builds, 15 par leurs métriques. »
+requête par dataset, et c'est cher. Ça reste le défaut : un total juste qui se
+fait attendre vaut mieux qu'un total faux qui arrive vite, et personne ne
+devrait avoir à demander que le chiffre affiché soit le bon. La phrase devient
+« 43 objets datés : 28 par les 11 derniers builds, 15 par leurs métriques. »
+
+Ce n'est pas le défaut de l'endpoint pour autant. L'inspecteur lit les mêmes
+durées en silence à chaque sélection, et il n'a pas besoin des métriques — il
+tient déjà celle de l'objet qu'il montre, par sa définition. Cinq cents lectures
+déclenchées par un clic sur une carte seraient un coût que personne n'a demandé,
+donc la vue Durées passe `deep=1` et lui non.
 
 Un objet déjà daté par l'historique le reste : les deux sources s'accordent, et
 l'historique est la plus riche des deux — il porte une moyenne et un maximum là
