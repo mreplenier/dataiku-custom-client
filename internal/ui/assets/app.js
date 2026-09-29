@@ -25,7 +25,7 @@ import {
 } from "./diff.js";
 import {
   initTiming, setTimingContext, loadTiming, clearTiming, isTimingOn,
-  heatLevels, zoneHeat, timingOf,
+  heatLevels, zoneHeat, timingOf, ensureTimings,
 } from "./timing.js";
 import {
   initPalette, openPalette, closePalette, isPaletteOpen, togglePalette, refreshPalette,
@@ -2603,6 +2603,13 @@ view.on("select", (node) => {
   el.inspName.innerHTML = softBreak(node.name);
 
   renderInspectorFields(node);
+  // L'historique des builds n'arrive pas avec le flow : une lecture par projet,
+  // gardée, et les champs se relisent quand elle atterrit.
+  if (!timingOf(node.id)) {
+    ensureTimings().then(() => {
+      if (view.selected && view.selected.id === node.id) renderInspectorFields(view.selected);
+    }).catch(() => {});
+  }
 
   el.inspOpen.href = dssURL(node);
   el.inspEdit.hidden = node.kind !== "recipe";
@@ -2658,12 +2665,17 @@ function renderInspectorFields(node) {
 
   for (const row of datasetFields(node)) fields.push(row);
 
-  // What it costs, when the durations have been read. In the inspector rather
-  // than only in the panel: the panel is the top forty, and the question "and
-  // this one?" is asked of whatever is selected.
+  if (node.state) fields.push(["État", STATE_WORDS[node.state] || node.state]);
+  // La date *et* le temps écoulé. « il y a 3 h » se lit d'un coup et ne se
+  // compare à rien ; « 28/09 14:02 » se compare à l'heure du scénario qui aurait
+  // dû le construire. Les deux tiennent sur une ligne.
+  if (node.lastBuilt) fields.push(["Dernier build", `${stamp(node.lastBuilt)} · ${since(node.lastBuilt)}`]);
+  // Combien de temps il met. Lu de l'historique des jobs, qui n'arrive pas avec
+  // le flow — d'où la relecture des champs quand il atterrit.
   const timing = timingOf(node.id);
-  if (timing) {
-    fields.push(["Durée", `${humanMS(timing.lastMs)} (moy. ${humanMS(timing.meanMs)})`]);
+  if (timing && timing.lastMs) {
+    const mean = timing.runs > 1 ? ` · moy. ${humanMS(timing.meanMs)} sur ${timing.runs} builds` : "";
+    fields.push(["Durée", humanMS(timing.lastMs) + mean]);
   }
   // Qui construit ça. La question qu'on se pose en regardant une table, et une
   // ligne absente quand la réponse est « personne » serait un blanc qu'on
@@ -2673,8 +2685,6 @@ function renderInspectorFields(node) {
     const by = scenariosBuilding(node.id);
     if (by.length) fields.push(["Construit par", by.join(", ")]);
   }
-  if (node.state) fields.push(["État", STATE_WORDS[node.state] || node.state]);
-  if (node.lastBuilt) fields.push(["Construit", since(node.lastBuilt)]);
 
   el.inspFields.innerHTML = fields
     .map(([k, v, kind]) => kind === "prose"
@@ -2683,26 +2693,49 @@ function renderInspectorFields(node) {
     .join("");
 }
 
-// datasetFields est ce que la définition dit d'un dataset : où il est, qui
-// possède ses données, à quoi il sert. Rien n'est inventé — chaque ligne vient
-// d'un champ que l'instance a rendu, et une définition illisible le dit au lieu
-// de laisser un blanc qu'on lirait comme « rien à signaler ».
+// stamp est une date courte : le jour et l'heure, l'année seulement quand ce
+// n'est pas celle-ci. Un build a lieu dans la journée ou dans la semaine, et
+// l'année en toutes lettres à chaque ligne ne dirait rien de plus.
+function stamp(ms) {
+  const d = new Date(ms);
+  const dm = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+  const year = d.getFullYear() === new Date().getFullYear() ? "" : `/${String(d.getFullYear()).slice(2)}`;
+  return `${dm}${year} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+// datasetFields est ce que la définition dit d'un dataset, **en résumé** : la
+// connexion, et où la table est dessus. Le reste — les étiquettes, le détail du
+// stockage, si DSS possède les données — est dans le panneau de réglages, qui
+// est fait pour ça ; l'inspecteur répond à « c'est quoi, et où », pas à tout.
+//
+// Rien n'est inventé : chaque ligne vient d'un champ que l'instance a rendu, et
+// une définition illisible le dit au lieu de laisser un blanc qu'on lirait
+// comme « rien à signaler ».
 function datasetFields(node) {
   const meta = datasetMetaOf(node);
   if (!meta) return [];
   if (meta.unread) return [["Définition", meta.unread]];
   const out = [];
-  // Une ligne par partie de l'adresse, avec le nom que le serveur lui donne :
-  // un dataset Snowflake a un catalogue, un schéma et une table, un dataset de
-  // fichiers a un chemin et pas de table du tout. Les recopier dans une liste
-  // fixe ici aurait redonné le panneau à champs fixes que le serveur évite.
-  for (const f of meta.storage || []) {
-    if (f.value) out.push([f.label, f.value]);
+  const storage = (meta.storage || []).filter((f) => f.value);
+  const conn = storage.find((f) => f.key === "connection");
+  if (conn) out.push([conn.label, conn.value]);
+
+  // Les parties de l'adresse recollées en une ligne, dans l'ordre où le serveur
+  // les rend — du plus large au plus précis. C'est la forme qu'on recopie dans
+  // un client SQL ou dans un ticket, et c'est trois lignes de moins qu'une par
+  // partie. Le séparateur suit ce qu'on adresse : un point pour une table, une
+  // barre pour un chemin, parce que `bucket.raw/x/` ne veut rien dire.
+  const parts = storage.filter((f) => f !== conn);
+  if (parts.length) {
+    const last = parts[parts.length - 1];
+    const dotted = ["table", "collection", "index", "topic"].includes(last.key);
+    // Le libellé est celui de la partie la plus précise quand elle nomme seule
+    // ce qu'on adresse — « Table », « Chemin ». Recollées avec des barres, un
+    // bucket et un préfixe ne sont plus ni l'un ni l'autre : la ligne dit alors
+    // « Emplacement », ce qui est vrai des deux.
+    const label = parts.length === 1 || dotted ? last.label : "Emplacement";
+    out.push([label, parts.map((f) => f.value).join(dotted ? "." : "/")]);
   }
-  if (meta.managed !== undefined) {
-    out.push(["Données", meta.managed ? "gérées par DSS" : "externes"]);
-  }
-  if ((meta.tags || []).length) out.push(["Étiquettes", meta.tags.join(" · ")]);
   // La seule ligne en prose de tout l'inspecteur, et donc la seule qui ne soit
   // pas en fonte à chasse fixe : une phrase en mono se lit deux fois plus
   // lentement, et le mono est là pour les noms qu'on recopie, pas pour du texte.

@@ -1212,12 +1212,32 @@ c'est même tout ce que le flow fait — et ils tenaient la place de ce qu'aucun
 écran ne montre : **où la table est vraiment**, si DSS possède ses données, à
 quoi elle sert.
 
-Ce sont exactement les champs que `DatasetSettings` lit déjà pour le panneau de
-réglages, donc rien de neuf côté serveur : une ligne par partie de l'adresse,
-avec le nom que le serveur lui donne. Un dataset Snowflake a un catalogue, un
-schéma et une table ; un dataset de fichiers a un bucket et un préfixe, et pas
-de table du tout. Les recopier ici dans une liste fixe aurait redonné le panneau
-à champs fixes que le serveur existe pour éviter.
+Ce sont les champs que `DatasetSettings` lit déjà pour le panneau de réglages,
+donc rien de neuf côté serveur — mais **en résumé**, pas en entier : l'adresse
+tient sur une ligne, recollée dans l'ordre où le serveur rend ses parties, du
+plus large au plus précis. C'est la forme qu'on recopie dans un client SQL ou
+dans un ticket, et c'est trois lignes de moins qu'une par partie.
+
+Le séparateur suit ce qu'on adresse : un point pour une table
+(`ANALYTICS.DKU.EXPOSITIONS_NETTES`), une barre pour un chemin, parce que
+`bucket.raw/x/` ne veut rien dire. Et le libellé est celui de la partie la plus
+précise quand elle nomme seule la chose — « Table », « Chemin » ; recollés, un
+bucket et un préfixe ne sont plus ni l'un ni l'autre, et la ligne dit alors
+« Emplacement », ce qui est vrai des deux.
+
+Le reste — les étiquettes, le détail du stockage, si DSS possède les données —
+est dans le panneau de réglages, qui est fait pour ça. L'inspecteur répond à
+« c'est quoi, où, et ce que ça coûte », pas à tout.
+
+#### Ce que ça coûte, et quand
+
+La date du dernier build vient du flow, gratuitement. La **durée** vient de
+l'historique des jobs, qui n'arrive pas avec lui : vingt jobs au plus, lus en
+parallèle, une fois par projet et gardés. C'est la même lecture que la vue
+Durées, et elle est **séparée d'elle** — `current` dans `timing.js` veut dire
+« la vue Durées est allumée », elle peint le flow et ouvre un panneau, et
+sélectionner un objet ne doit rien allumer de tout ça. Les deux répondent à
+`timingOf()`, et éteindre la vue n'oublie pas ce qui a été lu.
 
 La définition est lue **à la demande et gardée**. C'est une requête par objet
 sélectionné, et la sélection arrive à chaque clic : sans ce cache, parcourir un
