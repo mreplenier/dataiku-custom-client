@@ -63,9 +63,10 @@ des points puis les **zones** prennent le relais : on voit la forme du projet au
 lieu d'une galaxie de rectangles.
 
 **Les noms tiennent en entier.** La largeur d'une carte suit la longueur de son
-nom plutôt qu'une constante, et le titre d'une zone passe sur deux lignes quand
-il le faut — un `int_core_i_gesp_i_releves_dossiers` se lit d'un bout à l'autre
-au lieu d'être coupé en son milieu.
+nom plutôt qu'une constante, et une boîte de zone celle de son titre — un
+`int_core_i_gesp_i_releves_dossiers` et un `INT_OPERATIONS_ENREGISTREES` se
+lisent d'un bout à l'autre au lieu d'être coupés en leur milieu. Les boîtes
+d'une même colonne prennent toutes la largeur de la plus large.
 
 **Le lineage.** Sélectionnez un objet, puis `Amont`, `Aval` ou `Les deux` : tout
 ce qui n'est pas sur le chemin s'efface. `Isoler` va plus loin et redispose ce

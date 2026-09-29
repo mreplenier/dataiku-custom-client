@@ -86,6 +86,22 @@ type Options struct {
 	// room. A zone holding less than the minimum has its own flow spread out to
 	// fill the box rather than centred in it.
 	ZoneMinW float64
+
+	// ZoneTitleShare and ZoneTitleAround mirror what the renderer spends on a
+	// zone's title line, so that the box can be made wide enough for the name
+	// before anything is drawn. They are the layout's copy of two constants in
+	// flow.js, and a change to either belongs in both.
+	//
+	// The title is written at a constant *screen* size, which is
+	// ZoneTitleShare of the shortest box's height — so in flow units it is
+	// ZoneTitleShare × that height, and constant across zoom. That is what
+	// makes it computable here at all.
+	ZoneTitleShare  float64
+	ZoneTitleAround float64
+
+	// ZoneMaxW bounds what a name may ask for. A zone called after a sentence
+	// would otherwise set the width of a whole column of the map.
+	ZoneMaxW float64
 	ZoneMinH float64
 
 	// ZoneSpreadMax is how far the spacing inside a zone may be opened up to
@@ -135,11 +151,17 @@ func DefaultOptions() Options {
 		// holds, with room around them — when the whole project is on screen and
 		// then some. A zone with less in it than that is spread out to fill it
 		// rather than left adrift in it.
-		ZoneMinW:      560,
-		ZoneMinH:      340,
-		ZoneSpreadMax: 2,
-		ZoneBow:       46,
-		ZoneLinkGap:   12,
+		ZoneMinW: 560,
+		// ZONE_CARD.TITLE_SHARE dans flow.js, et ce que la ligne de titre prend
+		// autour du nom en multiples de sa taille : la marge de gauche, la
+		// pastille et son écart, la marge de droite.
+		ZoneTitleShare:  0.3,
+		ZoneTitleAround: 2.8,
+		ZoneMaxW:        2240,
+		ZoneMinH:        340,
+		ZoneSpreadMax:   2,
+		ZoneBow:         46,
+		ZoneLinkGap:     12,
 	}
 }
 
@@ -189,6 +211,15 @@ func (o Options) withDefaults() Options {
 	}
 	if o.ZoneGapY <= 0 {
 		o.ZoneGapY = d.ZoneGapY
+	}
+	if o.ZoneTitleShare <= 0 {
+		o.ZoneTitleShare = d.ZoneTitleShare
+	}
+	if o.ZoneTitleAround <= 0 {
+		o.ZoneTitleAround = d.ZoneTitleAround
+	}
+	if o.ZoneMaxW <= 0 {
+		o.ZoneMaxW = d.ZoneMaxW
 	}
 	if o.ZoneMinW <= 0 {
 		o.ZoneMinW = d.ZoneMinW

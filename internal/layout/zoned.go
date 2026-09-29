@@ -41,6 +41,13 @@ type zoneGroup struct {
 	nodes []model.Node
 	res   Result // laid out in the zone's own coordinates, from (0,0)
 
+	// titleFlow is the size, in flow units, the map writes this zone's name at.
+	// The same for every zone — it is a scale — and set before placement.
+	titleFlow float64
+	// colW is the width every zone of this column takes, once placement has
+	// chosen it. Zero before then.
+	colW float64
+
 	idx   int     // index in the group slice, which is how links name a zone
 	rank  int     // column in the zone graph
 	order int     // position within that column
@@ -58,7 +65,36 @@ type zoneGroup struct {
 // le serait dix fois trop à la vue objets. C'est au rendu de s'arranger, en
 // passant le titre sur deux lignes.
 func (z *zoneGroup) width(o Options) float64 {
-	return math.Max(z.res.Width+2*o.ZonePad, o.ZoneMinW)
+	if z.colW > 0 {
+		return z.colW
+	}
+	return z.intrinsicW(o)
+}
+
+// intrinsicW is what this zone alone would need: room for what it holds, the
+// minimum, and room for its own name on one line.
+//
+// The name matters because the title is written at a constant *screen* size —
+// ZoneTitleShare of the shortest box's height — so in flow units it is a
+// constant, and a box that cannot hold it gets its title shrunk or cut. Widening
+// the box is the only thing that makes the title bigger *and* keeps it on one
+// line, and a zone's name is what says what the box holds once the cards inside
+// are too small to read.
+func (z *zoneGroup) intrinsicW(o Options) float64 {
+	w := math.Max(z.res.Width+2*o.ZonePad, o.ZoneMinW)
+	if z.name == "" || z.titleFlow <= 0 {
+		return w
+	}
+	// La table est mesurée en graisse 500 et un titre de zone est en 600, d'où
+	// les 4 % : une largeur un peu généreuse ne coûte rien, une trop juste
+	// ramène la coupure.
+	em := LabelWidth(z.name, o.CharScale) * 1.04 * z.titleFlow / 12
+	// Le plafond borne ce que le *nom* a le droit de demander, jamais ce que le
+	// contenu exige : une boîte plus étroite que ce qu'elle tient laisserait
+	// ses objets dehors, ce qui est exactement ce qui est arrivé au premier
+	// essai.
+	need := math.Min(o.ZoneTitleAround*z.titleFlow+em, o.ZoneMaxW)
+	return math.Max(w, need)
 }
 
 func (z *zoneGroup) height(o Options) float64 {
@@ -556,6 +592,20 @@ func weightedMean(near []zoneLink, value []float64, fallback float64) float64 {
 // share its rank, and the links between boxes come out as long diagonals across
 // the project.
 func placeZones(groups []*zoneGroup, links []zoneLink, opts Options) {
+	// La taille à laquelle la carte écrira les titres, en unités de flow. Elle
+	// est la même pour toutes les zones — c'est une échelle — et elle vaut une
+	// part de la hauteur de la boîte la plus courte, parce que c'est celle qui
+	// contraint. Calculée ici, avant les largeurs, parce que c'est elle qui dit
+	// combien de place un nom demande.
+	shortest := math.Inf(1)
+	for _, z := range groups {
+		shortest = math.Min(shortest, z.height(opts))
+	}
+	if !math.IsInf(shortest, 1) {
+		for _, z := range groups {
+			z.titleFlow = opts.ZoneTitleShare * shortest
+		}
+	}
 	byRank, _ := columns(groups)
 	placeRanks(byRank, opts)
 	alignZones(groups, byRank, links, opts)
@@ -568,14 +618,18 @@ func placeRanks(byRank [][]*zoneGroup, opts Options) {
 	for _, column := range byRank {
 		w := 0.0
 		for _, z := range column {
-			w = math.Max(w, z.width(opts))
+			w = math.Max(w, z.intrinsicW(opts))
 		}
 		y := 0.0
 		for _, z := range column {
-			// Centred in its column rather than flush left: a narrow zone in a
-			// column sized by a wide one would otherwise sit against an edge
-			// for no reason the picture explains.
-			z.x = x + (w-z.width(opts))/2
+			// Toutes les boîtes d'une colonne à la même largeur, celle de la
+			// plus large. Centrer une boîte étroite dans une colonne large
+			// laissait deux vides de part et d'autre qu'aucune lecture de la
+			// carte n'explique : une colonne de boîtes alignées se lit comme
+			// une colonne, une colonne de boîtes de tailles différentes se lit
+			// comme un désordre.
+			z.colW = w
+			z.x = x
 			z.y = y
 			y += z.height(opts) + opts.ZoneGapY
 		}

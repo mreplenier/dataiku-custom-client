@@ -1342,31 +1342,43 @@ quand les polices atterrissent. Sans ces deux-là, tout est calculé avec la
 police de repli : le serveur dimensionne les cartes pour une police qui ne sera
 pas affichée, et le rendu coupe les noms pour une autre encore.
 
-#### Le titre d'une zone, lui, se replie
+#### Une boîte de zone large comme son titre
 
-Une boîte de zone ne suit pas la longueur de son nom, et c'est une différence de
-nature : la carte de zone écrit son titre à une **taille d'écran constante**,
-donc sa taille en unités de flow grandit à mesure qu'on dézoome. Une boîte assez
-large pour « Incremental Noeuds Fiche Personne Physique » à la vue carte le
-serait dix fois trop à la vue objets.
+J'ai d'abord cru que c'était impossible : une carte de zone écrit son titre à
+une taille d'**écran** constante, donc sa taille en unités de flow devrait
+grandir à mesure qu'on dézoome, et aucune boîte fixe ne pourrait la tenir.
 
-Le titre passe donc sur **deux lignes**, coupées aux endroits que le nom porte
-déjà — une espace, un underscore, un tiret. Deux et pas trois : au-delà, un
-titre prend la place de ce qu'il titre.
+C'est faux, et la mesure l'a montré. La taille d'écran du titre est
+`min(13, 0,3 × hauteur de la boîte la plus courte × zoom)`, donc en unités de
+flow elle vaut `0,3 × cette hauteur` — **constante, quel que soit le zoom**,
+tant que le plafond de 13 px ne mord pas. Et cette hauteur, la mise en page la
+connaît avant de placer quoi que ce soit.
 
-Et deux lignes ne suffisaient pas : sur une vraie instance, une zone tient trois
-objets et s'appelle `INT_OPERATIONS_ENREGISTREES`, ce qui donnait `INT_MOU…` sur
-deux lignes au lieu d'une. **La taille du titre est donc choisie pour que les
-noms tiennent**, au lieu d'être fixée d'avance : une seule taille pour toutes
-les zones — c'est une échelle et pas un accident, la règle d'origine tient — mais
-la plus grande à laquelle le nom de *chaque* zone entre dans sa boîte.
+Une boîte est donc au moins aussi large que son nom à cette taille-là, plus ce
+que la ligne de titre dépense autour — la marge, la pastille, son écart. Le
+titre ne se replie plus ni ne se coupe : `INT_OPERATIONS_ENREGISTREES` se lit
+d'un bout à l'autre sur la carte, ce qui est tout ce qu'on demande à une boîte
+quand les objets qu'elle contient ne sont plus lisibles.
 
-Le plafond se calcule une fois, pas par image : la largeur d'un nom en « em » ne
-dépend de rien, et la largeur d'une boîte est fixe en unités de flow, donc la
-taille à laquelle l'un entre dans l'autre est une division. Et il y a un
-plancher — 62 % de la taille nominale — parce que sans lui un seul nom très long
-rendrait tous les titres du projet minuscules ; en dessous, c'est ce nom-là qui
-est tronqué, pas les autres qui rapetissent.
+Trois bornes, chacune pour une raison :
+
+- **Le plafond ne borne que ce que le *nom* demande**, jamais ce que le contenu
+  exige. Au premier essai il bornait les deux, et une boîte plus étroite que ce
+  qu'elle tient laissait ses objets dehors — ce que les tests de mise en page
+  ont attrapé immédiatement.
+- **La table de largeurs est en graisse 500 et un titre de zone en 600**, d'où
+  4 % de marge : une boîte un peu généreuse ne coûte rien, une trop juste ramène
+  la coupure.
+- Et le plafond de taille du rendu reste, en dernier recours, pour un nom si
+  long que le plafond de largeur a fini par mordre.
+
+#### Toutes les boîtes d'une colonne à la même largeur
+
+Elles étaient centrées dans leur colonne, chacune à sa largeur. Une colonne de
+boîtes de tailles différentes se lit comme un désordre ; une colonne de boîtes
+alignées se lit comme une colonne. Chacune prend donc la largeur de la plus
+large de sa colonne, et se pose à gauche plutôt qu'au centre — il n'y a plus de
+place à répartir.
 
 ### Un nom de quarante caractères
 
