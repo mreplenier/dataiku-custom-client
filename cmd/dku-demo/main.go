@@ -365,7 +365,10 @@ func risqueProject() *project {
 	p := newProject()
 	ingestion := p.zone("z-ingestion", "Ingestion", "#4c8dff")
 	socle := p.zone("z-socle", "Socle", "#46c0a0")
-	bale := p.zone("z-bale", "Bâle III", "#9b7fe8")
+	// Une zone étroite au nom long, qui est la forme qu'une vraie instance
+	// donne aux siennes : trois objets et un nom de trente caractères. C'est
+	// le cas que la carte de zone n'arrivait pas à titrer.
+	bale := p.zone("z-bale", "INT_OPERATIONS_ENREGISTREES", "#9b7fe8")
 	// Un nom de zone de la longueur qu'une vraie instance porte. Les autres
 	// tiennent en un mot, et le titre replié sur deux lignes ne se vérifiait
 	// donc nulle part.

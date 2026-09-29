@@ -129,6 +129,12 @@ avant / après. Deux pièges qui ont chacun coûté un aller-retour :
   s'ouvrent sur une animation qui part de `scale(0.99)` : mesuré là, tout revient
   1 % trop petit, ce qui suffit à couper des libellés. C'est `offsetWidth` qui
   donne la taille de mise en page.
+- **Une erreur de syntaxe dans un module ES donne une page blanche silencieuse.**
+  La barre du haut se dessine — c'est du HTML statique — et plus rien n'est
+  câblé ; une sonde qui installe son écouteur `error` après coup ne voit rien,
+  parce que le module a déjà échoué. Symptôme : le sélecteur d'instance vide et
+  une capture de 12 ko. Le piège classique ici est une `function` déclarée au
+  milieu d'un corps de classe.
 - **Un `probe` asynchrone doit écrire lui-même dans `#probe`** (la valeur rendue
   est stringifiée telle quelle, donc une promesse ne dit rien). Pour mesurer ce
   qui arrive après une requête : `setTimeout(() => { document.getElementById(

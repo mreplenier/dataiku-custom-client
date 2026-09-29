@@ -1321,8 +1321,21 @@ serait dix fois trop à la vue objets.
 
 Le titre passe donc sur **deux lignes**, coupées aux endroits que le nom porte
 déjà — une espace, un underscore, un tiret. Deux et pas trois : au-delà, un
-titre prend la place de ce qu'il titre. Et quand deux lignes ne suffisent pas,
-la troncature reprend, ce qui reste bien mieux que le `INT_…` d'avant.
+titre prend la place de ce qu'il titre.
+
+Et deux lignes ne suffisaient pas : sur une vraie instance, une zone tient trois
+objets et s'appelle `INT_OPERATIONS_ENREGISTREES`, ce qui donnait `INT_MOU…` sur
+deux lignes au lieu d'une. **La taille du titre est donc choisie pour que les
+noms tiennent**, au lieu d'être fixée d'avance : une seule taille pour toutes
+les zones — c'est une échelle et pas un accident, la règle d'origine tient — mais
+la plus grande à laquelle le nom de *chaque* zone entre dans sa boîte.
+
+Le plafond se calcule une fois, pas par image : la largeur d'un nom en « em » ne
+dépend de rien, et la largeur d'une boîte est fixe en unités de flow, donc la
+taille à laquelle l'un entre dans l'autre est une division. Et il y a un
+plancher — 62 % de la taille nominale — parce que sans lui un seul nom très long
+rendrait tous les titres du projet minuscules ; en dessous, c'est ce nom-là qui
+est tronqué, pas les autres qui rapetissent.
 
 ### Un nom de quarante caractères
 
