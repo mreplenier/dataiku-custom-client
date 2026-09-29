@@ -163,7 +163,7 @@ existantes (`.btn`, `.input`, `.field`, `.badge`, `.editor-*`, `.seg`) et passe
 par les tokens, jamais par des valeurs littérales. Les deux thèmes doivent
 continuer à marcher sans règle dupliquée.
 
-Trois pièges qui ont chacun coûté un aller-retour :
+Quatre pièges qui ont chacun coûté un aller-retour :
 
 - **Une règle écrite pour un contexte fuit dans un autre.** C'est de loin la
   cause la plus fréquente ici, et elle ne se limite pas au CSS : `.kbd-hint` en
@@ -179,6 +179,12 @@ Trois pièges qui ont chacun coûté un aller-retour :
   puce de recipe ne dit rien ; c'est le fond de la carte qui porte la marque.
 - **Une colonne flex qui manque de place rétrécit ses enfants**, sauf ceux qui
   refusent explicitement. Tout ce qui est dans un menu porte `flex: 0 0 auto`.
+- **`word-break: break-all` coupe au milieu d'un mot.** Les noms d'une vraie
+  instance font quarante caractères sans espace — `NUMERO_DOSSIER_ETABLISSEMENT_
+  REFERENT` — et ça donnait `…REFEREN` puis `T` seul sur la ligne suivante.
+  Un identifiant se rend par `softBreak()` d'`api.js`, qui pose un `<wbr>` après
+  chaque séparateur ; le CSS n'a plus qu'`overflow-wrap: break-word` en dernier
+  recours.
 
 Quatre règles d'interaction :
 

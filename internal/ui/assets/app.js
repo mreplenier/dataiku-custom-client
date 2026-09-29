@@ -2,7 +2,7 @@
 // handling and the inspector. The canvas itself lives in flow.js.
 
 import { FlowView, JOB_MARKS, addressOf } from "./flow.js";
-import { api, apiPost, escapeHTML } from "./api.js";
+import { api, apiPost, escapeHTML, softBreak } from "./api.js";
 import { highlight as highlightCode } from "./highlight.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
@@ -720,7 +720,7 @@ async function renderColumnList(node) {
           if (name === followed) classes.push("followed");
           return `<li class="${classes.join(" ")}" data-column="${escapeHTML(name)}"` +
             ` title="Suivre ${escapeHTML(name)} dans le flow">` +
-            `<span class="col-name">${escapeHTML(name)}</span>` +
+            `<span class="col-name">${softBreak(name)}</span>` +
             `<span class="col-type">${escapeHTML(c.type || "")}</span></li>`;
         })
         .join("")
@@ -2597,9 +2597,15 @@ view.on("select", (node) => {
   el.inspRun.hidden = true;
   el.inspKind.textContent = node.kind.replace(/_/g, " ");
   el.inspKind.style.setProperty("--badge-color", nodeColor(node.kind));
-  el.inspName.textContent = node.name;
+  // innerHTML plutôt que textContent : le nom porte ses points de coupure.
+  el.inspName.innerHTML = softBreak(node.name);
 
-  const fields = [["Identifiant", node.id]];
+  const fields = [];
+  // L'identifiant n'est répété que lorsqu'il dit autre chose que le titre —
+  // pour un objet d'un autre projet, il porte la clé de projet devant. Sur un
+  // objet d'ici les deux sont le même mot, et la ligne ne faisait que voler
+  // deux lignes de hauteur à un nom de trente-cinq caractères.
+  if (node.id !== node.name) fields.push(["Identifiant", node.id]);
   if (node.subType) fields.push(["Type", node.subType]);
   fields.push(["Niveau", String(node.layer)]);
   if (node.foreign) fields.push(["Projet", node.foreign]);
@@ -2626,7 +2632,7 @@ view.on("select", (node) => {
   if (node.lastBuilt) fields.push(["Construit", since(node.lastBuilt)]);
 
   el.inspFields.innerHTML = fields
-    .map(([k, v]) => `<div><dt>${escapeHTML(k)}</dt><dd>${escapeHTML(v)}</dd></div>`)
+    .map(([k, v]) => `<div><dt>${escapeHTML(k)}</dt><dd>${softBreak(v)}</dd></div>`)
     .join("");
 
   el.inspOpen.href = dssURL(node);

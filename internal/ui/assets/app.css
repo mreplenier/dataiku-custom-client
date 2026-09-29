@@ -1068,7 +1068,11 @@ body {
   color: var(--text);
   font-family: var(--mono);
   font-size: 11.5px;
-  word-break: break-all;
+  /* `break-word` et pas `break-all` : la coupure se fait aux points que
+     softBreak() a marqués — les underscores d'un nom DSS — et seulement à
+     défaut au milieu d'un mot, pour un segment qui ne tiendrait toujours pas.
+     `break-all` coupait là où la ligne finissait, d'où `…REFEREN` puis `T`. */
+  overflow-wrap: break-word;
 }
 
 /* The lineage control. A segmented group rather than three loose buttons: the
@@ -1159,7 +1163,8 @@ body {
 .columns-list .col-name {
   font-family: var(--mono);
   color: var(--text);
-  word-break: break-all;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 .columns-list .col-type {
   flex: 0 0 auto;
@@ -3201,7 +3206,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   color: var(--text-dim);
   font-family: var(--mono);
   font-size: 10.5px;
-  word-break: break-all;
+  /* Un chemin se coupe à ses séparateurs, que softBreak() a marqués. */
+  overflow-wrap: break-word;
 }
 .storage-note {
   padding-top: 7px;

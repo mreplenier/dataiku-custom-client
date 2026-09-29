@@ -31,6 +31,19 @@ type entity struct {
 // vocabulary is read in order: the first entity whose fragment appears in the
 // name wins, so the more specific entries come first.
 var vocabulary = []entity{
+	// Ce qu'une vraie instance sert, et que ce démo n'avait nulle part : des
+	// noms en MAJUSCULES_AVEC_UNDERSCORES qui passent les trente caractères.
+	// C'est le cas que l'inspecteur coupait au milieu d'un mot.
+	{[]string{"releves_dossiers"}, []column{
+		{"CODE_APPLICATION_SOURCE", "string"},
+		{"LIBELLE_APPLICATION_SOURCE", "string"},
+		{"NUMERO_DOSSIER_ETABLISSEMENT_REFERENT", "string"},
+		{"CODE_NATURE_RELEVE_DOSSIER", "string"},
+		{"CODE_SECTEUR_RATTACHEMENT_AGENCE", "string"},
+		{"DATE_VALEUR_OPERATION_ENREGISTREE", "date"},
+		{"NOM_COURT_TITULAIRE", "string"},
+	}},
+
 	// — assurance —
 	{[]string{"quittance"}, []column{
 		{"quittance_id", "bigint"}, {"contrat_id", "bigint"}, {"client_id", "bigint"},

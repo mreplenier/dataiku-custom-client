@@ -390,6 +390,12 @@ func risqueProject() *project {
 		p.derive(bale, "fonds_propres", "report",
 			p.foreign(bale, "TARIFICATION", "grille_tarifaire")))
 
+	// A name of the length a real instance serves, with the columns to match.
+	// Nothing reads it: it is here to be looked at, because a thirty-five
+	// character name is what breaks a panel and no other object here has one.
+	p.derive(adhoc, "int_core_i_gesp_i_releves_dossiers", "clean",
+		p.source(adhoc, "raw_i_gesp_i_releves_dossiers", "Snowflake"))
+
 	// Islands: chains that reach nothing and that nothing reaches. Every
 	// instance accumulates them, and a layout that assumes one connected
 	// component puts them somewhere absurd.

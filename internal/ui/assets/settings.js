@@ -8,7 +8,7 @@
 // the field, because a key overridden by an environment variable looks exactly
 // like a key that saved correctly until you try to use it.
 
-import { api, apiPost, escapeHTML } from "./api.js";
+import { api, apiPost, escapeHTML, softBreak } from "./api.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -235,8 +235,8 @@ function renderStorage(storage) {
     ? `<span class="pill ok">chiffré · ${escapeHTML(storage.scheme)}</span>`
     : `<span class="pill warn">non chiffré · ${escapeHTML(storage.scheme)}</span>`;
   el.storage.innerHTML = `
-    <div class="storage-row"><dt>Configuration</dt><dd>${escapeHTML(storage.configPath)}</dd></div>
-    <div class="storage-row"><dt>Secrets</dt><dd>${escapeHTML(storage.secretsPath)}</dd></div>
+    <div class="storage-row"><dt>Configuration</dt><dd>${softBreak(storage.configPath)}</dd></div>
+    <div class="storage-row"><dt>Secrets</dt><dd>${softBreak(storage.secretsPath)}</dd></div>
     <div class="storage-row"><dt>Protection</dt><dd>${pill}</dd></div>
     <div class="storage-note${storage.encrypted ? "" : " warn"}">${escapeHTML(storage.detail)}</div>`;
 }

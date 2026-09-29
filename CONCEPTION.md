@@ -1204,6 +1204,38 @@ en découle :
 - **Le retour au défaut est sur la poignée** (double-clic), pas dans les
   réglages : ce qui se tire à la main se remet d'un geste au même endroit.
 
+### Un nom de quarante caractères
+
+Les noms d'une vraie instance ne ressemblent pas à ceux du démo :
+`int_core_i_gesp_i_releves_dossiers` pour une table,
+`NUMERO_DOSSIER_ETABLISSEMENT_REFERENT` pour une colonne. Aucun espace, et bien
+plus large que la colonne qui les porte.
+
+Le CSS avait `word-break: break-all`, qui coupe **là où la ligne finit** : d'où
+`NUMERO_DOSSIER_ETABLISSEMENT_REFEREN` sur une ligne et `T` tout seul sur la
+suivante. Les deux autres réponses possibles ne valent pas mieux ici — tronquer
+avec des points de suspension perd le nom, qui *est* le contenu d'une liste de
+colonnes ; et élargir le panneau jusqu'à ce que ça tienne, c'est renoncer à
+l'écran.
+
+La bonne coupure est celle que le nom porte déjà : **ses séparateurs**.
+`softBreak()` pose un `<wbr>` après chaque `_`, `.`, `-` ou `/`, et le CSS
+redescend à `overflow-wrap: break-word`, qui ne coupe plus au milieu d'un mot
+qu'en dernier recours, pour un segment qui ne tiendrait toujours pas. `<wbr>` est
+une *occasion* de couper et pas un caractère : un copier-coller rend le nom
+intact, ce qu'un trait d'union conditionnel ne garantit pas.
+
+Deux choses en découlent :
+
+- **La ligne « Identifiant » ne s'affiche que quand elle dit autre chose que le
+  titre.** Sur un objet du projet courant, les deux sont le même mot, et cette
+  ligne volait deux lignes de hauteur pour le répéter. Elle revient pour un objet
+  d'un autre projet, où l'identifiant porte la clé de projet devant.
+- **Le démo a appris ce cas.** Il n'avait que des noms courts, donc le défaut n'y
+  était pas visible : `RISQUE` porte maintenant une table au nom de trente-cinq
+  caractères et des colonnes en majuscules, ce qui est la seule façon d'empêcher
+  que ça revienne.
+
 ### Le cadrage doit savoir ce qui est caché
 
 Les panneaux couvrent le canvas, donc cadrer au milieu de `viewW` pose l'objet

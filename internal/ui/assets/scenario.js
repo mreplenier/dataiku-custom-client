@@ -11,7 +11,7 @@
 // personne ne déclare ce qu'il écrit. Une étape Python affichée comme une étape
 // neutre se lirait comme « ne touche à rien », ce qui est faux et serait cru.
 
-import { api, apiPost, escapeHTML } from "./api.js";
+import { api, apiPost, escapeHTML, softBreak } from "./api.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -197,10 +197,10 @@ function renderStep(s) {
     if (scens.has(r)) {
       return `<button class="scen-chip scen-chip-scenario" type="button"
                 data-scenario="${escapeHTML(r)}"
-                title="Ouvrir ${escapeHTML(r)}">${escapeHTML(r)}</button>`;
+                title="Ouvrir ${escapeHTML(r)}">${softBreak(r)}</button>`;
     }
     return `<button class="scen-chip" type="button" data-ref="${escapeHTML(r)}"
-              title="Allumer ${escapeHTML(r)} sur le flow">${escapeHTML(r)}</button>`;
+              title="Allumer ${escapeHTML(r)} sur le flow">${softBreak(r)}</button>`;
   }).join("");
 
   const tags = [];
