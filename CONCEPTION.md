@@ -1229,6 +1229,37 @@ Le reste — les étiquettes, le détail du stockage, si DSS possède les donné
 est dans le panneau de réglages, qui est fait pour ça. L'inspecteur répond à
 « c'est quoi, où, et ce que ça coûte », pas à tout.
 
+#### Quand l'instance ne dit rien
+
+Une sonde en lecture sur un vrai projet a réglé trois questions d'un coup. Le
+graphe de flow ne porte **aucun état de build** — un noeud y tient cinq champs,
+`fullId`, `ref`, `type`, `predecessors`, `successors`, et c'est tout. Les trois
+endpoints qui pourraient le rendre (`/flow/state/`, `/flow/build-state/`,
+`/flow/recipes-and-datasets-state/`) répondent **404**. Et le listing des
+datasets ne porte pas de date de build non plus : seulement `versionTag.
+lastModifiedOn`, qui date la *définition* et pas les données.
+
+Deux conséquences, et la seconde était un vrai défaut.
+
+**L'absence se dit.** Une ligne qui disparaît se lit « rien à signaler », et ce
+n'est pas ce qui se passe : l'inspecteur écrit « non rendu par cette instance »,
+dans la couleur des choses qu'on n'a pas pu lire. C'est un fait sur l'instance
+et pas sur l'objet — ou bien DSS répond l'état, ou bien il ne le répond pour
+personne — donc il se calcule une fois au chargement du flow.
+
+**Et la date de build vient alors des jobs.** Le dernier job qui a écrit un
+objet dit quand, et c'est la même date par un autre chemin. Encore fallait-il
+que les deux se reconnaissent : sur l'instance sondée, une activité de job nomme
+sa cible `SPIDER.rst_r_spider_t_noeuds`, préfixée de son propre projet, pendant
+que le flow nomme le même objet sans préfixe et n'en met un que pour les objets
+d'un *autre* projet. Les références ne correspondaient donc jamais — pas de
+durée dans l'inspecteur, et la vue Durées qui ne peignait rien sur un projet
+dont tous les jobs sont locaux. Le préfixe du projet courant est maintenant
+retiré à la lecture.
+
+Le démo sait servir les deux cas : `-states=false` rend le graphe sans état, ce
+qu'aucun projet du démo ne faisait et ce qui rendait ce défaut invisible ici.
+
 #### Ce que ça coûte, et quand
 
 La date du dernier build vient du flow, gratuitement. La **durée** vient de

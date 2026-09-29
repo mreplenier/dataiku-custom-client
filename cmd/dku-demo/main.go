@@ -565,8 +565,19 @@ func (p *project) built(ref string) {
 	p.nodes[ref] = n
 }
 
-func (p *project) flowJSON() string {
-	payload, _ := json.Marshal(map[string]any{"nodes": p.nodes})
+func (p *project) flowJSON(withStates bool) string {
+	nodes := p.nodes
+	if !withStates {
+		// Le graphe tel qu'une instance qui ne rend pas l'état le renvoie :
+		// les mêmes noeuds, sans `buildState`. Une copie, parce que le projet
+		// reste celui qu'il est — c'est la réponse qui change, pas le flow.
+		nodes = make(map[string]node, len(p.nodes))
+		for ref, n := range p.nodes {
+			n.BuildState = ""
+			nodes[ref] = n
+		}
+	}
+	payload, _ := json.Marshal(map[string]any{"nodes": nodes})
 	return string(payload)
 }
 
@@ -753,7 +764,7 @@ func projectKeyOf(p string) string {
 // READ on. Nothing but the instance view depends on it, and the instance view
 // depends on it entirely — it is the one thing that view can get wrong, by
 // looking complete while a project is missing from it.
-func newDSS(projects map[string]*project, withZones bool, locked string) *httptest.Server {
+func newDSS(projects map[string]*project, withZones bool, locked string, withStates bool) *httptest.Server {
 	var mu sync.Mutex
 	payloads := map[string]string{}
 	// Builds the demo has been asked for. They take a few seconds, so that the
@@ -911,7 +922,7 @@ func newDSS(projects map[string]*project, withZones bool, locked string) *httpte
 			// would make the whole feature impossible to look at.
 			mu.Lock()
 			defer mu.Unlock()
-			fmt.Fprint(w, proj.flowJSON())
+			fmt.Fprint(w, proj.flowJSON(withStates))
 		// Jobs: started, then asked about, then finished — the shape the real
 		// API has, because a build that returned its own result would let the
 		// frontend be written in a way a real instance would then break.
@@ -1151,6 +1162,11 @@ func main() {
 	scale := flag.Int("scale", 1, "répétitions des chaînes de SINISTRES, pour le voir à la taille d'un vrai projet")
 	withZones := flag.Bool("zones", true, "servir des zones de flow")
 	locked := flag.String("locked", "", "un projet listé mais refusé en lecture, pour voir ce que la vue instance dit de ce qui lui manque")
+	// Une vraie instance peut ne rendre aucun état de build : le graphe de flow
+	// n'en porte pas, et les trois endpoints qui pourraient le dire répondent
+	// 404. C'est le cas où l'interface doit annoncer l'absence au lieu de la
+	// taire, et il ne se regardait nulle part.
+	withStates := flag.Bool("states", true, "servir l'état de build des objets")
 	flag.Parse()
 
 	// Three projects, generated once: the flows are deterministic, and the
@@ -1182,11 +1198,11 @@ func main() {
 	// design node holding the project as it is being worked on, and an
 	// automation node holding the version that was deployed a while ago — which
 	// is exactly the pair someone reaches for this feature to look at.
-	design := newDSS(projects, *withZones, *locked)
+	design := newDSS(projects, *withZones, *locked, *withStates)
 	defer design.Close()
 	drifted := driftedProjects(*scale)
 	linkForeign(drifted)
-	deployed := newDSS(drifted, *withZones, *locked)
+	deployed := newDSS(drifted, *withZones, *locked, *withStates)
 	defer deployed.Close()
 
 	os.Setenv("DKU_DEV_API_KEY", "demo")

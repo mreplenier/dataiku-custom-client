@@ -331,10 +331,20 @@ func (r objectRef) ref(projectKey string) string {
 	if r.ID == "" {
 		return ""
 	}
-	if r.Project != "" && r.Project != projectKey && !strings.Contains(r.ID, ".") {
-		return r.Project + "." + r.ID
+	// A real instance answers a job's activities with the id already prefixed
+	// by its own project — `SPIDER.rst_r_spider_t_noeuds` — while the flow
+	// graph names an object of this project without one and keeps the prefix
+	// for objects of another. Keeping it here produced refs that matched no
+	// card at all: no duration in the inspector, and the whole durations view
+	// painting nothing on a project where every job is local.
+	id := r.ID
+	if projectKey != "" {
+		id = strings.TrimPrefix(id, projectKey+".")
 	}
-	return r.ID
+	if r.Project != "" && r.Project != projectKey && !strings.Contains(id, ".") {
+		return r.Project + "." + id
+	}
+	return id
 }
 
 // jobActivity is one activity, read across the spellings DSS has used for the

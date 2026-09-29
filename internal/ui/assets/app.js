@@ -420,6 +420,11 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     if (seq !== state.requestSeq) return;
 
     state.flow = flow;
+    // Est-ce que cette instance rend l'état de build ? C'est un fait sur le
+    // flow entier et pas sur un objet : ou bien DSS le renvoie, ou bien il ne
+    // le renvoie pour personne. Calculé ici une fois plutôt qu'à chaque
+    // sélection, et lu par l'inspecteur pour dire l'absence au lieu de la taire.
+    state.flowHasStates = (flow.nodes || []).some((n) => n.state);
     state.adj = buildAdjacency(flow);
     state.nodeById = new Map((flow.nodes || []).map((n) => [n.id, n]));
     state.columnLineage = null;
@@ -2675,14 +2680,26 @@ function renderInspectorFields(node) {
 
   for (const row of datasetFields(node)) fields.push(row);
 
-  if (node.state) fields.push(["État", STATE_WORDS[node.state] || node.state]);
+  const timing = timingOf(node.id);
+  if (node.state) {
+    fields.push(["État", STATE_WORDS[node.state] || node.state]);
+  } else if (node.kind !== "recipe" && state.flow && !state.flowHasStates) {
+    // Dit, plutôt que laissé absent. Une ligne qui disparaît se lit « rien à
+    // signaler », et ce n'est pas ce qui se passe : sur l'instance sondée, le
+    // graphe de flow ne porte aucun état et les trois endpoints qui pourraient
+    // le rendre répondent 404. C'est un fait sur l'instance, pas sur l'objet.
+    fields.push(["État", "non rendu par cette instance", "note"]);
+  }
   // La date *et* le temps écoulé. « il y a 3 h » se lit d'un coup et ne se
   // compare à rien ; « 28/09 14:02 » se compare à l'heure du scénario qui aurait
   // dû le construire. Les deux tiennent sur une ligne.
-  if (node.lastBuilt) fields.push(["Dernier build", `${stamp(node.lastBuilt)} · ${since(node.lastBuilt)}`]);
+  //
+  // Le flow la porte quand l'instance la rend ; sinon elle vient du dernier job
+  // qui a écrit cet objet, ce qui est la même date par un autre chemin.
+  const builtAt = node.lastBuilt || (timing && timing.lastAt);
+  if (builtAt) fields.push(["Dernier build", `${stamp(builtAt)} · ${since(builtAt)}`]);
   // Combien de temps il met. Lu de l'historique des jobs, qui n'arrive pas avec
   // le flow — d'où la relecture des champs quand il atterrit.
-  const timing = timingOf(node.id);
   if (timing && timing.lastMs) {
     const mean = timing.runs > 1 ? ` · moy. ${humanMS(timing.meanMs)} sur ${timing.runs} builds` : "";
     fields.push(["Durée", humanMS(timing.lastMs) + mean]);
@@ -2697,8 +2714,8 @@ function renderInspectorFields(node) {
   }
 
   el.inspFields.innerHTML = fields
-    .map(([k, v, kind]) => kind === "prose"
-      ? `<div><dt>${escapeHTML(k)}</dt><dd class="prose">${escapeHTML(v)}</dd></div>`
+    .map(([k, v, kind]) => kind === "prose" || kind === "note"
+      ? `<div><dt>${escapeHTML(k)}</dt><dd class="${kind}">${escapeHTML(v)}</dd></div>`
       : `<div><dt>${escapeHTML(k)}</dt><dd>${softBreak(v)}</dd></div>`)
     .join("");
 }

@@ -1081,6 +1081,14 @@ body {
      `break-all` coupait là où la ligne finissait, d'où `…REFEREN` puis `T`. */
   overflow-wrap: break-word;
 }
+/* Une absence, pas une valeur : « non rendu par cette instance » se lit dans la
+   couleur des choses qu'on n'a pas pu lire, pas dans celle d'une réponse. */
+.fields dd.note {
+  font-family: var(--font);
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
 /* Une description est une phrase, pas un identifiant : elle se lit dans la
    fonte du reste de la fenêtre. Le mono est là pour ce qu'on recopie. */
 .fields dd.prose {

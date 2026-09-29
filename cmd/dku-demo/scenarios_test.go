@@ -21,7 +21,7 @@ import (
 // demoClient serves the given projects and points the real client at them.
 func demoClient(t *testing.T, projects map[string]*project) *dss.Client {
 	t.Helper()
-	srv := newDSS(projects, true, "")
+	srv := newDSS(projects, true, "", true)
 	t.Cleanup(srv.Close)
 	c, err := dss.NewWithKey(config.Instance{
 		Name: "demo", URL: srv.URL, Role: config.RoleDesign,
@@ -311,7 +311,7 @@ func TestTheDeployedInstanceDriftsWhereItMatters(t *testing.T) {
 // view that exists to find the night it did not.
 func TestTheRunHistoryHasSomethingToShow(t *testing.T) {
 	projects := designProjects()
-	srv := newDSS(projects, true, "")
+	srv := newDSS(projects, true, "", true)
 	defer srv.Close()
 
 	runsOf := func(key, id string) []map[string]any {

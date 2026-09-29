@@ -41,7 +41,7 @@ func TestCreatedStepJoinsTheFlow(t *testing.T) {
 	if p.zoneOf[recipe] != p.zoneOf[input] || p.zoneOf[out] != p.zoneOf[input] {
 		t.Errorf("zones = %q / %q, attendait %q", p.zoneOf[recipe], p.zoneOf[out], p.zoneOf[input])
 	}
-	if !strings.Contains(p.flowJSON(), recipe) {
+	if !strings.Contains(p.flowJSON(true), recipe) {
 		t.Errorf("la recipe n'est pas dans le graphe servi")
 	}
 
@@ -107,7 +107,7 @@ func TestRemovedObjectLeavesNoDanglingEdge(t *testing.T) {
 			}
 		}
 	}
-	if strings.Contains(p.flowJSON(), recipe) {
+	if strings.Contains(p.flowJSON(true), recipe) {
 		t.Error("le graphe servi le contient encore")
 	}
 }

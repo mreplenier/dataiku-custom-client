@@ -72,7 +72,9 @@ ce qui n'est pas sur le chemin s'efface. `Isoler` va plus loin et redispose ce
 chemin **pour lui seul**, comme un flow à part entière.
 
 **L'inspecteur dit où la table est et ce qu'elle coûte.** Sélectionnez un
-dataset : sa connexion et son adresse complète (`ANALYTICS.DKU.MA_TABLE`, ou le
+dataset : son état de build — ou, sur les instances qui ne le rendent pas, **le
+fait qu'elles ne le rendent pas**, écrit plutôt que passé sous silence — sa
+connexion et son adresse complète (`ANALYTICS.DKU.MA_TABLE`, ou le
 chemin), sa description, puis **la date du dernier build et sa durée** —
 `29/09 07:48 · il y a 3 h`, `3 min · moy. 4 min sur 11 builds` — et quel
 scénario le construit. Un résumé, pas un formulaire : le détail du stockage et
