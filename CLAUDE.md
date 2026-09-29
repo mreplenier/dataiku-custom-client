@@ -1,7 +1,3 @@
-# CLAUDE.md
-
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
-
 # Travailler sur ce dépôt
 
 `dku` est un **client de remplacement** pour l'interface web de Dataiku DSS, pas
@@ -25,7 +21,7 @@ go build -o dku ./cmd/dku          # le client ; ./dku ouvre la fenêtre
 
 go test ./...                      # toute la suite
 go test ./internal/ui -run TestAnEmptyUpdateIsRefused -v    # un seul test
-go test ./internal/dss -run 'TestA.*Step' -v               # une expression
+go test ./internal/dss -run 'TestA.*Step' -v                # une expression
 
 # Les sondes en lecture seule contre une vraie instance. Elles ne s'exécutent
 # que si on leur donne un projet, donc `go test ./...` ne les déclenche jamais.
@@ -33,17 +29,15 @@ PROBE_PROJECT=MON_PROJET PROBE_INSTANCE=dev go test ./internal/dss -run ZZProbe 
 ```
 
 **Il n'y a pas d'outillage JavaScript** : pas de `package.json`, pas de bundler,
-pas de linter front, et `node` n'est pas installé ici. Une erreur de syntaxe dans
-un module ES se constate en chargeant la page dans Chrome headless — un module
-qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
-
-La seule dépendance externe est `go-webview2`, pour la fenêtre native sous
-Windows. Partout ailleurs, `dku` ouvre le navigateur.
+pas de linter front, et rien ne garantit que `node` soit installé. Une erreur de
+syntaxe dans un module ES se constate en chargeant la page dans Chrome headless —
+un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
 
 ## Où vit quoi
 
-- `cmd/dku` — la ligne de commande et la fenêtre. Le reste des fichiers de ce
-  paquet est du spécifique Windows (webview, DPI, console).
+- `cmd/dku` — la ligne de commande et la fenêtre. Le reste du paquet est du
+  spécifique Windows (webview, DPI, console) : `go-webview2` y est la seule
+  dépendance externe du dépôt, et partout ailleurs `dku` ouvre le navigateur.
 - `cmd/dku-demo` — un DSS synthétique **et** l'application, dans un seul binaire.
   Voir « Vérifier sans instance DSS ».
 - `internal/dss` — le client DSS et **toute la lecture** : flow, schémas, trace de
@@ -61,9 +55,10 @@ Windows. Partout ailleurs, `dku` ouvre le navigateur.
   sous Windows, fichier ailleurs).
 - `internal/ui/assets` — des modules ES natifs. `app.js` est la coquille et tient
   l'état ; `flow.js` possède le canvas ; ensuite **un module par panneau**
-  (`editor`, `dataset`, `compose`, `remove`, `diff`, `timing`, `scenario(s)`,
-  `palette`, `home`, `settings`) plus trois transverses (`slot`, `dismiss`,
-  `api`).
+  (`editor`, `dataset`, `compose`, `remove`, `diff`, `timing`, `scenarios` et
+  `scenario`, `palette`, `home`, `settings`) plus trois transverses : `slot`
+  (la largeur du panneau de droite), `dismiss` (fermer en cliquant ailleurs) et
+  `api` (le jeton de session et la forme des erreurs, en un seul endroit).
 
 ## La règle qui prime sur les autres : le round-trip
 
@@ -119,7 +114,7 @@ démo expose `/drive` pour la piloter :
 ```
 /drive?theme=dark&project=RISQUE
       &clicks=<sel>|<sel>     clique chaque sélecteur, 600 ms d'écart
-      &type=<texte>           écrit dans la palette (ou #into)
+      &type=<texte>           écrit dans la palette, ou dans &into=<id>
       &press=Enter|Escape     une touche nommée, à ce qui a le focus
       &keys=eb                des lettres, au document (raccourcis)
       &x=&y=&late=1           un clic sur le canvas, avant ou après le reste
@@ -200,14 +195,14 @@ Quatre règles d'interaction :
   fonctionnalité qui veut allumer des objets réutilise un canal ; elle n'en
   invente pas un qui se superposerait.
 - **Les panneaux flottent par-dessus le canvas, ils ne le poussent pas.** Trois
-  conséquences qu'on retrouve autrement à la main : leur largeur est gratuite à
-  changer (`--slot-w`, tiré par `slot.js`) ; le cadrage — `fit`, `centerOn`,
-  `zoomToMatches` — travaille sur `usableW` et pas sur `viewW`, sinon il pose
-  l'objet derrière le panneau qu'on vient d'ouvrir ; et fermer en cliquant
-  ailleurs passe par `dismiss.js`, où « ailleurs » veut dire deux choses — une
-  pression n'importe où pour ce qui se consulte, une pression **sur le canvas**
-  pour ce qui se travaille. Le compositeur et la suppression sont exemptés : leur
-  geste *est* un clic sur le canvas.
+  conséquences, qu'on redécouvre sinon à ses dépens. Leur largeur est gratuite à
+  changer — c'est `--slot-w`, tirée par `slot.js`. Le cadrage (`fit`, `centerOn`,
+  `zoomToMatches`) travaille sur `usableW` et jamais sur `viewW`, sinon il pose
+  l'objet derrière le panneau qu'on vient d'ouvrir pour le voir. Et fermer en
+  cliquant ailleurs passe par `dismiss.js`, où « ailleurs » veut dire deux
+  choses : une pression n'importe où pour ce qui se consulte, une pression **sur
+  le canvas** pour ce qui se travaille — le compositeur et la suppression étant
+  exemptés, puisque leur geste *est* un clic sur le canvas.
 
 ## Endpoints DSS
 
