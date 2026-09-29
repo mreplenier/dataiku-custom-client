@@ -991,7 +991,12 @@ body {
 .inspector {
   position: absolute;
   top: 10px; right: 10px; bottom: 10px;
-  width: 274px;
+  /* Ce que le contenu demande vraiment tient dans 248 px — la rangée des trois
+     portées de build est ce qu'il y a de plus large. Les 62 px de marge sont du
+     confort, et il y a un endroit où ils rendent : un nom de colonne de vrai
+     projet (`montant_prime_annuelle_ttc`) coupait dans la liste, là où le démo
+     n'a que des noms courts. */
+  width: 310px;
   display: flex;
   flex-direction: column;
   padding: 12px;
@@ -2303,9 +2308,11 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 #insp-node { display: contents; }
 #insp-node[hidden] { display: none; }
 
-/* Plus large pour un scénario : une étape porte des noms d'objets complets,
-   et 274 px les coupe tous. La largeur suit le contenu plutôt que l'inverse. */
-.inspector.inspector-wide { width: 344px; }
+/* Plus large pour un scénario, et le nombre est mesuré : à `max-content`, le
+   corps d'un scénario demande 386 px. En dessous, les puces d'objets se
+   replient sur une ligne de plus — rien n'est coupé, mais le rail se lit moins
+   bien. La largeur suit le contenu plutôt que l'inverse. */
+.inspector.inspector-wide { width: 386px; }
 
 .insp-scen {
   display: flex;

@@ -26,8 +26,12 @@ const KEEP = 360;
 const EDGE = 10;
 
 // Everything that occupies the right-hand slot. They are not all resizable, but
-// they all cover the canvas, and that is what framing has to know.
-const PANELS = "#inspector, #editor, #dsettings, #compose, #remove, #job-panel";
+// they all cover the canvas there, and that is what framing has to know.
+//
+// #job-panel is deliberately not among them: it is the one panel anchored on the
+// *left*, and counting it here would have shifted the framing to the right —
+// away from the side it actually covers.
+const PANELS = "#inspector, #editor, #dsettings, #compose, #remove";
 
 export function initSlot() {
   apply(stored());
