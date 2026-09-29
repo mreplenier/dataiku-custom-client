@@ -45,6 +45,20 @@ type Timing struct {
 
 	Objects []ObjectTiming `json:"objects"`
 
+	// FromMetrics is how many of those objects got their duration from the
+	// dataset's own metrics rather than from a job. Zero on the cheap read.
+	FromMetrics int `json:"fromMetrics,omitempty"`
+
+	// Unread is how many datasets of the project still have no duration after
+	// everything that was asked. Said rather than left out: a total that covers
+	// a third of a project and looks like a whole one is the sort of number
+	// people plan around.
+	Unread int `json:"unread,omitempty"`
+
+	// Coverage says in words what the total covers. It is built here because
+	// the sentence depends on which reads were made, and the page paints.
+	Coverage string `json:"coverage,omitempty"`
+
 	// Total is what one full run costs, as the sum of what each object last
 	// took. Critical is the chain that decides when it finishes, and CriticalMS
 	// its length — which is the number to compare Total against, because the
@@ -66,6 +80,12 @@ type ObjectTiming struct {
 	// LastAt is when the most recent of those runs finished, so a duration can
 	// be read with the date it belongs to rather than as a timeless fact.
 	LastAt int64 `json:"lastAt,omitempty"`
+
+	// FromMetric marks an object whose duration is its last build's, read from
+	// its own metrics. There is exactly one value behind it, so there is no
+	// mean and no maximum — and MeanMS stays zero rather than repeating LastMS,
+	// which would present one measurement as an average of measurements.
+	FromMetric bool `json:"fromMetric,omitempty"`
 }
 
 // JobSummary is one line of the job listing.
@@ -284,14 +304,99 @@ func (c *Client) Timings(ctx context.Context, projectKey string, want int) (*Tim
 		out.Objects = append(out.Objects, t)
 		out.Total += t.LastMS
 	}
-	// Slowest first: the list is read to find where the time goes.
-	sort.Slice(out.Objects, func(i, j int) bool {
-		if out.Objects[i].LastMS != out.Objects[j].LastMS {
-			return out.Objects[i].LastMS > out.Objects[j].LastMS
-		}
-		return out.Objects[i].Ref < out.Objects[j].Ref
-	})
+	sortTimings(out.Objects)
 	return out, nil
+}
+
+// AddMetrics fills in the objects the job history did not reach.
+//
+// The history covers the project's last twenty builds, which on a real project
+// is thirty-two objects out of five hundred and sixty-six — so the total it adds
+// up to is a fraction of a run, and the critical path is the longest chain
+// through that fraction. Each dataset's own metrics carry its last build's
+// duration, so asking every one of them is what makes both numbers cover the
+// project.
+//
+// It costs one read per dataset, which is why nothing calls it on its own: it is
+// what an explicit, armed action asks for.
+//
+// An object already timed by the history keeps that timing. The two agree — the
+// same object came back at 373650 ms from both on the instance this was checked
+// against — and the history is the richer of the two, carrying a mean and a
+// maximum where a metric carries one value.
+func (c *Client) AddMetrics(ctx context.Context, projectKey string, t *Timing, datasets []string) {
+	if t == nil {
+		return
+	}
+	known := make(map[string]bool, len(t.Objects))
+	for _, o := range t.Objects {
+		known[o.Ref] = true
+	}
+	var missing []string
+	for _, ref := range datasets {
+		if !known[ref] {
+			missing = append(missing, ref)
+		}
+	}
+
+	found := make([]*DatasetMetrics, len(missing))
+	var wg sync.WaitGroup
+	for i, ref := range missing {
+		wg.Add(1)
+		go func(i int, ref string) {
+			defer wg.Done()
+			found[i] = c.DatasetMetrics(ctx, projectKey, ref)
+		}(i, ref)
+	}
+	wg.Wait()
+
+	for i, m := range found {
+		if m == nil || m.BuildMS <= 0 {
+			continue
+		}
+		t.Objects = append(t.Objects, ObjectTiming{
+			Ref:        missing[i],
+			Runs:       1,
+			LastMS:     m.BuildMS,
+			LastAt:     m.BuiltAt,
+			FromMetric: true,
+		})
+		t.Total += m.BuildMS
+		t.FromMetrics++
+	}
+	sortTimings(t.Objects)
+	t.Unread = len(missing) - t.FromMetrics
+}
+
+// Describe writes, in words, what the total covers. Called once everything
+// that was going to be read has been.
+func (t *Timing) Describe(datasets int) {
+	timed := len(t.Objects)
+	switch {
+	case timed == 0:
+		t.Coverage = "aucun build lu : ce projet n'a pas d'historique, et aucun de ses objets ne porte de métrique de durée."
+	case t.FromMetrics > 0:
+		t.Coverage = fmt.Sprintf("%d objets datés : %d par les %d derniers builds, %d par leurs métriques.",
+			timed, timed-t.FromMetrics, t.Jobs, t.FromMetrics)
+		if t.Unread > 0 {
+			t.Coverage += fmt.Sprintf(" %d n'ont jamais été construits ou ne portent pas de métrique.", t.Unread)
+		}
+	case datasets > timed:
+		t.Coverage = fmt.Sprintf("%d objets datés, ceux que les %d derniers builds ont touchés. Le reste du projet — %d objets — n'y était pas : ce total ne couvre pas un run complet.",
+			timed, t.Jobs, datasets-timed)
+	default:
+		t.Coverage = fmt.Sprintf("%d objets datés, sur les %d derniers builds.", timed, t.Jobs)
+	}
+}
+
+func sortTimings(objects []ObjectTiming) {
+	// Slowest first: the list is read to find where the time goes.
+	sort.Slice(objects, func(i, j int) bool {
+		if objects[i].LastMS != objects[j].LastMS {
+			return objects[i].LastMS > objects[j].LastMS
+		}
+		return objects[i].Ref < objects[j].Ref
+	})
 }
 
 // CriticalPath is the longest chain of durations through the flow.

@@ -34,6 +34,12 @@ type TimingResponse struct {
 	// the number it needs before it can draw the first card.
 	Slowest int64 `json:"slowest,omitempty"`
 
+	// Deep says this answer includes the per-dataset metrics, and Deepen how
+	// many reads asking for them would cost — which is what the button that
+	// offers it says before it goes.
+	Deep   bool `json:"deep,omitempty"`
+	Deepen int  `json:"deepen,omitempty"`
+
 	// Zones is the same answer rolled up, for the zoom where the cards are gone
 	// and the boxes are all there is. A project's expensive corner is usually a
 	// *zone*, and at that zoom it is the only thing that can say so.
@@ -77,10 +83,19 @@ func (s *Server) handleTiming(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jobs, _ := strconv.Atoi(q.Get("jobs"))
+	// La lecture profonde : une métrique par dataset du projet. Elle est chère —
+	// cinq cent soixante-six lectures sur un vrai projet — donc elle ne part que
+	// demandée, et le bouton qui la demande s'arme avant de partir.
+	deep := q.Get("deep") == "1"
 
 	// Twenty job reads against an instance that may be slow, and it is asked for
-	// once rather than polled.
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	// once rather than polled. La lecture profonde en ajoute une par dataset, et
+	// se donne le temps qu'il faut.
+	timeout := 2 * time.Minute
+	if deep {
+		timeout = 10 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
 	timing, err := client.Timings(ctx, project, jobs)
@@ -89,7 +104,31 @@ func (s *Server) handleTiming(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := &TimingResponse{Timing: timing}
+	// Le flow, pour le chemin critique et — en lecture profonde — pour savoir
+	// quels datasets interroger. Demandé avant, du coup, plutôt qu'après : un
+	// projet sans historique a quand même des objets dont les métriques ont
+	// quelque chose à dire.
+	graph, gerr := s.graphFor(ctx, client, project)
+	if gerr != nil {
+		graph = nil
+	}
+	datasets := 0
+	if graph != nil {
+		var refs []string
+		for _, n := range graph.Nodes {
+			if n.Kind == model.KindRecipe || n.ForeignProject != "" {
+				continue
+			}
+			refs = append(refs, n.ID)
+		}
+		datasets = len(refs)
+		if deep {
+			client.AddMetrics(ctx, project, timing, refs)
+		}
+	}
+	timing.Describe(datasets)
+
+	resp := &TimingResponse{Timing: timing, Deep: deep}
 	durations := make(map[string]int64, len(timing.Objects))
 	for _, o := range timing.Objects {
 		durations[o.Ref] = o.LastMS
@@ -97,16 +136,15 @@ func (s *Server) handleTiming(w http.ResponseWriter, r *http.Request) {
 			resp.Slowest = o.LastMS
 		}
 	}
+	// Combien de lectures la version profonde coûterait, pour que le bouton qui
+	// la propose puisse le dire avant de partir.
+	resp.Deepen = datasets - len(timing.Objects)
+	if resp.Deepen < 0 || deep {
+		resp.Deepen = 0
+	}
 
-	// The critical path needs the flow, and a project with no history has no
-	// path worth computing — so the graph is only fetched when there is
-	// something to walk it with.
-	var graph *model.Graph
-	if len(durations) > 0 {
-		if g, err := s.graphFor(ctx, client, project); err == nil {
-			graph = g
-			timing.Critical, timing.CriticalMS = dss.CriticalPath(graph, durations)
-		}
+	if len(durations) > 0 && graph != nil {
+		timing.Critical, timing.CriticalMS = dss.CriticalPath(graph, durations)
 	}
 	resp.Zones = zoneTimings(graph, timing, durations)
 

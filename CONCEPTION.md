@@ -1271,12 +1271,36 @@ Trois précautions, toutes de la même règle :
 Et elles voyagent avec la définition : le panneau qui les veut demandait déjà
 `/api/dataset`, donc c'est **deux lectures dans un aller-retour** au lieu de deux.
 
-Ce que ça ne remplace **pas** : la vue Durées. Il n'existe pas de lecture en
-gros — `/projects/{clé}/metrics/last` et ses variantes répondent 404 — donc
-couvrir un projet voudrait dire cinq cent soixante-six requêtes là où
-l'historique des jobs en coûte vingt. L'historique reste la source de la vue
-d'ensemble, et les métriques celle de l'objet qu'on regarde : chacune est lue
-là où elle est la moins chère et la plus complète.
+#### Et ce que la vue Durées additionnait vraiment
+
+L'historique couvre les vingt derniers builds du projet. Sur le démo, ça fait 28
+objets sur 43 ; sur un vrai projet, 32 sur 566. Le total était donc **une
+fraction d'un run présentée comme un run**, et le chemin critique la plus longue
+chaîne à travers cette fraction. Mesuré : 25 min 21 s annoncées, 1 h 54 min
+réelles — un facteur quatre et demi, sur le chiffre autour duquel on planifie
+une nuit de calcul.
+
+Deux choses en sont sorties, et la première compte plus que la seconde.
+
+**La couverture est écrite, toujours.** « 28 objets datés, ceux que les 11
+derniers builds ont touchés. Le reste du projet — 15 objets — n'y était pas : ce
+total ne couvre pas un run complet. » C'est la phrase que la règle du dépôt
+demandait depuis le début et qui manquait.
+
+**Et elle se complète.** Un bouton lit la métrique de chaque objet que
+l'historique n'a pas atteint. Il n'existe pas de lecture en gros —
+`/projects/{clé}/metrics/last` et ses variantes répondent 404 — donc c'est une
+requête par dataset, et c'est cher : le bouton **s'arme** avant de partir, comme
+le rebuild complet et la suppression, et dit combien il va en coûter (« Lire 15
+métriques »). Après, la phrase change : « 43 objets datés : 28 par les 11
+derniers builds, 15 par leurs métriques. »
+
+Un objet déjà daté par l'historique le reste : les deux sources s'accordent, et
+l'historique est la plus riche des deux — il porte une moyenne et un maximum là
+où une métrique porte une valeur. C'est aussi pourquoi une ligne venue d'une
+métrique dit « dernier build, d'après sa métrique » au lieu d'une moyenne :
+`MeanMS` reste à zéro plutôt que de répéter la dernière valeur, ce qui
+présenterait une mesure comme une moyenne de mesures.
 
 #### Quand l'instance ne dit rien
 

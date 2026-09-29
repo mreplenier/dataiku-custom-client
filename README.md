@@ -204,6 +204,10 @@ instance qui a discrètement cessé de se construire.
 ### Savoir où passe la nuit
 
 `Durées` additionne l'historique des jobs et peint le flow par le temps passé.
+Le panneau dit **ce que ce total couvre** — les vingt derniers builds ne
+touchent qu'une partie d'un projet — et `Compléter` va lire la durée de chaque
+objet qui manque dans ses métriques, ce qui coûte une lecture par objet et
+s'arme donc avant de partir.
 Il donne le coût d'un run complet et surtout le **chemin critique** : la chaîne
 qui décide de l'heure de fin, la seule où accélérer quelque chose accélère le
 build.

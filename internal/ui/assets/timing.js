@@ -30,6 +30,7 @@ const el = {
   title: $("timing-title"),
   summary: $("timing-summary"),
   critical: $("timing-critical"),
+  coverage: $("timing-coverage"),
   list: $("timing-list"),
   close: $("timing-close"),
 };
@@ -146,12 +147,14 @@ export function clearTiming() {
   onPainted();
 }
 
-export async function loadTiming() {
+export async function loadTiming({ deep = false } = {}) {
   if (!ctx.project) return;
   el.pill.hidden = false;
-  el.pillText.textContent = "Lecture des builds…";
+  el.pillText.textContent = deep ? "Lecture des métriques…" : "Lecture des builds…";
   try {
-    const timing = await api("/api/timing", { instance: ctx.instance, project: ctx.project });
+    const timing = await api("/api/timing", {
+      instance: ctx.instance, project: ctx.project, deep: deep ? "1" : "",
+    });
     current = timing;
     render();
     onPainted();
@@ -164,6 +167,43 @@ export async function loadTiming() {
   }
 }
 
+// renderCoverage dit ce que le total couvre, et propose de le compléter.
+//
+// L'historique s'arrête aux vingt derniers builds du projet, ce qui sur un vrai
+// projet fait trente-deux objets sur cinq cent soixante-six : le total est alors
+// une fraction d'un run et le chemin critique la plus longue chaîne à travers
+// cette fraction. Les métriques de chaque dataset comblent le reste, au prix
+// d'une lecture par objet — donc le bouton **s'arme** avant de partir, comme le
+// rebuild complet et la suppression, et il dit combien il va en coûter.
+let armed = false;
+
+function renderCoverage() {
+  const deepen = current?.deepen || 0;
+  const text = current?.coverage || "";
+  el.coverage.hidden = !text && !deepen;
+  if (el.coverage.hidden) return;
+  el.coverage.innerHTML =
+    `<span class="ds-hint">${escapeHTML(text)}</span>` +
+    (deepen
+      ? `<button id="timing-deepen" class="btn btn-tiny${armed ? " armed" : ""}" type="button">${
+          armed ? `Lire ${deepen} métriques` : "Compléter"}</button>`
+      : "");
+  const btn = $("timing-deepen");
+  if (!btn) return;
+  btn.addEventListener("click", () => {
+    if (!armed) {
+      // Le premier appui écrit ce qui va se passer, le second le fait.
+      armed = true;
+      renderCoverage();
+      return;
+    }
+    armed = false;
+    btn.disabled = true;
+    btn.textContent = "Lecture…";
+    loadTiming({ deep: true }).catch(() => {});
+  });
+}
+
 function render() {
   if (!current.objects || !current.objects.length) {
     el.pillText.textContent = "Aucun build dans l'historique";
@@ -171,6 +211,7 @@ function render() {
     el.list.innerHTML = `<li class="diff-empty">DSS ne garde aucun build terminé pour ce projet : il n'y a rien à mesurer.</li>`;
     el.summary.textContent = "";
     el.critical.hidden = true;
+    renderCoverage();
     return;
   }
   el.pillText.textContent = `Durées · ${current.totalText}`;
@@ -184,6 +225,8 @@ function render() {
     (current.criticalText
       ? `<span><b>${escapeHTML(current.criticalText)}</b> sur le chemin le plus long</span>`
       : "");
+
+  renderCoverage();
 
   const chain = current.critical || [];
   el.critical.hidden = !chain.length;
@@ -207,7 +250,10 @@ function render() {
           <span class="timing-ms">${escapeHTML(human(o.lastMs))}</span>
         </div>
         <div class="timing-bar"><span style="width:${share}%"></span></div>
-        <span class="timing-sub">moyenne ${escapeHTML(human(o.meanMs))} sur ${o.runs} build${o.runs > 1 ? "s" : ""}${onPath ? " · sur le chemin le plus long" : ""}</span>
+        <span class="timing-sub">${o.fromMetric
+          ? "dernier build, d'après sa métrique"
+          : `moyenne ${escapeHTML(human(o.meanMs))} sur ${o.runs} build${o.runs > 1 ? "s" : ""}`
+        }${onPath ? " · sur le chemin le plus long" : ""}</span>
       </li>`;
     })
     .join("");
