@@ -202,7 +202,8 @@ actif ici et désactivé sur prod laisse deux flows qui se lisent pareil et une
 instance qui a discrètement cessé de se construire. Cliquer un scénario de la
 liste l'ouvre sur **sa propre comparaison** (aussi `Scénario | Comparer` dans
 l'inspecteur) : l'état, les déclencheurs, les étapes alignées avec le champ qui
-diffère (`params.sql`, avant / après) et le script ligne à ligne.
+diffère (`params.sql`, avant / après) et le script ligne à ligne. Chaque étape
+modifiée se replie d'un clic sur sa ligne, ou toutes ensemble par `Tout replier`.
 
 ### Savoir où passe la nuit
 

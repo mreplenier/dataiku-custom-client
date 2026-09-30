@@ -101,6 +101,9 @@ func driftedProjects(scale int) map[string]*project {
 		// SQL", and only the query says they are not the same step.
 		setStepParam(p, "BALE_MENSUEL", "s-purge", "sql",
 			"DELETE FROM dku.tmp_bale WHERE date_valeur < current_date - 30")
+		// And a build eased off after a slow night: from "everything upstream,
+		// forced" to "only what is missing".
+		setStepParam(p, "BALE_MENSUEL", "s-rwa", "jobType", "RECURSIVE_BUILD")
 		// And one written on design since the deployment, which this instance
 		// has never heard of.
 		dropScenario(p, "CONTROLES_QUOTIDIENS")

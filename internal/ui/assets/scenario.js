@@ -53,6 +53,10 @@ let token = 0;
 // Dropped whenever another scenario is opened — it is an answer about one
 // scenario on one pair of instances.
 let compare = null;
+// The steps and triggers whose fields are folded away, as "steps:3". Kept
+// outside the markup so that going back and forth between the scenario and its
+// comparison does not unfold what was folded; dropped with the comparison.
+let folded = new Set();
 
 export function initScenario(options = {}) {
   hooks = { ...hooks, ...options };
@@ -66,6 +70,23 @@ export function initScenario(options = {}) {
       return;
     }
     askForComparison();
+  });
+  // Folding is laid out on the markup already there rather than by rendering
+  // again: a re-render would put the panel back at the top of a long list,
+  // under the step that was just folded.
+  el.diff.addEventListener("click", (e) => {
+    const all = e.target.closest("[data-fold-all]");
+    if (all) {
+      const list = all.closest(".scen-sec").querySelectorAll("[data-fold]");
+      const fold = [...list].some((b) => b.getAttribute("aria-expanded") === "true");
+      for (const b of list) setFolded(b, fold);
+      syncFoldAll(all.closest(".scen-sec"));
+      return;
+    }
+    const toggle = e.target.closest("[data-fold]");
+    if (!toggle) return;
+    setFolded(toggle, toggle.getAttribute("aria-expanded") === "true");
+    syncFoldAll(toggle.closest(".scen-sec"));
   });
   // Un clic sur un objet nommé dans une étape l'allume sur le flow : c'est le
   // pont entre ce que le scénario dit et ce qu'on a sous les yeux.
@@ -371,6 +392,7 @@ async function compareAgainst(instance) {
   const id = current.id;
   const mine = token;
   compare = { instance, loading: true };
+  folded = new Set();
   showDiff();
   try {
     const answer = await api("/api/diff/scenario", {
@@ -451,13 +473,13 @@ function renderDiff() {
 
   out.push(section("Quand", d.triggers.length,
     d.triggers.length
-      ? `<ol class="scen-dparts">${d.triggers.map((p) => partRow(p, triggerWords)).join("")}</ol>`
+      ? `<ol class="scen-dparts">${d.triggers.map((p, i) => partRow(p, triggerWords, `triggers:${i}`)).join("")}</ol>`
       : `<p class="scen-empty">Aucun déclencheur d'un côté comme de l'autre.</p>`));
 
   if (d.steps.length || !d.script) {
     out.push(section("Étapes", d.steps.length,
       d.steps.length
-        ? `<ol class="scen-dparts">${d.steps.map((p) => partRow(p, stepWords)).join("")}</ol>`
+        ? `<ol class="scen-dparts">${d.steps.map((p, i) => partRow(p, stepWords, `steps:${i}`)).join("")}</ol>`
         : `<p class="scen-empty">Aucune étape d'un côté comme de l'autre.</p>`));
   }
 
@@ -476,9 +498,37 @@ function renderDiff() {
   el.diff.innerHTML = out.join("");
 }
 
+// section lays out one part of the comparison. When it holds two or more
+// foldable rows it offers to fold or unfold them all at once: on a scenario of
+// twenty steps, folding them one by one is the chore the control is for.
 function section(title, count, body) {
   const n = count === "" ? "" : `<span class="scen-count">${count}</span>`;
-  return `<div class="scen-sec"><div class="scen-sec-head">${title}${n}</div>${body}</div>`;
+  const foldable = (body.match(/data-fold="/g) || []).length;
+  const all = foldable >= 2
+    ? `<button class="btn btn-quiet btn-tiny scen-fold-all" type="button" data-fold-all="1">${foldAllWord(body)}</button>`
+    : "";
+  return `<div class="scen-sec"><div class="scen-sec-head">${title}${n}${all}</div>${body}</div>`;
+}
+
+// Unfold all when every row is folded, fold all otherwise — the word says what
+// a click will do.
+function foldAllWord(html) {
+  return /aria-expanded="true"/.test(html) ? "Tout replier" : "Tout déplier";
+}
+
+function setFolded(toggle, fold) {
+  toggle.setAttribute("aria-expanded", String(!fold));
+  const fields = toggle.parentElement.querySelector(".scen-dfields");
+  if (fields) fields.hidden = fold;
+  if (fold) folded.add(toggle.dataset.fold);
+  else folded.delete(toggle.dataset.fold);
+}
+
+function syncFoldAll(sec) {
+  const all = sec?.querySelector("[data-fold-all]");
+  if (!all) return;
+  const open = [...sec.querySelectorAll("[data-fold]")].some((b) => b.getAttribute("aria-expanded") === "true");
+  all.textContent = open ? "Tout replier" : "Tout déplier";
 }
 
 function triggerWords(t) {
@@ -494,7 +544,7 @@ function stepWords(s) {
 // partRow is one trigger or step of either side. A part both sides carry the
 // same way is kept, dimmed: steps are an order, and the changed one is read
 // between the two that frame it.
-function partRow(p, words) {
+function partRow(p, words, key) {
   const v = words(p.here || p.there);
   let where = "";
   if (p.kind === "+") where = `seulement sur ${escapeHTML(compare.here)}`;
@@ -506,18 +556,34 @@ function partRow(p, words) {
     const b = p.there?.index;
     num = a && b && a !== b ? `${a}→${b}` : String(a || b);
   }
-  const fields = (p.fields || []).length
-    ? `<div class="scen-dfields">${p.fields.map(fieldBlock).join("")}</div>`
+  const n = (p.fields || []).length;
+  const shut = folded.has(key);
+  const fields = n
+    ? `<div class="scen-dfields"${shut ? " hidden" : ""}>${p.fields.map(fieldBlock).join("")}</div>`
     : "";
-  return `<li class="scen-dpart ${KIND_CLASS[p.kind] || ""}">
-      <span class="scen-dmark">${p.kind === " " ? "" : escapeHTML(p.kind === "-" ? "−" : p.kind)}</span>
-      <div class="scen-dbody">
-        <div class="scen-dhead">
+  const inner = `
           ${num ? `<span class="scen-dnum">${num}</span>` : ""}
           <span class="scen-action">${softBreak(v.title)}</span>
           ${v.sub ? `<span class="scen-dsub">${escapeHTML(v.sub)}</span>` : ""}
-          ${where ? `<span class="scen-dwhere">${where}</span>` : ""}
-        </div>
+          ${where ? `<span class="scen-dwhere">${where}</span>` : ""}`;
+  // Only a row with fields folds, and its head is then the button: the whole
+  // line is the target, and the count stays in it so a folded row still says
+  // how much it hides.
+  const head = n
+    ? `<button class="scen-dhead scen-dtoggle" type="button" data-fold="${key}" aria-expanded="${!shut}">
+          <svg class="scen-chevron" width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
+            <path d="M2.5 1.5L5.5 4l-3 2.5" fill="none" stroke="currentColor" stroke-width="1.3"
+                  stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>${inner}
+          <span class="scen-dcount">${n} champ${n > 1 ? "s" : ""}</span>
+        </button>`
+    // The chevron's room is kept on a row that does not fold, or the step
+    // numbers step in and out down the list.
+    : `<div class="scen-dhead"><span class="scen-chevron" aria-hidden="true"></span>${inner}</div>`;
+  return `<li class="scen-dpart ${KIND_CLASS[p.kind] || ""}">
+      <span class="scen-dmark">${p.kind === " " ? "" : escapeHTML(p.kind === "-" ? "−" : p.kind)}</span>
+      <div class="scen-dbody">
+        ${head}
         ${fields}
       </div>
     </li>`;

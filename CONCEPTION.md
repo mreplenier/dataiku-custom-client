@@ -995,6 +995,12 @@ par champ, et plus leur lecture :
   par construction. Les taire ferait dire « identiques » à plus que ce qui a été
   regardé ; ils sont donc écrits en bas, comme non comparés.
 - **Un script illisible d'un côté n'est jamais « identique ».**
+- **Une étape modifiée se replie**, et une repliée garde son compte de champs sur
+  sa ligne : repliée, elle dit encore combien elle cache. Le repli se fait sur le
+  DOM déjà là plutôt qu'en redessinant — redessiner remettait le panneau en haut
+  d'une longue liste, loin de l'étape qu'on venait de replier — et il est retenu
+  à côté de la comparaison, pour qu'un aller-retour `Scénario | Comparer` ne
+  déplie pas ce qu'on avait replié.
 
 La liste des écarts du projet profite de la même lecture : la définition lue pour
 l'instantané est gardée, et ce que les phrases ne voient pas y devient une raison
