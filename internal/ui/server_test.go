@@ -542,6 +542,45 @@ func TestColumnsAreCached(t *testing.T) {
 	}
 }
 
+// The flow reads the dataset listing for the types, and that listing carries
+// every schema: the index the page asks for right after is already there.
+func TestTheFlowLeavesTheColumnIndexBehind(t *testing.T) {
+	schemas := schemaDSS(t, nil)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
+			w.Write([]byte(syntheticFlow(4)))
+		case strings.HasSuffix(r.URL.Path, "/datasets/"):
+			resp, err := http.Get(schemas.URL + r.URL.Path)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer resp.Body.Close()
+			io.Copy(w, resp.Body)
+		default:
+			w.Write([]byte(`[]`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	s := newTestServer(t, srv.URL)
+	if rec := request(t, s, "/api/flow?project=SALES"); rec.Code != http.StatusOK {
+		t.Fatalf("flow: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	rec := request(t, s, "/api/columns?project=SALES")
+	var resp ColumnsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !resp.Cached {
+		t.Error("the column index was read again instead of taken from the flow's listing")
+	}
+	if resp.DatasetCount != 2 || resp.ColumnCount != 2 {
+		t.Errorf("counts = %d datasets / %d columns, want 2 / 2", resp.DatasetCount, resp.ColumnCount)
+	}
+}
+
 func TestColumnsRequiresAProject(t *testing.T) {
 	s := newTestServer(t, schemaDSS(t, nil).URL)
 	if rec := request(t, s, "/api/columns"); rec.Code != http.StatusBadRequest {

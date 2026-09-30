@@ -144,10 +144,10 @@ cherche parmi les colonnes de tous les datasets du projet — une entrée par
 *nom* de colonne et non par dataset, parce que ce que le flow peut montrer,
 c'est les datasets qu'une colonne traverse, et c'est une réponse pour
 `montant_prime`, pas sept. Choisir une entrée allume ces datasets, les cadre,
-et l'inspecteur marque *quelle* colonne a répondu. L'index des schémas est
-chargé la première fois que la palette le demande — elle affiche « Lecture des
-schémas… » plutôt que rien, parce que « rien ne correspond » et « pas encore lu »
-sont deux réponses différentes — et mis en cache par projet.
+et l'inspecteur marque *quelle* colonne a répondu. L'index des schémas arrive
+juste après le flow (voir « Les sortes qui coûtent une lecture ») ; si on tape
+`:` avant, la palette affiche « Lecture des schémas… » plutôt que rien, parce
+que « rien ne correspond » et « pas encore lu » sont deux réponses différentes.
 
 **Cliquer sur une colonne dans l'inspecteur suit cette colonne à travers le
 flow — en lisant les recipes.** Ce suivi se faisait autrefois **par nom** : un
@@ -912,17 +912,28 @@ malgré une faute que c'est le plus utile.
 
 Deux sortes ne sont pas dans ce qui est déjà chargé : les colonnes, qui
 demandent les schémas du projet, et les scénarios, dont chacun est une lecture
-de sa définition. Les colonnes ne se lisent pas avec le flow — la plupart des
-visites ne posent jamais la question — donc **le sigle est ce qui la demande**,
-et le champ répond « Lecture des schémas… » plutôt que « rien ne correspond » :
-les deux réponses sont différentes, et la seconde change toute seule un instant
-plus tard.
+de sa définition.
 
-Les scénarios ont d'abord suivi la même règle, et c'était la mauvaise : on
+Les colonnes ont d'abord été lues à la demande — au premier `:`, ou à la
+première sélection d'un dataset — avec pour raison que la plupart des visites
+ne posent jamais la question. Le raisonnement oubliait l'inspecteur : cliquer
+un dataset est le geste le plus courant qui soit, et la liste de colonnes
+arrivait *après* le reste du panneau, en le faisant bouger. Et la lecture
+n'avait rien de coûteux : les schémas sont dans le listing des datasets, que
+le flow lit déjà pour les types et les lignes de l'inspecteur. Le serveur
+**garde l'index en répondant le flow**, et la page le demande juste après —
+un succès de cache, pas une seconde lecture. Il reste une réponse à part parce
+qu'il pèse autant que le flow et que c'est le flow qui doit se dessiner
+d'abord. La page le reprend **à chaque flow chargé**, même pour le même projet :
+un flow relu après un enregistrement ou une création vient avec un index neuf,
+et l'ancien, gardé côté page, lui aurait survécu. « Lecture des schémas… » ne
+reste que pour l'instant où il n'a pas atterri, ou un listing qui a échoué.
+
+Les scénarios ont d'abord été lus à la demande eux aussi, au premier `*`, et c'était le mauvais moment : on
 tape `*` précisément quand on a un scénario en tête et besoin de lui tout de
 suite, et attendre à ce moment-là la lecture de chaque définition du projet est
 l'attente la plus mal placée qui soit. Ils sont donc **lus en fond juste après
-le flow**, comme les métriques de l'inspecteur : une requête par scénario, dans
+le flow**, comme les métriques de l'inspecteur et les colonnes : une requête par scénario, dans
 le plafond de concurrence du client, pendant qu'on regarde le flow. La réponse
 « Lecture des scénarios… » ne reste que pour les quelques secondes où cette
 lecture n'a pas atterri. Un flow relu (un build, un enregistrement) ne la

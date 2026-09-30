@@ -478,7 +478,8 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	(<-typeCh).AttachTypes(graph)
+	types := <-typeCh
+	types.AttachTypes(graph)
 	// Zones are decoration: a flow without them is complete and correct, so a
 	// failure here is logged and the graph is served anyway. The endpoint is
 	// undocumented and has moved between DSS versions, which makes this the
@@ -495,6 +496,12 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 	s.cacheMu.Lock()
 	s.cache[cacheKey] = &cachedFlow{payload: resp, fetched: time.Now(), graphRaw: graph, scale: scale}
 	s.cacheMu.Unlock()
+	// The listing the types came from carries every schema: the column index
+	// is kept now, so the page's request for it right after is a cache hit
+	// rather than a second reading of the same listing.
+	if types != nil && types.Schemas != nil {
+		s.storeColumns(cacheKey, projectKey, instanceName, types.Schemas, fetchMS)
+	}
 	// The inspector's reading starts now, while the page is still drawing the
 	// flow, so that it is done — or well on its way — by the first click.
 	s.startDetails(cacheKey, client, projectKey, graph, true)
@@ -1036,11 +1043,12 @@ type ColumnsResponse struct {
 
 // handleColumns serves the project's column index.
 //
-// It is a separate endpoint from the flow, and deliberately not folded into it:
-// the schemas are a second, heavier request that most visits never need, and
-// paying for it on every flow open would tax the common case to serve the rare
-// one. The frontend asks for it the first time a column search or a dataset's
-// column list needs it.
+// The flow reads the dataset listing that carries every schema, and keeps the
+// index as it goes (storeColumns), so this is usually a cache hit. It stays a
+// separate response because the index is as heavy as the flow and the flow is
+// what has to draw first; the page asks for it right after. Reading it here is
+// for what the flow did not cover: another project's dataset in the instance
+// view, a listing that failed, an index past its TTL.
 func (s *Server) handleColumns(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	projectKey := strings.TrimSpace(q.Get("project"))
@@ -1074,7 +1082,11 @@ func (s *Server) handleColumns(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, s.storeColumns(cacheKey, projectKey, instanceName, schemas, time.Since(start).Milliseconds()))
+}
 
+// storeColumns keeps a project's column index, however it was read.
+func (s *Server) storeColumns(key, projectKey, instanceName string, schemas []dss.DatasetSchema, fetchMS int64) *ColumnsResponse {
 	columns := 0
 	for _, d := range schemas {
 		columns += len(d.Columns)
@@ -1085,14 +1097,12 @@ func (s *Server) handleColumns(w http.ResponseWriter, r *http.Request) {
 		Datasets:     schemas,
 		DatasetCount: len(schemas),
 		ColumnCount:  columns,
-		FetchMS:      time.Since(start).Milliseconds(),
+		FetchMS:      fetchMS,
 	}
-
 	s.cacheMu.Lock()
-	s.columns[cacheKey] = &cachedColumns{payload: resp, fetched: time.Now()}
+	s.columns[key] = &cachedColumns{payload: resp, fetched: time.Now()}
 	s.cacheMu.Unlock()
-
-	writeJSON(w, http.StatusOK, resp)
+	return resp
 }
 
 func (s *Server) cachedColumns(key string) *cachedColumns {

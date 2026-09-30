@@ -457,6 +457,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     state.nodeById = new Map((flow.nodes || []).map((n) => [n.id, n]));
     loadDetails(projectKey, seq);
     preloadScenarios(seq);
+    preloadColumns(projectKey, seq);
     state.columnLineage = null;
     renderPill();
     // A comparison is an answer about one project on one pair of instances, and
@@ -526,30 +527,56 @@ function renderStats(s) {
 
 // ---- columns ----
 //
-// The column index is a second request, heavier than the flow and useless to
-// most visits, so it is fetched the first time something actually needs it: a
-// column search, or a dataset whose columns the inspector wants to list. The
-// server caches it per project, so the cost is paid once.
+// The column index comes from the dataset listing the flow already reads, and
+// the server keeps it while answering the flow. It is asked for right after the
+// flow rather than inside it — it weighs as much as the flow, and the flow is
+// what has to draw first — so that a dataset's columns are in the inspector at
+// the first click instead of arriving after it.
 
 function columnsKey(projectKey) {
   return state.instance + "/" + projectKey;
 }
 
+// The one reading in flight, shared: the preload, the inspector and the
+// palette may all ask within the same second.
+let columnsReading = null;
+
 // The index is asked for by project rather than assumed to be the window's: in
 // the instance view the dataset under the cursor belongs to whichever project
 // owns it, and reading the current project's schemas for it would answer about
 // a different table that happens to share a name.
-async function ensureColumns(projectKey = state.project) {
+async function ensureColumns(projectKey = state.project, { reload = false } = {}) {
   if (!projectKey) return null;
   const key = columnsKey(projectKey);
-  if (state.columns && state.columnsFor === key) return state.columns;
+  if (!reload && state.columns && state.columnsFor === key) return state.columns;
+  if (columnsReading?.key === key) return columnsReading.promise;
 
-  const data = await api("/api/columns", { instance: state.instance, project: projectKey });
-  const byDataset = new Map();
-  for (const d of data.datasets || []) byDataset.set(d.name, d.columns || []);
-  state.columns = { ...data, byDataset };
-  state.columnsFor = key;
-  return state.columns;
+  const promise = api("/api/columns", { instance: state.instance, project: projectKey })
+    .then((data) => {
+      const byDataset = new Map();
+      for (const d of data.datasets || []) byDataset.set(d.name, d.columns || []);
+      state.columns = { ...data, byDataset };
+      state.columnsFor = key;
+      return state.columns;
+    })
+    .finally(() => {
+      if (columnsReading?.promise === promise) columnsReading = null;
+    });
+  columnsReading = { key, promise };
+  return promise;
+}
+
+// preloadColumns takes the index the flow load just made, on every load: a
+// flow re-read after a save or a creation comes with a fresh index, and the one
+// the page holds would otherwise outlive it. The old one stays on screen until
+// the new one lands. A failure is left to whoever asks next, who reads again
+// and says so where it is asked.
+function preloadColumns(projectKey, seq) {
+  ensureColumns(projectKey, { reload: true }).then(() => {
+    if (seq !== state.requestSeq) return;
+    if (view.selected && !el.inspector.hidden) renderColumnList(view.selected);
+    refreshPalette();
+  }, () => {});
 }
 
 // ---- searching the code ----
@@ -724,10 +751,10 @@ function showFilter(q, kind) {
   renderPill();
 }
 
-// renderColumnList fills the inspector's column list for a dataset, loading the
-// index if this is the first thing to need it. The node is captured so that a
-// selection that changed while the request was in flight does not get someone
-// else's columns.
+// renderColumnList fills the inspector's column list for a dataset, waiting for
+// the index if it has not landed yet. The node is captured so that a selection
+// that changed while the request was in flight does not get someone else's
+// columns.
 async function renderColumnList(node) {
   if (!node || node.kind !== "dataset" || node.foreign) {
     el.columns.hidden = true;
@@ -3096,9 +3123,9 @@ function scenariosBuilding(ref) {
 initPalette({ source: paletteEntries });
 
 function paletteEntries({ kind, q }) {
-  // Columns are the one kind that has to be fetched, and the palette is the
-  // first thing to ask for them on most visits. It is told to wait rather than
-  // shown nothing, and re-read when the index lands — under the same query.
+  // Columns are read right after the flow (preloadColumns); this covers the
+  // moment before they land, and a reading that failed. It is told to wait
+  // rather than shown nothing, and re-read when the index lands.
   if (kind === "column") {
     if (!state.project) return { notice: "Ouvrez un projet pour chercher une colonne." };
     if (!state.columns || state.columnsFor !== columnsKey(state.project)) {

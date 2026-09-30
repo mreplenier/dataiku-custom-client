@@ -291,27 +291,41 @@ type DatasetSchema struct {
 // that "this dataset has no columns here" stays distinguishable from "this
 // dataset does not exist".
 func (c *Client) Schemas(ctx context.Context, projectKey string) ([]DatasetSchema, error) {
-	var raw []struct {
-		Name   string `json:"name"`
-		Type   string `json:"type"`
-		Schema struct {
-			Columns []Column `json:"columns"`
-		} `json:"schema"`
-	}
-	path := "/projects/" + escape(projectKey) + "/datasets/"
-	if err := c.get(ctx, path, nil, &raw); err != nil {
+	defs, err := c.ListDatasets(ctx, projectKey)
+	if err != nil {
 		return nil, err
 	}
-	out := make([]DatasetSchema, 0, len(raw))
-	for _, d := range raw {
-		if d.Name == "" {
+	return schemasOf(defs), nil
+}
+
+// schemasOf reads the column index out of a dataset listing, so that the flow,
+// which reads that listing anyway, gets it without a request of its own.
+func schemasOf(defs []map[string]any) []DatasetSchema {
+	out := make([]DatasetSchema, 0, len(defs))
+	for _, def := range defs {
+		name := firstString(def, "name")
+		if name == "" {
 			continue
 		}
-		out = append(out, DatasetSchema{Name: d.Name, Type: d.Type, Columns: d.Schema.Columns})
+		d := DatasetSchema{Name: name, Type: firstString(def, "type"), Columns: []Column{}}
+		schema, _ := def["schema"].(map[string]any)
+		items, _ := schema["columns"].([]any)
+		for _, item := range items {
+			col, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			d.Columns = append(d.Columns, Column{
+				Name:    firstString(col, "name"),
+				Type:    firstString(col, "type"),
+				Comment: firstString(col, "comment"),
+			})
+		}
+		out = append(out, d)
 	}
 	// Alphabetical: the listing order is DSS's own and means nothing to a reader.
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
+	return out
 }
 
 // ObjectTypes is what each object of a project is, read from the listings.
@@ -336,6 +350,11 @@ type ObjectTypes struct {
 	// types come from: it carries every definition whole, so reading them
 	// costs nothing more than the types already did.
 	Details map[string][]model.Detail
+
+	// Schemas is the project's column index, from that same listing. Nil when
+	// the listing could not be read, which is not the same as a project with
+	// no datasets.
+	Schemas []DatasetSchema
 }
 
 // RecipeTypes is each recipe of a project and what kind it is. One request.
@@ -389,6 +408,7 @@ func (c *Client) ObjectTypes(ctx context.Context, projectKey string) (*ObjectTyp
 			}
 			out.Details[name] = readDatasetSettings(name, def).Details()
 		}
+		out.Schemas = schemasOf(defs)
 	}()
 	wg.Wait()
 
