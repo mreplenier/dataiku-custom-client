@@ -180,6 +180,11 @@ veut sans le déclarer, et la raison est écrite sous l'étape plutôt que pass�
 sous silence ; la couverture d'un scénario qui en contient est marquée
 incomplète.
 
+Le code d'une étape SQL ou Python — et le script d'un scénario écrit en Python —
+s'ouvre sous l'étape par `Modifier le SQL` : coloré, numéroté, **enregistré tout
+seul** à la pause comme l'éditeur de recipe, avec sa connexion en étiquette. Si
+DSS a changé ce code entre-temps, l'enregistrement est refusé plutôt qu'écrasé.
+
 Les objets d'une étape sont des puces : une puce allume son objet sur le flow,
 et une puce **en pointillés est un scénario appelé — elle l'ouvre**, ce qui est
 la façon de remonter une chaîne. `Lancer` lance le scénario. `Nouveau…`

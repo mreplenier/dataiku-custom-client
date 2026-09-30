@@ -2484,6 +2484,30 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .scen-tag-off { color: var(--warn); }
 .scen-why-line { margin: 0; color: var(--warn); font-size: 11px; line-height: 1.45; }
 
+.scen-tag-mono { font-family: var(--mono); }
+
+/* Le code d'une étape. Le bouton reste à sa taille — une colonne flex rétrécit
+   ce qui ne le refuse pas — et l'éditeur prend ensuite toute la largeur du corps
+   de l'étape, que l'inspecteur élargit à celle des panneaux de code. */
+.scen-code-btn { flex: 0 0 auto; align-self: flex-start; gap: 6px; }
+.scen-code-lines { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.scen-code { display: flex; flex-direction: column; gap: 5px; flex: 0 0 auto; min-width: 0; }
+.scen-code[hidden] { display: none; }
+.scen-code-bar { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.scen-code-note { min-width: 0; color: var(--text-faint); font-size: 11px; line-height: 1.45; }
+.scen-code-note.warn { color: var(--warn); }
+/* La hauteur suit le code, entre quatre et vingt-six lignes : une purge de trois
+   lignes ne s'ouvre pas dans un demi-écran de champ vide. Les mêmes métriques que
+   l'éditeur du compositeur, à qui cette boîte est empruntée. */
+.scen-code-wrap {
+  flex: 0 0 auto;
+  height: calc(var(--code-rows, 8) * 12px * 1.55 + 24px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.scen-code-wrap .editor-code, .scen-code-wrap .editor-gutter { font-size: 12px; }
+
 .scen-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .scen-chip {
   max-width: 100%;

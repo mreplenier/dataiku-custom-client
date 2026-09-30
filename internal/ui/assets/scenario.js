@@ -11,8 +11,9 @@
 // personne ne déclare ce qu'il écrit. Une étape Python affichée comme une étape
 // neutre se lirait comme « ne touche à rien », ce qui est faux et serait cru.
 
-import { api, apiPost, escapeHTML, softBreak } from "./api.js";
+import { api, apiPost, apiPut, escapeHTML, softBreak } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
+import { syncGutter, moveGutter, markActive } from "./gutter.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -57,6 +58,14 @@ let compare = null;
 // outside the markup so that going back and forth between the scenario and its
 // comparison does not unfold what was folded; dropped with the comparison.
 let folded = new Set();
+// The code open for editing — a step's query or script, or the script of a
+// script-bodied scenario. One at a time: two editors saving by themselves in
+// one panel is two state pills to watch.
+let editing = null;
+
+// The recipe editor's pause: a sentence of typing is one version in the
+// scenario's history, and a glance away means it is already in DSS.
+const SAVE_DEBOUNCE = 900;
 
 export function initScenario(options = {}) {
   hooks = { ...hooks, ...options };
@@ -91,6 +100,13 @@ export function initScenario(options = {}) {
   // Un clic sur un objet nommé dans une étape l'allume sur le flow : c'est le
   // pont entre ce que le scénario dit et ce qu'on a sous les yeux.
   el.steps.addEventListener("click", (e) => {
+    // Inside an open editor a click is a caret, not a request to light anything.
+    if (e.target.closest(".scen-code")) return;
+    const open = e.target.closest("[data-code]");
+    if (open) {
+      toggleCode(open.dataset.code);
+      return;
+    }
     // Un scénario appelé s'ouvre : c'est le seul endroit où une chaîne se
     // remonte, et sur une vraie instance la plupart des scénarios sont des
     // sous-routines qu'un autre appelle.
@@ -135,6 +151,7 @@ export function openedScenario() {
 // été rempli montrerait les champs du dernier objet sélectionné.
 export function closeScenario() {
   if (el.scen.hidden) return;
+  dropCode();
   el.scen.hidden = true;
   el.node.hidden = false;
   el.aside.classList.remove("inspector-wide", "inspector-code");
@@ -152,6 +169,7 @@ export function closeScenario() {
 // where the question being asked is already "what differs".
 export async function openScenarioId(id, { compareWith = null } = {}) {
   const mine = ++token;
+  dropCode();
   compare = null;
   showRead();
   el.aside.hidden = false;
@@ -237,6 +255,10 @@ function renderWhen(triggers, active) {
 }
 
 function renderSteps(steps) {
+  if (!steps.length && isScript(current)) {
+    el.steps.innerHTML = `<div class="scen-sec-head">Script</div>` + scriptEntry(current);
+    return;
+  }
   const head = `<div class="scen-sec-head">Étapes<span class="scen-count">${steps.length}</span></div>`;
   if (!steps.length) {
     el.steps.innerHTML = head +
@@ -262,6 +284,10 @@ function renderStep(s) {
 
   const tags = [];
   if (s.mode) tags.push(`<span class="scen-tag">${escapeHTML(s.mode)}</span>`);
+  // A query means nothing without the database it runs against.
+  if (s.code?.connection) {
+    tags.push(`<span class="scen-tag scen-tag-mono" title="Connexion">${escapeHTML(s.code.connection)}</span>`);
+  }
   if (!s.enabled) tags.push(`<span class="scen-tag scen-tag-off">désactivée</span>`);
   // Une étape illisible porte sa raison en clair, pas en info-bulle : repliée,
   // elle se lirait comme « rien à signaler ».
@@ -277,8 +303,276 @@ function renderStep(s) {
         </div>
         ${chips ? `<div class="scen-chips">${chips}</div>` : ""}
         ${why}
+        ${s.code ? codeEntry(s.code, String(s.index)) : ""}
       </div>
     </li>`;
+}
+
+// ---- editing a step's code ----
+//
+// The recipe editor's contract, in the rail: the text is the query DSS holds,
+// a pause in typing saves it, and the state pill says where the last keystroke
+// got to. What is sent is the text alone, with the text it replaces; the server
+// re-reads the scenario and puts it under the field its own reading found —
+// never a settings blob this page has been holding.
+
+const LANG_WORDS = { sql: "SQL", python: "Python" };
+
+// codeEntry is the way into a step's code: a button that says what it holds,
+// and the room the editor opens in. A code step whose text was not found says
+// so where it stopped, instead of offering an empty editor.
+function codeEntry(c, key) {
+  if (!c.field) return `<p class="scen-why-line">${escapeHTML(c.note || "code introuvable")}</p>`;
+  return entryHTML(key, c.language, lineCount(c.text));
+}
+
+function scriptEntry(res) {
+  if (!res.payloadRead) {
+    return `<p class="scen-why-line">Le script de ce scénario n'a pas pu être lu : il ne peut être ni montré ni modifié d'ici.</p>`;
+  }
+  return entryHTML("script", "python", lineCount(res.payload || ""));
+}
+
+function entryHTML(key, lang, lines) {
+  return `<button class="btn btn-quiet btn-tiny scen-code-btn" type="button" data-code="${key}"
+            aria-expanded="false"><span class="scen-code-label">${entryWords(key, lang)}</span>
+            <span class="scen-code-lines">${lines} ligne${lines > 1 ? "s" : ""}</span></button>
+          <div class="scen-code" data-code-box="${key}" hidden></div>`;
+}
+
+function lineCount(text) {
+  return (text.match(/\n/g) || []).length + 1;
+}
+
+function isScript(res) {
+  return !!res && (res.payloadRead || /python|custom/i.test(res.view?.type || ""));
+}
+
+// codeSource is what a key names in the scenario as last read: the text, its
+// language, and the step it belongs to (none for the script).
+function codeSource(key) {
+  if (!current) return null;
+  if (key === "script") {
+    if (!current.payloadRead) return null;
+    return { index: 0, lang: "python", text: current.payload || "" };
+  }
+  const step = (current.view?.steps || []).find((st) => String(st.index) === key);
+  if (!step?.code?.field) return null;
+  return { index: step.index, lang: step.code.language, text: step.code.text };
+}
+
+function toggleCode(key) {
+  if (editing?.key === key) {
+    dropCode();
+    return;
+  }
+  dropCode();
+  openCode(key);
+}
+
+function openCode(key) {
+  const src = codeSource(key);
+  const box = el.steps.querySelector(`[data-code-box="${key}"]`);
+  if (!src || !box) return;
+  const editable = !!current.editable;
+  box.innerHTML = `
+    <div class="scen-code-bar">
+      <span class="save-state"></span>
+      <span class="scen-code-note"></span>
+    </div>
+    <div class="editor-code-wrap scen-code-wrap">
+      <div class="editor-gutter" aria-hidden="true"><div></div></div>
+      <pre class="editor-code editor-highlight" aria-hidden="true"><code></code></pre>
+      <textarea class="editor-code" spellcheck="false" autocomplete="off" autocapitalize="off"
+                wrap="off" aria-label="Code de l'étape"></textarea>
+    </div>`;
+  box.hidden = false;
+  const c = {
+    key,
+    index: src.index,
+    lang: src.lang,
+    scenario: current.id,
+    project: ctx.project,
+    instance: ctx.instance,
+    // What DSS holds, as far as this page knows: sent with every save so that
+    // a change made in DSS meanwhile is refused rather than overwritten.
+    was: src.text,
+    editable,
+    dirty: false,
+    saving: false,
+    timer: null,
+    box,
+    ta: box.querySelector("textarea"),
+    hl: box.querySelector(".editor-highlight"),
+    gutter: box.querySelector(".editor-gutter"),
+    state: box.querySelector(".save-state"),
+    note: box.querySelector(".scen-code-note"),
+  };
+  editing = c;
+  c.ta.value = src.text;
+  c.ta.readOnly = !editable;
+  setCodeState(c, editable ? "saved" : "", editable ? "À jour" : "Lecture seule");
+  // Read-only says why once, at the foot of the scenario, not again here.
+  setCodeNote(c, editable ? "Sauvegarde automatique. Ctrl+S pour forcer." : "", false);
+  wireCode(c);
+  paintCode(c);
+  setEntryOpen(key, true);
+
+  // Code wants the width the recipe editor has, grip included — the same move
+  // the comparison makes, and undone by dropCode.
+  el.aside.classList.add("inspector-code");
+  el.grip.hidden = false;
+  c.ta.setSelectionRange(0, 0);
+  if (editable) c.ta.focus({ preventScroll: true });
+  box.scrollIntoView({ block: "nearest" });
+}
+
+// dropCode closes the editor, and sends what it holds first: closing a panel,
+// or opening another scenario, is not a reason to lose keystrokes that are not
+// in DSS yet. The save is not awaited — it carries its own scenario and step,
+// and a failure is still said, in the note of whatever is on screen.
+function dropCode() {
+  const c = editing;
+  if (!c) return;
+  editing = null;
+  clearTimeout(c.timer);
+  if (c.dirty) saveCode(c);
+  c.box.hidden = true;
+  c.box.innerHTML = "";
+  setEntryOpen(c.key, false, c.ta.value);
+  if (el.diff.hidden) {
+    el.aside.classList.remove("inspector-code");
+    el.grip.hidden = true;
+  }
+}
+
+// setEntryOpen puts the button in step with the editor under it. The text is
+// passed on closing: the reading it would otherwise count is the one from before
+// the save that closing has just sent.
+function setEntryOpen(key, open, text) {
+  const btn = el.steps.querySelector(`[data-code="${key}"]`);
+  if (!btn) return;
+  const src = codeSource(key);
+  btn.setAttribute("aria-expanded", String(open));
+  btn.querySelector(".scen-code-label").textContent = open ? "Fermer" : entryWords(key, src?.lang);
+  // Open, the count is the gutter's job.
+  const count = btn.querySelector(".scen-code-lines");
+  count.hidden = open;
+  const n = lineCount(text ?? src?.text ?? "");
+  count.textContent = `${n} ligne${n > 1 ? "s" : ""}`;
+}
+
+function entryWords(key, lang) {
+  const what = key === "script" ? "script" : LANG_WORDS[lang] || "code";
+  return `${current?.editable ? "Modifier" : "Voir"} le ${what}`;
+}
+
+function wireCode(c) {
+  c.ta.addEventListener("input", () => {
+    paintCode(c);
+    if (!c.editable) return;
+    c.dirty = c.ta.value !== c.was;
+    setCodeState(c, c.dirty ? "dirty" : "saved", c.dirty ? "Modifié" : "À jour");
+    clearTimeout(c.timer);
+    if (c.dirty) c.timer = setTimeout(() => saveCode(c), SAVE_DEBOUNCE);
+  });
+  // Leaving the field is as good a signal as a pause.
+  c.ta.addEventListener("blur", () => {
+    if (c.dirty) saveCode(c);
+  });
+  c.ta.addEventListener("keydown", (e) => {
+    if (e.key === "Tab" && c.editable) {
+      e.preventDefault();
+      const { selectionStart: start, selectionEnd: end, value } = c.ta;
+      c.ta.value = value.slice(0, start) + "    " + value.slice(end);
+      c.ta.selectionStart = c.ta.selectionEnd = start + 4;
+      c.ta.dispatchEvent(new Event("input"));
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      saveCode(c);
+    }
+  });
+  c.ta.addEventListener("scroll", () => scrollCode(c));
+  c.ta.addEventListener("click", () => markActive(c.gutter, c.ta));
+  c.ta.addEventListener("keyup", () => markActive(c.gutter, c.ta));
+}
+
+// paintCode is the recipe editor's paint: the coloured copy behind a
+// transparent text area, with the trailing newline that keeps the two the same
+// number of lines. The box grows with the code up to a ceiling, so that a
+// three-line purge does not open in a half-screen of empty field.
+function paintCode(c) {
+  const text = c.ta.value;
+  const coloured = isHighlightable(text);
+  c.ta.classList.toggle("coloured", coloured);
+  c.hl.firstElementChild.innerHTML = coloured ? highlight(text, c.lang) + "\n" : "";
+  c.box.style.setProperty("--code-rows", String(Math.min(Math.max(lineCount(text), 4), 26)));
+  syncGutter(c.gutter, c.ta);
+  scrollCode(c);
+}
+
+function scrollCode(c) {
+  c.hl.firstElementChild.style.transform = `translate(${-c.ta.scrollLeft}px, ${-c.ta.scrollTop}px)`;
+  moveGutter(c.gutter, c.ta);
+}
+
+function setCodeState(c, kind, text) {
+  c.state.className = "save-state" + (kind ? " " + kind : "");
+  c.state.textContent = text;
+}
+
+function setCodeNote(c, text, warn) {
+  c.note.textContent = text;
+  c.note.classList.toggle("warn", !!warn);
+}
+
+async function saveCode(c) {
+  clearTimeout(c.timer);
+  c.timer = null;
+  if (!c.editable || !c.dirty) return;
+  // One save in flight: the keystrokes since stay dirty, and the one in flight
+  // sends them when it lands.
+  if (c.saving) return;
+  const sent = c.ta.value;
+  const body = { instance: c.instance, project: c.project, id: c.scenario };
+  if (c.index) body.code = { index: c.index, text: sent, was: c.was };
+  else Object.assign(body, { payload: sent, payloadWas: c.was });
+
+  c.saving = true;
+  setCodeState(c, "saving", "Enregistrement…");
+  try {
+    const res = await apiPut("/api/scenario", body);
+    c.was = sent;
+    // The reading the rail is drawn from is the one just saved, so that closing
+    // the editor and opening it again starts from this text.
+    if (current && current.id === c.scenario && ctx.project === c.project) {
+      current.view = res.view || current.view;
+      current.settings = res.settings || current.settings;
+      if (!c.index) current.payload = sent;
+    }
+    c.dirty = c.ta.value !== sent;
+    if (c.dirty) {
+      setCodeState(c, "dirty", "Modifié");
+      c.timer = setTimeout(() => saveCode(c), SAVE_DEBOUNCE);
+    } else {
+      setCodeState(c, "saved", `Enregistré à ${new Date().toLocaleTimeString("fr-FR")}`);
+      setCodeNote(c, "Sauvegarde automatique. Ctrl+S pour forcer.", false);
+    }
+  } catch (err) {
+    setCodeState(c, "error", "Échec — Ctrl+S pour réessayer");
+    const text = err.hint ? `${err.message} — ${err.hint}` : err.message;
+    // An editor already closed has no note of its own: the scenario's note,
+    // which is on screen, says it instead.
+    if (editing === c) setCodeNote(c, text, true);
+    else {
+      el.note.hidden = false;
+      el.note.textContent = `Code non enregistré : ${text}`;
+    }
+  } finally {
+    c.saving = false;
+  }
 }
 
 const OUTCOME_WORDS = {
@@ -414,6 +708,7 @@ async function compareAgainst(instance) {
 // The comparison carries code — a query, a script — so while it is shown the
 // inspector takes the width of the panels that carry code, grip included.
 function showDiff() {
+  dropCode();
   for (const sec of [el.when, el.steps, el.runs]) sec.hidden = true;
   el.note.hidden = true;
   el.diff.hidden = false;

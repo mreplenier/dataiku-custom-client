@@ -292,3 +292,67 @@ func TestAStepWithNoReadableParamsRefusesTheChange(t *testing.T) {
 		t.Error("le refus a laissé une carte de paramètres derrière lui")
 	}
 }
+
+// A code step's query is written where the read found it, and everything else
+// in the step — the connection, the fields this client has never heard of —
+// goes back as it came.
+func TestACodeStepIsWrittenWhereItsCodeWasRead(t *testing.T) {
+	const payload = `{"id":"S","params":{"steps":[
+      {"type":"build_flowitem","params":{"builds":[]}},
+      {"type":"exec_sql","name":"Purge","params":{"connection":"dwh","sql":"DELETE FROM t","extraConf":[1]}}]}}`
+	settings := defOf(t, payload)
+	was := "DELETE FROM t"
+	changed, err := applyScenarioChange(settings, scenarioUpdate{Code: &stepCode{Index: 2, Text: "DELETE FROM u", Was: &was}})
+	if err != nil || !changed {
+		t.Fatalf("= %v, %v; want a change", changed, err)
+	}
+	steps, _ := stepsOf(settings)
+	params := steps[1]["params"].(map[string]any)
+	want := defOf(t, payload)
+	wantParams := want["params"].(map[string]any)["steps"].([]any)[1].(map[string]any)["params"].(map[string]any)
+	wantParams["sql"] = "DELETE FROM u"
+	if !reflect.DeepEqual(params, wantParams) {
+		t.Errorf("params = %#v, want %#v", params, wantParams)
+	}
+
+	// The same text again is not a save.
+	if changed, err := applyScenarioChange(settings, scenarioUpdate{Code: &stepCode{Index: 2, Text: "DELETE FROM u"}}); err != nil || changed {
+		t.Errorf("same text = %v, %v; want nothing written", changed, err)
+	}
+}
+
+// Somebody changed the query in DSS since the editor opened: the keystroke here
+// does not get to overwrite it.
+func TestACodeEditMadeAgainstAnOlderTextIsRefusedAsStale(t *testing.T) {
+	settings := defOf(t, `{"id":"S","params":{"steps":[
+      {"type":"custom_python","params":{"script":"x = 2"}}]}}`)
+	was := "x = 1"
+	_, err := applyScenarioChange(settings, scenarioUpdate{Code: &stepCode{Index: 1, Text: "x = 3", Was: &was}})
+	if _, ok := err.(errStale); !ok {
+		t.Fatalf("err = %v, want a stale refusal", err)
+	}
+	steps, _ := stepsOf(settings)
+	if steps[0]["params"].(map[string]any)["script"] != "x = 2" {
+		t.Error("the text DSS holds was replaced anyway")
+	}
+}
+
+// A code step whose text is not where this client looks is not given one: a
+// key written in would be a save the instance never reads. And a step that is
+// not code has no code to replace.
+func TestCodeIsNeverWrittenUnderAKeyThatWasNotRead(t *testing.T) {
+	settings := defOf(t, `{"id":"S","params":{"steps":[
+      {"type":"exec_sql","params":{"query":"SELECT 1"}},
+      {"type":"build_flowitem","params":{"builds":[]}}]}}`)
+	before := defOf(t, `{"id":"S","params":{"steps":[
+      {"type":"exec_sql","params":{"query":"SELECT 1"}},
+      {"type":"build_flowitem","params":{"builds":[]}}]}}`)
+	for _, i := range []int{1, 2} {
+		if _, err := applyScenarioChange(settings, scenarioUpdate{Code: &stepCode{Index: i, Text: "SELECT 2"}}); err == nil {
+			t.Errorf("step %d: want a refusal", i)
+		}
+	}
+	if !reflect.DeepEqual(settings, before) {
+		t.Errorf("settings changed: %#v", settings)
+	}
+}

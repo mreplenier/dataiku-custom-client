@@ -184,6 +184,72 @@ type StepView struct {
 	// Reason is why the effect could not be read. Set exactly when Effect is
 	// StepUnread, and shown rather than folded away.
 	Reason string `json:"reason,omitempty"`
+
+	// Code is the body of a step that is code, set on every such step: with the
+	// text when it was found, with a Note when it was not.
+	Code *StepCode `json:"code,omitempty"`
+}
+
+// StepCode is the query or the script a code step runs.
+//
+// It is what makes a code step editable, and it is read, never assumed: the
+// field is the one a real step was found carrying, as a string. A step whose
+// code is not where this client looks comes back with Field empty and a Note,
+// and nothing will be written into it — putting a query under a key the
+// instance does not read would be a save that appears to work and changes
+// nothing.
+type StepCode struct {
+	// Language is "sql" or "python", which is also what the page colours by.
+	Language string `json:"language"`
+
+	// Field is the key under the step's params that holds the text.
+	Field string `json:"field,omitempty"`
+	Text  string `json:"text"`
+
+	// Connection is where a SQL step runs, when it says so: a query means
+	// nothing without the database it is run against.
+	Connection string `json:"connection,omitempty"`
+
+	Note string `json:"note,omitempty"`
+}
+
+// codeFields are the keys a code step's text is looked for under, per type,
+// in order. `sql` and `script` are what the demo serves and what DSS's own
+// scenario editor saves; the probe in zzprobe_test.go prints what a real
+// instance carries, and this list grows only from that.
+var codeFields = map[string]struct {
+	language string
+	keys     []string
+}{
+	"exec_sql":      {"sql", []string{"sql"}},
+	"custom_python": {"python", []string{"script", "code"}},
+	"exec_python":   {"python", []string{"script", "code"}},
+}
+
+// ReadStepCode reads a step's code, when the step is one whose body is code.
+// Nil for every other step. Exported because the write path asks it where the
+// text lives: a save goes to the field a read found, and nowhere else.
+func ReadStepCode(raw map[string]any) *StepCode {
+	spec, ok := codeFields[firstString(raw, "type", "stepType")]
+	if !ok {
+		return nil
+	}
+	code := &StepCode{Language: spec.language}
+	params, _ := raw["params"].(map[string]any)
+	for _, key := range spec.keys {
+		if text, ok := params[key].(string); ok {
+			code.Field, code.Text = key, text
+			break
+		}
+	}
+	if code.Field == "" {
+		code.Note = "le code de cette étape n'a pas été trouvé dans ses paramètres : il ne peut pas être lu ni modifié d'ici"
+		return code
+	}
+	if spec.language == "sql" {
+		code.Connection = firstString(params, "connection")
+	}
+	return code
 }
 
 // TriggerView is one trigger, phrased when it can be and named when it cannot.
@@ -398,6 +464,7 @@ func readStep(raw map[string]any, i int) StepView {
 		step.Action = codeSteps[step.Type]
 		step.Summary = codeSteps[step.Type]
 		step.Reason = "ce que ce code écrit n'est déclaré nulle part et ne peut pas être lu d'ici"
+		step.Code = ReadStepCode(raw)
 	default:
 		step.Effect = StepUnread
 		step.Action = "Étape " + step.Type

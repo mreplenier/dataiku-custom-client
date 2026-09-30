@@ -226,7 +226,39 @@ type scenarioUpdate struct {
 	Remove  *stepRef     `json:"remove,omitempty"`
 	Copy    *stepRef     `json:"copy,omitempty"`
 	Raw     *stepRaw     `json:"raw,omitempty"`
+	Code    *stepCode    `json:"code,omitempty"`
+
+	// PayloadWas is the script the editor started from, when it sends one.
+	// Same guard as stepCode.Was, for the script of a script-bodied scenario.
+	PayloadWas *string `json:"payloadWas,omitempty"`
 }
+
+// stepCode replaces the query or the script of one code step.
+type stepCode struct {
+	Index int    `json:"index"`
+	Text  string `json:"text"`
+
+	// Was is the text the editor last knew DSS to hold. The editor saves by
+	// itself, a pause at a time, and a scenario is shared: somebody who changed
+	// the same query in DSS meanwhile would otherwise lose it to a keystroke
+	// here, without either of them seeing it happen.
+	Was *string `json:"was,omitempty"`
+}
+
+// namesAChange reports whether the update names a change to the settings, as
+// opposed to carrying only a script.
+func (u scenarioUpdate) namesAChange() bool {
+	return u.Active != nil || u.Step != nil || u.Trigger != nil || u.Mode != nil ||
+		u.Objects != nil || u.Move != nil || u.Remove != nil || u.Copy != nil ||
+		u.Raw != nil || u.Code != nil
+}
+
+// errStale is a change refused because what it was made against is no longer
+// what DSS holds. Its own type so that it answers 409 rather than 400: the
+// request was fine, the ground moved under it.
+type errStale struct{ msg string }
+
+func (e errStale) Error() string { return e.msg }
 
 // stepMode changes what a build step does to what it builds.
 type stepMode struct {
@@ -320,6 +352,13 @@ func (s *Server) writeScenario(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		if body.PayloadWas != nil && *body.PayloadWas != current.Payload && *body.Payload != current.Payload {
+			writeJSON(w, http.StatusConflict, errorResponse{
+				Error: "le script a été modifié dans DSS depuis son ouverture : enregistrer écraserait ce changement.",
+				Hint:  "Rouvrez le scénario pour repartir de ce que DSS contient.",
+			})
+			return
+		}
 		if *body.Payload != current.Payload {
 			if err := client.SaveScenarioPayload(ctx, body.Project, body.ID, *body.Payload); err != nil {
 				writeError(w, err)
@@ -334,8 +373,18 @@ func (s *Server) writeScenario(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case body.Settings != nil:
 		settings, changed = body.Settings, true
+	case body.Payload != nil && !body.namesAChange():
+		// The script alone, already saved above: the settings are not touched,
+		// and a save of them would put a version in the history for nothing.
 	default:
 		if changed, err = applyScenarioChange(settings, body); err != nil {
+			if stale, ok := err.(errStale); ok {
+				writeJSON(w, http.StatusConflict, errorResponse{
+					Error: stale.msg,
+					Hint:  "Rouvrez le scénario pour repartir de ce que DSS contient.",
+				})
+				return
+			}
 			writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
 			return
 		}
@@ -518,6 +567,29 @@ func applyScenarioChange(settings map[string]any, body scenarioUpdate) (bool, er
 		}
 		raw := settings["params"].(map[string]any)["steps"].([]any)
 		raw[body.Raw.Index-1] = body.Raw.Step
+		return true, nil
+
+	case body.Code != nil:
+		step, err := stepAt(settings, body.Code.Index)
+		if err != nil {
+			return false, err
+		}
+		// Where the text goes is where a read found it, asked of the same
+		// reading the page was shown — never a key chosen here.
+		code := dss.ReadStepCode(step)
+		if code == nil {
+			return false, fmt.Errorf("étape %d : ce n'est pas une étape de code", body.Code.Index)
+		}
+		if code.Field == "" {
+			return false, fmt.Errorf("étape %d : %s", body.Code.Index, code.Note)
+		}
+		if code.Text == body.Code.Text {
+			return false, nil
+		}
+		if body.Code.Was != nil && *body.Code.Was != code.Text {
+			return false, errStale{fmt.Sprintf("étape %d : son code a été modifié dans DSS depuis son ouverture — enregistrer écraserait ce changement.", body.Code.Index)}
+		}
+		step["params"].(map[string]any)[code.Field] = body.Code.Text
 		return true, nil
 
 	case body.Trigger != nil:

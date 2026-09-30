@@ -279,6 +279,37 @@ func TestZZProbeScenarios(t *testing.T) {
 		fmt.Printf("    %-28s type=%-16v active=%v\n", s["id"], s["type"], s["active"])
 	}
 
+	// Where a code step keeps its code. The editor writes a query back under
+	// the key it was read from and refuses when none of the expected ones is
+	// there; this is what says whether the expected ones are the real ones.
+	codeKeys := map[string]map[string]int{}
+	for _, s := range listing {
+		id, _ := s["id"].(string)
+		var def map[string]any
+		if err := c.get(ctx, base+"/scenarios/"+escape(id)+"/", nil, &def); err != nil {
+			continue
+		}
+		params, _ := def["params"].(map[string]any)
+		for _, step := range mapsAt(params, "steps") {
+			t := firstString(step, "type")
+			if codeSteps[t] == "" {
+				continue
+			}
+			if codeKeys[t] == nil {
+				codeKeys[t] = map[string]int{}
+			}
+			sp, _ := step["params"].(map[string]any)
+			for k, v := range sp {
+				if _, ok := v.(string); ok {
+					codeKeys[t][k]++
+				}
+			}
+		}
+	}
+	for t, keys := range codeKeys {
+		fmt.Printf("=== étapes %s : champs texte de params %v\n", t, keys)
+	}
+
 	want := os.Getenv("PROBE_SCENARIO")
 	if want == "" && len(listing) > 0 {
 		want, _ = listing[0]["id"].(string)

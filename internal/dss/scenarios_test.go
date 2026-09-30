@@ -425,3 +425,31 @@ func TestAStepThatCarriesTheFieldIsToggleable(t *testing.T) {
 		t.Error("want it offered where the instance carries it")
 	}
 }
+
+// A code step carries its code in the reading, with where it was found; one
+// whose code is elsewhere says so rather than showing an empty query.
+func TestACodeStepCarriesItsCodeOrSaysWhereItStopped(t *testing.T) {
+	v := ReadScenario(settingsOf(t, `{"id":"S","type":"step_based","params":{"steps":[
+      {"type":"exec_sql","params":{"connection":"dwh","sql":"DELETE FROM t"}},
+      {"type":"custom_python","params":{"script":"run()"}},
+      {"type":"exec_sql","params":{"query":"SELECT 1"}},
+      {"type":"build_flowitem","params":{"builds":[{"itemId":"a"}]}}]}}`))
+	sql, py, lost, build := v.Steps[0].Code, v.Steps[1].Code, v.Steps[2].Code, v.Steps[3].Code
+	if sql == nil || sql.Field != "sql" || sql.Text != "DELETE FROM t" || sql.Connection != "dwh" || sql.Language != "sql" {
+		t.Errorf("sql = %+v", sql)
+	}
+	if py == nil || py.Field != "script" || py.Text != "run()" || py.Language != "python" {
+		t.Errorf("python = %+v", py)
+	}
+	if lost == nil || lost.Field != "" || lost.Note == "" {
+		t.Errorf("unfound = %+v, want no field and a note", lost)
+	}
+	if build != nil {
+		t.Errorf("build step code = %+v, want none", build)
+	}
+	// Carrying its code does not make a step read: what it writes is still
+	// undeclared.
+	if v.Steps[0].Effect != StepUnread || !v.Partial {
+		t.Errorf("effect = %v, partial = %v", v.Steps[0].Effect, v.Partial)
+	}
+}

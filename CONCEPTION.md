@@ -1067,15 +1067,40 @@ est en pointillés parce qu'elle ne fait pas ce que les autres font — un scén
 n'est pas un objet du flow, elle ne l'allume pas sur le canvas, elle **l'ouvre**.
 C'est le seul endroit où une chaîne se remonte.
 
-#### Ce qui n'est pas encore là
+#### Le code d'une étape, et ce qui n'est pas encore là
 
 Le chemin d'écriture à changements nommés du serveur est resté entier — `active`,
 `step`, `trigger`, `mode`, `objects`, `move`, `remove`, `copy`, `raw` — et
-l'interface ne l'atteint plus, sauf par `Lancer` et `Nouveau…`. C'est délibéré :
-le contrat est le bon — le front nomme un changement, le serveur relit et remplace
-ce champ-là dans la carte qu'il vient d'obtenir, tout le reste repart comme DSS
-l'a envoyé — et l'édition se rebranchera dessus. Ce qui a été retiré, c'est
-l'interface qui l'exposait, pas la garantie.
+l'édition s'y rebranche une pièce à la fois. La première est **le code** : une
+étape SQL ou Python sur huit du recensement, et la seule dont le contenu ne se
+lit nulle part ailleurs dans cette fenêtre.
+
+- **Sous l'étape, pas dans l'éditeur de recipe.** Une requête de purge fait trois
+  lignes et ne veut rien dire sans les étapes qui l'encadrent ; l'ouvrir dans le
+  panneau de recipe l'aurait sortie du rail. L'inspecteur prend la largeur des
+  panneaux de code tant qu'un éditeur est ouvert, et la boîte a la hauteur du
+  code, entre quatre et vingt-six lignes. Un seul éditeur à la fois : deux
+  enregistrements automatiques dans un même panneau, c'est deux pastilles d'état
+  à surveiller.
+- **Le même contrat que l'éditeur de recipe** : pas de bouton, une pause
+  enregistre, la pastille dit où en est la dernière frappe, et fermer — ou ouvrir
+  un autre scénario — envoie ce qui n'est pas encore parti.
+- **Le texte va où la lecture l'a trouvé.** Le front envoie le texte et le numéro
+  de l'étape ; le serveur relit le scénario et demande à la *même* lecture sous
+  quelle clé est le code (`sql`, `script`). Une étape de code dont le texte n'est
+  sous aucune des clés attendues le dit sous l'étape et refuse l'écriture :
+  poser une requête sous une clé que l'instance ne lit pas serait un
+  enregistrement qui a l'air de marcher et ne change rien. La sonde des scénarios
+  imprime désormais les champs texte de chaque étape de code, pour que cette liste
+  ne grandisse que depuis une vraie instance.
+- **Ce qui a changé dans DSS entre-temps n'est pas écrasé.** Chaque envoi porte
+  le texte qu'il remplace ; s'il n'est plus celui que DSS tient, le serveur
+  répond 409 et l'éditeur le dit. Pour une recipe on s'en passe, mais un
+  scénario se partage davantage, et un enregistrement automatique écraserait la
+  modification d'un collègue sur une frappe, sans qu'aucun des deux le voie.
+
+Le reste — mode, objets, ordre, activation — attend encore son interface ; le
+contrat, lui, est déjà le bon.
 
 ### Créer, c'est copier
 
