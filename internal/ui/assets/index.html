@@ -334,6 +334,10 @@
          title="Tirer pour élargir · double-clic pour revenir au défaut" hidden></div>
     <div class="inspector-head">
       <span id="insp-kind" class="badge"></span>
+      <!-- Dans l'en-tête pour les deux contenus : un objet du flow le renvoie
+           sur sa propre ligne, où un vrai nom a la place de se replier ; un
+           scénario le garde sur la ligne du badge, comme l'éditeur de recipe. -->
+      <h3 id="insp-name" class="inspector-name"></h3>
       <!-- Comparer ce scénario à une autre instance : ses déclencheurs, ses
            étapes champ par champ, son script. Dans l'en-tête comme sur l'éditeur
            de recipe, pour qu'il ne défile pas avec le rail. -->
@@ -353,7 +357,6 @@
          soit l'endroit du rail où l'on a cliqué, et sur sa propre ligne, parce
          qu'un vrai nom de scénario ne tient pas à côté du badge. -->
     <button id="insp-back" class="insp-back" type="button" hidden></button>
-    <h3 id="insp-name" class="inspector-name"></h3>
 
     <!-- Deux contenus dans un seul inspecteur : un objet du flow, ou un
          scénario. Le premier est enveloppé en `display: contents` pour que sa

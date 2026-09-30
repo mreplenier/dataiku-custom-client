@@ -1019,14 +1019,46 @@ body {
 .inspector-head {
   display: flex;
   flex: 0 0 auto;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 9px;
+  gap: 9px 8px;
+  margin-bottom: 12px;
 }
-/* Ce qui suit le badge — la bascule d'un scénario, la croix — est poussé à
-   droite, qu'il y ait une bascule ou non. */
+/* Ce qui suit le badge — la croix — est poussé à droite. */
 .inspector-head .badge { margin-right: auto; }
 .inspector-head > * { flex: 0 0 auto; }
+/* Pour un objet du flow, le nom passe sous le badge, sur toute la largeur : un
+   nom de dataset de vraie instance fait quarante caractères et doit pouvoir s'y
+   replier en entier. */
+.inspector-head > .inspector-name { order: 1; flex: 0 0 100%; margin: 0; }
+
+/* Pour un scénario, l'en-tête de l'éditeur de recipe : badge, nom, bascule et
+   croix sur une ligne, sur une barre qui touche les bords du panneau. Le nom
+   d'un scénario est court et ne se lit pas en morceaux — il s'élide, et son
+   `title` le rend en entier. Lu sur `:has` plutôt que sur une classe posée par
+   scenario.js : la zone et la sélection multiple cachent le corps scénario sans
+   passer par lui, et l'en-tête doit suivre ce qui est affiché, pas ce qui a été
+   ouvert en dernier. */
+.inspector:has(> #insp-scen:not([hidden])) .inspector-head {
+  flex-wrap: nowrap;
+  gap: 9px;
+  margin: -12px -12px 0;
+  padding: 10px 10px 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.inspector:has(> #insp-scen:not([hidden])) .inspector-head .badge { margin-right: 0; }
+.inspector:has(> #insp-scen:not([hidden])) .inspector-head > .inspector-name {
+  order: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Le fil d'Ariane passe sous la barre, en tête du corps. */
+.inspector:has(> #insp-scen:not([hidden])) .insp-back { margin: 9px 0 -3px; }
 /* Un fil d'Ariane plutôt qu'un bouton : il dit d'où l'on vient, et un clic
    y retourne. Même corps que le texte qu'il précède, un cran plus discret. */
 .insp-back {
@@ -1073,7 +1105,7 @@ body {
 }
 
 .inspector-name {
-  margin: 0 0 12px;
+  margin: 0;
   font-size: 14px;
   font-weight: 550;
   letter-spacing: -0.012em;
@@ -2370,8 +2402,10 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 /* Plus large pour un scénario, et le nombre est mesuré : à `max-content`, le
    corps d'un scénario demande 386 px. En dessous, les puces d'objets se
    replient sur une ligne de plus — rien n'est coupé, mais le rail se lit moins
-   bien. La largeur suit le contenu plutôt que l'inverse. */
-.inspector.inspector-wide { width: 386px; }
+   bien. La largeur suit le contenu plutôt que l'inverse — et l'en-tête en
+   demande un peu plus : badge, nom et bascule sur une ligne, à 386 px il ne
+   restait que 90 px au nom, et « Bâle III mensuel » s'élidait déjà. */
+.inspector.inspector-wide { width: 420px; }
 
 .insp-scen {
   display: flex;

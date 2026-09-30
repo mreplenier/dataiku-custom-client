@@ -1067,12 +1067,23 @@ est en pointillés parce qu'elle ne fait pas ce que les autres font — un scén
 n'est pas un objet du flow, elle ne l'allume pas sur le canvas, elle **l'ouvre**.
 C'est le seul endroit où une chaîne se remonte. Et une chaîne se descend autant qu'elle se
 remonte : ouvrir un scénario appelé empile celui d'où l'on vient, avec la
-position du rail, et un fil `← nom` au-dessus du titre y ramène. Il est hors du
-corps qui défile, sur sa propre ligne — un vrai nom ne tient pas à côté du badge
-et de la bascule —, et toute autre façon d'ouvrir un scénario (la liste, la
+position du rail, et un fil `← nom` sous la barre d'en-tête y ramène. Il est hors
+du corps qui défile, sur sa propre ligne — un vrai nom ne tient pas à côté du
+badge et de la bascule —, et toute autre façon d'ouvrir un scénario (la liste, la
 palette, la comparaison) repart d'un fil vide. La bascule `Scénario | Comparer`
 est montée dans l'en-tête pour la même raison que sur l'éditeur de recipe : sur un
 rail de vingt étapes, elle disparaissait au premier coup de molette.
+
+L'en-tête lui-même est celui de l'éditeur de recipe — badge, nom, bascule et
+croix sur une barre filetée — et non celui d'un objet du flow, où le nom passe
+sous le badge. Un nom de dataset de vraie instance fait quarante caractères sans
+espace et doit se lire en entier ; un nom de scénario est une phrase courte,
+s'élide sans perdre son sens et garde son texte entier en `title`. Il a coûté 34
+px de largeur (420 au lieu de 386) : à 386, le nom n'avait plus que 90 px et
+« Bâle III mensuel » s'élidait déjà. La bascule de forme se lit sur `:has(>
+#insp-scen:not([hidden]))` plutôt que sur une classe posée à l'ouverture, parce
+que la zone et la sélection multiple cachent le corps scénario sans passer par
+`scenario.js` : une classe serait restée sur l'en-tête d'une zone.
 
 #### Le code d'une étape, et ce qui n'est pas encore là
 

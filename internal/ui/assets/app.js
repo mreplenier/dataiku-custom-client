@@ -2749,6 +2749,7 @@ view.on("select", (node) => {
   el.inspKind.style.setProperty("--badge-color", nodeColor(node.kind));
   // innerHTML plutôt que textContent : le nom porte ses points de coupure.
   el.inspName.innerHTML = softBreak(node.name);
+  el.inspName.removeAttribute("title");
 
   renderInspectorFields(node);
 
