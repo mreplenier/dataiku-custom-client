@@ -205,6 +205,11 @@ func DiffScenarios(id string, a, b *ScenarioDefinition, there string, opts DiffO
 			out.Ignored = append(out.Ignored, key)
 		}
 	}
+	// A script the settings carry is compared as a script, line by line, below;
+	// left in here it would be reported twice, once as one long string.
+	if (a != nil && a.PayloadFrom == ScriptInSettings) || (b != nil && b.PayloadFrom == ScriptInSettings) {
+		skip["params.customScript.script"] = true
+	}
 	if opts.IgnoreRunAs {
 		for _, key := range topKeys(sa, sb) {
 			if isRunAsKey(key) {
@@ -450,9 +455,9 @@ func leafText(v any) string {
 func diffScript(a, b *ScenarioDefinition, there string) *ScriptDiff {
 	switch {
 	case a == nil || !a.PayloadRead:
-		return &ScriptDiff{Note: "le script n'a pas pu être lu ici"}
+		return &ScriptDiff{Note: withNote("le script n'a pas pu être lu ici", a)}
 	case b == nil || !b.PayloadRead:
-		return &ScriptDiff{Note: "le script n'a pas pu être lu sur " + there}
+		return &ScriptDiff{Note: withNote("le script n'a pas pu être lu sur "+there, b)}
 	case a.Payload == b.Payload:
 		return &ScriptDiff{Identical: true}
 	}
@@ -461,6 +466,15 @@ func diffScript(a, b *ScenarioDefinition, there string) *ScriptDiff {
 		return &ScriptDiff{TooLong: true}
 	}
 	return &ScriptDiff{Lines: diffLines(left, right)}
+}
+
+// withNote adds to a comparison's refusal the reason the read gave, when it gave
+// one: "could not be read" is where it stopped, the note is why.
+func withNote(msg string, d *ScenarioDefinition) string {
+	if d != nil && d.PayloadNote != "" {
+		return msg + " (" + d.PayloadNote + ")"
+	}
+	return msg
 }
 
 // Summary is the one-line verdict, written here so every reader of the same

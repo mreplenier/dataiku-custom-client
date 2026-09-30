@@ -124,6 +124,7 @@ type ScenarioResponse struct {
 
 	Payload     string `json:"payload,omitempty"`
 	PayloadRead bool   `json:"payloadRead"`
+	PayloadNote string `json:"payloadNote,omitempty"`
 
 	Runs []dss.ScenarioRun `json:"runs,omitempty"`
 
@@ -176,6 +177,7 @@ func (s *Server) readScenario(w http.ResponseWriter, r *http.Request) {
 		Settings:    def.Settings,
 		Payload:     def.Payload,
 		PayloadRead: def.PayloadRead,
+		PayloadNote: def.PayloadNote,
 	}
 	resp.Editable, resp.Reason = scenarioEditability(client.Instance())
 
@@ -344,12 +346,16 @@ func (s *Server) writeScenario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The script is its own endpoint and its own save.
+	// The script, where the read found it: its own endpoint, or the settings
+	// themselves — in which case it is saved with them, below.
+	scriptInSettings := false
 	if body.Payload != nil {
 		if !current.PayloadRead {
-			writeJSON(w, http.StatusConflict, errorResponse{
-				Error: "le script de ce scénario n'a pas pu être relu : enregistrer écraserait quelque chose qui n'a pas été vu.",
-			})
+			msg := "le script de ce scénario n'a pas pu être relu : enregistrer écraserait quelque chose qui n'a pas été vu."
+			if current.PayloadNote != "" {
+				msg += " (" + current.PayloadNote + ")"
+			}
+			writeJSON(w, http.StatusConflict, errorResponse{Error: msg})
 			return
 		}
 		if body.PayloadWas != nil && *body.PayloadWas != current.Payload && *body.Payload != current.Payload {
@@ -360,7 +366,9 @@ func (s *Server) writeScenario(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if *body.Payload != current.Payload {
-			if err := client.SaveScenarioPayload(ctx, body.Project, body.ID, *body.Payload); err != nil {
+			if current.PayloadFrom == dss.ScriptInSettings {
+				scriptInSettings = dss.SetSettingsScript(current.Settings, *body.Payload)
+			} else if err := client.SaveScenarioPayload(ctx, body.Project, body.ID, *body.Payload, current.PayloadFrom); err != nil {
 				writeError(w, err)
 				return
 			}
@@ -369,15 +377,17 @@ func (s *Server) writeScenario(w http.ResponseWriter, r *http.Request) {
 	}
 
 	settings := current.Settings
-	changed := false
+	changed := scriptInSettings
 	switch {
 	case body.Settings != nil:
 		settings, changed = body.Settings, true
 	case body.Payload != nil && !body.namesAChange():
-		// The script alone, already saved above: the settings are not touched,
-		// and a save of them would put a version in the history for nothing.
+		// The script alone, already applied above: the settings are saved only
+		// when that is where it lives, and otherwise a save of them would put a
+		// version in the history for nothing.
 	default:
-		if changed, err = applyScenarioChange(settings, body); err != nil {
+		var named bool
+		if named, err = applyScenarioChange(settings, body); err != nil {
 			if stale, ok := err.(errStale); ok {
 				writeJSON(w, http.StatusConflict, errorResponse{
 					Error: stale.msg,
@@ -388,6 +398,7 @@ func (s *Server) writeScenario(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
 			return
 		}
+		changed = changed || named
 	}
 	if changed {
 		if err := client.SaveScenario(ctx, body.Project, body.ID, settings); err != nil {
@@ -403,6 +414,7 @@ func (s *Server) writeScenario(w http.ResponseWriter, r *http.Request) {
 		Settings:    settings,
 		Payload:     current.Payload,
 		PayloadRead: current.PayloadRead,
+		PayloadNote: current.PayloadNote,
 		Editable:    true,
 	})
 }
@@ -768,7 +780,7 @@ func (s *Server) handleScenarioCreate(w http.ResponseWriter, r *http.Request) {
 		ID:       body.ID,
 		View:     dss.ReadScenario(def.Settings),
 		Settings: def.Settings,
-		Payload:  def.Payload, PayloadRead: def.PayloadRead,
+		Payload:  def.Payload, PayloadRead: def.PayloadRead, PayloadNote: def.PayloadNote,
 		Editable: true,
 	})
 }

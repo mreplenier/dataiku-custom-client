@@ -2,6 +2,7 @@ package dss
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"sort"
@@ -67,21 +68,41 @@ func (c *Client) ListScenarios(ctx context.Context, projectKey string) ([]Scenar
 // and — for a scenario whose body is a script rather than steps — that script.
 //
 // Both halves are kept as they arrived. The settings are the round-trip unit;
-// the payload is a separate endpoint on every instance seen so far, and a
-// scenario that has none simply has an empty one.
+// the script is wherever the instance keeps it, which is not the same place on
+// every version, and PayloadFrom says which one this read found.
 type ScenarioDefinition struct {
 	Settings map[string]any `json:"settings"`
 	Payload  string         `json:"payload,omitempty"`
 
-	// PayloadRead says whether the payload endpoint answered. A script that
-	// could not be read and a scenario that has no script are the same empty
-	// string otherwise, and only one of them is safe to save back.
+	// PayloadRead says whether the script was found. A script that could not
+	// be read and a scenario that has no script are the same empty string
+	// otherwise, and only one of them is safe to save back.
 	PayloadRead bool `json:"payloadRead"`
+
+	// PayloadFrom is where the script was read, and so where a save writes it:
+	// ScriptInSettings, ScriptEndpointText or ScriptEndpointObject.
+	PayloadFrom string `json:"payloadFrom,omitempty"`
+
+	// PayloadNote is why the script could not be read, when it could not: the
+	// place the reading stopped, said where the script would have been shown.
+	PayloadNote string `json:"payloadNote,omitempty"`
 }
+
+// Where a script-bodied scenario's script lives. Three answers because three
+// shapes are plausible and none has been read off a real instance yet: the
+// settings may carry it under params.customScript.script, and the payload
+// endpoint may answer with the text itself or with {"script": text}. Each read
+// records which one it found, and a save writes back into that one and in
+// that shape — never into a place the read did not find it.
+const (
+	ScriptInSettings     = "settings"
+	ScriptEndpointText   = "payload"
+	ScriptEndpointObject = "payload.script"
+)
 
 // ScenarioDef reads one scenario whole.
 //
-// The payload is fetched only for the types that have one, and a failure there
+// The script is looked for only on the types that have one, and a failure there
 // costs the script rather than the scenario: the settings alone already answer
 // what it builds and when.
 func (c *Client) ScenarioDef(ctx context.Context, projectKey, id string) (*ScenarioDefinition, error) {
@@ -93,11 +114,62 @@ func (c *Client) ScenarioDef(ctx context.Context, projectKey, id string) (*Scena
 	if !scenarioHasScript(def.Settings) {
 		return def, nil
 	}
-	var payload string
-	if err := c.get(ctx, base+"/payload", nil, &payload); err == nil {
-		def.Payload, def.PayloadRead = payload, true
+	if text, ok := settingsScript(def.Settings); ok {
+		def.Payload, def.PayloadRead, def.PayloadFrom = text, true, ScriptInSettings
+		return def, nil
 	}
+	var raw json.RawMessage
+	if err := c.get(ctx, base+"/payload", scriptQuery, &raw); err != nil {
+		def.PayloadNote = "script illisible : " + err.Error()
+		return def, nil
+	}
+	def.Payload, def.PayloadFrom, def.PayloadNote = readPayload(raw)
+	def.PayloadRead = def.PayloadFrom != ""
 	return def, nil
+}
+
+// scriptQuery is what DSS's own Python client sends with every payload call:
+// the payload endpoint serves more than one kind of script, and the extension
+// is how it is told which.
+var scriptQuery = url.Values{"extension": {"py"}}
+
+// settingsScript is the script when the settings carry it themselves.
+func settingsScript(settings map[string]any) (string, bool) {
+	params, _ := settings["params"].(map[string]any)
+	custom, _ := params["customScript"].(map[string]any)
+	text, ok := custom["script"].(string)
+	return text, ok
+}
+
+// SetSettingsScript replaces the script the settings carry, and only where
+// settingsScript found it.
+func SetSettingsScript(settings map[string]any, text string) bool {
+	if _, ok := settingsScript(settings); !ok {
+		return false
+	}
+	settings["params"].(map[string]any)["customScript"].(map[string]any)["script"] = text
+	return true
+}
+
+// readPayload reads what the payload endpoint answered: the text itself, or an
+// object holding it under "script". Anything else is said, not guessed at.
+func readPayload(raw json.RawMessage) (text, from, note string) {
+	if err := json.Unmarshal(raw, &text); err == nil {
+		return text, ScriptEndpointText, ""
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err == nil {
+		if t, ok := obj["script"].(string); ok {
+			return t, ScriptEndpointObject, ""
+		}
+		keys := make([]string, 0, len(obj))
+		for k := range obj {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		return "", "", "script introuvable : l'instance a répondu un objet sans champ script (" + strings.Join(keys, ", ") + ")"
+	}
+	return "", "", "script illisible : réponse de l'instance dans une forme inconnue"
 }
 
 // scenarioHasScript reports whether this scenario's body is a script. Matched
@@ -118,10 +190,18 @@ func (c *Client) SaveScenario(ctx context.Context, projectKey, id string, settin
 	return c.put(ctx, path, nil, settings, nil)
 }
 
-// SaveScenarioPayload writes a script-bodied scenario's script.
-func (c *Client) SaveScenarioPayload(ctx context.Context, projectKey, id, payload string) error {
+// SaveScenarioPayload writes a script-bodied scenario's script to the payload
+// endpoint, in the shape from says the read found there. A script read from
+// the settings is saved with them, by SetSettingsScript and SaveScenario.
+func (c *Client) SaveScenarioPayload(ctx context.Context, projectKey, id, payload, from string) error {
 	path := "/projects/" + escape(projectKey) + "/scenarios/" + escape(id) + "/payload"
-	return c.put(ctx, path, nil, payload, nil)
+	switch from {
+	case ScriptEndpointText:
+		return c.put(ctx, path, scriptQuery, payload, nil)
+	case ScriptEndpointObject:
+		return c.put(ctx, path, scriptQuery, map[string]any{"script": payload}, nil)
+	}
+	return fmt.Errorf("le script n'a pas été lu sur l'endpoint payload : il ne peut pas y être écrit")
 }
 
 // ---- reading what a scenario does ----

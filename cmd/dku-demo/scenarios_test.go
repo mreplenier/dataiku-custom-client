@@ -257,7 +257,10 @@ func TestOnlyAScriptScenarioHasAPayload(t *testing.T) {
 	if !script.PayloadRead || !strings.Contains(script.Payload, "build_dataset") {
 		t.Fatalf("payload = %q, lu = %v", script.Payload, script.PayloadRead)
 	}
-	if err := c.SaveScenarioPayload(ctx, "TARIFICATION", "ALERTE_DERIVE", "print('remplacé')"); err != nil {
+	if script.PayloadFrom != dss.ScriptEndpointObject {
+		t.Errorf("lu depuis %q, attendu l'objet de l'endpoint payload", script.PayloadFrom)
+	}
+	if err := c.SaveScenarioPayload(ctx, "TARIFICATION", "ALERTE_DERIVE", "print('remplacé')", script.PayloadFrom); err != nil {
 		t.Fatalf("écriture : %v", err)
 	}
 	again, _ := c.ScenarioDef(ctx, "TARIFICATION", "ALERTE_DERIVE")
@@ -361,5 +364,18 @@ func TestTheRunHistoryHasSomethingToShow(t *testing.T) {
 	last, _ := runsOf("SINISTRES", "EXPORT_HEBDO")[0]["result"].(map[string]any)
 	if last["outcome"] != "FAILED" {
 		t.Errorf("dernière exécution de l'export hebdomadaire = %v, attendait un échec", last["outcome"])
+	}
+}
+
+// The other place a script lives: in the settings. Found there without asking
+// the payload endpoint, which answers nothing for this scenario.
+func TestAScriptInTheSettingsIsReadFromThem(t *testing.T) {
+	c := demoClient(t, designProjects())
+	def, err := c.ScenarioDef(context.Background(), "RISQUE", "RECALCUL_RATIOS")
+	if err != nil {
+		t.Fatalf("lecture : %v", err)
+	}
+	if !def.PayloadRead || def.PayloadFrom != dss.ScriptInSettings || !strings.Contains(def.Payload, "ratio_solvabilite") {
+		t.Fatalf("script = %q, lu = %v, depuis %q", def.Payload, def.PayloadRead, def.PayloadFrom)
 	}
 }

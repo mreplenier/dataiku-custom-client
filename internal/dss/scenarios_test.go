@@ -453,3 +453,42 @@ func TestACodeStepCarriesItsCodeOrSaysWhereItStopped(t *testing.T) {
 		t.Errorf("effect = %v, partial = %v", v.Steps[0].Effect, v.Partial)
 	}
 }
+
+// The payload endpoint may answer with the text or with {"script": text}; each
+// is read and recorded as such, and anything else is said rather than guessed.
+func TestAPayloadIsReadInEitherShapeAndOtherwiseSaysWhy(t *testing.T) {
+	for _, c := range []struct {
+		raw, text, from string
+	}{
+		{`"x = 1"`, "x = 1", ScriptEndpointText},
+		{`{"script": "x = 1", "extension": "py"}`, "x = 1", ScriptEndpointObject},
+		{`{"code": "x = 1"}`, "", ""},
+		{`[1]`, "", ""},
+	} {
+		text, from, note := readPayload([]byte(c.raw))
+		if text != c.text || from != c.from {
+			t.Errorf("%s: text %q from %q, want %q from %q", c.raw, text, from, c.text, c.from)
+		}
+		if (from == "") != (note != "") {
+			t.Errorf("%s: note %q, want one exactly when nothing was read", c.raw, note)
+		}
+	}
+}
+
+// A script is replaced in the settings only where one was read there.
+func TestSetSettingsScriptWritesOnlyWhereItRead(t *testing.T) {
+	with := settingsOf(t, `{"params":{"customScript":{"script":"a","envSelection":{}}}}`)
+	if !SetSettingsScript(with, "b") {
+		t.Fatal("refused a script that was there")
+	}
+	if got, _ := settingsScript(with); got != "b" {
+		t.Errorf("script = %q", got)
+	}
+	without := settingsOf(t, `{"params":{"reporters":[]}}`)
+	if SetSettingsScript(without, "b") {
+		t.Error("wrote a script into settings that had none")
+	}
+	if _, ok := without["params"].(map[string]any)["customScript"]; ok {
+		t.Error("created customScript")
+	}
+}

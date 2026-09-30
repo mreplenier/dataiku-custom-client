@@ -325,6 +325,7 @@ func TestZZProbeScenarios(t *testing.T) {
 	for _, path := range []string{
 		base + "/scenarios/" + escape(want) + "/",
 		base + "/scenarios/" + escape(want) + "/payload",
+		base + "/scenarios/" + escape(want) + "/payload?extension=py",
 		base + "/scenarios/" + escape(want) + "/light",
 		base + "/scenarios/" + escape(want) + "/get-last-runs/",
 	} {

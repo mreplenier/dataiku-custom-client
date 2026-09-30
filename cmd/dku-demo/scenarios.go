@@ -194,7 +194,25 @@ func (p *project) addTarificationScenarios(key string) {
 	})
 }
 
+// ratiosPython is the script a script-bodied scenario carries in its own
+// settings, under params.customScript — the other place a script can live.
+const ratiosPython = `# Recalcul des ratios de solvabilité, à la demande de la direction des risques.
+from dataiku.scenario import Scenario
+
+scenario = Scenario()
+scenario.build_dataset("ratio_solvabilite", build_mode="RECURSIVE_FORCED_BUILD")
+scenario.add_report_item("Ratios recalculés")
+`
+
 func (p *project) addRisqueScenarios(key string) {
+	// A script, held in the settings rather than behind the payload endpoint.
+	ratios := scenarioSettings(key, "RECALCUL_RATIOS", "Recalcul des ratios", "custom_python", true, []any{}, nil)
+	ratios["params"].(map[string]any)["customScript"] = map[string]any{
+		"script":       ratiosPython,
+		"envSelection": map[string]any{"envMode": "INHERIT"},
+	}
+	p.addScenario(&scenario{settings: ratios})
+
 	// Two triggers, on purpose. The monthly one is a real shape a real instance
 	// answers with, and the client puts it into words. The second is a kind it
 	// has never seen: it comes back named, with its period explicitly unread,
@@ -634,4 +652,18 @@ func (s *scenario) hasScript() bool {
 	t, _ := s.settings["type"].(string)
 	t = strings.ToLower(t)
 	return strings.Contains(t, "python") || strings.Contains(t, "custom")
+}
+
+// servesPayload is whether the payload endpoint answers for this scenario: a
+// script-bodied one whose script is not already in its settings. The two
+// places are both served, one per scenario, because which one a real instance
+// uses has not been read off one yet — and the client has to find the script
+// in either without being told.
+func (s *scenario) servesPayload() bool {
+	if !s.hasScript() {
+		return false
+	}
+	params, _ := s.settings["params"].(map[string]any)
+	_, inSettings := params["customScript"]
+	return !inSettings
 }

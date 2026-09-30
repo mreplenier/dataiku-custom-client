@@ -1099,6 +1099,21 @@ lit nulle part ailleurs dans cette fenêtre.
   scénario se partage davantage, et un enregistrement automatique écraserait la
   modification d'un collègue sur une frappe, sans qu'aucun des deux le voie.
 
+**Un scénario écrit en Python n'a pas d'étapes, il a un script**, et où DSS le
+range n'a encore été lu sur aucune vraie instance. Trois places sont plausibles :
+dans les réglages sous `params.customScript.script`, ou derrière l'endpoint
+`payload` — qui peut répondre le texte nu ou `{"script": …}`, la forme que lit et
+écrit le client Python de Dataiku, avec `extension=py`. La lecture les essaie dans
+cet ordre et **note où elle l'a trouvé** ; l'enregistrement écrit à cet endroit et
+dans cette forme, jamais ailleurs. Une réponse qui n'est aucune des trois est dite
+sous « Script » avec ce que l'instance a répondu, plutôt que d'ouvrir un éditeur
+vide dont l'enregistrement effacerait le vrai script. Le démo sert les deux
+places — `ALERTE_DERIVE` derrière l'endpoint, `RECALCUL_RATIOS` dans ses
+réglages — et refuse un texte nu en écriture, pour qu'un client qui renverrait une
+autre forme que celle qu'il a lue échoue là aussi. Et un script rangé dans les
+réglages n'est comparé qu'une fois, comme un script ligne à ligne, et pas une
+seconde fois comme un réglage d'une seule longue chaîne.
+
 Le reste — mode, objets, ordre, activation — attend encore son interface ; le
 contrat, lui, est déjà le bon.
 

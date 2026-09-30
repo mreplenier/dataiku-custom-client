@@ -178,3 +178,21 @@ func TestRunAsIsWaivedOnlyWhenAskedAndThenNamed(t *testing.T) {
 		t.Errorf("diff = %+v, want identical once run-as is set aside", d)
 	}
 }
+
+// A script the settings carry is compared once, as a script: not a second time
+// as a settings field holding one long string.
+func TestAScriptInTheSettingsIsComparedAsAScriptOnly(t *testing.T) {
+	def := func(script string) *ScenarioDefinition {
+		s := settingsOf(t, `{"id":"R","type":"custom_python","active":true,
+		  "params":{"customScript":{"script":"","envSelection":{"envMode":"INHERIT"}}}}`)
+		SetSettingsScript(s, script)
+		return &ScenarioDefinition{Settings: s, Payload: script, PayloadRead: true, PayloadFrom: ScriptInSettings}
+	}
+	d := DiffScenarios("R", def("a\nb"), def("a\nc"), "prod", DiffOptions{})
+	if len(d.Settings) != 0 {
+		t.Errorf("settings = %+v, want the script left to the script comparison", d.Settings)
+	}
+	if d.Identical || d.Script == nil || len(d.Script.Lines) != 3 {
+		t.Errorf("script = %+v", d.Script)
+	}
+}

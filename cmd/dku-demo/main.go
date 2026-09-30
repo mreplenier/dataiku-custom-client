@@ -1133,18 +1133,26 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			// A step-based scenario has no script and no payload endpoint, here
 			// as on a real instance — which is what the client's "the payload
 			// could not be read" case has to be told apart from.
-			if s == nil || !s.hasScript() {
+			if s == nil || !s.servesPayload() {
 				http.NotFound(w, r)
 				return
 			}
+			// {"script": …} both ways, the shape DSS's Python client reads and
+			// writes. A bare string is refused rather than stored: a client that
+			// writes back a shape it did not read has to fail here too.
 			if r.Method == http.MethodPut {
-				var in string
-				json.NewDecoder(r.Body).Decode(&in)
-				s.payload = in
+				var in struct {
+					Script *string `json:"script"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Script == nil {
+					http.Error(w, `{"message":"payload attendu : {\"script\": …}"}`, http.StatusBadRequest)
+					return
+				}
+				s.payload = *in.Script
 				fmt.Fprint(w, `{}`)
 				return
 			}
-			json.NewEncoder(w).Encode(s.payload)
+			json.NewEncoder(w).Encode(map[string]any{"script": s.payload})
 		case strings.HasSuffix(r.URL.Path, "/scenarios/"):
 			mu.Lock()
 			defer mu.Unlock()

@@ -328,7 +328,10 @@ function codeEntry(c, key) {
 
 function scriptEntry(res) {
   if (!res.payloadRead) {
-    return `<p class="scen-why-line">Le script de ce scénario n'a pas pu être lu : il ne peut être ni montré ni modifié d'ici.</p>`;
+    // Where the reading stopped, in the instance's own terms when it gave any.
+    const why = res.payloadNote ? ` (${res.payloadNote})` : "";
+    return `<p class="scen-why-line">Le script de ce scénario n'a pas pu être lu${escapeHTML(why)} : il ne peut
+      être ni montré ni modifié d'ici.</p>`;
   }
   return entryHTML("script", "python", lineCount(res.payload || ""));
 }

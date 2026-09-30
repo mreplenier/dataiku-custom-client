@@ -112,6 +112,12 @@ func driftedProjects(scale int) map[string]*project {
 		// And a build eased off after a slow night: from "everything upstream,
 		// forced" to "only what is missing".
 		setStepParam(p, "BALE_MENSUEL", "s-rwa", "jobType", "RECURSIVE_BUILD")
+		// A script held in the settings, eased off on one side: compared as a
+		// script, line by line, and not as one long settings string.
+		if s := p.scenarios["RECALCUL_RATIOS"]; s != nil {
+			custom := s.settings["params"].(map[string]any)["customScript"].(map[string]any)
+			custom["script"] = strings.Replace(custom["script"].(string), "RECURSIVE_FORCED_BUILD", "RECURSIVE_BUILD", 1)
+		}
 		// And one written on design since the deployment, which this instance
 		// has never heard of.
 		dropScenario(p, "CONTROLES_QUOTIDIENS")
