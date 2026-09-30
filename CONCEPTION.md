@@ -614,6 +614,17 @@ force, les autres s'estompent, les liens qu'il emprunte s'animent, et les
 étiquettes de noms ne s'affichent pas : quarante noms posés sur les boîtes
 enterreraient les boîtes.
 
+**Le survol d'une zone suit trois règles**, faute de quoi il se battait avec la
+sélection. Ce qui est sous le pointeur l'emporte sur ce qui est sélectionné — une
+zone sélectionnée figeait ses liens et le survol des autres ne disait plus rien.
+Un lineage allumé l'emporte sur les deux : c'est la réponse à l'écran, et y
+ajouter tous les liens d'une zone dessinait des chemins qu'il ne prend pas (un
+lineage vers l'amont montrait aussi l'aval de la zone sélectionnée) ; les cartes
+font pareil, leur survol ne change aucun trait pendant qu'un lineage est allumé.
+Et dans le flow, le pointeur ne fait que souligner le bord de la boîte que le
+clic sélectionnerait : des liens qui se mettraient à défiler à chaque mouvement
+de souris à travers le canvas seraient du bruit.
+
 **Sur la carte, les zones se sélectionnent comme les cartes.** Assez loin, le
 flow n'est plus que ses boîtes, et c'est là qu'on réorganise un projet : un clic
 sélectionne une zone (et l'ouvre dans l'inspecteur), `Maj`+clic et `Maj`+glisser

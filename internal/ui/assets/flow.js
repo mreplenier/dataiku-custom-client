@@ -1237,7 +1237,16 @@ export class FlowView {
     // A zone under the pointer, or picked out, asks the same question a lineage
     // does — what does this touch — so it gets the same answer, drawn the same
     // way. On the map that is the whole of what there is to ask.
-    const zone = this.pickedZone || this.hoverZone;
+    //
+    // Three rules keep the two from fighting. What is under the pointer wins
+    // over what was picked, as hovering a card wins over the selected one. A
+    // lit lineage wins over both: it is the answer on screen, and adding a
+    // zone's every link to it would draw paths the lineage does not take — the
+    // cards behave the same way, hover changes no edge while a lineage is lit.
+    // And in the flow the pointer only outlines the box: crossing the canvas
+    // would otherwise set lines marching under every move of the mouse.
+    const pointed = this.zoneMode ? this.hoverZone : null;
+    const zone = litPairs ? null : pointed || this.pickedZone;
     // A build in progress is the third thing that sets these lines moving, and
     // the only one that does so without anyone pointing at anything.
     const marching =
@@ -2120,19 +2129,21 @@ export class FlowView {
         }
         return;
       }
-      if (this.hoverZone) {
-        this.hoverZone = null;
-        this.schedule();
-      }
       const hit = this.nodeAt(e.offsetX, e.offsetY);
       if (hit !== this.hover) {
         this.hover = hit;
         this._emit("hover", hit);
         this.schedule();
       }
-      // A zone's title is clickable, and says so; the empty part of its box
-      // is too, but a pointer over the whole canvas would say nothing.
+      // In the flow too a zone is what a click on its title or its empty part
+      // selects, so the box it would select says so under the pointer — its
+      // border, as on the map. The cursor changes on the title only: a hand
+      // over the whole canvas would say nothing.
       const z = hit ? null : this.zoneAt(e.offsetX, e.offsetY);
+      if (z !== this.hoverZone) {
+        this.hoverZone = z;
+        this.schedule();
+      }
       const onTitle = !!z && this.toFlow(e.offsetX, e.offsetY).y < z.y;
       c.classList.toggle("over-node", !!hit || onTitle);
     });
