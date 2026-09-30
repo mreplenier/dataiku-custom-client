@@ -16,7 +16,11 @@
   })();
 </script>
 <link rel="stylesheet" href="/static/app.css">
-</head>
+<!-- Every module at once, rather than one level of imports per round trip. The
+     list is the server's, read from the embedded files, so a new module is in
+     it without anyone having to remember. -->
+{{range .Modules}}<link rel="modulepreload" href="/static/{{.}}">
+{{end}}</head>
 <body>
 
 <!-- The session token is injected here rather than fetched, so the very first

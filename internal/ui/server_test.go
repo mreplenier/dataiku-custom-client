@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -171,6 +172,26 @@ func TestIndexServesTokenToThePage(t *testing.T) {
 	// The token must not be cached across restarts, when it is regenerated.
 	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
 		t.Errorf("Cache-Control = %q, want no-store", cc)
+	}
+}
+
+// A module announced only by the import that needs it costs one round trip per
+// level of imports before the page runs.
+func TestIndexAnnouncesEveryModule(t *testing.T) {
+	s := newTestServer(t, fakeDSS(t, 4, nil).URL)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	body := rec.Body.String()
+
+	modules, _ := fs.Glob(assetsFS, "assets/*.js")
+	if len(modules) < 10 {
+		t.Fatalf("%d modules embedded, the glob is wrong", len(modules))
+	}
+	for _, m := range modules {
+		link := `<link rel="modulepreload" href="/static/` + strings.TrimPrefix(m, "assets/") + `">`
+		if !strings.Contains(body, link) {
+			t.Errorf("index does not preload %s", m)
+		}
 	}
 }
 

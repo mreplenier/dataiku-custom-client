@@ -66,6 +66,12 @@ type Server struct {
 	search *searchStore
 
 	tmpl *template.Template
+
+	// modules is every ES module the page imports, announced in its head. The
+	// browser otherwise finds them one level of imports at a time — app.js,
+	// then what app.js imports, then what those import — and the page cannot
+	// run until the deepest one has arrived.
+	modules []string
 }
 
 type cachedFlow struct {
@@ -102,7 +108,16 @@ func New(cfg *config.Config, store *secret.Store) (*Server, error) {
 		return nil, fmt.Errorf("parsing embedded index.html: %w", err)
 	}
 
+	modules, err := fs.Glob(assetsFS, "assets/*.js")
+	if err != nil {
+		return nil, fmt.Errorf("listing embedded modules: %w", err)
+	}
+	for i, m := range modules {
+		modules[i] = strings.TrimPrefix(m, "assets/")
+	}
+
 	return &Server{
+		modules: modules,
 		cfg:     cfg,
 		store:   store,
 		token:   hex.EncodeToString(raw),
@@ -237,7 +252,11 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	// across server restarts.
 	w.Header().Set("Cache-Control", "no-store")
 
-	if err := s.tmpl.Execute(w, struct{ Token string }{Token: s.token}); err != nil {
+	page := struct {
+		Token   string
+		Modules []string
+	}{Token: s.token, Modules: s.modules}
+	if err := s.tmpl.Execute(w, page); err != nil {
 		log.Printf("ui: rendering index: %v", err)
 	}
 }

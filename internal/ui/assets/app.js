@@ -312,7 +312,17 @@ async function boot({ project = "" } = {}) {
     // and every panel it can open writes somewhere.
     setPanelContexts(null);
 
-    await loadProjects();
+    const listing = loadProjects();
+    // A key already spelled the way DSS spells them is opened alongside the
+    // listing rather than after it: the listing is a round trip to the
+    // instance that the flow does not need. Its failing then costs the landing
+    // page and the palette, not a flow that has opened.
+    if (project && project === project.toUpperCase()) {
+      listing.catch((err) => toast(`Liste des projets illisible : ${err.message}`, true));
+      await loadFlow(project);
+      return;
+    }
+    await listing;
     if (project) {
       // Match the project list case-insensitively: DSS keys are uppercase, and
       // `dku flow myproj` should open the flow rather than 404 on a shift key.

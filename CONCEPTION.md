@@ -1376,6 +1376,20 @@ dku init             # écrit un config.json d'exemple et affiche son chemin
 l'écran d'accueil — de quoi faire un raccourci par projet. La casse n'a pas
 d'importance.
 
+Une clé déjà en majuscules — la façon dont DSS les écrit — part **en même temps**
+que la liste des projets, et non après : le flow n'a pas besoin de la liste, et
+l'attendre coûtait un aller-retour de plus à l'instance avant le premier
+dessin. Une clé en minuscules attend la liste, puisque c'est elle qui dit quelle
+casse a le projet. Si la liste échoue alors que le flow s'est ouvert, un message
+le dit ; il ne recouvre pas le flow.
+
+Et la page annonce tous ses modules d'un coup (`<link rel="modulepreload">`,
+dont la liste vient des fichiers embarqués). Sans ça, le navigateur les
+découvre un niveau d'import à la fois — `app.js`, puis ce qu'il importe, puis
+`gutter.js` que l'éditeur importe —, et rien ne s'exécute avant que le plus
+profond soit arrivé. Mesuré en Chrome headless : les modules sont tous là à
+70 ms au lieu de 150.
+
 Options communes : `-instance <nom>`, `-port <n>` (0 = port libre choisi par
 l'OS), `-browser` (forcer le navigateur plutôt que la fenêtre native).
 
