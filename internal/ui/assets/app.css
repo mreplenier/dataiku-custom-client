@@ -1618,12 +1618,23 @@ body {
 ::view-transition-group(seat) {
   animation-duration: var(--dur-morph);
   animation-timing-function: var(--ease-morph);
+}
+/* The box is painted by the image pair, which follows the group's size without
+   the group's own animation: its shadow is the panels' own, read by motion.js
+   on either side, and eased from one to the other. The inspector casts none
+   and the editor does, so a fixed shadow here flashed one under the inspector
+   on every click from a card to the next. */
+::view-transition-image-pair(seat) {
   overflow: clip;
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
   outline: 1px solid var(--border);
   outline-offset: -1px;
-  box-shadow: var(--shadow-md);
+  animation: seat-shadow var(--dur-morph) var(--ease-morph) both;
+}
+@keyframes seat-shadow {
+  from { box-shadow: var(--seat-shadow-from, none); }
+  to   { box-shadow: var(--seat-shadow-to, none); }
 }
 ::view-transition-old(seat),
 ::view-transition-new(seat) {

@@ -32,10 +32,21 @@ let target = null;
 // transition from inside the first's update would skip the first.
 let inside = false;
 
+function seat() {
+  return [...document.querySelectorAll(SEAT)].find((p) => !p.hidden);
+}
+
+// shadow is the one the visible panel casts, for the morphing box to carry:
+// some panels float with one and the inspector has none.
+function shadow() {
+  const panel = seat();
+  return panel ? getComputedStyle(panel).boxShadow : "none";
+}
+
 // form names what the seat shows: which panel, and for the inspector which
 // body at which width. null is an empty seat.
 function form() {
-  const panel = [...document.querySelectorAll(SEAT)].find((p) => !p.hidden);
+  const panel = seat();
   if (!panel) return null;
   if (panel.id !== "inspector") return panel.id;
   const body = BODIES.find((id) => !document.getElementById(id)?.hidden) || "insp-node";
@@ -84,6 +95,7 @@ export function morph(update) {
   }
   const root = document.documentElement;
   root.classList.add("morphing");
+  root.style.setProperty("--seat-shadow-from", shadow());
   const vt = document.startViewTransition(() => {
     inside = true;
     try {
@@ -103,6 +115,7 @@ export function morph(update) {
     // update and before the animations are created, because only now is the
     // new form known.
     target = form();
+    root.style.setProperty("--seat-shadow-to", shadow());
     root.dataset.morph = target === before ? "swap" : "shape";
   });
   running = vt;
@@ -114,6 +127,8 @@ export function morph(update) {
     if (running === vt) {
       root.classList.remove("morphing");
       delete root.dataset.morph;
+      root.style.removeProperty("--seat-shadow-from");
+      root.style.removeProperty("--seat-shadow-to");
       running = null;
       target = null;
     }
