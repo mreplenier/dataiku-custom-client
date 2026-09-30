@@ -2942,14 +2942,31 @@ function closeInspector() {
   }
   el.inspector.hidden = true;
   el.inspRun.hidden = true;
-  el.inspEdit.hidden = true;
-  el.inspSettings.hidden = true;
-  el.inspDelete.hidden = true;
+  dropObjectChrome();
   el.zoneBox.hidden = true;
   el.build.hidden = true;
   el.columns.hidden = true;
   clearLineage();
   clearColumnLineage();
+}
+
+// dropObjectChrome hides what the inspector shows for flow objects outside the
+// body a scenario swaps out: the action buttons sit in the shared footer, and
+// the zone and multi-selection panels are siblings of that body, not inside it.
+// Left alone, a scenario opened over a selected recipe kept its « Éditer le
+// code » and « Supprimer » under the steps.
+function dropObjectChrome() {
+  el.inspEdit.hidden = true;
+  el.inspSettings.hidden = true;
+  el.inspDelete.hidden = true;
+  if (isZonePanelOpen()) {
+    closeZonePanel();
+    view.setZoneSelection([]);
+  }
+  if (isMultiOpen()) {
+    hideMulti();
+    view.setMulti([]);
+  }
 }
 
 // Deep links into DSS. An object of another project lives there, so the link has
@@ -2995,6 +3012,7 @@ function openScenario(id, options = {}) {
   closeDatasetPanel();
   closeComposer();
   closeRemovePanel();
+  dropObjectChrome();
   openScenarioId(id, options);
 }
 
