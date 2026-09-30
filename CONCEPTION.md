@@ -2045,10 +2045,12 @@ Un morph demandé depuis l'intérieur d'une mise à jour — sélectionner ferme
 scénario, qui se transforme de lui-même — fait partie de celui qui tourne :
 en lancer un second depuis là annulerait le premier.
 
-La boîte qui voyage porte l'ombre des panneaux eux-mêmes, lue des deux côtés et
-interpolée de l'une à l'autre. Une ombre fixe sur la boîte en donnait une à
-l'inspecteur, qui n'en a pas : elle apparaissait un instant sous lui à chaque
-clic d'une carte à la suivante.
+Tout ce qui flotte au-dessus du canvas porte la même ombre, l'inspecteur compris.
+Il était le seul à ne pas en avoir, alors qu'il est la forme de repos de
+l'emplacement : la boîte qui se transforme porte l'ombre des autres panneaux, et
+elle apparaissait un instant sous lui à chaque clic d'une carte à la suivante.
+Un panneau flottant sans ombre se lit comme collé au canvas. Les bordures fines
+restent ce qui sépare les choses *à l'intérieur* d'un panneau.
 
 Effet de bord : la croix des réglages, du compositeur et de la suppression
 ramène maintenant à l'inspecteur, comme `Échap` le faisait déjà et comme la croix
