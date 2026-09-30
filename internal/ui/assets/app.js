@@ -456,6 +456,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     state.adj = buildAdjacency(flow);
     state.nodeById = new Map((flow.nodes || []).map((n) => [n.id, n]));
     loadDetails(projectKey, seq);
+    preloadScenarios(seq);
     state.columnLineage = null;
     renderPill();
     // A comparison is an answer about one project on one pair of instances, and
@@ -2921,6 +2922,25 @@ async function loadDetails(projectKey, seq) {
   if (view.selected && !el.inspector.hidden) renderInspectorFields(view.selected);
 }
 
+// preloadScenarios reads the project's scenarios right after the flow, so that
+// `*nom` in the palette answers at the first letter instead of starting a
+// reading of every definition then. Not a refresh: a flow reloaded after a
+// build or a save keeps the scenarios it already has, since none of those
+// changes a scenario. What lands is what the inspector's « Construit par »
+// line waits for, and a failure is kept where the palette would say it.
+function preloadScenarios(seq) {
+  if (scenariosLoaded()) return;
+  loadScenarios().then(() => {
+    if (seq !== state.requestSeq) return;
+    if (view.selected && !el.inspector.hidden) renderInspectorFields(view.selected);
+    refreshPalette();
+  }, (err) => {
+    if (seq !== state.requestSeq) return;
+    state.scenariosError = `Scénarios illisibles : ${err.message}`;
+    refreshPalette();
+  });
+}
+
 // humanMS says a duration the way the panel and the server do.
 function humanMS(ms) {
   if (!ms || ms <= 0) return "—";
@@ -3087,11 +3107,9 @@ function paletteEntries({ kind, q }) {
     }
   }
 
-  // Les scénarios ne sont pas dans le flow et ne sont pas lus avec lui : c'est
-  // une lecture par scénario, et la plupart des visites ne la posent jamais.
-  // Le sigle est ce qui la demande. Sans sigle, ils sont quand même dans la
-  // recherche dès qu'ils ont été lus — la palette cherche dans ce qui est
-  // chargé, comme elle le fait déjà des objets du flow — et ça ne coûte rien.
+  // Scenarios are read right after the flow (preloadScenarios); this only
+  // covers the seconds before that reading lands, and a project whose reading
+  // was lost. Without the sigil they are searched as soon as they are there.
   if (kind === "scenario") {
     if (!state.project) return { notice: "Ouvrez un projet pour chercher un scénario." };
     if (!scenariosLoaded()) {

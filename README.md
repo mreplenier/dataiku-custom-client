@@ -99,7 +99,8 @@ commandes — et `Tab` passe de l'une à l'autre. `Entrée` ouvre le premier
 résultat ; `Maj`+`Entrée` allume sur le flow tout ce qui répond.
 
 **Les scénarios aussi.** `*nocturne` trouve le scénario par son nom ou par son
-identifiant, et `Entrée` l'ouvre dans l'inspecteur. Chaque ligne dit quand il
+identifiant, et `Entrée` l'ouvre dans l'inspecteur. Ils sont lus en fond dès
+l'ouverture du projet : pas d'attente au moment de chercher. Chaque ligne dit quand il
 part et combien d'objets il construit — et `*inactif` liste ceux qui ne partent
 plus, la question qu'on se pose avant un déploiement.
 

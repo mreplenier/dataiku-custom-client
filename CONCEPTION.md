@@ -912,17 +912,31 @@ malgré une faute que c'est le plus utile.
 
 Deux sortes ne sont pas dans ce qui est déjà chargé : les colonnes, qui
 demandent les schémas du projet, et les scénarios, dont chacun est une lecture
-de sa définition. Ni l'une ni l'autre ne se lit avec le flow — la plupart des
+de sa définition. Les colonnes ne se lisent pas avec le flow — la plupart des
 visites ne posent jamais la question — donc **le sigle est ce qui la demande**,
-et le champ répond « Lecture des scénarios… » plutôt que « rien ne correspond » :
+et le champ répond « Lecture des schémas… » plutôt que « rien ne correspond » :
 les deux réponses sont différentes, et la seconde change toute seule un instant
 plus tard.
+
+Les scénarios ont d'abord suivi la même règle, et c'était la mauvaise : on
+tape `*` précisément quand on a un scénario en tête et besoin de lui tout de
+suite, et attendre à ce moment-là la lecture de chaque définition du projet est
+l'attente la plus mal placée qui soit. Ils sont donc **lus en fond juste après
+le flow**, comme les métriques de l'inspecteur : une requête par scénario, dans
+le plafond de concurrence du client, pendant qu'on regarde le flow. La réponse
+« Lecture des scénarios… » ne reste que pour les quelques secondes où cette
+lecture n'a pas atterri. Un flow relu (un build, un enregistrement) ne la
+relance pas : rien de ce qui relit le flow ne change un scénario, et relire
+cent quarante définitions après chaque enregistrement serait le prix d'une
+question que personne n'a posée.
+C'est aussi ce qui fait que « Construit par » est dans l'inspecteur dès la
+première sélection, et plus seulement après un passage par le panneau.
 
 Trois détails que l'absence de chacun s'est vue :
 
 - **Sans sigle, les scénarios sont quand même cherchés dès qu'ils ont été lus.**
   La palette cherche dans ce qui est chargé — elle le fait déjà des objets du
-  flow — et une fois le panneau ouvert, les inclure ne coûte pas une requête.
+  flow — et les inclure ne coûte pas une requête.
 - **La lecture en vol est partagée.** La palette redemande sa source à chaque
   frappe : sans ce partage, taper six lettres pose six fois une question qui lit
   la définition de chaque scénario du projet.

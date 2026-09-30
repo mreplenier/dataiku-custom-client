@@ -120,8 +120,8 @@ export function setScenariosContext({ instance, project }) {
     el.coverage.setAttribute("aria-pressed", "false");
     el.coverage.textContent = "Peindre la couverture";
   }
-  // Le bouton s'affiche dès qu'il y a un projet, et ne charge rien : c'est une
-  // requête par scénario, et la plupart des visites ne la posent jamais.
+  // The reading itself is started by the flow load (app.js, preloadScenarios),
+  // which knows when a project is really on screen.
   el.btn.hidden = !ctx.project;
 }
 
@@ -137,9 +137,10 @@ export function isCoveragePainted() {
   return painting;
 }
 
-// load reads the project's scenarios. Called when the panel is first asked for
-// rather than with every flow: it is one request per scenario, and most visits
-// never ask.
+// loadScenarios reads the project's scenarios once, and shares the reading in
+// flight: the flow load starts it, and the panel, the palette and the inspector
+// that ask meanwhile all wait on that one rather than each reading every
+// definition again.
 export async function loadScenarios({ refresh = false } = {}) {
   if (current && !refresh) return current;
   if (!ctx.project) return null;
