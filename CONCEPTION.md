@@ -604,6 +604,16 @@ sélectionne donc la zone au lieu de tout désélectionner — `Échap`, ou un c
 hors des zones, le fait. Le curseur ne change que sur le titre : une main sur
 tout le canvas ne dirait plus rien.
 
+**Une zone sélectionnée allume son lineage**, comme un objet sélectionné : celui
+de tout ce qu'elle contient (de toutes, pour plusieurs zones), dans le sens réglé,
+le reste grisé, et `L` ou le réglage du lineage s'y appliquent. Sur la carte, la
+réponse reste une carte : d'ordinaire un lineage force l'affichage du flow —
+c'est une question sur des objets —, mais celui-ci a été posé sur des zones, et
+la carte y répond dans ses propres termes. Les zones qu'il atteint gardent leur
+force, les autres s'estompent, les liens qu'il emprunte s'animent, et les
+étiquettes de noms ne s'affichent pas : quarante noms posés sur les boîtes
+enterreraient les boîtes.
+
 **Sur la carte, les zones se sélectionnent comme les cartes.** Assez loin, le
 flow n'est plus que ses boîtes, et c'est là qu'on réorganise un projet : un clic
 sélectionne une zone (et l'ouvre dans l'inspecteur), `Maj`+clic et `Maj`+glisser

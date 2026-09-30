@@ -1155,6 +1155,13 @@ function showLineage(dir) {
     renderLineage();
     return;
   }
+  if (isZonePanelOpen()) {
+    const boxes = state.flow?.zones || [];
+    lightZoneLineage(openedZones().map((id) => boxes.find((z) => (z.id || "") === id)).filter(Boolean),
+      { announce: true });
+    renderLineage();
+    return;
+  }
   const node = view.selected;
   if (dir === "none" || !node) {
     clearLineage();
@@ -1230,6 +1237,9 @@ function renderPill() {
     text = state.columnLineage.loading
       ? `Colonne ${state.columnLineage.column} · lecture des recipes…`
       : `Colonne ${state.columnLineage.column}`;
+  } else if (state.lineage?.zones) {
+    const z = state.lineage.zones;
+    text = `Lineage ${LINEAGE_WORDS[state.lineage.dir]} · ${z.length > 1 ? `${z.length} zones` : `zone ${z[0]}`}`;
   } else if (state.lineage?.ids?.length > 1) {
     text = `Lineage ${LINEAGE_WORDS[state.lineage.dir]} · ${state.lineage.ids.length} objets`;
   } else if (state.lineage) {
@@ -3693,6 +3703,33 @@ function selectZones(ids) {
   closeScenario();
   view.setZoneSelection(known.map((z) => z.id || ""));
   openZonePanel(known);
+  lightZoneLineage(known);
+}
+
+// lightZoneLineage does for zones what a click does for a card: it lights the
+// lineage of everything they hold, in the direction the control is set to, and
+// greys the rest. On the map the map stays: the zones it reaches keep their
+// strength, the links it runs along carry it, and the others recede.
+function lightZoneLineage(zones, { announce = false } = {}) {
+  const ids = zones.flatMap((z) => zoneMembers(z.id || "").map((n) => n.id));
+  if (state.lineageDir === "none" || state.isolated || !ids.length) {
+    clearLineage();
+    return;
+  }
+  state.columnLineage = null;
+  state.critical = null;
+  state.filter = null;
+  state.columnSearch = null;
+  state.scenarioLit = null;
+  state.lineage = {
+    id: ids[0], ids, dir: state.lineageDir,
+    zones: zones.map((z) => z.name || "Zone par défaut"),
+  };
+  const count = view.setMatches(walkLineages(ids, state.lineageDir), { keepMap: true });
+  renderPill();
+  if (announce) {
+    toast(`${count - ids.length} objet(s) en ${LINEAGE_WORDS[state.lineageDir]} de ${zones.length > 1 ? `${zones.length} zones` : zones[0].name}`);
+  }
 }
 
 function zoneSelection() {

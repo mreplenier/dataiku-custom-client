@@ -666,6 +666,7 @@ export class FlowView {
 
   setFilter(query) {
     const q = (query || "").trim().toLowerCase();
+    this.keepMap = false;
     if (!q) {
       this.matches = null;
       this.schedule();
@@ -684,8 +685,13 @@ export class FlowView {
   // lineage walk — through the same channel the text filter uses. Only one of
   // them can own the set at a time, which is the honest constraint: the graph
   // has one foreground.
-  setMatches(ids) {
+  //
+  // keepMap says the set answers a question asked about zones — the lineage of
+  // a zone selected on the map — and the map may stay the map: the zones it
+  // touches stay lit, the others recede, and the links carry the lineage.
+  setMatches(ids, { keepMap = false } = {}) {
     this.matches = ids && ids.size ? ids : null;
+    this.keepMap = keepMap;
     this.schedule();
     return this.matches ? this.matches.size : 0;
   }
@@ -810,9 +816,10 @@ export class FlowView {
   //
   // A filter or a lineage forces the flow: they are questions about particular
   // objects, and answering one with a map of zones would be answering a
-  // different question.
+  // different question. Except a lineage asked about zones, which the map
+  // answers in its own terms.
   _flowAmount() {
-    if (this.zones.length < 2 || this.matches !== null) return 1;
+    if (this.zones.length < 2 || (this.matches !== null && !this.keepMap)) return 1;
     return clamp((this.scale - LOD.ZONE_MAP) / LOD.FADE, 0, 1);
   }
 
@@ -903,7 +910,9 @@ export class FlowView {
     };
     push(this.hover);
     push(this.selected);
-    if (this.matches && this.matches.size <= MAX_NAME_CHIPS) {
+    // Not for a lineage asked about zones: on the map it is told by the boxes
+    // and their links, and forty names laid over the boxes would bury both.
+    if (this.matches && !this.keepMap && this.matches.size <= MAX_NAME_CHIPS) {
       const lit = [];
       for (const n of this.nodes) {
         if (this.matches.has(n.id) && !seen.has(n.id)) lit.push(n);
@@ -997,6 +1006,16 @@ export class FlowView {
     // Past the point where the card cannot give its title a readable size, the
     // map says what it can with the boxes alone.
     const named = titlePx >= ZONE_CARD.MIN_PX || labelAmount > 0;
+    // A lineage asked about zones, on the map: the zones it reaches keep their
+    // strength, the rest recede — what dimming cards does in the flow.
+    let reached = null;
+    if (this.matches && this.keepMap) {
+      reached = new Set();
+      for (const id of this.matches) {
+        const n = this.byId.get(id);
+        if (n) reached.add(n.zone || "");
+      }
+    }
     ctx.save();
     ctx.textBaseline = "alphabetic";
     for (const zone of this.zones) {
@@ -1025,7 +1044,8 @@ export class FlowView {
       const macro = 1 - labelAmount;
       const build = macro > 0 && this.jobZones ? this.jobZones.get(z.id || "") : null;
       const step = build ? build.state : null;
-      const ground = step === "waiting" ? lerp(1, JOB_ANIM.GHOST, macro) : 1;
+      const recede = reached && !reached.has(zone.id || "") ? lerp(1, 0.3, macro) : 1;
+      const ground = (step === "waiting" ? lerp(1, JOB_ANIM.GHOST, macro) : 1) * recede;
       ctx.globalAlpha = ground;
 
       roundRect(ctx, z.x, z.y, z.w, z.h, 14);
