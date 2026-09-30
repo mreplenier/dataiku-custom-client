@@ -1018,10 +1018,37 @@ body {
 
 .inspector-head {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   margin-bottom: 9px;
 }
+/* Ce qui suit le badge — la bascule d'un scénario, la croix — est poussé à
+   droite, qu'il y ait une bascule ou non. */
+.inspector-head .badge { margin-right: auto; }
+.inspector-head > * { flex: 0 0 auto; }
+/* Un fil d'Ariane plutôt qu'un bouton : il dit d'où l'on vient, et un clic
+   y retourne. Même corps que le texte qu'il précède, un cran plus discret. */
+.insp-back {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex: 0 0 auto;
+  max-width: 100%;
+  margin: -3px 0 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.insp-back:hover { color: var(--text); }
+.insp-back[hidden] { display: none; }
+.insp-back-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.insp-back-depth { flex: 0 0 auto; }
 
 .badge {
   display: inline-flex;
@@ -2667,8 +2694,6 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   width: var(--slot-w, min(52vw, 660px));
   max-width: calc(100vw - 360px);
 }
-.scen-bar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
-.scen-bar .scen-head { flex: 1 1 auto; min-width: 0; }
 
 .scen-diff { display: flex; flex-direction: column; gap: 13px; flex: 0 0 auto; min-width: 0; }
 .scen-diff[hidden] { display: none; }

@@ -35,6 +35,7 @@ const el = {
   modeRead: $("scen-mode-read"),
   modeDiff: $("scen-mode-diff"),
   diff: $("scen-diff"),
+  back: $("insp-back"),
 };
 
 let ctx = { instance: null, project: null, dssURL: () => "#" };
@@ -58,6 +59,13 @@ let compare = null;
 // outside the markup so that going back and forth between the scenario and its
 // comparison does not unfold what was folded; dropped with the comparison.
 let folded = new Set();
+// The scenarios walked through to get here, by following steps that run
+// another: on a real instance most scenarios are subroutines, and one of them
+// fires fifty-seven others. Following a chain has to be a walk back as much as
+// forward, or every click down it is a click that loses the way up. Each entry
+// keeps where the rail was scrolled, so that going back lands on the step that
+// was followed.
+let trail = [];
 // The code open for editing — a step's query or script, or the script of a
 // script-bodied scenario. One at a time: two editors saving by themselves in
 // one panel is two state pills to watch.
@@ -70,6 +78,7 @@ const SAVE_DEBOUNCE = 900;
 export function initScenario(options = {}) {
   hooks = { ...hooks, ...options };
   el.run.addEventListener("click", runScenario);
+  el.back.addEventListener("click", goBack);
   el.modeRead.addEventListener("click", showRead);
   el.modeDiff.addEventListener("click", () => {
     // Already read against the one instance there is: show it again rather
@@ -112,7 +121,10 @@ export function initScenario(options = {}) {
     // sous-routines qu'un autre appelle.
     const chain = e.target.closest("[data-scenario]");
     if (chain) {
-      openScenarioId(chain.dataset.scenario);
+      if (current) {
+        trail.push({ id: current.id, name: current.view?.name || current.id, scroll: el.scen.scrollTop });
+      }
+      openScenarioId(chain.dataset.scenario, { via: "chain" });
       return;
     }
     const chip = e.target.closest("[data-ref]");
@@ -152,6 +164,9 @@ export function openedScenario() {
 export function closeScenario() {
   if (el.scen.hidden) return;
   dropCode();
+  trail = [];
+  el.back.hidden = true;
+  el.compare.hidden = true;
   el.scen.hidden = true;
   el.node.hidden = false;
   el.aside.classList.remove("inspector-wide", "inspector-code");
@@ -167,8 +182,13 @@ export function closeScenario() {
 // openScenarioId shows one scenario. compareWith opens it straight on its
 // comparison with that instance — the way in from the flow comparison's list,
 // where the question being asked is already "what differs".
-export async function openScenarioId(id, { compareWith = null } = {}) {
+//
+// via says how it was reached: "chain" and "back" walk the trail, anything else
+// — the list, the palette, the comparison — starts a new one.
+export async function openScenarioId(id, { compareWith = null, via = null, scroll = 0 } = {}) {
   const mine = ++token;
+  if (!via) trail = [];
+  renderBack();
   dropCode();
   compare = null;
   showRead();
@@ -199,7 +219,23 @@ export async function openScenarioId(id, { compareWith = null } = {}) {
   if (mine !== token) return;
   current = res;
   render(res);
+  el.scen.scrollTop = scroll;
   if (compareWith) compareAgainst(compareWith);
+}
+
+// renderBack names the scenario a click would go back to.
+function renderBack() {
+  const prev = trail[trail.length - 1];
+  el.back.hidden = !prev;
+  if (!prev) return;
+  const depth = trail.length > 1 ? ` <span class="insp-back-depth">· ${trail.length} niveaux</span>` : "";
+  el.back.innerHTML = `<span aria-hidden="true">←</span><span class="insp-back-name">${escapeHTML(prev.name)}</span>${depth}`;
+  el.back.title = `Revenir à ${prev.name}`;
+}
+
+function goBack() {
+  const prev = trail.pop();
+  if (prev) openScenarioId(prev.id, { via: "back", scroll: prev.scroll });
 }
 
 function render(res) {

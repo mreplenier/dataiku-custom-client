@@ -1065,7 +1065,14 @@ conséquences directes : « aucun déclencheur » est une information et se dit 
 toutes lettres plutôt que comme une liste vide ; et la puce d'un scénario appelé
 est en pointillés parce qu'elle ne fait pas ce que les autres font — un scénario
 n'est pas un objet du flow, elle ne l'allume pas sur le canvas, elle **l'ouvre**.
-C'est le seul endroit où une chaîne se remonte.
+C'est le seul endroit où une chaîne se remonte. Et une chaîne se descend autant qu'elle se
+remonte : ouvrir un scénario appelé empile celui d'où l'on vient, avec la
+position du rail, et un fil `← nom` au-dessus du titre y ramène. Il est hors du
+corps qui défile, sur sa propre ligne — un vrai nom ne tient pas à côté du badge
+et de la bascule —, et toute autre façon d'ouvrir un scénario (la liste, la
+palette, la comparaison) repart d'un fil vide. La bascule `Scénario | Comparer`
+est montée dans l'en-tête pour la même raison que sur l'éditeur de recipe : sur un
+rail de vingt étapes, elle disparaissait au premier coup de molette.
 
 #### Le code d'une étape, et ce qui n'est pas encore là
 

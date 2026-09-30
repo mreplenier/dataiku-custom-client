@@ -326,12 +326,25 @@
          title="Tirer pour élargir · double-clic pour revenir au défaut" hidden></div>
     <div class="inspector-head">
       <span id="insp-kind" class="badge"></span>
+      <!-- Comparer ce scénario à une autre instance : ses déclencheurs, ses
+           étapes champ par champ, son script. Dans l'en-tête comme sur l'éditeur
+           de recipe, pour qu'il ne défile pas avec le rail. -->
+      <div id="scen-compare" class="seg seg-compact insp-seg" role="group"
+           aria-label="Comparer ce scénario à une autre instance" hidden>
+        <button id="scen-mode-read" class="seg-btn" type="button" aria-pressed="true">Scénario</button>
+        <button id="scen-mode-diff" class="seg-btn" type="button" aria-pressed="false">Comparer</button>
+      </div>
       <button id="insp-close" class="btn-icon" aria-label="Fermer">
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
           <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
         </svg>
       </button>
     </div>
+    <!-- Le retour au scénario d'où l'on vient, quand on a suivi une étape qui
+         en lance un autre. Hors du corps qui défile : il doit rester là quel que
+         soit l'endroit du rail où l'on a cliqué, et sur sa propre ligne, parce
+         qu'un vrai nom de scénario ne tient pas à côté du badge. -->
+    <button id="insp-back" class="insp-back" type="button" hidden></button>
     <h3 id="insp-name" class="inspector-name"></h3>
 
     <!-- Deux contenus dans un seul inspecteur : un objet du flow, ou un
@@ -399,17 +412,7 @@
          liste est un rail numéroté plutôt qu'un formulaire — l'ordre est ce
          qu'un scénario *est*, et une suite de champs ne le montre pas. -->
     <div id="insp-scen" class="insp-scen" hidden>
-      <div class="scen-bar">
-        <div id="scen-head" class="scen-head"></div>
-        <!-- Comparer ce scénario à une autre instance : ses déclencheurs, ses
-             étapes champ par champ, son script. Le même geste que sur une
-             recipe ou un dataset. -->
-        <div id="scen-compare" class="seg seg-compact" role="group"
-             aria-label="Comparer ce scénario à une autre instance" hidden>
-          <button id="scen-mode-read" class="seg-btn" type="button" aria-pressed="true">Scénario</button>
-          <button id="scen-mode-diff" class="seg-btn" type="button" aria-pressed="false">Comparer</button>
-        </div>
-      </div>
+      <div id="scen-head" class="scen-head"></div>
       <div id="scen-when" class="scen-sec"></div>
       <div id="scen-steps" class="scen-sec scen-steps-sec"></div>
       <div id="scen-runs" class="scen-sec"></div>

@@ -187,7 +187,9 @@ DSS a changé ce code entre-temps, l'enregistrement est refusé plutôt qu'écra
 
 Les objets d'une étape sont des puces : une puce allume son objet sur le flow,
 et une puce **en pointillés est un scénario appelé — elle l'ouvre**, ce qui est
-la façon de remonter une chaîne. `Lancer` lance le scénario. `Nouveau…`
+la façon de remonter une chaîne ; `← <scénario>` au-dessus du nom ramène à
+celui d'où l'on vient, au même endroit du rail. `Scénario | Comparer` est dans
+l'en-tête et ne défile pas. `Lancer` lance le scénario. `Nouveau…`
 **copie** un scénario qui marche déjà ici — jamais une définition inventée — et
 le crée inactif.
 
