@@ -614,7 +614,16 @@ force, les autres s'estompent, les liens qu'il emprunte s'animent, et les
 étiquettes de noms ne s'affichent pas : quarante noms posés sur les boîtes
 enterreraient les boîtes.
 
-**Le survol d'une zone suit trois règles**, faute de quoi il se battait avec la
+**Sur la carte, survoler une zone montre ce que la cliquer allumerait** : le
+même lineage, à travers toutes les zones qu'il atteint, les autres estompées —
+pas seulement les liens voisins de la zone. Un survol qui répondait à une
+question plus petite que le clic était l'aperçu d'autre chose. L'aperçu passe
+par-dessus ce qui est allumé et s'en va avec le pointeur ; il est calculé par la
+page (le même `walkLineages` que la sélection) et seulement dessiné par le
+canvas. Avec le lineage réglé sur « Aucun », un clic n'allume rien, et le survol
+revient aux seuls liens de la zone.
+
+**Le survol d'une zone suit aussi trois règles**, faute de quoi il se battait avec la
 sélection. Ce qui est sous le pointeur l'emporte sur ce qui est sélectionné — une
 zone sélectionnée figeait ses liens et le survol des autres ne disait plus rien.
 Un lineage allumé l'emporte sur les deux : c'est la réponse à l'écran, et y

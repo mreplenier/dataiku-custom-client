@@ -216,6 +216,10 @@ export class FlowView {
     // The rectangle a shift-drag is drawing, in flow coordinates, or null.
     this.marquee = null;
     this.matches = null; // Set of ids when a filter is active, else null
+    // What selecting the zone under the pointer would light, shown while the
+    // pointer is on it — on the map only. The page computes it; this draws it
+    // over whatever is lit, and lets go when the pointer does.
+    this.preview = null;
 
     // Objects a build is writing right now, by id.
     this.building = new Set();
@@ -261,7 +265,7 @@ export class FlowView {
     this.cellSize = 400;
 
     this.dirty = false;
-    this.listeners = { select: [], hover: [], viewport: [], menu: [], pick: [], marquee: [], zoneselect: [], zonepick: [], zonemarquee: [] };
+    this.listeners = { select: [], hover: [], viewport: [], menu: [], pick: [], marquee: [], zoneselect: [], zonepick: [], zonemarquee: [], zonehover: [] };
 
     this.colors = readColors();
     this.dpr = window.devicePixelRatio || 1;
@@ -306,6 +310,7 @@ export class FlowView {
     this.hoverZone = null;
     this.pickedZone = null;
     this.zoneSel = new Set();
+    this.preview = null;
     this.selected = null;
     this.multi = new Set();
     this.marquee = null;
@@ -769,6 +774,18 @@ export class FlowView {
     this._emit("select", this.selected);
   }
 
+  // setPreview shows what hovering a zone on the map would select, or clears it.
+  setPreview(ids) {
+    this.preview = ids && ids.size ? ids : null;
+    this.schedule();
+  }
+
+  // The set the map answers with: the hovered zone's preview while there is
+  // one, the lit set otherwise.
+  _mapLit() {
+    return this.preview && this.zoneMode ? this.preview : this.matches;
+  }
+
   // setZoneSelection replaces the zones selected on the map. One selected zone
   // is also the picked one, whose links keep moving once the pointer has left.
   setZoneSelection(ids) {
@@ -1009,9 +1026,10 @@ export class FlowView {
     // A lineage asked about zones, on the map: the zones it reaches keep their
     // strength, the rest recede — what dimming cards does in the flow.
     let reached = null;
-    if (this.matches && this.keepMap) {
+    const mapLit = this._mapLit();
+    if (mapLit && (this.keepMap || mapLit === this.preview)) {
       reached = new Set();
-      for (const id of this.matches) {
+      for (const id of mapLit) {
         const n = this.byId.get(id);
         if (n) reached.add(n.zone || "");
       }
@@ -1201,16 +1219,17 @@ export class FlowView {
   // between the boxes, so that is what lights up. Returns null when nothing is
   // lit, which is the ordinary case and the one worth not paying for.
   _litZonePairs() {
-    const filtering = this.matches !== null;
+    const lit = this._mapLit();
+    const filtering = lit !== null;
     const focus = this.selected?.id || this.hover?.id;
     if (!filtering && !focus) return null;
     const pairs = new Set();
     for (const e of this.edges) {
       if (!e.cross) continue;
-      const lit = filtering
-        ? this.matches.has(e.from) && this.matches.has(e.to)
+      const on = filtering
+        ? lit.has(e.from) && lit.has(e.to)
         : e.from === focus || e.to === focus;
-      if (!lit) continue;
+      if (!on) continue;
       const a = this.byId.get(e.from);
       const b = this.byId.get(e.to);
       if (a && b) pairs.add((a.zone || "") + "\u0000" + (b.zone || ""));
@@ -2121,6 +2140,7 @@ export class FlowView {
         if (zone !== this.hoverZone) {
           this.hoverZone = zone;
           c.classList.toggle("over-node", !!zone);
+          this._emit("zonehover", zone);
           this.schedule();
         }
         if (this.hover) {
@@ -2139,6 +2159,8 @@ export class FlowView {
       // selects, so the box it would select says so under the pointer — its
       // border, as on the map. The cursor changes on the title only: a hand
       // over the whole canvas would say nothing.
+      // A preview belongs to the map; zooming into the flow drops it.
+      if (this.preview) this.preview = null;
       const z = hit ? null : this.zoneAt(e.offsetX, e.offsetY);
       if (z !== this.hoverZone) {
         this.hoverZone = z;
@@ -2202,6 +2224,7 @@ export class FlowView {
     c.addEventListener("pointerleave", () => {
       if (this.hoverZone) {
         this.hoverZone = null;
+        this._emit("zonehover", null);
         this.schedule();
       }
       if (this.hover) {

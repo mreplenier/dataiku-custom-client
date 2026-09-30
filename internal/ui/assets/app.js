@@ -3736,6 +3736,20 @@ function zoneSelection() {
   return isZonePanelOpen() ? openedZones() : [];
 }
 
+// Hovering a zone on the map shows what selecting it would light — the same
+// lineage, through every zone it reaches, not only the links next to it. A
+// hover that answered a smaller question than the click would be a preview of
+// something else. With the lineage control on "Aucun" a click lights nothing,
+// and the hover falls back to the zone's own links.
+view.on("zonehover", (zone) => {
+  if (!zone || state.lineageDir === "none" || state.isolated) {
+    view.setPreview(null);
+    return;
+  }
+  const ids = zoneMembers(zone.id || "").map((n) => n.id);
+  view.setPreview(ids.length ? walkLineages(ids, state.lineageDir) : null);
+});
+
 view.on("zoneselect", (zone) => selectZones(zone ? [zone.id || ""] : []));
 view.on("zonepick", (zone) => {
   const ids = zoneSelection();
