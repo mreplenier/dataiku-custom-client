@@ -18,6 +18,7 @@
 
 import { addressOf } from "./flow.js";
 import { api, apiPost, apiPut, escapeHTML } from "./api.js";
+import { morph } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -55,6 +56,9 @@ let current = null; // the settings as the server last confirmed them
 let owner = null;
 let onRenamed = () => {};
 let onSaved = () => {};
+// Closing with the panel's own cross, which app.js answers by giving the seat
+// back to what the panel was opened from.
+let onDismissed = () => {};
 // The comparison, when one has been asked for on this dataset: which instance it
 // was read against and what came back. Dropped whenever the panel changes
 // dataset — it is an answer about one schema on one pair of instances.
@@ -70,6 +74,7 @@ export function initDatasetPanel(options = {}) {
   onSaved = options.onSaved || onSaved;
   instancesToCompare = options.instancesToCompare || instancesToCompare;
   openInstanceMenu = options.openInstanceMenu || openInstanceMenu;
+  onDismissed = options.onDismissed || onDismissed;
 }
 
 export function setDatasetContext({ instance, project }) {
@@ -483,4 +488,7 @@ el.modeDiff.addEventListener("click", () => {
   askForComparison();
 });
 
-el.close.addEventListener("click", () => closeDatasetPanel());
+el.close.addEventListener("click", () => morph(() => {
+  closeDatasetPanel();
+  onDismissed();
+}));

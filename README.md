@@ -89,6 +89,11 @@ ferme dès qu'on presse ailleurs ; un panneau de droite se ferme quand on
 retourne au flow. Le compositeur et la suppression restent, parce que leur geste
 est justement un clic sur le flow.
 
+**Un panneau se transforme en l'autre.** Passer de l'inspecteur à l'éditeur, aux
+réglages, au compositeur ou à la suppression — et en revenir, par la croix ou
+`Échap` — fait grandir le panneau jusqu'à sa nouvelle taille, et le nom de
+l'objet glisse jusqu'à sa nouvelle place au lieu de disparaître.
+
 ### Chercher
 
 `Ctrl`+`K` (ou `/`, ou le champ de la barre) ouvre la **palette** : datasets,

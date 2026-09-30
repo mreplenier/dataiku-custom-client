@@ -32,6 +32,7 @@ import { addressOf } from "./flow.js";
 import { api, apiPost, apiPut, escapeHTML } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
+import { morph } from "./motion.js";
 
 // Long enough that a sentence of typing is one save, short enough that a glance
 // away from the keyboard means the work is already gone.
@@ -313,7 +314,7 @@ document.addEventListener("selectionchange", () => {
 });
 el.code.addEventListener("click", () => markActive(el.gutter, el.code));
 
-el.close.addEventListener("click", () => closeEditor());
+el.close.addEventListener("click", () => morph(() => closeEditor()));
 
 // ---- the same recipe, on another instance ----
 

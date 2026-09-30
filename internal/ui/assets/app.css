@@ -86,6 +86,11 @@
      component is the fastest way to make an interface feel unsettled. */
   --dur: 130ms;
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
+  /* The one exception: a panel turning into another (motion.js). It moves a
+     box across half the window, and at --dur that reads as a jump, not a
+     change. Decelerating hard, so it arrives rather than drifts in. */
+  --dur-morph: 260ms;
+  --ease-morph: cubic-bezier(0.2, 0, 0, 1);
 
   --font: "Inter var", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
           system-ui, sans-serif;
@@ -1577,6 +1582,83 @@ body {
   box-shadow: var(--shadow-md);
   animation: slide-in var(--dur) var(--ease);
   overflow: hidden;
+}
+
+/* ---------- the seat morph (motion.js) ----------
+
+   Named only while a morph runs: a view-transition-name makes its element a
+   stacking context and a backdrop root, and the panels have no business being
+   either the rest of the time. */
+.morphing {
+  /* The rest of the page is not captured: the canvas stays live under the
+     morph instead of freezing into a snapshot, and a build that progresses
+     keeps progressing. */
+  view-transition-name: none;
+}
+::view-transition { pointer-events: none; }
+.morphing :is(#inspector, #editor, #dsettings, #compose, #remove):not([hidden]) {
+  view-transition-name: seat;
+}
+.morphing :is(#insp-name, #editor-name, #ds-title, #cp-title, #rm-title) {
+  view-transition-name: seat-title;
+}
+.morphing :is(#insp-kind, #editor-type, #ds-type, #cp-badge, #remove .editor-head .badge) {
+  view-transition-name: seat-kind;
+}
+
+/* The box itself is what morphs: its own background and outline carry the
+   shape while the two contents trade places inside it. Left to the default,
+   the snapshots would be stretched to the new box — a 310 px inspector drawn
+   into 660 px comes out twice as tall — so neither is scaled: each keeps its
+   size, pinned to the top left where both panels start their text. */
+::view-transition-group(seat) {
+  animation-duration: var(--dur-morph);
+  animation-timing-function: var(--ease-morph);
+  overflow: clip;
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+  box-shadow: var(--shadow-md);
+}
+::view-transition-old(seat),
+::view-transition-new(seat) {
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+}
+/* Out fast, in late: two layouts at half opacity over each other read as a
+   glitch, and the eye should find the new panel settled, not arriving. */
+::view-transition-old(seat) {
+  animation: seat-out calc(var(--dur-morph) * 0.35) var(--ease) both;
+}
+::view-transition-new(seat) {
+  animation: seat-in calc(var(--dur-morph) * 0.7) var(--ease)
+             calc(var(--dur-morph) * 0.3) both;
+}
+@keyframes seat-out { to { opacity: 0; } }
+@keyframes seat-in { from { opacity: 0; } }
+/* The name and the badge travel: the thread the eye follows from one panel to
+   the next. A travelling snapshot is scaled by its width, so the name's box
+   has to hug its text for the time of the morph — at full panel width, the
+   inspector's 14 px name and the editor's 13 px one sat side by side as two
+   texts instead of one shrinking into the other. `margin-right: auto` keeps
+   what follows a header's name where it was. */
+.morphing #insp-name { width: fit-content; }
+.morphing :is(#editor-name, #ds-title, #cp-title, #rm-title) {
+  flex-grow: 0;
+  margin-right: auto;
+}
+::view-transition-group(seat-title),
+::view-transition-group(seat-kind) {
+  animation-duration: var(--dur-morph);
+  animation-timing-function: var(--ease-morph);
+}
+::view-transition-old(seat-title),
+::view-transition-new(seat-title),
+::view-transition-old(seat-kind),
+::view-transition-new(seat-kind) {
+  animation-duration: var(--dur-morph);
 }
 
 .editor-head {

@@ -4,6 +4,7 @@
 import { FlowView, JOB_MARKS, addressOf, measureEm } from "./flow.js";
 import { api, apiPost, escapeHTML, softBreak } from "./api.js";
 import { highlight as highlightCode } from "./highlight.js";
+import { morph } from "./motion.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
 import { initTheme, toggleTheme, onThemeChange } from "./theme.js";
@@ -3412,7 +3413,7 @@ function paletteEntries({ kind, q }) {
 // changed — all silently, because an uninitialised module still renders.
 initEditor({
   dssURL,
-  onClosed: () => { if (view.selected) el.inspector.hidden = false; },
+  onClosed: returnToInspector,
   // The editor compares one recipe to another instance on its own, without a
   // flow comparison having to run. What it does not own is the instance list or
   // the menu to pick from it, so both are handed to it.
@@ -3425,6 +3426,7 @@ initEditor({
 // in a patched-up view. It is one request, and it is the only way the window can
 // be sure it is showing the project rather than its memory of it.
 initDatasetPanel({
+  onDismissed: returnToInspector,
   onRenamed: (oldName, newName) => {
     toast(`${oldName} renommé en ${newName}`);
     // The reload reads the definitions again with the flow: the inspector
@@ -3444,10 +3446,20 @@ initDatasetPanel({
 function editSelected() {
   const node = view.selected;
   if (!node || node.kind !== "recipe") return;
-  closeDatasetPanel();
-  closeComposer();
-  el.inspector.hidden = true;
-  openEditor(node);
+  morph(() => {
+    closeDatasetPanel();
+    closeComposer();
+    el.inspector.hidden = true;
+    openEditor(node);
+  });
+}
+
+// returnToInspector gives the seat back to what a working panel was opened
+// from: one object, or the selection. Every way out of the settings, the
+// composer and the removal panel ends here — the cross used to leave an empty
+// seat where Escape brought the inspector back.
+function returnToInspector() {
+  if (view.selected || isMultiOpen()) el.inspector.hidden = false;
 }
 
 // ---- creating ----
@@ -3464,10 +3476,13 @@ function compose(kind) {
     toast("Ouvrez un projet d'abord.");
     return;
   }
-  closeEditor();
-  closeDatasetPanel();
-  el.inspector.hidden = true;
-  openComposer({ kind, from: view.selected, existing: ownDatasets() });
+  const from = view.selected;
+  morph(() => {
+    closeEditor();
+    closeDatasetPanel();
+    el.inspector.hidden = true;
+    openComposer({ kind, from, existing: ownDatasets() });
+  });
 }
 
 // ownDatasets is what the output field can name: this project's own datasets,
@@ -3488,6 +3503,7 @@ function ownDatasets() {
 }
 
 initComposer({
+  onDismissed: returnToInspector,
   // A creation changes the shape of the flow, so the flow is fetched again
   // rather than patched: what was created has a place in a layout this window
   // has not computed. The new object is then selected, because the next thing
@@ -3660,14 +3676,17 @@ function deleteSelected() {
     toast("Sélectionnez un objet à supprimer.");
     return;
   }
-  closeEditor();
-  closeDatasetPanel();
-  closeComposer();
-  el.inspector.hidden = true;
-  openRemovePanel(node);
+  morph(() => {
+    closeEditor();
+    closeDatasetPanel();
+    closeComposer();
+    el.inspector.hidden = true;
+    openRemovePanel(node);
+  });
 }
 
 initRemovePanel({
+  onDismissed: returnToInspector,
   onRemoved: async (res) => {
     const n = res.deleted.length;
     toast(`${n} objet${n > 1 ? "s" : ""} supprimé${n > 1 ? "s" : ""}${res.dropData ? ", tables comprises" : ""}`);
@@ -3926,10 +3945,12 @@ function settingsForSelected() {
     toast(`${node.name} n'est pas un dataset : ses réglages ne s'ouvrent pas ici.`);
     return;
   }
-  closeEditor();
-  closeComposer();
-  el.inspector.hidden = true;
-  openDatasetPanel(node);
+  morph(() => {
+    closeEditor();
+    closeComposer();
+    el.inspector.hidden = true;
+    openDatasetPanel(node);
+  });
 }
 
 // The instance picker. Changing instance changes everything the window is about
@@ -4035,7 +4056,7 @@ el.theme.addEventListener("click", toggleTheme);
 // its own: it has to be told to re-read the palette and repaint.
 onThemeChange(() => view.refreshColors());
 
-el.inspClose.addEventListener("click", () => view.select(null));
+el.inspClose.addEventListener("click", () => morph(() => view.select(null)));
 el.zoomIn.addEventListener("click", () => view.zoomBy(1.25));
 el.zoomOut.addEventListener("click", () => view.zoomBy(0.8));
 
@@ -4100,8 +4121,8 @@ view.setInsetSource(slotWidth);
 // click on the canvas, and closing them on it would break them. Nor is the
 // inspector — it already follows the selection, and an emptied selection
 // closes it.
-closeOnCanvas({ isOpen: isEditorOpen, close: closeEditor });
-closeOnCanvas({ isOpen: isDatasetPanelOpen, close: closeDatasetPanel });
+closeOnCanvas({ isOpen: isEditorOpen, close: () => morph(() => closeEditor()) });
+closeOnCanvas({ isOpen: isDatasetPanelOpen, close: () => morph(closeDatasetPanel) });
 closeOnCanvas({ isOpen: () => !el.jobPanel.hidden, close: closeJobPanel });
 
 const home = initHome({
@@ -4122,32 +4143,37 @@ document.addEventListener("keydown", (e) => {
   // area, which the typing guard below would otherwise swallow.
   if (isEditorOpen() && e.key === "Escape") {
     e.preventDefault();
-    closeEditor();
+    morph(() => closeEditor());
     return;
   }
   if (isDatasetPanelOpen() && e.key === "Escape") {
     e.preventDefault();
-    closeDatasetPanel();
-    if (view.selected) el.inspector.hidden = false;
+    morph(() => {
+      closeDatasetPanel();
+      returnToInspector();
+    });
     return;
   }
   // Escape cancels a pending deletion outright. It is the panel where backing
   // out has to be the easiest thing in the room.
   if (isRemoveOpen() && e.key === "Escape") {
     e.preventDefault();
-    closeRemovePanel();
-    view.setDoomed(null);
-    // Back to what the deletion was asked from: one object, or the selection.
-    if (view.selected || isMultiOpen()) el.inspector.hidden = false;
+    morph(() => {
+      closeRemovePanel();
+      view.setDoomed(null);
+      returnToInspector();
+    });
     return;
   }
   // The composer owns Escape while it is up, including from inside its own code
   // area — and closing it takes the ghost off the flow with it.
   if (isComposerOpen() && e.key === "Escape") {
     e.preventDefault();
-    closeComposer();
-    view.setGhosts(null);
-    if (view.selected) el.inspector.hidden = false;
+    morph(() => {
+      closeComposer();
+      view.setGhosts(null);
+      returnToInspector();
+    });
     return;
   }
 
@@ -4258,7 +4284,7 @@ document.addEventListener("keydown", (e) => {
       }
       else if (isMultiOpen()) setSelection([]);
       else if (state.lineage || state.columnLineage || state.filter || state.columnSearch) clearHighlight();
-      else if (!el.inspector.hidden) view.select(null);
+      else if (!el.inspector.hidden) morph(() => view.select(null));
       else goHome();
       break;
   }

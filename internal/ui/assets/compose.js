@@ -24,6 +24,7 @@
 import { api, apiPost, escapeHTML } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
+import { morph } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -55,6 +56,9 @@ const el = {
 let ctx = { instance: null, project: null };
 let onCreated = () => {};
 let onChanged = () => {};
+// Closing with the panel's own cross, which app.js answers by giving the seat
+// back to what the panel was opened from.
+let onDismissed = () => {};
 // Where the inputs live, supplied by app.js: the composer knows object names,
 // the flow knows which zone each one is in.
 let zoneOf = () => null;
@@ -81,6 +85,7 @@ export function initComposer(options = {}) {
   onCreated = options.onCreated || onCreated;
   onChanged = options.onChanged || onChanged;
   zoneOf = options.zoneOf || zoneOf;
+  onDismissed = options.onDismissed || onDismissed;
 }
 
 export function setComposerContext({ instance, project }) {
@@ -485,7 +490,10 @@ async function create() {
 
 // ---- wiring ----
 
-el.close.addEventListener("click", closeComposer);
+el.close.addEventListener("click", () => morph(() => {
+  closeComposer();
+  onDismissed();
+}));
 el.create.addEventListener("click", create);
 
 el.kind.addEventListener("click", (e) => {

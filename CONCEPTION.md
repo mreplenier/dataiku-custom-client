@@ -1954,6 +1954,63 @@ Effet de bord utile : l'éditeur recouvrait l'inspecteur quand on cliquait un
 objet en gardant du code ouvert. Il se ferme maintenant, en vidant d'abord ce
 qu'il n'a pas encore enregistré, donc rien ne se perd.
 
+### Un panneau qui se transforme
+
+Les panneaux de droite se relayaient en basculant `hidden` : l'inspecteur
+disparaissait, l'éditeur apparaissait avec son propre glissement de 6 px, et
+l'œil perdait l'objet qu'il lisait — alors que rien n'avait changé que la façon
+de le regarder. Le passage d'un panneau à l'autre est maintenant **une
+transformation** : la boîte grandit ou rétrécit jusqu'à la taille du suivant, le
+nom de l'objet et son badge glissent jusqu'à leur nouvelle place, et seul le
+contenu s'échange à l'intérieur.
+
+C'est l'API View Transitions, dans le même document, et `motion.js` en fait une
+seule fonction : `morph(update)`. Un appelant dit « ce changement déplace le
+siège », rien de plus ; aucun module ne sait quel panneau devient lequel. Là où
+l'API manque, ou quand le système demande moins de mouvement, `morph` appelle
+`update` et c'est tout — le changement est le propos, l'animation est une
+décoration. Ce qu'il a fallu décider, et pourquoi :
+
+- **Seul le siège est capturé.** Par défaut, la page entière est photographiée
+  et c'est l'image qui s'anime ; le canvas se figerait donc le temps de la
+  transformation, build en cours compris. La racine perd son nom pendant le
+  morph, le canvas reste vivant dessous, et `::view-transition` laisse passer
+  les clics.
+- **Les noms ne sont posés que pendant le morph** (la classe `morphing` sur la
+  racine). Un `view-transition-name` fait de son élément un contexte
+  d'empilement et une racine de `backdrop-filter` ; les panneaux n'ont pas à
+  l'être le reste du temps.
+- **Les instantanés ne sont pas étirés.** Le comportement par défaut met l'image
+  à la largeur de la nouvelle boîte en gardant ses proportions : l'inspecteur de
+  310 px peint dans 660 px ressortait deux fois plus haut. Ici chaque image garde
+  sa taille, calée en haut à gauche, et c'est la boîte — son fond, son contour,
+  son ombre — qui porte la forme ; l'ancien contenu sort vite, le nouveau entre
+  tard, parce que deux mises en page à demi opaques l'une sur l'autre se lisent
+  comme un bug.
+- **Le nom, à l'inverse, doit être mis à l'échelle** — 14 px dans l'inspecteur,
+  13 px dans l'éditeur — et une image se met à l'échelle par sa largeur. Pris à
+  la largeur du panneau, les deux titres ne se superposaient pas : on lisait le
+  même nom deux fois, décalé. Pendant le morph, le titre épouse donc son texte
+  (`fit-content`, et `margin-right: auto` pour que ce qui le suit dans l'en-tête
+  ne bouge pas).
+- **Une durée à part**, `--dur-morph` (260 ms, décélération forte). La règle
+  d'une seule durée vaut pour ce qui change sur place ; une boîte qui traverse la
+  moitié de la fenêtre en 130 ms se lit comme un saut.
+- **On ne rend pas de promesse au navigateur.** Une transition qui attend une
+  promesse gèle le rendu de la page jusqu'à ce qu'elle se résolve, et
+  `closeEditor` attend l'enregistrement d'un texte modifié — des secondes sur une
+  vraie instance. Ce que `update` fait avant son premier `await` est animé ; le
+  reste arrive sans.
+- **Le glissement d'ouverture est éteint dans un morph.** Un panneau qui sort de
+  `hidden` rejoue son `slide-in`, qui se serait superposé au fondu de la
+  transition ; `morph` termine ces animations-là dès que la mise à jour a eu
+  lieu.
+
+Effet de bord : la croix des réglages, du compositeur et de la suppression
+ramène maintenant à l'inspecteur, comme `Échap` le faisait déjà et comme la croix
+de l'éditeur. Elle laissait un emplacement vide, ce qui se remarquait à peine
+tant que rien n'était animé.
+
 ## Voir l'interface sans instance DSS
 
 La majeure partie du travail sur l'interface n'a pas besoin de Dataiku. Un

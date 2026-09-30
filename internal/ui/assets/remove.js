@@ -18,6 +18,7 @@
 // it costs a table.
 
 import { api, apiPost, escapeHTML } from "./api.js";
+import { morph } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -46,6 +47,9 @@ const ARM_TIMEOUT = 6000;
 let ctx = { instance: null, project: null };
 let onRemoved = () => {};
 let onChanged = () => {};
+// Closing with the panel's own cross, which app.js answers by giving the seat
+// back to what the panel was opened from.
+let onDismissed = () => {};
 
 let state = { refs: [], plan: null, seq: 0, busy: false };
 let armTimer = null;
@@ -53,6 +57,7 @@ let armTimer = null;
 export function initRemovePanel(options = {}) {
   onRemoved = options.onRemoved || onRemoved;
   onChanged = options.onChanged || onChanged;
+  onDismissed = options.onDismissed || onDismissed;
 }
 
 export function setRemoveContext({ instance, project }) {
@@ -311,7 +316,10 @@ function setNote(text, kind) {
   el.note.className = "editor-note" + (kind ? " " + kind : "");
 }
 
-el.close.addEventListener("click", closeRemovePanel);
+el.close.addEventListener("click", () => morph(() => {
+  closeRemovePanel();
+  onDismissed();
+}));
 el.go.addEventListener("click", run);
 // Changing the answer about the data disarms: the sentence under the button was
 // written about the other answer.
