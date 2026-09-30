@@ -145,7 +145,10 @@ export async function loadScenarios({ refresh = false } = {}) {
 export async function openScenariosPanel() {
   el.btn.hidden = false;
   openPanel();
-  el.list.innerHTML = `<li class="diff-empty">Lecture des scénarios…</li>`;
+  // Only when nothing is loaded yet: loadScenarios answers from `current`
+  // without rendering, so a placeholder written over an already rendered list
+  // stayed there on every reopen.
+  if (!current) el.list.innerHTML = `<li class="diff-empty">Lecture des scénarios…</li>`;
   try {
     await loadScenarios();
   } catch (err) {
