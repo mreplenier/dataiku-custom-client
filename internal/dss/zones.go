@@ -122,3 +122,100 @@ func (c *Client) CreateZone(ctx context.Context, projectKey, name, color string)
 	id := firstNonEmpty(resp.ID, resp.Name, name)
 	return &model.Zone{ID: id, Name: firstNonEmpty(resp.Name, name), Color: firstNonEmpty(resp.Color, color)}, nil
 }
+
+// ZonePlan is what moving a set of objects into a zone would do, said before
+// anything moves. A move of one object needs no plan — the object on screen is
+// the plan — but a move of forty does: some are already there, some belong to
+// another project, and the zones they leave are part of what is being decided.
+type ZonePlan struct {
+	// Zone is the target's id, empty when it is to be created; ZoneName is what
+	// it is called either way.
+	Zone     string `json:"zone"`
+	ZoneName string `json:"zoneName"`
+	Create   bool   `json:"create"`
+
+	Moving  []ZoneMove    `json:"moving"`
+	Already []ZoneMove    `json:"already"`
+	Refused []ZoneRefusal `json:"refused"`
+
+	// Note is what the plan decided on the reader's behalf, said: a "new" zone
+	// whose name is already taken is the existing one, not a second of the same
+	// name.
+	Note string `json:"note,omitempty"`
+}
+
+// ZoneMove is one object and the zone it is in now.
+type ZoneMove struct {
+	Ref      string `json:"ref"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	From     string `json:"from,omitempty"`
+	FromName string `json:"fromName"`
+}
+
+// ZoneRefusal is one object the move leaves where it is, and why.
+type ZoneRefusal struct {
+	Ref    string `json:"ref"`
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+// PlanZoneMove works out what moving refs into a zone would do. Pure: the graph
+// already knows every object's zone, so the plan costs no request, and it can be
+// tested for what it decides.
+//
+// The target is either an existing zone's id or the name of one to create.
+func PlanZoneMove(g *model.Graph, zoneID, newZone string, refs []string) (*ZonePlan, error) {
+	zoneID, newZone = strings.TrimSpace(zoneID), strings.TrimSpace(newZone)
+	names := map[string]string{}
+	for _, z := range g.Zones {
+		names[z.ID] = firstNonEmpty(z.Name, z.ID)
+	}
+	plan := &ZonePlan{Moving: []ZoneMove{}, Already: []ZoneMove{}, Refused: []ZoneRefusal{}}
+	switch {
+	case newZone != "":
+		plan.ZoneName, plan.Create = newZone, true
+		for _, z := range g.Zones {
+			if strings.EqualFold(firstNonEmpty(z.Name, z.ID), newZone) {
+				plan.Zone, plan.ZoneName, plan.Create = z.ID, names[z.ID], false
+				plan.Note = "la zone " + plan.ZoneName + " existe déjà : les objets y vont, plutôt que dans une seconde zone du même nom."
+				break
+			}
+		}
+	case zoneID != "":
+		name, ok := names[zoneID]
+		if !ok {
+			return nil, fmt.Errorf("la zone %s n'est pas dans ce projet", zoneID)
+		}
+		plan.Zone, plan.ZoneName = zoneID, name
+	default:
+		return nil, fmt.Errorf("aucune zone cible")
+	}
+
+	seen := map[string]bool{}
+	for _, ref := range refs {
+		if ref == "" || seen[ref] {
+			continue
+		}
+		seen[ref] = true
+		node, ok := g.Node(ref)
+		if !ok {
+			plan.Refused = append(plan.Refused, ZoneRefusal{Ref: ref, Name: ref, Reason: "n'est plus dans le flow"})
+			continue
+		}
+		if _, err := ZoneRefFor(g.ProjectKey, node); err != nil {
+			plan.Refused = append(plan.Refused, ZoneRefusal{Ref: ref, Name: node.Name, Reason: err.Error()})
+			continue
+		}
+		move := ZoneMove{Ref: ref, Name: node.Name, Kind: node.Kind.String(), From: node.Zone, FromName: "Zone par défaut"}
+		if node.Zone != "" {
+			move.FromName = firstNonEmpty(names[node.Zone], node.Zone)
+		}
+		if !plan.Create && node.Zone == plan.Zone {
+			plan.Already = append(plan.Already, move)
+			continue
+		}
+		plan.Moving = append(plan.Moving, move)
+	}
+	return plan, nil
+}

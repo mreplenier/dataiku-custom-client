@@ -415,6 +415,56 @@
       <p id="scen-note" class="scen-note" hidden></p>
     </div>
 
+    <!-- Plusieurs objets, pour agir sur tous d'un coup. Maj+clic ajoute ou
+         retire une carte, Maj+glisser en encadre plusieurs. Chaque action garde
+         la règle qu'elle a pour un objet : la zone montre un plan, le build
+         s'arme, la suppression ouvre son propre panneau. -->
+    <div id="insp-multi" class="insp-multi" hidden>
+      <p id="multi-summary" class="multi-summary"></p>
+
+      <div class="zone-box multi-sec">
+        <span class="lineage-label">Zone</span>
+        <div class="zone-row">
+          <span class="select-wrap">
+            <select id="multi-zone" class="select" aria-label="Zone où déplacer la sélection"></select>
+          </span>
+        </div>
+        <div id="multi-zone-new-row" class="zone-row" hidden>
+          <input id="multi-zone-new" class="input" spellcheck="false" autocomplete="off"
+                 placeholder="Nom de la nouvelle zone, puis Entrée">
+        </div>
+        <ul id="multi-plan" class="multi-plan" hidden></ul>
+        <button id="multi-zone-go" class="btn btn-primary multi-go" type="button" hidden></button>
+        <p id="multi-zone-note" class="build-note" hidden></p>
+      </div>
+
+      <div id="multi-build" class="build">
+        <span class="lineage-label">Construire</span>
+        <div class="build-row">
+          <button class="btn build-btn" type="button" data-mode="NON_RECURSIVE_FORCED_BUILD"
+                  title="Reconstruire ces objets seuls, en un job">Ces objets</button>
+          <button class="btn build-btn" type="button" data-mode="RECURSIVE_BUILD"
+                  title="Construire en amont ce qui manque ou a vieilli, puis ces objets">Ce qui manque</button>
+          <button class="btn build-btn" type="button" data-mode="RECURSIVE_FORCED_BUILD"
+                  title="Tout reconstruire en amont de ces objets, même ce qui est à jour">Tout l'amont</button>
+        </div>
+        <p id="multi-build-note" class="build-note" hidden></p>
+      </div>
+
+      <div class="build">
+        <button id="multi-delete" class="btn btn-quiet btn-danger-quiet" type="button">Supprimer…</button>
+      </div>
+
+      <!-- La liste après les actions, pas avant : une sélection de quarante
+           objets repousserait sinon les actions sous le pli, et le panneau n'a
+           qu'une zone qui défile. -->
+      <div class="build multi-sec">
+        <span class="lineage-label">Objets</span>
+        <ul id="multi-list" class="multi-list"></ul>
+        <p class="ds-hint">Maj+clic ajoute ou retire · Maj+glisser encadre · Échap vide la sélection.</p>
+      </div>
+    </div>
+
     <div class="inspector-actions">
       <button id="insp-run" class="btn btn-primary" type="button" hidden>Lancer</button>
       <button id="insp-edit" class="btn btn-primary" type="button" hidden>Éditer le code</button>

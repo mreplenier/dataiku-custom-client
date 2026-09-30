@@ -206,6 +206,12 @@ export class FlowView {
     // which is what you need to read the rest of the picture.
     this.pickedZone = null;
     this.selected = null;
+    // The objects picked together for acting on them at once, by id. Drawn as
+    // selected, each one: it is a selection, not a highlight, so it takes no
+    // channel from the one foreground the flow has.
+    this.multi = new Set();
+    // The rectangle a shift-drag is drawing, in flow coordinates, or null.
+    this.marquee = null;
     this.matches = null; // Set of ids when a filter is active, else null
 
     // Objects a build is writing right now, by id.
@@ -252,7 +258,7 @@ export class FlowView {
     this.cellSize = 400;
 
     this.dirty = false;
-    this.listeners = { select: [], hover: [], viewport: [], menu: [], pick: [] };
+    this.listeners = { select: [], hover: [], viewport: [], menu: [], pick: [], marquee: [] };
 
     this.colors = readColors();
     this.dpr = window.devicePixelRatio || 1;
@@ -297,6 +303,8 @@ export class FlowView {
     this.hoverZone = null;
     this.pickedZone = null;
     this.selected = null;
+    this.multi = new Set();
+    this.marquee = null;
     this.matches = null;
     this.ghosts = null;
     this.doomed = null;
@@ -707,6 +715,15 @@ export class FlowView {
     this._emit("select", this.selected);
   }
 
+  // setMulti replaces the multiple selection. It says nothing to the listeners:
+  // the page is the one asking, and the single selection it clears is cleared
+  // on purpose — two answers to "what is selected" would be one too many.
+  setMulti(ids) {
+    this.multi = new Set((ids || []).filter((id) => this.byId.has(id)));
+    if (this.multi.size) this.selected = null;
+    this.schedule();
+  }
+
   // ---- render loop ----
 
   schedule() {
@@ -788,6 +805,7 @@ export class FlowView {
       this._drawGhosts(ctx, scale, content);
     }
 
+    this._drawMarquee(ctx, scale);
     ctx.restore();
 
     if (!labelled || content < 1) this._drawNameChips(ctx);
@@ -1399,6 +1417,19 @@ export class FlowView {
         ctx.fill();
       }
     }
+    // At this zoom a card is a few pixels of colour, and the selection has to
+    // be told apart from the lit ones: an outline, in one batch.
+    if (this.multi.size) {
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = this.colors["--accent"];
+      ctx.lineWidth = 2 / this.scale;
+      ctx.beginPath();
+      for (const id of this.multi) {
+        const n = this.byId.get(id);
+        if (n) ctx.rect(n.x - 1 / this.scale, n.y - 1 / this.scale, n.w + 2 / this.scale, n.h + 2 / this.scale);
+      }
+      ctx.stroke();
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -1432,7 +1463,7 @@ export class FlowView {
 
     for (const n of visible) {
       const dimmed = filtering && !this.matches.has(n.id);
-      const isSelected = n.id === selectedId;
+      const isSelected = n.id === selectedId || this.multi.has(n.id);
       const isHover = n.id === hoverId;
 
       // Where this object has got to in the build, when a build is what the
@@ -1874,6 +1905,35 @@ export class FlowView {
     return this.gap;
   }
 
+  // The rectangle being drawn by a shift-drag: the accent, faint, with a
+  // hairline edge — the same vocabulary as a selected card, because what it
+  // encloses is about to be selected.
+  _drawMarquee(ctx, scale) {
+    const m = this.marquee;
+    if (!m) return;
+    const x = Math.min(m.x0, m.x1), y = Math.min(m.y0, m.y1);
+    const w = Math.abs(m.x1 - m.x0), h = Math.abs(m.y1 - m.y0);
+    ctx.save();
+    ctx.fillStyle = withAlpha(this.colors["--accent"], 0.08);
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = this.colors["--accent"];
+    ctx.lineWidth = 1 / scale;
+    ctx.setLineDash([4 / scale, 3 / scale]);
+    ctx.strokeRect(x, y, w, h);
+    ctx.restore();
+  }
+
+  // inMarquee is every card the rectangle touches. Touching rather than
+  // containing: a long card half inside the box was aimed at, and a box that
+  // has to swallow a card whole is a box drawn twice.
+  _inMarquee() {
+    const m = this.marquee;
+    if (!m) return [];
+    const x0 = Math.min(m.x0, m.x1), x1 = Math.max(m.x0, m.x1);
+    const y0 = Math.min(m.y0, m.y1), y1 = Math.max(m.y0, m.y1);
+    return this.nodes.filter((n) => n.x <= x1 && n.x + n.w >= x0 && n.y <= y1 && n.y + n.h >= y0);
+  }
+
   _drawGhosts(ctx, scale, alpha) {
     const g = this.ghosts;
     if (!g) return;
@@ -1917,15 +1977,34 @@ export class FlowView {
     let lastX = 0, lastY = 0;
 
     c.addEventListener("pointerdown", (e) => {
-      c.setPointerCapture(e.pointerId);
+      // A convenience, not the mechanism: it throws for a pointer the browser
+      // does not consider active, and the gesture must not die with it.
+      try { c.setPointerCapture(e.pointerId); } catch { /* without capture */ }
       dragging = true;
       moved = false;
       lastX = e.offsetX;
       lastY = e.offsetY;
+      // Shift held down draws a box instead of moving the flow: shift is
+      // already what adds to a selection on a click, and a drag is the same
+      // gesture over many cards. Not on the zone map, where there are no cards
+      // to box.
+      if (e.shiftKey && !this.zoneMode && e.button === 0) {
+        const p = this.toFlow(e.offsetX, e.offsetY);
+        this.marquee = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+        return;
+      }
       c.classList.add("panning");
     });
 
     c.addEventListener("pointermove", (e) => {
+      if (dragging && this.marquee) {
+        if (Math.abs(e.offsetX - lastX) + Math.abs(e.offsetY - lastY) > 2) moved = true;
+        const p = this.toFlow(e.offsetX, e.offsetY);
+        this.marquee.x1 = p.x;
+        this.marquee.y1 = p.y;
+        this.schedule();
+        return;
+      }
       if (dragging) {
         const dx = e.offsetX - lastX;
         const dy = e.offsetY - lastY;
@@ -1969,7 +2048,19 @@ export class FlowView {
     c.addEventListener("pointerup", (e) => {
       dragging = false;
       c.classList.remove("panning");
-      if (moved) return;
+      if (this.marquee) {
+        const boxed = moved ? this._inMarquee() : null;
+        this.marquee = null;
+        this.schedule();
+        // A shift-click that did not drag is a shift-click, and falls through
+        // to the pick below.
+        if (boxed) {
+          this._emit("marquee", boxed);
+          return;
+        }
+      } else if (moved) {
+        return;
+      }
       if (this.zoneMode) {
         // A click picks a zone out; opening it is the double click, as it is
         // for an object. Clicking the one already picked puts it back.
@@ -2021,7 +2112,9 @@ export class FlowView {
       e.preventDefault();
       const zone = this.zoneMode ? this.zoneAt(e.offsetX, e.offsetY) : null;
       const node = this.zoneMode ? null : this.nodeAt(e.offsetX, e.offsetY);
-      if (node) this.select(node.id);
+      // A card of the selection keeps the selection: the menu is then about
+      // all of it, and selecting the one card would throw the rest away.
+      if (node && !this.multi.has(node.id)) this.select(node.id);
       this._emit("menu", { node, zone, x: e.clientX, y: e.clientY });
     });
 

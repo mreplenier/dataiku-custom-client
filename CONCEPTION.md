@@ -586,6 +586,49 @@ poser l'objet dans une zone est ce qui le sort de la précédente. Le flow est
 rechargé ensuite, parce que changer un objet de zone change toute la mise en
 page — chaque zone est disposée seule, puis placée par rapport aux autres.
 
+**Agir sur plusieurs objets à la fois.** Un vrai projet se réorganise par
+lots : douze tables rangées dans la zone qu'on vient de créer pour elles, les
+huit datasets d'une étude abandonnée supprimés ensemble, une branche entière
+reconstruite après la correction d'une source. Un objet à la fois, chacun de ces
+gestes fait douze allers-retours par les mêmes trois contrôles — et c'est après
+le cinquième que l'erreur arrive.
+
+La sélection se fait sur le canvas, avec la touche qui y ajoutait déjà un objet
+au panneau ouvert : `Maj`+clic ajoute ou retire une carte, `Maj`+glisser en
+encadre plusieurs (une carte que le cadre *touche* est prise : une longue carte à
+moitié dedans était visée, et un cadre qui doit l'avaler entière est un cadre
+qu'on trace deux fois). Ou elle se prend toute faite dans ce que le flow a
+allumé — un filtre, un lineage, les objets d'un scénario — : le chemin vers
+« tous les datasets de cette étude » est de les trouver d'abord. Elle ne prend
+aucun canal au premier plan du graphe : c'est une sélection, dessinée comme la
+sélection d'un objet, pas un ensemble allumé. Un clic simple la termine, comme
+dans n'importe quel éditeur ; un clic droit sur l'une de ses cartes, non — le
+menu parle alors de toute la sélection.
+
+Chaque action garde la règle qu'elle a pour un objet, à l'échelle du lot :
+
+- **La zone montre un plan avant d'agir.** Déplacer un objet n'en a pas besoin —
+  l'objet à l'écran *est* le plan —, déplacer quarante objets si : certains y
+  sont déjà, d'autres appartiennent à un autre projet, et les zones qu'ils
+  quittent font partie de ce qu'on décide. Le plan est calculé en Go
+  (`PlanZoneMove`, pur, à partir du graphe qui connaît déjà la zone de chaque
+  objet) et dit ce qui part et d'où, groupé par zone quittée — « 5 depuis
+  Collecte » est ce qu'on vérifie, quarante noms non —, ce qui y est déjà, et ce
+  qui reste avec sa raison. Le bouton déplace exactement ce que le plan a nommé.
+  Une « nouvelle » zone dont le nom est déjà pris est la zone existante, et le
+  plan le dit plutôt que d'en créer une seconde du même nom.
+- **Le build s'arme, quelle que soit sa portée.** Un objet reconstruit « de
+  force » s'arme parce que ça peut coûter une heure ; vingt objets en « ce qui
+  manque » peuvent coûter la même chose. Et c'est **un seul job** : c'est ainsi
+  que DSS construit plusieurs choses, et un lot revenu en vingt jobs ne se
+  suivrait ni ne se relancerait comme la décision unique qu'il était.
+- **La suppression ouvre son propre panneau** sur tout le lot, qui planifie et
+  s'arme déjà : rien n'est réinventé pour le cas de plusieurs.
+
+Les actions viennent **avant** la liste des objets dans l'inspecteur, et pas
+après : une sélection de quarante objets repoussait sinon les actions sous le
+pli, dans un panneau qui n'a qu'une zone qui défile.
+
 **Comparer le projet à une autre instance.** C'est la question qu'on se pose
 avant chaque déploiement — *est-ce que ce qui tourne en prod est bien le projet
 que j'ai sous les yeux ?* — et jusqu'ici elle se répondait en ouvrant deux
@@ -1754,7 +1797,7 @@ flowchart LR
         direction TB
         appjs["app.js<br/>état global, barre du haut, inspecteur,<br/>menus, jobs, lineage de colonne"]
         flowjs["flow.js<br/>canvas 2D : zoom, niveaux de détail,<br/>zones, sélection"]
-        mods["editor · compose · dataset · diff · timing<br/>remove · settings · palette · home · scenario(s)<br/>slot · dismiss · highlight · gutter · theme · api"]
+        mods["editor · compose · dataset · diff · timing<br/>remove · multi · settings · palette · home · scenario(s)<br/>slot · dismiss · highlight · gutter · theme · api"]
         page["index.html · app.css<br/>structure des panneaux,<br/>thème Linear en tokens"]
     end
 

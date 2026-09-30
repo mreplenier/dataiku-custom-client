@@ -18,8 +18,12 @@ import {
 } from "./compose.js";
 import {
   initRemovePanel, setRemoveContext, openRemovePanel, closeRemovePanel,
-  isRemoveOpen, removePreview, toggleTarget,
+  isRemoveOpen, removePreview, toggleTarget, openRemoveFor, addTargets,
 } from "./remove.js";
+import {
+  initMulti, setMultiContext, showMulti, hideMulti, isMultiOpen, multiIds,
+  buildMulti, focusMultiZone, deleteMulti,
+} from "./multi.js";
 import {
   initDiff, setDiffContext, compareWith, clearDiff, isDiffOn, diffStates, diffAgainst,
 } from "./diff.js";
@@ -378,6 +382,7 @@ function setPanelContexts(projectKey) {
   setDatasetContext(ctx);
   setComposerContext(ctx);
   setRemoveContext(ctx);
+  setMultiContext(ctx);
   setDiffContext(ctx);
   setTimingContext(ctx);
   setScenariosContext(ctx);
@@ -398,6 +403,9 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
   // build, which refreshes on your behalf: the object whose state you were
   // watching would otherwise be the one thing you can no longer see.
   const wasSelected = projectKey === state.project ? view.selected?.id : null;
+  // And the selection of several, which is what a batch zone move reloads the
+  // flow in the middle of: the next action is usually on the same set.
+  const wasMulti = projectKey === state.project ? multiIds() : [];
   state.project = projectKey;
   // Loading a whole flow ends any view that was a cut of one — or, for the
   // instance view, a flow made of several.
@@ -473,6 +481,8 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     state.columnSearch = null;
     view.setMatches(null);
     if (wasSelected && state.nodeById.has(wasSelected)) view.select(wasSelected);
+    const kept = wasMulti.filter((id) => state.nodeById.has(id));
+    if (kept.length > 1) setSelection(kept);
   } catch (err) {
     if (seq !== state.requestSeq) return;
     showOverlay("Chargement impossible", err.message, { hint: err.hint, error: true });
@@ -1371,6 +1381,10 @@ el.build.addEventListener("click", (e) => {
 // nothing: a shortcut that silently does not fire is indistinguishable from one
 // that does not exist.
 function buildSelected(mode) {
+  if (isMultiOpen()) {
+    buildMulti(mode);
+    return;
+  }
   const node = view.selected;
   if (!node) {
     toast("Sélectionnez un objet à construire.");
@@ -1385,6 +1399,10 @@ function buildSelected(mode) {
 // what the keyboard did is visible where the same action lives — and so the
 // second press and a second click are the same press.
 function forcedBuildSelected() {
+  if (isMultiOpen()) {
+    buildMulti("RECURSIVE_FORCED_BUILD");
+    return;
+  }
   const node = view.selected;
   if (!node) {
     toast("Sélectionnez un objet à construire.");
@@ -1419,44 +1437,52 @@ async function runBuild(mode, node) {
   }
   setBuildNote(`Démarrage du build de ${BUILD_WORDS[mode]}…`, "running");
   try {
-    // In the instance view the object's project is not the window's, so the
-    // build is addressed to whichever one owns it.
-    const built = addressOf(node, state.project);
-    const res = await apiPost("/api/build", {
-      instance: state.instance,
-      project: built.project,
-      object: built.name,
-      mode,
-    });
-    const job = {
-      id: res.jobId,
-      instance: state.instance,
-      project: built.project,
-      mode,
-      // What was asked for, kept beside what DSS answered: the targets are the
-      // objects a job writes, and relaunching means asking the same question
-      // again — which is the node that was clicked, not its outputs.
-      refs: [node.id],
-      targets: res.targets || [],
-      state: "RUNNING",
-      done: false,
-      failed: false,
-      at: Date.now(),
-    };
-    // What DSS answered, in the flow's own spelling: an instance that prefixes
-    // its objects with the project key answers with the prefix, and the canvas
-    // knows the cards by the names the graph gave them.
-    job.targets = job.targets.map((ref) => flowRef(job, ref));
-    state.jobs.unshift(job);
-    renderJobs();
-    const named = job.targets.map((ref) => objectLabel(job, ref)).join(", ");
+    const named = await startBuild(mode, [node.id]);
     setBuildNote(`Build de ${named} lancé.`, "running");
-    toast(`Build lancé : ${named}`);
-    watchJob(job);
   } catch (err) {
     setBuildNote(err.message, "failed");
     toast(err.message);
   }
+}
+
+// startBuild asks for one job over the objects named, and follows it. One job
+// and not one per object, whatever their number: that is how DSS runs a build
+// of several things, and a batch that came back as twenty jobs could not be
+// watched, or relaunched, as the one decision it was.
+async function startBuild(mode, ids) {
+  const res = await apiPost("/api/build", {
+    instance: state.instance,
+    project: state.project,
+    objects: ids,
+    mode,
+  });
+  const job = {
+    id: res.jobId,
+    instance: state.instance,
+    project: state.project,
+    mode,
+    // What was asked for, kept beside what DSS answered: the targets are the
+    // objects a job writes, and relaunching means asking the same question
+    // again — which is the nodes that were picked, not their outputs.
+    refs: [...ids],
+    targets: res.targets || [],
+    state: "RUNNING",
+    done: false,
+    failed: false,
+    at: Date.now(),
+  };
+  // What DSS answered, in the flow's own spelling: an instance that prefixes
+  // its objects with the project key answers with the prefix, and the canvas
+  // knows the cards by the names the graph gave them.
+  job.targets = job.targets.map((ref) => flowRef(job, ref));
+  state.jobs.unshift(job);
+  renderJobs();
+  const named = job.targets.length > 4
+    ? `${job.targets.length} objets`
+    : job.targets.map((ref) => objectLabel(job, ref)).join(", ");
+  toast(`Build lancé : ${named}`);
+  watchJob(job);
+  return named;
 }
 
 // watchJob asks DSS how one build is going until it stops going. The interval
@@ -2439,6 +2465,19 @@ function isMenuOpen() {
 }
 
 function menuItems({ node, zone }) {
+  // On a card of the selection, the menu is about the selection: the one
+  // right-clicked is how it was reached, not what it is about.
+  if (node && isMultiOpen() && multiIds().includes(node.id)) {
+    const n = multiIds().length;
+    return [
+      { head: `${n} objets sélectionnés` },
+      { label: "Construire ce qui manque…", hint: "⇧B", run: () => buildMulti("RECURSIVE_BUILD") },
+      { label: "Changer de zone…", run: () => focusMultiZone() },
+      { label: "Vider la sélection", hint: "Échap", run: () => setSelection([]) },
+      { sep: true },
+      { label: `Supprimer les ${n}…`, hint: "Suppr", danger: true, run: () => deleteMulti() },
+    ];
+  }
   if (node) {
     const [canBuild, why] = buildability(node);
     return [
@@ -2616,6 +2655,12 @@ async function copyText(text) {
 // ---- inspector ----
 
 view.on("select", (node) => {
+  // A click on one card, or on nothing, is a selection of one or none: the
+  // selection of several ends there, as it does in any editor.
+  if (isMultiOpen()) {
+    hideMulti();
+    view.setMulti([]);
+  }
   if (!node) { closeInspector(); return; }
 
   // L'inspecteur montre peut-être un scénario : le rendre à son autre contenu
@@ -2813,6 +2858,10 @@ function humanMS(ms) {
 
 function closeInspector() {
   closeScenario();
+  if (isMultiOpen()) {
+    hideMulti();
+    view.setMulti([]);
+  }
   el.inspector.hidden = true;
   el.inspRun.hidden = true;
   el.inspEdit.hidden = true;
@@ -2983,6 +3032,15 @@ function paletteEntries({ kind, q }) {
   const add = (label, hint, run, sub = "") =>
     out.push({ kind: "command", label, hint, run, sub, weight: 1.15 });
 
+  // The same for a selection of several, which is then what "selected" means.
+  if (isMultiOpen()) {
+    const sub = `${multiIds().length} objets sélectionnés`;
+    add("Construire ce qui manque…", "⇧B", () => buildMulti("RECURSIVE_BUILD"), sub);
+    add("Changer de zone…", "", () => focusMultiZone(), sub);
+    add("Supprimer la sélection…", "Suppr", () => deleteMulti(), sub);
+    add("Vider la sélection", "Échap", () => setSelection([]), sub);
+  }
+
   // What can be done to the selected object comes first and says which object it
   // means: the palette is opened mid-thought, and "Construire cet objet" with no
   // object named is a question rather than an answer.
@@ -3021,6 +3079,9 @@ function paletteEntries({ kind, q }) {
           toast(err.message, true);
         }
       }, inst.url);
+    }
+    if (view.matches && view.matches.size > 1) {
+      add("Sélectionner les objets allumés", "", () => selectLit(), `${view.matches.size} objets`);
     }
     add("Rafraîchir le flow", "R", () => loadFlow(state.project, { refresh: true }));
     add("Ajuster à l'écran", "F", () => view.fit());
@@ -3337,12 +3398,110 @@ view.on("pick", (node) => {
     view.setDoomed(removePreview());
     return;
   }
-  view.select(node?.id || null);
+  if (!node) return;
+  // Otherwise shift-click builds a selection of several, starting from the
+  // one already selected: selecting a card and then shift-clicking a second
+  // is how anyone picks two.
+  const ids = currentSelection();
+  const i = ids.indexOf(node.id);
+  if (i >= 0) ids.splice(i, 1);
+  else ids.push(node.id);
+  setSelection(ids);
+});
+
+// A shift-drag boxes cards. While a deletion is being prepared the box feeds
+// it, as a shift-click does; otherwise it joins the selection.
+view.on("marquee", (nodes) => {
+  if (!nodes.length) return;
+  if (addTargets(nodes)) return;
+  const ids = currentSelection();
+  for (const n of nodes) if (!ids.includes(n.id)) ids.push(n.id);
+  setSelection(ids);
+});
+
+// ---- several objects at once ----
+
+function currentSelection() {
+  if (isMultiOpen()) return multiIds();
+  return view.selected ? [view.selected.id] : [];
+}
+
+// setSelection is the one way the selection changes size. Two or more is the
+// multi panel; one is an ordinary selection; none is nothing selected.
+function setSelection(ids) {
+  if (ids.length >= 2) {
+    // The panels that are about one object step aside, as they do when
+    // another object is selected.
+    closeEditor();
+    closeDatasetPanel();
+    closeScenario();
+    clearLineage();
+    view.setMulti(ids);
+    showMulti(ids);
+    return;
+  }
+  if (isMultiOpen()) {
+    hideMulti();
+    view.setMulti([]);
+  }
+  view.select(ids[0] || null);
+}
+
+// selectLit takes what the flow has lit — a filter, a lineage, a scenario's
+// objects — as the selection: the way to "every dataset of this study" is to
+// find them first, then act on them.
+function selectLit() {
+  const lit = view.matches ? [...view.matches].filter((id) => state.nodeById.has(id)) : [];
+  if (lit.length < 2) {
+    toast("Allumez d'abord au moins deux objets — un filtre, un lineage, un scénario.");
+    return;
+  }
+  setSelection(lit);
+  toast(`${lit.length} objets sélectionnés`);
+}
+
+initMulti({
+  nodeById: (id) => state.nodeById.get(id),
+  zones: () => state.flow?.zones || [],
+  colorOf: (kind) => nodeColor(kind),
+  onChange: (ids) => setSelection(ids),
+  onFocus: (id) => {
+    const node = state.nodeById.get(id);
+    if (node) view.centerOn(node, Math.max(view.scale, 1));
+  },
+  onBuild: (mode, ids) => startBuild(mode, ids),
+  onDelete: (nodes) => {
+    closeEditor();
+    closeDatasetPanel();
+    closeComposer();
+    el.inspector.hidden = true;
+    openRemoveFor(nodes);
+  },
+  onMoved: async (res, ids) => {
+    if (res) {
+      const n = res.moved.length;
+      const known = (state.flow?.zones || []).find((z) => z.id === res.zone);
+      toast(`${n} objet${n > 1 ? "s" : ""} déplacé${n > 1 ? "s" : ""} vers ${res.name || known?.name || res.zone}`);
+    }
+    // A zone change moves every zone's layout, so this is a reload; the
+    // selection is carried across it by loadFlow.
+    if (state.project) await loadFlow(state.project, { refresh: true });
+  },
+  writable: () => {
+    const inst = state.instances.find((i) => i.name === state.instance);
+    return inst && !inst.writable
+      ? [false, `L'instance ${inst.name} est en lecture seule : ses objets se modifient depuis le nœud de design.`]
+      : [true, ""];
+  },
 });
 
 // ---- deleting ----
 
 function deleteSelected() {
+  if (isMultiOpen()) {
+    deleteMulti();
+    return;
+  }
   const node = view.selected;
   if (!node) {
     toast("Sélectionnez un objet à supprimer.");
@@ -3430,6 +3589,10 @@ async function moveToZone({ zone = "", newZone = "" }) {
 // somewhere else. The inspector is where the object is already being looked at,
 // and there is exactly one place in this window where an object's zone is set.
 function focusZone() {
+  if (isMultiOpen()) {
+    focusMultiZone();
+    return;
+  }
   if (!view.selected || view.selected.foreign) return;
   closeEditor();
   closeDatasetPanel();
@@ -3685,7 +3848,8 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     closeRemovePanel();
     view.setDoomed(null);
-    if (view.selected) el.inspector.hidden = false;
+    // Back to what the deletion was asked from: one object, or the selection.
+    if (view.selected || isMultiOpen()) el.inspector.hidden = false;
     return;
   }
   // The composer owns Escape while it is up, including from inside its own code
@@ -3802,6 +3966,7 @@ document.addEventListener("keydown", (e) => {
         view.pickedZone = null;
         view.schedule();
       }
+      else if (isMultiOpen()) setSelection([]);
       else if (state.lineage || state.columnLineage || state.filter || state.columnSearch) clearHighlight();
       else if (!el.inspector.hidden) view.select(null);
       else goHome();

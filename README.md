@@ -231,6 +231,12 @@ part, décochée.
 Et le menu d'une carte permet de la changer de **zone**, ce qui déplace vraiment
 l'objet dans DSS.
 
+**Plusieurs objets à la fois.** `Maj`+clic ajoute ou retire une carte de la
+sélection, `Maj`+glisser en encadre plusieurs, et la palette propose
+`Sélectionner les objets allumés` après un filtre ou un lineage. L'inspecteur
+montre alors la sélection : la changer de zone (un plan dit ce qui bouge et d'où
+avant d'agir), la construire en un seul job, ou la supprimer. `Échap` la vide.
+
 ---
 
 ## Raccourcis
@@ -245,10 +251,10 @@ l'objet dans DSS.
 | `Ctrl`+`S` | Forcer la sauvegarde |
 | `S` | Réglages du dataset |
 | `N` / `Maj`+`N` | Nouvelle recipe / nouveau dataset |
-| `Maj`+clic | Ajouter ou enlever un objet du panneau ouvert |
+| `Maj`+clic / `Maj`+glisser | Ajouter ou enlever un objet de la sélection, ou du panneau ouvert |
 | `Ctrl`+`Entrée` | Créer, depuis n'importe où dans le composeur |
 | `B` / `Maj`+`B` / `Alt`+`B` | Construire (les trois portées) |
-| `Suppr` | Supprimer l'objet sélectionné |
+| `Suppr` | Supprimer l'objet ou la sélection |
 | `F` / `R` | Ajuster à l'écran / recharger depuis DSS |
 | `A` | Scénarios du projet |
 | `T` / `Ctrl`+`,` | Thème / réglages |

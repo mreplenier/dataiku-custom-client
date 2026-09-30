@@ -236,3 +236,39 @@ func (s *Server) handleZoneMove(w http.ResponseWriter, r *http.Request) {
 		strings.Join(moved, ", "), result.Zone, client.Instance().Name, body.Project)
 	writeJSON(w, http.StatusOK, result)
 }
+
+// handleZonePlan answers "what would moving these objects into this zone do",
+// and moves nothing. The move itself is then asked with exactly the objects the
+// plan says will move.
+func (s *Server) handleZonePlan(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+		return
+	}
+	q := r.URL.Query()
+	project := strings.TrimSpace(q.Get("project"))
+	objects := splitList(q.Get("objects"))
+	if project == "" || len(objects) == 0 {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "paramètres project et objects requis"})
+		return
+	}
+	client, err := s.client(q.Get("instance"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	graph, err := s.graphFor(ctx, client, project)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	plan, err := dss.PlanZoneMove(graph, q.Get("zone"), q.Get("newZone"), objects)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, plan)
+}

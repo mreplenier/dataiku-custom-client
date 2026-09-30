@@ -95,6 +95,35 @@ export async function openRemovePanel(node) {
   await replan();
 }
 
+// openRemoveFor opens the panel on several objects at once — a selection made
+// on the flow. The plan is the same plan: the consequences of deleting a set
+// are asked about the set.
+export async function openRemoveFor(nodes) {
+  const local = (nodes || []).filter((n) => !n.foreign);
+  if (!local.length) return;
+  el.panel.hidden = false;
+  state.refs = local.map((n) => n.id);
+  disarm();
+  await replan();
+}
+
+// addTargets is the shift-drag gesture while this panel is open: every boxed
+// object joins what is about to go.
+export function addTargets(nodes) {
+  if (!isRemoveOpen()) return false;
+  let added = false;
+  for (const n of nodes || []) {
+    if (n.foreign || state.refs.includes(n.id)) continue;
+    state.refs.push(n.id);
+    added = true;
+  }
+  if (added) {
+    disarm();
+    replan();
+  }
+  return true;
+}
+
 // toggleTarget is the shift-click gesture, shared with the composer: while this
 // panel is open, a modified click on the flow adds or removes an object from
 // what is about to go.

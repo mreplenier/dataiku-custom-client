@@ -168,3 +168,29 @@ func TestDeleteIsRefusedOnAReadOnlyInstance(t *testing.T) {
 		}
 	}
 }
+
+// The plan of a zone move reads and writes nothing on the instance beyond the
+// flow it already has: it is worked out from where each object is now.
+func TestZonePlanMovesNothing(t *testing.T) {
+	var calls []string
+	s := newTestServer(t, removingDSS(t, &calls, nil).URL)
+
+	rec := request(t, s, "/api/zone/plan?project=SALES&newZone=Neuve&objects=obj0000,obj0001")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var plan struct {
+		Create bool                   `json:"create"`
+		Moving []struct{ Ref string } `json:"moving"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &plan)
+	if !plan.Create || len(plan.Moving) != 2 {
+		t.Errorf("plan = %s", rec.Body.String())
+	}
+	if len(calls) != 0 {
+		t.Errorf("un plan a écrit : %v", calls)
+	}
+	if rec := request(t, s, "/api/zone/plan?project=SALES&objects=obj0000"); rec.Code != http.StatusBadRequest {
+		t.Errorf("sans zone cible : status %d", rec.Code)
+	}
+}
