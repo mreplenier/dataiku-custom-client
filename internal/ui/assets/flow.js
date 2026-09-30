@@ -331,6 +331,45 @@ export class FlowView {
     else this.schedule();
   }
 
+  // anchor is where the thing being looked at sits on screen, so that a reload
+  // can put it back there: the selected zones, the selected object, the first
+  // of a selection of several — or, failing all of them, whatever is nearest
+  // the middle of the view. Taken before the new flow replaces this one.
+  anchor() {
+    const centre = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    const screen = (p) => ({ sx: p.x * this.scale + this.offsetX, sy: p.y * this.scale + this.offsetY });
+    const zone = this.zones.find((z) => this.zoneSel.has(z.id || ""));
+    if (zone) return { zone: zone.id || "", scale: this.scale, ...screen(centre(zone)) };
+    const node = this.selected || this.byId.get([...this.multi][0]);
+    if (node) return { node: node.id, scale: this.scale, ...screen(centre(node)) };
+    const mid = this.toFlow(this.usableW / 2, this.viewH / 2);
+    let best = null, bestD = Infinity;
+    for (const n of this.nodes) {
+      const c = centre(n);
+      const d = (c.x - mid.x) ** 2 + (c.y - mid.y) ** 2;
+      if (d < bestD) { best = n; bestD = d; }
+    }
+    return best ? { node: best.id, scale: this.scale, ...screen(centre(best)) } : { scale: this.scale };
+  }
+
+  // restoreAnchor puts that thing back where it was on screen, at the scale it
+  // was read at. The layout may have moved it — a longer zone name widens its
+  // box, a moved object reshuffles its zone — so the view follows the object,
+  // not the coordinates.
+  restoreAnchor(a) {
+    if (!a) return;
+    this.scale = a.scale;
+    let r = null;
+    if (a.zone !== undefined) r = this.zones.find((z) => (z.id || "") === a.zone);
+    else if (a.node) r = this.byId.get(a.node);
+    if (r && a.sx !== undefined) {
+      this.offsetX = a.sx - (r.x + r.w / 2) * this.scale;
+      this.offsetY = a.sy - (r.y + r.h / 2) * this.scale;
+    }
+    this.schedule();
+    this._emit("viewport", this.scale);
+  }
+
   // setBuilding says which objects a build is writing. The labels are prepared
   // again rather than only redrawn: a card that has just gained a mark has to
   // give up the room it takes, and that is decided where the name is truncated.

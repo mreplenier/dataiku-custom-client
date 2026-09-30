@@ -411,6 +411,11 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
   // And the selection of several, which is what a batch zone move reloads the
   // flow in the middle of: the next action is usually on the same set.
   const wasMulti = projectKey === state.project ? multiIds() : [];
+  // A reload of the flow on screen — after a rename, a zone change, a build —
+  // brings the view back to where it was rather than fitting the whole project
+  // again: the object being worked on stays under the eye. Another project is
+  // a new picture, and is fitted.
+  const wasAt = projectKey === state.project && state.flow ? view.anchor() : null;
   state.project = projectKey;
   // Loading a whole flow ends any view that was a cut of one — or, for the
   // instance view, a flow made of several.
@@ -467,7 +472,8 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
       state.columns = null;
       state.columnsFor = null;
     }
-    view.setData(flow);
+    view.setData(flow, { frame: !wasAt });
+    if (wasAt) view.restoreAnchor(wasAt);
     renderStats(flow.stats);
     renderLegend();
     closeEditor();

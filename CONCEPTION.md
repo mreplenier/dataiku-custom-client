@@ -609,6 +609,17 @@ transactionnel à offrir, et annoncer l'échec d'un lot dont la moitié est pass
 serait la mauvaise réponse. La sélection de zones et celle d'objets ne coexistent
 pas : l'inspecteur montre l'une ou l'autre.
 
+**Un rechargement ramène là où on était.** Renommer une zone, déplacer des
+objets, finir un build, `R` : chacun recharge le flow depuis DSS, parce que la
+mise en page a changé. Le recharger en l'ajustant à l'écran renvoyait pourtant
+chaque fois à la vue d'ensemble, loin de ce qu'on venait de modifier. Un
+rechargement du même projet garde donc l'échelle, et garde **à la même place à
+l'écran** ce qu'on regardait : les zones sélectionnées, l'objet sélectionné, le
+premier d'une sélection multiple — à défaut, l'objet le plus proche du centre.
+C'est l'objet qu'on suit, pas les coordonnées : un nom plus long élargit sa
+boîte et la mise en page se décale, et des coordonnées gardées telles quelles
+poseraient la vue à côté. Ouvrir un autre projet, lui, ajuste à l'écran.
+
 « Sélectionner ses objets » passe le contenu de la zone à la sélection multiple :
 le déplacer ailleurs, le construire ou le supprimer est déjà son travail, et rien
 n'est refait ici. La palette de couleurs est celle dont les zones neuves sont
