@@ -418,3 +418,24 @@ func TestZZProbeRows(t *testing.T) {
 	}
 	fmt.Printf("=== run: %d lignes en %d ms, more=%v\n%v\n", len(res.Rows), res.ElapsedMS, res.More, res.Rows)
 }
+
+// TestZZProbeTimeline prints the first items of a project's timeline whole —
+// the grouping reads them field by field, with spellings only seen in the
+// Python client — and who the key acts as.
+//
+//	PROBE_PROJECT=MY_PROJECT go test ./internal/dss -run ZZProbeTimeline -v
+func TestZZProbeTimeline(t *testing.T) {
+	c, project := probeClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	who, err := c.Whoami(ctx)
+	fmt.Printf("=== auth/info: %q err=%v\n", who, err)
+	raw, err := c.Timeline(ctx, project, 5)
+	if err != nil {
+		fmt.Printf("=== timeline err=%v\n", err)
+		return
+	}
+	fmt.Printf("=== timeline\n%s\n", indent(raw))
+	ch := ReadTimeline(raw, time.Now().AddDate(0, 0, -30), 5)
+	fmt.Printf("=== lu: %d actions, %d objets, %d sans objet, partial=%v\n", ch.Read, len(ch.Objects), ch.Skipped, ch.Partial)
+}

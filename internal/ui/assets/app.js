@@ -34,6 +34,9 @@ import {
   initDiff, setDiffContext, compareWith, clearDiff, isDiffOn, diffStates, diffAgainst,
 } from "./diff.js";
 import {
+  initChanges, setChangesContext, loadChanges, clearChanges, isChangesOn, changeStates,
+} from "./changes.js";
+import {
   initTiming, setTimingContext, loadTiming, clearTiming, isTimingOn,
   heatLevels, zoneHeat,
 } from "./timing.js";
@@ -87,6 +90,7 @@ const el = {
   inspDelete: $("insp-delete"),
   compare: $("compare-btn"),
   timingBtn: $("timing-btn"),
+  changesBtn: $("changes-btn"),
   diffPill: $("diff-pill"),
   zoneBox: $("zone-box"),
   zoneSelect: $("zone-select"),
@@ -412,6 +416,7 @@ function setPanelContexts(projectKey) {
   setZoneContext(ctx);
   setDiffContext(ctx);
   setTimingContext(ctx);
+  setChangesContext(ctx);
   setScenariosContext(ctx);
   setScenarioContext({ ...ctx, dssURL: () => instanceURL() });
 }
@@ -486,6 +491,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     // about one project's history, and go the same way.
     clearDiff();
     clearTiming();
+    clearChanges();
     closeRemovePanel();
     // A composition belongs to the project it was started in: its inputs are
     // that project's datasets, and carrying them into another one would offer to
@@ -2068,6 +2074,27 @@ initDiff({
   },
 });
 
+// ---- what changed lately ----
+
+initChanges({
+  onPainted: () => {
+    view.setDiff(changeStates());
+    renderLegend();
+  },
+  onPick: ({ ref, type, id }) => {
+    if (type === "SCENARIO") {
+      openScenario(id);
+      return;
+    }
+    const node = state.nodeById.get(ref);
+    if (!node) return;
+    morph(() => {
+      view.select(ref);
+      view.centerOn(node);
+    });
+  },
+});
+
 // ---- durations ----
 //
 // The two painted views — the comparison and the durations — are mutually
@@ -2102,6 +2129,27 @@ initTiming({
   },
 });
 
+// showChanges paints what changed lately, or stops. It takes the flow's
+// painted channel from the comparison and the durations: the three are
+// statements about every card, and only one can be read at a time.
+async function showChanges() {
+  if (!state.project) {
+    toast("Ouvrez un projet d'abord.");
+    return;
+  }
+  if (isChangesOn()) {
+    clearChanges();
+    return;
+  }
+  clearDiff();
+  clearTiming();
+  try {
+    await loadChanges();
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
 async function showTimings() {
   if (!state.project) {
     toast("Ouvrez un projet d'abord.");
@@ -2112,6 +2160,7 @@ async function showTimings() {
     return;
   }
   clearDiff();
+  clearChanges();
   try {
     await loadTiming();
   } catch (err) {
@@ -2142,6 +2191,7 @@ function openCompareMenu() {
       run: async () => {
         try {
           clearTiming();
+          clearChanges();
           await compareWith(inst.name);
         } catch (err) {
           toast(err.message, true);
@@ -2209,6 +2259,11 @@ const COVERAGE_LEGEND = [
   { token: "--warn", label: "Construit par aucun" },
 ];
 
+const CHANGES_LEGEND = [
+  { kind: "created", token: "--ok", label: "Créé" },
+  { kind: "changed", token: "--warn", label: "Modifié" },
+];
+
 const DIFF_LEGEND = [
   { status: "only_here", token: "--ok", label: "Seulement ici" },
   { status: "changed", token: "--warn", label: "Différent" },
@@ -2231,6 +2286,16 @@ function renderLegend() {
       `<span class="legend-ramp" aria-hidden="true"></span>` +
       `<span class="legend-item">lent</span>` +
       `<span class="legend-item" style="--mark: var(--accent)"><span class="legend-dot"></span>chemin le plus long</span>`;
+    return;
+  }
+  if (isChangesOn()) {
+    const present = new Set((changeStates() || new Map()).values());
+    const items = CHANGES_LEGEND.filter((it) => present.has(it.kind));
+    el.legend.hidden = !items.length;
+    el.legend.innerHTML = items
+      .map((it) => `<span class="legend-item" style="--mark: var(${it.token})">
+        <span class="legend-dot"></span>${escapeHTML(it.label)}</span>`)
+      .join("");
     return;
   }
   if (isDiffOn()) {
@@ -3265,10 +3330,12 @@ function paletteEntries({ kind, q }) {
   if (state.project) {
     add("Nouveau dataset", "⇧N", () => compose("dataset"));
     add("Durées de build", "", () => showTimings());
+    add("Changements récents", "H", () => showChanges());
     for (const inst of comparableInstances()) {
       add(`Comparer à ${inst.name}`, "", async () => {
         try {
           clearTiming();
+          clearChanges();
           await compareWith(inst.name);
         } catch (err) {
           toast(err.message, true);
@@ -4058,6 +4125,7 @@ el.instance.addEventListener("change", async () => {
     clearColumnLineage();
     clearDiff();
     clearTiming();
+    clearChanges();
     closeEditor();
     closeDatasetPanel();
     closeVariablesPanel();
@@ -4089,6 +4157,7 @@ el.inspData.addEventListener("click", () => settingsForSelected({ data: true }))
 el.inspDelete.addEventListener("click", deleteSelected);
 el.compare.addEventListener("click", openCompareMenu);
 el.timingBtn.addEventListener("click", showTimings);
+el.changesBtn.addEventListener("click", showChanges);
 
 // The bar's overflow, and the rule that makes it trustworthy: it holds **exactly
 // what the bar had to hide**, worked out from what is off screen at the moment
@@ -4101,6 +4170,7 @@ el.timingBtn.addEventListener("click", showTimings);
 const OVERFLOW = [
   ["Comparer à une autre instance…", "", () => el.compare],
   ["Durées de build", "", () => el.timingBtn],
+  ["Changements récents", "H", () => el.changesBtn],
   ["Ajuster à l'écran", "F", () => el.fit],
   ["Recharger depuis DSS", "R", () => el.refresh],
   ["Thème clair / sombre", "T", () => el.theme],
@@ -4360,6 +4430,9 @@ document.addEventListener("keydown", (e) => {
     case "s": case "S":
       settingsForSelected();
       break;
+    case "h": case "H":
+      showChanges();
+      break;
     case "d": case "D":
       settingsForSelected({ data: true });
       break;
@@ -4376,6 +4449,7 @@ document.addEventListener("keydown", (e) => {
       if (isMenuOpen()) closeMenu();
       else if (isComposerOpen()) { closeComposer(); view.setGhosts(null); }
       else if (isDiffOn()) clearDiff();
+      else if (isChangesOn()) clearChanges();
       else if (isTimingOn()) clearTiming();
       else if (isPaletteOpen()) closePalette();
       else if (!el.jobPanel.hidden) closeJobPanel();

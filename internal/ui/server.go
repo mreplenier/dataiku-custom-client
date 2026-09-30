@@ -68,6 +68,9 @@ type Server struct {
 	// vars keeps each project's variables for the recipe editor's lookups.
 	vars varCache
 
+	// who is whom each instance's API key acts as.
+	who whoamis
+
 	tmpl *template.Template
 
 	// modules is every ES module the page imports, announced in its head. The
@@ -211,6 +214,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/subflow", s.guard(http.HandlerFunc(s.handleSubflow)))
 	mux.Handle("/api/build", s.guard(http.HandlerFunc(s.handleBuild)))
 	mux.Handle("/api/job", s.guard(http.HandlerFunc(s.handleJob)))
+	mux.Handle("/api/changes", s.guard(http.HandlerFunc(s.handleChanges)))
 	mux.Handle("/api/variables", s.guard(http.HandlerFunc(s.handleVariables)))
 	mux.Handle("/api/settings", s.guard(http.HandlerFunc(s.handleSettings)))
 	mux.Handle("/api/settings/test", s.guard(http.HandlerFunc(s.handleTestConnection)))

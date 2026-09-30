@@ -91,6 +91,9 @@ type project struct {
 
 	// The project's variables, whole: see variables.go.
 	variables map[string]any
+
+	// What was done to it, by whom: see timeline.go.
+	timeline []timelineEntry
 }
 
 type zoneDef struct {
@@ -832,6 +835,11 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			queries.serve(w, r)
 			return
 		}
+		// Who the key is, which names no project either.
+		if r.URL.Path == "/public/api/auth/info" {
+			fmt.Fprintf(w, `{"authIdentifier":%q}`, demoUser)
+			return
+		}
 		// The one path here that names no project.
 		if r.URL.Path == "/public/api/admin/variables/" {
 			if instanceVars == nil {
@@ -862,6 +870,10 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			mu.Lock()
 			defer mu.Unlock()
 			proj.serveVariables(w, r)
+		case strings.HasSuffix(r.URL.Path, "/timeline"):
+			mu.Lock()
+			defer mu.Unlock()
+			fmt.Fprint(w, proj.timelineJSON(r))
 		// Asked after every save, and answered before the recipe route below
 		// sees it: the path names a recipe, and path.Base would read the action
 		// as the recipe's name.
@@ -880,6 +892,7 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			mu.Lock()
 			defer mu.Unlock()
 			proj.applySchemaUpdate(in)
+			proj.record("RECIPE", path.Base(strings.TrimSuffix(r.URL.Path, "/actions/updateOutputSchema")), "EDIT")
 			fmt.Fprint(w, `{}`)
 		// Deleting. Before the read routes below, which match the same paths and
 		// would answer a DELETE with the object it was asked to remove.
@@ -892,6 +905,7 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 				return
 			}
 			delete(payloads, name)
+			proj.record("RECIPE", name, "DELETE")
 			fmt.Fprint(w, `{}`)
 		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/datasets/"):
 			mu.Lock()
@@ -905,6 +919,7 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			// this demo to drop. What matters here is that the client sends it
 			// only where it is allowed to, and that is checked in its own tests.
 			_ = r.URL.Query().Get("dropData")
+			proj.record("DATASET", name, "DELETE")
 			fmt.Fprint(w, `{}`)
 		// Moving an object into a zone. The path carries the zone, the body the
 		// object, in the spelling the zone listing answers with.
@@ -919,6 +934,13 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			if !proj.moveToZone(in.ObjectID, zone) {
 				http.Error(w, `{"message":"déplacement impossible"}`, http.StatusBadRequest)
 				return
+			}
+			if n, ok := proj.nodes[in.ObjectID]; ok {
+				objType := "DATASET"
+				if n.Type == "RUNNABLE_RECIPE" {
+					objType = "RECIPE"
+				}
+				proj.record(objType, in.ObjectID, "EDIT")
 			}
 			fmt.Fprint(w, `{}`)
 		// One zone, read, saved or deleted. A save must carry back what the read
@@ -1000,6 +1022,7 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			// follows, and until then the editor should show what a new recipe
 			// really holds, which is nothing.
 			payloads[name] = ""
+			proj.record("RECIPE", name, "CREATE")
 			fmt.Fprintf(w, `{"name":%q}`, name)
 		case strings.Contains(r.URL.Path, "/recipes/") && !strings.HasSuffix(r.URL.Path, "/recipes/"):
 			name := path.Base(r.URL.Path)
@@ -1015,6 +1038,7 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 				}
 				json.NewDecoder(r.Body).Decode(&in)
 				payloads[name] = in.Payload
+				proj.record("RECIPE", name, "EDIT")
 				fmt.Fprint(w, `{}`)
 				return
 			}
@@ -1209,6 +1233,7 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 					return
 				}
 				proj.addScenario(&scenario{settings: in})
+				proj.record("SCENARIO", id, "CREATE")
 				fmt.Fprintf(w, `{"id":%q}`, id)
 				return
 			}
@@ -1230,6 +1255,7 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 				// replaced, and a demo that rebuilt the settings from the fields
 				// it knows would hide the exact loss that rule exists to prevent.
 				s.settings = in
+				proj.record("SCENARIO", id, "EDIT")
 				fmt.Fprint(w, `{}`)
 				return
 			}
@@ -1244,6 +1270,7 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 				http.Error(w, `{"message":"dataset impossible à créer ici"}`, http.StatusBadRequest)
 				return
 			}
+			proj.record("DATASET", name, "CREATE")
 			fmt.Fprintf(w, `{"name":%q}`, name)
 		case strings.HasSuffix(r.URL.Path, "/datasets/"):
 			// Rebuilt per request, because accepting a schema update changes it.
@@ -1262,6 +1289,7 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 				http.Error(w, `{"message":"renommage impossible"}`, http.StatusBadRequest)
 				return
 			}
+			proj.record("DATASET", in.NewName, "RENAME")
 			fmt.Fprint(w, `{}`)
 		// A dataset's rows, streamed: the preview reads the first ones and hangs up.
 		case strings.HasSuffix(r.URL.Path, "/data/") && strings.Contains(r.URL.Path, "/datasets/"):
@@ -1306,6 +1334,7 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 				var in map[string]any
 				json.NewDecoder(r.Body).Decode(&in)
 				proj.saveDatasetDef(name, in)
+				proj.record("DATASET", name, "EDIT")
 				fmt.Fprint(w, `{}`)
 				return
 			}
@@ -1370,6 +1399,12 @@ func main() {
 	design := newDSS(projects, *withZones, *locked, *withStates, nil)
 	defer design.Close()
 	drifted := driftedProjects(*scale)
+	for key, p := range projects {
+		p.seedTimeline(key)
+	}
+	for key, p := range drifted {
+		p.seedTimeline(key)
+	}
 	linkForeign(drifted)
 	deployed := newDSS(drifted, *withZones, *locked, *withStates, map[string]any{"env": "prod", "schema_cible": "DKU_PROD"})
 	defer deployed.Close()

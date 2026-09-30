@@ -55,7 +55,7 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
   sous Windows, fichier ailleurs).
 - `internal/ui/assets` — des modules ES natifs. `app.js` est la coquille et tient
   l'état ; `flow.js` possède le canvas ; ensuite **un module par panneau**
-  (`editor`, `dataset`, `compose`, `remove`, `multi`, `zone`, `diff`, `timing`,
+  (`editor`, `dataset`, `compose`, `remove`, `multi`, `zone`, `diff`, `changes`, `timing`,
   `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus cinq transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
   pour le résultat d'une requête), `slot`
   (la largeur du panneau de droite), `dismiss` (fermer en cliquant ailleurs),

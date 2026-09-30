@@ -1282,6 +1282,55 @@ Elle imprime le listing, un scénario entier, sa charge utile et ses dernières
 exécutions, sans rien écrire. Ce qu'elle dira fera grandir la liste des périodes
 qu'on accepte de traduire — et rien d'autre ne devrait la faire grandir.
 
+## Ce qui a changé
+
+Ouvrir un projet partagé, c'est d'abord se demander ce qui a bougé depuis la
+dernière fois. DSS le sait — chaque projet tient une chronologie, une ligne par
+action — mais la rend dans l'ordre où elle s'est écrite : il faut la remonter à
+la main et reconstituer, objet par objet, ce qui compte.
+
+### Regrouper par objet, en Go
+
+`internal/dss/timeline.go` lit la chronologie et la retourne : un objet par
+ligne, avec sa dernière action, tous ceux qui l'ont touché, et un verdict.
+**Créé** si l'objet est né dans la période, même modifié ensuite ; **supprimé**
+si la dernière action est une suppression ; **modifié** sinon. Une action que
+ce lecteur ne connaît pas garde le mot de DSS, en minuscules, plutôt que d'être
+rangée sous un mot qu'il connaît.
+
+Le serveur place ensuite chaque objet sur le flow, sur l'identifiant **et** la
+sorte : une recipe et un dataset peuvent porter le même nom, et allumer la
+mauvaise carte est pire que n'en allumer aucune. Ce qui n'a pas de carte — un
+scénario, le projet lui-même, ce qui a été supprimé — reste dans la liste, et le
+dit. Un scénario de la liste s'ouvre dans l'inspecteur.
+
+### Une chronologie se lit par nombre, pas par date
+
+L'endpoint rend les N dernières actions, pas celles d'une période. Mille actions
+couvrent une semaine d'un projet calme et une journée d'un projet agité. Quand la
+lecture revient pleine et que sa plus vieille action est plus récente que le
+début de la période, la période n'est pas couverte, et c'est écrit sous les
+contrôles, jamais replié : « rien n'a changé avant mardi » et « l'historique lu
+s'arrête à mardi » se ressemblent dans une liste, et un seul des deux est vrai.
+Une action qui ne nomme aucun objet — une forme que ce lecteur ne connaît pas —
+est comptée, pas jetée en silence.
+
+### « Sans les miens »
+
+`/auth/info` dit à qui appartient la clé d'API ; une clé personnelle est son
+propriétaire. Le filtre garde les objets qu'**un autre** a touchés : un objet
+modifié par moi et par quelqu'un d'autre reste, parce que l'autre modification
+est la nouvelle. Une instance qui ne dit pas à qui est la clé laisse le filtre
+grisé, avec la raison, plutôt qu'un filtre qui ne filtrerait rien.
+
+### Un canal du flow, pas un nouveau
+
+Les changements peignent les cartes par le même canal que la comparaison entre
+instances (`setDiff`) : ce sont deux énoncés du même genre sur une carte, et un
+seul possède le flow à la fois. Lancer l'un éteint l'autre, et les durées. Le
+vert de « créé » est celui de « seulement ici » : dans les deux cas, c'est ce qui
+est nouveau.
+
 ## Voir les lignes
 
 Deux questions qu'on quittait l'outil pour poser : *à quoi ressemblent ces
@@ -2586,6 +2635,10 @@ sont traitées comme de la décoration : si l'appel échoue, le flow s'affiche q
 même, sans bandes ; de même, une instance qui ne répond pas sur le schéma de
 sortie laisse la sauvegarde de la recipe aussi réussie qu'elle l'était.
 
+La chronologie d'un projet (`GET /projects/{clé}/timeline?itemCount=N`) est ce
+qu'appelle le `get_timeline` du client Python ; ses items sont lus champ par
+champ, et la sonde `ZZProbeTimeline` montre ce qu'une instance en rend.
+
 Les lignes passent par deux endpoints documentés mais dont la forme de réponse
 n'est pas du JSON : `GET /datasets/{nom}/data/?format=tsv-excel-header` et l'API
 de requêtes `/sql/queries/` (démarrer, `…/stream`, `…/finish-streaming`). Le corps
@@ -2613,7 +2666,7 @@ schéma de sortie, les builds, les réglages de dataset, la création (datasets 
 recipes), la suppression, le rangement en zones, la comparaison entre deux
 instances, les durées de build, la palette de commandes, la recherche dans le
 code, les variables du projet, l'aperçu des données, l'exécution d'une
-recipe SQL et les scénarios — lecture, couverture, création et comparaison —
+recipe SQL, les changements récents et les scénarios — lecture, couverture, création et comparaison —
 sont utilisables. Restent posés mais pas branchés : le miroir Git / GitLab
 (la configuration et l'écran de réglages existent, le code Git reste à écrire) et
 les sandboxes par développeur.

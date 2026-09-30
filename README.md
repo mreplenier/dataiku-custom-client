@@ -258,6 +258,15 @@ Si l'utilisateur d'exécution (« run as ») diffère partout parce que l'automa
 tourne sous un compte de service, `Réglages | Comparaison` le retire de toutes les
 comparaisons ; il reste nommé en bas comme écarté.
 
+### Ce qui a changé
+
+`Changements` (ou `H`) lit l'historique du projet et peint le flow : vert ce qui
+a été créé, ambre ce qui a été modifié. La liste dit, objet par objet, qui l'a
+fait et quand — y compris ce qui a été supprimé et ce qui n'est pas sur le flow
+(un scénario, les variables). Période `24 h | 7 jours | 30 jours`, et `Sans les
+miens` pour ne garder que le travail des autres. Si l'historique lu s'arrête
+avant le début de la période, c'est écrit.
+
 ### Savoir où passe la nuit
 
 `Durées` additionne l'historique des jobs **et les métriques de chaque objet**,
@@ -320,6 +329,7 @@ avant d'agir), la construire en un seul job, ou la supprimer. `Échap` la vide.
 | `Suppr` | Supprimer l'objet ou la sélection |
 | `F` / `R` | Ajuster à l'écran / recharger depuis DSS |
 | `A` | Scénarios du projet |
+| `H` | Changements récents |
 | `T` / `Ctrl`+`,` | Thème / réglages |
 | `Échap` | Revenir à l'accueil |
 

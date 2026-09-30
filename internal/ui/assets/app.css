@@ -546,8 +546,8 @@ body {
   .search-wrap { min-width: 84px; }
 }
 
-/* And below that, the three actions that carry a word rather than a glyph —
-   Comparer, Durées, Ajuster — move into a menu.
+/* And below that, the actions that carry a word rather than a glyph —
+   Comparer, Durées, Changements, Ajuster — move into a menu.
    
    They are 200 px of the bar between them, which is the difference between a
    window that holds its right-hand end and one that pushes it off the screen.
@@ -557,7 +557,7 @@ body {
    out of room. */
 #more-btn { display: none; }
 @media (max-width: 1150px) {
-  #compare-btn, #timing-btn, #fit { display: none; }
+  #compare-btn, #timing-btn, #changes-btn, #fit { display: none; }
   #more-btn { display: inline-flex; }
 }
 /* And narrower still, the icons follow them in. They are small — three of them
@@ -2601,6 +2601,23 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   margin-bottom: 8px;
 }
 .diff-empty { color: var(--text-faint); font-size: 11.5px; line-height: 1.5; }
+
+/* What changed lately: the same list as the comparison, with a period and a
+   filter on who. The verdicts borrow its marks — born is what a deployment
+   would add, changed is amber — and what is gone has no card to go to. */
+.changes-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.changes-controls .seg { flex: 0 0 auto; }
+.changes-note { margin: 0 0 8px; }
+.diff-created { --mark: var(--ok); }
+.diff-deleted { --mark: transparent; }
+.diff-deleted .diff-dot { border: 1px solid var(--text-faint); }
+.diff-deleted .diff-name { text-decoration: line-through; color: var(--text-dim); }
+.diff-item.off-flow .diff-row { cursor: default; }
 
 /* The palette's group headings. It searches three kinds of thing at once, and
    without a heading a list of commands and object names reads as one list of

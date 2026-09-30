@@ -47,6 +47,7 @@ func (p *project) serveVariables(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.variables = in
+		p.record("PROJECT", "variables", "EDIT")
 		w.Write([]byte(`{}`))
 		return
 	}

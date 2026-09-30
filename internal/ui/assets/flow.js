@@ -1860,7 +1860,9 @@ export class FlowView {
           : null;
       } else if (this.diff) {
         const verdict = this.diff.get(n.id);
-        tint = verdict === "only_here" ? "--ok" : verdict === "changed" ? "--warn" : null;
+        // The comparison and the recent changes share this channel: what only
+        // this instance has and what was just created are both new here.
+        tint = verdict === "only_here" || verdict === "created" ? "--ok" : verdict === "changed" ? "--warn" : null;
       } else if (this.coverage) {
         // Two states and a silence. Built by something that runs on its own is
         // the ordinary case and gets the quiet green; built by nothing that

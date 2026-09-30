@@ -52,6 +52,11 @@
          et faire l'addition. -->
     <button id="timing-btn" class="btn btn-quiet" type="button"
             title="Durées de build, par objet">Durées</button>
+    <!-- Ce qui a bougé dans le projet, et qui l'a fait. Sur un projet partagé,
+         c'est la question qu'on se pose en l'ouvrant, et DSS la répond dans une
+         chronologie action par action qu'il faut remonter à la main. -->
+    <button id="changes-btn" class="btn btn-quiet" type="button"
+            title="Ce qui a changé dans ce projet, et qui l'a fait (H)">Changements</button>
 
     <!-- Ce qui tourne tout seul. Un bouton comme ses voisins et pas une
          pastille : les pastilles de la barre disent ce qui est *allumé* en ce
@@ -170,6 +175,33 @@
         <div id="timing-coverage" class="timing-critical-box" hidden></div>
         <div id="timing-critical" class="timing-critical-box" hidden></div>
         <ul id="timing-list" class="diff-list"></ul>
+      </div>
+    </div>
+    <div class="pill-wrap">
+      <button id="changes-pill" class="pill pill-quiet" type="button" hidden
+              aria-haspopup="dialog" aria-expanded="false"><span id="changes-pill-text"></span></button>
+      <!-- La liste sous la pastille, comme la comparaison : un clic va à l'objet,
+           et l'inspecteur reste libre de s'ouvrir dessus. -->
+      <div id="changes-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Changements">
+        <div class="jobs-head">
+          <span id="changes-title" class="jobs-title"></span>
+          <button id="changes-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
+        </div>
+        <div class="changes-controls">
+          <div id="changes-days" class="seg seg-compact" role="group" aria-label="Période">
+            <button class="seg-btn" type="button" data-days="1" aria-pressed="false">24 h</button>
+            <button class="seg-btn" type="button" data-days="7" aria-pressed="true">7 jours</button>
+            <button class="seg-btn" type="button" data-days="30" aria-pressed="false">30 jours</button>
+          </div>
+          <div id="changes-who" class="seg seg-compact" role="group" aria-label="Auteurs">
+            <button class="seg-btn" type="button" data-others="0" aria-pressed="true">Tous</button>
+            <button class="seg-btn" type="button" data-others="1" aria-pressed="false">Sans les miens</button>
+          </div>
+        </div>
+        <!-- Jamais replié : un historique qui s'arrête avant la période demandée
+             ressemble à une période calme. -->
+        <p id="changes-note" class="ds-hint changes-note" hidden></p>
+        <ul id="changes-list" class="diff-list"></ul>
       </div>
     </div>
     <div class="pill-wrap">

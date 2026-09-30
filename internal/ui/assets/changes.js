@@ -1,0 +1,215 @@
+// What changed in the project lately, and who changed it.
+//
+// Opening a shared project, the first question is what moved since last time.
+// DSS answers it in a timeline, one action per line, to be scrolled back by
+// hand. The server reads it, groups it by object and places each object on the
+// flow; this paints the cards — born in green, changed in amber — and lists
+// them, with who and when.
+//
+// It shares the flow's comparison channel: the two are the same kind of
+// statement about a card, and only one of them can own the picture at a time.
+
+import { api, escapeHTML } from "./api.js";
+import { closeOnOutside } from "./dismiss.js";
+
+const $ = (id) => document.getElementById(id);
+
+const el = {
+  pill: $("changes-pill"),
+  pillText: $("changes-pill-text"),
+  panel: $("changes-panel"),
+  title: $("changes-title"),
+  days: $("changes-days"),
+  who: $("changes-who"),
+  note: $("changes-note"),
+  list: $("changes-list"),
+  close: $("changes-close"),
+};
+
+const KIND_WORDS = { created: "créé", changed: "modifié", deleted: "supprimé" };
+const TYPE_WORDS = {
+  DATASET: "dataset", RECIPE: "recipe", SCENARIO: "scénario", PROJECT: "projet",
+  MANAGED_FOLDER: "dossier", SAVED_MODEL: "modèle", JUPYTER_NOTEBOOK: "notebook",
+};
+
+let ctx = { instance: null, project: null };
+let onPainted = () => {};
+let onPick = () => {};
+let current = null;
+let days = 7;
+let others = false;
+
+export function initChanges(options = {}) {
+  onPainted = options.onPainted || onPainted;
+  onPick = options.onPick || onPick;
+}
+
+export function setChangesContext({ instance, project }) {
+  ctx.instance = instance;
+  ctx.project = project;
+}
+
+export function isChangesOn() {
+  return !!current;
+}
+
+// changeStates is what the flow paints: ref → created | changed, for the
+// objects that have a card.
+export function changeStates() {
+  if (!current) return null;
+  const out = new Map();
+  for (const o of current.objects || []) {
+    if (o.ref && o.kind !== "deleted") out.set(o.ref, o.kind);
+  }
+  return out;
+}
+
+export function clearChanges() {
+  const was = !!current;
+  current = null;
+  el.pill.hidden = true;
+  el.panel.hidden = true;
+  if (was) onPainted();
+}
+
+export async function loadChanges() {
+  if (!ctx.project) return;
+  const project = ctx.project;
+  el.pill.hidden = false;
+  el.pill.dataset.state = "";
+  el.pillText.textContent = "Lecture de l'historique…";
+  try {
+    const res = await api("/api/changes", {
+      instance: ctx.instance, project, days, others: others ? "1" : "",
+    });
+    if (ctx.project !== project) return;
+    current = res;
+    render();
+    onPainted();
+  } catch (err) {
+    current = null;
+    el.pillText.textContent = "Historique illisible";
+    el.pill.dataset.state = "failed";
+    el.pill.title = err.message;
+    onPainted();
+    throw err;
+  }
+}
+
+function period() {
+  return days === 1 ? "24 h" : `${days} jours`;
+}
+
+function render() {
+  const objs = current.objects || [];
+  const onFlow = objs.filter((o) => o.ref).length;
+  el.pillText.textContent = objs.length
+    ? `Changements · ${period()} · ${objs.length} objet${objs.length > 1 ? "s" : ""}`
+    : `Changements · ${period()} · aucun`;
+  el.pill.title = `${onFlow} sur le flow, ${current.read} actions lues`;
+  el.title.textContent = `Changements · ${period()}`;
+
+  for (const b of el.days.querySelectorAll(".seg-btn")) {
+    b.setAttribute("aria-pressed", String(Number(b.dataset.days) === days));
+  }
+  for (const b of el.who.querySelectorAll(".seg-btn")) {
+    b.setAttribute("aria-pressed", String((b.dataset.others === "1") === others));
+    b.disabled = !current.me && b.dataset.others === "1";
+  }
+
+  const notes = [];
+  if (current.note) notes.push(current.note);
+  if (current.meUnread) notes.push(`« Sans les miens » indisponible : ${current.meUnread}.`);
+  else if (current.me) notes.push(`Vous êtes ${current.me}.`);
+  if (current.skipped) {
+    notes.push(`${current.skipped} action${current.skipped > 1 ? "s" : ""} sans objet nommé, non comptée${current.skipped > 1 ? "s" : ""}.`);
+  }
+  el.note.hidden = !notes.length;
+  el.note.textContent = notes.join(" ");
+  el.note.classList.toggle("warn", !!current.partial);
+
+  if (!objs.length) {
+    el.list.innerHTML = `<li class="diff-empty">${others
+      ? `Personne d'autre n'a rien changé en ${period()}.`
+      : `Rien n'a changé en ${period()}.`}</li>`;
+    return;
+  }
+  el.list.innerHTML = objs.map(row).join("");
+}
+
+function row(o) {
+  const clickable = o.ref || o.type === "SCENARIO";
+  const where = o.ref || o.type === "SCENARIO" || o.kind === "deleted"
+    ? ""
+    : " · pas sur le flow";
+  const type = TYPE_WORDS[o.type] || o.type.toLowerCase();
+  const users = (o.users || []).map((u) => (u === current.me ? `${u} (vous)` : u)).join(", ");
+  const detail = [
+    users ? `par ${users}` : "",
+    ago(o.last),
+    o.count > 1 ? `${o.count} actions : ${(o.actions || []).join(", ")}` : (o.actions || []).join(", "),
+  ].filter(Boolean).join(" · ");
+  return `<li class="diff-item diff-${escapeHTML(o.kind)}${clickable ? "" : " off-flow"}"
+      data-ref="${escapeHTML(o.ref || "")}" data-type="${escapeHTML(o.type)}" data-id="${escapeHTML(o.id)}">
+      <div class="diff-row">
+        <span class="diff-dot" aria-hidden="true"></span>
+        <span class="diff-name">${escapeHTML(o.name)}</span>
+        <span class="diff-status">${escapeHTML(type)} ${escapeHTML(KIND_WORDS[o.kind] || o.kind)}</span>
+      </div>
+      <span class="diff-reason">${escapeHTML(detail + where)}</span>
+    </li>`;
+}
+
+// ago says when, the way the rest of the window does: relative while it is
+// recent, a date once it is not.
+function ago(ms) {
+  if (!ms) return "";
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  if (s < 90) return "à l'instant";
+  if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
+  if (s < 86400) return `il y a ${Math.round(s / 3600)} h`;
+  if (s < 7 * 86400) return `il y a ${Math.round(s / 86400)} j`;
+  return new Date(ms).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" });
+}
+
+// ---- wiring ----
+
+el.pill.addEventListener("click", () => {
+  if (!current) return;
+  el.panel.hidden = !el.panel.hidden;
+  el.pill.setAttribute("aria-expanded", String(!el.panel.hidden));
+});
+
+el.close.addEventListener("click", () => {
+  el.panel.hidden = true;
+  el.pill.setAttribute("aria-expanded", "false");
+});
+
+el.days.addEventListener("click", (e) => {
+  const b = e.target.closest(".seg-btn");
+  if (!b || Number(b.dataset.days) === days) return;
+  days = Number(b.dataset.days);
+  loadChanges().catch(() => {});
+});
+
+el.who.addEventListener("click", (e) => {
+  const b = e.target.closest(".seg-btn");
+  if (!b || b.disabled || (b.dataset.others === "1") === others) return;
+  others = b.dataset.others === "1";
+  loadChanges().catch(() => {});
+});
+
+el.list.addEventListener("click", (e) => {
+  const item = e.target.closest(".diff-item");
+  if (!item || item.classList.contains("off-flow")) return;
+  onPick({ ref: item.dataset.ref, type: item.dataset.type, id: item.dataset.id });
+});
+
+closeOnOutside({
+  isOpen: () => !el.panel.hidden,
+  inside: "#changes-panel, #changes-pill",
+  close: () => {
+    el.panel.hidden = true;
+    el.pill.setAttribute("aria-expanded", "false");
+  },
+});
