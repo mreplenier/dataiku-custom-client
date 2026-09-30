@@ -214,7 +214,7 @@ func (s *Server) handleZoneMove(w http.ResponseWriter, r *http.Request) {
 
 	result := &ZoneMoveResult{Project: body.Project, Zone: body.Zone}
 	if body.NewZone != "" {
-		zone, err := client.CreateZone(ctx, body.Project, body.NewZone, "")
+		zone, err := client.CreateZone(ctx, body.Project, body.NewZone, dss.ZoneColorFor(graph.Zones))
 		if err != nil {
 			writeError(w, err)
 			return

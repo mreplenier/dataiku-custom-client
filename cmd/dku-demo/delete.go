@@ -59,7 +59,7 @@ func (p *project) moveToZone(ref, zoneID string) bool {
 
 // createZone adds one, with an id derived from its name the way a real instance
 // derives one from what was typed.
-func (p *project) createZone(name string) (string, string, bool) {
+func (p *project) createZone(name, color string) (string, string, bool) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", "", false
@@ -70,7 +70,7 @@ func (p *project) createZone(name string) (string, string, bool) {
 			return "", "", false
 		}
 	}
-	p.zone(id, name, "#8a8f98")
+	p.zone(id, name, color)
 	return id, name, true
 }
 

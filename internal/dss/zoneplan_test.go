@@ -69,3 +69,22 @@ func TestAZonePlanRefusesAnUnknownZone(t *testing.T) {
 		t.Error("no target is not a plan")
 	}
 }
+
+// A new zone always has a colour — DSS refuses one without — and not one a
+// zone of the project already wears.
+func TestANewZoneGetsAColourNoOtherZoneWears(t *testing.T) {
+	if c := ZoneColorFor(nil); c != zonePalette[0] {
+		t.Errorf("first zone = %q", c)
+	}
+	taken := []model.Zone{{Color: "#2AB1AC"}, {Color: "#4c8dff"}}
+	if c := ZoneColorFor(taken); c != "#9b7fe8" {
+		t.Errorf("third zone = %q", c)
+	}
+	all := make([]model.Zone, len(zonePalette)+1)
+	for i := range all {
+		all[i].Color = zonePalette[i%len(zonePalette)]
+	}
+	if c := ZoneColorFor(all); c == "" {
+		t.Error("past the palette, still a colour")
+	}
+}

@@ -100,6 +100,29 @@ func (c *Client) MoveToZone(ctx context.Context, projectKey, zoneID string, refs
 	return moved, nil
 }
 
+// zonePalette is what a new zone is coloured from. DSS refuses a zone without a
+// colour ("Required field 'color' is missing", from a real instance), and the
+// first entry is the one the Python client sends when its caller gives none.
+// The rest are the flow's own kind colours, so a new zone sits among the others
+// rather than in a colour nothing else on screen uses.
+var zonePalette = []string{"#2ab1ac", "#4c8dff", "#9b7fe8", "#e5a83b", "#e86a8c", "#46c0a0", "#8a8f98"}
+
+// ZoneColorFor picks the colour of a new zone: the first of the palette that no
+// zone of the project already wears, so two neighbouring boxes are told apart;
+// past the palette's length, the palette again.
+func ZoneColorFor(existing []model.Zone) string {
+	used := map[string]bool{}
+	for _, z := range existing {
+		used[strings.ToLower(z.Color)] = true
+	}
+	for _, c := range zonePalette {
+		if !used[c] {
+			return c
+		}
+	}
+	return zonePalette[len(existing)%len(zonePalette)]
+}
+
 // CreateZone adds a zone to a project and returns it.
 //
 // Here because moving an object somewhere it does not exist yet is the ordinary
@@ -110,10 +133,10 @@ func (c *Client) CreateZone(ctx context.Context, projectKey, name, color string)
 	if name == "" {
 		return nil, fmt.Errorf("nom de zone vide")
 	}
-	body := map[string]any{"name": name}
-	if color != "" {
-		body["color"] = color
+	if color == "" {
+		color = zonePalette[0]
 	}
+	body := map[string]any{"name": name, "color": color}
 	var resp zoneResponse
 	path := "/projects/" + escape(projectKey) + "/flow/zones/"
 	if err := c.post(ctx, path, nil, body, &resp); err != nil {

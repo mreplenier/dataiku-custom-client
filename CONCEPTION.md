@@ -581,6 +581,13 @@ trait fin entre deux boîtes. Le corriger tient en un geste :
   Elle pose le curseur sur le sélecteur ci-dessus plutôt que d'en ouvrir une
   copie ailleurs.
 
+Une zone créée d'ici porte **toujours une couleur** : une vraie instance refuse
+la création sans elle (« Required field 'color' is missing »), ce que le démo
+acceptait et que seule une instance réelle a dit. La couleur est la première
+d'une courte palette qu'aucune zone du projet ne porte encore — la première étant
+celle que le client Python envoie par défaut —, pour que deux boîtes voisines se
+distinguent. Le démo refuse désormais lui aussi une zone sans couleur.
+
 DSS tient un objet dans exactement une zone, donc le déplacement est un ajout :
 poser l'objet dans une zone est ce qui le sort de la précédente. Le flow est
 rechargé ensuite, parce que changer un objet de zone change toute la mise en

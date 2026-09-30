@@ -898,17 +898,24 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			fmt.Fprint(w, `{}`)
 		case strings.HasSuffix(r.URL.Path, "/flow/zones/") && r.Method == http.MethodPost:
 			var in struct {
-				Name string `json:"name"`
+				Name  string `json:"name"`
+				Color string `json:"color"`
 			}
 			json.NewDecoder(r.Body).Decode(&in)
+			// What a real instance answers to a zone without a colour, word for
+			// word: the demo refusing it too is what keeps the client sending one.
+			if in.Color == "" {
+				http.Error(w, `{"message":"Required field 'color' is missing."}`, http.StatusBadRequest)
+				return
+			}
 			mu.Lock()
 			defer mu.Unlock()
-			id, name, ok := proj.createZone(in.Name)
+			id, name, ok := proj.createZone(in.Name, in.Color)
 			if !ok {
 				http.Error(w, `{"message":"zone impossible à créer"}`, http.StatusBadRequest)
 				return
 			}
-			fmt.Fprintf(w, `{"id":%q,"name":%q,"color":"#8a8f98"}`, id, name)
+			fmt.Fprintf(w, `{"id":%q,"name":%q,"color":%q}`, id, name, in.Color)
 		// Creating a recipe. Before the single-recipe case below, which would
 		// otherwise read the trailing slash as a recipe named "recipes".
 		case strings.HasSuffix(r.URL.Path, "/recipes/") && r.Method == http.MethodPost:

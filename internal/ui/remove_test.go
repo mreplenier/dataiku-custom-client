@@ -24,6 +24,13 @@ func removingDSS(t *testing.T, calls *[]string, graphHits *int32) *httptest.Serv
 		case strings.HasSuffix(r.URL.Path, "/items"):
 			w.Write([]byte(`{}`))
 		case strings.HasSuffix(r.URL.Path, "/flow/zones/") && r.Method == http.MethodPost:
+			// A real instance refuses a zone without a colour, in these words.
+			var in struct{ Color string }
+			json.NewDecoder(r.Body).Decode(&in)
+			if in.Color == "" {
+				http.Error(w, `{"message":"Required field 'color' is missing."}`, http.StatusBadRequest)
+				return
+			}
 			w.Write([]byte(`{"id":"z-neuve","name":"Neuve"}`))
 		case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
 			w.Write([]byte(`[]`))
