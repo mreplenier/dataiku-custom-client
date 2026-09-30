@@ -69,6 +69,11 @@ type ObjectState struct {
 	// could not be read still has a line, so a change to it is still seen.
 	Schedule []string `json:"schedule,omitempty"`
 	Steps    []string `json:"steps,omitempty"`
+
+	// scenario is the definition a scenario's words were read from, kept for
+	// what words cannot carry: two SQL steps both read "Exécute du SQL" and
+	// differ in the query, which is the difference that matters.
+	scenario *ScenarioDefinition
 }
 
 // FlowDiff is the answer: every object of either side, and what differs.
@@ -170,7 +175,9 @@ func (c *Client) SnapshotFlow(ctx context.Context, projectKey string) (*Snapshot
 			if err != nil {
 				continue
 			}
-			snap.Objects[ScenarioRef(sc.ID)] = scenarioState(sc.ID, ReadScenario(def.Settings))
+			state := scenarioState(sc.ID, ReadScenario(def.Settings))
+			state.scenario = def
+			snap.Objects[ScenarioRef(sc.ID)] = state
 		}
 	}
 
@@ -335,7 +342,69 @@ func compareScenario(a, b ObjectState, there string) []string {
 			}
 		}
 	}
+	if a.scenario != nil && b.scenario != nil {
+		reasons = append(reasons, unwordedReasons(DiffScenarios("", a.scenario, b.scenario, there))...)
+	}
 	return reasons
+}
+
+// unwordedReasons are the differences the words above cannot see: a step or a
+// trigger that reads the same on both sides and is not the same, a setting no
+// sentence mentions, a script. Each is named with the fields that moved; the
+// values themselves are for the scenario's own comparison, one click away.
+func unwordedReasons(d *ScenarioDiff) []string {
+	var out []string
+	for _, p := range d.Triggers {
+		if p.Kind == "~" && p.Here.Summary == p.There.Summary && p.Here.Reason == p.There.Reason {
+			out = append(out, fmt.Sprintf("déclencheur « %s » : %s", p.Here.Summary, fieldPaths(p.Fields)))
+		}
+	}
+	for _, p := range d.Steps {
+		if p.Kind == "~" && p.Here.Summary == p.There.Summary && p.Here.Enabled == p.There.Enabled {
+			out = append(out, fmt.Sprintf("étape %d « %s » : %s", p.Here.Index, p.Here.Name, fieldPaths(p.Fields)))
+		}
+	}
+	if len(d.Settings) > 0 {
+		out = append(out, "réglages : "+fieldPaths(d.Settings))
+	}
+	if s := d.Script; s != nil && !s.Identical {
+		switch {
+		case s.Note != "":
+			out = append(out, s.Note)
+		case s.TooLong:
+			out = append(out, "script différent (trop long pour être compté ligne à ligne)")
+		default:
+			var added, removed int
+			for _, l := range s.Lines {
+				switch l.Kind {
+				case "+":
+					added++
+				case "-":
+					removed++
+				}
+			}
+			out = append(out, fmt.Sprintf("script différent : +%d ici, −%d là-bas", added, removed))
+		}
+	}
+	return out
+}
+
+// fieldPaths names the fields that differ, three at most: past that the list
+// is no longer read, and the count says the rest.
+func fieldPaths(fields []FieldDiff) string {
+	names := make([]string, 0, 3)
+	for i, f := range fields {
+		if i == 3 {
+			names = append(names, fmt.Sprintf("et %d autre%s", len(fields)-3, plural(len(fields)-3)))
+			break
+		}
+		names = append(names, f.Path)
+	}
+	verb := " diffère"
+	if len(fields) > 1 {
+		verb = " diffèrent"
+	}
+	return strings.Join(names, ", ") + verb
 }
 
 func joinOrNone(words []string) string {

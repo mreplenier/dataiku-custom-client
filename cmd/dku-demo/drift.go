@@ -14,6 +14,8 @@ package main
 // drift rather than a second generator that has to be kept in step with the
 // first.
 
+import "strings"
+
 // driftedProjects builds the projects again and ages them.
 func driftedProjects(scale int) map[string]*project {
 	projects := map[string]*project{
@@ -82,6 +84,11 @@ func driftedProjects(scale int) map[string]*project {
 	}
 	if p := projects["TARIFICATION"]; p != nil {
 		setTriggerHour(p, "ALERTE_DERIVE", 5)
+		// A threshold tuned on design and never deployed. The two scripts read
+		// alike to everything but a line-by-line comparison.
+		if s := p.scenarios["ALERTE_DERIVE"]; s != nil {
+			s.payload = strings.Replace(s.payload, "SEUIL = 0.08", "SEUIL = 0.05", 1)
+		}
 	}
 	if p := projects["RISQUE"]; p != nil {
 		// A step dropped from design since, still running here every month.
@@ -90,6 +97,10 @@ func driftedProjects(scale int) map[string]*project {
 				"connection": "pg_dwh",
 				"sql":        "INSERT INTO dku.finrep SELECT * FROM dku.rwa_credit",
 			}))
+		// A retention changed on one side only: both steps read "Exécute du
+		// SQL", and only the query says they are not the same step.
+		setStepParam(p, "BALE_MENSUEL", "s-purge", "sql",
+			"DELETE FROM dku.tmp_bale WHERE date_valeur < current_date - 30")
 		// And one written on design since the deployment, which this instance
 		// has never heard of.
 		dropScenario(p, "CONTROLES_QUOTIDIENS")
@@ -213,6 +224,27 @@ func appendStep(p *project, id string, added map[string]any) {
 	}
 	steps, _ := params["steps"].([]any)
 	params["steps"] = append(steps, added)
+}
+
+// setStepParam changes one parameter of one step, found by its id, and leaves
+// the rest of the step as it was.
+func setStepParam(p *project, id, stepID, key string, value any) {
+	s := p.scenarios[id]
+	if s == nil {
+		return
+	}
+	params, _ := s.settings["params"].(map[string]any)
+	steps, _ := params["steps"].([]any)
+	for _, raw := range steps {
+		step, _ := raw.(map[string]any)
+		if step == nil || step["id"] != stepID {
+			continue
+		}
+		if sp, ok := step["params"].(map[string]any); ok {
+			sp[key] = value
+		}
+		return
+	}
 }
 
 // dropScenario removes a scenario entirely, for the one that exists on design

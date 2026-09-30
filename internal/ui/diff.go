@@ -285,3 +285,63 @@ func (s *Server) handleDatasetDiff(w http.ResponseWriter, r *http.Request) {
 		Summary:     diff.Summary(here.Instance().Name, there.Instance().Name),
 	})
 }
+
+// ScenarioDiffResponse is one scenario on two instances, with the verdict
+// already written out.
+type ScenarioDiffResponse struct {
+	*dss.ScenarioDiff
+
+	Here    string `json:"here"`
+	There   string `json:"there"`
+	Summary string `json:"summary"`
+}
+
+// handleScenarioDiff is the drill-down for a scenario: its triggers, its steps
+// and its script, side by side. Its own endpoint for the same reason as the
+// recipe's and the dataset's — two reads for the one object on screen.
+func (s *Server) handleScenarioDiff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+		return
+	}
+	q := r.URL.Query()
+	project := strings.TrimSpace(q.Get("project"))
+	id := strings.TrimSpace(q.Get("id"))
+	against := strings.TrimSpace(q.Get("against"))
+	if project == "" || id == "" || against == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "paramètres project, id et against requis"})
+		return
+	}
+	here, err := s.client(q.Get("instance"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	there, err := s.client(against)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	diff, err := dss.CompareScenario(ctx, here, there, project, id)
+	if err != nil {
+		if dss.IsNotFound(err) {
+			writeJSON(w, http.StatusNotFound, errorResponse{
+				Error: "le scénario " + id + " est introuvable sur " + there.Instance().Name,
+			})
+			return
+		}
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, &ScenarioDiffResponse{
+		ScenarioDiff: diff,
+		Here:         here.Instance().Name,
+		There:        there.Instance().Name,
+		Summary:      diff.Summary(here.Instance().Name, there.Instance().Name),
+	})
+}

@@ -75,6 +75,12 @@ export function isDiffOn() {
   return !!current;
 }
 
+// diffAgainst is the instance the running comparison is with, for the panels
+// that open an object straight on its own comparison.
+export function diffAgainst() {
+  return current?.there || null;
+}
+
 // diffStates is what the flow paints itself with: ref → status, and only for the
 // objects that differ. Everything else is left alone rather than marked
 // "identical" — a flow where every card carries a verdict says nothing, and the

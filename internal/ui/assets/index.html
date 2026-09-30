@@ -320,6 +320,10 @@
   </aside>
 
   <aside id="inspector" class="inspector" hidden>
+    <!-- Seulement pendant une comparaison de scénario, qui porte du code : c'est
+         alors la largeur des panneaux de code qui s'applique. -->
+    <div id="insp-grip" class="slot-grip" role="separator" aria-orientation="vertical"
+         title="Tirer pour élargir · double-clic pour revenir au défaut" hidden></div>
     <div class="inspector-head">
       <span id="insp-kind" class="badge"></span>
       <button id="insp-close" class="btn-icon" aria-label="Fermer">
@@ -393,10 +397,21 @@
          liste est un rail numéroté plutôt qu'un formulaire — l'ordre est ce
          qu'un scénario *est*, et une suite de champs ne le montre pas. -->
     <div id="insp-scen" class="insp-scen" hidden>
-      <div id="scen-head" class="scen-head"></div>
+      <div class="scen-bar">
+        <div id="scen-head" class="scen-head"></div>
+        <!-- Comparer ce scénario à une autre instance : ses déclencheurs, ses
+             étapes champ par champ, son script. Le même geste que sur une
+             recipe ou un dataset. -->
+        <div id="scen-compare" class="seg seg-compact" role="group"
+             aria-label="Comparer ce scénario à une autre instance" hidden>
+          <button id="scen-mode-read" class="seg-btn" type="button" aria-pressed="true">Scénario</button>
+          <button id="scen-mode-diff" class="seg-btn" type="button" aria-pressed="false">Comparer</button>
+        </div>
+      </div>
       <div id="scen-when" class="scen-sec"></div>
       <div id="scen-steps" class="scen-sec scen-steps-sec"></div>
       <div id="scen-runs" class="scen-sec"></div>
+      <div id="scen-diff" class="scen-diff" hidden></div>
       <p id="scen-note" class="scen-note" hidden></p>
     </div>
 

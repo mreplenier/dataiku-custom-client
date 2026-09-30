@@ -973,6 +973,37 @@ dataset peuvent porter le même nom sans être la même chose — et ce qui est 
 est ce sur quoi on agit : l'état actif d'abord et dans ces mots, les déclencheurs
 en phrases, les étapes ligne à ligne.
 
+**Des mots ne suffisent pas à dire qu'une étape a changé.** Deux purges SQL se
+lisent toutes deux « Exécute du SQL » ; celle de prod garde trente jours et celle
+de design quatre-vingt-dix. La comparaison en phrases les disait identiques. Le
+scénario comparé seul — `Scénario | Comparer` dans l'inspecteur, ou un clic sur
+sa ligne dans la liste des écarts — compare donc **les réglages bruts**, champ
+par champ, et plus leur lecture :
+
+- **Les étapes et les déclencheurs sont alignés**, par type et par nom, comme deux
+  listes ordonnées (plus longue sous-suite commune). Comparées par position, une
+  étape insérée en troisième rendrait « modifiées » toutes celles qui suivent.
+  L'identifiant n'entre pas dans la clé : un scénario refait à la main sur l'autre
+  instance ne le partage pas, et l'écart se lit alors comme un champ `id`.
+- **Chaque paire est comparée feuille à feuille**, sous le chemin du JSON
+  (`params.sql`, `params.builds[0].itemId`). C'est le seul nom qui ne soit pas une
+  invention, et un champ que ce client ne connaît pas diffère quand même.
+  Un texte de plusieurs lignes — une requête, un script — arrive déjà comparé
+  ligne à ligne, avec la gouttière à deux colonnes du diff de recipe.
+- **Ce qui est laissé de côté est nommé** : `versionTag`, `lastRun` et leurs
+  voisins sont l'historique que chaque instance tient de *sa* copie, différents
+  par construction. Les taire ferait dire « identiques » à plus que ce qui a été
+  regardé ; ils sont donc écrits en bas, comme non comparés.
+- **Un script illisible d'un côté n'est jamais « identique ».**
+
+La liste des écarts du projet profite de la même lecture : la définition lue pour
+l'instantané est gardée, et ce que les phrases ne voient pas y devient une raison
+(« étape 4 « Purge » : params.sql diffère », « script différent : +1 ici, −1
+là-bas »). Le détail reste à un clic, dans le panneau qui a la place de le
+montrer — l'inspecteur prend alors la largeur des panneaux de code, poignée
+comprise, parce qu'une comparaison de scénario porte du code et qu'un rail
+d'étapes, non.
+
 ### Ce que la sonde décidera
 
 La liste des scénarios est dans la référence REST publiée ; les étapes et les
@@ -1180,7 +1211,9 @@ gratuite à changer, et c'est aussi ce qui a caché un défaut pendant longtemps
 L'inspecteur n'a pas de poignée, et c'est un choix plutôt qu'un oubli : ce qu'il
 montre est **borné et connu** — des champs, une liste de colonnes, les étapes
 d'un scénario — donc c'est à lui de prendre la largeur qu'il lui faut, ce que
-fait déjà son mode scénario. Une poignée là-dessus demanderait de régler à la
+fait déjà son mode scénario. Avec une exception qui confirme la règle : la
+comparaison d'un scénario porte du code, et le temps qu'elle est affichée
+l'inspecteur prend la largeur partagée et sa poignée. Une poignée là-dessus demanderait de régler à la
 main ce que le panneau sait calculer.
 
 Le code, lui, n'est pas borné. Une requête SQL avec trois niveaux de `CASE` n'a

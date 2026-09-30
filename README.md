@@ -199,7 +199,10 @@ porte bien ce que j'ai sous les yeux ?* — en deux instantanés lus en parallè
 
 Les **scénarios** y sont aussi, et c'est peut-être le plus utile : un scénario
 actif ici et désactivé sur prod laisse deux flows qui se lisent pareil et une
-instance qui a discrètement cessé de se construire.
+instance qui a discrètement cessé de se construire. Cliquer un scénario de la
+liste l'ouvre sur **sa propre comparaison** (aussi `Scénario | Comparer` dans
+l'inspecteur) : l'état, les déclencheurs, les étapes alignées avec le champ qui
+diffère (`params.sql`, avant / après) et le script ligne à ligne.
 
 ### Savoir où passe la nuit
 

@@ -21,7 +21,7 @@ import {
   isRemoveOpen, removePreview, toggleTarget,
 } from "./remove.js";
 import {
-  initDiff, setDiffContext, compareWith, clearDiff, isDiffOn, diffStates,
+  initDiff, setDiffContext, compareWith, clearDiff, isDiffOn, diffStates, diffAgainst,
 } from "./diff.js";
 import {
   initTiming, setTimingContext, loadTiming, clearTiming, isTimingOn,
@@ -1901,8 +1901,10 @@ initDiff({
   onPick: (ref) => {
     // Un scénario n'est pas sur le canvas : la différence se lit dans son
     // panneau, qui est le seul endroit où elle veut dire quelque chose.
+    // Opened on its comparison with the instance the list is about: the
+    // question asked by clicking a difference is what the difference is.
     if (ref.startsWith("scenario:")) {
-      openScenario(ref.slice("scenario:".length));
+      openScenario(ref.slice("scenario:".length), { compareWith: diffAgainst() });
       return;
     }
     const node = state.nodeById.get(ref);
@@ -2886,12 +2888,12 @@ function nodeColor(kind) {
 // openScenario met le scénario dans l'inspecteur, à la place du corps qui
 // décrit un objet du flow. Même aside, même chrome, deux contenus : un scénario
 // se lit en regardant le flow, pas dans un panneau qui le recouvre.
-function openScenario(id) {
+function openScenario(id, options = {}) {
   closeEditor();
   closeDatasetPanel();
   closeComposer();
   closeRemovePanel();
-  openScenarioId(id);
+  openScenarioId(id, options);
 }
 
 // lightScenario met sur le flow ce qu'un scénario construit, par le même canal
@@ -3654,6 +3656,8 @@ initScenario({
   // le canvas, et la seule raison de lire un scénario ici plutôt que dans DSS.
   onLight: (what) => lightScenario(what),
   onClosed: () => { if (state.scenarioLit) clearHighlight(); },
+  instancesToCompare: comparableInstances,
+  openInstanceMenu: openMenu,
 });
 
 // The right-hand slot: draggable, and known to the canvas. The panels float

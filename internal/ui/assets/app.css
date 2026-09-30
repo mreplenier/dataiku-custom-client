@@ -2522,6 +2522,80 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 
 .scen-note { margin: 0; color: var(--warn); font-size: 11px; line-height: 1.45; }
 
+/* ---------- un scénario comparé à une autre instance ---------- */
+
+/* La comparaison porte du code — une requête, un script — et prend donc la
+   largeur des panneaux de code, poignée comprise, plutôt que les 386 px qu'un
+   rail d'étapes demande. */
+.inspector.inspector-code {
+  width: var(--slot-w, min(52vw, 660px));
+  max-width: calc(100vw - 360px);
+}
+.scen-bar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.scen-bar .scen-head { flex: 1 1 auto; min-width: 0; }
+
+.scen-diff { display: flex; flex-direction: column; gap: 13px; flex: 0 0 auto; min-width: 0; }
+.scen-diff[hidden] { display: none; }
+.scen-diff-summary { margin: 0; color: var(--text-dim); font-size: 12px; line-height: 1.45; }
+.scen-diff-summary.warn { color: var(--warn); }
+.scen-diff-legend { margin: -6px 0 0; color: var(--text-faint); font-size: 10.5px; }
+.scen-lmark { font-family: var(--mono); }
+.scen-lmark.add { color: var(--ok); }
+.scen-lmark.del { color: var(--danger); }
+.scen-lmark.changed { color: var(--warn); }
+
+/* Une étape par ligne, dans l'ordre aligné des deux côtés. Le côté est dit par
+   la marque et le filet à gauche, pas par un fond : un fond teinté passerait
+   sous les blocs de code de la ligne et les lirait comme ajoutés eux aussi. */
+.scen-dparts { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.scen-dpart {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-left: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+.scen-dpart.add { border-left-color: var(--ok); }
+.scen-dpart.del { border-left-color: var(--danger); }
+.scen-dpart.changed { border-left-color: var(--warn); }
+/* Gardée mais estompée : une étape se lit entre celles qui l'encadrent. */
+.scen-dpart.same { color: var(--text-faint); }
+.scen-dpart.same .scen-action { color: var(--text-dim); font-weight: 400; }
+.scen-dmark { flex: 0 0 auto; width: 8px; font-family: var(--mono); }
+.scen-dpart.add .scen-dmark, .scen-dpart.add .scen-dwhere { color: var(--ok); }
+.scen-dpart.del .scen-dmark, .scen-dpart.del .scen-dwhere { color: var(--danger); }
+.scen-dpart.changed .scen-dmark { color: var(--warn); }
+.scen-dbody { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.scen-dhead { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.scen-dnum { flex: 0 0 auto; color: var(--text-dim); font: 500 10px var(--mono); }
+.scen-dsub { flex: 0 0 auto; color: var(--text-faint); font-size: 11px; }
+.scen-dwhere { flex: 0 0 auto; margin-left: auto; font-size: 10.5px; }
+
+.scen-dfields { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.scen-dfield { min-width: 0; }
+.scen-dpath {
+  margin-bottom: 3px;
+  color: var(--text-dim);
+  font: 400 10.5px var(--mono);
+  overflow-wrap: break-word;
+}
+/* Les mêmes lignes qu'un diff de recipe — gouttière, marques, teintes — dans
+   une boîte à elle, qui défile de côté sans emporter le reste du panneau. */
+.scen-dcode {
+  overflow-x: auto;
+  padding: 4px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre;
+}
+
 .scenarios-foot { display: flex; justify-content: space-between; gap: 8px; padding-top: 8px; }
 .scen-new {
   display: flex;

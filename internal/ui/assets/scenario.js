@@ -12,6 +12,7 @@
 // neutre se lirait comme « ne touche à rien », ce qui est faux et serait cru.
 
 import { api, apiPost, escapeHTML, softBreak } from "./api.js";
+import { highlight, isHighlightable } from "./highlight.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -28,18 +29,44 @@ const el = {
   steps: $("scen-steps"),
   runs: $("scen-runs"),
   note: $("scen-note"),
+  grip: $("insp-grip"),
+  compare: $("scen-compare"),
+  modeRead: $("scen-mode-read"),
+  modeDiff: $("scen-mode-diff"),
+  diff: $("scen-diff"),
 };
 
 let ctx = { instance: null, project: null, dssURL: () => "#" };
-let hooks = { onLight: () => {}, onClosed: () => {} };
+let hooks = {
+  onLight: () => {},
+  onClosed: () => {},
+  // Supplied by app.js, which owns the instance list and the menu — the same
+  // arrangement as the recipe editor's and the dataset panel's.
+  instancesToCompare: () => [],
+  openInstanceMenu: null,
+};
 let current = null;
 // Le jeton de requête : ouvrir un scénario puis un autre avant que le premier
 // réponde afficherait le premier par-dessus le second.
 let token = 0;
+// The comparison asked on this scenario: which instance, and what came back.
+// Dropped whenever another scenario is opened — it is an answer about one
+// scenario on one pair of instances.
+let compare = null;
 
 export function initScenario(options = {}) {
   hooks = { ...hooks, ...options };
   el.run.addEventListener("click", runScenario);
+  el.modeRead.addEventListener("click", showRead);
+  el.modeDiff.addEventListener("click", () => {
+    // Already read against the one instance there is: show it again rather
+    // than read it twice.
+    if (compare && !compare.loading && hooks.instancesToCompare().length === 1) {
+      showDiff();
+      return;
+    }
+    askForComparison();
+  });
   // Un clic sur un objet nommé dans une étape l'allume sur le flow : c'est le
   // pont entre ce que le scénario dit et ce qu'on a sous les yeux.
   el.steps.addEventListener("click", (e) => {
@@ -89,7 +116,9 @@ export function closeScenario() {
   if (el.scen.hidden) return;
   el.scen.hidden = true;
   el.node.hidden = false;
-  el.aside.classList.remove("inspector-wide");
+  el.aside.classList.remove("inspector-wide", "inspector-code");
+  el.grip.hidden = true;
+  compare = null;
   el.run.hidden = true;
   el.aside.hidden = true;
   current = null;
@@ -97,8 +126,13 @@ export function closeScenario() {
   hooks.onClosed();
 }
 
-export async function openScenarioId(id) {
+// openScenarioId shows one scenario. compareWith opens it straight on its
+// comparison with that instance — the way in from the flow comparison's list,
+// where the question being asked is already "what differs".
+export async function openScenarioId(id, { compareWith = null } = {}) {
   const mine = ++token;
+  compare = null;
+  showRead();
   el.aside.hidden = false;
   el.node.hidden = true;
   el.scen.hidden = false;
@@ -126,6 +160,7 @@ export async function openScenarioId(id) {
   if (mine !== token) return;
   current = res;
   render(res);
+  if (compareWith) compareAgainst(compareWith);
 }
 
 function render(res) {
@@ -145,6 +180,7 @@ function render(res) {
   renderWhen(v.triggers || [], v.active);
   renderSteps(v.steps || []);
   renderRuns(res.runs || [], res.runsNote);
+  renderCompareControl();
 
   const note = v.note || (res.editable ? "" : res.reason);
   el.note.hidden = !note;
@@ -289,4 +325,263 @@ function humanMS(ms) {
   if (ms < 60_000) return `${(ms / 1000).toFixed(0)} s`;
   if (ms < 3_600_000) return `${Math.floor(ms / 60_000)} min`;
   return `${Math.floor(ms / 3_600_000)} h ${String(Math.floor((ms % 3_600_000) / 60_000)).padStart(2, "0")}`;
+}
+
+// ---- the same scenario, on another instance ----
+//
+// What the recipe editor does for code and the dataset panel for columns: the
+// flow comparison says a scenario differs, this says how — its state, its
+// triggers, its steps down to the field, its script. Everything is computed in
+// Go; this lays it out.
+
+function renderCompareControl() {
+  const targets = current ? hooks.instancesToCompare() : [];
+  el.compare.hidden = !targets.length;
+  if (!targets.length) return;
+  const on = !el.diff.hidden;
+  el.modeRead.setAttribute("aria-pressed", String(!on));
+  el.modeDiff.setAttribute("aria-pressed", String(on));
+  el.modeDiff.textContent = compare ? compare.instance : "Comparer";
+}
+
+function askForComparison() {
+  const targets = hooks.instancesToCompare();
+  if (!targets.length) return;
+  if (targets.length === 1 || !hooks.openInstanceMenu) {
+    compareAgainst(targets[0].name);
+    return;
+  }
+  const box = el.modeDiff.getBoundingClientRect();
+  hooks.openInstanceMenu({
+    x: box.left,
+    y: box.bottom + 6,
+    items: [
+      { head: "Comparer ce scénario à" },
+      ...targets.map((inst) => ({
+        label: inst.name,
+        title: inst.url,
+        run: () => compareAgainst(inst.name),
+      })),
+    ],
+  });
+}
+
+async function compareAgainst(instance) {
+  if (!current) return;
+  const id = current.id;
+  const mine = token;
+  compare = { instance, loading: true };
+  showDiff();
+  try {
+    const answer = await api("/api/diff/scenario", {
+      instance: ctx.instance,
+      project: ctx.project,
+      id,
+      against: instance,
+    });
+    if (mine !== token || !compare || compare.instance !== instance) return;
+    compare = { instance, ...answer };
+  } catch (err) {
+    if (mine !== token || !compare || compare.instance !== instance) return;
+    compare = { instance, error: err.hint ? `${err.message} — ${err.hint}` : err.message };
+  }
+  renderDiff();
+  renderCompareControl();
+}
+
+// The comparison carries code — a query, a script — so while it is shown the
+// inspector takes the width of the panels that carry code, grip included.
+function showDiff() {
+  for (const sec of [el.when, el.steps, el.runs]) sec.hidden = true;
+  el.note.hidden = true;
+  el.diff.hidden = false;
+  el.aside.classList.add("inspector-code");
+  el.grip.hidden = false;
+  renderDiff();
+  renderCompareControl();
+}
+
+function showRead() {
+  for (const sec of [el.when, el.steps, el.runs]) sec.hidden = false;
+  el.diff.hidden = true;
+  el.aside.classList.remove("inspector-code");
+  el.grip.hidden = true;
+  if (current) {
+    const note = current.view?.note || (current.editable ? "" : current.reason);
+    el.note.hidden = !note;
+  }
+  renderCompareControl();
+}
+
+// Not the ed-* classes: a part holds field rows that carry those, and a tint
+// rule written for a row would reach every row nested under the part.
+const KIND_CLASS = { "+": "add", "-": "del", "~": "changed", " ": "same" };
+
+function renderDiff() {
+  if (!compare) return;
+  const other = escapeHTML(compare.instance);
+  if (compare.loading) {
+    el.diff.innerHTML = `<p class="scen-empty">Lecture de ${escapeHTML(current?.id || "")} sur ${other}…</p>`;
+    return;
+  }
+  if (compare.error) {
+    el.diff.innerHTML = `<p class="scen-diff-summary warn">${escapeHTML(compare.error)}</p>`;
+    return;
+  }
+  const d = compare;
+  const out = [
+    `<p class="scen-diff-summary${d.identical ? "" : " warn"}">${escapeHTML(d.summary)}</p>`,
+    // Which side is which, once: every mark below is read against it.
+    `<p class="scen-diff-legend"><span class="scen-lmark add">+</span> ${escapeHTML(d.here)}
+       · <span class="scen-lmark del">−</span> ${escapeHTML(d.there)}
+       · <span class="scen-lmark changed">~</span> sur les deux, différent</p>`,
+  ];
+
+  const state = [];
+  const onOff = (on) => (on ? "actif" : "inactif");
+  if (d.hereActive !== d.thereActive) {
+    state.push(fieldBlock({ kind: "~", path: "active", here: onOff(d.hereActive), there: onOff(d.thereActive) }));
+  }
+  if (d.hereType !== d.thereType) {
+    state.push(fieldBlock({ kind: "~", path: "type", here: d.hereType || "?", there: d.thereType || "?" }));
+  }
+  if (state.length) {
+    out.push(section("État", "", state.join("")));
+  }
+
+  out.push(section("Quand", d.triggers.length,
+    d.triggers.length
+      ? `<ol class="scen-dparts">${d.triggers.map((p) => partRow(p, triggerWords)).join("")}</ol>`
+      : `<p class="scen-empty">Aucun déclencheur d'un côté comme de l'autre.</p>`));
+
+  if (d.steps.length || !d.script) {
+    out.push(section("Étapes", d.steps.length,
+      d.steps.length
+        ? `<ol class="scen-dparts">${d.steps.map((p) => partRow(p, stepWords)).join("")}</ol>`
+        : `<p class="scen-empty">Aucune étape d'un côté comme de l'autre.</p>`));
+  }
+
+  if (d.script) out.push(section("Script", "", scriptBlock(d.script)));
+
+  if (d.settings.length) {
+    out.push(section("Réglages", d.settings.length,
+      `<div class="scen-dfields">${d.settings.map(fieldBlock).join("")}</div>`));
+  }
+
+  // What "identiques" did not look at, said rather than implied.
+  if (d.ignored?.length) {
+    out.push(`<p class="scen-empty">Non comparé : ${d.ignored.map(escapeHTML).join(", ")} — l'historique
+      que chaque instance tient de sa propre copie.</p>`);
+  }
+  el.diff.innerHTML = out.join("");
+}
+
+function section(title, count, body) {
+  const n = count === "" ? "" : `<span class="scen-count">${count}</span>`;
+  return `<div class="scen-sec"><div class="scen-sec-head">${title}${n}</div>${body}</div>`;
+}
+
+function triggerWords(t) {
+  return { title: t.summary || t.type, sub: t.active ? "" : "inactif" };
+}
+
+function stepWords(s) {
+  const sub = [s.summary && s.summary !== s.name ? s.summary : "", s.enabled ? "" : "désactivée"]
+    .filter(Boolean).join(" · ");
+  return { title: s.name || s.summary || s.type, sub, index: s.index };
+}
+
+// partRow is one trigger or step of either side. A part both sides carry the
+// same way is kept, dimmed: steps are an order, and the changed one is read
+// between the two that frame it.
+function partRow(p, words) {
+  const v = words(p.here || p.there);
+  let where = "";
+  if (p.kind === "+") where = `seulement sur ${escapeHTML(compare.here)}`;
+  if (p.kind === "-") where = `seulement sur ${escapeHTML(compare.there)}`;
+  // A step's place on each side, when both have it and it moved.
+  let num = "";
+  if (v.index !== undefined) {
+    const a = p.here?.index;
+    const b = p.there?.index;
+    num = a && b && a !== b ? `${a}→${b}` : String(a || b);
+  }
+  const fields = (p.fields || []).length
+    ? `<div class="scen-dfields">${p.fields.map(fieldBlock).join("")}</div>`
+    : "";
+  return `<li class="scen-dpart ${KIND_CLASS[p.kind] || ""}">
+      <span class="scen-dmark">${p.kind === " " ? "" : escapeHTML(p.kind === "-" ? "−" : p.kind)}</span>
+      <div class="scen-dbody">
+        <div class="scen-dhead">
+          ${num ? `<span class="scen-dnum">${num}</span>` : ""}
+          <span class="scen-action">${softBreak(v.title)}</span>
+          ${v.sub ? `<span class="scen-dsub">${escapeHTML(v.sub)}</span>` : ""}
+          ${where ? `<span class="scen-dwhere">${where}</span>` : ""}
+        </div>
+        ${fields}
+      </div>
+    </li>`;
+}
+
+// fieldBlock is one field that differs, under its path. A body of several lines
+// — a query, a script — comes back from Go already compared line by line.
+function fieldBlock(f) {
+  const lang = languageOf(f.path);
+  const block = f.lines?.length
+    ? numberedBlock(f.lines, lang)
+    : codeBlock(valueRows(f.kind, f.here, f.there, lang));
+  return `<div class="scen-dfield"><div class="scen-dpath">${softBreak(f.path)}</div>${block}</div>`;
+}
+
+function scriptBlock(s) {
+  if (s.note) return `<p class="scen-diff-summary warn">${escapeHTML(s.note)}</p>`;
+  if (s.identical) return `<p class="scen-empty">Le même script des deux côtés, ligne pour ligne.</p>`;
+  if (s.tooLong) {
+    return `<p class="scen-diff-summary warn">Les deux scripts diffèrent, mais sont trop longs pour être
+      comparés ligne à ligne.</p>`;
+  }
+  return numberedBlock(s.lines || [], "python");
+}
+
+// A path ending in the name of a query or a script is coloured as one; anything
+// else is a value, and a value painted as Python would claim to be code.
+function languageOf(path) {
+  const leaf = path.split(".").pop().toLowerCase();
+  if (leaf.includes("sql")) return "sql_query";
+  if (leaf === "script" || leaf === "code") return "python";
+  return "";
+}
+
+function code(text, lang) {
+  return lang && isHighlightable(text) ? highlight(text, lang) : escapeHTML(text);
+}
+
+function codeBlock(rows, style = "") {
+  return `<div class="scen-dcode"${style}><div class="ed-rows">${rows}</div></div>`;
+}
+
+// numberedBlock is a line-by-line comparison with both sides' line numbers,
+// its gutter as wide as the highest of them — the recipe diff's rule.
+function numberedBlock(lines, lang) {
+  let widest = 1;
+  for (const l of lines) widest = Math.max(widest, l.here || 0, l.there || 0);
+  const style = ` style="--gut-w: ${String(widest).length}ch"`;
+  return codeBlock(lines.map((l) => lineRow(l, lang)).join(""), style);
+}
+
+function valueRows(kind, here, there, lang) {
+  const rows = [];
+  if (kind !== "-") rows.push(`<div class="ed-line ed-add"><span class="ed-side"><span class="ed-mark">+</span></span><code>${code(here ?? "", lang)}</code></div>`);
+  if (kind !== "+") rows.push(`<div class="ed-line ed-del"><span class="ed-side"><span class="ed-mark">−</span></span><code>${code(there ?? "", lang)}</code></div>`);
+  return rows.join("");
+}
+
+function lineRow(l, lang) {
+  const side = (mark) =>
+    `<span class="ed-side"><span class="ed-num ed-num-here">${l.here || ""}</span>` +
+    `<span class="ed-num ed-num-there">${l.there || ""}</span><span class="ed-mark">${mark}</span></span>`;
+  if (l.kind === "@") return `<div class="ed-line ed-fold">${side("")}<span>${escapeHTML(l.text)}</span></div>`;
+  const kind = l.kind === "+" ? "ed-add" : l.kind === "-" ? "ed-del" : "ed-keep";
+  const mark = l.kind === "-" ? "−" : l.kind.trim();
+  return `<div class="ed-line ${kind}">${side(mark)}<code>${code(l.text, lang)}</code></div>`;
 }
