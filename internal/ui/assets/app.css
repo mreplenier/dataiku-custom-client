@@ -1713,6 +1713,8 @@ body {
 /* The save state. It is the only feedback an editor with no save button can
    give, so it says which of the three things is true — not yet sent, sending,
    safely in DSS — and never just goes quiet. */
+/* No state to say is no dot either. */
+.save-state:empty { display: none; }
 .save-state {
   flex: 0 0 auto;
   display: inline-flex;
@@ -2111,6 +2113,103 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .schema-ask-note.warn { color: var(--warn); }
 
+/* ---------- rows (sample.js) ----------
+
+   A dataset's first lines or a query's result, in the panel that asked. The
+   table scrolls both ways inside its own box, with the header and the row
+   numbers pinned: forty columns of a real table are wider than any panel. */
+.smp-view {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  font-family: var(--font);
+  white-space: normal;
+}
+.smp-head {
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.smp-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.smp {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.smp th, .smp td {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: pre;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
+}
+.smp th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-elevated);
+  font-family: var(--font);
+  font-weight: 550;
+  color: var(--text);
+}
+.smp .smp-col { display: block; }
+.smp .smp-type { display: block; color: var(--text-faint); font-weight: 450; font-size: 10.5px; }
+.smp .num { text-align: right; font-variant-numeric: tabular-nums; }
+.smp .empty { background: color-mix(in srgb, var(--text-faint) 7%, transparent); }
+.smp .smp-n {
+  position: sticky;
+  left: 0;
+  background: var(--bg-panel);
+  color: var(--text-faint);
+  font-family: var(--font);
+  font-size: 10.5px;
+  text-align: right;
+}
+.smp th.smp-n { z-index: 2; background: var(--bg-elevated); }
+.smp-notes {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 14px 10px 28px;
+  border-top: 1px solid var(--border);
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.smp-sent {
+  flex: 0 0 auto;
+  padding: 0 14px 10px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.smp-sent summary { cursor: pointer; padding: 6px 0; }
+.smp-sent pre {
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: pre;
+}
+/* In the editor, the result takes the code's place, as the comparison does. */
+.editor-result.smp-view { position: absolute; inset: 0; background: var(--bg-panel); }
+.ds-data.smp-view { flex: 1 1 auto; }
+.editor-foot-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+
 /* ---------- variables ---------- */
 
 /* Under the code, the same band as the schema question: it is about the code
@@ -2176,6 +2275,12 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .dsettings {
   width: var(--slot-w, min(42vw, 470px));
 }
+/* Three views of a dataset — its settings, its rows, its comparison — and a
+   name that can run to forty characters: on one line at this width the name
+   was cut to four letters. The views go to a row of their own under it. */
+#dsettings .editor-head { flex-wrap: wrap; row-gap: 8px; }
+#dsettings #ds-compare { order: 10; flex: 0 0 auto; }
+#dsettings .editor-head::after { content: ""; order: 9; flex-basis: 100%; }
 .ds-body {
   flex: 1 1 auto;
   min-height: 0;

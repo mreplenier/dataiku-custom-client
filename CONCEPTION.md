@@ -1282,6 +1282,78 @@ Elle imprime le listing, un scénario entier, sa charge utile et ses dernières
 exécutions, sans rien écrire. Ce qu'elle dira fera grandir la liste des périodes
 qu'on accepte de traduire — et rien d'autre ne devrait la faire grandir.
 
+## Voir les lignes
+
+Deux questions qu'on quittait l'outil pour poser : *à quoi ressemblent ces
+données ?* et *qu'est-ce que ma requête rend ?* La seconde surtout — sans
+réponse, la boucle était « enregistrer, construire, attendre, ouvrir le dataset
+dans DSS », pour découvrir une jointure qui multiplie les lignes.
+
+### Deux flux, lus puis raccrochés
+
+DSS rend les lignes en flux TSV, pas en JSON, et un flux se lit **en entier si le
+lecteur ne raccroche pas** : un dataset d'un milliard de lignes est envoyé tant
+qu'on écoute. `internal/dss/data.go` lit donc cent lignes, plus une — la seule
+façon de savoir qu'il y en a d'autres sans les lire toutes — puis ferme la
+connexion. « 100 lignes, et d'autres après » et « 100 lignes » sont deux
+réponses différentes, et la seconde n'est donnée que si le flux s'est vraiment
+terminé.
+
+Le format est le `tsv-excel` de DSS : tabulations, et guillemets à la manière
+d'Excel quand une valeur contient une tabulation, un saut de ligne ou un
+guillemet. `encoding/csv` le lit tel quel.
+
+Trois choses sont dites avec les lignes, parce qu'elles changent leur lecture :
+
+- ce sont **les premières** dans l'ordre où DSS lit, pas un échantillon ;
+- une cellule vide peut être une chaîne vide ou un `NULL` : l'export ne les
+  distingue pas, et l'aperçu ne va pas inventer la différence ;
+- une valeur de plus de 400 caractères est coupée — une colonne de texte libre
+  d'une vraie instance tient parfois un document par ligne.
+
+Les colonnes numériques sont alignées à droite d'après le type **déclaré** dans
+le schéma, décidé en Go. L'aperçu ne part qu'à la demande : rien n'est lu
+d'avance, puisque chaque lecture fait travailler la base.
+
+### Exécuter une recipe sans la construire
+
+`Exécuter` envoie la requête **telle que DSS la tient** — l'éditeur enregistre
+d'abord ce qui est en attente — à l'API de requêtes de DSS (`/sql/queries/` :
+démarrer, lire le flux, puis `finish-streaming`, qui rapporte une erreur
+survenue après les premières lignes). Tout ce qui précède l'envoi est calculé en
+Go, et chaque étape refuse plutôt que de deviner :
+
+- **Où l'exécuter.** Sur la connexion de ses entrées, lue dans leurs
+  définitions. Deux entrées sur deux connexions, ou une entrée qui n'est pas une
+  table (un fichier, un bucket) : refus, avec les noms. DSS n'exécuterait pas
+  cette requête d'un bloc non plus.
+- **Les variables.** Remplacées comme DSS le fait (voir « Les variables »). Une
+  variable sans valeur — inconnue, ou de partition — et la requête n'est **pas
+  envoyée** : ce serait une autre requête que celle que DSS exécute.
+- **Une lecture, et une seule.** Seules les recipes `sql_query` s'exécutent. Les
+  commentaires et le `;` final sont retirés ; plusieurs instructions, un texte
+  qui ne commence ni par `SELECT` ni par `WITH`, ou un mot d'écriture
+  (`INSERT`, `DELETE`, `DROP`…) hors des chaînes et des noms entre guillemets :
+  refus. Un `WITH` peut cacher un `DELETE` en PostgreSQL, et un aperçu qui peut
+  supprimer des lignes n'est pas un aperçu.
+- **La limite, dans le dialecte de la base.** `LIMIT` pour Snowflake,
+  PostgreSQL, BigQuery et leurs semblables ; `TOP` pour SQL Server ; `ROWNUM`
+  pour Oracle ; `FETCH FIRST` pour DB2 — autour de la requête, en sous-requête.
+  Le type de la base est celui du dataset d'entrée.
+
+Quand la base **ne peut pas** être limitée — un dialecte inconnu, ou un `WITH`
+ou un `ORDER BY` sous SQL Server, qui ne les accepte pas en sous-requête et
+qu'il faudrait réécrire — la requête s'exécuterait en entier pour cent lignes
+lues. C'est un coût qu'on choisit : le bouton **s'arme**, la raison est écrite,
+et c'est le second appui qui l'envoie, comme pour le rebuild complet.
+
+La requête réellement envoyée — variables remplacées, limite ajoutée — est sous
+le tableau, repliée : c'est ce qu'on lit quand les lignes ne sont pas celles
+attendues. Un résultat obtenu sur un code qui a changé depuis le dit.
+
+L'exécution est permise sur une instance automation : c'est une lecture, et
+c'est souvent là qu'on veut savoir ce que la requête rend.
+
 ## Les variables
 
 Une recipe SQL de DSS n'exécute pas le texte qu'on lit : `${date_arrete}` y est
@@ -2514,6 +2586,13 @@ sont traitées comme de la décoration : si l'appel échoue, le flow s'affiche q
 même, sans bandes ; de même, une instance qui ne répond pas sur le schéma de
 sortie laisse la sauvegarde de la recipe aussi réussie qu'elle l'était.
 
+Les lignes passent par deux endpoints documentés mais dont la forme de réponse
+n'est pas du JSON : `GET /datasets/{nom}/data/?format=tsv-excel-header` et l'API
+de requêtes `/sql/queries/` (démarrer, `…/stream`, `…/finish-streaming`). Le corps
+posté pour démarrer une requête est celui du `DSSSQLQuery` du client Python ; la
+sonde `ZZProbeRows` montre ce qu'une instance en dit avant d'envoyer quoi que ce
+soit, et n'envoie la requête qu'avec `PROBE_RUN=1`.
+
 `creationSettings` est laissé vide volontairement : c'est là que DSS sait créer
 aussi les sorties, et ce client les crée lui-même, un endpoint à la fois, pour
 qu'un échec dise laquelle des deux moitiés a eu lieu.
@@ -2533,7 +2612,8 @@ trace d'une colonne à travers le SQL, l'éditeur de recipe avec sa question de
 schéma de sortie, les builds, les réglages de dataset, la création (datasets et
 recipes), la suppression, le rangement en zones, la comparaison entre deux
 instances, les durées de build, la palette de commandes, la recherche dans le
-code, les variables du projet et les scénarios — lecture, couverture, création et comparaison —
+code, les variables du projet, l'aperçu des données, l'exécution d'une
+recipe SQL et les scénarios — lecture, couverture, création et comparaison —
 sont utilisables. Restent posés mais pas branchés : le miroir Git / GitLab
 (la configuration et l'écran de réglages existent, le code Git reste à écrire) et
 les sandboxes par développeur.

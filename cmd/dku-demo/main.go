@@ -824,8 +824,14 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 	// interface has something to wait on.
 	jobs := map[string]*demoJob{}
 	jobSeq := 0
+	queries := &queryAPI{projects: projects, queries: map[string]*demoQuery{}}
 
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The query API names its project in the body, not in the path.
+		if strings.HasPrefix(r.URL.Path, "/public/api/sql/queries/") {
+			queries.serve(w, r)
+			return
+		}
 		// The one path here that names no project.
 		if r.URL.Path == "/public/api/admin/variables/" {
 			if instanceVars == nil {
@@ -1015,8 +1021,15 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			if _, ok := payloads[name]; !ok {
 				payloads[name] = proj.payload(name)
 			}
+			// Its inputs and outputs by role, the way DSS writes them: the
+			// query runner finds the connection a recipe runs on from there.
+			n := proj.nodes[name]
 			json.NewEncoder(w).Encode(map[string]any{
-				"recipe":  map[string]any{"name": name, "type": recipeType, "projectKey": key},
+				"recipe": map[string]any{
+					"name": name, "type": recipeType, "projectKey": key,
+					"inputs":  roleOf(n.Predecessors),
+					"outputs": roleOf(n.Successors),
+				},
 				"payload": payloads[name],
 			})
 		case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
@@ -1250,6 +1263,19 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 				return
 			}
 			fmt.Fprint(w, `{}`)
+		// A dataset's rows, streamed: the preview reads the first ones and hangs up.
+		case strings.HasSuffix(r.URL.Path, "/data/") && strings.Contains(r.URL.Path, "/datasets/"):
+			name := path.Base(strings.TrimSuffix(r.URL.Path, "/data/"))
+			mu.Lock()
+			cols := proj.columnsOf(name)
+			_, ok := proj.nodes[name]
+			mu.Unlock()
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "text/tab-separated-values")
+			writeTSV(w, cols, demoRows, key+"."+name)
 		// Les dernières valeurs mesurées d'un dataset. La partition est le
 		// dernier segment, et « NP » est le nom d'un dataset non partitionné —
 		// c'est pour ça que les quatre premières orthographes essayées contre

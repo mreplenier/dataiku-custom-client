@@ -83,6 +83,7 @@ const el = {
   inspEdit: $("insp-edit"),
   inspRun: $("insp-run"),
   inspSettings: $("insp-settings"),
+  inspData: $("insp-data"),
   inspDelete: $("insp-delete"),
   compare: $("compare-btn"),
   timingBtn: $("timing-btn"),
@@ -2662,6 +2663,12 @@ function menuItems({ node, zone }) {
         disabled: node.kind !== "dataset" || !!node.foreign,
         run: on(() => settingsForSelected()),
       },
+      {
+        label: "Premières lignes",
+        hint: "D",
+        disabled: node.kind !== "dataset" || !!node.foreign,
+        run: on(() => settingsForSelected({ data: true })),
+      },
       // Creating, from the object it would read. On a recipe the entry is not
       // offered rather than offered and refused: a recipe is not an input.
       {
@@ -2824,6 +2831,7 @@ view.on("select", (node) => {
   el.inspOpen.href = dssURL(node);
   el.inspEdit.hidden = node.kind !== "recipe";
   el.inspSettings.hidden = node.kind !== "dataset" || !!node.foreign;
+  el.inspData.hidden = el.inspSettings.hidden;
   el.inspDelete.hidden = !!node.foreign;
   renderZoneBox(node);
   renderBuild(node);
@@ -3046,6 +3054,7 @@ function closeInspector() {
 function dropObjectChrome() {
   el.inspEdit.hidden = true;
   el.inspSettings.hidden = true;
+  el.inspData.hidden = true;
   el.inspDelete.hidden = true;
   if (isZonePanelOpen()) {
     closeZonePanel();
@@ -3239,6 +3248,7 @@ function paletteEntries({ kind, q }) {
     if (node.kind === "recipe") add("Éditer le code", "E", () => editSelected(), node.name);
     if (node.kind === "dataset" && !node.foreign) {
       add("Réglages du dataset", "S", () => settingsForSelected(), node.name);
+      add("Premières lignes", "D", () => settingsForSelected({ data: true }), node.name);
       add("Nouvelle recipe à partir d'ici", "N", () => compose("recipe"), node.name);
     }
     if (!node.foreign) {
@@ -4006,7 +4016,7 @@ el.zoneNew.addEventListener("keydown", (e) => {
 // The settings panel and the editor sit in the same place, so one opening closes
 // the other. Two stacked panels over the same object would leave it unclear
 // which of them the next keystroke belongs to.
-function settingsForSelected() {
+function settingsForSelected({ data = false } = {}) {
   const node = view.selected;
   if (!node) {
     toast("Sélectionnez un dataset.");
@@ -4020,7 +4030,7 @@ function settingsForSelected() {
     closeEditor();
     closeComposer();
     el.inspector.hidden = true;
-    openDatasetPanel(node);
+    openDatasetPanel(node, { data });
   });
 }
 
@@ -4074,7 +4084,8 @@ el.refresh.addEventListener("click", () => {
 });
 
 el.inspEdit.addEventListener("click", () => editSelected());
-el.inspSettings.addEventListener("click", settingsForSelected);
+el.inspSettings.addEventListener("click", () => settingsForSelected());
+el.inspData.addEventListener("click", () => settingsForSelected({ data: true }));
 el.inspDelete.addEventListener("click", deleteSelected);
 el.compare.addEventListener("click", openCompareMenu);
 el.timingBtn.addEventListener("click", showTimings);
@@ -4348,6 +4359,9 @@ document.addEventListener("keydown", (e) => {
       break;
     case "s": case "S":
       settingsForSelected();
+      break;
+    case "d": case "D":
+      settingsForSelected({ data: true });
       break;
     case "v": case "V":
       openProjectVariables();

@@ -360,3 +360,61 @@ func TestZZProbeVariables(t *testing.T) {
 		fmt.Printf("=== admin/variables: %d variables\n", len(vars))
 	}
 }
+
+// TestZZProbeRows reads the first rows of a dataset, and — for a sql_query
+// recipe — prints where its query would run and what would be sent. The query
+// is only sent with PROBE_RUN=1: it is a SELECT with a limit, but it is the
+// instance's database that runs it.
+//
+//	PROBE_PROJECT=P PROBE_DATASET=d PROBE_RECIPE=r [PROBE_RUN=1] go test ./internal/dss -run ZZProbeRows -v
+func TestZZProbeRows(t *testing.T) {
+	c, project := probeClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	if name := os.Getenv("PROBE_DATASET"); name != "" {
+		s, err := c.DatasetSample(ctx, project, name, nil, 5)
+		if err != nil {
+			fmt.Printf("=== data err=%v\n", err)
+		} else {
+			fmt.Printf("=== data: %d colonnes, %d lignes, more=%v\n%v\n", len(s.Columns), len(s.Rows), s.More, s.Rows)
+		}
+	}
+	name := os.Getenv("PROBE_RECIPE")
+	if name == "" {
+		return
+	}
+	r, err := c.Recipe(ctx, project, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, out := RecipeInputs(r.Recipe), RecipeOutputs(r.Recipe)
+	fmt.Printf("=== recipe %s (%s) inputs=%v outputs=%v\n", name, r.Type(), in, out)
+	defs := map[string]map[string]any{}
+	for _, ref := range append(in, out...) {
+		if d, err := c.Dataset(ctx, project, ref); err == nil {
+			defs[ref] = d
+		}
+	}
+	target, err := QueryTargetOf(in, out, defs)
+	fmt.Printf("=== target %+v err=%v\n", target, err)
+	if err != nil {
+		return
+	}
+	raw, _ := c.ProjectVariables(ctx, project)
+	text, refs, missing := Substitute(r.Payload, SourcesOf(project, raw))
+	fmt.Printf("=== variables %+v missing=%v\n", refs, missing)
+	if len(missing) > 0 {
+		return
+	}
+	q, err := PrepareQuery(text, target.Type, 5)
+	fmt.Printf("=== prepared bounded=%v why=%q err=%v\n%s\n", q.Bounded, q.Why, err, q.SQL)
+	if err != nil || os.Getenv("PROBE_RUN") != "1" {
+		return
+	}
+	res, err := c.RunQuery(ctx, project, target, q, 5)
+	if err != nil {
+		fmt.Printf("=== run err=%v\n", err)
+		return
+	}
+	fmt.Printf("=== run: %d lignes en %d ms, more=%v\n%v\n", len(res.Rows), res.ElapsedMS, res.More, res.Rows)
+}

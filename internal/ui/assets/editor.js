@@ -34,6 +34,7 @@ import { highlight, isHighlightable } from "./highlight.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { morph } from "./motion.js";
 import { varRowHTML } from "./variables.js";
+import { sampleHTML } from "./sample.js";
 
 // Long enough that a sentence of typing is one save, short enough that a glance
 // away from the keyboard means the work is already gone.
@@ -53,6 +54,9 @@ const el = {
   compare: $("editor-compare"),
   modeCode: $("editor-mode-code"),
   modeDiff: $("editor-mode-diff"),
+  modeResult: $("editor-mode-result"),
+  result: $("editor-result"),
+  run: $("editor-run"),
   diff: $("editor-diff"),
   diffHead: $("editor-diff-head"),
   note: $("editor-note"),
@@ -84,6 +88,10 @@ let compare = null;
 let instancesToCompare = () => [];
 let openInstanceMenu = null;
 let onOpenVariables = () => {};
+// The last run of this recipe's query: what came back, or why nothing did, and
+// the text it was run on — so that a result about code that has since changed
+// says so. Dropped with the recipe.
+let result = null;
 
 export function initEditor(options = {}) {
   ctx = { ...ctx, ...options };
@@ -109,6 +117,8 @@ export async function openEditor(node) {
   const { project, name } = addressOf(node, ctx.project);
 
   el.panel.hidden = false;
+  result = null;
+  disarmRun();
   showCode();
   compare = null;
   renderCompareControl();
@@ -120,6 +130,7 @@ export async function openEditor(node) {
   el.note.textContent = "";
   el.note.className = "editor-note";
   el.open.href = ctx.dssURL(node);
+  el.run.hidden = true;
   renderVariables(null);
   setStatus("", "Chargement…");
 
@@ -129,6 +140,7 @@ export async function openEditor(node) {
     if (el.panel.hidden || el.name.textContent !== (node.name || name)) return;
 
     current = { ...recipe, project };
+    el.run.hidden = recipe.type !== "sql_query";
     renderCompareControl();
     clearSchemaAsk();
     renderVariables(recipe.variables);
@@ -179,6 +191,8 @@ export async function closeEditor() {
   current = null;
   dirty = false;
   compare = null;
+  result = null;
+  disarmRun();
   showCode();
   clearSchemaAsk();
   renderVariables(null);
@@ -343,6 +357,11 @@ el.code.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
     save();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !el.run.hidden) {
+    e.preventDefault();
+    runQuery();
   }
 });
 
@@ -363,11 +382,17 @@ el.close.addEventListener("click", () => morph(() => closeEditor()));
 // is loaded, and there is another instance with a usable key to compare it to.
 function renderCompareControl() {
   const targets = current ? instancesToCompare() : [];
-  el.compare.hidden = !targets.length;
-  if (!targets.length) return;
-  const on = !el.diff.hidden;
-  el.modeCode.setAttribute("aria-pressed", String(!on));
-  el.modeDiff.setAttribute("aria-pressed", String(on));
+  // The same control carries the result once there is one: three views of one
+  // recipe, of which the code is always one.
+  el.compare.hidden = !targets.length && !result;
+  el.modeDiff.hidden = !targets.length;
+  el.modeResult.hidden = !result;
+  if (el.compare.hidden) return;
+  const diffOn = !el.diff.hidden;
+  const resultOn = !el.result.hidden;
+  el.modeCode.setAttribute("aria-pressed", String(!diffOn && !resultOn));
+  el.modeDiff.setAttribute("aria-pressed", String(diffOn));
+  el.modeResult.setAttribute("aria-pressed", String(resultOn));
   // The second segment names the instance once one is chosen, because from then
   // on "Comparer" is no longer what it does — it shows a comparison to prod.
   el.modeDiff.textContent = compare ? compare.instance : "Comparer";
@@ -561,6 +586,7 @@ function setDiffNote(text, kind) {
 }
 
 function showDiff() {
+  el.result.hidden = true;
   el.diff.hidden = false;
   el.diffHead.hidden = !el.diffHead.innerHTML;
   el.code.hidden = true;
@@ -572,6 +598,7 @@ function showDiff() {
 
 function showCode() {
   el.diff.hidden = true;
+  el.result.hidden = true;
   el.diffHead.hidden = true;
   el.code.hidden = false;
   el.hl.hidden = false;
@@ -707,3 +734,123 @@ el.schemaDismiss.addEventListener("click", () => {
   clearSchemaAsk();
   el.code.focus();
 });
+
+// ---- running the query ----
+//
+// What the recipe returns, without building it: the query DSS holds, with its
+// variables replaced, sent to the connection its inputs share and limited in
+// that database's own dialect. All of that is decided in Go; this asks, draws
+// the rows, and arms the button when the database cannot be told to stop.
+
+const RUN_ARM_MS = 6000;
+let runArm = null;
+
+function disarmRun() {
+  clearTimeout(runArm);
+  runArm = null;
+  el.run.classList.remove("armed");
+  el.run.textContent = "Exécuter";
+}
+
+async function runQuery() {
+  if (!current || el.run.hidden) return;
+  const recipe = current;
+  const unbounded = !!runArm;
+  disarmRun();
+  // What DSS holds is what runs: a pending keystroke is saved first, so the
+  // rows are those of the code on screen.
+  if (dirty) await save();
+  if (current !== recipe) return;
+
+  result = { loading: true, of: el.code.value };
+  showResult();
+  el.result.innerHTML = `<div class="ed-note">Exécution de ${escapeHTML(recipe.name)}…</div>`;
+  try {
+    const res = await apiPost("/api/recipe/run", {
+      instance: ctx.instance,
+      project: recipe.project,
+      name: recipe.name,
+      unbounded,
+    });
+    if (current !== recipe) return;
+    if (res.needsConfirm) {
+      // The database cannot be told to stop after a hundred rows, so the whole
+      // query would run for them. That is a cost someone chooses, not one a
+      // click incurs: the button arms, the reason is on screen, and the second
+      // press is the choice.
+      result = { confirm: res, of: el.code.value };
+      el.run.classList.add("armed");
+      el.run.textContent = "Exécuter en entier";
+      runArm = setTimeout(disarmRun, RUN_ARM_MS);
+    } else {
+      result = { data: res, of: el.code.value };
+    }
+  } catch (err) {
+    if (current !== recipe) return;
+    result = { error: err.hint ? `${err.message} — ${err.hint}` : err.message, of: el.code.value };
+  }
+  renderResult();
+}
+
+function showResult() {
+  el.diff.hidden = true;
+  el.diffHead.hidden = true;
+  el.result.hidden = false;
+  el.code.hidden = true;
+  el.hl.hidden = true;
+  el.gutter.hidden = true;
+  setStatus("", "");
+  renderCompareControl();
+}
+
+function renderResult() {
+  if (!result || result.loading) return;
+  const stale = result.of !== el.code.value
+    ? `<div class="ed-note warn">Résultat du code tel qu'il était à l'exécution : il a changé depuis.</div>`
+    : "";
+  if (result.error) {
+    el.result.innerHTML = stale + `<div class="ed-note warn">${escapeHTML(result.error)}</div>`;
+    setDiffNote("Exécution impossible.", "warn");
+    return;
+  }
+  if (result.confirm) {
+    const c = result.confirm;
+    el.result.innerHTML = stale +
+      `<div class="ed-note warn">Cette requête ne peut pas être limitée côté base (${escapeHTML(c.why || "")}) :
+       elle s'exécuterait en entier, pour n'en lire que les premières lignes.
+       Appuyez de nouveau sur « Exécuter en entier » pour la lancer quand même.</div>` +
+      sentHTML(c.pending, c.variables);
+    setDiffNote("Rien n'a été exécuté.", "warn");
+    return;
+  }
+  const r = result.data;
+  const where = `${r.target.connection} (${r.target.type})`;
+  const head = `${where} · ${humanMS(r.elapsedMs)}`;
+  const notes = [...(r.notes || [])];
+  if (!r.sent.bounded) notes.unshift(`Requête exécutée en entier : ${r.sent.why}.`);
+  el.result.innerHTML = stale + sampleHTML({ ...r, notes }, head) + sentHTML(r.sent, r.variables);
+  setDiffNote(`Lecture seule : rien n'a été écrit dans ${r.target.connection}.`, "");
+}
+
+// sentHTML is the query exactly as it went to the database — variables
+// replaced, limit added — folded under the rows: it is what to read when the
+// rows are not the ones expected.
+function sentHTML(sent, variables) {
+  if (!sent || !sent.sql) return "";
+  const vars = (variables || []).filter((v) => !v.unknown)
+    .map((v) => `\${${v.name}} = ${v.value}`).join(" · ");
+  return `<details class="smp-sent"><summary>Requête envoyée${vars ? ` · ${escapeHTML(vars)}` : ""}</summary>` +
+    `<pre>${escapeHTML(sent.sql)}</pre></details>`;
+}
+
+function humanMS(ms) {
+  if (!ms || ms < 1000) return `${ms || 0} ms`;
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
+el.run.addEventListener("click", () => runQuery());
+el.modeResult.addEventListener("click", () => morph(() => {
+  if (!result) return;
+  showResult();
+  renderResult();
+}));

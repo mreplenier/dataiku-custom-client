@@ -515,6 +515,7 @@
       <button id="insp-run" class="btn btn-primary" type="button" hidden>Lancer</button>
       <button id="insp-edit" class="btn btn-primary" type="button" hidden>Éditer le code</button>
       <button id="insp-settings" class="btn" type="button" hidden title="Réglages du dataset (S)">Réglages</button>
+      <button id="insp-data" class="btn" type="button" hidden title="Les premières lignes (D)">Données</button>
       <a id="insp-open" class="btn" target="_blank" rel="noopener">Ouvrir dans DSS</a>
       <button id="insp-delete" class="btn btn-quiet btn-danger-quiet" type="button"
               title="Supprimer cet objet (Suppr)">Supprimer</button>
@@ -539,6 +540,7 @@
       <div id="editor-compare" class="seg seg-compact" role="group"
            aria-label="Comparer ce code à une autre instance" hidden>
         <button id="editor-mode-code" class="seg-btn" type="button" aria-pressed="true">Code</button>
+        <button id="editor-mode-result" class="seg-btn" type="button" aria-pressed="false" hidden>Résultat</button>
         <button id="editor-mode-diff" class="seg-btn" type="button" aria-pressed="false">Comparer</button>
       </div>
       <span id="editor-status" class="save-state"></span>
@@ -571,6 +573,11 @@
            ce sont les fonds qui portent le + et le −. -->
       <div id="editor-diff" class="editor-code editor-diff" hidden tabindex="0"
            role="region" aria-label="Comparaison du code"></div>
+      <!-- Ce que la requête rend, à la place du code comme la comparaison, et
+           pour la même raison de largeur. Calculé en Go : la connexion, la
+           limite dans le dialecte de la base, les variables remplacées. -->
+      <div id="editor-result" class="editor-result smp-view" hidden tabindex="0"
+           role="region" aria-label="Résultat de la requête"></div>
     </div>
     <!-- Ce que DSS mettra à la place de chaque ${…} du code, et d'où vient la
          valeur. Sous le code et pas au survol : une variable inconnue est une
@@ -607,7 +614,11 @@
     </div>
     <footer class="editor-foot">
       <span id="editor-note" class="editor-note"></span>
-      <a id="editor-open" class="btn btn-quiet" target="_blank" rel="noopener">Ouvrir dans DSS</a>
+      <span class="editor-foot-actions">
+        <button id="editor-run" class="btn" type="button" hidden
+                title="Exécuter la requête et voir ses premières lignes (Ctrl+Entrée)">Exécuter</button>
+        <a id="editor-open" class="btn btn-quiet" target="_blank" rel="noopener">Ouvrir dans DSS</a>
+      </span>
     </footer>
   </aside>
 
@@ -629,8 +640,10 @@
            comparable : ses colonnes, leurs types, leur ordre, et l'adresse où
            elles vivent. -->
       <div id="ds-compare" class="seg seg-compact" role="group"
-           aria-label="Comparer ce schéma à une autre instance" hidden>
+           aria-label="Ce qu'on regarde de ce dataset" hidden>
         <button id="ds-mode-settings" class="seg-btn" type="button" aria-pressed="true">Réglages</button>
+        <button id="ds-mode-data" class="seg-btn" type="button" aria-pressed="false"
+                title="Les premières lignes (D)">Données</button>
         <button id="ds-mode-diff" class="seg-btn" type="button" aria-pressed="false">Comparer</button>
       </div>
       <span id="ds-status" class="save-state"></span>
@@ -644,6 +657,11 @@
     <div id="ds-diff-head" class="editor-diff-head" hidden></div>
     <div id="ds-diff" class="ds-diff" hidden tabindex="0" role="region"
          aria-label="Comparaison du schéma"></div>
+    <!-- Les premières lignes, lues à la demande : un dataset se lit en entier
+         si le lecteur ne raccroche pas, donc rien ne part avant qu'on le
+         demande, et le serveur raccroche à cent. -->
+    <div id="ds-data" class="ds-data smp-view" hidden tabindex="0" role="region"
+         aria-label="Premières lignes du dataset"></div>
 
     <div id="ds-body" class="ds-body">
       <section class="ds-section">

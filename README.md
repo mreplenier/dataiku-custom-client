@@ -153,6 +153,9 @@ Double-clic sur le bord pour revenir au défaut.
 numéros de ligne **des deux côtés** (ici, puis là-bas), suites identiques
 repliées. Il se relit à chaque enregistrement.
 
+**Les données d'un dataset.** `D` (ou `Données` dans l'inspecteur) ouvre ses
+cent premières lignes, colonnes typées, nombres alignés à droite.
+
 Le panneau d'un dataset a le même bouton pour son **schéma** : `Réglages |
 Comparer` met les colonnes des deux instances côte à côte, avec leur **position
 de chaque côté**, les ajouts et les retraits, les types qui ont changé
@@ -160,6 +163,12 @@ de chaque côté**, les ajouts et les retraits, les types qui ont changé
 compte de colonnes ne voit pas, et qui casse une recipe qui écrit par position.
 La connexion et la table sont comparées en même temps : un schéma identique sur
 une autre table n'est pas un schéma identique.
+
+**Voir ce que la requête rend.** `Exécuter` (ou `Ctrl`+`Entrée` dans le code) lance
+le `SELECT` d'une recipe SQL sur la connexion de ses entrées, variables
+remplacées, et affiche ses cent premières lignes à la place du code — `Code |
+Résultat` pour passer de l'un à l'autre. Rien n'est écrit. Quand la base ne peut
+pas être limitée, le bouton s'arme d'abord et dit pourquoi.
 
 Après une sauvegarde, si le `SELECT` ne correspond plus au schéma déclaré de la
 sortie, `dku` le dit et propose de le mettre à jour — jamais tout seul.
@@ -300,7 +309,9 @@ avant d'agir), la construire en un seul job, ou la supprimer. `Échap` la vide.
 | clic sur une colonne | Suivre cette colonne à travers le flow |
 | `E` | Éditer le code de la recipe |
 | `Ctrl`+`S` | Forcer la sauvegarde |
+| `Ctrl`+`Entrée` (éditeur) | Exécuter la requête de la recipe |
 | `S` | Réglages du dataset |
+| `D` | Premières lignes du dataset |
 | `V` | Variables du projet |
 | `N` / `Maj`+`N` | Nouvelle recipe / nouveau dataset |
 | `Maj`+clic / `Maj`+glisser | Ajouter ou enlever un objet de la sélection, ou du panneau ouvert |
