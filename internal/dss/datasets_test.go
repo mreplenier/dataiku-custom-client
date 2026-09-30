@@ -192,3 +192,22 @@ func TestProjectConnectionsRanksByUse(t *testing.T) {
 		t.Errorf("connections = %v, want the most used first", conns)
 	}
 }
+
+// A path is glued with slashes and named for what the parts are together; a
+// table with dots and named "Table". An empty part is not a line.
+func TestADatasetsLinesSayWhereItLives(t *testing.T) {
+	s3 := &DatasetSettings{Storage: []DatasetField{
+		{Key: "connection", Label: "Connexion", Value: "s3_raw"},
+		{Key: "bucket", Label: "Bucket", Value: "raw"},
+		{Key: "path", Label: "Chemin", Value: "sinistres/"},
+		{Key: "prefix", Label: "Préfixe", Value: ""},
+	}}
+	got := s3.Details()
+	if len(got) != 2 || got[1].Label != "Emplacement" || got[1].Value != "raw/sinistres/" {
+		t.Errorf("s3 = %+v", got)
+	}
+	none := (&DatasetSettings{}).Details()
+	if none == nil || len(none) != 0 {
+		t.Errorf("a definition that says nothing has no lines, and an empty list: %+v", none)
+	}
+}

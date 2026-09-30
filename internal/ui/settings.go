@@ -288,6 +288,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	s.cacheMu.Lock()
 	s.cache = map[string]*cachedFlow{}
 	s.columns = map[string]*cachedColumns{}
+	s.details = map[string]*detailsJob{}
 	s.cacheMu.Unlock()
 	// The code index included: it is the longest-lived of them, and a recipe
 	// saved afterwards would patch the old instance's sources with the new

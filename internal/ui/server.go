@@ -59,6 +59,7 @@ type Server struct {
 	cacheMu sync.RWMutex
 	cache   map[string]*cachedFlow
 	columns map[string]*cachedColumns
+	details map[string]*detailsJob
 
 	// search holds one code index per instance. Separate from cache because it
 	// is filled in the background and outlives the request that started it.
@@ -108,6 +109,7 @@ func New(cfg *config.Config, store *secret.Store) (*Server, error) {
 		clients: map[string]*dss.Client{},
 		cache:   map[string]*cachedFlow{},
 		columns: map[string]*cachedColumns{},
+		details: map[string]*detailsJob{},
 		search:  newSearchStore(),
 		tmpl:    tmpl,
 	}, nil
@@ -162,6 +164,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/instances", s.guard(http.HandlerFunc(s.handleInstances)))
 	mux.Handle("/api/projects", s.guard(http.HandlerFunc(s.handleProjects)))
 	mux.Handle("/api/flow", s.guard(http.HandlerFunc(s.handleFlow)))
+	mux.Handle("/api/flow/details", s.guard(http.HandlerFunc(s.handleFlowDetails)))
 	mux.Handle("/api/search/code", s.guard(http.HandlerFunc(s.handleCodeSearch)))
 	mux.Handle("/api/scenarios", s.guard(http.HandlerFunc(s.handleScenarios)))
 	mux.Handle("/api/scenario", s.guard(http.HandlerFunc(s.handleScenario)))
@@ -339,6 +342,10 @@ type FlowNode struct {
 	Foreign string `json:"foreign,omitempty"`
 	Zone    string `json:"zone,omitempty"`
 
+	// Details are the inspector's lines about a dataset, carried with the flow
+	// so that selecting one shows them at once.
+	Details []model.Detail `json:"details,omitempty"`
+
 	// State is how up to date the object is, and LastBuilt when it was last
 	// written, in milliseconds since the epoch. Both are absent when the
 	// instance did not say — which is the case on any DSS whose flow graph does
@@ -482,6 +489,9 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 	s.cacheMu.Lock()
 	s.cache[cacheKey] = &cachedFlow{payload: resp, fetched: time.Now(), graphRaw: graph, scale: scale}
 	s.cacheMu.Unlock()
+	// The inspector's reading starts now, while the page is still drawing the
+	// flow, so that it is done — or well on its way — by the first click.
+	s.startDetails(cacheKey, client, projectKey, graph, true)
 
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -550,6 +560,7 @@ func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64, scale
 			Foreign: meta.ForeignProject,
 			Zone:    meta.Zone,
 			State:   stateName(meta.State),
+			Details: meta.Details,
 
 			LastBuilt: meta.LastBuilt,
 			X:         ln.X,

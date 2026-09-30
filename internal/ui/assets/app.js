@@ -25,7 +25,7 @@ import {
 } from "./diff.js";
 import {
   initTiming, setTimingContext, loadTiming, clearTiming, isTimingOn,
-  heatLevels, zoneHeat, timingOf, ensureTimings,
+  heatLevels, zoneHeat,
 } from "./timing.js";
 import {
   initPalette, openPalette, closePalette, isPaletteOpen, togglePalette, refreshPalette,
@@ -176,6 +176,14 @@ const state = {
   // demande à chaque frappe tant qu'elle ne les a pas : sans mémoire de
   // l'échec, un endpoint en erreur serait réinterrogé à chaque lettre.
   scenariosError: null,
+
+  // What the inspector shows beyond the flow — each dataset's metrics, each
+  // object's line in the build history — for the whole project, read once
+  // right after the flow: a Map by flow id, or null while it is being read.
+  // detailsError is why it could not be, said in the panel rather than left
+  // as lines that never come.
+  details: null,
+  detailsError: null,
 
   // The last code search, as {q, res, loading, error}, or null. Kept because
   // the palette asks its source again on every keystroke and the answer to
@@ -363,8 +371,9 @@ function setPanelContexts(projectKey) {
   // L'échec appartenait au projet qu'on quitte : on repart d'un flow lu, donc
   // d'une instance qui répond.
   state.scenariosError = null;
-  // Et les définitions gardées appartenaient à l'instance qu'on quitte.
-  datasetMeta.clear();
+  // And what the inspector had read belonged to the flow being left.
+  state.details = null;
+  state.detailsError = null;
   setEditorContext(ctx);
   setDatasetContext(ctx);
   setComposerContext(ctx);
@@ -427,6 +436,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     state.flowHasStates = (flow.nodes || []).some((n) => n.state);
     state.adj = buildAdjacency(flow);
     state.nodeById = new Map((flow.nodes || []).map((n) => [n.id, n]));
+    loadDetails(projectKey, seq);
     state.columnLineage = null;
     renderPill();
     // A comparison is an answer about one project on one pair of instances, and
@@ -2620,13 +2630,6 @@ view.on("select", (node) => {
   el.inspName.innerHTML = softBreak(node.name);
 
   renderInspectorFields(node);
-  // L'historique des builds n'arrive pas avec le flow : une lecture par projet,
-  // gardée, et les champs se relisent quand elle atterrit.
-  if (!timingOf(node.id)) {
-    ensureTimings().then(() => {
-      if (view.selected && view.selected.id === node.id) renderInspectorFields(view.selected);
-    }).catch(() => {});
-  }
 
   el.inspOpen.href = dssURL(node);
   el.inspEdit.hidden = node.kind !== "recipe";
@@ -2667,9 +2670,10 @@ view.on("select", (node) => {
 // tenaient la place de ce qu'on ne peut pas voir — où la table est vraiment, si
 // DSS en possède les données, à quoi elle sert.
 //
-// Rendu deux fois : une fois tout de suite avec ce que le flow porte, une fois
-// quand la définition du dataset arrive. Un panneau qui attendrait la seconde
-// pour afficher la première clignoterait à chaque clic.
+// Rendered once, from what is already in hand: the definition comes with the
+// flow, and the metrics and build history are read for the whole project right
+// after it (see loadDetails). The panel used to read them on each selection and
+// grow its last lines a moment after opening, on every new object.
 function renderInspectorFields(node) {
   const fields = [];
   // L'identifiant n'est répété que lorsqu'il dit autre chose que le titre —
@@ -2682,8 +2686,9 @@ function renderInspectorFields(node) {
 
   for (const row of datasetFields(node)) fields.push(row);
 
-  const timing = timingOf(node.id);
-  const metrics = datasetMetricsOf(node);
+  const read = state.details?.get(node.id);
+  const timing = read?.timing || null;
+  const metrics = read?.metrics || null;
   if (node.state) {
     fields.push(["État", STATE_WORDS[node.state] || node.state]);
   } else if (node.kind !== "recipe" && state.flow && !state.flowHasStates) {
@@ -2725,6 +2730,13 @@ function renderInspectorFields(node) {
   if (metrics && metrics.warningsPresent && metrics.warnings > 0) {
     fields.push(["Avertissements", String(metrics.warnings), "note"]);
   }
+  // Only in the seconds after a project opens, before the project-wide
+  // reading has landed — or for good when it failed. Said, rather than lines
+  // that are simply missing and would read as "never built".
+  if (!state.details && (node.kind === "dataset" || node.kind === "recipe")) {
+    fields.push(["Mesures", state.detailsError
+      ? `illisibles : ${state.detailsError}` : "lecture en cours…", "note"]);
+  }
   // Qui construit ça. La question qu'on se pose en regardant une table, et une
   // ligne absente quand la réponse est « personne » serait un blanc qu'on
   // lirait comme « pas encore chargé » — elle n'apparaît donc que lorsque les
@@ -2759,70 +2771,33 @@ function stamp(ms) {
 // Rien n'est inventé : chaque ligne vient d'un champ que l'instance a rendu, et
 // une définition illisible le dit au lieu de laisser un blanc qu'on lirait
 // comme « rien à signaler ».
-// datasetMetricsOf est la moitié « ce que DSS a mesuré » de la même lecture que
-// datasetMetaOf : les deux arrivent dans la même réponse, donc il n'y a qu'un
-// aller-retour pour les deux.
-function datasetMetricsOf(node) {
-  if (node.kind !== "dataset") return null;
-  const meta = datasetMetaOf(node);
-  return meta && meta.metrics ? meta.metrics : null;
-}
-
 function datasetFields(node) {
-  const meta = datasetMetaOf(node);
-  if (!meta) return [];
-  if (meta.unread) return [["Définition", meta.unread]];
-  const out = [];
-  const storage = (meta.storage || []).filter((f) => f.value);
-  const conn = storage.find((f) => f.key === "connection");
-  if (conn) out.push([conn.label, conn.value]);
-
-  // Les parties de l'adresse recollées en une ligne, dans l'ordre où le serveur
-  // les rend — du plus large au plus précis. C'est la forme qu'on recopie dans
-  // un client SQL ou dans un ticket, et c'est trois lignes de moins qu'une par
-  // partie. Le séparateur suit ce qu'on adresse : un point pour une table, une
-  // barre pour un chemin, parce que `bucket.raw/x/` ne veut rien dire.
-  const parts = storage.filter((f) => f !== conn);
-  if (parts.length) {
-    const last = parts[parts.length - 1];
-    const dotted = ["table", "collection", "index", "topic"].includes(last.key);
-    // Le libellé est celui de la partie la plus précise quand elle nomme seule
-    // ce qu'on adresse — « Table », « Chemin ». Recollées avec des barres, un
-    // bucket et un préfixe ne sont plus ni l'un ni l'autre : la ligne dit alors
-    // « Emplacement », ce qui est vrai des deux.
-    const label = parts.length === 1 || dotted ? last.label : "Emplacement";
-    out.push([label, parts.map((f) => f.value).join(dotted ? "." : "/")]);
-  }
-  // La seule ligne en prose de tout l'inspecteur, et donc la seule qui ne soit
-  // pas en fonte à chasse fixe : une phrase en mono se lit deux fois plus
-  // lentement, et le mono est là pour les noms qu'on recopie, pas pour du texte.
-  if (meta.shortDesc) out.push(["Description", meta.shortDesc, "prose"]);
-  return out;
+  if (node.kind !== "dataset") return [];
+  const read = state.details?.get(node.id);
+  if (read?.unread) return [["Définition", read.unread, "note"]];
+  // Worked out in Go, from the listing read with the flow — or, for an object
+  // of another project, with the rest of the details.
+  const lines = node.details || read?.details || [];
+  return lines.map((d) => [d.label, d.value, d.kind]);
 }
 
-// La définition d'un dataset, lue à la demande et gardée.
-//
-// Une lecture par objet sélectionné, et la sélection arrive à chaque clic : sans
-// ce cache, parcourir un lineage de vingt objets poserait vingt fois la même
-// question. Le jeton n'est pas nécessaire ici — c'est la clé qui décide de ce
-// qui s'affiche —, mais la sélection courante est revérifiée avant de repeindre,
-// pour qu'une réponse en retard n'écrase pas l'objet suivant.
-const datasetMeta = new Map();
-
-function datasetMetaOf(node) {
-  if (node.kind !== "dataset") return null;
-  const { project, name } = addressOf(node, state.project);
-  const key = `${state.instance}|${project}|${name}`;
-  if (datasetMeta.has(key)) return datasetMeta.get(key);
-
-  datasetMeta.set(key, null); // en vol : ne pas redemander
-  api("/api/dataset", { instance: state.instance, project, name })
-    .then((res) => datasetMeta.set(key, { ...(res.settings || {}), metrics: res.metrics || null }))
-    .catch((err) => datasetMeta.set(key, { unread: `illisible : ${err.message}` }))
-    .finally(() => {
-      if (view.selected && view.selected.id === node.id) renderInspectorFields(view.selected);
-    });
-  return null;
+// loadDetails reads what the inspector shows beyond the flow, for the whole
+// project, right after the flow. The server started the same reading when it
+// fetched the flow, so this mostly waits for one already under way. A panel
+// open on a selection when it lands is filled in; one opened after never has
+// to be.
+async function loadDetails(projectKey, seq) {
+  state.details = null;
+  state.detailsError = null;
+  try {
+    const res = await api("/api/flow/details", { instance: state.instance, project: projectKey });
+    if (seq !== state.requestSeq) return;
+    state.details = new Map(Object.entries(res.nodes || {}));
+  } catch (err) {
+    if (seq !== state.requestSeq) return;
+    state.detailsError = err.message;
+  }
+  if (view.selected && !el.inspector.hidden) renderInspectorFields(view.selected);
 }
 
 // humanMS says a duration the way the panel and the server do.
@@ -3240,13 +3215,11 @@ initEditor({
 initDatasetPanel({
   onRenamed: (oldName, newName) => {
     toast(`${oldName} renommé en ${newName}`);
-    // Ce qui vient d'être changé est ce que l'inspecteur montre : garder la
-    // définition d'avant afficherait l'ancienne adresse sous le nouveau nom.
-    datasetMeta.clear();
+    // The reload reads the definitions again with the flow: the inspector
+    // shows the new address under the new name, not the old one.
     if (state.project) loadFlow(state.project, { refresh: true });
   },
   onSaved: () => {
-    datasetMeta.clear();
     if (state.project) loadFlow(state.project, { refresh: true });
   },
   // The same two things the editor needs to compare against another instance:

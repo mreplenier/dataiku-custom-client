@@ -85,9 +85,8 @@ func (s *Server) handleTiming(w http.ResponseWriter, r *http.Request) {
 	// vingt derniers builds — 32 sur 566 sur un vrai projet — et se lit pourtant
 	// comme le coût d'un run entier.
 	//
-	// Ce n'est pas le défaut de l'endpoint pour autant : l'inspecteur lit les
-	// mêmes durées en silence à chaque sélection, et il n'a pas besoin de ça —
-	// il tient déjà la métrique de l'objet qu'il montre, par sa définition.
+	// Ce n'est pas le défaut de l'endpoint pour autant : sans la vue Durées,
+	// l'historique seul suffit à ce qu'on en demande.
 	deep := q.Get("deep") == "1"
 
 	// Twenty job reads against an instance that may be slow, and it is asked for

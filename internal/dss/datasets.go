@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"dku/internal/model"
 )
 
 // DatasetSettings is the part of a dataset definition this client shows, lifted
@@ -259,6 +261,59 @@ func stringsOf(v any) []string {
 		if s, ok := item.(string); ok && s != "" {
 			out = append(out, s)
 		}
+	}
+	return out
+}
+
+// Details are the dataset's inspector lines, **in summary**: the connection,
+// and where the data is on it, and what the dataset is for. The rest — tags,
+// the storage field by field, whether DSS owns the data — is the settings
+// panel's; the inspector answers "what is it, and where", not everything.
+//
+// Nothing is invented: each line comes from a field the instance returned.
+func (s *DatasetSettings) Details() []model.Detail {
+	out := []model.Detail{}
+	var conn *DatasetField
+	var parts []DatasetField
+	for i, f := range s.Storage {
+		if f.Value == "" {
+			continue
+		}
+		if f.Key == "connection" && conn == nil {
+			conn = &s.Storage[i]
+			continue
+		}
+		parts = append(parts, f)
+	}
+	if conn != nil {
+		out = append(out, model.Detail{Label: conn.Label, Value: conn.Value})
+	}
+	// The parts of the address glued into one line, in the order the server
+	// gives them — widest to narrowest. It is the form one pastes into a SQL
+	// client or a ticket. The separator follows what is addressed: a dot for a
+	// table, a slash for a path, because `bucket.raw/x/` means nothing.
+	if len(parts) > 0 {
+		last := parts[len(parts)-1]
+		dotted := last.Key == "table" || last.Key == "collection" || last.Key == "index" || last.Key == "topic"
+		// The label is the narrowest part's when it alone names what is
+		// addressed — "Table", "Chemin". Glued with slashes, a bucket and a
+		// prefix are neither any more, and the line says "Emplacement".
+		label := "Emplacement"
+		if len(parts) == 1 || dotted {
+			label = last.Label
+		}
+		sep := "/"
+		if dotted {
+			sep = "."
+		}
+		values := make([]string, len(parts))
+		for i, p := range parts {
+			values[i] = p.Value
+		}
+		out = append(out, model.Detail{Label: label, Value: strings.Join(values, sep)})
+	}
+	if s.ShortDesc != "" {
+		out = append(out, model.Detail{Label: "Description", Value: s.ShortDesc, Kind: "prose"})
 	}
 	return out
 }

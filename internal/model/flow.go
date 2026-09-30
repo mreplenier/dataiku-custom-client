@@ -97,6 +97,24 @@ type Node struct {
 	// it never was, or when the instance did not say.
 	State     BuildState
 	LastBuilt int64
+
+	// Details are the inspector's lines about this object, read with the flow
+	// so that they are there the moment it is selected. Nil when the listing
+	// that carries them was not read — for an object of another project, say.
+	Details []Detail
+}
+
+// Detail is one line of what the inspector says about an object that the
+// canvas cannot show — where a dataset lives, what it is for. Worked out in Go
+// from the definition, so that the page prints lines rather than taking a
+// definition apart.
+type Detail struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+
+	// Kind is "prose" for a sentence, which the page sets in the text font
+	// rather than the one names are copied from. Empty otherwise.
+	Kind string `json:"kind,omitempty"`
 }
 
 // Foreign reports whether the node belongs to another project.

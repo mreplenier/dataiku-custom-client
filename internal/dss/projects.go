@@ -331,16 +331,16 @@ func (c *Client) Schemas(ctx context.Context, projectKey string) ([]DatasetSchem
 type ObjectTypes struct {
 	Recipes  map[string]string
 	Datasets map[string]string
+
+	// Details are each dataset's inspector lines, from the same listing the
+	// types come from: it carries every definition whole, so reading them
+	// costs nothing more than the types already did.
+	Details map[string][]model.Detail
 }
 
 // RecipeTypes is each recipe of a project and what kind it is. One request.
 func (c *Client) RecipeTypes(ctx context.Context, projectKey string) (map[string]string, error) {
 	return c.listTypes(ctx, "/projects/"+escape(projectKey)+"/recipes/")
-}
-
-// DatasetTypes is each dataset of a project and what it is stored on.
-func (c *Client) DatasetTypes(ctx context.Context, projectKey string) (map[string]string, error) {
-	return c.listTypes(ctx, "/projects/"+escape(projectKey)+"/datasets/")
 }
 
 func (c *Client) listTypes(ctx context.Context, path string) (map[string]string, error) {
@@ -360,7 +360,7 @@ func (c *Client) listTypes(ctx context.Context, path string) (map[string]string,
 
 // ObjectTypes reads both listings, together.
 func (c *Client) ObjectTypes(ctx context.Context, projectKey string) (*ObjectTypes, error) {
-	out := &ObjectTypes{Recipes: map[string]string{}, Datasets: map[string]string{}}
+	out := &ObjectTypes{Recipes: map[string]string{}, Datasets: map[string]string{}, Details: map[string][]model.Detail{}}
 	var recipeErr, datasetErr error
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -374,10 +374,20 @@ func (c *Client) ObjectTypes(ctx context.Context, projectKey string) (*ObjectTyp
 	}()
 	go func() {
 		defer wg.Done()
-		if m, err := c.DatasetTypes(ctx, projectKey); err != nil {
+		defs, err := c.ListDatasets(ctx, projectKey)
+		if err != nil {
 			datasetErr = err
-		} else {
-			out.Datasets = m
+			return
+		}
+		for _, def := range defs {
+			name, kind := firstString(def, "name"), firstString(def, "type")
+			if name == "" {
+				continue
+			}
+			if kind != "" {
+				out.Datasets[name] = kind
+			}
+			out.Details[name] = readDatasetSettings(name, def).Details()
 		}
 	}()
 	wg.Wait()
@@ -398,6 +408,13 @@ func (t *ObjectTypes) AttachTypes(g *model.Graph) {
 		return
 	}
 	for i := range g.Nodes {
+		// An object of another project is not in this project's listing, and
+		// a local dataset may share its bare name.
+		if g.Nodes[i].Kind == model.KindDataset && !g.Nodes[i].Foreign() {
+			if d, ok := t.Details[g.Nodes[i].Name]; ok {
+				g.Nodes[i].Details = d
+			}
+		}
 		if g.Nodes[i].SubType != "" {
 			continue
 		}

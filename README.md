@@ -80,8 +80,9 @@ chemin), sa description, puis **la date du dernier build et sa durée** —
 `29/09 07:48 · il y a 3 h · réussi`, `14 min 43 s` — son **nombre de lignes**,
 et quel scénario le construit. Ces trois-là viennent des métriques que DSS
 calcule à chaque build, donc elles couvrent tout le projet et pas seulement ce
-que les derniers jobs ont touché. Un résumé, pas un formulaire : le détail du stockage et
-les étiquettes sont dans `Réglages`.
+que les derniers jobs ont touché. Tout est lu à l'ouverture du projet, pour tous
+ses objets : le panneau est complet dès la sélection. Un résumé, pas un
+formulaire : le détail du stockage et les étiquettes sont dans `Réglages`.
 
 **Les panneaux se ferment tout seuls.** Une liste déroulante de la barre se
 ferme dès qu'on presse ailleurs ; un panneau de droite se ferme quand on

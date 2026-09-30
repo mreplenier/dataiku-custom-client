@@ -1379,23 +1379,42 @@ qu'aucun projet du démo ne faisait et ce qui rendait ce défaut invisible ici.
 
 #### Ce que ça coûte, et quand
 
-La date du dernier build vient du flow, gratuitement. La **durée** vient de
-l'historique des jobs, qui n'arrive pas avec lui : vingt jobs au plus, lus en
-parallèle, une fois par projet et gardés. C'est la même lecture que la vue
-Durées, et elle est **séparée d'elle** — `current` dans `timing.js` veut dire
-« la vue Durées est allumée », elle peint le flow et ouvre un panneau, et
-sélectionner un objet ne doit rien allumer de tout ça. Les deux répondent à
-`timingOf()`, et éteindre la vue n'oublie pas ce qui a été lu.
+L'inspecteur lisait à la sélection : la définition du dataset et ses métriques
+au clic, l'historique des builds au premier clic du projet. Le panneau s'ouvrait
+avec la moitié de ses lignes et faisait pousser le reste une fraction de seconde
+plus tard, **à chaque nouvel objet** — l'adresse, puis la durée, puis le nombre
+de lignes, qui décalaient tout ce qui était dessous au moment où on le lisait.
+Rendre deux fois évitait le blanc ; ça ne rendait pas la lecture stable.
 
-La définition est lue **à la demande et gardée**. C'est une requête par objet
-sélectionné, et la sélection arrive à chaque clic : sans ce cache, parcourir un
-lineage de vingt objets poserait vingt fois la même question. Le cache tombe au
-changement de projet et à chaque enregistrement ou renommage — garder la
-définition d'avant afficherait l'ancienne adresse sous le nouveau nom.
+Tout est désormais **déjà là à la sélection**, en deux temps décidés par ce que
+chaque chose coûte :
 
-Et l'inspecteur se rend **deux fois** : une fois tout de suite avec ce que le
-flow porte, une fois quand la définition arrive. Attendre la seconde pour
-afficher la première ferait clignoter le panneau à chaque clic.
+- **La définition voyage avec le flow.** Le listing des datasets est déjà lu à
+  chaque flow pour les types, et il porte chaque définition entière : en tirer
+  les lignes de l'inspecteur (connexion, emplacement, description) ne coûte
+  aucune requête de plus. Elles sont calculées en Go (`DatasetSettings.Details`)
+  et arrivent sur le nœud, prêtes à imprimer.
+- **Les métriques et l'historique sont lus pour tout le projet, tout de suite.**
+  C'est une requête par dataset — cinq cents sur un vrai projet —, trop pour
+  retarder l'affichage du flow, donc ce n'est pas dans sa réponse. Mais c'est
+  la lecture du flow qui la **lance**, côté serveur, pendant que la page dessine ;
+  la page la demande juste après (`/api/flow/details`) et attend le plus souvent
+  une lecture déjà en cours. Un seul travail par projet et par instance, partagé :
+  une seconde demande attend le même plutôt que d'en relancer cinq cents. Il vit
+  aussi longtemps que le flow en cache, et un flow relu (`R`, un build fini, un
+  enregistrement) le relance.
+- Un objet d'un autre projet n'est pas dans ce listing : sa définition est lue
+  avec le reste, dans le même travail.
+
+Il reste un moment où ce n'est pas là : les quelques secondes après l'ouverture
+d'un projet, avant que la lecture d'ensemble atterrisse. L'inspecteur le **dit**
+— « Mesures : lecture en cours… » — plutôt que de montrer un objet sans date de
+build, qui se lirait « jamais construit ». Si la lecture échoue, la même ligne
+dit pourquoi, et elle reste.
+
+La vue Durées garde sa propre lecture : elle, elle peint le flow, et son total
+demande les métriques de tous les objets, pas seulement ce que l'inspecteur
+affiche d'un seul.
 
 #### Une seule zone qui défile par panneau
 
