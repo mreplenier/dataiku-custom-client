@@ -231,6 +231,11 @@ part, décochée.
 Et le menu d'une carte permet de la changer de **zone**, ce qui déplace vraiment
 l'objet dans DSS.
 
+**Modifier une zone** : clic droit dans une zone (ou `Modifier` à côté de la
+zone d'un objet) ouvre la zone dans l'inspecteur — la renommer, changer sa
+couleur, sélectionner tout ce qu'elle contient, ou la supprimer (ses objets
+rejoignent la zone par défaut, rien n'est supprimé).
+
 **Plusieurs objets à la fois.** `Maj`+clic ajoute ou retire une carte de la
 sélection, `Maj`+glisser en encadre plusieurs, et la palette propose
 `Sélectionner les objets allumés` après un filtre ou un lineage. L'inspecteur

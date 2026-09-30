@@ -896,6 +896,47 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 				return
 			}
 			fmt.Fprint(w, `{}`)
+		// One zone, read, saved or deleted. A save must carry back what the read
+		// returned — the id included — or it is refused, as a body built from a
+		// name and a colour alone would be the kind of write that loses fields.
+		case strings.Contains(r.URL.Path, "/flow/zones/") && !strings.HasSuffix(r.URL.Path, "/"):
+			id := path.Base(r.URL.Path)
+			mu.Lock()
+			defer mu.Unlock()
+			switch r.Method {
+			case http.MethodDelete:
+				if !proj.deleteZone(id) {
+					http.Error(w, `{"message":"zone inconnue"}`, http.StatusNotFound)
+					return
+				}
+				fmt.Fprint(w, `{}`)
+			case http.MethodPut:
+				var in map[string]any
+				json.NewDecoder(r.Body).Decode(&in)
+				if in["id"] != id || in["position"] == nil {
+					http.Error(w, `{"message":"zone incomplète"}`, http.StatusBadRequest)
+					return
+				}
+				name, _ := in["name"].(string)
+				color, _ := in["color"].(string)
+				if !proj.editZone(id, name, color) {
+					http.Error(w, `{"message":"zone inconnue"}`, http.StatusNotFound)
+					return
+				}
+				fmt.Fprint(w, `{}`)
+			default:
+				z, ok := proj.zoneByID(id)
+				if !ok {
+					http.Error(w, `{"message":"zone inconnue"}`, http.StatusNotFound)
+					return
+				}
+				// position is carried, not read: the field a save built from a
+				// struct of two would drop.
+				json.NewEncoder(w).Encode(map[string]any{
+					"id": z.id, "name": z.name, "color": z.color,
+					"position": map[string]any{"x": 0, "y": 0},
+				})
+			}
 		case strings.HasSuffix(r.URL.Path, "/flow/zones/") && r.Method == http.MethodPost:
 			var in struct {
 				Name  string `json:"name"`

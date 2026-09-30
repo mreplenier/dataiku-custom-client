@@ -371,6 +371,8 @@
         <span class="select-wrap">
           <select id="zone-select" class="select" aria-label="Zone de l'objet"></select>
         </span>
+        <button id="zone-edit" class="btn btn-tiny" type="button"
+                title="Renommer, recolorer ou supprimer cette zone">Modifier</button>
       </div>
       <div id="zone-new-row" class="zone-row" hidden>
         <input id="zone-new" class="input" spellcheck="false" autocomplete="off"
@@ -413,6 +415,33 @@
       <div id="scen-runs" class="scen-sec"></div>
       <div id="scen-diff" class="scen-diff" hidden></div>
       <p id="scen-note" class="scen-note" hidden></p>
+    </div>
+
+    <!-- Une zone : son nom, sa couleur, ce qu'elle contient. Enregistré sur
+         demande, comme un dataset — un nom à moitié tapé n'est pas un nom — et
+         supprimée par un bouton qui s'arme. -->
+    <div id="insp-zone" class="insp-multi" hidden>
+      <p id="zn-summary" class="multi-summary"></p>
+      <div class="zone-box multi-sec">
+        <div class="field">
+          <label class="field-label" for="zn-name">Nom</label>
+          <input id="zn-name" class="input" spellcheck="false" autocomplete="off">
+        </div>
+        <div class="field">
+          <span class="field-label">Couleur</span>
+          <div id="zn-colors" class="zn-colors" role="radiogroup" aria-label="Couleur de la zone"></div>
+        </div>
+        <button id="zn-save" class="btn btn-primary multi-go" type="button" disabled>Enregistrer</button>
+        <p id="zn-note" class="build-note" hidden></p>
+      </div>
+      <div class="build">
+        <span class="lineage-label">Contenu</span>
+        <button id="zn-select" class="btn multi-go" type="button"></button>
+      </div>
+      <div class="build">
+        <button id="zn-delete" class="btn btn-quiet btn-danger-quiet multi-go" type="button">Supprimer la zone…</button>
+        <p id="zn-delete-note" class="build-note" hidden></p>
+      </div>
     </div>
 
     <!-- Plusieurs objets, pour agir sur tous d'un coup. Maj+clic ajoute ou

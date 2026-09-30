@@ -581,6 +581,26 @@ trait fin entre deux boîtes. Le corriger tient en un geste :
   Elle pose le curseur sur le sélecteur ci-dessus plutôt que d'en ouvrir une
   copie ailleurs.
 
+**Modifier une zone.** Renommer, recolorer, supprimer : la zone s'ouvre dans
+l'inspecteur, par un clic droit sur la partie vide de sa boîte ou par `Modifier`
+à côté de la zone d'un objet. Trois choix l'ont façonnée :
+
+- **Enregistré sur demande**, comme les réglages d'un dataset : un nom à moitié
+  tapé n'est pas un nom, et une zone renommée à chaque frappe referait la mise en
+  page à chaque frappe (un nom plus long élargit la boîte).
+- **Le round-trip** : la zone est relue au moment d'écrire, et seuls le nom et la
+  couleur y sont remplacés. Le démo en porte un champ que rien ici ne lit
+  (`position`) et refuse une écriture qui l'aurait perdu.
+- **Supprimer s'arme et dit la conséquence** : la zone disparaît, ses objets
+  rejoignent la zone par défaut — ils ne sont pas supprimés, et c'est la phrase
+  qu'il faut lire avant de confirmer. La zone par défaut ne se supprime pas : ses
+  objets n'auraient nulle part où aller, et le serveur le refuse aussi.
+
+« Sélectionner ses objets » passe le contenu de la zone à la sélection multiple :
+le déplacer ailleurs, le construire ou le supprimer est déjà son travail, et rien
+n'est refait ici. La palette de couleurs est celle dont les zones neuves sont
+colorées, envoyée par le serveur avec le flow plutôt que recopiée dans la page.
+
 Une zone créée d'ici porte **toujours une couleur** : une vraie instance refuse
 la création sans elle (« Required field 'color' is missing »), ce que le démo
 acceptait et que seule une instance réelle a dit. La couleur est la première
@@ -1818,7 +1838,7 @@ flowchart LR
         direction TB
         appjs["app.js<br/>état global, barre du haut, inspecteur,<br/>menus, jobs, lineage de colonne"]
         flowjs["flow.js<br/>canvas 2D : zoom, niveaux de détail,<br/>zones, sélection"]
-        mods["editor · compose · dataset · diff · timing<br/>remove · multi · settings · palette · home · scenario(s)<br/>slot · dismiss · highlight · gutter · theme · api"]
+        mods["editor · compose · dataset · diff · timing<br/>remove · multi · zone · settings · palette · home · scenario(s)<br/>slot · dismiss · highlight · gutter · theme · api"]
         page["index.html · app.css<br/>structure des panneaux,<br/>thème Linear en tokens"]
     end
 

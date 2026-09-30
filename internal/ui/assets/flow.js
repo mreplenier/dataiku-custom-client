@@ -2110,8 +2110,11 @@ export class FlowView {
     // things.
     c.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      const zone = this.zoneMode ? this.zoneAt(e.offsetX, e.offsetY) : null;
       const node = this.zoneMode ? null : this.nodeAt(e.offsetX, e.offsetY);
+      // The zone under the pointer when there is no card: on the map, and on
+      // the empty part of a box in the flow — where a zone is right-clicked to
+      // be renamed.
+      const zone = node ? null : this.zoneAt(e.offsetX, e.offsetY);
       // A card of the selection keeps the selection: the menu is then about
       // all of it, and selecting the one card would throw the rest away.
       if (node && !this.multi.has(node.id)) this.select(node.id);

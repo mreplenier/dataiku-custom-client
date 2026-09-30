@@ -201,3 +201,38 @@ func TestZonePlanMovesNothing(t *testing.T) {
 		t.Errorf("sans zone cible : status %d", rec.Code)
 	}
 }
+
+// A zone is saved as it was read, with the name replaced; the default zone is
+// not deleted.
+func TestAZoneIsSavedAsItWasRead(t *testing.T) {
+	var saved map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			w.Write([]byte(`{"id":"z1","name":"Contrats","color":"#9b7fe8","position":{"x":1}}`))
+		case http.MethodPut:
+			json.NewDecoder(r.Body).Decode(&saved)
+			w.Write([]byte(`{}`))
+		default:
+			w.Write([]byte(`{}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s := newTestServer(t, srv.URL)
+
+	rec := put(t, s, "/api/zone", map[string]any{"project": "P", "zone": "z1", "name": "Polices"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if saved["name"] != "Polices" || saved["color"] != "#9b7fe8" || saved["position"] == nil {
+		t.Errorf("saved = %v", saved)
+	}
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/zone", strings.NewReader(`{"project":"P","zone":"default"}`))
+	req.Header.Set("X-DKU-Token", s.Token())
+	del := httptest.NewRecorder()
+	s.Handler().ServeHTTP(del, req)
+	if del.Code != http.StatusBadRequest {
+		t.Errorf("deleting the default zone: status %d", del.Code)
+	}
+}

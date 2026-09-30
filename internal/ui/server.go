@@ -181,6 +181,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/delete/plan", s.guard(http.HandlerFunc(s.handleRemovalPlan)))
 	mux.Handle("/api/zone/move", s.guard(http.HandlerFunc(s.handleZoneMove)))
 	mux.Handle("/api/zone/plan", s.guard(http.HandlerFunc(s.handleZonePlan)))
+	mux.Handle("/api/zone", s.guard(http.HandlerFunc(s.handleZone)))
 	mux.Handle("/api/diff", s.guard(http.HandlerFunc(s.handleDiff)))
 	mux.Handle("/api/diff/recipe", s.guard(http.HandlerFunc(s.handleRecipeDiff)))
 	mux.Handle("/api/diff/dataset", s.guard(http.HandlerFunc(s.handleDatasetDiff)))
@@ -377,6 +378,10 @@ type FlowResponse struct {
 	// what the renderer draws in place of the individual dependencies crossing
 	// between boxes.
 	ZoneLinks []layout.ZoneLink `json:"zoneLinks,omitempty"`
+
+	// ZonePalette is what a zone's colour is picked from when it is edited —
+	// the list new zones are coloured from, sent rather than repeated.
+	ZonePalette []string `json:"zonePalette"`
 
 	// Stats are surfaced in the UI: they make the tool's speed legible and
 	// give an immediate sense of a flow's size.
@@ -584,6 +589,8 @@ func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64, scale
 		Height:     res.Height,
 		Zones:      res.Zones,
 		ZoneLinks:  res.ZoneLinks,
+
+		ZonePalette: dss.ZonePalette(),
 		Stats: FlowStats{
 			NodeCount:  len(res.Nodes),
 			EdgeCount:  len(res.Edges),

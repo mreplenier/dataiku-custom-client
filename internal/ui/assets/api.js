@@ -49,6 +49,10 @@ export function apiPut(path, body) {
   return request(path, { method: "PUT", body });
 }
 
+export function apiDelete(path, body) {
+  return request(path, { method: "DELETE", body });
+}
+
 // softBreak escapes an identifier and marks where it may be split across lines:
 // after each separator, and never inside a word.
 //

@@ -107,6 +107,10 @@ func (c *Client) MoveToZone(ctx context.Context, projectKey, zoneID string, refs
 // rather than in a colour nothing else on screen uses.
 var zonePalette = []string{"#2ab1ac", "#4c8dff", "#9b7fe8", "#e5a83b", "#e86a8c", "#46c0a0", "#8a8f98"}
 
+// ZonePalette is the palette a zone's colour is offered from, for the page that
+// edits one: the same list new zones are coloured from, so the two agree.
+func ZonePalette() []string { return append([]string(nil), zonePalette...) }
+
 // ZoneColorFor picks the colour of a new zone: the first of the palette that no
 // zone of the project already wears, so two neighbouring boxes are told apart;
 // past the palette's length, the palette again.
@@ -241,4 +245,70 @@ func PlanZoneMove(g *model.Graph, zoneID, newZone string, refs []string) (*ZoneP
 		plan.Moving = append(plan.Moving, move)
 	}
 	return plan, nil
+}
+
+// ZoneSettings reads one zone whole, as the instance holds it. Kept as the map
+// it arrived as: a zone carries more than a name and a colour on some versions,
+// and a save built from those two would drop the rest.
+func (c *Client) ZoneSettings(ctx context.Context, projectKey, zoneID string) (map[string]any, error) {
+	var out map[string]any
+	if err := c.get(ctx, zonePath(projectKey, zoneID), nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SaveZone writes a zone back. What is written must be what ZoneSettings
+// returned with only the changed fields replaced.
+func (c *Client) SaveZone(ctx context.Context, projectKey, zoneID string, settings map[string]any) error {
+	return c.put(ctx, zonePath(projectKey, zoneID), nil, settings, nil)
+}
+
+// DeleteZone removes a zone. DSS puts what it held back in the default zone:
+// the objects stay, only the partition goes.
+func (c *Client) DeleteZone(ctx context.Context, projectKey, zoneID string) error {
+	return c.del(ctx, zonePath(projectKey, zoneID), nil)
+}
+
+func zonePath(projectKey, zoneID string) string {
+	return "/projects/" + escape(projectKey) + "/flow/zones/" + escape(zoneID)
+}
+
+// DefaultZoneID is how DSS names the zone every object without one is in. It
+// can be renamed and recoloured like any other, and not deleted: there would be
+// nowhere for its objects to go.
+const DefaultZoneID = "default"
+
+// EditZone applies a rename and a recolour to a zone as it was read, and says
+// whether anything changed. Pure, so the round trip can be tested: the fields
+// not named here are left exactly as they were.
+func EditZone(settings map[string]any, name, color string) (bool, error) {
+	name, color = strings.TrimSpace(name), strings.TrimSpace(color)
+	changed := false
+	if name != "" && firstString(settings, "name") != name {
+		settings["name"] = name
+		changed = true
+	}
+	if color != "" {
+		if !validColor(color) {
+			return false, fmt.Errorf("couleur %q : attendu #rrggbb", color)
+		}
+		if !strings.EqualFold(firstString(settings, "color"), color) {
+			settings["color"] = strings.ToLower(color)
+			changed = true
+		}
+	}
+	return changed, nil
+}
+
+func validColor(c string) bool {
+	if len(c) != 7 || c[0] != '#' {
+		return false
+	}
+	for _, r := range strings.ToLower(c[1:]) {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return false
+		}
+	}
+	return true
 }

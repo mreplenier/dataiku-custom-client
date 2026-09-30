@@ -25,6 +25,9 @@ import {
   buildMulti, focusMultiZone, deleteMulti,
 } from "./multi.js";
 import {
+  initZonePanel, setZoneContext, openZonePanel, closeZonePanel, isZonePanelOpen, openedZone,
+} from "./zone.js";
+import {
   initDiff, setDiffContext, compareWith, clearDiff, isDiffOn, diffStates, diffAgainst,
 } from "./diff.js";
 import {
@@ -81,6 +84,7 @@ const el = {
   zoneNewRow: $("zone-new-row"),
   zoneNew: $("zone-new"),
   zoneCreate: $("zone-create"),
+  zoneEdit: $("zone-edit"),
   zoneNote: $("zone-note"),
   lineageSeg: $("lineage-seg"),
   columns: $("insp-columns"),
@@ -383,6 +387,7 @@ function setPanelContexts(projectKey) {
   setComposerContext(ctx);
   setRemoveContext(ctx);
   setMultiContext(ctx);
+  setZoneContext(ctx);
   setDiffContext(ctx);
   setTimingContext(ctx);
   setScenariosContext(ctx);
@@ -2613,11 +2618,22 @@ function menuItems({ node, zone }) {
     ];
   }
   if (zone) {
-    return [
+    const editable = (state.flow?.zones || []).some((z) => z.id === zone.id);
+    const items = [
       { head: zone.name || "Zone par défaut" },
+      { label: "Modifier la zone…", disabled: !editable, run: () => editZone(zone) },
+      { label: "Sélectionner ses objets", run: () => setSelection(zoneMembers(zone.id).map((n) => n.id)) },
       { label: "Ouvrir la zone", run: () => view.openZone(zone) },
       { label: "Voir tout le projet", hint: "F", run: () => view.fit() },
     ];
+    // Pressed on the empty part of a zone in the flow, the menu keeps what it
+    // offers on the empty canvas: on a zoned project that is nearly all of it.
+    if (!view.zoneMode) {
+      items.push({ sep: true },
+        { label: "Nouvelle recipe", hint: "N", run: () => compose("recipe") },
+        { label: "Nouveau dataset", hint: "⇧N", run: () => compose("dataset") });
+    }
+    return items;
   }
   return [
     { label: "Nouvelle recipe", hint: "N", run: () => compose("recipe") },
@@ -2694,6 +2710,7 @@ async function copyText(text) {
 // ---- inspector ----
 
 view.on("select", (node) => {
+  closeZonePanel();
   // A click on one card, or on nothing, is a selection of one or none: the
   // selection of several ends there, as it does in any editor.
   if (isMultiOpen()) {
@@ -2897,6 +2914,7 @@ function humanMS(ms) {
 
 function closeInspector() {
   closeScenario();
+  closeZonePanel();
   if (isMultiOpen()) {
     hideMulti();
     view.setMulti([]);
@@ -3474,6 +3492,7 @@ function setSelection(ids) {
     closeEditor();
     closeDatasetPanel();
     closeScenario();
+    closeZonePanel();
     view.setMulti(ids);
     showMulti(ids);
     lightSelectionLineage(ids);
@@ -3581,6 +3600,7 @@ function renderZoneBox(node) {
   if (!movable) return;
 
   const current = node.zone || "";
+  el.zoneEdit.hidden = !zones.some((z) => z.id === current);
   const options = zones
     .map((z) => `<option value="${escapeHTML(z.id)}"${z.id === current ? " selected" : ""}>${escapeHTML(z.name || z.id)}</option>`)
     .join("");
@@ -3623,6 +3643,71 @@ async function moveToZone({ zone = "", newZone = "" }) {
     el.zoneSelect.disabled = false;
   }
 }
+
+// ---- editing a zone ----
+
+// zoneMembers is what a zone holds, read off the flow on screen. The default
+// zone is spelled "" by the objects DSS lists in no zone and "default" by an
+// instance that lists it: both are the same box.
+function zoneMembers(id) {
+  const nodes = state.flow?.nodes || [];
+  return nodes.filter((n) => !n.foreign &&
+    ((n.zone || "") === id || (id === "default" && !n.zone)));
+}
+
+function editZone(zone) {
+  if (!zone || !zone.id) {
+    toast("La zone par défaut n'est pas une zone de ce projet : il n'y a rien à modifier.");
+    return;
+  }
+  closeEditor();
+  closeDatasetPanel();
+  closeComposer();
+  closeRemovePanel();
+  // Nothing selected while a zone is edited: the inspector is about the zone.
+  if (view.selected || isMultiOpen()) setSelection([]);
+  closeScenario();
+  const known = (state.flow?.zones || []).find((z) => z.id === zone.id) || zone;
+  openZonePanel(known);
+}
+
+initZonePanel({
+  palette: () => state.flow?.zonePalette || [],
+  members: (id) => zoneMembers(id),
+  writable: () => {
+    const inst = state.instances.find((i) => i.name === state.instance);
+    return inst && !inst.writable
+      ? [false, `L'instance ${inst.name} est en lecture seule : ses zones se modifient depuis le nœud de design.`]
+      : [true, ""];
+  },
+  // A name or a colour is drawn on the flow, and a longer name changes the
+  // box's width: a reload, and the panel stays on the zone.
+  onSaved: async (res) => {
+    if (res.changed) toast(`Zone ${res.name} enregistrée`);
+    const id = res.zone;
+    if (state.project) await loadFlow(state.project, { refresh: true });
+    const zone = (state.flow?.zones || []).find((z) => z.id === id);
+    if (zone) editZone(zone);
+  },
+  onDeleted: async (zone) => {
+    toast(`Zone ${zone.name} supprimée — ses objets sont dans la zone par défaut`);
+    closeZonePanel();
+    closeInspector();
+    if (state.project) await loadFlow(state.project, { refresh: true });
+  },
+  // What a zone holds, as a selection: moving it all elsewhere, building it or
+  // deleting it is then the selection panel's work.
+  onSelect: (ids) => {
+    closeZonePanel();
+    setSelection(ids);
+  },
+});
+
+el.zoneEdit.addEventListener("click", () => {
+  const id = view.selected?.zone;
+  const zone = (state.flow?.zones || []).find((z) => z.id === id);
+  editZone(zone);
+});
 
 // focusZone puts the cursor on the zone control rather than opening a copy of it
 // somewhere else. The inspector is where the object is already being looked at,
@@ -4006,6 +4091,7 @@ document.addEventListener("keydown", (e) => {
         view.schedule();
       }
       else if (isMultiOpen()) setSelection([]);
+      else if (isZonePanelOpen()) closeInspector();
       else if (state.lineage || state.columnLineage || state.filter || state.columnSearch) clearHighlight();
       else if (!el.inspector.hidden) view.select(null);
       else goHome();

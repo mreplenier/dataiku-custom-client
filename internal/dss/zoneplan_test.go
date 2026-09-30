@@ -88,3 +88,22 @@ func TestANewZoneGetsAColourNoOtherZoneWears(t *testing.T) {
 		t.Error("past the palette, still a colour")
 	}
 }
+
+// A zone is edited on what the instance returned: the fields not named stay as
+// they were, and a colour that is not one is refused rather than written.
+func TestEditingAZoneKeepsWhatItDoesNotName(t *testing.T) {
+	z := map[string]any{"id": "z1", "name": "Contrats", "color": "#9b7fe8", "position": map[string]any{"x": 3}}
+	changed, err := EditZone(z, "Contrats et polices", "#2AB1AC")
+	if err != nil || !changed {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
+	if z["name"] != "Contrats et polices" || z["color"] != "#2ab1ac" || z["position"] == nil || z["id"] != "z1" {
+		t.Errorf("zone = %v", z)
+	}
+	if changed, _ := EditZone(z, "Contrats et polices", "#2ab1ac"); changed {
+		t.Error("the same name and colour are not a change")
+	}
+	if _, err := EditZone(z, "", "bleu"); err == nil {
+		t.Error("a colour that is not #rrggbb is refused")
+	}
+}

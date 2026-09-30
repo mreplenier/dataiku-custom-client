@@ -272,3 +272,83 @@ func (s *Server) handleZonePlan(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, plan)
 }
+
+// zoneEdit renames or recolours a zone, or — on DELETE — removes it.
+type zoneEdit struct {
+	Instance string `json:"instance"`
+	Project  string `json:"project"`
+	Zone     string `json:"zone"`
+	Name     string `json:"name"`
+	Color    string `json:"color"`
+}
+
+// handleZone edits one zone. The change is applied to what the instance
+// returned for it, re-read here, and never to a body the page was holding: that
+// is the round trip, and a zone saved from two fields would lose the rest.
+func (s *Server) handleZone(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut && r.Method != http.MethodDelete {
+		w.Header().Set("Allow", "PUT, DELETE")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+		return
+	}
+	var body zoneEdit
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible: " + err.Error()})
+		return
+	}
+	body.Project, body.Zone = strings.TrimSpace(body.Project), strings.TrimSpace(body.Zone)
+	if body.Project == "" || body.Zone == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et zone requis"})
+		return
+	}
+	client, err := s.client(body.Instance)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	if ok, reason := datasetEditability(client.Instance()); !ok {
+		writeJSON(w, http.StatusForbidden, errorResponse{Error: reason})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	key := client.Instance().Name + "/" + body.Project
+
+	if r.Method == http.MethodDelete {
+		if body.Zone == dss.DefaultZoneID {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: "la zone par défaut ne se supprime pas : ses objets n'auraient nulle part où aller"})
+			return
+		}
+		err := client.DeleteZone(ctx, body.Project, body.Zone)
+		s.forget(key)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		log.Printf("ui: zone %s supprimée de %s", body.Zone, key)
+		writeJSON(w, http.StatusOK, map[string]string{"zone": body.Zone})
+		return
+	}
+
+	settings, err := client.ZoneSettings(ctx, body.Project, body.Zone)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	changed, err := dss.EditZone(settings, body.Name, body.Color)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	if changed {
+		if err := client.SaveZone(ctx, body.Project, body.Zone, settings); err != nil {
+			writeError(w, err)
+			return
+		}
+		s.forget(key)
+		log.Printf("ui: zone %s de %s enregistrée", body.Zone, key)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"zone": body.Zone, "name": settings["name"], "color": settings["color"], "changed": changed,
+	})
+}

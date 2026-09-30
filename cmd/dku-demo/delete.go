@@ -83,3 +83,45 @@ func without(list []string, ref string) []string {
 	}
 	return out
 }
+
+func (p *project) zoneByID(id string) (zoneDef, bool) {
+	for _, z := range p.zones {
+		if z.id == id {
+			return z, true
+		}
+	}
+	return zoneDef{}, false
+}
+
+func (p *project) editZone(id, name, color string) bool {
+	for i := range p.zones {
+		if p.zones[i].id == id {
+			if name != "" {
+				p.zones[i].name = name
+			}
+			if color != "" {
+				p.zones[i].color = color
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// deleteZone removes a zone and puts what it held back in no zone, which is
+// what a real instance does with them: the objects stay, the partition goes.
+func (p *project) deleteZone(id string) bool {
+	for i, z := range p.zones {
+		if z.id != id {
+			continue
+		}
+		p.zones = append(p.zones[:i], p.zones[i+1:]...)
+		for ref, zone := range p.zoneOf {
+			if zone == id {
+				p.zoneOf[ref] = ""
+			}
+		}
+		return true
+	}
+	return false
+}
