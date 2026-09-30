@@ -99,10 +99,29 @@ func (s *Server) handleTiming(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
-	timing, err := client.Timings(ctx, project, jobs)
-	if err != nil {
-		writeError(w, err)
-		return
+	// The inspector's prefetch has already read the default history and every
+	// dataset's metrics. A deep reading waits for it rather than doubling it —
+	// it is the same thousand requests — and a shallow one takes it only if it
+	// is done, since twenty jobs are quicker to read than a whole project.
+	var timing *dss.Timing
+	var have map[string]*dss.DatasetMetrics
+	if jobs == 0 {
+		if job := s.recentDetails(client.Instance().Name + "/" + project); job != nil {
+			if deep {
+				select {
+				case <-job.done:
+				case <-ctx.Done():
+				}
+			}
+			timing, have = job.history(s)
+		}
+	}
+	if timing == nil {
+		var err error
+		if timing, err = client.Timings(ctx, project, jobs); err != nil {
+			writeError(w, err)
+			return
+		}
 	}
 
 	// Le flow, pour le chemin critique et — en lecture profonde — pour savoir
@@ -124,7 +143,7 @@ func (s *Server) handleTiming(w http.ResponseWriter, r *http.Request) {
 		}
 		datasets = len(refs)
 		if deep {
-			client.AddMetrics(ctx, project, timing, refs)
+			client.AddMetrics(ctx, project, timing, refs, have)
 		}
 	}
 	timing.Describe(datasets)

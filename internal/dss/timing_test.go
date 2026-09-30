@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"dku/internal/model"
@@ -220,5 +221,30 @@ func TestHumaniseReadsLikeSomeoneSayingIt(t *testing.T) {
 		if got := Humanise(tc.ms); got != tc.want {
 			t.Errorf("Humanise(%d) = %q, attendait %q", tc.ms, got, tc.want)
 		}
+	}
+}
+
+// The durations view covers every dataset with its metrics, and the inspector's
+// prefetch has usually read them all already: those are taken as they are, and
+// only the rest cost a request.
+func TestAddMetricsReadsOnlyWhatItWasNotGiven(t *testing.T) {
+	var mu sync.Mutex
+	asked := map[string]bool{}
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked[r.URL.Path] = true
+		mu.Unlock()
+		w.Write([]byte(`{"metrics":[{"metric":{"id":"reporting:BUILD_DURATION"},"lastValues":[{"value":"700"}]}]}`))
+	}))
+
+	tm := &Timing{Objects: []ObjectTiming{{Ref: "clients", Runs: 2, LastMS: 400}}, Total: 400}
+	have := map[string]*DatasetMetrics{"scores": {BuildMS: 300}}
+	c.AddMetrics(context.Background(), "P", tm, []string{"clients", "scores", "ventes"}, have)
+
+	if len(asked) != 1 || !asked["/public/api/projects/P/datasets/ventes/metrics/last/NP"] {
+		t.Errorf("lu %v, attendait ventes seul", asked)
+	}
+	if tm.Total != 400+300+700 || tm.FromMetrics != 2 || tm.Unread != 0 {
+		t.Errorf("total %d, %d par les métriques, %d illisibles", tm.Total, tm.FromMetrics, tm.Unread)
 	}
 }

@@ -108,12 +108,17 @@ bout, et le démo doit apprendre le nouvel endpoint en même temps que le client
 go build -o /tmp/demo ./cmd/dku-demo && /tmp/demo -port 7799
 /tmp/demo -port 7799 -states=false   # une instance qui ne rend pas l'état de build
 /tmp/demo -port 7799 -zones=false    # une instance sans zones de flow
+/tmp/demo -port 7799 -scale 40 -latency 100ms   # un gros projet, à la vitesse d'une vraie
 ```
 
 Ces deux drapeaux servent une instance **plus pauvre** que la normale, et c'est
 ce que sont les vraies : sur celle qui a été sondée, le graphe de flow ne porte
 aucun état et les trois endpoints qui pourraient le rendre répondent 404. Une
 fonctionnalité qui lit quelque chose doit être regardée dans les deux cas.
+
+Le démo répond en microsecondes, et une file d'attente qui ne coûte rien ici
+coûte des secondes là-bas. Tout ce qui lit plus d'une fois — un prefetch, une
+lecture par objet — se mesure avec `-latency` et `-scale`, sinon on ne voit rien.
 
 L'interface se regarde en Chrome headless (`--screenshot`, `--dump-dom`), et le
 démo expose `/drive` pour la piloter :

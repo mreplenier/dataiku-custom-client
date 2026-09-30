@@ -50,6 +50,12 @@ type Client struct {
 	// avoids pulling in a dependency for a semaphore.
 	sem chan struct{}
 
+	// bg is the part of sem that background reads may hold. It is smaller than
+	// sem, and that difference is what keeps a click answering in one round
+	// trip while the inspector's prefetch reads a thousand datasets: without
+	// it, the click queues behind every one of them. See Background.
+	bg chan struct{}
+
 	// MaxRetries is how many times a request is retried after a transport
 	// error or a 5xx. Only idempotent verbs are retried; see shouldRetry.
 	MaxRetries int
@@ -71,7 +77,30 @@ func WithConcurrency(n int) Option {
 			n = 1
 		}
 		c.sem = make(chan struct{}, n)
+		c.bg = make(chan struct{}, backgroundShare(n))
 	}
+}
+
+// backgroundShare is how many of n slots background reads may hold: all but
+// two, so that there is always room for what someone is waiting on, and at
+// least one, so that a client limited to a single request still reads.
+func backgroundShare(n int) int {
+	return max(1, n-2)
+}
+
+type backgroundKey struct{}
+
+// Background marks a context as serving a read nobody is waiting on yet — a
+// prefetch, an index being filled. Its requests share a smaller ceiling than
+// the client's, so that they never hold every slot and a request made for a
+// click is served next instead of after all of them.
+func Background(ctx context.Context) context.Context {
+	return context.WithValue(ctx, backgroundKey{}, true)
+}
+
+func isBackground(ctx context.Context) bool {
+	bg, _ := ctx.Value(backgroundKey{}).(bool)
+	return bg
 }
 
 // WithTimeout sets the per-request timeout.
@@ -114,6 +143,7 @@ func NewWithKey(inst config.Instance, apiKey string, opts ...Option) (*Client, e
 		base:       strings.TrimSuffix(inst.URL, "/") + "/public/api",
 		http:       &http.Client{Timeout: 60 * time.Second, Transport: transport},
 		sem:        make(chan struct{}, DefaultConcurrency),
+		bg:         make(chan struct{}, backgroundShare(DefaultConcurrency)),
 		MaxRetries: 3,
 	}
 	for _, o := range opts {
@@ -195,7 +225,17 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	}
 
 	// Acquire a slot for the whole retry sequence rather than per attempt, so
-	// that retries cannot push past the concurrency ceiling.
+	// that retries cannot push past the concurrency ceiling. A background read
+	// takes its own lane's slot first: the waiters on sem are then at most that
+	// lane's width, so a foreground request never queues behind a prefetch.
+	if isBackground(ctx) {
+		select {
+		case c.bg <- struct{}{}:
+			defer func() { <-c.bg }()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	select {
 	case c.sem <- struct{}{}:
 		defer func() { <-c.sem }()

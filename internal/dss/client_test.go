@@ -235,6 +235,61 @@ func TestConcurrencyCeilingIsRespected(t *testing.T) {
 	}
 }
 
+// A prefetch reads a thousand datasets; a click made meanwhile has to be
+// answered in one round trip, not after all of them.
+func TestBackgroundReadsLeaveRoomForAForegroundOne(t *testing.T) {
+	release := make(chan struct{})
+	var mu sync.Mutex
+	var inFlight, peak int
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/BG") {
+			mu.Lock()
+			inFlight++
+			peak = max(peak, inFlight)
+			mu.Unlock()
+			<-release
+			mu.Lock()
+			inFlight--
+			mu.Unlock()
+		}
+		w.Write([]byte(`{"nodes":{}}`))
+	}))
+
+	bg := Background(context.Background())
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			c.FlowGraph(bg, fmt.Sprintf("BG%d", i))
+		}(i)
+	}
+	defer func() { close(release); wg.Wait() }()
+
+	// Wait for the background lane to be full.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		mu.Lock()
+		n := inFlight
+		mu.Unlock()
+		if n == backgroundShare(DefaultConcurrency) || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if _, err := c.FlowGraph(ctx, "FG"); err != nil {
+		t.Fatalf("a foreground read behind fifty background ones: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if peak > backgroundShare(DefaultConcurrency) {
+		t.Errorf("background reads in flight = %d, want at most %d", peak, backgroundShare(DefaultConcurrency))
+	}
+}
+
 func TestContextCancellationStopsRetrying(t *testing.T) {
 	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)

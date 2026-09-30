@@ -1670,9 +1670,43 @@ d'un projet, avant que la lecture d'ensemble atterrisse. L'inspecteur le **dit**
 build, qui se lirait « jamais construit ». Si la lecture échoue, la même ligne
 dit pourquoi, et elle reste.
 
-La vue Durées garde sa propre lecture : elle, elle peint le flow, et son total
-demande les métriques de tous les objets, pas seulement ce que l'inspecteur
-affiche d'un seul.
+La vue Durées **part de cette lecture** plutôt que d'en refaire une : son total
+demande l'historique et les métriques de tous les objets, et c'est exactement ce
+que le travail de l'inspecteur vient de lire. Elle l'attend s'il tourne encore —
+ce sont les mêmes mille requêtes — et ne relit que ce qui avait échoué. Sur le
+démo à l'échelle 40 avec 100 ms par requête : 14 s avant, 5 ms après, pour une
+réponse identique à l'octet près.
+
+#### Ce qui se lit d'avance ne passe pas devant un clic
+
+Lire tout un projet en arrière-plan a un coût qui ne se voyait pas sur le démo,
+où une requête prend une microseconde : **tout le reste attendait derrière.** Le
+client DSS tient un plafond de huit requêtes en vol, et une file d'attente
+premier arrivé, premier servi. Le travail de l'inspecteur y posait mille cent
+lectures d'un coup ; une recipe ouverte juste après passait en mille cent
+unième position. Mesuré sur le démo (`-scale 40 -latency 100ms`, 1 120 datasets) :
+**14,2 s** pour ouvrir une recipe au lieu de 0,1 s — à chaque ouverture d'un gros
+projet, pendant tout le temps que la lecture d'avance durait.
+
+Deux corrections, qui ne font pas la même chose :
+
+- **Deux voies sous le même plafond.** Une lecture d'avance (`dss.Background`)
+  prend d'abord une place dans une voie de six, puis une des huit places
+  communes. Il reste donc toujours deux places pour ce que quelqu'un attend, et
+  il n'y a jamais plus de six lectures d'avance devant lui dans la file. La
+  recipe s'ouvre en 0,10 s pendant la lecture d'ensemble. Le prix : cette
+  lecture-là prend 19 s au lieu de 14, puisqu'elle a six places au lieu de huit
+  — du temps que personne ne regarde.
+- **Un nombre fixe d'ouvriers, pas un par dataset.** La voie d'arrière-plan a
+  sa propre file, et un travail qui y dépose mille goroutines passe devant toute
+  lecture d'avance qui arrive après — l'index de code, ou la relecture du même
+  projet après un `R`. Huit ouvriers qui se partagent la liste n'en déposent que
+  huit. Et un travail relancé par un rafraîchissement **annule** le précédent au
+  lieu de le laisser courir à côté.
+
+Sont en arrière-plan : la lecture de l'inspecteur et le remplissage de l'index
+de code. Pas les scénarios : c'est une liste courte, que la palette et
+l'inspecteur attendent dès l'ouverture.
 
 #### Une seule zone qui défile par panneau
 
@@ -1902,7 +1936,9 @@ dessus en round-robin, ce qui mettait les trois quarts des dépendances *entre*
 les zones — un graphe qu'aucun vrai projet n'a, et qu'aucun layout ne peut
 dessiner proprement. `-scale N` répète les chaînes de chaque zone, ce qui permet
 de voir le rendu à la taille d'un vrai projet sans en faire un autre genre de
-graphe.
+graphe. `-latency 100ms` retarde chaque réponse du DSS synthétique : sans lui, le
+démo répond en microsecondes, et une file de mille requêtes derrière laquelle un
+clic attend quatorze secondes sur une vraie instance n'y coûte rien de visible.
 
 **Toutes les recipes qui peuvent s'écrire en SQL en sont**, et ce qui change de
 l'une à l'autre, c'est la longueur : d'une recopie de quatre lignes à cent

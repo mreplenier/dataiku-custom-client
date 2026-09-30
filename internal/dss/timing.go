@@ -318,13 +318,15 @@ func (c *Client) Timings(ctx context.Context, projectKey string, want int) (*Tim
 // project.
 //
 // It costs one read per dataset, which is why nothing calls it on its own: it is
-// what an explicit, armed action asks for.
+// what an explicit, armed action asks for. have is the metrics already read —
+// the inspector's prefetch reads every dataset's — and only the rest are asked
+// for again.
 //
 // An object already timed by the history keeps that timing. The two agree — the
 // same object came back at 373650 ms from both on the instance this was checked
 // against — and the history is the richer of the two, carrying a mean and a
 // maximum where a metric carries one value.
-func (c *Client) AddMetrics(ctx context.Context, projectKey string, t *Timing, datasets []string) {
+func (c *Client) AddMetrics(ctx context.Context, projectKey string, t *Timing, datasets []string, have map[string]*DatasetMetrics) {
 	if t == nil {
 		return
 	}
@@ -342,6 +344,10 @@ func (c *Client) AddMetrics(ctx context.Context, projectKey string, t *Timing, d
 	found := make([]*DatasetMetrics, len(missing))
 	var wg sync.WaitGroup
 	for i, ref := range missing {
+		if m := have[ref]; m != nil {
+			found[i] = m
+			continue
+		}
 		wg.Add(1)
 		go func(i int, ref string) {
 			defer wg.Done()
@@ -366,6 +372,15 @@ func (c *Client) AddMetrics(ctx context.Context, projectKey string, t *Timing, d
 	}
 	sortTimings(t.Objects)
 	t.Unread = len(missing) - t.FromMetrics
+}
+
+// Clone is a copy that AddMetrics, Describe and the critical path can write
+// to without touching the original, which a cache hands to every reader.
+func (t *Timing) Clone() *Timing {
+	out := *t
+	out.Objects = append([]ObjectTiming(nil), t.Objects...)
+	out.Critical = append([]string(nil), t.Critical...)
+	return &out
 }
 
 // Describe writes, in words, what the total covers. Called once everything

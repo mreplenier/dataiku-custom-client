@@ -1285,6 +1285,10 @@ func main() {
 	// 404. C'est le cas où l'interface doit annoncer l'absence au lieu de la
 	// taire, et il ne se regardait nulle part.
 	withStates := flag.Bool("states", true, "servir l'état de build des objets")
+	// The demo answers in microseconds and a real instance does not: a queue of
+	// requests that costs nothing here costs seconds there, and only a delay
+	// per request makes it show.
+	latency := flag.Duration("latency", 0, "délai ajouté à chaque réponse du DSS synthétique, pour le voir à la vitesse d'une vraie instance")
 	flag.Parse()
 
 	// Three projects, generated once: the flows are deterministic, and the
@@ -1322,6 +1326,15 @@ func main() {
 	linkForeign(drifted)
 	deployed := newDSS(drifted, *withZones, *locked, *withStates)
 	defer deployed.Close()
+	if *latency > 0 {
+		for _, srv := range []*httptest.Server{design, deployed} {
+			inner := srv.Config.Handler
+			srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				time.Sleep(*latency)
+				inner.ServeHTTP(w, r)
+			})
+		}
+	}
 
 	os.Setenv("DKU_DEV_API_KEY", "demo")
 	os.Setenv("DKU_PROD_API_KEY", "demo")

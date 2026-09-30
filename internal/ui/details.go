@@ -51,6 +51,17 @@ type detailsJob struct {
 	done     chan struct{}
 	resp     *DetailsResponse
 	finished time.Time // under cacheMu; zero while running
+
+	// timing is the build history exactly as read, before any metric was
+	// added to it: the durations view starts from it rather than reading the
+	// same twenty jobs again. Nil when the history could not be read.
+	timing *dss.Timing
+
+	// cancel stops the reading when a fresher one replaces it: a refresh
+	// in the middle of a thousand-dataset read would otherwise run two of
+	// them side by side, and the one nobody will ever ask for again would
+	// hold half the slots.
+	cancel context.CancelFunc
 }
 
 // startDetails returns the reading for this project, starting one unless a
@@ -63,19 +74,24 @@ func (s *Server) startDetails(key string, client *dss.Client, project string, gr
 		s.cacheMu.Unlock()
 		return job
 	}
-	job := &detailsJob{done: make(chan struct{})}
+	// Not the request's context: the flow request that starts this is over
+	// long before it is, and the page that asks next should find it done. And
+	// in the background lane, since nobody is waiting on it yet and a click
+	// meanwhile is.
+	ctx, cancel := context.WithTimeout(dss.Background(context.Background()), 5*time.Minute)
+	job := &detailsJob{done: make(chan struct{}), cancel: cancel}
+	if old := s.details[key]; old != nil && old.finished.IsZero() {
+		old.cancel()
+	}
 	s.details[key] = job
 	s.cacheMu.Unlock()
 
 	go func() {
 		defer close(job.done)
-		// Not the request's context: the flow request that starts this is over
-		// long before it is, and the page that asks next should find it done.
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
-		resp := readDetails(ctx, client, project, graph)
+		resp, timing := readDetails(ctx, client, project, graph)
 		s.cacheMu.Lock()
-		job.resp = resp
+		job.resp, job.timing = resp, timing
 		job.finished = time.Now()
 		s.cacheMu.Unlock()
 	}()
@@ -85,7 +101,7 @@ func (s *Server) startDetails(key string, client *dss.Client, project string, gr
 // readDetails reads everything the inspector shows that the flow does not
 // carry. Every failure is local: a dataset whose metrics cannot be read has a
 // note saying so, and a project without a build history has no durations.
-func readDetails(ctx context.Context, client *dss.Client, project string, graph *model.Graph) *DetailsResponse {
+func readDetails(ctx context.Context, client *dss.Client, project string, graph *model.Graph) (*DetailsResponse, *dss.Timing) {
 	start := time.Now()
 	out := &DetailsResponse{Project: project, Nodes: map[string]*NodeDetails{}}
 	var mu sync.Mutex
@@ -98,6 +114,7 @@ func readDetails(ctx context.Context, client *dss.Client, project string, graph 
 		return d
 	}
 
+	var history *dss.Timing
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -108,45 +125,58 @@ func readDetails(ctx context.Context, client *dss.Client, project string, graph 
 		}
 		mu.Lock()
 		defer mu.Unlock()
+		history = timing.Clone()
 		for i := range timing.Objects {
 			o := timing.Objects[i]
 			entry(o.Ref).Timing = &o
 		}
 	}()
 
-	// One reading per dataset, all at once: the client's own ceiling keeps
-	// the instance from seeing more than it allows.
-	for _, n := range graph.Nodes {
-		if n.Kind != model.KindDataset {
-			continue
+	// One reading per dataset, from a fixed set of workers rather than one
+	// goroutine each. The client's ceiling would hold the instance to the same
+	// load either way, but a thousand goroutines waiting on it are a thousand
+	// places ahead of any other background read that starts after this one —
+	// the code index, or this project's next reading after a refresh.
+	readDataset := func(n model.Node) {
+		owner := project
+		if n.ForeignProject != "" {
+			owner = n.ForeignProject
 		}
-		wg.Add(1)
-		go func(n model.Node) {
-			defer wg.Done()
-			owner := project
-			if n.ForeignProject != "" {
-				owner = n.ForeignProject
+		name := strings.TrimPrefix(n.ID, owner+".")
+		metrics := client.DatasetMetrics(ctx, owner, name)
+		var details []model.Detail
+		var unread string
+		if n.Details == nil {
+			if settings, err := client.DatasetSettings(ctx, owner, name); err != nil {
+				unread = "illisible : " + err.Error()
+			} else {
+				details = settings.Details()
 			}
-			name := strings.TrimPrefix(n.ID, owner+".")
-			metrics := client.DatasetMetrics(ctx, owner, name)
-			var details []model.Detail
-			var unread string
-			if n.Details == nil {
-				if settings, err := client.DatasetSettings(ctx, owner, name); err != nil {
-					unread = "illisible : " + err.Error()
-				} else {
-					details = settings.Details()
-				}
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			d := entry(n.ID)
-			d.Metrics, d.Details, d.Unread = metrics, details, unread
-		}(n)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		d := entry(n.ID)
+		d.Metrics, d.Details, d.Unread = metrics, details, unread
 	}
+	datasets := make(chan model.Node)
+	for range dss.DefaultConcurrency {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for n := range datasets {
+				readDataset(n)
+			}
+		}()
+	}
+	for _, n := range graph.Nodes {
+		if n.Kind == model.KindDataset && ctx.Err() == nil {
+			datasets <- n
+		}
+	}
+	close(datasets)
 	wg.Wait()
 	out.ReadMS = time.Since(start).Milliseconds()
-	return out
+	return out, history
 }
 
 // handleFlowDetails answers with the project's details, waiting for the
@@ -185,13 +215,55 @@ func (s *Server) handleFlowDetails(w http.ResponseWriter, r *http.Request) {
 		job = s.startDetails(key, client, project, graph, false)
 	}
 
-	select {
-	case <-job.done:
-	case <-r.Context().Done():
-		return
+	// A refresh in the meantime cancels this reading and starts another; what
+	// the cancelled one managed is half an answer, so the wait moves on to the
+	// one that replaced it.
+	for {
+		select {
+		case <-job.done:
+		case <-r.Context().Done():
+			return
+		}
+		s.cacheMu.RLock()
+		next := s.details[key]
+		resp := job.resp
+		s.cacheMu.RUnlock()
+		if next == nil || next == job {
+			writeJSON(w, http.StatusOK, resp)
+			return
+		}
+		job = next
 	}
+}
+
+// recentDetails is the reading of this project that is running or recent
+// enough to answer from, without starting one.
+func (s *Server) recentDetails(key string) *detailsJob {
 	s.cacheMu.RLock()
-	resp := job.resp
-	s.cacheMu.RUnlock()
-	writeJSON(w, http.StatusOK, resp)
+	defer s.cacheMu.RUnlock()
+	job := s.details[key]
+	if job == nil || (!job.finished.IsZero() && time.Since(job.finished) > CacheTTL) {
+		return nil
+	}
+	return job
+}
+
+// history is what a finished reading knows that the durations view would
+// otherwise read again: the build history, as a copy the caller may write to,
+// and every metric that could be read. Nil while it runs.
+func (job *detailsJob) history(s *Server) (*dss.Timing, map[string]*dss.DatasetMetrics) {
+	s.cacheMu.RLock()
+	defer s.cacheMu.RUnlock()
+	if job.finished.IsZero() || job.timing == nil {
+		return nil, nil
+	}
+	metrics := make(map[string]*dss.DatasetMetrics, len(job.resp.Nodes))
+	for id, d := range job.resp.Nodes {
+		// A metric that could not be read is read again rather than reported
+		// as unread on the strength of an earlier failure.
+		if d.Metrics != nil && d.Metrics.Note == "" {
+			metrics[id] = d.Metrics
+		}
+	}
+	return job.timing.Clone(), metrics
 }

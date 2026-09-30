@@ -130,7 +130,9 @@ func (s *Server) handleCodeSearch(w http.ResponseWriter, r *http.Request) {
 		for _, l := range lost {
 			ix.MarkUnread(l.Ref, l.Reason)
 		}
-		fillCtx, fillCancel := context.WithTimeout(context.Background(), indexBudget)
+		// In the background lane: every recipe of the instance is read here,
+		// and a click meanwhile should not wait for a slot behind them.
+		fillCtx, fillCancel := context.WithTimeout(dss.Background(context.Background()), indexBudget)
 		s.search.install(instanceName, ix, fillCancel)
 		go func() {
 			defer fillCancel()
