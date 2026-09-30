@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log"
 	neturl "net/url"
 	"os"
 	"os/signal"
@@ -345,6 +346,7 @@ func cmdServe(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	divertLog()
 	cfg, firstRun := loadConfigForUI()
 	srv, err := ui.New(cfg, openStore())
 	if err != nil {
@@ -380,6 +382,7 @@ func cmdFlow(args []string) error {
 	// what a desktop shortcut per project needs.
 	project := strings.TrimSpace(fs.Arg(0))
 
+	divertLog()
 	cfg, firstRun := loadConfigForUI()
 	if *instance != "" {
 		if _, err := cfg.Instance(*instance); err != nil {
@@ -399,9 +402,6 @@ func cmdFlow(args []string) error {
 	// With no usable configuration, land on the settings panel rather than on an
 	// empty flow view with no way to explain itself.
 	url := startFragment(fmt.Sprintf("http://%s/", ln.Addr().String()), firstRun || *settings, project)
-	if firstRun {
-		fmt.Println("Aucune configuration utilisable : ouverture des réglages.")
-	}
 
 	ctx, cancel := signalContext()
 	defer cancel()
@@ -412,7 +412,6 @@ func cmdFlow(args []string) error {
 	go func() { serveErr <- srv.Serve(ctx, ln) }()
 
 	if *browser {
-		fmt.Printf("Ouverture de %s\n", url)
 		if err := openBrowser(url); err != nil {
 			fmt.Fprintf(os.Stderr, "dku: impossible d'ouvrir le navigateur (%v)\n", err)
 			fmt.Printf("Ouvrez manuellement : %s\n", url)
@@ -429,7 +428,11 @@ func cmdFlow(args []string) error {
 		// Falling back rather than failing: a missing WebView runtime should
 		// degrade to a browser tab, not stop the tool from working.
 		if errors.Is(err, errNoNativeWindow) {
-			fmt.Printf("Fenêtre native indisponible, ouverture dans le navigateur : %s\n", url)
+			// Said only where a window was expected: on the platforms that
+			// never have one, the browser is the normal path and not news.
+			if nativeWindowExpected {
+				log.Printf("dku: fenêtre native indisponible, ouverture dans le navigateur : %s", url)
+			}
 			if err := openBrowser(url); err != nil {
 				return fmt.Errorf("ouverture du navigateur : %w (ouvrez %s manuellement)", err, url)
 			}

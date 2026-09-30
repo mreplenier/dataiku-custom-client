@@ -1734,6 +1734,7 @@ démo un flow qu'aucune instance ne peut tenir.
 | --- | --- | --- |
 | Configuration | `%APPDATA%\dku\config.json` | `~/.config/dku/config.json` |
 | Secrets | `%APPDATA%\dku\secrets.json` | `~/.config/dku/secrets.json` |
+| Journal | `%APPDATA%\dku\dku.log` | `~/.config/dku/dku.log` |
 
 `DKU_CONFIG_DIR` remplace ce répertoire — pratique pour faire cohabiter deux
 configurations ou pour tester sans toucher à la vraie.
@@ -1747,6 +1748,15 @@ que de laisser croire à une protection qui n'existe pas.
 
 Ce découpage veut dire que `config.json` ne contient que des URL et des rôles :
 il se partage avec un collègue ou se versionne sans avoir à le caviarder.
+
+**Le journal plutôt que le terminal.** La fenêtre est l'interface : un terminal
+qui se remplit de lignes « ui: build … » derrière elle est du bruit que personne
+n'a demandé. `dku` et `dku serve` envoient donc le journal dans `dku.log`, qui
+repart vide passé 2 Mo — de quoi retrouver ce qui s'est passé le jour où quelque
+chose a mal tourné, pas un fichier qui grossit pendant un an. Le terminal garde ce
+sur quoi on doit agir : une erreur, l'adresse où écoute `dku serve`. Et « fenêtre
+native indisponible » n'est plus dit sous macOS et Linux, où le navigateur est la
+fenêtre normale et pas une nouvelle.
 
 ### Variables d'environnement
 

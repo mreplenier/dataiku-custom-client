@@ -351,6 +351,9 @@ Tout tourne hors ligne : aucun test n'a besoin d'une instance DSS.
   depuis une structure figée.
 - Ce qui échoue sur un endpoint accessoire ne fait pas échouer le principal : des
   zones illisibles donnent un flow sans bandes, pas une erreur.
+- `dku` n'écrit rien dans le terminal en marche normale : ce que la fenêtre fait
+  (builds lancés, renommages, zones illisibles…) va dans le journal `dku.log`, à
+  côté de `config.json`.
 - Git / GitLab : la configuration et l'écran existent, le reste est à venir.
 
 Le détail de tout ça — et les raisons — est dans [CONCEPTION.md](CONCEPTION.md).

@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"log"
+	"os"
+	"strings"
+	"testing"
+)
 
 // The fragment is the only channel between the command line and the opening
 // screen, so its precedence and escaping are worth pinning down.
@@ -25,5 +30,17 @@ func TestStartFragment(t *testing.T) {
 				t.Errorf("startFragment(%q, %v, %q) = %q, want %q", base, c.settings, c.project, got, c.want)
 			}
 		})
+	}
+}
+
+// The window's log goes to the journal, not to the terminal it was started from.
+func TestTheLogGoesToTheJournal(t *testing.T) {
+	t.Setenv("DKU_CONFIG_DIR", t.TempDir())
+	defer log.SetOutput(os.Stderr)
+	divertLog()
+	log.Print("ui: build lancé")
+	raw, err := os.ReadFile(journalPath())
+	if err != nil || !strings.Contains(string(raw), "ui: build lancé") {
+		t.Fatalf("journal = %q, %v", raw, err)
 	}
 }
