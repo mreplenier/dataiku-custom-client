@@ -106,7 +106,6 @@ export function showMulti(next) {
   el.kind.textContent = "sélection";
   el.kind.style.setProperty("--badge-color", "var(--accent)");
   el.name.textContent = `${ids.length} objets`;
-  el.name.removeAttribute("title");
   if (changed) {
     plan = null;
     planSeq++;

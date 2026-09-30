@@ -213,8 +213,7 @@ export async function openScenarioId(id, { compareWith = null, via = null, scrol
 
   el.kind.textContent = "scénario";
   el.kind.style.setProperty("--badge-color", "var(--accent)");
-  el.name.textContent = id;
-  el.name.title = id;
+  el.name.innerHTML = softBreak(id);
   el.open.href = `${ctx.dssURL()}/projects/${ctx.project}/scenarios/${encodeURIComponent(id)}/`;
   el.head.innerHTML = "";
   el.when.innerHTML = "";
@@ -318,8 +317,7 @@ function goBack() {
 
 function render(res) {
   const v = res.view || {};
-  el.name.textContent = v.name || res.id;
-  el.name.title = el.name.textContent;
+  el.name.innerHTML = softBreak(v.name || res.id);
   el.run.hidden = !res.editable;
   el.run.textContent = "Lancer";
   el.run.disabled = false;

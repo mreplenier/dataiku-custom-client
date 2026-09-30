@@ -99,7 +99,6 @@ export function openZonePanel(list) {
   el.kind.textContent = one ? "zone" : "zones";
   el.kind.style.setProperty("--badge-color", one?.color || "var(--accent)");
   el.headName.textContent = one ? one.name : `${zones.length} zones`;
-  el.headName.removeAttribute("title");
   if (!same) {
     el.name.value = one ? one.name : "";
     // Several zones start with the colour they share, if they share one.
