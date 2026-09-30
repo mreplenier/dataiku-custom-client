@@ -1722,6 +1722,23 @@ Sont en arrière-plan : la lecture de l'inspecteur et le remplissage de l'index
 de code. Pas les scénarios : c'est une liste courte, que la palette et
 l'inspecteur attendent dès l'ouverture.
 
+#### Ce qui ne dépend de rien part ensemble
+
+Sur une vraie instance, ce qui se paie est le nombre d'allers-retours mis bout à
+bout, pas le nombre de requêtes. Trois panneaux attendaient des lectures qui ne
+dépendaient pas l'une de l'autre, une après l'autre :
+
+- les **réglages d'un dataset** lisaient la définition, puis les métriques,
+  puis le listing de tous les datasets pour suggérer des connexions — trois
+  allers-retours, dont le plus lourd en dernier, devenus un seul ;
+- la **trace d'une colonne** lisait ce même listing avant de lire les recipes
+  autour de la colonne, alors qu'elle ne s'en sert qu'une fois la marche
+  commencée : il est lu pendant ;
+- un **scénario** lisait sa définition, puis son historique.
+
+Mesuré sur le démo à 100 ms par requête : 310 → 105 ms, 410 → 310 ms,
+205 → 108 ms.
+
 #### Une seule zone qui défile par panneau
 
 Les champs avaient leur propre barre de défilement, et elle cachait la moitié de

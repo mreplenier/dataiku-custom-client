@@ -172,6 +172,18 @@ func (s *Server) readScenario(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
+	// The history is read alongside the definition rather than after it: it
+	// does not depend on it, and the panel waited for both.
+	type history struct {
+		runs []dss.ScenarioRun
+		err  error
+	}
+	runsCh := make(chan history, 1)
+	go func() {
+		runs, err := client.ScenarioRuns(ctx, project, id, 10)
+		runsCh <- history{runs, err}
+	}()
+
 	def, err := client.ScenarioDef(ctx, project, id)
 	if err != nil {
 		writeError(w, err)
@@ -190,10 +202,10 @@ func (s *Server) readScenario(w http.ResponseWriter, r *http.Request) {
 
 	// The history is decoration over a definition that is already complete:
 	// failing to read it costs the runs, not the scenario.
-	if runs, err := client.ScenarioRuns(ctx, project, id, 10); err != nil {
-		resp.RunsNote = "historique illisible : " + err.Error()
+	if h := <-runsCh; h.err != nil {
+		resp.RunsNote = "historique illisible : " + h.err.Error()
 	} else {
-		resp.Runs = runs
+		resp.Runs = h.runs
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

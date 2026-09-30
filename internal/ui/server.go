@@ -1202,6 +1202,19 @@ func (s *Server) readDataset(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
+	// Three independent reads, asked together: one after the other, the panel
+	// waited three round trips, the last of them a listing of every dataset.
+	metricsCh := make(chan *dss.DatasetMetrics, 1)
+	go func() { metricsCh <- client.DatasetMetrics(ctx, project, name) }()
+	connsCh := make(chan []string, 1)
+	go func() {
+		// A project whose datasets cannot be listed is not a failure of this
+		// panel: the settings are on screen, and the suggestions are a
+		// convenience.
+		conns, _ := client.ProjectConnections(ctx, project)
+		connsCh <- conns
+	}()
+
 	settings, err := client.DatasetSettings(ctx, project, name)
 	if err != nil {
 		writeError(w, err)
@@ -1209,12 +1222,8 @@ func (s *Server) readDataset(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := &DatasetResponse{Project: project, Settings: settings}
 	resp.Editable, resp.Reason = datasetEditability(client.Instance())
-	resp.Metrics = client.DatasetMetrics(ctx, project, name)
-	// A project whose datasets cannot be listed is not a failure of this panel:
-	// the settings are already on screen, and the suggestions are a convenience.
-	if conns, err := client.ProjectConnections(ctx, project); err == nil {
-		resp.Connections = conns
-	}
+	resp.Metrics = <-metricsCh
+	resp.Connections = <-connsCh
 	writeJSON(w, http.StatusOK, resp)
 }
 

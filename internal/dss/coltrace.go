@@ -107,10 +107,15 @@ func (c *Client) TraceColumn(ctx context.Context, projectKey string, graph *mode
 		objects: map[string]bool{},
 		queries: map[string]*QueryColumns{},
 	}
-	r.tables = c.datasetsByName(ctx, projectKey)
+	// The listing is only read once the walk starts, so it is fetched during
+	// the prefetch rather than before it: one after the other, a trail cost a
+	// listing of every dataset and then the recipes around it.
+	tables := make(chan map[string]*DatasetSettings, 1)
+	go func() { tables <- c.datasetsByName(ctx, projectKey) }()
 
 	r.objects[dataset] = true
 	r.prefetch(ctx, dataset)
+	r.tables = <-tables
 	r.walkUp(ctx, trail, dataset, column, 0)
 	r.walkDown(ctx, trail, dataset, column, 0)
 
