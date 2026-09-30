@@ -215,6 +215,8 @@ const state = {
 };
 
 const view = new FlowView(el.canvas);
+// A click on the canvas reshapes the right-hand panel: see motion.js.
+view.transition = morph;
 
 // ---- overlay states ----
 
@@ -1515,9 +1517,11 @@ function forcedBuildSelected() {
   }
   // The editor may be covering the inspector; the button has to be on screen for
   // the armed state to mean anything.
-  closeEditor();
-  closeDatasetPanel();
-  el.inspector.hidden = false;
+  morph(() => {
+    closeEditor();
+    closeDatasetPanel();
+    el.inspector.hidden = false;
+  });
   const btn = el.build.querySelector('.build-btn[data-mode="RECURSIVE_FORCED_BUILD"]');
   if (!btn) return;
   if (btn.dataset.armed === "true") {
@@ -2045,8 +2049,10 @@ initDiff({
     }
     const node = state.nodeById.get(ref);
     if (!node) return;
-    view.select(ref);
-    view.centerOn(node);
+    morph(() => {
+      view.select(ref);
+      view.centerOn(node);
+    });
   },
 });
 
@@ -2065,8 +2071,10 @@ initTiming({
   onPick: (ref) => {
     const node = state.nodeById.get(ref);
     if (!node) return;
-    view.select(ref);
-    view.centerOn(node);
+    morph(() => {
+      view.select(ref);
+      view.centerOn(node);
+    });
   },
   // The chain is shown the way a lineage is: it is the same kind of answer, a
   // route through the project, and it already has a control that says what is
@@ -2530,8 +2538,10 @@ el.jobIsolate.addEventListener("click", () => {
 el.jobActs.addEventListener("click", (e) => {
   const item = e.target.closest(".job-act");
   if (!item || item.classList.contains("job-act-missing")) return;
-  view.select(item.dataset.target);
-  view.centerOn(state.nodeById.get(item.dataset.target), Math.max(view.scale, 0.6));
+  morph(() => {
+    view.select(item.dataset.target);
+    view.centerOn(state.nodeById.get(item.dataset.target), Math.max(view.scale, 0.6));
+  });
 });
 
 closeOnOutside({
@@ -2732,7 +2742,7 @@ function openMenu(target) {
     const btn = e.target.closest(".menu-item");
     if (!btn || btn.disabled) return;
     closeMenu();
-    items[Number(btn.dataset.i)].run();
+    morph(() => items[Number(btn.dataset.i)].run());
   };
 }
 
@@ -3066,12 +3076,14 @@ function nodeColor(kind) {
 // décrit un objet du flow. Même aside, même chrome, deux contenus : un scénario
 // se lit en regardant le flow, pas dans un panneau qui le recouvre.
 function openScenario(id, options = {}) {
-  closeEditor();
-  closeDatasetPanel();
-  closeComposer();
-  closeRemovePanel();
-  dropObjectChrome();
-  openScenarioId(id, options);
+  morph(() => {
+    closeEditor();
+    closeDatasetPanel();
+    closeComposer();
+    closeRemovePanel();
+    dropObjectChrome();
+    openScenarioId(id, options);
+  });
 }
 
 // lightScenario met sur le flow ce qu'un scénario construit, par le même canal
@@ -3301,7 +3313,7 @@ function paletteEntries({ kind, q }) {
         // Opening the editor is the follow-through: you searched the code, so
         // the code is what you want to be looking at. It waits for the flow,
         // because reaching the object may mean loading another project first.
-        run: () => revealRef(hit.ref, hit.project, hit.name).then((node) => node && openEditor(node)),
+        run: () => revealRef(hit.ref, hit.project, hit.name).then((node) => node && editSelected(node)),
       });
     });
     // What the search does not cover, said where the search is. There is no
@@ -3443,8 +3455,7 @@ initDatasetPanel({
   openInstanceMenu: openMenu,
 });
 
-function editSelected() {
-  const node = view.selected;
+function editSelected(node = view.selected) {
   if (!node || node.kind !== "recipe") return;
   morph(() => {
     closeDatasetPanel();
@@ -3633,19 +3644,19 @@ initMulti({
   nodeById: (id) => state.nodeById.get(id),
   zones: () => state.flow?.zones || [],
   colorOf: (kind) => nodeColor(kind),
-  onChange: (ids) => setSelection(ids),
+  onChange: (ids) => morph(() => setSelection(ids)),
   onFocus: (id) => {
     const node = state.nodeById.get(id);
     if (node) view.centerOn(node, Math.max(view.scale, 1));
   },
   onBuild: (mode, ids) => startBuild(mode, ids),
-  onDelete: (nodes) => {
+  onDelete: (nodes) => morph(() => {
     closeEditor();
     closeDatasetPanel();
     closeComposer();
     el.inspector.hidden = true;
     openRemoveFor(nodes);
-  },
+  }),
   onMoved: async (res, ids) => {
     if (res) {
       const n = res.moved.length;
@@ -3875,12 +3886,12 @@ initZonePanel({
   },
   // What the zones hold, as a selection: moving it all elsewhere, building it
   // or deleting it is then the selection panel's work.
-  onSelect: (ids) => {
+  onSelect: (ids) => morph(() => {
     closeZonePanel();
     view.setZoneSelection([]);
     setSelection(ids);
-  },
-  onChange: (ids) => selectZones(ids),
+  }),
+  onChange: (ids) => morph(() => selectZones(ids)),
 });
 
 el.zoneEdit.addEventListener("click", () => {
@@ -4001,7 +4012,7 @@ el.refresh.addEventListener("click", () => {
   if (state.project) loadFlow(state.project, { refresh: true });
 });
 
-el.inspEdit.addEventListener("click", editSelected);
+el.inspEdit.addEventListener("click", () => editSelected());
 el.inspSettings.addEventListener("click", settingsForSelected);
 el.inspDelete.addEventListener("click", deleteSelected);
 el.compare.addEventListener("click", openCompareMenu);
@@ -4122,7 +4133,16 @@ view.setInsetSource(slotWidth);
 // inspector — it already follows the selection, and an emptied selection
 // closes it.
 closeOnCanvas({ isOpen: isEditorOpen, close: () => morph(() => closeEditor()) });
-closeOnCanvas({ isOpen: isDatasetPanelOpen, close: () => morph(closeDatasetPanel) });
+// Back to the inspector, as the editor goes: the release that follows the
+// press usually selects, and it then lands in the inspector already on its way
+// instead of cutting the morph short.
+closeOnCanvas({
+  isOpen: isDatasetPanelOpen,
+  close: () => morph(() => {
+    closeDatasetPanel();
+    returnToInspector();
+  }),
+});
 closeOnCanvas({ isOpen: () => !el.jobPanel.hidden, close: closeJobPanel });
 
 const home = initHome({
@@ -4274,15 +4294,15 @@ document.addEventListener("keydown", (e) => {
       else if (isPaletteOpen()) closePalette();
       else if (!el.jobPanel.hidden) closeJobPanel();
       else if (isScenariosPanelOpen()) closeScenariosPanel();
-      else if (isScenarioOpen()) closeScenario();
+      else if (isScenarioOpen()) morph(closeScenario);
       else if (isCoveragePainted()) clearCoverage();
       else if (state.isolated) leaveIsolation();
-      else if (isZonePanelOpen()) closeInspector();
+      else if (isZonePanelOpen()) morph(closeInspector);
       else if (view.pickedZone) {
         view.pickedZone = null;
         view.schedule();
       }
-      else if (isMultiOpen()) setSelection([]);
+      else if (isMultiOpen()) morph(() => setSelection([]));
       else if (state.lineage || state.columnLineage || state.filter || state.columnSearch) clearHighlight();
       else if (!el.inspector.hidden) morph(() => view.select(null));
       else goHome();

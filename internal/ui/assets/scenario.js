@@ -14,6 +14,7 @@
 import { api, apiPost, apiPut, escapeHTML, softBreak } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
+import { morph } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -81,7 +82,7 @@ const SAVE_DEBOUNCE = 900;
 export function initScenario(options = {}) {
   hooks = { ...hooks, ...options };
   el.run.addEventListener("click", runScenario);
-  el.back.addEventListener("click", goBack);
+  el.back.addEventListener("click", () => morph(goBack));
   el.deps.addEventListener("click", (e) => {
     const map = e.target.closest("[data-map]");
     if (map) {
@@ -90,14 +91,14 @@ export function initScenario(options = {}) {
     }
     const chain = e.target.closest("[data-scenario]");
     if (chain) {
-      follow(chain.dataset.scenario);
+      morph(() => follow(chain.dataset.scenario));
       return;
     }
     const chip = e.target.closest("[data-ref]");
     if (chip) hooks.onLight({ kind: "step", name: chip.dataset.ref, refs: [chip.dataset.ref] });
   });
-  el.modeRead.addEventListener("click", showRead);
-  el.modeDiff.addEventListener("click", () => {
+  el.modeRead.addEventListener("click", () => morph(showRead));
+  el.modeDiff.addEventListener("click", () => morph(() => {
     // Already read against the one instance there is: show it again rather
     // than read it twice.
     if (compare && !compare.loading && hooks.instancesToCompare().length === 1) {
@@ -105,7 +106,7 @@ export function initScenario(options = {}) {
       return;
     }
     askForComparison();
-  });
+  }));
   // Folding is laid out on the markup already there rather than by rendering
   // again: a re-render would put the panel back at the top of a long list,
   // under the step that was just folded.
@@ -138,7 +139,7 @@ export function initScenario(options = {}) {
     // sous-routines qu'un autre appelle.
     const chain = e.target.closest("[data-scenario]");
     if (chain) {
-      follow(chain.dataset.scenario);
+      morph(() => follow(chain.dataset.scenario));
       return;
     }
     const chip = e.target.closest("[data-ref]");

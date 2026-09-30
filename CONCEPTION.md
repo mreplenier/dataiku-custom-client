@@ -2006,6 +2006,45 @@ décoration. Ce qu'il a fallu décider, et pourquoi :
   transition ; `morph` termine ces animations-là dès que la mise à jour a eu
   lieu.
 
+**Un seul panneau, plusieurs formes.** Ce qui précède valait d'abord pour les
+cinq panneaux qui se relaient à droite. C'est devenu la règle de tout
+l'emplacement : l'inspecteur est la forme de repos, et tout ce qui s'y affiche —
+y compris ses propres corps, un scénario, une zone, une sélection de plusieurs —
+est une forme vers laquelle il se transforme. `motion.js` nomme la forme (le
+panneau visible, et pour l'inspecteur son corps et ses classes de largeur) avant
+et après la mise à jour :
+
+- **Une forme différente** est un changement de forme : la boîte voyage, 260 ms.
+- **La même forme sur un autre objet** — la carte suivante, le scénario suivant
+  d'une chaîne — n'est qu'un échange de contenu, en 170 ms. On le fait des
+  dizaines de fois par minute en parcourant un flow ; à 260 ms il se sentirait
+  comme une attente.
+- **Depuis un emplacement vide**, pas de morph : il n'y a rien à transformer, et
+  le panneau garde son entrée, qui part sur la même image au lieu d'une plus
+  tard.
+
+`morph()` exécute la mise à jour une image *après* l'appel, une fois l'ancien
+état capturé. Il se place donc au bord d'un geste — un clic, une touche, une
+entrée de palette ou de menu — et jamais devant du code qui relirait ce qu'il a
+changé. Le canvas n'en sait rien : `FlowView.transition` est un crochet que la
+page remplit avec `morph`, et le clic sur une carte passe par lui.
+
+Deux gestes se chevauchent constamment, et c'est ce qui a demandé le plus de
+soin. Presser le canvas ferme l'éditeur (un morph) ; relâcher, un dixième de
+seconde plus tard, sélectionne. Une seconde transition aurait interrompu la
+première, et le panneau aurait sauté à sa fin avant de repartir. Un changement
+qui arrive pendant qu'un morph s'anime **le rejoint** plutôt que d'en lancer un
+autre : le côté « nouveau » d'une transition est un rendu vivant, donc les
+champs du nouvel objet apparaissent simplement dans la boîte en route. Seul un
+changement vers une *autre* forme que celle visée interrompt celle en cours. Et
+pour que ce cas reste l'exception, fermer les réglages en pressant le canvas
+ramène à l'inspecteur, comme l'éditeur le faisait déjà : la sélection qui suit
+y atterrit.
+
+Un morph demandé depuis l'intérieur d'une mise à jour — sélectionner ferme un
+scénario, qui se transforme de lui-même — fait partie de celui qui tourne :
+en lancer un second depuis là annulerait le premier.
+
 Effet de bord : la croix des réglages, du compositeur et de la suppression
 ramène maintenant à l'inspecteur, comme `Échap` le faisait déjà et comme la croix
 de l'éditeur. Elle laissait un emplacement vide, ce qui se remarquait à peine

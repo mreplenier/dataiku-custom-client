@@ -89,10 +89,11 @@ ferme dès qu'on presse ailleurs ; un panneau de droite se ferme quand on
 retourne au flow. Le compositeur et la suppression restent, parce que leur geste
 est justement un clic sur le flow.
 
-**Un panneau se transforme en l'autre.** Passer de l'inspecteur à l'éditeur, aux
-réglages, au compositeur ou à la suppression — et en revenir, par la croix ou
-`Échap` — fait grandir le panneau jusqu'à sa nouvelle taille, et le nom de
-l'objet glisse jusqu'à sa nouvelle place au lieu de disparaître.
+**Un seul panneau, qui change de forme.** L'inspecteur devient l'éditeur, les
+réglages, le compositeur, la suppression, un scénario, une zone ou une sélection
+de plusieurs objets — et y revient, par la croix ou `Échap` : la boîte prend sa
+nouvelle taille et le nom de l'objet glisse jusqu'à sa nouvelle place. Passer
+d'un objet à un autre ne fait qu'un fondu rapide.
 
 ### Chercher
 

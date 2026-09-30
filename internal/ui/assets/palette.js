@@ -24,6 +24,7 @@
 // on an equal match — so `sc` finds `scores` before `sinistres_collecte`.
 
 import { escapeHTML } from "./api.js";
+import { morph } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -441,7 +442,9 @@ function choose(entry = rows[index]?.entry) {
   // their own, and a palette still up over it would be a palette the next
   // keystroke belongs to.
   closePalette();
-  entry.run();
+  // As a morph: an entry that opens a panel over the one on the right turns
+  // it into that panel, as the button in the panel itself would.
+  morph(() => entry.run());
 }
 
 // ---- wiring ----

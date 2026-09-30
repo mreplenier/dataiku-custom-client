@@ -276,6 +276,13 @@ export class FlowView {
       this.schedule();
     });
 
+    // How a change the canvas asks for is shown in the rest of the page. A
+    // click selects, and selecting reshapes the right-hand panel; the page
+    // hands in its morph so that the panel changes shape instead of swapping,
+    // without this file knowing there is a panel. Called with the change, at
+    // the edge of the gesture, and nothing after it reads what it did.
+    this.transition = (fn) => fn();
+
     this._bindEvents();
     this._observeResize();
   }
@@ -2159,7 +2166,7 @@ export class FlowView {
         // A shift-click that did not drag is a shift-click, and falls through
         // to the pick below.
         if (boxed) {
-          this._emit(onMap ? "zonemarquee" : "marquee", boxed);
+          this.transition(() => this._emit(onMap ? "zonemarquee" : "marquee", boxed));
           return;
         }
       } else if (moved) {
@@ -2170,12 +2177,14 @@ export class FlowView {
         // flow; opening it is the double click. Shift adds or removes, as it
         // does for cards. The page decides what a selection shows.
         const zone = this.zoneAt(e.offsetX, e.offsetY);
-        if (zone && e.shiftKey) {
-          this._emit("zonepick", zone);
-          return;
-        }
-        if (!zone) this.select(null);
-        this._emit("zoneselect", zone);
+        this.transition(() => {
+          if (zone && e.shiftKey) {
+            this._emit("zonepick", zone);
+            return;
+          }
+          if (!zone) this.select(null);
+          this._emit("zoneselect", zone);
+        });
         return;
       }
       const hit = this.nodeAt(e.offsetX, e.offsetY);
@@ -2183,7 +2192,7 @@ export class FlowView {
       // removes rather than selecting. Shift rather than ctrl because on macOS
       // ctrl-click *is* the right click, and the menu would open under it.
       if (hit && e.shiftKey) {
-        this._emit("pick", hit);
+        this.transition(() => this._emit("pick", hit));
         return;
       }
       // A zone is picked out at every zoom, not only on the map: a click on
@@ -2192,11 +2201,11 @@ export class FlowView {
       if (!hit) {
         const zone = this.zoneAt(e.offsetX, e.offsetY);
         if (zone) {
-          this._emit(e.shiftKey ? "zonepick" : "zoneselect", zone);
+          this.transition(() => this._emit(e.shiftKey ? "zonepick" : "zoneselect", zone));
           return;
         }
       }
-      this.select(hit?.id || null);
+      this.transition(() => this.select(hit?.id || null));
     });
 
     c.addEventListener("pointerleave", () => {

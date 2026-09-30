@@ -476,8 +476,8 @@ function showSettings() {
   renderCompareControl();
 }
 
-el.modeSettings.addEventListener("click", showSettings);
-el.modeDiff.addEventListener("click", () => {
+el.modeSettings.addEventListener("click", () => morph(showSettings));
+el.modeDiff.addEventListener("click", () => morph(() => {
   // Already read against this instance, and nothing has been saved since: show
   // it again rather than read it twice.
   if (compare && !compare.loading && !compare.stale && instancesToCompare().length === 1) {
@@ -486,7 +486,7 @@ el.modeDiff.addEventListener("click", () => {
     return;
   }
   askForComparison();
-});
+}));
 
 el.close.addEventListener("click", () => morph(() => {
   closeDatasetPanel();

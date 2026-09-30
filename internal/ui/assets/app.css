@@ -1596,6 +1596,10 @@ body {
   view-transition-name: none;
 }
 ::view-transition { pointer-events: none; }
+/* Another object in the same form — the next card clicked, the next scenario
+   of a chain — only trades contents: nothing travels, and it happens often
+   enough that the long version would be felt as a wait. */
+:root[data-morph="swap"] { --dur-morph: 170ms; }
 .morphing :is(#inspector, #editor, #dsettings, #compose, #remove):not([hidden]) {
   view-transition-name: seat;
 }

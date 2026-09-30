@@ -549,8 +549,8 @@ function showCode() {
   renderCompareControl();
 }
 
-el.modeCode.addEventListener("click", showCode);
-el.modeDiff.addEventListener("click", () => {
+el.modeCode.addEventListener("click", () => morph(showCode));
+el.modeDiff.addEventListener("click", () => morph(() => {
   // Already read against this instance, about the text that is still in the
   // field: show it again rather than read it twice. Anything else — the code
   // has changed since, or there are several instances and the menu is the
@@ -561,7 +561,7 @@ el.modeDiff.addEventListener("click", () => {
     return;
   }
   askForComparison();
-});
+}));
 
 // ---- the output-schema question ----
 //

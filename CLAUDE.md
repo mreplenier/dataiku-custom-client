@@ -58,8 +58,8 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
   (`editor`, `dataset`, `compose`, `remove`, `multi`, `zone`, `diff`, `timing`,
   `scenarios` et `scenario`, `palette`, `home`, `settings`) plus quatre transverses : `slot`
   (la largeur du panneau de droite), `dismiss` (fermer en cliquant ailleurs),
-  `motion` (un panneau de droite qui se transforme en un autre : tout passage
-  d'un panneau à l'autre passe par `morph()`) et `api` (le jeton de session et la
+  `motion` (l'emplacement de droite est un seul panneau qui change de forme :
+  tout geste qui change ce qu'il montre passe par `morph()`) et `api` (le jeton de session et la
   forme des erreurs, en un seul endroit).
 
 ## La règle qui prime sur les autres : le round-trip
