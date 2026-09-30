@@ -15,6 +15,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -273,18 +274,35 @@ func (s *Server) handleZonePlan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, plan)
 }
 
-// zoneEdit renames or recolours a zone, or — on DELETE — removes it.
+// zoneEdit renames or recolours zones, or — on DELETE — removes them. Zone
+// names one; Zones names several, which is what a selection of zones on the map
+// sends. A name is only ever applied to one zone: two zones of the same name
+// would be two boxes nobody can tell apart.
 type zoneEdit struct {
-	Instance string `json:"instance"`
-	Project  string `json:"project"`
-	Zone     string `json:"zone"`
-	Name     string `json:"name"`
-	Color    string `json:"color"`
+	Instance string   `json:"instance"`
+	Project  string   `json:"project"`
+	Zone     string   `json:"zone"`
+	Zones    []string `json:"zones"`
+	Name     string   `json:"name"`
+	Color    string   `json:"color"`
 }
 
-// handleZone edits one zone. The change is applied to what the instance
-// returned for it, re-read here, and never to a body the page was holding: that
+// ZoneEditResult says what was done, zone by zone, in the order asked.
+type ZoneEditResult struct {
+	Zone    string   `json:"zone"`
+	Name    string   `json:"name,omitempty"`
+	Color   string   `json:"color,omitempty"`
+	Changed bool     `json:"changed"`
+	Done    []string `json:"done"`
+}
+
+// handleZone edits zones. Each change is applied to what the instance returned
+// for that zone, re-read here, and never to a body the page was holding: that
 // is the round trip, and a zone saved from two fields would lose the rest.
+//
+// Several zones are handled one after the other, and a failure stops there and
+// says so: DSS has nothing transactional to offer, and reporting the whole
+// batch as failed while half of it went through would be the wrong answer.
 func (s *Server) handleZone(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut && r.Method != http.MethodDelete {
 		w.Header().Set("Allow", "PUT, DELETE")
@@ -296,9 +314,14 @@ func (s *Server) handleZone(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible: " + err.Error()})
 		return
 	}
-	body.Project, body.Zone = strings.TrimSpace(body.Project), strings.TrimSpace(body.Zone)
-	if body.Project == "" || body.Zone == "" {
+	body.Project = strings.TrimSpace(body.Project)
+	zones := uniqueNonEmpty(append([]string{strings.TrimSpace(body.Zone)}, body.Zones...))
+	if body.Project == "" || len(zones) == 0 {
 		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et zone requis"})
+		return
+	}
+	if len(zones) > 1 && strings.TrimSpace(body.Name) != "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "un nom ne se donne qu'à une zone à la fois"})
 		return
 	}
 	client, err := s.client(body.Instance)
@@ -310,45 +333,60 @@ func (s *Server) handleZone(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, errorResponse{Error: reason})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	key := client.Instance().Name + "/" + body.Project
+	result := &ZoneEditResult{Zone: zones[0], Done: []string{}}
 
 	if r.Method == http.MethodDelete {
-		if body.Zone == dss.DefaultZoneID {
-			writeJSON(w, http.StatusBadRequest, errorResponse{Error: "la zone par défaut ne se supprime pas : ses objets n'auraient nulle part où aller"})
-			return
+		for _, id := range zones {
+			if id == dss.DefaultZoneID {
+				writeJSON(w, http.StatusBadRequest, errorResponse{Error: "la zone par défaut ne se supprime pas : ses objets n'auraient nulle part où aller"})
+				return
+			}
 		}
-		err := client.DeleteZone(ctx, body.Project, body.Zone)
+		for _, id := range zones {
+			if err := client.DeleteZone(ctx, body.Project, id); err != nil {
+				s.forget(key)
+				writeError(w, fmt.Errorf("zone %s : %w (%d supprimée(s) avant)", id, err, len(result.Done)))
+				return
+			}
+			result.Done = append(result.Done, id)
+		}
 		s.forget(key)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		log.Printf("ui: zone %s supprimée de %s", body.Zone, key)
-		writeJSON(w, http.StatusOK, map[string]string{"zone": body.Zone})
+		log.Printf("ui: zone(s) %s supprimée(s) de %s", strings.Join(result.Done, ", "), key)
+		writeJSON(w, http.StatusOK, result)
 		return
 	}
 
-	settings, err := client.ZoneSettings(ctx, body.Project, body.Zone)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	changed, err := dss.EditZone(settings, body.Name, body.Color)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
-		return
-	}
-	if changed {
-		if err := client.SaveZone(ctx, body.Project, body.Zone, settings); err != nil {
-			writeError(w, err)
+	for _, id := range zones {
+		settings, err := client.ZoneSettings(ctx, body.Project, id)
+		if err == nil {
+			var changed bool
+			changed, err = dss.EditZone(settings, body.Name, body.Color)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+				return
+			}
+			if changed {
+				err = client.SaveZone(ctx, body.Project, id, settings)
+				result.Changed = result.Changed || err == nil
+			}
+			if len(zones) == 1 {
+				result.Name, _ = settings["name"].(string)
+				result.Color, _ = settings["color"].(string)
+			}
+		}
+		if err != nil {
+			s.forget(key)
+			writeError(w, fmt.Errorf("zone %s : %w (%d enregistrée(s) avant)", id, err, len(result.Done)))
 			return
 		}
-		s.forget(key)
-		log.Printf("ui: zone %s de %s enregistrée", body.Zone, key)
+		result.Done = append(result.Done, id)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"zone": body.Zone, "name": settings["name"], "color": settings["color"], "changed": changed,
-	})
+	if result.Changed {
+		s.forget(key)
+		log.Printf("ui: zone(s) %s de %s enregistrée(s)", strings.Join(result.Done, ", "), key)
+	}
+	writeJSON(w, http.StatusOK, result)
 }

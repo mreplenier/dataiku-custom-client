@@ -596,6 +596,19 @@ l'inspecteur, par un clic droit sur la partie vide de sa boîte ou par `Modifier
   qu'il faut lire avant de confirmer. La zone par défaut ne se supprime pas : ses
   objets n'auraient nulle part où aller, et le serveur le refuse aussi.
 
+**Sur la carte, les zones se sélectionnent comme les cartes.** Assez loin, le
+flow n'est plus que ses boîtes, et c'est là qu'on réorganise un projet : un clic
+sélectionne une zone (et l'ouvre dans l'inspecteur), `Maj`+clic et `Maj`+glisser
+en sélectionnent plusieurs, avec les mêmes gestes que pour les objets et le même
+trait accent. Plusieurs zones se recolorent ensemble, voient leurs objets
+sélectionnés ensemble, se suppriment ensemble ; un **nom** ne se donne qu'à une
+zone à la fois — deux zones du même nom sont deux boîtes qu'on ne distingue plus,
+et le serveur le refuse. Le serveur traite les zones une à une et s'arrête à la
+première qui échoue en disant combien sont passées avant : DSS n'a rien de
+transactionnel à offrir, et annoncer l'échec d'un lot dont la moitié est passée
+serait la mauvaise réponse. La sélection de zones et celle d'objets ne coexistent
+pas : l'inspecteur montre l'une ou l'autre.
+
 « Sélectionner ses objets » passe le contenu de la zone à la sélection multiple :
 le déplacer ailleurs, le construire ou le supprimer est déjà son travail, et rien
 n'est refait ici. La palette de couleurs est celle dont les zones neuves sont

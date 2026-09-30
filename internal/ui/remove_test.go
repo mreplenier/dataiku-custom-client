@@ -236,3 +236,43 @@ func TestAZoneIsSavedAsItWasRead(t *testing.T) {
 		t.Errorf("deleting the default zone: status %d", del.Code)
 	}
 }
+
+// Several zones: a colour is applied to each as it was read, a name to none —
+// two zones of one name are two boxes nobody can tell apart — and a deletion
+// goes through each, in order.
+func TestSeveralZonesAreEditedOneByOne(t *testing.T) {
+	var puts, dels []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+		switch r.Method {
+		case http.MethodGet:
+			w.Write([]byte(`{"id":"` + id + `","name":"` + id + `","color":"#9b7fe8","position":{}}`))
+		case http.MethodPut:
+			var in map[string]any
+			json.NewDecoder(r.Body).Decode(&in)
+			puts = append(puts, id+"="+in["color"].(string))
+			w.Write([]byte(`{}`))
+		case http.MethodDelete:
+			dels = append(dels, id)
+			w.Write([]byte(`{}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s := newTestServer(t, srv.URL)
+
+	rec := put(t, s, "/api/zone", map[string]any{"project": "P", "zones": []string{"a", "b"}, "color": "#2ab1ac"})
+	if rec.Code != http.StatusOK || strings.Join(puts, ",") != "a=#2ab1ac,b=#2ab1ac" {
+		t.Errorf("status %d, puts %v", rec.Code, puts)
+	}
+	if rec := put(t, s, "/api/zone", map[string]any{"project": "P", "zones": []string{"a", "b"}, "name": "X"}); rec.Code != http.StatusBadRequest {
+		t.Errorf("one name for two zones: status %d", rec.Code)
+	}
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/zone", strings.NewReader(`{"project":"P","zones":["a","b"]}`))
+	req.Header.Set("X-DKU-Token", s.Token())
+	del := httptest.NewRecorder()
+	s.Handler().ServeHTTP(del, req)
+	if del.Code != http.StatusOK || strings.Join(dels, ",") != "a,b" {
+		t.Errorf("status %d, deleted %v", del.Code, dels)
+	}
+}

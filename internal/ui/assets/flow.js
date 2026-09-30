@@ -205,6 +205,9 @@ export class FlowView {
     // pointer is on it; picking one says it after the pointer has moved on,
     // which is what you need to read the rest of the picture.
     this.pickedZone = null;
+    // The zones selected on the map, by id — one to edit, several to act on at
+    // once. The page owns the selection; this only draws it.
+    this.zoneSel = new Set();
     this.selected = null;
     // The objects picked together for acting on them at once, by id. Drawn as
     // selected, each one: it is a selection, not a highlight, so it takes no
@@ -258,7 +261,7 @@ export class FlowView {
     this.cellSize = 400;
 
     this.dirty = false;
-    this.listeners = { select: [], hover: [], viewport: [], menu: [], pick: [], marquee: [] };
+    this.listeners = { select: [], hover: [], viewport: [], menu: [], pick: [], marquee: [], zoneselect: [], zonepick: [], zonemarquee: [] };
 
     this.colors = readColors();
     this.dpr = window.devicePixelRatio || 1;
@@ -302,6 +305,7 @@ export class FlowView {
     this.hover = null;
     this.hoverZone = null;
     this.pickedZone = null;
+    this.zoneSel = new Set();
     this.selected = null;
     this.multi = new Set();
     this.marquee = null;
@@ -715,6 +719,15 @@ export class FlowView {
     this._emit("select", this.selected);
   }
 
+  // setZoneSelection replaces the zones selected on the map. One selected zone
+  // is also the picked one, whose links keep moving once the pointer has left.
+  setZoneSelection(ids) {
+    this.zoneSel = new Set(ids || []);
+    this.pickedZone = this.zoneSel.size === 1
+      ? this.zones.find((z) => this.zoneSel.has(z.id || "")) || null : null;
+    this.schedule();
+  }
+
   // setMulti replaces the multiple selection. It says nothing to the listeners:
   // the page is the one asking, and the single selection it clears is cleared
   // on purpose — two answers to "what is selected" would be one too many.
@@ -1011,8 +1024,11 @@ export class FlowView {
         ctx.fillRect(z.x, z.y, z.w * build.ratio, z.h);
         ctx.restore();
       }
-      ctx.lineWidth = Math.max(0.8, 1 / scale);
-      ctx.strokeStyle = hovered ? this.colors["--border-strong"] : this.colors["--border"];
+      // A selected zone is drawn as a selected card is: the accent, heavier.
+      const chosen = this.zoneSel.has(zone.id || "");
+      ctx.lineWidth = Math.max(chosen ? 1.6 : 0.8, (chosen ? 2 : 1) / scale);
+      ctx.strokeStyle = chosen ? this.colors["--accent"]
+        : hovered ? this.colors["--border-strong"] : this.colors["--border"];
       ctx.stroke();
 
       // The build's own border goes over that one at the crossfade's strength,
@@ -1923,6 +1939,15 @@ export class FlowView {
     ctx.restore();
   }
 
+  // The zones a box drawn on the map touches, by the same rule as the cards.
+  _zonesInMarquee() {
+    const m = this.marquee;
+    if (!m) return [];
+    const x0 = Math.min(m.x0, m.x1), x1 = Math.max(m.x0, m.x1);
+    const y0 = Math.min(m.y0, m.y1), y1 = Math.max(m.y0, m.y1);
+    return this.zones.filter((z) => z.x <= x1 && z.x + z.w >= x0 && z.y <= y1 && z.y + z.h >= y0);
+  }
+
   // inMarquee is every card the rectangle touches. Touching rather than
   // containing: a long card half inside the box was aimed at, and a box that
   // has to swallow a card whole is a box drawn twice.
@@ -1986,9 +2011,8 @@ export class FlowView {
       lastY = e.offsetY;
       // Shift held down draws a box instead of moving the flow: shift is
       // already what adds to a selection on a click, and a drag is the same
-      // gesture over many cards. Not on the zone map, where there are no cards
-      // to box.
-      if (e.shiftKey && !this.zoneMode && e.button === 0) {
+      // gesture over many cards — or, on the zone map, over many zones.
+      if (e.shiftKey && e.button === 0) {
         const p = this.toFlow(e.offsetX, e.offsetY);
         this.marquee = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
         return;
@@ -2049,25 +2073,30 @@ export class FlowView {
       dragging = false;
       c.classList.remove("panning");
       if (this.marquee) {
-        const boxed = moved ? this._inMarquee() : null;
+        const onMap = this.zoneMode;
+        const boxed = moved ? (onMap ? this._zonesInMarquee() : this._inMarquee()) : null;
         this.marquee = null;
         this.schedule();
         // A shift-click that did not drag is a shift-click, and falls through
         // to the pick below.
         if (boxed) {
-          this._emit("marquee", boxed);
+          this._emit(onMap ? "zonemarquee" : "marquee", boxed);
           return;
         }
       } else if (moved) {
         return;
       }
       if (this.zoneMode) {
-        // A click picks a zone out; opening it is the double click, as it is
-        // for an object. Clicking the one already picked puts it back.
+        // On the map a zone is what a click selects, as a card is in the
+        // flow; opening it is the double click. Shift adds or removes, as it
+        // does for cards. The page decides what a selection shows.
         const zone = this.zoneAt(e.offsetX, e.offsetY);
-        this.pickedZone = zone === this.pickedZone ? null : zone;
+        if (zone && e.shiftKey) {
+          this._emit("zonepick", zone);
+          return;
+        }
         if (!zone) this.select(null);
-        this.schedule();
+        this._emit("zoneselect", zone);
         return;
       }
       const hit = this.nodeAt(e.offsetX, e.offsetY);

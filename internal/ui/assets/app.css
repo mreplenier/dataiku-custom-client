@@ -2627,6 +2627,11 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .zn-custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 #insp-zone .field + .field { margin-top: 11px; }
+#insp-zone .field[hidden] { display: none; }
+.zn-list { margin-top: 8px; }
+.zn-list .zn-name { cursor: default; }
+.zn-list .zn-name:hover { color: var(--text); }
+.zn-list[hidden] { display: none; }
 #insp-multi .zone-box .build-note { margin-top: 6px; }
 
 /* ---------- un scénario comparé à une autre instance ---------- */

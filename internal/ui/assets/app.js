@@ -25,7 +25,7 @@ import {
   buildMulti, focusMultiZone, deleteMulti,
 } from "./multi.js";
 import {
-  initZonePanel, setZoneContext, openZonePanel, closeZonePanel, isZonePanelOpen, openedZone,
+  initZonePanel, setZoneContext, openZonePanel, closeZonePanel, isZonePanelOpen, openedZones,
 } from "./zone.js";
 import {
   initDiff, setDiffContext, compareWith, clearDiff, isDiffOn, diffStates, diffAgainst,
@@ -2710,7 +2710,10 @@ async function copyText(text) {
 // ---- inspector ----
 
 view.on("select", (node) => {
-  closeZonePanel();
+  if (isZonePanelOpen()) {
+    closeZonePanel();
+    view.setZoneSelection([]);
+  }
   // A click on one card, or on nothing, is a selection of one or none: the
   // selection of several ends there, as it does in any editor.
   if (isMultiOpen()) {
@@ -2915,6 +2918,7 @@ function humanMS(ms) {
 function closeInspector() {
   closeScenario();
   closeZonePanel();
+  view.setZoneSelection([]);
   if (isMultiOpen()) {
     hideMulti();
     view.setMulti([]);
@@ -3493,6 +3497,7 @@ function setSelection(ids) {
     closeDatasetPanel();
     closeScenario();
     closeZonePanel();
+    view.setZoneSelection([]);
     view.setMulti(ids);
     showMulti(ids);
     lightSelectionLineage(ids);
@@ -3656,24 +3661,57 @@ function zoneMembers(id) {
 }
 
 function editZone(zone) {
-  if (!zone || !zone.id) {
-    toast("La zone par défaut n'est pas une zone de ce projet : il n'y a rien à modifier.");
+  if (!zone) return;
+  selectZones([zone.id || ""]);
+}
+
+// selectZones is the zone selection's one way in: one zone to edit, several to
+// act on at once, none to close. It is to the map what setSelection is to the
+// cards, and the two never hold anything at the same time — the inspector
+// shows one or the other.
+function selectZones(ids) {
+  const boxes = state.flow?.zones || [];
+  const known = [...new Set(ids)].map((id) => boxes.find((z) => (z.id || "") === id)).filter(Boolean);
+  if (!known.length) {
+    view.setZoneSelection([]);
+    if (isZonePanelOpen()) closeInspector();
     return;
   }
   closeEditor();
   closeDatasetPanel();
   closeComposer();
   closeRemovePanel();
-  // Nothing selected while a zone is edited: the inspector is about the zone.
+  // Nothing selected among the cards while zones are: the inspector is about
+  // the zones.
   if (view.selected || isMultiOpen()) setSelection([]);
   closeScenario();
-  const known = (state.flow?.zones || []).find((z) => z.id === zone.id) || zone;
+  view.setZoneSelection(known.map((z) => z.id || ""));
   openZonePanel(known);
 }
+
+function zoneSelection() {
+  return isZonePanelOpen() ? openedZones() : [];
+}
+
+view.on("zoneselect", (zone) => selectZones(zone ? [zone.id || ""] : []));
+view.on("zonepick", (zone) => {
+  const ids = zoneSelection();
+  const id = zone.id || "";
+  const i = ids.indexOf(id);
+  if (i >= 0) ids.splice(i, 1);
+  else ids.push(id);
+  selectZones(ids);
+});
+view.on("zonemarquee", (zones) => {
+  const ids = zoneSelection();
+  for (const z of zones) if (!ids.includes(z.id || "")) ids.push(z.id || "");
+  selectZones(ids);
+});
 
 initZonePanel({
   palette: () => state.flow?.zonePalette || [],
   members: (id) => zoneMembers(id),
+  editable: (id) => !!id && (state.flow?.zones || []).some((z) => z.id === id),
   writable: () => {
     const inst = state.instances.find((i) => i.name === state.instance);
     return inst && !inst.writable
@@ -3681,26 +3719,32 @@ initZonePanel({
       : [true, ""];
   },
   // A name or a colour is drawn on the flow, and a longer name changes the
-  // box's width: a reload, and the panel stays on the zone.
-  onSaved: async (res) => {
-    if (res.changed) toast(`Zone ${res.name} enregistrée`);
-    const id = res.zone;
+  // box's width: a reload, and the panel stays on the same zones.
+  onSaved: async (res, ids) => {
+    if (res.changed) {
+      toast(ids.length > 1 ? `${ids.length} zones recolorées` : `Zone ${res.name} enregistrée`);
+    }
+    const keep = zoneSelection();
     if (state.project) await loadFlow(state.project, { refresh: true });
-    const zone = (state.flow?.zones || []).find((z) => z.id === id);
-    if (zone) editZone(zone);
+    selectZones(keep);
   },
-  onDeleted: async (zone) => {
-    toast(`Zone ${zone.name} supprimée — ses objets sont dans la zone par défaut`);
-    closeZonePanel();
+  onDeleted: async (names) => {
+    if (names) {
+      toast(names.length > 1
+        ? `${names.length} zones supprimées — leurs objets sont dans la zone par défaut`
+        : `Zone ${names[0]} supprimée — ses objets sont dans la zone par défaut`);
+    }
     closeInspector();
     if (state.project) await loadFlow(state.project, { refresh: true });
   },
-  // What a zone holds, as a selection: moving it all elsewhere, building it or
-  // deleting it is then the selection panel's work.
+  // What the zones hold, as a selection: moving it all elsewhere, building it
+  // or deleting it is then the selection panel's work.
   onSelect: (ids) => {
     closeZonePanel();
+    view.setZoneSelection([]);
     setSelection(ids);
   },
+  onChange: (ids) => selectZones(ids),
 });
 
 el.zoneEdit.addEventListener("click", () => {
@@ -4086,12 +4130,12 @@ document.addEventListener("keydown", (e) => {
       else if (isScenarioOpen()) closeScenario();
       else if (isCoveragePainted()) clearCoverage();
       else if (state.isolated) leaveIsolation();
+      else if (isZonePanelOpen()) closeInspector();
       else if (view.pickedZone) {
         view.pickedZone = null;
         view.schedule();
       }
       else if (isMultiOpen()) setSelection([]);
-      else if (isZonePanelOpen()) closeInspector();
       else if (state.lineage || state.columnLineage || state.filter || state.columnSearch) clearHighlight();
       else if (!el.inspector.hidden) view.select(null);
       else goHome();

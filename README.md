@@ -234,7 +234,10 @@ l'objet dans DSS.
 **Modifier une zone** : clic droit dans une zone (ou `Modifier` à côté de la
 zone d'un objet) ouvre la zone dans l'inspecteur — la renommer, changer sa
 couleur, sélectionner tout ce qu'elle contient, ou la supprimer (ses objets
-rejoignent la zone par défaut, rien n'est supprimé).
+rejoignent la zone par défaut, rien n'est supprimé). En vue d'ensemble, quand
+le flow n'est plus que ses zones, un clic **sélectionne une zone**, `Maj`+clic
+et `Maj`+glisser en sélectionnent plusieurs : les recolorer ensemble,
+sélectionner tous leurs objets, ou les supprimer d'un coup.
 
 **Plusieurs objets à la fois.** `Maj`+clic ajoute ou retire une carte de la
 sélection, `Maj`+glisser en encadre plusieurs, et la palette propose
