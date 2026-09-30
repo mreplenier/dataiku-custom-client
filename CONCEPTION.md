@@ -1954,6 +1954,18 @@ Effet de bord utile : l'éditeur recouvrait l'inspecteur quand on cliquait un
 objet en gardant du code ouvert. Il se ferme maintenant, en vidant d'abord ce
 qu'il n'a pas encore enregistré, donc rien ne se perd.
 
+### Le clic droit ne sélectionne pas
+
+Le clic droit sélectionnait la carte au passage, pour que le menu et
+l'inspecteur parlent du même objet. Le prix : l'inspecteur s'ouvrait derrière le
+menu, et un `Copier le nom` laissait un panneau qu'on n'avait pas demandé. Le
+clic droit est une question, pas une sélection. La carte reste marquée comme
+survolée tant que le menu est ouvert — le pointeur quitte le canvas pour
+l'atteindre — et seules les entrées qui agissent sur la sélection (lineage,
+build, éditer, réglages, zone, supprimer…) sélectionnent la carte avant d'agir.
+Ouvrir dans DSS, copier le nom ou voir un scénario laissent l'emplacement de
+droite tel quel.
+
 ### Un panneau qui se transforme
 
 Les panneaux de droite se relayaient en basculant `hidden` : l'inspecteur

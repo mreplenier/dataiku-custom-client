@@ -2570,6 +2570,7 @@ closeOnOutside({
 function closeMenu() {
   el.menu.hidden = true;
   el.menu.innerHTML = "";
+  view.release();
 }
 
 function isMenuOpen() {
@@ -2592,18 +2593,25 @@ function menuItems({ node, zone }) {
   }
   if (node) {
     const [canBuild, why] = buildability(node);
+    // The right-click selects nothing, so an entry that acts on the selection
+    // selects its card first — only then, and only for those: copying a name
+    // should not open the inspector any more than the right-click should.
+    const on = (fn) => () => {
+      if (view.selected?.id !== node.id) view.select(node.id);
+      fn();
+    };
     return [
       { head: node.name },
-      { label: "Lineage des deux côtés", hint: "L", run: () => showLineage("both") },
-      { label: "Lineage amont", run: () => showLineage("up") },
-      { label: "Lineage aval", run: () => showLineage("down") },
+      { label: "Lineage des deux côtés", hint: "L", run: on(() => showLineage("both")) },
+      { label: "Lineage amont", run: on(() => showLineage("up")) },
+      { label: "Lineage aval", run: on(() => showLineage("down")) },
       {
         label: "Isoler le lineage",
         hint: "I",
-        run: () => {
+        run: on(() => {
           showLineage("both");
           enterIsolation();
-        },
+        }),
       },
       { sep: true },
       {
@@ -2611,14 +2619,14 @@ function menuItems({ node, zone }) {
         hint: "B",
         disabled: !canBuild,
         title: why,
-        run: () => runBuild("NON_RECURSIVE_FORCED_BUILD", node),
+        run: on(() => runBuild("NON_RECURSIVE_FORCED_BUILD", node)),
       },
       {
         label: "Construire ce qui manque",
         hint: "⇧B",
         disabled: !canBuild,
         title: why,
-        run: () => runBuild("RECURSIVE_BUILD", node),
+        run: on(() => runBuild("RECURSIVE_BUILD", node)),
       },
       // The widest one is in the menu too, and it still arms rather than
       // running: the ellipsis says a confirmation follows, and the confirming
@@ -2630,20 +2638,20 @@ function menuItems({ node, zone }) {
         hint: "⌥B",
         disabled: !canBuild,
         title: why,
-        run: () => forcedBuildSelected(),
+        run: on(() => forcedBuildSelected()),
       },
       { sep: true },
       {
         label: "Éditer le code",
         hint: "E",
         disabled: node.kind !== "recipe",
-        run: () => editSelected(),
+        run: on(() => editSelected()),
       },
       {
         label: "Réglages du dataset",
         hint: "S",
         disabled: node.kind !== "dataset" || !!node.foreign,
-        run: () => settingsForSelected(),
+        run: on(() => settingsForSelected()),
       },
       // Creating, from the object it would read. On a recipe the entry is not
       // offered rather than offered and refused: a recipe is not an input.
@@ -2651,7 +2659,7 @@ function menuItems({ node, zone }) {
         label: "Nouvelle recipe à partir d'ici",
         hint: "N",
         disabled: node.kind !== "dataset",
-        run: () => compose("recipe"),
+        run: on(() => compose("recipe")),
       },
       // One entry, not a list. The zones of a real project are a dozen lines,
       // and a right-click that answers with a dozen lines is a right-click you
@@ -2660,7 +2668,7 @@ function menuItems({ node, zone }) {
       {
         label: "Changer de zone…",
         disabled: !!node.foreign,
-        run: () => focusZone(),
+        run: on(() => focusZone()),
       },
       // Une entrée, pas une liste : quand plusieurs scénarios construisent
       // l'objet, elle ouvre le premier et le panneau montre les autres.
@@ -2681,7 +2689,7 @@ function menuItems({ node, zone }) {
         hint: "Suppr",
         disabled: !!node.foreign,
         danger: true,
-        run: () => deleteSelected(),
+        run: on(() => deleteSelected()),
       },
     ];
   }

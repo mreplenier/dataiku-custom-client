@@ -206,6 +206,9 @@ export class FlowView {
     });
 
     this.hover = null;
+    // The card a context menu is about. The pointer leaves the canvas to reach
+    // the menu, and the card has to stay marked while it does.
+    this.held = false;
     this.hoverZone = null;
     // A zone picked out on the map. Hovering says what a zone touches while the
     // pointer is on it; picking one says it after the pointer has moved on,
@@ -324,6 +327,7 @@ export class FlowView {
     this.contentW = flow.width || 0;
     this.contentH = flow.height || 0;
     this.hover = null;
+    this.held = false;
     this.hoverZone = null;
     this.pickedZone = null;
     this.zoneSel = new Set();
@@ -1001,6 +1005,15 @@ export class FlowView {
       if (p.x >= n.x && p.x <= n.x + n.w && p.y >= n.y && p.y <= n.y + n.h) return n;
     }
     return null;
+  }
+
+  // release lets go of the card a context menu held as hovered.
+  release() {
+    if (!this.held) return;
+    this.held = false;
+    this.hover = null;
+    this._emit("hover", null);
+    this.schedule();
   }
 
   select(id) {
@@ -2380,7 +2393,7 @@ export class FlowView {
         return;
       }
       const hit = this.nodeAt(e.offsetX, e.offsetY);
-      if (hit !== this.hover) {
+      if (hit !== this.hover && !this.held) {
         this.hover = hit;
         this._emit("hover", hit);
         this.schedule();
@@ -2401,6 +2414,12 @@ export class FlowView {
     c.addEventListener("pointerup", (e) => {
       dragging = false;
       c.classList.remove("panning");
+      // Only the main button picks. The right one belongs to the context
+      // menu, and selecting on its way up opened the inspector under it.
+      if (e.button !== 0) {
+        this.marquee = null;
+        return;
+      }
       if (this.marquee) {
         const onMap = this.zoneMode;
         const boxed = moved ? (onMap ? this._zonesInMarquee() : this._inMarquee()) : null;
@@ -2456,7 +2475,7 @@ export class FlowView {
         this.hoverZone = null;
         this.schedule();
       }
-      if (this.hover) {
+      if (this.hover && !this.held) {
         this.hover = null;
         this._emit("hover", null);
         this.schedule();
@@ -2475,9 +2494,10 @@ export class FlowView {
     );
 
     // Right-clicking an object is how anyone expects to act on one. The hit
-    // test is the same as a left click's, and the object is selected on the way
-    // so that the menu and the inspector are never talking about different
-    // things.
+    // test is the same as a left click's, but nothing is selected: the menu is
+    // a question, and opening the inspector behind it answered one nobody
+    // asked. The card stays marked as hovered until the menu lets it go, and
+    // the page selects it only if an entry needs it.
     c.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       const node = this.zoneMode ? null : this.nodeAt(e.offsetX, e.offsetY);
@@ -2485,9 +2505,11 @@ export class FlowView {
       // the empty part of a box in the flow — where a zone is right-clicked to
       // be renamed.
       const zone = node ? null : this.zoneAt(e.offsetX, e.offsetY);
-      // A card of the selection keeps the selection: the menu is then about
-      // all of it, and selecting the one card would throw the rest away.
-      if (node && !this.multi.has(node.id)) this.select(node.id);
+      if (node) {
+        this.hover = node;
+        this.held = true;
+        this.schedule();
+      }
       this._emit("menu", { node, zone, x: e.clientX, y: e.clientY });
     });
 
