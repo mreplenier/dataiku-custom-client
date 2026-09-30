@@ -463,6 +463,12 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
+	// R, a finished build, a save: each is someone saying the project may have
+	// changed, possibly in DSS's own interface where this client saw no write.
+	// So the dataset listing is read again too rather than shared.
+	if q.Get("refresh") == "1" {
+		ctx = dss.Fresh(ctx)
+	}
 
 	fetchStart := time.Now()
 
@@ -1094,6 +1100,11 @@ func (s *Server) handleColumns(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
+	// A reload asked for by name reads the project again, down to the dataset
+	// listing the client would otherwise share.
+	if q.Get("refresh") == "1" {
+		ctx = dss.Fresh(ctx)
+	}
 
 	start := time.Now()
 	schemas, err := client.Schemas(ctx, projectKey)

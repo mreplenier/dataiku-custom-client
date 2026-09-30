@@ -1739,6 +1739,38 @@ dépendaient pas l'une de l'autre, une après l'autre :
 Mesuré sur le démo à 100 ms par requête : 310 → 105 ms, 410 → 310 ms,
 205 → 108 ms.
 
+#### Un seul listing des datasets par projet
+
+Le listing des datasets porte chaque définition entière, schémas compris : c'est
+la lecture la plus lourde d'un projet, et sept endroits la voulaient — le flow
+(pour les types), l'index des colonnes, les réglages d'un dataset (pour suggérer
+des connexions), la trace d'une colonne, le plan de suppression, le brouillon de
+création et la comparaison. Ouvrir un projet puis deux panneaux le relisait trois
+ou quatre fois dans la minute.
+
+Il est maintenant **partagé par le client DSS**, un par projet, et trois règles
+le gardent juste :
+
+- **Gardé en octets, décodé pour chaque lecteur.** Les définitions sont des
+  `map`, et une création en copie une puis la dépouille ; une copie décodée
+  partagée laisserait les retouches de l'un apparaître chez le suivant — et ce
+  qui serait posté ensuite serait une définition que DSS n'a jamais rendue.
+- **Toute écriture du client sur un projet oublie son listing**, avant et après
+  l'écriture : avant, pour qu'aucune lecture commencée pendant ne passe pour
+  actuelle ; après, pour qu'une lecture répondue avant que l'écriture atterrisse
+  ne soit pas gardée. C'est ce qui fait qu'une création, un renommage ou une
+  suppression se voient tout de suite partout.
+- **Ce qui change ailleurs** — dans l'interface de DSS — n'est vu qu'au bout de
+  la minute, comme le flow en cache, ou quand on recharge : `R`, un build fini ou
+  un enregistrement relisent le flow avec `refresh=1`, qui relit aussi le
+  listing (`dss.Fresh`).
+
+Un lecteur qui arrive pendant une lecture l'attend au lieu d'en lancer une
+autre, et celui qui l'a lancée peut partir sans faire échouer les autres. Un
+échec n'est pas gardé : le lecteur suivant réessaie. Sur le démo à 100 ms par
+requête, le brouillon d'une recipe passe de 100 ms à 2 ms une fois le flow
+ouvert.
+
 #### Une seule zone qui défile par panneau
 
 Les champs avaient leur propre barre de défilement, et elle cachait la moitié de

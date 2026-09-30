@@ -2,7 +2,6 @@ package dss
 
 import (
 	"context"
-	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -250,20 +249,6 @@ func (c *Client) GitStatus(ctx context.Context, projectKey string) (*GitStatus, 
 func (c *Client) Bundle(ctx context.Context, projectKey, bundleID string) error {
 	path := "/projects/" + escape(projectKey) + "/bundles/exported/" + escape(bundleID)
 	return c.put(ctx, path, nil, map[string]string{"bundleId": bundleID}, nil)
-}
-
-// ListDatasets returns the dataset names in a project.
-func (c *Client) ListDatasets(ctx context.Context, projectKey string, tags ...string) ([]map[string]any, error) {
-	q := url.Values{}
-	for _, t := range tags {
-		q.Add("tags", t)
-	}
-	var out []map[string]any
-	path := "/projects/" + escape(projectKey) + "/datasets/"
-	if err := c.get(ctx, path, q, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // Column is one field of a dataset's schema.

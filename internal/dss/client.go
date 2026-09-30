@@ -56,6 +56,9 @@ type Client struct {
 	// it, the click queues behind every one of them. See Background.
 	bg chan struct{}
 
+	// listings is the shared dataset listing of each project; see listing.go.
+	listings listings
+
 	// MaxRetries is how many times a request is retried after a transport
 	// error or a 5xx. Only idempotent verbs are retried; see shouldRetry.
 	MaxRetries int
@@ -242,6 +245,13 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+
+	// A write forgets the listing of its project on both sides: before, so
+	// that no reader starting meanwhile is handed the old one as current, and
+	// after, so that a read that started meanwhile — and may have been
+	// answered before the write landed — is not kept either.
+	c.forgetListing(method, path)
+	defer c.forgetListing(method, path)
 
 	target := c.base + path
 	if len(query) > 0 {
