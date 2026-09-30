@@ -29,7 +29,7 @@ func purgeDef(t *testing.T, version, days int) *ScenarioDefinition {
 // The case the whole drill-down exists for: two SQL steps that read the same in
 // words — "Exécute du SQL" on both sides — and differ in their query.
 func TestAStepThatReadsTheSameAndIsNotSaysWhichFieldMoved(t *testing.T) {
-	d := DiffScenarios("BALE", purgeDef(t, 3, 90), purgeDef(t, 3, 30), "prod")
+	d := DiffScenarios("BALE", purgeDef(t, 3, 90), purgeDef(t, 3, 30), "prod", DiffOptions{})
 
 	if d.Identical {
 		t.Fatal("two purges with different retention are not identical")
@@ -59,7 +59,7 @@ func TestAStepThatReadsTheSameAndIsNotSaysWhichFieldMoved(t *testing.T) {
 // The history each instance keeps of its own copy differs by construction, and
 // is named as left out rather than reported or silently dropped.
 func TestTheVersionNumberIsNotADifferenceButIsSaidToBeLeftOut(t *testing.T) {
-	d := DiffScenarios("BALE", purgeDef(t, 3, 90), purgeDef(t, 7, 90), "prod")
+	d := DiffScenarios("BALE", purgeDef(t, 3, 90), purgeDef(t, 7, 90), "prod", DiffOptions{})
 	if !d.Identical {
 		t.Fatalf("diff = %+v, want identical", d)
 	}
@@ -80,7 +80,7 @@ func TestAStepInsertedIsOneStepAdded(t *testing.T) {
 	extra := map[string]any{"id": "s9", "type": "send_report", "name": "Rapport"}
 	a.Settings["params"].(map[string]any)["steps"] = []any{steps[0], extra, steps[1]}
 
-	d := DiffScenarios("BALE", a, b, "prod")
+	d := DiffScenarios("BALE", a, b, "prod", DiffOptions{})
 	kinds := ""
 	for _, p := range d.Steps {
 		kinds += p.Kind
@@ -104,7 +104,7 @@ func TestAnUnknownSettingIsComparedUnderItsPath(t *testing.T) {
 	b.Settings["runAsUser"] = "svc_prod"
 	b.Settings["params"].(map[string]any)["reporters"] = []any{map[string]any{"channel": "mail"}}
 
-	d := DiffScenarios("BALE", a, b, "prod")
+	d := DiffScenarios("BALE", a, b, "prod", DiffOptions{})
 	paths := []string{}
 	for _, f := range d.Settings {
 		paths = append(paths, f.Kind+f.Path)
@@ -123,13 +123,13 @@ func TestAScriptUnreadOnOneSideIsNeverIdentical(t *testing.T) {
 	a := &ScenarioDefinition{Settings: settingsOf(t, settings), Payload: "x = 1", PayloadRead: true}
 	b := &ScenarioDefinition{Settings: settingsOf(t, settings)}
 
-	d := DiffScenarios("ALERTE", a, b, "prod")
+	d := DiffScenarios("ALERTE", a, b, "prod", DiffOptions{})
 	if d.Identical || d.Script == nil || !strings.Contains(d.Script.Note, "prod") {
 		t.Fatalf("diff = %+v, script = %+v", d, d.Script)
 	}
 
 	b.Payload, b.PayloadRead = "x = 2", true
-	d = DiffScenarios("ALERTE", a, b, "prod")
+	d = DiffScenarios("ALERTE", a, b, "prod", DiffOptions{})
 	if d.Identical || len(d.Script.Lines) != 2 {
 		t.Errorf("script = %+v, want one line each way", d.Script)
 	}
@@ -143,8 +143,38 @@ func TestTheFlowComparisonNamesADifferenceItsWordsCannotSee(t *testing.T) {
 	b := scenarioState("BALE", ReadScenario(purgeDef(t, 3, 30).Settings))
 	b.scenario = purgeDef(t, 3, 30)
 
-	reasons := compare(a, b, "prod")
+	reasons := compare(a, b, "prod", DiffOptions{})
 	if len(reasons) != 1 || reasons[0] != "étape 2 « Purge » : params.sql diffère" {
 		t.Errorf("reasons = %q", reasons)
+	}
+}
+
+// The user a scenario runs as differs between design and automation by policy,
+// and a setting leaves it out. Left out is still said: the verdict of
+// "identiques" names the field it did not look at. And runAsync, which starts
+// with the same letters, is not who a scenario runs as.
+func TestRunAsIsWaivedOnlyWhenAskedAndThenNamed(t *testing.T) {
+	a := purgeDef(t, 3, 90)
+	b := purgeDef(t, 3, 90)
+	a.Settings["runAsUser"] = "meplenier"
+	b.Settings["runAsUser"] = "svc_prod"
+	b.Settings["runAsync"] = true
+
+	d := DiffScenarios("BALE", a, b, "prod", DiffOptions{})
+	if d.Identical || len(d.Settings) != 2 || len(d.Waived) != 0 {
+		t.Fatalf("without the setting: settings = %+v, waived = %v", d.Settings, d.Waived)
+	}
+
+	d = DiffScenarios("BALE", a, b, "prod", DiffOptions{IgnoreRunAs: true})
+	if len(d.Settings) != 1 || d.Settings[0].Path != "runAsync" {
+		t.Fatalf("with the setting: settings = %+v, want runAsync alone", d.Settings)
+	}
+	if strings.Join(d.Waived, ",") != "runAsUser" {
+		t.Errorf("waived = %v, want runAsUser named", d.Waived)
+	}
+
+	delete(b.Settings, "runAsync")
+	if d = DiffScenarios("BALE", a, b, "prod", DiffOptions{IgnoreRunAs: true}); !d.Identical {
+		t.Errorf("diff = %+v, want identical once run-as is set aside", d)
 	}
 }

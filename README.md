@@ -205,6 +205,9 @@ liste l'ouvre sur **sa propre comparaison** (aussi `Scénario | Comparer` dans
 l'inspecteur) : l'état, les déclencheurs, les étapes alignées avec le champ qui
 diffère (`params.sql`, avant / après) et le script ligne à ligne. Chaque étape
 modifiée se replie d'un clic sur sa ligne, ou toutes ensemble par `Tout replier`.
+Si l'utilisateur d'exécution (« run as ») diffère partout parce que l'automation
+tourne sous un compte de service, `Réglages | Comparaison` le retire de toutes les
+comparaisons ; il reste nommé en bas comme écarté.
 
 ### Savoir où passe la nuit
 

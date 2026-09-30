@@ -386,3 +386,26 @@ func TestStorageInfoWarnsWhenThereIsNoStore(t *testing.T) {
 		t.Errorf("detail = %q, want it to flag the missing trousseau", got.Storage.Detail)
 	}
 }
+
+// Leaving run-as out of comparisons is a preference that survives a save that
+// does not mention it: a body without the field is not a request to switch it
+// off.
+func TestIgnoreRunAsIsSavedAndKeptWhenAbsent(t *testing.T) {
+	s, _, _ := newSettingsServer(t, fakeDSS(t, 4, nil).URL)
+	instances := []instanceUpdate{{Name: "dev", URL: "https://dss-dev.invalid", Role: "design"}}
+	on := true
+
+	got := decodeSettings(t, postJSON(t, s, "/api/settings", settingsUpdate{
+		Instances: instances, DefaultInstance: "dev", IgnoreRunAs: &on,
+	}))
+	if !got.IgnoreRunAs || !s.diffOptions().IgnoreRunAs {
+		t.Fatalf("ignoreRunAs = %v, options = %+v, want it on", got.IgnoreRunAs, s.diffOptions())
+	}
+
+	got = decodeSettings(t, postJSON(t, s, "/api/settings", settingsUpdate{
+		Instances: instances, DefaultInstance: "dev",
+	}))
+	if !got.IgnoreRunAs {
+		t.Error("a save without the field switched the preference off")
+	}
+}

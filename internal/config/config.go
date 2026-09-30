@@ -146,6 +146,16 @@ type Config struct {
 	// the sandboxes are created by an administrator rather than by this tool,
 	// so their keys cannot be derived.
 	Sandboxes map[string]string `json:"sandboxes,omitempty"`
+
+	// Compare holds what the comparison between instances leaves out.
+	Compare Compare `json:"compare,omitempty"`
+}
+
+// Compare are the comparison's preferences.
+type Compare struct {
+	// IgnoreRunAs leaves out the user a scenario runs as, which an automation
+	// node sets to a service account on every scenario it holds.
+	IgnoreRunAs bool `json:"ignoreRunAs,omitempty"`
 }
 
 // Instance looks up an instance by name.

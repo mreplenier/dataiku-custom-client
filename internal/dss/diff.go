@@ -217,7 +217,7 @@ func columnList(s *DatasetSettings) []string {
 // below worth trusting. The result is ordered — changed first, then what only
 // one side has, then the rest, each alphabetically — because a diff is read as a
 // list of things to do and the things to do come first.
-func DiffSnapshots(here, there *Snapshot) *FlowDiff {
+func DiffSnapshots(here, there *Snapshot, opts DiffOptions) *FlowDiff {
 	out := &FlowDiff{Project: here.Project}
 	if here != nil {
 		out.Here = here.Instance
@@ -237,7 +237,7 @@ func DiffSnapshots(here, there *Snapshot) *FlowDiff {
 			out.Counts.OnlyHere++
 			continue
 		}
-		reasons := compare(a, b, there.Instance)
+		reasons := compare(a, b, there.Instance, opts)
 		if len(reasons) == 0 {
 			out.Counts.Same++
 			out.Objects = append(out.Objects, DiffObject{
@@ -316,7 +316,7 @@ func scenarioState(id string, v *ScenarioView) ObjectState {
 }
 
 // compareScenario is what differs between two scenarios of the same name.
-func compareScenario(a, b ObjectState, there string) []string {
+func compareScenario(a, b ObjectState, there string, opts DiffOptions) []string {
 	var reasons []string
 	if a.Active != nil && b.Active != nil && *a.Active != *b.Active {
 		// First, and in these words: it is the difference a deployment does not
@@ -343,7 +343,7 @@ func compareScenario(a, b ObjectState, there string) []string {
 		}
 	}
 	if a.scenario != nil && b.scenario != nil {
-		reasons = append(reasons, unwordedReasons(DiffScenarios("", a.scenario, b.scenario, there))...)
+		reasons = append(reasons, unwordedReasons(DiffScenarios("", a.scenario, b.scenario, there, opts))...)
 	}
 	return reasons
 }
@@ -417,7 +417,7 @@ func joinOrNone(words []string) string {
 // compare is the whole definition of "different", and it is deliberately short.
 // Everything it reports is something a deployment would have to account for;
 // anything it cannot see from two listings is not guessed at.
-func compare(a, b ObjectState, there string) []string {
+func compare(a, b ObjectState, there string, opts DiffOptions) []string {
 	var reasons []string
 
 	if a.Kind != b.Kind {
@@ -427,7 +427,7 @@ func compare(a, b ObjectState, there string) []string {
 		return reasons
 	}
 	if a.Kind == "scenario" {
-		return compareScenario(a, b, there)
+		return compareScenario(a, b, there, opts)
 	}
 	if a.SubType != b.SubType && (a.SubType != "" && b.SubType != "") {
 		reasons = append(reasons, fmt.Sprintf("type %s ici, %s sur %s", a.SubType, b.SubType, there))

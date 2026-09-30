@@ -26,6 +26,7 @@ const el = {
   gitlabGroup: $("set-gitlab-group"),
   gitlabToken: $("set-gitlab-token"),
   gitlabTokenState: $("gitlab-token-state"),
+  ignoreRunAs: $("set-ignore-runas"),
   storage: $("storage-info"),
 };
 
@@ -83,6 +84,7 @@ export function initSettings(hooks = {}) {
     field.addEventListener("input", () => { field.dataset.dirty = "1"; markDirty(); });
   }
   el.defaultSelect.addEventListener("change", markDirty);
+  el.ignoreRunAs.addEventListener("change", () => { el.ignoreRunAs.dataset.dirty = "1"; markDirty(); });
 
   return { open, close, isOpen: () => !el.sheet.hidden };
 }
@@ -154,6 +156,8 @@ function render(data) {
   el.gitlabToken.placeholder = data.gitlab.token.configured ? "••••••••••••••••" : "glpat-…";
   el.gitlabToken.disabled = data.gitlab.token.fromEnv;
   applySecretState(el.gitlabTokenState, data.gitlab.token, TOKEN_WORDS);
+
+  el.ignoreRunAs.checked = !!data.ignoreRunAs;
 
   renderStorage(data.storage);
 
@@ -323,6 +327,7 @@ async function save() {
     },
     defaultInstance: el.defaultSelect.value,
     mirrorRoot: current?.mirrorRoot || "",
+    ignoreRunAs: el.ignoreRunAs.checked,
   };
 
   el.saveBtn.disabled = true;

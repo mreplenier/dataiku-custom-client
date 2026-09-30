@@ -76,6 +76,14 @@ func driftedProjects(scale int) map[string]*project {
 	// deployed.
 	withScenarios(projects)
 
+	// An automation node runs every scenario as its service account: the drift
+	// that is not one, and that the comparison can be told to leave out.
+	for _, p := range projects {
+		for _, s := range p.scenarios {
+			s.settings["runAsUser"] = "svc_dss_prod"
+		}
+	}
+
 	if p := projects["SINISTRES"]; p != nil {
 		// The silent production failure, and the reason a scenario comparison is
 		// worth having at all: the nightly build is off here and on over there.

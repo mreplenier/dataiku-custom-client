@@ -77,6 +77,9 @@ type SettingsResponse struct {
 	DefaultInstance string             `json:"defaultInstance"`
 	MirrorRoot      string             `json:"mirrorRoot"`
 	Storage         StorageInfo        `json:"storage"`
+
+	// IgnoreRunAs leaves the user a scenario runs as out of every comparison.
+	IgnoreRunAs bool `json:"ignoreRunAs"`
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -145,6 +148,10 @@ type settingsUpdate struct {
 	GitLab          *gitlabUpdate    `json:"gitlab"`
 	DefaultInstance string           `json:"defaultInstance"`
 	MirrorRoot      string           `json:"mirrorRoot"`
+
+	// A pointer, like the secrets: absent leaves the preference alone, so a
+	// body that predates it does not switch it off.
+	IgnoreRunAs *bool `json:"ignoreRunAs"`
 }
 
 type instanceUpdate struct {
@@ -180,6 +187,10 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		MirrorRoot:      strings.TrimSpace(body.MirrorRoot),
 		Sandboxes:       s.cfg.Sandboxes,
 		GitLab:          s.cfg.GitLab,
+		Compare:         s.cfg.Compare,
+	}
+	if body.IgnoreRunAs != nil {
+		next.Compare.IgnoreRunAs = *body.IgnoreRunAs
 	}
 	if body.GitLab != nil {
 		next.GitLab.URL = strings.TrimSpace(body.GitLab.URL)
@@ -318,6 +329,7 @@ func (s *Server) settingsSnapshotLocked() *SettingsResponse {
 		DefaultInstance: cfg.DefaultInstance,
 		MirrorRoot:      cfg.MirrorRoot,
 		Storage:         s.storageInfo(),
+		IgnoreRunAs:     cfg.Compare.IgnoreRunAs,
 	}
 }
 

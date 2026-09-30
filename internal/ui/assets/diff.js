@@ -138,7 +138,7 @@ function render() {
   el.pill.title = `${c.same} identiques, ${c.changed} modifiés, ${c.onlyHere} seulement ici, ${c.onlyThere} seulement sur ${current.there}`;
 
   el.title.textContent = `${current.here} → ${current.there}`;
-  const note = [current.note, codeNote()].filter(Boolean).join(" ");
+  const note = [current.note, codeNote(), current.waived].filter(Boolean).join(" ");
   el.note.hidden = !note;
   el.note.textContent = note;
 

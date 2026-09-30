@@ -305,6 +305,9 @@ func scenarioSettings(projectKey, id, name, scenarioType string, active bool, tr
 		"params":     params,
 		"tags":       []any{},
 		"checklists": map[string]any{"checklists": []any{}},
+		// Who the scenario runs as. The deployed copy runs everything as a
+		// service account, which is the difference a real comparison is full of.
+		"runAsUser": "meplenier",
 		// Read by nothing in this client. DSS uses it to refuse a save made
 		// against a version somebody else has replaced since, and it is exactly
 		// the kind of field a write built from a struct would silently drop —

@@ -1129,6 +1129,20 @@ par champ, et plus leur lecture :
   à côté de la comparaison, pour qu'un aller-retour `Scénario | Comparer` ne
   déplie pas ce qu'on avait replié.
 
+**L'utilisateur d'exécution peut être écarté, et seulement lui.** Sur une vraie
+paire design / automation, la plupart des scénarios différaient par `runAsUser` :
+l'automation fait tout tourner sous un compte de service, par politique et pas
+par dérive, et ce champ-là noyait les écarts qui comptent. Un réglage le retire
+donc de la comparaison — pas une liste libre de champs à ignorer, qui finirait
+par cacher la purge à trente jours qu'on cherchait. Deux orthographes exactes
+(`runAs`, `runAsUser…`) et pas un préfixe : `runAsync`, que porte une étape
+`run_scenario`, commence par les mêmes lettres et n'a rien à voir. Et ce qui est
+écarté reste dit, séparé de l'historique parce que la raison n'est pas la même :
+l'historique diffère par construction, ce champ diffère pour de vrai et quelqu'un
+a choisi de ne pas le regarder. La liste des écarts du projet porte la même
+phrase — une liste raccourcie par une préférence qui ne le dirait pas se lirait
+comme deux instances d'accord.
+
 La liste des écarts du projet profite de la même lecture : la définition lue pour
 l'instantané est gardée, et ce que les phrases ne voient pas y devient une raison
 (« étape 4 « Purge » : params.sql diffère », « script différent : +1 ici, −1

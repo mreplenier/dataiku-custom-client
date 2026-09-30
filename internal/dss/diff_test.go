@@ -40,7 +40,7 @@ func TestDiffSeparatesThePresentFromTheChanged(t *testing.T) {
 		ObjectState{Ref: "vieux", Kind: "dataset"},
 	)
 
-	d := DiffSnapshots(here, there)
+	d := DiffSnapshots(here, there, DiffOptions{})
 	got := verdicts(d)
 	if got["clients"].Status != DiffSame {
 		t.Errorf("clients = %+v", got["clients"])
@@ -80,7 +80,7 @@ func TestDiffSaysWhatDiffers(t *testing.T) {
 		ObjectState{Ref: "compute_kpi", Kind: "recipe", SubType: "python"},
 	)
 
-	got := verdicts(DiffSnapshots(here, there))
+	got := verdicts(DiffSnapshots(here, there, DiffOptions{}))
 	joined := strings.Join(got["kpi"].Reasons, " | ")
 	for _, want := range []string{"adresse", "snow_rec", "écrit par compute_kpi ici", "schéma différent", "1 de plus ici"} {
 		if !strings.Contains(joined, want) {
@@ -98,7 +98,7 @@ func TestDiffIgnoresAnUndeclaredSchema(t *testing.T) {
 	here := snap("design", ObjectState{Ref: "kpi", Kind: "dataset", Columns: []string{"a:string", "b:int"}})
 	there := snap("prod", ObjectState{Ref: "kpi", Kind: "dataset"})
 
-	if got := verdicts(DiffSnapshots(here, there))["kpi"]; got.Status != DiffSame {
+	if got := verdicts(DiffSnapshots(here, there, DiffOptions{}))["kpi"]; got.Status != DiffSame {
 		t.Errorf("kpi = %+v, attendait identique faute de schéma déclaré en face", got)
 	}
 }
@@ -109,7 +109,7 @@ func TestDiffStopsAtADifferentKind(t *testing.T) {
 	here := snap("design", ObjectState{Ref: "x", Kind: "dataset", Address: "a"})
 	there := snap("prod", ObjectState{Ref: "x", Kind: "recipe", SubType: "python"})
 
-	got := verdicts(DiffSnapshots(here, there))["x"]
+	got := verdicts(DiffSnapshots(here, there, DiffOptions{}))["x"]
 	if got.Status != DiffChanged || len(got.Reasons) != 1 {
 		t.Fatalf("x = %+v", got)
 	}
@@ -362,7 +362,7 @@ func TestAScenarioSwitchedOffOnTheOtherSideIsTheFirstThingSaid(t *testing.T) {
 	a := scenarioOf("NUIT", true, []string{"Tous les jours à 02h00"}, []string{"Construit x"})
 	b := scenarioOf("NUIT", false, []string{"Tous les jours à 02h00"}, []string{"Construit x"})
 
-	reasons := compare(a, b, "prod")
+	reasons := compare(a, b, "prod", DiffOptions{})
 	if len(reasons) != 1 {
 		t.Fatalf("reasons = %v, want exactly the one that matters", reasons)
 	}
@@ -375,7 +375,7 @@ func TestATriggerMovedIsReportedInWords(t *testing.T) {
 	a := scenarioOf("NUIT", true, []string{"Tous les jours à 02h00"}, nil)
 	b := scenarioOf("NUIT", true, []string{"Tous les jours à 05h00"}, nil)
 
-	reasons := compare(a, b, "prod")
+	reasons := compare(a, b, "prod", DiffOptions{})
 	if len(reasons) != 1 || !strings.Contains(reasons[0], "02h00") || !strings.Contains(reasons[0], "05h00") {
 		t.Errorf("reasons = %v, want both hours named", reasons)
 	}
@@ -388,7 +388,7 @@ func TestAStepThatChangedInPlaceNamesItsNumber(t *testing.T) {
 	a := scenarioOf("NUIT", true, nil, []string{"Construit x", "Envoie un rapport"})
 	b := scenarioOf("NUIT", true, nil, []string{"Construit x", "Étape exec_sql"})
 
-	reasons := compare(a, b, "prod")
+	reasons := compare(a, b, "prod", DiffOptions{})
 	if len(reasons) != 1 || !strings.Contains(reasons[0], "étape 2") {
 		t.Fatalf("reasons = %v, want step 2 named", reasons)
 	}
@@ -398,7 +398,7 @@ func TestAnExtraStepIsCounted(t *testing.T) {
 	a := scenarioOf("NUIT", true, nil, []string{"Construit x"})
 	b := scenarioOf("NUIT", true, nil, []string{"Construit x", "Étape exec_sql"})
 
-	reasons := compare(a, b, "prod")
+	reasons := compare(a, b, "prod", DiffOptions{})
 	if len(reasons) != 1 || !strings.Contains(reasons[0], "1 étapes ici, 2 sur prod") {
 		t.Errorf("reasons = %v, want the counts", reasons)
 	}
@@ -408,7 +408,7 @@ func TestAnExtraStepIsCounted(t *testing.T) {
 // difference out of fields that do not apply to this kind of object.
 func TestTwoIdenticalScenariosDifferInNothing(t *testing.T) {
 	a := scenarioOf("NUIT", true, []string{"Tous les jours à 02h00"}, []string{"Construit x"})
-	if reasons := compare(a, a, "prod"); len(reasons) != 0 {
+	if reasons := compare(a, a, "prod", DiffOptions{}); len(reasons) != 0 {
 		t.Errorf("reasons = %v, want none", reasons)
 	}
 }
@@ -419,7 +419,7 @@ func TestTwoIdenticalScenariosDifferInNothing(t *testing.T) {
 func TestADatasetIsNotComparedAsAScenario(t *testing.T) {
 	a := ObjectState{Ref: "clients", Name: "clients", Kind: "dataset", SubType: "Snowflake"}
 	b := ObjectState{Ref: "clients", Name: "clients", Kind: "dataset", SubType: "Snowflake"}
-	if reasons := compare(a, b, "prod"); len(reasons) != 0 {
+	if reasons := compare(a, b, "prod", DiffOptions{}); len(reasons) != 0 {
 		t.Errorf("reasons = %v, want none", reasons)
 	}
 }

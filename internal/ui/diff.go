@@ -44,6 +44,18 @@ type DiffResponse struct {
 	// Counted rather than passed over: the difference between "their code
 	// matches" and "their code was never opened" is the whole point.
 	CodeSkipped int `json:"codeSkipped,omitempty"`
+
+	// Waived is what a setting left out of the comparison, in words. A list of
+	// differences shortened by a preference has to say so, or it reads as the
+	// instances agreeing on something nobody looked at.
+	Waived string `json:"waived,omitempty"`
+}
+
+// diffOptions are the comparison settings as the configuration holds them.
+func (s *Server) diffOptions() dss.DiffOptions {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return dss.DiffOptions{IgnoreRunAs: s.cfg.Compare.IgnoreRunAs}
 }
 
 // handleDiff compares the project on two instances.
@@ -114,7 +126,11 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := &DiffResponse{FlowDiff: dss.DiffSnapshots(a.snap, b.snap)}
+	opts := s.diffOptions()
+	resp := &DiffResponse{FlowDiff: dss.DiffSnapshots(a.snap, b.snap, opts)}
+	if opts.IgnoreRunAs {
+		resp.Waived = "L'utilisateur d'exécution des scénarios n'est pas comparé (réglages)."
+	}
 	if missing := sideWithoutSchemas(a.snap, b.snap); missing != "" {
 		resp.Partial = true
 		resp.Note = "Les datasets de " + missing + " n'ont pas pu être lus : ni les schémas ni les adresses ne sont comparés."
@@ -327,7 +343,7 @@ func (s *Server) handleScenarioDiff(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 
-	diff, err := dss.CompareScenario(ctx, here, there, project, id)
+	diff, err := dss.CompareScenario(ctx, here, there, project, id, s.diffOptions())
 	if err != nil {
 		if dss.IsNotFound(err) {
 			writeJSON(w, http.StatusNotFound, errorResponse{

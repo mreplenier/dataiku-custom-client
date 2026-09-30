@@ -495,6 +495,12 @@ function renderDiff() {
     out.push(`<p class="scen-empty">Non comparé : ${d.ignored.map(escapeHTML).join(", ")} — l'historique
       que chaque instance tient de sa propre copie.</p>`);
   }
+  // Set aside by a setting rather than by construction: said in those words,
+  // since the two sides may well differ there.
+  if (d.waived?.length) {
+    out.push(`<p class="scen-empty">Écarté dans les réglages : ${d.waived.map(escapeHTML).join(", ")} — l'utilisateur
+      sous lequel le scénario s'exécute.</p>`);
+  }
   el.diff.innerHTML = out.join("");
 }
 

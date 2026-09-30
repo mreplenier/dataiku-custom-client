@@ -60,6 +60,32 @@ type ScenarioDiff struct {
 	// Ignored names what was deliberately not compared, so that the panel can
 	// say it rather than let "identique" claim more than it checked.
 	Ignored []string `json:"ignored,omitempty"`
+
+	// Waived is what the user asked not to compare, kept apart from Ignored
+	// because the reason is not the same: Ignored differs by construction,
+	// Waived differs for real and was set aside by a setting. Named on screen
+	// for the same reason — a verdict of "identiques" that leaves out a field
+	// has to say which.
+	Waived []string `json:"waived,omitempty"`
+}
+
+// DiffOptions are the comparison's settings.
+type DiffOptions struct {
+	// IgnoreRunAs leaves out the user a scenario runs as. It is the field that
+	// differs most between a design node and an automation node, and by
+	// policy rather than by drift: automation runs everything as a service
+	// account. Left in, it turns every scenario of a project into a difference
+	// and buries the ones that matter.
+	IgnoreRunAs bool `json:"ignoreRunAs"`
+}
+
+// isRunAsKey reports whether a top-level key of a scenario is who it runs as.
+//
+// Two spellings and not a prefix match: `runAsync`, which a run_scenario step
+// carries, starts with the same five letters and is not who a scenario runs as.
+func isRunAsKey(key string) bool {
+	k := strings.ToLower(key)
+	return k == "runas" || strings.HasPrefix(k, "runasuser")
 }
 
 // PartDiff is one trigger or one step of either side.
@@ -115,7 +141,7 @@ var scenarioHistory = []string{
 //
 // Read in parallel, like every comparison here: two machines, and nothing gained
 // by waiting for the first before asking the second.
-func CompareScenario(ctx context.Context, here, there *Client, projectKey, id string) (*ScenarioDiff, error) {
+func CompareScenario(ctx context.Context, here, there *Client, projectKey, id string, opts DiffOptions) (*ScenarioDiff, error) {
 	type read struct {
 		def *ScenarioDefinition
 		err error
@@ -136,12 +162,12 @@ func CompareScenario(ctx context.Context, here, there *Client, projectKey, id st
 	if b.err != nil {
 		return nil, b.err
 	}
-	return DiffScenarios(id, a.def, b.def, there.Instance().Name), nil
+	return DiffScenarios(id, a.def, b.def, there.Instance().Name, opts), nil
 }
 
 // DiffScenarios compares two definitions of the same scenario. Pure, so that
 // what counts as a difference can be tested without an instance.
-func DiffScenarios(id string, a, b *ScenarioDefinition, there string) *ScenarioDiff {
+func DiffScenarios(id string, a, b *ScenarioDefinition, there string, opts DiffOptions) *ScenarioDiff {
 	var sa, sb map[string]any
 	if a != nil {
 		sa = a.Settings
@@ -179,6 +205,14 @@ func DiffScenarios(id string, a, b *ScenarioDefinition, there string) *ScenarioD
 			out.Ignored = append(out.Ignored, key)
 		}
 	}
+	if opts.IgnoreRunAs {
+		for _, key := range topKeys(sa, sb) {
+			if isRunAsKey(key) {
+				skip[key] = true
+				out.Waived = append(out.Waived, key)
+			}
+		}
+	}
 	out.Settings = diffFields(sa, sb, skip)
 
 	if scenarioHasScript(sa) || scenarioHasScript(sb) {
@@ -197,6 +231,22 @@ func DiffScenarios(id string, a, b *ScenarioDefinition, there string) *ScenarioD
 			out.Identical = false
 		}
 	}
+	return out
+}
+
+// topKeys is every top-level key either side carries, sorted.
+func topKeys(a, b map[string]any) []string {
+	seen := map[string]bool{}
+	for _, m := range []map[string]any{a, b} {
+		for k := range m {
+			seen[k] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for k := range seen {
+		out = append(out, k)
+	}
+	sort.Strings(out)
 	return out
 }
 
