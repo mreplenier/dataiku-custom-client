@@ -603,7 +603,11 @@ allumé — un filtre, un lineage, les objets d'un scénario — : le chemin ver
 aucun canal au premier plan du graphe : c'est une sélection, dessinée comme la
 sélection d'un objet, pas un ensemble allumé. Un clic simple la termine, comme
 dans n'importe quel éditeur ; un clic droit sur l'une de ses cartes, non — le
-menu parle alors de toute la sélection.
+menu parle alors de toute la sélection. Et elle allume ce qu'allume la sélection d'un
+objet : le lineage, dans le sens réglé, **de tous à la fois** — l'union des
+amonts et des avals —, le reste du flow grisé. Une sélection de plusieurs qui ne
+grisait rien se lisait comme un autre mode, alors que c'est la même question
+posée sur plus d'objets.
 
 Chaque action garde la règle qu'elle a pour un objet, à l'échelle du lot :
 

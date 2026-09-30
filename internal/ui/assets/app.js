@@ -1093,6 +1093,14 @@ function walkLineage(startId, dir) {
   return seen;
 }
 
+// walkLineages is the union of every object's lineage: what a selection of
+// several depends on and feeds, as one set.
+function walkLineages(ids, dir) {
+  const all = new Set();
+  for (const id of ids) for (const hit of walkLineage(id, dir)) all.add(hit);
+  return all;
+}
+
 const LINEAGE_WORDS = { up: "amont", down: "aval", both: "amont et aval" };
 
 // How selecting an object answers.
@@ -1131,6 +1139,11 @@ function setLineageDir(dir) {
 // selection deliberately does not: see the select handler.
 function showLineage(dir) {
   setLineageDir(dir);
+  if (isMultiOpen()) {
+    lightSelectionLineage(multiIds(), { announce: true });
+    renderLineage();
+    return;
+  }
   const node = view.selected;
   if (dir === "none" || !node) {
     clearLineage();
@@ -1152,6 +1165,30 @@ function showLineage(dir) {
   renderLineage();
   renderPill();
   toast(`${count - 1} objet(s) en ${LINEAGE_WORDS[dir]} de ${node.name}`);
+}
+
+// lightSelectionLineage does for a selection of several what a click does for
+// one: it lights the lineage, in the direction the control is set to, of all of
+// them at once — the objects outside it grey out exactly as they do around a
+// single selection. Nothing is reframed unless it was asked for in so many
+// words.
+function lightSelectionLineage(ids, { announce = false } = {}) {
+  if (state.lineageDir === "none" || state.isolated) {
+    clearLineage();
+    return;
+  }
+  state.columnLineage = null;
+  state.critical = null;
+  state.filter = null;
+  state.columnSearch = null;
+  state.scenarioLit = null;
+  state.lineage = { id: ids[0], ids: [...ids], dir: state.lineageDir };
+  const count = view.setMatches(walkLineages(ids, state.lineageDir));
+  renderPill();
+  if (announce) {
+    view.zoomToMatches();
+    toast(`${count - ids.length} objet(s) en ${LINEAGE_WORDS[state.lineageDir]} des ${ids.length} sélectionnés`);
+  }
 }
 
 function clearLineage() {
@@ -1182,6 +1219,8 @@ function renderPill() {
     text = state.columnLineage.loading
       ? `Colonne ${state.columnLineage.column} · lecture des recipes…`
       : `Colonne ${state.columnLineage.column}`;
+  } else if (state.lineage?.ids?.length > 1) {
+    text = `Lineage ${LINEAGE_WORDS[state.lineage.dir]} · ${state.lineage.ids.length} objets`;
   } else if (state.lineage) {
     const node = state.nodeById.get(state.lineage.id);
     text = `Lineage ${LINEAGE_WORDS[state.lineage.dir]} · ${node ? node.name : state.lineage.id}`;
@@ -3435,9 +3474,9 @@ function setSelection(ids) {
     closeEditor();
     closeDatasetPanel();
     closeScenario();
-    clearLineage();
     view.setMulti(ids);
     showMulti(ids);
+    lightSelectionLineage(ids);
     return;
   }
   if (isMultiOpen()) {
