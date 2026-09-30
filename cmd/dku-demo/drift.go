@@ -24,6 +24,13 @@ func driftedProjects(scale int) map[string]*project {
 		"RISQUE":       risqueProject(),
 	}
 
+	// The automation node runs on its own locals, and here they lag: the date
+	// the nightly build closes on is a month behind design's, which only shows
+	// by reading the variables on both sides.
+	for _, p := range projects {
+		p.variables["local"] = map[string]any{"date_arrete": "2026-08-31", "schema_cible": "DKU_PROD"}
+	}
+
 	if p := projects["SINISTRES"]; p != nil {
 		// A step added on design since the last deployment: over here it does
 		// not exist yet.

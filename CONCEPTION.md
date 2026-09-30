@@ -1282,6 +1282,76 @@ Elle imprime le listing, un scénario entier, sa charge utile et ses dernières
 exécutions, sans rien écrire. Ce qu'elle dira fera grandir la liste des périodes
 qu'on accepte de traduire — et rien d'autre ne devrait la faire grandir.
 
+## Les variables
+
+Une recipe SQL de DSS n'exécute pas le texte qu'on lit : `${date_arrete}` y est
+remplacé avant de partir vers la base, par une valeur qui vient de l'une de trois
+portées — les locales du projet, ses standard, celles de l'instance, dans cet
+ordre. C'est ce qui permet à un nœud de design et à un nœud d'automation de faire
+tourner la même requête sur deux dates, et c'est aussi ce qui fait qu'on lit une
+requête sans savoir ce qu'elle fait : la réponse est dans un autre écran, et
+souvent dans deux.
+
+### La résolution se calcule, elle ne se devine pas
+
+`internal/dss/variables.go` fait la recherche en Go, dans l'ordre de DSS, et rend
+pour chaque variable **la portée qui gagne et celles qu'elle masque**. Le masque
+est la moitié utile : une locale qui cache une standard est exactement le cas où
+l'automation ferme ses comptes à une autre date que le design, et il ne se voit
+qu'en lisant les deux portées ensemble.
+
+Trois cas n'ont pas de valeur, et chacun le dit à sa façon plutôt que de se
+taire :
+
+- **les variables d'instance** sont derrière un endpoint d'administration
+  (`/admin/variables/`). La plupart des clés reçoivent un 403. Le refus est gardé
+  comme une raison, pas transformé en carte vide — « aucune variable d'instance
+  ne s'appelle ainsi » et « on n'a pas pu regarder » ne mènent pas à la même
+  conclusion devant un `${…}` que rien ne définit ;
+- **les variables de partition** (`DKU_DST_*`, `DKU_SRC_*`) dépendent de la
+  partition que le build construit : aucune valeur n'existe avant ;
+- **une valeur qui n'est pas du texte** — une liste, un objet — est écrite en
+  JSON dans la requête, et c'est signalé : une liste collée dans un `WHERE` est
+  rarement ce qu'on voulait.
+
+`${projectKey}` est la seule variable intégrée résolue ; les autres ne le sont
+pas, faute d'avoir vu ce qu'une vraie instance y met.
+
+Seules les recipes SQL (et Hive, Impala) ont leurs variables listées : DSS ne
+remplace rien dans une recipe Python, qui lit ses variables par l'API, et un
+`${` y est du texte.
+
+### La liste suit les enregistrements, pas la frappe
+
+La bande sous le code est calculée par le serveur sur le texte que DSS tient, à
+l'ouverture et à chaque enregistrement. Une variable tapée apparaît donc une
+pause plus tard, avec la sauvegarde. C'est voulu : la liste dit ce que DSS
+exécutera, et ce qui est encore dans le champ n'est pas ce que DSS exécutera. La
+lecture des variables est gardée une minute par projet, pour qu'une rafale
+d'enregistrements ne la refasse pas à chaque fois ; enregistrer les variables la
+vide.
+
+### Écrire : une portée, sur une lecture fraîche
+
+Le panneau édite les deux portées en JSON, comme DSS. L'objet que DSS rend est
+gardé entier — il porte plus que `standard` et `local` — et un enregistrement
+ne remplace que la portée modifiée. Avant d'écrire, le serveur relit, et si la
+portée a changé dans DSS depuis l'ouverture du panneau, il refuse (409) : écrire
+reviendrait à annuler une modification que personne ici n'a vue. La comparaison
+porte sur les valeurs, pas sur le texte — un réindentage n'est pas un conflit.
+
+Le JSON est lu en Go, et une erreur dit **la ligne et la colonne**, pas un
+décalage en octets. Un nombre est relu avec `UseNumber` pour qu'un entier trop
+long pour un flottant soit refusé plutôt qu'arrondi en silence.
+
+Sur une instance automation, les locales se modifient et les standard non : les
+standard arrivent avec le bundle et le prochain déploiement les remplacerait.
+Les locales sont justement ce que l'automation possède en propre.
+
+L'enregistrement est manuel, comme les réglages d'un dataset : une variable
+change ce que toutes les recipes SQL du projet exécutent, et la moitié d'un
+objet JSON n'est pas un état à laisser dans DSS parce qu'on a marqué une pause.
+
 ## Chercher dans le code
 
 La palette répond à « comment ça s'appelle ». La question qu'on se pose bien plus
@@ -2463,7 +2533,7 @@ trace d'une colonne à travers le SQL, l'éditeur de recipe avec sa question de
 schéma de sortie, les builds, les réglages de dataset, la création (datasets et
 recipes), la suppression, le rangement en zones, la comparaison entre deux
 instances, les durées de build, la palette de commandes, la recherche dans le
-code et les scénarios — lecture, couverture, création et comparaison —
+code, les variables du projet et les scénarios — lecture, couverture, création et comparaison —
 sont utilisables. Restent posés mais pas branchés : le miroir Git / GitLab
 (la configuration et l'écran de réglages existent, le code Git reste à écrire) et
 les sandboxes par développeur.

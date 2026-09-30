@@ -572,6 +572,19 @@
       <div id="editor-diff" class="editor-code editor-diff" hidden tabindex="0"
            role="region" aria-label="Comparaison du code"></div>
     </div>
+    <!-- Ce que DSS mettra à la place de chaque ${…} du code, et d'où vient la
+         valeur. Sous le code et pas au survol : une variable inconnue est une
+         impasse, et une impasse a son propre affichage qui n'est jamais replié.
+         Calculé en Go sur le texte que DSS tient, donc à jour à chaque
+         enregistrement. -->
+    <div id="editor-vars" class="vars-band" hidden>
+      <div class="schema-ask-head">
+        <span class="schema-ask-title">Variables</span>
+        <button id="editor-vars-open" class="btn btn-quiet btn-tiny" type="button"
+                title="Variables du projet (V)">Variables du projet</button>
+      </div>
+      <ul id="editor-vars-list" class="vars-list"></ul>
+    </div>
     <!-- The question DSS's own editor asks after a save, and that this one used
          not to ask at all: the recipe now writes columns its output dataset does
          not declare. It sits in the editor rather than in a modal — it is about
@@ -681,6 +694,57 @@
     <footer class="editor-foot">
       <span id="ds-note" class="editor-note"></span>
       <button id="ds-save" class="btn btn-primary" type="button">Enregistrer</button>
+    </footer>
+  </aside>
+
+  <!-- Les variables du projet. Même cadre que les réglages d'un dataset, et
+       pour la même raison : une variable change ce que chaque recipe SQL du
+       projet exécute, donc rien ne part sans « Enregistrer ». Les deux portées
+       s'éditent en JSON, comme dans DSS ; la résolution dessous dit ce qu'une
+       recipe verra réellement, et ce que la locale masque. -->
+  <aside id="variables" class="editor dsettings" hidden>
+    <div class="slot-grip" role="separator" aria-orientation="vertical"
+         title="Tirer pour élargir · double-clic pour revenir au défaut"></div>
+    <header class="editor-head">
+      <span id="vars-kind" class="badge">variables</span>
+      <h3 id="vars-title" class="editor-name"></h3>
+      <span id="vars-status" class="save-state"></span>
+      <button id="vars-close" class="btn-icon" aria-label="Fermer les variables">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </header>
+    <div class="ds-body">
+      <section class="ds-section">
+        <h4 class="ds-legend">Ce qu'une recipe voit <span id="vars-count" class="ds-count"></span></h4>
+        <ul id="vars-rows" class="vars-list"></ul>
+        <p id="vars-instance" class="ds-hint" hidden></p>
+      </section>
+      <section class="ds-section">
+        <h4 class="ds-legend">Locales</h4>
+        <p class="ds-hint vars-hint">Propres à cette instance : elles ne partent pas avec le bundle et masquent une standard du même nom.</p>
+        <div class="editor-code-wrap cp-code-wrap vars-code-wrap">
+          <div id="vars-local-gutter" class="editor-gutter" aria-hidden="true"><div></div></div>
+          <pre id="vars-local-hl" class="editor-code editor-highlight" aria-hidden="true"><code></code></pre>
+          <textarea id="vars-local" class="editor-code" spellcheck="false" autocomplete="off"
+                    autocapitalize="off" wrap="off" aria-label="Variables locales (JSON)"></textarea>
+        </div>
+      </section>
+      <section class="ds-section">
+        <h4 class="ds-legend">Standard</h4>
+        <p class="ds-hint vars-hint">Voyagent avec le bundle : ce que le projet emporte d'une instance à l'autre.</p>
+        <div class="editor-code-wrap cp-code-wrap vars-code-wrap vars-code-tall">
+          <div id="vars-std-gutter" class="editor-gutter" aria-hidden="true"><div></div></div>
+          <pre id="vars-std-hl" class="editor-code editor-highlight" aria-hidden="true"><code></code></pre>
+          <textarea id="vars-std" class="editor-code" spellcheck="false" autocomplete="off"
+                    autocapitalize="off" wrap="off" aria-label="Variables standard (JSON)"></textarea>
+        </div>
+      </section>
+    </div>
+    <footer class="editor-foot">
+      <span id="vars-note" class="editor-note"></span>
+      <button id="vars-save" class="btn btn-primary" type="button" disabled>Enregistrer</button>
     </footer>
   </aside>
 

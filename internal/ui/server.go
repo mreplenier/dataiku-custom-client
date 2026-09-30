@@ -65,6 +65,9 @@ type Server struct {
 	// is filled in the background and outlives the request that started it.
 	search *searchStore
 
+	// vars keeps each project's variables for the recipe editor's lookups.
+	vars varCache
+
 	tmpl *template.Template
 
 	// modules is every ES module the page imports, announced in its head. The
@@ -206,6 +209,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/subflow", s.guard(http.HandlerFunc(s.handleSubflow)))
 	mux.Handle("/api/build", s.guard(http.HandlerFunc(s.handleBuild)))
 	mux.Handle("/api/job", s.guard(http.HandlerFunc(s.handleJob)))
+	mux.Handle("/api/variables", s.guard(http.HandlerFunc(s.handleVariables)))
 	mux.Handle("/api/settings", s.guard(http.HandlerFunc(s.handleSettings)))
 	mux.Handle("/api/settings/test", s.guard(http.HandlerFunc(s.handleTestConnection)))
 
@@ -1377,6 +1381,11 @@ type RecipeResponse struct {
 	// and which this client used not to ask at all. Empty when nothing has to
 	// change, which is the ordinary case.
 	Schema []dss.SchemaUpdate `json:"schema,omitempty"`
+
+	// Variables are the `${…}` the code uses, each with what DSS will put in
+	// its place and where that comes from. Worked out on the text DSS holds,
+	// so they follow the saves rather than the keystrokes.
+	Variables []dss.VarRef `json:"variables,omitempty"`
 }
 
 // recipeUpdate is the body of a save.
@@ -1429,6 +1438,7 @@ func (s *Server) readRecipe(w http.ResponseWriter, r *http.Request) {
 		Payload: recipe.Payload,
 	}
 	resp.Editable, resp.Reason = editability(client.Instance(), recipe.Type())
+	resp.Variables = s.recipeVariables(ctx, client, project, recipe.Type(), recipe.Payload)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -1491,6 +1501,7 @@ func (s *Server) writeRecipe(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, &RecipeResponse{
 			Project: body.Project, Name: body.Name, Type: current.Type(),
 			Payload: current.Payload, Editable: true,
+			Variables: s.recipeVariables(ctx, client, body.Project, current.Type(), current.Payload),
 		})
 		return
 	}
@@ -1520,6 +1531,7 @@ func (s *Server) writeRecipe(w http.ResponseWriter, r *http.Request) {
 		Editable: true,
 		SavedAt:  time.Now().Format(time.RFC3339),
 	}
+	resp.Variables = s.recipeVariables(ctx, client, body.Project, current.Type(), body.Payload)
 
 	// And then the question DSS asks itself after a save: does what this recipe
 	// now writes still fit what its outputs declare? An instance that will not

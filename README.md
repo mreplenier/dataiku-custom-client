@@ -164,6 +164,18 @@ une autre table n'est pas un schéma identique.
 Après une sauvegarde, si le `SELECT` ne correspond plus au schéma déclaré de la
 sortie, `dku` le dit et propose de le mettre à jour — jamais tout seul.
 
+### Les variables du projet
+
+Sous le code d'une recipe SQL, **chaque `${variable}` qu'elle utilise** est
+listée avec la valeur que DSS mettra à sa place et d'où elle vient — locale,
+standard, instance — y compris ce qu'une locale masque. Une variable que rien ne
+définit est marquée, avec la raison.
+
+`V` (ou `Variables du projet` sous le code) ouvre les deux portées en JSON, et
+au-dessus ce qu'une recipe verra réellement. `Enregistrer` écrit ; une portée
+modifiée dans DSS entre-temps est refusée plutôt qu'écrasée. Sur une instance
+automation, seules les locales se modifient.
+
 ### Construire
 
 Trois portées, dans l'inspecteur ou au clavier :
@@ -289,6 +301,7 @@ avant d'agir), la construire en un seul job, ou la supprimer. `Échap` la vide.
 | `E` | Éditer le code de la recipe |
 | `Ctrl`+`S` | Forcer la sauvegarde |
 | `S` | Réglages du dataset |
+| `V` | Variables du projet |
 | `N` / `Maj`+`N` | Nouvelle recipe / nouveau dataset |
 | `Maj`+clic / `Maj`+glisser | Ajouter ou enlever un objet de la sélection, ou du panneau ouvert |
 | `Ctrl`+`Entrée` | Créer, depuis n'importe où dans le composeur |

@@ -8,7 +8,9 @@ import { morph } from "./motion.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
 import { initTheme, toggleTheme, onThemeChange } from "./theme.js";
-import { initEditor, setEditorContext, openEditor, closeEditor, isEditorOpen } from "./editor.js";
+import {
+  initEditor, setEditorContext, openEditor, closeEditor, isEditorOpen, refreshVariables,
+} from "./editor.js";
 import {
   initDatasetPanel, setDatasetContext, openDatasetPanel,
   closeDatasetPanel, isDatasetPanelOpen,
@@ -48,6 +50,10 @@ import {
   initScenario, setScenarioContext, openScenarioId, closeScenario, isScenarioOpen,
 } from "./scenario.js";
 import { initSlot, slotWidth } from "./slot.js";
+import {
+  initVariables, setVariablesContext, openVariablesPanel, closeVariablesPanel,
+  dismissVariablesPanel, isVariablesOpen,
+} from "./variables.js";
 import { closeOnOutside, closeOnCanvas } from "./dismiss.js";
 
 const $ = (id) => document.getElementById(id);
@@ -398,6 +404,7 @@ function setPanelContexts(projectKey) {
   state.detailsError = null;
   setEditorContext(ctx);
   setDatasetContext(ctx);
+  setVariablesContext(ctx);
   setComposerContext(ctx);
   setRemoveContext(ctx);
   setMultiContext(ctx);
@@ -496,6 +503,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     renderLegend();
     closeEditor();
     closeDatasetPanel();
+    closeVariablesPanel();
     closeInspector();
     // Recorded on success only, so a project that failed to open never becomes a
     // suggestion on the landing page.
@@ -1522,6 +1530,7 @@ function forcedBuildSelected() {
   morph(() => {
     closeEditor();
     closeDatasetPanel();
+    closeVariablesPanel();
     el.inspector.hidden = false;
   });
   const btn = el.build.querySelector('.build-btn[data-mode="RECURSIVE_FORCED_BUILD"]');
@@ -2717,6 +2726,7 @@ function menuItems({ node, zone }) {
     { sep: true },
     { label: "Ajuster la vue", hint: "F", run: () => view.fit() },
     { label: "Rafraîchir le flow", hint: "R", run: () => state.project && loadFlow(state.project, { refresh: true }) },
+    { label: "Variables du projet", hint: "V", run: () => openProjectVariables() },
   ];
 }
 
@@ -3089,6 +3099,7 @@ function openScenario(id, options = {}) {
   morph(() => {
     closeEditor();
     closeDatasetPanel();
+    closeVariablesPanel();
     closeComposer();
     closeRemovePanel();
     dropObjectChrome();
@@ -3262,6 +3273,7 @@ function paletteEntries({ kind, q }) {
     add("Chercher une colonne…", ":", () => openPalette(":"));
     add("Chercher un scénario…", "*", () => openPalette("*"));
     add("Scénarios du projet", "A", () => openScenariosPanel());
+    add("Variables du projet", "V", () => openProjectVariables());
   }
   // Not gated on a project: the code search covers the instance, and it is the
   // one thing here that is worth doing before choosing where to look.
@@ -3441,6 +3453,12 @@ initEditor({
   // the menu to pick from it, so both are handed to it.
   instancesToCompare: comparableInstances,
   openInstanceMenu: openMenu,
+  // The band under the code names the variables it uses; the project's own
+  // panel is one click from there, and closing it comes back to the recipe.
+  onOpenVariables: () => {
+    const node = state.editorNode;
+    openProjectVariables(node ? () => editSelected(node) : null);
+  },
 });
 
 // A rename changes every id in the flow that named the dataset, and a new
@@ -3467,13 +3485,39 @@ initDatasetPanel({
 
 function editSelected(node = view.selected) {
   if (!node || node.kind !== "recipe") return;
+  state.editorNode = node;
   morph(() => {
     closeDatasetPanel();
+    closeVariablesPanel();
     closeComposer();
     el.inspector.hidden = true;
     openEditor(node);
   });
 }
+
+// openProjectVariables puts the project's variables in the seat. `back` is
+// what closing it returns to, when that is not the inspector.
+function openProjectVariables(back = null) {
+  if (!state.project) {
+    toast("Ouvrez un projet d'abord.");
+    return;
+  }
+  morph(() => {
+    closeEditor();
+    closeDatasetPanel();
+    closeComposer();
+    closeRemovePanel();
+    el.inspector.hidden = true;
+    openVariablesPanel({ from: back });
+  });
+}
+
+initVariables({
+  onDismissed: returnToInspector,
+  // A recipe open behind the panel resolves its variables again when it
+  // comes back; nothing else on screen shows a value.
+  onSaved: () => refreshVariables(),
+});
 
 // returnToInspector gives the seat back to what a working panel was opened
 // from: one object, or the selection. Every way out of the settings, the
@@ -3501,6 +3545,7 @@ function compose(kind) {
   morph(() => {
     closeEditor();
     closeDatasetPanel();
+    closeVariablesPanel();
     el.inspector.hidden = true;
     openComposer({ kind, from, existing: ownDatasets() });
   });
@@ -3622,6 +3667,7 @@ function setSelection(ids) {
     // another object is selected.
     closeEditor();
     closeDatasetPanel();
+    closeVariablesPanel();
     closeScenario();
     closeZonePanel();
     view.setZoneSelection([]);
@@ -3663,6 +3709,7 @@ initMulti({
   onDelete: (nodes) => morph(() => {
     closeEditor();
     closeDatasetPanel();
+    closeVariablesPanel();
     closeComposer();
     el.inspector.hidden = true;
     openRemoveFor(nodes);
@@ -3700,6 +3747,7 @@ function deleteSelected() {
   morph(() => {
     closeEditor();
     closeDatasetPanel();
+    closeVariablesPanel();
     closeComposer();
     el.inspector.hidden = true;
     openRemovePanel(node);
@@ -3809,6 +3857,7 @@ function selectZones(ids) {
   }
   closeEditor();
   closeDatasetPanel();
+  closeVariablesPanel();
   closeComposer();
   closeRemovePanel();
   // Nothing selected among the cards while zones are: the inspector is about
@@ -3921,6 +3970,7 @@ function focusZone() {
   if (!view.selected || view.selected.foreign) return;
   closeEditor();
   closeDatasetPanel();
+  closeVariablesPanel();
   closeComposer();
   closeRemovePanel();
   el.inspector.hidden = false;
@@ -4000,6 +4050,7 @@ el.instance.addEventListener("change", async () => {
     clearTiming();
     closeEditor();
     closeDatasetPanel();
+    closeVariablesPanel();
     closeComposer();
     closeRemovePanel();
     closeInspector();
@@ -4150,9 +4201,11 @@ closeOnCanvas({
   isOpen: isDatasetPanelOpen,
   close: () => morph(() => {
     closeDatasetPanel();
+    closeVariablesPanel();
     returnToInspector();
   }),
 });
+closeOnCanvas({ isOpen: isVariablesOpen, close: () => morph(dismissVariablesPanel) });
 closeOnCanvas({ isOpen: () => !el.jobPanel.hidden, close: closeJobPanel });
 
 const home = initHome({
@@ -4176,10 +4229,16 @@ document.addEventListener("keydown", (e) => {
     morph(() => closeEditor());
     return;
   }
+  if (isVariablesOpen() && e.key === "Escape") {
+    e.preventDefault();
+    morph(dismissVariablesPanel);
+    return;
+  }
   if (isDatasetPanelOpen() && e.key === "Escape") {
     e.preventDefault();
     morph(() => {
       closeDatasetPanel();
+      closeVariablesPanel();
       returnToInspector();
     });
     return;
@@ -4289,6 +4348,9 @@ document.addEventListener("keydown", (e) => {
       break;
     case "s": case "S":
       settingsForSelected();
+      break;
+    case "v": case "V":
+      openProjectVariables();
       break;
     case "i": case "I":
       if (state.isolated) leaveIsolation();

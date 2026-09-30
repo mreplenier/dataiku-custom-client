@@ -56,7 +56,7 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
 - `internal/ui/assets` — des modules ES natifs. `app.js` est la coquille et tient
   l'état ; `flow.js` possède le canvas ; ensuite **un module par panneau**
   (`editor`, `dataset`, `compose`, `remove`, `multi`, `zone`, `diff`, `timing`,
-  `scenarios` et `scenario`, `palette`, `home`, `settings`) plus quatre transverses : `slot`
+  `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus quatre transverses : `slot`
   (la largeur du panneau de droite), `dismiss` (fermer en cliquant ailleurs),
   `motion` (l'emplacement de droite est un seul panneau qui change de forme :
   tout geste qui change ce qu'il montre passe par `morph()`) et `api` (le jeton de session et la
@@ -149,6 +149,10 @@ avant / après. Deux pièges qui ont chacun coûté un aller-retour :
   parce que le module a déjà échoué. Symptôme : le sélecteur d'instance vide et
   une capture de 12 ko. Le piège classique ici est une `function` déclarée au
   milieu d'un corps de classe.
+- **Chrome headless ne termine pas les View Transitions.** Tout ce qui passe par
+  `morph()` (ouvrir l'éditeur, les réglages, les variables…) reste figé sur un
+  canvas noir et le panneau ne s'ouvre jamais. Lancer Chrome avec
+  `--force-prefers-reduced-motion` : `morph()` devient alors un appel direct.
 - **Un `probe` asynchrone doit écrire lui-même dans `#probe`** (la valeur rendue
   est stringifiée telle quelle, donc une promesse ne dit rien). Pour mesurer ce
   qui arrive après une requête : `setTimeout(() => { document.getElementById(

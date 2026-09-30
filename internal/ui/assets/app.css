@@ -1604,13 +1604,13 @@ body {
    of a chain — only trades contents: nothing travels, and it happens often
    enough that the long version would be felt as a wait. */
 :root[data-morph="swap"] { --dur-morph: 170ms; }
-.morphing :is(#inspector, #editor, #dsettings, #compose, #remove):not([hidden]) {
+.morphing :is(#inspector, #editor, #dsettings, #variables, #compose, #remove):not([hidden]) {
   view-transition-name: seat;
 }
-.morphing :is(#insp-name, #editor-name, #ds-title, #cp-title, #rm-title) {
+.morphing :is(#insp-name, #editor-name, #ds-title, #vars-title, #cp-title, #rm-title) {
   view-transition-name: seat-title;
 }
-.morphing :is(#insp-kind, #editor-type, #ds-type, #cp-badge, #remove .editor-head .badge) {
+.morphing :is(#insp-kind, #editor-type, #ds-type, #vars-kind, #cp-badge, #remove .editor-head .badge) {
   view-transition-name: seat-kind;
 }
 
@@ -1676,7 +1676,7 @@ body {
    texts instead of one shrinking into the other. `margin-right: auto` keeps
    what follows a header's name where it was. */
 .morphing #insp-name { width: fit-content; }
-.morphing :is(#editor-name, #ds-title, #cp-title, #rm-title) {
+.morphing :is(#editor-name, #ds-title, #vars-title, #cp-title, #rm-title) {
   flex-grow: 0;
   margin-right: auto;
 }
@@ -2014,6 +2014,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .tok-number    { color: var(--syn-number); }
 .tok-func      { color: var(--syn-func); }
 .tok-decorator { color: var(--syn-func); }
+/* A DSS variable: the part of the code DSS rewrites before running it. */
+.tok-var       { color: var(--accent); font-weight: 550; }
 
 .editor-foot {
   display: flex;
@@ -2108,6 +2110,61 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   color: var(--text-faint);
 }
 .schema-ask-note.warn { color: var(--warn); }
+
+/* ---------- variables ---------- */
+
+/* Under the code, the same band as the schema question: it is about the code
+   above it and must not take the keyboard from it. */
+.vars-band {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+.vars-band .vars-list { max-height: 132px; overflow-y: auto; }
+.vars-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vars-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+}
+.vars-list li:last-child { border-bottom: 0; }
+.vars-name { font-family: var(--mono); color: var(--accent); }
+.vars-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--mono);
+  color: var(--text);
+  overflow-wrap: break-word;
+}
+.vars-scope {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: 10.5px;
+}
+.vars-sub {
+  flex: 1 0 100%;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+.vars-list li.vars-unknown .vars-value,
+.vars-list li.vars-unknown .vars-sub { color: var(--warn); }
+.vars-hint { margin: -4px 0 8px; }
+/* Two scopes in one panel: a short box each, not the composer's 42vh. */
+.cp-code-wrap.vars-code-wrap { min-height: 0; height: 130px; }
+.cp-code-wrap.vars-code-tall { height: 190px; }
 
 /* ---------- a dataset's settings ---------- */
 

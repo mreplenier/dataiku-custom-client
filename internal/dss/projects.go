@@ -95,23 +95,6 @@ func (c *Client) Duplicate(ctx context.Context, projectKey string, opts Duplicat
 	return &out, nil
 }
 
-// Variables holds a project's two variable scopes. Standard variables travel
-// with a bundle; local ones do not and override standard ones of the same name.
-type Variables struct {
-	Standard map[string]any `json:"standard"`
-	Local    map[string]any `json:"local"`
-}
-
-// Variables reads a project's variables.
-func (c *Client) Variables(ctx context.Context, projectKey string) (*Variables, error) {
-	var out Variables
-	path := "/projects/" + escape(projectKey) + "/variables/"
-	if err := c.get(ctx, path, nil, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // RecipeAndPayload is a recipe's settings together with its code.
 //
 // Payload is a string in the API for both flavours of recipe: the script itself

@@ -396,7 +396,9 @@ func (s *step) cleanQuery() {
 
 	where := []string{}
 	if has(cols, "date_maj") {
-		where = append(where, `src."date_maj" >= DATE '2020-01-01'`)
+		// The closing date is a project variable, the way a real project keeps
+		// one: design and automation run the same query up to different dates.
+		where = append(where, `src."date_maj" BETWEEN DATE '2020-01-01' AND DATE '${date_arrete}'`)
 	} else if d := dates(cols); len(d) > 0 {
 		where = append(where, "src."+id(d[0].Name)+" IS NOT NULL")
 	} else {

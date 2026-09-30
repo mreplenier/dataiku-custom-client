@@ -33,6 +33,7 @@ import { api, apiPost, apiPut, escapeHTML } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { morph } from "./motion.js";
+import { varRowHTML } from "./variables.js";
 
 // Long enough that a sentence of typing is one save, short enough that a glance
 // away from the keyboard means the work is already gone.
@@ -62,6 +63,9 @@ const el = {
   schemaApply: $("schema-apply"),
   schemaRecreate: $("schema-recreate"),
   schemaDismiss: $("schema-dismiss"),
+  vars: $("editor-vars"),
+  varsList: $("editor-vars-list"),
+  varsOpen: $("editor-vars-open"),
 };
 
 let ctx = { instance: null, project: null, dssURL: () => "#" };
@@ -79,10 +83,12 @@ let compare = null;
 // editor knows neither, and should not: it knows a recipe.
 let instancesToCompare = () => [];
 let openInstanceMenu = null;
+let onOpenVariables = () => {};
 
 export function initEditor(options = {}) {
   ctx = { ...ctx, ...options };
   onClosed = options.onClosed || onClosed;
+  onOpenVariables = options.onOpenVariables || onOpenVariables;
   instancesToCompare = options.instancesToCompare || instancesToCompare;
   openInstanceMenu = options.openInstanceMenu || openInstanceMenu;
 }
@@ -114,6 +120,7 @@ export async function openEditor(node) {
   el.note.textContent = "";
   el.note.className = "editor-note";
   el.open.href = ctx.dssURL(node);
+  renderVariables(null);
   setStatus("", "Chargement…");
 
   try {
@@ -124,6 +131,7 @@ export async function openEditor(node) {
     current = { ...recipe, project };
     renderCompareControl();
     clearSchemaAsk();
+    renderVariables(recipe.variables);
     el.type.textContent = recipe.type || "recipe";
     el.code.value = recipe.payload || "";
     el.code.readOnly = !recipe.editable;
@@ -173,8 +181,40 @@ export async function closeEditor() {
   compare = null;
   showCode();
   clearSchemaAsk();
+  renderVariables(null);
   onClosed();
 }
+
+// currentRecipe is the recipe on screen, for whoever has to come back to it.
+export function currentRecipe() {
+  return current ? { project: current.project, name: current.name } : null;
+}
+
+// ---- the variables the code uses ----
+
+// renderVariables lists each `${…}` of the code with what DSS will put there.
+// The list comes from the server with each read and each save, so it describes
+// the text DSS holds, never a half-typed one.
+function renderVariables(vars) {
+  const list = vars || [];
+  el.vars.hidden = !list.length;
+  el.varsList.innerHTML = list.map(varRowHTML).join("");
+}
+
+// refreshVariables asks again after the variables themselves were edited: the
+// code has not changed, what it resolves to has.
+export async function refreshVariables() {
+  if (!current) return;
+  const recipe = current;
+  try {
+    const res = await api("/api/recipe", { instance: ctx.instance, project: recipe.project, name: recipe.name });
+    if (current === recipe) renderVariables(res.variables);
+  } catch {
+    // The band keeps what it had: the recipe is still open and editable.
+  }
+}
+
+el.varsOpen.addEventListener("click", () => onOpenVariables());
 
 // paint redraws the coloured copy behind the text area and lines it back up.
 // Scroll has to be mirrored by hand: the two elements are stacked, not nested,
@@ -252,6 +292,7 @@ async function save() {
       return;
     }
     setStatus("saved", res.savedAt ? `Enregistré à ${timeOf(res.savedAt)}` : "À jour");
+    renderVariables(res.variables);
     // The other half of what a save changes: a comparison open on this recipe
     // is now about a text that no longer exists.
     refreshComparison();

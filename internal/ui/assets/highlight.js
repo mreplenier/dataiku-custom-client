@@ -31,6 +31,22 @@ const SQL_KEYWORDS = new Set([
   "create", "table", "view", "drop", "alter", "primary", "key", "using",
 ]);
 
+// DSS's variable syntax. Also looked for inside strings and quoted names,
+// where a SQL recipe usually puts it: '${date_arrete}'.
+const VAR_RULE = /\$\{[^{}\n]*\}/y;
+const VAR_INSIDE = /\$\{[^{}\n]*\}/g;
+
+// JSON, for the variables panel: strings, numbers and three words.
+const JSON_GRAMMAR = {
+  keywords: new Set(["true", "false", "null"]),
+  fold: false,
+  rules: [
+    ["string", /"(?:\\.|[^"\\\n])*("|$)/y],
+    ["number", /-?\d+(\.\d+)?([eE][-+]?\d+)?/y],
+    ["word", /[A-Za-z_]\w*/y],
+  ],
+};
+
 // Sticky rules, tried in order at the current position. First match wins, which
 // is why comments and strings come before anything that could match inside one.
 const PYTHON = {
@@ -52,6 +68,9 @@ const SQL = {
   // SQL is written in both cases; the keyword set is lowercase.
   fold: true,
   rules: [
+    // A DSS variable, substituted before the query runs. First, so that one
+    // standing where a table name goes is not read as a word and a brace.
+    ["var", VAR_RULE],
     ["comment", /--[^\n]*/y],
     ["comment", /\/\*[\s\S]*?(\*\/|$)/y],
     // Doubled quotes are SQL's escape, hence the alternation rather than a
@@ -80,6 +99,7 @@ const SQL_TYPE = /sql|hive|impala/i;
 const SQL_START = /^\s*(--[^\n]*\n|\/\*[\s\S]*?\*\/|\s)*(select|with|insert|update|delete|create)\b/i;
 
 function grammarFor(recipeType, code) {
+  if (recipeType === "json") return JSON_GRAMMAR;
   if (SQL_TYPE.test(recipeType || "")) return SQL;
   // Only the head is sniffed: the pattern has to skip leading comments, and
   // letting an alternation like that loose on a whole file is how a regex
@@ -138,7 +158,12 @@ export function highlight(code, recipeType) {
         }
       }
       flush();
-      out += `<span class="tok-${cls}">${escapeHTML(text)}</span>`;
+      // A variable inside a string keeps the string's colour around it and
+      // gets its own: it is the part of the literal that is not literal.
+      const body = g === SQL && (cls === "string" || cls === "ident")
+        ? escapeHTML(text).replace(VAR_INSIDE, (v) => `<span class="tok-var">${v}</span>`)
+        : escapeHTML(text);
+      out += `<span class="tok-${cls}">${body}</span>`;
       i += text.length;
       matched = true;
       break;

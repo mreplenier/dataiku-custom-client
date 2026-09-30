@@ -88,6 +88,9 @@ type project struct {
 	// switched off on the automation node must stay switched off there alone.
 	scenarios     map[string]*scenario
 	scenarioOrder []string
+
+	// The project's variables, whole: see variables.go.
+	variables map[string]any
 }
 
 type zoneDef struct {
@@ -106,6 +109,7 @@ func newProject() *project {
 		datasetDesc:    map[string]string{},
 		datasetTags:    map[string][]string{},
 		scenarios:      map[string]*scenario{},
+		variables:      defaultVariables(),
 	}
 }
 
@@ -811,7 +815,9 @@ func projectKeyOf(p string) string {
 // READ on. Nothing but the instance view depends on it, and the instance view
 // depends on it entirely — it is the one thing that view can get wrong, by
 // looking complete while a project is missing from it.
-func newDSS(projects map[string]*project, withZones bool, locked string, withStates bool) *httptest.Server {
+// instanceVars are the instance's own variables, served to an admin key; nil
+// answers 403, which is what most keys get on a real instance.
+func newDSS(projects map[string]*project, withZones bool, locked string, withStates bool, instanceVars map[string]any) *httptest.Server {
 	var mu sync.Mutex
 	payloads := map[string]string{}
 	// Builds the demo has been asked for. They take a few seconds, so that the
@@ -820,6 +826,15 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 	jobSeq := 0
 
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The one path here that names no project.
+		if r.URL.Path == "/public/api/admin/variables/" {
+			if instanceVars == nil {
+				http.Error(w, `{"message":"Action forbidden, you are not admin"}`, http.StatusForbidden)
+				return
+			}
+			json.NewEncoder(w).Encode(instanceVars)
+			return
+		}
 		// Every DSS path but the project listing names its project, so that is
 		// where the flow to answer from comes from.
 		key := projectKeyOf(r.URL.Path)
@@ -837,6 +852,10 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 		}
 
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/variables/"):
+			mu.Lock()
+			defer mu.Unlock()
+			proj.serveVariables(w, r)
 		// Asked after every save, and answered before the recipe route below
 		// sees it: the path names a recipe, and path.Base would read the action
 		// as the recipe's name.
@@ -1320,11 +1339,13 @@ func main() {
 	// design node holding the project as it is being worked on, and an
 	// automation node holding the version that was deployed a while ago — which
 	// is exactly the pair someone reaches for this feature to look at.
-	design := newDSS(projects, *withZones, *locked, *withStates)
+	// The design node refuses its instance variables, as it does to most keys;
+	// the automation node serves them, so both readings can be looked at.
+	design := newDSS(projects, *withZones, *locked, *withStates, nil)
 	defer design.Close()
 	drifted := driftedProjects(*scale)
 	linkForeign(drifted)
-	deployed := newDSS(drifted, *withZones, *locked, *withStates)
+	deployed := newDSS(drifted, *withZones, *locked, *withStates, map[string]any{"env": "prod", "schema_cible": "DKU_PROD"})
 	defer deployed.Close()
 	if *latency > 0 {
 		for _, srv := range []*httptest.Server{design, deployed} {

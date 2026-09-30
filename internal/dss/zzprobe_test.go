@@ -338,3 +338,25 @@ func TestZZProbeScenarios(t *testing.T) {
 		}
 	}
 }
+
+// TestZZProbeVariables prints a project's variables object whole — to see what
+// it carries besides the two scopes — and what the instance's variables answer
+// to this key.
+//
+//	PROBE_PROJECT=MY_PROJECT go test ./internal/dss -run ZZProbeVariables -v
+func TestZZProbeVariables(t *testing.T) {
+	c, project := probeClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	var raw json.RawMessage
+	if err := c.get(ctx, "/projects/"+escape(project)+"/variables/", nil, &raw); err != nil {
+		fmt.Printf("=== variables err=%v\n", err)
+	} else {
+		fmt.Printf("=== variables\n%s\n", indent(raw))
+	}
+	if vars, err := c.InstanceVariables(ctx); err != nil {
+		fmt.Printf("=== admin/variables err=%v\n", err)
+	} else {
+		fmt.Printf("=== admin/variables: %d variables\n", len(vars))
+	}
+}
