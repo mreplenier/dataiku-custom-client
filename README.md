@@ -89,6 +89,14 @@ ferme dès qu'on presse ailleurs ; un panneau de droite se ferme quand on
 retourne au flow. Le compositeur et la suppression restent, parce que leur geste
 est justement un clic sur le flow.
 
+**La vue voyage, le flow se réarrange.** `Ajuster`, les boutons de zoom, un
+résultat de recherche ou un objet ouvert depuis un panneau : la vue s'y déplace
+au lieu d'y sauter. Isoler un lineage, en sortir, poser un build sur le flow ou
+recharger après une création, une suppression ou un changement de zone : les
+cartes glissent de leur ancienne place à la nouvelle, ce qui disparaît s'efface
+et ce qui arrive apparaît une fois la place faite. Un geste sur le canvas
+reprend la main tout de suite.
+
 **Un seul panneau, qui change de forme.** L'inspecteur devient l'éditeur, les
 réglages, le compositeur, la suppression, un scénario, une zone ou une sélection
 de plusieurs objets — et y revient, par la croix ou `Échap` : la boîte prend sa

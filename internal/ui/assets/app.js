@@ -488,7 +488,9 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
       state.columns = null;
       state.columnsFor = null;
     }
-    view.setData(flow, { frame: !wasAt });
+    // The same project again: its cards travel to their new places rather
+    // than the picture being swapped (see FlowView.setData).
+    view.setData(flow, { frame: !wasAt, morph: !!wasAt });
     if (wasAt) view.restoreAnchor(wasAt);
     renderStats(flow.stats);
     renderLegend();
@@ -1902,7 +1904,7 @@ async function enterIsolation() {
     view.setJobStates(null);
 
     const landing = keep && (flow.nodes || []).some((n) => n.id === keep);
-    adoptFlow(flow, { frame: !landing });
+    adoptFlow(flow, { frame: !landing, morph: true });
     if (landing) {
       view.select(keep);
       view.centerOn(keep, scale);
@@ -1971,7 +1973,7 @@ async function isolateJob(job) {
     });
     state.isolated = ids;
     state.jobView = job.id;
-    adoptFlow(flow);
+    adoptFlow(flow, { morph: true });
     applyJobStates();
     const steps = dag.stages.reduce((n, stage) => n + stage.length, 0);
     toast(`${steps} étapes en ${dag.stages.length} paliers`);

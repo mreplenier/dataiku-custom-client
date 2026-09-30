@@ -128,6 +128,12 @@ const ZONE_LINK_REACH = 75;
 // should read as direction, not as traffic.
 const EDGE_PULSE = { DASH: 9, GAP: 62, SPEED: 90 };
 
+// How long the view takes to travel to what it was asked to frame, and how long
+// a new layout takes to settle from the old one. Longer than the panels' morph:
+// the camera crosses a whole project, and a layout moves every card at once —
+// both need the time for the eye to follow one object through the change.
+const MOTION = { CAMERA_MS: 420, LAYOUT_MS: 560 };
+
 // A zone link a lineage runs through is drawn dashed and set marching, rather
 // than given an occasional travelling pulse like the edges inside a zone.
 //
@@ -302,7 +308,15 @@ export class FlowView {
   // content to it. For a flow that replaces another the caller then has to say
   // where to look, and isolating does: at the object you were already on, at
   // the scale you were already reading it at.
-  setData(flow, { frame = true } = {}) {
+  //
+  // morph: true says the new flow is the same project seen again — reloaded
+  // after a creation, a deletion, a move between zones; isolated or given back
+  // whole — and the cards travel from where they were to where the new layout
+  // puts them; see _layoutTween.
+  setData(flow, { frame = true, morph = false } = {}) {
+    const before = morph && this.motion && this.nodes.length ? this._layoutSnapshot() : null;
+    this._layout = null;
+    this._cam = null;
     this.nodes = flow.nodes || [];
     this.edges = flow.edges || [];
     this.zones = flow.zones || [];
@@ -334,8 +348,153 @@ export class FlowView {
     this._prepareLabels();
     this._measureCardFloor();
     this._buildIndex();
-    if (frame) this.fit();
+    if (before) this._layout = this._layoutTween(before);
+    if (frame) this.fit(48, { animate: false });
     else this.schedule();
+  }
+
+  // ---- a layout that settles from the one before ----
+  //
+  // A reload used to replace the picture: the object you were working on was
+  // held in place by the anchor, and everything else jumped. After a creation
+  // the question is "where did it go", after an isolation "which of these were
+  // the ones I had", and a jump answers neither. So the cards travel: each one
+  // present on both sides moves from its old place to its new one, the links
+  // follow their ends, the zone boxes stretch, what is new fades in once the
+  // others have made room, and what is gone fades out where it was.
+  //
+  // Nothing of this is kept in the flow's own data between frames. Each frame
+  // writes the in-between positions, draws, and writes the final ones back, so
+  // that hit testing, framing and every caller only ever see the new layout.
+
+  _layoutSnapshot() {
+    return {
+      nodes: new Map(this.nodes.map((n) => [n.id, n])),
+      edges: new Map(this.edges.map((e) => [e.from + "\u0000" + e.to, e])),
+      zones: new Map(this.zones.map((z) => [z.id || "", { x: z.x, y: z.y, w: z.w, h: z.h }])),
+      zoneObjs: this.zones,
+      links: new Map(this.zoneLinks.map((l) => [l.from + "\u0000" + l.to, l.points])),
+      cam: { scale: this.scale, offsetX: this.offsetX, offsetY: this.offsetY },
+    };
+  }
+
+  _layoutTween(before) {
+    const moves = [];
+    const entering = [];
+    for (const n of this.nodes) {
+      const o = before.nodes.get(n.id);
+      if (!o) entering.push(n);
+      else if (o.x !== n.x || o.y !== n.y) moves.push([n, o.x, o.y, n.x, n.y]);
+    }
+    const leaving = [...before.nodes.values()].filter((o) => !this.byId.has(o.id));
+
+    const paths = (items, old, key, get) => {
+      const out = [];
+      const fresh = new Set();
+      for (const it of items) {
+        const pts = get(it);
+        const was = old.get(key(it));
+        const from = was && (was.points || was);
+        if (!pts || pts.length < 2) continue;
+        if (!from || from.length < 2) { fresh.add(it); continue; }
+        const m = Math.max(pts.length, from.length);
+        out.push([it, stretch(from, m), stretch(pts, m), pts]);
+      }
+      return { out, fresh };
+    };
+    const edges = paths(this.edges, before.edges, (e) => e.from + "\u0000" + e.to, (e) => e.points);
+    const kept = new Set(this.edges.map((e) => e.from + "\u0000" + e.to));
+    const goneEdges = [...before.edges.entries()].filter(([k]) => !kept.has(k)).map(([, e]) => e);
+    const links = paths(this.zoneLinks, before.links, (l) => l.from + "\u0000" + l.to, (l) => l.points);
+    const zones = [];
+    const newZones = new Set();
+    for (const z of this.zones) {
+      const o = before.zones.get(z.id || "");
+      if (o) zones.push([z, o, { x: z.x, y: z.y, w: z.w, h: z.h }]);
+      else newZones.add(z);
+    }
+    const ids = new Set(this.zones.map((z) => z.id || ""));
+    const goneZones = before.zoneObjs.filter((z) => !ids.has(z.id || ""));
+
+    if (!moves.length && !entering.length && !leaving.length && !zones.length) return null;
+    return {
+      t0: 0, cam0: before.cam, cam1: null,
+      moves, entering, leaving, edges, goneEdges, links, zones, newZones, goneZones,
+    };
+  }
+
+  // _stepLayout writes where the layout has got to and returns what puts the
+  // final one back, or null once it has arrived.
+  _stepLayout(now) {
+    const L = this._layout;
+    // The view the caller chose for the new flow — kept where it was, centred
+    // on the isolated object — is only known once the caller has chosen it,
+    // which is after setData. The camera travels with the cards: an object
+    // held in place on screen by the anchor then stays exactly in place, since
+    // its flow position and the offsets move by the same fraction.
+    if (!L.cam1) {
+      L.cam1 = this._cam ? { ...this._cam.target } : { scale: this.scale, offsetX: this.offsetX, offsetY: this.offsetY };
+      this._cam = null;
+      L.t0 = now;
+    }
+    const t = Math.min(1, (now - L.t0) / MOTION.LAYOUT_MS);
+    if (t >= 1) {
+      this._layout = null;
+      this.scale = L.cam1.scale;
+      this.offsetX = L.cam1.offsetX;
+      this.offsetY = L.cam1.offsetY;
+      this._emit("viewport", this.scale);
+      return null;
+    }
+    const e = easeInOut(t);
+    const lerp = (a, b) => a + (b - a) * e;
+    const { cam0, cam1 } = L;
+    this.scale = cam0.scale * Math.pow(cam1.scale / cam0.scale, e);
+    this.offsetX = lerp(cam0.offsetX, cam1.offsetX);
+    this.offsetY = lerp(cam0.offsetY, cam1.offsetY);
+
+    for (const [n, x0, y0, x1, y1] of L.moves) {
+      n.x = lerp(x0, x1);
+      n.y = lerp(y0, y1);
+    }
+    // What leaves goes in the first half, what arrives in the second: the
+    // room a new card needs is made before it appears in it.
+    const out = 1 - clamp(t * 2, 0, 1);
+    const inn = clamp(t * 2 - 1, 0, 1);
+    for (const n of L.entering) n._fade = inn;
+    for (const n of L.leaving) n._fade = out;
+    const setPts = (list) => {
+      for (const [it, a, b] of list) it.points = a.map((p, i) => ({ x: lerp(p.x, b[i].x), y: lerp(p.y, b[i].y) }));
+    };
+    setPts(L.edges.out);
+    setPts(L.links.out);
+    for (const [z, a, b] of L.zones) {
+      z.x = lerp(a.x, b.x); z.y = lerp(a.y, b.y);
+      z.w = lerp(a.w, b.w); z.h = lerp(a.h, b.h);
+    }
+
+    const nodes = this.nodes, edges = this.edges, links = this.zoneLinks, boxes = this.zones;
+    if (L.leaving.length && out > 0) this.nodes = nodes.concat(L.leaving);
+    // A link is one stroke in a batch and has no opacity of its own, so it
+    // switches rather than fades: the links of what is leaving until the
+    // middle, those of what arrives after it — each one with its card.
+    if (t < 0.5) {
+      this.edges = edges.filter((x) => !L.edges.fresh.has(x)).concat(L.goneEdges);
+      this.zoneLinks = links.filter((x) => !L.links.fresh.has(x));
+      // And the boxes: one that empties stays as long as its cards do.
+      this.zones = boxes.filter((z) => !L.newZones.has(z)).concat(L.goneZones);
+    }
+    return () => {
+      this.nodes = nodes;
+      this.zones = boxes;
+      this.edges = edges;
+      this.zoneLinks = links;
+      for (const [n, , , x1, y1] of L.moves) { n.x = x1; n.y = y1; }
+      for (const n of L.entering) delete n._fade;
+      for (const [it, , , pts] of L.edges.out) it.points = pts;
+      for (const [it, , , pts] of L.links.out) it.points = pts;
+      for (const [z, , b] of L.zones) Object.assign(z, b);
+    };
   }
 
   // anchor is where the thing being looked at sits on screen, so that a reload
@@ -365,6 +524,7 @@ export class FlowView {
   // not the coordinates.
   restoreAnchor(a) {
     if (!a) return;
+    this._stopCamera();
     this.scale = a.scale;
     let r = null;
     if (a.zone !== undefined) r = this.zones.find((z) => (z.id || "") === a.zone);
@@ -597,8 +757,11 @@ export class FlowView {
     return Math.max(MIN_SCALE, Math.min(this._cardFloor, fit));
   }
 
-  fit(padding = 48) {
+  // animate: false is for a flow that has just arrived, which has no previous
+  // view on it to travel from.
+  fit(padding = 48, { animate = true } = {}) {
     if (!this.contentW || !this.contentH) {
+      this._cam = null;
       this.scale = 1;
       this.offsetX = 0;
       this.offsetY = 0;
@@ -607,15 +770,79 @@ export class FlowView {
     }
     const sx = (this.usableW - padding * 2) / this.contentW;
     const sy = (this.viewH - padding * 2) / this.contentH;
-    this.scale = clamp(Math.min(sx, sy), this._minScale(), 1);
-    this.offsetX = (this.usableW - this.contentW * this.scale) / 2;
-    this.offsetY = (this.viewH - this.contentH * this.scale) / 2;
+    const scale = clamp(Math.min(sx, sy), this._minScale(), 1);
+    this._goTo(scale,
+      (this.usableW - this.contentW * scale) / 2,
+      (this.viewH - this.contentH * scale) / 2,
+      animate);
+  }
+
+  // _goTo moves the view to a scale and offsets, travelling there rather than
+  // cutting. A cut to another part of the project leaves the eye with nothing
+  // to hold: the picture is simply other, and where it is relative to the one
+  // before has to be worked out. Travelling says it.
+  //
+  // The travel is in the flow's own terms: the point at the middle of the
+  // screen moves in a straight line while the scale changes geometrically, so
+  // that zooming in by four feels like two doublings and not like a lurch at
+  // the start. Anything the pointer does — a drag, the wheel — takes the view
+  // back at once; see _stopCamera.
+  //
+  // this.scale and the offsets are where the view *is*, not where it is going:
+  // read during the travel they give the frame on screen, which is what hit
+  // testing needs. Where it is going is _cam.target.
+  _goTo(scale, offsetX, offsetY, animate = true) {
+    if (!animate || !this.motion || !this.nodes.length) {
+      this._cam = null;
+      this.scale = scale;
+      this.offsetX = offsetX;
+      this.offsetY = offsetY;
+      this.schedule();
+      this._emit("viewport", this.scale);
+      return;
+    }
+    const mx = this.viewW / 2, my = this.viewH / 2;
+    this._cam = {
+      t0: performance.now(),
+      mx, my,
+      s0: this.scale,
+      x0: (mx - this.offsetX) / this.scale,
+      y0: (my - this.offsetY) / this.scale,
+      s1: scale,
+      x1: (mx - offsetX) / scale,
+      y1: (my - offsetY) / scale,
+      target: { scale, offsetX, offsetY },
+    };
     this.schedule();
+  }
+
+  // _stepCamera puts the view where the travel has got to, and says whether it
+  // has further to go.
+  _stepCamera(now) {
+    const c = this._cam;
+    const t = Math.min(1, (now - c.t0) / MOTION.CAMERA_MS);
+    const e = easeInOut(t);
+    if (t >= 1) {
+      this.scale = c.target.scale;
+      this.offsetX = c.target.offsetX;
+      this.offsetY = c.target.offsetY;
+      this._cam = null;
+    } else {
+      this.scale = c.s0 * Math.pow(c.s1 / c.s0, e);
+      this.offsetX = c.mx - (c.x0 + (c.x1 - c.x0) * e) * this.scale;
+      this.offsetY = c.my - (c.y0 + (c.y1 - c.y0) * e) * this.scale;
+    }
     this._emit("viewport", this.scale);
+    return t < 1;
+  }
+
+  _stopCamera() {
+    this._cam = null;
   }
 
   // Zoom anchored on a screen point, so the graph stays put under the cursor.
   zoomAt(factor, sx, sy) {
+    this._stopCamera();
     const next = clamp(this.scale * factor, this._minScale(), MAX_SCALE);
     if (next === this.scale) return;
     const fx = (sx - this.offsetX) / this.scale;
@@ -627,8 +854,17 @@ export class FlowView {
     this._emit("viewport", this.scale);
   }
 
+  // The buttons and the keys, which zoom in steps: each one travels, and a
+  // step pressed during the travel counts from where the last one was going,
+  // so three quick presses are three steps and not three fractions of one.
   zoomBy(factor) {
-    this.zoomAt(factor, this.usableW / 2, this.viewH / 2);
+    const from = this._cam ? this._cam.target : this;
+    const next = clamp(from.scale * factor, this._minScale(), MAX_SCALE);
+    if (next === from.scale) return;
+    const sx = this.usableW / 2, sy = this.viewH / 2;
+    const fx = (sx - from.offsetX) / from.scale;
+    const fy = (sy - from.offsetY) / from.scale;
+    this._goTo(next, sx - fx * next, sy - fy * next);
   }
 
   // Takes a node or its id. Callers hold one or the other depending on where
@@ -637,11 +873,10 @@ export class FlowView {
   centerOn(node, targetScale) {
     if (typeof node === "string") node = this.byId.get(node);
     if (!node) return;
-    if (targetScale) this.scale = clamp(targetScale, this._minScale(), MAX_SCALE);
-    this.offsetX = this.usableW / 2 - (node.x + node.w / 2) * this.scale;
-    this.offsetY = this.viewH / 2 - (node.y + node.h / 2) * this.scale;
-    this.schedule();
-    this._emit("viewport", this.scale);
+    const scale = targetScale ? clamp(targetScale, this._minScale(), MAX_SCALE) : this.scale;
+    this._goTo(scale,
+      this.usableW / 2 - (node.x + node.w / 2) * scale,
+      this.viewH / 2 - (node.y + node.h / 2) * scale);
   }
 
   toFlow(sx, sy) {
@@ -717,11 +952,10 @@ export class FlowView {
     if (!(w > 0) || !(h > 0)) return;
     const sx = (this.usableW - padding * 2) / w;
     const sy = (this.viewH - padding * 2) / h;
-    this.scale = clamp(Math.min(sx, sy), this._minScale(), MAX_SCALE);
-    this.offsetX = this.usableW / 2 - (x0 + w / 2) * this.scale;
-    this.offsetY = this.viewH / 2 - (y0 + h / 2) * this.scale;
-    this.schedule();
-    this._emit("viewport", this.scale);
+    const scale = clamp(Math.min(sx, sy), this._minScale(), MAX_SCALE);
+    this._goTo(scale,
+      this.usableW / 2 - (x0 + w / 2) * scale,
+      this.viewH / 2 - (y0 + h / 2) * scale);
   }
 
   // ---- hit testing ----
@@ -748,12 +982,11 @@ export class FlowView {
     this.pickedZone = null;
     const sx = (this.usableW - padding * 2) / z.w;
     const sy = (this.viewH - padding * 2) / z.h;
-    this.scale = clamp(Math.min(sx, sy), Math.max(this._minScale(), LOD.ZONE_MAP + LOD.FADE), MAX_SCALE);
-    this.offsetX = this.usableW / 2 - (z.x + z.w / 2) * this.scale;
-    this.offsetY = this.viewH / 2 - (z.y + z.h / 2) * this.scale;
+    const scale = clamp(Math.min(sx, sy), Math.max(this._minScale(), LOD.ZONE_MAP + LOD.FADE), MAX_SCALE);
     this.hoverZone = null;
-    this.schedule();
-    this._emit("viewport", this.scale);
+    this._goTo(scale,
+      this.usableW / 2 - (z.x + z.w / 2) * scale,
+      this.viewH / 2 - (z.y + z.h / 2) * scale);
   }
 
   nodeAt(sx, sy) {
@@ -837,6 +1070,10 @@ export class FlowView {
   }
 
   draw() {
+    const now = performance.now();
+    let travelling = this._cam ? this._stepCamera(now) : false;
+    const settle = this._layout ? this._stepLayout(now) : null;
+    if (settle) travelling = true;
     const ctx = this.ctx;
     const { scale } = this;
 
@@ -845,7 +1082,7 @@ export class FlowView {
     ctx.fillStyle = this.colors["--bg"];
     ctx.fillRect(0, 0, this.viewW, this.viewH);
 
-    if (!this.nodes.length) { ctx.restore(); return; }
+    if (!this.nodes.length) { ctx.restore(); settle?.(); return; }
 
     ctx.translate(this.offsetX, this.offsetY);
     ctx.scale(scale, scale);
@@ -884,7 +1121,8 @@ export class FlowView {
     // Something is moving, so ask for the next frame. Nothing else drives a
     // repaint once the pointer stops, and the loop ends by itself the moment
     // the last lit edge goes.
-    if (this.flowing) this.schedule();
+    settle?.();
+    if (this.flowing || travelling) this.schedule();
   }
 
   // Names at a zoom where they no longer fit on the cards.
@@ -1497,6 +1735,9 @@ export class FlowView {
     const dim = new Map();
     for (const n of this.nodes) {
       if (n.x > view.x1 || n.x + n.w < view.x0 || n.y > view.y1 || n.y + n.h < view.y0) continue;
+      // One alpha per batch, so a card arriving or leaving (see _stepLayout)
+      // is either there or not — at this size a fade would not be seen anyway.
+      if ((n._fade ?? 1) < 0.5) continue;
       const dimmed = this.matches !== null && !this.matches.has(n.id);
       const groups = dimmed ? dim : lit;
       const color = dimmed ? this.colors["--text-faint"] : n._color;
@@ -1574,7 +1815,7 @@ export class FlowView {
       // handful that differ a needle in it.
       const settled =
         (this.diff && !this.diff.has(n.id)) || (this.heat && !this.heat.has(n.id));
-      ctx.globalAlpha = (dimmed ? 0.16 : settled ? 0.3 : pending ? JOB_ANIM.GHOST : 1) * alpha;
+      ctx.globalAlpha = (dimmed ? 0.16 : settled ? 0.3 : pending ? JOB_ANIM.GHOST : 1) * alpha * (n._fade ?? 1);
 
       // A recipe is not drawn like a dataset. A dataset is a thing the project
       // holds and carries its own name; a recipe is something done between two
@@ -2085,6 +2326,8 @@ export class FlowView {
       // A convenience, not the mechanism: it throws for a pointer the browser
       // does not consider active, and the gesture must not die with it.
       try { c.setPointerCapture(e.pointerId); } catch { /* without capture */ }
+      // A hand on the flow takes it from the camera, mid-travel or not.
+      this._stopCamera();
       dragging = true;
       moved = false;
       lastX = e.offsetX;
@@ -2537,6 +2780,24 @@ function truncateMiddle(ctx, text, maxWidth) {
   }
   if (head + tail === 0) return truncate(ctx, text, maxWidth);
   return text.slice(0, head) + "…" + text.slice(text.length - tail);
+}
+
+// stretch gives a path m points by repeating some of its own, so that two paths
+// of different lengths can be walked point for point. Repeated rather than
+// resampled: a repeated point is a curve of length zero, so the path draws
+// exactly as before — resampling would redraw every link on the first frame
+// with other bends than the ones it had.
+function stretch(pts, m) {
+  if (pts.length === m) return pts;
+  const out = [];
+  for (let i = 0; i < m; i++) out.push(pts[Math.round((i * (pts.length - 1)) / (m - 1))]);
+  return out;
+}
+
+// Slow at both ends: a view that leaves at full speed looks thrown, and one
+// that arrives at full speed looks as if it hit something.
+function easeInOut(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 function clamp(v, lo, hi) {

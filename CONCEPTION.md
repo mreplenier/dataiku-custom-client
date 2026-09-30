@@ -2050,6 +2050,70 @@ ramène maintenant à l'inspecteur, comme `Échap` le faisait déjà et comme la
 de l'éditeur. Elle laissait un emplacement vide, ce qui se remarquait à peine
 tant que rien n'était animé.
 
+## Le canvas bouge au lieu de sauter
+
+Les panneaux se transforment (voir plus haut) ; le canvas avait le même défaut
+qu'eux, en plus grand. Deux mouvements, tous deux dans `flow.js`, et tous deux
+coupés quand le système demande moins d'animations.
+
+### La vue voyage
+
+`fit`, `centerOn`, `zoomToMatches`, `openZone` et les boutons de zoom passent
+par `_goTo`, qui fait **voyager** la vue au lieu de la couper. Une coupe vers une
+autre partie du projet laisse l'œil sans rien à quoi se tenir : l'image est
+autre, et il faut reconstituer où elle est par rapport à la précédente.
+
+- **Le point au milieu de l'écran avance en ligne droite, l'échelle change
+  géométriquement.** Interpolée linéairement, l'échelle fait tout son chemin au
+  début d'un zoom avant : zoomer par quatre doit se sentir comme deux
+  doublements, pas comme une embardée.
+- **`scale` et les décalages disent où la vue *est*, pas où elle va.** Lus
+  pendant le trajet, ils donnent l'image à l'écran, et c'est ce dont le test de
+  clic a besoin. La destination est `_cam.target` — c'est d'elle que partent
+  trois appuis rapides sur `+`, sinon ils feraient trois fractions d'un pas.
+- **La main reprend la vue.** Un appui sur le canvas ou la molette arrête le
+  voyage là où il en est. Une vue qui continue sous la main de quelqu'un qui
+  essaie de la tenir est la chose la plus agaçante qu'une animation puisse faire.
+- **Un flow qui arrive ne voyage pas** : il n'y a pas de vue d'avant sur lui.
+
+### Le flow se réarrange
+
+Un rechargement du même projet — après une création, une suppression, un
+déplacement de zone — remplaçait l'image. L'objet sur lequel on travaillait
+restait en place grâce à l'ancre ; tout le reste sautait. Après une création, la
+question est « où est-il allé », après une isolation « lesquels sont ceux que
+j'avais », et un saut ne répond à aucune des deux. `setData(flow, { morph: true })`
+fait **glisser** chaque carte présente des deux côtés de son ancienne place à la
+nouvelle ; les liens suivent leurs extrémités, les boîtes de zone s'étirent, ce
+qui part s'efface sur place pendant la première moitié et ce qui arrive apparaît
+pendant la seconde — la place d'une nouvelle carte est faite avant qu'elle y
+apparaisse.
+
+- **Rien n'est gardé dans les données du flow entre deux images.** Chaque image
+  écrit les positions intermédiaires, dessine, puis réécrit les positions
+  finales. Le test de clic, le cadrage et tous les appelants ne voient donc que
+  la nouvelle mise en page, et aucun n'a eu à apprendre qu'une animation
+  existait.
+- **La caméra voyage avec les cartes, au même rythme.** La vue que l'appelant
+  choisit pour le nouveau flow (l'ancre remise en place, l'objet isolé centré)
+  n'est connue qu'après `setData` ; elle est lue à la première image. Comme la
+  position d'un objet et les décalages avancent de la même fraction, l'objet
+  tenu par l'ancre reste exactement où il était à l'écran pendant que le reste
+  se range autour.
+- **Les liens de longueurs différentes sont allongés par répétition, pas
+  rééchantillonnés.** Un lien est une suite de courbes aux tangentes
+  horizontales ; le rééchantillonner redessinerait tous les liens, dès la
+  première image, avec d'autres courbures que les leurs. Un point répété est une
+  courbe de longueur nulle : le lien se dessine exactement comme avant.
+- **Un lien n'a pas d'opacité à lui**, il est un trait parmi d'autres dans un
+  lot. Il bascule donc au lieu de s'estomper : ceux de ce qui part jusqu'au
+  milieu, ceux de ce qui arrive après — chacun avec sa carte. Même chose pour
+  les cartes au plus petit zoom, dessinées par lots de couleur.
+
+C'est employé pour tout ce qui montre à nouveau le même projet : un
+rechargement, l'entrée et la sortie d'une isolation, un build posé sur le flow.
+Un autre projet est une autre image, et il est cadré sans voyage.
+
 ## Voir l'interface sans instance DSS
 
 La majeure partie du travail sur l'interface n'a pas besoin de Dataiku. Un
