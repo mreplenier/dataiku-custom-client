@@ -138,6 +138,37 @@ func (p *project) addSinistresScenarios(key string) {
 			}),
 	})
 
+	// Set off by what the nightly build writes, rather than by the clock: the
+	// link between two scenarios that no step names, and the one the scenario
+	// map exists to draw. It ends by running a subroutine, and by running one
+	// that was deleted since — a call to nothing, which DSS only reports when
+	// the night comes.
+	p.addScenario(&scenario{
+		settings: scenarioSettings(key, "ALERTE_KPI", "Alerte indicateurs", "step_based", true,
+			[]any{trigger("t-kpi", "Quand les indicateurs bougent", "ds_modified", map[string]any{
+				"triggerWhenAllFire": false,
+				"watches":            p.watchItems("kpi_agence"),
+			})},
+			[]any{
+				scenarioStep("s-seuils", "Seuils d'alerte", "check_dataset", true,
+					map[string]any{"checks": []any{"kpi_agence non vide"}}),
+				scenarioStep("s-notif", "Prévient les métiers", "run_scenario", true,
+					map[string]any{"scenarioId": "NOTIF_METIERS", "runAsync": true}),
+				scenarioStep("s-archive", "Archive l'année", "run_scenario", true,
+					map[string]any{"scenarioId": "ARCHIVE_2023", "runAsync": false}),
+			}),
+	})
+
+	// A subroutine: no trigger, never run on its own, called by another.
+	p.addScenario(&scenario{
+		settings: scenarioSettings(key, "NOTIF_METIERS", "Notification métiers", "step_based", true,
+			[]any{},
+			[]any{
+				scenarioStep("s-mail", "Mail aux métiers", "send_report", true,
+					map[string]any{"reporterId": "mail-metiers"}),
+			}),
+	})
+
 	// Off, and its last run failed. The two facts belong to each other: somebody
 	// switched it off the morning after, and nobody has been back since.
 	p.addScenario(&scenario{

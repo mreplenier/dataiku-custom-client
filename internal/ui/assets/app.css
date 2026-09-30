@@ -3558,3 +3558,88 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   from { opacity: 0; transform: translate(-50%, 6px); }
   to   { opacity: 1; transform: translateX(-50%); }
 }
+
+/* ---------- la carte des scénarios ---------- */
+
+/* La carte élargit le panneau des scénarios plutôt que d'en ouvrir un autre :
+   c'est la même question — ce qui tourne tout seul — vue par ses liens. Elle
+   laisse à droite la place de l'inspecteur, où un clic sur une boîte ouvre le
+   scénario. */
+/* Fixed to the window rather than hung from its button: hung there, a panel as
+   wide as this one ran under the inspector it is meant to sit beside. */
+.diff-panel.scen-map-mode {
+  position: fixed;
+  top: 52px;
+  left: 10px;
+  width: min(calc(100vw - 430px), 1100px);
+  max-height: calc(100vh - 72px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.scen-map-mode .jobs-head { gap: 8px; }
+.scen-map-mode .jobs-title { margin-right: auto; }
+.jobs-head #scenarios-mode { margin-left: auto; }
+.scen-map-mode .jobs-head #scenarios-mode { margin-left: 0; }
+.scen-map { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1 1 auto; }
+.scen-map[hidden] { display: none; }
+.scen-map-scroll {
+  flex: 1 1 auto;
+  min-height: 160px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.scen-map-svg { display: block; }
+.scen-map-legend, .scen-map-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 0 4px;
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.scen-map-notes { flex-direction: column; flex: 0 0 auto; }
+.scen-map-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.scen-map-key { display: inline-block; width: 18px; height: 0; border-top: 1.5px solid var(--text-faint); }
+.scen-map-key.runs { border-color: var(--accent); }
+.scen-map-key.off { border-top-style: dashed; }
+.scen-map-partial { color: var(--warn); font-weight: 600; }
+
+.scen-map-link { fill: none; stroke: var(--text-faint); stroke-width: 1.3; }
+.scen-map-link.runs { stroke: var(--accent); }
+.scen-map-link.off { stroke-dasharray: 4 3; opacity: 0.6; }
+
+.scen-map-node { cursor: pointer; }
+.scen-map-node text { fill: var(--text); font: 500 12px var(--font); }
+.scen-map-node text.sub { fill: var(--text-faint); font-size: 10.5px; font-weight: 450; }
+.scen-map-node.scenario rect { fill: var(--bg-elevated); stroke: var(--border-strong); }
+.scen-map-node.scenario .dot { fill: var(--ok); }
+.scen-map-node.scenario.off .dot { fill: var(--text-faint); }
+.scen-map-node.scenario.off text:not(.sub) { fill: var(--text-dim); }
+.scen-map-node .partial { fill: var(--warn); font-weight: 650; }
+.scen-map-node.dataset rect { fill: var(--bg-panel); stroke: var(--node-dataset); stroke-opacity: 0.6; }
+.scen-map-node.dataset text { fill: var(--text-dim); }
+.scen-map-node.missing { cursor: default; }
+.scen-map-node.missing rect { fill: none; stroke: var(--warn); stroke-dasharray: 4 3; }
+.scen-map-node.missing text.sub { fill: var(--warn); }
+.scen-map-node:hover rect { stroke: var(--accent); }
+
+/* Un nœud choisi allume tout ce qui le lance et tout ce qu'il lance ; le reste
+   s'efface sans disparaître — il faut encore voir où l'on est. */
+.scen-map-svg.picking .scen-map-node:not(.lit),
+.scen-map-svg.picking .scen-map-link:not(.lit) { opacity: 0.18; }
+.scen-map-node.picked rect { stroke: var(--accent); stroke-width: 2; }
+
+/* Les dépendances d'un scénario, dans l'inspecteur : une ligne par sens, le
+   libellé à gauche comme les champs d'un objet. */
+.scen-deps-map { margin-left: auto; }
+.scen-dep { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 12px; }
+.scen-dep-label { flex: 0 0 86px; color: var(--text-faint); font-size: 11px; }
+.scen-dep .scen-chips { flex: 1 1 auto; min-width: 0; }
+.scen-dep-via { display: inline-flex; align-items: baseline; gap: 4px; flex-wrap: wrap; max-width: 100%; }
+.scen-dep-by { color: var(--text-faint); font-size: 10.5px; }
+.scen-chip.off { opacity: 0.55; text-decoration: line-through; }
+.scen-chip-missing { border-color: var(--warn); border-style: dashed; color: var(--warn); cursor: default; }

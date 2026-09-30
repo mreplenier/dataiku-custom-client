@@ -36,6 +36,7 @@ const el = {
   modeDiff: $("scen-mode-diff"),
   diff: $("scen-diff"),
   back: $("insp-back"),
+  deps: $("scen-deps"),
 };
 
 let ctx = { instance: null, project: null, dssURL: () => "#" };
@@ -46,6 +47,8 @@ let hooks = {
   // arrangement as the recipe editor's and the dataset panel's.
   instancesToCompare: () => [],
   openInstanceMenu: null,
+  loadMap: async () => null,
+  openMap: () => {},
 };
 let current = null;
 // Le jeton de requête : ouvrir un scénario puis un autre avant que le premier
@@ -79,6 +82,20 @@ export function initScenario(options = {}) {
   hooks = { ...hooks, ...options };
   el.run.addEventListener("click", runScenario);
   el.back.addEventListener("click", goBack);
+  el.deps.addEventListener("click", (e) => {
+    const map = e.target.closest("[data-map]");
+    if (map) {
+      hooks.openMap(current?.id);
+      return;
+    }
+    const chain = e.target.closest("[data-scenario]");
+    if (chain) {
+      follow(chain.dataset.scenario);
+      return;
+    }
+    const chip = e.target.closest("[data-ref]");
+    if (chip) hooks.onLight({ kind: "step", name: chip.dataset.ref, refs: [chip.dataset.ref] });
+  });
   el.modeRead.addEventListener("click", showRead);
   el.modeDiff.addEventListener("click", () => {
     // Already read against the one instance there is: show it again rather
@@ -121,10 +138,7 @@ export function initScenario(options = {}) {
     // sous-routines qu'un autre appelle.
     const chain = e.target.closest("[data-scenario]");
     if (chain) {
-      if (current) {
-        trail.push({ id: current.id, name: current.view?.name || current.id, scroll: el.scen.scrollTop });
-      }
-      openScenarioId(chain.dataset.scenario, { via: "chain" });
+      follow(chain.dataset.scenario);
       return;
     }
     const chip = e.target.closest("[data-ref]");
@@ -204,6 +218,7 @@ export async function openScenarioId(id, { compareWith = null, via = null, scrol
   el.head.innerHTML = "";
   el.when.innerHTML = "";
   el.runs.innerHTML = "";
+  el.deps.innerHTML = "";
   el.note.hidden = true;
   el.run.hidden = true;
   el.steps.innerHTML = `<p class="scen-empty">Lecture…</p>`;
@@ -220,7 +235,69 @@ export async function openScenarioId(id, { compareWith = null, via = null, scrol
   current = res;
   render(res);
   el.scen.scrollTop = scroll;
+  renderDeps(id, mine);
   if (compareWith) compareAgainst(compareWith);
+}
+
+// follow opens a scenario reached from this one, and remembers the way back.
+function follow(id) {
+  if (current) {
+    trail.push({ id: current.id, name: current.view?.name || current.id, scroll: el.scen.scrollTop });
+  }
+  openScenarioId(id, { via: "chain" });
+}
+
+// ---- dependencies ----
+//
+// The rail says what this scenario runs. What it cannot say is who runs *it*,
+// and what its builds set off: on the instance measured, nineteen scenarios in
+// twenty have no trigger, and the answer to "when does this run" is another
+// scenario. Read from the project's listing, so the first scenario opened pays
+// for reading the others; the panel and the palette share that read.
+
+async function renderDeps(id, mine) {
+  el.deps.innerHTML = `<div class="scen-sec-head">Dépendances</div><p class="scen-empty">Lecture des autres scénarios…</p>`;
+  let map;
+  try {
+    map = await hooks.loadMap();
+  } catch (err) {
+    if (mine !== token) return;
+    el.deps.innerHTML = `<div class="scen-sec-head">Dépendances</div>
+      <p class="scen-why-line">${escapeHTML(err.message)}</p>`;
+    return;
+  }
+  if (mine !== token) return;
+  const d = map?.deps?.[id];
+  const head = `<div class="scen-sec-head">Dépendances
+      <button class="btn btn-quiet btn-tiny scen-deps-map" type="button" data-map="1">Carte</button></div>`;
+  if (!d) {
+    el.deps.innerHTML = head + `<p class="scen-empty">Ce scénario n'est pas dans la liste lue du projet.</p>`;
+    return;
+  }
+  const rows = [];
+  const row = (label, items) => {
+    if (items.length) rows.push(`<div class="scen-dep"><span class="scen-dep-label">${label}</span><div class="scen-chips">${items.join("")}</div></div>`);
+  };
+  const scen = (dep) => `<button class="scen-chip scen-chip-scenario${dep.off ? " off" : ""}" type="button"
+      data-scenario="${escapeHTML(dep.scenario)}"
+      title="Ouvrir ${escapeHTML(dep.name)}${dep.via ? ` — via ${escapeHTML(dep.via)}` : ""}${dep.off ? " — lien déclaré mais éteint" : ""}">${softBreak(dep.name)}</button>`;
+  const via = (dep) => `<span class="scen-dep-via">${scen(dep)}<span class="scen-dep-by">via</span>
+      <button class="scen-chip" type="button" data-ref="${escapeHTML(dep.via)}"
+              title="Allumer ${escapeHTML(dep.via)} sur le flow">${softBreak(dep.via)}</button></span>`;
+  row("Lancé par", d.calledBy.map(scen));
+  row("Déclenché par", d.triggeredBy.map(via));
+  row("Surveille", d.sources.map((ref) => `<button class="scen-chip" type="button" data-ref="${escapeHTML(ref)}"
+      title="Aucun scénario du projet ne le construit : un chargement, un autre projet ou une main le change">${softBreak(ref)}</button>`));
+  row("Déclenche", d.triggers.map(via));
+  row("Introuvable", d.missing.map((m) => `<span class="scen-chip scen-chip-missing"
+      title="Lancé par une étape, absent de ce projet">${softBreak(m)}</span>`));
+  const why = d.partial
+    ? `<p class="scen-why-line">Une étape en code peut lancer d'autres scénarios sans le déclarer : ces liens sont
+        peut-être incomplets.</p>`
+    : "";
+  el.deps.innerHTML = head + (rows.length
+    ? rows.join("")
+    : `<p class="scen-empty">Aucun autre scénario ne le lance ni n'est déclenché par ce qu'il construit.</p>`) + why;
 }
 
 // renderBack names the scenario a click would go back to.
@@ -748,7 +825,7 @@ async function compareAgainst(instance) {
 // inspector takes the width of the panels that carry code, grip included.
 function showDiff() {
   dropCode();
-  for (const sec of [el.when, el.steps, el.runs]) sec.hidden = true;
+  for (const sec of [el.when, el.steps, el.deps, el.runs]) sec.hidden = true;
   el.note.hidden = true;
   el.diff.hidden = false;
   el.aside.classList.add("inspector-code");
@@ -758,7 +835,7 @@ function showDiff() {
 }
 
 function showRead() {
-  for (const sec of [el.when, el.steps, el.runs]) sec.hidden = false;
+  for (const sec of [el.when, el.steps, el.deps, el.runs]) sec.hidden = false;
   el.diff.hidden = true;
   el.aside.classList.remove("inspector-code");
   el.grip.hidden = true;

@@ -189,7 +189,13 @@ Les objets d'une étape sont des puces : une puce allume son objet sur le flow,
 et une puce **en pointillés est un scénario appelé — elle l'ouvre**, ce qui est
 la façon de remonter une chaîne ; `← <scénario>` au-dessus du nom ramène à
 celui d'où l'on vient, au même endroit du rail. `Scénario | Comparer` est dans
-l'en-tête et ne défile pas. `Lancer` lance le scénario. `Nouveau…`
+l'en-tête et ne défile pas.
+
+**Qui lance quoi.** Sous les étapes, `Dépendances` dit qui lance ce scénario, quel
+scénario le déclenche en construisant le dataset qu'il surveille, et ce qu'il
+déclenche à son tour. `Carte` (ou `Liste | Carte` dans le panneau des scénarios)
+dessine tout le projet ainsi ; un clic sur une boîte ouvre le scénario et allume
+sa chaîne en amont et en aval. `Lancer` lance le scénario. `Nouveau…`
 **copie** un scénario qui marche déjà ici — jamais une définition inventée — et
 le crée inactif.
 

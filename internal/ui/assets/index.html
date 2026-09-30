@@ -62,9 +62,17 @@
       <div id="scenarios-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Scénarios">
         <div class="jobs-head">
           <span id="scenarios-title" class="jobs-title"></span>
+          <!-- La liste dit ce que chaque scénario construit ; la carte, ce qui
+               lance quoi — les appels et les déclencheurs sur dataset, que la
+               liste ne montre pas. -->
+          <div id="scenarios-mode" class="seg seg-compact" role="group" aria-label="Affichage des scénarios">
+            <button id="scenarios-mode-list" class="seg-btn" type="button" aria-pressed="true">Liste</button>
+            <button id="scenarios-mode-map" class="seg-btn" type="button" aria-pressed="false">Carte</button>
+          </div>
           <button id="scenarios-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
         </div>
         <div id="scenarios-summary" class="timing-summary"></div>
+        <div id="scenarios-map" class="scen-map" hidden></div>
         <div id="scenarios-gap" class="instance-gap" hidden></div>
         <ul id="scenarios-list" class="diff-list"></ul>
         <!-- Créer, c'est copier. Un scénario neuf est la copie d'un scénario
@@ -415,6 +423,7 @@
       <div id="scen-head" class="scen-head"></div>
       <div id="scen-when" class="scen-sec"></div>
       <div id="scen-steps" class="scen-sec scen-steps-sec"></div>
+      <div id="scen-deps" class="scen-sec"></div>
       <div id="scen-runs" class="scen-sec"></div>
       <div id="scen-diff" class="scen-diff" hidden></div>
       <p id="scen-note" class="scen-note" hidden></p>

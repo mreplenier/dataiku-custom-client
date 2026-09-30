@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"dku/internal/dss"
+	"dku/internal/layout"
 )
 
 // The scenario endpoints.
@@ -43,6 +44,11 @@ type ScenarioListResponse struct {
 	// reason, and because it needs the graph, which the browser has only as
 	// coordinates.
 	Coverage *dss.Coverage `json:"coverage,omitempty"`
+
+	// Map is what sets off what between the scenarios, laid out here like the
+	// flow is: the panel draws coordinates, and the inspector lists each
+	// scenario's own links from the same reading.
+	Map *dss.ScenarioMap `json:"map"`
 }
 
 func (s *Server) handleScenarios(w http.ResponseWriter, r *http.Request) {
@@ -108,6 +114,7 @@ func (s *Server) handleScenarios(w http.ResponseWriter, r *http.Request) {
 		log.Printf("ui: flow de %s indisponible, couverture sans orphelins: %v", project, err)
 	}
 	resp.Coverage = dss.CoverageOf(graph, resp.Scenarios)
+	resp.Map = dss.MapScenarios(resp.Scenarios, layout.Options{CharScale: flowScale(q.Get("em"))})
 	writeJSON(w, http.StatusOK, resp)
 }
 

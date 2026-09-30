@@ -1124,6 +1124,45 @@ seconde fois comme un réglage d'une seule longue chaîne.
 Le reste — mode, objets, ordre, activation — attend encore son interface ; le
 contrat, lui, est déjà le bon.
 
+### La carte : qui lance quoi
+
+Dix-neuf scénarios sur vingt n'ont pas de déclencheur. « Quand ce scénario
+tourne-t-il ? » ne se lit donc presque jamais dans le scénario lui-même : la
+réponse est un autre scénario qui le lance, ou un dataset dont le changement le
+déclenche — et le scénario qui construit ce dataset. La carte lit cette chaîne, et
+seulement ce qui est déclaré :
+
+- **une étape `run_scenario`** : A lance B ;
+- **un déclencheur sur dataset** : B surveille X, et A nomme X parmi ce qu'il
+  construit. C'est tracé A → X → B plutôt que A → B, parce que X *est* la raison,
+  et qu'une raison qu'on ne voit pas se lit comme un appel.
+
+Ce que cette lecture ne voit pas est dit sous la carte et jamais comblé : une étape
+en code peut lancer n'importe quel scénario sans le déclarer — ces scénarios
+portent un `≈` —, et une construction récursive peut reconstruire en amont un
+dataset qu'un déclencheur surveille sans l'avoir nommé. Relier ces cas-là
+reviendrait à deviner ce que DSS reconstruira une nuit donnée. Un lien déclaré
+mais éteint — étape désactivée, déclencheur coupé, scénario inactif — est tracé en
+pointillés : il ne part pas, mais il repartira si on le rallume. Un scénario lancé
+par une étape et absent du projet a sa propre boîte, en ambre, plutôt que de
+disparaître du dessin.
+
+**Le calcul est en Go, comme le flow.** La carte sort de la même mise en page par
+couches que le flow, avec des coordonnées finales, et les ensembles amont / aval
+de chaque boîte y sont déjà calculés : le navigateur ne fait que tracer et
+allumer. Elle est dessinée en SVG et pas sur le canvas, parce qu'elle a quelques
+dizaines de boîtes et pas des milliers, et qu'elle vit à côté du flow au lieu de
+le remplacer — le graphe n'a qu'un premier plan, et c'est le flow. Les scénarios
+sans aucun lien sont nommés et pas dessinés : une colonne de cent boîtes isolées
+ne dit rien qu'un compte ne dise.
+
+**Elle vient avec la liste.** La lecture du projet — une requête par scénario —
+était déjà faite pour la liste et la palette ; la carte et les dépendances de
+l'inspecteur en sont une autre vue, sans une requête de plus. Le panneau s'élargit
+en mode carte et se fixe à gauche de la fenêtre, pour laisser l'inspecteur à
+droite : un clic sur une boîte ouvre son scénario, et cliquer dans l'inspecteur ne
+ferme pas la carte, puisque c'est la suite du même geste.
+
 ### Créer, c'est copier
 
 La même règle que pour les datasets, et pour une raison plus forte encore : la

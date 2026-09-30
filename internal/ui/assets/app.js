@@ -41,6 +41,7 @@ import {
 import {
   initScenarios, setScenariosContext, openScenariosPanel, closeScenariosPanel,
   isScenariosPanelOpen, clearCoverage, isCoveragePainted, loadScenarios, scenariosLoaded,
+  openScenarioMap,
 } from "./scenarios.js";
 import {
   initScenario, setScenarioContext, openScenarioId, closeScenario, isScenarioOpen,
@@ -4005,6 +4006,10 @@ initScenario({
   onClosed: () => { if (state.scenarioLit) clearHighlight(); },
   instancesToCompare: comparableInstances,
   openInstanceMenu: openMenu,
+  // Who runs this scenario, and what it sets off: read from the project's
+  // listing, which is read once and shared with the panel and the palette.
+  loadMap: () => loadScenarios().then((res) => res?.map || null),
+  openMap: (id) => openScenarioMap(id),
 });
 
 // The right-hand slot: draggable, and known to the canvas. The panels float
