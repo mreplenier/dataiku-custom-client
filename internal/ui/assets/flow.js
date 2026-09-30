@@ -717,12 +717,17 @@ export class FlowView {
   // index the nodes need would cost more than the scan it saves.
   zoneAt(sx, sy) {
     const p = this.toFlow(sx, sy);
+    // In the flow a zone's title sits above its box, and it is the handle one
+    // reaches for to pick the zone out: the band it is drawn in counts as the
+    // zone. On the map the title is inside the box, which already counts.
+    const title = this.zoneMode ? 0 : Math.max(ZONE_LABEL.SIZE, ZONE_LABEL.MIN_PX / this.scale) * 1.5;
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i];
-      if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h) return z;
+      if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y - title && p.y <= z.y + z.h) return z;
     }
     return null;
   }
+
 
   // Frames one zone, at a zoom past the cross-fade so that opening a zone shows
   // what is in it rather than a larger card.
@@ -2102,10 +2107,14 @@ export class FlowView {
       const hit = this.nodeAt(e.offsetX, e.offsetY);
       if (hit !== this.hover) {
         this.hover = hit;
-        c.classList.toggle("over-node", !!hit);
         this._emit("hover", hit);
         this.schedule();
       }
+      // A zone's title is clickable, and says so; the empty part of its box
+      // is too, but a pointer over the whole canvas would say nothing.
+      const z = hit ? null : this.zoneAt(e.offsetX, e.offsetY);
+      const onTitle = !!z && this.toFlow(e.offsetX, e.offsetY).y < z.y;
+      c.classList.toggle("over-node", !!hit || onTitle);
     });
 
     c.addEventListener("pointerup", (e) => {
@@ -2145,6 +2154,16 @@ export class FlowView {
       if (hit && e.shiftKey) {
         this._emit("pick", hit);
         return;
+      }
+      // A zone is picked out at every zoom, not only on the map: a click on
+      // its title or on the empty part of its box selects it, as a card is
+      // selected — and shift adds it to the others, as it does for cards.
+      if (!hit) {
+        const zone = this.zoneAt(e.offsetX, e.offsetY);
+        if (zone) {
+          this._emit(e.shiftKey ? "zonepick" : "zoneselect", zone);
+          return;
+        }
       }
       this.select(hit?.id || null);
     });

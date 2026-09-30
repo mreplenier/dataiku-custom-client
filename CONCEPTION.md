@@ -596,6 +596,14 @@ l'inspecteur, par un clic droit sur la partie vide de sa boîte ou par `Modifier
   qu'il faut lire avant de confirmer. La zone par défaut ne se supprime pas : ses
   objets n'auraient nulle part où aller, et le serveur le refuse aussi.
 
+**Une zone se sélectionne à tout zoom**, pas seulement sur la carte : dans le
+flow, un clic sur son titre ou sur la partie vide de sa boîte la sélectionne,
+comme le cadre d'un éditeur de dessin. Le prix est connu : sur un projet zoné,
+presque tout le vide du canvas est dans une zone, et un clic dans le vide
+sélectionne donc la zone au lieu de tout désélectionner — `Échap`, ou un clic
+hors des zones, le fait. Le curseur ne change que sur le titre : une main sur
+tout le canvas ne dirait plus rien.
+
 **Sur la carte, les zones se sélectionnent comme les cartes.** Assez loin, le
 flow n'est plus que ses boîtes, et c'est là qu'on réorganise un projet : un clic
 sélectionne une zone (et l'ouvre dans l'inspecteur), `Maj`+clic et `Maj`+glisser
