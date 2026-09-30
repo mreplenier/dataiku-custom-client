@@ -1644,6 +1644,29 @@ body {
   animation: seat-in calc(var(--dur-morph) * 0.7) var(--ease)
              calc(var(--dur-morph) * 0.3) both;
 }
+/* A swap is the opposite case: both sides share most of their pixels — the
+   frame, the close button, the field labels — and staggered, the box went
+   empty between the two, a blink on every card clicked. A plain crossfade of
+   the same length on both sides keeps what they share still: the pair blends
+   with plus-lighter, so where the two images agree the sum is the pixel
+   itself, and only what differs trades places. */
+:root[data-morph="swap"]::view-transition-old(seat) {
+  animation: seat-out var(--dur-morph) linear both;
+}
+:root[data-morph="swap"]::view-transition-new(seat) {
+  animation: seat-in var(--dur-morph) linear both;
+}
+/* And nothing is resized: the name and the badge stay where they are, and a
+   travelling snapshot is scaled by its width, so a longer name drawn into a
+   shorter one's box came out a size larger for the length of the swap. */
+:root[data-morph="swap"]::view-transition-old(seat-title),
+:root[data-morph="swap"]::view-transition-new(seat-title),
+:root[data-morph="swap"]::view-transition-old(seat-kind),
+:root[data-morph="swap"]::view-transition-new(seat-kind) {
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+}
 @keyframes seat-out { to { opacity: 0; } }
 @keyframes seat-in { from { opacity: 0; } }
 /* The name and the badge travel: the thread the eye follows from one panel to

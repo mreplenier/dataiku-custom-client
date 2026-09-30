@@ -2018,7 +2018,13 @@ et après la mise à jour :
 - **La même forme sur un autre objet** — la carte suivante, le scénario suivant
   d'une chaîne — n'est qu'un échange de contenu, en 170 ms. On le fait des
   dizaines de fois par minute en parcourant un flow ; à 260 ms il se sentirait
-  comme une attente.
+  comme une attente. Et c'est un fondu enchaîné simple, pas le « sortir vite,
+  entrer tard » du changement de forme : décalés, les deux contenus laissaient
+  la boîte vide un instant, un clignement à chaque carte. Simultanés, et mêlés
+  en `plus-lighter` comme le navigateur le fait, ce que les deux côtés ont en
+  commun — le cadre, la croix, les libellés — ne bouge pas du tout. Le nom ne
+  voyage pas non plus : il est au même endroit, et agrandi à la largeur de
+  l'autre il changeait de taille le temps de l'échange.
 - **Depuis un emplacement vide**, pas de morph : il n'y a rien à transformer, et
   le panneau garde son entrée, qui part sur la même image au lieu d'une plus
   tard.
