@@ -99,7 +99,8 @@ reprend la main tout de suite.
 
 **Ce qui se lit encore en fond.** À côté du zoom, une pastille dit où en sont
 les lectures lancées à l'ouverture du projet — métriques et durées, historique
-Git, scénarios. Un clic les détaille une à une. Elle s'efface quand tout est lu,
+Git, scénarios. Un clic les détaille une à une, chacune avec son propre temps — ou ce
+qu'elle attend, quand elle passe après une autre. Elle s'efface quand tout est lu,
 et reste en ambre si une partie n'a pas pu l'être, la raison dans le détail.
 
 **Un seul panneau, qui change de forme.** L'inspecteur devient l'éditeur, les

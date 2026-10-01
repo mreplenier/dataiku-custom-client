@@ -335,7 +335,9 @@ func (s *Server) readHistories(key string, client *dss.Client, project, head str
 	// on demand meanwhile. The wait is the metrics' own: their reading has
 	// its budget, and this one's starts after it.
 	if job := s.recentDetails(key); job != nil {
+		prog.wait(detailsLabel)
 		<-job.done
+		prog.resume()
 	}
 	ctx, cancel := context.WithTimeout(dss.Background(context.Background()), 5*time.Minute)
 	defer cancel()

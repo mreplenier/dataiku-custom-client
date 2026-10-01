@@ -3534,6 +3534,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .loading-pop .jobs-item:hover { background: none; }
 .loading-pop .jobs-item[data-state="failed"] .jobs-bar span { background: var(--warn); }
 .loading-pop .jobs-item[data-state="failed"] .jobs-state { color: var(--warn); }
+.loading-pop .jobs-item[data-state="waiting"] .jobs-bar span { background: var(--text-faint); }
 .loading-note {
   margin-top: 5px;
   color: var(--text-dim);

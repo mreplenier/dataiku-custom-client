@@ -27,6 +27,14 @@ type progress struct {
 	started  time.Time
 	finished time.Time // zero while running
 	note     string    // why part of it could not be read, said where it stopped
+
+	// The readings share one lane and some take turns in it, so a reading's
+	// clock counts only its own turn: started together, the history would
+	// otherwise show four minutes of which most were the metrics'. waitingFor
+	// names what it is queued behind, so the wait is said rather than hidden.
+	waitingFor string
+	waitFrom   time.Time
+	waited     time.Duration
 }
 
 func newProgress() *progress { return &progress{started: time.Now()} }
@@ -46,6 +54,25 @@ func (p *progress) setNote(note string) {
 	p.mu.Unlock()
 }
 
+// wait stops the clock until resume, while the reading is queued behind the
+// one named.
+func (p *progress) wait(behind string) {
+	p.mu.Lock()
+	if p.waitingFor == "" {
+		p.waitingFor, p.waitFrom = behind, time.Now()
+	}
+	p.mu.Unlock()
+}
+
+func (p *progress) resume() {
+	p.mu.Lock()
+	if p.waitingFor != "" {
+		p.waited += time.Since(p.waitFrom)
+		p.waitingFor = ""
+	}
+	p.mu.Unlock()
+}
+
 func (p *progress) finish() {
 	p.mu.Lock()
 	p.finished = time.Now()
@@ -58,11 +85,15 @@ type LoadTask struct {
 	Label string `json:"label"`
 	Done  int64  `json:"done"`
 	// Total is zero while the reading does not know yet how much there is.
-	Total     int64  `json:"total"`
-	Failed    int64  `json:"failed,omitempty"`
-	Running   bool   `json:"running"`
-	Note      string `json:"note,omitempty"`
-	ElapsedMS int64  `json:"elapsedMs"`
+	Total   int64  `json:"total"`
+	Failed  int64  `json:"failed,omitempty"`
+	Running bool   `json:"running"`
+	Note    string `json:"note,omitempty"`
+	// Waiting names the reading this one is queued behind; its clock is
+	// stopped meanwhile.
+	Waiting string `json:"waiting,omitempty"`
+	// ElapsedMS is the time spent reading, waits excluded.
+	ElapsedMS int64 `json:"elapsedMs"`
 }
 
 func (p *progress) task(id, label string) LoadTask {
@@ -72,14 +103,22 @@ func (p *progress) task(id, label string) LoadTask {
 	if end.IsZero() {
 		end = time.Now()
 	}
+	idle := p.waited
+	if p.waitingFor != "" {
+		idle += end.Sub(p.waitFrom)
+	}
 	return LoadTask{
 		ID: id, Label: label,
 		Done: p.done.Load(), Total: p.total.Load(), Failed: p.failed.Load(),
 		Running:   p.finished.IsZero(),
 		Note:      p.note,
-		ElapsedMS: end.Sub(p.started).Milliseconds(),
+		Waiting:   p.waitingFor,
+		ElapsedMS: (end.Sub(p.started) - idle).Milliseconds(),
 	}
 }
+
+// detailsLabel is also what the history says it waits behind.
+const detailsLabel = "Métriques et durées"
 
 // LoadingResponse is every background reading of one project.
 type LoadingResponse struct {
@@ -117,7 +156,7 @@ func (s *Server) loading(key, project string) *LoadingResponse {
 	job := s.details[key]
 	s.cacheMu.RUnlock()
 	if job != nil && job.prog != nil {
-		out.Tasks = append(out.Tasks, job.prog.task("details", "Métriques et durées"))
+		out.Tasks = append(out.Tasks, job.prog.task("details", detailsLabel))
 	}
 	s.hist.mu.Lock()
 	var hp *progress

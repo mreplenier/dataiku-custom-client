@@ -2065,6 +2065,14 @@ cela se lit comme un défaut. La pastille à côté du zoom est ce mot.
   pas en temps. Tant qu'une lecture ne connaît pas sa taille — l'historique avant
   d'avoir listé les scénarios — elle ne pèse rien, et si aucune ne la connaît,
   l'anneau redevient un quart qui tourne plutôt qu'un chiffre inventé.
+- **Chaque lecture compte son tour, pas celui des autres.** L'historique Git
+  attend la fin des métriques avant de lire (les deux partagent la voie de fond,
+  et côte à côte chacune prenait deux fois plus longtemps). Son compteur partait
+  pourtant à l'ouverture du projet : on lisait « 4 min » pour l'historique
+  quand trois et demie étaient celles des métriques, et toutes les horloges du
+  panneau semblaient courir ensemble alors que les lectures se suivent. Le temps
+  passé en file est maintenant retiré, et pendant l'attente la ligne dit
+  « après Métriques et durées » au lieu d'un temps qui ne mesure rien.
 - **Les scénarios sont suivis par la page**, puisque c'est elle qui les lit (sa
   promesse suffit, sans compte). Pas l'index des colonnes : il sort du cache
   rempli par la lecture du flow, et le suivre ferait clignoter « chargé » à

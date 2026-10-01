@@ -233,3 +233,22 @@ func TestOneObjectIsAnsweredBeforeTheProject(t *testing.T) {
 		t.Errorf("a's metrics read %d times, want once", n)
 	}
 }
+
+// Readings that take turns in the background lane each count their own turn:
+// the history queued behind the metrics says so, and its clock does not run
+// while it waits.
+func TestAReadingQueuedBehindAnotherDoesNotCountItsWait(t *testing.T) {
+	p := newProgress()
+	p.wait(detailsLabel)
+	time.Sleep(150 * time.Millisecond)
+	if task := p.task("history", "Historique Git"); task.Waiting != detailsLabel || task.ElapsedMS > 100 {
+		t.Fatalf("while queued: %+v, want waiting on the metrics with the clock stopped", task)
+	}
+	p.resume()
+	time.Sleep(30 * time.Millisecond)
+	p.finish()
+	task := p.task("history", "Historique Git")
+	if task.Waiting != "" || task.ElapsedMS < 25 || task.ElapsedMS >= 150 {
+		t.Errorf("after: %+v, want ~30 ms of reading and no wait", task)
+	}
+}

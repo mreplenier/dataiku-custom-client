@@ -161,12 +161,12 @@ function renderPop() {
   const r = run;
   if (!r) return;
   const rows = tasks(r).map((t) => {
-    const state = t.running ? "running" : (t.failed || t.note ? "failed" : "done");
+    const state = t.waiting ? "waiting" : t.running ? "running" : (t.failed || t.note ? "failed" : "done");
     const pct = t.total > 0 ? Math.round(100 * Math.min(t.done, t.total) / t.total) : (t.running ? 0 : 100);
     return `<li class="jobs-item" data-state="${state}">
       <div class="jobs-line">
         <span class="jobs-targets">${escapeHTML(t.label)}</span>
-        <span class="jobs-state">${escapeHTML(count(t))} · ${escapeHTML(duration(elapsed(t)))}</span>
+        <span class="jobs-state">${escapeHTML(count(t))} · ${escapeHTML(t.waiting ? `après ${t.waiting}` : duration(elapsed(t)))}</span>
       </div>
       <div class="jobs-bar"><span style="width:${pct}%"></span></div>
       ${t.note ? `<div class="loading-note">${escapeHTML(t.note)}</div>` : ""}
@@ -179,8 +179,10 @@ function renderPop() {
       : `<div class="jobs-empty">Rien n'a été lancé pour ce projet.</div>`);
 }
 
-// elapsed is the server's figure for its readings, and the page's own clock
-// for a reading of the page's still running.
+// elapsed is the server's figure for its readings — its own turn, waits
+// excluded, so two readings that take turns do not both count the first one's
+// time — and the page's own clock for a reading of the page's still running.
+// A reading queued behind another shows what it waits for instead of a time.
 function elapsed(t) {
   return t.started && t.running ? Math.round(performance.now() - t.started) : t.elapsedMs;
 }
