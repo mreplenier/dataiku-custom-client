@@ -1513,6 +1513,8 @@ body {
   flex: 1;
   height: 26px;
   padding: 0 6px;
+  justify-content: center;
+  border-color: var(--border);
   font-size: 11.5px;
   white-space: nowrap;
 }
@@ -1530,13 +1532,25 @@ body {
 .build-note.running { color: var(--accent); }
 .build-note.failed { color: var(--danger); }
 
+/* Two columns of framed buttons rather than a stack of bare labels: four
+   ghost buttons one under the other read as a list of words, not as things
+   to press, and pushed the panel's foot down a row each time an action was
+   added. The primary action, when there is one, spans both columns. */
 .inspector-actions {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
-  margin-top: 11px;
+  margin-top: 14px;
+  padding-top: 13px;
+  border-top: 1px solid var(--border);
 }
-.inspector-actions .btn { width: 100%; height: 29px; }
+.inspector-actions .btn {
+  height: 29px;
+  justify-content: center;
+  border-color: var(--border);
+  text-decoration: none;
+}
+.inspector-actions .btn-primary { grid-column: 1 / -1; border-color: transparent; }
 
 /* What is currently lit, and the way out of it. A lineage changes what the whole
    canvas shows, and a toast that has already faded is not an answer to "why is

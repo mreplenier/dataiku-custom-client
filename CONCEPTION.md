@@ -2144,6 +2144,18 @@ Reste le dernier recours : sur une fenêtre courte, tout ne tient pas, et c'est
 le panneau entier qui défile — une seule barre, pour tout le contenu, plutôt que
 du contenu qui déborde d'une bordure arrondie.
 
+#### Les actions du pied sont des boutons qui en ont l'air
+
+Le pied de l'inspecteur empilait ses actions en boutons fantômes pleine largeur
+— `Réglages`, `Données`, `Ouvrir dans DSS`, `Supprimer` — et `Construire` posait
+trois libellés nus côte à côte. Sans cadre, quatre lignes de texte se lisent
+comme une liste de mots, pas comme des choses à presser, et le lien vers DSS
+gardait le soulignement par défaut d'un `<a>`. Ils sont maintenant **encadrés**
+(`--border`), centrés, sur une grille de deux colonnes séparée du reste par le
+même filet que les sections voisines (`.build` est le modèle) ; l'action
+principale d'une recipe, quand il y en a une, prend les deux colonnes. Ajouter
+une action ne pousse plus le pied d'une ligne entière.
+
 #### Une description n'est pas un identifiant
 
 C'est la seule ligne en prose de l'inspecteur, et donc la seule qui ne soit pas
