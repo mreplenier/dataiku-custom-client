@@ -17,7 +17,7 @@
 //   that on blur would be a text field that reorganises a project.
 
 import { addressOf } from "./flow.js";
-import { api, apiPost, apiPut, escapeHTML } from "./api.js";
+import { api, apiPost, apiPut, escapeHTML, softBreak } from "./api.js";
 import { morph } from "./motion.js";
 import { sampleHTML } from "./sample.js";
 import { showHistory } from "./history.js";
@@ -121,7 +121,7 @@ export async function openDatasetPanel(node, { data = false, history = false } =
   owner = address.project;
 
   el.panel.hidden = false;
-  el.title.textContent = node.name;
+  el.title.innerHTML = softBreak(node.name);
   el.type.textContent = node.subType || "dataset";
   current = null;
   compare = null;
@@ -156,7 +156,7 @@ function fill(res) {
   current = { ...s, editable: res.editable, savedName: s.name };
 
   el.type.textContent = s.type || "dataset";
-  el.title.textContent = s.name || "";
+  el.title.innerHTML = softBreak(s.name || "");
   el.name.value = s.name || "";
   renderStorage(s.storage || []);
   el.desc.value = s.shortDesc || "";

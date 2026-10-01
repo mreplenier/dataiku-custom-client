@@ -29,7 +29,7 @@
 // running: the panel knows the project and the name, which is all it takes.
 
 import { addressOf } from "./flow.js";
-import { api, apiPost, apiPut, escapeHTML } from "./api.js";
+import { api, apiPost, apiPut, escapeHTML, softBreak } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { morph } from "./motion.js";
@@ -129,7 +129,7 @@ export async function openEditor(node, { history = false } = {}) {
   showCode();
   compare = null;
   renderCompareControl();
-  el.name.textContent = node.name || name;
+  el.name.innerHTML = softBreak(node.name || name);
   el.type.textContent = "…";
   el.code.value = "";
   el.code.readOnly = true;

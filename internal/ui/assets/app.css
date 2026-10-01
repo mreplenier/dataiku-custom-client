@@ -2399,11 +2399,24 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 /* Several views of one object — a dataset's settings, rows, history and
    comparison; a recipe's code, result, history and comparison — and a name
-   that can run to forty characters: on one line the name was cut to four
-   letters. The views go to a row of their own under it. */
-#dsettings .editor-head, #editor .editor-head { flex-wrap: wrap; row-gap: 8px; }
-#dsettings #ds-compare, #editor #editor-compare { order: 10; flex: 0 0 auto; }
-#dsettings .editor-head::after, #editor .editor-head::after { content: ""; order: 9; flex-basis: 100%; }
+   that can run to fifty characters: on one line the name was cut to four
+   letters. The views go to a row of their own under it. A grid and not a
+   wrapping flex row: wrapped, a name longer than the row took a line to
+   itself and pushed the state and the close button to a third one. Here the
+   name has the column between the badge and them, and breaks inside it. */
+#dsettings .editor-head, #editor .editor-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  row-gap: 8px;
+}
+#dsettings #ds-status, #editor #editor-status { grid-area: 1 / 3; }
+#dsettings #ds-close, #editor #editor-close { grid-area: 1 / 4; }
+#dsettings #ds-compare, #editor #editor-compare { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
+#dsettings #ds-title, #editor #editor-name {
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.35;
+}
 .ds-body {
   flex: 1 1 auto;
   min-height: 0;
