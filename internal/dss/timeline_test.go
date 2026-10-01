@@ -92,3 +92,33 @@ func TestOthersKeepsObjectsSomeoneElseTouched(t *testing.T) {
 		t.Fatalf("ids = %v", ids)
 	}
 }
+
+// What a DSS 12.6 design node answers, trimmed: the action carries the object's
+// type, the names are under details, the people beside the items.
+const realTimeline = `{
+  "allContributors": [{"displayName": "CARLU Ludovic", "login": "u01385"},
+                      {"displayName": "Mathieu Eplenier", "login": "u04217"}],
+  "items": [
+    {"action": "RECIPE_EDIT", "details": {"objectDisplayName": "compute_x", "recipeType": "python", "userDisplayName": "CARLU Ludovic"},
+     "objectId": "compute_x", "objectType": "RECIPE", "projectKey": "P", "time": %d, "user": "u01385"},
+    {"action": "MANAGED_FOLDER_EDIT", "details": {"objectDisplayName": "gds_get", "userDisplayName": "Mathieu Eplenier"},
+     "objectId": "dJXeU2ux", "objectType": "MANAGED_FOLDER", "projectKey": "P", "time": %d, "user": "u04217"}
+  ]
+}`
+
+func TestTheTimelineOfARealInstanceIsRead(t *testing.T) {
+	raw := json.RawMessage(fmt.Sprintf(realTimeline, tlNow.Add(-time.Hour).UnixMilli(), tlNow.Add(-2*time.Hour).UnixMilli()))
+	c := ReadTimeline(raw, tlNow.Add(-24*time.Hour), 100)
+	if len(c.Objects) != 2 {
+		t.Fatalf("objects = %+v", c.Objects)
+	}
+	if a := c.Objects[0]; a.Actions[0] != "modifié" || a.Kind != ChangeChanged {
+		t.Fatalf("RECIPE_EDIT is an edit: %+v", a)
+	}
+	if f := c.Objects[1]; f.Name != "gds_get" || f.ID != "dJXeU2ux" {
+		t.Fatalf("a folder is called by its display name: %+v", f)
+	}
+	if c.People["u01385"] != "CARLU Ludovic" {
+		t.Fatalf("people = %v", c.People)
+	}
+}

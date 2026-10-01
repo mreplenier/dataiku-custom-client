@@ -16,10 +16,18 @@ import (
 	"time"
 )
 
-// demoUser is who the demo's API key acts as.
-const demoUser = "meplenier"
+// demoUser is who the demo's API key acts as. Logins, like a real instance's:
+// the names are beside them, in allContributors.
+const demoUser = "u04217"
 
-var colleagues = []string{"cdurand", "mlefevre", "abenali"}
+var colleagues = []string{"u01385", "u02946", "u03758"}
+
+var displayNames = map[string]string{
+	"u04217": "Mathieu Eplenier",
+	"u01385": "Claire Durand",
+	"u02946": "Marc Lefèvre",
+	"u03758": "Amina Benali",
+}
 
 type timelineEntry struct {
 	Time       int64  `json:"time"`
@@ -82,14 +90,31 @@ func (p *project) seedTimeline(key string) {
 	add(80, demoUser, "EDIT", "PROJECT", key)
 }
 
-// timelineJSON is the newest n actions, newest first, the way DSS lists them.
+// timelineJSON is the newest n actions, newest first, spelled the way a DSS
+// 12.6 design node spells them: the action prefixed with the object's type,
+// the names under details, the people beside the items.
 func (p *project) timelineJSON(r *http.Request) string {
 	n, _ := strconv.Atoi(r.URL.Query().Get("itemCount"))
-	items := append([]timelineEntry(nil), p.timeline...)
-	sort.SliceStable(items, func(i, j int) bool { return items[i].Time > items[j].Time })
-	if n > 0 && len(items) > n {
-		items = items[:n]
+	entries := append([]timelineEntry(nil), p.timeline...)
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Time > entries[j].Time })
+	if n > 0 && len(entries) > n {
+		entries = entries[:n]
 	}
-	b, _ := json.Marshal(map[string]any{"items": items})
+	items := make([]map[string]any, 0, len(entries))
+	seen := map[string]bool{}
+	var people []map[string]string
+	for _, e := range entries {
+		items = append(items, map[string]any{
+			"time": e.Time, "user": e.User, "projectKey": e.ProjectKey,
+			"action":     e.ObjectType + "_" + e.Action,
+			"objectType": e.ObjectType, "objectId": e.ObjectID,
+			"details": map[string]any{"objectDisplayName": e.ObjectID, "userDisplayName": displayNames[e.User]},
+		})
+		if !seen[e.User] {
+			seen[e.User] = true
+			people = append(people, map[string]string{"login": e.User, "displayName": displayNames[e.User]})
+		}
+	}
+	b, _ := json.Marshal(map[string]any{"items": items, "allContributors": people})
 	return string(b)
 }

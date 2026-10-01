@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"sort"
 	"testing"
@@ -438,4 +439,38 @@ func TestZZProbeTimeline(t *testing.T) {
 	fmt.Printf("=== timeline\n%s\n", indent(raw))
 	ch := ReadTimeline(raw, time.Now().AddDate(0, 0, -30), 5)
 	fmt.Printf("=== lu: %d actions, %d objets, %d sans objet, partial=%v\n", ch.Read, len(ch.Objects), ch.Skipped, ch.Partial)
+}
+
+// TestZZProbeGit asks which of the project's internal Git history endpoints a
+// real instance answers, all by GET: the history of an object is what a diff
+// within one instance would be read from.
+//
+//	PROBE_PROJECT=P [PROBE_PATH=recipes/x.json] go test ./internal/dss -run ZZProbeGit -v
+func TestZZProbeGit(t *testing.T) {
+	c, project := probeClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	base := "/projects/" + escape(project) + "/git"
+	try := func(path string, q url.Values) json.RawMessage {
+		var raw json.RawMessage
+		err := c.get(ctx, path, q, &raw)
+		if err != nil {
+			fmt.Printf("=== GET %s %v -> %v\n", path, q, err)
+			return nil
+		}
+		s := indent(raw)
+		if len(s) > 3000 {
+			s = s[:3000] + "\n…"
+		}
+		fmt.Printf("=== GET %s %v ->\n%s\n", path, q, s)
+		return raw
+	}
+	try(base+"/status", nil)
+	try(base+"/branches", nil)
+	try(base+"/log", url.Values{"maxCount": {"3"}})
+	if p := os.Getenv("PROBE_PATH"); p != "" {
+		try(base+"/log", url.Values{"path": {p}, "maxCount": {"3"}})
+	}
+	try(base+"/commits", nil)
+	try(base+"/history", nil)
 }

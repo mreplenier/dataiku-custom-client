@@ -2608,6 +2608,31 @@ Ce qui marche tel quel, vérifié sur un projet de 1 068 objets : le graphe et s
 est dans `def.id` et les bornes dans `startTime`/`endTime`, que l'adaptateur
 lisait déjà —, les durées, et les 11 457 colonnes de ses 566 schémas.
 
+Une seconde sonde, sur la même instance (DSS 12.6.6, nœud de design), a lu ce
+que les changements récents, les variables et l'historique Git rendent :
+
+**La chronologie préfixe ses actions par le type de l'objet.** `RECIPE_EDIT`,
+`MANAGED_FOLDER_EDIT`, `SCENARIO_EDIT` — pas `EDIT`. Lues telles quelles, elles
+tombaient toutes dans « action inconnue » et la liste disait « recipe edit » au
+lieu de « modifié ». Le nom affiché de l'objet est sous `details` — un dossier
+s'appelle `dJXeU2ux` et s'affiche `gds_get` —, et les noms des personnes sont
+dans `allContributors`, à côté des items : `u01385` est « CARLU Ludovic ». Un
+objet supprimé garde son id et prend un nom suffixé de « (deleted) ». Mille
+actions couvraient quatre-vingt-dix jours d'un projet partagé.
+
+**Les variables ne portent que leurs deux portées**, et beaucoup sont des
+**listes** (codes pays, motifs d'inclusion) : le cas « valeur non textuelle »
+n'est pas marginal. Les variables d'instance répondent 403 à une clé
+personnelle.
+
+**L'historique Git du projet n'est pas dans l'API publique.** `/git/status` et
+`/git/branches` répondent ; `/git/log`, `/git/commits`, `/git/diff` répondent
+404 sous toutes les orthographes essayées. Un diff « cette recipe il y a une
+semaine » ne peut donc pas se lire là. En revanche, l'archive d'un **bundle
+exporté** (`/bundles/exported/{id}/archive`) contient la configuration du
+projet en fichiers — `recipes/*.json` et leur code, `datasets/*.json`,
+`params.json`, `localvariables.json` — telle qu'elle était à l'export.
+
 ## Endpoints non documentés
 
 Plusieurs des endpoints utilisés ici sont appelés par le client Python de Dataiku

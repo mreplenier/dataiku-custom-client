@@ -120,7 +120,7 @@ function render() {
   const notes = [];
   if (current.note) notes.push(current.note);
   if (current.meUnread) notes.push(`« Sans les miens » indisponible : ${current.meUnread}.`);
-  else if (current.me) notes.push(`Vous êtes ${current.me}.`);
+  else if (current.me) notes.push(`Vous êtes ${who(current.me)}.`);
   if (current.skipped) {
     notes.push(`${current.skipped} action${current.skipped > 1 ? "s" : ""} sans objet nommé, non comptée${current.skipped > 1 ? "s" : ""}.`);
   }
@@ -143,7 +143,7 @@ function row(o) {
     ? ""
     : " · pas sur le flow";
   const type = TYPE_WORDS[o.type] || o.type.toLowerCase();
-  const users = (o.users || []).map((u) => (u === current.me ? `${u} (vous)` : u)).join(", ");
+  const users = (o.users || []).map((u) => (u === current.me ? `${who(u)} (vous)` : who(u))).join(", ");
   const detail = [
     users ? `par ${users}` : "",
     ago(o.last),
@@ -158,6 +158,11 @@ function row(o) {
       </div>
       <span class="diff-reason">${escapeHTML(detail + where)}</span>
     </li>`;
+}
+
+// who is a person's name where the timeline gave one, the login otherwise.
+function who(login) {
+  return current?.people?.[login] || login;
 }
 
 // ago says when, the way the rest of the window does: relative while it is

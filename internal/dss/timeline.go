@@ -88,6 +88,10 @@ type Changes struct {
 	Objects []ObjectChange `json:"objects"`
 	Users   []string       `json:"users"`
 
+	// People are the names behind the logins: a timeline says u01385, and a
+	// person reads CARLU Ludovic.
+	People map[string]string `json:"people,omitempty"`
+
 	// Read is how many items the timeline gave; Oldest the date of the oldest.
 	Read   int   `json:"read"`
 	Oldest int64 `json:"oldest,omitempty"`
@@ -112,8 +116,8 @@ type timelineItem struct {
 // since. count is what was asked for: a read that came back full may have been
 // cut short.
 func ReadTimeline(raw json.RawMessage, since time.Time, count int) *Changes {
-	items := timelineItems(raw)
-	out := &Changes{Since: since.UnixMilli(), Objects: []ObjectChange{}, Users: []string{}, Read: len(items)}
+	items, people := timelineItems(raw)
+	out := &Changes{Since: since.UnixMilli(), Objects: []ObjectChange{}, Users: []string{}, Read: len(items), People: people}
 	cut := since.UnixMilli()
 
 	byObject := map[string]*ObjectChange{}
@@ -187,36 +191,55 @@ func ReadTimeline(raw json.RawMessage, since time.Time, count int) *Changes {
 }
 
 // timelineItems reads the items, whatever they are wrapped in: a bare list,
-// or an object carrying them under items or allItems.
-func timelineItems(raw json.RawMessage) []timelineItem {
+// or an object carrying them under items or allItems — and, from the same
+// answer, the display name of each login.
+//
+// Spelled as a DSS 12.6 design node answers: the action is prefixed with the
+// object's type (RECIPE_EDIT, MANAGED_FOLDER_EDIT), the object's display name
+// and the user's are under details, and the contributors are listed beside
+// the items. A managed folder is an id like dJXeU2ux and is called gds_get.
+func timelineItems(raw json.RawMessage) ([]timelineItem, map[string]string) {
+	people := map[string]string{}
 	var list []map[string]any
 	if err := json.Unmarshal(raw, &list); err != nil {
 		var wrapped map[string]json.RawMessage
 		if json.Unmarshal(raw, &wrapped) != nil {
-			return nil
+			return nil, people
 		}
 		for _, key := range []string{"items", "allItems", "timeline"} {
 			if v, ok := wrapped[key]; ok && json.Unmarshal(v, &list) == nil {
 				break
 			}
 		}
+		var contributors []map[string]any
+		if v, ok := wrapped["allContributors"]; ok && json.Unmarshal(v, &contributors) == nil {
+			for _, c := range contributors {
+				if login, name := firstString(c, "login"), firstString(c, "displayName"); login != "" && name != "" {
+					people[login] = name
+				}
+			}
+		}
 	}
 	out := make([]timelineItem, 0, len(list))
 	for _, m := range list {
+		details, _ := m["details"].(map[string]any)
 		it := timelineItem{
 			time:    int64Of(m["time"]),
 			user:    firstString(m, "user", "userLogin", "login"),
-			action:  strings.ToUpper(firstString(m, "action")),
 			objType: strings.ToUpper(firstString(m, "objectType")),
 			id:      firstString(m, "objectId"),
-			name:    firstString(m, "objectDisplayName", "objectName"),
+			name:    nonEmpty(firstString(details, "objectDisplayName"), firstString(m, "objectDisplayName", "objectName")),
 		}
+		it.action = strings.TrimPrefix(strings.ToUpper(firstString(m, "action")), it.objType+"_")
 		if it.time == 0 {
 			it.time = int64Of(m["timestamp"])
 		}
+		if name := firstString(details, "userDisplayName"); it.user != "" && name != "" && people[it.user] == "" {
+			people[it.user] = name
+		}
 		out = append(out, it)
 	}
-	return out
+	return out, people
 }
 
 func int64Of(v any) int64 {
