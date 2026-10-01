@@ -208,14 +208,17 @@ func known(key string) bool {
 // writing a new name into the definition — that would leave a flow full of
 // recipes pointing at something that no longer exists.
 //
-// Client-only endpoint, as the Python client's DSSDataset.rename() reaches it.
+// Client-only endpoint, as the Python client's DSSDataset.rename() reaches it:
+// on the project, not on the dataset, with both names in the body. A path
+// under /datasets/{name}/ looks as plausible and is answered 404 by DSS.
+// Checked against dataikuapi 15.0.2.
 func (c *Client) RenameDataset(ctx context.Context, projectKey, name, newName string) error {
 	newName = strings.TrimSpace(newName)
 	if newName == "" || newName == name {
 		return fmt.Errorf("nouveau nom vide ou identique")
 	}
 	body := map[string]any{"oldName": name, "newName": newName}
-	path := "/projects/" + escape(projectKey) + "/datasets/" + escape(name) + "/actions/rename"
+	path := "/projects/" + escape(projectKey) + "/actions/renameDataset"
 	return c.post(ctx, path, nil, body, nil)
 }
 

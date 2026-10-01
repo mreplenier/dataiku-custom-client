@@ -2822,7 +2822,9 @@ Plusieurs des endpoints utilisés ici sont appelés par le client Python de Data
 mais absents de la référence REST publiée : le graphe de flow, les zones de flow,
 les réglages de projet, la mise à jour du schéma de sortie d'une recipe
 (`/recipes/{nom}/schema-update` et `/recipes/{nom}/actions/updateOutputSchema`),
-le renommage d'un dataset (`/datasets/{nom}/actions/rename`) et la création d'une
+le renommage d'un dataset (`POST /projects/{clé}/actions/renameDataset`, les
+deux noms dans le corps — un chemin sous `/datasets/{nom}/` paraissait aussi
+plausible et répond 404 sur une vraie instance) et la création d'une
 recipe (`POST /recipes/`, avec un corps `{recipePrototype, creationSettings}`,
 ce que poste le `DSSRecipeCreator` du client Python) et le déplacement d'un objet
 entre zones (`POST /flow/zones/{id}/items`, plus `POST /flow/zones/` pour en

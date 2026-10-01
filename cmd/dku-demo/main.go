@@ -1297,7 +1297,7 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			mu.Lock()
 			defer mu.Unlock()
 			fmt.Fprint(w, proj.datasetsJSON())
-		case strings.HasSuffix(r.URL.Path, "/actions/rename"):
+		case strings.HasSuffix(r.URL.Path, "/actions/renameDataset"):
 			var in struct {
 				OldName string `json:"oldName"`
 				NewName string `json:"newName"`

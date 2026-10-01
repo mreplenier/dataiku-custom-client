@@ -129,7 +129,7 @@ func TestRenameDatasetGoesThroughItsOwnAction(t *testing.T) {
 	if err := c.RenameDataset(context.Background(), "P", "clients", "clients_v2"); err != nil {
 		t.Fatalf("RenameDataset: %v", err)
 	}
-	if !strings.HasSuffix(gotPath, "/datasets/clients/actions/rename") {
+	if !strings.HasSuffix(gotPath, "/projects/P/actions/renameDataset") {
 		t.Errorf("path = %q", gotPath)
 	}
 	if body["oldName"] != "clients" || body["newName"] != "clients_v2" {
