@@ -465,12 +465,20 @@ func TestZZProbeGit(t *testing.T) {
 		fmt.Printf("=== GET %s %v ->\n%s\n", path, q, s)
 		return raw
 	}
+	// The Python client's DSSProjectGit spells them under /git/actions/, which
+	// is where a first probe that tried /git/log did not look.
 	try(base+"/status", nil)
-	try(base+"/branches", nil)
-	try(base+"/log", url.Values{"maxCount": {"3"}})
+	try(base+"/current-branch", nil)
+	log := try(base+"/actions/log", url.Values{"count": {"3"}})
 	if p := os.Getenv("PROBE_PATH"); p != "" {
-		try(base+"/log", url.Values{"path": {p}, "maxCount": {"3"}})
+		try(base+"/actions/log", url.Values{"path": {p}, "count": {"3"}})
 	}
-	try(base+"/commits", nil)
-	try(base+"/history", nil)
+	var parsed struct {
+		Entries []map[string]any `json:"entries"`
+	}
+	json.Unmarshal(log, &parsed)
+	if len(parsed.Entries) > 0 {
+		id := firstString(parsed.Entries[0], "commit", "commitId", "id", "sha")
+		try(base+"/actions/diff", url.Values{"commitFrom": {id}})
+	}
 }

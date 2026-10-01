@@ -2625,13 +2625,24 @@ actions couvraient quatre-vingt-dix jours d'un projet partagé.
 n'est pas marginal. Les variables d'instance répondent 403 à une clé
 personnelle.
 
-**L'historique Git du projet n'est pas dans l'API publique.** `/git/status` et
-`/git/branches` répondent ; `/git/log`, `/git/commits`, `/git/diff` répondent
-404 sous toutes les orthographes essayées. Un diff « cette recipe il y a une
-semaine » ne peut donc pas se lire là. En revanche, l'archive d'un **bundle
-exporté** (`/bundles/exported/{id}/archive`) contient la configuration du
-projet en fichiers — `recipes/*.json` et leur code, `datasets/*.json`,
-`params.json`, `localvariables.json` — telle qu'elle était à l'export.
+**L'historique Git du projet est dans l'API, sous `/git/actions/`.** Une
+première sonde avait cherché `/git/log` et `/git/diff`, qui répondent 404, et en
+avait conclu à tort qu'il n'existait pas. Le client Python (`DSSProjectGit`) les
+appelle `/git/actions/log` (paramètres `path`, `startCommit`, `count`) et
+`/git/actions/diff` (`commitFrom`, `commitTo`), et la 12.6.6 y répond :
+
+- le log rend des `entries` — `commit`, `author` (le login), `message`
+  (« Saved recipe: PROJET.nom »), `timestamp` — et un `nextCommit` pour la page
+  suivante. Filtré par `path` (`recipes/x.py`, `recipes/x.json`), c'est
+  l'historique d'un seul objet. **Un commit qui a servi à un bundle porte le tag
+  du bundle** (`dss-bundle-PROJET-id`, avec sa date) : les déploiements se lisent
+  dans le même historique ;
+- le diff d'un commit (`commitFrom` seul) rend ses fichiers, avec pour chacun
+  `changeType`, `oldPath`/`newPath` et un `patch` unifié ligne à ligne, plus les
+  totaux de lignes.
+
+L'archive d'un bundle exporté (`/bundles/exported/{id}/archive`) contient, elle,
+la configuration du projet en fichiers telle qu'elle était à l'export.
 
 ## Endpoints non documentés
 
