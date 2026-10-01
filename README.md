@@ -159,7 +159,8 @@ Double-clic sur le bord pour revenir au défaut.
 numéros de ligne **des deux côtés** (ici, puis là-bas), suites identiques
 repliées. Il se relit à chaque enregistrement.
 
-**Les données d'un dataset.** `D` (ou `Données` dans l'inspecteur) ouvre ses
+**Les données d'un dataset.** `D` (ou l'onglet `Données` du panneau qu'ouvre
+`Réglages et données` dans l'inspecteur) ouvre ses
 cent premières lignes, colonnes typées, nombres alignés à droite.
 
 Le panneau d'un dataset a le même bouton pour son **schéma** : `Réglages |

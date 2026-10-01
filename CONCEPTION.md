@@ -2185,6 +2185,15 @@ même filet que les sections voisines (`.build` est le modèle) ; l'action
 principale d'une recipe, quand il y en a une, prend les deux colonnes. Ajouter
 une action ne pousse plus le pied d'une ligne entière.
 
+Restait un dataset à quatre cadres identiques en grille — `Réglages`,
+`Données`, `Ouvrir dans DSS`, `Supprimer` — sous la rangée de trois de
+`Construire` : sept boîtes de même poids, sans rien qui dise par où commencer,
+quand la recipe en avait une principale et deux à côté. Le dataset suit
+maintenant le même modèle : **une action principale, `Réglages et données`**,
+pleine largeur, puis `Ouvrir dans DSS` et `Supprimer`. `Données` n'avait pas à
+être un bouton à part : c'est un onglet du panneau que `Réglages` ouvre, comme
+`Historique` l'est de l'éditeur, et `D` y mène toujours directement.
+
 #### Une description n'est pas un identifiant
 
 C'est la seule ligne en prose de l'inspecteur, et donc la seule qui ne soit pas

@@ -87,7 +87,6 @@ const el = {
   inspEdit: $("insp-edit"),
   inspRun: $("insp-run"),
   inspSettings: $("insp-settings"),
-  inspData: $("insp-data"),
   inspDelete: $("insp-delete"),
   compare: $("compare-btn"),
   timingBtn: $("timing-btn"),
@@ -2901,7 +2900,6 @@ view.on("select", (node) => {
   el.inspOpen.href = dssURL(node);
   el.inspEdit.hidden = node.kind !== "recipe";
   el.inspSettings.hidden = node.kind !== "dataset" || !!node.foreign;
-  el.inspData.hidden = el.inspSettings.hidden;
   el.inspDelete.hidden = !!node.foreign;
   renderZoneBox(node);
   renderBuild(node);
@@ -3153,7 +3151,6 @@ function closeInspector() {
 function dropObjectChrome() {
   el.inspEdit.hidden = true;
   el.inspSettings.hidden = true;
-  el.inspData.hidden = true;
   el.inspDelete.hidden = true;
   if (isZonePanelOpen()) {
     closeZonePanel();
@@ -4187,7 +4184,6 @@ el.refresh.addEventListener("click", () => {
 
 el.inspEdit.addEventListener("click", () => editSelected());
 el.inspSettings.addEventListener("click", () => settingsForSelected());
-el.inspData.addEventListener("click", () => settingsForSelected({ data: true }));
 el.inspDelete.addEventListener("click", deleteSelected);
 el.compare.addEventListener("click", openCompareMenu);
 el.timingBtn.addEventListener("click", showTimings);
