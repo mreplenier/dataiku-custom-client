@@ -1383,6 +1383,9 @@ func main() {
 	// requests that costs nothing here costs seconds there, and only a delay
 	// per request makes it show.
 	latency := flag.Duration("latency", 0, "délai ajouté à chaque réponse du DSS synthétique, pour le voir à la vitesse d'une vraie instance")
+	// Off by default: a demo that remembers its last run would hide the
+	// first reading, which is the one worth looking at.
+	histDir := flag.String("history", "", "répertoire où garder l'historique Git d'une session à l'autre, comme le client")
 	flag.Parse()
 
 	// Three projects, generated once: the flows are deterministic, and the
@@ -1453,6 +1456,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	srv.KeepHistoriesIn(*histDir)
 
 	mux := http.NewServeMux()
 	// /preset?theme=light&to=%23project%3DSINISTRES opens the app with a theme

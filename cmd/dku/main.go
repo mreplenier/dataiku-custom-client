@@ -348,7 +348,7 @@ func cmdServe(args []string) error {
 	}
 	divertLog()
 	cfg, firstRun := loadConfigForUI()
-	srv, err := ui.New(cfg, openStore())
+	srv, err := newServer(cfg)
 	if err != nil {
 		return err
 	}
@@ -391,7 +391,7 @@ func cmdFlow(args []string) error {
 		cfg.DefaultInstance = *instance
 	}
 
-	srv, err := ui.New(cfg, openStore())
+	srv, err := newServer(cfg)
 	if err != nil {
 		return err
 	}
@@ -449,6 +449,20 @@ func cmdFlow(args []string) error {
 	// The window has closed, so shut the server down with it.
 	cancel()
 	return nil
+}
+
+// newServer builds the local server, with the histories it reads kept between
+// sessions in the user's cache directory. Without one, they are kept for the
+// session only, which is slower and still correct.
+func newServer(cfg *config.Config) (*ui.Server, error) {
+	srv, err := ui.New(cfg, openStore())
+	if err != nil {
+		return nil, err
+	}
+	if dir, err := os.UserCacheDir(); err == nil {
+		srv.KeepHistoriesIn(filepath.Join(dir, "dku", "history"))
+	}
+	return srv, nil
 }
 
 // signalContext cancels on Ctrl+C so that an interrupted run shuts the server

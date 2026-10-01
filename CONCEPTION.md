@@ -1352,6 +1352,33 @@ fausse : une sauvegarde de la minute serait restée invisible jusqu'à
 l'expiration. Seul `/git/status` est relu à chaque fois, puisque des
 modifications non commitées ne changent pas le dernier commit.
 
+**Gardé aussi d'une session à l'autre.** Puisque rien n'y dépend de l'heure,
+le cache survit au redémarrage sans rien deviner : il est écrit sur disque
+(`<cache utilisateur>/dku/history/<instance>/<projet>.json.gz`) à la fin de
+chaque lecture de fond qui l'a fait bouger, et relu à la première question de
+la session — qui compare son commit au dernier, exactement comme en mémoire.
+Mesuré sur le démo à l'échelle 40 et 100 ms par requête : la lecture complète
+coûte 1 965 objets et une minute de la voie de fond, payée à chaque lancement ;
+un lancement au même commit n'en relit aucun. Trois précautions :
+
+- **L'URL de l'instance est dans le fichier.** Un nom d'instance est une
+  étiquette de la configuration et peut être pointé ailleurs ; un cache lu sur
+  un autre DSS garantirait des commits que celui-ci n'a jamais eus.
+- **Seuls les objets sont gardés.** Le journal du projet (où sont les bundles)
+  et qui est qui sont relus à chaque session. Un bundle est un tag, et poser un
+  tag ne bouge aucun commit : les commits gardés reprennent donc les bundles
+  que le journal relu leur donne.
+- **Le démo ne garde rien par défaut** (`-history <dir>` pour l'activer) : un
+  démo qui se souviendrait de sa dernière exécution cacherait la première
+  lecture, qui est celle qui vaut d'être regardée.
+
+**Les métriques passent avant.** Les deux lectures de fond partageaient la voie
+basse priorité, et côte à côte chacune prenait deux fois plus longtemps : les
+métriques de l'inspecteur 38 s au lieu de 19 sur le démo. L'historique attend
+maintenant qu'elles aient fini avant de lire les objets qui lui manquent — les
+métriques sont ce que montre chaque clic, l'historique ce que montre un onglet,
+qui lit son objet à la demande en attendant.
+
 ### Les scénarios aussi
 
 Un scénario est un fichier du même dépôt, `scenarios/ID.json` (« Saved scenario

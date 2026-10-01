@@ -84,6 +84,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		status <- st
 	}()
 
+	s.loadHistory(key, client.Instance().URL)
 	snap, err := s.syncHistory(ctx, key, client, project, okey)
 	if err != nil {
 		writeError(w, err)

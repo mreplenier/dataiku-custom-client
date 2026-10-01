@@ -47,6 +47,12 @@ type projectHistory struct {
 	// fetch does not start another.
 	filling bool
 
+	// loaded says the copy kept on disk has been looked at, found or not;
+	// stored is what that copy holds, so that a reading that changed nothing
+	// does not write it again.
+	loaded bool
+	stored storedMark
+
 	// prog is the latest background reading's progress, kept once it is over
 	// so the loading indicator can still say how it ended.
 	prog *progress
@@ -107,7 +113,11 @@ func (s *Server) syncHistory(ctx context.Context, key string, client *dss.Client
 	// files the commits in between touched.
 	log, _, logErr := client.GitLog(ctx, project, "", "", historyBundleScan)
 	var touched map[string]bool
-	if snap.head != "" && head != "" {
+	if snap.head != "" && snap.head == head {
+		// Kept from an earlier session, at the commit that is still the
+		// newest: nothing changed, and there is nothing to diff.
+		touched = map[string]bool{}
+	} else if snap.head != "" && head != "" {
 		if patch, err := client.GitDiff(ctx, project, snap.head, head); err == nil {
 			touched = touchedFiles(patch)
 		}
@@ -121,9 +131,55 @@ func (s *Server) syncHistory(ctx context.Context, key string, client *dss.Client
 			ph.log, ph.logErr = nil, logErr.Error()
 		}
 		dropTouched(ph.objects, touched)
+		if logErr == nil {
+			restampBundles(ph.objects, log)
+		}
 	}
 	s.hist.mu.Unlock()
 	return s.historySnapshot(key, okey), nil
+}
+
+// restampBundles gives the commits kept for each object the bundles the
+// project's log, just read, says they carry. A bundle is a tag, and tagging
+// moves no commit: an object kept since before it was built would otherwise
+// never show it. Commits older than the log keep what they had.
+func restampBundles(objects map[string]*objectHistory, projectLog []dss.Commit) {
+	tags := make(map[string][]dss.BundleTag, len(projectLog))
+	for _, c := range projectLog {
+		tags[c.ID] = c.Bundles
+	}
+	for k, o := range objects {
+		changed := false
+		for _, c := range o.commits {
+			if b, ok := tags[c.ID]; ok && !sameBundles(b, c.Bundles) {
+				changed = true
+				break
+			}
+		}
+		if !changed {
+			continue
+		}
+		// A copy: a request may be encoding the old slice right now.
+		commits := append([]dss.Commit(nil), o.commits...)
+		for i := range commits {
+			if b, ok := tags[commits[i].ID]; ok {
+				commits[i].Bundles = b
+			}
+		}
+		objects[k] = &objectHistory{commits: commits, files: o.files, more: o.more}
+	}
+}
+
+func sameBundles(a, b []dss.BundleTag) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // touchedFiles are the paths a patch changed, a renamed file's old path
@@ -218,6 +274,7 @@ func (s *Server) fillHistory(key string, client *dss.Client, project string, gra
 		}()
 		ctx, cancel := context.WithTimeout(dss.Background(context.Background()), 5*time.Minute)
 		defer cancel()
+		s.loadHistory(key, client.Instance().URL)
 		snap, err := s.syncHistory(ctx, key, client, project, "")
 		if err != nil {
 			prog.setNote("dépôt Git du projet illisible : " + err.Error())
@@ -229,7 +286,6 @@ func (s *Server) fillHistory(key string, client *dss.Client, project string, gra
 			}
 		}
 
-		type target struct{ kind, name, recipeType string }
 		var targets []target
 		for _, n := range graph.Nodes {
 			if n.Foreign() {
@@ -251,36 +307,69 @@ func (s *Server) fillHistory(key string, client *dss.Client, project string, gra
 		}
 		prog.total.Store(int64(len(targets)))
 
-		work := make(chan target)
-		var wg sync.WaitGroup
-		for range dss.DefaultConcurrency {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				for t := range work {
-					okey := objectKey(t.kind, t.name)
-					if s.historySnapshot(key, okey).object != nil {
-						prog.step(true)
-						continue
-					}
-					o, err := readObjectHistory(ctx, client, project, t.kind, t.name, t.recipeType)
-					prog.step(err == nil)
-					if err == nil {
-						s.keepObject(key, snap.head, okey, o)
-					}
-				}
-			}()
-		}
+		// What is kept — from earlier in the session, or on disk from an
+		// earlier one — is counted at once; only the rest is read.
+		var missing []target
 		for _, t := range targets {
-			if ctx.Err() != nil {
-				break
+			if s.historySnapshot(key, objectKey(t.kind, t.name)).object != nil {
+				prog.step(true)
+				continue
 			}
-			work <- t
+			missing = append(missing, t)
 		}
-		close(work)
-		wg.Wait()
-		if ctx.Err() != nil {
-			prog.setNote("lecture arrêtée au bout de cinq minutes ; le reste sera lu à l'ouverture de chaque historique")
+		if len(missing) > 0 {
+			s.readHistories(key, client, project, snap.head, missing, prog)
 		}
+		s.saveHistory(key, client.Instance().URL)
 	}()
+}
+
+type target struct{ kind, name, recipeType string }
+
+// readHistories reads the objects the cache does not hold, once the
+// inspector's metrics are in.
+func (s *Server) readHistories(key string, client *dss.Client, project, head string, targets []target, prog *progress) {
+	// The metrics first. Both readings share the background lane, and side
+	// by side each took twice as long; the metrics are what every click
+	// shows, the history what one tab does — and that tab reads its object
+	// on demand meanwhile. The wait is the metrics' own: their reading has
+	// its budget, and this one's starts after it.
+	if job := s.recentDetails(key); job != nil {
+		<-job.done
+	}
+	ctx, cancel := context.WithTimeout(dss.Background(context.Background()), 5*time.Minute)
+	defer cancel()
+
+	work := make(chan target)
+	var wg sync.WaitGroup
+	for range dss.DefaultConcurrency {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for t := range work {
+				okey := objectKey(t.kind, t.name)
+				// The tab may have read it on demand meanwhile.
+				if s.historySnapshot(key, okey).object != nil {
+					prog.step(true)
+					continue
+				}
+				o, err := readObjectHistory(ctx, client, project, t.kind, t.name, t.recipeType)
+				prog.step(err == nil)
+				if err == nil {
+					s.keepObject(key, head, okey, o)
+				}
+			}
+		}()
+	}
+	for _, t := range targets {
+		if ctx.Err() != nil {
+			break
+		}
+		work <- t
+	}
+	close(work)
+	wg.Wait()
+	if ctx.Err() != nil {
+		prog.setNote("lecture arrêtée au bout de cinq minutes ; le reste sera lu à l'ouverture de chaque historique")
+	}
 }

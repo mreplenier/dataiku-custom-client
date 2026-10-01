@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"dku/internal/dss"
@@ -71,5 +72,72 @@ func TestAHistoryIsReadAgainOnlyWhenItsFilesChanged(t *testing.T) {
 	open("a")
 	if reads("a") != 2 {
 		t.Fatalf("a commit that touched a's code: a read %d times, want twice", reads("a"))
+	}
+}
+
+// What a session read is kept on disk by commit: the next session, at the same
+// newest commit, reads none of it again, and one where the project moved
+// reads again only what the commits in between touched. A cache kept for
+// another instance behind the same name is not used.
+func TestAHistoryOutlivesTheSession(t *testing.T) {
+	var mu sync.Mutex
+	head, touched := "c1", ""
+	pathReads := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		q := r.URL.Query()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/git/actions/log"):
+			if p := q.Get("path"); p != "" {
+				pathReads[p]++
+			}
+			fmt.Fprintf(w, `{"entries":[{"commit":%q,"author":"me","message":"Saved recipe: P.x","timestamp":"2026-10-01T07:00:00.000Z"}]}`, head)
+		case strings.HasSuffix(r.URL.Path, "/git/actions/diff"):
+			fmt.Fprintf(w, `{"entries":[{"changeType":"MODIFY","oldPath":%q,"newPath":%q,"fileChange":{"patch":[]}}]}`, touched, touched)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	session := func(url string) {
+		t.Helper()
+		s := newTestServer(t, url)
+		s.KeepHistoriesIn(dir)
+		for _, name := range []string{"a", "b"} {
+			if rec := request(t, s, "/api/history?project=P&kind=recipe&type=python&name="+name); rec.Code != http.StatusOK {
+				t.Fatalf("history %s: %d %s", name, rec.Code, rec.Body)
+			}
+		}
+		// What the tab read on demand is kept when the background
+		// reading ends; the test has no flow, so it says so itself.
+		s.saveHistory("dev/P", url)
+	}
+	reads := func(name string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		return pathReads["recipes/"+name+".json"]
+	}
+
+	session(srv.URL)
+	session(srv.URL)
+	if reads("a") != 1 || reads("b") != 1 {
+		t.Fatalf("same commit, next session: a read %d, b read %d times, want once each", reads("a"), reads("b"))
+	}
+	mu.Lock()
+	head, touched = "c2", "recipes/b.py"
+	mu.Unlock()
+	session(srv.URL)
+	if reads("a") != 1 || reads("b") != 2 {
+		t.Fatalf("a commit that touched b: a read %d, b read %d times", reads("a"), reads("b"))
+	}
+
+	// The same name, pointed at another DSS: nothing kept is vouched for.
+	other := httptest.NewServer(srv.Config.Handler)
+	defer other.Close()
+	session(other.URL)
+	if reads("a") != 2 {
+		t.Fatalf("another instance read a from the cache of the first (%d reads)", reads("a"))
 	}
 }

@@ -273,7 +273,8 @@ qu'elle a changé (`Cette sauvegarde`) ou tout ce qui a changé depuis
 (`Depuis cette version`), code et réglages, numéros de ligne des deux côtés.
 `Voir depuis le bundle` répond à « qu'est-ce qui partira au prochain
 déploiement ? ». L'historique de tout le projet est lu en fond à l'ouverture du flow :
-l'onglet répond aussitôt.
+l'onglet répond aussitôt. Il est gardé d'une session à l'autre (dans le
+répertoire de cache de l'utilisateur) et seul ce qui a changé depuis est relu.
 
 ### Ce qui a changé
 

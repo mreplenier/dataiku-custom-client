@@ -73,6 +73,8 @@ type Server struct {
 
 	// hist keeps each project's object histories, by the commit read at.
 	hist histories
+	// histDir is where they are kept between sessions; see historystore.go.
+	histDir string
 
 	tmpl *template.Template
 
