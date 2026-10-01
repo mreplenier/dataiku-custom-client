@@ -329,6 +329,12 @@ sélection, `Maj`+glisser en encadre plusieurs, et la palette propose
 montre alors la sélection : la changer de zone (un plan dit ce qui bouge et d'où
 avant d'agir), la construire en un seul job, ou la supprimer. `Échap` la vide.
 
+**Changer le stockage de plusieurs datasets.** `Changer le stockage…` dans la
+sélection (ou `S`) ouvre ses champs d'adresse avec leurs valeurs actuelles :
+une nouvelle connexion, un nouveau schéma, ou un morceau de table ou de chemin à
+remplacer (`/sandbox/` par `/shared/`). Le plan dit, dataset par dataset, ce qui
+change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
+
 ---
 
 ## Raccourcis
@@ -342,7 +348,7 @@ avant d'agir), la construire en un seul job, ou la supprimer. `Échap` la vide.
 | `E` | Éditer le code de la recipe |
 | `Ctrl`+`S` | Forcer la sauvegarde |
 | `Ctrl`+`Entrée` (éditeur) | Exécuter la requête de la recipe |
-| `S` | Réglages du dataset |
+| `S` | Réglages du dataset, ou stockage de la sélection |
 | `D` | Premières lignes du dataset |
 | `V` | Variables du projet |
 | `N` / `Maj`+`N` | Nouvelle recipe / nouveau dataset |

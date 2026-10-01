@@ -843,7 +843,17 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			fmt.Fprintf(w, `{"authIdentifier":%q}`, demoUser)
 			return
 		}
-		// The one path here that names no project.
+		// The instance's connections of one type, which names no project
+		// either. Not an administrator's endpoint, so it is answered to all.
+		if r.URL.Path == "/public/api/connections/get-names" {
+			names := instanceConnections[r.URL.Query().Get("type")]
+			if names == nil {
+				names = []string{}
+			}
+			json.NewEncoder(w).Encode(names)
+			return
+		}
+		// The instance's own variables, which name no project either.
 		if r.URL.Path == "/public/api/admin/variables/" {
 			if instanceVars == nil {
 				http.Error(w, `{"message":"Action forbidden, you are not admin"}`, http.StatusForbidden)

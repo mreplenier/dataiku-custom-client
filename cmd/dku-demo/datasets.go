@@ -28,6 +28,19 @@ var connectionNames = map[string]string{
 	"Filesystem": "fs_local",
 }
 
+// instanceConnections is what the instance answers when asked for its
+// connections of one type: a second one beside each the project uses, so that
+// a set of datasets has somewhere to be moved to. Keyed the way DSS types a
+// connection, which is not always how it types a dataset on it — an S3 dataset
+// sits on an "EC2" connection, and asking for "S3" gets nothing, as it does on
+// a real instance.
+var instanceConnections = map[string][]string{
+	"PostgreSQL": {"pg_dwh", "pg_recette"},
+	"Snowflake":  {"snowflake_prod", "snowflake_recette"},
+	"EC2":        {"s3_datalake"},
+	"Filesystem": {"fs_local", "fs_archive"},
+}
+
 // datasetDef is one dataset's definition, in the shape DSS answers with.
 func (p *project) datasetDef(name string) map[string]any {
 	n := p.nodes[name]
@@ -84,7 +97,10 @@ func (p *project) saveDatasetDef(name string, def map[string]any) {
 			over = map[string]any{}
 			p.datasetParams[name] = over
 		}
-		for _, key := range []string{"connection", "schema", "table", "path"} {
+		// Every address field, not the four the single panel shows most: the
+		// storage change of a selection sets a catalog or a bucket as readily.
+		for _, key := range []string{"connection", "catalog", "database", "project", "bucket", "container",
+			"schema", "keyspace", "table", "collection", "index", "topic", "path", "prefix"} {
 			if v, ok := params[key]; ok {
 				over[key] = v
 			}

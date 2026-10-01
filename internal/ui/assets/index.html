@@ -533,6 +533,12 @@
         <p id="multi-build-note" class="build-note" hidden></p>
       </div>
 
+      <div id="multi-storage-box" class="build">
+        <span class="lineage-label">Stockage</span>
+        <button id="multi-storage" class="btn multi-go" type="button"
+                title="Changer la connexion, le schéma ou le chemin des datasets sélectionnés (S)"></button>
+      </div>
+
       <div class="build">
         <button id="multi-delete" class="btn btn-danger-quiet" type="button">Supprimer…</button>
       </div>
@@ -949,6 +955,58 @@
     <footer class="editor-foot">
       <span id="rm-note" class="editor-note"></span>
       <button id="rm-go" class="btn btn-danger" type="button">Supprimer</button>
+    </footer>
+  </aside>
+
+  <!-- Le stockage de plusieurs datasets, changé d'un coup : une connexion, un
+       schéma, un morceau de chemin. Même forme que la suppression — un plan
+       lisible avant d'agir, calculé en Go, puis l'écriture de ce que le plan a
+       nommé et de rien d'autre. -->
+  <aside id="storage" class="editor storage" hidden>
+    <header class="editor-head">
+      <span class="badge">stockage</span>
+      <h3 id="st-title" class="editor-name"></h3>
+      <span id="st-status" class="save-state"></span>
+      <button id="st-close" class="btn-icon" aria-label="Fermer le changement de stockage">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </header>
+
+    <div class="ds-body">
+      <section class="ds-section">
+        <h4 class="ds-legend">Nouvelle adresse</h4>
+        <p id="st-summary" class="ds-hint st-summary"></p>
+        <!-- Construit depuis ce que les datasets portent, comme le panneau d'un
+             seul : un champ qu'aucun d'eux n'a n'est pas proposé. -->
+        <div id="st-fields" class="field-grid st-fields"></div>
+        <datalist id="st-connections"></datalist>
+        <p class="ds-hint">Un champ laissé vide ne change pas. Une table ou un chemin est propre à
+          chaque dataset : on en remplace un morceau.</p>
+      </section>
+
+      <section id="st-plan-sec" class="ds-section" hidden>
+        <h4 class="ds-legend">Ce qui change <span id="st-count" class="ds-count"></span></h4>
+        <ul id="st-plan" class="rm-list"></ul>
+      </section>
+
+      <!-- Jamais replié : un dataset laissé de côté, et pourquoi, est la partie
+           de la réponse qu'on découvrirait sinon au premier build. -->
+      <section id="st-left-sec" class="ds-section" hidden>
+        <h4 class="ds-legend">Ce qui ne change pas <span id="st-left-count" class="ds-count"></span></h4>
+        <ul id="st-left" class="rm-list"></ul>
+      </section>
+
+      <section id="st-notes-sec" class="ds-section" hidden>
+        <h4 class="ds-legend">À savoir</h4>
+        <ul id="st-notes" class="st-notes"></ul>
+      </section>
+    </div>
+
+    <footer class="editor-foot">
+      <span id="st-note" class="editor-note"></span>
+      <button id="st-go" class="btn btn-primary" type="button" disabled>Appliquer</button>
     </footer>
   </aside>
 

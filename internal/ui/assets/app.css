@@ -1621,13 +1621,13 @@ body {
    of a chain — only trades contents: nothing travels, and it happens often
    enough that the long version would be felt as a wait. */
 :root[data-morph="swap"] { --dur-morph: 170ms; }
-.morphing :is(#inspector, #editor, #dsettings, #variables, #compose, #remove):not([hidden]) {
+.morphing :is(#inspector, #editor, #dsettings, #variables, #compose, #remove, #storage):not([hidden]) {
   view-transition-name: seat;
 }
-.morphing :is(#insp-name, #editor-name, #ds-title, #vars-title, #cp-title, #rm-title) {
+.morphing :is(#insp-name, #editor-name, #ds-title, #vars-title, #cp-title, #rm-title, #st-title) {
   view-transition-name: seat-title;
 }
-.morphing :is(#insp-kind, #editor-type, #ds-type, #vars-kind, #cp-badge, #remove .editor-head .badge) {
+.morphing :is(#insp-kind, #editor-type, #ds-type, #vars-kind, #cp-badge, #remove .editor-head .badge, #storage .editor-head .badge) {
   view-transition-name: seat-kind;
 }
 
@@ -3110,6 +3110,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    for it and wears the same framed box: a delete that reads as a bare label on
    a zone and as a button on a recipe looks like two different gestures. */
 #multi-delete,
+#multi-storage,
 #zn-delete {
   width: 100%;
   height: 29px;
@@ -3117,6 +3118,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   border-color: var(--border);
 }
 #zn-delete:disabled { opacity: 0.45; cursor: not-allowed; }
+/* Framed like the delete under it, and for the same reason: an action on the
+   selection reads as a button, not as a label. */
+#multi-storage { margin-top: 0; }
 
 /* Les couleurs d'une zone, en pastilles : une palette courte qui reprend celle
    des objets du flow, plus un choix libre pour une zone qui porte déjà la
@@ -3444,6 +3448,78 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .rm-choice-danger input { accent-color: var(--danger); }
 .rm-choice-danger:hover strong { color: var(--danger); }
 .editor-note.danger { color: var(--danger); }
+
+/* ---------- the storage of several datasets (storage.js) ----------
+
+   The removal panel's geometry and lists: the same act of reading a plan about
+   a set before anything is written. Wider, because a line here carries a name
+   and a "before → after" for each field that changes. */
+.storage {
+  width: min(48vw, 560px);
+  bottom: auto;
+  max-height: calc(100% - 20px);
+}
+.st-summary[hidden] { display: none; }
+.st-summary { margin: 0 0 4px; }
+/* The settings panel's grid: a container field is a word and takes half a row,
+   the connection and a replacement take a whole one. */
+.st-fields { margin-top: 8px; }
+/* What the set holds now, under the label and above the field: the value one is
+   about to replace is read before typing, not looked up afterwards. The field's
+   own gap spaces it. */
+.st-now {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+.st-now .mono { color: var(--text); font-family: var(--mono); font-size: 11px; }
+.st-n { color: var(--text-faint); }
+.st-replace { display: flex; align-items: center; gap: 6px; }
+.st-replace .input { flex: 1 1 0; min-width: 0; }
+.st-by { flex: 0 0 auto; color: var(--text-faint); font-size: 11px; }
+/* The panel's body scrolls; a list scrolling inside it would be a second
+   scrollbar over the same reading. */
+.storage .rm-list { max-height: none; overflow: visible; }
+/* One dataset per item, its changes under its name: a row per field would
+   repeat the name, and a name then its changes on one line does not fit two. */
+.st-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+}
+.st-item:last-child { border-bottom: 0; }
+.st-change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  padding-left: 10px;
+  color: var(--text-dim);
+}
+.st-label { color: var(--text-faint); font-size: 10.5px; }
+.st-from { color: var(--text-faint); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text-faint) 60%, transparent); }
+.st-to { color: var(--ok); }
+.st-from, .st-to { font-family: var(--mono); font-size: 11px; overflow-wrap: break-word; min-width: 0; }
+.st-arrow { color: var(--text-faint); }
+.st-skip { padding-left: 10px; color: var(--text-faint); font-size: 11px; }
+.st-why { padding-left: 10px; color: var(--text-faint); font-size: 11px; line-height: 1.45; }
+.st-why.multi-warn { color: var(--warn); }
+.st-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0 0 0 14px;
+  color: var(--warn);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+#multi-storage-box[hidden] { display: none; }
 
 /* ---------- the zone of an object ---------- */
 

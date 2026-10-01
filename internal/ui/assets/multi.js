@@ -42,6 +42,8 @@ const el = {
   build: $("multi-build"),
   buildNote: $("multi-build-note"),
   del: $("multi-delete"),
+  storageBox: $("multi-storage-box"),
+  storage: $("multi-storage"),
 };
 
 const BUILD_WORDS = {
@@ -65,6 +67,7 @@ let hooks = {
   onFocus: () => {},
   onBuild: async () => {},
   onDelete: () => {},
+  onStorage: () => {},
   onMoved: async () => {},
   // Whether this instance takes writes, and why not: [bool, reason].
   writable: () => [true, ""],
@@ -144,6 +147,10 @@ export function deleteMulti() {
   el.del.click();
 }
 
+export function storageMulti() {
+  el.storage.click();
+}
+
 function nodes() {
   return ids.map((id) => hooks.nodeById(id)).filter(Boolean);
 }
@@ -196,6 +203,13 @@ function render() {
   const deletable = list.filter((n) => !n.foreign).length;
   el.del.disabled = !can || !deletable;
   el.del.textContent = `Supprimer ${deletable > 1 ? `les ${deletable} objets` : "l'objet"}…`;
+
+  // Only where there is a dataset of this project to re-point: a selection of
+  // recipes has no storage, and the control would open on an empty plan.
+  const datasets = list.filter((n) => !n.foreign && n.kind === "dataset").length;
+  el.storageBox.hidden = !datasets;
+  el.storage.disabled = !can;
+  el.storage.textContent = `Changer le stockage ${datasets > 1 ? `des ${datasets} datasets` : "du dataset"}…`;
 }
 
 // ---- zone ----
@@ -365,6 +379,11 @@ el.build.addEventListener("click", (e) => {
   }
   disarm();
   build(btn.dataset.mode);
+});
+
+el.storage.addEventListener("click", () => {
+  const datasets = nodes().filter((n) => !n.foreign && n.kind === "dataset");
+  if (datasets.length && !el.storage.disabled) hooks.onStorage(datasets);
 });
 
 el.del.addEventListener("click", () => {

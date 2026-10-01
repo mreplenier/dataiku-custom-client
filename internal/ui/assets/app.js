@@ -25,8 +25,12 @@ import {
 } from "./remove.js";
 import {
   initMulti, setMultiContext, showMulti, hideMulti, isMultiOpen, multiIds,
-  buildMulti, focusMultiZone, deleteMulti,
+  buildMulti, focusMultiZone, deleteMulti, storageMulti,
 } from "./multi.js";
+import {
+  initStoragePanel, setStorageContext, openStorageFor, closeStoragePanel,
+  isStorageOpen, toggleStorageTarget, addStorageTargets,
+} from "./storage.js";
 import {
   initZonePanel, setZoneContext, openZonePanel, closeZonePanel, isZonePanelOpen, openedZones,
 } from "./zone.js";
@@ -419,6 +423,7 @@ function setPanelContexts(projectKey) {
   setComposerContext(ctx);
   setRemoveContext(ctx);
   setMultiContext(ctx);
+  setStorageContext(ctx);
   setZoneContext(ctx);
   setDiffContext(ctx);
   setTimingContext(ctx);
@@ -449,6 +454,9 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
   // again: the object being worked on stays under the eye. Another project is
   // a new picture, and is fitted.
   const wasAt = projectKey === state.project && state.flow ? view.anchor() : null;
+  // The storage panel outlives a reload of its own project — a partial write
+  // reloads the flow and stays to say what did not go — and nothing else.
+  if (projectKey !== state.project) closeStoragePanel();
   state.project = projectKey;
   // Loading a whole flow ends any view that was a cut of one — or, for the
   // instance view, a flow made of several.
@@ -2882,6 +2890,8 @@ view.on("select", (node) => {
     hideMulti();
     view.setMulti([]);
   }
+  // The storage panel is about that set, and goes with it.
+  if (isStorageOpen()) closeStoragePanel();
   if (!node) { closeInspector(); return; }
 
   // L'inspecteur montre peut-être un scénario : le rendre à son autre contenu
@@ -3207,6 +3217,7 @@ function openScenario(id, options = {}) {
     closeVariablesPanel();
     closeComposer();
     closeRemovePanel();
+    closeStoragePanel();
     dropObjectChrome();
     openScenarioId(id, options);
   });
@@ -3375,6 +3386,9 @@ function paletteEntries({ kind, q }) {
     }
     if (view.matches && view.matches.size > 1) {
       add("Sélectionner les objets allumés", "", () => selectLit(), `${view.matches.size} objets`);
+    }
+    if (isMultiOpen()) {
+      add("Changer le stockage de la sélection", "S", () => storageMulti());
     }
     add("Rafraîchir le flow", "R", () => loadFlow(state.project, { refresh: true }));
     add("Ajuster à l'écran", "F", () => view.fit());
@@ -3615,6 +3629,7 @@ function openProjectVariables(back = null) {
     closeDatasetPanel();
     closeComposer();
     closeRemovePanel();
+    closeStoragePanel();
     el.inspector.hidden = true;
     openVariablesPanel({ from: back });
   });
@@ -3756,6 +3771,7 @@ view.on("pick", (node) => {
     view.setDoomed(removePreview());
     return;
   }
+  if (toggleStorageTarget(node)) return;
   if (!node) return;
   // Otherwise shift-click builds a selection of several, starting from the
   // one already selected: selecting a card and then shift-clicking a second
@@ -3772,6 +3788,7 @@ view.on("pick", (node) => {
 view.on("marquee", (nodes) => {
   if (!nodes.length) return;
   if (addTargets(nodes)) return;
+  if (addStorageTargets(nodes)) return;
   const ids = currentSelection();
   for (const n of nodes) if (!ids.includes(n.id)) ids.push(n.id);
   setSelection(ids);
@@ -3839,6 +3856,15 @@ initMulti({
     el.inspector.hidden = true;
     openRemoveFor(nodes);
   }),
+  onStorage: (nodes) => morph(() => {
+    closeEditor();
+    closeDatasetPanel();
+    closeVariablesPanel();
+    closeComposer();
+    closeRemovePanel();
+    el.inspector.hidden = true;
+    openStorageFor(nodes);
+  }),
   onMoved: async (res, ids) => {
     if (res) {
       const n = res.moved.length;
@@ -3854,6 +3880,25 @@ initMulti({
     return inst && !inst.writable
       ? [false, `L'instance ${inst.name} est en lecture seule : ses objets se modifient depuis le nœud de design.`]
       : [true, ""];
+  },
+});
+
+// ---- where datasets live ----
+
+initStoragePanel({
+  onDismissed: returnToInspector,
+  // complete: every write went through, and the panel has nothing left to
+  // say. Otherwise it stays, over the reloaded flow, with what was refused.
+  onApplied: async (res, complete) => {
+    const n = res.done;
+    toast(`Stockage modifié pour ${n} dataset${n > 1 ? "s" : ""}`, !complete);
+    if (complete) {
+      morph(() => {
+        closeStoragePanel();
+        returnToInspector();
+      });
+    }
+    if (state.project) await loadFlow(state.project, { refresh: true });
   },
 });
 
@@ -3985,6 +4030,7 @@ function selectZones(ids) {
   closeVariablesPanel();
   closeComposer();
   closeRemovePanel();
+  closeStoragePanel();
   // Nothing selected among the cards while zones are: the inspector is about
   // the zones.
   if (view.selected || isMultiOpen()) setSelection([]);
@@ -4098,6 +4144,7 @@ function focusZone() {
   closeVariablesPanel();
   closeComposer();
   closeRemovePanel();
+  closeStoragePanel();
   el.inspector.hidden = false;
   el.zoneSelect.scrollIntoView({ block: "nearest" });
   el.zoneSelect.focus();
@@ -4132,6 +4179,11 @@ el.zoneNew.addEventListener("keydown", (e) => {
 // the other. Two stacked panels over the same object would leave it unclear
 // which of them the next keystroke belongs to.
 function settingsForSelected({ data = false, history = false } = {}) {
+  // Several objects: what they have in common to be set is where they live.
+  if (isMultiOpen()) {
+    storageMulti();
+    return;
+  }
   const node = view.selected;
   if (!node) {
     toast("Sélectionnez un dataset.");
@@ -4179,6 +4231,7 @@ el.instance.addEventListener("change", async () => {
     closeVariablesPanel();
     closeComposer();
     closeRemovePanel();
+    closeStoragePanel();
     closeInspector();
     view.setData({ nodes: [], edges: [], width: 0, height: 0 });
     document.title = "Dataiku — flow";
@@ -4379,6 +4432,14 @@ document.addEventListener("keydown", (e) => {
     morph(() => {
       closeRemovePanel();
       view.setDoomed(null);
+      returnToInspector();
+    });
+    return;
+  }
+  if (isStorageOpen() && e.key === "Escape") {
+    e.preventDefault();
+    morph(() => {
+      closeStoragePanel();
       returnToInspector();
     });
     return;

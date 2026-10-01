@@ -743,10 +743,83 @@ Chaque action garde la règle qu'elle a pour un objet, à l'échelle du lot :
   suivrait ni ne se relancerait comme la décision unique qu'il était.
 - **La suppression ouvre son propre panneau** sur tout le lot, qui planifie et
   s'arme déjà : rien n'est réinventé pour le cas de plusieurs.
+- **Le stockage se change sur un plan, comme la zone.** C'est le geste d'une
+  migration : une connexion renommée par l'équipe plateforme, une étude passée du
+  schéma bac à sable au schéma partagé, quarante tables pointées vers l'entrepôt
+  de recette avant une campagne de tests. Il a son propre panneau plutôt qu'une
+  section de l'inspecteur, parce que sa réponse est une ligne « avant → après »
+  par champ et par dataset, et que quarante de ces lignes ne tiennent pas dans
+  310 px. Le détail est plus bas, sous « Changer le stockage de plusieurs datasets ».
 
 Les actions viennent **avant** la liste des objets dans l'inspecteur, et pas
 après : une sélection de quarante objets repoussait sinon les actions sous le
 pli, dans un panneau qui n'a qu'une zone qui défile.
+
+**Changer le stockage de plusieurs datasets.** Le panneau s'ouvre sur ce que
+le lot porte *maintenant* : chaque champ d'adresse qu'au moins un dataset a,
+avec ses valeurs les plus fréquentes et sur combien de datasets il existe — un
+schéma porté par trois datasets sur dix ne changera que sur ces trois, et
+c'est écrit avant qu'on tape. Un champ qu'aucun n'a n'est pas proposé, pour la
+même raison que dans le panneau d'un seul dataset.
+
+Deux sortes de champs, parce qu'ils ne veulent pas dire la même chose à
+l'échelle d'un lot. La connexion et les contenants — catalog, schéma, bucket —
+sont partagés et se **remplacent en entier** : « ceux-là vont dans `dku_rec` ».
+L'objet lui-même — une table, un chemin — est propre à chaque dataset, et
+donner le même nom de table à quarante datasets n'est jamais ce qu'on veut : il
+se change en **remplaçant un morceau** (`/sandbox/` par `/shared/`), qui est la
+façon dont une telle migration s'écrit vraiment. Le serveur refuse l'autre
+forme plutôt que de compter sur l'interface pour ne pas l'envoyer.
+
+Le plan (`PlanStorage`, pur) se calcule sur le listing des datasets du projet,
+qui est déjà lu et partagé : aucune lecture par dataset avant d'écrire. Il
+range chaque dataset dans une de trois listes — ce qui change, champ par champ ;
+ce qui reste, avec sa raison (« déjà ainsi », « pas de champ schéma dans sa
+définition », « `/sandbox/` absent du chemin ») ; ce qui est refusé — et les
+raisons identiques sont regroupées à l'écran, cinq noms pour une phrase, sans
+jamais être repliées.
+
+**Le type de la connexion est vérifié, parce que c'est l'erreur qui ne se voit
+qu'au build.** Un dataset PostgreSQL posé sur une connexion Snowflake garde ses
+paramètres PostgreSQL, son type et pas de catalog : DSS l'accepte et le premier
+build échoue. Changer de type n'est pas un changement d'adresse, et ce panneau
+le refuse en le disant. Ce qui sait le type d'une connexion, dans l'ordre :
+
+1. les datasets du projet qui y sont déjà — un fait observé ;
+2. ce que l'instance liste par `GET /connections/get-names?type=…`, demandé pour
+   chaque type présent dans le lot. C'est la seule liste de connexions qui ne
+   soit pas d'administrateur, mais certaines instances la refusent quand même :
+   un refus veut dire « l'instance n'a rien dit », jamais « il n'y en a pas ».
+   Une réponse vide aussi : le type demandé est celui d'un *dataset*, et
+   quelques connecteurs l'orthographient autrement côté connexion (un dataset
+   S3 est sur une connexion « EC2 ») ; un projet qui a un dataset de ce type a
+   au moins une connexion de ce type, donc une liste vide ne peut vouloir dire
+   que « l'orthographe a raté ». Une connexion listée sous *un autre* type du
+   lot, elle, est connue — c'est ce qui refuse un dataset S3 qu'on enverrait sur
+   une connexion PostgreSQL alors que rien ne répond pour S3.
+
+Quand ni l'un ni l'autre ne dit rien, le changement **passe, avec une note** qui
+dit que le type n'a pas été vérifié et ce que ça coûtera s'il est faux. Le
+refuser serait bloquer une instance qui ne liste pas ses connexions ; l'accepter
+en silence serait deviner.
+
+Un dataset *managé* dont l'adresse change garde ses données à l'ancienne : la
+note le dit, et le prochain build écrit à la nouvelle.
+
+L'écriture ne fait que ce que le plan a nommé, et **relit chaque dataset** avant
+de l'écrire : chaque champ doit encore valoir ce que le plan a vu, sinon ce
+dataset est refusé entier (« modifié depuis le plan ») plutôt qu'écrasé ou à
+moitié écrit. Les écritures partent ensemble, sous le plafond de concurrence du
+client, et chacune dit comment elle s'est passée : DSS n'a rien de
+transactionnel, et annoncer un échec du lot quand la moitié est passée serait
+la mauvaise réponse. Si tout est passé, le panneau se ferme ; sinon il reste,
+sur le flow rechargé, avec ce qui n'a pas été écrit et pourquoi.
+
+Rien ne s'arme : le plan à l'écran est déjà la confirmation, comme pour la zone,
+et ce qu'il fait se défait par le même panneau. `Maj`+clic ajoute ou retire un
+objet du lot pendant que le panneau est ouvert — c'est pourquoi un clic sur le
+canvas ne le ferme pas, comme la suppression et le compositeur. Un clic simple,
+lui, termine la sélection, et le panneau part avec elle.
 
 **Comparer le projet à une autre instance.** C'est la question qu'on se pose
 avant chaque déploiement — *est-ce que ce qui tourne en prod est bien le projet
@@ -1756,7 +1829,7 @@ l'OS), `-browser` (forcer le navigateur plutôt que la fenêtre native).
 | clic sur une colonne | Suit cette colonne à travers le flow |
 | `E` | Éditer le code de la recipe sélectionnée |
 | `Ctrl` + `S` | Forcer la sauvegarde dans l'éditeur |
-| `S` | Réglages du dataset sélectionné |
+| `S` | Réglages du dataset sélectionné — ou, sur une sélection de plusieurs, le changement de leur stockage |
 | `N` | Nouvelle recipe, à partir de l'objet sélectionné |
 | `Maj` + `N` | Nouveau dataset (une table qui existe déjà) |
 | `Suppr` / `Retour arrière` | Supprimer l'objet sélectionné (ouvre le panneau) |
@@ -2916,7 +2989,9 @@ plausible et répond 404 sur une vraie instance) et la création d'une
 recipe (`POST /recipes/`, avec un corps `{recipePrototype, creationSettings}`,
 ce que poste le `DSSRecipeCreator` du client Python) et le déplacement d'un objet
 entre zones (`POST /flow/zones/{id}/items`, plus `POST /flow/zones/` pour en
-créer une). Côté scénarios, la liste est documentée mais **ce qu'un scénario
+créer une), et la liste des connexions d'un type
+(`GET /connections/get-names?type=…`, ce qu'appelle `list_connections_names`).
+Côté scénarios, la liste est documentée mais **ce qu'un scénario
 est** ne l'est pas : ses réglages (`/scenarios/{id}/`), son script
 (`/scenarios/{id}/payload`) et ses dernières exécutions
 (`/scenarios/{id}/get-last-runs/`) sont lus défensivement, et la sonde
@@ -2954,6 +3029,7 @@ Pour vérifier ce qu'une instance réelle répond sur ces trois-là, les sondes 
 ```sh
 PROBE_PROJECT=MON_PROJET PROBE_RECIPE=compute_x  go test ./internal/dss -run ZZProbeSchema -v
 PROBE_PROJECT=MON_PROJET PROBE_DATASET=clients   go test ./internal/dss -run ZZProbeDataset -v
+PROBE_PROJECT=MON_PROJET                         go test ./internal/dss -run ZZProbeConnections -v
 ```
 
 ## État d'avancement

@@ -14,7 +14,8 @@
 //     the canvas*, because that is the one click that means "I am looking at the
 //     flow now". The composer and the removal panel are not in this: their
 //     gesture *is* a click on the canvas, and closing them on it would break
-//     them.
+//     them. The storage panel of a selection is the same: shift-click changes
+//     its set.
 //
 // And never on the wheel: these panels have scrollbars of their own, and
 // closing on the wheel closes them while they are being read.

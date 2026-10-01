@@ -55,7 +55,7 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
   sous Windows, fichier ailleurs).
 - `internal/ui/assets` — des modules ES natifs. `app.js` est la coquille et tient
   l'état ; `flow.js` possède le canvas ; ensuite **un module par panneau**
-  (`editor`, `dataset`, `compose`, `remove`, `multi`, `zone`, `diff`, `changes`, `timing`,
+  (`editor`, `dataset`, `compose`, `remove`, `storage`, `multi`, `zone`, `diff`, `changes`, `timing`,
   `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus sept transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
   pour le résultat d'une requête), `history` (l'historique Git d'un objet, logé
   dans l'éditeur comme dans le panneau dataset), `slot`
@@ -81,7 +81,7 @@ d'une définition qui marche déjà sur la connexion visée, avec l'identité,
 l'historique et les données retirés — jamais un littéral. Quand il n'y a rien à
 copier, refuser et le dire, plutôt que de poster une définition inventée.
 
-Corollaire pour la **suppression et les zones** : on propose un *plan* lisible
+Corollaire pour la **suppression, les zones et le stockage d'une sélection** : on propose un *plan* lisible
 avant d'agir, et l'exécution ne fait que ce que le plan a nommé.
 
 ## L'autre règle : ne jamais deviner
@@ -234,8 +234,8 @@ Quatre règles d'interaction :
   l'objet derrière le panneau qu'on vient d'ouvrir pour le voir. Et fermer en
   cliquant ailleurs passe par `dismiss.js`, où « ailleurs » veut dire deux
   choses : une pression n'importe où pour ce qui se consulte, un clic **sur
-  le canvas** (pas un glisser) pour ce qui se travaille — le compositeur et la suppression étant
-  exemptés, puisque leur geste *est* un clic sur le canvas.
+  le canvas** (pas un glisser) pour ce qui se travaille — le compositeur, la suppression et
+  le stockage d'une sélection étant exemptés, puisque leur geste *est* un clic sur le canvas.
 
 ## Endpoints DSS
 

@@ -205,6 +205,32 @@ func TestZZProbeDataset(t *testing.T) {
 	fmt.Printf("=== connexions du projet err=%v %v\n", err, conns)
 }
 
+// TestZZProbeConnections asks the instance for its connections of each type
+// the project's datasets have — the list the storage panel checks a new
+// connection against. It prints what comes back, refusals included: a 403 here
+// is a plan that says "type non vérifié", not a broken one.
+func TestZZProbeConnections(t *testing.T) {
+	c, project := probeClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	defs, err := c.ListDatasets(ctx, project)
+	if err != nil {
+		t.Fatalf("datasets: %v", err)
+	}
+	types := map[string]bool{}
+	for _, def := range defs {
+		if typ := firstString(def, "type"); typ != "" {
+			types[typ] = true
+		}
+	}
+	for _, typ := range sortedKeys(types) {
+		names, err := c.ConnectionNames(ctx, typ)
+		fmt.Printf("=== %s err=%v %v\n", typ, err, names)
+	}
+	names, err := c.ConnectionNames(ctx, "all")
+	fmt.Printf("=== all err=%v %d connexions\n", err, len(names))
+}
+
 func firstKeys(m map[string]json.RawMessage, n int) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
