@@ -2533,12 +2533,17 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
      ce qu'ils contiennent, et leur geste est un clic sur le canvas — ni l'un ni
      l'autre n'a de raison de suivre la largeur de l'éditeur. */
   width: min(52vw, 620px);
-  /* Fitted to what it holds rather than to the window. A new dataset is four
-     fields, and a full-height panel with two thirds of nothing under them reads
-     as a form that failed to load the rest of itself. */
-  bottom: auto;
-  max-height: calc(100% - 20px);
 }
+/* Full height like every other panel in the seat, so switching to it does not
+   make the right edge jump; the code area takes what the fields leave, rather
+   than a fixed share of the window with a gap under it. */
+.compose .ds-body { display: flex; flex-direction: column; }
+.compose .ds-section { flex: 0 0 auto; }
+.compose #cp-code-sec { flex: 1 1 auto; display: flex; flex-direction: column; }
+.compose .cp-code-wrap { flex: 1 1 auto; height: auto; }
+/* The last section shown, not the last in the markup: in dataset mode the code
+   section is hidden and the address one would end on a rule over empty space. */
+.compose .ds-section:not(:has(~ .ds-section:not([hidden]))) { border-bottom: 0; }
 .cp-modes {
   display: flex;
   padding: 10px 12px;
