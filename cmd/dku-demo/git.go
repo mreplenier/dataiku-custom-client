@@ -32,7 +32,14 @@ type demoCommit struct {
 	message string
 	// files is what the commit wrote: path → the content before and after.
 	files map[string][2]string
-	tags  []string
+	tags  []demoTag
+}
+
+// demoTag is a bundle's tag: built at its own time, from whatever commit was
+// the newest then.
+type demoTag struct {
+	name string
+	at   time.Time
 }
 
 func commitID(seed string) string {
@@ -97,12 +104,16 @@ func (p *project) seedGit(key string) {
 		p.commitFile(author, at, "Created recipe "+key+"."+ref, "recipes/"+ref+".sql", "", first)
 	}
 	p.seedScenarioGit(key)
-	// A bundle built two days ago: from the newest commit at that time.
-	cut := time.Now().Add(-48 * time.Hour)
-	for i := len(p.commits) - 1; i >= 0; i-- {
-		if p.commits[i].time.Before(cut) {
-			p.commits[i].tags = append(p.commits[i].tags, "dss-bundle-"+key+"-"+p.commits[i].time.Format("20060102")+"_01")
-			break
+	// Bundles built two days, nine days and four weeks ago: each from the
+	// newest commit at that time, which is some other object's save for most
+	// of them — the timeline has to place them between an object's saves.
+	for _, days := range []int{2, 9, 28} {
+		cut := time.Now().Add(-time.Duration(days*24) * time.Hour)
+		for i := len(p.commits) - 1; i >= 0; i-- {
+			if p.commits[i].time.Before(cut) {
+				p.commits[i].tags = append(p.commits[i].tags, demoTag{"dss-bundle-" + key + "-" + cut.Format("20060102") + "_01", cut})
+				break
+			}
 		}
 	}
 }
@@ -196,9 +207,9 @@ func (p *project) commitJSON(key string, c *demoCommit) map[string]any {
 		tags := []map[string]any{}
 		for _, t := range c.tags {
 			tags = append(tags, map[string]any{
-				"name": t, "shortName": t, "author": "api:demo",
+				"name": t.name, "shortName": t.name, "author": "api:demo",
 				"message":   "Created Bundle for project " + key,
-				"timestamp": c.time.Add(10 * time.Minute).UTC().Format("2006-01-02T15:04:05.000Z"),
+				"timestamp": t.at.UTC().Format("2006-01-02T15:04:05.000Z"),
 			})
 		}
 		out["tags"] = tags

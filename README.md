@@ -269,12 +269,13 @@ comparaisons ; il reste nommé en bas comme écarté.
 
 `Historique`, dans l'éditeur d'une recipe, le panneau d'un dataset ou un
 scénario, liste
-chaque sauvegarde — qui, quand, et les bundles construits dessus — lue dans le
-dépôt Git du projet, renommages compris. Cliquer une sauvegarde montre ce
-qu'elle a changé (`Cette sauvegarde`) ou tout ce qui a changé depuis
+chaque sauvegarde — qui, quand — lue dans le dépôt Git du projet, renommages
+compris, et place chaque bundle du projet entre les sauvegardes : ce qui est
+au-dessus d'un séparateur n'était pas dans ce bundle. Cliquer une sauvegarde
+montre ce qu'elle a changé (`Cette sauvegarde`) ou tout ce qui a changé depuis
 (`Depuis cette version`), code et réglages, numéros de ligne des deux côtés.
-`Voir depuis le bundle` répond à « qu'est-ce qui partira au prochain
-déploiement ? ». L'historique de tout le projet est lu en fond à l'ouverture du flow :
+Cliquer un séparateur, ou `Voir depuis le bundle`, répond à « qu'est-ce qui
+partira au prochain déploiement ? ». L'historique de tout le projet est lu en fond à l'ouverture du flow :
 l'onglet répond aussitôt. Il est gardé d'une session à l'autre (dans le
 répertoire de cache de l'utilisateur) et seul ce qui a changé depuis est relu.
 

@@ -131,55 +131,9 @@ func (s *Server) syncHistory(ctx context.Context, key string, client *dss.Client
 			ph.log, ph.logErr = nil, logErr.Error()
 		}
 		dropTouched(ph.objects, touched)
-		if logErr == nil {
-			restampBundles(ph.objects, log)
-		}
 	}
 	s.hist.mu.Unlock()
 	return s.historySnapshot(key, okey), nil
-}
-
-// restampBundles gives the commits kept for each object the bundles the
-// project's log, just read, says they carry. A bundle is a tag, and tagging
-// moves no commit: an object kept since before it was built would otherwise
-// never show it. Commits older than the log keep what they had.
-func restampBundles(objects map[string]*objectHistory, projectLog []dss.Commit) {
-	tags := make(map[string][]dss.BundleTag, len(projectLog))
-	for _, c := range projectLog {
-		tags[c.ID] = c.Bundles
-	}
-	for k, o := range objects {
-		changed := false
-		for _, c := range o.commits {
-			if b, ok := tags[c.ID]; ok && !sameBundles(b, c.Bundles) {
-				changed = true
-				break
-			}
-		}
-		if !changed {
-			continue
-		}
-		// A copy: a request may be encoding the old slice right now.
-		commits := append([]dss.Commit(nil), o.commits...)
-		for i := range commits {
-			if b, ok := tags[commits[i].ID]; ok {
-				commits[i].Bundles = b
-			}
-		}
-		objects[k] = &objectHistory{commits: commits, files: o.files, more: o.more}
-	}
-}
-
-func sameBundles(a, b []dss.BundleTag) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // touchedFiles are the paths a patch changed, a renamed file's old path

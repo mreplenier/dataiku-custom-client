@@ -33,7 +33,7 @@ export function showHistory(host, { instance, project, kind, name, type = "" }) 
       // The first question asked is "what changed since it was deployed", so
       // that is where the view opens when there is a bundle to answer it.
       const b = res.lastBundle;
-      if (b && b.since > 0) readDiff({ from: b.commit, to: res.commits[0].id, label: "bundle" });
+      if (b && b.since > 0) readDiff({ from: b.commit, to: res.commits[0].id, label: "bundle", bundle: b });
       else if (res.commits.length) select(res.commits[0].id, "commit");
     },
     (err) => {
@@ -61,14 +61,31 @@ export function showHistory(host, { instance, project, kind, name, type = "" }) 
          </div>`
       : `<div class="hist-bundle"><span class="ds-hint">${escapeHTML(h.bundleNote || "Aucun bundle trouvé.")}</span></div>`;
 
-    const rows = h.commits.map((c) => {
-      const tags = (c.bundles || []).map((t) => `<span class="badge badge-quiet hist-tag">bundle ${escapeHTML(t.id)}</span>`).join("");
-      return `<li class="hist-row${state.selected === c.id ? " on" : ""}" data-id="${escapeHTML(c.id)}">
+    // A bundle tags whatever commit was the project's last, which is rarely
+    // one of this object's: it is drawn between the object's saves, where
+    // the server placed it, rather than on a save. Several bundles between
+    // the same two saves hold the same version of it, and make one line.
+    const seps = new Map();
+    for (const b of h.bundles || []) {
+      if (seps.has(b.since)) seps.get(b.since).older.push(b);
+      else seps.set(b.since, { ...b, older: [] });
+    }
+    const sepHTML = (at) => {
+      const b = seps.get(at);
+      if (!b) return "";
+      const older = b.older.length
+        ? ` <span title="${escapeHTML(b.older.map((o) => o.id).join(", "))}">· +${b.older.length} plus ancien${b.older.length > 1 ? "s" : ""}</span>`
+        : "";
+      return `<li class="hist-sep" data-bundle="${escapeHTML(b.id)}" title="Ce qui est au-dessus n'était pas dans ce bundle">
+          <span>bundle <b>${escapeHTML(b.id)}</b> · ${escapeHTML(when(b.time))}${older}</span>
+        </li>`;
+    };
+    const rows = h.commits.map((c, i) => sepHTML(i) +
+      `<li class="hist-row${state.selected === c.id ? " on" : ""}" data-id="${escapeHTML(c.id)}">
           <span class="hist-when">${escapeHTML(when(c.time))}</span>
           <span class="hist-who">${escapeHTML(who(c.author))}</span>
-          <span class="hist-what">${escapeHTML(c.summary || c.message)}</span>${tags}
-        </li>`;
-    }).join("");
+          <span class="hist-what">${escapeHTML(c.summary || c.message)}</span>
+        </li>`).join("") + (h.commits.length ? sepHTML(h.commits.length) : "");
 
     host.innerHTML = `<div class="hist">
         ${notes.join("")}
@@ -90,6 +107,7 @@ export function showHistory(host, { instance, project, kind, name, type = "" }) 
     state.selected = id;
     state.mode = mode;
     for (const li of host.querySelectorAll(".hist-row")) li.classList.toggle("on", li.dataset.id === id);
+    for (const li of host.querySelectorAll(".hist-sep")) li.classList.remove("on");
     for (const b of host.querySelectorAll(".hist-bar .seg-btn")) {
       b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
     }
@@ -108,15 +126,11 @@ export function showHistory(host, { instance, project, kind, name, type = "" }) 
     readDiff({ from: id, to: commits[0].id, label: "since" });
   }
 
-  async function readDiff({ from, to = "", label }) {
+  async function readDiff({ from, to = "", label, bundle }) {
     const seq = ++state.seq;
     const patch = host.querySelector(".hist-patch");
     if (patch) patch.innerHTML = `<div class="ed-note">Lecture du diff…</div>`;
-    if (label === "bundle") {
-      state.selected = null;
-      for (const li of host.querySelectorAll(".hist-row")) li.classList.remove("on");
-      for (const b of host.querySelectorAll(".hist-bar .seg-btn")) b.setAttribute("aria-pressed", "false");
-    }
+    if (label === "bundle") markBundle(bundle);
     try {
       const res = await api("/api/history/diff", {
         ...params, from, to, files: (state.history.files || []).join(","),
@@ -140,7 +154,7 @@ export function showHistory(host, { instance, project, kind, name, type = "" }) 
     }
     const from = res.from;
     head.innerHTML = label === "bundle"
-      ? `Numéros : <b>maintenant</b>, puis <b>bundle ${escapeHTML(state.history.lastBundle.id)}</b>`
+      ? `Numéros : <b>maintenant</b>, puis <b>bundle ${escapeHTML(state.bundle.id)}</b>`
       : label === "since"
       ? `Numéros : <b>maintenant</b>, puis <b>${escapeHTML(when(from?.time))}</b>`
       : `Numéros : <b>après</b>, puis <b>avant</b> cette sauvegarde`;
@@ -171,11 +185,35 @@ export function showHistory(host, { instance, project, kind, name, type = "" }) 
       select(state.selected, mode.dataset.mode);
       return;
     }
-    if (e.target.closest('[data-act="bundle"]')) {
-      const h = state.history;
-      readDiff({ from: h.lastBundle.commit, to: h.commits[0].id, label: "bundle" });
+    const sep = e.target.closest(".hist-sep");
+    if (sep) {
+      sinceBundle(state.history.bundles.find((b) => b.id === sep.dataset.bundle));
+      return;
     }
+    if (e.target.closest('[data-act="bundle"]')) sinceBundle(state.history.lastBundle);
   };
+
+  // markBundle selects a bundle's separator: no save is selected then, and
+  // neither question of the bar is the one answered.
+  function markBundle(b) {
+    state.selected = null;
+    state.bundle = b;
+    for (const li of host.querySelectorAll(".hist-row")) li.classList.remove("on");
+    for (const li of host.querySelectorAll(".hist-sep")) li.classList.toggle("on", li.dataset.bundle === b.id);
+    for (const btn of host.querySelectorAll(".hist-bar .seg-btn")) btn.setAttribute("aria-pressed", "false");
+  }
+
+  // sinceBundle shows what changed in the object after a bundle was built;
+  // a bundle with nothing after it says so instead of drawing an empty diff.
+  function sinceBundle(b) {
+    if (b.since > 0) {
+      readDiff({ from: b.commit, to: state.history.commits[0].id, label: "bundle", bundle: b });
+      return;
+    }
+    state.seq++;
+    markBundle(b);
+    paint(null, `<div class="ed-note">Rien n'a changé dans cet objet depuis le bundle ${escapeHTML(b.id)}.</div>`);
+  }
 }
 
 // fileHTML is one file of a patch: its name and change, then its lines, each

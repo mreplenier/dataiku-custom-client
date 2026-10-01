@@ -1363,6 +1363,18 @@ quand il y en a : c'est ce qui partira au prochain déploiement, sans passer par
 une autre instance. Quand aucun bundle n'est trouvé dans les deux cents derniers
 commits, c'est écrit.
 
+Dans la liste, un bundle est donc un **séparateur entre deux sauvegardes**, pas
+une pastille sur l'une d'elles. La première version collait le tag sur le commit
+qui le portait, et il n'apparaissait que là où ce commit était justement une
+sauvegarde de l'objet : presque toujours sur un scénario, parce qu'un commit
+manuel juste avant la livraison embarque le scénario retouché, presque jamais
+sur un dataset, dont chaque sauvegarde est son propre commit automatique. Le
+serveur compte, pour chaque bundle, les sauvegardes de l'objet qui le suivent,
+et le séparateur se pose à cet endroit. « Qui le suivent » se lit dans l'ordre
+du log, pas dans les dates : deux commits de la même seconde enjamberaient un
+bundle au hasard. Plusieurs bundles entre les deux mêmes sauvegardes portent la
+même version de l'objet et ne font qu'une ligne, le plus récent nommé.
+
 Le projet peut avoir des modifications pas encore commitées ; `/git/status` le
 dit, et la vue aussi, puisque le dernier commit n'est alors pas tout à fait ce
 qui est à l'écran.
@@ -1401,8 +1413,8 @@ un lancement au même commit n'en relit aucun. Trois précautions :
   un autre DSS garantirait des commits que celui-ci n'a jamais eus.
 - **Seuls les objets sont gardés.** Le journal du projet (où sont les bundles)
   et qui est qui sont relus à chaque session. Un bundle est un tag, et poser un
-  tag ne bouge aucun commit : les commits gardés reprennent donc les bundles
-  que le journal relu leur donne.
+  tag ne bouge aucun commit : les séparateurs sont donc placés à chaque requête,
+  depuis le journal relu, jamais depuis ce qui a été gardé.
 - **Le démo ne garde rien par défaut** (`-history <dir>` pour l'activer) : un
   démo qui se souviendrait de sa dernière exécution cacherait la première
   lecture, qui est celle qui vaut d'être regardée.

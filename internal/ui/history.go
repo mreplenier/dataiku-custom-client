@@ -27,6 +27,10 @@ type HistoryResponse struct {
 	// built from — found in the project's log, not the object's: a bundle is
 	// a tag on whatever commit was last, which is rarely one of this object's.
 	LastBundle *BundlePoint `json:"lastBundle,omitempty"`
+	// Bundles are all the bundles of the scanned log, newest first, each
+	// placed among this object's commits: the timeline draws them as
+	// separators, since the tagged commit is rarely one of the object's.
+	Bundles []BundlePoint `json:"bundles,omitempty"`
 	// BundleNote says why there is no LastBundle when one was looked for.
 	BundleNote string `json:"bundleNote,omitempty"`
 
@@ -40,7 +44,8 @@ type BundlePoint struct {
 	ID     string `json:"id"`
 	Time   int64  `json:"time"`
 	Commit string `json:"commit"`
-	// Since is how many of this object's commits are newer than the bundle.
+	// Since is how many of this object's commits are newer than the bundle:
+	// where its separator sits in the object's timeline.
 	Since int `json:"since"`
 }
 
@@ -112,30 +117,39 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	if snap.logErr != "" {
 		resp.BundleNote = "le journal du projet n'a pas pu être lu : " + snap.logErr
 	} else {
-		resp.LastBundle = lastBundle(snap.log, obj.commits)
-		if resp.LastBundle == nil {
+		resp.Bundles = bundlePoints(snap.log, obj.commits)
+		if len(resp.Bundles) > 0 {
+			resp.LastBundle = &resp.Bundles[0]
+		} else {
 			resp.BundleNote = "aucun bundle dans les " + strconv.Itoa(len(snap.log)) + " derniers commits du projet"
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// lastBundle finds the newest bundle in the project's log, and counts the
-// object's commits made after it.
-func lastBundle(projectLog, object []dss.Commit) *BundlePoint {
-	for _, c := range projectLog {
-		if len(c.Bundles) == 0 {
-			continue
-		}
-		b := &BundlePoint{ID: c.Bundles[0].ID, Time: c.Bundles[0].Time, Commit: c.ID}
-		for _, o := range object {
-			if o.Time > c.Time {
-				b.Since++
-			}
-		}
-		return b
+// bundlePoints lists the bundles in the project's log, newest first, and
+// counts for each the object's commits made after it. "After" is read from
+// the log's order rather than from timestamps: two saves in the same second
+// would otherwise straddle a bundle at random. An object commit older than
+// the scanned log is older than every bundle found in it.
+func bundlePoints(projectLog, object []dss.Commit) []BundlePoint {
+	at := make(map[string]int, len(projectLog))
+	for i, c := range projectLog {
+		at[c.ID] = i
 	}
-	return nil
+	var points []BundlePoint
+	for i, c := range projectLog {
+		for _, t := range c.Bundles {
+			b := BundlePoint{ID: t.ID, Time: t.Time, Commit: c.ID}
+			for _, o := range object {
+				if j, ok := at[o.ID]; ok && j < i {
+					b.Since++
+				}
+			}
+			points = append(points, b)
+		}
+	}
+	return points
 }
 
 // HistoryDiffResponse is what changed in an object between two commits, or

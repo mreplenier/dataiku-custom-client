@@ -11,18 +11,28 @@ import (
 	"dku/internal/dss"
 )
 
-func TestTheLastBundleCountsTheSavesAfterIt(t *testing.T) {
+func TestEachBundleCountsTheSavesAfterIt(t *testing.T) {
 	project := []dss.Commit{
 		{ID: "head", Time: 300},
-		{ID: "b", Time: 200, Bundles: []dss.BundleTag{{ID: "v2", Time: 210}}},
+		{ID: "x", Time: 250},
+		// Same second as x, older in the log: the order decides, not the time.
+		{ID: "b", Time: 250, Bundles: []dss.BundleTag{{ID: "v2", Time: 260}}},
+		{ID: "y", Time: 150},
 		{ID: "older", Time: 100, Bundles: []dss.BundleTag{{ID: "v1"}}},
 	}
-	object := []dss.Commit{{ID: "x", Time: 250}, {ID: "y", Time: 150}}
-	b := lastBundle(project, object)
-	if b == nil || b.ID != "v2" || b.Commit != "b" || b.Since != 1 {
-		t.Fatalf("bundle = %+v", b)
+	// z is older than the scanned log, so older than every bundle in it.
+	object := []dss.Commit{{ID: "x", Time: 250}, {ID: "y", Time: 150}, {ID: "z", Time: 50}}
+	got := bundlePoints(project, object)
+	if len(got) != 2 {
+		t.Fatalf("bundles = %+v", got)
 	}
-	if lastBundle([]dss.Commit{{ID: "head"}}, object) != nil {
+	if b := got[0]; b.ID != "v2" || b.Commit != "b" || b.Since != 1 {
+		t.Fatalf("newest = %+v", b)
+	}
+	if b := got[1]; b.ID != "v1" || b.Since != 2 {
+		t.Fatalf("oldest = %+v", b)
+	}
+	if bundlePoints([]dss.Commit{{ID: "head"}}, object) != nil {
 		t.Fatal("no tag, no bundle")
 	}
 }
