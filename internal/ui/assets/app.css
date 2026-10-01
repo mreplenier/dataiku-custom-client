@@ -3459,6 +3459,74 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   font-variant-numeric: tabular-nums;
 }
 
+/* What the project still reads in the background. A box of the dock like the
+   zoom beside it, and a button because it opens the detail. The ring is
+   determinate: unlike the flow's own spinner, here the server counts its steps,
+   so the arc is a count and not a guess. */
+.loading { position: relative; flex: 0 0 auto; }
+.loading[hidden] { display: none; }
+.loading-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 100%;
+  padding: 0 10px 0 9px;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.loading-btn:hover { color: var(--text); }
+.loading-ring { flex: 0 0 auto; width: 13px; height: 13px; transform: rotate(-90deg); }
+.loading-track, .loading-arc { fill: none; stroke-width: 2.2; }
+.loading-track { stroke: var(--border-strong); }
+.loading-arc {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-dasharray: 0 100;
+  transition: stroke-dasharray var(--dur) var(--ease);
+}
+.loading[data-state="done"] .loading-arc { stroke: var(--ok); stroke-dasharray: 100 100; }
+.loading[data-state="partial"] .loading-arc,
+.loading[data-state="failed"] .loading-arc { stroke: var(--warn); stroke-dasharray: 100 100; }
+.loading[data-state="partial"] .loading-btn,
+.loading[data-state="failed"] .loading-btn { color: var(--warn); }
+/* Nothing counted yet: a quarter turning, the one case where a fraction would
+   be made up. */
+.loading[data-indeterminate="true"] .loading-arc {
+  stroke-dasharray: 25 100;
+  transform-origin: 8px 8px;
+  animation: spin 900ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading[data-indeterminate="true"] .loading-arc { animation: none; }
+}
+
+/* The jobs panel's rows, opened upwards from the dock rather than down from
+   the bar. Its rows are not links here: nothing to click, nothing to hover. */
+.loading-pop {
+  top: auto;
+  right: auto;
+  bottom: calc(100% + 7px);
+  left: -1px;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+}
+.loading-pop .jobs-item { cursor: default; }
+.loading-pop .jobs-item:hover { background: none; }
+.loading-pop .jobs-item[data-state="failed"] .jobs-bar span { background: var(--warn); }
+.loading-pop .jobs-item[data-state="failed"] .jobs-state { color: var(--warn); }
+.loading-note {
+  margin-top: 5px;
+  color: var(--text-dim);
+  font-size: 11px;
+  overflow-wrap: break-word;
+}
+
 /* Le bord qu'on tire. Six pixels de prise, invisible tant qu'on ne le survole
    pas : c'est une poignée, pas une bordure, et le panneau n'a pas besoin d'un
    trait de plus sur son bord. Le trait qui apparaît au survol est celui de

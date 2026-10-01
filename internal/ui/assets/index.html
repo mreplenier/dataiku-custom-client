@@ -968,6 +968,22 @@
       <button id="zoom-in" class="btn-icon" aria-label="Zoomer">+</button>
     </div>
 
+    <!-- Ce que l'ouverture du projet lit encore en fond : les métriques, les
+         historiques, les scénarios. Là pendant la lecture, et après seulement
+         si une partie n'a pas pu être lue. -->
+    <div id="loading" class="loading" hidden>
+      <button id="loading-btn" class="loading-btn" type="button"
+              aria-expanded="false" aria-controls="loading-pop">
+        <svg class="loading-ring" viewBox="0 0 16 16" aria-hidden="true">
+          <circle class="loading-track" cx="8" cy="8" r="6"/>
+          <circle id="loading-arc" class="loading-arc" cx="8" cy="8" r="6" pathLength="100"/>
+        </svg>
+        <span id="loading-text"></span>
+      </button>
+      <div id="loading-pop" class="jobs-panel loading-pop" hidden role="dialog"
+           aria-label="Lectures en fond"></div>
+    </div>
+
     <div id="legend" class="legend" hidden></div>
   </div>
 </main>

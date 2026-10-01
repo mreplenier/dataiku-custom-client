@@ -62,6 +62,9 @@ type detailsJob struct {
 	// them side by side, and the one nobody will ever ask for again would
 	// hold half the slots.
 	cancel context.CancelFunc
+
+	// prog is how far the reading has got, for the loading indicator.
+	prog *progress
 }
 
 // startDetails returns the reading for this project, starting one unless a
@@ -79,7 +82,7 @@ func (s *Server) startDetails(key string, client *dss.Client, project string, gr
 	// in the background lane, since nobody is waiting on it yet and a click
 	// meanwhile is.
 	ctx, cancel := context.WithTimeout(dss.Background(context.Background()), 5*time.Minute)
-	job := &detailsJob{done: make(chan struct{}), cancel: cancel}
+	job := &detailsJob{done: make(chan struct{}), cancel: cancel, prog: newProgress()}
 	if old := s.details[key]; old != nil && old.finished.IsZero() {
 		old.cancel()
 	}
@@ -89,7 +92,8 @@ func (s *Server) startDetails(key string, client *dss.Client, project string, gr
 	go func() {
 		defer close(job.done)
 		defer cancel()
-		resp, timing := readDetails(ctx, client, project, graph)
+		defer job.prog.finish()
+		resp, timing := readDetails(ctx, client, project, graph, job.prog)
 		s.cacheMu.Lock()
 		job.resp, job.timing = resp, timing
 		job.finished = time.Now()
@@ -101,8 +105,17 @@ func (s *Server) startDetails(key string, client *dss.Client, project string, gr
 // readDetails reads everything the inspector shows that the flow does not
 // carry. Every failure is local: a dataset whose metrics cannot be read has a
 // note saying so, and a project without a build history has no durations.
-func readDetails(ctx context.Context, client *dss.Client, project string, graph *model.Graph) (*DetailsResponse, *dss.Timing) {
+//
+// prog counts one step per dataset and one for the build history, which is
+// what the reading costs in requests give or take the definitions.
+func readDetails(ctx context.Context, client *dss.Client, project string, graph *model.Graph, prog *progress) (*DetailsResponse, *dss.Timing) {
 	start := time.Now()
+	for _, n := range graph.Nodes {
+		if n.Kind == model.KindDataset {
+			prog.total.Add(1)
+		}
+	}
+	prog.total.Add(1)
 	out := &DetailsResponse{Project: project, Nodes: map[string]*NodeDetails{}}
 	var mu sync.Mutex
 	entry := func(id string) *NodeDetails {
@@ -120,7 +133,9 @@ func readDetails(ctx context.Context, client *dss.Client, project string, graph 
 	go func() {
 		defer wg.Done()
 		timing, err := client.Timings(ctx, project, 0)
+		prog.step(err == nil)
 		if err != nil {
+			prog.setNote("historique des builds illisible : " + err.Error())
 			return
 		}
 		mu.Lock()
@@ -152,6 +167,13 @@ func readDetails(ctx context.Context, client *dss.Client, project string, graph 
 			} else {
 				details = settings.Details()
 			}
+		}
+		prog.step(unread == "" && !metrics.Unreadable)
+		// The first one is named, the inspector says the rest object by object.
+		if unread != "" {
+			prog.setNote(name + " : définition " + unread)
+		} else if metrics.Unreadable {
+			prog.setNote(name + " : " + metrics.Note)
 		}
 		mu.Lock()
 		defer mu.Unlock()

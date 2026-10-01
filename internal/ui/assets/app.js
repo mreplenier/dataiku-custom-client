@@ -53,6 +53,7 @@ import {
   initScenario, setScenarioContext, openScenarioId, closeScenario, isScenarioOpen,
 } from "./scenario.js";
 import { initSlot, slotWidth } from "./slot.js";
+import { initLoading, startLoading, trackLoading } from "./loading.js";
 import {
   initVariables, setVariablesContext, openVariablesPanel, closeVariablesPanel,
   dismissVariablesPanel, isVariablesOpen,
@@ -481,6 +482,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     state.flowHasStates = (flow.nodes || []).some((n) => n.state);
     state.adj = buildAdjacency(flow);
     state.nodeById = new Map((flow.nodes || []).map((n) => [n.id, n]));
+    startLoading(state.instance, projectKey);
     loadDetails(projectKey, seq);
     preloadScenarios(seq);
     preloadColumns(projectKey, seq);
@@ -3083,7 +3085,9 @@ async function loadDetails(projectKey, seq) {
 // line waits for, and a failure is kept where the palette would say it.
 function preloadScenarios(seq) {
   if (scenariosLoaded()) return;
-  loadScenarios().then(() => {
+  const reading = loadScenarios();
+  trackLoading("scenarios", "Scénarios", reading);
+  reading.then(() => {
     if (seq !== state.requestSeq) return;
     if (view.selected && !el.inspector.hidden) renderInspectorFields(view.selected);
     refreshPalette();
@@ -4276,6 +4280,7 @@ initScenario({
 // whichever panel is open — at the exact moment one went looking for it. The
 // width is handed over as a function, read at framing time; see setInsetSource.
 initSlot();
+initLoading();
 view.setInsetSource(slotWidth);
 
 // What is worked in closes only on the canvas: that is the one click meaning "I

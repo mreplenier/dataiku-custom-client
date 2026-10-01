@@ -2000,6 +2000,38 @@ Sont en arrière-plan : la lecture de l'inspecteur et le remplissage de l'index
 de code. Pas les scénarios : c'est une liste courte, que la palette et
 l'inspecteur attendent dès l'ouverture.
 
+#### Dire ce qui se lit encore
+
+Lire d'avance a un revers : pendant les secondes que ça prend, un panneau ouvert
+trop tôt montre la moitié de ses lignes, et sans un mot sur la lecture en cours
+cela se lit comme un défaut. La pastille à côté du zoom est ce mot.
+
+- **Les lectures se comptent elles-mêmes, côté Go.** Chaque travail
+  d'arrière-plan (celui de l'inspecteur, l'historique Git) porte un compteur
+  atomique — un pas par dataset, un pour l'historique des builds, un par objet
+  dont on lit l'historique — et `/api/flow/loading` ne fait que les lire. Aucune
+  requête à DSS : la page peut demander toutes les 400 ms sans rien coûter à
+  l'instance. Un flux poussé aurait demandé une connexion tenue ouverte pour
+  quelques secondes de vie ; une question en mémoire est plus simple.
+- **Un anneau qui compte, pas qui tourne.** L'attente du flow a un spinner
+  indéterminé parce qu'on ne sait pas combien DSS prendra ; ici le serveur sait
+  combien de pas il reste, et l'arc est ce nombre. Le pourcentage est en pas et
+  pas en temps. Tant qu'une lecture ne connaît pas sa taille — l'historique avant
+  d'avoir listé les scénarios — elle ne pèse rien, et si aucune ne la connaît,
+  l'anneau redevient un quart qui tourne plutôt qu'un chiffre inventé.
+- **Les scénarios sont suivis par la page**, puisque c'est elle qui les lit (sa
+  promesse suffit, sans compte). Pas l'index des colonnes : il sort du cache
+  rempli par la lecture du flow, et le suivre ferait clignoter « chargé » à
+  chaque ouverture.
+- **Rouvrir un projet déjà lu n'affiche rien.** Si tout est fini dès la première
+  question, il n'y a pas eu d'attente à signaler ; un « chargé » qui clignote
+  pour un travail fait il y a une minute serait du bruit.
+- **Une lecture incomplète reste.** C'est la règle des impasses : la pastille
+  passe en ambre, « Lecture incomplète », et le détail nomme ce qui a manqué —
+  le premier dataset illisible (l'inspecteur dit les autres, objet par objet),
+  l'historique des builds, un dépôt Git illisible, une lecture arrêtée par son
+  budget de cinq minutes. Elle ne s'efface pas d'elle-même.
+
 #### Ce qui ne dépend de rien part ensemble
 
 Sur une vraie instance, ce qui se paie est le nombre d'allers-retours mis bout à

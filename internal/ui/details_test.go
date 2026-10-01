@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"dku/internal/model"
 )
@@ -107,5 +108,60 @@ func TestDetailsAreReadOnceForTheWholeProject(t *testing.T) {
 	}
 	if _, ok := resp.Nodes["r"]; ok {
 		t.Error("a recipe has no metrics to read, and no history here")
+	}
+}
+
+// The indicator reads the counters of the readings the flow fetch started, and
+// what could not be read is said rather than counted as done: this instance
+// has neither a build history nor a Git repository to give.
+func TestLoadingSaysHowFarEachReadingGot(t *testing.T) {
+	var hits int32
+	s := newTestServer(t, detailsDSS(t, &hits).URL)
+	request(t, s, "/api/flow?project=P&instance=dev")
+	request(t, s, "/api/flow/details?project=P&instance=dev")
+
+	var resp LoadingResponse
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		rec := request(t, s, "/api/flow/loading?project=P&instance=dev")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+		}
+		resp = LoadingResponse{}
+		json.Unmarshal(rec.Body.Bytes(), &resp)
+		running := false
+		for _, task := range resp.Tasks {
+			running = running || task.Running
+		}
+		if !running || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(resp.Tasks) != 2 {
+		t.Fatalf("tasks = %+v", resp.Tasks)
+	}
+	details, history := resp.Tasks[0], resp.Tasks[1]
+	if details.ID != "details" || details.Running || details.Done != 3 || details.Total != 3 || details.Failed != 1 {
+		t.Errorf("details = %+v, want 3/3 with the build history failed", details)
+	}
+	if !strings.Contains(details.Note, "historique des builds") {
+		t.Errorf("details note = %q", details.Note)
+	}
+	if history.ID != "history" || history.Running || !strings.Contains(history.Note, "Git") {
+		t.Errorf("history = %+v, want stopped on the repository", history)
+	}
+}
+
+// A project nothing was started for has nothing to report, rather than
+// readings shown as waiting that nothing will fill.
+func TestLoadingIsEmptyBeforeTheFlow(t *testing.T) {
+	var hits int32
+	s := newTestServer(t, detailsDSS(t, &hits).URL)
+	rec := request(t, s, "/api/flow/loading?project=P&instance=dev")
+	var resp LoadingResponse
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if rec.Code != http.StatusOK || len(resp.Tasks) != 0 {
+		t.Errorf("status %d, tasks %+v", rec.Code, resp.Tasks)
 	}
 }

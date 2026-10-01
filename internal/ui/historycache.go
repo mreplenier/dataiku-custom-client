@@ -46,6 +46,10 @@ type projectHistory struct {
 	// filling says a background reading is under way, so a second flow
 	// fetch does not start another.
 	filling bool
+
+	// prog is the latest background reading's progress, kept once it is over
+	// so the loading indicator can still say how it ended.
+	prog *progress
 }
 
 type objectHistory struct {
@@ -201,10 +205,13 @@ func (s *Server) fillHistory(key string, client *dss.Client, project string, gra
 		return
 	}
 	ph.filling = true
+	prog := newProgress()
+	ph.prog = prog
 	s.hist.mu.Unlock()
 
 	go func() {
 		defer func() {
+			prog.finish()
 			s.hist.mu.Lock()
 			s.hist.project(key).filling = false
 			s.hist.mu.Unlock()
@@ -213,6 +220,7 @@ func (s *Server) fillHistory(key string, client *dss.Client, project string, gra
 		defer cancel()
 		snap, err := s.syncHistory(ctx, key, client, project, "")
 		if err != nil {
+			prog.setNote("dépôt Git du projet illisible : " + err.Error())
 			return
 		}
 		if snap.people == nil {
@@ -238,7 +246,10 @@ func (s *Server) fillHistory(key string, client *dss.Client, project string, gra
 			for _, sc := range scenarios {
 				targets = append(targets, target{"scenario", sc.ID, ""})
 			}
+		} else {
+			prog.setNote("scénarios illisibles, leur historique sera lu à l'ouverture : " + err.Error())
 		}
+		prog.total.Store(int64(len(targets)))
 
 		work := make(chan target)
 		var wg sync.WaitGroup
@@ -249,9 +260,11 @@ func (s *Server) fillHistory(key string, client *dss.Client, project string, gra
 				for t := range work {
 					okey := objectKey(t.kind, t.name)
 					if s.historySnapshot(key, okey).object != nil {
+						prog.step(true)
 						continue
 					}
 					o, err := readObjectHistory(ctx, client, project, t.kind, t.name, t.recipeType)
+					prog.step(err == nil)
 					if err == nil {
 						s.keepObject(key, snap.head, okey, o)
 					}
@@ -266,5 +279,8 @@ func (s *Server) fillHistory(key string, client *dss.Client, project string, gra
 		}
 		close(work)
 		wg.Wait()
+		if ctx.Err() != nil {
+			prog.setNote("lecture arrêtée au bout de cinq minutes ; le reste sera lu à l'ouverture de chaque historique")
+		}
 	}()
 }

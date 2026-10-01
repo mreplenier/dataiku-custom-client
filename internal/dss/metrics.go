@@ -53,6 +53,10 @@ type DatasetMetrics struct {
 	// Note says why there is nothing, rather than leaving an empty struct to be
 	// read as "this dataset has never been built".
 	Note string `json:"note,omitempty"`
+
+	// Unreadable says the request itself failed, which Note alone does not
+	// tell from a dataset that was simply never built.
+	Unreadable bool `json:"-"`
 }
 
 // Empty reports whether nothing at all was read.
@@ -87,7 +91,7 @@ func (c *Client) DatasetMetrics(ctx context.Context, projectKey, name string) *D
 	var resp metricsResponse
 	path := "/projects/" + escape(projectKey) + "/datasets/" + escape(name) + "/metrics/last/NP"
 	if err := c.get(ctx, path, nil, &resp); err != nil {
-		return &DatasetMetrics{Note: "métriques illisibles : " + err.Error()}
+		return &DatasetMetrics{Note: "métriques illisibles : " + err.Error(), Unreadable: true}
 	}
 	out := &DatasetMetrics{}
 	for _, m := range resp.Metrics {

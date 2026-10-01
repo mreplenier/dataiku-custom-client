@@ -97,6 +97,11 @@ cartes glissent de leur ancienne place à la nouvelle, ce qui disparaît s'effac
 et ce qui arrive apparaît une fois la place faite. Un geste sur le canvas
 reprend la main tout de suite.
 
+**Ce qui se lit encore en fond.** À côté du zoom, une pastille dit où en sont
+les lectures lancées à l'ouverture du projet — métriques et durées, historique
+Git, scénarios. Un clic les détaille une à une. Elle s'efface quand tout est lu,
+et reste en ambre si une partie n'a pas pu l'être, la raison dans le détail.
+
 **Un seul panneau, qui change de forme.** L'inspecteur devient l'éditeur, les
 réglages, le compositeur, la suppression, un scénario, une zone ou une sélection
 de plusieurs objets — et y revient, par la croix ou `Échap` : la boîte prend sa
