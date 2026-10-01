@@ -3106,7 +3106,17 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 /* Même retrait que les boutons de build : un bouton qui ne ferait rien le dit. */
 .multi-go:disabled { opacity: 0.45; cursor: not-allowed; }
 #insp-multi .build { flex: 0 0 auto; }
-#multi-delete { width: 100%; height: 29px; }
+/* The inspector's own "Supprimer" hides on these panels, so theirs stands in
+   for it and wears the same framed box: a delete that reads as a bare label on
+   a zone and as a button on a recipe looks like two different gestures. */
+#multi-delete,
+#zn-delete {
+  width: 100%;
+  height: 29px;
+  justify-content: center;
+  border-color: var(--border);
+}
+#zn-delete:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* Les couleurs d'une zone, en pastilles : une palette courte qui reprend celle
    des objets du flow, plus un choix libre pour une zone qui porte déjà la
