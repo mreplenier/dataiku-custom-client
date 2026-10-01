@@ -131,9 +131,8 @@ export function closeComposer() {
 // openComposer starts a composition. A dataset selected on the flow is the first
 // input, because that is what asking for a new recipe from a selected dataset
 // means; anything else opens with no inputs rather than with a wrong one.
-export async function openComposer({ kind = "recipe", from = null, existing = [] } = {}) {
-  const inputs = [];
-  if (kind === "recipe" && from && from.kind === "dataset" && !from.foreign) inputs.push(from.id);
+export async function openComposer({ kind = "recipe", from = null, existing = [], pending = null } = {}) {
+  const inputs = inputsFrom(kind, from);
 
   state.existing = new Map(existing.map((d) => [d.name, d]));
   el.datasets.innerHTML = existing
@@ -153,7 +152,7 @@ export async function openComposer({ kind = "recipe", from = null, existing = []
   renderKind();
   renderInputs();
   renderOutputState();
-  await redraft();
+  await redraft(pending);
   // The name is the one field nearly everyone changes, so that is where the
   // caret goes — selected, so that typing replaces it rather than appending.
   el.name.focus();
@@ -260,9 +259,34 @@ export function toggleInput(node) {
   return true;
 }
 
+function inputsFrom(kind, from) {
+  return kind === "recipe" && from && from.kind === "dataset" && !from.foreign ? [from.id] : [];
+}
+
+function askDraft(kind, inputs) {
+  return api("/api/create/draft", {
+    instance: ctx.instance,
+    project: ctx.project,
+    kind,
+    inputs: inputs.join(","),
+  });
+}
+
+// draftFor starts the draft of a composition before its panel opens, so that
+// the panel can open on it. The form is fitted to what it holds and the draft
+// fills it — the address alone is four fields — so a panel opened first and
+// filled after morphed from the inspector to a short form, then jumped to its
+// real height when the answer landed. Null when there is nothing to ask.
+export function draftFor(kind, from) {
+  const inputs = inputsFrom(kind, from);
+  if (kind === "recipe" && !inputs.length) return null;
+  return askDraft(kind, inputs);
+}
+
 // redraft asks the server what this composition should look like, and applies
-// the answer to every field nobody has touched.
-async function redraft() {
+// the answer to every field nobody has touched. `pending` is that question
+// already asked, by draftFor.
+async function redraft(pending = null) {
   const seq = ++state.seq;
   if (state.kind === "recipe" && !state.inputs.length) {
     state.draft = null;
@@ -273,12 +297,7 @@ async function redraft() {
   }
   setStatus("", "Proposition…");
   try {
-    const resp = await api("/api/create/draft", {
-      instance: ctx.instance,
-      project: ctx.project,
-      kind: state.kind,
-      inputs: state.inputs.join(","),
-    });
+    const resp = await (pending || askDraft(state.kind, state.inputs));
     if (seq !== state.seq || el.panel.hidden) return; // a later edit won
     state.draft = resp.draft;
     renderConnections(resp.connections || []);

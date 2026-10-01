@@ -17,7 +17,7 @@ import {
 } from "./dataset.js";
 import {
   initComposer, setComposerContext, openComposer, closeComposer,
-  isComposerOpen, composerPreview, toggleInput,
+  isComposerOpen, composerPreview, toggleInput, draftFor,
 } from "./compose.js";
 import {
   initRemovePanel, setRemoveContext, openRemovePanel, closeRemovePanel,
@@ -3644,19 +3644,25 @@ function returnToInspector() {
 // It opens on the selection. Asking for a recipe with a dataset selected means
 // deriving from that dataset — there is no other thing it could mean — so the
 // selection arrives as the first input rather than as a question.
-function compose(kind) {
+async function compose(kind) {
   if (!state.project) {
     toast("Ouvrez un projet d'abord.");
     return;
   }
   const from = view.selected;
+  // The morph goes to the panel's final shape only if the draft is in it, so
+  // the draft is given a moment to arrive first. A moment and no more: a slow
+  // instance should not make N feel dead, and past it the panel opens on
+  // « Proposition… » and grows when the answer comes, as it did before.
+  const pending = draftFor(kind, from);
+  if (pending) await Promise.race([pending.catch(() => {}), new Promise((r) => setTimeout(r, 400))]);
   framePending = true;
   morph(() => {
     closeEditor();
     closeDatasetPanel();
     closeVariablesPanel();
     el.inspector.hidden = true;
-    openComposer({ kind, from, existing: ownDatasets() });
+    openComposer({ kind, from, existing: ownDatasets(), pending });
   });
 }
 
