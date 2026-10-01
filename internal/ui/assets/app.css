@@ -2210,6 +2210,94 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .ds-data.smp-view { flex: 1 1 auto; }
 .editor-foot-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 
+/* ---------- an object's history (history.js) ----------
+
+   The list of saves above, what the chosen one changed below, in the place the
+   code or the settings were. The list is short and scrolls on its own; the
+   patch takes the rest and uses the comparison's own rows. */
+.hist-view { display: flex; flex-direction: column; min-height: 0; }
+.editor-history.hist-view { position: absolute; inset: 0; background: var(--bg-panel); }
+.ds-history.hist-view { flex: 1 1 auto; }
+.hist {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  font-family: var(--font);
+  white-space: normal;
+}
+.hist-note { margin: 0; padding: 6px 14px; color: var(--text-faint); font-size: 11px; }
+.hist-note.warn { color: var(--warn); }
+.hist-bundle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+.hist-bundle b { color: var(--text); font-weight: 550; }
+.hist-bundle .btn { flex: 0 0 auto; }
+.hist-list {
+  flex: 0 1 auto;
+  max-height: 32%;
+  min-height: 60px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  border-bottom: 1px solid var(--border);
+}
+.hist-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 14px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.hist-row:hover { background: var(--bg-hover); }
+.hist-row.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.hist-when { flex: 0 0 auto; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.hist-who { flex: 0 0 auto; color: var(--text); }
+.hist-what { flex: 1 1 auto; min-width: 0; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-tag { flex: 0 0 auto; }
+.hist-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.hist-head { color: var(--text-faint); font-size: 10.5px; white-space: nowrap; }
+.hist-head b { color: var(--text-dim); font-weight: 550; }
+.hist-patch {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 14px 12px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre;
+  color: var(--text);
+}
+.hist-file {
+  position: sticky;
+  left: -14px;
+  display: flex;
+  gap: 10px;
+  margin: 0 -14px;
+  padding: 10px 14px 4px;
+  font-family: var(--font);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.hist-path { font-family: var(--mono); }
+.hist-count { color: var(--text-faint); }
+
 /* ---------- variables ---------- */
 
 /* Under the code, the same band as the schema question: it is about the code
@@ -2275,12 +2363,13 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .dsettings {
   width: var(--slot-w, min(42vw, 470px));
 }
-/* Three views of a dataset — its settings, its rows, its comparison — and a
-   name that can run to forty characters: on one line at this width the name
-   was cut to four letters. The views go to a row of their own under it. */
-#dsettings .editor-head { flex-wrap: wrap; row-gap: 8px; }
-#dsettings #ds-compare { order: 10; flex: 0 0 auto; }
-#dsettings .editor-head::after { content: ""; order: 9; flex-basis: 100%; }
+/* Several views of one object — a dataset's settings, rows, history and
+   comparison; a recipe's code, result, history and comparison — and a name
+   that can run to forty characters: on one line the name was cut to four
+   letters. The views go to a row of their own under it. */
+#dsettings .editor-head, #editor .editor-head { flex-wrap: wrap; row-gap: 8px; }
+#dsettings #ds-compare, #editor #editor-compare { order: 10; flex: 0 0 auto; }
+#dsettings .editor-head::after, #editor .editor-head::after { content: ""; order: 9; flex-basis: 100%; }
 .ds-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -2618,6 +2707,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .diff-deleted .diff-dot { border: 1px solid var(--text-faint); }
 .diff-deleted .diff-name { text-decoration: line-through; color: var(--text-dim); }
 .diff-item.off-flow .diff-row { cursor: default; }
+.diff-link { margin: 3px 0 0 10px; }
 
 /* The palette's group headings. It searches three kinds of thing at once, and
    without a heading a list of commands and object names reads as one list of

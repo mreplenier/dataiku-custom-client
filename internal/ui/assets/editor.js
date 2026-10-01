@@ -35,6 +35,7 @@ import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { morph } from "./motion.js";
 import { varRowHTML } from "./variables.js";
 import { sampleHTML } from "./sample.js";
+import { showHistory } from "./history.js";
 
 // Long enough that a sentence of typing is one save, short enough that a glance
 // away from the keyboard means the work is already gone.
@@ -55,6 +56,8 @@ const el = {
   modeCode: $("editor-mode-code"),
   modeDiff: $("editor-mode-diff"),
   modeResult: $("editor-mode-result"),
+  modeHistory: $("editor-mode-history"),
+  history: $("editor-history"),
   result: $("editor-result"),
   run: $("editor-run"),
   diff: $("editor-diff"),
@@ -92,6 +95,9 @@ let onOpenVariables = () => {};
 // the text it was run on — so that a result about code that has since changed
 // says so. Dropped with the recipe.
 let result = null;
+// Which recipe the history view was read for: it is read once per recipe, on
+// the first press, and kept while the recipe stays open.
+let historyOf = null;
 
 export function initEditor(options = {}) {
   ctx = { ...ctx, ...options };
@@ -110,7 +116,7 @@ export function isEditorOpen() {
   return !el.panel.hidden;
 }
 
-export async function openEditor(node) {
+export async function openEditor(node, { history = false } = {}) {
   if (!node || node.kind !== "recipe") return;
   // A recipe in another project is read from that project, not this one — and
   // in the instance view that is every recipe on screen.
@@ -118,6 +124,7 @@ export async function openEditor(node) {
 
   el.panel.hidden = false;
   result = null;
+  historyOf = null;
   disarmRun();
   showCode();
   compare = null;
@@ -165,7 +172,9 @@ export async function openEditor(node) {
       // schema is out of step whether or not this window was open when it
       // happened, and only DSS knows.
       askSchema(recipe.name, project);
+      if (history) showHistoryView();
     } else {
+      if (history) showHistoryView();
       el.note.textContent = recipe.reason || "Lecture seule.";
       el.note.className = "editor-note warn";
       setStatus("", "Lecture seule");
@@ -192,6 +201,7 @@ export async function closeEditor() {
   dirty = false;
   compare = null;
   result = null;
+  historyOf = null;
   disarmRun();
   showCode();
   clearSchemaAsk();
@@ -307,6 +317,8 @@ async function save() {
     }
     setStatus("saved", res.savedAt ? `Enregistré à ${timeOf(res.savedAt)}` : "À jour");
     renderVariables(res.variables);
+    // The save is a new commit: the history read before it is one short.
+    historyOf = null;
     // The other half of what a save changes: a comparison open on this recipe
     // is now about a text that no longer exists.
     refreshComparison();
@@ -384,13 +396,17 @@ function renderCompareControl() {
   const targets = current ? instancesToCompare() : [];
   // The same control carries the result once there is one: three views of one
   // recipe, of which the code is always one.
-  el.compare.hidden = !targets.length && !result;
+  // History is always there for a loaded recipe; the comparison only where
+  // there is another instance.
+  el.compare.hidden = !current;
   el.modeDiff.hidden = !targets.length;
   el.modeResult.hidden = !result;
   if (el.compare.hidden) return;
   const diffOn = !el.diff.hidden;
   const resultOn = !el.result.hidden;
-  el.modeCode.setAttribute("aria-pressed", String(!diffOn && !resultOn));
+  const historyOn = !el.history.hidden;
+  el.modeHistory.setAttribute("aria-pressed", String(historyOn));
+  el.modeCode.setAttribute("aria-pressed", String(!diffOn && !resultOn && !historyOn));
   el.modeDiff.setAttribute("aria-pressed", String(diffOn));
   el.modeResult.setAttribute("aria-pressed", String(resultOn));
   // The second segment names the instance once one is chosen, because from then
@@ -587,6 +603,7 @@ function setDiffNote(text, kind) {
 
 function showDiff() {
   el.result.hidden = true;
+  el.history.hidden = true;
   el.diff.hidden = false;
   el.diffHead.hidden = !el.diffHead.innerHTML;
   el.code.hidden = true;
@@ -599,6 +616,7 @@ function showDiff() {
 function showCode() {
   el.diff.hidden = true;
   el.result.hidden = true;
+  el.history.hidden = true;
   el.diffHead.hidden = true;
   el.code.hidden = false;
   el.hl.hidden = false;
@@ -793,6 +811,7 @@ async function runQuery() {
 }
 
 function showResult() {
+  el.history.hidden = true;
   el.diff.hidden = true;
   el.diffHead.hidden = true;
   el.result.hidden = false;
@@ -854,3 +873,31 @@ el.modeResult.addEventListener("click", () => morph(() => {
   showResult();
   renderResult();
 }));
+
+// ---- the recipe's history ----
+
+function showHistoryView() {
+  if (!current) return;
+  el.diff.hidden = true;
+  el.diffHead.hidden = true;
+  el.result.hidden = true;
+  el.code.hidden = true;
+  el.hl.hidden = true;
+  el.gutter.hidden = true;
+  el.history.hidden = false;
+  setStatus("", "");
+  setDiffNote("Lu dans l'historique Git du projet · lecture seule.", "");
+  renderCompareControl();
+  const key = current.project + "/" + current.name;
+  if (historyOf === key) return;
+  historyOf = key;
+  showHistory(el.history, {
+    instance: ctx.instance,
+    project: current.project,
+    kind: "recipe",
+    name: current.name,
+    type: current.type,
+  });
+}
+
+el.modeHistory.addEventListener("click", () => morph(showHistoryView));

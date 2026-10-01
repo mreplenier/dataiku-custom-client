@@ -242,6 +242,13 @@ func timelineItems(raw json.RawMessage) ([]timelineItem, map[string]string) {
 	return out, people
 }
 
+// TimelinePeople is the names behind the logins, from a timeline read. Other
+// views that only have logins — the Git history — borrow them from here.
+func TimelinePeople(raw json.RawMessage) map[string]string {
+	_, people := timelineItems(raw)
+	return people
+}
+
 func int64Of(v any) int64 {
 	switch t := v.(type) {
 	case float64:

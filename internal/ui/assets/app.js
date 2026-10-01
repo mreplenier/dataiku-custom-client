@@ -2081,6 +2081,14 @@ initChanges({
     view.setDiff(changeStates());
     renderLegend();
   },
+  // What a save changed is read in the object's own panel, in its history.
+  onHistory: ({ ref }) => {
+    const node = state.nodeById.get(ref);
+    if (!node) return;
+    view.select(ref);
+    if (node.kind === "recipe") editSelected(node, { history: true });
+    else settingsForSelected({ history: true });
+  },
   onPick: ({ ref, type, id }) => {
     if (type === "SCENARIO") {
       openScenario(id);
@@ -3560,7 +3568,7 @@ initDatasetPanel({
   openInstanceMenu: openMenu,
 });
 
-function editSelected(node = view.selected) {
+function editSelected(node = view.selected, { history = false } = {}) {
   if (!node || node.kind !== "recipe") return;
   state.editorNode = node;
   morph(() => {
@@ -3568,7 +3576,7 @@ function editSelected(node = view.selected) {
     closeVariablesPanel();
     closeComposer();
     el.inspector.hidden = true;
-    openEditor(node);
+    openEditor(node, { history });
   });
 }
 
@@ -4083,7 +4091,7 @@ el.zoneNew.addEventListener("keydown", (e) => {
 // The settings panel and the editor sit in the same place, so one opening closes
 // the other. Two stacked panels over the same object would leave it unclear
 // which of them the next keystroke belongs to.
-function settingsForSelected({ data = false } = {}) {
+function settingsForSelected({ data = false, history = false } = {}) {
   const node = view.selected;
   if (!node) {
     toast("Sélectionnez un dataset.");
@@ -4097,7 +4105,7 @@ function settingsForSelected({ data = false } = {}) {
     closeEditor();
     closeComposer();
     el.inspector.hidden = true;
-    openDatasetPanel(node, { data });
+    openDatasetPanel(node, { data, history });
   });
 }
 

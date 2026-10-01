@@ -573,6 +573,8 @@
            aria-label="Comparer ce code à une autre instance" hidden>
         <button id="editor-mode-code" class="seg-btn" type="button" aria-pressed="true">Code</button>
         <button id="editor-mode-result" class="seg-btn" type="button" aria-pressed="false" hidden>Résultat</button>
+        <button id="editor-mode-history" class="seg-btn" type="button" aria-pressed="false"
+                title="Les sauvegardes de cette recipe, qui les a faites, et ce que chacune a changé">Historique</button>
         <button id="editor-mode-diff" class="seg-btn" type="button" aria-pressed="false">Comparer</button>
       </div>
       <span id="editor-status" class="save-state"></span>
@@ -610,6 +612,9 @@
            limite dans le dialecte de la base, les variables remplacées. -->
       <div id="editor-result" class="editor-result smp-view" hidden tabindex="0"
            role="region" aria-label="Résultat de la requête"></div>
+      <!-- L'historique de la recipe, lu dans le dépôt Git du projet : chaque
+           sauvegarde, son auteur, les bundles, et ce que chacune a changé. -->
+      <div id="editor-history" class="editor-history hist-view" hidden></div>
     </div>
     <!-- Ce que DSS mettra à la place de chaque ${…} du code, et d'où vient la
          valeur. Sous le code et pas au survol : une variable inconnue est une
@@ -676,6 +681,8 @@
         <button id="ds-mode-settings" class="seg-btn" type="button" aria-pressed="true">Réglages</button>
         <button id="ds-mode-data" class="seg-btn" type="button" aria-pressed="false"
                 title="Les premières lignes (D)">Données</button>
+        <button id="ds-mode-history" class="seg-btn" type="button" aria-pressed="false"
+                title="Les sauvegardes de ce dataset, et ce que chacune a changé">Historique</button>
         <button id="ds-mode-diff" class="seg-btn" type="button" aria-pressed="false">Comparer</button>
       </div>
       <span id="ds-status" class="save-state"></span>
@@ -694,6 +701,7 @@
          demande, et le serveur raccroche à cent. -->
     <div id="ds-data" class="ds-data smp-view" hidden tabindex="0" role="region"
          aria-label="Premières lignes du dataset"></div>
+    <div id="ds-history" class="ds-history hist-view" hidden></div>
 
     <div id="ds-body" class="ds-body">
       <section class="ds-section">

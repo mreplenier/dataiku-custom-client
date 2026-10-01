@@ -20,6 +20,7 @@ import { addressOf } from "./flow.js";
 import { api, apiPost, apiPut, escapeHTML } from "./api.js";
 import { morph } from "./motion.js";
 import { sampleHTML } from "./sample.js";
+import { showHistory } from "./history.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -44,6 +45,8 @@ const el = {
   modeDiff: $("ds-mode-diff"),
   modeData: $("ds-mode-data"),
   data: $("ds-data"),
+  modeHistory: $("ds-mode-history"),
+  history: $("ds-history"),
   diff: $("ds-diff"),
   diffHead: $("ds-diff-head"),
   colCount: $("ds-col-count"),
@@ -76,6 +79,8 @@ let openInstanceMenu = null;
 // unless the reader hangs up, and nobody should pay for rows they did not ask
 // to see.
 let sample = null;
+// Which dataset the history view was read for; see the editor's.
+let historyOf = null;
 
 export function initDatasetPanel(options = {}) {
   onRenamed = options.onRenamed || onRenamed;
@@ -105,7 +110,7 @@ export function closeDatasetPanel() {
 // openDatasetPanel shows one dataset's settings. Only a dataset this project
 // owns: a foreign one is another project's object, and the place to change it is
 // there — the same rule the build and the editor already follow.
-export async function openDatasetPanel(node, { data = false } = {}) {
+export async function openDatasetPanel(node, { data = false, history = false } = {}) {
   if (!node || node.kind !== "dataset") return;
   if (node.foreign) {
     setNote(`${node.name} appartient au projet ${node.foreign} : à modifier depuis là.`, "warn");
@@ -121,6 +126,7 @@ export async function openDatasetPanel(node, { data = false } = {}) {
   current = null;
   compare = null;
   sample = null;
+  historyOf = null;
   showSettings();
   setStatus("", "Chargement…");
   setNote("", "");
@@ -136,6 +142,7 @@ export async function openDatasetPanel(node, { data = false } = {}) {
     if (el.panel.hidden || el.title.textContent !== node.name) return;
     fill(res);
     if (data) readSample();
+    else if (history) showHistoryView();
   } catch (err) {
     setStatus("error", "Échec");
     setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
@@ -143,6 +150,8 @@ export async function openDatasetPanel(node, { data = false } = {}) {
 }
 
 function fill(res) {
+  // A read or a save: either way, a history read before is not to be reused.
+  historyOf = null;
   const s = res.settings || {};
   current = { ...s, editable: res.editable, savedName: s.name };
 
@@ -353,7 +362,9 @@ function renderCompareControl() {
   if (!current) return;
   const diffOn = !el.diff.hidden;
   const dataOn = !el.data.hidden;
-  el.modeSettings.setAttribute("aria-pressed", String(!diffOn && !dataOn));
+  const historyOn = !el.history.hidden;
+  el.modeHistory.setAttribute("aria-pressed", String(historyOn));
+  el.modeSettings.setAttribute("aria-pressed", String(!diffOn && !dataOn && !historyOn));
   el.modeDiff.setAttribute("aria-pressed", String(diffOn));
   el.modeData.setAttribute("aria-pressed", String(dataOn));
   el.modeDiff.textContent = compare ? compare.instance : "Comparer";
@@ -474,6 +485,7 @@ function renderDiff() {
 
 function showDiff() {
   el.data.hidden = true;
+  el.history.hidden = true;
   el.diff.hidden = false;
   el.body.hidden = true;
   el.save.hidden = true;
@@ -485,6 +497,7 @@ function showDiff() {
 function showSettings() {
   el.diff.hidden = true;
   el.data.hidden = true;
+  el.history.hidden = true;
   el.diffHead.hidden = true;
   el.body.hidden = false;
   el.save.hidden = false;
@@ -514,6 +527,7 @@ el.close.addEventListener("click", () => morph(() => {
 // ---- the first rows ----
 
 function showData() {
+  el.history.hidden = true;
   el.diff.hidden = true;
   el.diffHead.hidden = true;
   el.body.hidden = true;
@@ -563,3 +577,24 @@ export function showDatasetData() {
 }
 
 el.modeData.addEventListener("click", () => morph(readSample));
+
+// ---- the dataset's history ----
+
+function showHistoryView() {
+  if (!current) return;
+  el.diff.hidden = true;
+  el.diffHead.hidden = true;
+  el.data.hidden = true;
+  el.body.hidden = true;
+  el.save.hidden = true;
+  el.history.hidden = false;
+  setStatus("", "");
+  setNote("Lu dans l'historique Git du projet · lecture seule.", "");
+  renderCompareControl();
+  const key = owner + "/" + current.savedName;
+  if (historyOf === key) return;
+  historyOf = key;
+  showHistory(el.history, { instance: ctx.instance, project: owner, kind: "dataset", name: current.savedName });
+}
+
+el.modeHistory.addEventListener("click", () => morph(showHistoryView));

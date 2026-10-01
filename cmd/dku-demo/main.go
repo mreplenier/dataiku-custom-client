@@ -94,6 +94,9 @@ type project struct {
 
 	// What was done to it, by whom: see timeline.go.
 	timeline []timelineEntry
+
+	// Its repository, oldest commit first: see git.go.
+	commits []*demoCommit
 }
 
 type zoneDef struct {
@@ -870,6 +873,10 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			mu.Lock()
 			defer mu.Unlock()
 			proj.serveVariables(w, r)
+		case strings.Contains(r.URL.Path, "/git/actions/"):
+			mu.Lock()
+			defer mu.Unlock()
+			proj.serveGit(key, w, r)
 		case strings.HasSuffix(r.URL.Path, "/timeline"):
 			mu.Lock()
 			defer mu.Unlock()
@@ -1037,8 +1044,17 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 					Payload string `json:"payload"`
 				}
 				json.NewDecoder(r.Body).Decode(&in)
+				before, ok := payloads[name]
+				if !ok {
+					before = proj.payload(name)
+				}
 				payloads[name] = in.Payload
 				proj.record("RECIPE", name, "EDIT")
+				ext := "sql"
+				if recipeType != "sql_query" {
+					ext = "py"
+				}
+				proj.commitFile(demoUser, time.Now(), "Saved recipe: "+key+"."+name, "recipes/"+name+"."+ext, before, in.Payload)
 				fmt.Fprint(w, `{}`)
 				return
 			}
@@ -1401,9 +1417,11 @@ func main() {
 	drifted := driftedProjects(*scale)
 	for key, p := range projects {
 		p.seedTimeline(key)
+		p.seedGit(key)
 	}
 	for key, p := range drifted {
 		p.seedTimeline(key)
+		p.seedGit(key)
 	}
 	linkForeign(drifted)
 	deployed := newDSS(drifted, *withZones, *locked, *withStates, map[string]any{"env": "prod", "schema_cible": "DKU_PROD"})

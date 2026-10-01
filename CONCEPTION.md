@@ -1282,6 +1282,54 @@ Elle imprime le listing, un scénario entier, sa charge utile et ses dernières
 exécutions, sans rien écrire. Ce qu'elle dira fera grandir la liste des périodes
 qu'on accepte de traduire — et rien d'autre ne devrait la faire grandir.
 
+## L'historique d'un objet
+
+DSS commite chaque sauvegarde d'un projet dans un dépôt Git qui lui est propre :
+un fichier par objet — `recipes/compute_x.json` pour les réglages,
+`recipes/compute_x.py` pour le code, `datasets/t.json` — et un message qu'il
+écrit lui-même (« Saved recipe: P.compute_x »). L'API l'expose sous
+`/git/actions/` : un log filtrable par chemin, et le patch de n'importe quel
+commit ou entre deux commits. C'est la réponse à « qu'est-ce qui a changé dans
+cette recipe ? » sur une même instance — ce que la comparaison entre instances
+ne pouvait pas donner, et ce que la chronologie ne fait que nommer.
+
+### Ce qui est lu
+
+Les commits d'un objet sont ceux de ses fichiers, lus un chemin à la fois et
+fusionnés. L'extension du code suit le langage (`.py` vu sur une vraie
+instance, `.sql`, `.R`, `.sh`… par analogie) ; un type de recipe dont
+l'extension n'est pas connue est suivi par ses seuls réglages, et c'est écrit
+au-dessus de la liste plutôt que de deviner une extension.
+
+**Un renommage coupe le log filtré par chemin** : avant lui, le fichier avait un
+autre nom. Le message de DSS le dit (« Renamed dataset P.ancien to P.nouveau »),
+donc l'ancien nom est suivi aussi, sur cinq renommages au plus. Sur une vraie
+instance, un dataset renommé deux fois retrouvait ainsi six sauvegardes au lieu
+d'une. Les anciens chemins voyagent avec la liste, pour que le diff d'une
+sauvegarde antérieure au renommage soit filtré sur le bon fichier.
+
+**Il n'y a pas d'appel « fichier à telle version ».** Une version n'est donc
+jamais montrée entière : ce qui est montré est un patch — ce qu'une sauvegarde
+a changé, ou tout ce qui a changé depuis — relu en Go dans les lignes que la
+comparaison entre instances dessine déjà, avec un numéro de chaque côté (le plus
+récent d'abord). Les lignes entre deux morceaux sont repliées en disant combien.
+Un intervalle qui a touché d'autres objets le dit en bas : « 10 autres fichiers
+du projet ont changé dans cet intervalle ».
+
+### Les bundles sont dans le même historique
+
+Un bundle est un tag sur le commit dont il a été construit
+(`dss-bundle-PROJET-id`). Le dernier est cherché dans le log du **projet**, pas
+de l'objet — un bundle est posé sur le dernier commit du moment, rarement sur
+une sauvegarde de cet objet-là — et la vue s'ouvre sur ce qui a changé depuis
+quand il y en a : c'est ce qui partira au prochain déploiement, sans passer par
+une autre instance. Quand aucun bundle n'est trouvé dans les deux cents derniers
+commits, c'est écrit.
+
+Le projet peut avoir des modifications pas encore commitées ; `/git/status` le
+dit, et la vue aussi, puisque le dernier commit n'est alors pas tout à fait ce
+qui est à l'écran.
+
 ## Ce qui a changé
 
 Ouvrir un projet partagé, c'est d'abord se demander ce qui a bougé depuis la
@@ -2702,7 +2750,8 @@ schéma de sortie, les builds, les réglages de dataset, la création (datasets 
 recipes), la suppression, le rangement en zones, la comparaison entre deux
 instances, les durées de build, la palette de commandes, la recherche dans le
 code, les variables du projet, l'aperçu des données, l'exécution d'une
-recipe SQL, les changements récents et les scénarios — lecture, couverture, création et comparaison —
+recipe SQL, les changements récents, l'historique Git d'un objet et les
+scénarios — lecture, couverture, création et comparaison —
 sont utilisables. Restent posés mais pas branchés : le miroir Git / GitLab
 (la configuration et l'écran de réglages existent, le code Git reste à écrire) et
 les sandboxes par développeur.

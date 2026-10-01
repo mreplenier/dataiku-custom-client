@@ -101,8 +101,16 @@ func (p *project) timelineJSON(r *http.Request) string {
 		entries = entries[:n]
 	}
 	items := make([]map[string]any, 0, len(entries))
+	// Everyone who ever contributed, as DSS lists them — not only the authors
+	// of the items returned.
 	seen := map[string]bool{}
 	var people []map[string]string
+	for _, e := range p.timeline {
+		if !seen[e.User] {
+			seen[e.User] = true
+			people = append(people, map[string]string{"login": e.User, "displayName": displayNames[e.User]})
+		}
+	}
 	for _, e := range entries {
 		items = append(items, map[string]any{
 			"time": e.Time, "user": e.User, "projectKey": e.ProjectKey,
@@ -110,10 +118,6 @@ func (p *project) timelineJSON(r *http.Request) string {
 			"objectType": e.ObjectType, "objectId": e.ObjectID,
 			"details": map[string]any{"objectDisplayName": e.ObjectID, "userDisplayName": displayNames[e.User]},
 		})
-		if !seen[e.User] {
-			seen[e.User] = true
-			people = append(people, map[string]string{"login": e.User, "displayName": displayNames[e.User]})
-		}
 	}
 	b, _ := json.Marshal(map[string]any{"items": items, "allContributors": people})
 	return string(b)

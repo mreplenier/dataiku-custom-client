@@ -35,6 +35,7 @@ const TYPE_WORDS = {
 let ctx = { instance: null, project: null };
 let onPainted = () => {};
 let onPick = () => {};
+let onHistory = () => {};
 let current = null;
 let days = 7;
 let others = false;
@@ -42,6 +43,7 @@ let others = false;
 export function initChanges(options = {}) {
   onPainted = options.onPainted || onPainted;
   onPick = options.onPick || onPick;
+  onHistory = options.onHistory || onHistory;
 }
 
 export function setChangesContext({ instance, project }) {
@@ -157,6 +159,9 @@ function row(o) {
         <span class="diff-status">${escapeHTML(type)} ${escapeHTML(KIND_WORDS[o.kind] || o.kind)}</span>
       </div>
       <span class="diff-reason">${escapeHTML(detail + where)}</span>
+      ${o.ref && (o.type === "RECIPE" || o.type === "DATASET")
+        ? `<button class="btn btn-quiet btn-tiny diff-link" type="button" data-act="history">Voir ce qui a changé</button>`
+        : ""}
     </li>`;
 }
 
@@ -207,6 +212,10 @@ el.who.addEventListener("click", (e) => {
 el.list.addEventListener("click", (e) => {
   const item = e.target.closest(".diff-item");
   if (!item || item.classList.contains("off-flow")) return;
+  if (e.target.closest('[data-act="history"]')) {
+    onHistory({ ref: item.dataset.ref, type: item.dataset.type });
+    return;
+  }
   onPick({ ref: item.dataset.ref, type: item.dataset.type, id: item.dataset.id });
 });
 

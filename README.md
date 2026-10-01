@@ -258,6 +258,16 @@ Si l'utilisateur d'exécution (« run as ») diffère partout parce que l'automa
 tourne sous un compte de service, `Réglages | Comparaison` le retire de toutes les
 comparaisons ; il reste nommé en bas comme écarté.
 
+### L'historique d'un objet
+
+`Historique`, dans l'éditeur d'une recipe ou le panneau d'un dataset, liste
+chaque sauvegarde — qui, quand, et les bundles construits dessus — lue dans le
+dépôt Git du projet, renommages compris. Cliquer une sauvegarde montre ce
+qu'elle a changé (`Cette sauvegarde`) ou tout ce qui a changé depuis
+(`Depuis cette version`), code et réglages, numéros de ligne des deux côtés.
+`Voir depuis le bundle` répond à « qu'est-ce qui partira au prochain
+déploiement ? ».
+
 ### Ce qui a changé
 
 `Changements` (ou `H`) lit l'historique du projet et peint le flow : vert ce qui
@@ -265,7 +275,8 @@ a été créé, ambre ce qui a été modifié. La liste dit, objet par objet, qu
 fait et quand — y compris ce qui a été supprimé et ce qui n'est pas sur le flow
 (un scénario, les variables). Période `24 h | 7 jours | 30 jours`, et `Sans les
 miens` pour ne garder que le travail des autres. Si l'historique lu s'arrête
-avant le début de la période, c'est écrit.
+avant le début de la période, c'est écrit. `Voir ce qui a changé` ouvre
+l'historique de l'objet.
 
 ### Savoir où passe la nuit
 
