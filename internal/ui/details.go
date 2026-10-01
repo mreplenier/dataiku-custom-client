@@ -65,6 +65,22 @@ type detailsJob struct {
 
 	// prog is how far the reading has got, for the loading indicator.
 	prog *progress
+
+	client  *dss.Client
+	project string
+	graph   *model.Graph
+
+	// mu guards what the reading has got to so far. A click does not wait
+	// for the thousandth dataset to learn about the one it selected: it
+	// answers from here, or reads that one dataset itself, ahead of the rest.
+	mu    sync.Mutex
+	nodes map[string]*NodeDetails
+	// claimed is every dataset someone has started reading — a worker or a
+	// click — closed once it is in nodes. Whoever comes second waits on it
+	// rather than asking DSS a second time.
+	claimed map[string]chan struct{}
+	// timed is closed once the build history has been read, or has failed.
+	timed chan struct{}
 }
 
 // startDetails returns the reading for this project, starting one unless a
@@ -82,7 +98,12 @@ func (s *Server) startDetails(key string, client *dss.Client, project string, gr
 	// in the background lane, since nobody is waiting on it yet and a click
 	// meanwhile is.
 	ctx, cancel := context.WithTimeout(dss.Background(context.Background()), 5*time.Minute)
-	job := &detailsJob{done: make(chan struct{}), cancel: cancel, prog: newProgress()}
+	job := &detailsJob{
+		done: make(chan struct{}), cancel: cancel, prog: newProgress(),
+		client: client, project: project, graph: graph,
+		nodes: map[string]*NodeDetails{}, claimed: map[string]chan struct{}{},
+		timed: make(chan struct{}),
+	}
 	if old := s.details[key]; old != nil && old.finished.IsZero() {
 		old.cancel()
 	}
@@ -93,7 +114,7 @@ func (s *Server) startDetails(key string, client *dss.Client, project string, gr
 		defer close(job.done)
 		defer cancel()
 		defer job.prog.finish()
-		resp, timing := readDetails(ctx, client, project, graph, job.prog)
+		resp, timing := job.read(ctx)
 		s.cacheMu.Lock()
 		job.resp, job.timing = resp, timing
 		job.finished = time.Now()
@@ -102,48 +123,50 @@ func (s *Server) startDetails(key string, client *dss.Client, project string, gr
 	return job
 }
 
-// readDetails reads everything the inspector shows that the flow does not
-// carry. Every failure is local: a dataset whose metrics cannot be read has a
-// note saying so, and a project without a build history has no durations.
+// entry is the node's details, created empty. Under mu.
+func (job *detailsJob) entry(id string) *NodeDetails {
+	d := job.nodes[id]
+	if d == nil {
+		d = &NodeDetails{}
+		job.nodes[id] = d
+	}
+	return d
+}
+
+// read reads everything the inspector shows that the flow does not carry.
+// Every failure is local: a dataset whose metrics cannot be read has a note
+// saying so, and a project without a build history has no durations.
 //
 // prog counts one step per dataset and one for the build history, which is
 // what the reading costs in requests give or take the definitions.
-func readDetails(ctx context.Context, client *dss.Client, project string, graph *model.Graph, prog *progress) (*DetailsResponse, *dss.Timing) {
+func (job *detailsJob) read(ctx context.Context) (*DetailsResponse, *dss.Timing) {
 	start := time.Now()
-	for _, n := range graph.Nodes {
+	prog := job.prog
+	for _, n := range job.graph.Nodes {
 		if n.Kind == model.KindDataset {
 			prog.total.Add(1)
 		}
 	}
 	prog.total.Add(1)
-	out := &DetailsResponse{Project: project, Nodes: map[string]*NodeDetails{}}
-	var mu sync.Mutex
-	entry := func(id string) *NodeDetails {
-		d := out.Nodes[id]
-		if d == nil {
-			d = &NodeDetails{}
-			out.Nodes[id] = d
-		}
-		return d
-	}
 
 	var history *dss.Timing
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		timing, err := client.Timings(ctx, project, 0)
+		defer close(job.timed)
+		timing, err := job.client.Timings(ctx, job.project, 0)
 		prog.step(err == nil)
 		if err != nil {
 			prog.setNote("historique des builds illisible : " + err.Error())
 			return
 		}
-		mu.Lock()
-		defer mu.Unlock()
+		job.mu.Lock()
+		defer job.mu.Unlock()
 		history = timing.Clone()
 		for i := range timing.Objects {
 			o := timing.Objects[i]
-			entry(o.Ref).Timing = &o
+			job.entry(o.Ref).Timing = &o
 		}
 	}()
 
@@ -152,53 +175,132 @@ func readDetails(ctx context.Context, client *dss.Client, project string, graph 
 	// load either way, but a thousand goroutines waiting on it are a thousand
 	// places ahead of any other background read that starts after this one —
 	// the code index, or this project's next reading after a refresh.
-	readDataset := func(n model.Node) {
-		owner := project
-		if n.ForeignProject != "" {
-			owner = n.ForeignProject
-		}
-		name := strings.TrimPrefix(n.ID, owner+".")
-		metrics := client.DatasetMetrics(ctx, owner, name)
-		var details []model.Detail
-		var unread string
-		if n.Details == nil {
-			if settings, err := client.DatasetSettings(ctx, owner, name); err != nil {
-				unread = "illisible : " + err.Error()
-			} else {
-				details = settings.Details()
-			}
-		}
-		prog.step(unread == "" && !metrics.Unreadable)
-		// The first one is named, the inspector says the rest object by object.
-		if unread != "" {
-			prog.setNote(name + " : définition " + unread)
-		} else if metrics.Unreadable {
-			prog.setNote(name + " : " + metrics.Note)
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		d := entry(n.ID)
-		d.Metrics, d.Details, d.Unread = metrics, details, unread
-	}
 	datasets := make(chan model.Node)
 	for range dss.DefaultConcurrency {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for n := range datasets {
-				readDataset(n)
+				if mine, _ := job.claim(n.ID); mine != nil {
+					job.readDataset(ctx, n, mine)
+				}
 			}
 		}()
 	}
-	for _, n := range graph.Nodes {
+	for _, n := range job.graph.Nodes {
 		if n.Kind == model.KindDataset && ctx.Err() == nil {
 			datasets <- n
 		}
 	}
 	close(datasets)
 	wg.Wait()
+
+	// A dataset a click took over is the click's to finish, and the answer
+	// is not complete until it has.
+	job.mu.Lock()
+	pending := make([]chan struct{}, 0, len(job.claimed))
+	for _, ch := range job.claimed {
+		pending = append(pending, ch)
+	}
+	job.mu.Unlock()
+	for _, ch := range pending {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+		}
+	}
+
+	out := &DetailsResponse{Project: job.project, Nodes: map[string]*NodeDetails{}}
+	job.mu.Lock()
+	for id, d := range job.nodes {
+		copied := *d
+		out.Nodes[id] = &copied
+	}
+	job.mu.Unlock()
 	out.ReadMS = time.Since(start).Milliseconds()
 	return out, history
+}
+
+// claim takes a dataset for reading. The first to ask gets a channel to close
+// once it is done; anyone after gets the first one's, to wait on.
+func (job *detailsJob) claim(id string) (mine, theirs chan struct{}) {
+	job.mu.Lock()
+	defer job.mu.Unlock()
+	if ch, ok := job.claimed[id]; ok {
+		return nil, ch
+	}
+	ch := make(chan struct{})
+	job.claimed[id] = ch
+	return ch, nil
+}
+
+// readDataset reads one dataset's metrics, and its definition when the flow
+// did not carry it, then closes done.
+func (job *detailsJob) readDataset(ctx context.Context, n model.Node, done chan struct{}) {
+	defer close(done)
+	owner := job.project
+	if n.ForeignProject != "" {
+		owner = n.ForeignProject
+	}
+	name := strings.TrimPrefix(n.ID, owner+".")
+	metrics := job.client.DatasetMetrics(ctx, owner, name)
+	var details []model.Detail
+	var unread string
+	if n.Details == nil {
+		if settings, err := job.client.DatasetSettings(ctx, owner, name); err != nil {
+			unread = "illisible : " + err.Error()
+		} else {
+			details = settings.Details()
+		}
+	}
+	job.prog.step(unread == "" && !metrics.Unreadable)
+	// The first one is named, the inspector says the rest object by object.
+	if unread != "" {
+		job.prog.setNote(name + " : définition " + unread)
+	} else if metrics.Unreadable {
+		job.prog.setNote(name + " : " + metrics.Note)
+	}
+	job.mu.Lock()
+	defer job.mu.Unlock()
+	d := job.entry(n.ID)
+	d.Metrics, d.Details, d.Unread = metrics, details, unread
+}
+
+// object is one object's details, without waiting for the rest of the
+// project: what the reading already has, or the dataset read now, in the
+// lane of what someone is waiting on. A recipe's details are its line in the
+// build history, which is the reading's very first request.
+func (job *detailsJob) object(ctx context.Context, id string) (*NodeDetails, error) {
+	if n, ok := job.graph.Node(id); ok && n.Kind == model.KindDataset {
+		mine, theirs := job.claim(id)
+		if mine != nil {
+			// Not the request's context: whoever waits on this claim — the
+			// reading itself, at its end — must not see it fail because the
+			// page moved on to another object.
+			readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			job.readDataset(readCtx, n, mine)
+			cancel()
+		} else {
+			select {
+			case <-theirs:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+	}
+	select {
+	case <-job.timed:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	job.mu.Lock()
+	defer job.mu.Unlock()
+	d := job.nodes[id]
+	if d == nil {
+		return nil, nil
+	}
+	copied := *d
+	return &copied, nil
 }
 
 // handleFlowDetails answers with the project's details, waiting for the
@@ -235,6 +337,21 @@ func (s *Server) handleFlowDetails(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		job = s.startDetails(key, client, project, graph, false)
+	}
+
+	// One object, for the inspector open on it: not worth waiting for the
+	// whole project.
+	if id := q.Get("object"); id != "" {
+		resp := &DetailsResponse{Project: project, Nodes: map[string]*NodeDetails{}}
+		d, err := job.object(r.Context(), id)
+		if err != nil {
+			return
+		}
+		if d != nil {
+			resp.Nodes[id] = d
+		}
+		writeJSON(w, http.StatusOK, resp)
+		return
 	}
 
 	// A refresh in the meantime cancels this reading and starts another; what

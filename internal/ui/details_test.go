@@ -165,3 +165,71 @@ func TestLoadingIsEmptyBeforeTheFlow(t *testing.T) {
 		t.Errorf("status %d, tasks %+v", rec.Code, resp.Tasks)
 	}
 }
+
+// A click on one object does not wait for the whole project: here b's metrics
+// never come while a is asked for, and a is answered anyway — read once, not
+// once by the click and again by the reading.
+func TestOneObjectIsAnsweredBeforeTheProject(t *testing.T) {
+	release := make(chan struct{})
+	var aHits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		switch {
+		case strings.HasSuffix(p, "/flow/zones/"), strings.HasSuffix(p, "/recipes/"):
+			w.Write([]byte(`[]`))
+		case strings.HasSuffix(p, "/flow/graph/"):
+			w.Write([]byte(`{"nodes":{
+			 "a":{"ref":"a","type":"COMPUTABLE_DATASET","predecessors":[],"successors":["r"]},
+			 "r":{"ref":"r","type":"RUNNABLE_RECIPE","predecessors":["a"],"successors":["b"]},
+			 "b":{"ref":"b","type":"COMPUTABLE_DATASET","predecessors":["r"],"successors":[]}}}`))
+		case strings.HasSuffix(p, "/P/datasets/"):
+			w.Write([]byte(`[{"name":"a","type":"PostgreSQL"},{"name":"b","type":"PostgreSQL"}]`))
+		case strings.HasSuffix(p, "/datasets/b/metrics/last/NP"):
+			<-release
+			w.Write([]byte(`{"metrics":[]}`))
+		case strings.HasSuffix(p, "/datasets/a/metrics/last/NP"):
+			atomic.AddInt32(&aHits, 1)
+			w.Write([]byte(`{"metrics":[{"metric":{"id":"records:COUNT_RECORDS"},"lastValues":[{"value":"7"}]}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	s := newTestServer(t, srv.URL)
+	request(t, s, "/api/flow?project=P&instance=dev")
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- request(t, s, "/api/flow/details?project=P&instance=dev&object=a") }()
+	var rec *httptest.ResponseRecorder
+	select {
+	case rec = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("one object waited for the whole project")
+	}
+	var resp DetailsResponse
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if a := resp.Nodes["a"]; a == nil || a.Metrics == nil || a.Metrics.Records != 7 {
+		t.Fatalf("a = %+v (%s)", a, rec.Body.String())
+	}
+	if _, ok := resp.Nodes["b"]; ok {
+		t.Error("the answer for a carried b")
+	}
+
+	close(release)
+	full := request(t, s, "/api/flow/details?project=P&instance=dev")
+	resp = DetailsResponse{}
+	json.Unmarshal(full.Body.Bytes(), &resp)
+	if a := resp.Nodes["a"]; a == nil || a.Metrics == nil || a.Metrics.Records != 7 {
+		t.Errorf("the project's answer lost a: %+v", a)
+	}
+	if n := atomic.LoadInt32(&aHits); n != 1 {
+		t.Errorf("a's metrics read %d times, want once", n)
+	}
+}

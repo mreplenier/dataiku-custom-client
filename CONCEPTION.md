@@ -2000,6 +2000,25 @@ Sont en arrière-plan : la lecture de l'inspecteur et le remplissage de l'index
 de code. Pas les scénarios : c'est une liste courte, que la palette et
 l'inspecteur attendent dès l'ouverture.
 
+#### L'objet cliqué passe devant le reste du projet
+
+Les deux voies empêchent un clic d'attendre derrière la lecture d'ensemble ;
+elles ne lui donnaient pas pour autant ce qu'il venait chercher. L'inspecteur
+attendait la réponse **du projet entier** avant d'afficher les mesures d'un
+seul objet, et disait « lecture en cours… » jusque-là — 38 s sur le démo à
+l'échelle 40 avec 100 ms par requête, quand l'historique Git partage la voie.
+
+L'inspecteur demande maintenant l'objet seul (`/api/flow/details?object=`)
+tant que la lecture d'ensemble n'a pas atterri. Le serveur répond depuis ce que
+cette lecture a déjà, ou lit ce dataset **lui-même, sur la voie de premier
+plan** : 0,1 s, quel que soit son rang dans la liste. Chaque dataset est
+*réclamé* par le premier qui le lit — un ouvrier de la lecture ou un clic — et
+le second attend le premier au lieu de redemander à DSS : un objet cliqué n'est
+lu qu'une fois, et la lecture d'ensemble attend la fin de ceux qu'un clic lui a
+pris avant de se dire complète. Une recipe n'a que sa ligne de l'historique
+des builds, qui est la toute première requête de la lecture ; l'objet seul
+l'attend.
+
 #### Dire ce qui se lit encore
 
 Lire d'avance a un revers : pendant les secondes que ça prend, un panneau ouvert

@@ -206,6 +206,11 @@ const state = {
   // as lines that never come.
   details: null,
   detailsError: null,
+  // detailsOne holds the objects asked for one by one while that reading is
+  // still under way: a click answers in one round trip instead of waiting
+  // for the thousandth dataset. By flow id: undefined while asked, an empty
+  // object when there is nothing to say about it.
+  detailsOne: new Map(),
 
   // The last code search, as {q, res, loading, error}, or null. Kept because
   // the palette asks its source again on every keystroke and the answer to
@@ -408,6 +413,7 @@ function setPanelContexts(projectKey) {
   // And what the inspector had read belonged to the flow being left.
   state.details = null;
   state.detailsError = null;
+  state.detailsOne = new Map();
   setEditorContext(ctx);
   setDatasetContext(ctx);
   setVariablesContext(ctx);
@@ -2963,7 +2969,7 @@ function renderInspectorFields(node) {
 
   for (const row of datasetFields(node)) fields.push(row);
 
-  const read = state.details?.get(node.id);
+  const read = detailsOf(node.id);
   const timing = read?.timing || null;
   const metrics = read?.metrics || null;
   if (node.state) {
@@ -3010,9 +3016,10 @@ function renderInspectorFields(node) {
   // Only in the seconds after a project opens, before the project-wide
   // reading has landed — or for good when it failed. Said, rather than lines
   // that are simply missing and would read as "never built".
-  if (!state.details && (node.kind === "dataset" || node.kind === "recipe")) {
+  if (!state.details && state.detailsOne.get(node.id) === undefined && (node.kind === "dataset" || node.kind === "recipe")) {
     fields.push(["Mesures", state.detailsError
       ? `illisibles : ${state.detailsError}` : "lecture en cours…", "note"]);
+    if (!state.detailsError) askDetails(node.id);
   }
   // Qui construit ça. La question qu'on se pose en regardant une table, et une
   // ligne absente quand la réponse est « personne » serait un blanc qu'on
@@ -3050,7 +3057,7 @@ function stamp(ms) {
 // comme « rien à signaler ».
 function datasetFields(node) {
   if (node.kind !== "dataset") return [];
-  const read = state.details?.get(node.id);
+  const read = detailsOf(node.id);
   if (read?.unread) return [["Définition", read.unread, "note"]];
   // Worked out in Go, from the listing read with the flow — or, for an object
   // of another project, with the rest of the details.
@@ -3066,6 +3073,7 @@ function datasetFields(node) {
 async function loadDetails(projectKey, seq) {
   state.details = null;
   state.detailsError = null;
+  state.detailsOne = new Map();
   try {
     const res = await api("/api/flow/details", { instance: state.instance, project: projectKey });
     if (seq !== state.requestSeq) return;
@@ -3075,6 +3083,31 @@ async function loadDetails(projectKey, seq) {
     state.detailsError = err.message;
   }
   if (view.selected && !el.inspector.hidden) renderInspectorFields(view.selected);
+}
+
+// detailsOf is what has been read about one object: from the whole project's
+// reading once it has landed, from a reading of that object alone before.
+function detailsOf(id) {
+  return state.details?.get(id) || state.detailsOne.get(id);
+}
+
+// askDetails reads one object's details ahead of the project's reading, for
+// the inspector open on it. The server answers from what it already has, or
+// reads that one dataset in front of the rest. A failure is left to the
+// project's reading, which says it in the panel.
+function askDetails(id) {
+  if (!state.project || state.detailsOne.has(id)) return;
+  const seq = state.requestSeq;
+  const asked = state.detailsOne;
+  asked.set(id, undefined);
+  api("/api/flow/details", { instance: state.instance, project: state.project, object: id })
+    .then((res) => {
+      if (seq !== state.requestSeq || asked !== state.detailsOne) return;
+      asked.set(id, res.nodes?.[id] || {});
+      if (view.selected?.id === id && !el.inspector.hidden) renderInspectorFields(view.selected);
+    }, () => {
+      if (asked === state.detailsOne) asked.delete(id);
+    });
 }
 
 // preloadScenarios reads the project's scenarios right after the flow, so that
