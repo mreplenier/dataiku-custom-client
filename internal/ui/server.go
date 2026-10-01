@@ -71,6 +71,9 @@ type Server struct {
 	// who is whom each instance's API key acts as.
 	who whoamis
 
+	// hist keeps each project's object histories, by the commit read at.
+	hist histories
+
 	tmpl *template.Template
 
 	// modules is every ES module the page imports, announced in its head. The
@@ -542,6 +545,9 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 	// The inspector's reading starts now, while the page is still drawing the
 	// flow, so that it is done — or well on its way — by the first click.
 	s.startDetails(cacheKey, client, projectKey, graph, true)
+	// And the history of every object, for the same first click on its tab.
+	// Kept across fetches: it is checked against the newest commit, not aged.
+	s.fillHistory(cacheKey, client, projectKey, graph)
 
 	writeJSON(w, http.StatusOK, resp)
 }

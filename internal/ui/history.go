@@ -73,48 +73,47 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
+	key := client.Instance().Name + "/" + project
+	okey := objectKey(kind, name)
 
-	// Four independent reads: the object's commits, the project's log for the
-	// last bundle, the names, and whether everything is committed.
-	type logRead struct {
-		commits []dss.Commit
-		err     error
-	}
-	projectLog := make(chan logRead, 1)
-	go func() {
-		commits, _, err := client.GitLog(ctx, project, "", "", historyBundleScan)
-		projectLog <- logRead{commits, err}
-	}()
-	people := make(chan map[string]string, 1)
-	go func() {
-		raw, err := client.Timeline(ctx, project, 1)
-		if err != nil {
-			people <- nil
-			return
-		}
-		people <- dss.TimelinePeople(raw)
-	}()
+	// Whether everything is committed is asked every time: it changes
+	// without a commit, so the cache cannot vouch for it.
 	status := make(chan *dss.GitStatus, 1)
 	go func() {
 		st, _ := client.GitStatus(ctx, project)
 		status <- st
 	}()
 
-	commits, files, more, err := client.FollowRenames(ctx, project, kind, name, files, 30)
+	snap, err := s.syncHistory(ctx, key, client, project, okey)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	resp := &HistoryResponse{Files: files, Note: note, Commits: commits, More: more, People: <-people}
+	if snap.people == nil {
+		if raw, err := client.Timeline(ctx, project, 1); err == nil {
+			snap.people = dss.TimelinePeople(raw)
+			s.keepPeople(key, snap.people)
+		}
+	}
+	obj := snap.object
+	if obj == nil {
+		if obj, err = readObjectHistory(ctx, client, project, kind, name, recipeType); err != nil {
+			writeError(w, err)
+			return
+		}
+		s.keepObject(key, snap.head, okey, obj)
+	}
+
+	resp := &HistoryResponse{Files: obj.files, Note: note, Commits: obj.commits, More: obj.more, People: snap.people}
 	if st := <-status; st != nil {
 		resp.Uncommitted = st.HasUncommittedChanges
 	}
-	if pl := <-projectLog; pl.err != nil {
-		resp.BundleNote = "le journal du projet n'a pas pu être lu : " + pl.err.Error()
+	if snap.logErr != "" {
+		resp.BundleNote = "le journal du projet n'a pas pu être lu : " + snap.logErr
 	} else {
-		resp.LastBundle = lastBundle(pl.commits, commits)
+		resp.LastBundle = lastBundle(snap.log, obj.commits)
 		if resp.LastBundle == nil {
-			resp.BundleNote = "aucun bundle dans les " + strconv.Itoa(len(pl.commits)) + " derniers commits du projet"
+			resp.BundleNote = "aucun bundle dans les " + strconv.Itoa(len(snap.log)) + " derniers commits du projet"
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)

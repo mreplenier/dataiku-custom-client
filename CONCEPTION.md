@@ -1296,14 +1296,16 @@ ne pouvait pas donner, et ce que la chronologie ne fait que nommer.
 ### Ce qui est lu
 
 Les commits d'un objet sont ceux de ses fichiers, lus un chemin à la fois et
-fusionnés. L'extension du code suit le langage (`.py` vu sur une vraie
-instance, `.sql`, `.R`, `.sh`… par analogie) ; un type de recipe dont
+fusionnés. L'extension du code suit le langage (`.py` et `.sql` — requête comme
+script — vus sur une vraie instance, `.R`, `.sh`… par analogie) ; un type de recipe dont
 l'extension n'est pas connue est suivi par ses seuls réglages, et c'est écrit
 au-dessus de la liste plutôt que de deviner une extension.
 
 **Un renommage coupe le log filtré par chemin** : avant lui, le fichier avait un
-autre nom. Le message de DSS le dit (« Renamed dataset P.ancien to P.nouveau »),
-donc l'ancien nom est suivi aussi, sur cinq renommages au plus. Sur une vraie
+autre nom. Le message de DSS le dit — « Renamed dataset P.ancien to P.nouveau »
+pour un dataset, « Renamed recipe ancien to nouveau » *sans* le projet pour une
+recipe, les deux vus sur la même instance — donc l'ancien nom est suivi aussi,
+sur cinq renommages au plus, code compris pour une recipe. Sur une vraie
 instance, un dataset renommé deux fois retrouvait ainsi six sauvegardes au lieu
 d'une. Les anciens chemins voyagent avec la liste, pour que le diff d'une
 sauvegarde antérieure au renommage soit filtré sur le bon fichier.
@@ -1329,6 +1331,26 @@ commits, c'est écrit.
 Le projet peut avoir des modifications pas encore commitées ; `/git/status` le
 dit, et la vue aussi, puisque le dernier commit n'est alors pas tout à fait ce
 qui est à l'écran.
+
+### Lu en fond, gardé par commit
+
+Le journal du projet ne nomme aucun fichier : un objet ne se retrouve qu'en
+demandant le log filtré sur chacun des siens, deux requêtes par recipe, plus à
+travers les renommages. Ouvrir l'onglet coûtait ainsi 0,6 à 1 s sur l'instance
+mesurée. Cette lecture est donc faite en fond, pour chaque recipe, dataset et
+scénario, dès que le flow est lu, sur la voie basse priorité comme les
+métriques de l'inspecteur.
+
+Le cache n'a **pas de durée de vie** : il est rattaché au commit auquel il a
+été lu. À chaque ouverture, une requête courte demande le dernier commit ; si
+c'est le même, le cache répond (≈ 90 ms mesurés, contre 0,6 à 1 s). Sinon, le
+diff entre les deux commits nomme les fichiers touchés, et seuls les objets qui
+y vivent sont relus — une sauvegarde faite dans la fenêtre de DSS coûte un
+objet, pas le projet. Un diff illisible vide tout le cache plutôt que d'en
+garantir une partie au hasard. Une durée de vie aurait été plus simple et
+fausse : une sauvegarde de la minute serait restée invisible jusqu'à
+l'expiration. Seul `/git/status` est relu à chaque fois, puisque des
+modifications non commitées ne changent pas le dernier commit.
 
 ### Les scénarios aussi
 

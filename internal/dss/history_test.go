@@ -80,11 +80,14 @@ func TestARecipeIsFollowedThroughItsSettingsAndItsCode(t *testing.T) {
 
 func TestTheMessagesDSSWritesAreSaidInWords(t *testing.T) {
 	for msg, want := range map[string]string{
-		"Saved recipe: P.compute_x":                      "enregistrement",
-		"Created dataset P.t":                            "création",
-		`Updated dataset "P.t" schema`:                   "schéma mis à jour",
-		"Renamed dataset P.sf_t to P.t":                  "renommé : sf_t → t",
-		"Merge de la branche release/v1.1.1 (à la main)": "Merge de la branche release/v1.1.1 (à la main)",
+		"Saved recipe: P.compute_x":                       "enregistrement",
+		"Created dataset P.t":                             "création",
+		`Updated dataset "P.t" schema`:                    "schéma mis à jour",
+		"Renamed dataset P.sf_t to P.t":                   "dataset renommé : sf_t → t",
+		"Renamed recipe compute_sf_t to compute_t":        "recipe renommée : compute_sf_t → compute_t",
+		"Updated recipe P.compute_t":                      "mise à jour par DSS",
+		"Reverted project P to 807b7cedbda777882e8965cff": "projet restauré à 807b7ced",
+		"Merge de la branche release/v1.1.1 (à la main)":  "Merge de la branche release/v1.1.1 (à la main)",
 	} {
 		if got := summary(msg); got != want {
 			t.Errorf("summary(%q) = %q, want %q", msg, got, want)
@@ -103,7 +106,7 @@ func TestTheHistoryFollowsARename(t *testing.T) {
 	}))
 	defer srv.Close()
 	c, _ := NewWithKey(config.Instance{Name: "t", URL: srv.URL}, "k")
-	commits, files, _, err := c.FollowRenames(context.Background(), "P", "dataset", "t", []string{"datasets/t.json"}, 30)
+	commits, files, _, err := c.FollowRenames(context.Background(), "P", "dataset", "t", "", []string{"datasets/t.json"}, 30)
 	if err != nil {
 		t.Fatal(err)
 	}

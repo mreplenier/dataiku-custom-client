@@ -92,9 +92,22 @@ func summary(message string) string {
 		return "suppression"
 	case strings.HasPrefix(message, "Updated dataset ") && strings.HasSuffix(message, " schema"):
 		return "schéma mis à jour"
+	// Written by DSS when the recipe is changed for it rather than saved by
+	// someone — an output's schema propagated, a reference renamed.
+	case strings.HasPrefix(message, "Updated recipe "):
+		return "mise à jour par DSS"
 	}
+	if m := reverted.FindStringSubmatch(message); m != nil {
+		return "projet restauré à " + m[1][:min(8, len(m[1]))]
+	}
+	// Which object was renamed is said: a recipe's file changes when the
+	// dataset it writes is renamed, and its list shows that commit too.
 	if m := renamed.FindStringSubmatch(message); m != nil {
-		return "renommé : " + m[3] + " → " + m[5]
+		word := "dataset renommé"
+		if m[1] == "recipe" {
+			word = "recipe renommée"
+		}
+		return word + " : " + m[2] + " → " + m[3]
 	}
 	return strings.TrimSpace(message)
 }
@@ -134,7 +147,9 @@ func (c *Client) GitLog(ctx context.Context, projectKey, path, start string, cou
 
 // FilePatch is one file of a commit's patch.
 type FilePatch struct {
-	Path       string `json:"path"`
+	Path string `json:"path"`
+	// OldPath is where a renamed file was before; empty otherwise.
+	OldPath    string `json:"oldPath,omitempty"`
 	ChangeType string `json:"changeType"` // ADD, MODIFY, DELETE, RENAME…
 	Added      int    `json:"added"`
 	Removed    int    `json:"removed"`
@@ -200,8 +215,12 @@ func ReadGitPatch(projectKey string, raw json.RawMessage) (*GitPatch, error) {
 		if path == "" || path == "/dev/null" {
 			path = e.OldPath
 		}
+		old := ""
+		if e.OldPath != "" && e.OldPath != path && e.OldPath != "/dev/null" {
+			old = e.OldPath
+		}
 		out.Files = append(out.Files, FilePatch{
-			Path: path, ChangeType: e.ChangeType,
+			Path: path, OldPath: old, ChangeType: e.ChangeType,
 			Added: e.FileChange.Added, Removed: e.FileChange.Removed,
 			Lines: readPatch(e.FileChange.Patch),
 		})
@@ -335,16 +354,20 @@ func (p *GitPatch) OnlyFiles(files []string) (kept []FilePatch, others int) {
 	return kept, others
 }
 
-// renamed reads DSS's commit message for a rename: "Renamed dataset
-// P.old to P.new". The path-filtered log stops at it — before it the object's
-// file had another name — so the old name is followed too.
-var renamed = regexp.MustCompile(`^Renamed (dataset|recipe) (\S+)\.(\S+) to (\S+)\.(\S+)`)
+// renamed reads DSS's commit message for a rename. A dataset's names carry
+// their project ("Renamed dataset P.old to P.new"), a recipe's do not
+// ("Renamed recipe old to new"), both seen on a real instance. The
+// path-filtered log stops at it — before it the object's file had another
+// name — so the old name is followed too.
+var reverted = regexp.MustCompile(`^Reverted project \S+ to ([0-9a-f]+)`)
+
+var renamed = regexp.MustCompile(`^Renamed (dataset|recipe) (?:\S+\.)?(\S+) to (?:\S+\.)?(\S+)`)
 
 // FollowRenames reads an object's history across its renames: each commit
 // that renamed it names the file it had before, whose commits are read too.
 // files grows with the old paths, which is what a diff of the older commits
 // has to be filtered on.
-func (c *Client) FollowRenames(ctx context.Context, projectKey, kind, name string, files []string, count int) ([]Commit, []string, bool, error) {
+func (c *Client) FollowRenames(ctx context.Context, projectKey, kind, name, recipeType string, files []string, count int) ([]Commit, []string, bool, error) {
 	commits, more, err := c.ObjectHistory(ctx, projectKey, files, count)
 	if err != nil {
 		return nil, files, false, err
@@ -354,8 +377,8 @@ func (c *Client) FollowRenames(ctx context.Context, projectKey, kind, name strin
 		var old string
 		for _, cm := range commits {
 			m := renamed.FindStringSubmatch(cm.Message)
-			if m != nil && m[1] == kind && !seen[m[3]] && seen[m[5]] {
-				old = m[3]
+			if m != nil && m[1] == kind && !seen[m[2]] && seen[m[3]] {
+				old = m[2]
 				break
 			}
 		}
@@ -363,7 +386,9 @@ func (c *Client) FollowRenames(ctx context.Context, projectKey, kind, name strin
 			break
 		}
 		seen[old] = true
-		oldFiles, _ := ObjectFiles(kind, old, "")
+		// The recipe's type, so that its code under the old name is
+		// followed with its settings.
+		oldFiles, _ := ObjectFiles(kind, old, recipeType)
 		files = append(files, oldFiles...)
 		if commits, more, err = c.ObjectHistory(ctx, projectKey, files, count); err != nil {
 			return nil, files, false, err

@@ -267,7 +267,8 @@ dépôt Git du projet, renommages compris. Cliquer une sauvegarde montre ce
 qu'elle a changé (`Cette sauvegarde`) ou tout ce qui a changé depuis
 (`Depuis cette version`), code et réglages, numéros de ligne des deux côtés.
 `Voir depuis le bundle` répond à « qu'est-ce qui partira au prochain
-déploiement ? ».
+déploiement ? ». L'historique de tout le projet est lu en fond à l'ouverture du flow :
+l'onglet répond aussitôt.
 
 ### Ce qui a changé
 

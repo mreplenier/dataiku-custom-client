@@ -305,6 +305,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	// saved afterwards would patch the old instance's sources with the new
 	// one's payload.
 	s.search.forget()
+	s.hist.forget()
 
 	writeJSON(w, http.StatusOK, s.settingsSnapshotLocked())
 }
