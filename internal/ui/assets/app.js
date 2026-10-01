@@ -4283,9 +4283,9 @@ view.setInsetSource(slotWidth);
 // inspector — it already follows the selection, and an emptied selection
 // closes it.
 closeOnCanvas({ isOpen: isEditorOpen, close: () => morph(() => closeEditor()) });
-// Back to the inspector, as the editor goes: the release that follows the
-// press usually selects, and it then lands in the inspector already on its way
-// instead of cutting the morph short.
+// Back to the inspector, as the editor goes: the same release usually selects,
+// and it then lands in the inspector already on its way instead of cutting the
+// morph short.
 closeOnCanvas({
   isOpen: isDatasetPanelOpen,
   close: () => morph(() => {

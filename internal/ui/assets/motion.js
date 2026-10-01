@@ -31,6 +31,10 @@ let target = null;
 // morphs on its own — is part of the one already running: starting a second
 // transition from inside the first's update would skip the first.
 let inside = false;
+// The changes asked for between a transition's start and its update, which
+// run with it; applied says that update has run.
+let queued = [];
+let applied = true;
 
 // form names what the seat shows: which panel, and for the inspector which
 // body at which width. null is an empty seat.
@@ -65,16 +69,24 @@ export function morph(update) {
     return;
   }
   // A change that lands while a morph is animating joins it instead of
-  // starting another. The case is common: pressing the canvas closes the
-  // editor (a morph), and the release a tenth of a second later selects —
-  // a second transition would skip the first, and the panel would snap to
-  // its end before morphing again. The new side of a transition is a live
+  // starting another. The case is common: a click on the canvas closes the
+  // editor (a morph), and selecting follows while it plays — a second
+  // transition would skip the first, and the panel would snap to its end
+  // before morphing again. The new side of a transition is a live
   // rendering, so a new object's fields simply appear in the box on its way.
   // Only when the change is to another form than the one being morphed to is
   // the running one cut short, since its target is then wrong.
   if (running && target) {
     update();
     if (form() !== target) running.skipTransition();
+    return;
+  }
+  // Started in this same tick and not yet applied: the click on the canvas
+  // that closes a working panel is also the click that selects, both on the
+  // release. Run after the first change, inside it, so that the two are one
+  // morph — a second transition would skip the first and snap.
+  if (running && !applied) {
+    queued.push(update);
     return;
   }
   const before = form();
@@ -86,8 +98,10 @@ export function morph(update) {
   root.classList.add("morphing");
   const vt = document.startViewTransition(() => {
     inside = true;
+    applied = true;
     try {
       update();
+      for (const next of queued.splice(0)) next();
     } finally {
       inside = false;
     }
@@ -107,6 +121,7 @@ export function morph(update) {
   });
   running = vt;
   target = null;
+  applied = false;
   // A skipped transition (two panels visible at once, a newer morph) rejects
   // `ready`; the update has run regardless, so there is nothing to report.
   vt.ready.catch(() => {});

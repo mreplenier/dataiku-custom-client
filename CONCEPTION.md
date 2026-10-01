@@ -2175,10 +2175,17 @@ pas dire la même chose selon ce qu'on ferme :
 - **Ce qui se consulte** — les panneaux déroulants de la barre — se ferme sur une
   pression n'importe où qui ne soit ni lui ni ce qui l'ouvre.
 - **Ce qui se travaille** — l'éditeur, les réglages, le détail d'un build — ne se
-  ferme que sur une pression **sur le canvas**, le seul clic qui veut dire « je
-  regarde le flow maintenant ». Le reste de la fenêtre, la barre comprise, les
-  laisse tranquilles, parce qu'on y va justement pour agir sur ce qu'ils
-  montrent.
+  ferme que sur un **clic sur le canvas**, le seul qui veut dire « je regarde le
+  flow maintenant ». Le reste de la fenêtre, la barre comprise, les laisse
+  tranquilles, parce qu'on y va justement pour agir sur ce qu'ils montrent.
+  Un clic et pas une pression : la première version fermait à l'appui, et
+  faire glisser le flow pour chercher la table que lit la requête ouverte
+  refermait l'éditeur au moment précis où on s'en servait. La décision attend
+  donc le relâchement, et un pointeur qui a voyagé de plus de 3 px est un
+  déplacement, pas un clic. Fermer et sélectionner tombent alors sur le même
+  relâchement : `morph()` met en file le second changement dans la transition
+  du premier, sinon la seconde transition annulerait la première et le panneau
+  sauterait.
 
 Trois exceptions, chacune pour une raison :
 

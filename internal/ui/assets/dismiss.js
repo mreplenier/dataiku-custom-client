@@ -38,14 +38,32 @@ export function closeOnOutside({ isOpen, inside, close }) {
   }, true);
 }
 
-// closeOnCanvas closes when the press lands on the flow itself — a card, a zone
+// closeOnCanvas closes when a click lands on the flow itself — a card, a zone
 // or empty space. This is the version for working panels: the rest of the
 // window, the top bar included, leaves them alone, because one goes there
 // precisely to act on what they are showing.
+//
+// A click, not a press: dragging the flow is how one looks for what the open
+// panel is about — the table a query reads, the dataset a column comes from —
+// and closing the panel at the start of the drag took it away at the moment it
+// was being used. So the decision waits for the release, and a pointer that
+// travelled is a pan. The slack is the flow's own, which is what tells a click
+// with a shaky hand from a drag there.
+const CLICK_SLACK = 3;
+
 export function closeOnCanvas({ isOpen, close }) {
   const canvas = document.getElementById("canvas");
   if (!canvas) return;
-  canvas.addEventListener("pointerdown", () => {
-    if (isOpen()) close();
+  const down = new Map();
+  canvas.addEventListener("pointerdown", (e) => {
+    down.set(e.pointerId, { x: e.clientX, y: e.clientY, open: isOpen() });
+  }, true);
+  canvas.addEventListener("pointercancel", (e) => down.delete(e.pointerId), true);
+  canvas.addEventListener("pointerup", (e) => {
+    const d = down.get(e.pointerId);
+    down.delete(e.pointerId);
+    if (!d || !d.open || !isOpen()) return;
+    if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > CLICK_SLACK) return;
+    close();
   }, true);
 }

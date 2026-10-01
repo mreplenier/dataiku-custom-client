@@ -232,8 +232,8 @@ Quatre règles d'interaction :
   `zoomToMatches`) travaille sur `usableW` et jamais sur `viewW`, sinon il pose
   l'objet derrière le panneau qu'on vient d'ouvrir pour le voir. Et fermer en
   cliquant ailleurs passe par `dismiss.js`, où « ailleurs » veut dire deux
-  choses : une pression n'importe où pour ce qui se consulte, une pression **sur
-  le canvas** pour ce qui se travaille — le compositeur et la suppression étant
+  choses : une pression n'importe où pour ce qui se consulte, un clic **sur
+  le canvas** (pas un glisser) pour ce qui se travaille — le compositeur et la suppression étant
   exemptés, puisque leur geste *est* un clic sur le canvas.
 
 ## Endpoints DSS
