@@ -342,7 +342,7 @@ export class FlowView {
     this.heat = null;
     this.heatZones = null;
     this.trail = null;
-    this.gap = 0;
+    this.gap = null;
 
     // Index nodes by id once: edges reference ids, and resolving them per frame
     // through a linear scan is what turns a large flow quadratic.
@@ -2158,7 +2158,8 @@ export class FlowView {
     const ins = (p.inputs || []).map((id) => this.byId.get(id)).filter(Boolean);
     const dataset = this._sampleBox("dataset");
     const recipe = this._sampleBox("recipe");
-    const gap = this._columnGap();
+    const zones = new Set(ins.map((n) => n.zone || ""));
+    const gap = this._columnGap(zones.size === 1 ? [...zones][0] : null);
 
     let x, y;
     if (ins.length) {
@@ -2276,18 +2277,31 @@ export class FlowView {
     return kind === "recipe" ? { w: 58, h: 22 } : { w: 150, h: 34 };
   }
 
-  // The distance between two columns, read off the first edge that spans one.
-  _columnGap() {
-    if (this.gap) return this.gap;
-    for (const n of this.nodes) {
-      const from = this.byId.get((this.edges.find((e) => e.to === n.id) || {}).from);
-      if (from && n.x > from.x + from.w) {
-        this.gap = n.x - (from.x + from.w);
-        return this.gap;
-      }
+  // The distance between two columns, read off the edges of the zone the ghost
+  // goes in.
+  //
+  // The smallest gap an edge spans, not the first one found: on a zoned flow the
+  // first edge can be one that leaves its zone, and its two ends are a whole
+  // zone apart — the ghost then lands across the box, with the box stretched to
+  // follow it. An edge that skips layers spans several gaps, and a zone too
+  // small for its box is laid out with its columns spread, so the zone's own
+  // edges are asked first and the whole flow's only when it has none.
+  _columnGap(zone) {
+    this.gap = this.gap || new Map();
+    const key = zone == null ? "*" : zone;
+    if (this.gap.has(key)) return this.gap.get(key);
+    let best = Infinity;
+    for (const e of this.edges) {
+      if (e.cross) continue;
+      const from = this.byId.get(e.from), to = this.byId.get(e.to);
+      if (!from || !to) continue;
+      if (zone != null && (from.zone || "") !== zone) continue;
+      const gap = to.x - (from.x + from.w);
+      if (gap > 0 && gap < best) best = gap;
     }
-    this.gap = 48;
-    return this.gap;
+    const gap = best < Infinity ? best : zone != null ? this._columnGap(null) : 48;
+    this.gap.set(key, gap);
+    return gap;
   }
 
   // The rectangle being drawn by a shift-drag: the accent, faint, with a

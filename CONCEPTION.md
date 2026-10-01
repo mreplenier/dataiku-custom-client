@@ -519,6 +519,15 @@ rien de la justesse du geste ; voir la carte se poser deux colonnes à droite de
 deux tables qu'elle lit, dans leur zone, répond avant que quoi que ce soit n'ait
 été écrit dans DSS.
 
+L'écart d'une colonne se lit sur le flow plutôt que d'être écrit en dur, et il
+se lit sur **le plus court** des liens de la zone des entrées. La première
+version prenait le premier lien trouvé : sur un projet zoné, c'était souvent un
+lien qui sort de sa zone, long de toute la distance entre deux cadres, et la
+recipe fantôme atterrissait à l'autre bout de la zone, le cadre étiré pour la
+suivre. Un lien qui saute des couches mesure plusieurs écarts, et une zone trop
+petite pour son cadre est posée avec ses colonnes écartées — d'où le minimum, et
+d'où la zone d'abord.
+
 Encore faut-il que la carte soit à l'écran. Une colonne à droite de la
 sélection, c'est souvent sous le panneau qui vient de s'ouvrir, et depuis la
 carte des zones ce sont des points. La première proposition est donc **cadrée** :
