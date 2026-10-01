@@ -1,4 +1,4 @@
-// Line numbers, beside the code.
+// Line numbers, beside the code — and the selection, behind it.
 //
 // A third layer over the two that were already there, and it follows the same
 // rule as the coloured copy: it is not a second scrolling box kept in step with
@@ -45,12 +45,63 @@ export function syncGutter(gutter, code) {
 // every keystroke and every arrow key: a split of eighty kilobytes to find out
 // that the caret moved one character is eighty kilobytes of garbage per press.
 export function markActive(gutter, code) {
+  paintSelection(gutter, code);
   const line = lineAt(code.value, code.selectionStart);
   const was = gutter.querySelector(".is-active");
   const now = gutter.firstElementChild.children[line - 1];
   if (was === now) return;
   if (was) was.classList.remove("is-active");
   if (now) now.classList.add("is-active");
+}
+
+// paintSelection draws the selection as a code editor does: one block, line
+// ends included, blank lines included.
+//
+// The text area's own selection is made invisible (app.css) and this one is
+// drawn instead, on a layer behind the glyphs. Chromium paints a text area's
+// selection under glyphs only, so a selection across a blank line read as two
+// islands, as if the blank were left out of it; whether it paints line ends
+// once ::selection is styled depends on the build — the headless one here did,
+// the user's WebView did not. Drawn by the page, it is the same everywhere.
+//
+// The layer is laid out as the code is — a <pre> of the same metrics, the same
+// text in a transparent ink — so it lines up by construction, at whatever size
+// the field's font is. Each selected line end gets a space, which is the width
+// a blank line shows. Lines before the selection are written empty: they carry
+// nothing to paint, and this runs on every move of a drag, so the cost is the
+// selection's length, not the recipe's.
+function paintSelection(gutter, code) {
+  const layer = selectionLayer(gutter);
+  const { value, selectionStart: start, selectionEnd: end } = code;
+  let html = "";
+  if (end > start) {
+    const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+    const before = lineAt(value, start) - 1;
+    const picked = escapeHTML(value.slice(start, end)).replace(/\n/g, " \n");
+    html = "\n".repeat(before) + escapeHTML(value.slice(lineStart, start)) +
+      `<span class="sel">${picked}</span>`;
+  }
+  if (layer.dataset.html !== html) {
+    layer.dataset.html = html;
+    layer.firstElementChild.innerHTML = html;
+  }
+}
+
+// Made on first use, right after the gutter, so that it sits behind the
+// coloured copy and the text area: the selection is under the glyphs.
+function selectionLayer(gutter) {
+  let layer = gutter.nextElementSibling;
+  if (layer?.classList.contains("editor-selection")) return layer;
+  layer = document.createElement("pre");
+  layer.className = "editor-code editor-highlight editor-selection";
+  layer.setAttribute("aria-hidden", "true");
+  layer.appendChild(document.createElement("code"));
+  gutter.after(layer);
+  return layer;
+}
+
+function escapeHTML(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 function lineAt(text, index) {
@@ -63,6 +114,9 @@ function lineAt(text, index) {
 
 export function moveGutter(gutter, code) {
   gutter.firstElementChild.style.transform = `translateY(${-code.scrollTop}px)`;
+  // The selection is in the code's own columns, so it follows it sideways too.
+  selectionLayer(gutter).firstElementChild.style.transform =
+    `translate(${-code.scrollLeft}px, ${-code.scrollTop}px)`;
 }
 
 // An empty field is one line, as it is in every editor: the caret is on line 1,
