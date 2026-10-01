@@ -2736,43 +2736,29 @@ function menuItems({ node, zone }) {
         run: on(() => forcedBuildSelected()),
       },
       { sep: true },
-      {
-        label: "Éditer le code",
-        hint: "E",
-        disabled: node.kind !== "recipe",
-        run: on(() => editSelected()),
-      },
-      {
-        label: "Réglages du dataset",
-        hint: "S",
-        disabled: node.kind !== "dataset" || !!node.foreign,
-        run: on(() => settingsForSelected()),
-      },
-      {
-        label: "Premières lignes",
-        hint: "D",
-        disabled: node.kind !== "dataset" || !!node.foreign,
-        run: on(() => settingsForSelected({ data: true })),
-      },
-      // Creating, from the object it would read. On a recipe the entry is not
-      // offered rather than offered and refused: a recipe is not an input.
-      {
-        label: "Nouvelle recipe à partir d'ici",
-        hint: "N",
-        disabled: node.kind !== "dataset",
-        run: on(() => compose("recipe")),
-      },
+      // What only makes sense for this kind of object is left out on the
+      // others rather than greyed: a recipe's menu with three dataset entries
+      // in it reads as three things the recipe cannot do yet. The palette
+      // already offers per kind, and the two should agree.
+      ...(node.kind === "recipe"
+        ? [{ label: "Éditer le code", hint: "E", run: on(() => editSelected()) }]
+        : []),
+      ...(node.kind === "dataset" && !node.foreign
+        ? [
+            { label: "Réglages du dataset", hint: "S", run: on(() => settingsForSelected()) },
+            { label: "Premières lignes", hint: "D", run: on(() => settingsForSelected({ data: true })) },
+            // Creating, from the object it would read.
+            { label: "Nouvelle recipe à partir d'ici", hint: "N", run: on(() => compose("recipe")) },
+          ]
+        : []),
       // One entry, not a list. The zones of a real project are a dozen lines,
       // and a right-click that answers with a dozen lines is a right-click you
       // have to read — while the thing it was opened for is two entries above.
-      // So the menu points at the control instead of reproducing it.
-      {
-        label: "Changer de zone…",
-        disabled: !!node.foreign,
-        run: on(() => focusZone()),
-      },
-      // Une entrée, pas une liste : quand plusieurs scénarios construisent
-      // l'objet, elle ouvre le premier et le panneau montre les autres.
+      // So the menu points at the control instead of reproducing it. An object
+      // of another project is not in this flow's zones to move.
+      ...(node.foreign ? [] : [{ label: "Changer de zone…", run: on(() => focusZone()) }]),
+      // One entry, not a list: when several scenarios build the object, it
+      // opens the first and the panel shows the others.
       ...(scenariosBuilding(node.id).length
         ? [{
             label: `Voir le scénario ${scenariosBuilding(node.id)[0]}`,
@@ -2781,17 +2767,16 @@ function menuItems({ node, zone }) {
         : []),
       { label: "Ouvrir dans DSS", run: () => window.open(dssURL(node), "_blank", "noopener") },
       { label: "Copier le nom", run: () => copyText(node.name) },
-      { sep: true },
       // Last, and on its own: the one entry here that destroys something should
       // not sit between two it could be mistaken for. It opens the panel rather
-      // than deleting — there is nowhere to arm in a menu.
-      {
-        label: "Supprimer…",
-        hint: "Suppr",
-        disabled: !!node.foreign,
-        danger: true,
-        run: on(() => deleteSelected()),
-      },
+      // than deleting — there is nowhere to arm in a menu. Another project's
+      // object is not this project's to delete.
+      ...(node.foreign
+        ? []
+        : [
+            { sep: true },
+            { label: "Supprimer…", hint: "Suppr", danger: true, run: on(() => deleteSelected()) },
+          ]),
     ];
   }
   if (zone) {

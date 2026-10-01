@@ -2341,6 +2341,18 @@ build, éditer, réglages, zone, supprimer…) sélectionnent la carte avant d'a
 Ouvrir dans DSS, copier le nom ou voir un scénario laissent l'emplacement de
 droite tel quel.
 
+### Le menu d'un objet dépend de son type
+
+Le menu d'un objet offrait les mêmes quatorze entrées partout, et grisait sur
+une recipe les trois qui ne valent que pour un dataset (réglages, premières
+lignes, nouvelle recipe à partir d'ici) — de même `Éditer le code` sur un
+dataset. Une entrée grisée dit « pas maintenant » : sur une recipe, ce n'est
+jamais. Le menu ne garde donc que ce qui vaut pour le type, comme la palette le
+faisait déjà, et un objet d'un autre projet perd aussi `Changer de zone…` et
+`Supprimer…`. Les builds, eux, restent grisés avec leur raison en infobulle :
+qu'un objet ne se construise pas est un état qui change, pas une propriété de
+son type.
+
 ### Un panneau qui se transforme
 
 Les panneaux de droite se relayaient en basculant `hidden` : l'inspecteur
