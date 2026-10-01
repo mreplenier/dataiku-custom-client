@@ -240,6 +240,17 @@ la copie, donc les deux n'ont pas la même hauteur utile et le navigateur bloqua
 la copie dix pixels avant le bas d'une longue recipe : en bas du fichier, chaque
 glyphe se retrouvait sur la couleur de la ligne au-dessus.
 
+**La sélection est celle de la page, pas celle du système.** Avec celle du
+système, Chromium ne peint la sélection d'une zone de saisie que sous les
+glyphes : une ligne vide n'en a aucun, et une sélection qui en traversait une se
+lisait en deux îlots, comme si la ligne vide en était exclue — alors que la copie
+la contenait. Dès que `::selection` porte un style, les fins de ligne sont
+peintes aussi, lignes vides comprises ; une couche de plus derrière le texte pour
+les dessiner à la main, essayée d'abord, faisait double emploi. Et comme la règle
+ne donne qu'un fond, le texte sélectionné garde l'encre transparente de la zone
+de saisie : les couleurs de syntaxe restent visibles à travers la sélection au
+lieu de passer au blanc.
+
 **Les lignes sont numérotées**, comme dans un éditeur de code. La gouttière est
 une troisième couche du même texte, sur les mêmes mesures et déplacée de la même
 façon ; elle s'élargit d'un caractère quand le nombre de lignes gagne un chiffre,

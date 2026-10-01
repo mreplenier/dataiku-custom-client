@@ -66,6 +66,8 @@
      signal, not the number. */
   --diff-add: color-mix(in srgb, var(--ok) 22%, transparent);
   --diff-del: color-mix(in srgb, var(--danger) 22%, transparent);
+  /* The code fields' selection: see textarea.editor-code::selection. */
+  --code-selection: color-mix(in srgb, var(--accent) 34%, transparent);
 
   /* Node colours, also read by the canvas renderer through getComputedStyle so
      that the graph and the chrome can never drift apart. */
@@ -160,6 +162,7 @@
 
   --diff-add: color-mix(in srgb, var(--ok) 13%, transparent);
   --diff-del: color-mix(in srgb, var(--danger) 13%, transparent);
+  --code-selection: color-mix(in srgb, var(--accent) 24%, transparent);
 
   --node-dataset:   #2563c9;
   --node-recipe:    #b3730f;
@@ -1851,6 +1854,15 @@ textarea.editor-code,
    glyphs the eye reads are the coloured ones. Its own selection still shows,
    which is why this is a transparent text area rather than a hidden one. */
 textarea.editor-code.coloured { color: transparent; }
+/* The selection is the page's, not the system's. With the system's, Chromium
+   paints a text area's selection on glyphs only: a blank line has none, and a
+   selection across one showed as two islands, as if the blank were left out —
+   though a copy said otherwise. Styled, the line ends are painted too, the
+   blank lines with them. And given only a background, the selected text keeps
+   the field's own ink — the transparent one over colours — so the syntax
+   colours show through instead of turning white. */
+textarea.editor-code::selection { background: var(--code-selection); }
+
 textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 
 /* The comparison, in the place the code was. Same metrics as the two layers it
