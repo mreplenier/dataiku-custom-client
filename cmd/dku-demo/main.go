@@ -1220,7 +1220,9 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 					http.Error(w, `{"message":"payload attendu : {\"script\": …}"}`, http.StatusBadRequest)
 					return
 				}
+				before := s.payload
 				s.payload = *in.Script
+				proj.commitFile(demoUser, time.Now(), savedScenario(key, id), "scenarios/"+id+".py", before, s.payload)
 				fmt.Fprint(w, `{}`)
 				return
 			}
@@ -1270,8 +1272,10 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 				// that it sends back what it was given with the changed fields
 				// replaced, and a demo that rebuilt the settings from the fields
 				// it knows would hide the exact loss that rule exists to prevent.
+				before := scenarioFile(s.settings)
 				s.settings = in
 				proj.record("SCENARIO", id, "EDIT")
+				proj.commitFile(demoUser, time.Now(), savedScenario(key, id), "scenarios/"+id+".json", before, scenarioFile(in))
 				fmt.Fprint(w, `{}`)
 				return
 			}

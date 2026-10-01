@@ -2082,7 +2082,11 @@ initChanges({
     renderLegend();
   },
   // What a save changed is read in the object's own panel, in its history.
-  onHistory: ({ ref }) => {
+  onHistory: ({ ref, type, id }) => {
+    if (type === "SCENARIO") {
+      openScenario(id, { history: true });
+      return;
+    }
     const node = state.nodeById.get(ref);
     if (!node) return;
     view.select(ref);

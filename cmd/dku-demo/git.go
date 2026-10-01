@@ -96,6 +96,7 @@ func (p *project) seedGit(key string) {
 		author := colleagues[newRNG("author:"+ref).next(len(colleagues))]
 		p.commitFile(author, at, "Created recipe "+key+"."+ref, "recipes/"+ref+".sql", "", first)
 	}
+	p.seedScenarioGit(key)
 	// A bundle built two days ago: from the newest commit at that time.
 	cut := time.Now().Add(-48 * time.Hour)
 	for i := len(p.commits) - 1; i >= 0; i-- {
@@ -104,6 +105,66 @@ func (p *project) seedGit(key string) {
 			break
 		}
 	}
+}
+
+// seedScenarioGit writes each scenario's creation, and the colleague's edits
+// the timeline tells about, as commits of its JSON file — and of its script,
+// for a script-bodied one.
+func (p *project) seedScenarioGit(key string) {
+	edits := map[string][]time.Time{}
+	editors := map[string][]string{}
+	for _, e := range p.timeline {
+		if e.ObjectType == "SCENARIO" && e.Action == "EDIT" {
+			edits[e.ObjectID] = append(edits[e.ObjectID], time.UnixMilli(e.Time))
+			editors[e.ObjectID] = append(editors[e.ObjectID], e.User)
+		}
+	}
+	for _, id := range p.scenarioOrder {
+		s := p.scenarios[id]
+		after := scenarioFile(s.settings)
+		for i, at := range edits[id] {
+			before := olderScenario(s.settings, i)
+			p.commitFile(editors[id][i], at, savedScenario(key, id), "scenarios/"+id+".json", before, after)
+			after = before
+		}
+		at := time.Now().Add(-time.Duration(30*24+newRNG("created:"+id).next(200)) * time.Hour)
+		author := colleagues[newRNG("author:"+id).next(len(colleagues))]
+		c := p.commitFile(author, at, "Created scenario "+key+"."+id, "scenarios/"+id+".json", "", after)
+		if s.servesPayload() {
+			c.files["scenarios/"+id+".py"] = [2]string{"", s.payload}
+		}
+	}
+}
+
+// savedScenario is the message DSS commits a scenario's save under.
+func savedScenario(key, id string) string {
+	return fmt.Sprintf("Saved scenario %s.%s (id: %s)", key, id, id)
+}
+
+// scenarioFile is a scenario's settings as DSS writes them in the repository.
+func scenarioFile(settings map[string]any) string {
+	b, _ := json.MarshalIndent(settings, "", "  ")
+	return string(b)
+}
+
+// olderScenario undoes something plausible on a scenario: the run condition a
+// real instance's history is full of, or the last step, not yet added.
+func olderScenario(settings map[string]any, step int) string {
+	var m map[string]any
+	json.Unmarshal([]byte(scenarioFile(settings)), &m)
+	params, _ := m["params"].(map[string]any)
+	steps, _ := params["steps"].([]any)
+	switch {
+	case len(steps) > 1 && step%2 == 1:
+		params["steps"] = steps[:len(steps)-1]
+	case len(steps) > 0:
+		if st, ok := steps[len(steps)-1].(map[string]any); ok {
+			st["runConditionType"] = "DISABLED"
+		}
+	default:
+		m["active"] = !(m["active"] == true)
+	}
+	return scenarioFile(m)
 }
 
 // olderVersion undoes something plausible: a date moved, or a line added.
@@ -253,7 +314,15 @@ func patchEntries(files map[string][2]string) []map[string]any {
 // unifiedPatch is git's unified diff with three lines of context, from a plain
 // longest common subsequence: the files are one recipe each.
 func unifiedPatch(before, after string) ([]string, int, int) {
-	a, b := strings.Split(before, "\n"), strings.Split(after, "\n")
+	// An empty side is no line at all, as git has it for a creation
+	// (@@ -0,0 +1,N @@), not one empty line removed.
+	lines := func(s string) []string {
+		if s == "" {
+			return nil
+		}
+		return strings.Split(s, "\n")
+	}
+	a, b := lines(before), lines(after)
 	lcs := make([][]int, len(a)+1)
 	for i := range lcs {
 		lcs[i] = make([]int, len(b)+1)

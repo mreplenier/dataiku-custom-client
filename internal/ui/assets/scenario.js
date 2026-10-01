@@ -15,6 +15,7 @@ import { api, apiPost, apiPut, escapeHTML, softBreak } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { morph } from "./motion.js";
+import { showHistory } from "./history.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -35,7 +36,9 @@ const el = {
   compare: $("scen-compare"),
   modeRead: $("scen-mode-read"),
   modeDiff: $("scen-mode-diff"),
+  modeHistory: $("scen-mode-history"),
   diff: $("scen-diff"),
+  history: $("scen-history"),
   back: $("insp-back"),
   deps: $("scen-deps"),
 };
@@ -74,6 +77,10 @@ let trail = [];
 // script-bodied scenario. One at a time: two editors saving by themselves in
 // one panel is two state pills to watch.
 let editing = null;
+// Which scenario the history pane was last filled for: going back and forth
+// between the scenario and its history does not read it twice. Dropped on
+// every save, which is a new commit.
+let historyOf = null;
 
 // The recipe editor's pause: a sentence of typing is one version in the
 // scenario's history, and a glance away means it is already in DSS.
@@ -98,6 +105,7 @@ export function initScenario(options = {}) {
     if (chip) hooks.onLight({ kind: "step", name: chip.dataset.ref, refs: [chip.dataset.ref] });
   });
   el.modeRead.addEventListener("click", () => morph(showRead));
+  el.modeHistory.addEventListener("click", () => morph(showHistoryPane));
   el.modeDiff.addEventListener("click", () => morph(() => {
     // Already read against the one instance there is: show it again rather
     // than read it twice.
@@ -187,6 +195,7 @@ export function closeScenario() {
   el.aside.classList.remove("inspector-wide", "inspector-code");
   el.grip.hidden = true;
   compare = null;
+  historyOf = null;
   el.run.hidden = true;
   el.aside.hidden = true;
   current = null;
@@ -200,12 +209,16 @@ export function closeScenario() {
 //
 // via says how it was reached: "chain" and "back" walk the trail, anything else
 // — the list, the palette, the comparison — starts a new one.
-export async function openScenarioId(id, { compareWith = null, via = null, scroll = 0 } = {}) {
+//
+// history opens it on its history — the way in from the recent changes, where
+// the question is what a save changed.
+export async function openScenarioId(id, { compareWith = null, via = null, scroll = 0, history = false } = {}) {
   const mine = ++token;
   if (!via) trail = [];
   renderBack();
   dropCode();
   compare = null;
+  historyOf = null;
   showRead();
   el.aside.hidden = false;
   el.node.hidden = true;
@@ -238,6 +251,7 @@ export async function openScenarioId(id, { compareWith = null, via = null, scrol
   el.scen.scrollTop = scroll;
   renderDeps(id, mine);
   if (compareWith) compareAgainst(compareWith);
+  else if (history) showHistoryPane();
 }
 
 // follow opens a scenario reached from this one, and remembers the way back.
@@ -557,7 +571,7 @@ function dropCode() {
   c.box.hidden = true;
   c.box.innerHTML = "";
   setEntryOpen(c.key, false, c.ta.value);
-  if (el.diff.hidden) {
+  if (el.diff.hidden && el.history.hidden) {
     el.aside.classList.remove("inspector-code");
     el.grip.hidden = true;
   }
@@ -662,6 +676,7 @@ async function saveCode(c) {
   try {
     const res = await apiPut("/api/scenario", body);
     c.was = sent;
+    historyOf = null;
     // The reading the rail is drawn from is the one just saved, so that closing
     // the editor and opening it again starts from this text.
     if (current && current.id === c.scenario && ctx.project === c.project) {
@@ -766,13 +781,17 @@ function humanMS(ms) {
 // triggers, its steps down to the field, its script. Everything is computed in
 // Go; this lays it out.
 
+// The history is always offered; the comparison only when there is another
+// instance to compare with.
 function renderCompareControl() {
-  const targets = current ? hooks.instancesToCompare() : [];
-  el.compare.hidden = !targets.length;
-  if (!targets.length) return;
-  const on = !el.diff.hidden;
-  el.modeRead.setAttribute("aria-pressed", String(!on));
-  el.modeDiff.setAttribute("aria-pressed", String(on));
+  el.compare.hidden = !current;
+  if (!current) return;
+  const targets = hooks.instancesToCompare();
+  el.modeDiff.hidden = !targets.length;
+  const diff = !el.diff.hidden, history = !el.history.hidden;
+  el.modeRead.setAttribute("aria-pressed", String(!diff && !history));
+  el.modeDiff.setAttribute("aria-pressed", String(diff));
+  el.modeHistory.setAttribute("aria-pressed", String(history));
   el.modeDiff.textContent = compare ? compare.instance : "Comparer";
 }
 
@@ -828,6 +847,7 @@ function showDiff() {
   dropCode();
   for (const sec of [el.when, el.steps, el.deps, el.runs]) sec.hidden = true;
   el.note.hidden = true;
+  el.history.hidden = true;
   el.diff.hidden = false;
   el.aside.classList.add("inspector-code");
   el.grip.hidden = false;
@@ -838,6 +858,7 @@ function showDiff() {
 function showRead() {
   for (const sec of [el.when, el.steps, el.deps, el.runs]) sec.hidden = false;
   el.diff.hidden = true;
+  el.history.hidden = true;
   el.aside.classList.remove("inspector-code");
   el.grip.hidden = true;
   if (current) {
@@ -845,6 +866,26 @@ function showRead() {
     el.note.hidden = !note;
   }
   renderCompareControl();
+}
+
+// showHistoryPane shows the scenario's saves, read from the project's Git
+// repository: its settings, steps and triggers in one JSON file, and the
+// script of a script-bodied scenario beside it. It carries patches, so the
+// inspector takes the code width, as for the comparison.
+function showHistoryPane() {
+  if (!current) return;
+  dropCode();
+  for (const sec of [el.when, el.steps, el.deps, el.runs]) sec.hidden = true;
+  el.note.hidden = true;
+  el.diff.hidden = true;
+  el.history.hidden = false;
+  el.aside.classList.add("inspector-code");
+  el.grip.hidden = false;
+  renderCompareControl();
+  const key = ctx.instance + "/" + ctx.project + "/" + current.id;
+  if (historyOf === key) return;
+  historyOf = key;
+  showHistory(el.history, { instance: ctx.instance, project: ctx.project, kind: "scenario", name: current.id });
 }
 
 // Not the ed-* classes: a part holds field rows that carry those, and a tint

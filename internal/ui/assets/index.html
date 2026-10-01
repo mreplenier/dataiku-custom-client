@@ -370,13 +370,15 @@
          title="Tirer pour élargir · double-clic pour revenir au défaut" hidden></div>
     <div class="inspector-head">
       <span id="insp-kind" class="badge"></span>
-      <!-- Comparer ce scénario à une autre instance : ses déclencheurs, ses
-           étapes champ par champ, son script. Dans l'en-tête comme sur l'éditeur
-           de recipe, pour qu'il ne défile pas avec le rail. -->
+      <!-- Comparer ce scénario à une autre instance (ses déclencheurs, ses
+           étapes champ par champ, son script) ou à ses propres versions, lues
+           dans le Git du projet. Dans l'en-tête comme sur l'éditeur de recipe,
+           pour qu'il ne défile pas avec le rail. -->
       <div id="scen-compare" class="seg seg-compact insp-seg" role="group"
-           aria-label="Comparer ce scénario à une autre instance" hidden>
+           aria-label="Ce que montre le scénario" hidden>
         <button id="scen-mode-read" class="seg-btn" type="button" aria-pressed="true">Scénario</button>
         <button id="scen-mode-diff" class="seg-btn" type="button" aria-pressed="false">Comparer</button>
+        <button id="scen-mode-history" class="seg-btn" type="button" aria-pressed="false">Historique</button>
       </div>
       <button id="insp-close" class="btn-icon" aria-label="Fermer">
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -462,6 +464,7 @@
       <div id="scen-deps" class="scen-sec"></div>
       <div id="scen-runs" class="scen-sec"></div>
       <div id="scen-diff" class="scen-diff" hidden></div>
+      <div id="scen-history" class="scen-history hist-view" hidden></div>
       <p id="scen-note" class="scen-note" hidden></p>
     </div>
 

@@ -260,7 +260,8 @@ comparaisons ; il reste nommé en bas comme écarté.
 
 ### L'historique d'un objet
 
-`Historique`, dans l'éditeur d'une recipe ou le panneau d'un dataset, liste
+`Historique`, dans l'éditeur d'une recipe, le panneau d'un dataset ou un
+scénario, liste
 chaque sauvegarde — qui, quand, et les bundles construits dessus — lue dans le
 dépôt Git du projet, renommages compris. Cliquer une sauvegarde montre ce
 qu'elle a changé (`Cette sauvegarde`) ou tout ce qui a changé depuis

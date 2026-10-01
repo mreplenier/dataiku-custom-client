@@ -1330,6 +1330,23 @@ Le projet peut avoir des modifications pas encore commitées ; `/git/status` le
 dit, et la vue aussi, puisque le dernier commit n'est alors pas tout à fait ce
 qui est à l'écran.
 
+### Les scénarios aussi
+
+Un scénario est un fichier du même dépôt, `scenarios/ID.json` (« Saved scenario
+P.ID (id: ID) »), qui porte ses déclencheurs, ses étapes et le code de ses
+étapes Python. Lu sur une vraie instance, son historique est fait surtout de
+`runConditionType` qui passent de `DISABLED` à `RUN_IF_STATUS_MATCH` : c'est ce
+qu'on y cherche, et le patch du JSON le montre tel quel plutôt que de le
+retraduire dans le rail. Le script d'un scénario tout en Python est suivi sous
+`scenarios/ID.py` par analogie avec les recipes — pas encore vu sur une
+instance. Un scénario ne se renomme pas : son identifiant est fixe, seul son
+nom d'affichage change, et c'est une sauvegarde comme une autre.
+
+L'historique loge dans l'inspecteur, troisième position de `Scénario |
+Comparer | Historique` — toujours offerte, alors que `Comparer` n'apparaît que
+s'il existe une autre instance. Il prend la largeur du code, comme la
+comparaison.
+
 ## Ce qui a changé
 
 Ouvrir un projet partagé, c'est d'abord se demander ce qui a bougé depuis la
