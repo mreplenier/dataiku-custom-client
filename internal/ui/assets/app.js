@@ -3650,6 +3650,7 @@ function compose(kind) {
     return;
   }
   const from = view.selected;
+  framePending = true;
   morph(() => {
     closeEditor();
     closeDatasetPanel();
@@ -3658,6 +3659,12 @@ function compose(kind) {
     openComposer({ kind, from, existing: ownDatasets() });
   });
 }
+
+// The first proposal of a composition is framed, the ones that follow are not:
+// it arrives with the server's draft, after the panel has opened, and every
+// later one answers a keystroke or a shift-click — moving the view under
+// someone typing a name or picking cards would take the canvas from them.
+let framePending = false;
 
 // ownDatasets is what the output field can name: this project's own datasets,
 // each with the recipe that writes it when there is one. DSS gives a dataset
@@ -3701,7 +3708,11 @@ initComposer({
   },
   // Every keystroke in the panel moves what the flow is showing: the ghost is
   // the proposal, and it has to be the current one to be worth drawing.
-  onChanged: () => view.setGhosts(composerPreview()),
+  onChanged: () => {
+    view.setGhosts(composerPreview());
+    if (!isComposerOpen()) framePending = false;
+    else if (framePending && view.frameGhosts()) framePending = false;
+  },
 
   // Which zone the new objects will be filed into: the one their inputs are in,
   // and only when the inputs agree on one. Two inputs from two zones say nothing

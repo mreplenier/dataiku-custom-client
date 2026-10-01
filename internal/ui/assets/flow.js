@@ -2210,7 +2210,40 @@ export class FlowView {
     }
     if (chip) edges.push([{ x: chip.x + chip.w, y }, { x: out.x, y: out.y + out.h / 2 }]);
     this._growZoneFor(ins, boxes);
-    return { boxes, edges };
+    // What frameGhosts brings into view: the step about to be made and what it
+    // reads, the real output card included — it is part of the picture too.
+    const around = ins.length ? [...ins, ...boxes, ...(target ? [out] : [])] : [];
+    return { boxes, edges, around };
+  }
+
+  // Frames a fresh composition: the source and the ghosts beside it. The
+  // ghosts stand one column right of the selection and often lower, past the
+  // panel that just opened over the canvas — drawn off screen, the proposal
+  // goes unseen; and from the zone map they are specks, on screen but not
+  // read. Never closer than the current zoom or 1:1, since a step of three
+  // cards would otherwise fill the canvas; and nothing moves when it is all on
+  // screen at a readable size already, so the view does not jump for nothing. Says
+  // whether there was anything to frame: a proposal still being drafted has
+  // no ghosts yet.
+  frameGhosts(padding = 80) {
+    const around = this.ghosts && this.ghosts.around;
+    if (!around || !around.length) return false;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const b of around) {
+      x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
+      x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+    }
+    const w = x1 - x0, h = y1 - y0;
+    const fit = Math.min((this.usableW - padding * 2) / w, (this.viewH - padding * 2) / h);
+    const scale = clamp(Math.min(fit, Math.max(this.scale, 1)), this._minScale(), MAX_SCALE);
+    const a = this.toFlow(padding, padding);
+    const b = this.toFlow(this.usableW - padding, this.viewH - padding);
+    const inView = x0 >= a.x && y0 >= a.y && x1 <= b.x && y1 <= b.y;
+    if (inView && scale <= this.scale) return true;
+    this._goTo(scale,
+      this.usableW / 2 - (x0 + w / 2) * scale,
+      this.viewH / 2 - (y0 + h / 2) * scale);
+    return true;
   }
 
   // _freeBand slides a band of the given width down from y until nothing is in
