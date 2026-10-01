@@ -519,6 +519,20 @@ rien de la justesse du geste ; voir la carte se poser deux colonnes à droite de
 deux tables qu'elle lit, dans leur zone, répond avant que quoi que ce soit n'ait
 été écrit dans DSS.
 
+Encore faut-il que la carte soit à l'écran. Une colonne à droite de la
+sélection, c'est souvent sous le panneau qui vient de s'ouvrir, et depuis la
+carte des zones ce sont des points. La première proposition est donc **cadrée** :
+les entrées et les fantômes ramenés dans la partie libre du canvas, à une taille
+lisible, et rien ne bouge si tout y est déjà. Les suivantes ne le sont pas —
+elles répondent à une frappe ou à un Maj+clic, et déplacer la vue sous la main
+qui tape un nom ou choisit des cartes lui reprendrait le canvas.
+
+Le brouillon est demandé **avant** d'ouvrir le panneau, et attendu 400 ms au
+plus. Le formulaire est ajusté à son contenu et c'est le brouillon qui le
+remplit — l'adresse seule fait quatre champs : ouvert d'abord et rempli
+ensuite, le morphisme partait de l'inspecteur vers un formulaire court, puis
+le panneau sautait de 200 px quand la réponse arrivait.
+
 L'onglet `Dataset` du même panneau crée l'autre chose qu'on crée : une table que
 le projet ne calcule pas. Même construction d'adresse, et la table suit le nom
 tant qu'on ne l'a pas corrigée — un dataset `clients_scores` dont la table
