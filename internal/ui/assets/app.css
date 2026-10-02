@@ -8,57 +8,54 @@
    the canvas renderer reads — has to come through one of these names, or the
    two themes drift apart one hard-coded rgba() at a time. */
 :root {
-  /* The ladder of surfaces, and it is a ladder rather than five colours: each
-     rung sits about seven points above the one below, and that constant step is
-     what makes a panel read as *above* the canvas rather than as a different
-     shade of it.
+  /* The ladder of surfaces, and it is a ladder rather than five colours: a
+     constant step between rungs is what makes a panel read as *above* the
+     canvas rather than as a different shade of it.
 
-     It used to start at #08090a, which is very nearly black — darker than the
-     theme it is modelled on, and dark enough that the shadows under the panels
-     had nothing to fall on. The whole ladder is lifted here, with its steps
-     kept: the canvas is a dark neutral with a faint blue cast, not a void.
+     The step is measured in L* (perceived lightness), not in hex: canvas 4.3,
+     then 9.8, 14.3, 18.1, 22.3. The first gap is the widest on purpose — it is
+     the one between the canvas and everything that floats on it, zones and
+     panels alike. The previous ladder, sampled rung for rung from the theme
+     this one follows, stepped by about 3.5: right for a sidebar beside a
+     content pane, too timid for a canvas where cards sit on zones that sit on
+     the ground. Zones melted into the background and a node card was the same
+     grey as the zone holding it.
 
-     The values are not a taste. They were sampled out of a screenshot of the
-     theme this one follows, whose own surfaces measure:
+     The canvas stays where it was, a dark neutral with a faint blue cast and
+     not a void: one attempt at #08090a left the shadows nothing to fall on,
+     another at #1a1a1b left the panels nowhere to go. It is the rungs above it
+     that moved. */
+  --bg:            #0e0f11;
+  --bg-panel:      #1a1b1f;
+  --bg-elevated:   #232429;
+  --bg-hover:      #2b2c32;
+  --bg-active:     #34353c;
 
-         header, sidebar   #0f1112  #111213
-         content           #18191a
-         elevated card     #1b1d1e
-         raised bubble     #252628
+  /* A border is a fraction of white over the ground, so lifting the rungs
+     costs it contrast; these are nudged up by as much, to stay the same line. */
+  --border:        rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
 
-     Which is this ladder, rung for rung — the canvas sits where their chrome
-     sits, because that is what our panels float over. Anyone tempted to lift it
-     again should sample first: one attempt put the canvas at #1a1a1b, which is
-     where *their content* sits, and every panel above it then had nowhere left
-     to go. */
-  --bg:            #0f1011;
-  --bg-panel:      #17181a;
-  --bg-elevated:   #1d1e21;
-  --bg-hover:      #242529;
-  --bg-active:     #2b2c31;
+  /* Not white: #f7f8f8 on a near-black ground haloes, and the panels' long
+     columns of names read as glare. The dim and faint greys are lifted instead,
+     because a dark theme loses its legibility in the second tier of text, not
+     the first. --text-faint is measured where it is hardest to read — the node
+     subtitle, on --bg-elevated — and holds 3.35:1 there (the old one sat under
+     3:1 on a card); on --bg it is 4.1:1. */
+  --text:          #ececef;
+  --text-dim:      #9b9fa8;
+  --text-faint:    #71757e;
 
-  /* Lifted with it. A border is a fraction of white over the ground, so raising
-     the ground costs it contrast — these are the same lines at the same
-     strength, not a heavier hand. */
-  --border:        rgba(255, 255, 255, 0.085);
-  --border-strong: rgba(255, 255, 255, 0.145);
-
-  --text:          #f7f8f8;
-  --text-dim:      #8a8f98;
-  /* Lifted with the ground, and by exactly enough to stay where it was: on the
-     old near-black it read at 3.15:1, which is the floor for text this small,
-     and raising the background alone had dropped it to 3.01. The hue is
-     untouched — the same desaturated blue-grey, four points brighter. */
-  --text-faint:    #60646a;
-
-  --accent:        #6b58d9;
-  --accent-hover:  #7c6be0;
+  /* A notch brighter than the light theme's, so that a selection outline still
+     reads on the dark ladder; white on it is still 4.6:1. */
+  --accent:        #7262e6;
+  --accent-hover:  #8476ee;
   --accent-fg:     #ffffff;
-  --accent-soft:   rgba(107, 88, 217, 0.14);
+  --accent-soft:   rgba(114, 98, 230, 0.16);
 
   --danger:        #e5484d;
-  --warn:          #e5a83b;
-  --ok:            #46c0a0;
+  --warn:          #ecb24f;
+  --ok:            #4cc9a6;
 
   /* The two tints of a comparison. A token and not a literal in the diff rules,
      because the same 14% that reads as a clear green page in the light theme is
@@ -70,13 +67,24 @@
   --code-selection: color-mix(in srgb, var(--accent) 34%, transparent);
 
   /* Node colours, also read by the canvas renderer through getComputedStyle so
-     that the graph and the chrome can never drift apart. */
-  --node-dataset:   #4c8dff;
-  --node-recipe:    #e5a83b;
-  --node-folder:    #9b7fe8;
-  --node-model:     #46c0a0;
-  --node-streaming: #e86a8c;
-  --node-unknown:   #8a8f98;
+     that the graph and the chrome can never drift apart. They share their
+     values with the status colours and the syntax colours below — recipe is
+     warn, model is ok — and move together: a recipe chip and a "périmé" dot
+     that differ by a shade look like a mistake, not a choice. */
+  --node-dataset:   #5b9bff;
+  --node-recipe:    #ecb24f;
+  --node-folder:    #a48bf0;
+  --node-model:     #4cc9a6;
+  --node-streaming: #ef7a9a;
+  --node-unknown:   #9b9fa8;
+
+  /* How much of its own colour a recipe chip takes, as a fill and as an
+     outline. Tokens and not literals in flow.js for the reason the diff tints
+     are: amber at 12% over white is cream, and over a dark grey it is brown —
+     the same number gives a clean chip in one theme and a muddy one in the
+     other. Here the fill nearly vanishes and the outline carries the hue. */
+  --chip-wash: 0.06;
+  --chip-edge: 0.5;
 
   --radius-sm: 5px;
   --radius:    7px;
@@ -101,10 +109,10 @@
   /* Syntax colours for the recipe editor. Same hues as the node colours, so a
      python recipe's card and its code belong to the same interface. */
   --syn-comment: #6b7078;
-  --syn-string:  #46c0a0;
-  --syn-keyword: #9b7fe8;
-  --syn-number:  #e5a83b;
-  --syn-func:    #4c8dff;
+  --syn-string:  #4cc9a6;
+  --syn-keyword: #a48bf0;
+  --syn-number:  #ecb24f;
+  --syn-func:    #5b9bff;
 
   /* Flow edges. They are read by the canvas renderer, which is why they are
      tokens here rather than literals in flow.js: white-on-white would have made
@@ -115,10 +123,13 @@
   --scrollbar:       rgba(255, 255, 255, 0.13);
   --scrollbar-hover: rgba(255, 255, 255, 0.22);
 
-  /* Scrim behind modal surfaces, and the two shadows they cast. */
+  /* Scrim behind modal surfaces, and the two shadows they cast. A shadow is
+     nearly invisible on a dark ground, so in this theme each also carries a
+     one-pixel highlight along the top edge — the lit lip that tells a floating
+     panel from a hole in the canvas. */
   --scrim:     rgba(0, 0, 0, 0.62);
-  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.6);
-  --shadow-md: 0 8px 28px rgba(0, 0, 0, 0.5);
+  --shadow-lg: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 16px 48px rgba(0, 0, 0, 0.6);
+  --shadow-md: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 28px rgba(0, 0, 0, 0.5);
 
   /* color-scheme is what tells the engine that the widgets it draws itself
      belong on this background. Without it the parts no stylesheet can reach
@@ -132,9 +143,9 @@
    inline script in index.html, so the window never flashes the other theme.
 
    The colours are not the dark ones inverted: accents and node colours are
-   darkened rather than lightened, because a hue that reads as bright on #08090a
-   reads as washed out on white, and the node stripe is the one piece of the
-   card carrying its meaning. */
+   darkened rather than lightened, because a hue that reads as bright on the
+   dark canvas reads as washed out on white, and the node stripe is the one
+   piece of the card carrying its meaning. */
 :root[data-theme="light"] {
   --bg:            #f5f6f8;
   --bg-panel:      #ffffff;
@@ -170,6 +181,9 @@
   --node-model:     #157560;
   --node-streaming: #c23a62;
   --node-unknown:   #6b7078;
+
+  --chip-wash: 0.12;
+  --chip-edge: 0.34;
 
   --syn-comment: #757a83;
   --syn-string:  #10715c;
@@ -854,7 +868,7 @@ body {
   background: var(--bg-panel);
   color: var(--text-faint);
 }
-.overlay-icon.error { color: var(--danger); border-color: rgba(229, 72, 77, 0.28); }
+.overlay-icon.error { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 28%, transparent); }
 
 .overlay-title {
   margin: 0 0 6px;
@@ -4407,7 +4421,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   animation: toast-in var(--dur) var(--ease);
   z-index: 30;
 }
-.toast.error { border-color: rgba(229, 72, 77, 0.38); }
+.toast.error { border-color: color-mix(in srgb, var(--danger) 38%, transparent); }
 @keyframes toast-in {
   from { opacity: 0; transform: translate(-50%, 6px); }
   to   { opacity: 1; transform: translateX(-50%); }

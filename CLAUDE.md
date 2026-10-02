@@ -181,12 +181,14 @@ Le système de tokens en tête de `internal/ui/assets/app.css` — fond sombre
 neutre à légère dominante bleue, bordures fines, accent violet, Inter +
 JetBrains Mono, une seule durée d'animation — est un choix arrêté.
 
-Les cinq fonds sont une **échelle** et pas cinq couleurs : chaque barreau est
-environ sept points au-dessus du précédent, et c'est ce pas constant qui fait
-qu'un panneau se lit *au-dessus* du canvas plutôt que comme une autre nuance de
-celui-ci. Toucher un barreau veut dire toucher les cinq, et vérifier ensuite que
-`--text-faint` tient toujours ses 3,2:1 sur le fond — un fond relevé coûte du
-contraste à tout ce qui est posé dessus. Toute UI nouvelle réutilise les primitives
+Les cinq fonds sont une **échelle** et pas cinq couleurs : en sombre, chaque
+barreau est environ quatre points de L* au-dessus du précédent (le premier,
+canvas → panneau, un peu plus), et c'est ce pas constant qui fait qu'un panneau
+se lit *au-dessus* du canvas plutôt que comme une autre nuance de celui-ci. Le
+pas se mesure en L*, pas en hexadécimal. Toucher un barreau veut dire toucher
+les cinq, et vérifier ensuite que `--text-faint` tient toujours ses 3,2:1 sur
+`--bg-elevated`, là où il est le plus dur à lire (le sous-titre d'une carte) —
+un fond relevé coûte du contraste à tout ce qui est posé dessus. Toute UI nouvelle réutilise les primitives
 existantes (`.btn`, `.input`, `.field`, `.badge`, `.editor-*`, `.seg`) et passe
 par les tokens, jamais par des valeurs littérales. Les deux thèmes doivent
 continuer à marcher sans règle dupliquée.

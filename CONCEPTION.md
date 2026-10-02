@@ -2036,6 +2036,31 @@ parce que le système l'était, pas parce que quelqu'un l'a voulu. Un outil qu'o
 lit plus qu'on ne le tape veut le fond clair par défaut ; la bascule est à une
 touche pour l'autre moitié.
 
+**Le thème sombre a été refait** parce qu'il était plat : ses cinq fonds,
+relevés un à un sur le thème qu'il imite, ne s'écartaient que de 3,5 points de
+L* chacun. C'est juste pour une barre latérale à côté d'un contenu ; c'est trop
+peu pour un canvas où une carte est posée sur une zone posée sur le fond. Les
+zones se fondaient dans le canvas et une carte avait le gris de la zone qui la
+porte. L'échelle part toujours du même canvas, mais les barreaux du dessus
+s'écartent davantage — 4,3, 9,8, 14,3, 18,1, 22,3 — et le premier écart, celui
+entre le canvas et tout ce qui flotte dessus, est le plus large.
+
+Trois choses ont suivi :
+
+- **Le texte n'est plus blanc pur**, et ce sont les gris du dessous qui montent.
+  Un thème sombre perd sa lisibilité au deuxième niveau de texte, pas au
+  premier : le sous-titre d'une carte, en `--text-faint` sur `--bg-elevated`,
+  était sous 3:1 ; il est à 3,35:1.
+- **Une puce de recipe ne se remplit presque plus de sa couleur.** 12 % d'ambre
+  sur du blanc donne du crème, sur un gris sombre ça donne du marron — la même
+  valeur rendait une puce nette dans un thème et boueuse dans l'autre. La force
+  du lavis et du contour est donc un token par thème (`--chip-wash`,
+  `--chip-edge`) que `flow.js` lit comme les couleurs : en sombre, c'est le
+  contour qui porte la teinte.
+- **Une ombre ne se voit pas sur un fond sombre.** Les deux ombres du thème
+  portent en plus un liseré d'un pixel en haut, le rebord éclairé qui distingue
+  un panneau qui flotte d'un trou dans le canvas.
+
 Sous Windows, la barre de titre de la fenêtre est repeinte avec le reste : elle
 est dessinée par le système et non par la page, donc le front prévient le code Go
 qui la recolore.

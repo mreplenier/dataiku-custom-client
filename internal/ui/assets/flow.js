@@ -1902,7 +1902,7 @@ export class FlowView {
       // where the front is and not about the chip.
       const built = step === "done" && !n._chip;
       if (n._chip) {
-        ctx.fillStyle = withAlpha(n._color, 0.12);
+        ctx.fillStyle = withAlpha(n._color, this.colors.chipWash);
         ctx.fill();
       } else {
         if (built) {
@@ -1942,7 +1942,7 @@ export class FlowView {
         : isHover
         ? this.colors["--border-strong"]
         : n._chip
-        ? withAlpha(n._color, 0.34)
+        ? withAlpha(n._color, this.colors.chipEdge)
         : this.colors["--border"];
       if (n.foreign || (pending && !n._chip)) ctx.setLineDash([4 / scale, 3 / scale]);
       // Struck through, in the sense a list is: what is going is drawn as
@@ -2601,6 +2601,10 @@ function readColors() {
   ];
   const out = {};
   for (const n of names) out[n] = s.getPropertyValue(n).trim();
+  // Strengths rather than colours, so they are kept apart from the names
+  // above: a missing token must fall back to a number, not to "".
+  out.chipWash = parseFloat(s.getPropertyValue("--chip-wash")) || 0.12;
+  out.chipEdge = parseFloat(s.getPropertyValue("--chip-edge")) || 0.34;
   return out;
 }
 
