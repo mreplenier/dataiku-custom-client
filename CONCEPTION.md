@@ -143,6 +143,15 @@ question que personne ne posait isolément, et la moitié cachée était souvent
 celle qui comptait. Le réglage de l'inspecteur ne dit donc plus que oui ou non
 — `Aucun` ou `Amont et aval`.
 
+Une isolation ne suspend pas le lineage. Elle l'a d'abord fait, au motif que le
+sous-flow *est* déjà un lineage : mais l'entrée rallumait celui de l'objet de
+départ et le premier clic l'éteignait, si bien qu'on perdait la réponse au moment
+de poser la question suivante — « dans ces vingt objets, d'où vient celui-ci ».
+Dans le sous-flow, une sélection allume donc son lineage comme ailleurs, et la
+pastille nomme les deux : `Isolé · 21 objets · lineage de export_acpr`. Seul un
+build posé sur le flow l'exclut, parce que ses états occupent déjà le premier
+plan.
+
 **La recherche de colonnes, et le lineage d'une colonne.** `:` dans la palette
 cherche parmi les colonnes de tous les datasets du projet — une entrée par
 *nom* de colonne et non par dataset, parce que ce que le flow peut montrer,

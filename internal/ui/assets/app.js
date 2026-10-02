@@ -1241,7 +1241,7 @@ function showLineage(on = true) {
     return;
   }
   const node = view.selected;
-  if (!on || !node) {
+  if (!on || !node || state.jobView) {
     clearLineage();
     // clearLineage has nothing to do when nothing was lit, but the control has
     // just changed what a click means and has to say so either way.
@@ -1269,7 +1269,7 @@ function showLineage(on = true) {
 // single selection. Nothing is reframed unless it was asked for in so many
 // words.
 function lightSelectionLineage(ids, { announce = false } = {}) {
-  if (!state.lineageOn || state.isolated) {
+  if (!state.lineageOn || state.jobView) {
     clearLineage();
     return;
   }
@@ -1295,6 +1295,16 @@ function clearLineage() {
   renderPill();
 }
 
+// What the lit lineage was asked about, as the pill names it. Inside an
+// isolation it follows "lineage de", hence the article on a single zone.
+function lineageSubject(inSentence = false) {
+  const l = state.lineage;
+  if (l.zones) return l.zones.length > 1 ? `${l.zones.length} zones` : `${inSentence ? "la " : ""}zone ${l.zones[0]}`;
+  if (l.ids?.length > 1) return `${l.ids.length} objets`;
+  const node = state.nodeById.get(l.id);
+  return node ? node.name : l.id;
+}
+
 // renderPill keeps the canvas honest about what is lit. Both lineages and the
 // text filter share one match set, so one pill describes whichever owns it.
 function renderPill() {
@@ -1308,21 +1318,19 @@ function renderPill() {
     const job = state.jobs.find((j) => j.id === state.jobView);
     text = `Build · ${job ? job.targets.map((ref) => objectLabel(job, ref)).join(", ") : state.jobView}`;
   } else if (state.isolated) {
+    // The isolated set is the frame, and a lineage lit inside it is what dims
+    // part of that frame: without naming both, the pill would explain the
+    // layout and leave the greyed cards unexplained.
     text = `Isolé · ${state.isolated.length} objets`;
+    if (state.lineage) text += ` · lineage de ${lineageSubject(true)}`;
   } else if (state.critical) {
     text = `Chemin le plus long · ${state.critical.length} objets`;
   } else if (state.columnLineage) {
     text = state.columnLineage.loading
       ? `Colonne ${state.columnLineage.column} · lecture des recipes…`
       : `Colonne ${state.columnLineage.column}`;
-  } else if (state.lineage?.zones) {
-    const z = state.lineage.zones;
-    text = `Lineage · ${z.length > 1 ? `${z.length} zones` : `zone ${z[0]}`}`;
-  } else if (state.lineage?.ids?.length > 1) {
-    text = `Lineage · ${state.lineage.ids.length} objets`;
   } else if (state.lineage) {
-    const node = state.nodeById.get(state.lineage.id);
-    text = `Lineage · ${node ? node.name : state.lineage.id}`;
+    text = `Lineage · ${lineageSubject()}`;
   } else if (state.scenarioLit) {
     const n = state.scenarioLit.count;
     const objets = `${n} objet${n > 1 ? "s" : ""}`;
@@ -1952,8 +1960,10 @@ async function enterIsolation() {
       // And the path is lit again on the new layout. adoptFlow cleared it —
       // the ids are the same but the flow is not — and without this the edges
       // sit there unanimated until the lineage control is clicked again, which
-      // is a click to be told something you just asked for.
-      if (lineage) {
+      // is a click to be told something you just asked for. Not with the
+      // control on Aucun, though: the next click would light nothing, and the
+      // first state of the isolation should not contradict the ones after it.
+      if (lineage && state.lineageOn) {
         state.lineage = { id: keep };
         view.setMatches(walkLineage(keep));
         renderPill();
@@ -2939,7 +2949,7 @@ view.on("select", (node) => {
   // The lineage comes with the selection, unless the control is off. It does not reframe the view and says nothing in the toast: you
   // clicked something you could see, and you should still be looking at it —
   // both of those belong to the explicit ask, not to every click.
-  if (!state.lineageOn || state.isolated) {
+  if (!state.lineageOn || state.jobView) {
     clearLineage();
   } else {
     state.columnLineage = null;
@@ -4056,7 +4066,7 @@ function selectZones(ids) {
 // strength, the links it runs along carry it, and the others recede.
 function lightZoneLineage(zones, { announce = false } = {}) {
   const ids = zones.flatMap((z) => zoneMembers(z.id || "").map((n) => n.id));
-  if (!state.lineageOn || state.isolated || !ids.length) {
+  if (!state.lineageOn || state.jobView || !ids.length) {
     clearLineage();
     return;
   }
