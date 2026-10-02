@@ -165,11 +165,26 @@ cent premières lignes, colonnes typées, nombres alignés à droite. Sous chaqu
 nom de colonne, son profil sur les lignes lues : histogramme pour un nombre,
 part des valeurs fréquentes sinon, et les vides.
 
-Un clic sur une colonne la trie (les lignes lues) ou filtre sur ses valeurs
-fréquentes ; un clic sur une cellule filtre sur sa valeur (`=`, `≠`, `≥`, `≤`)
-ou la copie. `+ Filtre` compose un filtre à la main. Le filtre est évalué
-**par DSS sur tout le dataset** : les lignes affichées sont les premières qui
-le passent, et la formule envoyée est écrite sous les filtres.
+Un clic sur une colonne la trie, la masque, l'épingle à gauche ou filtre sur
+ses valeurs fréquentes ; un clic sur une cellule filtre sur sa valeur (`=`, `≠`,
+`≥`, `≤`) ou la copie ; un clic sur un numéro de ligne l'ouvre **en fiche**
+(`↑`/`↓` pour passer à la voisine). `Chercher…` cherche dans toutes les colonnes
+texte, `+ Filtre` compose un filtre à la main. Ce qui est demandé s'affiche en
+pastilles au-dessus des lignes, chacune retirable.
+
+Filtre, recherche et tri portent **sur tout le dataset**. Sur une table
+Snowflake, PostgreSQL, Redshift, Greenplum, Oracle ou SQL Server, ils sont
+exécutés **dans la base** par l'API de requêtes de DSS (sur la connexion du
+dataset) ; ailleurs, le filtre passe par DSS et le tri porte sur les lignes lues.
+La requête ou la formule envoyée est repliée sous les lignes.
+
+Le menu `⋯` : choisir les **colonnes lues**, **tirer cent lignes au hasard**
+(s'arme : le tirage lit toute la table), **compter les lignes** qui passent le
+filtre (dans la base), **copier les lignes** affichées en TSV pour un tableur, et
+**comparer les données** à une autre instance : les lignes sont rapprochées par
+une clé (proposée, modifiable), les cellules qui diffèrent montrent les deux
+valeurs, et une ligne n'est dite absente qu'après avoir été cherchée de l'autre
+côté.
 
 Le panneau d'un dataset a le même bouton pour son **schéma** : `Réglages |
 Comparer` met les colonnes des deux instances côte à côte, avec leur **position

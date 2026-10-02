@@ -19,59 +19,6 @@ import (
 // are numbers, whether there were more rows, what an empty cell can mean — so
 // that the page draws a table and nothing else.
 
-func (s *Server) handleDatasetData(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	project := strings.TrimSpace(q.Get("project"))
-	name := strings.TrimSpace(q.Get("name"))
-	if project == "" || name == "" {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "paramètres project et name requis"})
-		return
-	}
-	client, err := s.client(q.Get("instance"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
-	defer cancel()
-
-	// The filter, as terms: the formula DSS evaluates is written in Go, never
-	// by the page.
-	var filter []dss.FilterTerm
-	if raw := q.Get("filter"); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &filter); err != nil {
-			writeJSON(w, http.StatusBadRequest, errorResponse{Error: "filtre illisible : " + err.Error()})
-			return
-		}
-	}
-
-	// The declared types, for aligning numbers. A definition that cannot be
-	// read leaves the rows exactly as readable, only unaligned — but not
-	// filterable: a filter is built against the columns and their types.
-	var schema []dss.Column
-	settings, settingsErr := client.DatasetSettings(ctx, project, name)
-	if settingsErr == nil {
-		for _, c := range settings.Columns {
-			schema = append(schema, dss.Column{Name: c.Name, Type: c.Type})
-		}
-	} else if len(filter) > 0 {
-		writeJSON(w, http.StatusBadGateway, errorResponse{Error: "schéma du dataset illisible : le filtre ne peut pas être construit", Hint: settingsErr.Error()})
-		return
-	}
-	// A term that does not fit the schema is refused here, before anything is
-	// sent, so that it reads as what it is rather than as DSS failing.
-	if _, err := dss.FilterFormula(filter, schema); err != nil {
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
-		return
-	}
-	sample, err := client.DatasetSample(ctx, project, name, schema, dss.SampleLimit, filter)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, sample)
-}
-
 // runRequest asks for a recipe's query to be run. Unbounded is the second
 // press: the answer to "this query cannot be limited on the database side,
 // run it whole anyway?".

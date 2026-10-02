@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"dku/internal/config"
-	"dku/internal/dss"
 	"dku/internal/ui"
 )
 
@@ -831,7 +830,11 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 	// interface has something to wait on.
 	jobs := map[string]*demoJob{}
 	jobSeq := 0
-	queries := &queryAPI{projects: projects, queries: map[string]*demoQuery{}}
+	// The deployed instance's tables have drifted from the design one's: a
+	// few rows missing, a few amounts changed — what a comparison of two
+	// instances' data is for.
+	drift := instanceVars["env"] == "prod"
+	queries := &queryAPI{projects: projects, queries: map[string]*demoQuery{}, drift: drift}
 
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The query API names its project in the body, not in the path.
@@ -1333,17 +1336,14 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 				http.NotFound(w, r)
 				return
 			}
-			var terms []dss.FilterTerm
-			if f := r.URL.Query().Get("filter"); f != "" && applyFilter {
-				var err error
-				if terms, err = parseFilter(f); err != nil {
-					w.WriteHeader(http.StatusBadRequest)
-					json.NewEncoder(w).Encode(map[string]string{"message": err.Error(), "errorType": "com.dataiku.dip.exceptions.FormulaException"})
-					return
-				}
+			rows, header, msg := dataEndpoint(cols, r.URL.Query(), key+"."+name, drift)
+			if msg != "" {
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]string{"message": msg, "errorType": "com.dataiku.dip.exceptions.FormulaException"})
+				return
 			}
 			w.Header().Set("Content-Type", "text/tab-separated-values")
-			writeFilteredTSV(w, cols, demoRows, key+"."+name, terms)
+			writeRows(w, header, rows)
 		// Les dernières valeurs mesurées d'un dataset. La partition est le
 		// dernier segment, et « NP » est le nom d'un dataset non partitionné —
 		// c'est pour ça que les quatre premières orthographes essayées contre

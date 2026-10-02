@@ -1607,7 +1607,7 @@ Les colonnes numériques sont alignées à droite d'après le type **déclaré**
 le schéma, décidé en Go. L'aperçu ne part qu'à la demande : rien n'est lu
 d'avance, puisque chaque lecture fait travailler la base.
 
-### Filtrer chez DSS, trier et profiler chez soi
+### Filtrer et trier le dataset, profiler les lignes lues
 
 Deux opérations qui se ressemblent à l'écran et qui ne portent pas sur la même
 chose, et c'est cette différence qui a décidé où chacune se fait.
@@ -1642,9 +1642,10 @@ cellule vide, si une cellule d'espaces est vide) : une fausse alerte serait
 crue aussi. `dku-demo -filters=false` sert une instance qui ignore le paramètre,
 et `PROBE_FILTER=colonne=valeur` pose la question à une vraie.
 
-**Le tri et le profil portent sur les lignes lues**, et le disent. Trier cent
-lignes chez DSS voudrait dire relire le dataset ; les trier sur place est juste,
-à condition de ne pas les présenter comme les cent plus grandes. Les deux ordres
+**Le tri des lignes lues** est ce qui reste quand la base ne peut pas être
+interrogée (voir plus bas) : l'endpoint de données de DSS ne trie pas, et trier
+sur place est juste à condition de ne pas présenter le résultat comme les cent
+plus grandes valeurs — le menu dit « Trier les lignes lues ». Les deux ordres
 de chaque colonne sont calculés en Go avec les lignes — parce que c'est en
 triant qu'un tableau ment discrètement : `"10"` avant `"9"`, une cellule vide en
 tête d'un tri décroissant, un `n/a` au milieu des nombres. Ici les nombres se
@@ -1665,6 +1666,112 @@ Tout passe par le menu contextuel de l'application, qui reste court : trois
 valeurs fréquentes au plus, puis « Autre filtre sur cette colonne… » qui ouvre le
 formulaire. Le résultat d'une requête de recipe a le même tableau, le tri et le
 profil, mais pas le filtre — il se relit en l'exécutant.
+
+### Interroger la table plutôt que DSS
+
+L'endpoint de données fait passer le dataset **à travers DSS** : un filtre y est
+évalué au fil du flux, si bien qu'une valeur rare fait traverser toute la table
+avant que cent lignes soient trouvées, et rien ne peut être trié ni compté sans
+tout lire. Quand le dataset est une table d'une base que ce client sait écrire,
+la même question est posée **à la base**, par l'API de requêtes de DSS
+(`/sql/queries/`, celle qu'utilise déjà `Exécuter`) sur la **connexion du
+dataset** : la base élague, trie et compte, et ce sont toujours les droits DSS
+sur la connexion qui s'appliquent.
+
+Une connexion directe à Snowflake avec un jeton personnel a été envisagée et
+écartée : même gain côté base, mais un second secret à garder, des droits qui ne
+sont plus ceux de DSS (un rôle Snowflake peut voir autre chose que la
+connexion), une seule base couverte, et un client de DSS qui contournerait DSS.
+
+`internal/dss/tablesql.go` écrit le SQL à partir des mêmes termes que la
+formule, dans **six dialectes seulement** — Snowflake, PostgreSQL, Redshift,
+Greenplum, Oracle, SQL Server — dont il connaît les guillemets (`"…"` partout),
+la limite (`LIMIT`, `TOP`, `ROWNUM`), l'ordre aléatoire et la façon de mettre
+les vides en dernier (un `CASE`, que SQL Server accepte quand `NULLS LAST` lui
+manque). Hors de ces six, et dans tous les cas où le SQL serait une
+supposition, il refuse et la lecture passe par DSS, en disant pourquoi :
+
+- un dataset défini par une requête, ou une table dont le nom utilise une
+  variable sans valeur ;
+- un terme sur une colonne `date` ou `boolean` : la comparaison à une chaîne ne
+  se lit pas pareil d'une base à l'autre ;
+- une valeur avec une barre oblique inverse : Snowflake et Redshift la lisent
+  comme un échappement, PostgreSQL non ;
+- `LIKE` échappe avec `!`, qu'aucun des six ne traite à part dans une chaîne ;
+- sous Oracle, `''` *est* `NULL` : « est vide » y devient `IS NULL` seul, et
+  « n'est pas vide » `IS NOT NULL` seul — l'autre moitié serait toujours
+  fausse.
+
+Ne passent par la base que les lectures qui y gagnent — filtre, recherche,
+tri, tirage. Les premières lignes simples restent sur l'endpoint de DSS, qui
+marche partout. Une base qui refuse — droit manquant, erreur SQL — renvoie la
+lecture à DSS, et le panneau le dit **au-dessus des lignes** ; un refus de droit
+est retenu pour la connexion jusqu'au prochain changement de réglages, sans
+quoi chaque lecture filtrée paierait un aller-retour perdu avant de retomber.
+La recherche ne porte que sur les colonnes `string`, des deux côtés : mettre un
+nombre en minuscules ne s'écrit pas pareil partout, et les deux chemins doivent
+trouver les mêmes lignes.
+
+Ce que la base rend est revérifié contre les termes, comme ce que DSS rend.
+`PROBE_TABLE=1` affiche le plan d'une vraie table, `PROBE_RUN=1` le lance.
+
+### Compter, tirer, choisir les colonnes
+
+**Compter** n'existe que dans la base (`COUNT(*)` avec le filtre). Compter par
+l'endpoint de DSS voudrait dire tout lire ; et le nombre de lignes que DSS
+affiche est une métrique calculée à un moment passé, qui est une autre réponse —
+la donner ici sous le même nom serait la faire passer pour celle-ci.
+
+**Tirer au hasard** s'arme, parce que c'est cher partout : `ORDER BY RANDOM()`
+fait trier toute la table (filtrée) par la base, et l'échantillonnage de DSS
+(`sampling`, `RANDOM_FIXED_NB`, la forme qu'envoie son client Python) lit tout le
+dataset. Par DSS, deux précautions. Le tirage est **vérifié** : les premières
+lignes sont relues — cent, peu cher — et un tirage identique aux premières
+lignes est dit « échantillonnage non appliqué » plutôt que présenté comme
+aléatoire ; un dataset plus court que l'aperçu est dit « le dataset entier ».
+Et tirage **avec filtre** y est refusé : DSS ne documente pas s'il tire avant ou
+après avoir filtré, et ces lignes-là, personne ne saurait les décrire.
+
+**Choisir les colonnes** réduit la lecture (`columns` de l'endpoint, liste du
+`SELECT`), pas seulement l'affichage. Les colonnes qu'un filtre nomme sont lues
+quand même, puis retirées après la vérification : un filtre ne se vérifie pas
+sur une colonne qui n'est pas revenue. Épingler une colonne, en revanche, n'est
+qu'un arrangement de l'écran.
+
+### Une ligne en fiche, des lignes dans un tableur
+
+Quarante colonnes ne tiennent pas en largeur ; une ligne lue de haut en bas, si.
+La fiche prend la place du tableau, qui est **masqué et non redessiné** : en
+revenir le retrouve défilé là où il était. Elle suit l'ordre affiché, trié ou
+non. Copier en TSV prend les lignes et colonnes affichées dans l'ordre affiché,
+guillemets à la manière d'Excel, et dit combien de valeurs étaient coupées —
+elles sont copiées telles qu'affichées, pas reconstituées.
+
+### Les mêmes lignes sur deux instances
+
+La comparaison de schéma dit si deux tables ont la même forme ; celle-ci dit si
+elles tiennent les mêmes lignes. Elle ne peut pas lire deux tables entières :
+elle lit les mêmes cent lignes de chaque côté — **triées par la clé** quand les
+deux bases peuvent être interrogées, pour qu'elles couvrent les mêmes clés — et
+les rapproche par une **clé**. La clé proposée est la première colonne qui, sur
+les lignes lues, n'est jamais vide et jamais deux fois la même ; elle se change.
+
+Une clé lue d'un seul côté n'est pas encore une ligne absente : l'autre côté peut
+simplement ne pas l'avoir rendue parmi ses cent premières, ou la tenir avec une
+valeur qui ne passe plus le filtre. Chacune est donc **cherchée de l'autre
+côté**, sans filtre (un terme `in` sur la clé), et seule une clé que l'autre
+côté, interrogé, n'a pas est dite « seulement ici ». Si la recherche échoue, la
+ligne reste « non vérifiée », jamais « absente ». Les colonnes d'un seul côté ne
+sont pas comparées et sont nommées ; deux nombres s'égalent comme nombres
+(`1721.7` = `1721.70`) seulement si le schéma les déclare numériques.
+
+Chaque étape lit les deux instances **à la fois** — ce sont deux serveurs, et
+chaque étape attend de toute façon le plus lent : à 100 ms par appel, la
+comparaison passe de 1,6 s à 0,9 s (0,7 s quand la clé est donnée, puisqu'il
+n'y a plus de première lecture pour la choisir).
+
+Le démo sert une instance `prod` dont les tables ont dérivé de celles de `dev` :
+une ligne sur quarante et une manque, un montant sur trente et un a changé.
 
 ### Exécuter une recipe sans la construire
 

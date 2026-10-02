@@ -81,37 +81,116 @@ type DataSample struct {
 
 // SampleFilter is a filter as it was sent, and what came of it.
 type SampleFilter struct {
-	Terms   []FilterTerm `json:"terms"`
-	Formula string       `json:"formula"`
+	Terms []FilterTerm `json:"terms"`
 
-	// Ignored counts the rows DSS returned that do not pass the filter: an
-	// instance that does not apply it. The rows are then shown for what they
+	// Ignored counts the rows returned that do not pass the filter: an
+	// instance that did not apply it. The rows are then shown for what they
 	// are — unfiltered.
 	Ignored int `json:"ignored,omitempty"`
 }
 
-// DatasetSample reads the first rows of a dataset, with its declared types —
-// the first that pass filter, when there is one, evaluated by DSS on the whole
-// dataset.
-func (c *Client) DatasetSample(ctx context.Context, projectKey, name string, schema []Column, limit int, filter []FilterTerm) (*DataSample, error) {
+// ReadSource is where the rows were read, and exactly what was sent there.
+type ReadSource struct {
+	// Kind is "dss" — the dataset's data endpoint — or "sql", a query on the
+	// dataset's table through DSS's query API.
+	Kind       string `json:"kind"`
+	Connection string `json:"connection,omitempty"`
+	Type       string `json:"type,omitempty"`
+	SQL        string `json:"sql,omitempty"`
+	Formula    string `json:"formula,omitempty"`
+	Sampling   string `json:"sampling,omitempty"`
+
+	// Fallback is why a read that could have gone to the database did not.
+	Fallback string `json:"fallback,omitempty"`
+}
+
+// DatasetRead is a read of a dataset, as the panel shows it.
+type DatasetRead struct {
+	*DataSample
+	Source ReadSource `json:"source"`
+
+	// AllColumns is the whole schema, for choosing the columns to show:
+	// Columns holds only the ones read.
+	AllColumns []SampleColumn `json:"allColumns"`
+
+	// Sorted is the order the database applied to the whole dataset; Random
+	// says the rows were drawn at random. Neither is set when not applied.
+	Sorted *SortKey `json:"sorted,omitempty"`
+	Random bool     `json:"random,omitempty"`
+
+	// Queryable says the table can be asked directly — sorted, counted,
+	// sampled by the database; QueryNote is why not, when it cannot.
+	Queryable bool   `json:"queryable"`
+	QueryNote string `json:"queryNote,omitempty"`
+}
+
+// samplingRandom is DSS's sampling method for "n rows at random", in the
+// shape its own Python client sends.
+const samplingRandom = "RANDOM_FIXED_NB"
+
+// DatasetSample reads a dataset through DSS's data endpoint: the first rows,
+// those that pass filter — evaluated by DSS on the whole dataset — or rows
+// drawn at random. Only the columns asked for are streamed, plus those the
+// filter needs to be checked.
+func (c *Client) DatasetSample(ctx context.Context, projectKey, name string, schema []Column, limit int, spec ReadSpec) (*DatasetRead, error) {
 	if limit <= 0 {
 		limit = SampleLimit
 	}
+	if spec.Sort != nil {
+		return nil, fmt.Errorf("l'endpoint de données de DSS ne trie pas")
+	}
 	var formula string
-	if len(filter) > 0 {
+	if len(spec.Filter) > 0 {
 		var err error
-		if formula, err = FilterFormula(filter, schema); err != nil {
+		if formula, err = FilterFormula(spec.Filter, schema); err != nil {
 			return nil, err
 		}
 	}
-	// One more than shown: the only way to know there are more rows without
-	// reading all of them.
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	src := ReadSource{Kind: "dss", Formula: formula}
 	q := url.Values{"format": {"tsv-excel-header"}}
 	if formula != "" {
 		q.Set("filter", formula)
 	}
+	read := readColumns(spec, schema)
+	if len(spec.Columns) > 0 {
+		q.Set("columns", strings.Join(read, ","))
+	}
+	if spec.Random {
+		src.Sampling = fmt.Sprintf(`{"samplingMethod":%q,"maxRecords":%d}`, samplingRandom, limit+1)
+		q.Set("sampling", src.Sampling)
+	}
+	header, rows, more, err := c.dataRows(ctx, projectKey, name, q, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := finishRead(header, rows, more, limit, schema, spec, src)
+	if spec.Random {
+		// A sampling parameter an instance ignored gives the first rows,
+		// which would then be shown as drawn at random. The first rows are
+		// read again — a hundred, cheap — and compared.
+		head := q
+		head.Del("sampling")
+		hh, hrows, hmore, herr := c.dataRows(ctx, projectKey, name, head, limit)
+		switch {
+		case herr != nil:
+			out.Notes = append([]string{"Tirées au hasard par DSS (non vérifié : la relecture des premières lignes a échoué)."}, out.Notes...)
+			out.Random = true
+		case !hmore:
+			out.Notes = append([]string{"Le dataset tient en moins de lignes que l'aperçu : l'échantillon est le dataset entier."}, out.Notes...)
+		case sameRows(hh, hrows, header, rows):
+			out.Notes = append([]string{"DSS a rendu les premières lignes : cette instance n'a pas appliqué l'échantillonnage demandé."}, out.Notes...)
+		default:
+			out.Random = true
+			out.Notes = append([]string{"Tirées au hasard par DSS parmi tout le dataset : un autre tirage donnera d'autres lignes."}, out.Notes...)
+		}
+	}
+	return out, nil
+}
+
+// dataRows streams the data endpoint and hangs up after limit+1 rows.
+func (c *Client) dataRows(ctx context.Context, projectKey, name string, q url.Values, limit int) ([]string, [][]string, bool, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	path := "/projects/" + escape(projectKey) + "/datasets/" + escape(name) + "/data/"
 	var header []string
 	var rows [][]string
@@ -121,38 +200,168 @@ func (c *Client) DatasetSample(ctx context.Context, projectKey, name string, sch
 		header, rows, more, err = readTSV(r, true, limit)
 		return err
 	})
+	return header, rows, more, err
+}
+
+// DatasetTableSample reads a dataset by querying its table. It refuses, with
+// the reason, what the plan cannot write — the caller then reads through DSS.
+func (c *Client) DatasetTableSample(ctx context.Context, projectKey string, p *TablePlan, limit int, spec ReadSpec) (*DatasetRead, error) {
+	if limit <= 0 {
+		limit = SampleLimit
+	}
+	read := readColumns(spec, p.schema)
+	if len(spec.Columns) == 0 {
+		read = nil
+	}
+	sql, err := p.Select(spec, read, limit)
 	if err != nil {
 		return nil, err
 	}
+	header, rows, more, _, err := c.queryRows(ctx, projectKey, p.Target, sql, limit)
+	if err != nil {
+		return nil, err
+	}
+	src := ReadSource{Kind: "sql", Connection: p.Target.Connection, Type: p.Target.Type, SQL: sql}
+	out := finishRead(header, rows, more, limit, p.schema, spec, src)
+	out.Queryable = true
+	out.Sorted = spec.Sort
+	out.Random = spec.Random
+	if spec.Random {
+		out.Notes = append([]string{"Tirées au hasard par la base parmi les lignes qui passent le filtre : un autre tirage donnera d'autres lignes."}, out.Notes...)
+	}
+	return out, nil
+}
+
+// readColumns is what a read must stream: the columns shown, plus those the
+// filter names — a filter is checked on the rows that come back, and cannot
+// be checked on a column that did not.
+func readColumns(spec ReadSpec, schema []Column) []string {
+	if len(spec.Columns) == 0 {
+		out := make([]string, len(schema))
+		for i, c := range schema {
+			out[i] = c.Name
+		}
+		return out
+	}
+	want := map[string]bool{}
+	for _, c := range spec.Columns {
+		want[c] = true
+	}
+	for _, t := range spec.Filter {
+		if t.Op == "search" {
+			for _, c := range schema {
+				if strings.EqualFold(c.Type, "string") {
+					want[c.Name] = true
+				}
+			}
+			continue
+		}
+		want[t.Column] = true
+	}
+	var out []string
+	for _, c := range schema {
+		if want[c.Name] {
+			out = append(out, c.Name)
+		}
+	}
+	return out
+}
+
+// finishRead checks the rows against the filter, drops the columns that were
+// read only for that check, and says what the rows are.
+func finishRead(header []string, rows [][]string, more bool, limit int, schema []Column, spec ReadSpec, src ReadSource) *DatasetRead {
 	// Checked before buildSample cuts the long values: a « contient » can
 	// match past the cut.
 	ignored := 0
-	if formula != "" {
-		ignored = unfiltered(header, schema, rows, filter)
+	if len(spec.Filter) > 0 {
+		ignored = unfiltered(header, schema, rows, spec.Filter)
 	}
-	out := buildSample(header, schema, rows, more, limit)
-	out.Operators = FilterOperators()
-	first := "Les premières lignes, dans l'ordre où DSS les lit : ce n'est pas un échantillon."
-	if formula != "" {
-		out.Filter = &SampleFilter{Terms: filter, Formula: formula, Ignored: ignored}
+	if len(spec.Columns) > 0 {
+		header, rows = project(header, rows, spec.Columns)
+	}
+	sample := buildSample(header, schema, rows, more, limit)
+	sample.Operators = FilterOperators()
+	out := &DatasetRead{DataSample: sample, Source: src}
+	for _, c := range schema {
+		out.AllColumns = append(out.AllColumns, SampleColumn{Name: c.Name, Type: c.Type, Numeric: numericType(c.Type)})
+	}
+	where := "évalué par DSS"
+	if src.Kind == "sql" {
+		where = "évalué par la base"
+	}
+	var first string
+	switch {
+	case spec.Random:
+		// Said by the caller, who knows whether the draw was applied.
+	case len(spec.Filter) == 0 && spec.Sort == nil:
+		first = "Les premières lignes, dans l'ordre où DSS les lit : ce n'est pas un échantillon."
+	case len(spec.Filter) == 0:
+		first = "Les premières lignes de tout le dataset dans cet ordre, triées par la base."
+	}
+	if len(spec.Filter) > 0 {
+		out.Filter = &SampleFilter{Terms: spec.Filter, Ignored: ignored}
 		switch {
 		case ignored > 0:
 			verb := "ne le passe pas"
 			if ignored > 1 {
 				verb = "ne le passent pas"
 			}
-			first = fmt.Sprintf("DSS n'a pas appliqué le filtre : %d ligne%s sur %d %s. Ces lignes sont les premières du dataset, non filtrées.",
+			first = fmt.Sprintf("Le filtre n'a pas été appliqué : %d ligne%s sur %d %s. Ces lignes ne sont pas filtrées.",
 				ignored, plural(ignored), len(rows), verb)
+		case spec.Random:
 		case len(rows) == 0:
-			first = "Aucune ligne du dataset ne passe ce filtre : DSS l'a évalué sur toutes."
+			first = "Aucune ligne du dataset ne passe ce filtre, " + where + " sur toutes."
 		case more:
-			first = "Les premières lignes qui passent le filtre, évalué par DSS sur tout le dataset. Pour en trouver cent, DSS a pu en lire beaucoup plus."
+			first = "Les premières lignes qui passent le filtre, " + where + " sur tout le dataset."
+			if src.Kind == "dss" {
+				first += " Pour en trouver cent, DSS a pu en lire beaucoup plus."
+			}
 		default:
-			first = "Toutes les lignes du dataset qui passent le filtre, évalué par DSS sur tout le dataset."
+			first = "Toutes les lignes du dataset qui passent le filtre, " + where + "."
 		}
 	}
-	out.Notes = append([]string{first}, out.Notes...)
-	return out, nil
+	if first != "" {
+		out.Notes = append([]string{first}, out.Notes...)
+	}
+	return out
+}
+
+// project keeps the named columns, in the header's order.
+func project(header []string, rows [][]string, keep []string) ([]string, [][]string) {
+	want := map[string]bool{}
+	for _, k := range keep {
+		want[k] = true
+	}
+	var idx []int
+	var h []string
+	for i, name := range header {
+		if want[name] {
+			idx = append(idx, i)
+			h = append(h, name)
+		}
+	}
+	out := make([][]string, len(rows))
+	for r, row := range rows {
+		rec := make([]string, len(idx))
+		for j, i := range idx {
+			rec[j] = at(row, i)
+		}
+		out[r] = rec
+	}
+	return h, out
+}
+
+// sameRows says two reads returned the same rows in the same order.
+func sameRows(ha []string, a [][]string, hb []string, b [][]string) bool {
+	if len(a) != len(b) || strings.Join(ha, "\t") != strings.Join(hb, "\t") {
+		return false
+	}
+	for i := range a {
+		if strings.Join(a[i], "\t") != strings.Join(b[i], "\t") {
+			return false
+		}
+	}
+	return true
 }
 
 // buildSample puts the header, the declared types and the rows together.
@@ -488,27 +697,34 @@ type QueryResult struct {
 // stream being cut is not a failure of the query.
 func (c *Client) RunQuery(ctx context.Context, projectKey string, target QueryTarget, q PreparedQuery, limit int) (*QueryResult, error) {
 	start := time.Now()
+	header, rows, more, schema, err := c.queryRows(ctx, projectKey, target, q.SQL, limit)
+	if err != nil {
+		return nil, err
+	}
+	sample := buildSample(header, schema, rows, more, limit)
+	return &QueryResult{DataSample: sample, Sent: q, Target: target, ElapsedMS: time.Since(start).Milliseconds()}, nil
+}
+
+// queryRows is the three calls of a query, and its first rows as read.
+func (c *Client) queryRows(ctx context.Context, projectKey string, target QueryTarget, sql string, limit int) (header []string, rows [][]string, more bool, schema []Column, err error) {
 	var started struct {
 		QueryID string   `json:"queryId"`
 		Schema  []Column `json:"schema"`
 	}
 	body := map[string]any{
-		"query":      q.SQL,
+		"query":      sql,
 		"connection": target.Connection,
 		"type":       "sql",
 		"projectKey": projectKey,
 	}
 	if err := c.post(ctx, "/sql/queries/", nil, body, &started); err != nil {
-		return nil, err
+		return nil, nil, false, nil, err
 	}
 	if started.QueryID == "" {
-		return nil, fmt.Errorf("DSS n'a pas rendu d'identifiant pour la requête")
+		return nil, nil, false, nil, fmt.Errorf("DSS n'a pas rendu d'identifiant pour la requête")
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
-	var header []string
-	var rows [][]string
-	var more bool
-	err := c.stream(streamCtx, http.MethodGet, "/sql/queries/"+escape(started.QueryID)+"/stream",
+	err = c.stream(streamCtx, http.MethodGet, "/sql/queries/"+escape(started.QueryID)+"/stream",
 		url.Values{"format": {"tsv-excel-header"}}, nil, func(r io.Reader) error {
 			var err error
 			header, rows, more, err = readTSV(r, true, limit)
@@ -516,17 +732,16 @@ func (c *Client) RunQuery(ctx context.Context, projectKey string, target QueryTa
 		})
 	cancel()
 	if err != nil {
-		return nil, err
+		return nil, nil, false, nil, err
 	}
 	finish := c.get(ctx, "/sql/queries/"+escape(started.QueryID)+"/finish-streaming", url.Values{"type": {"sql"}}, nil)
 	if finish != nil && !more {
-		return nil, finish
+		return nil, nil, false, nil, finish
 	}
 	if len(header) == 0 {
 		for _, col := range started.Schema {
 			header = append(header, col.Name)
 		}
 	}
-	sample := buildSample(header, started.Schema, rows, more, limit)
-	return &QueryResult{DataSample: sample, Sent: q, Target: target, ElapsedMS: time.Since(start).Milliseconds()}, nil
+	return header, rows, more, started.Schema, nil
 }

@@ -848,7 +848,7 @@ function renderResult() {
   const notes = [...(r.notes || [])];
   if (!r.sent.bounded) notes.unshift(`Requête exécutée en entier : ${r.sent.why}.`);
   const shown = { ...r, notes };
-  el.result.innerHTML = stale + sampleHTML(shown, head) + sentHTML(r.sent, r.variables);
+  el.result.innerHTML = stale + sampleHTML(shown, { head }) + sentHTML(r.sent, r.variables);
   // Sorting only: a query's result is read again by running it, not through
   // a filter.
   wireSample(el.result, shown, { openMenu: openInstanceMenu, notify: setDiffNote });

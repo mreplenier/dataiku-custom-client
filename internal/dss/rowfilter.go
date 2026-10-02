@@ -27,6 +27,10 @@ type FilterTerm struct {
 	Column string `json:"column"`
 	Op     string `json:"op"`
 	Value  string `json:"value,omitempty"`
+
+	// Values are the set an "in" term looks for: the keys a comparison of two
+	// instances asks the other side about.
+	Values []string `json:"values,omitempty"`
 }
 
 // FilterOp is an operator as the page offers it.
@@ -92,8 +96,48 @@ func FilterFormula(terms []FilterTerm, schema []Column) (string, error) {
 	}
 	parts := make([]string, 0, len(terms))
 	for _, t := range terms {
+		if t.Op == "search" {
+			// Every text column, any of them: the search box of a table.
+			// Numbers are left out — the database side cannot lower-case
+			// them the same way everywhere, and both sides must find the
+			// same rows.
+			var ors []string
+			needle := quoteFormula(strings.ToLower(t.Value))
+			for _, c := range schema {
+				if strings.EqualFold(c.Type, "string") {
+					ors = append(ors, fmt.Sprintf("contains(toLowercase(strval(%s)), %s)", quoteFormula(c.Name), needle))
+				}
+			}
+			if len(ors) == 0 {
+				return "", fmt.Errorf("aucune colonne texte où chercher")
+			}
+			if strings.TrimSpace(t.Value) == "" {
+				return "", fmt.Errorf("rien à chercher")
+			}
+			parts = append(parts, "("+strings.Join(ors, " || ")+")")
+			continue
+		}
 		if !known[t.Column] {
 			return "", fmt.Errorf("la colonne %s n'est pas dans le schéma du dataset", t.Column)
+		}
+		if t.Op == "in" {
+			if len(t.Values) == 0 {
+				return "", fmt.Errorf("aucune valeur à chercher dans %s", t.Column)
+			}
+			ors := make([]string, len(t.Values))
+			for i, v := range t.Values {
+				if numeric[t.Column] {
+					n, err := parseNumber(v)
+					if err != nil {
+						return "", fmt.Errorf("%s est numérique : « %s » n'est pas un nombre", t.Column, v)
+					}
+					ors[i] = fmt.Sprintf("numval(%s) == %s", quoteFormula(t.Column), strconv.FormatFloat(n, 'f', -1, 64))
+				} else {
+					ors[i] = fmt.Sprintf("strval(%s) == %s", quoteFormula(t.Column), quoteFormula(v))
+				}
+			}
+			parts = append(parts, "("+strings.Join(ors, " || ")+")")
+			continue
 		}
 		op, ok := opOf(t.Op, numeric[t.Column])
 		if !ok {
@@ -163,6 +207,13 @@ func parseNumber(s string) (float64, error) {
 func (t FilterTerm) Matches(v string, numeric bool) bool {
 	blank := strings.TrimSpace(v) == ""
 	switch t.Op {
+	case "in":
+		for _, want := range t.Values {
+			if v == want || (numeric && sameNumber(v, want)) {
+				return true
+			}
+		}
+		return false
 	case "empty":
 		return blank
 	case "nonempty":
@@ -208,6 +259,14 @@ func (t FilterTerm) Matches(v string, numeric bool) bool {
 	return true
 }
 
+// sameNumber says two cells hold the same number however they are written:
+// 1721.7 and 1721.70.
+func sameNumber(a, b string) bool {
+	x, err1 := strconv.ParseFloat(strings.TrimSpace(a), 64)
+	y, err2 := strconv.ParseFloat(strings.TrimSpace(b), 64)
+	return err1 == nil && err2 == nil && x == y
+}
+
 // unfiltered counts the rows that do not pass every term. Anything above zero
 // means DSS did not apply the filter it was sent.
 func unfiltered(header []string, schema []Column, rows [][]string, terms []FilterTerm) int {
@@ -222,6 +281,21 @@ func unfiltered(header []string, schema []Column, rows [][]string, terms []Filte
 	bad := 0
 	for _, row := range rows {
 		for _, t := range terms {
+			if t.Op == "search" {
+				found := false
+				for _, c := range schema {
+					if i, ok := pos[c.Name]; ok && strings.EqualFold(c.Type, "string") &&
+						strings.Contains(strings.ToLower(at(row, i)), strings.ToLower(t.Value)) {
+						found = true
+						break
+					}
+				}
+				if !found {
+					bad++
+					break
+				}
+				continue
+			}
 			i, ok := pos[t.Column]
 			if !ok {
 				continue

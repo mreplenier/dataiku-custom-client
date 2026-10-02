@@ -394,13 +394,13 @@ func TestZZProbeVariables(t *testing.T) {
 // is only sent with PROBE_RUN=1: it is a SELECT with a limit, but it is the
 // instance's database that runs it.
 //
-//	PROBE_PROJECT=P PROBE_DATASET=d [PROBE_FILTER=col=val] PROBE_RECIPE=r [PROBE_RUN=1] go test ./internal/dss -run ZZProbeRows -v
+//	PROBE_PROJECT=P PROBE_DATASET=d [PROBE_FILTER=col=val] [PROBE_RANDOM=1] [PROBE_TABLE=1] PROBE_RECIPE=r [PROBE_RUN=1] go test ./internal/dss -run ZZProbeRows -v
 func TestZZProbeRows(t *testing.T) {
 	c, project := probeClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	if name := os.Getenv("PROBE_DATASET"); name != "" {
-		s, err := c.DatasetSample(ctx, project, name, nil, 5, nil)
+		s, err := c.DatasetSample(ctx, project, name, nil, 5, ReadSpec{})
 		if err != nil {
 			fmt.Printf("=== data err=%v\n", err)
 		} else {
@@ -416,11 +416,46 @@ func TestZZProbeRows(t *testing.T) {
 					schema = append(schema, Column{Name: col.Name, Type: col.Type})
 				}
 			}
-			s, err := c.DatasetSample(ctx, project, name, schema, 5, []FilterTerm{{Column: col, Op: "eq", Value: val}})
+			s, err := c.DatasetSample(ctx, project, name, schema, 5, ReadSpec{Filter: []FilterTerm{{Column: col, Op: "eq", Value: val}}})
 			if err != nil {
 				fmt.Printf("=== filter err=%v\n", err)
 			} else {
-				fmt.Printf("=== filter %q: %d lignes, more=%v, ignored=%d\n%v\n", s.Filter.Formula, len(s.Rows), s.More, s.Filter.Ignored, s.Rows)
+				fmt.Printf("=== filter %q: %d lignes, more=%v, ignored=%d\n%v\n", s.Source.Formula, len(s.Rows), s.More, s.Filter.Ignored, s.Rows)
+			}
+		}
+		// PROBE_RANDOM=1 asks whether it applies the sampling parameter: the
+		// draw is compared with the first rows.
+		if os.Getenv("PROBE_RANDOM") != "" {
+			s, err := c.DatasetSample(ctx, project, name, nil, 5, ReadSpec{Random: true})
+			if err != nil {
+				fmt.Printf("=== random err=%v\n", err)
+			} else {
+				fmt.Printf("=== random: applied=%v %v\n%v\n", s.Random, s.Notes[0], s.Rows)
+			}
+		}
+		// PROBE_TABLE=1 prints how the table would be queried directly, and
+		// with PROBE_RUN=1 reads five rows that way — through the query API,
+		// which needs the right to run SQL on the dataset's connection.
+		if os.Getenv("PROBE_TABLE") != "" {
+			def, err := c.Dataset(ctx, project, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := c.ProjectVariables(ctx, project)
+			plan, why := PlanTable(def, SourcesOf(project, raw))
+			if plan == nil {
+				fmt.Printf("=== table: pas de lecture directe : %s\n", why)
+			} else {
+				sql, _ := plan.Select(ReadSpec{}, nil, 5)
+				fmt.Printf("=== table: %s sur %s\n%s\n", plan.Table, plan.Target.Connection, sql)
+				if os.Getenv("PROBE_RUN") != "" {
+					s, err := c.DatasetTableSample(ctx, project, plan, 5, ReadSpec{})
+					if err != nil {
+						fmt.Printf("=== table err=%v\n", err)
+					} else {
+						fmt.Printf("=== table: %d lignes, more=%v\n%v\n", len(s.Rows), s.More, s.Rows)
+					}
+				}
 			}
 		}
 	}

@@ -61,6 +61,12 @@ type Server struct {
 	columns map[string]*cachedColumns
 	details map[string]*detailsJob
 
+	// sqlRefused remembers the connections whose query API refused the key,
+	// by instance and connection: a right that is missing now is missing on
+	// the next read too, and asking again would add a round trip to every
+	// filtered read before it falls back to DSS anyway.
+	sqlRefused sync.Map
+
 	// search holds one code index per instance. Separate from cache because it
 	// is filled in the background and outlives the request that started it.
 	search *searchStore
@@ -202,6 +208,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/recipe/schema", s.guard(http.HandlerFunc(s.handleRecipeSchema)))
 	mux.Handle("/api/dataset", s.guard(http.HandlerFunc(s.handleDataset)))
 	mux.Handle("/api/dataset/data", s.guard(http.HandlerFunc(s.handleDatasetData)))
+	mux.Handle("/api/dataset/count", s.guard(http.HandlerFunc(s.handleDatasetCount)))
+	mux.Handle("/api/diff/data", s.guard(http.HandlerFunc(s.handleDataDiff)))
 	mux.Handle("/api/recipe/run", s.guard(http.HandlerFunc(s.handleRecipeRun)))
 	mux.Handle("/api/dataset/rename", s.guard(http.HandlerFunc(s.handleDatasetRename)))
 	mux.Handle("/api/create", s.guard(http.HandlerFunc(s.handleCreate)))

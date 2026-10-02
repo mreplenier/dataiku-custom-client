@@ -25,8 +25,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"dku/internal/dss"
 )
 
 // demoRows is how many rows a demo table holds.
@@ -71,92 +69,21 @@ func cell(c column, row int, seed string) string {
 
 // writeTSV writes rows in DSS's tsv-excel shape, header first.
 func writeTSV(w io.Writer, cols []column, n int, seed string) {
-	writeFilteredTSV(w, cols, n, seed, nil)
-}
-
-// writeFilteredTSV writes the rows among the first n that pass every term,
-// the way DSS evaluates its filter parameter: on the whole table, while it
-// streams.
-func writeFilteredTSV(w io.Writer, cols []column, n int, seed string, terms []dss.FilterTerm) {
-	tw := csv.NewWriter(w)
-	tw.Comma = '\t'
 	header := make([]string, len(cols))
 	for i, c := range cols {
 		header[i] = c.Name
 	}
+	writeRows(w, header, tableRows(cols, n, seed, false))
+}
+
+func writeRows(w io.Writer, header []string, rows [][]string) {
+	tw := csv.NewWriter(w)
+	tw.Comma = '\t'
 	tw.Write(header)
-	at := map[string]int{}
-	for i, c := range cols {
-		at[c.Name] = i
-	}
-rows:
-	for row := 0; row < n; row++ {
-		rec := make([]string, len(cols))
-		for i, c := range cols {
-			rec[i] = cell(c, row, seed)
-		}
-		for _, t := range terms {
-			i, ok := at[t.Column]
-			if !ok || !t.Matches(rec[i], numericDemo[cols[i].Type]) {
-				continue rows
-			}
-		}
+	for _, rec := range rows {
 		tw.Write(rec)
 	}
 	tw.Flush()
-}
-
-// formulaTerm reads back each kind of term the client writes. The demo has
-// no formula engine: anything else is refused the way DSS refuses a formula
-// it cannot parse, which is the path the panel has to show.
-var formulaTerm = []struct {
-	re *regexp.Regexp
-	op string
-}{
-	{regexp.MustCompile(`^strval\("((?:[^"\\]|\\.)*)"\) == "((?:[^"\\]|\\.)*)"$`), "eq"},
-	{regexp.MustCompile(`^strval\("((?:[^"\\]|\\.)*)"\) != "((?:[^"\\]|\\.)*)"$`), "ne"},
-	{regexp.MustCompile(`^contains\(toLowercase\(strval\("((?:[^"\\]|\\.)*)"\)\), "((?:[^"\\]|\\.)*)"\)$`), "contains"},
-	{regexp.MustCompile(`^startsWith\(strval\("((?:[^"\\]|\\.)*)"\), "((?:[^"\\]|\\.)*)"\)$`), "starts"},
-	{regexp.MustCompile(`^isBlank\(strval\("((?:[^"\\]|\\.)*)"\)\)$`), "empty"},
-	{regexp.MustCompile(`^isNonBlank\(strval\("((?:[^"\\]|\\.)*)"\)\)$`), "nonempty"},
-	{regexp.MustCompile(`^numval\("((?:[^"\\]|\\.)*)"\) (==|!=|>=|<=|>|<) (-?[0-9.e+]+)$`), "num"},
-}
-
-// applyFilter is off for an instance that ignores the data endpoint's filter
-// parameter and streams every row anyway — which the client has to catch.
-var applyFilter = true
-
-// numericDemo are the demo's types that the client compares as numbers.
-var numericDemo = map[string]bool{"bigint": true, "int": true, "double": true}
-
-var numOps = map[string]string{"==": "eq", "!=": "ne", ">": "gt", ">=": "ge", "<": "lt", "<=": "le"}
-
-func parseFilter(formula string) ([]dss.FilterTerm, error) {
-	unquote := strings.NewReplacer(`\"`, `"`, `\\`, `\`)
-	var terms []dss.FilterTerm
-	for _, part := range strings.Split(formula, " && ") {
-		var term *dss.FilterTerm
-		for _, f := range formulaTerm {
-			m := f.re.FindStringSubmatch(strings.TrimSpace(part))
-			if m == nil {
-				continue
-			}
-			t := dss.FilterTerm{Column: unquote.Replace(m[1]), Op: f.op}
-			switch {
-			case f.op == "num":
-				t.Op, t.Value = numOps[m[2]], m[3]
-			case len(m) > 2:
-				t.Value = unquote.Replace(m[2])
-			}
-			term = &t
-			break
-		}
-		if term == nil {
-			return nil, fmt.Errorf("Formula error: cannot parse %q", part)
-		}
-		terms = append(terms, *term)
-	}
-	return terms, nil
 }
 
 // ---- the query API ----
@@ -170,6 +97,10 @@ type demoQuery struct {
 	cols []column
 	rows int
 	seed string
+
+	// out, when set, is the answer already computed: a read of a table the
+	// client wrote itself.
+	out [][]string
 }
 
 // queryAPI serves /sql/queries/ for one instance.
@@ -178,6 +109,7 @@ type queryAPI struct {
 	projects map[string]*project
 	queries  map[string]*demoQuery
 	seq      int
+	drift    bool
 }
 
 func (q *queryAPI) serve(w http.ResponseWriter, r *http.Request) {
@@ -212,6 +144,14 @@ func (q *queryAPI) serve(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
+		if dq.out != nil {
+			header := make([]string, len(dq.cols))
+			for i, c := range dq.cols {
+				header[i] = c.Name
+			}
+			writeRows(w, header, dq.out)
+			return
+		}
 		writeTSV(w, dq.cols, dq.rows, dq.seed)
 	case strings.HasSuffix(path, "/finish-streaming"):
 		delete(q.queries, strings.TrimSuffix(path, "/finish-streaming"))
@@ -230,6 +170,9 @@ func (q *queryAPI) plan(projectKey, sql string) (*demoQuery, string) {
 	}
 	if strings.Contains(sql, "${") {
 		return nil, "SQL compilation error: syntax error unexpected '$'"
+	}
+	if dq, msg, ok := q.browse(p, projectKey, sql); ok {
+		return dq, msg
 	}
 	rows := demoRows
 	inner := sql

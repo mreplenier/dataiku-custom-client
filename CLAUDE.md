@@ -55,7 +55,7 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
   sous Windows, fichier ailleurs).
 - `internal/ui/assets` — des modules ES natifs. `app.js` est la coquille et tient
   l'état ; `flow.js` possède le canvas ; ensuite **un module par panneau**
-  (`editor`, `dataset`, `compose`, `remove`, `storage`, `multi`, `zone`, `diff`, `changes`, `timing`,
+  (`editor`, `dataset` et `datarows` (son volet Données), `compose`, `remove`, `storage`, `multi`, `zone`, `diff`, `changes`, `timing`,
   `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus sept transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
   pour le résultat d'une requête), `history` (l'historique Git d'un objet, logé
   dans l'éditeur comme dans le panneau dataset), `slot`
@@ -113,7 +113,7 @@ bout, et le démo doit apprendre le nouvel endpoint en même temps que le client
 go build -o /tmp/demo ./cmd/dku-demo && /tmp/demo -port 7799
 /tmp/demo -port 7799 -states=false   # une instance qui ne rend pas l'état de build
 /tmp/demo -port 7799 -zones=false    # une instance sans zones de flow
-/tmp/demo -port 7799 -filters=false  # une instance qui ignore le filtre des lignes
+/tmp/demo -port 7799 -filters=false  # une instance qui ignore filter et sampling des lignes
 /tmp/demo -port 7799 -scale 40 -latency 100ms   # un gros projet, à la vitesse d'une vraie
 ```
 

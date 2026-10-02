@@ -75,14 +75,14 @@ func TestAnInstanceThatIgnoresTheFilterIsCaught(t *testing.T) {
 	}))
 	defer srv.Close()
 	c, _ := NewWithKey(config.Instance{Name: "t", URL: srv.URL}, "k")
-	s, err := c.DatasetSample(context.Background(), "P", "d", filterSchema, 10, []FilterTerm{{Column: "statut", Op: "eq", Value: "ACTIF"}})
+	s, err := c.DatasetSample(context.Background(), "P", "d", filterSchema, 10, ReadSpec{Filter: []FilterTerm{{Column: "statut", Op: "eq", Value: "ACTIF"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if formula != `strval("statut") == "ACTIF"` {
 		t.Fatalf("sent %q", formula)
 	}
-	if s.Filter == nil || s.Filter.Ignored != 1 || !strings.Contains(s.Notes[0], "pas appliqué") {
+	if s.Filter == nil || s.Filter.Ignored != 1 || !strings.Contains(s.Notes[0], "pas été appliqué") {
 		t.Fatalf("filter=%+v notes=%v", s.Filter, s.Notes)
 	}
 }
@@ -131,5 +131,36 @@ func TestACutCellIsNamed(t *testing.T) {
 	}
 	if len(s.Profiles) != 2 || len(s.Orders) != 2 {
 		t.Fatalf("profiles=%d orders=%d", len(s.Profiles), len(s.Orders))
+	}
+}
+
+// A sampling parameter an instance ignores gives the first rows: caught by
+// reading the first rows again and comparing.
+func TestADrawDSSDidNotMakeIsCaught(t *testing.T) {
+	for _, applies := range []bool{false, true} {
+		var sampling string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, "statut\tmontant\n")
+			if r.URL.Query().Get("sampling") != "" {
+				sampling = r.URL.Query().Get("sampling")
+				if applies {
+					fmt.Fprint(w, "RESILIE\t9\nACTIF\t1\n")
+					return
+				}
+			}
+			fmt.Fprint(w, "ACTIF\t1\nRESILIE\t2\nACTIF\t3\n")
+		}))
+		c, _ := NewWithKey(config.Instance{Name: "t", URL: srv.URL}, "k")
+		s, err := c.DatasetSample(context.Background(), "P", "d", filterSchema, 2, ReadSpec{Random: true})
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(sampling, `"RANDOM_FIXED_NB"`) || s.Random != applies {
+			t.Fatalf("applies=%v: sampling %q random %v notes %v", applies, sampling, s.Random, s.Notes)
+		}
+		if !applies && !strings.Contains(s.Notes[0], "n'a pas appliqué") {
+			t.Fatalf("notes %v", s.Notes)
+		}
 	}
 }
