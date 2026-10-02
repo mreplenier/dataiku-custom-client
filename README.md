@@ -68,8 +68,8 @@ nom plutôt qu'une constante, et une boîte de zone celle de son titre — un
 lisent d'un bout à l'autre au lieu d'être coupés en leur milieu. Les boîtes
 d'une même colonne prennent toutes la largeur de la plus large.
 
-**Le lineage.** Sélectionnez un objet, puis `Amont`, `Aval` ou `Les deux` : tout
-ce qui n'est pas sur le chemin s'efface. `Isoler` va plus loin et redispose ce
+**Le lineage.** Sélectionnez un objet : tout ce qui n'est ni en amont ni en aval
+s'efface. `Aucun`, dans l'inspecteur, coupe ce comportement. `Isoler` va plus loin et redispose ce
 chemin **pour lui seul**, comme un flow à part entière. Ce qui est allumé —
 lineage, filtre, isolement, build — s'écrit en haut à gauche du flow, avec
 `Isoler` à côté ; un clic sur le nom, ou `Échap`, l'éteint.
@@ -372,7 +372,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | --- | --- |
 | `Ctrl`+`K` / `/` | Palette : datasets, recipes, colonnes, projets, scénarios, code, commandes |
 | `Maj`+`Entrée` (palette) | Allumer sur le flow tout ce qui répond |
-| `L` | Lineage amont et aval |
+| `L` | Lineage (amont et aval) |
 | clic sur une colonne | Suivre cette colonne à travers le flow |
 | `E` | Éditer le code de la recipe |
 | `Ctrl`+`S` | Forcer la sauvegarde |

@@ -132,12 +132,16 @@ disparaissent que quand il y en a plus de neuf cents à l'écran d'un coup — l
 ils se chevaucheraient de toute façon — et ce qui est survolé, sélectionné ou
 allumé par une recherche garde alors son étiquette.
 
-**Le lineage.** Sélectionnez un objet, puis `Amont`, `Aval` ou `Les deux` dans
-l'inspecteur (ou la touche `L`) : tout ce qui n'est pas dans le lineage s'efface.
-Le lineage suit la sélection, donc cliquer d'objet en objet continue de répondre
-à la même question. « Les deux » est l'union des deux parcours dirigés depuis
-l'objet — pas un parcours du graphe non orienté, qui ramènerait tout ce qui
-partage un ancêtre.
+**Le lineage.** Sélectionner un objet allume son lineage (la touche `L` le
+rallume après `Échap`) : tout ce qui n'est pas dedans s'efface. Le lineage suit
+la sélection, donc cliquer d'objet en objet continue de répondre à la même
+question. C'est l'union des deux parcours dirigés depuis l'objet — pas un
+parcours du graphe non orienté, qui ramènerait tout ce qui partage un ancêtre.
+Il est **toujours dans les deux sens** : l'amont seul et l'aval seul ont été
+proposés puis retirés. C'était un troisième état à garder en tête pour une
+question que personne ne posait isolément, et la moitié cachée était souvent
+celle qui comptait. Le réglage de l'inspecteur ne dit donc plus que oui ou non
+— `Aucun` ou `Amont et aval`.
 
 **La recherche de colonnes, et le lineage d'une colonne.** `:` dans la palette
 cherche parmi les colonnes de tous les datasets du projet — une entrée par
@@ -649,8 +653,8 @@ hors des zones, le fait. Le curseur ne change que sur le titre : une main sur
 tout le canvas ne dirait plus rien.
 
 **Une zone sélectionnée allume son lineage**, comme un objet sélectionné : celui
-de tout ce qu'elle contient (de toutes, pour plusieurs zones), dans le sens réglé,
-le reste grisé, et `L` ou le réglage du lineage s'y appliquent. Sur la carte, la
+de tout ce qu'elle contient (de toutes, pour plusieurs zones), le reste grisé, et
+`L` ou le réglage du lineage s'y appliquent. Sur la carte, la
 réponse reste une carte : d'ordinaire un lineage force l'affichage du flow —
 c'est une question sur des objets —, mais celui-ci a été posé sur des zones, et
 la carte y répond dans ses propres termes. Les zones qu'il atteint gardent leur
@@ -662,8 +666,7 @@ enterreraient les boîtes.
 sélection. Ce qui est sous le pointeur l'emporte sur ce qui est sélectionné — une
 zone sélectionnée figeait ses liens et le survol des autres ne disait plus rien.
 Un lineage allumé l'emporte sur les deux : c'est la réponse à l'écran, et y
-ajouter tous les liens d'une zone dessinait des chemins qu'il ne prend pas (un
-lineage vers l'amont montrait aussi l'aval de la zone sélectionnée) ; les cartes
+ajouter tous les liens d'une zone dessinait des chemins qu'il ne prend pas ; les cartes
 font pareil, leur survol ne change aucun trait pendant qu'un lineage est allumé.
 Et dans le flow, le pointeur ne fait que souligner le bord de la boîte que le
 clic sélectionnerait : des liens qui se mettraient à défiler à chaque mouvement
@@ -728,8 +731,7 @@ aucun canal au premier plan du graphe : c'est une sélection, dessinée comme la
 sélection d'un objet, pas un ensemble allumé. Un clic simple la termine, comme
 dans n'importe quel éditeur ; un clic droit sur l'une de ses cartes, non — le
 menu parle alors de toute la sélection. Et elle allume ce qu'allume la sélection d'un
-objet : le lineage, dans le sens réglé, **de tous à la fois** — l'union des
-amonts et des avals —, le reste du flow grisé. Une sélection de plusieurs qui ne
+objet : le lineage **de tous à la fois** — l'union des amonts et des avals —, le reste du flow grisé. Une sélection de plusieurs qui ne
 grisait rien se lisait comme un autre mode, alors que c'est la même question
 posée sur plus d'objets.
 

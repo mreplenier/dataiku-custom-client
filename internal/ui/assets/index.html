@@ -412,14 +412,10 @@
     <div class="lineage">
       <span class="lineage-label">Lineage</span>
       <div id="lineage-seg" class="seg" role="group" aria-label="Lineage">
-        <button class="seg-btn" type="button" data-dir="none"
+        <button class="seg-btn" type="button" data-lineage="off"
                 title="Ne rien allumer en sélectionnant un objet">Aucun</button>
-        <button class="seg-btn" type="button" data-dir="up"
-                title="Tout ce qui alimente cet objet">Amont</button>
-        <button class="seg-btn" type="button" data-dir="down"
-                title="Tout ce que cet objet alimente">Aval</button>
-        <button class="seg-btn" type="button" data-dir="both"
-                title="Les deux sens (L)">Les deux</button>
+        <button class="seg-btn" type="button" data-lineage="on"
+                title="Tout ce qui alimente cet objet et tout ce qu'il alimente (L)">Amont et aval</button>
       </div>
     </div>
     <!-- La zone de l'objet. Une zone est une partition que les auteurs du projet
