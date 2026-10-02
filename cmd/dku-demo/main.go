@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"dku/internal/config"
+	"dku/internal/dss"
 	"dku/internal/ui"
 )
 
@@ -1332,8 +1333,17 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 				http.NotFound(w, r)
 				return
 			}
+			var terms []dss.FilterTerm
+			if f := r.URL.Query().Get("filter"); f != "" && applyFilter {
+				var err error
+				if terms, err = parseFilter(f); err != nil {
+					w.WriteHeader(http.StatusBadRequest)
+					json.NewEncoder(w).Encode(map[string]string{"message": err.Error(), "errorType": "com.dataiku.dip.exceptions.FormulaException"})
+					return
+				}
+			}
 			w.Header().Set("Content-Type", "text/tab-separated-values")
-			writeTSV(w, cols, demoRows, key+"."+name)
+			writeFilteredTSV(w, cols, demoRows, key+"."+name, terms)
 		// Les dernières valeurs mesurées d'un dataset. La partition est le
 		// dernier segment, et « NP » est le nom d'un dataset non partitionné —
 		// c'est pour ça que les quatre premières orthographes essayées contre
@@ -1389,6 +1399,7 @@ func main() {
 	// 404. C'est le cas où l'interface doit annoncer l'absence au lieu de la
 	// taire, et il ne se regardait nulle part.
 	withStates := flag.Bool("states", true, "servir l'état de build des objets")
+	flag.BoolVar(&applyFilter, "filters", true, "appliquer le paramètre filter des lignes d'un dataset ; false sert une instance qui l'ignore")
 	// The demo answers in microseconds and a real instance does not: a queue of
 	// requests that costs nothing here costs seconds there, and only a delay
 	// per request makes it show.

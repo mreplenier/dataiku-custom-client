@@ -35,15 +35,36 @@ func (s *Server) handleDatasetData(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 
+	// The filter, as terms: the formula DSS evaluates is written in Go, never
+	// by the page.
+	var filter []dss.FilterTerm
+	if raw := q.Get("filter"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &filter); err != nil {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: "filtre illisible : " + err.Error()})
+			return
+		}
+	}
+
 	// The declared types, for aligning numbers. A definition that cannot be
-	// read leaves the rows exactly as readable, only unaligned.
+	// read leaves the rows exactly as readable, only unaligned — but not
+	// filterable: a filter is built against the columns and their types.
 	var schema []dss.Column
-	if settings, err := client.DatasetSettings(ctx, project, name); err == nil {
+	settings, settingsErr := client.DatasetSettings(ctx, project, name)
+	if settingsErr == nil {
 		for _, c := range settings.Columns {
 			schema = append(schema, dss.Column{Name: c.Name, Type: c.Type})
 		}
+	} else if len(filter) > 0 {
+		writeJSON(w, http.StatusBadGateway, errorResponse{Error: "schéma du dataset illisible : le filtre ne peut pas être construit", Hint: settingsErr.Error()})
+		return
 	}
-	sample, err := client.DatasetSample(ctx, project, name, schema, dss.SampleLimit)
+	// A term that does not fit the schema is refused here, before anything is
+	// sent, so that it reads as what it is rather than as DSS failing.
+	if _, err := dss.FilterFormula(filter, schema); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	sample, err := client.DatasetSample(ctx, project, name, schema, dss.SampleLimit, filter)
 	if err != nil {
 		writeError(w, err)
 		return

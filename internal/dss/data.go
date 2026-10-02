@@ -62,18 +62,56 @@ type DataSample struct {
 	// are the first ones and not a sample, that an empty cell may be a NULL,
 	// that a long value was cut.
 	Notes []string `json:"notes,omitempty"`
+
+	// Profiles and Orders are one per column, in Columns' order: what the rows
+	// read show of each, and the two orders each sorts them in.
+	Profiles []ColumnProfile `json:"profiles"`
+	Orders   []ColumnOrder   `json:"orders"`
+
+	// Cut lists the cells, as [row, column], whose value was cut. Filtering
+	// on what such a cell shows would be filtering on another value.
+	Cut [][2]int `json:"cut,omitempty"`
+
+	// Filter is what the rows were read through, when they were; Operators
+	// is what a column of each kind can be filtered with, set only where a
+	// filter can be sent — a dataset, not a query's result.
+	Filter    *SampleFilter         `json:"filter,omitempty"`
+	Operators map[string][]FilterOp `json:"operators,omitempty"`
 }
 
-// DatasetSample reads the first rows of a dataset, with its declared types.
-func (c *Client) DatasetSample(ctx context.Context, projectKey, name string, schema []Column, limit int) (*DataSample, error) {
+// SampleFilter is a filter as it was sent, and what came of it.
+type SampleFilter struct {
+	Terms   []FilterTerm `json:"terms"`
+	Formula string       `json:"formula"`
+
+	// Ignored counts the rows DSS returned that do not pass the filter: an
+	// instance that does not apply it. The rows are then shown for what they
+	// are — unfiltered.
+	Ignored int `json:"ignored,omitempty"`
+}
+
+// DatasetSample reads the first rows of a dataset, with its declared types —
+// the first that pass filter, when there is one, evaluated by DSS on the whole
+// dataset.
+func (c *Client) DatasetSample(ctx context.Context, projectKey, name string, schema []Column, limit int, filter []FilterTerm) (*DataSample, error) {
 	if limit <= 0 {
 		limit = SampleLimit
+	}
+	var formula string
+	if len(filter) > 0 {
+		var err error
+		if formula, err = FilterFormula(filter, schema); err != nil {
+			return nil, err
+		}
 	}
 	// One more than shown: the only way to know there are more rows without
 	// reading all of them.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	q := url.Values{"format": {"tsv-excel-header"}}
+	if formula != "" {
+		q.Set("filter", formula)
+	}
 	path := "/projects/" + escape(projectKey) + "/datasets/" + escape(name) + "/data/"
 	var header []string
 	var rows [][]string
@@ -86,8 +124,34 @@ func (c *Client) DatasetSample(ctx context.Context, projectKey, name string, sch
 	if err != nil {
 		return nil, err
 	}
+	// Checked before buildSample cuts the long values: a « contient » can
+	// match past the cut.
+	ignored := 0
+	if formula != "" {
+		ignored = unfiltered(header, schema, rows, filter)
+	}
 	out := buildSample(header, schema, rows, more, limit)
-	out.Notes = append([]string{"Les premières lignes, dans l'ordre où DSS les lit : ce n'est pas un échantillon."}, out.Notes...)
+	out.Operators = FilterOperators()
+	first := "Les premières lignes, dans l'ordre où DSS les lit : ce n'est pas un échantillon."
+	if formula != "" {
+		out.Filter = &SampleFilter{Terms: filter, Formula: formula, Ignored: ignored}
+		switch {
+		case ignored > 0:
+			verb := "ne le passe pas"
+			if ignored > 1 {
+				verb = "ne le passent pas"
+			}
+			first = fmt.Sprintf("DSS n'a pas appliqué le filtre : %d ligne%s sur %d %s. Ces lignes sont les premières du dataset, non filtrées.",
+				ignored, plural(ignored), len(rows), verb)
+		case len(rows) == 0:
+			first = "Aucune ligne du dataset ne passe ce filtre : DSS l'a évalué sur toutes."
+		case more:
+			first = "Les premières lignes qui passent le filtre, évalué par DSS sur tout le dataset. Pour en trouver cent, DSS a pu en lire beaucoup plus."
+		default:
+			first = "Toutes les lignes du dataset qui passent le filtre, évalué par DSS sur tout le dataset."
+		}
+	}
+	out.Notes = append([]string{first}, out.Notes...)
 	return out, nil
 }
 
@@ -105,12 +169,18 @@ func buildSample(header []string, schema []Column, rows [][]string, more bool, l
 	if out.Rows == nil {
 		out.Rows = [][]string{}
 	}
+	out.Profiles = make([]ColumnProfile, len(out.Columns))
+	out.Orders = make([]ColumnOrder, len(out.Columns))
+	for j, c := range out.Columns {
+		out.Profiles[j], out.Orders[j] = profileColumn(out.Rows, j, c.Numeric)
+	}
 	cut := false
 	empty := false
-	for _, row := range out.Rows {
+	for r, row := range out.Rows {
 		for i, v := range row {
 			if len(v) > cellLimit {
 				row[i] = truncateRunes(v, cellLimit) + "…"
+				out.Cut = append(out.Cut, [2]int{r, i})
 				cut = true
 			}
 			if v == "" {

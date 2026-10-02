@@ -161,7 +161,15 @@ repliées. Il se relit à chaque enregistrement.
 
 **Les données d'un dataset.** `D` (ou l'onglet `Données` du panneau qu'ouvre
 `Réglages et données` dans l'inspecteur) ouvre ses
-cent premières lignes, colonnes typées, nombres alignés à droite.
+cent premières lignes, colonnes typées, nombres alignés à droite. Sous chaque
+nom de colonne, son profil sur les lignes lues : histogramme pour un nombre,
+part des valeurs fréquentes sinon, et les vides.
+
+Un clic sur une colonne la trie (les lignes lues) ou filtre sur ses valeurs
+fréquentes ; un clic sur une cellule filtre sur sa valeur (`=`, `≠`, `≥`, `≤`)
+ou la copie. `+ Filtre` compose un filtre à la main. Le filtre est évalué
+**par DSS sur tout le dataset** : les lignes affichées sont les premières qui
+le passent, et la formule envoyée est écrite sous les filtres.
 
 Le panneau d'un dataset a le même bouton pour son **schéma** : `Réglages |
 Comparer` met les colonnes des deux instances côte à côte, avec leur **position

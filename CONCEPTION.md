@@ -1607,6 +1607,65 @@ Les colonnes numériques sont alignées à droite d'après le type **déclaré**
 le schéma, décidé en Go. L'aperçu ne part qu'à la demande : rien n'est lu
 d'avance, puisque chaque lecture fait travailler la base.
 
+### Filtrer chez DSS, trier et profiler chez soi
+
+Deux opérations qui se ressemblent à l'écran et qui ne portent pas sur la même
+chose, et c'est cette différence qui a décidé où chacune se fait.
+
+**Le filtre porte sur le dataset.** Cent lignes d'une table d'un million ne
+disent rien de la ligne qu'on cherche ; masquer celles qui ne passent pas
+parmi les cent lues donnerait « 3 lignes » là où il y en a dix mille. Le filtre
+part donc chez DSS, dans le paramètre `filter` de `/datasets/{nom}/data/`, et
+les lignes rendues sont les premières **qui le passent**, trouvées sur tout le
+dataset. Le coût est dit avec : pour trouver cent lignes rares, DSS a pu en lire
+beaucoup plus.
+
+La page n'écrit jamais de formule. Elle envoie des termes — colonne, opérateur,
+valeur — et `internal/dss/rowfilter.go` les écrit dans le langage de formules
+de DSS (`strval`, `numval`, `contains`, `isBlank`), décide quels opérateurs une
+colonne offre d'après son type déclaré (un nombre se compare comme un nombre,
+`9 < 10` ; une chaîne n'a pas d'ordre dans les formules, donc pas de `>`), et
+refuse avant d'envoyer ce qui ne colle pas au schéma : une colonne absente, un
+« beaucoup » dans une comparaison numérique. « Contient » ignore la casse, comme
+un champ de recherche. La formule envoyée est affichée sous les filtres : c'est
+elle qu'il faut lire quand les lignes ne sont pas celles attendues.
+
+**Ne pas croire DSS sur parole.** Le paramètre `filter` est documenté, mais une
+instance qui l'ignorerait rendrait les lignes non filtrées sous un en-tête
+« filtrées » — exactement l'erreur qui sera crue. Les lignes revenues sont donc
+**revérifiées en Go** contre les mêmes termes, avant que les valeurs longues ne
+soient coupées. Une seule qui ne passe pas, et le panneau dit, au-dessus des
+lignes et pas dans les notes, que DSS n'a pas appliqué le filtre et que ce sont
+les premières lignes du dataset. La vérification penche vers l'acceptation là
+où le comportement des formules n'est pas certain (ce que `numval` fait d'une
+cellule vide, si une cellule d'espaces est vide) : une fausse alerte serait
+crue aussi. `dku-demo -filters=false` sert une instance qui ignore le paramètre,
+et `PROBE_FILTER=colonne=valeur` pose la question à une vraie.
+
+**Le tri et le profil portent sur les lignes lues**, et le disent. Trier cent
+lignes chez DSS voudrait dire relire le dataset ; les trier sur place est juste,
+à condition de ne pas les présenter comme les cent plus grandes. Les deux ordres
+de chaque colonne sont calculés en Go avec les lignes — parce que c'est en
+triant qu'un tableau ment discrètement : `"10"` avant `"9"`, une cellule vide en
+tête d'un tri décroissant, un `n/a` au milieu des nombres. Ici les nombres se
+trient comme des nombres, ce qui n'en est pas vient après, et les vides
+toujours en dernier ; le numéro de ligne reste celui de la lecture. La page ne
+fait que réordonner par indices.
+
+Le profil sous chaque nom de colonne — histogramme pour un nombre, part des
+trois valeurs les plus fréquentes sinon, vides, « toutes différentes » — est
+compté en Go sur les mêmes lignes, avant que les valeurs longues ne soient
+coupées, et l'infobulle commence par « Sur N lignes lues, pas sur le dataset ».
+Une valeur trop longue pour être affichée entière n'est jamais proposée comme
+valeur fréquente, et une cellule coupée ne propose pas `=` mais « commence
+par » son début affiché : filtrer sur ce qu'on voit serait filtrer sur une autre
+valeur.
+
+Tout passe par le menu contextuel de l'application, qui reste court : trois
+valeurs fréquentes au plus, puis « Autre filtre sur cette colonne… » qui ouvre le
+formulaire. Le résultat d'une requête de recipe a le même tableau, le tri et le
+profil, mais pas le filtre — il se relit en l'exécutant.
+
 ### Exécuter une recipe sans la construire
 
 `Exécuter` envoie la requête **telle que DSS la tient** — l'éditeur enregistre

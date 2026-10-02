@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -393,17 +394,34 @@ func TestZZProbeVariables(t *testing.T) {
 // is only sent with PROBE_RUN=1: it is a SELECT with a limit, but it is the
 // instance's database that runs it.
 //
-//	PROBE_PROJECT=P PROBE_DATASET=d PROBE_RECIPE=r [PROBE_RUN=1] go test ./internal/dss -run ZZProbeRows -v
+//	PROBE_PROJECT=P PROBE_DATASET=d [PROBE_FILTER=col=val] PROBE_RECIPE=r [PROBE_RUN=1] go test ./internal/dss -run ZZProbeRows -v
 func TestZZProbeRows(t *testing.T) {
 	c, project := probeClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	if name := os.Getenv("PROBE_DATASET"); name != "" {
-		s, err := c.DatasetSample(ctx, project, name, nil, 5)
+		s, err := c.DatasetSample(ctx, project, name, nil, 5, nil)
 		if err != nil {
 			fmt.Printf("=== data err=%v\n", err)
 		} else {
 			fmt.Printf("=== data: %d colonnes, %d lignes, more=%v\n%v\n", len(s.Columns), len(s.Rows), s.More, s.Rows)
+		}
+		// PROBE_FILTER=colonne=valeur asks whether this instance applies the
+		// data endpoint's filter parameter: the rows come back checked against
+		// it, and Ignored says it was not.
+		if col, val, ok := strings.Cut(os.Getenv("PROBE_FILTER"), "="); ok {
+			var schema []Column
+			if settings, err := c.DatasetSettings(ctx, project, name); err == nil {
+				for _, col := range settings.Columns {
+					schema = append(schema, Column{Name: col.Name, Type: col.Type})
+				}
+			}
+			s, err := c.DatasetSample(ctx, project, name, schema, 5, []FilterTerm{{Column: col, Op: "eq", Value: val}})
+			if err != nil {
+				fmt.Printf("=== filter err=%v\n", err)
+			} else {
+				fmt.Printf("=== filter %q: %d lignes, more=%v, ignored=%d\n%v\n", s.Filter.Formula, len(s.Rows), s.More, s.Filter.Ignored, s.Rows)
+			}
 		}
 	}
 	name := os.Getenv("PROBE_RECIPE")

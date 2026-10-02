@@ -2155,7 +2155,12 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .smp-head {
   flex: 0 0 auto;
-  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 14px;
   border-bottom: 1px solid var(--border);
   color: var(--text-dim);
   font-size: 11px;
@@ -2233,6 +2238,117 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   color: var(--text-dim);
   white-space: pre;
 }
+/* The column header is a button: it opens the column's menu (sort, filter).
+   Under the name and type, the column's shape on the rows read — a histogram
+   for a number, the share of its frequent values otherwise — computed in Go. */
+.smp th .smp-colbtn {
+  display: block;
+  width: 100%;
+  min-width: 72px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.smp th:not(.smp-n):hover { background: var(--bg-hover); }
+.smp th.sorted .smp-col { color: var(--accent-hover); }
+.smp-prof {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin-top: 4px;
+  color: var(--text-faint);
+  font-weight: 450;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.smp .num .smp-prof { align-items: flex-end; }
+.smp-fig { overflow: hidden; text-overflow: ellipsis; }
+.smp-hist {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  gap: 1px;
+  width: 48px;
+  height: 14px;
+}
+.smp-hist i { flex: 1 1 0; background: var(--accent); opacity: 0.7; border-radius: 1px 1px 0 0; }
+.smp-bar {
+  display: flex;
+  flex: 0 0 auto;
+  width: 48px;
+  height: 5px;
+  margin: 5px 0 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-active);
+}
+.smp-bar i { flex: 0 0 auto; }
+.smp-bar .t0 { background: var(--accent); }
+.smp-bar .t1 { background: color-mix(in srgb, var(--accent) 65%, transparent); }
+.smp-bar .t2 { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.smp-bar .e  { margin-left: auto; background: var(--text-faint); }
+.smp td:not(.smp-n) { cursor: pointer; }
+.smp td:not(.smp-n):hover { background: var(--bg-hover); }
+.smp td.cut { color: var(--text-dim); }
+
+/* The filter above the rows: chips for the terms, the form that adds one, and
+   the formula exactly as it went to DSS. */
+.smp-filter:empty { display: none; }
+.smp-filter {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.smp-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.smp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  padding: 0 2px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.smp-chip-text { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.smp-chip-x {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.smp-chip-x:hover { background: var(--bg-hover); color: var(--text); }
+.smp-compose { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.smp-compose .input { width: auto; height: 26px; font-size: 11.5px; }
+.smp-compose-col { flex: 1 1 140px; min-width: 0; }
+.smp-compose-op { flex: 0 0 auto; }
+.smp-compose-val { flex: 2 1 140px; min-width: 0; }
+.smp-compose .btn { flex: 0 0 auto; }
+.smp-formula {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.smp-formula code { font-family: var(--mono); color: var(--text-dim); }
 /* In the editor, the result takes the code's place, as the comparison does. */
 .editor-result.smp-view { position: absolute; inset: 0; background: var(--bg-panel); }
 .ds-data.smp-view { flex: 1 1 auto; }

@@ -34,7 +34,7 @@ import { highlight, isHighlightable } from "./highlight.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { morph } from "./motion.js";
 import { varRowHTML } from "./variables.js";
-import { sampleHTML } from "./sample.js";
+import { sampleHTML, wireSample } from "./sample.js";
 import { showHistory } from "./history.js";
 
 // Long enough that a sentence of typing is one save, short enough that a glance
@@ -847,7 +847,11 @@ function renderResult() {
   const head = `${where} · ${humanMS(r.elapsedMs)}`;
   const notes = [...(r.notes || [])];
   if (!r.sent.bounded) notes.unshift(`Requête exécutée en entier : ${r.sent.why}.`);
-  el.result.innerHTML = stale + sampleHTML({ ...r, notes }, head) + sentHTML(r.sent, r.variables);
+  const shown = { ...r, notes };
+  el.result.innerHTML = stale + sampleHTML(shown, head) + sentHTML(r.sent, r.variables);
+  // Sorting only: a query's result is read again by running it, not through
+  // a filter.
+  wireSample(el.result, shown, { openMenu: openInstanceMenu, notify: setDiffNote });
   setDiffNote(`Lecture seule : rien n'a été écrit dans ${r.target.connection}.`, "");
 }
 
