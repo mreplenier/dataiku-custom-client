@@ -2,31 +2,49 @@ package ui
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
+	"sync"
 	"testing"
-
-	"dku/internal/dss"
 )
 
-// dataDSS serves one dataset, d, with a schema, and its rows — filtered by
-// the one formula it knows, the way a DSS that applies the parameter does.
-func dataDSS(t *testing.T, sent *string) *httptest.Server {
+// queryDSS serves one SQL recipe reading one table, the project's variables,
+// and the three calls of the query API. sent collects what was run.
+func queryDSS(t *testing.T, payload, dbType string, sent *[]string) *httptest.Server {
 	t.Helper()
+	var mu sync.Mutex
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		p := r.URL.Path
 		switch {
-		case strings.HasSuffix(r.URL.Path, "/datasets/d/data/"):
-			*sent = r.URL.Query().Get("filter")
-			if *sent == `strval("statut") == "ACTIF"` {
-				w.Write([]byte("statut\tmontant\nACTIF\t3\n"))
-				return
-			}
-			w.Write([]byte("statut\tmontant\nACTIF\t3\nRESILIE\t10\n"))
-		case strings.HasSuffix(r.URL.Path, "/datasets/d"):
-			w.Write([]byte(`{"name":"d","type":"PostgreSQL","params":{"connection":"pg","table":"D"},
-			  "schema":{"columns":[{"name":"statut","type":"string"},{"name":"montant","type":"double"}]}}`))
+		case p == "/public/api/admin/variables/":
+			http.Error(w, `{"message":"admin only"}`, http.StatusForbidden)
+		case strings.HasSuffix(p, "/variables/"):
+			fmt.Fprint(w, `{"standard":{"d":"2026-06-30"},"local":{}}`)
+		case strings.HasSuffix(p, "/recipes/r"):
+			json.NewEncoder(w).Encode(map[string]any{
+				"recipe": map[string]any{
+					"name": "r", "type": "sql_query",
+					"inputs":  map[string]any{"main": map[string]any{"items": []any{map[string]any{"ref": "src"}}}},
+					"outputs": map[string]any{"main": map[string]any{"items": []any{map[string]any{"ref": "out"}}}},
+				},
+				"payload": payload,
+			})
+		case strings.HasSuffix(p, "/datasets/"):
+			fmt.Fprintf(w, `[{"name":"src","type":%q,"params":{"connection":"wh","table":"SRC"}},
+			                {"name":"out","type":%q,"params":{"connection":"wh","table":"OUT"}}]`, dbType, dbType)
+		case p == "/public/api/sql/queries/":
+			var in map[string]any
+			json.NewDecoder(r.Body).Decode(&in)
+			*sent = append(*sent, in["query"].(string))
+			fmt.Fprint(w, `{"queryId":"q","schema":[{"name":"n","type":"bigint"}]}`)
+		case strings.HasSuffix(p, "/stream"):
+			fmt.Fprint(w, "n\n1\n2\n")
+		case strings.HasSuffix(p, "/finish-streaming"):
+			fmt.Fprint(w, `{}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -35,44 +53,47 @@ func dataDSS(t *testing.T, sent *string) *httptest.Server {
 	return srv
 }
 
-func dataURL(filter string) string {
-	return "/api/dataset/data?instance=dev&project=P&name=d&filter=" + url.QueryEscape(filter)
-}
-
-// The page sends terms; the formula is written here and goes to DSS, and the
-// rows come back with what each column offers to filter with.
-func TestTheRowsAreReadThroughAFilterWrittenInGo(t *testing.T) {
-	var sent string
-	s := newTestServer(t, dataDSS(t, &sent).URL)
-	rec := request(t, s, dataURL(`[{"column":"statut","op":"eq","value":"ACTIF"}]`))
+func TestARecipeRunsWithItsVariablesSubstitutedAndBounded(t *testing.T) {
+	var sent []string
+	srv := queryDSS(t, "SELECT n FROM SRC WHERE d <= '${d}'", "Snowflake", &sent)
+	s := newTestServer(t, srv.URL)
+	rec := post(t, s, "/api/recipe/run", `{"project":"P","name":"r"}`)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
-	var got dss.DataSample
-	json.Unmarshal(rec.Body.Bytes(), &got)
-	if sent != `strval("statut") == "ACTIF"` || len(got.Rows) != 1 || got.Filter == nil || got.Filter.Ignored != 0 {
-		t.Fatalf("sent %q, got %+v", sent, got)
+	var resp RunResponse
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if resp.QueryResult == nil || len(resp.Rows) != 2 || resp.Target.Connection != "wh" {
+		t.Fatalf("resp = %s", rec.Body)
 	}
-	if len(got.Operators["num"]) == 0 || len(got.Profiles) != 2 || len(got.Orders) != 2 {
-		t.Fatalf("operators=%v profiles=%d orders=%d", got.Operators, len(got.Profiles), len(got.Orders))
+	if len(sent) != 1 || !strings.Contains(sent[0], "'2026-06-30'") || !strings.Contains(sent[0], "LIMIT") {
+		t.Fatalf("sent = %q", sent)
 	}
 }
 
-// A term that does not fit the schema never reaches DSS.
-func TestAFilterThatDoesNotFitIsRefusedBeforeDSS(t *testing.T) {
-	sent := "untouched"
-	s := newTestServer(t, dataDSS(t, &sent).URL)
-	for _, f := range []string{
-		`[{"column":"montant","op":"gt","value":"beaucoup"}]`,
-		`[{"column":"absente","op":"eq","value":"x"}]`,
-		`pas du json`,
-	} {
-		rec := request(t, s, dataURL(f))
-		if rec.Code != http.StatusBadRequest {
-			t.Errorf("%s: status %d", f, rec.Code)
-		}
+func TestARecipeWithAnUnknownVariableIsNotRun(t *testing.T) {
+	var sent []string
+	srv := queryDSS(t, "SELECT n FROM SRC WHERE d <= '${inconnue}'", "Snowflake", &sent)
+	s := newTestServer(t, srv.URL)
+	rec := post(t, s, "/api/recipe/run", `{"project":"P","name":"r"}`)
+	if rec.Code != http.StatusUnprocessableEntity || len(sent) != 0 || !strings.Contains(rec.Body.String(), "inconnue") {
+		t.Fatalf("status %d, sent %v: %s", rec.Code, sent, rec.Body)
 	}
-	if sent != "untouched" {
-		t.Fatalf("DSS was asked with %q", sent)
+}
+
+func TestAQueryThatWouldRunWholeIsAskedAboutFirst(t *testing.T) {
+	var sent []string
+	srv := queryDSS(t, "SELECT n FROM SRC", "SomeWarehouse", &sent)
+	s := newTestServer(t, srv.URL)
+	rec := post(t, s, "/api/recipe/run", `{"project":"P","name":"r"}`)
+	var resp RunResponse
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if !resp.NeedsConfirm || len(sent) != 0 || resp.Why == "" {
+		t.Fatalf("first press ran something: %s", rec.Body)
+	}
+	rec = post(t, s, "/api/recipe/run", `{"project":"P","name":"r","unbounded":true}`)
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if rec.Code != http.StatusOK || len(sent) != 1 || resp.Sent.Bounded {
+		t.Fatalf("second press: status %d sent %v", rec.Code, sent)
 	}
 }
