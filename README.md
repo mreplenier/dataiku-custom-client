@@ -288,6 +288,10 @@ Si l'utilisateur d'exécution (« run as ») diffère partout parce que l'automa
 tourne sous un compte de service, `Réglages | Comparaison` le retire de toutes les
 comparaisons ; il reste nommé en bas comme écarté.
 
+`Comparer`, `Durées` et `Changements` ouvrent leur liste sous le bouton dès
+qu'on appuie ; le bouton reste allumé tant que le flow est peint, et rouvre la
+liste. `Effacer` (ou `Échap` deux fois) rend au flow ses couleurs.
+
 ### L'historique d'un objet
 
 `Historique`, dans l'éditeur d'une recipe, le panneau d'un dataset ou un

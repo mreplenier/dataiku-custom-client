@@ -842,7 +842,7 @@ configurées. La comparaison se lit à deux endroits :
 - **le flow**, peint par le verdict : vert ce qui n'existe qu'ici, ambre ce qui
   diffère, et tout ce qui correspond — sur un projet sain, la quasi-totalité —
   s'efface, pour que le peu qui diffère ressorte ;
-- **la liste**, sous la pastille, les écarts d'abord, avec pour chacun ce qui
+- **la liste**, sous le bouton, les écarts d'abord, avec pour chacun ce qui
   diffère **en toutes lettres** : « type sql_query ici, python sur prod »,
   « adresse snowflake_prod:ANALYTICS.DKU.SINISTRES_SCORES ici,
   snowflake_rec:… sur prod », « schéma différent : 1 de plus ici ». C'est aussi
@@ -2073,9 +2073,32 @@ exactement ce que la barre a dû cacher** : il est construit à l'ouverture à
 partir de ce qui n'est pas à l'écran, et non d'une liste tenue à la main qui se
 serait désaccordée au premier réglage déplacé. Chaque entrée appuie sur le
 contrôle qu'elle remplace, et rappelle son raccourci. La barre tient ainsi
-entière jusqu'à **800 px** avec les cinq pastilles allumées à la fois et un nom
+entière jusqu'à **800 px** avec toutes ses pastilles allumées à la fois et un nom
 d'objet de soixante caractères, et jusqu'à 940 px avec en plus une clé de projet
 de trente caractères.
+
+### Les vues peintes s'ouvrent sur leur réponse
+
+`Comparer`, `Durées` et `Changements` ont d'abord allumé une **pastille** à
+l'autre bout de la barre, et la liste ne s'ouvrait qu'en cliquant dessus. Deux
+gestes pour lire une réponse qu'on venait de demander, et le second loin du
+premier : l'œil restait sur le bouton pendant que la réponse arrivait de l'autre
+côté de la fenêtre. La liste pend désormais **du bouton qui l'a demandée** et
+s'ouvre tout de suite, avec la lecture en cours écrite dedans — « Lecture des
+builds et des métriques… » — puis la réponse, ou l'erreur, au même endroit.
+
+Ce que disait la pastille une fois la liste fermée — *le flow n'a pas ses
+couleurs ordinaires* — c'est maintenant le bouton qui le dit, en restant
+**enfoncé** tant que le flow est peint. Le bouton bascule la **liste**, pas la
+peinture : la liste se ferme sur n'importe quelle pression ailleurs, et une
+lecture des durées qui a pris dix secondes ne doit pas être jetée par le geste
+qui voulait seulement la rouvrir. Éteindre la vue, c'est `Effacer` dans la liste,
+ou `Échap` — qui ferme d'abord la liste, puis efface au second appui, une couche
+à la fois comme partout ailleurs.
+
+Les pastilles qui restent — les builds, les impasses, `Isoler`, le lineage —
+sont celles qui n'ont pas de bouton d'origine : elles naissent d'un geste sur le
+flow, et la barre est le seul endroit fixe où les dire.
 
 ## L'emplacement de droite
 

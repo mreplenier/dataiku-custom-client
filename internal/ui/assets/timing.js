@@ -24,15 +24,14 @@ import { closeOnOutside } from "./dismiss.js";
 const $ = (id) => document.getElementById(id);
 
 const el = {
-  pill: $("timing-pill"),
-  pillText: $("timing-pill-text"),
+  btn: $("timing-btn"),
   panel: $("timing-panel"),
   title: $("timing-title"),
   summary: $("timing-summary"),
   critical: $("timing-critical"),
   coverage: $("timing-coverage"),
   list: $("timing-list"),
-  close: $("timing-close"),
+  clear: $("timing-clear"),
 };
 
 let ctx = { instance: null, project: null };
@@ -40,6 +39,9 @@ let onPainted = () => {};
 let onPick = () => {};
 let onCritical = () => {};
 let current = null;
+// Which read is the live one. A read that comes back after the view was cleared,
+// or after a newer one started, must not repaint the flow behind the user.
+let seq = 0;
 
 export function initTiming(options = {}) {
   onPainted = options.onPainted || onPainted;
@@ -99,32 +101,54 @@ export function zoneHeat() {
 }
 
 export function clearTiming() {
+  seq++;
   current = null;
-  el.pill.hidden = true;
-  el.panel.hidden = true;
+  el.btn.setAttribute("aria-pressed", "false");
+  closeTimingPanel();
   onPainted();
 }
 
+export function isTimingPanelOpen() {
+  return !el.panel.hidden;
+}
+
+export function openTimingPanel() {
+  el.panel.hidden = false;
+  el.btn.setAttribute("aria-expanded", "true");
+}
+
+export function closeTimingPanel() {
+  el.panel.hidden = true;
+  el.btn.setAttribute("aria-expanded", "false");
+}
+
+// loadTiming reads the durations and opens the list on them. A failure is
+// said in the list, where the eye already is, rather than in a toast.
 export async function loadTiming() {
   if (!ctx.project) return;
-  el.pill.hidden = false;
+  const mine = ++seq;
+  current = null;
   // Une lecture par dataset en plus des vingt jobs, d'où l'attente annoncée :
   // c'est ce que coûte un total qui couvre le projet plutôt qu'un cinquième.
-  el.pillText.textContent = "Lecture des builds et des métriques…";
+  el.title.textContent = "Durées";
+  el.summary.textContent = "";
+  el.coverage.hidden = true;
+  el.critical.hidden = true;
+  el.list.innerHTML = `<li class="diff-empty">Lecture des builds et des métriques…</li>`;
+  openTimingPanel();
   try {
     const timing = await api("/api/timing", {
       instance: ctx.instance, project: ctx.project, deep: "1",
     });
+    if (mine !== seq) return;
     current = timing;
+    el.btn.setAttribute("aria-pressed", "true");
     render();
-    onPainted();
   } catch (err) {
-    current = null;
-    el.pillText.textContent = "Durées indisponibles";
-    el.pill.title = err.message;
-    onPainted();
-    throw err;
+    if (mine !== seq) return;
+    el.list.innerHTML = `<li class="diff-empty">Durées indisponibles : ${escapeHTML(err.message)}</li>`;
   }
+  onPainted();
 }
 
 // renderCoverage dit ce que le total couvre.
@@ -143,17 +167,12 @@ function renderCoverage() {
 
 function render() {
   if (!current.objects || !current.objects.length) {
-    el.pillText.textContent = "Aucun build dans l'historique";
-    el.pill.title = "";
     el.list.innerHTML = `<li class="diff-empty">DSS ne garde aucun build terminé pour ce projet : il n'y a rien à mesurer.</li>`;
     el.summary.textContent = "";
     el.critical.hidden = true;
     renderCoverage();
     return;
   }
-  el.pillText.textContent = `Durées · ${current.totalText}`;
-  el.pill.title = `${current.jobs} builds lus`;
-
   el.title.textContent = `Durées · ${current.jobs} builds`;
   // Two numbers, and the gap between them is the answer to "does this project
   // parallelise": the sum is the work, the chain is the wait.
@@ -211,16 +230,7 @@ function human(ms) {
 
 // ---- wiring ----
 
-el.pill.addEventListener("click", () => {
-  if (!current) return;
-  el.panel.hidden = !el.panel.hidden;
-  el.pill.setAttribute("aria-expanded", String(!el.panel.hidden));
-});
-
-el.close.addEventListener("click", () => {
-  el.panel.hidden = true;
-  el.pill.setAttribute("aria-expanded", "false");
-});
+el.clear.addEventListener("click", clearTiming);
 
 el.list.addEventListener("click", (e) => {
   const item = e.target.closest(".timing-item");
@@ -229,9 +239,6 @@ el.list.addEventListener("click", (e) => {
 
 closeOnOutside({
   isOpen: () => !el.panel.hidden,
-  inside: "#timing-panel, #timing-pill",
-  close: () => {
-    el.panel.hidden = true;
-    el.pill.setAttribute("aria-expanded", "false");
-  },
+  inside: "#timing-panel, #timing-btn",
+  close: closeTimingPanel,
 });

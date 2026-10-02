@@ -36,12 +36,15 @@ import {
 } from "./zone.js";
 import {
   initDiff, setDiffContext, compareWith, clearDiff, isDiffOn, diffStates, diffAgainst,
+  isDiffPanelOpen, openDiffPanel, closeDiffPanel,
 } from "./diff.js";
 import {
   initChanges, setChangesContext, loadChanges, clearChanges, isChangesOn, changeStates,
+  isChangesPanelOpen, openChangesPanel, closeChangesPanel,
 } from "./changes.js";
 import {
   initTiming, setTimingContext, loadTiming, clearTiming, isTimingOn,
+  isTimingPanelOpen, openTimingPanel, closeTimingPanel,
   heatLevels, zoneHeat,
 } from "./timing.js";
 import {
@@ -95,7 +98,6 @@ const el = {
   compare: $("compare-btn"),
   timingBtn: $("timing-btn"),
   changesBtn: $("changes-btn"),
-  diffPill: $("diff-pill"),
   zoneBox: $("zone-box"),
   zoneSelect: $("zone-select"),
   zoneNewRow: $("zone-new-row"),
@@ -2156,43 +2158,55 @@ initTiming({
   },
 });
 
-// showChanges paints what changed lately, or stops. It takes the flow's
-// painted channel from the comparison and the durations: the three are
-// statements about every card, and only one can be read at a time.
-async function showChanges() {
+// showChanges paints what changed lately and opens the list on it. It takes
+// the flow's painted channel from the comparison and the durations: the three
+// are statements about every card, and only one can be read at a time.
+//
+// The button toggles the list, not the painting. The list closes on any press
+// elsewhere, and a read that took ten seconds should not be thrown away by the
+// press that only meant to bring it back: turning the view off is the list's
+// own Effacer, or Escape.
+function showChanges({ toggle = false } = {}) {
   if (!state.project) {
     toast("Ouvrez un projet d'abord.");
     return;
   }
+  if (toggle && isChangesPanelOpen()) {
+    closeChangesPanel();
+    return;
+  }
   if (isChangesOn()) {
-    clearChanges();
+    openChangesPanel();
     return;
   }
   clearDiff();
   clearTiming();
-  try {
-    await loadChanges();
-  } catch (err) {
-    toast(err.message, true);
-  }
+  loadChanges();
 }
 
-async function showTimings() {
+function showTimings({ toggle = false } = {}) {
   if (!state.project) {
     toast("Ouvrez un projet d'abord.");
     return;
   }
+  if (toggle && isTimingPanelOpen()) {
+    closeTimingPanel();
+    return;
+  }
   if (isTimingOn()) {
-    clearTiming();
+    openTimingPanel();
     return;
   }
   clearDiff();
   clearChanges();
-  try {
-    await loadTiming();
-  } catch (err) {
-    toast(err.message, true);
-  }
+  loadTiming();
+}
+
+// startCompare hands the painted channel to a comparison with one instance.
+function startCompare(instance) {
+  clearTiming();
+  clearChanges();
+  compareWith(instance);
 }
 
 // The instances worth comparing against: every other one that has a usable key.
@@ -2200,9 +2214,20 @@ function comparableInstances() {
   return state.instances.filter((i) => i.name !== state.instance && i.hasKey);
 }
 
+// The button asks which instance first, and only then has an answer to open
+// on. Once a comparison is painted it behaves like its two neighbours: it
+// brings the list back rather than asking again.
 function openCompareMenu() {
   if (!state.project) {
     toast("Ouvrez un projet d'abord.");
+    return;
+  }
+  if (isDiffPanelOpen()) {
+    closeDiffPanel();
+    return;
+  }
+  if (isDiffOn()) {
+    openDiffPanel();
     return;
   }
   const others = comparableInstances();
@@ -2215,22 +2240,12 @@ function openCompareMenu() {
     items.push({
       label: inst.name,
       title: inst.url,
-      run: async () => {
-        try {
-          clearTiming();
-          clearChanges();
-          await compareWith(inst.name);
-        } catch (err) {
-          toast(err.message, true);
-        }
-      },
+      run: () => startCompare(inst.name),
     });
   }
-  if (isDiffOn()) {
-    items.push({ sep: true });
-    items.push({ label: "Arrêter la comparaison", run: () => clearDiff() });
-  }
-  const box = el.compare.getBoundingClientRect();
+  // The wrapper rather than the button: below 1150 px the button is hidden and
+  // pressed from the ⋯ menu, and a hidden element's box is at the origin.
+  const box = el.compare.parentElement.getBoundingClientRect();
   openMenu({ items, x: box.left, y: box.bottom + 6 });
 }
 
@@ -3374,15 +3389,7 @@ function paletteEntries({ kind, q }) {
     add("Durées de build", "", () => showTimings());
     add("Changements récents", "H", () => showChanges());
     for (const inst of comparableInstances()) {
-      add(`Comparer à ${inst.name}`, "", async () => {
-        try {
-          clearTiming();
-          clearChanges();
-          await compareWith(inst.name);
-        } catch (err) {
-          toast(err.message, true);
-        }
-      }, inst.url);
+      add(`Comparer à ${inst.name}`, "", () => startCompare(inst.name), inst.url);
     }
     if (view.matches && view.matches.size > 1) {
       add("Sélectionner les objets allumés", "", () => selectLit(), `${view.matches.size} objets`);
@@ -4256,8 +4263,8 @@ el.inspEdit.addEventListener("click", () => editSelected());
 el.inspSettings.addEventListener("click", () => settingsForSelected());
 el.inspDelete.addEventListener("click", deleteSelected);
 el.compare.addEventListener("click", openCompareMenu);
-el.timingBtn.addEventListener("click", showTimings);
-el.changesBtn.addEventListener("click", showChanges);
+el.timingBtn.addEventListener("click", () => showTimings({ toggle: true }));
+el.changesBtn.addEventListener("click", () => showChanges({ toggle: true }));
 
 // The bar's overflow, and the rule that makes it trustworthy: it holds **exactly
 // what the bar had to hide**, worked out from what is off screen at the moment
@@ -4540,7 +4547,7 @@ document.addEventListener("keydown", (e) => {
       settingsForSelected();
       break;
     case "h": case "H":
-      showChanges();
+      showChanges({ toggle: true });
       break;
     case "d": case "D":
       settingsForSelected({ data: true });
@@ -4557,6 +4564,9 @@ document.addEventListener("keydown", (e) => {
       // than at a flow with nothing selected and no way back but the mouse.
       if (isMenuOpen()) closeMenu();
       else if (isComposerOpen()) { closeComposer(); view.setGhosts(null); }
+      else if (isDiffPanelOpen()) closeDiffPanel();
+      else if (isChangesPanelOpen()) closeChangesPanel();
+      else if (isTimingPanelOpen()) closeTimingPanel();
       else if (isDiffOn()) clearDiff();
       else if (isChangesOn()) clearChanges();
       else if (isTimingOn()) clearTiming();

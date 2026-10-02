@@ -25,14 +25,13 @@ import { closeOnOutside } from "./dismiss.js";
 const $ = (id) => document.getElementById(id);
 
 const el = {
-  pill: $("diff-pill"),
-  pillText: $("diff-pill-text"),
+  btn: $("compare-btn"),
   panel: $("diff-panel"),
   title: $("diff-title"),
   note: $("diff-note"),
   list: $("diff-list"),
   kinds: $("diff-kinds"),
-  close: $("diff-close"),
+  clear: $("diff-clear"),
 };
 
 const WORDS = {
@@ -60,6 +59,10 @@ let onPainted = () => {};
 let onPick = () => {};
 let current = null; // the diff as the server last computed it
 let kind = "all"; // the type being read, when the list is filtered down to one
+// Which comparison is the live one: a second instance picked while the first
+// was still being read, or a view cleared meanwhile, must not be repainted by
+// the older answer.
+let seq = 0;
 
 export function initDiff(options = {}) {
   onPainted = options.onPainted || onPainted;
@@ -95,49 +98,66 @@ export function diffStates() {
 }
 
 export function clearDiff() {
+  seq++;
   current = null;
   kind = "all";
-  el.pill.hidden = true;
-  el.panel.hidden = true;
+  el.btn.setAttribute("aria-pressed", "false");
+  closeDiffPanel();
   onPainted();
 }
 
-// compareWith runs the comparison against one instance.
+export function isDiffPanelOpen() {
+  return !el.panel.hidden;
+}
+
+export function openDiffPanel() {
+  el.panel.hidden = false;
+  el.btn.setAttribute("aria-expanded", "true");
+}
+
+export function closeDiffPanel() {
+  el.panel.hidden = true;
+  el.btn.setAttribute("aria-expanded", "false");
+}
+
+// compareWith runs the comparison against one instance and opens the list on
+// it. A failure is said in the list, where the eye already is.
 export async function compareWith(instance) {
   if (!ctx.project) return;
-  el.pill.hidden = false;
-  el.pillText.textContent = `Comparaison à ${instance}…`;
-  el.pill.dataset.state = "";
+  const mine = ++seq;
+  current = null;
+  kind = "all";
+  el.title.textContent = `${ctx.instance} → ${instance}`;
+  el.title.title = "";
+  el.note.hidden = true;
+  el.kinds.hidden = true;
+  el.list.innerHTML = `<li class="diff-empty">Lecture des deux instances…</li>`;
+  openDiffPanel();
   try {
     const diff = await api("/api/diff", {
       instance: ctx.instance,
       project: ctx.project,
       against: instance,
     });
+    if (mine !== seq) return;
     current = diff;
-    kind = "all";
+    el.btn.setAttribute("aria-pressed", "true");
     render();
-    onPainted();
   } catch (err) {
-    current = null;
-    el.pillText.textContent = `Comparaison impossible`;
-    el.pill.dataset.state = "failed";
-    el.pill.title = err.message;
-    onPainted();
-    throw err;
+    if (mine !== seq) return;
+    el.btn.setAttribute("aria-pressed", "false");
+    el.list.innerHTML = `<li class="diff-empty">Comparaison impossible : ${escapeHTML(err.message)}</li>`;
   }
+  onPainted();
 }
 
 function render() {
   const c = current.counts;
   const total = c.changed + c.onlyHere + c.onlyThere;
-  el.pill.dataset.state = total ? "failed" : "";
-  el.pillText.textContent = total
+  el.title.textContent = total
     ? `${current.here} → ${current.there} · ${total} écart${total > 1 ? "s" : ""}`
     : `${current.here} → ${current.there} · identiques`;
-  el.pill.title = `${c.same} identiques, ${c.changed} modifiés, ${c.onlyHere} seulement ici, ${c.onlyThere} seulement sur ${current.there}`;
-
-  el.title.textContent = `${current.here} → ${current.there}`;
+  el.title.title = `${c.same} identiques, ${c.changed} modifiés, ${c.onlyHere} seulement ici, ${c.onlyThere} seulement sur ${current.there}`;
   const note = [current.note, codeNote(), current.waived].filter(Boolean).join(" ");
   el.note.hidden = !note;
   el.note.textContent = note;
@@ -213,16 +233,7 @@ function row(o) {
 
 // ---- wiring ----
 
-el.pill.addEventListener("click", () => {
-  if (!current) return;
-  el.panel.hidden = !el.panel.hidden;
-  el.pill.setAttribute("aria-expanded", String(!el.panel.hidden));
-});
-
-el.close.addEventListener("click", () => {
-  el.panel.hidden = true;
-  el.pill.setAttribute("aria-expanded", "false");
-});
+el.clear.addEventListener("click", clearDiff);
 
 el.kinds.addEventListener("click", (e) => {
   const btn = e.target.closest(".seg-btn");
@@ -243,14 +254,11 @@ el.list.addEventListener("click", (e) => {
 // A press outside closes it. Deliberately not the wheel, which is the rule the
 // context menu has and which does not transfer: that menu is placed at a point
 // on the canvas, so scrolling moves the world out from under it. This panel is
-// anchored to its pill in the topbar, which does not move — and it has its own
+// anchored to its button in the topbar, which does not move — and it has its own
 // scrollbar, so closing on the wheel would close it on the one gesture someone
 // makes to read the bottom of the list.
 closeOnOutside({
   isOpen: () => !el.panel.hidden,
-  inside: "#diff-panel, #diff-pill",
-  close: () => {
-    el.panel.hidden = true;
-    el.pill.setAttribute("aria-expanded", "false");
-  },
+  inside: "#diff-panel, #compare-btn",
+  close: closeDiffPanel,
 });

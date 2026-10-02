@@ -15,15 +15,14 @@ import { closeOnOutside } from "./dismiss.js";
 const $ = (id) => document.getElementById(id);
 
 const el = {
-  pill: $("changes-pill"),
-  pillText: $("changes-pill-text"),
+  btn: $("changes-btn"),
   panel: $("changes-panel"),
   title: $("changes-title"),
   days: $("changes-days"),
   who: $("changes-who"),
   note: $("changes-note"),
   list: $("changes-list"),
-  close: $("changes-close"),
+  clear: $("changes-clear"),
 };
 
 const KIND_WORDS = { created: "créé", changed: "modifié", deleted: "supprimé" };
@@ -37,6 +36,9 @@ let onPainted = () => {};
 let onPick = () => {};
 let onHistory = () => {};
 let current = null;
+// Which read is the live one: a period changed twice in a row, or a view
+// cleared while its read was out, must not be repainted by the older answer.
+let seq = 0;
 let days = 7;
 let others = false;
 
@@ -67,35 +69,54 @@ export function changeStates() {
 }
 
 export function clearChanges() {
+  seq++;
   const was = !!current;
   current = null;
-  el.pill.hidden = true;
-  el.panel.hidden = true;
+  el.btn.setAttribute("aria-pressed", "false");
+  closeChangesPanel();
   if (was) onPainted();
 }
 
+export function isChangesPanelOpen() {
+  return !el.panel.hidden;
+}
+
+export function openChangesPanel() {
+  el.panel.hidden = false;
+  el.btn.setAttribute("aria-expanded", "true");
+}
+
+export function closeChangesPanel() {
+  el.panel.hidden = true;
+  el.btn.setAttribute("aria-expanded", "false");
+}
+
+// loadChanges reads the history and opens the list on it. A new period keeps
+// the old picture on the flow until its answer is in, so the cards do not
+// flash back to their ordinary colours between two reads.
 export async function loadChanges() {
   if (!ctx.project) return;
   const project = ctx.project;
-  el.pill.hidden = false;
-  el.pill.dataset.state = "";
-  el.pillText.textContent = "Lecture de l'historique…";
+  const mine = ++seq;
+  el.title.textContent = `Changements · ${period()}`;
+  el.note.hidden = true;
+  el.list.innerHTML = `<li class="diff-empty">Lecture de l'historique…</li>`;
+  openChangesPanel();
   try {
     const res = await api("/api/changes", {
       instance: ctx.instance, project, days, others: others ? "1" : "",
     });
-    if (ctx.project !== project) return;
+    if (mine !== seq || ctx.project !== project) return;
     current = res;
+    el.btn.setAttribute("aria-pressed", "true");
     render();
-    onPainted();
   } catch (err) {
+    if (mine !== seq) return;
     current = null;
-    el.pillText.textContent = "Historique illisible";
-    el.pill.dataset.state = "failed";
-    el.pill.title = err.message;
-    onPainted();
-    throw err;
+    el.btn.setAttribute("aria-pressed", "false");
+    el.list.innerHTML = `<li class="diff-empty">Historique illisible : ${escapeHTML(err.message)}</li>`;
   }
+  onPainted();
 }
 
 function period() {
@@ -105,11 +126,10 @@ function period() {
 function render() {
   const objs = current.objects || [];
   const onFlow = objs.filter((o) => o.ref).length;
-  el.pillText.textContent = objs.length
+  el.title.textContent = objs.length
     ? `Changements · ${period()} · ${objs.length} objet${objs.length > 1 ? "s" : ""}`
-    : `Changements · ${period()} · aucun`;
-  el.pill.title = `${onFlow} sur le flow, ${current.read} actions lues`;
-  el.title.textContent = `Changements · ${period()}`;
+    : `Changements · ${period()}`;
+  el.title.title = `${onFlow} sur le flow, ${current.read} actions lues`;
 
   for (const b of el.days.querySelectorAll(".seg-btn")) {
     b.setAttribute("aria-pressed", String(Number(b.dataset.days) === days));
@@ -184,29 +204,20 @@ function ago(ms) {
 
 // ---- wiring ----
 
-el.pill.addEventListener("click", () => {
-  if (!current) return;
-  el.panel.hidden = !el.panel.hidden;
-  el.pill.setAttribute("aria-expanded", String(!el.panel.hidden));
-});
-
-el.close.addEventListener("click", () => {
-  el.panel.hidden = true;
-  el.pill.setAttribute("aria-expanded", "false");
-});
+el.clear.addEventListener("click", clearChanges);
 
 el.days.addEventListener("click", (e) => {
   const b = e.target.closest(".seg-btn");
   if (!b || Number(b.dataset.days) === days) return;
   days = Number(b.dataset.days);
-  loadChanges().catch(() => {});
+  loadChanges();
 });
 
 el.who.addEventListener("click", (e) => {
   const b = e.target.closest(".seg-btn");
   if (!b || b.disabled || (b.dataset.others === "1") === others) return;
   others = b.dataset.others === "1";
-  loadChanges().catch(() => {});
+  loadChanges();
 });
 
 el.list.addEventListener("click", (e) => {
@@ -221,9 +232,6 @@ el.list.addEventListener("click", (e) => {
 
 closeOnOutside({
   isOpen: () => !el.panel.hidden,
-  inside: "#changes-panel, #changes-pill",
-  close: () => {
-    el.panel.hidden = true;
-    el.pill.setAttribute("aria-expanded", "false");
-  },
+  inside: "#changes-panel, #changes-btn",
+  close: closeChangesPanel,
 });

@@ -43,20 +43,83 @@
     <div class="select-wrap" title="Instance DSS">
       <select id="instance" class="select" aria-label="Instance"></select>
     </div>
+    <!-- The three painted views open on their answer: a button that only lit
+         a pill at the other end of the bar asked for a second press, on the far
+         side of the window, before anything could be read. The list hangs from
+         the button that asked for it, and the button stays pressed for as long
+         as the flow is painted — that is what says the picture is not the
+         ordinary one once the list is closed. -->
     <!-- Comparer ce projet à une autre instance. La question se pose avant chaque
          déploiement et ne se répond aujourd'hui qu'en ouvrant deux onglets. -->
-    <button id="compare-btn" class="btn btn-quiet" type="button"
-            title="Comparer ce projet à une autre instance">Comparer</button>
+    <div class="pill-wrap view-wrap">
+      <button id="compare-btn" class="btn btn-quiet btn-lit" type="button"
+              aria-haspopup="dialog" aria-expanded="false" aria-pressed="false"
+              title="Comparer ce projet à une autre instance">Comparer</button>
+      <div id="diff-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Différences">
+        <div class="jobs-head">
+          <span id="diff-title" class="jobs-title"></span>
+          <button id="diff-clear" class="btn btn-quiet btn-tiny" type="button">Effacer</button>
+        </div>
+        <p id="diff-note" class="ds-hint" hidden></p>
+        <!-- De quoi lire la liste par type quand elle est longue. Les types
+             proposés sont ceux qui ont réellement un écart : un filtre qui ne
+             filtre rien est une entrée de plus à lire pour rien. -->
+        <div id="diff-kinds" class="seg seg-compact diff-kinds" role="group"
+             aria-label="Filtrer par type" hidden></div>
+        <ul id="diff-list" class="diff-list"></ul>
+      </div>
+    </div>
     <!-- Où passe la nuit de calcul. La donnée est dans l'historique des jobs de
          DSS et personne ne la lit, parce que la lire veut dire ouvrir vingt jobs
          et faire l'addition. -->
-    <button id="timing-btn" class="btn btn-quiet" type="button"
-            title="Durées de build, par objet">Durées</button>
+    <div class="pill-wrap view-wrap">
+      <button id="timing-btn" class="btn btn-quiet btn-lit" type="button"
+              aria-haspopup="dialog" aria-expanded="false" aria-pressed="false"
+              title="Durées de build, par objet">Durées</button>
+      <div id="timing-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Durées">
+        <div class="jobs-head">
+          <span id="timing-title" class="jobs-title"></span>
+          <button id="timing-clear" class="btn btn-quiet btn-tiny" type="button">Effacer</button>
+        </div>
+        <div id="timing-summary" class="timing-summary"></div>
+        <!-- Ce que le total couvre, et ce qu'il faudrait lire pour qu'il couvre
+             tout. Jamais replié : un total qui porte sur un tiers du projet et
+             ressemble à un total complet est un chiffre autour duquel on
+             planifie. -->
+        <div id="timing-coverage" class="timing-critical-box" hidden></div>
+        <div id="timing-critical" class="timing-critical-box" hidden></div>
+        <ul id="timing-list" class="diff-list"></ul>
+      </div>
+    </div>
     <!-- Ce qui a bougé dans le projet, et qui l'a fait. Sur un projet partagé,
          c'est la question qu'on se pose en l'ouvrant, et DSS la répond dans une
          chronologie action par action qu'il faut remonter à la main. -->
-    <button id="changes-btn" class="btn btn-quiet" type="button"
-            title="Ce qui a changé dans ce projet, et qui l'a fait (H)">Changements</button>
+    <div class="pill-wrap view-wrap">
+      <button id="changes-btn" class="btn btn-quiet btn-lit" type="button"
+              aria-haspopup="dialog" aria-expanded="false" aria-pressed="false"
+              title="Ce qui a changé dans ce projet, et qui l'a fait (H)">Changements</button>
+      <div id="changes-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Changements">
+        <div class="jobs-head">
+          <span id="changes-title" class="jobs-title"></span>
+          <button id="changes-clear" class="btn btn-quiet btn-tiny" type="button">Effacer</button>
+        </div>
+        <div class="changes-controls">
+          <div id="changes-days" class="seg seg-compact" role="group" aria-label="Période">
+            <button class="seg-btn" type="button" data-days="1" aria-pressed="false">24 h</button>
+            <button class="seg-btn" type="button" data-days="7" aria-pressed="true">7 jours</button>
+            <button class="seg-btn" type="button" data-days="30" aria-pressed="false">30 jours</button>
+          </div>
+          <div id="changes-who" class="seg seg-compact" role="group" aria-label="Auteurs">
+            <button class="seg-btn" type="button" data-others="0" aria-pressed="true">Tous</button>
+            <button class="seg-btn" type="button" data-others="1" aria-pressed="false">Sans les miens</button>
+          </div>
+        </div>
+        <!-- Jamais replié : un historique qui s'arrête avant la période demandée
+             ressemble à une période calme. -->
+        <p id="changes-note" class="ds-hint changes-note" hidden></p>
+        <ul id="changes-list" class="diff-list"></ul>
+      </div>
+    </div>
 
     <!-- Ce qui tourne tout seul. Un bouton comme ses voisins et pas une
          pastille : les pastilles de la barre disent ce qui est *allumé* en ce
@@ -157,71 +220,6 @@
           <button id="trail-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
         </div>
         <ul id="trail-list" class="diff-list"></ul>
-      </div>
-    </div>
-    <div class="pill-wrap">
-      <button id="timing-pill" class="pill pill-quiet" type="button" hidden
-              aria-haspopup="dialog" aria-expanded="false"><span id="timing-pill-text"></span></button>
-      <div id="timing-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Durées">
-        <div class="jobs-head">
-          <span id="timing-title" class="jobs-title"></span>
-          <button id="timing-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
-        </div>
-        <div id="timing-summary" class="timing-summary"></div>
-        <!-- Ce que le total couvre, et ce qu'il faudrait lire pour qu'il couvre
-             tout. Jamais replié : un total qui porte sur un tiers du projet et
-             ressemble à un total complet est un chiffre autour duquel on
-             planifie. -->
-        <div id="timing-coverage" class="timing-critical-box" hidden></div>
-        <div id="timing-critical" class="timing-critical-box" hidden></div>
-        <ul id="timing-list" class="diff-list"></ul>
-      </div>
-    </div>
-    <div class="pill-wrap">
-      <button id="changes-pill" class="pill pill-quiet" type="button" hidden
-              aria-haspopup="dialog" aria-expanded="false"><span id="changes-pill-text"></span></button>
-      <!-- La liste sous la pastille, comme la comparaison : un clic va à l'objet,
-           et l'inspecteur reste libre de s'ouvrir dessus. -->
-      <div id="changes-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Changements">
-        <div class="jobs-head">
-          <span id="changes-title" class="jobs-title"></span>
-          <button id="changes-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
-        </div>
-        <div class="changes-controls">
-          <div id="changes-days" class="seg seg-compact" role="group" aria-label="Période">
-            <button class="seg-btn" type="button" data-days="1" aria-pressed="false">24 h</button>
-            <button class="seg-btn" type="button" data-days="7" aria-pressed="true">7 jours</button>
-            <button class="seg-btn" type="button" data-days="30" aria-pressed="false">30 jours</button>
-          </div>
-          <div id="changes-who" class="seg seg-compact" role="group" aria-label="Auteurs">
-            <button class="seg-btn" type="button" data-others="0" aria-pressed="true">Tous</button>
-            <button class="seg-btn" type="button" data-others="1" aria-pressed="false">Sans les miens</button>
-          </div>
-        </div>
-        <!-- Jamais replié : un historique qui s'arrête avant la période demandée
-             ressemble à une période calme. -->
-        <p id="changes-note" class="ds-hint changes-note" hidden></p>
-        <ul id="changes-list" class="diff-list"></ul>
-      </div>
-    </div>
-    <div class="pill-wrap">
-      <button id="diff-pill" class="pill pill-quiet" type="button" hidden
-              aria-haspopup="dialog" aria-expanded="false"><span id="diff-pill-text"></span></button>
-      <!-- La liste des écarts. Sous la pastille plutôt que dans le panneau de
-           droite : on clique un écart pour aller voir l'objet, et l'inspecteur
-           doit rester libre de s'ouvrir dessus. -->
-      <div id="diff-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Différences">
-        <div class="jobs-head">
-          <span id="diff-title" class="jobs-title"></span>
-          <button id="diff-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
-        </div>
-        <p id="diff-note" class="ds-hint" hidden></p>
-        <!-- De quoi lire la liste par type quand elle est longue. Les types
-             proposés sont ceux qui ont réellement un écart : un filtre qui ne
-             filtre rien est une entrée de plus à lire pour rien. -->
-        <div id="diff-kinds" class="seg seg-compact diff-kinds" role="group"
-             aria-label="Filtrer par type" hidden></div>
-        <ul id="diff-list" class="diff-list"></ul>
       </div>
     </div>
     <button id="isolate-pill" class="pill pill-quiet" type="button" hidden

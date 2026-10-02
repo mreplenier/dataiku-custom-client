@@ -562,6 +562,10 @@ body {
 @media (max-width: 1150px) {
   #compare-btn, #timing-btn, #changes-btn, #fit { display: none; }
   #more-btn { display: inline-flex; }
+  /* Their wrappers stay, empty, because the list still hangs from them when
+     the ⋯ menu presses the hidden button. Empty, each would still cost the
+     bar's gap: the negative margin hands it back. */
+  .view-wrap { margin-left: -7px; }
 }
 /* And narrower still, the icons follow them in. They are small — three of them
    come to a hundred pixels — which is why they go last and not first, and it is
@@ -2925,10 +2929,20 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 
 .pill-wrap { position: relative; display: inline-flex; }
 
-/* Les panneaux de la barre sont calés à droite parce que leurs pastilles y
-   vivent. Celui des scénarios pend d'un bouton du groupe de gauche : calé à
-   droite, il sortait de l'écran par la gauche. */
-#scenarios-panel { right: auto; left: 0; }
+/* A panel is aligned with the side of the bar it hangs from. The ones on the
+   left hang from buttons near the window's edge: right-aligned, they ran off
+   the screen to the left. */
+.topbar-left .jobs-panel { right: auto; left: 0; }
+
+/* A view that paints the flow keeps its button pressed while it does. Once its
+   list is closed this is the one thing in the bar that says the colours on the
+   cards are not the ordinary ones — the pill that used to say it sat at the
+   other end of the bar, away from the button that had lit it. */
+.btn-lit[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.btn-lit[aria-pressed="true"]:hover { background: var(--accent-soft); color: var(--accent-hover); }
 
 /* Wider than the jobs panel: what it holds is sentences about what differs, not
    a column of names, and a difference cut in half is a difference you have to
