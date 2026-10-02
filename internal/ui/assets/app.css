@@ -312,11 +312,8 @@ body {
 }
 
 .topbar-center { flex: 1 1 auto; justify-content: center; }
-/* Shrinkable, and that is the point: this group holds the pills, and a pill
-   carries an object's name — which on a real instance is sixty characters. With
-   the group fixed, the name pushed and the search field was crushed to its
-   magnifier. Every group may now give ground, and what stops them giving all of
-   it is the floor on the search below. */
+/* Shrinkable, so that what stops the groups giving all their room is the floor
+   on the search below and not whichever group happened to be widest. */
 .topbar-right { flex: 0 1 auto; min-width: 0; }
 
 /* The mark doubles as the way back to the landing page, which is where a logo
@@ -543,8 +540,8 @@ body {
 /* What the counts drop, and in what order, when the bar runs out of room.
    They are the widest block up there — four counts and two timings come to
    440 px — and they are also the least urgent thing in it: the shape of the
-   project does not change while you work, and the pills next to them say what
-   is happening right now. So they go before the search field is squeezed, the
+   project does not change while you work, and the builds pill next to them says
+   what is happening right now. So they go before the search field is squeezed, the
    least useful first, rather than everything being clipped at once. */
 @media (max-width: 1750px) {
   .stats .stat-minor { display: none; }
@@ -1276,46 +1273,15 @@ body {
 .jobs-wrap { position: relative; }
 /* Bounded, and scoped to the topbar — `.pill` is also the name of the small
    state pill in the settings sheet, two different components sharing one class.
-   What a pill says is "this mode is on, click to leave it"; the name it carries
-   is context, and context is what gives way when the room runs out.
-
-   The lineage pill gets a floor as well, because it is the only one whose text
-   is unbounded and the only one that can be squeezed to nothing: below this it
-   would be a dot and a cross. */
+   The builds pill gives ground rather than holding its two words at full width
+   while the bar runs out: its text is the same three states over and over, so
+   half of it still reads. It has to be said at each box between the bar and the
+   words — the wrapper that places the panel, the pill, the span — because one
+   of them refusing is enough to push the end of the bar off the window. */
 .topbar .pill { max-width: min(34vw, 380px); min-width: 0; }
-#lineage-pill { min-width: 124px; }
-
-/* Every pill gives ground, and it has to be said three times over because three
-   boxes are between the bar and the text: the wrapper that positions the panel
-   under the pill, the pill itself, and the span that holds the words. A single
-   one of them refusing to shrink is enough to push the end of the bar off the
-   window — which is exactly what the comparison pill did, 145 px of "dev → prod
-   · 7 écarts" that would not give a pixel.
-   
-   The longest gives first: the lineage pill carries an object's name, which on a
-   real instance is sixty characters, and it is the one built to be cut in the
-   middle. The others only start giving once it has reached its floor. */
-.topbar .pill-wrap, .topbar .jobs-wrap { min-width: 0; }
-.topbar .pill > span:not(.jobs-spinner) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#lineage-pill { flex-shrink: 8; }
-
-/* The two halves of a name cut in the middle. The head takes what room is left
-   and ellipsises; the tail never shrinks, so the end of the name — the half that
-   tells it apart — always survives. */
-#lineage-pill-text { display: inline-flex; min-width: 0; }
-.pill-head { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The builds pill gives ground like the others rather than holding its two
-   words at full width while the bar runs out: it is the one pill whose text is
-   the same three states over and over, so half of it still reads. */
+.topbar .jobs-wrap { min-width: 0; }
 #jobs-pill { min-width: 0; }
 #jobs-pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.pill-tail { flex: 0 0 auto; white-space: pre; }
-/* Whatever else gives way, the cross does not: it is the way out. */
 .pill > svg { flex: 0 0 auto; }
 .pill-quiet {
   background: var(--bg-elevated);
@@ -3804,6 +3770,69 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    width and the chevron ends up floating a field-width away from the name. */
 .zone-row .select { width: 100%; }
 
+/* ---------- what is lit ---------- */
+
+/* What the flow is showing instead of itself — a lineage, a filter, an
+   isolation, a build — and the way out, at the top left of the canvas. It was a
+   pill at the far end of the top bar, away from the flow it described and from
+   the gesture that had lit it; here it is the first thing under the bar, over
+   the cards it explains. Before the overlay and the panels in the page, so
+   both paint over it.
+
+   One box with segments rather than three boxes: the name, `Isoler` and the
+   dead ends all speak of the same lit set. */
+.canvas-lens {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  max-width: min(560px, calc(50% - 10px));
+}
+.canvas-lens[hidden] { display: none; }
+.lens-box {
+  display: flex;
+  align-items: stretch;
+  height: 30px;
+  overflow: hidden;
+}
+.lens-seg {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.lens-seg[hidden] { display: none; }
+.lens-seg:hover { background: var(--bg-hover); color: var(--text); }
+.lens-seg:not([hidden]) ~ .lens-seg:not([hidden]) { border-left: 1px solid var(--border); }
+/* The name is the only part that may give ground, and it gives it in the
+   middle: the end of a name is the half that tells it from its neighbours. It
+   keeps a floor — below it the segment would be a cross with nothing to say
+   what it clears. */
+.lens-lit { flex: 0 1 auto; min-width: 124px; color: var(--accent); }
+.lens-lit:hover { background: var(--accent-soft); color: var(--accent-hover); }
+.lens-lit > svg { flex: 0 0 auto; opacity: 0.7; }
+#lineage-pill-text { display: inline-flex; min-width: 0; }
+.pill-head { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill-tail { flex: 0 0 auto; white-space: pre; }
+/* A reading that stopped is the amber of the background reads that could not
+   finish: the same warning, said the same way. */
+.lens-warn, .lens-warn:hover { color: var(--warn); }
+.lens-pop { right: auto; left: 0; }
+
+/* A build's detail takes the left of the canvas while it is open; what sits on
+   the canvas there moves past it instead of under it. */
+.workspace:has(> .job-panel:not([hidden])) :is(.canvas-lens, .canvas-dock) { left: 306px; }
+
 /* ---------- zoom control ---------- */
 
 /* What the marks on the cards mean.
@@ -3826,7 +3855,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   gap: 8px;
   max-width: calc(100% - 20px);
 }
-.canvas-dock > * {
+.canvas-dock > *, .lens-box {
   flex: 0 1 auto;
   min-width: 0;
   height: 30px;

@@ -206,31 +206,6 @@
         <ul id="jobs-list" class="jobs-list"></ul>
       </div>
     </div>
-    <!-- Les impasses d'une trace de colonne. Les sauts eux-mêmes sont sur le
-         flow, où ils veulent dire quelque chose ; ce qui reste ici est la moitié
-         qui se lit — l'endroit où la lecture s'est arrêtée et pourquoi. Jamais
-         replié : une trace qui finit sans dire où se lit comme une trace qui
-         finit parce qu'il n'y avait plus rien. -->
-    <div class="pill-wrap">
-      <button id="trail-pill" class="pill pill-quiet" type="button" hidden
-              aria-haspopup="dialog" aria-expanded="false"><span id="trail-pill-text"></span></button>
-      <div id="trail-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Impasses">
-        <div class="jobs-head">
-          <span class="jobs-title">Où la lecture s'arrête</span>
-          <button id="trail-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
-        </div>
-        <ul id="trail-list" class="diff-list"></ul>
-      </div>
-    </div>
-    <button id="isolate-pill" class="pill pill-quiet" type="button" hidden
-            title="N'afficher que ces objets, disposés pour eux-mêmes (I)">Isoler</button>
-    <button id="lineage-pill" class="pill" type="button" hidden
-            title="Effacer la mise en évidence (Échap)">
-      <span id="lineage-pill-text"></span>
-      <svg width="9" height="9" viewBox="0 0 12 12" aria-hidden="true">
-        <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-      </svg>
-    </button>
     <div id="stats" class="stats" aria-live="polite"></div>
     <button id="fit" class="btn btn-quiet" title="Ajuster à l'écran (F)">Ajuster</button>
     <button id="refresh" class="btn btn-quiet" title="Recharger depuis DSS (R)">
@@ -278,6 +253,35 @@
 
 <main class="workspace">
   <canvas id="canvas" tabindex="0" aria-label="Graphe du flow"></canvas>
+
+  <!-- Ce qui est allumé sur le flow, et la sortie. Posé sur le canvas et non dans
+       la barre du haut : tout ce qu'il dit naît d'un geste sur le flow et parle
+       de ce que le flow montre, donc il se lit là où on regarde déjà. Les
+       impasses d'une trace de colonne y sont aussi — jamais repliées : une trace
+       qui finit sans dire où se lit comme une trace qui finit parce qu'il n'y
+       avait plus rien. -->
+  <div id="lens" class="canvas-lens" hidden>
+    <div class="lens-box">
+      <button id="lineage-pill" class="lens-seg lens-lit" type="button" hidden
+              title="Effacer la mise en évidence (Échap)">
+        <span id="lineage-pill-text"></span>
+        <svg width="9" height="9" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button id="isolate-pill" class="lens-seg" type="button" hidden
+              title="N'afficher que ces objets, disposés pour eux-mêmes (I)">Isoler</button>
+      <button id="trail-pill" class="lens-seg lens-warn" type="button" hidden
+              aria-haspopup="dialog" aria-expanded="false"><span id="trail-pill-text"></span></button>
+    </div>
+    <div id="trail-panel" class="jobs-panel diff-panel lens-pop" hidden role="dialog" aria-label="Impasses">
+      <div class="jobs-head">
+        <span class="jobs-title">Où la lecture s'arrête</span>
+        <button id="trail-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
+      </div>
+      <ul id="trail-list" class="diff-list"></ul>
+    </div>
+  </div>
 
   <!-- Empty, loading and error states share one overlay so only one can ever
        be visible; three independently toggled panels drift out of sync. -->

@@ -78,6 +78,7 @@ const el = {
   more: $("more-btn"),
   refresh: $("refresh"),
   theme: $("theme-btn"),
+  lens: $("lens"),
   pill: $("lineage-pill"),
   pillText: $("lineage-pill-text"),
   canvas: $("canvas"),
@@ -1124,6 +1125,7 @@ function renderTrailPanel() {
   const trail = state.columnLineage;
   const lost = trail && !trail.loading ? trail.lost : [];
   el.trailPill.hidden = !lost || !lost.length;
+  syncLens();
   if (!lost || !lost.length) {
     el.trailPanel.hidden = true;
     return;
@@ -1293,7 +1295,7 @@ function clearLineage() {
   renderPill();
 }
 
-// renderPill keeps the topbar honest about what is lit. Both lineages and the
+// renderPill keeps the canvas honest about what is lit. Both lineages and the
 // text filter share one match set, so one pill describes whichever owns it.
 function renderPill() {
   // Offered whenever isolating has something to work on, which since a lineage
@@ -1336,6 +1338,13 @@ function renderPill() {
   }
   el.pill.hidden = !text;
   setPillLabel(text);
+  syncLens();
+}
+
+// syncLens hides the box on the canvas once none of its parts has anything to
+// say, so an empty frame never sits over the flow.
+function syncLens() {
+  el.lens.hidden = el.pill.hidden && el.isolate.hidden && el.trailPill.hidden;
 }
 
 // How many characters of the end are kept when a name has to be cut. Enough for

@@ -2079,11 +2079,12 @@ forme du projet ne change pas pendant qu'on travaille et que les pastilles à c�
 disent ce qui se passe *maintenant*. Ils partent **entiers ou pas du tout** : un
 bloc qui rétrécissait dans sa propre boîte coupait « 1200 liens » au milieu du
 nombre, et un compte auquel on ne peut pas se fier vaut moins que pas de compte.
-Ensuite les pastilles cèdent, la plus longue d'abord — celle qui porte un nom
-d'objet. Puis le bouton de recherche se resserre. En dernier seulement, le nom du
-projet s'abrège. Les noms d'objets, eux, sont coupés **au milieu** :
-`syn_t_gds_..._prepared_for_comparison` se distingue de ses voisins par sa fin,
-qu'une coupe à la fin jetterait.
+Ensuite la pastille des builds cède. Puis le bouton de recherche se resserre. En
+dernier seulement, le nom du projet s'abrège. (Le nom d'objet de soixante
+caractères qui faisait le plus déborder la barre — celui du lineage — n'y est
+plus : voir « Ce qui est allumé se dit sur le flow ». Il reste coupé **au
+milieu**, parce que `syn_t_gds_..._prepared_for_comparison` se distingue de ses
+voisins par sa fin, qu'une coupe à la fin jetterait.)
 
 Une pastille cède *à trois endroits* : l'enveloppe qui place son panneau, le
 bouton, et le texte dedans. Il suffit qu'un des trois refuse pour que la barre
@@ -2098,9 +2099,8 @@ exactement ce que la barre a dû cacher** : il est construit à l'ouverture à
 partir de ce qui n'est pas à l'écran, et non d'une liste tenue à la main qui se
 serait désaccordée au premier réglage déplacé. Chaque entrée appuie sur le
 contrôle qu'elle remplace, et rappelle son raccourci. La barre tient ainsi
-entière jusqu'à **800 px** avec toutes ses pastilles allumées à la fois et un nom
-d'objet de soixante caractères, et jusqu'à 940 px avec en plus une clé de projet
-de trente caractères.
+entière jusqu'à **800 px** avec toutes ses pastilles allumées à la fois, et
+jusqu'à 940 px avec en plus une clé de projet de trente caractères.
 
 ### Les vues peintes s'ouvrent sur leur réponse
 
@@ -2121,9 +2121,27 @@ qui voulait seulement la rouvrir. Éteindre la vue, c'est `Effacer` dans la list
 ou `Échap` — qui ferme d'abord la liste, puis efface au second appui, une couche
 à la fois comme partout ailleurs.
 
-Les pastilles qui restent — les builds, les impasses, `Isoler`, le lineage —
-sont celles qui n'ont pas de bouton d'origine : elles naissent d'un geste sur le
-flow, et la barre est le seul endroit fixe où les dire.
+### Ce qui est allumé se dit sur le flow
+
+Le lineage, `Isoler` et les impasses d'une trace de colonne ont d'abord gardé
+leur pastille dans la barre, au motif qu'ils n'ont pas de bouton d'origine : ils
+naissent d'un geste sur le flow, et la barre semblait le seul endroit fixe où
+les dire. C'était le même défaut que celui des vues peintes, en plus discret —
+« Lineage amont et aval · `int_core_i_gesp_i_releves_dossiers` » écrit à côté
+du compteur d'objets, loin des cartes grisées qu'il explique et dans une barre
+qui parle de l'instance et du projet, pas de ce que montre le canvas.
+
+Ils sont maintenant **posés sur le canvas, en haut à gauche** : une seule boîte
+à segments — le nom de ce qui est allumé avec sa croix, `Isoler`, les impasses
+en ambre —, du même verre que le zoom et la légende en bas. En haut parce que
+c'est la première chose que l'œil croise en quittant la barre ; à gauche parce
+que la droite appartient aux panneaux. Le détail d'un build prend la gauche
+quand il est ouvert : la boîte et le dock se décalent alors de sa largeur au
+lieu de passer dessous. La boîte est placée avant le voile de chargement et les
+panneaux dans la page, pour que tous deux la recouvrent.
+
+Seule la pastille des builds reste dans la barre : un build survit au panneau
+d'où il a été lancé et au projet qu'on regarde, ce n'est pas un état du canvas.
 
 ## L'emplacement de droite
 

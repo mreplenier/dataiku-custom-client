@@ -70,7 +70,9 @@ d'une même colonne prennent toutes la largeur de la plus large.
 
 **Le lineage.** Sélectionnez un objet, puis `Amont`, `Aval` ou `Les deux` : tout
 ce qui n'est pas sur le chemin s'efface. `Isoler` va plus loin et redispose ce
-chemin **pour lui seul**, comme un flow à part entière.
+chemin **pour lui seul**, comme un flow à part entière. Ce qui est allumé —
+lineage, filtre, isolement, build — s'écrit en haut à gauche du flow, avec
+`Isoler` à côté ; un clic sur le nom, ou `Échap`, l'éteint.
 
 **L'inspecteur dit où la table est et ce qu'elle coûte.** Sélectionnez un
 dataset : son état de build — ou, sur les instances qui ne le rendent pas, **le
