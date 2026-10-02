@@ -152,14 +152,34 @@ func TestLongEdgeIsRoutedThroughIntermediatePoints(t *testing.T) {
 	if long.From == "" {
 		t.Fatal("edge a→d missing from layout")
 	}
-	// Two endpoints plus one waypoint per skipped layer (layers 1 and 2).
-	if len(long.Points) != 4 {
-		t.Errorf("want 4 points for a 3-layer span, got %d: %+v", len(long.Points), long.Points)
+	// Two endpoints plus an entry and an exit per skipped layer (1 and 2).
+	if len(long.Points) != 6 {
+		t.Fatalf("want 6 points for a 3-layer span, got %d: %+v", len(long.Points), long.Points)
 	}
 	for i := 1; i < len(long.Points); i++ {
 		if long.Points[i].X <= long.Points[i-1].X {
 			t.Errorf("waypoints must advance in X, got %+v", long.Points)
 			break
+		}
+	}
+	// Across a skipped column the edge runs flat over the column's full width:
+	// a bend that starts inside the column is drawn over the cards below it.
+	cols := map[int][2]float64{}
+	for _, n := range r.Nodes {
+		c, ok := cols[n.Layer]
+		if !ok {
+			c = [2]float64{n.X, n.X + n.W}
+		}
+		c[0], c[1] = math.Min(c[0], n.X), math.Max(c[1], n.X+n.W)
+		cols[n.Layer] = c
+	}
+	for k, layer := range []int{1, 2} {
+		in, out := long.Points[1+2*k], long.Points[2+2*k]
+		if in.Y != out.Y {
+			t.Errorf("layer %d: run is not flat, %+v → %+v", layer, in, out)
+		}
+		if c := cols[layer]; in.X > c[0] || out.X < c[1] {
+			t.Errorf("layer %d: run %.0f–%.0f does not cover the column %.0f–%.0f", layer, in.X, out.X, c[0], c[1])
 		}
 	}
 }

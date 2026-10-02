@@ -1037,13 +1037,20 @@ func emit(g *model.Graph, work [][]*vnode, segments []segment, opts Options) Res
 		// relative to the original direction, so anchor on the geometry and
 		// let the renderer draw the arrowhead from Reversed.
 		start, end := from, to
-		pts := make([]Point, 0, len(seg.virtuals)+2)
+		pts := make([]Point, 0, 2*len(seg.virtuals)+2)
 		pts = append(pts, Point{X: start.X + start.W, Y: start.Y + start.H/2})
+		// A virtual node crosses its column as a flat run from one side to
+		// the other, not as a single point in the middle. The renderer curves
+		// between consecutive points, and with one mid-column point the bend
+		// began halfway across the column — over the cards of the next rows,
+		// which is exactly what the virtual node was there to avoid. Two
+		// points keep every bend in the gap between columns.
 		for _, v := range seg.virtuals {
-			pts = append(pts, Point{
-				X: columnX[v.layer] + columnW[v.layer]/2,
-				Y: v.y - minY + opts.NodeHeight/2,
-			})
+			y := v.y - minY + opts.NodeHeight/2
+			pts = append(pts,
+				Point{X: columnX[v.layer], Y: y},
+				Point{X: columnX[v.layer] + columnW[v.layer], Y: y},
+			)
 		}
 		pts = append(pts, Point{X: end.X, Y: end.Y + end.H/2})
 
