@@ -2,6 +2,9 @@
 /dku
 /dku.exe
 /dku-demo
+# Les variantes par plateforme : dku_macOS, dku-linux-arm64…
+/dku_*
+/dku-*
 /dist/
 *.exe
 *.test
