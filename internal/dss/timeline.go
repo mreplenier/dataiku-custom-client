@@ -4,9 +4,10 @@ package dss
 //
 // DSS keeps a timeline per project: one item per action, with who, when, on
 // what. Read raw it is a log; what a person opening a shared project wants is
-// the other way round — which objects moved, and since when — so the items are
-// grouped by object here, each object keeping its last change, everyone who
-// touched it, and whether it was born or died inside the window.
+// which objects moved, by whom, and when. So the items are told three ways
+// here: by object, each keeping its last change, everyone who touched it and
+// whether it was born or died inside the window; by session, one person's run
+// of work; and by hour or day, the shape of the window at a glance.
 //
 // The timeline is read with a count, not a date, so the window asked for may
 // reach further back than the items read. When it does, that is said: "nothing
@@ -80,13 +81,29 @@ type ObjectChange struct {
 	// holds the graph; empty for what the flow does not draw — a scenario, a
 	// notebook, the project itself — and for what no longer exists.
 	Ref string `json:"ref,omitempty"`
+
+	// Gone says that, within a session, the object was deleted later on: what
+	// was created here no longer exists, and has no card for that reason.
+	Gone bool `json:"gone,omitempty"`
 }
 
 // Changes is a timeline read for one window.
 type Changes struct {
 	Since   int64          `json:"since"`
+	Until   int64          `json:"until"`
 	Objects []ObjectChange `json:"objects"`
-	Users   []string       `json:"users"`
+
+	// Sessions are the same actions told the other way: who worked, when, on
+	// what — the timeline itself, most recent first.
+	Sessions []Session `json:"sessions"`
+	// Buckets are the window cut in hours (a day) or days (longer), with how
+	// many actions fell in each: the shape of the activity at a glance.
+	Buckets []Bucket `json:"buckets"`
+
+	// Contributors are everyone who did something in the window, the most
+	// active first — hidden ones included, so that they can be shown again.
+	Contributors []Contributor `json:"contributors"`
+	Hidden       []string      `json:"hidden,omitempty"`
 
 	// People are the names behind the logins: a timeline says u01385, and a
 	// person reads CARLU Ludovic.
@@ -106,24 +123,74 @@ type Changes struct {
 	Skipped int `json:"skipped,omitempty"`
 }
 
+// Session is a run of one person's actions with no long pause between two of
+// them. A timeline read action by action says "edited compute_x" nine times in
+// a row; what happened is that someone spent the afternoon on it.
+type Session struct {
+	User  string `json:"user"`
+	Start int64  `json:"start"`
+	End   int64  `json:"end"`
+	// Day is the heading the session falls under, by its end: « Aujourd'hui »,
+	// « Hier », « lundi 28 septembre ».
+	Day     string         `json:"day"`
+	Count   int            `json:"count"`
+	Objects []ObjectChange `json:"objects"`
+}
+
+// Bucket is one slice of the window. Unread says the history read stops after
+// it ends: an empty bar there is not a quiet day, it is a day not read.
+type Bucket struct {
+	Start  int64  `json:"start"`
+	End    int64  `json:"end"`
+	Label  string `json:"label"`
+	Count  int    `json:"count"`
+	Unread bool   `json:"unread,omitempty"`
+}
+
+// Contributor is one person and how many actions they did in the window.
+type Contributor struct {
+	Login string `json:"login"`
+	Count int    `json:"count"`
+}
+
+// TimelineWindow is what part of a timeline is wanted: from Since to Until,
+// without the actions of the Hide logins.
+type TimelineWindow struct {
+	Since, Until time.Time
+	Hide         []string
+}
+
+// sessionGap is the pause that ends a session. Long enough for a coffee and a
+// build, short enough that the morning and the afternoon are told apart.
+const sessionGap = 45 * time.Minute
+
 type timelineItem struct {
 	time              int64
 	user, action      string
 	objType, id, name string
 }
 
-// ReadTimeline groups a raw timeline by object, over the items at or after
-// since. count is what was asked for: a read that came back full may have been
-// cut short.
-func ReadTimeline(raw json.RawMessage, since time.Time, count int) *Changes {
+// ReadTimeline reads a raw timeline over a window: grouped by object for the
+// flow, by session for the list, by hour or day for the overview. count is
+// what was asked for: a read that came back full may have been cut short.
+func ReadTimeline(raw json.RawMessage, w TimelineWindow, count int) *Changes {
 	items, people := timelineItems(raw)
-	out := &Changes{Since: since.UnixMilli(), Objects: []ObjectChange{}, Users: []string{}, Read: len(items), People: people}
-	cut := since.UnixMilli()
+	if w.Until.IsZero() {
+		w.Until = time.Now()
+	}
+	cut := w.Since.UnixMilli()
+	out := &Changes{
+		Since: cut, Until: w.Until.UnixMilli(), Read: len(items), People: people,
+		Objects: []ObjectChange{}, Sessions: []Session{}, Contributors: []Contributor{},
+	}
+	hidden := map[string]bool{}
+	for _, h := range w.Hide {
+		hidden[h] = true
+		out.Hidden = append(out.Hidden, h)
+	}
 
-	byObject := map[string]*ObjectChange{}
-	var order []string
-	users := map[string]bool{}
-	created := map[string]bool{}
+	activity := map[string]int{}
+	var kept []timelineItem
 	for _, it := range items {
 		if out.Oldest == 0 || it.time < out.Oldest {
 			out.Oldest = it.time
@@ -135,57 +202,191 @@ func ReadTimeline(raw json.RawMessage, since time.Time, count int) *Changes {
 			out.Skipped++
 			continue
 		}
+		if it.user != "" {
+			activity[it.user]++
+		}
+		if hidden[it.user] {
+			continue
+		}
+		kept = append(kept, it)
+	}
+	// Oldest first: what an object became is decided by its last action, and a
+	// session is extended by the next one.
+	sort.SliceStable(kept, func(i, j int) bool { return kept[i].time < kept[j].time })
+
+	out.Objects = byObject(kept)
+	out.Sessions = bySession(kept, w.Until)
+	deleted := map[string]bool{}
+	for _, o := range out.Objects {
+		if o.Kind == ChangeDeleted {
+			deleted[o.Type+"\x00"+o.ID] = true
+		}
+	}
+	for i := range out.Sessions {
+		for j := range out.Sessions[i].Objects {
+			o := &out.Sessions[i].Objects[j]
+			o.Gone = o.Kind != ChangeDeleted && deleted[o.Type+"\x00"+o.ID]
+		}
+	}
+	for u, n := range activity {
+		out.Contributors = append(out.Contributors, Contributor{Login: u, Count: n})
+	}
+	sort.Slice(out.Contributors, func(i, j int) bool {
+		a, b := out.Contributors[i], out.Contributors[j]
+		return a.Count > b.Count || a.Count == b.Count && a.Login < b.Login
+	})
+
+	if len(items) >= count && out.Oldest > cut {
+		out.Partial = true
+		out.Note = fmt.Sprintf("L'historique lu s'arrête au %s (%d actions lues) : ce qui a changé avant n'est pas compté.",
+			time.UnixMilli(out.Oldest).Format("02/01 15:04"), len(items))
+	}
+	out.Buckets = buckets(kept, w.Since, w.Until, out.Partial, out.Oldest)
+	return out
+}
+
+// byObject groups items, oldest first, by object, the most recently touched
+// first.
+func byObject(items []timelineItem) []ObjectChange {
+	objects := map[string]*ObjectChange{}
+	var order []string
+	created := map[string]bool{}
+	for _, it := range items {
 		key := it.objType + "\x00" + it.id
-		oc := byObject[key]
+		oc := objects[key]
 		if oc == nil {
 			oc = &ObjectChange{Type: it.objType, ID: it.id, Name: nonEmpty(it.name, it.id), Actions: []string{}, Users: []string{}}
-			byObject[key] = oc
+			objects[key] = oc
 			order = append(order, key)
 		}
 		oc.Count++
-		if it.time > oc.Last {
-			oc.Last = it.time
-			// The latest action decides whether the object is gone.
-			if it.action == "DELETE" {
-				oc.Kind = ChangeDeleted
-			} else if oc.Kind == ChangeDeleted {
-				oc.Kind = ""
-			}
+		oc.Last = it.time
+		// The latest action decides whether the object is gone.
+		if it.action == "DELETE" {
+			oc.Kind = ChangeDeleted
+		} else if oc.Kind == ChangeDeleted {
+			oc.Kind = ""
 		}
 		if it.action == "CREATE" {
 			created[key] = true
 		}
-		word := actionWord(it.action)
-		if word != "" && !contains(oc.Actions, word) {
-			oc.Actions = append(oc.Actions, word)
+		// Most recent first, and a word or a person met again moves to the
+		// front.
+		if word := actionWord(it.action); word != "" {
+			oc.Actions = append([]string{word}, without(oc.Actions, word)...)
 		}
 		if it.user != "" {
-			if !contains(oc.Users, it.user) {
-				oc.Users = append(oc.Users, it.user)
-			}
-			users[it.user] = true
+			oc.Users = append([]string{it.user}, without(oc.Users, it.user)...)
 		}
 	}
+	out := make([]ObjectChange, 0, len(order))
 	for _, key := range order {
-		oc := byObject[key]
+		oc := objects[key]
 		if oc.Kind == "" {
 			oc.Kind = ChangeChanged
 			if created[key] {
 				oc.Kind = ChangeCreated
 			}
 		}
-		out.Objects = append(out.Objects, *oc)
+		out = append(out, *oc)
 	}
-	sort.SliceStable(out.Objects, func(i, j int) bool { return out.Objects[i].Last > out.Objects[j].Last })
-	for u := range users {
-		out.Users = append(out.Users, u)
-	}
-	sort.Strings(out.Users)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Last > out[j].Last })
+	return out
+}
 
-	if len(items) >= count && out.Oldest > cut {
-		out.Partial = true
-		out.Note = fmt.Sprintf("L'historique lu s'arrête au %s (%d actions lues) : ce qui a changé avant n'est pas compté.",
-			time.UnixMilli(out.Oldest).Format("02/01 15:04"), len(items))
+// bySession cuts items, oldest first, into runs of one person's work, the
+// most recent first. Two people working at once make two sessions that
+// overlap in time; the list shows them one under the other, by when each
+// ended.
+func bySession(items []timelineItem, now time.Time) []Session {
+	open := map[string]int{} // user → index of their running session
+	var runs [][]timelineItem
+	var last []int64
+	for _, it := range items {
+		i, ok := open[it.user]
+		if ok && it.time-last[i] <= sessionGap.Milliseconds() {
+			runs[i] = append(runs[i], it)
+			last[i] = it.time
+			continue
+		}
+		open[it.user] = len(runs)
+		runs = append(runs, []timelineItem{it})
+		last = append(last, it.time)
+	}
+	out := make([]Session, 0, len(runs))
+	for _, run := range runs {
+		s := Session{User: run[0].user, Start: run[0].time, End: run[len(run)-1].time, Count: len(run), Objects: byObject(run)}
+		s.Day = dayLabel(time.UnixMilli(s.End), now)
+		out = append(out, s)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].End > out[j].End })
+	return out
+}
+
+// buckets cuts the window in hours when it is a day or less, in days
+// otherwise, on the local clock: a day is the user's day, not UTC's.
+func buckets(items []timelineItem, since, until time.Time, partial bool, oldest int64) []Bucket {
+	since, until = since.Local(), until.Local()
+	hourly := until.Sub(since) <= 25*time.Hour
+	var start time.Time
+	if hourly {
+		start = since.Truncate(time.Hour)
+	} else {
+		start = time.Date(since.Year(), since.Month(), since.Day(), 0, 0, 0, 0, time.Local)
+	}
+	var out []Bucket
+	for t := start; t.Before(until); {
+		var next time.Time
+		var label string
+		if hourly {
+			next = t.Add(time.Hour)
+			label = fmt.Sprintf("%s, %d h", dayLabel(t, until), t.Hour())
+		} else {
+			next = t.AddDate(0, 0, 1)
+			label = dayLabel(t, until)
+		}
+		out = append(out, Bucket{Start: t.UnixMilli(), End: next.UnixMilli(), Label: label,
+			Unread: partial && next.UnixMilli() <= oldest})
+		t = next
+	}
+	for _, it := range items {
+		i := sort.Search(len(out), func(i int) bool { return out[i].End > it.time })
+		if i < len(out) {
+			out[i].Count++
+		}
+	}
+	return out
+}
+
+var (
+	frWeekdays = []string{"dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"}
+	frMonths   = []string{"", "janvier", "février", "mars", "avril", "mai", "juin", "juillet",
+		"août", "septembre", "octobre", "novembre", "décembre"}
+)
+
+// dayLabel names t's day as seen from now, on the local clock.
+func dayLabel(t, now time.Time) string {
+	t, now = t.Local(), now.Local()
+	day := func(x time.Time) time.Time { return time.Date(x.Year(), x.Month(), x.Day(), 0, 0, 0, 0, time.Local) }
+	switch d := day(now).Sub(day(t)); {
+	case d <= 0:
+		return "Aujourd'hui"
+	case d <= 36*time.Hour:
+		return "Hier"
+	}
+	label := fmt.Sprintf("%s %d %s", frWeekdays[t.Weekday()], t.Day(), frMonths[t.Month()])
+	if t.Year() != now.Year() {
+		label += fmt.Sprintf(" %d", t.Year())
+	}
+	return strings.ToUpper(label[:1]) + label[1:]
+}
+
+func without(list []string, drop string) []string {
+	out := list[:0:0]
+	for _, s := range list {
+		if s != drop {
+			out = append(out, s)
+		}
 	}
 	return out
 }
@@ -279,23 +480,4 @@ func actionWord(action string) string {
 		return ""
 	}
 	return strings.ToLower(strings.ReplaceAll(action, "_", " "))
-}
-
-// WithoutUser keeps the objects someone other than who touched. An object
-// changed by me and by someone else stays: the other change is the news.
-func (c *Changes) WithoutUser(who string) *Changes {
-	if who == "" {
-		return c
-	}
-	out := *c
-	out.Objects = []ObjectChange{}
-	for _, o := range c.Objects {
-		for _, u := range o.Users {
-			if u != who {
-				out.Objects = append(out.Objects, o)
-				break
-			}
-		}
-	}
-	return &out
 }

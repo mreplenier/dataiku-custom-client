@@ -35,7 +35,7 @@ func TestAChangeLightsTheCardOfItsOwnKindOnly(t *testing.T) {
 	}
 }
 
-func TestChangesWithoutMineNeedToKnowWhoIAm(t *testing.T) {
+func TestChangesHideWhoIsAskedAndSayWhoIAm(t *testing.T) {
 	now := time.Now().UnixMilli()
 	authOK := true
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -56,16 +56,16 @@ func TestChangesWithoutMineNeedToKnowWhoIAm(t *testing.T) {
 	defer srv.Close()
 	s := newTestServer(t, srv.URL)
 	var resp ChangesResponse
-	json.Unmarshal(request(t, s, "/api/changes?project=P&days=1&others=1").Body.Bytes(), &resp)
-	if resp.Me != "me" || len(resp.Objects) != 1 || resp.Objects[0].ID != "b" {
+	json.Unmarshal(request(t, s, "/api/changes?project=P&days=1&hide=me").Body.Bytes(), &resp)
+	if resp.Me != "me" || len(resp.Objects) != 1 || resp.Objects[0].ID != "b" || len(resp.Contributors) != 2 {
 		t.Fatalf("resp = %+v", resp)
 	}
 
 	authOK = false
 	s = newTestServer(t, srv.URL)
 	resp = ChangesResponse{}
-	json.Unmarshal(request(t, s, "/api/changes?project=P&days=1&others=1").Body.Bytes(), &resp)
+	json.Unmarshal(request(t, s, "/api/changes?project=P&days=1").Body.Bytes(), &resp)
 	if resp.MeUnread == "" || len(resp.Objects) != 2 {
-		t.Fatalf("without an identity, nothing is filtered and that is said: %+v", resp)
+		t.Fatalf("without an identity, that is said: %+v", resp)
 	}
 }

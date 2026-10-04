@@ -2988,9 +2988,10 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .diff-empty { color: var(--text-faint); font-size: 11.5px; line-height: 1.5; }
 
-/* What changed lately: the same list as the comparison, with a period and a
-   filter on who. The verdicts borrow its marks — born is what a deployment
-   would add, changed is amber — and what is gone has no card to go to. */
+/* What changed lately, as a timeline. Vertical, because the panel is narrow
+   and the names are long: a horizontal one would have either cut them or
+   scrolled sideways. The marks are the comparison's — born is what a
+   deployment would add, changed is amber — and what is gone has no card. */
 .changes-controls {
   display: flex;
   flex-wrap: wrap;
@@ -3003,8 +3004,181 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .diff-deleted { --mark: transparent; }
 .diff-deleted .diff-dot { border: 1px solid var(--text-faint); }
 .diff-deleted .diff-name { text-decoration: line-through; color: var(--text-dim); }
-.diff-item.off-flow .diff-row { cursor: default; }
-.diff-link { margin: 3px 0 0 10px; }
+
+/* The period at a glance: one bar per hour or day, the newest on the right as
+   on any time axis — the list below reads the other way, newest on top. */
+.tl-strip { margin: 0 0 8px; }
+.tl-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 32px;
+  border-bottom: 1px solid var(--border);
+}
+.tl-bar {
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--h);
+  padding: 0;
+  border: 0;
+  border-radius: 2px 2px 0 0;
+  background: var(--text-faint);
+  cursor: pointer;
+  transition: background var(--dur) var(--ease);
+}
+.tl-bar:hover { background: var(--accent); }
+.tl-bar.empty { height: 0; cursor: default; }
+/* Not read, not empty: the two must not look alike. */
+.tl-bar.unread {
+  height: 100%;
+  background: repeating-linear-gradient(135deg, var(--border-strong) 0 1px, transparent 1px 4px);
+  cursor: default;
+}
+.tl-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3px;
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+/* Who worked: a chip each, on by default. Turning yourself off is what used
+   to be « sans les miens ». */
+.tl-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.tl-people[hidden] { display: none; }
+.tl-person {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px 0 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), opacity var(--dur) var(--ease);
+}
+.tl-person:hover { background: var(--bg-hover); color: var(--text); }
+.tl-person .tl-avatar { width: 18px; height: 18px; font-size: 8.5px; box-shadow: none; }
+.tl-person-count { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.tl-person[aria-pressed="false"] { opacity: 0.55; }
+.tl-person[aria-pressed="false"] .tl-person-name { text-decoration: line-through; }
+
+.tl-avatar {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--bg-active);
+  color: var(--text-dim);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  /* A ring of the panel's own colour cuts the rail around the avatar. */
+  box-shadow: 0 0 0 3px var(--bg-panel);
+}
+.tl-avatar.mine { background: var(--accent-soft); color: var(--accent); }
+
+/* The list: a rail down the left, each session hung on it by its author's
+   avatar, the objects it touched indented under the name. */
+.tl {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tl::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 10.5px;
+  width: 1px;
+  background: var(--border-strong);
+}
+.tl:has(> .diff-empty)::before { display: none; }
+/* The day stays in view while its sessions scroll under it. The panel has an
+   8px padding, so sticking at 0 would leave a strip of list showing above. */
+.tl-day {
+  position: sticky;
+  top: -8px;
+  z-index: 1;
+  padding: 8px 0 4px 30px;
+  background: var(--bg-panel);
+  color: var(--text-faint);
+  font-size: 10px;
+  font-weight: 550;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.tl-day:first-child { padding-top: 2px; }
+.tl-session {
+  position: relative;
+  padding: 4px 0 6px;
+  border-radius: var(--radius-sm);
+  scroll-margin-top: 22px;
+}
+.tl-session.flash { animation: tl-flash 900ms var(--ease); }
+@keyframes tl-flash { from { background: var(--accent-soft); } }
+.tl-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+.tl-who {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tl-when {
+  flex: 0 0 auto;
+  padding-right: 4px;
+  color: var(--text-faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.tl-objs {
+  margin: 2px 0 0;
+  padding: 0 0 0 26px;
+  list-style: none;
+}
+.tl-obj {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 24px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.tl-obj:hover { background: var(--bg-hover); }
+.tl-obj.off-flow { cursor: default; }
+.tl-obj.off-flow:hover { background: transparent; }
+.tl-more { padding: 2px 0 0; }
+/* One button per row would make a column of identical words: it takes the
+   status's place where the pointer is, so that the statuses stay one column. */
+.tl-obj .diff-status { margin-left: auto; }
+.tl-hist { display: none; flex: 0 0 auto; margin-left: auto; }
+.tl-obj:is(:hover, :focus-within) .tl-hist { display: inline-flex; }
+.tl-obj:is(:hover, :focus-within):has(.tl-hist) .diff-status { display: none; }
 
 /* The palette's group headings. It searches three kinds of thing at once, and
    without a heading a list of commands and object names reads as one list of

@@ -22,10 +22,9 @@ type ChangesResponse struct {
 	Days int `json:"days"`
 
 	// Me is who the API key acts as; MeUnread why that is not known. Without
-	// it, "without mine" cannot be offered, and the panel says so.
+	// it, "you" cannot be told from everyone else, and the panel says so.
 	Me       string `json:"me,omitempty"`
 	MeUnread string `json:"meUnread,omitempty"`
-	Others   bool   `json:"others,omitempty"`
 }
 
 // whoamis remembers each instance's answer to /auth/info: it does not change
@@ -89,16 +88,17 @@ func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	changes := dss.ReadTimeline(raw, time.Now().AddDate(0, 0, -days), dss.TimelineCount)
+	// hide is the logins whose actions are left out. A person hidden is still
+	// counted among the contributors, so that the panel can offer them back.
+	changes := dss.ReadTimeline(raw, dss.TimelineWindow{
+		Since: time.Now().AddDate(0, 0, -days),
+		Hide:  splitList(q.Get("hide")),
+	}, dss.TimelineCount)
 	resp := &ChangesResponse{Days: days}
 	if meErr != nil {
 		resp.MeUnread = "l'instance ne dit pas à qui appartient la clé d'API"
 	} else {
 		resp.Me = me
-		if q.Get("others") == "1" {
-			changes = changes.WithoutUser(me)
-			resp.Others = true
-		}
 	}
 	placeOnFlow(changes, s.graphForNames(client.Instance().Name+"/"+project))
 	resp.Changes = changes
@@ -119,17 +119,26 @@ func placeOnFlow(c *dss.Changes, g *model.Graph) {
 			byID[n.ID] = n
 		}
 	}
-	for i := range c.Objects {
-		o := &c.Objects[i]
+	place := func(o *dss.ObjectChange) {
 		if o.Kind == dss.ChangeDeleted {
-			continue
+			return
 		}
 		n, ok := byID[o.ID]
 		if !ok {
-			continue
+			return
 		}
 		if kind, ok := timelineKinds[o.Type]; ok && kind == n.Kind {
 			o.Ref = n.ID
+		}
+	}
+	for i := range c.Objects {
+		place(&c.Objects[i])
+	}
+	for i := range c.Sessions {
+		for j := range c.Sessions[i].Objects {
+			if o := &c.Sessions[i].Objects[j]; !o.Gone {
+				place(o)
+			}
 		}
 	}
 }

@@ -516,7 +516,7 @@ func TestZZProbeTimeline(t *testing.T) {
 		return
 	}
 	fmt.Printf("=== timeline\n%s\n", indent(raw))
-	ch := ReadTimeline(raw, time.Now().AddDate(0, 0, -30), 5)
+	ch := ReadTimeline(raw, TimelineWindow{Since: time.Now().AddDate(0, 0, -30)}, 5)
 	fmt.Printf("=== lu: %d actions, %d objets, %d sans objet, partial=%v\n", ch.Read, len(ch.Objects), ch.Skipped, ch.Partial)
 }
 

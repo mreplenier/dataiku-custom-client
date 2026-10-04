@@ -5,7 +5,7 @@ package main
 // Seeded with a few weeks of other people's work, so that opening a project
 // shows something changed by someone else — the case the view is for — and
 // then kept by every write this demo answers: a save, a creation, a deletion, a
-// move, a rename. Those are written as the key's owner, so that "without mine"
+// move, a rename. Those are written as the key's owner, so that hiding yourself
 // has something to hide.
 
 import (
@@ -51,11 +51,14 @@ func (p *project) record(objectType, objectID, action string) {
 func (p *project) seedTimeline(key string) {
 	now := time.Now()
 	r := newRNG("timeline:" + key)
-	add := func(hoursAgo int, user, action, objType, id string) {
+	addMin := func(minutesAgo int, user, action, objType, id string) {
 		p.timeline = append(p.timeline, timelineEntry{
-			Time: now.Add(-time.Duration(hoursAgo) * time.Hour).UnixMilli(), User: user,
+			Time: now.Add(-time.Duration(minutesAgo) * time.Minute).UnixMilli(), User: user,
 			Action: action, ObjectType: objType, ObjectID: id, ProjectKey: key,
 		})
+	}
+	add := func(hoursAgo int, user, action, objType, id string) {
+		addMin(hoursAgo*60, user, action, objType, id)
 	}
 	i := 0
 	for _, ref := range p.order {
@@ -68,8 +71,13 @@ func (p *project) seedTimeline(key string) {
 		hours := []int{3, 20, 50, 120, 300, 700}[i%6] + r.next(10)
 		who := colleagues[r.next(len(colleagues))]
 		add(hours, who, "EDIT", "RECIPE", ref)
+		// Work comes in sittings: the recipe saved again a little earlier, and
+		// the dataset it writes touched in the same breath.
 		if i%3 == 0 {
-			add(hours+2, who, "EDIT", "RECIPE", ref)
+			addMin(hours*60+25, who, "EDIT", "RECIPE", ref)
+		}
+		if i%2 == 0 && len(n.Successors) > 0 {
+			addMin(hours*60+10, who, "EDIT", "DATASET", n.Successors[0])
 		}
 		i++
 	}

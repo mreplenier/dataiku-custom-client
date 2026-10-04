@@ -1569,13 +1569,50 @@ s'arrête à mardi » se ressemblent dans une liste, et un seul des deux est vra
 Une action qui ne nomme aucun objet — une forme que ce lecteur ne connaît pas —
 est comptée, pas jetée en silence.
 
-### « Sans les miens »
+### Une chronologie verticale, en séances
+
+La liste a d'abord été celle de la comparaison : un objet par ligne, avec qui et
+quand. Elle répondait à « quoi », mal à « qui a fait quoi, et quand » — un objet
+touché par trois personnes en une semaine ne disait ni l'ordre, ni le moment.
+La liste est devenue une chronologie, et la question était **horizontale ou
+verticale**. Verticale, parce que le panneau est étroit et que les noms sont
+longs : un axe horizontal aurait coupé `NUMERO_DOSSIER_ETABLISSEMENT_REFERENT` ou
+fait défiler de côté. L'axe horizontal reste, en petit, pour ce qu'il fait
+bien : la forme de la période d'un coup d'œil, une barre par heure (24 h) ou
+par jour, cliquable pour amener la liste à ce moment-là.
+
+L'unité n'est pas l'action mais la **séance** : les actions d'une même personne
+sans pause de plus de 45 minutes. La chronologie brute dit neuf fois de suite
+« compute_x modifié » ; ce qui s'est passé, c'est qu'une personne a passé
+l'après-midi dessus, et touché au passage le dataset qu'elle écrit. Le
+découpage se fait en Go (`bySession`), comme les jours (« Aujourd'hui »,
+« Hier », « Lundi 28 septembre ») et les barres, sur l'horloge locale : un jour
+est celui de l'utilisateur, pas celui d'UTC. Deux personnes qui travaillent en
+même temps donnent deux séances qui se chevauchent, rangées par leur fin.
+
+Une séance d'un gros projet peut toucher cinquante objets ; elle en montre cinq
+et dit combien d'autres. Un objet créé dans une séance et supprimé dans une
+suivante le dit (« supprimé depuis ») plutôt que « pas sur le flow », qui serait
+vrai mais ne dirait pas pourquoi.
+
+Les jours que l'historique lu n'atteint pas sont **hachurés** dans les barres,
+pas vides : un jour non lu n'est pas un jour calme.
+
+### Qui : une pastille par personne
 
 `/auth/info` dit à qui appartient la clé d'API ; une clé personnelle est son
-propriétaire. Le filtre garde les objets qu'**un autre** a touchés : un objet
-modifié par moi et par quelqu'un d'autre reste, parce que l'autre modification
-est la nouvelle. Une instance qui ne dit pas à qui est la clé laisse le filtre
-grisé, avec la raison, plutôt qu'un filtre qui ne filtrerait rien.
+propriétaire. Chaque personne active dans la période a sa pastille, avec son
+nombre d'actions, et un clic l'éteint ou la rallume. Le filtre a d'abord été un
+seul bouton, « Sans les miens » ; c'est maintenant un cas particulier — éteindre
+sa propre pastille, marquée « Vous » — et on peut aussi bien ne regarder que le
+travail d'une collègue.
+
+Le filtre s'applique **aux actions**, avant tout regroupement, côté serveur
+(`hide=`). Un objet modifié par moi et par quelqu'un d'autre reste, mais ne
+montre plus que ce que l'autre a fait, et sa couleur sur le flow suit : c'est
+l'autre modification qui est la nouvelle. Une personne éteinte reste dans les
+pastilles, pour pouvoir la rallumer. Une instance qui ne dit pas à qui est la
+clé ne marque personne comme « Vous », et le dit.
 
 ### Un canal du flow, pas un nouveau
 

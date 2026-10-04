@@ -312,12 +312,15 @@ répertoire de cache de l'utilisateur) et seul ce qui a changé depuis est relu.
 ### Ce qui a changé
 
 `Changements` (ou `H`) lit l'historique du projet et peint le flow : vert ce qui
-a été créé, ambre ce qui a été modifié. La liste dit, objet par objet, qui l'a
-fait et quand — y compris ce qui a été supprimé et ce qui n'est pas sur le flow
-(un scénario, les variables). Période `24 h | 7 jours | 30 jours`, et `Sans les
-miens` pour ne garder que le travail des autres. Si l'historique lu s'arrête
-avant le début de la période, c'est écrit. `Voir ce qui a changé` ouvre
-l'historique de l'objet.
+a été créé, ambre ce qui a été modifié. La liste est une chronologie, du plus
+récent au plus ancien, rangée par jour : chaque séance de travail d'une personne
+avec les objets qu'elle a touchés — y compris ce qui a été supprimé et ce qui
+n'est pas sur le flow. Au-dessus, une barre par heure ou par jour donne
+l'activité de la période ; cliquer une barre y amène la liste. Période `24 h |
+7 jours | 30 jours` ; cliquer la pastille d'une personne masque ses actions
+(`Vous` pour ne garder que le travail des autres). Si l'historique lu s'arrête
+avant le début de la période, c'est écrit et les jours non lus sont hachurés.
+Cliquer un objet le montre sur le flow, `Historique` ouvre ce qui a changé.
 
 ### Savoir où passe la nuit
 
