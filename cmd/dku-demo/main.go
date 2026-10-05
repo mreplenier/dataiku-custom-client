@@ -726,6 +726,21 @@ func (p *project) datasetsJSON() string {
 	return string(payload)
 }
 
+// recipesJSON is the project's recipe listing. The client reads the types from
+// it rather than from the flow graph, which on a real instance carries none —
+// and the code search reads it to know which recipes hold code. Without it the
+// demo indexed nothing and every search answered that no project was readable.
+func (p *project) recipesJSON() string {
+	out := make([]map[string]any, 0, len(p.recipeTypes))
+	for _, ref := range p.order {
+		if kind, ok := p.recipeTypes[ref]; ok {
+			out = append(out, map[string]any{"name": ref, "type": kind})
+		}
+	}
+	payload, _ := json.Marshal(out)
+	return string(payload)
+}
+
 // demoJob is a build the demo pretends to run.
 //
 // It runs activities, one per object it has to go through, finishing them over
@@ -1045,6 +1060,10 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			payloads[name] = ""
 			proj.record("RECIPE", name, "CREATE")
 			fmt.Fprintf(w, `{"name":%q}`, name)
+		case strings.HasSuffix(r.URL.Path, "/recipes/"):
+			mu.Lock()
+			defer mu.Unlock()
+			fmt.Fprint(w, proj.recipesJSON())
 		case strings.Contains(r.URL.Path, "/recipes/") && !strings.HasSuffix(r.URL.Path, "/recipes/"):
 			name := path.Base(r.URL.Path)
 			recipeType := proj.recipeTypes[name]
