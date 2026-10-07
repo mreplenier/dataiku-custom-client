@@ -186,7 +186,7 @@ func TestDraftRefusesAnInputThatIsNotInTheProject(t *testing.T) {
 func TestDraftDatasetProposesTheSourceConnection(t *testing.T) {
 	c := draftClient(t, projectDatasetsJSON)
 
-	d, err := c.DraftDataset(context.Background(), "P")
+	d, err := c.DraftDataset(context.Background(), "P", "")
 	if err != nil {
 		t.Fatalf("DraftDataset: %v", err)
 	}

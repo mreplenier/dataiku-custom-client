@@ -592,6 +592,19 @@ lisant le texte, si le nom d'une entrée ajoutée n'y apparaît pas, ou si celui
 d'une entrée retirée y apparaît encore — une lecture, et dite comme telle.
 Retirer arme d'abord : le code lit peut-être encore ce qu'on retire.
 
+**Le premier dataset d'un projet se copie ailleurs.** La règle — une définition
+neuve est la copie d'une définition qui marche sur la connexion visée — laissait
+le premier dataset d'un projet sans rien à copier, et le compositeur refusait.
+Or une définition qui marche sur une connexion marche quel que soit le projet
+qui la tient : le modèle est donc cherché dans les autres projets de
+l'instance (trente au plus, lus ensemble ; un projet illisible est sauté), et la
+définition copiée y est nettoyée exactement comme une voisine. La règle tient,
+un niveau plus haut ; elle ne refuse plus que quand l'instance entière n'a rien
+sur cette connexion. Et le formulaire suit la connexion choisie : changer de
+connexion redemande le brouillon pour celle-là, parce que les champs d'une
+table ne sont pas ceux d'un fichier. Le démo a un projet vide, `NOUVEAU`, pour
+le voir.
+
 **La sortie peut être un dataset qui existe déjà.** Une recipe écrit aussi bien
 dans une table déjà déclarée que dans une qu'elle crée — remplir une table
 préparée à l'avance, ou remplacer la recipe qui l'écrivait — et un client

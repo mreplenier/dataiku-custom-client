@@ -363,6 +363,10 @@ ses entrées** : le cadre de la zone s'agrandit pour l'accueillir, et c'est bien
 là qu'elle est rangée à la création. La vue se cadre sur la source et ce qui va
 être créé.
 
+`Maj`+`N` crée un dataset sur une table ou un chemin qui existe déjà. Pour le
+**premier dataset d'un projet**, l'adresse est proposée d'après les autres
+projets de l'instance ; changer de connexion change les champs proposés.
+
 `Suppr` ouvre un plan lisible avant d'agir : ce qui part, ce qui casse, ce qui
 n'aura plus de producteur. Les données d'un dataset *managed* sont une case à
 part, décochée.

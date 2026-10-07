@@ -144,6 +144,7 @@ export async function openComposer({ kind = "recipe", from = null, existing = []
   state.kind = kind;
   state.inputs = inputs;
   state.touched = {};
+  state.connection = "";
   state.draft = null;
   el.code.value = "";
   el.name.value = "";
@@ -275,6 +276,8 @@ function askDraft(kind, inputs) {
     project: ctx.project,
     kind,
     inputs: inputs.join(","),
+    // A dataset's address follows the connection picked for it.
+    connection: kind === "dataset" ? (state.connection || "") : "",
   });
 }
 
@@ -372,6 +375,20 @@ function renderStorage(fields) {
       state.touched["storage:" + key] = true;
       onChanged();
     });
+    // Another connection is another kind of address: a table's fields are
+    // not a file's. The draft is asked again for the one picked, and the
+    // other fields start over from it.
+    if (key === "connection") {
+      input.addEventListener("change", () => {
+        const next = input.value.trim();
+        if (state.kind !== "dataset" || !next || next === state.connection) return;
+        state.connection = next;
+        for (const k of Object.keys(state.touched)) {
+          if (k.startsWith("storage:") && k !== "storage:connection") delete state.touched[k];
+        }
+        redraft();
+      });
+    }
   }
 }
 
@@ -528,6 +545,7 @@ el.kind.addEventListener("click", (e) => {
   // The address and the code belong to the kind that was being composed, so
   // switching starts over rather than carrying half of one into the other.
   state.touched = {};
+  state.connection = "";
   state.draft = null;
   el.name.value = "";
   el.code.value = "";

@@ -47,6 +47,11 @@ type Draft struct {
 	// to invent, a dataset whose columns it has never seen. Empty when there is
 	// nothing to warn about.
 	Note string `json:"note,omitempty"`
+
+	// Connections are the connections to offer for the address, most used
+	// first, when the project has none of its own to offer: its first
+	// dataset is proposed from what the instance's other projects use.
+	Connections []string `json:"connections,omitempty"`
 }
 
 // DraftDerivation proposes the whole of a new step of the flow from its inputs.
@@ -95,15 +100,48 @@ func (c *Client) DraftDerivation(ctx context.Context, projectKey string, inputs 
 
 // DraftDataset proposes a table this project does not compute: the connection it
 // is most likely to be on, and the shape of an address there.
-func (c *Client) DraftDataset(ctx context.Context, projectKey string) (*Draft, error) {
+//
+// With a connection named, the address is modelled on a dataset of that
+// connection — the fields a table on a database has are not those of a file
+// on a bucket, and the form has to follow the connection picked.
+func (c *Client) DraftDataset(ctx context.Context, projectKey, connection string) (*Draft, error) {
 	known, order, err := c.projectDatasets(ctx, projectKey)
 	if err != nil {
 		return nil, err
 	}
 	d := &Draft{Kind: "dataset"}
+	if connection != "" {
+		on := func(s *DatasetSettings) bool { return fieldValue(s.Storage, "connection") == connection }
+		home := busiest(known, order, on)
+		from := projectKey
+		if home == nil {
+			home, from, _ = homeElsewhere(filterConnection(c.datasetsElsewhere(ctx, projectKey), connection))
+		}
+		if home == nil {
+			d.Note = "Aucun dataset sur " + connection + " à copier, ni ici ni dans les autres projets lisibles : il se crée une première fois dans DSS."
+			return d, nil
+		}
+		d.Type = home.Type
+		d.Storage = addressFor(home, "")
+		if from != projectKey {
+			d.Note = "Adresse calquée sur " + from + "." + home.Name + ", un dataset de " + connection + " dans un autre projet."
+		}
+		return d, nil
+	}
 	home := sourceHome(known, order)
 	if home == nil {
-		d.Note = "Ce projet n'a encore aucun dataset : le premier se crée dans DSS, les suivants s'en inspireront."
+		// The first dataset of the project: modelled on the instance's other
+		// projects, and created as a copy of one of their datasets on the
+		// connection chosen (see templateElsewhere).
+		elsewhere, from, conns := homeElsewhere(c.datasetsElsewhere(ctx, projectKey))
+		d.Connections = conns
+		if elsewhere == nil {
+			d.Note = "Ni ce projet ni les autres projets lisibles de l'instance n'ont de dataset à copier : le premier se crée dans DSS."
+			return d, nil
+		}
+		d.Type = elsewhere.Type
+		d.Storage = addressFor(elsewhere, "")
+		d.Note = "Premier dataset du projet : l'adresse est calquée sur " + from + "." + elsewhere.Name + ", et la définition sera copiée d'un dataset de la connexion choisie dans un autre projet."
 		return d, nil
 	}
 	d.Type = home.Type

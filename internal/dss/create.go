@@ -101,6 +101,12 @@ func (c *Client) newDatasetDef(ctx context.Context, projectKey, name string, in 
 
 	def := c.templateFor(ctx, projectKey, connection, in.Type)
 	if def == nil {
+		// Nothing on this connection in the project — its first dataset, or
+		// the first on a new connection: the copy is looked for in the
+		// instance's other projects before falling back on a literal.
+		def = c.templateElsewhere(ctx, projectKey, connection)
+	}
+	if def == nil {
 		var err error
 		def, err = literalTemplate(in, connection)
 		if err != nil {

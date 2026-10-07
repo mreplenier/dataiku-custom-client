@@ -110,7 +110,7 @@ func (s *Server) handleDraft(w http.ResponseWriter, r *http.Request) {
 
 	var draft *dss.Draft
 	if q.Get("kind") == "dataset" {
-		draft, err = client.DraftDataset(ctx, project)
+		draft, err = client.DraftDataset(ctx, project, strings.TrimSpace(q.Get("connection")))
 	} else {
 		draft, err = client.DraftDerivation(ctx, project, splitList(q.Get("inputs")))
 	}
@@ -123,6 +123,11 @@ func (s *Server) handleDraft(w http.ResponseWriter, r *http.Request) {
 	resp.Editable, resp.Reason = datasetEditability(client.Instance())
 	if conns, err := client.ProjectConnections(ctx, project); err == nil {
 		resp.Connections = conns
+	}
+	// A project with no dataset has no connection of its own to offer; the
+	// draft found the instance's.
+	if len(resp.Connections) == 0 {
+		resp.Connections = draft.Connections
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

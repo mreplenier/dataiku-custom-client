@@ -1612,6 +1612,9 @@ func main() {
 		"SINISTRES":    syntheticProject(*scale),
 		"TARIFICATION": tarificationProject(),
 		"RISQUE":       risqueProject(),
+		// A project just created: nothing in it yet, which is where its first
+		// dataset has to be modelled on the others'.
+		"NOUVEAU": newProject(),
 	}
 	for _, proj := range projects {
 		proj.settleSchemas()
@@ -1753,6 +1756,7 @@ setTimeout(tick, 2500);
 	fmt.Printf("  SINISTRES    zoné, rangé      : %s#project=SINISTRES\n", url)
 	fmt.Printf("  TARIFICATION sans zones, ML   : %s#project=TARIFICATION\n", url)
 	fmt.Printf("  RISQUE       zones inégales   : %s#project=RISQUE\n", url)
+	fmt.Printf("  NOUVEAU      projet vide      : %s#project=NOUVEAU\n", url)
 	fmt.Println("Ctrl+C pour arrêter.")
 	log.Fatal(http.Serve(ln, mux))
 }
