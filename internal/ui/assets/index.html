@@ -275,35 +275,6 @@
 <main class="workspace">
   <canvas id="canvas" tabindex="0" aria-label="Graphe du flow"></canvas>
 
-  <!-- Ce qui est allumé sur le flow, et la sortie. Posé sur le canvas et non dans
-       la barre du haut : tout ce qu'il dit naît d'un geste sur le flow et parle
-       de ce que le flow montre, donc il se lit là où on regarde déjà. Les
-       impasses d'une trace de colonne y sont aussi — jamais repliées : une trace
-       qui finit sans dire où se lit comme une trace qui finit parce qu'il n'y
-       avait plus rien. -->
-  <div id="lens" class="canvas-lens" hidden>
-    <div class="lens-box">
-      <button id="lineage-pill" class="lens-seg lens-lit" type="button" hidden
-              title="Effacer la mise en évidence (Échap)">
-        <span id="lineage-pill-text"></span>
-        <svg width="9" height="9" viewBox="0 0 12 12" aria-hidden="true">
-          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-        </svg>
-      </button>
-      <button id="isolate-pill" class="lens-seg" type="button" hidden
-              title="N'afficher que ces objets, disposés pour eux-mêmes (I)">Isoler</button>
-      <button id="trail-pill" class="lens-seg lens-warn" type="button" hidden
-              aria-haspopup="dialog" aria-expanded="false"><span id="trail-pill-text"></span></button>
-    </div>
-    <div id="trail-panel" class="jobs-panel diff-panel lens-pop" hidden role="dialog" aria-label="Impasses">
-      <div class="jobs-head">
-        <span class="jobs-title">Où la lecture s'arrête</span>
-        <button id="trail-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
-      </div>
-      <ul id="trail-list" class="diff-list"></ul>
-    </div>
-  </div>
-
   <!-- Empty, loading and error states share one overlay so only one can ever
        be visible; three independently toggled panels drift out of sync. -->
   <div id="overlay" class="overlay">
@@ -342,6 +313,44 @@
       </button>
       <div id="loading-pop" class="jobs-panel loading-pop" hidden role="dialog"
            aria-label="Lectures en fond"></div>
+    </div>
+
+    <!-- Ce qui est allumé sur le flow, et la sortie. Dans la rangée du bas, entre
+         le zoom et la légende : tout ce qu'il dit naît d'un geste sur le flow et
+         parle de ce que le flow montre, et la légende qui suit est la clé de ce
+         qu'il nomme. En bas parce que c'est là que la main est déjà — le zoom, la
+         molette — et qu'une vue peinte (durées, comparaison, changements) s'éteint
+         d'ici sans rouvrir sa liste dans la barre du haut. Les impasses d'une
+         trace de colonne y sont aussi — jamais repliées : une trace qui finit sans
+         dire où se lit comme une trace qui finit parce qu'il n'y avait plus rien. -->
+    <div id="lens" class="canvas-lens" hidden>
+      <div class="lens-box">
+        <button id="view-pill" class="lens-seg lens-lit" type="button" hidden
+                title="Effacer la vue (Échap). Le bouton de la barre rouvre sa liste.">
+          <span id="view-pill-text"></span>
+          <svg width="9" height="9" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <button id="lineage-pill" class="lens-seg lens-lit" type="button" hidden
+                title="Effacer la mise en évidence (Échap)">
+          <span id="lineage-pill-text"></span>
+          <svg width="9" height="9" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <button id="isolate-pill" class="lens-seg" type="button" hidden
+                title="N'afficher que ces objets, disposés pour eux-mêmes (I)">Isoler</button>
+        <button id="trail-pill" class="lens-seg lens-warn" type="button" hidden
+                aria-haspopup="dialog" aria-expanded="false"><span id="trail-pill-text"></span></button>
+      </div>
+      <div id="trail-panel" class="jobs-panel diff-panel lens-pop" hidden role="dialog" aria-label="Impasses">
+        <div class="jobs-head">
+          <span class="jobs-title">Où la lecture s'arrête</span>
+          <button id="trail-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
+        </div>
+        <ul id="trail-list" class="diff-list"></ul>
+      </div>
     </div>
 
     <div id="legend" class="legend" hidden></div>

@@ -82,6 +82,8 @@ const el = {
   refresh: $("refresh"),
   theme: $("theme-btn"),
   lens: $("lens"),
+  viewPill: $("view-pill"),
+  viewPillText: $("view-pill-text"),
   pill: $("lineage-pill"),
   pillText: $("lineage-pill-text"),
   canvas: $("canvas"),
@@ -1353,13 +1355,30 @@ function renderPill() {
   }
   el.pill.hidden = !text;
   setPillLabel(text);
+
+  // The painted view — durations, comparison, changes — is named by its own
+  // list's title, which already says what it counts. It is the state the flow
+  // is in whether or not that list is open, so its way out is here and not
+  // only in the list.
+  const painted = paintedView();
+  el.viewPill.hidden = !painted;
+  el.viewPillText.textContent = painted ? painted.label : "";
   syncLens();
+}
+
+// paintedView is the view that has taken over every card, if one has: the three
+// exclude each other, so at most one answers.
+function paintedView() {
+  if (isTimingOn()) return { label: $("timing-title").textContent, clear: clearTiming };
+  if (isDiffOn()) return { label: $("diff-title").textContent, clear: clearDiff };
+  if (isChangesOn()) return { label: $("changes-title").textContent, clear: clearChanges };
+  return null;
 }
 
 // syncLens hides the box on the canvas once none of its parts has anything to
 // say, so an empty frame never sits over the flow.
 function syncLens() {
-  el.lens.hidden = el.pill.hidden && el.isolate.hidden && el.trailPill.hidden;
+  el.lens.hidden = el.viewPill.hidden && el.pill.hidden && el.isolate.hidden && el.trailPill.hidden;
 }
 
 // How many characters of the end are kept when a name has to be cut. Enough for
@@ -1402,6 +1421,8 @@ function clearHighlight() {
   renderColumnList(view.selected);
   renderPill();
 }
+
+el.viewPill.addEventListener("click", () => paintedView()?.clear());
 
 el.pill.addEventListener("click", () => {
   if (state.isolated) leaveIsolation();
@@ -2119,6 +2140,7 @@ initDiff({
   onPainted: () => {
     view.setDiff(diffStates());
     renderLegend();
+    renderPill();
   },
   // Clicking a difference goes to the object rather than only naming it: the
   // list says what differs, the flow says where, and the two are worth joining
@@ -2147,6 +2169,7 @@ initChanges({
   onPainted: () => {
     view.setDiff(changeStates());
     renderLegend();
+    renderPill();
   },
   // What a save changed is read in the object's own panel, in its history.
   onHistory: ({ ref, type, id }) => {
@@ -2185,6 +2208,7 @@ initTiming({
   onPainted: () => {
     view.setHeat(heatLevels(), zoneHeat());
     renderLegend();
+    renderPill();
   },
   onPick: (ref) => {
     const node = state.nodeById.get(ref);

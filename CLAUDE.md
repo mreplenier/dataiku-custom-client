@@ -235,7 +235,7 @@ Quatre règles d'interaction :
 - **Le graphe n'a qu'un premier plan.** Le lineage, un filtre, une comparaison,
   la couverture d'un scénario, un build en cours passent tous par les canaux de
   `flow.js` (`setMatches`, `setDiff`, `setCoverage`, `setJobStates`, …) et un seul
-  peut posséder l'ensemble allumé à la fois. La pastille du haut dit lequel. Une
+  peut posséder l'ensemble allumé à la fois. La pastille du bas, dans la rangée du zoom, dit lequel. Une
   fonctionnalité qui veut allumer des objets réutilise un canal ; elle n'en
   invente pas un qui se superposerait.
 - **Les panneaux flottent par-dessus le canvas, ils ne le poussent pas.** Trois

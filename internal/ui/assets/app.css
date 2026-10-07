@@ -4317,20 +4317,21 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 
 /* ---------- what is lit ---------- */
 
-/* What the flow is showing instead of itself — a lineage, a filter, an
-   isolation, a build — and the way out, at the top left of the canvas. It was a
-   pill at the far end of the top bar, away from the flow it described and from
-   the gesture that had lit it; here it is the first thing under the bar, over
-   the cards it explains. Before the overlay and the panels in the page, so
-   both paint over it.
+/* What the flow is showing instead of itself — a painted view, a lineage, a
+   filter, an isolation, a build — and the way out. It sits in the dock at the
+   bottom left, between the zoom and the key to its colours: it was at the top,
+   a long way from the zoom and the wheel where the hand already is, and a
+   painted view could only be switched off by going back up to its button and
+   reopening its list. Before the overlay and the panels in the page, so both
+   paint over it.
 
-   One box with segments rather than three boxes: the name, `Isoler` and the
+   One box with segments rather than several boxes: the name, `Isoler` and the
    dead ends all speak of the same lit set. */
 .canvas-lens {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  max-width: min(560px, calc(50% - 10px));
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 560px;
 }
 .canvas-lens[hidden] { display: none; }
 .lens-box {
@@ -4372,11 +4373,12 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 /* A reading that stopped is the amber of the background reads that could not
    finish: the same warning, said the same way. */
 .lens-warn, .lens-warn:hover { color: var(--warn); }
-.lens-pop { right: auto; left: 0; }
+/* The dock is at the bottom: what hangs from it opens upward. */
+.lens-pop { top: auto; right: auto; bottom: calc(100% + 7px); left: 0; }
 
 /* A build's detail takes the left of the canvas while it is open; what sits on
    the canvas there moves past it instead of under it. */
-.workspace:has(> .job-panel:not([hidden])) :is(.canvas-lens, .canvas-dock) { left: 306px; }
+.workspace:has(> .job-panel:not([hidden])) .canvas-dock { left: 306px; }
 
 /* ---------- zoom control ---------- */
 
@@ -4397,10 +4399,11 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   bottom: 10px;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   max-width: calc(100% - 20px);
 }
-.canvas-dock > *, .lens-box {
+.canvas-dock > :not(.canvas-lens), .lens-box {
   flex: 0 1 auto;
   min-width: 0;
   height: 30px;

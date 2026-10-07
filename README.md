@@ -84,8 +84,9 @@ d'une même colonne prennent toutes la largeur de la plus large.
 s'efface. `Aucun`, dans l'inspecteur, coupe ce comportement. `Isoler` va plus loin et redispose ce
 chemin **pour lui seul**, comme un flow à part entière ; on y sélectionne comme
 ailleurs, et le lineage de l'objet choisi s'allume dans ce sous-flow. Ce qui est allumé —
-lineage, filtre, isolement, build — s'écrit en haut à gauche du flow, avec
-`Isoler` à côté ; un clic sur le nom, ou `Échap`, l'éteint.
+vue Durées, Comparer ou Changements, lineage, filtre, isolement, build — s'écrit en bas à
+gauche du flow, entre le zoom et la légende, avec `Isoler` à côté ; un clic sur le nom, ou
+`Échap`, l'éteint, sans rouvrir la liste de la barre du haut.
 
 **L'inspecteur dit où la table est et ce qu'elle coûte.** Sélectionnez un
 dataset : son état de build — ou, sur les instances qui ne le rendent pas, **le
