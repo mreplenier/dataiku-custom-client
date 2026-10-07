@@ -302,6 +302,38 @@
     </div>
   </div>
 
+  <!-- Avant les panneaux dans la page : un panneau qu'on élargit à la main
+       passe par-dessus ces boîtes au lieu de les avoir sur lui. -->
+  <!-- Les deux boîtes posées sur le canvas, dans une rangée plutôt qu'à deux
+       positions absolues : c'est la rangée qui garantit qu'elles ont la même
+       hauteur et le même écart, et non deux réglages qui se supposaient l'un
+       l'autre. -->
+  <div class="canvas-dock">
+    <div class="zoom-ctl">
+      <button id="zoom-out" class="btn-icon" aria-label="Dézoomer">−</button>
+      <span id="zoom-level" class="zoom-level">100%</span>
+      <button id="zoom-in" class="btn-icon" aria-label="Zoomer">+</button>
+    </div>
+
+    <!-- Ce que l'ouverture du projet lit encore en fond : les métriques, les
+         historiques, les scénarios. Là pendant la lecture, et après seulement
+         si une partie n'a pas pu être lue. -->
+    <div id="loading" class="loading" hidden>
+      <button id="loading-btn" class="loading-btn" type="button"
+              aria-expanded="false" aria-controls="loading-pop">
+        <svg class="loading-ring" viewBox="0 0 16 16" aria-hidden="true">
+          <circle class="loading-track" cx="8" cy="8" r="6"/>
+          <circle id="loading-arc" class="loading-arc" cx="8" cy="8" r="6" pathLength="100"/>
+        </svg>
+        <span id="loading-text"></span>
+      </button>
+      <div id="loading-pop" class="jobs-panel loading-pop" hidden role="dialog"
+           aria-label="Lectures en fond"></div>
+    </div>
+
+    <div id="legend" class="legend" hidden></div>
+  </div>
+
   <!-- The landing page. It sits above the canvas rather than replacing it, so
        returning here does not throw away a flow that is already laid out and
        coming back to it costs nothing. -->
@@ -1075,36 +1107,6 @@
        permanence — une expression SQL ne tient pas sous une carte, et un panneau
        toujours ouvert répéterait ce que les cartes disent déjà. -->
   <div id="trail-card" class="trail-card" hidden role="tooltip"></div>
-
-  <!-- Les deux boîtes posées sur le canvas, dans une rangée plutôt qu'à deux
-       positions absolues : c'est la rangée qui garantit qu'elles ont la même
-       hauteur et le même écart, et non deux réglages qui se supposaient l'un
-       l'autre. -->
-  <div class="canvas-dock">
-    <div class="zoom-ctl">
-      <button id="zoom-out" class="btn-icon" aria-label="Dézoomer">−</button>
-      <span id="zoom-level" class="zoom-level">100%</span>
-      <button id="zoom-in" class="btn-icon" aria-label="Zoomer">+</button>
-    </div>
-
-    <!-- Ce que l'ouverture du projet lit encore en fond : les métriques, les
-         historiques, les scénarios. Là pendant la lecture, et après seulement
-         si une partie n'a pas pu être lue. -->
-    <div id="loading" class="loading" hidden>
-      <button id="loading-btn" class="loading-btn" type="button"
-              aria-expanded="false" aria-controls="loading-pop">
-        <svg class="loading-ring" viewBox="0 0 16 16" aria-hidden="true">
-          <circle class="loading-track" cx="8" cy="8" r="6"/>
-          <circle id="loading-arc" class="loading-arc" cx="8" cy="8" r="6" pathLength="100"/>
-        </svg>
-        <span id="loading-text"></span>
-      </button>
-      <div id="loading-pop" class="jobs-panel loading-pop" hidden role="dialog"
-           aria-label="Lectures en fond"></div>
-    </div>
-
-    <div id="legend" class="legend" hidden></div>
-  </div>
 </main>
 
 <div id="palette" class="palette" hidden>
