@@ -4663,6 +4663,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    column sits a row lower than the left one — which is what it did. */
 .field-grid > .field + .field { margin-top: 0; }
 .field-grid > .field-wide { grid-column: 1 / -1; }
+/* A grid is not a `.field`, so the sibling rule above misses the field under it. */
+.field-grid + .field { margin-top: 11px; }
 
 .input {
   width: 100%;
@@ -4784,6 +4786,19 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    gave the builds pill a dot beside its spinner and a squarer, shorter box. */
 /* Two inputs on one line in a settings field: a database and its schema, a
    token and its test. */
+/* A settings section split in labelled groups: the stack's rhythm is the
+   group's gap, so a field inside never carries a margin of its own. */
+.field-group { display: flex; flex-direction: column; gap: 11px; margin-top: 18px; }
+.field-group > .field + .field { margin-top: 0; }
+.field-group-title {
+  color: var(--text-faint);
+  font-size: 10.5px;
+  font-weight: 550;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.btn-outline { height: 29px; border-color: var(--border-strong); }
+.btn-outline:hover { border-color: var(--text-faint); }
 .sf-pair { display: flex; gap: 6px; }
 .sf-pair .input { flex: 1 1 0; min-width: 0; }
 .sf-pair .btn { flex: 0 0 auto; }
