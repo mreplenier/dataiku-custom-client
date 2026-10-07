@@ -2077,16 +2077,23 @@ de Snowflake exécute les instructions d'une même requête dans une même sessi
 lignes rendues sont celles de la dernière, comme pour DSS. Seule celle-là est
 limitée à cent lignes.
 
-Ce n'est plus « une seule lecture », donc la garde change de forme au lieu de
-disparaître. Chaque instruction est lue **avant** l'envoi (`PrepareScript`) et
-doit être une lecture, un réglage de session (`SET`, `USE`, `ALTER SESSION`), une
-`CREATE TEMPORARY TABLE`, ou le `DROP` d'une table temporaire que ce même
-texte a créée plus haut — pas le `DROP` d'une table qu'on ne reconnaît pas, qui
-pourrait être une vraie. Les mots d'écriture sont cherchés dans chacune, hors des
-chaînes. Une seule instruction qui sort de là et rien ne part : le refus la nomme
-par son numéro. La dernière doit être une lecture, faute de quoi il n'y a rien à
-montrer. Une table temporaire meurt avec la session ; c'est pourquoi le pied du
-panneau dit « rien d'écrit durablement » et non plus « lecture seule ».
+Ce que le script a le droit de faire est l'affaire de son auteur : la première
+version refusait tout ce qui n'était pas une lecture, un réglage de session ou
+une table temporaire, et c'était décider à sa place. Rien n'est donc refusé, mais
+la garde ne disparaît pas — elle change de forme. Chaque instruction est lue
+**avant** l'envoi (`PrepareScript`) et celles qui peuvent changer des données
+au-delà de la session sont **nommées** : `SET`, `USE`, `ALTER SESSION`, une
+`CREATE TEMPORARY TABLE`, le `DROP` d'une table temporaire que ce même texte a
+créée plus haut, les lectures — tout le reste, y compris le `DROP` d'une table
+qu'on ne reconnaît pas, qui pourrait être une vraie. S'il y en a, le bouton
+s'arme comme pour l'exécution en entier : le premier appui écrit ce qui va
+être exécuté, le second le fait, et le serveur ne part que sur `writes: true`.
+Une écriture acceptée le reste d'une question de plus (la requête qui ne peut
+pas être limitée), pour ne pas demander deux fois la même chose. La dernière
+instruction est limitée à cent lignes quand c'est une lecture, envoyée telle
+quelle sinon. Le pied du panneau dit alors « exécuté tel quel », jamais « lecture
+seule » ; sans écriture, « rien d'écrit durablement » : une table temporaire
+meurt avec la session.
 
 Par DSS, on ne fait pas la même chose : son API de requête en lance une, sur une
 connexion qu'elle choisit, et ne dit pas de quelle instruction viennent les

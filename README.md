@@ -231,9 +231,9 @@ l'agrandir, `×` le ferme et `Résultat` le rouvre. Rien n'est écrit. Quand la 
 pas être limitée, le bouton s'arme d'abord et dit pourquoi. Si le texte contient
 plusieurs instructions et que la connexion est lue en direct (Snowflake),
 elles s'exécutent **à la suite, dans la même session**, et le résultat est celui
-de la dernière ; seuls les réglages de session (`SET`, `USE`, `ALTER SESSION`),
-les tables temporaires et les lectures passent, tout le reste est refusé avant
-que rien ne parte. Par DSS, elles sont listées et on choisit laquelle lire.
+de la dernière. Si l'une fait plus que régler la session ou créer une table
+temporaire (`INSERT`, `CREATE TABLE`, `DROP`…), le bouton s'arme et les nomme :
+le second appui les exécute telles quelles. Par DSS, elles sont listées et on choisit laquelle lire.
 
 Après une sauvegarde, si le `SELECT` ne correspond plus au schéma déclaré de la
 sortie, `dku` le dit et propose de le mettre à jour — jamais tout seul.

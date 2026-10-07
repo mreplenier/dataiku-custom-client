@@ -55,6 +55,14 @@ func newSnowflake(projects map[string]*project) *httptest.Server {
 				}
 			}
 			answer, status := statement(queries, sql)
+			if st := strings.ToUpper(strings.TrimSpace(sql)); !strings.HasPrefix(st, "SELECT") && !strings.HasPrefix(st, "WITH") {
+				// Not a read: what Snowflake answers an INSERT or a CREATE, a
+				// count, and nothing written anywhere here.
+				n, msg := "1", "Statement executed successfully."
+				answer, status = map[string]any{"code": "090001",
+					"resultSetMetaData": map[string]any{"numRows": 1, "rowType": []map[string]any{{"name": "number of rows inserted", "type": "fixed", "scale": 0}}},
+					"data":              [][]*string{{&n}}, "message": msg}, http.StatusOK
+			}
 			if status != http.StatusOK {
 				w.WriteHeader(status)
 				json.NewEncoder(w).Encode(answer)

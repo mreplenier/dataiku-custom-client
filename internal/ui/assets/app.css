@@ -2347,6 +2347,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .smp-steps b { flex: 0 0 auto; color: var(--text-dim); font-weight: 550; }
 .smp-steps code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); color: var(--text-dim); }
 .smp-steps i { flex: 0 0 auto; }
+.smp-steps.ed-writes { padding: 0 14px 6px; }
 .smp-sent pre {
   margin: 0;
   max-height: 160px;

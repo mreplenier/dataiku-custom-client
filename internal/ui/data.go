@@ -27,6 +27,9 @@ type runRequest struct {
 	Project   string `json:"project"`
 	Name      string `json:"name"`
 	Unbounded bool   `json:"unbounded"`
+	// Writes says the statements that change more than the session were seen
+	// and are wanted: the second press of a button that asked first.
+	Writes bool `json:"writes"`
 	// Statement picks one (1-based) when the recipe's text holds several.
 	Statement int `json:"statement"`
 }
@@ -44,6 +47,15 @@ type RunResponse struct {
 	// Statements is set, and nothing has run, when the text holds several:
 	// which one is the result is the caller's to say, not a guess.
 	Statements []dss.Statement `json:"statements,omitempty"`
+
+	// WillWrite is set, and nothing has run, when the script holds statements
+	// that can change data beyond its session: they are named, and run only
+	// when asked again with the request's Writes.
+	WillWrite []dss.Statement `json:"willWrite,omitempty"`
+
+	// Wrote says the script ran with statements that change more than its
+	// session, which the caller had been told of and asked for.
+	Wrote bool `json:"wrote,omitempty"`
 
 	// Steps is set when a script ran: every statement, in the order they ran
 	// in one session, the last being the one whose rows these are.
@@ -122,12 +134,21 @@ func (s *Server) handleRecipeRun(w http.ResponseWriter, r *http.Request) {
 	var (
 		prepared dss.PreparedQuery
 		steps    []dss.Statement
+		wrote    bool
 	)
-	if stmts := dss.SplitStatements(text); len(stmts) > 1 {
-		if client.DirectName(target) != "" {
+	stmts := dss.SplitStatements(text)
+	direct := client.DirectName(target) != ""
+	if len(stmts) > 1 || (direct && len(stmts) == 1 && !stmts[0].Read) {
+		if direct {
 			steps = stmts
-			if prepared, err = dss.PrepareScript(stmts, target.Type, dss.SampleLimit); err != nil {
+			var writes []dss.Statement
+			if prepared, writes, err = dss.PrepareScript(stmts, target.Type, dss.SampleLimit); err != nil {
 				writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: err.Error()})
+				return
+			}
+			wrote = len(writes) > 0
+			if wrote && !body.Writes {
+				writeJSON(w, http.StatusOK, &RunResponse{WillWrite: writes, Pending: prepared, Variables: refs})
 				return
 			}
 		} else {
@@ -160,7 +181,7 @@ func (s *Server) handleRecipeRun(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, errorResponse{Error: "La requête a échoué : " + dssMessage(err)})
 		return
 	}
-	writeJSON(w, http.StatusOK, &RunResponse{QueryResult: res, Variables: refs, Steps: steps})
+	writeJSON(w, http.StatusOK, &RunResponse{QueryResult: res, Variables: refs, Steps: steps, Wrote: wrote})
 }
 
 // runnable says which recipes have a query to run: a sql_query is one

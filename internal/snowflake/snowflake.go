@@ -6,11 +6,10 @@
 // request comes back with its first partition of rows; one that does not is
 // polled by its handle until it does.
 //
-// Nothing here writes, and nothing here would know how: the caller only ever
-// sends what it has already checked — a single SELECT (dss.PrepareQuery), a
-// SELECT it wrote itself (the table plans), or a script whose every statement
-// is a read, a setting of the session or a temporary table (dss.PrepareScript),
-// which share the session of the request they travel in.
+// Nothing here decides what may be sent: the caller has read the statements
+// and, when they can change more than the session, has asked first
+// (dss.PrepareScript). A text of several statements is one request and so one
+// session.
 package snowflake
 
 import (

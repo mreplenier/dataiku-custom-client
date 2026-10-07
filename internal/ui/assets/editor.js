@@ -868,10 +868,16 @@ el.schemaDismiss.addEventListener("click", () => {
 
 const RUN_ARM_MS = 6000;
 let runArm = null;
+// What the armed press stands for: "whole" (the query cannot be limited) or
+// "writes" (the script changes more than its session). Writes accepted stay
+// accepted across the second question, so that one choice is not asked twice.
+let runArmKind = "";
+let writesOk = false;
 
 function disarmRun() {
   clearTimeout(runArm);
   runArm = null;
+  runArmKind = "";
   el.run.classList.remove("armed");
   el.run.textContent = "Exécuter";
 }
@@ -879,7 +885,8 @@ function disarmRun() {
 async function runQuery(statement = 0) {
   if (!current || el.run.hidden) return;
   const recipe = current;
-  const unbounded = !!runArm;
+  const unbounded = runArmKind === "whole";
+  writesOk = runArmKind === "writes" || (writesOk && !!runArm);
   disarmRun();
   // What DSS holds is what runs: a pending keystroke is saved first, so the
   // rows are those of the code on screen.
@@ -895,11 +902,21 @@ async function runQuery(statement = 0) {
       project: recipe.project,
       name: recipe.name,
       unbounded,
+      writes: writesOk,
       statement,
     });
     if (current !== recipe) return;
     if (res.statements) {
       result = { statements: res.statements, why: res.why, variables: res.variables, of: el.code.value };
+    } else if (res.willWrite) {
+      // A script that changes more than its session is not a read, and what
+      // it would do is said before anything is sent: the button arms, the
+      // statements are on screen, and the second press is the choice.
+      result = { willWrite: res.willWrite, sql: res.pending, variables: res.variables, of: el.code.value };
+      el.run.classList.add("armed");
+      el.run.textContent = "Exécuter et écrire";
+      runArmKind = "writes";
+      runArm = setTimeout(disarmRun, RUN_ARM_MS);
     } else if (res.needsConfirm) {
       // The database cannot be told to stop after a hundred rows, so the whole
       // query would run for them. That is a cost someone chooses, not one a
@@ -908,6 +925,7 @@ async function runQuery(statement = 0) {
       result = { confirm: res, of: el.code.value };
       el.run.classList.add("armed");
       el.run.textContent = "Exécuter en entier";
+      runArmKind = "whole";
       runArm = setTimeout(disarmRun, RUN_ARM_MS);
     } else {
       result = { data: res, of: el.code.value };
@@ -985,6 +1003,16 @@ function renderResult() {
     setDiffNote("Rien n'a été exécuté.", "warn");
     return;
   }
+  if (result.willWrite) {
+    el.result.innerHTML = stale +
+      `<div class="ed-note warn">Ce texte change plus que sa session : ${result.willWrite.length > 1 ? "ces instructions peuvent" : "cette instruction peut"} modifier des données qui lui survivent.
+       Appuyez de nouveau sur « Exécuter et écrire » pour le lancer tel quel.</div>` +
+      `<ol class="smp-steps ed-writes">` + result.willWrite.map((st) =>
+        `<li><b>${st.index}</b> <code>${escapeHTML(st.preview)}</code></li>`).join("") + `</ol>` +
+      sentHTML(result.sql, result.variables);
+    setDiffNote("Rien n'a été exécuté.", "warn");
+    return;
+  }
   if (result.confirm) {
     const c = result.confirm;
     el.result.innerHTML = stale +
@@ -1002,7 +1030,7 @@ function renderResult() {
     ? `${r.target.direct}, pour ${r.target.connection}`
     : `${r.target.connection} (${r.target.type})`;
   const head = `${where} · ${humanMS(r.elapsedMs)}` +
-    (r.steps ? ` · ${r.steps.length} instructions, une session` : "");
+    (r.steps && r.steps.length > 1 ? ` · ${r.steps.length} instructions, une session` : "");
   const notes = [...(r.notes || [])];
   if (!r.sent.bounded) notes.unshift(`Requête exécutée en entier : ${r.sent.why}.`);
   const shown = { ...r, notes };
@@ -1011,7 +1039,9 @@ function renderResult() {
   // a filter.
   wireSample(el.result, shown, { openMenu: openInstanceMenu, notify: setDiffNote });
   // A script's temporary tables live as long as its session and no longer.
-  setDiffNote(r.steps
+  setDiffNote(r.wrote
+    ? `Exécuté tel quel : ce texte pouvait modifier des données dans ${r.target.connection}.`
+    : r.steps
     ? `Rien n'a été écrit durablement dans ${r.target.connection} : la session n'a laissé que des tables temporaires.`
     : `Lecture seule : rien n'a été écrit dans ${r.target.connection}.`, "");
 }
@@ -1024,9 +1054,10 @@ function sentHTML(sent, variables, steps) {
   const vars = (variables || []).filter((v) => !v.unknown)
     .map((v) => `\${${v.name}} = ${v.value}`).join(" · ");
   // A script: the order they ran in, and which one the rows are from.
-  const order = (steps || []).map((st) =>
+  const script = steps && steps.length > 1;
+  const order = (script ? steps : []).map((st) =>
     `<li><b>${st.index}</b> <code>${escapeHTML(st.preview)}</code>${st.index === steps.length ? " <i>(le résultat)</i>" : ""}</li>`).join("");
-  return `<details class="smp-sent"><summary>${steps ? `Session de ${steps.length} instructions, exécutées dans l'ordre` : "Requête envoyée"}${vars ? ` · ${escapeHTML(vars)}` : ""}</summary>` +
+  return `<details class="smp-sent"><summary>${script ? `Session de ${steps.length} instructions, exécutées dans l'ordre` : "Requête envoyée"}${vars ? ` · ${escapeHTML(vars)}` : ""}</summary>` +
     (order ? `<ol class="smp-steps">${order}</ol>` : "") +
     `<pre>${escapeHTML(sent.sql)}</pre></details>`;
 }

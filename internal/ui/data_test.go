@@ -151,14 +151,23 @@ func TestSeveralStatementsRunInOneRequestWhenTheConnectionIsReadDirectly(t *test
 	}
 }
 
-func TestAScriptThatWritesIsNotSentEvenDirectly(t *testing.T) {
+func TestAScriptThatWritesAsksFirstAndThenRunsAsWritten(t *testing.T) {
 	var sent, viaDSS []string
 	srv := queryDSS(t, "DELETE FROM src;\nSELECT n FROM SRC;", "Snowflake", &viaDSS)
 	s := newTestServer(t, srv.URL)
 	c, _ := s.client("dev")
 	c.SetDirect(func(dss.QueryTarget) dss.DirectRunner { return scriptRunner{&sent} })
+
 	rec := post(t, s, "/api/recipe/run", `{"project":"P","name":"r"}`)
-	if rec.Code != http.StatusUnprocessableEntity || len(sent) != 0 || !strings.Contains(rec.Body.String(), "instruction 1") {
-		t.Fatalf("status %d sent %q: %s", rec.Code, sent, rec.Body)
+	var resp RunResponse
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if rec.Code != http.StatusOK || len(sent) != 0 || len(resp.WillWrite) != 1 || resp.WillWrite[0].Index != 1 {
+		t.Fatalf("the first press must only say what would be written: status %d sent %q: %s", rec.Code, sent, rec.Body)
+	}
+	rec = post(t, s, "/api/recipe/run", `{"project":"P","name":"r","writes":true}`)
+	resp = RunResponse{}
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if rec.Code != http.StatusOK || len(sent) != 1 || !resp.Wrote || !strings.HasPrefix(sent[0], "DELETE FROM src;") {
+		t.Fatalf("the second press runs it: status %d sent %q: %s", rec.Code, sent, rec.Body)
 	}
 }
