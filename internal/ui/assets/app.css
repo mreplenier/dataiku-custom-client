@@ -90,7 +90,9 @@
   --radius:    7px;
   --radius-lg: 10px;
 
-  --topbar-h: 45px;
+  /* The islands of the top bar: 27 px controls, 3 px of padding and the edge. */
+  --island-h: 35px;
+  --topbar-h: 47px;
 
   /* One duration for everything that is not a page transition. Varying it per
      component is the fastest way to make an interface feel unsettled. */
@@ -275,17 +277,69 @@ body {
 
 /* ---------- top bar ---------- */
 
+/* Not a bar but a row of islands: each group of controls floats on its own over
+   the canvas, in the same box as the panels on the right (same fill, edge,
+   radius and shadow), so the chrome reads as one family of surfaces instead of
+   a strip with panels hung beside it. The bar itself has no background — the
+   canvas ground shows between the islands — and it stays in the flow, above
+   the workspace, so what the canvas frames and what the panels measure from
+   did not move. The gutters match the panels' 10 px. */
 .topbar {
   height: var(--topbar-h);
   flex: 0 0 auto;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-  padding: 0 10px 0 12px;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border);
+  padding: 10px 10px 0;
   user-select: none;
+  /* Above the workspace, which follows it and would otherwise paint over the
+     lower half of the islands' shadows. Under the menus and sheets (55, 60). */
+  position: relative;
+  z-index: 41;
 }
+
+/* An island must never become a stacking context (no backdrop-filter, no
+   transform, no z-index): the lists that hang from its buttons are z-index 40
+   and have to paint over the panels and the canvas, which a context here would
+   cap at the island's own level. */
+.island {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  height: var(--island-h);
+  padding: 0 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-md);
+}
+/* The identity island reads as one line of text, so it is padded like one. */
+.island-where { padding-left: 2px; }
+.island-brand .brand { width: 27px; height: 27px; }
+/* The select sits flush in its island and only takes a box when pointed at,
+   otherwise the island would be a box with a second box inside it. */
+.island .select { border-color: transparent; background: transparent; }
+.island .select:hover { background: var(--bg-hover); border-color: transparent; }
+/* The counts and the builds pill are text and not controls: they get more room
+   at the sides than a row of buttons does. The pill only has a box while it
+   shows. */
+.stats.island { padding: 0 12px; }
+.stats.island:empty { display: none; }
+.jobs-wrap { display: flex; align-items: center; }
+/* A view with no button (no scenarios here) leaves no gap behind it. */
+.pill-wrap:has(> .btn[hidden]) { display: none; }
+.jobs-wrap:has(> #jobs-pill:not([hidden])) {
+  height: var(--island-h);
+  padding: 0 8px 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-md);
+}
+/* The lists hang from the island, not from the button inside it. */
+.topbar .jobs-panel { top: calc(100% + 10px); }
+.topbar .pill-wrap .jobs-panel { top: calc(100% + 11px); }
 
 .topbar-group { display: flex; align-items: center; gap: 7px; min-width: 0; }
 /* Gives last, not never. This group is the identity of what is on screen —
@@ -298,7 +352,11 @@ body {
    project whose key is thirty characters long. What gives inside it is the
    project label, which ellipsises; everything else in it is a fixed width. */
 .topbar-left { flex: 0 0.25 auto; min-width: 0; }
-.topbar-left > .btn, .topbar-left > .select-wrap { flex: 0 0 auto; }
+.topbar-left { gap: 8px; }
+/* The island holding the project label is the one that gives, with the label
+   inside it; the others are fixed widths. */
+.topbar-left > .island-where { flex: 0 1 auto; min-width: 0; }
+.island-where .select-wrap { flex: 0 0 auto; }
 /* Bounded, because a project key is as long as someone decided it would be and
    the bar is not. Cut at the end here and not in the middle as the pills do:
    these keys are told apart by their beginning, and the menu carries the whole
@@ -311,7 +369,7 @@ body {
   min-width: 0;
   max-width: 200px;
   flex: 0 1 auto;
-  padding: 0 2px 0 6px;
+  padding: 0 8px 0 6px;
   color: var(--text-dim);
   font-family: var(--mono);
   font-size: 12px;
@@ -479,6 +537,16 @@ body {
   transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
 .search:hover { border-color: var(--border-strong); }
+/* In the bar the field is an island like its neighbours. */
+.topbar .search {
+  height: var(--island-h);
+  padding: 0 38px 0 34px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-md);
+}
+.topbar .search-icon { left: 13px; }
+.topbar .kbd-hint { right: 11px; background: var(--bg-elevated); }
 .search:focus-visible {
   outline: none;
   border-color: var(--accent);
@@ -587,16 +655,20 @@ body {
   #compare-btn, #timing-btn, #changes-btn, #fit { display: none; }
   #more-btn { display: inline-flex; }
   /* Their wrappers stay, empty, because the list still hangs from them when
-     the ⋯ menu presses the hidden button. Empty, each would still cost the
-     bar's gap: the negative margin hands it back. */
-  .view-wrap { margin-left: -7px; }
+     the ⋯ menu presses the hidden button. The island has no buttons left to
+     hold and so no box either — unless Scénarios, which stays a button at any
+     width, is there to fill it; the negative margin hands back the gap. */
+  .island-views { gap: 0; }
+  .island-views:not(:has(#scenarios-btn:not([hidden]))) {
+    padding: 0; border: 0; background: none; box-shadow: none; margin-left: -8px;
+  }
 }
 /* And narrower still, the icons follow them in. They are small — three of them
    come to a hundred pixels — which is why they go last and not first, and it is
    also why the ⋯ button stays: one glyph is what a bar this narrow can afford,
    and everything behind it is one press away. */
 @media (max-width: 1000px) {
-  #refresh, #theme-btn, #settings-btn { display: none; }
+  .island-app { display: none; }
 }
 
 /* A cached response is worth showing: it explains why a view appeared

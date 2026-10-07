@@ -33,6 +33,7 @@
 
 <header class="topbar">
   <div class="topbar-group topbar-left">
+    <div class="island island-brand">
     <button id="home-btn" class="brand" type="button" title="Accueil" aria-label="Accueil">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <rect x="1.5" y="2.5" width="4" height="4" rx="1.2" fill="currentColor" opacity=".95"/>
@@ -42,7 +43,9 @@
               stroke="currentColor" stroke-width="1.1" opacity=".45" stroke-linecap="round"/>
       </svg>
     </button>
+    </div>
 
+    <div class="island island-where">
     <div class="select-wrap" title="Instance DSS">
       <select id="instance" class="select" aria-label="Instance"></select>
     </div>
@@ -50,6 +53,11 @@
          and the home button are already the ways to change project, and this
          label only answers which one is open. Hidden until a flow is loaded. -->
     <span id="project-label" class="topbar-project" hidden></span>
+    </div>
+    <!-- Chaque groupe d'actions est un îlot qui flotte seul au-dessus du canvas,
+         comme les panneaux de droite : ce qui se lit (où on est), ce qui peint
+         le flow (les vues), ce qui règle la fenêtre. -->
+    <div class="island island-views">
     <!-- The three painted views open on their answer: a button that only lit
          a pill at the other end of the bar asked for a second press, on the far
          side of the window, before anything could be read. The list hangs from
@@ -182,6 +190,7 @@
         </div>
       </div>
     </div>
+    </div>
   </div>
 
   <div class="topbar-group topbar-center">
@@ -215,15 +224,9 @@
         <ul id="jobs-list" class="jobs-list"></ul>
       </div>
     </div>
-    <div id="stats" class="stats" aria-live="polite"></div>
+    <div id="stats" class="stats island" aria-live="polite"></div>
+    <div class="island island-view">
     <button id="fit" class="btn btn-quiet" title="Ajuster à l'écran (F)">Ajuster</button>
-    <button id="refresh" class="btn btn-quiet" title="Recharger depuis DSS (R)">
-      <svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true">
-        <path d="M12 7a5 5 0 1 1-1.6-3.7M12 1.5V4.2H9.3"
-              stroke="currentColor" stroke-width="1.3" fill="none"
-              stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-    </button>
     <!-- Ce que la barre met dans un menu quand elle n'a plus la place de le
          montrer. Il n'apparaît qu'à ce moment-là, et il contient exactement ce
          qui vient de disparaître : une action cachée sans porte reste
@@ -236,7 +239,15 @@
         <circle cx="12.8" cy="8" r="1.3" fill="currentColor"/>
       </svg>
     </button>
-
+    </div>
+    <div class="island island-app">
+    <button id="refresh" class="btn btn-quiet" title="Recharger depuis DSS (R)">
+      <svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true">
+        <path d="M12 7a5 5 0 1 1-1.6-3.7M12 1.5V4.2H9.3"
+              stroke="currentColor" stroke-width="1.3" fill="none"
+              stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
     <button id="theme-btn" class="btn btn-quiet" title="Thème clair / sombre (T)" aria-label="Changer de thème">
       <svg class="icon-sun" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <circle cx="8" cy="8" r="3" stroke="currentColor" stroke-width="1.3"/>
@@ -257,6 +268,7 @@
         <circle cx="5.5" cy="11.5" r="1.9" stroke="currentColor" stroke-width="1.3"/>
       </svg>
     </button>
+    </div>
   </div>
 </header>
 

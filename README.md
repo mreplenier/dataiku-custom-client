@@ -67,6 +67,11 @@ en pointillés sous les autres, prête à recevoir des objets.
 ouvertes côte à côte, ou en fenêtre native sans barre de titre visible. Elle
 disparaît sur l'accueil, et revient dès qu'un flow est ouvert.
 
+**La barre du haut est une rangée d'îlots.** Chaque groupe de commandes (accueil,
+instance et projet, vues, recherche, compteurs, réglages) flotte seul au-dessus
+du canvas, dans le même cadre que les panneaux de droite. Les listes
+(Comparer, Durées…) s'ouvrent sous l'îlot qui les porte.
+
 **Les noms tiennent en entier.** La largeur d'une carte suit la longueur de son
 nom plutôt qu'une constante, et une boîte de zone celle de son titre — un
 `int_core_i_gesp_i_releves_dossiers` et un `INT_OPERATIONS_ENREGISTREES` se
