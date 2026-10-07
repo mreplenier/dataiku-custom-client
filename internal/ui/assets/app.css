@@ -2335,6 +2335,18 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   color: var(--text-faint);
 }
 .smp-sent summary { cursor: pointer; padding: 6px 0; }
+.smp-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.smp-steps li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.smp-steps b { flex: 0 0 auto; color: var(--text-dim); font-weight: 550; }
+.smp-steps code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); color: var(--text-dim); }
+.smp-steps i { flex: 0 0 auto; }
 .smp-sent pre {
   margin: 0;
   max-height: 160px;

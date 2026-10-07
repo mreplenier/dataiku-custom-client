@@ -899,7 +899,7 @@ async function runQuery(statement = 0) {
     });
     if (current !== recipe) return;
     if (res.statements) {
-      result = { statements: res.statements, variables: res.variables, of: el.code.value };
+      result = { statements: res.statements, why: res.why, variables: res.variables, of: el.code.value };
     } else if (res.needsConfirm) {
       // The database cannot be told to stop after a hundred rows, so the whole
       // query would run for them. That is a cost someone chooses, not one a
@@ -973,9 +973,9 @@ function renderResult() {
   if (result.statements) {
     const list = result.statements;
     el.result.innerHTML = stale +
-      `<div class="ed-note warn">Ce texte contient ${list.length} instructions. Une seule s'exécute ici, et les autres
-       ne sont pas lancées : si l'une dépend d'une instruction qui crée ou règle quelque chose, son résultat ne sera pas celui de la recipe.
-       Choisissez laquelle lire.</div>` +
+      `<div class="ed-note warn">Ce texte contient ${list.length} instructions. ${escapeHTML(result.why || "")}
+       Une seule s'exécute ici, et les autres ne sont pas lancées : si l'une dépend d'une instruction qui crée ou règle quelque chose,
+       son résultat ne sera pas celui de la recipe. Choisissez laquelle lire.</div>` +
       `<div class="ed-stmts">` + list.map((st) =>
         `<button class="btn" data-stmt="${st.index}"${st.read ? "" : " disabled"}>` +
         `<b>${st.index}${st.index === list.length ? " · dernière" : ""}</b> ` +
@@ -1001,25 +1001,33 @@ function renderResult() {
   const where = r.target.direct
     ? `${r.target.direct}, pour ${r.target.connection}`
     : `${r.target.connection} (${r.target.type})`;
-  const head = `${where} · ${humanMS(r.elapsedMs)}`;
+  const head = `${where} · ${humanMS(r.elapsedMs)}` +
+    (r.steps ? ` · ${r.steps.length} instructions, une session` : "");
   const notes = [...(r.notes || [])];
   if (!r.sent.bounded) notes.unshift(`Requête exécutée en entier : ${r.sent.why}.`);
   const shown = { ...r, notes };
-  el.result.innerHTML = stale + sampleHTML(shown, { head }) + sentHTML(r.sent, r.variables);
+  el.result.innerHTML = stale + sampleHTML(shown, { head }) + sentHTML(r.sent, r.variables, r.steps);
   // Sorting only: a query's result is read again by running it, not through
   // a filter.
   wireSample(el.result, shown, { openMenu: openInstanceMenu, notify: setDiffNote });
-  setDiffNote(`Lecture seule : rien n'a été écrit dans ${r.target.connection}.`, "");
+  // A script's temporary tables live as long as its session and no longer.
+  setDiffNote(r.steps
+    ? `Rien n'a été écrit durablement dans ${r.target.connection} : la session n'a laissé que des tables temporaires.`
+    : `Lecture seule : rien n'a été écrit dans ${r.target.connection}.`, "");
 }
 
 // sentHTML is the query exactly as it went to the database — variables
 // replaced, limit added — folded under the rows: it is what to read when the
 // rows are not the ones expected.
-function sentHTML(sent, variables) {
+function sentHTML(sent, variables, steps) {
   if (!sent || !sent.sql) return "";
   const vars = (variables || []).filter((v) => !v.unknown)
     .map((v) => `\${${v.name}} = ${v.value}`).join(" · ");
-  return `<details class="smp-sent"><summary>Requête envoyée${vars ? ` · ${escapeHTML(vars)}` : ""}</summary>` +
+  // A script: the order they ran in, and which one the rows are from.
+  const order = (steps || []).map((st) =>
+    `<li><b>${st.index}</b> <code>${escapeHTML(st.preview)}</code>${st.index === steps.length ? " <i>(le résultat)</i>" : ""}</li>`).join("");
+  return `<details class="smp-sent"><summary>${steps ? `Session de ${steps.length} instructions, exécutées dans l'ordre` : "Requête envoyée"}${vars ? ` · ${escapeHTML(vars)}` : ""}</summary>` +
+    (order ? `<ol class="smp-steps">${order}</ol>` : "") +
     `<pre>${escapeHTML(sent.sql)}</pre></details>`;
 }
 

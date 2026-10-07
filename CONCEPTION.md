@@ -2041,10 +2041,8 @@ Go, et chaque étape refuse plutôt que de deviner :
   variable sans valeur — inconnue, ou de partition — et la requête n'est **pas
   envoyée** : ce serait une autre requête que celle que DSS exécute.
 - **Une lecture, et une seule.** Seules les recipes `sql_query` s'exécutent. Les
-  commentaires et le `;` final sont retirés ; plusieurs instructions : rien ne part,
-  elles sont listées et **c'est la personne qui choisit** laquelle lire — celle
-  d'avant peut être un `SET` ou un `CREATE TEMP TABLE` dont la dernière dépend, et
-  ne les exécutant pas, choisir « la dernière » à sa place serait deviner ; un texte
+  commentaires et le `;` final sont retirés ; plusieurs instructions : voir
+  « Un script » plus bas ; un texte
   qui ne commence ni par `SELECT` ni par `WITH`, ou un mot d'écriture
   (`INSERT`, `DELETE`, `DROP`…) hors des chaînes et des noms entre guillemets :
   refus. Un `WITH` peut cacher un `DELETE` en PostgreSQL, et un aperçu qui peut
@@ -2066,6 +2064,36 @@ attendues. Un résultat obtenu sur un code qui a changé depuis le dit.
 
 L'exécution est permise sur une instance automation : c'est une lecture, et
 c'est souvent là qu'on veut savoir ce que la requête rend.
+
+**Un script s'exécute en entier, dans une seule session.** Une recipe de
+plusieurs instructions n'est pas plusieurs requêtes : le `SET`, le `USE`, la
+table temporaire des premières sont ce que la dernière lit, et DSS les exécute
+sur une même connexion. N'en lancer qu'une, choisie, répondait à une autre
+question que celle de la recipe — c'est ce que faisait la première version, par
+prudence, et la prudence coûtait de ne jamais voir le résultat réel. Quand la
+connexion est lue en direct, le texte part donc **d'un seul tenant** : l'API SQL
+de Snowflake exécute les instructions d'une même requête dans une même session
+(`MULTI_STATEMENT_COUNT` à 0, déjà posé pour le réglage de la casse), et les
+lignes rendues sont celles de la dernière, comme pour DSS. Seule celle-là est
+limitée à cent lignes.
+
+Ce n'est plus « une seule lecture », donc la garde change de forme au lieu de
+disparaître. Chaque instruction est lue **avant** l'envoi (`PrepareScript`) et
+doit être une lecture, un réglage de session (`SET`, `USE`, `ALTER SESSION`), une
+`CREATE TEMPORARY TABLE`, ou le `DROP` d'une table temporaire que ce même
+texte a créée plus haut — pas le `DROP` d'une table qu'on ne reconnaît pas, qui
+pourrait être une vraie. Les mots d'écriture sont cherchés dans chacune, hors des
+chaînes. Une seule instruction qui sort de là et rien ne part : le refus la nomme
+par son numéro. La dernière doit être une lecture, faute de quoi il n'y a rien à
+montrer. Une table temporaire meurt avec la session ; c'est pourquoi le pied du
+panneau dit « rien d'écrit durablement » et non plus « lecture seule ».
+
+Par DSS, on ne fait pas la même chose : son API de requête en lance une, sur une
+connexion qu'elle choisit, et ne dit pas de quelle instruction viennent les
+lignes. Envoyer le script entier et espérer relèverait de la devinette, avec un
+résultat faux comme échec silencieux. Les instructions y sont listées, on en
+choisit une, et le panneau dit pourquoi — et que la lecture directe, elle, les
+exécute à la suite.
 
 **Le résultat monte du bas de l'éditeur, pas à la place du code.** Il prenait
 d'abord la place du code, comme la comparaison, pour la même raison de largeur.

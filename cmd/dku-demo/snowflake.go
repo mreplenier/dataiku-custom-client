@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -38,9 +39,20 @@ func newSnowflake(projects map[string]*project) *httptest.Server {
 			}
 			// A multi-statement request answers with one handle per statement,
 			// the rows being the last one's.
-			sql, multi := in.Statement, false
+			sql, multi, count := in.Statement, false, 1
 			if rest, ok := strings.CutPrefix(sql, "ALTER SESSION SET QUOTED_IDENTIFIERS_IGNORE_CASE = TRUE; "); ok {
 				sql, multi = rest, true
+				// A script: the rows are the last statement's, and the ones
+				// before it only have to be said to have run.
+				var parts []string
+				for _, p := range strings.Split(sql, ";\n") {
+					if strings.TrimSpace(p) != "" {
+						parts = append(parts, p)
+					}
+				}
+				if len(parts) > 1 {
+					sql, count = parts[len(parts)-1], len(parts)
+				}
 			}
 			answer, status := statement(queries, sql)
 			if status != http.StatusOK {
@@ -52,9 +64,13 @@ func newSnowflake(projects map[string]*project) *httptest.Server {
 			handle := "demo-" + time.Now().Format("150405.000000000")
 			queries.mu.Lock()
 			if multi {
+				handles := make([]string, count+1)
+				for i := range handles {
+					handles[i] = fmt.Sprintf("%s-%d", handle, i)
+				}
 				pending[handle] = map[string]any{"code": "090001", "statementHandle": handle,
-					"statementHandles": []string{handle + "-0", handle + "-1"}}
-				pending[handle+"-1"] = answer
+					"statementHandles": handles}
+				pending[handles[count]] = answer
 			} else {
 				pending[handle] = answer
 			}

@@ -229,8 +229,11 @@ remplacées, et affiche ses cent premières lignes **dans un volet qui monte du 
 l'éditeur**, sous le code qui reste ouvert ; on le tire par son bord pour
 l'agrandir, `×` le ferme et `Résultat` le rouvre. Rien n'est écrit. Quand la base ne peut
 pas être limitée, le bouton s'arme d'abord et dit pourquoi. Si le texte contient
-plusieurs instructions, `dku` les liste et on choisit laquelle lire ; les autres
-ne sont pas lancées.
+plusieurs instructions et que la connexion est lue en direct (Snowflake),
+elles s'exécutent **à la suite, dans la même session**, et le résultat est celui
+de la dernière ; seuls les réglages de session (`SET`, `USE`, `ALTER SESSION`),
+les tables temporaires et les lectures passent, tout le reste est refusé avant
+que rien ne parte. Par DSS, elles sont listées et on choisit laquelle lire.
 
 Après une sauvegarde, si le `SELECT` ne correspond plus au schéma déclaré de la
 sortie, `dku` le dit et propose de le mettre à jour — jamais tout seul.

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"dku/internal/dss"
 )
 
 // queryDSS serves one SQL recipe reading one table, the project's variables,
@@ -98,14 +101,14 @@ func TestAQueryThatWouldRunWholeIsAskedAboutFirst(t *testing.T) {
 	}
 }
 
-func TestSeveralStatementsAreListedAndTheChosenOneRuns(t *testing.T) {
+func TestWithoutADirectReadSeveralStatementsAreListedAndTheChosenOneRuns(t *testing.T) {
 	var sent []string
 	srv := queryDSS(t, "SET x = 1;\nSELECT n FROM SRC;\nSELECT m FROM SRC;", "Snowflake", &sent)
 	s := newTestServer(t, srv.URL)
 	rec := post(t, s, "/api/recipe/run", `{"project":"P","name":"r"}`)
 	var resp RunResponse
 	json.Unmarshal(rec.Body.Bytes(), &resp)
-	if len(resp.Statements) != 3 || resp.Statements[0].Read || !resp.Statements[2].Read || len(sent) != 0 {
+	if resp.Why == "" || len(resp.Statements) != 3 || resp.Statements[0].Read || !resp.Statements[2].Read || len(sent) != 0 {
 		t.Fatalf("nothing should run before the choice: %s", rec.Body)
 	}
 	rec = post(t, s, "/api/recipe/run", `{"project":"P","name":"r","statement":3}`)
@@ -115,5 +118,47 @@ func TestSeveralStatementsAreListedAndTheChosenOneRuns(t *testing.T) {
 	rec = post(t, s, "/api/recipe/run", `{"project":"P","name":"r","statement":1}`)
 	if rec.Code != http.StatusUnprocessableEntity || len(sent) != 1 {
 		t.Fatalf("a SET must not run: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// scriptRunner stands for a direct connection: it records what it was sent.
+type scriptRunner struct{ sent *[]string }
+
+func (r scriptRunner) Rows(_ context.Context, sql string, _ int) ([]string, [][]string, bool, []dss.Column, error) {
+	*r.sent = append(*r.sent, sql)
+	return []string{"n"}, [][]string{{"1"}}, false, []dss.Column{{Name: "n", Type: "bigint"}}, nil
+}
+func (scriptRunner) Describe() string { return "Snowflake direct (test)" }
+
+func TestSeveralStatementsRunInOneRequestWhenTheConnectionIsReadDirectly(t *testing.T) {
+	var sent, viaDSS []string
+	srv := queryDSS(t, "SET x = 1;\nCREATE TEMP TABLE tmp AS SELECT 1 AS n;\nSELECT n FROM tmp;", "Snowflake", &viaDSS)
+	s := newTestServer(t, srv.URL)
+	c, err := s.client("dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SetDirect(func(dss.QueryTarget) dss.DirectRunner { return scriptRunner{&sent} })
+
+	rec := post(t, s, "/api/recipe/run", `{"project":"P","name":"r"}`)
+	var resp RunResponse
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if rec.Code != http.StatusOK || len(sent) != 1 || len(viaDSS) != 0 || len(resp.Steps) != 3 {
+		t.Fatalf("status %d, sent %q, via DSS %q: %s", rec.Code, sent, viaDSS, rec.Body)
+	}
+	if !strings.HasPrefix(sent[0], "SET x = 1;\nCREATE TEMP TABLE tmp AS SELECT 1 AS n;\nSELECT * FROM (") || !strings.HasSuffix(sent[0], "LIMIT 101") {
+		t.Fatalf("one request, in order, the last limited: %q", sent[0])
+	}
+}
+
+func TestAScriptThatWritesIsNotSentEvenDirectly(t *testing.T) {
+	var sent, viaDSS []string
+	srv := queryDSS(t, "DELETE FROM src;\nSELECT n FROM SRC;", "Snowflake", &viaDSS)
+	s := newTestServer(t, srv.URL)
+	c, _ := s.client("dev")
+	c.SetDirect(func(dss.QueryTarget) dss.DirectRunner { return scriptRunner{&sent} })
+	rec := post(t, s, "/api/recipe/run", `{"project":"P","name":"r"}`)
+	if rec.Code != http.StatusUnprocessableEntity || len(sent) != 0 || !strings.Contains(rec.Body.String(), "instruction 1") {
+		t.Fatalf("status %d sent %q: %s", rec.Code, sent, rec.Body)
 	}
 }

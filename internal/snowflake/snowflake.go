@@ -6,9 +6,11 @@
 // request comes back with its first partition of rows; one that does not is
 // polled by its handle until it does.
 //
-// Read-only by construction: the caller only ever sends what it has already
-// checked is a single SELECT (dss.PrepareQuery) or a SELECT it wrote itself
-// (the table plans). Nothing here writes, and nothing here would know how.
+// Nothing here writes, and nothing here would know how: the caller only ever
+// sends what it has already checked — a single SELECT (dss.PrepareQuery), a
+// SELECT it wrote itself (the table plans), or a script whose every statement
+// is a read, a setting of the session or a temporary table (dss.PrepareScript),
+// which share the session of the request they travel in.
 package snowflake
 
 import (
@@ -99,7 +101,8 @@ type statementResponse struct {
 // ignoreCase precedes every statement sent: see Query.
 const ignoreCase = "ALTER SESSION SET QUOTED_IDENTIFIERS_IGNORE_CASE = TRUE; "
 
-// Query runs one statement and returns its first rows: at most limit, and
+// Query runs one statement, or a script sent in one request and so run in one
+// session, and returns the first rows of the last statement: at most limit, and
 // whether there were more. Values are written as DSS writes them: dates as
 // dates, timestamps in ISO, NULL as an empty cell.
 func (c *Client) Query(ctx context.Context, sql string, limit int) (header []string, rows [][]string, more bool, cols []Column, err error) {

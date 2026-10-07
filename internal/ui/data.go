@@ -45,6 +45,10 @@ type RunResponse struct {
 	// which one is the result is the caller's to say, not a guess.
 	Statements []dss.Statement `json:"statements,omitempty"`
 
+	// Steps is set when a script ran: every statement, in the order they ran
+	// in one session, the last being the one whose rows these are.
+	Steps []dss.Statement `json:"steps,omitempty"`
+
 	// Variables are what was substituted into the text before it was sent.
 	Variables []dss.VarRef `json:"variables,omitempty"`
 }
@@ -110,17 +114,36 @@ func (s *Server) handleRecipeRun(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	// Several statements are one script, and a script runs in one session —
+	// but only where this client can send it as one: Snowflake's SQL API takes
+	// the whole text in a single request, while DSS's query API runs one query
+	// on a connection of its own choosing and says nothing of which statement
+	// the rows are from. There the statements are listed and one is chosen.
+	var (
+		prepared dss.PreparedQuery
+		steps    []dss.Statement
+	)
 	if stmts := dss.SplitStatements(text); len(stmts) > 1 {
-		if body.Statement < 1 || body.Statement > len(stmts) {
-			writeJSON(w, http.StatusOK, &RunResponse{Statements: stmts, Variables: refs})
+		if client.DirectName(target) != "" {
+			steps = stmts
+			if prepared, err = dss.PrepareScript(stmts, target.Type, dss.SampleLimit); err != nil {
+				writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: err.Error()})
+				return
+			}
+		} else {
+			if body.Statement < 1 || body.Statement > len(stmts) {
+				writeJSON(w, http.StatusOK, &RunResponse{Statements: stmts, Variables: refs,
+					Why: "Par DSS, une requête s'exécute seule, sur une connexion qu'on ne choisit pas : les instructions ne peuvent pas partager une session. La lecture directe de Snowflake (Réglages) les exécute à la suite, dans la même."})
+				return
+			}
+			text = stmts[body.Statement-1].SQL
+		}
+	}
+	if steps == nil {
+		if prepared, err = dss.PrepareQuery(text, target.Type, dss.SampleLimit); err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: err.Error()})
 			return
 		}
-		text = stmts[body.Statement-1].SQL
-	}
-	prepared, err := dss.PrepareQuery(text, target.Type, dss.SampleLimit)
-	if err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: err.Error()})
-		return
 	}
 	if !prepared.Bounded && !body.Unbounded {
 		writeJSON(w, http.StatusOK, &RunResponse{NeedsConfirm: true, Why: prepared.Why, Pending: prepared, Variables: refs})
@@ -137,7 +160,7 @@ func (s *Server) handleRecipeRun(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, errorResponse{Error: "La requête a échoué : " + dssMessage(err)})
 		return
 	}
-	writeJSON(w, http.StatusOK, &RunResponse{QueryResult: res, Variables: refs})
+	writeJSON(w, http.StatusOK, &RunResponse{QueryResult: res, Variables: refs, Steps: steps})
 }
 
 // runnable says which recipes have a query to run: a sql_query is one
