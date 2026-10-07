@@ -227,6 +227,7 @@ function start(trigger, origin, panel, opening, update) {
   from.style.viewTransitionName = "pop";
   const root = document.documentElement;
   root.classList.add("popping");
+  root.dataset.pop = opening ? "open" : "close";
   const vt = document.startViewTransition(() => {
     popApplied = true;
     update();
@@ -245,6 +246,7 @@ function start(trigger, origin, panel, opening, update) {
     panel.style.viewTransitionName = "";
     if (pop === vt) {
       root.classList.remove("popping");
+      delete root.dataset.pop;
       pop = null;
     }
   });

@@ -1892,9 +1892,19 @@ body {
 .island-views.pop-open:has(.jobs-panel:not([hidden], .scen-map-mode)) { width: min(46vw, 460px); }
 .jobs-wrap.pop-open { width: 310px; }
 .topbar:has(.pop-open) .search-wrap { min-width: 0; }
+/* A spring and not a curve: the box overshoots its size by two percent and
+   settles, which is what makes a thing read as pressed out of the bar and not
+   as drawn onto it. The same list is read by the group's size and its place,
+   so the two arrive together. */
+:root { --ease-spring: linear(0, 0.031, 0.109, 0.213, 0.327, 0.442, 0.55, 0.647, 0.732, 0.804, 0.862, 0.909, 0.945, 0.972, 0.991, 1.004, 1.013, 1.017, 1.02, 1.02, 1.019, 1.017, 1.015, 1.013, 1.01, 1.008, 1.006, 1.005, 1); }
+/* Opening a list from one of the views, the island stays up under it: the
+   neighbours of the pressed button are covered by the box as it grows, and
+   come back from under it as it folds, instead of vanishing the moment the
+   list is asked for. Once the transition ends the island steps aside again. */
+.popping .island-views.pop-open { visibility: visible; }
 ::view-transition-group(pop) {
-  animation-duration: var(--dur-morph);
-  animation-timing-function: var(--ease-morph);
+  animation-duration: calc(var(--dur-morph) * 1.85);
+  animation-timing-function: var(--ease-spring);
   overflow: clip;
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
@@ -1902,18 +1912,31 @@ body {
   outline-offset: -1px;
   box-shadow: var(--shadow-md);
 }
+/* Folding back does not bounce: the spring's overshoot is measured against
+   the distance travelled, and into a button 27 px tall it squeezed the box to
+   two thirds of its height before it settled. */
+:root[data-pop="close"]::view-transition-group(pop) {
+  animation-duration: calc(var(--dur-morph) * 1.2);
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
 ::view-transition-old(pop),
 ::view-transition-new(pop) {
   height: 100%;
   object-fit: none;
   object-position: left top;
 }
+/* The contents trade places through a blur, the way a thing changes focus
+   rather than a thing being swapped: the label of the button melts away before
+   the box is half open, and the list resolves out of the blur once it has
+   room. */
+@keyframes pop-out { to { opacity: 0; filter: blur(4px); } }
+@keyframes pop-in { from { opacity: 0; filter: blur(8px); } }
 ::view-transition-old(pop) {
-  animation: seat-out calc(var(--dur-morph) * 0.35) var(--ease) both;
+  animation: pop-out calc(var(--dur-morph) * 0.7) var(--ease) both;
 }
 ::view-transition-new(pop) {
-  animation: seat-in calc(var(--dur-morph) * 0.7) var(--ease)
-             calc(var(--dur-morph) * 0.3) both;
+  animation: pop-in calc(var(--dur-morph) * 1.1) var(--ease)
+             calc(var(--dur-morph) * 0.35) both;
 }
 
 .editor-head {
