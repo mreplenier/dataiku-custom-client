@@ -414,6 +414,13 @@ sans réponse. Quand la table ne peut pas être modifiée sur place, DSS le dit 
 un second bouton — nommé en toutes lettres, jamais le bouton principal — propose
 de la recréer, ce qui vide les données déjà écrites.
 
+Un build, lui, applique la mise à jour **sans poser la question** : on lance un build
+parce qu'on veut le résultat, et l'oubli d'une réponse après la sauvegarde ne doit
+pas le faire échouer. Seules les recettes qui écrivent les objets demandés sont
+revues (jamais tout l'amont, qui écrirait dans des objets que personne n'a
+nommés), et jamais en recréant la table : une mise à jour qui l'exigerait est
+dite dans la notification et laissée, le build partant quand même.
+
 L'écriture n'est possible que sur une instance `design`, et seulement pour les
 recipes de code. Les recipes visuelles (join, group, prepare…) rangent un réglage
 JSON dans le même champ : elles s'ouvrent en lecture seule, avec la raison

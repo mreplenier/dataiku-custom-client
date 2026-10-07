@@ -264,6 +264,9 @@ Trois portées, dans l'inspecteur ou au clavier :
 | `Maj`+`B` | ce qui manque ou a vieilli en amont, puis lui |
 | `Alt`+`B` | tout l'amont, de force — **s'arme d'abord**, part au second appui |
 
+Avant de partir, un build **met à jour le schéma de sortie** de la recipe qui écrit
+l'objet, sans demander ; la notification dit ce qui a changé.
+
 Le build est suivi ensuite : la pastille compte les jobs puis dit comment a fini
 le dernier, le panneau donne l'avancement étape par étape, et **le flow
 s'allume** au fur et à mesure que le build le traverse. `Voir sur le flow`

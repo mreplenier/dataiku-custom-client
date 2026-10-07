@@ -792,6 +792,12 @@ type BuildResponse struct {
 	JobID   string   `json:"jobId"`
 	Mode    string   `json:"mode"`
 	Targets []string `json:"targets"`
+
+	// SchemaUpdated names the outputs whose schema was brought up to date
+	// before the job started, and SchemaNotes what could not be: the build went
+	// ahead either way, and a failure that follows has to be explainable.
+	SchemaUpdated []string `json:"schemaUpdated,omitempty"`
+	SchemaNotes   []string `json:"schemaNotes,omitempty"`
 }
 
 // JobResponse is where a build has got to, and what it is made of.
@@ -905,6 +911,52 @@ func buildTargets(g *model.Graph, projectKey, ref string) ([]dss.BuildTarget, er
 	return targets, nil
 }
 
+// producersOf names the recipes whose output schema a build of ref depends on:
+// the recipe itself, or the local recipes that write the dataset.
+func producersOf(g *model.Graph, projectKey, ref string) []string {
+	node, ok := g.Node(ref)
+	if !ok {
+		return nil
+	}
+	nodes := []model.Node{node}
+	if node.Kind != model.KindRecipe {
+		nodes = nodes[:0]
+		for _, i := range g.Predecessors()[g.Index(ref)] {
+			nodes = append(nodes, g.Nodes[i])
+		}
+	}
+	var out []string
+	for _, n := range nodes {
+		if n.Kind == model.KindRecipe && n.ForeignProject == "" {
+			out = append(out, strings.TrimPrefix(n.ID, projectKey+"."))
+		}
+	}
+	return out
+}
+
+// refreshOutputSchemas does before a build what DSS's own interface asks about
+// after a save: a recipe that writes columns its output does not declare makes
+// the build fail, or succeed against a stale schema. It never drops a table —
+// an update that needs that is reported and left, since it would destroy data
+// nobody was asked about.
+func refreshOutputSchemas(ctx context.Context, client *dss.Client, projectKey string, recipes []string) (updated, notes []string) {
+	for _, recipe := range recipes {
+		updates, err := client.OutputSchemaUpdates(ctx, projectKey, recipe)
+		if err != nil {
+			notes = append(notes, fmt.Sprintf("schéma de %s non vérifié : %v", recipe, err))
+			continue
+		}
+		for _, u := range updates {
+			if err := client.ApplyOutputSchema(ctx, projectKey, recipe, u, false); err != nil {
+				notes = append(notes, fmt.Sprintf("schéma de %s non mis à jour : %v", u.Object, err))
+				continue
+			}
+			updated = append(updated, u.Object)
+		}
+	}
+	return updated, notes
+}
+
 func (s *Server) handleBuild(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
@@ -954,8 +1006,10 @@ func (s *Server) handleBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var targets []dss.BuildTarget
+	var producers []string
 	seen := map[string]bool{}
 	for _, ref := range refs {
+		producers = append(producers, producersOf(graph, body.Project, ref)...)
 		found, err := buildTargets(graph, body.Project, ref)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
@@ -971,6 +1025,11 @@ func (s *Server) handleBuild(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	updated, notes := refreshOutputSchemas(ctx, client, body.Project, uniqueNonEmpty(producers))
+	if len(updated) > 0 {
+		log.Printf("ui: schéma mis à jour avant build sur %s/%s: %s", client.Instance().Name, body.Project, strings.Join(updated, ", "))
+	}
+
 	jobID, err := client.StartBuild(ctx, body.Project, targets, mode)
 	if err != nil {
 		writeError(w, err)
@@ -982,7 +1041,7 @@ func (s *Server) handleBuild(w http.ResponseWriter, r *http.Request) {
 		names = append(names, t.ID)
 	}
 	log.Printf("ui: build %s sur %s/%s: %s (job %s)", mode, client.Instance().Name, body.Project, strings.Join(names, ", "), jobID)
-	writeJSON(w, http.StatusOK, &BuildResponse{JobID: jobID, Mode: string(mode), Targets: names})
+	writeJSON(w, http.StatusOK, &BuildResponse{JobID: jobID, Mode: string(mode), Targets: names, SchemaUpdated: updated, SchemaNotes: notes})
 }
 
 func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {

@@ -935,3 +935,43 @@ func TestBuildAndJobOnAnInstanceThatPrefixesItsObjects(t *testing.T) {
 		t.Errorf("étapes = %+v", job.Activities)
 	}
 }
+
+func TestBuildBringsTheProducerSchemaUpToDateFirst(t *testing.T) {
+	var order []string
+	dssSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/recipes/clean/schema-update"):
+			w.Write([]byte(`{"computables":[{"datasetName":"out","type":"DATASET",
+			  "newSchema":{"columns":[{"name":"score","type":"double"}]}}]}`))
+		case strings.HasSuffix(r.URL.Path, "/datasets/out"):
+			w.Write([]byte(`{"schema":{"columns":[]}}`))
+		case strings.HasSuffix(r.URL.Path, "/actions/updateOutputSchema"):
+			order = append(order, "schema")
+			w.Write([]byte(`{}`))
+		case strings.HasSuffix(r.URL.Path, "/jobs/") && r.Method == http.MethodPost:
+			order = append(order, "job")
+			w.Write([]byte(`{"id":"Build_1"}`))
+		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
+			w.Write([]byte(`{"nodes":{
+			  "src":{"ref":"src","type":"COMPUTABLE_DATASET","successors":["clean"],"predecessors":[]},
+			  "clean":{"ref":"clean","type":"RUNNABLE_RECIPE","recipeType":"sql_query","successors":["out"],"predecessors":["src"]},
+			  "out":{"ref":"out","type":"COMPUTABLE_DATASET","successors":[],"predecessors":["clean"]}
+			}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(dssSrv.Close)
+
+	s := newTestServer(t, dssSrv.URL)
+	rec := post(t, s, "/api/build", `{"project":"SALES","object":"out","mode":"NON_RECURSIVE_FORCED_BUILD"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	if strings.Join(order, ",") != "schema,job" {
+		t.Errorf("order = %v, want the schema updated before the job starts", order)
+	}
+	if !strings.Contains(rec.Body.String(), `"schemaUpdated":["out"]`) {
+		t.Errorf("response does not say what was updated: %s", rec.Body.String())
+	}
+}

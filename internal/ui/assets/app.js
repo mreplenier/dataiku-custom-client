@@ -1651,7 +1651,12 @@ async function startBuild(mode, ids) {
   const named = job.targets.length > 4
     ? `${job.targets.length} objets`
     : job.targets.map((ref) => objectLabel(job, ref)).join(", ");
-  toast(`Build lancé : ${named}`);
+  // The schemas brought up to date on the way in, and the ones that could not
+  // be: said with the build, since a failure that follows is explained by them.
+  const schema = [];
+  if (res.schemaUpdated?.length) schema.push(`schéma mis à jour : ${res.schemaUpdated.join(", ")}`);
+  if (res.schemaNotes?.length) schema.push(res.schemaNotes.join(" ; "));
+  toast(`Build lancé : ${named}${schema.length ? ` — ${schema.join(" — ")}` : ""}`);
   watchJob(job);
   return named;
 }
