@@ -176,6 +176,16 @@ export const islandOf = (button) => button.closest(".island, .jobs-wrap") || but
 
 const rendered = (el) => !!el && el.getClientRects().length > 0;
 
+// originOf is the box the transition travels from and to. Inside the bar of
+// views the button itself: four buttons share one island, and a list that came
+// out of the island as a whole gave no sign of which of them had been pressed.
+// The list still lands in the same place, at the island's left edge, so what
+// the eye sees is the pressed button growing leftwards into it. Anywhere else
+// the island is the button's own box.
+function originOf(button, trigger) {
+  return button.closest(".island-views") && rendered(button) ? button : trigger;
+}
+
 // morphPop runs update() — a synchronous DOM change that shows or hides `panel`
 // — as the trigger turning into the panel (opening) or the panel into the
 // trigger (closing). update runs a frame later, like morph's, and for the same
@@ -195,11 +205,11 @@ export function morphPop(button, panel, opening, update) {
     trigger.classList.toggle("pop-open", opening);
     applied();
   };
-  start(trigger, panel, opening, run);
+  start(trigger, originOf(button, trigger), panel, opening, run);
   return done;
 }
 
-function start(trigger, panel, opening, update) {
+function start(trigger, origin, panel, opening, update) {
   if (inside || running || !document.startViewTransition ||
       matchMedia("(prefers-reduced-motion: reduce)").matches ||
       !rendered(trigger) || (!opening && !rendered(panel))) {
@@ -212,8 +222,8 @@ function start(trigger, panel, opening, update) {
     popQueue.push(update);
     return;
   }
-  const from = opening ? trigger : panel;
-  const to = opening ? panel : trigger;
+  const from = opening ? origin : panel;
+  const to = opening ? panel : origin;
   from.style.viewTransitionName = "pop";
   const root = document.documentElement;
   root.classList.add("popping");
@@ -231,7 +241,7 @@ function start(trigger, panel, opening, update) {
   vt.ready.catch(() => {});
   vt.finished.finally(() => {
     // A newer transition may have taken over the names; clear only our own.
-    trigger.style.viewTransitionName = "";
+    origin.style.viewTransitionName = "";
     panel.style.viewTransitionName = "";
     if (pop === vt) {
       root.classList.remove("popping");
