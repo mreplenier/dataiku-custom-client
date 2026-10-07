@@ -96,7 +96,11 @@ func PlanTable(def map[string]any, src VarSources) (*TablePlan, string) {
 		}
 		text, _, missing := Substitute(v, src)
 		if len(missing) > 0 {
-			return nil, fmt.Sprintf("le %s de la table utilise ${%s}, sans valeur ici", key, strings.Join(missing, "}, ${"))
+			why := fmt.Sprintf("le %s de la table utilise ${%s}, sans valeur ici", key, strings.Join(missing, "}, ${"))
+			if src.InstanceUnread != "" {
+				why += " (les variables d'instance n'ont pas pu être lues : " + src.InstanceUnread + ")"
+			}
+			return nil, why
 		}
 		if dialect == "oracle" && key == "catalog" {
 			continue
