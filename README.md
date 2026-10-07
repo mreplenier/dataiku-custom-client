@@ -11,8 +11,7 @@ autre instance. Un seul exécutable, rien à installer à côté.
 - **Ça ne devine jamais.** Quand une réponse est incomplète, c'est écrit à
   l'endroit où la lecture s'est arrêtée, plutôt qu'un blanc qu'on croirait vide.
 
-Le pourquoi de chaque choix est dans [CONCEPTION.md](CONCEPTION.md). Ce fichier-ci
-est le mode d'emploi.
+Ce fichier est le mode d'emploi.
 
 ---
 
@@ -546,5 +545,3 @@ Tout tourne hors ligne : aucun test n'a besoin d'une instance DSS.
   (builds lancés, renommages, zones illisibles…) va dans le journal `dku.log`, à
   côté de `config.json`.
 - Git / GitLab : la configuration et l'écran existent, le reste est à venir.
-
-Le détail de tout ça — et les raisons — est dans [CONCEPTION.md](CONCEPTION.md).

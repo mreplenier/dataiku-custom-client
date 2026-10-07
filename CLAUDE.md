@@ -279,14 +279,10 @@ go vet ./...
 go test ./...
 ```
 
-Et la documentation à jour, qui est en **deux fichiers et pas un** :
+Et la documentation à jour : `README.md` est le **mode d'emploi**, et il tient en
+une page. Une fonctionnalité s'y ajoute en deux à quatre lignes : ce qui est fait,
+comment on s'en sert. Pas de justification, pas de piège, pas d'histoire — c'est
+ce qui l'avait fait enfler à mille lignes. Le *pourquoi* d'un choix va dans le
+commentaire du code et dans le message de commit.
 
-- `README.md` est le **mode d'emploi**, et il tient en une page. Une
-  fonctionnalité s'y ajoute en deux à quatre lignes : ce qu'elle fait, comment on
-  s'en sert. Pas de justification, pas de piège, pas d'histoire — c'est ce qui
-  l'avait fait enfler à mille lignes.
-- `CONCEPTION.md` est le **pourquoi** : les choix, ce qu'ils ont coûté, les
-  pièges qui les ont dictés. Tout ce qui commence par « parce que » va là.
-
-Une fonctionnalité non documentée n'est pas terminée ; une fonctionnalité dont le
-README explique les raisons est documentée au mauvais endroit.
+Une fonctionnalité non documentée n'est pas terminée.
