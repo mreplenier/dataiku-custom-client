@@ -645,6 +645,37 @@ type PreparedQuery struct {
 	Why     string `json:"why,omitempty"`
 }
 
+// Statement is one of the several a recipe's text holds.
+type Statement struct {
+	Index   int    `json:"index"` // 1-based, what a request names
+	Preview string `json:"preview"`
+	// Read says it starts as a read; the others (SET, CREATE TEMP TABLE…) are
+	// never run here, and the one that follows them may depend on what they did.
+	Read bool   `json:"read"`
+	SQL  string `json:"-"`
+}
+
+// SplitStatements cuts a recipe's text at its top-level semicolons, comments
+// and empty parts out. A single statement comes back as a list of one.
+func SplitStatements(sql string) []Statement {
+	var out []Statement
+	for _, part := range splitTopLevel(strings.TrimSpace(stripComments(sql)), ';') {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		preview := strings.Join(strings.Fields(part), " ")
+		if r := []rune(preview); len(r) > 140 {
+			preview = string(r[:140]) + "…"
+		}
+		out = append(out, Statement{
+			Index: len(out) + 1, Preview: preview, SQL: part,
+			Read: hasWordPrefix(part, "select") || hasWordPrefix(part, "with"),
+		})
+	}
+	return out
+}
+
 // PrepareQuery makes a recipe's (substituted) SQL into what is sent: comments
 // out, the trailing semicolon out, refused if it is not a single read, and
 // wrapped in the dialect's way of saying "at most n rows" when there is one.

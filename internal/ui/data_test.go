@@ -97,3 +97,23 @@ func TestAQueryThatWouldRunWholeIsAskedAboutFirst(t *testing.T) {
 		t.Fatalf("second press: status %d sent %v", rec.Code, sent)
 	}
 }
+
+func TestSeveralStatementsAreListedAndTheChosenOneRuns(t *testing.T) {
+	var sent []string
+	srv := queryDSS(t, "SET x = 1;\nSELECT n FROM SRC;\nSELECT m FROM SRC;", "Snowflake", &sent)
+	s := newTestServer(t, srv.URL)
+	rec := post(t, s, "/api/recipe/run", `{"project":"P","name":"r"}`)
+	var resp RunResponse
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if len(resp.Statements) != 3 || resp.Statements[0].Read || !resp.Statements[2].Read || len(sent) != 0 {
+		t.Fatalf("nothing should run before the choice: %s", rec.Body)
+	}
+	rec = post(t, s, "/api/recipe/run", `{"project":"P","name":"r","statement":3}`)
+	if rec.Code != http.StatusOK || len(sent) != 1 || !strings.Contains(sent[0], "SELECT m FROM SRC") {
+		t.Fatalf("status %d sent %q", rec.Code, sent)
+	}
+	rec = post(t, s, "/api/recipe/run", `{"project":"P","name":"r","statement":1}`)
+	if rec.Code != http.StatusUnprocessableEntity || len(sent) != 1 {
+		t.Fatalf("a SET must not run: %d %s", rec.Code, rec.Body)
+	}
+}

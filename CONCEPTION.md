@@ -2037,7 +2037,10 @@ Go, et chaque étape refuse plutôt que de deviner :
   variable sans valeur — inconnue, ou de partition — et la requête n'est **pas
   envoyée** : ce serait une autre requête que celle que DSS exécute.
 - **Une lecture, et une seule.** Seules les recipes `sql_query` s'exécutent. Les
-  commentaires et le `;` final sont retirés ; plusieurs instructions, un texte
+  commentaires et le `;` final sont retirés ; plusieurs instructions : rien ne part,
+  elles sont listées et **c'est la personne qui choisit** laquelle lire — celle
+  d'avant peut être un `SET` ou un `CREATE TEMP TABLE` dont la dernière dépend, et
+  ne les exécutant pas, choisir « la dernière » à sa place serait deviner ; un texte
   qui ne commence ni par `SELECT` ni par `WITH`, ou un mot d'écriture
   (`INSERT`, `DELETE`, `DROP`…) hors des chaînes et des noms entre guillemets :
   refus. Un `WITH` peut cacher un `DELETE` en PostgreSQL, et un aperçu qui peut

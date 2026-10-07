@@ -27,6 +27,8 @@ type runRequest struct {
 	Project   string `json:"project"`
 	Name      string `json:"name"`
 	Unbounded bool   `json:"unbounded"`
+	// Statement picks one (1-based) when the recipe's text holds several.
+	Statement int `json:"statement"`
 }
 
 // RunResponse is a query run, or the question asked before running it.
@@ -38,6 +40,10 @@ type RunResponse struct {
 	NeedsConfirm bool              `json:"needsConfirm,omitempty"`
 	Why          string            `json:"why,omitempty"`
 	Pending      dss.PreparedQuery `json:"pending,omitempty"`
+
+	// Statements is set, and nothing has run, when the text holds several:
+	// which one is the result is the caller's to say, not a guess.
+	Statements []dss.Statement `json:"statements,omitempty"`
 
 	// Variables are what was substituted into the text before it was sent.
 	Variables []dss.VarRef `json:"variables,omitempty"`
@@ -103,6 +109,13 @@ func (s *Server) handleRecipeRun(w http.ResponseWriter, r *http.Request) {
 			Error: fmt.Sprintf("Sans valeur pour ${%s}, la requête n'est pas celle que DSS exécuterait : elle n'est pas envoyée.", strings.Join(missing, "}, ${")),
 		})
 		return
+	}
+	if stmts := dss.SplitStatements(text); len(stmts) > 1 {
+		if body.Statement < 1 || body.Statement > len(stmts) {
+			writeJSON(w, http.StatusOK, &RunResponse{Statements: stmts, Variables: refs})
+			return
+		}
+		text = stmts[body.Statement-1].SQL
 	}
 	prepared, err := dss.PrepareQuery(text, target.Type, dss.SampleLimit)
 	if err != nil {

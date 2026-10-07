@@ -877,7 +877,7 @@ function disarmRun() {
   el.run.textContent = "Exécuter";
 }
 
-async function runQuery() {
+async function runQuery(statement = 0) {
   if (!current || el.run.hidden) return;
   const recipe = current;
   const unbounded = !!runArm;
@@ -896,9 +896,12 @@ async function runQuery() {
       project: recipe.project,
       name: recipe.name,
       unbounded,
+      statement,
     });
     if (current !== recipe) return;
-    if (res.needsConfirm) {
+    if (res.statements) {
+      result = { statements: res.statements, variables: res.variables, of: el.code.value };
+    } else if (res.needsConfirm) {
       // The database cannot be told to stop after a hundred rows, so the whole
       // query would run for them. That is a cost someone chooses, not one a
       // click incurs: the button arms, the reason is on screen, and the second
@@ -967,6 +970,21 @@ function renderResult() {
   if (result.error) {
     el.result.innerHTML = stale + `<div class="ed-note warn">${escapeHTML(result.error)}</div>`;
     setDiffNote("Exécution impossible.", "warn");
+    return;
+  }
+  if (result.statements) {
+    const list = result.statements;
+    el.result.innerHTML = stale +
+      `<div class="ed-note warn">Ce texte contient ${list.length} instructions. Une seule s'exécute ici, et les autres
+       ne sont pas lancées : si l'une dépend d'une instruction qui crée ou règle quelque chose, son résultat ne sera pas celui de la recipe.
+       Choisissez laquelle lire.</div>` +
+      `<div class="ed-stmts">` + list.map((st) =>
+        `<button class="btn" data-stmt="${st.index}"${st.read ? "" : " disabled"}>` +
+        `<b>${st.index}${st.index === list.length ? " · dernière" : ""}</b> ` +
+        `<code>${escapeHTML(st.preview)}</code>${st.read ? "" : " <i>(n'est pas une lecture)</i>"}</button>`).join("") + `</div>`;
+    el.result.querySelectorAll("[data-stmt]").forEach((b) =>
+      b.addEventListener("click", () => runQuery(Number(b.dataset.stmt))));
+    setDiffNote("Rien n'a été exécuté.", "warn");
     return;
   }
   if (result.confirm) {

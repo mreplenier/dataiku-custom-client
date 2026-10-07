@@ -2027,6 +2027,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   white-space: normal;
 }
 .ed-note.warn { color: var(--warn); }
+.ed-stmts { display: flex; flex-direction: column; gap: 6px; padding: 0 14px 12px; }
+.ed-stmts .btn { flex: 0 0 auto; justify-content: flex-start; text-align: left; gap: 8px; max-width: 100%; }
+.ed-stmts code { font-family: var(--mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 /* The schema comparison, in the dataset panel. The same rows as a code diff —
    same gutter, same marks, same tints — because it is the same question asked
