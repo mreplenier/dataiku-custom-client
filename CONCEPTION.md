@@ -1937,6 +1937,13 @@ jamais calculé, et l'exécution d'une recipe. Trois choix :
   dit : « lu par Snowflake direct, à la place de snowflake_prod dans DSS ».
   Pour une connexion lue directement, même les premières lignes passent par
   la base, puisque c'est ce qu'on a demandé.
+- **Les noms entre guillemets se résolvent sans casse.** DSS écrit les noms de
+  table entre guillemets, et une connexion « non sensible à la casse » les lit
+  comme Snowflake lit ceux qui n'en ont pas. Envoyés tels quels,
+  `"dev_DB_SPIDER"` cherchait exactement cette casse et la base, qui est
+  `DEV_DB_SPIDER`, « n'existait pas ». Chaque requête part donc avec
+  `QUOTED_IDENTIFIERS_IGNORE_CASE` : un nom présent sous deux casses échoue en
+  disant l'ambiguïté, il n'en choisit pas une.
 - **Une lecture par DSS dit pourquoi, même sans filtre.** Quand la lecture
   directe est configurée mais qu'un dataset est quand même lu par DSS (table
   absente de la définition, variable sans valeur, connexion non listée dans les

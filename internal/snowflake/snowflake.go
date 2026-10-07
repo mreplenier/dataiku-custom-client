@@ -97,7 +97,13 @@ type statementResponse struct {
 // whether there were more. Values are written as DSS writes them: dates as
 // dates, timestamps in ISO, NULL as an empty cell.
 func (c *Client) Query(ctx context.Context, sql string, limit int) (header []string, rows [][]string, more bool, cols []Column, err error) {
-	body := map[string]any{"statement": sql, "timeout": 110}
+	// DSS writes table names between double quotes, and a connection set up
+	// not to be case sensitive resolves them as Snowflake does unquoted ones.
+	// Quoted names must resolve the same way here, or "dev_DB" is looked up as
+	// exactly that and is not DEV_DB. A name that exists in two cases fails
+	// loudly as ambiguous rather than picking one.
+	body := map[string]any{"statement": sql, "timeout": 110,
+		"parameters": map[string]any{"QUOTED_IDENTIFIERS_IGNORE_CASE": true}}
 	for k, v := range map[string]string{"warehouse": c.cfg.Warehouse, "role": c.cfg.Role, "database": c.cfg.Database, "schema": c.cfg.Schema} {
 		if v != "" {
 			body[k] = v

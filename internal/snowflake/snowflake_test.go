@@ -44,6 +44,9 @@ func TestQueryPollsAndReadsRows(t *testing.T) {
 	if auth != "Bearer pat" || kind != "PROGRAMMATIC_ACCESS_TOKEN" || sent["warehouse"] != "WH" || sent["role"] != "R" {
 		t.Errorf("requête : auth=%q kind=%q corps=%v", auth, kind, sent)
 	}
+	if params, _ := sent["parameters"].(map[string]any); params["QUOTED_IDENTIFIERS_IGNORE_CASE"] != true {
+		t.Errorf("quoted names must resolve case-insensitively: %v", sent["parameters"])
+	}
 	if strings.Join(header, ",") != "ID,D,TS,M" || !more || len(rows) != 2 {
 		t.Fatalf("header=%v rows=%v more=%v", header, rows, more)
 	}
