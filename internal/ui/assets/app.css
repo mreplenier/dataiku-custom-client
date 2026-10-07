@@ -1023,12 +1023,20 @@ body {
   background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-md);
-  animation: slide-in-left var(--dur) var(--ease);
+  animation: morph-open-left var(--dur-morph) var(--ease-morph);
   z-index: 22;
 }
-@keyframes slide-in-left {
-  from { opacity: 0; transform: translateX(-8px); }
-  to { opacity: 1; transform: none; }
+/* A panel that opens from nothing arrives the way one that changes shape does:
+   out of a blur, on the same spring, with the slide that says which edge it
+   belongs to. The panels that turn into one another (motion.js) trade through
+   the same blur, so the two read as one motion. */
+@keyframes morph-open-left {
+  from { opacity: 0; filter: blur(8px); transform: translateX(-14px); }
+  to { opacity: 1; filter: blur(0); transform: none; }
+}
+@keyframes morph-open {
+  from { opacity: 0; filter: blur(8px); transform: translateX(14px); }
+  to   { opacity: 1; filter: blur(0); transform: none; }
 }
 .badge-quiet { --badge-color: var(--text-faint); }
 .job-bar { margin: 10px 0 4px; }
@@ -1179,7 +1187,7 @@ body {
      other panels it turns into float with this shadow, and the box that morphs
      between them carries it, so without one here it flashed on and off. */
   box-shadow: var(--shadow-md);
-  animation: slide-in var(--dur) var(--ease);
+  animation: morph-open var(--dur-morph) var(--ease-morph);
   /* Le dernier recours, et un seul pour tout le panneau : les champs ne
      défilent plus et la liste de colonnes a un plancher, donc sur une fenêtre
      courte il reste un moment où rien ne tient. Mieux vaut une barre sur le
@@ -1735,7 +1743,7 @@ body {
   background: color-mix(in srgb, var(--bg-panel) 96%, transparent);
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-md);
-  animation: slide-in var(--dur) var(--ease);
+  animation: morph-open var(--dur-morph) var(--ease-morph);
   overflow: hidden;
 }
 
@@ -1830,14 +1838,14 @@ body {
 :root[data-morph="close"]::view-transition-group(seat),
 :root[data-morph="close"]::view-transition-group(seat-title),
 :root[data-morph="close"]::view-transition-group(seat-kind) {
-  animation: seat-close var(--dur) var(--ease) both;
+  animation: seat-close calc(var(--dur-morph) * 0.7) var(--ease) both;
 }
 :root[data-morph="close"]::view-transition-old(seat),
 :root[data-morph="close"]::view-transition-old(seat-title),
 :root[data-morph="close"]::view-transition-old(seat-kind) {
   animation: none;
 }
-@keyframes seat-close { to { opacity: 0; translate: 6px; } }
+@keyframes seat-close { to { opacity: 0; filter: blur(6px); translate: 14px; } }
 @keyframes seat-out { to { opacity: 0; } }
 @keyframes seat-in { from { opacity: 0; } }
 /* A change of shape trades its contents through a blur, the way a thing changes
@@ -1916,12 +1924,28 @@ body {
   object-fit: none;
   object-position: left top;
 }
+/* The island's own picture is pinned top left in a box that is still larger
+   than it for most of the spring's tail, so it must not be showing while the
+   box is: on the way out it goes at once, on the way back it comes in last,
+   once the box is the island's size and no second frame shows around it. The
+   list's picture, pinned the same way, fades more gently on the way back — the
+   box it sits in is shrinking and clips it. */
 ::view-transition-old(pop) {
-  animation: morph-out calc(var(--dur-morph) * 0.3) var(--ease) both;
+  animation: morph-out calc(var(--dur-morph) * 0.15) var(--ease) both;
 }
 ::view-transition-new(pop) {
   animation: morph-in calc(var(--dur-morph) * 0.5) var(--ease)
-             calc(var(--dur-morph) * 0.15) both;
+             calc(var(--dur-morph) * 0.2) both;
+}
+:root[data-pop="close"]::view-transition-group(pop) {
+  animation-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
+}
+:root[data-pop="close"]::view-transition-old(pop) {
+  animation-duration: calc(var(--dur-morph) * 0.45);
+}
+:root[data-pop="close"]::view-transition-new(pop) {
+  animation-duration: calc(var(--dur-morph) * 0.25);
+  animation-delay: calc(var(--dur-morph) * 0.7);
 }
 
 .editor-head {
@@ -4584,11 +4608,11 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-lg);
-  animation: rise var(--dur) var(--ease);
+  animation: rise var(--dur-morph) var(--ease-morph);
 }
 @keyframes rise {
-  from { opacity: 0; transform: translateY(-6px) scale(0.99); }
-  to   { opacity: 1; transform: none; }
+  from { opacity: 0; filter: blur(8px); transform: translateY(-10px) scale(0.98); }
+  to   { opacity: 1; filter: blur(0); transform: none; }
 }
 
 .palette-input {
@@ -4750,7 +4774,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-lg);
-  animation: rise var(--dur) var(--ease);
+  animation: rise var(--dur-morph) var(--ease-morph);
 }
 
 .sheet-head {
