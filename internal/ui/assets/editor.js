@@ -32,6 +32,7 @@ import { addressOf } from "./flow.js";
 import { api, apiPost, apiPut, escapeHTML, softBreak } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
 import { wireCodeKeys } from "./codekeys.js";
+import { wireCompletion } from "./complete.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { morph } from "./motion.js";
 import { varRowHTML } from "./variables.js";
@@ -131,6 +132,7 @@ export async function openEditor(node, { history = false } = {}) {
   result = null;
   historyOf = null;
   el.dock.hidden = true;
+  completion.close();
   disarmRun();
   showCode();
   compare = null;
@@ -418,6 +420,8 @@ document.addEventListener("selectionchange", () => {
   }
 });
 el.code.addEventListener("blur", repaintPairs);
+// Completion first: its keys are taken before the field's own.
+const completion = wireCompletion(el.code, { sources: () => current?.inputs || [] });
 wireCodeKeys(el.code);
 el.code.addEventListener("click", () => markActive(el.gutter, el.code));
 

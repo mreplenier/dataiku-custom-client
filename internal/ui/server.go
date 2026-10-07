@@ -1429,6 +1429,9 @@ type RecipeResponse struct {
 	// its place and where that comes from. Worked out on the text DSS holds,
 	// so they follow the saves rather than the keystrokes.
 	Variables []dss.VarRef `json:"variables,omitempty"`
+
+	// Inputs are what the editor completes: each input's table and columns.
+	Inputs []dss.InputSchema `json:"inputs,omitempty"`
 }
 
 // recipeUpdate is the body of a save.
@@ -1482,6 +1485,14 @@ func (s *Server) readRecipe(w http.ResponseWriter, r *http.Request) {
 	}
 	resp.Editable, resp.Reason = editability(client.Instance(), recipe.Type())
 	resp.Variables = s.recipeVariables(ctx, client, project, recipe.Type(), recipe.Payload)
+	// What to complete. Read with the editor rather than per keystroke, and a
+	// failure here costs the completion, never the recipe.
+	if inputs := dss.RecipeInputs(recipe.Recipe); len(inputs) > 0 {
+		if defs, err := s.definitionsOf(ctx, client, project, inputs); err == nil {
+			vars, _ := s.variableSources(ctx, client, project, false)
+			resp.Inputs = dss.InputSchemas(inputs, defs, vars.src)
+		}
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 

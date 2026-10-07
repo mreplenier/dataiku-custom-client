@@ -158,7 +158,10 @@ trancher » est une réponse utile ; une réponse inventée serait crue.
 allumée. Parenthèses et guillemets se ferment seuls, les crochets sont colorés
 par profondeur (la paire du curseur est encadrée, un crochet orphelin souligné
 en rouge), et `Ctrl`+`Maj`+`U` / `Ctrl`+`Maj`+`L` passent la sélection en
-majuscules / minuscules. **Pas de bouton Enregistrer** : une pause dans la frappe suffit, et la
+majuscules / minuscules. En tapant, une liste propose **les tables des entrées et
+leurs colonnes avec leur type** (`↑`/`↓`, `Entrée` ou `Tab` pour choisir,
+`Ctrl`+`Espace` pour la rouvrir) ; après `alias.`, seulement les colonnes de
+cette table. **Pas de bouton Enregistrer** : une pause dans la frappe suffit, et la
 pastille d'état dit toujours laquelle de « modifié », « enregistrement » et
 « enregistré » est vraie.
 

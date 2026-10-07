@@ -268,6 +268,18 @@ saisie. Quand le curseur bouge sans que le texte change, la copie n'est
 redessinée que si un crochet est voisin de l'ancienne ou de la nouvelle
 position.
 
+**La complétion** propose les tables des entrées et leurs colonnes, typées.
+Le serveur la calcule en lisant la recipe — les définitions des entrées, qu'il
+lit de toute façon, donnent la table telle que la requête doit l'écrire
+(qualifiée et entre guillemets, comme le brouillon du compositeur) et le
+schéma déclaré — et la page ne fait que filtrer sous le curseur. Après un
+qualificatif, seules les colonnes de cette table sont proposées : le
+qualificatif est un nom de dataset ou de table, ou un alias lu dans les `FROM`
+et `JOIN` du texte. C'est une lecture du texte, pas une analyse : un alias
+qu'elle ne sait pas rattacher (celui d'une CTE, par exemple) fait proposer
+toutes les colonnes plutôt que celles d'une table devinée. Une entrée sans
+schéma déclaré n'offre que son nom.
+
 Ce qu'on lit est une **copie colorée posée derrière une zone de saisie
 transparente**, et les deux ne tiennent ensemble que si elles partagent chaque
 mesure : même police, même interlettrage, même remplissage. La copie est
