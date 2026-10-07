@@ -77,7 +77,15 @@ export function initTheme() {
 }
 
 function apply(next) {
-  document.documentElement.dataset.theme = next;
+  // The colours of every control change on the same frame: a control that
+  // eases its background (the search field, the buttons) would otherwise be
+  // caught halfway while its neighbours have already switched. The class stays
+  // a moment (a timer, not a frame: a hidden window runs no frames), long enough for the new styles to be computed without
+  // transitions, and goes before any hover that follows.
+  const root = document.documentElement;
+  root.classList.add("theme-switching");
+  setTimeout(() => root.classList.remove("theme-switching"), 100);
+  root.dataset.theme = next;
   syncWindowChrome(next);
   for (const fn of listeners) fn(next);
 }

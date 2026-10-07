@@ -1844,6 +1844,11 @@ body {
   animation-duration: var(--dur-morph);
 }
 
+/* A theme change is one frame for everything (theme.js). */
+.theme-switching, .theme-switching *, .theme-switching *::before, .theme-switching *::after {
+  transition: none !important;
+}
+
 /* The top bar's lists (morphPop in motion.js): an island grows into its list.
    Same treatment as the seat — the box carries the shape, the two contents
    trade places inside it without being scaled.
