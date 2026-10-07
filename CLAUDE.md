@@ -117,6 +117,11 @@ go build -o /tmp/demo ./cmd/dku-demo && /tmp/demo -port 7799
 /tmp/demo -port 7799 -scale 40 -latency 100ms   # un gros projet, à la vitesse d'une vraie
 ```
 
+Le démo garde sa configuration dans un répertoire temporaire (`DKU_CONFIG_DIR`) :
+enregistrer les réglages y est sans risque pour la vraie configuration. Pour
+interroger une vraie instance, `./dku` (ou les sondes `ZZProbe`) s'en sert en
+**lecture seule** — jamais d'écriture contre elle depuis une session de travail.
+
 Ces drapeaux servent une instance **plus pauvre** que la normale, et c'est
 ce que sont les vraies : sur celle qui a été sondée, le graphe de flow ne porte
 aucun état et les trois endpoints qui pourraient le rendre répondent 404. Une

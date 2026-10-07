@@ -1585,6 +1585,20 @@ func main() {
 	histDir := flag.String("history", "", "répertoire où garder l'historique Git d'une session à l'autre, comme le client")
 	flag.Parse()
 
+	// The settings sheet saves where the client's configuration lives, and
+	// without this that was the person's own: one "Enregistrer" in the demo
+	// replaced their real instances with the demo's two. The demo keeps its
+	// configuration in a directory of its own, gone with the process, unless
+	// one is asked for explicitly.
+	if os.Getenv("DKU_CONFIG_DIR") == "" {
+		dir, err := os.MkdirTemp("", "dku-demo-config-")
+		if err != nil {
+			log.Fatalf("répertoire de configuration du démo : %v", err)
+		}
+		defer os.RemoveAll(dir)
+		os.Setenv("DKU_CONFIG_DIR", dir)
+	}
+
 	// Three projects, generated once: the flows are deterministic, and the
 	// zones are derived from the refs they produced.
 	//
