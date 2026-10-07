@@ -285,7 +285,7 @@ porte bien ce que j'ai sous les yeux ?* — en deux instantanés lus en parallè
   différent, et le reste s'efface ;
 - **la liste** dit ce qui diffère en toutes lettres (« type sql_query ici, python
   sur prod », « schéma différent : 1 de plus ici »), se filtre par type, et
-  compare aussi **le code des recipes** — une requête modifiée et jamais
+  compare aussi **le code des recipes** (SQL, Python, R…) — une requête modifiée et jamais
   déployée est identique pour tout le reste.
 
 Les **scénarios** y sont aussi, et c'est peut-être le plus utile : un scénario
