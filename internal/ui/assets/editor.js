@@ -450,16 +450,6 @@ el.code.addEventListener("blur", () => {
 });
 
 el.code.addEventListener("keydown", (e) => {
-  // Tab indents rather than leaving the editor, which is what a code field is
-  // expected to do and what stops Tab from silently discarding the caret.
-  if (e.key === "Tab") {
-    e.preventDefault();
-    const { selectionStart: start, selectionEnd: end, value } = el.code;
-    el.code.value = value.slice(0, start) + "    " + value.slice(end);
-    el.code.selectionStart = el.code.selectionEnd = start + 4;
-    el.code.dispatchEvent(new Event("input"));
-    return;
-  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
     save();

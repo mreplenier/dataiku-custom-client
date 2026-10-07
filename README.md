@@ -424,6 +424,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | Touche | Action |
 | --- | --- |
 | `Ctrl`+`K` / `/` | Palette : datasets, recipes, colonnes, projets, scénarios, code, commandes |
+| `Ctrl`+`Maj`+`?` | La liste de tous les raccourcis (aussi dans la palette : « Raccourcis clavier ») |
 | `Maj`+`Entrée` (palette) | Allumer sur le flow tout ce qui répond |
 | `L` | Lineage (amont et aval) |
 | clic sur une colonne | Suivre cette colonne à travers le flow |
@@ -432,6 +433,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `Ctrl`+`Entrée` (éditeur) | Exécuter la requête de la recipe |
 | `Ctrl`+`Maj`+`U` / `L` (éditeur) | Sélection en majuscules / minuscules |
 | `Ctrl`+`Maj`+`F` (éditeur) | Formater le SQL |
+| `Tab` / `Maj`+`Tab` (éditeur) | Indenter / désindenter les lignes touchées |
 | `S` | Réglages du dataset, ou stockage de la sélection |
 | `D` | Premières lignes du dataset |
 | `V` | Variables du projet |

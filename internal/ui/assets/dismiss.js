@@ -23,7 +23,7 @@
 // SAFE is what floats above everything else. A press in there is "elsewhere" to
 // nobody: the context menu acts on what it covers, and the palette and the
 // settings are modal.
-const SAFE = "#menu, #palette, #settings";
+const SAFE = "#menu, #palette, #shortcuts, #settings";
 
 // closeOnOutside calls close() when a press lands outside `inside`.
 //

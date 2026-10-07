@@ -51,6 +51,7 @@ import {
   initPalette, openPalette, closePalette, isPaletteOpen, togglePalette, refreshPalette,
   match as matchText,
 } from "./palette.js";
+import { openShortcuts, toggleShortcuts, isShortcutsOpen } from "./shortcuts.js";
 import {
   initScenarios, setScenariosContext, openScenariosPanel, closeScenariosPanel,
   isScenariosPanelOpen, clearCoverage, isCoveragePainted, loadScenarios, scenariosLoaded,
@@ -3496,6 +3497,7 @@ function paletteEntries({ kind, q }) {
   add("Chercher dans le code…", "$", () => openPalette("$"),
       "dans les recipes de toute l'instance");
   add("Thème clair / sombre", "T", () => toggleTheme());
+  add("Raccourcis clavier", "Ctrl+?", () => openShortcuts());
   add("Réglages", "Ctrl+,", () => settings.open());
   add("Accueil", "Échap", () => goHome());
 
@@ -4631,7 +4633,15 @@ document.addEventListener("keydown", (e) => {
     if (!isSettingsOpen()) settings.open();
     return;
   }
-  if (isSettingsOpen()) return;
+  // Read from the character, with the physical key as a fallback: "?" is
+  // Maj+, on an AZERTY keyboard and Maj+/ on a QWERTY one. Ahead of the typing
+  // guard, since the text area of the editor is where this is wanted most.
+  if ((e.ctrlKey || e.metaKey) && (e.key === "?" || (e.shiftKey && e.code === "Slash"))) {
+    e.preventDefault();
+    toggleShortcuts();
+    return;
+  }
+  if (isSettingsOpen() || isShortcutsOpen()) return;
 
   // The editor owns Escape while it is open, including from inside its own text
   // area, which the typing guard below would otherwise swallow.

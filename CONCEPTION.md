@@ -1093,6 +1093,19 @@ exprès.
 c'est la porte qui **apprend** les raccourcis plutôt que de les remplacer :
 chaque entrée porte le sien.
 
+**La liste des raccourcis est écrite à la main, dans `shortcuts.js`.** Un
+raccourci est un fait sur les gestionnaires de clavier, pas sur l'instance : il
+n'y a rien à demander au serveur, et la palette ne peut pas tout porter, puisque
+certaines touches n'existent que dans un champ de code. Le prix est qu'elle peut
+dériver du code — l'ajouter à cette liste fait partie d'ajouter un raccourci.
+
+**AltGr n'est pas un modificateur.** Sous Windows, AltGr arrive comme Ctrl+Alt, et
+`[ { ] }` s'écrivent avec lui sur un clavier AZERTY : l'éditeur de code les
+prenait pour un accord et ne fermait jamais la paire pour ceux qui en tapent le
+plus. `codekeys.js` lit `getModifierState("AltGraph")`. De même, Tab y passe par
+`insertText` (l'annulation tient) et Maj+Tab désindente, ce que l'éditeur ne
+faisait pas : il indentait aussi.
+
 Il y avait deux champs : celui-ci et un filtre dans la barre du haut, ouvert par
 `/`, avec son propre sélecteur `Objets / Colonnes`. Les deux répondaient à la
 même question — « où est `sinistres_scores` » — avec des touches différentes,
