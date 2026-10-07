@@ -16,6 +16,7 @@
 
 import { api, escapeHTML } from "./api.js";
 import { closeOnOutside } from "./dismiss.js";
+import { morphPop } from "./motion.js";
 import { measureEm } from "./flow.js";
 
 const $ = (id) => document.getElementById(id);
@@ -179,9 +180,11 @@ export async function openScenariosPanel() {
 }
 
 export function closeScenariosPanel() {
-  el.panel.hidden = true;
-  el.btn.setAttribute("aria-expanded", "false");
-  document.body.classList.remove("scen-map-open");
+  morphPop(el.btn, el.panel, false, () => {
+    el.panel.hidden = true;
+    el.btn.setAttribute("aria-expanded", "false");
+    document.body.classList.remove("scen-map-open");
+  });
 }
 
 // openScenarioMap opens the panel on the map, with one scenario picked — the
@@ -246,9 +249,11 @@ async function create() {
 }
 
 function openPanel() {
-  el.panel.hidden = false;
-  el.btn.setAttribute("aria-expanded", "true");
-  document.body.classList.toggle("scen-map-open", mapMode);
+  morphPop(el.btn, el.panel, true, () => {
+    el.panel.hidden = false;
+    el.btn.setAttribute("aria-expanded", "true");
+    document.body.classList.toggle("scen-map-open", mapMode);
+  });
 }
 
 function toggleCoverage() {

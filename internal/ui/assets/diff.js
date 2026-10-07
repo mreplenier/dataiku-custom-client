@@ -21,6 +21,7 @@
 
 import { api, escapeHTML } from "./api.js";
 import { closeOnOutside } from "./dismiss.js";
+import { morphPop } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -111,13 +112,17 @@ export function isDiffPanelOpen() {
 }
 
 export function openDiffPanel() {
-  el.panel.hidden = false;
-  el.btn.setAttribute("aria-expanded", "true");
+  morphPop(el.btn, el.panel, true, () => {
+    el.panel.hidden = false;
+    el.btn.setAttribute("aria-expanded", "true");
+  });
 }
 
 export function closeDiffPanel() {
-  el.panel.hidden = true;
-  el.btn.setAttribute("aria-expanded", "false");
+  morphPop(el.btn, el.panel, false, () => {
+    el.panel.hidden = true;
+    el.btn.setAttribute("aria-expanded", "false");
+  });
 }
 
 // compareWith runs the comparison against one instance and opens the list on

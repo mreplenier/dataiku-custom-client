@@ -4,7 +4,7 @@
 import { FlowView, JOB_MARKS, addressOf, measureEm } from "./flow.js";
 import { api, apiPost, escapeHTML, softBreak } from "./api.js";
 import { highlight as highlightCode } from "./highlight.js";
-import { morph } from "./motion.js";
+import { morph, morphPop } from "./motion.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
 import { initTheme, toggleTheme, onThemeChange, setStartTheme } from "./theme.js";
@@ -1883,11 +1883,15 @@ function renderJobs() {
   view.setBuilding(building);
 }
 
-el.jobsPill.addEventListener("click", () => {
-  const open = el.jobsPanel.hidden;
-  el.jobsPanel.hidden = !open;
-  el.jobsPill.setAttribute("aria-expanded", String(open));
-});
+// The builds list opens out of its pill and folds back into it.
+function setJobsPanel(open) {
+  morphPop(el.jobsPill, el.jobsPanel, open, () => {
+    el.jobsPanel.hidden = !open;
+    el.jobsPill.setAttribute("aria-expanded", String(open));
+  });
+}
+
+el.jobsPill.addEventListener("click", () => setJobsPanel(el.jobsPanel.hidden));
 
 el.jobsClear.addEventListener("click", () => {
   state.jobs = runningJobs();
@@ -1903,8 +1907,7 @@ el.jobsList.addEventListener("click", (e) => {
   if (e.target.closest(".jobs-link")) return;
   const item = e.target.closest(".jobs-item");
   if (!item) return;
-  el.jobsPanel.hidden = true;
-  el.jobsPill.setAttribute("aria-expanded", "false");
+  setJobsPanel(false);
 
   // Straight to the flow, without the detail panel on the way. The list is
   // where you are when you want to know what a build is doing, and the shape of
@@ -2293,7 +2296,7 @@ function openCompareMenu() {
   // The wrapper rather than the button: below 1150 px the button is hidden and
   // pressed from the ⋯ menu, and a hidden element's box is at the origin.
   const box = el.compare.parentElement.getBoundingClientRect();
-  openMenu({ items, x: box.left, y: box.bottom + 6 });
+  openMenu({ items, x: box.left, y: box.bottom + 6, from: el.compare });
 }
 
 function adoptFlow(flow, opts) {
@@ -2746,10 +2749,7 @@ el.jobActs.addEventListener("click", (e) => {
 closeOnOutside({
   isOpen: () => !el.jobsPanel.hidden,
   inside: ".jobs-wrap",
-  close: () => {
-    el.jobsPanel.hidden = true;
-    el.jobsPill.setAttribute("aria-expanded", "false");
-  },
+  close: () => setJobsPanel(false),
 });
 
 // ---- context menu ----
@@ -2764,9 +2764,24 @@ closeOnOutside({
 // arm in a menu, and an hour of cluster time should not be one click from a
 // right-click.
 
-function closeMenu() {
-  el.menu.hidden = true;
-  el.menu.innerHTML = "";
+// The button the menu hangs from, when it hangs from one: it opens out of it and
+// folds back into it. A menu at a point on the canvas has no such button.
+// menuGen tells a fold that was asked for from one opened since — the fold runs
+// a frame late, and must not close the menu that replaced it.
+let menuFrom = null;
+let menuGen = 0;
+
+function closeMenu(animate = true) {
+  const gen = ++menuGen;
+  const from = animate ? menuFrom : null;
+  menuFrom = null;
+  const hide = () => {
+    if (gen !== menuGen) return;
+    el.menu.hidden = true;
+    el.menu.innerHTML = "";
+  };
+  if (from) morphPop(from, el.menu, false, hide);
+  else hide();
   view.release();
 }
 
@@ -2935,19 +2950,26 @@ function openMenu(target) {
   // Placed at the pointer, then pulled back inside the window: a menu that
   // opens half off the screen is worse than one that opens slightly beside
   // where you clicked.
-  el.menu.hidden = false;
-  el.menu.style.left = "0px";
-  el.menu.style.top = "0px";
-  const box = el.menu.getBoundingClientRect();
-  const x = Math.min(target.x, window.innerWidth - box.width - 8);
-  const y = Math.min(target.y, window.innerHeight - box.height - 8);
-  el.menu.style.left = `${Math.max(8, x)}px`;
-  el.menu.style.top = `${Math.max(8, y)}px`;
+  const gen = ++menuGen;
+  menuFrom = target.from || null;
+  const show = () => {
+    if (gen !== menuGen) return;
+    el.menu.hidden = false;
+    el.menu.style.left = "0px";
+    el.menu.style.top = "0px";
+    const box = el.menu.getBoundingClientRect();
+    const x = Math.min(target.x, window.innerWidth - box.width - 8);
+    const y = Math.min(target.y, window.innerHeight - box.height - 8);
+    el.menu.style.left = `${Math.max(8, x)}px`;
+    el.menu.style.top = `${Math.max(8, y)}px`;
+  };
+  if (menuFrom) morphPop(menuFrom, el.menu, true, show);
+  else show();
 
   el.menu.onclick = (e) => {
     const btn = e.target.closest(".menu-item");
     if (!btn || btn.disabled) return;
-    closeMenu();
+    closeMenu(false);
     morph(() => items[Number(btn.dataset.i)].run());
   };
 }
@@ -4507,6 +4529,7 @@ el.more.addEventListener("click", () => {
     x: box.left,
     y: box.bottom + 6,
     items,
+    from: el.more,
   });
 });
 

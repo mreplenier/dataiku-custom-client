@@ -1743,7 +1743,7 @@ body {
    Named only while a morph runs: a view-transition-name makes its element a
    stacking context and a backdrop root, and the panels have no business being
    either the rest of the time. */
-.morphing {
+.morphing, .popping {
   /* The rest of the page is not captured: the canvas stays live under the
      morph instead of freezing into a snapshot, and a build that progresses
      keeps progressing. */
@@ -1842,6 +1842,33 @@ body {
 ::view-transition-old(seat-kind),
 ::view-transition-new(seat-kind) {
   animation-duration: var(--dur-morph);
+}
+
+/* The top bar's lists (morphPop in motion.js): a button grows into its list.
+   Same treatment as the seat — the box carries the shape, the two contents
+   trade places inside it without being scaled. */
+::view-transition-group(pop) {
+  animation-duration: var(--dur-morph);
+  animation-timing-function: var(--ease-morph);
+  overflow: clip;
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  outline: 1px solid var(--border-strong);
+  outline-offset: -1px;
+  box-shadow: var(--shadow-md);
+}
+::view-transition-old(pop),
+::view-transition-new(pop) {
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+}
+::view-transition-old(pop) {
+  animation: seat-out calc(var(--dur-morph) * 0.35) var(--ease) both;
+}
+::view-transition-new(pop) {
+  animation: seat-in calc(var(--dur-morph) * 0.7) var(--ease)
+             calc(var(--dur-morph) * 0.3) both;
 }
 
 .editor-head {

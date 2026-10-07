@@ -147,3 +147,77 @@ export function morph(update) {
     }
   });
 }
+
+// ---- the top bar's lists ----
+//
+// The same idea one level up: a list that hangs from a button is that button
+// grown, so it opens out of it and folds back into it. Another transition, with
+// its own name, because the seat's captures a pair of panels and this one a
+// button and a list; they never run together — see below.
+//
+// The trigger is named on the old side and the list on the new one (and the
+// other way round to close), which is all the browser needs to pair them.
+let pop = null;
+let popApplied = true;
+let popQueue = [];
+
+const rendered = (el) => !!el && el.getClientRects().length > 0;
+
+// morphPop runs update() — a synchronous DOM change that shows or hides `panel`
+// — as the trigger turning into the panel (opening) or the panel into the
+// trigger (closing). update runs a frame later, like morph's, and for the same
+// reason is where focus and measuring belong; the promise settles once it has
+// run, for the caller that has to wait for the panel before it can focus in it.
+//
+// It is a plain call when the seat is mid-morph (a document has one transition
+// at a time and the seat's carries the object being read), when the trigger is
+// not on screen — the bar folded it into its overflow menu, or the list was
+// reached by a key — or when the user asked for less motion.
+export function morphPop(trigger, panel, opening, update) {
+  let applied;
+  const done = new Promise((resolve) => { applied = resolve; });
+  const run = () => { update(); applied(); };
+  start(trigger, panel, opening, run);
+  return done;
+}
+
+function start(trigger, panel, opening, update) {
+  if (inside || running || !document.startViewTransition ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      !rendered(trigger) || (!opening && !rendered(panel))) {
+    update();
+    return;
+  }
+  // Two changes in one tick — closing one list as another opens — are one
+  // transition: the second joins the first's update.
+  if (pop && !popApplied) {
+    popQueue.push(update);
+    return;
+  }
+  const from = opening ? trigger : panel;
+  const to = opening ? panel : trigger;
+  from.style.viewTransitionName = "pop";
+  const root = document.documentElement;
+  root.classList.add("popping");
+  const vt = document.startViewTransition(() => {
+    popApplied = true;
+    update();
+    for (const next of popQueue.splice(0)) next();
+    // The panel's own entrance animation would play on top of the transition's.
+    for (const a of panel.getAnimations()) a.finish();
+    from.style.viewTransitionName = "";
+    to.style.viewTransitionName = "pop";
+  });
+  pop = vt;
+  popApplied = false;
+  vt.ready.catch(() => {});
+  vt.finished.finally(() => {
+    // A newer transition may have taken over the names; clear only our own.
+    trigger.style.viewTransitionName = "";
+    panel.style.viewTransitionName = "";
+    if (pop === vt) {
+      root.classList.remove("popping");
+      pop = null;
+    }
+  });
+}

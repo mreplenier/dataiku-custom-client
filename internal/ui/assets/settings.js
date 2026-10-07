@@ -9,6 +9,7 @@
 // like a key that saved correctly until you try to use it.
 
 import { api, apiPost, escapeHTML, softBreak } from "./api.js";
+import { morphPop } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -111,7 +112,8 @@ export function isSettingsOpen() {
 // ---- open / close ----
 
 export async function open() {
-  el.sheet.hidden = false;
+  // Out of the button that asks for it, and back into it on close.
+  const shown = morphPop(el.openBtn, card(), true, () => { el.sheet.hidden = false; });
   setStatus("Chargement…");
   try {
     current = await api("/api/settings");
@@ -120,12 +122,15 @@ export async function open() {
   } catch (err) {
     setStatus(err.message, "error");
   }
+  await shown;
   el.list.querySelector(".f-name")?.focus();
 }
 
 function close() {
-  el.sheet.hidden = true;
+  morphPop(el.openBtn, card(), false, () => { el.sheet.hidden = true; });
 }
+
+const card = () => el.sheet.querySelector(".sheet-card");
 
 // requestClose exists so an accidental Escape does not throw away a key the user
 // has just typed and cannot retrieve from anywhere.

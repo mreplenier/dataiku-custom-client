@@ -24,7 +24,7 @@
 // on an equal match — so `sc` finds `scores` before `sinistres_collecte`.
 
 import { escapeHTML } from "./api.js";
-import { morph } from "./motion.js";
+import { morph, morphPop } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -121,20 +121,30 @@ export function isPaletteOpen() {
   return !el.panel.hidden;
 }
 
+// The palette opens out of the search field in the bar, and folds back into it
+// when it is dismissed. A choice closes it without the fold: the entry that was
+// picked is about to change what is on screen, and one transition at a time.
 export function openPalette(prefill = "") {
-  el.panel.hidden = false;
-  fitToKinds();
-  el.input.value = prefill;
-  render(prefill);
-  el.input.focus();
-  // The caret goes after a sigil rather than over it: opening with `:` means
-  // "now type a column", not "now replace the colon".
-  const n = el.input.value.length;
-  el.input.setSelectionRange(prefill && BY_SIGIL.has(prefill[0]) ? n : 0, n);
+  morphPop(document.getElementById("search-btn"), el.panel.querySelector(".palette-inner"), true, () => {
+    el.panel.hidden = false;
+    fitToKinds();
+    el.input.value = prefill;
+    render(prefill);
+    el.input.focus();
+    // The caret goes after a sigil rather than over it: opening with `:` means
+    // "now type a column", not "now replace the colon".
+    const n = el.input.value.length;
+    el.input.setSelectionRange(prefill && BY_SIGIL.has(prefill[0]) ? n : 0, n);
+  });
 }
 
-export function closePalette() {
-  el.panel.hidden = true;
+export function closePalette(animate = true) {
+  const hide = () => { el.panel.hidden = true; };
+  if (animate) {
+    morphPop(document.getElementById("search-btn"), el.panel.querySelector(".palette-inner"), false, hide);
+  } else {
+    hide();
+  }
 }
 
 export function togglePalette() {
@@ -441,7 +451,7 @@ function choose(entry = rows[index]?.entry) {
   // Closed before the action runs, not after: half of these open a panel of
   // their own, and a palette still up over it would be a palette the next
   // keystroke belongs to.
-  closePalette();
+  closePalette(false);
   // As a morph: an entry that opens a panel over the one on the right turns
   // it into that panel, as the button in the panel itself would.
   morph(() => entry.run());

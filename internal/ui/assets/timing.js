@@ -20,6 +20,7 @@
 
 import { api, escapeHTML } from "./api.js";
 import { closeOnOutside } from "./dismiss.js";
+import { morphPop } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -113,13 +114,17 @@ export function isTimingPanelOpen() {
 }
 
 export function openTimingPanel() {
-  el.panel.hidden = false;
-  el.btn.setAttribute("aria-expanded", "true");
+  morphPop(el.btn, el.panel, true, () => {
+    el.panel.hidden = false;
+    el.btn.setAttribute("aria-expanded", "true");
+  });
 }
 
 export function closeTimingPanel() {
-  el.panel.hidden = true;
-  el.btn.setAttribute("aria-expanded", "false");
+  morphPop(el.btn, el.panel, false, () => {
+    el.panel.hidden = true;
+    el.btn.setAttribute("aria-expanded", "false");
+  });
 }
 
 // loadTiming reads the durations and opens the list on them. A failure is
