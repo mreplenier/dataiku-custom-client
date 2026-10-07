@@ -467,7 +467,7 @@ el.input.addEventListener("keydown", (e) => {
     case "ArrowUp": e.preventDefault(); move(-1); break;
     case "Tab": e.preventDefault(); cycleKind(e.shiftKey ? -1 : 1); break;
     case "Enter": e.preventDefault(); choose(e.shiftKey ? pinned : undefined); break;
-    case "Escape": e.preventDefault(); closePalette(); break;
+    case "Escape": e.preventDefault(); e.stopPropagation(); closePalette(); break;
   }
 });
 el.kinds.addEventListener("click", (e) => {

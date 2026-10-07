@@ -4699,6 +4699,13 @@ document.addEventListener("keydown", (e) => {
   }
   if (isSettingsOpen() || isShortcutsOpen()) return;
 
+  // The palette floats over every panel, so its Escape is the topmost one: it
+  // must not fall through to the editor or panel underneath and close that too.
+  if (isPaletteOpen() && e.key === "Escape") {
+    e.preventDefault();
+    closePalette();
+    return;
+  }
   // The editor owns Escape while it is open, including from inside its own text
   // area, which the typing guard below would otherwise swallow.
   if (isEditorOpen() && e.key === "Escape") {
