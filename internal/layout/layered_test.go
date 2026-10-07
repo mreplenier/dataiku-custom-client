@@ -1060,3 +1060,52 @@ func TestAZoneWithNoLinksStaysWithItsColumn(t *testing.T) {
 		}
 	}
 }
+
+// A zone DSS holds nothing in gets a box, on a shelf under the arrangement: it
+// is somewhere work is meant to go, and hidden it could not even be seen to
+// exist. Under and not beside, so it claims no rank it has no edge to earn.
+func TestAnEmptyZoneIsShelvedUnderTheFlow(t *testing.T) {
+	g := zonesAcrossLayers()
+	g.Zones = append(g.Zones, model.Zone{ID: "zn", Name: "Nouvelle", Empty: true})
+	r := Compute(g, Options{})
+
+	var empty ZoneBox
+	bottom := 0.0
+	for _, b := range r.Zones {
+		if b.ID == "zn" {
+			empty = b
+			continue
+		}
+		bottom = math.Max(bottom, b.Y+b.H)
+	}
+	if !empty.Empty || empty.W == 0 || empty.H == 0 {
+		t.Fatalf("the empty zone has no box of its own: %+v", r.Zones)
+	}
+	if empty.Y < bottom {
+		t.Errorf("the empty zone starts at y=%.0f, inside the arrangement that ends at y=%.0f", empty.Y, bottom)
+	}
+	if r.Height < empty.Y+empty.H {
+		t.Errorf("the result is %.0f tall and does not reach the shelf (%.0f)", r.Height, empty.Y+empty.H)
+	}
+	assertNoOverlap(t, r.Zones)
+}
+
+// Several empty zones go side by side and wrap at the arrangement's width,
+// rather than running off as one long row.
+func TestEmptyZonesWrapAtTheArrangementsWidth(t *testing.T) {
+	g := zonesAcrossLayers()
+	for i := 0; i < 12; i++ {
+		g.Zones = append(g.Zones, model.Zone{ID: fmt.Sprintf("e%d", i), Name: "Vide", Empty: true})
+	}
+	r := Compute(g, Options{})
+	rows := map[float64]bool{}
+	for _, b := range r.Zones {
+		if b.Empty {
+			rows[b.Y] = true
+		}
+	}
+	if len(rows) < 2 {
+		t.Errorf("twelve empty zones on %d row(s)", len(rows))
+	}
+	assertNoOverlap(t, r.Zones)
+}

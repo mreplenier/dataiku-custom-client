@@ -682,6 +682,18 @@ l'inspecteur, par un clic droit sur la partie vide de sa boîte ou par `Modifier
   qu'il faut lire avant de confirmer. La zone par défaut ne se supprime pas : ses
   objets n'auraient nulle part où aller, et le serveur le refuse aussi.
 
+**Une zone vide a sa boîte.** Une zone qu'on vient de créer ne contient rien,
+et elle était écartée de la mise en page comme celles dont les objets ne sont
+pas sur ce flow : on ne pouvait ni la voir exister, ni y glisser quoi que ce
+soit. Les deux cas se distinguent à la lecture des zones — l'une n'a aucun
+objet chez DSS, l'autre en a hors du graphe — et seule la première est gardée,
+marquée `Empty`. Elle ne prend pas part à l'arrangement : un rang dans la carte
+est une place dans l'ordre où le travail circule, et elle n'a aucun lien pour
+le gagner. Elle se range donc sur une étagère **sous** les autres, à la taille
+minimale, avec un contour en pointillés — posée au bout d'une rangée de
+colonnes, elle se serait lue comme l'aval de la dernière. Un lineage isolé ne
+la montre pas : elle n'est sur aucun chemin.
+
 **Une zone se sélectionne à tout zoom**, pas seulement sur la carte : dans le
 flow, un clic sur son titre ou sur la partie vide de sa boîte la sélectionne,
 comme le cadre d'un éditeur de dessin. Le prix est connu : sur un projet zoné,

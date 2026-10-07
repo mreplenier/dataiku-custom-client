@@ -384,6 +384,9 @@ func risqueProject() *project {
 	// donc nulle part.
 	adhoc := p.zone("z-adhoc", "Études ad-hoc et reprises historiques", "#8a8f98")
 	exports := p.zone("z-exports", "Exports", "#e5a83b")
+	// A zone made and not yet filled, which is how every zone starts. It holds
+	// nothing, so it is only seen if the flow shows empty zones.
+	p.zone("z-stress", "Stress tests", "#e86a8c")
 
 	// One zone far bigger than the rest: ten source systems, each with its own
 	// cleaning step and nothing else. This is what makes a rank of zones too

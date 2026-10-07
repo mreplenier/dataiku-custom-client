@@ -1351,7 +1351,12 @@ export class FlowView {
       ctx.lineWidth = Math.max(chosen ? 1.6 : 0.8, (chosen ? 2 : 1) / scale);
       ctx.strokeStyle = chosen ? this.colors["--accent"]
         : hovered ? this.colors["--border-strong"] : this.colors["--border"];
+      // An empty zone is a place waiting for work, dashed as an object not yet
+      // built is: on its shelf under the map it would otherwise read as one
+      // more box of the column above it.
+      if (zone.empty) ctx.setLineDash([6 / scale, 4 / scale]);
       ctx.stroke();
+      ctx.setLineDash([]);
 
       // The build's own border goes over that one at the crossfade's strength,
       // rather than replacing it: two colours mixed by alpha, which is the one
@@ -2703,6 +2708,7 @@ function plural(n, word) {
 // What a zone holds, for when its objects are too small to be drawn. Zeroes are
 // left out rather than written as "0 recipes", which is a fact about nothing.
 function zoneHolds(z) {
+  if (z.empty) return "zone vide";
   const parts = [];
   if (z.datasets) parts.push(`${z.datasets} ${plural(z.datasets, "dataset")}`);
   if (z.recipes) parts.push(`${z.recipes} ${plural(z.recipes, "recipe")}`);

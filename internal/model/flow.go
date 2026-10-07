@@ -129,6 +129,11 @@ type Zone struct {
 	ID    string
 	Name  string
 	Color string // "#rrggbb" as DSS stores it; empty when the zone has none
+
+	// Empty is a zone DSS holds nothing in at all — just created, or emptied.
+	// Not the same as a zone with nothing in this graph: that one holds
+	// objects the graph does not show, and is dropped.
+	Empty bool
 }
 
 // Edge is a directed dependency: the object produced by From is consumed by To.
@@ -195,7 +200,10 @@ func (g *Graph) Node(id string) (Node, bool) {
 //
 // Zones that end up with no node in this graph are dropped: DSS reports a
 // project's zones whole, including ones holding only objects the flow graph does
-// not show, and an empty band would be drawn over nothing.
+// not show, and an empty band would be drawn over nothing. A zone that holds
+// nothing at all is kept, marked Empty: it is a place someone made to put work
+// in, and a flow that hid it gave no way to see it existed, let alone to move
+// anything into it.
 func (g *Graph) AttachZones(zones []Zone, byRef map[string]string) {
 	used := make(map[string]bool, len(zones))
 	for i := range g.Nodes {
@@ -206,9 +214,18 @@ func (g *Graph) AttachZones(zones []Zone, byRef map[string]string) {
 		g.Nodes[i].Zone = zoneID
 		used[zoneID] = true
 	}
+	held := make(map[string]bool, len(zones))
+	for _, zoneID := range byRef {
+		held[zoneID] = true
+	}
 	g.Zones = g.Zones[:0]
 	for _, z := range zones {
-		if used[z.ID] {
+		switch {
+		case used[z.ID]:
+			z.Empty = false
+			g.Zones = append(g.Zones, z)
+		case !held[z.ID]:
+			z.Empty = true
 			g.Zones = append(g.Zones, z)
 		}
 	}

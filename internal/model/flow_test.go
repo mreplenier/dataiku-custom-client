@@ -40,3 +40,30 @@ func TestSubsetKeepsOnlyWhatIsInsideIt(t *testing.T) {
 			len(g.Nodes), len(g.Edges), len(g.Zones))
 	}
 }
+
+// A zone holding objects the graph does not show is dropped; a zone holding
+// nothing at all is kept and said to be empty — the two look alike from the
+// graph and are not the same thing.
+func TestAttachZonesKeepsATrulyEmptyZone(t *testing.T) {
+	g := NewGraph("P", []Node{{ID: "a", Kind: KindDataset}}, nil)
+	g.AttachZones(
+		[]Zone{{ID: "here"}, {ID: "elsewhere"}, {ID: "new"}},
+		map[string]string{"a": "here", "ghost": "elsewhere"},
+	)
+	got := map[string]bool{}
+	for _, z := range g.Zones {
+		got[z.ID] = z.Empty
+	}
+	if empty, ok := got["here"]; !ok || empty {
+		t.Errorf("the zone holding a: %v %v", ok, empty)
+	}
+	if _, ok := got["elsewhere"]; ok {
+		t.Errorf("a zone holding only objects outside the graph was kept")
+	}
+	if empty, ok := got["new"]; !ok || !empty {
+		t.Errorf("the empty zone: kept=%v empty=%v", ok, empty)
+	}
+	if sub := g.Subset(map[string]bool{"a": true}); len(sub.Zones) != 1 {
+		t.Errorf("a subset keeps %d zones, want only the one holding a", len(sub.Zones))
+	}
+}

@@ -60,7 +60,8 @@ les recipes des puces posées sur le lien, et la couleur dit l'état de build
 rend** ; certaines ne le rendent pas, et rien n'est alors marqué plutôt que
 marqué au hasard. En dézoomant, les cartes deviennent
 des points puis les **zones** prennent le relais : on voit la forme du projet au
-lieu d'une galaxie de rectangles.
+lieu d'une galaxie de rectangles. Une zone qui ne contient encore rien apparaît
+en pointillés sous les autres, prête à recevoir des objets.
 
 **Le projet ouvert se lit dans la barre.** À côté du sélecteur d'instance, une
 étiquette `/ PROJET` dit sur quoi on est — utile avec plusieurs fenêtres

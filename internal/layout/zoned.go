@@ -113,22 +113,68 @@ func (z *zoneGroup) origin(o Options) (x, y float64) {
 }
 
 func computeZoned(g *model.Graph, opts Options) Result {
-	groups, zoneOf := groupByZone(g)
-	if len(groups) == 0 {
+	groups, empties, zoneOf := groupByZone(g)
+	if len(groups) == 0 && len(empties) == 0 {
 		return Result{}
 	}
 	for _, z := range groups {
 		z.res = layoutZone(g, z, zoneOf, opts)
 	}
-	if len(groups) == 1 {
-		return assemble(g, groups, zoneOf, nil, opts)
+	var res Result
+	switch len(groups) {
+	case 0:
+	case 1:
+		res = assemble(g, groups, zoneOf, nil, opts)
+	default:
+		links := zoneLinks(g, zoneOf)
+		rankZones(groups, links)
+		orderZones(groups, links)
+		placeZones(groups, links, opts)
+		res = assemble(g, groups, zoneOf, links, opts)
 	}
+	shelve(&res, empties, groups, opts)
+	return res
+}
 
-	links := zoneLinks(g, zoneOf)
-	rankZones(groups, links)
-	orderZones(groups, links)
-	placeZones(groups, links, opts)
-	return assemble(g, groups, zoneOf, links, opts)
+// shelve lines the empty zones up under everything else, left to right,
+// wrapping at the width of the arrangement above them.
+//
+// Under and not beside: the columns of the arrangement are ranks, and a box at
+// the end of a row of columns reads as downstream of the last one. And at the
+// smallest box size, which is what a zone with nothing to lay out gets — their
+// names are written at the same scale as every other zone's, so a long one
+// widens its box exactly as it would anywhere else.
+func shelve(res *Result, empties, groups []*zoneGroup, opts Options) {
+	if len(empties) == 0 {
+		return
+	}
+	title := opts.ZoneTitleShare * opts.ZoneMinH
+	for _, z := range groups {
+		if z.titleFlow > 0 {
+			title = z.titleFlow
+			break
+		}
+	}
+	top := 0.0
+	if res.Height > 0 {
+		top = res.Height + opts.ZoneGapY
+	}
+	limit := math.Max(res.Width, opts.ZoneMinW)
+	x, y := 0.0, top
+	for _, z := range empties {
+		z.titleFlow = title
+		w, h := z.intrinsicW(opts), z.height(opts)
+		if x > 0 && x+w > limit {
+			x, y = 0, y+h+opts.ZoneGapY
+		}
+		res.Zones = append(res.Zones, ZoneBox{
+			ID: z.id, Name: z.name, Color: z.color,
+			X: x, Y: y, W: w, H: h, Empty: true,
+		})
+		res.Width = math.Max(res.Width, x+w)
+		res.Height = math.Max(res.Height, y+h)
+		x += w + opts.ZoneGapX
+	}
 }
 
 // ---- one zone ----
@@ -340,8 +386,9 @@ func appendShifted(out *Result, in Result, dx, dy float64) {
 
 // groupByZone splits the graph's nodes by zone, keeping DSS's own zone order and
 // putting the unzoned objects first — DSS calls that the default zone and shows
-// it the same way.
-func groupByZone(g *model.Graph) ([]*zoneGroup, map[string]int) {
+// it the same way. The zones DSS holds nothing in come back on their own, for
+// shelve; they take no part in the arrangement.
+func groupByZone(g *model.Graph) ([]*zoneGroup, []*zoneGroup, map[string]int) {
 	index := map[string]int{}
 	var groups []*zoneGroup
 
@@ -375,11 +422,22 @@ func groupByZone(g *model.Graph) ([]*zoneGroup, map[string]int) {
 		zoneOf[n.ID] = gi
 	}
 
-	// A declared zone holding nothing in this flow would be an empty box.
+	// A declared zone holding nothing in this flow would be an empty box —
+	// unless it holds nothing anywhere, which is worth a box of its own.
+	empty := map[string]bool{}
+	for _, z := range g.Zones {
+		if z.Empty {
+			empty[z.ID] = true
+		}
+	}
+	var empties []*zoneGroup
 	kept := groups[:0]
 	remap := make(map[int]int, len(groups))
 	for i, z := range groups {
 		if len(z.nodes) == 0 {
+			if z.id != "" && empty[z.id] {
+				empties = append(empties, z)
+			}
 			continue
 		}
 		remap[i] = len(kept)
@@ -389,7 +447,7 @@ func groupByZone(g *model.Graph) ([]*zoneGroup, map[string]int) {
 	for id, gi := range zoneOf {
 		zoneOf[id] = remap[gi]
 	}
-	return kept, zoneOf
+	return kept, empties, zoneOf
 }
 
 // ---- the zone graph ----

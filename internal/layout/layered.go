@@ -335,6 +335,11 @@ type ZoneBox struct {
 	Datasets int `json:"datasets"`
 	Recipes  int `json:"recipes"`
 	Others   int `json:"others"`
+
+	// Empty is a zone that holds nothing at all. It sits on a shelf under the
+	// arrangement rather than in it: placed among the others, it would claim a
+	// rank — a place in the order work flows in — that it has no edge to earn.
+	Empty bool `json:"empty,omitempty"`
 }
 
 // sizeOf is how much room an object takes: what it is decides the shape, and
