@@ -344,8 +344,8 @@ tourne sous un compte de service, `Réglages | Comparaison` le retire de toutes 
 comparaisons ; il reste nommé en bas comme écarté.
 
 `Comparer`, `Durées` et `Changements` ouvrent leur liste sous le bouton dès
-qu'on appuie ; le bouton reste allumé tant que le flow est peint, et rouvre la
-liste. `Effacer` (ou `Échap` deux fois) rend au flow ses couleurs.
+qu'on appuie ; le bouton n'est allumé que liste ouverte (tant que le flow est peint, la
+pastille du bas le dit) et rouvre la liste. `Effacer` (ou `Échap` deux fois) rend au flow ses couleurs.
 
 ### L'historique d'un objet
 

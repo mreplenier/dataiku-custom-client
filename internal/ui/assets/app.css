@@ -3307,15 +3307,15 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    the screen to the left. */
 .topbar-left .jobs-panel { right: auto; left: 0; }
 
-/* A view that paints the flow keeps its button pressed while it does. Once its
-   list is closed this is the one thing in the bar that says the colours on the
-   cards are not the ordinary ones — the pill that used to say it sat at the
-   other end of the bar, away from the button that had lit it. */
-.btn-lit[aria-pressed="true"] {
+/* The button is lit while its list is open and only then. A painted view is
+   already named, with its way out, by the pill in the canvas dock; a second
+   blue mark up here said the same thing twice and made the button look like
+   the switch that turns the view off, when pressing it only reopens the list. */
+.btn-lit[aria-expanded="true"] {
   background: var(--accent-soft);
   color: var(--accent);
 }
-.btn-lit[aria-pressed="true"]:hover { background: var(--accent-soft); color: var(--accent-hover); }
+.btn-lit[aria-expanded="true"]:hover { background: var(--accent-soft); color: var(--accent-hover); }
 
 /* Wider than the jobs panel: what it holds is sentences about what differs, not
    a column of names, and a difference cut in half is a difference you have to
@@ -4357,8 +4357,10 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    reopening its list. Before the overlay and the panels in the page, so both
    paint over it.
 
-   One box with segments rather than several boxes: the name, `Isoler` and the
-   dead ends all speak of the same lit set. */
+   One box per part, a dock gap apart like the zoom and the legend: the name,
+   `Isoler` and the dead ends all speak of the same lit set, but glued into a
+   single box with hairlines between them they read as one long label, and a
+   second lit thing looked like the end of the first one's name. */
 .canvas-lens {
   position: relative;
   flex: 0 1 auto;
@@ -4369,9 +4371,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .lens-box {
   display: flex;
   align-items: stretch;
+  gap: 8px;
   min-width: 0;
   height: 30px;
-  overflow: hidden;
 }
 .lens-seg {
   display: inline-flex;
@@ -4381,7 +4383,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   min-width: 0;
   padding: 0 10px;
   border: 0;
-  background: none;
+  overflow: hidden;
   color: var(--text-dim);
   font: inherit;
   font-size: 11.5px;
@@ -4392,7 +4394,6 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .lens-seg[hidden] { display: none; }
 .lens-seg:hover { background: var(--bg-hover); color: var(--text); }
-.lens-seg:not([hidden]) ~ .lens-seg:not([hidden]) { border-left: 1px solid var(--border); }
 /* The name is the only part that may give ground, and it gives it in the
    middle: the end of a name is the half that tells it from its neighbours. It
    keeps a floor — below it the segment would be a cross with nothing to say
@@ -4436,7 +4437,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   gap: 8px;
   max-width: calc(100% - 20px);
 }
-.canvas-dock > :not(.canvas-lens), .lens-box {
+.canvas-dock > :not(.canvas-lens), .lens-seg {
   height: 30px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
