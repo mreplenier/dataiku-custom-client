@@ -4361,7 +4361,10 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   position: absolute;
   top: 0; bottom: 0; left: 0;
   width: 6px;
-  z-index: 2;
+  /* Above the sticky header and row-number cells of a table (z-index 2 in
+     `.smp`): at the same level the later one in the page won, and the table
+     painted over the grip's line and took the pointer on the panel's edge. */
+  z-index: 5;
   cursor: col-resize;
   touch-action: none;
 }
