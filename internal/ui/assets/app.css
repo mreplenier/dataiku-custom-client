@@ -2749,6 +2749,12 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   background: var(--bg-elevated);
 }
 .vars-band .vars-list { max-height: 132px; overflow-y: auto; }
+/* A remark: the line it points at, then what is worth a look there. */
+.lint-list li { flex-wrap: nowrap; align-items: baseline; gap: 9px; cursor: pointer; font-size: 11.5px; line-height: 1.45; }
+.lint-list li:hover .lint-msg { color: var(--text); }
+.lint-line { flex: 0 0 34px; color: var(--text-faint); font-family: var(--mono); font-size: 11px; }
+.lint-msg { flex: 1 1 auto; min-width: 0; color: var(--text-dim); }
+.lint-warn .lint-msg { color: var(--warn); }
 .vars-list {
   display: flex;
   flex-direction: column;

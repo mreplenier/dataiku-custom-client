@@ -153,7 +153,14 @@ type Config struct {
 	// Theme is the theme the window opens in: "light", "dark", "system" to
 	// follow the OS, or empty for whichever was last chosen with the toggle.
 	Theme string `json:"theme,omitempty"`
+
+	// SQLKeywords is how « Formater » writes SQL's words: "upper", "lower",
+	// or empty to leave them as written.
+	SQLKeywords string `json:"sqlKeywords,omitempty"`
 }
+
+// SQLKeywordCases are the values SQLKeywords may take, empty included.
+var SQLKeywordCases = []string{"", "upper", "lower"}
 
 // Themes are the values Theme may take, empty included.
 var Themes = []string{"", "light", "dark", "system"}

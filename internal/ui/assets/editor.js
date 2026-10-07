@@ -77,6 +77,9 @@ const el = {
   schemaRecreate: $("schema-recreate"),
   schemaDismiss: $("schema-dismiss"),
   vars: $("editor-vars"),
+  lint: $("editor-lint"),
+  lintList: $("editor-lint-list"),
+  format: $("editor-format"),
   varsList: $("editor-vars-list"),
   varsOpen: $("editor-vars-open"),
 };
@@ -147,6 +150,7 @@ export async function openEditor(node, { history = false } = {}) {
   el.open.href = ctx.dssURL(node);
   el.run.hidden = true;
   renderVariables(null);
+  renderLint(null);
   setStatus("", "Chargement…");
 
   try {
@@ -156,9 +160,11 @@ export async function openEditor(node, { history = false } = {}) {
 
     current = { ...recipe, project };
     el.run.hidden = recipe.type !== "sql_query";
+    el.format.hidden = !recipe.editable || !/sql|hive|impala/i.test(recipe.type || "");
     renderCompareControl();
     clearSchemaAsk();
     renderVariables(recipe.variables);
+    renderLint(recipe.lint);
     el.type.textContent = recipe.type || "recipe";
     el.code.value = recipe.payload || "";
     el.code.readOnly = !recipe.editable;
@@ -247,6 +253,62 @@ export async function refreshVariables() {
 }
 
 el.varsOpen.addEventListener("click", () => onOpenVariables());
+
+// ---- remarks and formatting ----
+//
+// Both computed in Go (dss/sqlformat.go). The remarks follow the saves; the
+// formatting is put in the field as typing would be — through insertText, so
+// Ctrl+Z takes it back — and saved like typing.
+
+function renderLint(notes) {
+  const list = notes || [];
+  el.lint.hidden = !list.length;
+  el.lintList.innerHTML = list.map((n) => `
+    <li class="lint-${n.level}" data-line="${n.line}">
+      <span class="lint-line">${n.line ? `L${n.line}` : ""}</span>
+      <span class="lint-msg">${escapeHTML(n.message)}</span>
+    </li>`).join("");
+}
+
+el.lintList.addEventListener("click", (e) => {
+  const li = e.target.closest("li[data-line]");
+  const line = Number(li?.dataset.line);
+  if (!line) return;
+  const lines = el.code.value.split("\n");
+  const at = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0);
+  el.code.focus();
+  el.code.setSelectionRange(at, at + (lines[line - 1] || "").length);
+  const lh = parseFloat(getComputedStyle(el.code).lineHeight) || 18;
+  el.code.scrollTop = Math.max(0, (line - 4) * lh);
+});
+
+async function formatCode() {
+  if (!current || !current.editable || el.format.hidden) return;
+  const recipe = current;
+  const before = el.code.value;
+  try {
+    const res = await apiPost("/api/recipe/format", { type: recipe.type, code: before });
+    if (current !== recipe || el.code.value !== before) return; // typed meanwhile
+    if (!res.changes) {
+      setDiffNote("Déjà formaté : rien à changer.", "");
+      return;
+    }
+    const { selectionStart } = el.code;
+    el.code.focus();
+    el.code.setSelectionRange(0, before.length);
+    if (!document.execCommand("insertText", false, res.code)) {
+      el.code.value = res.code;
+      el.code.dispatchEvent(new Event("input"));
+    }
+    const at = Math.min(selectionStart, res.code.length);
+    el.code.setSelectionRange(at, at);
+    setDiffNote(`${res.changes} changement${res.changes > 1 ? "s" : ""} de forme. Ctrl+Z pour revenir.`, "");
+  } catch (err) {
+    setDiffNote(err.message, "warn");
+  }
+}
+
+el.format.addEventListener("click", () => formatCode());
 
 // paint redraws the coloured copy behind the text area and lines it back up.
 // Scroll has to be mirrored by hand: the two elements are stacked, not nested,
@@ -349,6 +411,7 @@ async function save() {
     }
     setStatus("saved", res.savedAt ? `Enregistré à ${timeOf(res.savedAt)}` : "À jour");
     renderVariables(res.variables);
+    renderLint(res.lint);
     // The save is a new commit: the history read before it is one short.
     historyOf = null;
     // The other half of what a save changes: a comparison open on this recipe
@@ -401,6 +464,11 @@ el.code.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
     save();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyF") {
+    e.preventDefault();
+    formatCode();
     return;
   }
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !el.run.hidden) {

@@ -670,6 +670,14 @@
       </div>
       <ul id="editor-vars-list" class="vars-list"></ul>
     </div>
+    <!-- What a reading of the SQL found worth a look. Each line points at a
+         line of the code, and none says it is wrong: they are readings. -->
+    <div id="editor-lint" class="vars-band" hidden>
+      <div class="schema-ask-head">
+        <span class="schema-ask-title">Remarques</span>
+      </div>
+      <ul id="editor-lint-list" class="vars-list lint-list"></ul>
+    </div>
     <!-- The question DSS's own editor asks after a save, and that this one used
          not to ask at all: the recipe now writes columns its output dataset does
          not declare. It sits in the editor rather than in a modal — it is about
@@ -693,6 +701,8 @@
     <footer class="editor-foot">
       <span id="editor-note" class="editor-note"></span>
       <span class="editor-foot-actions">
+        <button id="editor-format" class="btn btn-quiet" type="button" hidden
+                title="Casse des mots-clés et espaces en fin de ligne, selon les réglages (Ctrl+Maj+F)">Formater</button>
         <button id="editor-run" class="btn" type="button" hidden
                 title="Exécuter la requête et voir ses premières lignes (Ctrl+Entrée)">Exécuter</button>
         <a id="editor-open" class="btn btn-quiet" target="_blank" rel="noopener">Ouvrir dans DSS</a>
@@ -1185,6 +1195,26 @@
         <p class="sheet-note">
           Le bouton de la barre (ou <kbd>T</kbd>) change le thème de la fenêtre
           ouverte ; ce réglage dit lequel elle prend en s'ouvrant.
+        </p>
+      </section>
+
+      <section class="sheet-section">
+        <h3>Éditeur SQL</h3>
+        <label class="field field-inline">
+          <span class="field-label">Mots-clés à « Formater »</span>
+          <span class="select-wrap">
+            <select id="set-sql-keywords" class="select">
+              <option value="">Tels qu'écrits</option>
+              <option value="upper">En MAJUSCULES</option>
+              <option value="lower">En minuscules</option>
+            </select>
+          </span>
+        </label>
+        <p class="sheet-note">
+          « Formater » (ou <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>F</kbd> dans l'éditeur)
+          ne change que la casse des mots du langage, les espaces en fin de ligne et
+          les tabulations : rien qu'une base lirait autrement. Les chaînes, les noms
+          entre guillemets, les commentaires et les variables restent tels quels.
         </p>
       </section>
 

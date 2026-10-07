@@ -280,6 +280,27 @@ qu'elle ne sait pas rattacher (celui d'une CTE, par exemple) fait proposer
 toutes les colonnes plutôt que celles d'une table devinée. Une entrée sans
 schéma déclaré n'offre que son nom.
 
+**Formater ne change rien qu'une base lirait autrement.** Le formateur
+(`dss/sqlformat.go`) découpe le SQL en jetons — chaînes, noms entre
+guillemets, commentaires et variables DSS passent tels quels — et ne fait que
+trois choses : la casse des mots du langage (réglage `Éditeur SQL` :
+majuscules, minuscules, ou telle qu'écrite), les espaces en fin de ligne, les
+tabulations. Les mots du langage sont insensibles à la casse partout ; un nom
+entre guillemets ne l'est pas et n'est jamais touché, et un mot qui est aussi
+un nom de colonne courant (`date`, `first`, `row`) est laissé comme il est
+écrit, puisque sans analyse on ne sait pas lequel des deux il est. Remettre
+les clauses à la ligne serait plus joli et a été écarté exprès : c'est là
+qu'un formateur change le sens d'une requête, et une recipe est du code de
+production. Le résultat est proposé, pas imposé — un bouton, puis `Ctrl`+`Z`.
+
+**Les remarques** sont des lectures du texte (`LintSQL`) qui désignent une
+ligne sans jamais la dire fausse : `JOIN` sans `ON` ni `USING` (un produit
+cartésien), `NOT IN (SELECT …)` (aucune ligne dès qu'un `NULL` s'y trouve),
+`UNION` sans `ALL` (un tri pour retirer des doublons, à choisir exprès),
+`SELECT *` en sortie (le schéma suit les entrées sans qu'on le voie), un
+`ORDER BY` final sans `LIMIT` (une table n'a pas d'ordre). Calculées sur le
+texte que DSS tient, elles suivent les enregistrements comme les variables.
+
 Ce qu'on lit est une **copie colorée posée derrière une zone de saisie
 transparente**, et les deux ne tiennent ensemble que si elles partagent chaque
 mesure : même police, même interlettrage, même remplissage. La copie est

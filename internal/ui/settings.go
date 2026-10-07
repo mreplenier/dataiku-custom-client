@@ -84,6 +84,9 @@ type SettingsResponse struct {
 
 	// Theme is the theme the window opens in; see config.Config.Theme.
 	Theme string `json:"theme"`
+
+	// SQLKeywords is how the formatter writes SQL's words.
+	SQLKeywords string `json:"sqlKeywords"`
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -157,6 +160,7 @@ type settingsUpdate struct {
 	// body that predates it does not switch it off.
 	IgnoreRunAs *bool   `json:"ignoreRunAs"`
 	Theme       *string `json:"theme"`
+	SQLKeywords *string `json:"sqlKeywords"`
 }
 
 type instanceUpdate struct {
@@ -204,6 +208,14 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		next.Theme = *body.Theme
+	}
+	next.SQLKeywords = s.cfg.SQLKeywords
+	if body.SQLKeywords != nil {
+		if !slices.Contains(config.SQLKeywordCases, *body.SQLKeywords) {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: fmt.Sprintf("casse inconnue : %q", *body.SQLKeywords)})
+			return
+		}
+		next.SQLKeywords = *body.SQLKeywords
 	}
 	if body.GitLab != nil {
 		next.GitLab.URL = strings.TrimSpace(body.GitLab.URL)
@@ -347,6 +359,7 @@ func (s *Server) settingsSnapshotLocked() *SettingsResponse {
 		Storage:         s.storageInfo(),
 		IgnoreRunAs:     cfg.Compare.IgnoreRunAs,
 		Theme:           cfg.Theme,
+		SQLKeywords:     cfg.SQLKeywords,
 	}
 }
 

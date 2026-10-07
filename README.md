@@ -161,7 +161,13 @@ en rouge), et `Ctrl`+`Maj`+`U` / `Ctrl`+`Maj`+`L` passent la sélection en
 majuscules / minuscules. En tapant, une liste propose **les tables des entrées et
 leurs colonnes avec leur type** (`↑`/`↓`, `Entrée` ou `Tab` pour choisir,
 `Ctrl`+`Espace` pour la rouvrir) ; après `alias.`, seulement les colonnes de
-cette table. **Pas de bouton Enregistrer** : une pause dans la frappe suffit, et la
+cette table.
+
+**Formater et relire le SQL.** `Formater` (ou `Ctrl`+`Maj`+`F`) met les mots-clés
+dans la casse choisie dans les réglages (`Éditeur SQL`) et retire les espaces en
+fin de ligne — rien d'autre. Sous le code, `Remarques` signale ce qui s'exécute
+mais n'est probablement pas voulu (`JOIN` sans `ON`, `NOT IN` sur une
+sous-requête, `SELECT *` en sortie…) ; un clic va à la ligne. **Pas de bouton Enregistrer** : une pause dans la frappe suffit, et la
 pastille d'état dit toujours laquelle de « modifié », « enregistrement » et
 « enregistré » est vraie.
 
@@ -405,6 +411,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `Ctrl`+`S` | Forcer la sauvegarde |
 | `Ctrl`+`Entrée` (éditeur) | Exécuter la requête de la recipe |
 | `Ctrl`+`Maj`+`U` / `L` (éditeur) | Sélection en majuscules / minuscules |
+| `Ctrl`+`Maj`+`F` (éditeur) | Formater le SQL |
 | `S` | Réglages du dataset, ou stockage de la sélection |
 | `D` | Premières lignes du dataset |
 | `V` | Variables du projet |

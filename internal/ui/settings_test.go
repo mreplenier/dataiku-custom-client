@@ -440,3 +440,27 @@ func TestTheStartThemeIsSavedAndStampedOnThePage(t *testing.T) {
 		t.Errorf("an unknown theme was accepted: %d", rec.Code)
 	}
 }
+
+// The case « Formater » writes SQL's words in is a setting, and the formatter
+// follows it.
+func TestTheSQLKeywordCaseDrivesTheFormatter(t *testing.T) {
+	s, _, _ := newSettingsServer(t, fakeDSS(t, 4, nil).URL)
+	instances := []instanceUpdate{{Name: "dev", URL: "https://dss-dev.invalid", Role: "design"}}
+	upper := "upper"
+	if got := decodeSettings(t, postJSON(t, s, "/api/settings", settingsUpdate{
+		Instances: instances, DefaultInstance: "dev", SQLKeywords: &upper,
+	})); got.SQLKeywords != "upper" {
+		t.Fatalf("sqlKeywords = %q", got.SQLKeywords)
+	}
+	rec := postJSON(t, s, "/api/recipe/format", formatRequest{Type: "sql_query", Code: "select a from t  \n"})
+	var res FormatResponse
+	if err := json.NewDecoder(rec.Body).Decode(&res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Code != "SELECT a FROM t\n" || res.Changes == 0 {
+		t.Errorf("formaté = %q (%d)", res.Code, res.Changes)
+	}
+	if rec := postJSON(t, s, "/api/recipe/format", formatRequest{Type: "python", Code: "x"}); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("du Python formaté comme du SQL : %d", rec.Code)
+	}
+}

@@ -212,6 +212,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/diff/data", s.guard(http.HandlerFunc(s.handleDataDiff)))
 	mux.Handle("/api/recipe/run", s.guard(http.HandlerFunc(s.handleRecipeRun)))
 	mux.Handle("/api/recipe/inputs", s.guard(http.HandlerFunc(s.handleRecipeInputs)))
+	mux.Handle("/api/recipe/format", s.guard(http.HandlerFunc(s.handleFormat)))
 	mux.Handle("/api/dataset/rename", s.guard(http.HandlerFunc(s.handleDatasetRename)))
 	mux.Handle("/api/create", s.guard(http.HandlerFunc(s.handleCreate)))
 	mux.Handle("/api/create/draft", s.guard(http.HandlerFunc(s.handleDraft)))
@@ -1432,6 +1433,10 @@ type RecipeResponse struct {
 
 	// Inputs are what the editor completes: each input's table and columns.
 	Inputs []dss.InputSchema `json:"inputs,omitempty"`
+
+	// Lint is what a reading of the SQL found worth a look, on the text DSS
+	// holds — so it follows the saves, as the variables do.
+	Lint []dss.LintNote `json:"lint,omitempty"`
 }
 
 // recipeUpdate is the body of a save.
@@ -1485,6 +1490,7 @@ func (s *Server) readRecipe(w http.ResponseWriter, r *http.Request) {
 	}
 	resp.Editable, resp.Reason = editability(client.Instance(), recipe.Type())
 	resp.Variables = s.recipeVariables(ctx, client, project, recipe.Type(), recipe.Payload)
+	resp.Lint = lintOf(recipe.Type(), recipe.Payload)
 	// What to complete. Read with the editor rather than per keystroke, and a
 	// failure here costs the completion, never the recipe.
 	if inputs := dss.RecipeInputs(recipe.Recipe); len(inputs) > 0 {
@@ -1586,6 +1592,7 @@ func (s *Server) writeRecipe(w http.ResponseWriter, r *http.Request) {
 		SavedAt:  time.Now().Format(time.RFC3339),
 	}
 	resp.Variables = s.recipeVariables(ctx, client, body.Project, current.Type(), body.Payload)
+	resp.Lint = lintOf(current.Type(), body.Payload)
 
 	// And then the question DSS asks itself after a save: does what this recipe
 	// now writes still fit what its outputs declare? An instance that will not
