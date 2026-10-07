@@ -3839,21 +3839,16 @@ initComposer({
     else if (framePending && view.frameGhosts()) framePending = false;
   },
 
-  // Which zone the new objects will be filed into: the one their inputs are in,
-  // and only when the inputs agree on one. Two inputs from two zones say nothing
-  // about where their output belongs, so nothing is claimed and DSS files it
-  // where it files things by default.
+  // Which zone the new objects will be filed into: the flow's pick among their
+  // inputs' zones (the same one it draws the ghosts in). `mixed` says the inputs
+  // disagreed, so the panel can say the choice was made for them.
   zoneOf: (ids) => {
-    const zones = new Set();
-    for (const id of ids || []) {
-      const node = state.nodeById.get(id);
-      if (!node || !node.zone) return null;
-      zones.add(node.zone);
-    }
-    if (zones.size !== 1) return null;
-    const id = [...zones][0];
+    const nodes = (ids || []).map((id) => state.nodeById.get(id)).filter(Boolean);
+    const id = view.outputZone(nodes);
+    if (!id) return null;
+    const mixed = nodes.some((n) => (n.zone || "default") !== id);
     const zone = (view.zones || []).find((z) => z.id === id);
-    return { id, name: zone ? zone.name || id : id };
+    return { id, mixed, name: zone ? zone.name || id : id };
   },
 });
 

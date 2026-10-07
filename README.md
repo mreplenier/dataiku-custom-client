@@ -378,7 +378,9 @@ build.
 sortie, une adresse et un SQL de départ — on corrige, on ne remplit pas. La
 sortie apparaît **en pointillés sur le flow** avant d'exister, **dans la zone de
 ses entrées** : le cadre de la zone s'agrandit pour l'accueillir, et c'est bien
-là qu'elle est rangée à la création. La vue se cadre sur la source et ce qui va
+là qu'elle est rangée à la création. Si les entrées viennent de
+plusieurs zones, la plus représentée est retenue (la première sélectionnée en
+cas d'égalité) et le panneau le dit. La vue se cadre sur la source et ce qui va
 être créé.
 
 `Maj`+`N` crée un dataset sur une table ou un chemin qui existe déjà. Pour le

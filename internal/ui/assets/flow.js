@@ -2130,6 +2130,26 @@ export class FlowView {
     this.schedule();
   }
 
+  // outputZone is the zone a new object made from these inputs goes in: the one
+  // most of them are in, the first-picked one on a tie. Arbitrary on purpose when
+  // they disagree — a deterministic choice the user can read in the panel beats
+  // none, and moving the object afterwards is one menu entry. Empty when no
+  // input has a zone, which is every flow without zones.
+  outputZone(ins) {
+    // An object with no zone of its own is in the default one, when it exists.
+    const dflt = this.zones.some((z) => z.id === "default") ? "default" : "";
+    const count = new Map();
+    for (const n of ins) {
+      const z = n && (n.zone || dflt);
+      if (z) count.set(z, (count.get(z) || 0) + 1);
+    }
+    let best = "", top = 0;
+    for (const [id, c] of count) {
+      if (c > top) { best = id; top = c; }
+    }
+    return best;
+  }
+
   // The zone a pair of ghosts belongs to, and the box it needs to hold them.
   //
   // A new object is created in the zone its inputs are in, so it is drawn there
@@ -2138,13 +2158,13 @@ export class FlowView {
   // about to be part of, which reads as *outside* the zone: the opposite of what
   // is about to happen.
   //
-  // Only when the inputs agree on a zone. Two inputs from two zones say nothing
-  // about where their output goes, and growing one of the two boxes over the
-  // other's objects would be a picture of something that is not going to happen.
+  // Inputs from several zones say nothing about where their output belongs, but
+  // a ghost has to stand somewhere and the creation has to file it somewhere, so
+  // outputZone picks one — and the picture and the filing use the same pick.
   _growZoneFor(ins, boxes) {
     if (!boxes.length || !ins.length || this.zones.length < 2) return;
-    const id = ins[0].zone || "";
-    if (ins.some((n) => (n.zone || "") !== id)) return;
+    const id = this.outputZone(ins);
+    if (!id) return;
     const zone = this.zones.find((z) => (z.id || "") === id);
     if (!zone) return;
 
@@ -2163,13 +2183,16 @@ export class FlowView {
     const ins = (p.inputs || []).map((id) => this.byId.get(id)).filter(Boolean);
     const dataset = this._sampleBox("dataset");
     const recipe = this._sampleBox("recipe");
-    const zones = new Set(ins.map((n) => n.zone || ""));
-    const gap = this._columnGap(zones.size === 1 ? [...zones][0] : null);
+    const home = this.outputZone(ins);
+    const gap = this._columnGap(home || null);
 
     let x, y;
     if (ins.length) {
       x = Math.max(...ins.map((n) => n.x + n.w)) + gap;
-      y = ins.reduce((sum, n) => sum + n.y + n.h / 2, 0) / ins.length;
+      // Vertically among the inputs of the chosen zone only: the mean of inputs
+      // from two zones lands between the boxes, in neither.
+      const beside = home ? ins.filter((n) => (n.zone || "default") === home) : ins;
+      y = beside.reduce((sum, n) => sum + n.y + n.h / 2, 0) / beside.length;
     } else {
       // Nothing to hang it off: beside the project rather than inside it.
       x = this.contentW + gap;

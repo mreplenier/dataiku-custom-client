@@ -196,7 +196,8 @@ function renderOutputState() {
     const zone = zoneOf(state.inputs);
     el.outState.textContent = name
       ? zone
-        ? `${name} sera créé dans la zone ${zone.name}.`
+        ? `${name} sera créé dans la zone ${zone.name}` +
+          (zone.mixed ? ` — les entrées viennent de plusieurs zones, celle-ci est la plus représentée.` : `.`)
         : `${name} sera créé.`
       : "";
     return;
