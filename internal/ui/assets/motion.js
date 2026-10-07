@@ -125,7 +125,9 @@ export function morph(update) {
     // update and before the animations are created, because only now is the
     // new form known.
     target = form();
-    root.dataset.morph = target === before ? "swap" : "shape";
+    // An emptied seat is a third case: nothing to travel to, and it leaves
+    // the way it came — the slide-in, backwards.
+    root.dataset.morph = !target ? "close" : target === before ? "swap" : "shape";
     // A zone, a card and a selection are three bodies of the same inspector,
     // whose name sits at the same place in each: there is nowhere for it to
     // travel to, and a travelling snapshot is scaled by its width — a short

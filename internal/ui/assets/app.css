@@ -1819,6 +1819,24 @@ body {
   object-fit: none;
   object-position: left top;
 }
+/* Closing is opening backwards. A panel that opens from nothing slides in
+   (`slide-in`: six pixels and a fade over --dur); one that closes into nothing
+   has no new side to morph to, so left to the defaults its box stayed up, empty
+   and solid, for the whole of --dur-morph while the contents faded in 90 ms and
+   the name and badge, captured apart, in 250 — and then vanished at once. The
+   groups carry the exit, not the images: the group is what holds the box, and
+   `translate` is free where `transform` is the browser's own placement. */
+:root[data-morph="close"]::view-transition-group(seat),
+:root[data-morph="close"]::view-transition-group(seat-title),
+:root[data-morph="close"]::view-transition-group(seat-kind) {
+  animation: seat-close var(--dur) var(--ease) both;
+}
+:root[data-morph="close"]::view-transition-old(seat),
+:root[data-morph="close"]::view-transition-old(seat-title),
+:root[data-morph="close"]::view-transition-old(seat-kind) {
+  animation: none;
+}
+@keyframes seat-close { to { opacity: 0; translate: 6px; } }
 @keyframes seat-out { to { opacity: 0; } }
 @keyframes seat-in { from { opacity: 0; } }
 /* The name and the badge travel: the thread the eye follows from one panel to
