@@ -1814,6 +1814,18 @@ trouver les mêmes lignes.
 Ce que la base rend est revérifié contre les termes, comme ce que DSS rend.
 `PROBE_TABLE=1` affiche le plan d'une vraie table, `PROBE_RUN=1` le lance.
 
+**Un dataset sans schéma se lit dans sa table.** Un dataset pointé sur une table
+existante et jamais construit n'a pas de schéma dans DSS : personne ne l'a
+calculé. L'endpoint de données lit à travers ce schéma, et rendait un tableau
+vide — sans erreur, ce qui est pire. Quand la définition ne déclare aucune
+colonne et que la table s'interroge, la table est **interrogée pour ses
+colonnes** (une requête d'une ligne, son schéma à elle), qui servent ensuite de
+schéma au plan : la lecture, le filtre, le tri et le comptage passent par la
+base, et une note dit en tête d'où viennent les colonnes. Quand elle ne
+s'interroge pas, la lecture tente DSS et, s'il refuse, l'erreur dit qu'il
+n'y a pas de schéma et comment en obtenir un — jamais un tableau vide sans
+explication.
+
 ### Compter, tirer, choisir les colonnes
 
 **Compter** n'existe que dans la base (`COUNT(*)` avec le filtre). Compter par

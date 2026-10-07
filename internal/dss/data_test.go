@@ -155,3 +155,45 @@ func TestRunQueryStartsStreamsAndFinishes(t *testing.T) {
 		t.Fatal("finish-streaming was not asked")
 	}
 }
+
+// A dataset whose schema DSS never computed declares no column; the table is
+// asked for its own, and the plan reads through them from then on.
+func TestTableColumnsAsksTheTable(t *testing.T) {
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/public/api/sql/queries/" && r.Method == http.MethodPost:
+			json.NewDecoder(r.Body).Decode(&sent)
+			fmt.Fprint(w, `{"queryId":"q1","schema":[{"name":"id","type":"bigint"},{"name":"pays","type":"string"}]}`)
+		case r.URL.Path == "/public/api/sql/queries/q1/stream":
+			fmt.Fprint(w, "id\tpays\n1\tFR\n")
+		case r.URL.Path == "/public/api/sql/queries/q1/finish-streaming":
+			fmt.Fprint(w, `{}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c, _ := NewWithKey(config.Instance{Name: "t", URL: srv.URL}, "k")
+	plan, why := PlanTable(map[string]any{
+		"type":   "PostgreSQL",
+		"params": map[string]any{"connection": "pg", "schema": "s", "table": "t"},
+	}, VarSources{})
+	if plan == nil {
+		t.Fatal(why)
+	}
+	cols, err := c.TableColumns(context.Background(), "P", plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cols) != 2 || cols[1].Name != "pays" || cols[0].Type != "bigint" {
+		t.Errorf("colonnes = %+v", cols)
+	}
+	if q, _ := sent["query"].(string); !strings.Contains(q, `FROM "s"."t"`) {
+		t.Errorf("requête = %q", q)
+	}
+	// The plan now filters against the table's columns.
+	if _, err := plan.Where([]FilterTerm{{Column: "pays", Op: "eq", Value: "FR"}}); err != nil {
+		t.Errorf("filtre refusé : %v", err)
+	}
+}

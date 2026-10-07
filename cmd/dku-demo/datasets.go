@@ -69,6 +69,9 @@ func (p *project) datasetDef(name string) map[string]any {
 		}
 	}
 	columns := p.columnsOf(name)
+	if p.uncomputed[name] {
+		columns = nil
+	}
 	cols := make([]map[string]any, 0, len(columns))
 	for _, c := range columns {
 		cols = append(cols, map[string]any{"name": c.Name, "type": c.Type})

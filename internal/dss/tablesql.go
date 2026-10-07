@@ -111,6 +111,35 @@ func PlanTable(def map[string]any, src VarSources) (*TablePlan, string) {
 	}, ""
 }
 
+// TableColumns asks the table itself what columns it has, for a dataset
+// whose definition declares none — a table pointed at and never read by DSS,
+// whose schema was never computed. One query that reads a single row; the
+// columns come from the query's own schema, or from the header when the
+// instance did not send one, typed as nothing rather than as a guess.
+//
+// The plan takes the answer as its schema, so filters, sorts and counts on
+// that dataset work against the table's real columns.
+func (c *Client) TableColumns(ctx context.Context, projectKey string, p *TablePlan) ([]Column, error) {
+	sql, err := p.Select(ReadSpec{}, nil, 0)
+	if err != nil {
+		return nil, err
+	}
+	header, _, _, schema, err := c.queryRows(ctx, projectKey, p.Target, sql, 0)
+	if err != nil {
+		return nil, err
+	}
+	if len(schema) == 0 {
+		for _, h := range header {
+			schema = append(schema, Column{Name: h})
+		}
+	}
+	if len(schema) == 0 {
+		return nil, fmt.Errorf("la table %s n'a rendu aucune colonne", p.Table)
+	}
+	p.schema = schema
+	return schema, nil
+}
+
 // quoteSQL is a string literal. A backslash is refused rather than written:
 // Snowflake and Redshift read it as an escape and PostgreSQL does not, and a
 // literal that means two things is not sent.

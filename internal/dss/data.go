@@ -293,6 +293,8 @@ func finishRead(header []string, rows [][]string, more bool, limit int, schema [
 	switch {
 	case spec.Random:
 		// Said by the caller, who knows whether the draw was applied.
+	case len(spec.Filter) == 0 && spec.Sort == nil && src.Kind == "sql":
+		first = "Les premières lignes, dans l'ordre où la base les rend : ce n'est pas un échantillon."
 	case len(spec.Filter) == 0 && spec.Sort == nil:
 		first = "Les premières lignes, dans l'ordre où DSS les lit : ce n'est pas un échantillon."
 	case len(spec.Filter) == 0:

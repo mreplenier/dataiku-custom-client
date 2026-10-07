@@ -44,6 +44,12 @@ type datasetSource struct {
 	schema []dss.Column
 	plan   *dss.TablePlan
 	why    string // why plan is nil
+
+	// fromTable says the definition declares no schema and the columns were
+	// read from the table itself; noSchema, that it declares none and they
+	// could not be (why says why).
+	fromTable bool
+	noSchema  string
 }
 
 func (s *Server) datasetSource(ctx context.Context, client *dss.Client, project, name string) (*datasetSource, error) {
@@ -59,6 +65,18 @@ func (s *Server) datasetSource(ctx context.Context, client *dss.Client, project,
 		vars = cachedVars{src: dss.VarSources{Project: project}}
 	}
 	src.plan, src.why = dss.PlanTable(def, vars.src)
+	// A table pointed at and never built has no schema in DSS, and DSS's data
+	// endpoint reads through that schema: it gave nothing. The table knows its
+	// columns, so it is asked.
+	if len(src.schema) == 0 {
+		if src.plan == nil {
+			src.noSchema = src.why
+		} else if cols, err := client.TableColumns(ctx, project, src.plan); err != nil {
+			src.noSchema = "la table n'a pas pu être interrogée : " + dssMessage(err)
+		} else {
+			src.schema, src.fromTable = cols, true
+		}
+	}
 	return src, nil
 }
 
@@ -87,7 +105,9 @@ func (s *Server) readFrom(ctx context.Context, client *dss.Client, project, name
 		}
 	}
 
-	wantsDB := len(spec.Filter) > 0 || spec.Sort != nil || spec.Random
+	// Without a schema in DSS, its data endpoint has nothing to read through:
+	// the table is the only place the rows can come from.
+	wantsDB := len(spec.Filter) > 0 || spec.Sort != nil || spec.Random || src.fromTable
 	fallback := ""
 	refusedKey := ""
 	if src.plan != nil {
@@ -99,6 +119,9 @@ func (s *Server) readFrom(ctx context.Context, client *dss.Client, project, name
 	if src.plan != nil && wantsDB && fallback == "" {
 		res, err := client.DatasetTableSample(ctx, project, src.plan, dss.SampleLimit, spec)
 		if err == nil {
+			if src.fromTable {
+				res.Notes = append([]string{noSchemaNote}, res.Notes...)
+			}
 			return res, nil
 		}
 		if dss.IsForbidden(err) {
@@ -123,7 +146,14 @@ func (s *Server) readFrom(ctx context.Context, client *dss.Client, project, name
 	}
 	res, err := client.DatasetSample(ctx, project, name, src.schema, dss.SampleLimit, dssSpec)
 	if err != nil {
+		if len(src.schema) == 0 {
+			return nil, &rowsError{status: http.StatusUnprocessableEntity, msg: "Ce dataset n'a pas de schéma dans DSS — il n'a jamais été calculé — et sa table ne s'est pas laissé lire directement (" +
+				firstNonEmptyStr(src.noSchema, fallback) + ") : DSS n'en lit pas les lignes (" + dssMessage(err) + "). Calculer le schéma depuis la recipe qui l'écrit, ou dans DSS, le rendra lisible."}
+		}
 		return nil, err
+	}
+	if len(src.schema) == 0 && len(res.Columns) > 0 {
+		res.Notes = append([]string{"Ce dataset n'a pas de schéma dans DSS : les colonnes sont celles que DSS a rendues avec les lignes, sans leur type."}, res.Notes...)
 	}
 	res.Source.Fallback = fallback
 	res.Queryable = src.plan != nil && fallback == ""
@@ -136,6 +166,18 @@ func (s *Server) readFrom(ctx context.Context, client *dss.Client, project, name
 		res.Notes = append([]string{"Le tri n'a pas pu être fait par la base (" + fallback + ") : ce sont les lignes lues qui sont triées, à l'écran."}, res.Notes...)
 	}
 	return res, nil
+}
+
+// noSchemaNote heads a read of a dataset whose schema was never computed.
+const noSchemaNote = "Ce dataset n'a pas de schéma dans DSS (jamais calculé) : les colonnes et les lignes viennent directement de la table."
+
+func firstNonEmptyStr(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func hasColumn(schema []dss.Column, name string) bool {

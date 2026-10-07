@@ -172,7 +172,8 @@ repliées. Il se relit à chaque enregistrement.
 `Réglages et données` dans l'inspecteur) ouvre ses
 cent premières lignes, colonnes typées, nombres alignés à droite. Sous chaque
 nom de colonne, son profil sur les lignes lues : histogramme pour un nombre,
-part des valeurs fréquentes sinon, et les vides.
+part des valeurs fréquentes sinon, et les vides. Un dataset dont DSS n'a jamais
+calculé le schéma se lit quand même : les colonnes sont demandées à la table.
 
 Un clic sur une colonne la trie, la masque, l'épingle à gauche ou filtre sur
 ses valeurs fréquentes ; un clic sur une cellule filtre sur sa valeur (`=`, `≠`,

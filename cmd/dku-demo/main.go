@@ -86,6 +86,10 @@ type project struct {
 	// question it just answered would come straight back.
 	schemaOverride map[string][]column
 
+	// uncomputed are datasets pointed at an existing table and never read by
+	// DSS: their definition declares no schema at all.
+	uncomputed map[string]bool
+
 	// What the project runs on its own, in the order it was written: see
 	// scenarios.go. They live on the project rather than in the server's own
 	// maps because the two instances hold two sets of projects, and a scenario
@@ -116,6 +120,7 @@ func newProject() *project {
 		datasetIdx:     map[string]int{},
 		edited:         map[string]string{},
 		schemaOverride: map[string][]column{},
+		uncomputed:     map[string]bool{},
 		datasetParams:  map[string]map[string]any{},
 		datasetDesc:    map[string]string{},
 		datasetTags:    map[string][]string{},
@@ -443,6 +448,10 @@ func risqueProject() *project {
 	for _, name := range []string{"etude_bale4", "reprise_2019", "test_migration", "extract_audit"} {
 		p.derive(adhoc, name, "clean", p.source(adhoc, "src_"+name, "Filesystem"))
 	}
+	// A table someone pointed a dataset at and nothing has read since: DSS
+	// never computed its schema, so its definition declares no column. The
+	// table has them; the panel has to go and ask it.
+	p.uncomputed[p.source(adhoc, "contreparties_import", "Snowflake")] = true
 
 	// And a fan-out: one table read six different ways, which is the mirror of
 	// the fan-in in TARIFICATION.
@@ -1452,6 +1461,10 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			mu.Lock()
 			cols := proj.columnsOf(name)
 			_, ok := proj.nodes[name]
+			// No schema, nothing for DSS to read the rows through.
+			if proj.uncomputed[name] {
+				cols = nil
+			}
 			mu.Unlock()
 			if !ok {
 				http.NotFound(w, r)
