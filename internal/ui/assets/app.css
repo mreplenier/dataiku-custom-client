@@ -1802,7 +1802,9 @@ body {
 .editor-code-wrap {
   position: relative;
   flex: 1 1 auto;
-  min-height: 0;
+  /* Not zero: what sits under the code — the variables, the result — is meant
+     to take room from it, and a code area that can shrink to nothing lets it. */
+  min-height: 140px;
   /* The room the line numbers take, in characters of the code's own font. Set
      from the page as the count of lines gains a digit, and read back by the
      three layers that have to start after it. */
@@ -2568,53 +2570,61 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .dd-legend .dd-a::before, .dd-legend .dd-b::before { content: "■ "; }
 /* In the editor, the result takes the code's place, as the comparison does. */
-/* The query's result, docked under the canvas beside the editor: as wide as
-   what the editor leaves, as tall as was last pulled. It floats as every panel
-   does, and the editor's own width is what it stops at. */
-.run-dock {
-  position: absolute;
-  left: 10px;
-  right: calc(min(var(--slot-w, min(52vw, 660px)), 100vw - 360px) + 20px);
-  bottom: 10px;
-  z-index: 21;
+/* The query's result: a sheet that rises from the bottom of the editor, above
+   its footer. It is in the editor's column and not laid over it, so the code
+   gives up the room instead of being hidden behind the rows it produced; the
+   height is a share of the editor until one is pulled, and it is the sheet
+   that shrinks when the bands above it already take their room. */
+.run-sheet {
+  position: relative;
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
-  height: var(--run-h, 38vh);
-  min-height: 140px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-panel) 96%, transparent);
-  backdrop-filter: blur(12px);
-  box-shadow: var(--shadow-md);
-  animation: slide-in var(--dur) var(--ease);
+  height: var(--run-h, 40%);
+  min-height: 0;
+  border-top: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  animation: sheet-up var(--dur) var(--ease);
   overflow: hidden;
 }
-.run-dock[hidden] { display: none; }
+.run-sheet[hidden] { display: none; }
+@keyframes sheet-up {
+  from { height: 0; opacity: 0; }
+}
+/* The handle: a pill that says the edge can be pulled, over a hit area tall
+   enough to catch. */
 .run-grip {
   position: absolute;
   top: 0; left: 0; right: 0;
-  height: 6px;
+  height: 10px;
   cursor: ns-resize;
   z-index: 1;
 }
-.run-grip:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.run-grip::after {
+  content: "";
+  position: absolute;
+  top: 3px; left: 50%;
+  width: 32px; height: 3px;
+  margin-left: -16px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  transition: background var(--dur) var(--ease);
+}
+.run-grip:hover::after { background: var(--accent); }
 .run-head {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
+  justify-content: space-between;
   gap: 9px;
-  padding: 8px 10px 8px 12px;
-  border-bottom: 1px solid var(--border);
+  padding: 12px 10px 4px 14px;
 }
-.run-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-  font-family: var(--mono);
-  font-size: 12px;
+.run-label {
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 .run-head > .btn-icon { flex: 0 0 auto; }
 .run-body.smp-view { flex: 1 1 auto; min-height: 0; overflow: auto; }

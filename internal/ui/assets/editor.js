@@ -62,7 +62,6 @@ const el = {
   history: $("editor-history"),
   result: $("editor-result"),
   dock: $("run-dock"),
-  dockTitle: $("run-title"),
   dockClose: $("run-close"),
   dockGrip: $("run-grip"),
   run: $("editor-run"),
@@ -507,8 +506,8 @@ function renderCompareControl() {
   // there is another instance.
   el.compare.hidden = !current;
   el.modeDiff.hidden = !targets.length;
-  // The result has its own dock under the canvas; the button brings it back
-  // once closed.
+  // The result has its own sheet at the bottom; the button brings it back once
+  // closed.
   el.modeResult.hidden = !result || !el.dock.hidden;
   if (el.compare.hidden) return;
   const diffOn = !el.diff.hidden;
@@ -920,10 +919,9 @@ async function runQuery(statement = 0) {
   renderResult();
 }
 
-// showResult opens the dock; the code stays where it is, beside it.
+// showResult raises the sheet; the code stays where it is, above it.
 function showResult() {
   el.dock.hidden = false;
-  el.dockTitle.textContent = current ? current.name : "";
   renderCompareControl();
 }
 
@@ -937,7 +935,7 @@ el.dockClose.addEventListener("click", () => {
   el.code.focus();
 });
 
-// The dock's height is pulled from its top edge and remembered for the next
+// The sheet's height is pulled from its top edge and remembered for the next
 // one; a double click puts it back.
 const DOCK_KEY = "dku.runDockH";
 function setDockHeight(px) {
@@ -949,7 +947,7 @@ el.dockGrip.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   el.dockGrip.setPointerCapture(e.pointerId);
   const bottom = el.dock.getBoundingClientRect().bottom;
-  const move = (ev) => setDockHeight(Math.max(140, Math.min(window.innerHeight - 160, bottom - ev.clientY)));
+  const move = (ev) => setDockHeight(Math.max(120, Math.min(el.panel.offsetHeight - 220, bottom - ev.clientY)));
   const up = () => {
     el.dockGrip.removeEventListener("pointermove", move);
     try { localStorage.setItem(DOCK_KEY, String(el.dock.offsetHeight)); } catch { /* not remembered */ }

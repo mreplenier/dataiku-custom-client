@@ -698,6 +698,25 @@
         <span id="schema-ask-note" class="schema-ask-note"></span>
       </div>
     </div>
+    <!-- What a recipe's query returns, as a sheet rising from the bottom of the
+         editor rather than in place of the code: the rows are read against the
+         query that made them, and fixing the query is the next thing done. It
+         stops above the footer so that Exécuter stays under the hand. All of it
+         computed in Go — the connection, the limit in the database's dialect,
+         the variables replaced. -->
+    <section id="run-dock" class="run-sheet" hidden role="region" aria-label="Résultat de la requête">
+      <div id="run-grip" class="run-grip" role="separator" aria-orientation="horizontal"
+           title="Tirer pour agrandir · double-clic pour revenir au défaut"></div>
+      <header class="run-head">
+        <span class="run-label">Résultat</span>
+        <button id="run-close" class="btn-icon" aria-label="Fermer le résultat">
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </header>
+      <div id="editor-result" class="run-body smp-view" tabindex="0"></div>
+    </section>
     <footer class="editor-foot">
       <span id="editor-note" class="editor-note"></span>
       <span class="editor-foot-actions">
@@ -1086,25 +1105,6 @@
 
     <div id="legend" class="legend" hidden></div>
   </div>
-  <!-- What a recipe's query returns, in a dock under the canvas and beside the
-       editor rather than in place of the code: the rows are read against the
-       query that made them, and fixing the query is the next thing done. All
-       of it computed in Go — the connection, the limit in the database's
-       dialect, the variables replaced. -->
-  <section id="run-dock" class="run-dock" hidden role="region" aria-label="Résultat de la requête">
-    <div id="run-grip" class="run-grip" role="separator" aria-orientation="horizontal"
-         title="Tirer pour agrandir · double-clic pour revenir au défaut"></div>
-    <header class="run-head">
-      <span class="badge badge-quiet">résultat</span>
-      <span id="run-title" class="run-title"></span>
-      <button id="run-close" class="btn-icon" aria-label="Fermer le résultat">
-        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        </svg>
-      </button>
-    </header>
-    <div id="editor-result" class="run-body smp-view" tabindex="0"></div>
-  </section>
 </main>
 
 <div id="palette" class="palette" hidden>

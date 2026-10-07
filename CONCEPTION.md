@@ -2067,15 +2067,20 @@ attendues. Un résultat obtenu sur un code qui a changé depuis le dit.
 L'exécution est permise sur une instance automation : c'est une lecture, et
 c'est souvent là qu'on veut savoir ce que la requête rend.
 
-**Le résultat s'ouvre en bas, pas à la place du code.** Il prenait d'abord la
-place du code, comme la comparaison, pour la même raison de largeur. Mais on
-lit des lignes *contre* la requête qui les a produites, et la chose qu'on fait
-ensuite est corriger la requête : basculer entre les deux à chaque essai
-cachait toujours la moitié de la question. Le résultat a donc son propre
-panneau, ancré sous le canvas et arrêté au bord de l'éditeur (sa largeur suit
-`--slot-w`, sans écouteur), de la hauteur qu'on lui a tirée la dernière fois.
-Un tableau de cent lignes a besoin de largeur plus que de hauteur, et c'est ce
-que le bas de l'écran donne.
+**Le résultat monte du bas de l'éditeur, pas à la place du code.** Il prenait
+d'abord la place du code, comme la comparaison, pour la même raison de largeur.
+Mais on lit des lignes *contre* la requête qui les a produites, et la chose
+qu'on fait ensuite est corriger la requête : basculer entre les deux à chaque
+essai cachait toujours la moitié de la question. Il a eu ensuite un panneau
+à lui, sous le canvas, à gauche de l'éditeur — et c'était un second panneau à
+côté du premier, qui prenait au graphe la largeur qu'on lui avait laissée et
+qu'on devait relier à l'éditeur du regard. Le résultat est maintenant un volet
+**dans la colonne de l'éditeur**, au-dessus de son pied : le code lui cède de
+la place au lieu d'être recouvert, `Exécuter` reste sous la main, et le volet
+et l'éditeur se ferment, s'élargissent et se déplacent ensemble (`--slot-w`,
+sans écouteur). Sa hauteur est une part de l'éditeur tant qu'on n'en a pas tiré
+une ; c'est lui qui rétrécit quand les bandes de variables et de remarques
+prennent déjà leur place, et le code garde un minimum.
 
 ## Les variables
 
