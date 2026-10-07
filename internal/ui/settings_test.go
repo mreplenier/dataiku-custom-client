@@ -409,3 +409,34 @@ func TestIgnoreRunAsIsSavedAndKeptWhenAbsent(t *testing.T) {
 		t.Error("a save without the field switched the preference off")
 	}
 }
+
+// The theme a window opens in is saved, kept by a save that does not mention
+// it, refused when it is not one of the four, and stamped on the page so the
+// inline script can apply it before the first paint.
+func TestTheStartThemeIsSavedAndStampedOnThePage(t *testing.T) {
+	s, _, _ := newSettingsServer(t, fakeDSS(t, 4, nil).URL)
+	instances := []instanceUpdate{{Name: "dev", URL: "https://dss-dev.invalid", Role: "design"}}
+	dark := "dark"
+
+	got := decodeSettings(t, postJSON(t, s, "/api/settings", settingsUpdate{
+		Instances: instances, DefaultInstance: "dev", Theme: &dark,
+	}))
+	if got.Theme != "dark" {
+		t.Fatalf("theme = %q, want dark", got.Theme)
+	}
+	got = decodeSettings(t, postJSON(t, s, "/api/settings", settingsUpdate{
+		Instances: instances, DefaultInstance: "dev",
+	}))
+	if got.Theme != "dark" {
+		t.Errorf("a save without the field changed the theme to %q", got.Theme)
+	}
+	if page := request(t, s, "/").Body.String(); !strings.Contains(page, `data-start-theme="dark"`) {
+		t.Errorf("the page does not carry the start theme")
+	}
+
+	purple := "purple"
+	rec := postJSON(t, s, "/api/settings", settingsUpdate{Instances: instances, DefaultInstance: "dev", Theme: &purple})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("an unknown theme was accepted: %d", rec.Code)
+	}
+}

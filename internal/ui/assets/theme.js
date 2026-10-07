@@ -1,21 +1,31 @@
 // Theme switching.
 //
-// Light until someone says otherwise, and then whatever they said, for good.
-// It used to follow the OS — which is what WebView2 reports from the Windows
-// app theme — until the first click, and that made the default depend on a
-// setting most people have never opened: half the desktops this lands on are
-// dark because the system was, not because anyone chose it. A tool that is
-// mostly read wants the light ground by default; the toggle is one key away for
-// the other half.
+// Which theme a window opens in is a setting (Réglages → Apparence): light,
+// dark, the system's, or — the default — whichever the toggle last chose. Light
+// when nothing was ever chosen: it used to follow the OS, which is what
+// WebView2 reports from the Windows app theme, and that made the default depend
+// on a setting most people have never opened. Following the system is still on
+// offer; it is just something you ask for.
 //
-// The first stamping happens in the inline script in index.html, before the page
-// paints. This module owns everything after that.
+// The toggle changes the window you are in, and is remembered as "the last
+// chosen". The setting is read by the server into <html data-start-theme>, and
+// the first stamping happens in the inline script in index.html, before the
+// page paints. This module owns everything after that.
 
 const KEY = "dku.theme";
 
 const listeners = [];
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
 
-export function theme() {
+// The theme a window opens in, as the setting says.
+function startTheme() {
+  const start = document.documentElement.dataset.startTheme;
+  if (start === "light" || start === "dark") return start;
+  if (start === "system") return systemDark.matches ? "dark" : "light";
+  return remembered();
+}
+
+function remembered() {
   try {
     const v = localStorage.getItem(KEY);
     return v === "dark" || v === "light" ? v : "light";
@@ -26,19 +36,39 @@ export function theme() {
   }
 }
 
-function setTheme(next) {
-  try {
-    localStorage.setItem(KEY, next);
-  } catch {
-    // The choice still applies to this session; it just will not be remembered.
-  }
-  apply(next);
+// theme is the one on screen.
+export function theme() {
+  return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 }
 
 // toggleTheme switches to the opposite of what is on screen: you see what you
 // get, and one click changes it.
 export function toggleTheme() {
-  setTheme(theme() === "dark" ? "light" : "dark");
+  const next = theme() === "dark" ? "light" : "dark";
+  try {
+    localStorage.setItem(KEY, next);
+  } catch {
+    // The choice still applies to this session; it just will not be remembered.
+  }
+  toggled = true;
+  apply(next);
+}
+
+// toggled says the toggle has been used in this window, after which a change
+// of the system's theme no longer overrides what was chosen here.
+let toggled = false;
+
+// setStartTheme takes a newly saved setting. A fixed theme or the system's
+// applies at once — that is what saving it is for; "the last chosen" leaves the
+// window as it is, since what is on screen is the last chosen.
+export function setStartTheme(start) {
+  start = start || "";
+  // Every save of the settings comes through here, and one that did not touch
+  // the theme must not undo a toggle made since the window opened.
+  if (start === (document.documentElement.dataset.startTheme || "")) return;
+  document.documentElement.dataset.startTheme = start;
+  toggled = false;
+  if (start) apply(startTheme());
 }
 
 export function onThemeChange(fn) {
@@ -46,8 +76,11 @@ export function onThemeChange(fn) {
 }
 
 export function initTheme() {
-  const t = theme();
+  const t = startTheme();
   apply(t);
+  systemDark.addEventListener("change", () => {
+    if (document.documentElement.dataset.startTheme === "system" && !toggled) apply(startTheme());
+  });
   return t;
 }
 

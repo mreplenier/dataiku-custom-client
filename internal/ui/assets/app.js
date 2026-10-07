@@ -7,7 +7,7 @@ import { highlight as highlightCode } from "./highlight.js";
 import { morph } from "./motion.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
-import { initTheme, toggleTheme, onThemeChange } from "./theme.js";
+import { initTheme, toggleTheme, onThemeChange, setStartTheme } from "./theme.js";
 import {
   initEditor, setEditorContext, openEditor, closeEditor, isEditorOpen, refreshVariables,
 } from "./editor.js";
@@ -4404,7 +4404,8 @@ if (/Mac|iPhone|iPad/.test(navigator.platform)) el.searchKbd.textContent = "⌘K
 // The settings sheet owns the keyboard while it is up, so its own inputs keep
 // working and the flow shortcuts cannot fire behind it.
 const settings = initSettings({
-  onSaved: async () => {
+  onSaved: async (saved) => {
+    setStartTheme(saved?.theme || "");
     try {
       await afterSettingsSaved();
     } catch (err) {

@@ -400,7 +400,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `F` / `R` | Ajuster à l'écran / recharger depuis DSS |
 | `A` | Scénarios du projet |
 | `H` | Changements récents |
-| `T` / `Ctrl`+`,` | Thème / réglages |
+| `T` / `Ctrl`+`,` | Thème / réglages (le thème à l'ouverture se choisit dans les réglages) |
 | `Échap` | Revenir à l'accueil |
 
 ## Les commandes

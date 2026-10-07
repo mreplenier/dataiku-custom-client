@@ -27,6 +27,7 @@ const el = {
   gitlabToken: $("set-gitlab-token"),
   gitlabTokenState: $("gitlab-token-state"),
   ignoreRunAs: $("set-ignore-runas"),
+  theme: $("set-theme"),
   storage: $("storage-info"),
 };
 
@@ -85,6 +86,7 @@ export function initSettings(hooks = {}) {
   }
   el.defaultSelect.addEventListener("change", markDirty);
   el.ignoreRunAs.addEventListener("change", () => { el.ignoreRunAs.dataset.dirty = "1"; markDirty(); });
+  el.theme.addEventListener("change", () => { el.theme.dataset.dirty = "1"; markDirty(); });
 
   return { open, close, isOpen: () => !el.sheet.hidden };
 }
@@ -158,6 +160,7 @@ function render(data) {
   applySecretState(el.gitlabTokenState, data.gitlab.token, TOKEN_WORDS);
 
   el.ignoreRunAs.checked = !!data.ignoreRunAs;
+  el.theme.value = data.theme || "";
 
   renderStorage(data.storage);
 
@@ -328,6 +331,7 @@ async function save() {
     defaultInstance: el.defaultSelect.value,
     mirrorRoot: current?.mirrorRoot || "",
     ignoreRunAs: el.ignoreRunAs.checked,
+    theme: el.theme.value,
   };
 
   el.saveBtn.disabled = true;

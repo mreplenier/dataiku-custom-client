@@ -2125,6 +2125,18 @@ parce que le système l'était, pas parce que quelqu'un l'a voulu. Un outil qu'o
 lit plus qu'on ne le tape veut le fond clair par défaut ; la bascule est à une
 touche pour l'autre moitié.
 
+**Le thème d'ouverture est un réglage** (Réglages → Apparence) : clair, sombre,
+celui du système, ou — par défaut — le dernier choisi, qui est le comportement
+ci-dessus. Il vit dans la configuration et pas dans le navigateur, parce qu'une
+fenêtre WebView2 peut perdre son profil et qu'un réglage qui ne survit pas à ça
+n'en est pas un. Le serveur l'écrit sur `<html data-start-theme>` avec la page,
+et le script en ligne l'applique avant le premier rendu : demandé à l'API, il
+arriverait après que la page s'est peinte dans l'autre. La bascule garde son
+rôle — elle change la fenêtre ouverte et devient « le dernier choisi » — et un
+enregistrement des réglages qui ne touche pas au thème ne défait pas une bascule
+faite depuis l'ouverture. « Celui du système » suit aussi un changement du
+système en cours de route, tant qu'on n'a pas basculé à la main.
+
 **Le thème sombre a été refait** parce qu'il était plat : ses cinq fonds,
 relevés un à un sur le thème qu'il imite, ne s'écartaient que de 3,5 points de
 L* chacun. C'est juste pour une barre latérale à côté d'un contenu ; c'est trop

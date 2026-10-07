@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,6 +81,9 @@ type SettingsResponse struct {
 
 	// IgnoreRunAs leaves the user a scenario runs as out of every comparison.
 	IgnoreRunAs bool `json:"ignoreRunAs"`
+
+	// Theme is the theme the window opens in; see config.Config.Theme.
+	Theme string `json:"theme"`
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -151,7 +155,8 @@ type settingsUpdate struct {
 
 	// A pointer, like the secrets: absent leaves the preference alone, so a
 	// body that predates it does not switch it off.
-	IgnoreRunAs *bool `json:"ignoreRunAs"`
+	IgnoreRunAs *bool   `json:"ignoreRunAs"`
+	Theme       *string `json:"theme"`
 }
 
 type instanceUpdate struct {
@@ -191,6 +196,14 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.IgnoreRunAs != nil {
 		next.Compare.IgnoreRunAs = *body.IgnoreRunAs
+	}
+	next.Theme = s.cfg.Theme
+	if body.Theme != nil {
+		if !slices.Contains(config.Themes, *body.Theme) {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: fmt.Sprintf("thème inconnu : %q", *body.Theme)})
+			return
+		}
+		next.Theme = *body.Theme
 	}
 	if body.GitLab != nil {
 		next.GitLab.URL = strings.TrimSpace(body.GitLab.URL)
@@ -333,6 +346,7 @@ func (s *Server) settingsSnapshotLocked() *SettingsResponse {
 		MirrorRoot:      cfg.MirrorRoot,
 		Storage:         s.storageInfo(),
 		IgnoreRunAs:     cfg.Compare.IgnoreRunAs,
+		Theme:           cfg.Theme,
 	}
 }
 

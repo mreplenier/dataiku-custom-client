@@ -280,10 +280,17 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	// across server restarts.
 	w.Header().Set("Cache-Control", "no-store")
 
+	// The theme to open in is stamped on <html> with the page, so the inline
+	// script can apply it before the first paint: asked for over the API, it
+	// would arrive after the page had already flashed the other one.
+	s.mu.Lock()
+	theme := s.cfg.Theme
+	s.mu.Unlock()
 	page := struct {
 		Token   string
 		Modules []string
-	}{Token: s.token, Modules: s.modules}
+		Theme   string
+	}{Token: s.token, Modules: s.modules, Theme: theme}
 	if err := s.tmpl.Execute(w, page); err != nil {
 		log.Printf("ui: rendering index: %v", err)
 	}

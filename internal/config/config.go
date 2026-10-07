@@ -149,7 +149,14 @@ type Config struct {
 
 	// Compare holds what the comparison between instances leaves out.
 	Compare Compare `json:"compare,omitempty"`
+
+	// Theme is the theme the window opens in: "light", "dark", "system" to
+	// follow the OS, or empty for whichever was last chosen with the toggle.
+	Theme string `json:"theme,omitempty"`
 }
+
+// Themes are the values Theme may take, empty included.
+var Themes = []string{"", "light", "dark", "system"}
 
 // Compare are the comparison's preferences.
 type Compare struct {
