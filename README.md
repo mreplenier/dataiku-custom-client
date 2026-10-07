@@ -357,6 +357,11 @@ part, décochée.
 Et le menu d'une carte permet de la changer de **zone**, ce qui déplace vraiment
 l'objet dans DSS.
 
+**Les entrées d'une recipe** se changent dans l'inspecteur : `Ajouter un
+dataset` (puis `Entrée`) en ajoute une, `×` en retire une — le premier appui
+arme, le second retire. Le code n'est pas réécrit ; le panneau dit si le nom
+d'une entrée ajoutée n'y apparaît pas encore.
+
 **Modifier une zone** : clic droit dans une zone (ou `Modifier` à côté de la
 zone d'un objet) ouvre la zone dans l'inspecteur — la renommer, changer sa
 couleur, sélectionner tout ce qu'elle contient, ou la supprimer (ses objets

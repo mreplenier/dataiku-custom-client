@@ -211,6 +211,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/dataset/count", s.guard(http.HandlerFunc(s.handleDatasetCount)))
 	mux.Handle("/api/diff/data", s.guard(http.HandlerFunc(s.handleDataDiff)))
 	mux.Handle("/api/recipe/run", s.guard(http.HandlerFunc(s.handleRecipeRun)))
+	mux.Handle("/api/recipe/inputs", s.guard(http.HandlerFunc(s.handleRecipeInputs)))
 	mux.Handle("/api/dataset/rename", s.guard(http.HandlerFunc(s.handleDatasetRename)))
 	mux.Handle("/api/create", s.guard(http.HandlerFunc(s.handleCreate)))
 	mux.Handle("/api/create/draft", s.guard(http.HandlerFunc(s.handleDraft)))

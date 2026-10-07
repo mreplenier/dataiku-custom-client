@@ -524,6 +524,18 @@ page. Concrètement il répond :
   jointure inventée, un dataset qui ne déclare aucune colonne. Le brouillon ne
   fait jamais semblant d'être sûr.
 
+**Les entrées d'une recipe existante se changent sur place.** Le serveur relit
+la recipe et ne touche qu'à son bloc `inputs` : une entrée ajoutée va dans le
+rôle `main` et prend la forme d'une entrée déjà là (ses champs recopiés, ses
+dépendances de partition vidées — elles décrivaient la voisine, pas elle). Trois
+refus, avant d'écrire : retirer la dernière entrée, lire sa propre sortie, et
+lire quelque chose en aval — vérifié sur le graphe, parce qu'une boucle dans un
+flow ne se voit qu'au build. Le code n'est jamais réécrit : ajouter une table
+à une requête est une décision sur la requête. Le panneau dit seulement, en
+lisant le texte, si le nom d'une entrée ajoutée n'y apparaît pas, ou si celui
+d'une entrée retirée y apparaît encore — une lecture, et dite comme telle.
+Retirer arme d'abord : le code lit peut-être encore ce qu'on retire.
+
 **La sortie peut être un dataset qui existe déjà.** Une recipe écrit aussi bien
 dans une table déjà déclarée que dans une qu'elle crée — remplir une table
 préparée à l'avance, ou remplacer la recipe qui l'écrivait — et un client

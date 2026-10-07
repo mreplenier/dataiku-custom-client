@@ -3618,6 +3618,12 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .zn-list .zn-name:hover { color: var(--text); }
 .zn-list[hidden] { display: none; }
 #insp-multi .zone-box .build-note { margin-top: 6px; }
+/* The inputs of a recipe: the selection's list, read in the inspector. */
+.inputs-list { margin: 7px 0 0; }
+.inputs-list .multi-item.armed { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.inputs-list .multi-item.armed .multi-drop { opacity: 1; color: var(--danger); }
+#inputs-box .build-note { margin-top: 6px; }
+#inputs-box .zone-row[hidden] { display: none; }
 
 /* ---------- un scénario comparé à une autre instance ---------- */
 

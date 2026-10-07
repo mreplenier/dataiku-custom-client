@@ -101,6 +101,11 @@ const el = {
   timingBtn: $("timing-btn"),
   changesBtn: $("changes-btn"),
   zoneBox: $("zone-box"),
+  inputsBox: $("inputs-box"),
+  inputsList: $("inputs-list"),
+  inputsAdd: $("inputs-add"),
+  inputsDatasets: $("inputs-datasets"),
+  inputsNote: $("inputs-note"),
   zoneSelect: $("zone-select"),
   zoneNewRow: $("zone-new-row"),
   zoneNew: $("zone-new"),
@@ -3011,6 +3016,7 @@ view.on("select", (node) => {
   el.inspSettings.hidden = node.kind !== "dataset" || !!node.foreign;
   el.inspDelete.hidden = !!node.foreign;
   renderZoneBox(node);
+  renderInputsBox(node);
   renderBuild(node);
   renderColumnList(node);
 
@@ -4026,6 +4032,132 @@ initRemovePanel({
     if (state.project) await loadFlow(state.project, { refresh: true });
   },
   onChanged: () => view.setDoomed(removePreview()),
+});
+
+// ---- a recipe's inputs ----
+//
+// Read off the flow's edges, which is what the recipe declares; written by the
+// server on a fresh read of the recipe. The list on screen is the flow's, so
+// after a change the flow is reloaded and the list follows it.
+
+let inputsArmed = null;
+let inputsArmTimer = null;
+
+function recipeInputs(node) {
+  return (state.flow?.edges || []).filter((e) => e.to === node.id).map((e) => e.from);
+}
+
+function renderInputsBox(node) {
+  const show = node && node.kind === "recipe" && !node.foreign;
+  el.inputsBox.hidden = !show;
+  if (!show) return;
+  disarmInputs();
+  const inst = state.instances.find((i) => i.name === state.instance);
+  const writable = !inst || inst.writable !== false;
+  const inputs = recipeInputs(node);
+  el.inputsList.innerHTML = inputs.map((ref) => {
+    const n = state.nodeById.get(ref);
+    return `<li class="multi-item" data-ref="${escapeHTML(ref)}">
+      <span class="multi-dot" style="background:${nodeColor(n?.kind || "dataset")}" aria-hidden="true"></span>
+      <button class="multi-name" type="button">${softBreak(n?.name || ref)}</button>
+      ${writable && inputs.length > 1 ? `<button class="btn-icon multi-drop" type="button" aria-label="Retirer ${escapeHTML(ref)} des entrées">
+        <svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>` : ""}
+    </li>`;
+  }).join("");
+  // Only what can be read without making a loop: not an input already, not
+  // the recipe's own outputs or anything downstream of them.
+  const below = downstream(node.id);
+  el.inputsDatasets.innerHTML = (state.flow?.nodes || [])
+    .filter((n) => n.kind === "dataset" && !inputs.includes(n.id) && !below.has(n.id))
+    .map((n) => `<option value="${escapeHTML(n.id)}"></option>`).join("");
+  el.inputsAdd.value = "";
+  el.inputsAdd.disabled = !writable;
+  el.inputsAdd.closest(".zone-row").hidden = !writable;
+  setInputsNote("");
+}
+
+function downstream(id) {
+  const next = new Map();
+  for (const e of state.flow?.edges || []) {
+    if (!next.has(e.from)) next.set(e.from, []);
+    next.get(e.from).push(e.to);
+  }
+  const seen = new Set();
+  const stack = [id];
+  while (stack.length) {
+    for (const m of next.get(stack.pop()) || []) {
+      if (!seen.has(m)) { seen.add(m); stack.push(m); }
+    }
+  }
+  return seen;
+}
+
+function disarmInputs() {
+  inputsArmed = null;
+  clearTimeout(inputsArmTimer);
+  for (const li of el.inputsList.querySelectorAll(".armed")) li.classList.remove("armed");
+}
+
+function setInputsNote(text, kind = "") {
+  el.inputsNote.hidden = !text;
+  el.inputsNote.textContent = text;
+  el.inputsNote.className = "build-note" + (kind ? " " + kind : "");
+}
+
+async function changeInputs({ add = [], remove = [] }) {
+  const node = view.selected;
+  if (!node) return;
+  setInputsNote("Enregistrement…", "running");
+  try {
+    const res = await apiPost("/api/recipe/inputs", {
+      instance: state.instance, project: state.project, name: node.id, add, remove,
+    });
+    const what = add.length ? `${add.join(", ")} ajouté aux entrées` : `${remove.join(", ")} retiré des entrées`;
+    toast(`${node.name} : ${what}`);
+    await loadFlow(state.project, { refresh: true });
+    view.select(node.id);
+    // After the reload re-rendered the box: what the write left to do.
+    if (res.notes?.length) setInputsNote(res.notes.join(" "), "");
+  } catch (err) {
+    setInputsNote(err.message, "failed");
+  }
+}
+
+el.inputsList.addEventListener("click", (e) => {
+  const li = e.target.closest(".multi-item");
+  if (!li) return;
+  const ref = li.dataset.ref;
+  if (!e.target.closest(".multi-drop")) {
+    const n = state.nodeById.get(ref);
+    if (n) view.centerOn(n, Math.max(view.scale, 1));
+    return;
+  }
+  // Armed, then done: the code may well still read it.
+  if (inputsArmed !== ref) {
+    disarmInputs();
+    inputsArmed = ref;
+    li.classList.add("armed");
+    setInputsNote(`Cliquer encore sur × pour retirer ${ref} des entrées de la recipe. Son code n'est pas modifié.`, "failed");
+    inputsArmTimer = setTimeout(() => { disarmInputs(); setInputsNote(""); }, 6000);
+    return;
+  }
+  disarmInputs();
+  changeInputs({ remove: [ref] });
+});
+
+el.inputsAdd.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  const ref = el.inputsAdd.value.trim();
+  if (!ref) return;
+  if (!state.nodeById.has(ref)) {
+    setInputsNote(`${ref} n'est pas un dataset de ce flow.`, "failed");
+    return;
+  }
+  changeInputs({ add: [ref] });
 });
 
 // ---- zones ----

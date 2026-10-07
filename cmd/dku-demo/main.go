@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -167,6 +168,32 @@ func (p *project) link(from, to string) {
 	t := p.nodes[to]
 	t.Predecessors = append(t.Predecessors, from)
 	p.nodes[to] = t
+}
+
+// setInputs makes refs the recipe's inputs, re-linking the flow. False when an
+// input is not an object of this project's flow.
+func (p *project) setInputs(recipe string, refs []string) bool {
+	for _, ref := range refs {
+		if _, ok := p.nodes[ref]; !ok {
+			return false
+		}
+	}
+	r := p.nodes[recipe]
+	if slices.Equal(r.Predecessors, refs) {
+		return true
+	}
+	for _, old := range r.Predecessors {
+		n := p.nodes[old]
+		n.Successors = slices.DeleteFunc(slices.Clone(n.Successors), func(s string) bool { return s == recipe })
+		p.nodes[old] = n
+	}
+	r.Predecessors = []string{}
+	p.nodes[recipe] = r
+	for _, ref := range refs {
+		p.link(ref, recipe)
+	}
+	p.record("RECIPE", recipe, "EDIT")
+	return true
 }
 
 // source is a dataset nothing in the project produces: a table read from a
@@ -1160,12 +1187,27 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			defer mu.Unlock()
 			if r.Method == http.MethodPut {
 				var in struct {
-					Payload string `json:"payload"`
+					Recipe  map[string]any `json:"recipe"`
+					Payload string         `json:"payload"`
 				}
 				json.NewDecoder(r.Body).Decode(&in)
 				before, ok := payloads[name]
 				if !ok {
 					before = proj.payload(name)
+				}
+				// The inputs are part of the definition a save sends back, and
+				// a changed list re-links the flow, as DSS does. An input the
+				// project does not hold is refused the way DSS refuses it.
+				if in.Recipe != nil {
+					if !proj.setInputs(name, refsOf(in.Recipe["inputs"])) {
+						w.WriteHeader(http.StatusBadRequest)
+						fmt.Fprint(w, `{"message":"Dataset not found in project","errorType":"com.dataiku.dip.exceptions.UnknownObjectException"}`)
+						return
+					}
+				}
+				if before == in.Payload {
+					fmt.Fprint(w, `{}`)
+					return
 				}
 				payloads[name] = in.Payload
 				proj.record("RECIPE", name, "EDIT")

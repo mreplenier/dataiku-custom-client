@@ -440,6 +440,19 @@
          dans la mauvaise zone est disposé avec un travail qui n'est pas le sien.
          Le corriger doit donc tenir en un geste, et il est ici — là où on
          regarde l'objet. -->
+    <!-- What a recipe reads, changed in place: a dataset added or taken away
+         is the recipe's definition rewritten with only that changed. Taking
+         one away arms first — the code may still read it. -->
+    <div id="inputs-box" class="zone-box" hidden>
+      <span class="lineage-label">Entrées</span>
+      <ul id="inputs-list" class="multi-list inputs-list"></ul>
+      <div class="zone-row">
+        <input id="inputs-add" class="input" list="inputs-datasets" spellcheck="false"
+               autocomplete="off" placeholder="Ajouter un dataset, puis Entrée">
+        <datalist id="inputs-datasets"></datalist>
+      </div>
+      <p id="inputs-note" class="build-note" hidden></p>
+    </div>
     <div id="zone-box" class="zone-box" hidden>
       <span class="lineage-label">Zone</span>
       <div class="zone-row">
