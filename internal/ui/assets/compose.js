@@ -259,8 +259,13 @@ export function toggleInput(node) {
   return true;
 }
 
+// inputsFrom is what a composition starts reading: the dataset selected, or
+// every dataset of a selection of several — a join is asked for by selecting
+// what it joins. Recipes in the selection are not inputs and are left out.
 function inputsFrom(kind, from) {
-  return kind === "recipe" && from && from.kind === "dataset" && !from.foreign ? [from.id] : [];
+  if (kind !== "recipe" || !from) return [];
+  const nodes = Array.isArray(from) ? from : [from];
+  return nodes.filter((n) => n && n.kind === "dataset" && !n.foreign).map((n) => n.id);
 }
 
 function askDraft(kind, inputs) {

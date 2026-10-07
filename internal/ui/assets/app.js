@@ -2776,8 +2776,17 @@ function menuItems({ node, zone }) {
   // right-clicked is how it was reached, not what it is about.
   if (node && isMultiOpen() && multiIds().includes(node.id)) {
     const n = multiIds().length;
+    const datasets = multiIds().filter((id) => {
+      const m = state.nodeById.get(id);
+      return m && m.kind === "dataset" && !m.foreign;
+    }).length;
     return [
       { head: `${n} objets sélectionnés` },
+      // Reading all of them at once: the recipe a selection of tables asks for
+      // is the one that joins or stacks them.
+      ...(datasets
+        ? [{ label: datasets > 1 ? `Nouvelle recipe sur ces ${datasets} datasets` : "Nouvelle recipe sur ce dataset", hint: "N", run: () => compose("recipe") }]
+        : []),
       { label: "Construire ce qui manque…", hint: "⇧B", run: () => buildMulti("RECURSIVE_BUILD") },
       { label: "Changer de zone…", run: () => focusMultiZone() },
       { label: "Vider la sélection", hint: "Échap", run: () => setSelection([]) },
@@ -3743,7 +3752,10 @@ async function compose(kind) {
     toast("Ouvrez un projet d'abord.");
     return;
   }
-  const from = view.selected;
+  // A selection of several composes from all its datasets at once.
+  const from = isMultiOpen()
+    ? multiIds().map((id) => state.nodeById.get(id)).filter(Boolean)
+    : view.selected;
   // The morph goes to the panel's final shape only if the draft is in it, so
   // the draft is given a moment to arrive first. A moment and no more: a slow
   // instance should not make N feel dead, and past it the panel opens on
@@ -3927,6 +3939,7 @@ initMulti({
     if (node) view.centerOn(node, Math.max(view.scale, 1));
   },
   onBuild: (mode, ids) => startBuild(mode, ids),
+  onCompose: () => compose("recipe"),
   onDelete: (nodes) => morph(() => {
     closeEditor();
     closeDatasetPanel();

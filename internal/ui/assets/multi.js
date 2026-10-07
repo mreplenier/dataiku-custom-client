@@ -43,6 +43,8 @@ const el = {
   buildNote: $("multi-build-note"),
   del: $("multi-delete"),
   storageBox: $("multi-storage-box"),
+  composeBox: $("multi-compose-box"),
+  compose: $("multi-compose"),
   storage: $("multi-storage"),
 };
 
@@ -68,6 +70,7 @@ let hooks = {
   onBuild: async () => {},
   onDelete: () => {},
   onStorage: () => {},
+  onCompose: () => {},
   onMoved: async () => {},
   // Whether this instance takes writes, and why not: [bool, reason].
   writable: () => [true, ""],
@@ -210,6 +213,9 @@ function render() {
   el.storageBox.hidden = !datasets;
   el.storage.disabled = !can;
   el.storage.textContent = `Changer le stockage ${datasets > 1 ? `des ${datasets} datasets` : "du dataset"}…`;
+  el.composeBox.hidden = !datasets;
+  el.compose.disabled = !can;
+  el.compose.textContent = `Nouvelle recipe sur ${datasets > 1 ? `ces ${datasets} datasets` : "ce dataset"}…`;
 }
 
 // ---- zone ----
@@ -384,6 +390,10 @@ el.build.addEventListener("click", (e) => {
 el.storage.addEventListener("click", () => {
   const datasets = nodes().filter((n) => !n.foreign && n.kind === "dataset");
   if (datasets.length && !el.storage.disabled) hooks.onStorage(datasets);
+});
+
+el.compose.addEventListener("click", () => {
+  if (!el.compose.disabled) hooks.onCompose();
 });
 
 el.del.addEventListener("click", () => {

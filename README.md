@@ -369,7 +369,9 @@ sélectionner tous leurs objets, ou les supprimer d'un coup.
 sélection, `Maj`+glisser en encadre plusieurs, et la palette propose
 `Sélectionner les objets allumés` après un filtre ou un lineage. L'inspecteur
 montre alors la sélection : la changer de zone (un plan dit ce qui bouge et d'où
-avant d'agir), la construire en un seul job, ou la supprimer. `Échap` la vide.
+avant d'agir), la construire en un seul job, la supprimer, ou **créer une recipe
+qui lit tous ses datasets** (`N`, ou `Nouvelle recipe sur ces N datasets`) — le
+SQL de départ les joint sur leurs colonnes communes. `Échap` la vide.
 
 **Changer le stockage de plusieurs datasets.** `Changer le stockage…` dans la
 sélection (ou `S`) ouvre ses champs d'adresse avec leurs valeurs actuelles :

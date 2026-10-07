@@ -493,6 +493,13 @@ sélection en entrée, la sortie **déjà nommée**, **déjà adressée** sur la
 où ce projet calcule, et une **requête déjà écrite** sur les vraies colonnes des
 entrées. Tout est modifiable ; le panneau est là pour être corrigé, pas rempli.
 
+Avec **plusieurs objets sélectionnés**, la sélection *est* la liste d'entrées :
+tous ses datasets de ce projet, les recipes et les objets d'autres projets
+laissés de côté. C'est le geste naturel d'une jointure — on montre ce qu'on
+veut réunir, puis on demande la recipe — là où il fallait sinon partir d'un
+dataset et ajouter les autres un à un au `Maj`+clic. `N`, le clic droit sur la
+sélection et un bouton du panneau de sélection y mènent tous les trois.
+
 Le brouillon est calculé en Go, pour la même raison que la mise en page : tout ce
 qu'il lui faut — les colonnes de chaque dataset, les adresses, les habitudes du
 projet — est à une requête de ce processus et à plusieurs allers-retours de la
@@ -2116,7 +2123,7 @@ l'OS), `-browser` (forcer le navigateur plutôt que la fenêtre native).
 | `E` | Éditer le code de la recipe sélectionnée |
 | `Ctrl` + `S` | Forcer la sauvegarde dans l'éditeur |
 | `S` | Réglages du dataset sélectionné — ou, sur une sélection de plusieurs, le changement de leur stockage |
-| `N` | Nouvelle recipe, à partir de l'objet sélectionné |
+| `N` | Nouvelle recipe, à partir de l'objet sélectionné (ou de tous les datasets d'une sélection) |
 | `Maj` + `N` | Nouveau dataset (une table qui existe déjà) |
 | `Suppr` / `Retour arrière` | Supprimer l'objet sélectionné (ouvre le panneau) |
 | `Maj` + clic | Ajoute ou enlève un objet de ce que compose ou supprime le panneau ouvert |
