@@ -4773,6 +4773,12 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 
 /* Not `.pill`: that is the topbar's, and this rule coming later in the file
    gave the builds pill a dot beside its spinner and a squarer, shorter box. */
+/* Two inputs on one line in a settings field: a database and its schema, a
+   token and its test. */
+.sf-pair { display: flex; gap: 6px; }
+.sf-pair .input { flex: 1 1 0; min-width: 0; }
+.sf-pair .btn { flex: 0 0 auto; }
+
 .state-tag {
   display: inline-flex;
   align-items: center;

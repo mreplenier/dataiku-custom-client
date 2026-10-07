@@ -157,6 +157,48 @@ type Config struct {
 	// SQLKeywords is how « Formater » writes SQL's words: "upper", "lower",
 	// or empty to leave them as written.
 	SQLKeywords string `json:"sqlKeywords,omitempty"`
+
+	// Snowflake is a direct connection to Snowflake, read in place of DSS's
+	// query API for the DSS connections it names.
+	Snowflake Snowflake `json:"snowflake,omitempty"`
+}
+
+// Snowflake is how to reach a Snowflake account directly, and which DSS
+// connections it answers for. The token is a programmatic access token; as
+// with API keys it lives in the trousseau, or in DKU_SNOWFLAKE_TOKEN.
+type Snowflake struct {
+	Account     string   `json:"account,omitempty"`
+	Warehouse   string   `json:"warehouse,omitempty"`
+	Role        string   `json:"role,omitempty"`
+	Database    string   `json:"database,omitempty"`
+	Schema      string   `json:"schema,omitempty"`
+	Connections []string `json:"connections,omitempty"`
+	Token       string   `json:"token,omitempty"`
+}
+
+// SnowflakeSecretName is the store key holding the Snowflake token.
+const SnowflakeSecretName = "snowflake:token"
+
+// Enabled says the direct connection is configured to answer for something.
+func (s Snowflake) Enabled() bool {
+	return strings.TrimSpace(s.Account) != "" && len(s.Connections) > 0
+}
+
+// ResolveToken returns the Snowflake token, with the same precedence as API
+// keys: the environment, the trousseau, the file.
+func (s Snowflake) ResolveToken(store Secrets) (token, source string, err error) {
+	if v := os.Getenv("DKU_SNOWFLAKE_TOKEN"); v != "" {
+		return v, "$DKU_SNOWFLAKE_TOKEN", nil
+	}
+	if store != nil {
+		if v, ok := store.Get(SnowflakeSecretName); ok {
+			return v, "trousseau local", nil
+		}
+	}
+	if s.Token != "" {
+		return s.Token, "fichier de configuration", nil
+	}
+	return "", "", fmt.Errorf("aucun jeton Snowflake : renseignez-le dans les réglages ou exportez DKU_SNOWFLAKE_TOKEN")
 }
 
 // SQLKeywordCases are the values SQLKeywords may take, empty included.

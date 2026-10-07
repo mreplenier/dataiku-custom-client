@@ -62,6 +62,10 @@ type Client struct {
 	// MaxRetries is how many times a request is retried after a transport
 	// error or a 5xx. Only idempotent verbs are retried; see shouldRetry.
 	MaxRetries int
+
+	// direct says which connection's queries go straight to their database
+	// rather than through DSS's query API; see SetDirect.
+	direct func(QueryTarget) DirectRunner
 }
 
 // Option customises a Client.

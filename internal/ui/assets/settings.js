@@ -29,6 +29,15 @@ const el = {
   ignoreRunAs: $("set-ignore-runas"),
   theme: $("set-theme"),
   sqlKeywords: $("set-sql-keywords"),
+  sfAccount: $("set-sf-account"),
+  sfWarehouse: $("set-sf-warehouse"),
+  sfRole: $("set-sf-role"),
+  sfDatabase: $("set-sf-database"),
+  sfSchema: $("set-sf-schema"),
+  sfConnections: $("set-sf-connections"),
+  sfToken: $("set-sf-token"),
+  sfTest: $("set-sf-test"),
+  sfTokenState: $("sf-token-state"),
   storage: $("storage-info"),
 };
 
@@ -82,7 +91,9 @@ export function initSettings(hooks = {}) {
     if (test) testInstance(test.closest(".instance-card"));
   });
 
-  for (const field of [el.gitlabURL, el.gitlabGroup, el.gitlabToken]) {
+  el.sfTest.addEventListener("click", testSnowflake);
+  for (const field of [el.gitlabURL, el.gitlabGroup, el.gitlabToken,
+    el.sfAccount, el.sfWarehouse, el.sfRole, el.sfDatabase, el.sfSchema, el.sfConnections, el.sfToken]) {
     field.addEventListener("input", () => { field.dataset.dirty = "1"; markDirty(); });
   }
   el.defaultSelect.addEventListener("change", markDirty);
@@ -164,6 +175,18 @@ function render(data) {
   el.ignoreRunAs.checked = !!data.ignoreRunAs;
   el.theme.value = data.theme || "";
   el.sqlKeywords.value = data.sqlKeywords || "";
+
+  const sf = data.snowflake || { connections: [], token: { envVar: "DKU_SNOWFLAKE_TOKEN" } };
+  el.sfAccount.value = sf.account || "";
+  el.sfWarehouse.value = sf.warehouse || "";
+  el.sfRole.value = sf.role || "";
+  el.sfDatabase.value = sf.database || "";
+  el.sfSchema.value = sf.schema || "";
+  el.sfConnections.value = (sf.connections || []).join(", ");
+  el.sfToken.value = "";
+  el.sfToken.placeholder = sf.token.configured ? "••••••••••••••••" : "";
+  el.sfToken.disabled = !!sf.token.fromEnv;
+  applySecretState(el.sfTokenState, sf.token, TOKEN_WORDS);
 
   renderStorage(data.storage);
 
@@ -336,6 +359,7 @@ async function save() {
     ignoreRunAs: el.ignoreRunAs.checked,
     theme: el.theme.value,
     sqlKeywords: el.sqlKeywords.value,
+    snowflake: snowflakeForm(),
   };
 
   el.saveBtn.disabled = true;
@@ -349,6 +373,36 @@ async function save() {
     setStatus(err.hint ? `${err.message} — ${err.hint}` : err.message, "error");
   } finally {
     el.saveBtn.disabled = false;
+  }
+}
+
+function snowflakeForm() {
+  return {
+    account: el.sfAccount.value.trim(),
+    warehouse: el.sfWarehouse.value.trim(),
+    role: el.sfRole.value.trim(),
+    database: el.sfDatabase.value.trim(),
+    schema: el.sfSchema.value.trim(),
+    connections: el.sfConnections.value.split(",").map((c) => c.trim()).filter(Boolean),
+    token: el.sfToken.dataset.dirty === "1" ? el.sfToken.value : null,
+  };
+}
+
+// The form's values are tested, as for an instance: who Snowflake says the
+// token is, with which role and warehouse.
+async function testSnowflake() {
+  el.sfTest.disabled = true;
+  el.sfTokenState.className = "field-state";
+  el.sfTokenState.textContent = "Connexion en cours…";
+  try {
+    const res = await apiPost("/api/settings/snowflake-test", snowflakeForm());
+    el.sfTokenState.className = "field-state ok";
+    el.sfTokenState.textContent = `Connecté : ${res.user}, rôle ${res.role || "—"}, entrepôt ${res.warehouse || "aucun"}.`;
+  } catch (err) {
+    el.sfTokenState.className = "field-state warn";
+    el.sfTokenState.textContent = err.message;
+  } finally {
+    el.sfTest.disabled = false;
   }
 }
 

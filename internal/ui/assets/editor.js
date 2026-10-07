@@ -980,7 +980,11 @@ function renderResult() {
     return;
   }
   const r = result.data;
-  const where = `${r.target.connection} (${r.target.type})`;
+  // Said when DSS was bypassed: the rows came with the token's rights, not
+  // with the connection's.
+  const where = r.target.direct
+    ? `${r.target.direct}, pour ${r.target.connection}`
+    : `${r.target.connection} (${r.target.type})`;
   const head = `${where} · ${humanMS(r.elapsedMs)}`;
   const notes = [...(r.notes || [])];
   if (!r.sent.bounded) notes.unshift(`Requête exécutée en entier : ${r.sent.why}.`);

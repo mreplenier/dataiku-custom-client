@@ -1865,10 +1865,12 @@ la même question est posée **à la base**, par l'API de requêtes de DSS
 dataset** : la base élague, trie et compte, et ce sont toujours les droits DSS
 sur la connexion qui s'appliquent.
 
-Une connexion directe à Snowflake avec un jeton personnel a été envisagée et
-écartée : même gain côté base, mais un second secret à garder, des droits qui ne
-sont plus ceux de DSS (un rôle Snowflake peut voir autre chose que la
-connexion), une seule base couverte, et un client de DSS qui contournerait DSS.
+Une connexion directe à Snowflake avec un jeton personnel a d'abord été écartée
+— un second secret à garder, des droits qui ne sont plus ceux de DSS, une seule
+base couverte — puis ajoutée, en option, parce que l'API de requêtes de DSS
+coûte un aller-retour de plus et passe par les droits du compte de service de
+la connexion, quand on veut souvent lire avec les siens. Voir « Snowflake
+direct » plus bas.
 
 `internal/dss/tablesql.go` écrit le SQL à partir des mêmes termes que la
 formule, dans **six dialectes seulement** — Snowflake, PostgreSQL, Redshift,
@@ -1913,6 +1915,40 @@ base, et une note dit en tête d'où viennent les colonnes. Quand elle ne
 s'interroge pas, la lecture tente DSS et, s'il refuse, l'erreur dit qu'il
 n'y a pas de schéma et comment en obtenir un — jamais un tableau vide sans
 explication.
+
+### Snowflake direct
+
+Les réglages peuvent nommer des connexions DSS Snowflake à lire **directement
+dans Snowflake**, avec un jeton d'accès programmatique (PAT) : l'aperçu d'un
+dataset, ses filtres, tris et comptages, les colonnes d'une table au schéma
+jamais calculé, et l'exécution d'une recipe. Trois choix :
+
+- **L'API SQL de Snowflake, pas un pilote.** `POST /api/v2/statements` est du
+  HTTPS et du JSON : `internal/snowflake` est `net/http` et rien d'autre, sans
+  dépendance ajoutée au dépôt. Une requête qui dépasse la réponse revient en
+  202 avec un identifiant, interrogé jusqu'à ce qu'elle finisse. Les dates
+  arrivent en nombre de jours et les horodatages en secondes depuis l'époque ;
+  elles sont réécrites comme DSS les écrit, et les types nommés comme DSS les
+  nomme, pour que la même table se lise pareil par les deux chemins.
+- **Un seul aiguillage.** Toutes les lectures qui passaient par l'API de
+  requêtes de DSS passent par `queryRows` ; c'est là, et seulement là, que la
+  requête part vers Snowflake quand sa connexion est nommée (`SetDirect`).
+  Aucune fonctionnalité ne sait par quel chemin elle lit — et le panneau le
+  dit : « lu par Snowflake direct, à la place de snowflake_prod dans DSS ».
+  Pour une connexion lue directement, même les premières lignes passent par
+  la base, puisque c'est ce qu'on a demandé.
+- **Pas de repli silencieux.** Un jeton absent ou refusé est une erreur dite,
+  pas une lecture rendue discrètement à DSS : on a demandé à lire avec ses
+  propres droits, et un repli lirait avec d'autres. Les variables DSS sont
+  remplacées avant l'envoi exactement comme pour DSS (voir « Les variables ») ;
+  une variable sans valeur arrête la requête au lieu de partir telle quelle.
+
+La base et le schéma par défaut du profil jouent le rôle de ceux de la
+connexion DSS, pour une recipe qui nomme ses tables sans les qualifier. Le
+jeton vit dans le trousseau, ou dans `DKU_SNOWFLAKE_TOKEN`. `Tester` demande à
+Snowflake qui il voit, avec quel rôle et quel entrepôt. Le démo le montre avec
+`-snowflake`, sur une API SQL synthétique qui répond aux mêmes requêtes que son
+API de requêtes DSS.
 
 ### Compter, tirer, choisir les colonnes
 

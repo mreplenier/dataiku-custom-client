@@ -52,6 +52,17 @@ type SettingsInstance struct {
 	Key                SecretState `json:"key"`
 }
 
+// SettingsSnowflake is the direct Snowflake connection.
+type SettingsSnowflake struct {
+	Account     string      `json:"account"`
+	Warehouse   string      `json:"warehouse"`
+	Role        string      `json:"role"`
+	Database    string      `json:"database"`
+	Schema      string      `json:"schema"`
+	Connections []string    `json:"connections"`
+	Token       SecretState `json:"token"`
+}
+
 // SettingsGitLab is the GitLab section.
 type SettingsGitLab struct {
 	URL   string      `json:"url"`
@@ -87,6 +98,8 @@ type SettingsResponse struct {
 
 	// SQLKeywords is how the formatter writes SQL's words.
 	SQLKeywords string `json:"sqlKeywords"`
+
+	Snowflake SettingsSnowflake `json:"snowflake"`
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -110,6 +123,16 @@ func (s *Server) settingsSnapshot() *SettingsResponse {
 func (s *Server) instanceKeyState(inst config.Instance) SecretState {
 	state := SecretState{EnvVar: inst.APIKeyEnvVar(), InFile: inst.APIKey != ""}
 	if _, source, err := inst.ResolveAPIKey(s.secrets()); err == nil {
+		state.Configured = true
+		state.Source = source
+		state.FromEnv = strings.HasPrefix(source, "$")
+	}
+	return state
+}
+
+func (s *Server) snowflakeTokenState(sf config.Snowflake) SecretState {
+	state := SecretState{EnvVar: "DKU_SNOWFLAKE_TOKEN", InFile: sf.Token != ""}
+	if _, source, err := sf.ResolveToken(s.secrets()); err == nil {
 		state.Configured = true
 		state.Source = source
 		state.FromEnv = strings.HasPrefix(source, "$")
@@ -158,9 +181,22 @@ type settingsUpdate struct {
 
 	// A pointer, like the secrets: absent leaves the preference alone, so a
 	// body that predates it does not switch it off.
-	IgnoreRunAs *bool   `json:"ignoreRunAs"`
-	Theme       *string `json:"theme"`
-	SQLKeywords *string `json:"sqlKeywords"`
+	IgnoreRunAs *bool            `json:"ignoreRunAs"`
+	Theme       *string          `json:"theme"`
+	SQLKeywords *string          `json:"sqlKeywords"`
+	Snowflake   *snowflakeUpdate `json:"snowflake"`
+}
+
+// snowflakeUpdate is the Snowflake section of a save; the token as the
+// GitLab one: absent leaves it, empty deletes it, a value replaces it.
+type snowflakeUpdate struct {
+	Account     string   `json:"account"`
+	Warehouse   string   `json:"warehouse"`
+	Role        string   `json:"role"`
+	Database    string   `json:"database"`
+	Schema      string   `json:"schema"`
+	Connections []string `json:"connections"`
+	Token       *string  `json:"token"`
 }
 
 type instanceUpdate struct {
@@ -197,6 +233,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		Sandboxes:       s.cfg.Sandboxes,
 		GitLab:          s.cfg.GitLab,
 		Compare:         s.cfg.Compare,
+		Snowflake:       s.cfg.Snowflake,
 	}
 	if body.IgnoreRunAs != nil {
 		next.Compare.IgnoreRunAs = *body.IgnoreRunAs
@@ -267,6 +304,26 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 
 		live[inst.Name] = true
 		next.Instances = append(next.Instances, inst)
+	}
+
+	if sf := body.Snowflake; sf != nil {
+		next.Snowflake.Account = strings.TrimSpace(sf.Account)
+		next.Snowflake.Warehouse = strings.TrimSpace(sf.Warehouse)
+		next.Snowflake.Role = strings.TrimSpace(sf.Role)
+		next.Snowflake.Database = strings.TrimSpace(sf.Database)
+		next.Snowflake.Schema = strings.TrimSpace(sf.Schema)
+		next.Snowflake.Connections = uniqueNonEmpty(sf.Connections)
+		switch {
+		case sf.Token != nil && s.store != nil:
+			pending = append(pending, pendingSecret{config.SnowflakeSecretName, strings.TrimSpace(*sf.Token)})
+			next.Snowflake.Token = ""
+		case sf.Token != nil:
+			next.Snowflake.Token = strings.TrimSpace(*sf.Token)
+		}
+	}
+	if next.Snowflake.Token != "" && s.store != nil {
+		pending = append(pending, pendingSecret{config.SnowflakeSecretName, next.Snowflake.Token})
+		next.Snowflake.Token = ""
 	}
 
 	if body.GitLab != nil && body.GitLab.Token != nil && s.store != nil {
@@ -360,6 +417,12 @@ func (s *Server) settingsSnapshotLocked() *SettingsResponse {
 		IgnoreRunAs:     cfg.Compare.IgnoreRunAs,
 		Theme:           cfg.Theme,
 		SQLKeywords:     cfg.SQLKeywords,
+		Snowflake: SettingsSnowflake{
+			Account: cfg.Snowflake.Account, Warehouse: cfg.Snowflake.Warehouse, Role: cfg.Snowflake.Role,
+			Database: cfg.Snowflake.Database, Schema: cfg.Snowflake.Schema,
+			Connections: append([]string{}, cfg.Snowflake.Connections...),
+			Token:       s.snowflakeTokenState(cfg.Snowflake),
+		},
 	}
 }
 

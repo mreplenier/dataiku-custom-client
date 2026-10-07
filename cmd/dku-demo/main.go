@@ -1583,6 +1583,7 @@ func main() {
 	// Off by default: a demo that remembers its last run would hide the
 	// first reading, which is the one worth looking at.
 	histDir := flag.String("history", "", "répertoire où garder l'historique Git d'une session à l'autre, comme le client")
+	withSnowflake := flag.Bool("snowflake", false, "lire snowflake_prod directement, par une API SQL Snowflake synthétique, plutôt qu'à travers DSS")
 	flag.Parse()
 
 	// The settings sheet saves where the client's configuration lives, and
@@ -1665,6 +1666,16 @@ func main() {
 			{Name: "dev", URL: design.URL, Role: config.RoleDesign},
 			{Name: "prod", URL: deployed.URL, Role: config.RoleAutomation},
 		},
+	}
+	// The direct Snowflake connection, pointed at a synthetic SQL API over the
+	// same tables, when asked for. Off by default: the path through DSS is the
+	// one every instance has.
+	if *withSnowflake {
+		sf := newSnowflake(projects)
+		cfg.Snowflake = config.Snowflake{
+			Account: sf.URL, Warehouse: "DEMO_WH", Role: "ANALYST",
+			Connections: []string{"snowflake_prod"}, Token: "demo-pat",
+		}
 	}
 	srv, err := ui.New(cfg, nil)
 	if err != nil {

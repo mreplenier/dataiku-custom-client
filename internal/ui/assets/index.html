@@ -1180,6 +1180,50 @@
       </section>
 
       <section class="sheet-section">
+        <h3>Snowflake direct</h3>
+        <p class="sheet-note">
+          Lire les datasets des connexions DSS nommées ici directement dans Snowflake,
+          avec votre jeton, plutôt qu'à travers DSS : aperçu, filtres, tris, comptages
+          et exécution des recipes. Lecture seule ; les droits sont ceux du jeton.
+        </p>
+        <div class="field-grid">
+          <label class="field">
+            <span class="field-label">Compte</span>
+            <input id="set-sf-account" class="input mono" placeholder="xy12345.eu-west-1"
+                   autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span class="field-label">Entrepôt (warehouse)</span>
+            <input id="set-sf-warehouse" class="input mono" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span class="field-label">Rôle</span>
+            <input id="set-sf-role" class="input mono" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span class="field-label">Base et schéma par défaut</span>
+            <span class="sf-pair">
+              <input id="set-sf-database" class="input mono" placeholder="base" autocomplete="off" spellcheck="false">
+              <input id="set-sf-schema" class="input mono" placeholder="schéma" autocomplete="off" spellcheck="false">
+            </span>
+          </label>
+        </div>
+        <label class="field">
+          <span class="field-label">Connexions DSS lues directement <span class="field-req">séparées par des virgules</span></span>
+          <input id="set-sf-connections" class="input mono" placeholder="snowflake_prod, snowflake_rec"
+                 autocomplete="off" spellcheck="false">
+        </label>
+        <div class="field">
+          <span class="field-label">Jeton d'accès programmatique (PAT)</span>
+          <span class="sf-pair">
+            <input id="set-sf-token" class="input" type="password" autocomplete="new-password" spellcheck="false">
+            <button id="set-sf-test" class="btn" type="button">Tester</button>
+          </span>
+          <span id="sf-token-state" class="field-state"></span>
+        </div>
+      </section>
+
+      <section class="sheet-section">
         <h3>Apparence</h3>
         <label class="field field-inline">
           <span class="field-label">Thème à l'ouverture</span>

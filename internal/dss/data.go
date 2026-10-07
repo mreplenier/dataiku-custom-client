@@ -98,7 +98,9 @@ type ReadSource struct {
 	Type       string `json:"type,omitempty"`
 	SQL        string `json:"sql,omitempty"`
 	Formula    string `json:"formula,omitempty"`
-	Sampling   string `json:"sampling,omitempty"`
+	// Direct is what answered the query instead of DSS, when it was not DSS.
+	Direct   string `json:"direct,omitempty"`
+	Sampling string `json:"sampling,omitempty"`
 
 	// Fallback is why a read that could have gone to the database did not.
 	Fallback string `json:"fallback,omitempty"`
@@ -221,7 +223,7 @@ func (c *Client) DatasetTableSample(ctx context.Context, projectKey string, p *T
 	if err != nil {
 		return nil, err
 	}
-	src := ReadSource{Kind: "sql", Connection: p.Target.Connection, Type: p.Target.Type, SQL: sql}
+	src := ReadSource{Kind: "sql", Connection: p.Target.Connection, Type: p.Target.Type, SQL: sql, Direct: c.DirectName(p.Target)}
 	out := finishRead(header, rows, more, limit, p.schema, spec, src)
 	out.Queryable = true
 	out.Sorted = spec.Sort
@@ -523,6 +525,42 @@ func (c *Client) stream(ctx context.Context, method, path string, query url.Valu
 type QueryTarget struct {
 	Connection string `json:"connection"`
 	Type       string `json:"type"`
+
+	// Direct names what answered instead of DSS, when the connection's
+	// queries are sent straight to its database. Empty through DSS.
+	Direct string `json:"direct,omitempty"`
+}
+
+// DirectRunner reads a query's rows from a database without going through
+// DSS: the same question, asked of the warehouse itself.
+type DirectRunner interface {
+	Rows(ctx context.Context, sql string, limit int) (header []string, rows [][]string, more bool, schema []Column, err error)
+	// Describe is what the panel says the rows were read from.
+	Describe() string
+}
+
+// SetDirect routes the queries of some connections straight to their
+// database. route answers nil for a connection DSS keeps answering for.
+// Every read that goes through DSS's query API — a dataset's rows, a count,
+// a table's columns, a recipe run — follows it, so the choice is made once,
+// here, and never per feature.
+func (c *Client) SetDirect(route func(QueryTarget) DirectRunner) {
+	c.direct = route
+}
+
+func (c *Client) directFor(target QueryTarget) DirectRunner {
+	if c.direct == nil {
+		return nil
+	}
+	return c.direct(target)
+}
+
+// DirectName is what answers a target's queries instead of DSS, if anything.
+func (c *Client) DirectName(target QueryTarget) string {
+	if r := c.directFor(target); r != nil {
+		return r.Describe()
+	}
+	return ""
 }
 
 // recipeRefs lists the datasets a recipe definition names in a role block,
@@ -704,11 +742,15 @@ func (c *Client) RunQuery(ctx context.Context, projectKey string, target QueryTa
 		return nil, err
 	}
 	sample := buildSample(header, schema, rows, more, limit)
+	target.Direct = c.DirectName(target)
 	return &QueryResult{DataSample: sample, Sent: q, Target: target, ElapsedMS: time.Since(start).Milliseconds()}, nil
 }
 
 // queryRows is the three calls of a query, and its first rows as read.
 func (c *Client) queryRows(ctx context.Context, projectKey string, target QueryTarget, sql string, limit int) (header []string, rows [][]string, more bool, schema []Column, err error) {
+	if r := c.directFor(target); r != nil {
+		return r.Rows(ctx, sql, limit)
+	}
 	var started struct {
 		QueryID string   `json:"queryId"`
 		Schema  []Column `json:"schema"`

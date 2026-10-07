@@ -108,6 +108,12 @@ func (s *Server) readFrom(ctx context.Context, client *dss.Client, project, name
 	// Without a schema in DSS, its data endpoint has nothing to read through:
 	// the table is the only place the rows can come from.
 	wantsDB := len(spec.Filter) > 0 || spec.Sort != nil || spec.Random || src.fromTable
+	// A connection read directly is read directly for everything, the first
+	// rows included: that is what was set up, and DSS's data endpoint would
+	// read the same table through other rights.
+	if src.plan != nil && client.DirectName(src.plan.Target) != "" {
+		wantsDB = true
+	}
 	fallback := ""
 	refusedKey := ""
 	if src.plan != nil {

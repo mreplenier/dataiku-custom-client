@@ -158,7 +158,9 @@ function render() {
   });
   if (f && f.ignored) setNote("Filtre non appliqué par cette instance.", "warn");
   else setNote(res.source && res.source.kind === "sql"
-    ? `Lecture seule · lu dans la base, sur ${res.source.connection}.`
+    ? (res.source.direct
+      ? `Lecture seule · lu par ${res.source.direct}, à la place de ${res.source.connection} dans DSS.`
+      : `Lecture seule · lu dans la base, sur ${res.source.connection}.`)
     : "Lecture seule · lu par DSS.", "");
   focusForm();
 }
@@ -208,7 +210,7 @@ function toolsHTML() {
 function sentHTML(src) {
   if (!src) return "";
   if (src.kind === "sql") {
-    return `<details class="smp-sent"><summary>Requête envoyée à ${escapeHTML(src.connection)} (${escapeHTML(src.type)})</summary>` +
+    return `<details class="smp-sent"><summary>Requête envoyée à ${escapeHTML(src.direct || `${src.connection} (${src.type})`)}</summary>` +
       `<pre>${escapeHTML(src.sql)}</pre></details>`;
   }
   const parts = [];

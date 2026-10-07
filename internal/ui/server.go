@@ -182,6 +182,9 @@ func (s *Server) client(name string) (*dss.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	if route := s.snowflakeRoute(s.cfg.Snowflake); route != nil {
+		c.SetDirect(route)
+	}
 	s.clients[inst.Name] = c
 	return c, nil
 }
@@ -238,6 +241,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/variables", s.guard(http.HandlerFunc(s.handleVariables)))
 	mux.Handle("/api/settings", s.guard(http.HandlerFunc(s.handleSettings)))
 	mux.Handle("/api/settings/test", s.guard(http.HandlerFunc(s.handleTestConnection)))
+	mux.Handle("/api/settings/snowflake-test", s.guard(http.HandlerFunc(s.handleSnowflakeTest)))
 
 	return mux
 }

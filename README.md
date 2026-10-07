@@ -163,6 +163,11 @@ leurs colonnes avec leur type** (`↑`/`↓`, `Entrée` ou `Tab` pour choisir,
 `Ctrl`+`Espace` pour la rouvrir) ; après `alias.`, seulement les colonnes de
 cette table.
 
+**Snowflake direct.** Dans les réglages, un compte Snowflake, un jeton (PAT) et
+les connexions DSS concernées : leurs datasets se lisent alors directement dans
+Snowflake — aperçu, filtres, comptages, exécution des recipes — avec vos droits.
+`Tester` vérifie le jeton ; le panneau dit toujours par quel chemin il a lu.
+
 **Formater et relire le SQL.** `Formater` (ou `Ctrl`+`Maj`+`F`) met les mots-clés
 dans la casse choisie dans les réglages (`Éditeur SQL`) et retire les espaces en
 fin de ligne — rien d'autre. Sous le code, `Remarques` signale ce qui s'exécute

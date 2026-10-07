@@ -51,6 +51,8 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
 - `internal/ui` — le serveur HTTP, `//go:embed assets`, un handler par route
   `/api/…`. C'est ici que le round-trip se joue : les handlers relisent avant
   d'écrire.
+- `internal/snowflake` — la lecture directe dans Snowflake, par son API SQL
+  (`net/http` seul), branchée sous `queryRows` du client DSS.
 - `internal/config`, `internal/secret` — les instances et les clés d'API (DPAPI
   sous Windows, fichier ailleurs).
 - `internal/ui/assets` — des modules ES natifs. `app.js` est la coquille et tient
@@ -115,6 +117,7 @@ go build -o /tmp/demo ./cmd/dku-demo && /tmp/demo -port 7799
 /tmp/demo -port 7799 -zones=false    # une instance sans zones de flow
 /tmp/demo -port 7799 -filters=false  # une instance qui ignore filter et sampling des lignes
 /tmp/demo -port 7799 -scale 40 -latency 100ms   # un gros projet, à la vitesse d'une vraie
+/tmp/demo -port 7799 -snowflake      # snowflake_prod lu par une API SQL Snowflake synthétique
 ```
 
 Le démo garde sa configuration dans un répertoire temporaire (`DKU_CONFIG_DIR`) :
