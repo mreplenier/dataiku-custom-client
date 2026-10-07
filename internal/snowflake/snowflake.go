@@ -82,7 +82,10 @@ type statementResponse struct {
 	Message            string `json:"message"`
 	StatementHandle    string `json:"statementHandle"`
 	StatementStatusURL string `json:"statementStatusUrl"`
-	ResultSetMetaData  struct {
+	// StatementHandles is set once a multi-statement request has finished:
+	// one handle per statement, in the order they were sent.
+	StatementHandles  []string `json:"statementHandles"`
+	ResultSetMetaData struct {
 		NumRows int64 `json:"numRows"`
 		RowType []struct {
 			Name  string `json:"name"`
@@ -93,6 +96,9 @@ type statementResponse struct {
 	Data [][]*string `json:"data"`
 }
 
+// ignoreCase precedes every statement sent: see Query.
+const ignoreCase = "ALTER SESSION SET QUOTED_IDENTIFIERS_IGNORE_CASE = TRUE; "
+
 // Query runs one statement and returns its first rows: at most limit, and
 // whether there were more. Values are written as DSS writes them: dates as
 // dates, timestamps in ISO, NULL as an empty cell.
@@ -102,8 +108,13 @@ func (c *Client) Query(ctx context.Context, sql string, limit int) (header []str
 	// Quoted names must resolve the same way here, or "dev_DB" is looked up as
 	// exactly that and is not DEV_DB. A name that exists in two cases fails
 	// loudly as ambiguous rather than picking one.
-	body := map[string]any{"statement": sql, "timeout": 110,
-		"parameters": map[string]any{"QUOTED_IDENTIFIERS_IGNORE_CASE": true}}
+	//
+	// The SQL API refuses this parameter in the payload (error 391917), so it
+	// is set by a first statement of the same request, which shares the
+	// session with the query that follows. MULTI_STATEMENT_COUNT 0 leaves the
+	// number of statements free, so a SQL text that holds several still runs.
+	body := map[string]any{"statement": ignoreCase + sql, "timeout": 110,
+		"parameters": map[string]any{"MULTI_STATEMENT_COUNT": 0}}
 	for k, v := range map[string]string{"warehouse": c.cfg.Warehouse, "role": c.cfg.Role, "database": c.cfg.Database, "schema": c.cfg.Schema} {
 		if v != "" {
 			body[k] = v
@@ -114,13 +125,19 @@ func (c *Client) Query(ctx context.Context, sql string, limit int) (header []str
 		return nil, nil, false, nil, err
 	}
 	// Still running: asked again by its handle until it is not.
-	for resp.ResultSetMetaData.RowType == nil && resp.StatementHandle != "" {
+	for resp.ResultSetMetaData.RowType == nil && len(resp.StatementHandles) == 0 && resp.StatementHandle != "" {
 		select {
 		case <-ctx.Done():
 			return nil, nil, false, nil, ctx.Err()
 		case <-time.After(c.poll):
 		}
 		if resp, err = c.do(ctx, http.MethodGet, "/api/v2/statements/"+resp.StatementHandle, nil); err != nil {
+			return nil, nil, false, nil, err
+		}
+	}
+	// The rows are the last statement's: the session setting comes first.
+	if n := len(resp.StatementHandles); n > 0 {
+		if resp, err = c.do(ctx, http.MethodGet, "/api/v2/statements/"+resp.StatementHandles[n-1], nil); err != nil {
 			return nil, nil, false, nil, err
 		}
 	}

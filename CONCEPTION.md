@@ -1943,7 +1943,11 @@ jamais calculé, et l'exécution d'une recipe. Trois choix :
   `"dev_DB_SPIDER"` cherchait exactement cette casse et la base, qui est
   `DEV_DB_SPIDER`, « n'existait pas ». Chaque requête part donc avec
   `QUOTED_IDENTIFIERS_IGNORE_CASE` : un nom présent sous deux casses échoue en
-  disant l'ambiguïté, il n'en choisit pas une.
+  disant l'ambiguïté, il n'en choisit pas une. L'API SQL refuse ce paramètre
+  dans la charge utile (erreur 391917) : il part en première instruction de la
+  même requête (`ALTER SESSION …;`, `MULTI_STATEMENT_COUNT` à 0), qui partage
+  sa session avec la requête, et les lignes se lisent sur le dernier des
+  identifiants rendus.
 - **Une lecture par DSS dit pourquoi, même sans filtre.** Quand la lecture
   directe est configurée mais qu'un dataset est quand même lu par DSS (table
   absente de la définition, variable sans valeur, connexion non listée dans les

@@ -21,7 +21,9 @@ func TestQueryPollsAndReadsRows(t *testing.T) {
 			auth, kind = r.Header.Get("Authorization"), r.Header.Get("X-Snowflake-Authorization-Token-Type")
 			json.NewDecoder(r.Body).Decode(&sent)
 			w.WriteHeader(http.StatusAccepted)
-			w.Write([]byte(`{"code":"333334","statementHandle":"h1","statementStatusUrl":"/api/v2/statements/h1"}`))
+			w.Write([]byte(`{"code":"333334","statementHandle":"h0","statementStatusUrl":"/api/v2/statements/h0"}`))
+		case r.URL.Path == "/api/v2/statements/h0":
+			w.Write([]byte(`{"code":"090001","statementHandle":"h0","statementHandles":["h2","h1"]}`))
 		case r.URL.Path == "/api/v2/statements/h1":
 			w.Write([]byte(`{"resultSetMetaData":{"numRows":3,"rowType":[
 			  {"name":"ID","type":"fixed","scale":0},{"name":"D","type":"date"},
@@ -44,8 +46,13 @@ func TestQueryPollsAndReadsRows(t *testing.T) {
 	if auth != "Bearer pat" || kind != "PROGRAMMATIC_ACCESS_TOKEN" || sent["warehouse"] != "WH" || sent["role"] != "R" {
 		t.Errorf("requête : auth=%q kind=%q corps=%v", auth, kind, sent)
 	}
-	if params, _ := sent["parameters"].(map[string]any); params["QUOTED_IDENTIFIERS_IGNORE_CASE"] != true {
-		t.Errorf("quoted names must resolve case-insensitively: %v", sent["parameters"])
+	// Snowflake refuses this parameter in the payload: it goes as a statement.
+	if params, _ := sent["parameters"].(map[string]any); params["QUOTED_IDENTIFIERS_IGNORE_CASE"] != nil {
+		t.Errorf("the SQL API refuses that parameter in the payload: %v", sent["parameters"])
+	}
+	if stmt, _ := sent["statement"].(string); stmt != ignoreCase+"SELECT 1" ||
+		sent["parameters"].(map[string]any)["MULTI_STATEMENT_COUNT"] != float64(0) {
+		t.Errorf("quoted names must resolve case-insensitively, in the same session: %v", sent)
 	}
 	if strings.Join(header, ",") != "ID,D,TS,M" || !more || len(rows) != 2 {
 		t.Fatalf("header=%v rows=%v more=%v", header, rows, more)

@@ -26,10 +26,23 @@ func newSnowflake(projects map[string]*project) *httptest.Server {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v2/statements":
 			var in struct {
-				Statement string `json:"statement"`
+				Statement  string         `json:"statement"`
+				Parameters map[string]any `json:"parameters"`
 			}
 			json.NewDecoder(r.Body).Decode(&in)
-			answer, status := statement(queries, in.Statement)
+			// What the real API says of a session parameter in the payload.
+			if _, bad := in.Parameters["QUOTED_IDENTIFIERS_IGNORE_CASE"]; bad {
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				json.NewEncoder(w).Encode(map[string]string{"code": "391917", "message": "Invalid parameter. 'QUOTED_IDENTIFIERS_IGNORE_CASE' is not allowed or invalid for SQL API."})
+				return
+			}
+			// A multi-statement request answers with one handle per statement,
+			// the rows being the last one's.
+			sql, multi := in.Statement, false
+			if rest, ok := strings.CutPrefix(sql, "ALTER SESSION SET QUOTED_IDENTIFIERS_IGNORE_CASE = TRUE; "); ok {
+				sql, multi = rest, true
+			}
+			answer, status := statement(queries, sql)
 			if status != http.StatusOK {
 				w.WriteHeader(status)
 				json.NewEncoder(w).Encode(answer)
@@ -38,7 +51,13 @@ func newSnowflake(projects map[string]*project) *httptest.Server {
 			// Long enough to be polled, once.
 			handle := "demo-" + time.Now().Format("150405.000000000")
 			queries.mu.Lock()
-			pending[handle] = answer
+			if multi {
+				pending[handle] = map[string]any{"code": "090001", "statementHandle": handle,
+					"statementHandles": []string{handle + "-0", handle + "-1"}}
+				pending[handle+"-1"] = answer
+			} else {
+				pending[handle] = answer
+			}
 			queries.mu.Unlock()
 			w.WriteHeader(http.StatusAccepted)
 			json.NewEncoder(w).Encode(map[string]string{"code": "333334", "statementHandle": handle,
