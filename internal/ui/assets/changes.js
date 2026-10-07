@@ -12,7 +12,7 @@
 
 import { api, escapeHTML } from "./api.js";
 import { closeOnOutside } from "./dismiss.js";
-import { morphPop } from "./motion.js";
+import { morphPop, popSettled, growPanel } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -117,7 +117,9 @@ export async function loadChanges() {
   const mine = ++seq;
   el.title.textContent = `Changements · ${period()}`;
   el.note.hidden = true;
-  el.list.innerHTML = `<li class="diff-empty">Lecture de l'historique…</li>`;
+  growPanel(el.panel, () => {
+    el.list.innerHTML = `<li class="diff-empty">Lecture de l'historique…</li>`;
+  });
   openChangesPanel();
   try {
     const res = await api("/api/changes", {
@@ -126,12 +128,17 @@ export async function loadChanges() {
     if (mine !== seq || ctx.project !== project) return;
     current = res;
     el.btn.setAttribute("aria-pressed", "true");
-    render();
+    await popSettled();
+    if (mine !== seq) return;
+    growPanel(el.panel, render);
   } catch (err) {
     if (mine !== seq) return;
     current = null;
     el.btn.setAttribute("aria-pressed", "false");
-    el.list.innerHTML = `<li class="diff-empty">Historique illisible : ${escapeHTML(err.message)}</li>`;
+    await popSettled();
+    growPanel(el.panel, () => {
+      el.list.innerHTML = `<li class="diff-empty">Historique illisible : ${escapeHTML(err.message)}</li>`;
+    });
   }
   onPainted();
 }

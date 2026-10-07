@@ -2779,6 +2779,7 @@ function closeMenu(animate = true) {
   const hide = () => {
     // Whatever supersedes this fold, the island it came from is not hidden by it.
     origin?.classList.remove("pop-open");
+    if (origin) origin.style.minWidth = "";
     if (gen !== menuGen) return;
     el.menu.hidden = true;
     el.menu.innerHTML = "";
@@ -2959,14 +2960,23 @@ function openMenu(target) {
     if (gen !== menuGen) return;
     // A menu from a button takes the place of its island and is at least as
     // wide; one at a point on the canvas goes where it was asked.
-    const at = menuFrom ? menuFrom.getBoundingClientRect() : null;
-    el.menu.style.minWidth = at ? `${Math.max(194, at.width)}px` : "";
+    el.menu.style.minWidth = "";
     el.menu.hidden = false;
     el.menu.style.left = "0px";
     el.menu.style.top = "0px";
-    const box = el.menu.getBoundingClientRect();
-    const x = Math.min(at ? at.left : target.x, window.innerWidth - box.width - 8);
-    const y = Math.min(at ? at.top : target.y, window.innerHeight - box.height - 8);
+    let box = el.menu.getBoundingClientRect();
+    let place = target;
+    if (menuFrom) {
+      // The island grows to the menu's width, so that nothing beside it is
+      // covered: the menu is what the island has become, not a lid over it.
+      menuFrom.style.minWidth = `${Math.ceil(box.width)}px`;
+      place = menuFrom.getBoundingClientRect();
+      el.menu.style.minWidth = `${Math.max(Math.ceil(box.width), place.width)}px`;
+      box = el.menu.getBoundingClientRect();
+      place = { x: place.left, y: place.top };
+    }
+    const x = Math.min(place.x, window.innerWidth - box.width - 8);
+    const y = Math.min(place.y, window.innerHeight - box.height - 8);
     el.menu.style.left = `${Math.max(8, x)}px`;
     el.menu.style.top = `${Math.max(8, y)}px`;
   };

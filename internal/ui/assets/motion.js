@@ -235,3 +235,28 @@ function start(trigger, panel, opening, update) {
     }
   });
 }
+
+// popSettled resolves once the transition in flight, if any, has ended. A list
+// that opens on a placeholder and is filled when its read comes back must not be
+// filled before: the box the transition is heading to was measured with the
+// placeholder in it, and filling it mid-flight makes the box jump.
+export function popSettled() {
+  return pop ? pop.finished.catch(() => {}) : Promise.resolve();
+}
+
+// growPanel runs change() — which rewrites the panel's contents — and lets the
+// panel's height travel from what it was to what it became, instead of jumping.
+// A box whose height is `auto` cannot be transitioned by CSS, so it is measured
+// before and after and animated between.
+export function growPanel(panel, change) {
+  const from = panel.offsetHeight;
+  change();
+  const to = panel.offsetHeight;
+  if (!from || from === to || !panel.animate ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const css = getComputedStyle(document.documentElement);
+  panel.animate([{ height: `${from}px` }, { height: `${to}px` }], {
+    duration: parseFloat(css.getPropertyValue("--dur-morph")) || 260,
+    easing: css.getPropertyValue("--ease-morph").trim() || "ease",
+  });
+}

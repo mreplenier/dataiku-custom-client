@@ -20,7 +20,7 @@
 
 import { api, escapeHTML } from "./api.js";
 import { closeOnOutside } from "./dismiss.js";
-import { morphPop } from "./motion.js";
+import { morphPop, popSettled, growPanel } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -148,10 +148,15 @@ export async function loadTiming() {
     if (mine !== seq) return;
     current = timing;
     el.btn.setAttribute("aria-pressed", "true");
-    render();
+    await popSettled();
+    if (mine !== seq) return;
+    growPanel(el.panel, render);
   } catch (err) {
     if (mine !== seq) return;
-    el.list.innerHTML = `<li class="diff-empty">Durées indisponibles : ${escapeHTML(err.message)}</li>`;
+    await popSettled();
+    growPanel(el.panel, () => {
+      el.list.innerHTML = `<li class="diff-empty">Durées indisponibles : ${escapeHTML(err.message)}</li>`;
+    });
   }
   onPainted();
 }

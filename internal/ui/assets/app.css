@@ -1863,6 +1863,12 @@ body {
   min-width: calc(100% + 2px);
 }
 .topbar .jobs-wrap > .jobs-panel { left: auto; right: -1px; }
+/* And it is as wide as the list, in the row and not over it: the islands on
+   either side make room (the search field gives first) instead of being
+   covered. The scenarios map is not in the row — it is fixed under the bar. */
+.island-views.pop-open:has(.jobs-panel:not([hidden], .scen-map-mode)) { width: min(46vw, 460px); }
+.jobs-wrap.pop-open { width: 310px; }
+.topbar:has(.pop-open) .search-wrap { min-width: 0; }
 ::view-transition-group(pop) {
   animation-duration: var(--dur-morph);
   animation-timing-function: var(--ease-morph);
