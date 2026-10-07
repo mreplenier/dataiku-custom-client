@@ -46,6 +46,12 @@ function form() {
   return body + ":" + WIDTHS.filter((c) => panel.classList.contains(c)).join(",");
 }
 
+// panelOf is the panel a form is drawn in: the inspector's forms are its
+// bodies, the other panels have one form each.
+function panelOf(f) {
+  return f ? f.split(":")[0].startsWith("insp-") ? "inspector" : f : null;
+}
+
 // morph runs update() — a synchronous DOM change — as a transition of the seat.
 //
 // Where the API is missing, or the user asked for less motion, it is a plain
@@ -118,6 +124,12 @@ export function morph(update) {
     // new form known.
     target = form();
     root.dataset.morph = target === before ? "swap" : "shape";
+    // A zone, a card and a selection are three bodies of the same inspector,
+    // whose name sits at the same place in each: there is nowhere for it to
+    // travel to, and a travelling snapshot is scaled by its width — a short
+    // zone name drawn into a long recipe name's box grew for the length of the
+    // morph. The head stays still, as in a swap; only the body changes shape.
+    root.dataset.head = panelOf(target) === panelOf(before) ? "still" : "travel";
   });
   running = vt;
   target = null;
@@ -129,6 +141,7 @@ export function morph(update) {
     if (running === vt) {
       root.classList.remove("morphing");
       delete root.dataset.morph;
+      delete root.dataset.head;
       running = null;
       target = null;
     }

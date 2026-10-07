@@ -1672,11 +1672,13 @@ body {
 }
 /* And nothing is resized: the name and the badge stay where they are, and a
    travelling snapshot is scaled by its width, so a longer name drawn into a
-   shorter one's box came out a size larger for the length of the swap. */
-:root[data-morph="swap"]::view-transition-old(seat-title),
-:root[data-morph="swap"]::view-transition-new(seat-title),
-:root[data-morph="swap"]::view-transition-old(seat-kind),
-:root[data-morph="swap"]::view-transition-new(seat-kind) {
+   shorter one's box came out a size larger for the length of the swap. The
+   same holds between two bodies of the inspector (a zone, then a card), which
+   is a change of shape but not of head. */
+:root:is([data-morph="swap"], [data-head="still"])::view-transition-old(seat-title),
+:root:is([data-morph="swap"], [data-head="still"])::view-transition-new(seat-title),
+:root:is([data-morph="swap"], [data-head="still"])::view-transition-old(seat-kind),
+:root:is([data-morph="swap"], [data-head="still"])::view-transition-new(seat-kind) {
   height: 100%;
   object-fit: none;
   object-position: left top;

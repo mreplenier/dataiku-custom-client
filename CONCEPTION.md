@@ -2869,6 +2869,12 @@ et après la mise à jour :
   commun — le cadre, la croix, les libellés — ne bouge pas du tout. Le nom ne
   voyage pas non plus : il est au même endroit, et agrandi à la largeur de
   l'autre il changeait de taille le temps de l'échange.
+- **Deux corps de l'inspecteur** — une zone puis un dataset, une carte puis une
+  sélection — sont deux formes, mais un seul en-tête : le corps change de
+  forme, le nom reste où il est. Traité comme un changement de forme, le nom
+  « Contrats » mis à la largeur de « compute_tarifs » grossissait de moitié
+  pendant 260 ms ; il se fige donc comme dans un échange (`data-head="still"`).
+  Il ne voyage que vers un autre panneau.
 - **Depuis un emplacement vide**, pas de morph : il n'y a rien à transformer, et
   le panneau garde son entrée, qui part sur la même image au lieu d'une plus
   tard.
