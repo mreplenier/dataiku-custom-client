@@ -119,28 +119,66 @@ export function isHighlightable(code) {
 
 // highlight returns HTML for one recipe's code: escaped text with <span>s around
 // the tokens worth colouring.
-export function highlight(code, recipeType) {
+//
+// With `pairs`, brackets outside strings and comments are coloured by depth —
+// three colours in turn, so that the one closing a call three levels down is
+// told from its neighbours at a glance — and `caret`, a position in the text,
+// marks the bracket beside it and its partner. A bracket with no partner is
+// marked as such: an unclosed parenthesis is the error worth seeing before the
+// database says it.
+export function highlight(code, recipeType, { pairs = false, caret = null } = {}) {
   if (!isHighlightable(code)) return escapeHTML(code || "");
   const g = grammarFor(recipeType, code);
+  const tokens = scan(code, g);
+  const marks = pairs ? bracketMarks(code, tokens, caret) : null;
 
   let out = "";
-  let plain = ""; // run of uncoloured characters, flushed in one piece
-  let i = 0;
+  for (const t of tokens) {
+    if (t.cls === "plain") {
+      out += escapeHTML(t.text);
+      continue;
+    }
+    if (t.cls === "bracket") {
+      out += marks ? `<span class="${marks.get(t.start)}">${escapeHTML(t.text)}</span>` : escapeHTML(t.text);
+      continue;
+    }
+    // A variable inside a string keeps the string's colour around it and gets
+    // its own: it is the part of the literal that is not literal.
+    const body = g === SQL && (t.cls === "string" || t.cls === "ident")
+      ? escapeHTML(t.text).replace(VAR_INSIDE, (v) => `<span class="tok-var">${v}</span>`)
+      : escapeHTML(t.text);
+    out += `<span class="tok-${t.cls}">${body}</span>`;
+  }
 
-  const flush = () => {
-    if (plain) {
-      out += escapeHTML(plain);
-      plain = "";
+  // A text area's last empty line has height; a <pre> ending in a newline does
+  // not render one. Without this the overlay drifts up by a line at the bottom
+  // of the file.
+  if (out.endsWith("\n") || out === "") out += " ";
+  return out;
+}
+
+const OPEN = "([{";
+const CLOSE = ")]}";
+
+// scan cuts the code into tokens: runs of plain text, coloured tokens, and
+// single brackets — which are only ever found in plain text, so a parenthesis
+// in a string or a comment is never one.
+function scan(code, g) {
+  const tokens = [];
+  let plainStart = -1;
+  const flush = (end) => {
+    if (plainStart >= 0) {
+      tokens.push({ cls: "plain", text: code.slice(plainStart, end), start: plainStart });
+      plainStart = -1;
     }
   };
-
+  let i = 0;
   while (i < code.length) {
     let matched = false;
     for (const [kind, re] of g.rules) {
       re.lastIndex = i;
       const m = re.exec(code);
       if (!m || m.index !== i || m[0] === "") continue;
-
       const text = m[0];
       let cls = kind;
       if (kind === "word") {
@@ -151,35 +189,76 @@ export function highlight(code, recipeType) {
           cls = "func";
         } else {
           // An ordinary name: no colour, and no span to pay for either.
-          plain += text;
+          if (plainStart < 0) plainStart = i;
           i += text.length;
           matched = true;
           break;
         }
       }
-      flush();
-      // A variable inside a string keeps the string's colour around it and
-      // gets its own: it is the part of the literal that is not literal.
-      const body = g === SQL && (cls === "string" || cls === "ident")
-        ? escapeHTML(text).replace(VAR_INSIDE, (v) => `<span class="tok-var">${v}</span>`)
-        : escapeHTML(text);
-      out += `<span class="tok-${cls}">${body}</span>`;
+      flush(i);
+      tokens.push({ cls, text, start: i });
       i += text.length;
       matched = true;
       break;
     }
-    if (!matched) {
-      plain += code[i];
-      i++;
+    if (matched) continue;
+    const c = code[i];
+    if (OPEN.includes(c) || CLOSE.includes(c)) {
+      flush(i);
+      tokens.push({ cls: "bracket", text: c, start: i });
+    } else if (plainStart < 0) {
+      plainStart = i;
+    }
+    i++;
+  }
+  flush(code.length);
+  return tokens;
+}
+
+// bracketMarks gives every bracket its class: its depth's colour, unmatched
+// when it has no partner, and the caret's pair on top.
+function bracketMarks(code, tokens, caret) {
+  const depthOf = new Map();
+  const partner = new Map();
+  const stack = [];
+  for (const t of tokens) {
+    if (t.cls !== "bracket") continue;
+    if (OPEN.includes(t.text)) {
+      depthOf.set(t.start, stack.length);
+      stack.push(t);
+      continue;
+    }
+    const top = stack[stack.length - 1];
+    if (top && OPEN.indexOf(top.text) === CLOSE.indexOf(t.text)) {
+      stack.pop();
+      depthOf.set(t.start, stack.length);
+      partner.set(t.start, top.start);
+      partner.set(top.start, t.start);
+    } else {
+      depthOf.set(t.start, -1);
     }
   }
-  flush();
+  for (const t of stack) depthOf.set(t.start, -1);
 
-  // A text area's last empty line has height; a <pre> ending in a newline does
-  // not render one. Without this the overlay drifts up by a line at the bottom
-  // of the file.
-  if (out.endsWith("\n") || out === "") out += " ";
-  return out;
+  // The bracket just before the caret first, as editors do: it is the one
+  // just typed.
+  let lit = null;
+  if (caret !== null) {
+    for (const at of [caret - 1, caret]) {
+      if (depthOf.has(at)) {
+        lit = at;
+        break;
+      }
+    }
+  }
+  const litPair = lit !== null && partner.has(lit) ? partner.get(lit) : null;
+  const marks = new Map();
+  for (const [at, depth] of depthOf) {
+    let cls = depth < 0 ? "tok-unpaired" : `tok-b${depth % 3}`;
+    if (at === lit || at === litPair) cls += " tok-match";
+    marks.set(at, cls);
+  }
+  return marks;
 }
 
 function escapeHTML(s) {

@@ -23,6 +23,7 @@
 
 import { api, apiPost, escapeHTML } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
+import { wireCodeKeys } from "./codekeys.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { morph } from "./motion.js";
 
@@ -428,7 +429,7 @@ function paint() {
   // Same trailing newline as the editor: a text area counts a final newline as a
   // line and a <pre> does not, and without it every glyph past the end of a long
   // draft lands on the wrong colour.
-  el.hl.firstElementChild.innerHTML = coloured ? highlight(code, state.recipeType) + "\n" : "";
+  el.hl.firstElementChild.innerHTML = coloured ? highlight(code, state.recipeType, { pairs: true }) + "\n" : "";
   syncGutter(el.gutter, el.code);
   syncScroll();
 }
@@ -568,6 +569,7 @@ function followHeader() {
   paint();
 }
 
+wireCodeKeys(el.code);
 el.code.addEventListener("input", () => {
   state.touched.code = true;
   paint();

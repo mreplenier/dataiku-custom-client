@@ -2093,6 +2093,14 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .tok-decorator { color: var(--syn-func); }
 /* A DSS variable: the part of the code DSS rewrites before running it. */
 .tok-var       { color: var(--accent); font-weight: 550; }
+/* Brackets by depth, three in turn, and the pair beside the caret. Only the
+   colour changes on a bracket and nothing that takes width: the coloured copy
+   has to keep every glyph exactly under the text area's. */
+.tok-b0        { color: var(--text-dim); }
+.tok-b1        { color: var(--accent); }
+.tok-b2        { color: var(--syn-func); }
+.tok-unpaired  { color: var(--danger); text-decoration: underline wavy var(--danger); }
+.tok-match     { background: var(--accent-soft); border-radius: 2px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 
 .editor-foot {
   display: flex;

@@ -155,7 +155,10 @@ trancher » est une réponse utile ; une réponse inventée serait crue.
 ### Éditer une recipe
 
 `E` ouvre le code, coloré, avec les **numéros de ligne** et la ligne du curseur
-allumée. **Pas de bouton Enregistrer** : une pause dans la frappe suffit, et la
+allumée. Parenthèses et guillemets se ferment seuls, les crochets sont colorés
+par profondeur (la paire du curseur est encadrée, un crochet orphelin souligné
+en rouge), et `Ctrl`+`Maj`+`U` / `Ctrl`+`Maj`+`L` passent la sélection en
+majuscules / minuscules. **Pas de bouton Enregistrer** : une pause dans la frappe suffit, et la
 pastille d'état dit toujours laquelle de « modifié », « enregistrement » et
 « enregistré » est vraie.
 
@@ -398,6 +401,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `E` | Éditer le code de la recipe |
 | `Ctrl`+`S` | Forcer la sauvegarde |
 | `Ctrl`+`Entrée` (éditeur) | Exécuter la requête de la recipe |
+| `Ctrl`+`Maj`+`U` / `L` (éditeur) | Sélection en majuscules / minuscules |
 | `S` | Réglages du dataset, ou stockage de la sélection |
 | `D` | Premières lignes du dataset |
 | `V` | Variables du projet |

@@ -245,6 +245,29 @@ frappe suffit.** Trois choses rendent ça tenable :
 - la pastille d'état ne se tait jamais : elle dit laquelle de « modifié »,
   « enregistrement » et « enregistré » est vraie.
 
+**Ce qu'un éditeur fait des touches** (`codekeys.js`, dans l'éditeur comme dans
+le compositeur) : une parenthèse, un crochet, une accolade ou un guillemet se
+ferment en s'ouvrant, se retapent par-dessus, s'effacent par paires et
+entourent une sélection au lieu de la remplacer ; `Entrée` garde l'indentation
+et ouvre un bloc entre deux crochets ; `Ctrl`+`Maj`+`U` / `L` passent la
+sélection en majuscules ou en minuscules. Deux limites tenues exprès : une
+paire ne s'ouvre pas devant un mot (elle entourerait un rien qu'on n'a pas
+voulu), et un guillemet ne s'ouvre pas collé à un mot — l'apostrophe de
+« l'année » dans un commentaire n'est pas une chaîne. Tout passe par
+`insertText`, la seule façon de modifier une zone de saisie sans perdre son
+historique : `Ctrl`+`Z` défait une paire d'un coup, comme elle a été tapée.
+
+Les crochets sont **colorés par profondeur**, trois couleurs à tour de rôle, et
+la paire voisine du curseur est encadrée ; un crochet sans partenaire est
+souligné en rouge — la parenthèse non fermée est l'erreur qu'on préfère voir
+avant que la base ne la renvoie. Seuls les crochets hors chaînes et
+commentaires comptent, puisque le découpage qui colore le reste les a déjà
+mis à part. Seule la couleur change sur un crochet, rien qui prenne de la
+largeur : la copie colorée doit rester glyphe pour glyphe sous la zone de
+saisie. Quand le curseur bouge sans que le texte change, la copie n'est
+redessinée que si un crochet est voisin de l'ancienne ou de la nouvelle
+position.
+
 Ce qu'on lit est une **copie colorée posée derrière une zone de saisie
 transparente**, et les deux ne tiennent ensemble que si elles partagent chaque
 mesure : même police, même interlettrage, même remplissage. La copie est

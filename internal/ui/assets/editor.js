@@ -31,6 +31,7 @@
 import { addressOf } from "./flow.js";
 import { api, apiPost, apiPut, escapeHTML, softBreak } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
+import { wireCodeKeys } from "./codekeys.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { morph } from "./motion.js";
 import { varRowHTML } from "./variables.js";
@@ -257,9 +258,33 @@ function paint() {
   // exactly one line shorter than the text it sits behind — which nothing shows
   // until the end of a long recipe, where the text area can scroll a line
   // further than the colours and every glyph lands on the wrong colour.
-  el.hl.firstElementChild.innerHTML = coloured ? highlight(code, current.type) + "\n" : "";
+  el.hl.firstElementChild.innerHTML = coloured ? highlight(code, current.type, pairsAt()) + "\n" : "";
   syncGutter(el.gutter, el.code);
   syncScroll();
+}
+
+// pairsAt is what the highlight needs to light the caret's bracket pair: the
+// caret, when the field has it and nothing is selected.
+let litCaret = null;
+function pairsAt() {
+  const focused = document.activeElement === el.code && el.code.selectionStart === el.code.selectionEnd;
+  litCaret = focused ? el.code.selectionStart : null;
+  return { pairs: true, caret: litCaret };
+}
+
+// The caret moved without the text changing: the pair it lights may have. Only
+// the colours are redrawn, and only when a bracket is near either caret.
+function repaintPairs() {
+  if (!current || !isHighlightable(el.code.value)) return;
+  const v = el.code.value;
+  const near = (at) => at !== null && /[()[\]{}]/.test((v[at - 1] || "") + (v[at] || ""));
+  const caret = document.activeElement === el.code && el.code.selectionStart === el.code.selectionEnd
+    ? el.code.selectionStart : null;
+  if (caret === litCaret || (!near(caret) && !near(litCaret))) {
+    litCaret = caret;
+    return;
+  }
+  el.hl.firstElementChild.innerHTML = highlight(v, current.type, pairsAt()) + "\n";
 }
 
 // syncScroll puts the coloured copy where the text is.
@@ -387,8 +412,13 @@ el.code.addEventListener("scroll", syncScroll);
 // The caret moves for more reasons than typing — a click, an arrow key, a drag —
 // and only the document hears about all of them.
 document.addEventListener("selectionchange", () => {
-  if (document.activeElement === el.code) markActive(el.gutter, el.code);
+  if (document.activeElement === el.code) {
+    markActive(el.gutter, el.code);
+    repaintPairs();
+  }
 });
+el.code.addEventListener("blur", repaintPairs);
+wireCodeKeys(el.code);
 el.code.addEventListener("click", () => markActive(el.gutter, el.code));
 
 el.close.addEventListener("click", () => morph(() => closeEditor()));
