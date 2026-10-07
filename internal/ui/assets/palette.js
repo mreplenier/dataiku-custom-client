@@ -144,6 +144,7 @@ export function closePalette(animate = true) {
     morphPop(document.getElementById("search-btn"), el.panel.querySelector(".palette-inner"), false, hide);
   } else {
     hide();
+    document.getElementById("search-btn").classList.remove("pop-open");
   }
 }
 

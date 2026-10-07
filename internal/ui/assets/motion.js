@@ -156,10 +156,19 @@ export function morph(update) {
 // button and a list; they never run together — see below.
 //
 // The trigger is named on the old side and the list on the new one (and the
-// other way round to close), which is all the browser needs to pair them.
+// other way round to close), which is all the browser needs to pair them. While
+// the list is open its island is hidden (`pop-open`, which keeps its place in
+// the layout): the list is what the island has become, and it is what comes
+// back when the list closes.
 let pop = null;
 let popApplied = true;
 let popQueue = [];
+
+// islandOf is what a button turns into its panel *as*: the whole island it
+// sits in, not the button alone — an island is the box that reads as one
+// control on the bar. The builds pill's wrapper is its island; a button with
+// neither (the search field) stands for itself.
+export const islandOf = (button) => button.closest(".island, .jobs-wrap") || button;
 
 const rendered = (el) => !!el && el.getClientRects().length > 0;
 
@@ -173,10 +182,15 @@ const rendered = (el) => !!el && el.getClientRects().length > 0;
 // at a time and the seat's carries the object being read), when the trigger is
 // not on screen — the bar folded it into its overflow menu, or the list was
 // reached by a key — or when the user asked for less motion.
-export function morphPop(trigger, panel, opening, update) {
+export function morphPop(button, panel, opening, update) {
+  const trigger = islandOf(button);
   let applied;
   const done = new Promise((resolve) => { applied = resolve; });
-  const run = () => { update(); applied(); };
+  const run = () => {
+    update();
+    trigger.classList.toggle("pop-open", opening);
+    applied();
+  };
   start(trigger, panel, opening, run);
   return done;
 }

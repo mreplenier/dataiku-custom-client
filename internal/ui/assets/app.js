@@ -4,7 +4,7 @@
 import { FlowView, JOB_MARKS, addressOf, measureEm } from "./flow.js";
 import { api, apiPost, escapeHTML, softBreak } from "./api.js";
 import { highlight as highlightCode } from "./highlight.js";
-import { morph, morphPop } from "./motion.js";
+import { morph, morphPop, islandOf } from "./motion.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
 import { initTheme, toggleTheme, onThemeChange, setStartTheme } from "./theme.js";
@@ -1897,7 +1897,7 @@ el.jobsClear.addEventListener("click", () => {
   state.jobs = runningJobs();
   if (!state.jobs.some((j) => j.id === state.openJob)) closeJobPanel();
   renderJobs();
-  if (!state.jobs.length) el.jobsPanel.hidden = true;
+  if (!state.jobs.length) setJobsPanel(false);
 });
 
 // Clicking a build frames what it is writing: the list says what is happening,
@@ -2773,9 +2773,12 @@ let menuGen = 0;
 
 function closeMenu(animate = true) {
   const gen = ++menuGen;
-  const from = animate ? menuFrom : null;
+  const origin = menuFrom;
+  const from = animate ? origin : null;
   menuFrom = null;
   const hide = () => {
+    // Whatever supersedes this fold, the island it came from is not hidden by it.
+    origin?.classList.remove("pop-open");
     if (gen !== menuGen) return;
     el.menu.hidden = true;
     el.menu.innerHTML = "";
@@ -2951,15 +2954,19 @@ function openMenu(target) {
   // opens half off the screen is worse than one that opens slightly beside
   // where you clicked.
   const gen = ++menuGen;
-  menuFrom = target.from || null;
+  menuFrom = target.from ? islandOf(target.from) : null;
   const show = () => {
     if (gen !== menuGen) return;
+    // A menu from a button takes the place of its island and is at least as
+    // wide; one at a point on the canvas goes where it was asked.
+    const at = menuFrom ? menuFrom.getBoundingClientRect() : null;
+    el.menu.style.minWidth = at ? `${Math.max(194, at.width)}px` : "";
     el.menu.hidden = false;
     el.menu.style.left = "0px";
     el.menu.style.top = "0px";
     const box = el.menu.getBoundingClientRect();
-    const x = Math.min(target.x, window.innerWidth - box.width - 8);
-    const y = Math.min(target.y, window.innerHeight - box.height - 8);
+    const x = Math.min(at ? at.left : target.x, window.innerWidth - box.width - 8);
+    const y = Math.min(at ? at.top : target.y, window.innerHeight - box.height - 8);
     el.menu.style.left = `${Math.max(8, x)}px`;
     el.menu.style.top = `${Math.max(8, y)}px`;
   };
