@@ -20,7 +20,7 @@
 
 import { api, escapeHTML } from "./api.js";
 import { closeOnOutside } from "./dismiss.js";
-import { morphPop, popSettled, growPanel } from "./motion.js";
+import { morphPop, openOnAnswer } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -131,33 +131,36 @@ export function closeTimingPanel() {
 // said in the list, where the eye already is, rather than in a toast.
 export async function loadTiming() {
   if (!ctx.project) return;
+  // A second press while the first read is out would start it again; the
+  // answer is already on its way.
+  if (el.btn.getAttribute("aria-busy") === "true") return;
   const mine = ++seq;
   current = null;
+  const reading = api("/api/timing", {
+    instance: ctx.instance, project: ctx.project, deep: "1",
+  });
   // Une lecture par dataset en plus des vingt jobs, d'où l'attente annoncée :
   // c'est ce que coûte un total qui couvre le projet plutôt qu'un cinquième.
-  el.title.textContent = "Durées";
-  el.summary.textContent = "";
-  el.coverage.hidden = true;
-  el.critical.hidden = true;
-  el.list.innerHTML = `<li class="diff-empty">Lecture des builds et des métriques…</li>`;
-  openTimingPanel();
-  try {
-    const timing = await api("/api/timing", {
-      instance: ctx.instance, project: ctx.project, deep: "1",
-    });
-    if (mine !== seq) return;
-    current = timing;
-    el.btn.setAttribute("aria-pressed", "true");
-    await popSettled();
-    if (mine !== seq) return;
-    growPanel(el.panel, render);
-  } catch (err) {
-    if (mine !== seq) return;
-    await popSettled();
-    growPanel(el.panel, () => {
+  await openOnAnswer({
+    mine: () => mine === seq,
+    reading, label: "Durées", btn: el.btn, panel: el.panel,
+    waiting: () => {
+      el.title.textContent = "Durées";
+      el.summary.textContent = "";
+      el.coverage.hidden = true;
+      el.critical.hidden = true;
+      el.list.innerHTML = `<li class="diff-empty">Lecture des builds et des métriques…</li>`;
+    },
+    open: openTimingPanel,
+    fill: (timing) => {
+      current = timing;
+      el.btn.setAttribute("aria-pressed", "true");
+      render();
+    },
+    fail: (err) => {
       el.list.innerHTML = `<li class="diff-empty">Durées indisponibles : ${escapeHTML(err.message)}</li>`;
-    });
-  }
+    },
+  });
   onPainted();
 }
 

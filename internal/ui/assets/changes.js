@@ -12,7 +12,7 @@
 
 import { api, escapeHTML } from "./api.js";
 import { closeOnOutside } from "./dismiss.js";
-import { morphPop, popSettled, growPanel } from "./motion.js";
+import { morphPop, openOnAnswer } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -113,33 +113,34 @@ export function closeChangesPanel() {
 // flash back to their ordinary colours between two reads.
 export async function loadChanges() {
   if (!ctx.project) return;
+  // A second press while the first read is out would start it again; the
+  // answer is already on its way.
+  if (el.btn.getAttribute("aria-busy") === "true") return;
   const project = ctx.project;
   const mine = ++seq;
-  el.title.textContent = `Changements · ${period()}`;
-  el.note.hidden = true;
-  growPanel(el.panel, () => {
-    el.list.innerHTML = `<li class="diff-empty">Lecture de l'historique…</li>`;
+  const reading = api("/api/changes", {
+    instance: ctx.instance, project, days, hide: [...hide].join(","),
   });
-  openChangesPanel();
-  try {
-    const res = await api("/api/changes", {
-      instance: ctx.instance, project, days, hide: [...hide].join(","),
-    });
-    if (mine !== seq || ctx.project !== project) return;
-    current = res;
-    el.btn.setAttribute("aria-pressed", "true");
-    await popSettled();
-    if (mine !== seq) return;
-    growPanel(el.panel, render);
-  } catch (err) {
-    if (mine !== seq) return;
-    current = null;
-    el.btn.setAttribute("aria-pressed", "false");
-    await popSettled();
-    growPanel(el.panel, () => {
+  await openOnAnswer({
+    mine: () => mine === seq && ctx.project === project,
+    reading, label: "Changements", btn: el.btn, panel: el.panel,
+    waiting: () => {
+      el.title.textContent = `Changements · ${period()}`;
+      el.note.hidden = true;
+      el.list.innerHTML = `<li class="diff-empty">Lecture de l'historique…</li>`;
+    },
+    open: openChangesPanel,
+    fill: (res) => {
+      current = res;
+      el.btn.setAttribute("aria-pressed", "true");
+      render();
+    },
+    fail: (err) => {
+      current = null;
+      el.btn.setAttribute("aria-pressed", "false");
       el.list.innerHTML = `<li class="diff-empty">Historique illisible : ${escapeHTML(err.message)}</li>`;
-    });
-  }
+    },
+  });
   onPainted();
 }
 

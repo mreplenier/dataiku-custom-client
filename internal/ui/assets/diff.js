@@ -21,7 +21,7 @@
 
 import { api, escapeHTML } from "./api.js";
 import { closeOnOutside } from "./dismiss.js";
-import { morphPop, popSettled, growPanel } from "./motion.js";
+import { morphPop, openOnAnswer } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -132,32 +132,32 @@ export async function compareWith(instance) {
   const mine = ++seq;
   current = null;
   kind = "all";
-  el.title.textContent = `${ctx.instance} → ${instance}`;
-  el.title.title = "";
-  el.note.hidden = true;
-  el.kinds.hidden = true;
-  el.list.innerHTML = `<li class="diff-empty">Lecture des deux instances…</li>`;
-  openDiffPanel();
-  try {
-    const diff = await api("/api/diff", {
-      instance: ctx.instance,
-      project: ctx.project,
-      against: instance,
-    });
-    if (mine !== seq) return;
-    current = diff;
-    el.btn.setAttribute("aria-pressed", "true");
-    await popSettled();
-    if (mine !== seq) return;
-    growPanel(el.panel, render);
-  } catch (err) {
-    if (mine !== seq) return;
-    el.btn.setAttribute("aria-pressed", "false");
-    await popSettled();
-    growPanel(el.panel, () => {
+  const reading = api("/api/diff", {
+    instance: ctx.instance,
+    project: ctx.project,
+    against: instance,
+  });
+  await openOnAnswer({
+    mine: () => mine === seq,
+    reading, label: "Comparaison", btn: el.btn, panel: el.panel,
+    waiting: () => {
+      el.title.textContent = `${ctx.instance} → ${instance}`;
+      el.title.title = "";
+      el.note.hidden = true;
+      el.kinds.hidden = true;
+      el.list.innerHTML = `<li class="diff-empty">Lecture des deux instances…</li>`;
+    },
+    open: openDiffPanel,
+    fill: (diff) => {
+      current = diff;
+      el.btn.setAttribute("aria-pressed", "true");
+      render();
+    },
+    fail: (err) => {
+      el.btn.setAttribute("aria-pressed", "false");
       el.list.innerHTML = `<li class="diff-empty">Comparaison impossible : ${escapeHTML(err.message)}</li>`;
-    });
-  }
+    },
+  });
   onPainted();
 }
 

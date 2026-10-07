@@ -5149,3 +5149,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   font-size: 11px;
 }
 .shortcuts-group .sep { margin: 0 2px; color: var(--text-faint); font-size: 11px; }
+
+/* A list that opens once its read is back says, meanwhile, that the press was
+   heard. */
+.btn[aria-busy="true"] { opacity: 0.55; cursor: progress; }

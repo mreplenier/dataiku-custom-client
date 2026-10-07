@@ -13,6 +13,8 @@
 // app.css (search `seat`) decides how. Nothing here knows which form is which:
 // a call site says "this change may reshape the seat", and that is all.
 
+import { trackLoading } from "./loading.js";
+
 // SEAT lists every panel that can occupy the right-hand seat. Only the visible
 // ones are captured, and at most one is visible on either side of a change.
 const SEAT = "#inspector, #editor, #dsettings, #variables, #compose, #remove";
@@ -259,4 +261,51 @@ export function growPanel(panel, change) {
     duration: parseFloat(css.getPropertyValue("--dur-morph")) || 260,
     easing: css.getPropertyValue("--ease-morph").trim() || "ease",
   });
+}
+
+// openOnAnswer opens a list that is filled by a read, as one motion.
+//
+// Opened on a placeholder and filled when the answer comes, the list morphed
+// to the placeholder's small box and then grew to the real one: two movements,
+// first sideways, then down. So a list that is not open yet stays shut while
+// the read runs — the button says it is working — and opens once, already
+// holding its answer, at the size it will keep. A list already open (another
+// period asked for) keeps its place and lets its height travel.
+//
+//   waiting()  writes the placeholder; fill(res) and fail(err) write the answer
+//   mine()     says whether the answer is still the one wanted
+//   open()     is the list's own open, which morphs
+export async function openOnAnswer({ mine, reading, label, btn, panel, waiting, open, fill, fail }) {
+  const wasOpen = !panel.hidden;
+  if (wasOpen) growPanel(panel, waiting);
+  else {
+    waiting();
+    btn.setAttribute("aria-busy", "true");
+  }
+  trackLoading(`list-${label}`, label, reading);
+  let answer;
+  try {
+    answer = { ok: await reading };
+  } catch (err) {
+    answer = { err };
+  }
+  btn.removeAttribute("aria-busy");
+  if (!mine()) return;
+  // A render that throws is a read that could not be shown, said in the list.
+  const write = () => {
+    try {
+      if (answer.err) fail(answer.err);
+      else fill(answer.ok);
+    } catch (err) {
+      fail(err);
+    }
+  };
+  if (wasOpen) {
+    await popSettled();
+    if (!mine()) return;
+    growPanel(panel, write);
+    return;
+  }
+  write();
+  open();
 }
