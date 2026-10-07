@@ -135,6 +135,14 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		resp.Partial = true
 		resp.Note = "Les datasets de " + missing + " n'ont pas pu être lus : ni les schémas ni les adresses ne sont comparés."
 	}
+	for _, snap := range []*dss.Snapshot{a.snap, b.snap} {
+		if snap.TypesUnread == "" {
+			continue
+		}
+		resp.Partial = true
+		resp.Note = strings.TrimSpace(resp.Note + " La liste des recipes de " + snap.Instance +
+			" n'a pas pu être lue (" + snap.TypesUnread + ") : leurs types ne sont pas connus, et leur code n'est pas comparé.")
+	}
 
 	// The second pass, over the recipes the first found on both sides. It is the
 	// expensive half — two requests per recipe — and it is here rather than in

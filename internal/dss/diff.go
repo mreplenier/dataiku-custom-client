@@ -36,6 +36,12 @@ type Snapshot struct {
 	Instance string                 `json:"instance"`
 	Project  string                 `json:"project"`
 	Objects  map[string]ObjectState `json:"objects"`
+
+	// TypesUnread says the recipe listing could not be read, and why. The flow
+	// graph does not type its recipes, so without the listing no recipe is
+	// known to hold code and none has its code compared — which must be said,
+	// or it reads as "no code difference".
+	TypesUnread string `json:"typesUnread,omitempty"`
 }
 
 // ObjectState is one object of a flow, as far as a comparison can see it.
@@ -135,6 +141,15 @@ func (c *Client) SnapshotFlow(ctx context.Context, projectKey string) (*Snapshot
 		Project:  projectKey,
 		Objects:  make(map[string]ObjectState, len(graph.Nodes)),
 	}
+	// The graph of a real instance carries no recipe type: it comes from the
+	// listing, as it does for the flow view. Without it the code pass found no
+	// code recipe on either side and compared nothing, SQL and Python alike —
+	// silently, since "no code compared" and "no code differs" said the same.
+	if types, err := c.RecipeTypes(ctx, projectKey); err != nil {
+		snap.TypesUnread = err.Error()
+	} else {
+		(&ObjectTypes{Recipes: types}).AttachTypes(graph)
+	}
 
 	producer := map[string]string{}
 	kindOfRef := map[string]model.NodeKind{}
@@ -190,6 +205,9 @@ func (c *Client) SnapshotFlow(ctx context.Context, projectKey string) (*Snapshot
 		state, ok := snap.Objects[name]
 		if name == "" || !ok {
 			continue
+		}
+		if state.SubType == "" {
+			state.SubType = firstString(def, "type")
 		}
 		settings := readDatasetSettings(name, def)
 		state.Columns = columnList(settings)

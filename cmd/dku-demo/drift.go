@@ -58,6 +58,14 @@ func driftedProjects(scale int) map[string]*project {
 
 	if p := projects["TARIFICATION"]; p != nil {
 		repoint(p, "assiette", map[string]any{"connection": "pg_dwh_old"})
+
+		// A Python script patched on the automation node and never on design:
+		// same recipe, same type, other code. The comparison has to read Python
+		// as it reads SQL, and this is what says whether it does.
+		code := p.payload("compute_modele_tarif")
+		p.edited["compute_modele_tarif"] = strings.Replace(code,
+			"df = df[df[\"montant_prime\"] > 0]\n",
+			"df = df[df[\"montant_prime\"] >= 0]\n# Correctif prod : les primes nulles sont gardées.\n", 1)
 	}
 
 	if p := projects["RISQUE"]; p != nil {

@@ -423,3 +423,44 @@ func TestADatasetIsNotComparedAsAScenario(t *testing.T) {
 		t.Errorf("reasons = %v, want none", reasons)
 	}
 }
+
+// A real instance's flow graph carries no recipe type; the snapshot takes it
+// from the recipe listing, as the flow view does. Without it no recipe was
+// known to hold code, and the comparison compared no code at all — SQL or
+// Python — while saying nothing about it.
+func TestSnapshotTypesRecipesFromTheListing(t *testing.T) {
+	untyped := strings.NewReplacer(`"recipeType":"sql_query",`, ``, `"recipeType": "sql_query",`, ``).Replace(removalFlow)
+	serve := func(recipes int) *Client {
+		c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
+				w.Write([]byte(`[]`))
+			case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
+				w.Write([]byte(untyped))
+			case strings.HasSuffix(r.URL.Path, "/recipes/") && recipes == http.StatusOK:
+				w.Write([]byte(`[{"name":"compute_scores","type":"python"}]`))
+			case strings.HasSuffix(r.URL.Path, "/recipes/"):
+				http.Error(w, `{"message":"nope"}`, recipes)
+			default:
+				w.Write([]byte(`[]`))
+			}
+		}))
+		return c
+	}
+
+	s, err := serve(http.StatusOK).SnapshotFlow(context.Background(), "P")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Objects["compute_scores"].SubType; got != "python" || s.TypesUnread != "" {
+		t.Errorf("type = %q, illisible = %q", got, s.TypesUnread)
+	}
+
+	s, err = serve(http.StatusForbidden).SnapshotFlow(context.Background(), "P")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.TypesUnread == "" {
+		t.Error("an unreadable recipe listing was not said")
+	}
+}

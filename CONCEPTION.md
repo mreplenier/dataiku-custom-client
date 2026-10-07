@@ -902,8 +902,8 @@ configurées. La comparaison se lit à deux endroits :
   l'autre instance** : ils n'ont pas de carte sur ce flow, puisqu'ils n'en font
   pas partie.
 
-Deux instantanés, **deux requêtes chacun** (le graphe et le listing des
-datasets), lancés **en parallèle** : ce sont deux machines, et les enchaîner
+Deux instantanés, **trois requêtes chacun** (le graphe, le listing des recipes
+et celui des datasets), lancés **en parallèle** : ce sont deux machines, et les enchaîner
 ferait attendre la somme de deux allers-retours pour rien. Sont comparés la
 présence, le type de recipe, le schéma déclaré, l'adresse, et quelle recipe écrit
 quoi. Un dataset qui ne déclare rien d'un côté n'est pas signalé comme ayant
@@ -924,6 +924,16 @@ Ce que la passe n'a pas pu faire est dit : une recipe dont le code n'a pas pu
 sa ligne ; et au-delà de 400 recipes de code, le reste n'est pas ouvert et le
 panneau annonce combien. « Leur code correspond » et « leur code n'a jamais été
 ouvert » se ressemblent trop pour qu'on laisse le silence répondre.
+
+**Le type d'une recipe vient du listing, pas du graphe.** C'est la leçon de la
+sonde (voir « Ce qu'une vraie instance répond ») appliquée tard : l'instantané
+lisait le type sur le graphe, qui n'en porte aucun sur une vraie instance. Aucune
+recipe n'y était donc reconnue comme du code, et la seconde passe ne comparait
+rien — ni SQL ni Python —, sans le dire. Le démo typait son graphe et cachait le
+défaut ; il le rend maintenant nu, comme une vraie instance, et une recipe Python
+y a été modifiée côté prod pour que la comparaison ait du Python à trouver. Un
+listing des recipes illisible est annoncé dans la note du panneau : sans lui,
+aucun code n'est comparé.
 
 **Et la liste se filtre par type.** Une rangée de boutons au-dessus — `Tout`,
 `Datasets`, `Recipes`, et ce qu'il y a d'autre — avec le compte de chacun. Seuls

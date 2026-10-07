@@ -68,6 +68,10 @@ type project struct {
 	recipeKinds map[string]string
 	datasetIdx  map[string]int
 
+	// edited is code that has drifted from what the recipe's kind writes: a
+	// script patched on one instance and not the other.
+	edited map[string]string
+
 	// What someone has changed about a dataset from the settings panel: its
 	// connection and table, its description, its tags. Kept apart from the flow
 	// itself, which knows a dataset by name and by connection type and nothing
@@ -110,6 +114,7 @@ func newProject() *project {
 		recipeTypes:    map[string]string{},
 		recipeKinds:    map[string]string{},
 		datasetIdx:     map[string]int{},
+		edited:         map[string]string{},
 		schemaOverride: map[string][]column{},
 		datasetParams:  map[string]map[string]any{},
 		datasetDesc:    map[string]string{},
@@ -626,16 +631,20 @@ func metricsJSON(n node, columns int) string {
 }
 
 func (p *project) flowJSON(withStates bool) string {
-	nodes := p.nodes
-	if !withStates {
-		// Le graphe tel qu'une instance qui ne rend pas l'état le renvoie :
-		// les mêmes noeuds, sans `buildState`. Une copie, parce que le projet
-		// reste celui qu'il est — c'est la réponse qui change, pas le flow.
-		nodes = make(map[string]node, len(p.nodes))
-		for ref, n := range p.nodes {
+	// Untyped, as a real instance sends it: a node says COMPUTABLE_DATASET or
+	// RUNNABLE_RECIPE and nothing about which recipe or which connection —
+	// those come from the listings. A demo that typed its graph hid every
+	// reader that forgot to ask them: the instance comparison compared no
+	// recipe's code at all on a real instance, and looked fine here. A copy,
+	// because the project stays what it is; only the answer changes.
+	nodes := make(map[string]node, len(p.nodes))
+	for ref, n := range p.nodes {
+		n.RecipeType, n.DatasetType = "", ""
+		if !withStates {
+			// Le graphe tel qu'une instance qui ne rend pas l'état le renvoie.
 			n.BuildState = ""
-			nodes[ref] = n
 		}
+		nodes[ref] = n
 	}
 	payload, _ := json.Marshal(map[string]any{"nodes": nodes})
 	return string(payload)

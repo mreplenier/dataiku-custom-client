@@ -52,6 +52,9 @@ func recipeTypeOf(kind string) string {
 
 // payload is what the editor opens on a recipe nobody has saved yet.
 func (p *project) payload(recipe string) string {
+	if code, ok := p.edited[recipe]; ok {
+		return code
+	}
 	kind := p.recipeKinds[recipe]
 	if !sqlKinds[kind] {
 		return nonSQLPayload(recipe, kind)
