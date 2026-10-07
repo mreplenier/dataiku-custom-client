@@ -4369,6 +4369,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .lens-box {
   display: flex;
   align-items: stretch;
+  min-width: 0;
   height: 30px;
   overflow: hidden;
 }
@@ -4436,14 +4437,16 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   max-width: calc(100% - 20px);
 }
 .canvas-dock > :not(.canvas-lens), .lens-box {
-  flex: 0 1 auto;
-  min-width: 0;
   height: 30px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
   backdrop-filter: blur(12px);
 }
+/* The boxes that hold fixed text never shrink — squeezed, their contents ran
+   over the next box. When the row is full the lens, which comes last and can
+   shorten its own name, wraps onto a line of its own and gives ground there. */
+.canvas-dock > :not(.canvas-lens) { flex: 0 0 auto; }
 
 .legend {
   display: flex;

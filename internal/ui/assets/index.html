@@ -315,14 +315,19 @@
            aria-label="Lectures en fond"></div>
     </div>
 
-    <!-- Ce qui est allumé sur le flow, et la sortie. Dans la rangée du bas, entre
-         le zoom et la légende : tout ce qu'il dit naît d'un geste sur le flow et
-         parle de ce que le flow montre, et la légende qui suit est la clé de ce
-         qu'il nomme. En bas parce que c'est là que la main est déjà — le zoom, la
-         molette — et qu'une vue peinte (durées, comparaison, changements) s'éteint
-         d'ici sans rouvrir sa liste dans la barre du haut. Les impasses d'une
-         trace de colonne y sont aussi — jamais repliées : une trace qui finit sans
-         dire où se lit comme une trace qui finit parce qu'il n'y avait plus rien. -->
+    <!-- La légende : la clé des couleurs des cartes, avant ce qui s'allume. -->
+    <div id="legend" class="legend" hidden></div>
+
+    <!-- Ce qui est allumé sur le flow, et la sortie. Dans la rangée du bas, après
+         le zoom et la légende : ce sont les seuls éléments cliquables de la
+         rangée, et à la fin ils peuvent grandir ou passer à la ligne sans
+         pousser les autres. Tout ce qu'il dit naît d'un geste sur le flow et
+         parle de ce que le flow montre. En bas parce que c'est là que la main
+         est déjà — le zoom, la molette — et qu'une vue peinte (durées,
+         comparaison, changements) s'éteint d'ici sans rouvrir sa liste dans la
+         barre du haut. Les impasses d'une trace de colonne y sont aussi — jamais
+         repliées : une trace qui finit sans dire où se lit comme une trace qui
+         finit parce qu'il n'y avait plus rien. -->
     <div id="lens" class="canvas-lens" hidden>
       <div class="lens-box">
         <button id="view-pill" class="lens-seg lens-lit" type="button" hidden
@@ -352,8 +357,6 @@
         <ul id="trail-list" class="diff-list"></ul>
       </div>
     </div>
-
-    <div id="legend" class="legend" hidden></div>
   </div>
 
   <!-- The landing page. It sits above the canvas rather than replacing it, so
