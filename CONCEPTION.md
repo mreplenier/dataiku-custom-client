@@ -2069,6 +2069,12 @@ souvent dans deux.
 
 ### La résolution se calcule, elle ne se devine pas
 
+La substitution est récursive : une valeur peut citer une autre variable
+(`"db": "${snowflake_env}"`), et DSS la développe aussi. Sans cela la requête
+partait vers Snowflake avec un `${…}` dans le nom de base. Le développement est
+borné à 10 niveaux ; une variable qui se cite elle-même est refusée et nommée
+plutôt que laissée à moitié remplacée.
+
 `internal/dss/variables.go` fait la recherche en Go, dans l'ordre de DSS, et rend
 pour chaque variable **la portée qui gagne et celles qu'elle masque**. Le masque
 est la moitié utile : une locale qui cache une standard est exactement le cas où

@@ -236,7 +236,8 @@ sortie, `dku` le dit et propose de le mettre à jour — jamais tout seul.
 Sous le code d'une recipe SQL, **chaque `${variable}` qu'elle utilise** est
 listée avec la valeur que DSS mettra à sa place et d'où elle vient — locale,
 standard, instance — y compris ce qu'une locale masque. Une variable que rien ne
-définit est marquée, avec la raison.
+définit est marquée, avec la raison. Une valeur qui en cite une autre
+(`"db": "${snowflake_env}"`) est développée jusqu'au bout.
 
 `V` (ou `Variables du projet` sous le code) ouvre les deux portées en JSON, et
 au-dessus ce qu'une recipe verra réellement. `Enregistrer` écrit ; une portée

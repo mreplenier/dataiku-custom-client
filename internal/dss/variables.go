@@ -217,24 +217,49 @@ func render(v any) (string, string) {
 // made up for it, would be running a different query from the one DSS runs.
 func Substitute(text string, src VarSources) (string, []VarRef, []string) {
 	refs := UsedVariables(text, src)
-	var missing []string
-	values := map[string]string{}
+	known := map[string]bool{}
 	for _, r := range refs {
-		if r.Unknown || r.Scope == ScopePartition {
-			missing = append(missing, r.Name)
-			continue
+		known[r.Name] = true
+	}
+	var missing []string
+	out := text
+	// A value may itself use variables ("db": "${snowflake_env}"), and DSS
+	// expands those too. The depth bound is what stops a variable that
+	// refers to itself: what is still unexpanded then is reported, not run.
+	for depth := 0; ; depth++ {
+		used := UsedVariables(out, src)
+		if len(used) == 0 {
+			return out, refs, nil
 		}
-		values[r.Name] = r.Value
+		if depth == maxVarDepth {
+			for _, r := range used {
+				missing = append(missing, r.Name)
+			}
+			return "", refs, missing
+		}
+		values := map[string]string{}
+		for _, r := range used {
+			if !known[r.Name] {
+				known[r.Name] = true
+				refs = append(refs, r)
+			}
+			if r.Unknown || r.Scope == ScopePartition {
+				missing = append(missing, r.Name)
+				continue
+			}
+			values[r.Name] = r.Value
+		}
+		if len(missing) > 0 {
+			return "", refs, missing
+		}
+		out = varPattern.ReplaceAllStringFunc(out, func(m string) string {
+			return values[strings.TrimSpace(varPattern.FindStringSubmatch(m)[1])]
+		})
 	}
-	if len(missing) > 0 {
-		return "", refs, missing
-	}
-	out := varPattern.ReplaceAllStringFunc(text, func(m string) string {
-		name := strings.TrimSpace(varPattern.FindStringSubmatch(m)[1])
-		return values[name]
-	})
-	return out, refs, nil
 }
+
+// maxVarDepth bounds how many times a value may refer to another variable.
+const maxVarDepth = 10
 
 // VarRow is one variable of the project as the variables panel lists it: the
 // value that wins, and what it hides.

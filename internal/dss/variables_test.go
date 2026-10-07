@@ -125,3 +125,19 @@ func TestScopeTextOfAMissingScopeIsAnEmptyObject(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestSubstituteExpandsVariablesThatUseVariables(t *testing.T) {
+	src := VarSources{Local: map[string]any{
+		"db": "${env}_DB", "env": "DEV", "loop_a": "${loop_b}", "loop_b": "${loop_a}", "hole": "${nowhere}_x",
+	}}
+	out, refs, missing := Substitute("FROM ${db}.t", src)
+	if out != "FROM DEV_DB.t" || len(missing) != 0 || len(refs) != 2 {
+		t.Fatalf("out=%q refs=%+v missing=%v", out, refs, missing)
+	}
+	if _, _, missing = Substitute("${hole}", src); len(missing) != 1 || missing[0] != "nowhere" {
+		t.Fatalf("missing = %v, want the inner variable named", missing)
+	}
+	if out, _, missing = Substitute("${loop_a}", src); out != "" || len(missing) == 0 {
+		t.Fatalf("a variable that refers to itself must be refused, got %q %v", out, missing)
+	}
+}
