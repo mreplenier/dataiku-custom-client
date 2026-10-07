@@ -161,7 +161,7 @@ function render() {
     ? (res.source.direct
       ? `Lecture seule · lu par ${res.source.direct}, à la place de ${res.source.connection} dans DSS.`
       : `Lecture seule · lu dans la base, sur ${res.source.connection}.`)
-    : "Lecture seule · lu par DSS.", "");
+    : `Lecture seule · lu par DSS${res.source && res.source.why ? ` (pas en direct : ${res.source.why})` : ""}.`, "");
   focusForm();
 }
 

@@ -162,6 +162,16 @@ func (s *Server) readFrom(ctx context.Context, client *dss.Client, project, name
 		res.Notes = append([]string{"Ce dataset n'a pas de schéma dans DSS : les colonnes sont celles que DSS a rendues avec les lignes, sans leur type."}, res.Notes...)
 	}
 	res.Source.Fallback = fallback
+	if client.HasDirect() {
+		switch {
+		case src.plan == nil:
+			res.Source.Why = src.why
+		case fallback != "":
+			res.Source.Why = fallback
+		default:
+			res.Source.Why = "la connexion " + src.plan.Target.Connection + " n'est pas dans les réglages de lecture directe"
+		}
+	}
 	res.Queryable = src.plan != nil && fallback == ""
 	if src.plan == nil {
 		res.QueryNote = src.why

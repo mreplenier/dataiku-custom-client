@@ -104,6 +104,10 @@ type ReadSource struct {
 
 	// Fallback is why a read that could have gone to the database did not.
 	Fallback string `json:"fallback,omitempty"`
+	// Why is said of every read that went through DSS although a direct
+	// connection is set up: the panel names it even when no filter was asked
+	// for, since the person expects these reads to bypass DSS.
+	Why string `json:"why,omitempty"`
 }
 
 // DatasetRead is a read of a dataset, as the panel shows it.
@@ -554,6 +558,9 @@ func (c *Client) directFor(target QueryTarget) DirectRunner {
 	}
 	return c.direct(target)
 }
+
+// HasDirect says some connection is set to be read directly, whichever it is.
+func (c *Client) HasDirect() bool { return c.direct != nil }
 
 // DirectName is what answers a target's queries instead of DSS, if anything.
 func (c *Client) DirectName(target QueryTarget) string {

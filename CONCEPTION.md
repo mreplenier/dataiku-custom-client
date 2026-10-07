@@ -1937,6 +1937,12 @@ jamais calculé, et l'exécution d'une recipe. Trois choix :
   dit : « lu par Snowflake direct, à la place de snowflake_prod dans DSS ».
   Pour une connexion lue directement, même les premières lignes passent par
   la base, puisque c'est ce qu'on a demandé.
+- **Une lecture par DSS dit pourquoi, même sans filtre.** Quand la lecture
+  directe est configurée mais qu'un dataset est quand même lu par DSS (table
+  absente de la définition, variable sans valeur, connexion non listée dans les
+  réglages, refus), la note du panneau en donne la raison (`source.why`). Avant,
+  seul un filtre ou un tri demandé déclenchait un bandeau : une connexion
+  oubliée dans les réglages se lisait « lu par DSS » sans explication.
 - **Pas de repli silencieux.** Un jeton absent ou refusé est une erreur dite,
   pas une lecture rendue discrètement à DSS : on a demandé à lire avec ses
   propres droits, et un repli lirait avec d'autres. Les variables DSS sont

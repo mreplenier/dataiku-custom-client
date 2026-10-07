@@ -191,6 +191,8 @@ cent premières lignes, colonnes typées, nombres alignés à droite. Sous chaqu
 nom de colonne, son profil sur les lignes lues : histogramme pour un nombre,
 part des valeurs fréquentes sinon, et les vides. Un dataset dont DSS n'a jamais
 calculé le schéma se lit quand même : les colonnes sont demandées à la table.
+La note du panneau dit qui a lu les lignes (Snowflake direct, la base par DSS, ou
+DSS) et, quand c'est DSS alors que la lecture directe est configurée, pourquoi.
 
 Un clic sur une colonne la trie, la masque, l'épingle à gauche ou filtre sur
 ses valeurs fréquentes ; un clic sur une cellule filtre sur sa valeur (`=`, `≠`,

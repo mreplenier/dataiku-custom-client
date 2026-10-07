@@ -91,6 +91,8 @@ func tableDSS(t *testing.T, sent *[]string) *httptest.Server {
 		switch {
 		case strings.HasSuffix(p, "/variables/"):
 			w.Write([]byte(`{"standard":{},"local":{}}`))
+		case strings.HasSuffix(p, "/datasets/d/data/"):
+			w.Write([]byte("statut\tmontant\nACTIF\t3\n"))
 		case strings.HasSuffix(p, "/datasets/d"):
 			w.Write([]byte(`{"name":"d","type":"Snowflake","params":{"connection":"sf","schema":"S","table":"D"},
 			  "schema":{"columns":[{"name":"statut","type":"string"},{"name":"montant","type":"double"}]}}`))
@@ -204,5 +206,20 @@ func TestRowsAreComparedAcrossInstancesAndLookedUp(t *testing.T) {
 	json.Unmarshal(rec.Body.Bytes(), &got)
 	if got.Key != "id" || got.Same != 1 || got.Changed != 1 || got.HereOnly != 1 || got.ThereOnly != 1 || got.Unknown != 0 {
 		t.Fatalf("%s", rec.Body.String())
+	}
+}
+
+// A read that goes through DSS although direct reads are set up says why, with
+// no filter asked: the first rows of a connection left out of the settings
+// are the case nobody notices.
+func TestADSSReadSaysWhyItWasNotDirect(t *testing.T) {
+	var sent []string
+	s := newTestServer(t, tableDSS(t, &sent).URL)
+	s.cfg.Snowflake = config.Snowflake{Account: "acme", Connections: []string{"autre"}}
+	rec := request(t, s, dataURL(""))
+	var got dss.DatasetRead
+	json.Unmarshal(rec.Body.Bytes(), &got)
+	if rec.Code != http.StatusOK || got.Source.Kind != "dss" || !strings.Contains(got.Source.Why, "sf") {
+		t.Fatalf("%d %+v", rec.Code, got.Source)
 	}
 }
