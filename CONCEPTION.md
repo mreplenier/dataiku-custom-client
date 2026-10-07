@@ -1942,6 +1942,16 @@ attendues. Un résultat obtenu sur un code qui a changé depuis le dit.
 L'exécution est permise sur une instance automation : c'est une lecture, et
 c'est souvent là qu'on veut savoir ce que la requête rend.
 
+**Le résultat s'ouvre en bas, pas à la place du code.** Il prenait d'abord la
+place du code, comme la comparaison, pour la même raison de largeur. Mais on
+lit des lignes *contre* la requête qui les a produites, et la chose qu'on fait
+ensuite est corriger la requête : basculer entre les deux à chaque essai
+cachait toujours la moitié de la question. Le résultat a donc son propre
+panneau, ancré sous le canvas et arrêté au bord de l'éditeur (sa largeur suit
+`--slot-w`, sans écouteur), de la hauteur qu'on lui a tirée la dernière fois.
+Un tableau de cent lignes a besoin de largeur plus que de hauteur, et c'est ce
+que le bas de l'écran donne.
+
 ## Les variables
 
 Une recipe SQL de DSS n'exécute pas le texte qu'on lit : `${date_arrete}` y est

@@ -653,11 +653,6 @@
            ce sont les fonds qui portent le + et le −. -->
       <div id="editor-diff" class="editor-code editor-diff" hidden tabindex="0"
            role="region" aria-label="Comparaison du code"></div>
-      <!-- Ce que la requête rend, à la place du code comme la comparaison, et
-           pour la même raison de largeur. Calculé en Go : la connexion, la
-           limite dans le dialecte de la base, les variables remplacées. -->
-      <div id="editor-result" class="editor-result smp-view" hidden tabindex="0"
-           role="region" aria-label="Résultat de la requête"></div>
       <!-- L'historique de la recipe, lu dans le dépôt Git du projet : chaque
            sauvegarde, son auteur, les bundles, et ce que chacune a changé. -->
       <div id="editor-history" class="editor-history hist-view" hidden></div>
@@ -1081,6 +1076,25 @@
 
     <div id="legend" class="legend" hidden></div>
   </div>
+  <!-- What a recipe's query returns, in a dock under the canvas and beside the
+       editor rather than in place of the code: the rows are read against the
+       query that made them, and fixing the query is the next thing done. All
+       of it computed in Go — the connection, the limit in the database's
+       dialect, the variables replaced. -->
+  <section id="run-dock" class="run-dock" hidden role="region" aria-label="Résultat de la requête">
+    <div id="run-grip" class="run-grip" role="separator" aria-orientation="horizontal"
+         title="Tirer pour agrandir · double-clic pour revenir au défaut"></div>
+    <header class="run-head">
+      <span class="badge badge-quiet">résultat</span>
+      <span id="run-title" class="run-title"></span>
+      <button id="run-close" class="btn-icon" aria-label="Fermer le résultat">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </header>
+    <div id="editor-result" class="run-body smp-view" tabindex="0"></div>
+  </section>
 </main>
 
 <div id="palette" class="palette" hidden>

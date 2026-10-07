@@ -2508,7 +2508,56 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .dd-legend .dd-a::before, .dd-legend .dd-b::before { content: "■ "; }
 /* In the editor, the result takes the code's place, as the comparison does. */
-.editor-result.smp-view { position: absolute; inset: 0; background: var(--bg-panel); }
+/* The query's result, docked under the canvas beside the editor: as wide as
+   what the editor leaves, as tall as was last pulled. It floats as every panel
+   does, and the editor's own width is what it stops at. */
+.run-dock {
+  position: absolute;
+  left: 10px;
+  right: calc(min(var(--slot-w, min(52vw, 660px)), 100vw - 360px) + 20px);
+  bottom: 10px;
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  height: var(--run-h, 38vh);
+  min-height: 140px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-panel) 96%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-md);
+  animation: slide-in var(--dur) var(--ease);
+  overflow: hidden;
+}
+.run-dock[hidden] { display: none; }
+.run-grip {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 6px;
+  cursor: ns-resize;
+  z-index: 1;
+}
+.run-grip:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.run-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.run-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.run-head > .btn-icon { flex: 0 0 auto; }
+.run-body.smp-view { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .ds-data.smp-view { flex: 1 1 auto; }
 .editor-foot-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 

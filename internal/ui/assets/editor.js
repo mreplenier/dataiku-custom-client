@@ -59,6 +59,10 @@ const el = {
   modeHistory: $("editor-mode-history"),
   history: $("editor-history"),
   result: $("editor-result"),
+  dock: $("run-dock"),
+  dockTitle: $("run-title"),
+  dockClose: $("run-close"),
+  dockGrip: $("run-grip"),
   run: $("editor-run"),
   diff: $("editor-diff"),
   diffHead: $("editor-diff-head"),
@@ -125,6 +129,7 @@ export async function openEditor(node, { history = false } = {}) {
   el.panel.hidden = false;
   result = null;
   historyOf = null;
+  el.dock.hidden = true;
   disarmRun();
   showCode();
   compare = null;
@@ -400,13 +405,15 @@ function renderCompareControl() {
   // there is another instance.
   el.compare.hidden = !current;
   el.modeDiff.hidden = !targets.length;
-  el.modeResult.hidden = !result;
+  // The result has its own dock under the canvas; the button brings it back
+  // once closed.
+  el.modeResult.hidden = !result || !el.dock.hidden;
   if (el.compare.hidden) return;
   const diffOn = !el.diff.hidden;
-  const resultOn = !el.result.hidden;
+  const resultOn = false;
   const historyOn = !el.history.hidden;
   el.modeHistory.setAttribute("aria-pressed", String(historyOn));
-  el.modeCode.setAttribute("aria-pressed", String(!diffOn && !resultOn && !historyOn));
+  el.modeCode.setAttribute("aria-pressed", String(!diffOn && !historyOn));
   el.modeDiff.setAttribute("aria-pressed", String(diffOn));
   el.modeResult.setAttribute("aria-pressed", String(resultOn));
   // The second segment names the instance once one is chosen, because from then
@@ -602,7 +609,6 @@ function setDiffNote(text, kind) {
 }
 
 function showDiff() {
-  el.result.hidden = true;
   el.history.hidden = true;
   el.diff.hidden = false;
   el.diffHead.hidden = !el.diffHead.innerHTML;
@@ -615,7 +621,6 @@ function showDiff() {
 
 function showCode() {
   el.diff.hidden = true;
-  el.result.hidden = true;
   el.history.hidden = true;
   el.diffHead.hidden = true;
   el.code.hidden = false;
@@ -810,17 +815,47 @@ async function runQuery() {
   renderResult();
 }
 
+// showResult opens the dock; the code stays where it is, beside it.
 function showResult() {
-  el.history.hidden = true;
-  el.diff.hidden = true;
-  el.diffHead.hidden = true;
-  el.result.hidden = false;
-  el.code.hidden = true;
-  el.hl.hidden = true;
-  el.gutter.hidden = true;
-  setStatus("", "");
+  el.dock.hidden = false;
+  el.dockTitle.textContent = current ? current.name : "";
   renderCompareControl();
 }
+
+function hideResult() {
+  el.dock.hidden = true;
+  renderCompareControl();
+}
+
+el.dockClose.addEventListener("click", () => {
+  hideResult();
+  el.code.focus();
+});
+
+// The dock's height is pulled from its top edge and remembered for the next
+// one; a double click puts it back.
+const DOCK_KEY = "dku.runDockH";
+function setDockHeight(px) {
+  if (px) document.documentElement.style.setProperty("--run-h", `${px}px`);
+  else document.documentElement.style.removeProperty("--run-h");
+}
+try { setDockHeight(Number(localStorage.getItem(DOCK_KEY)) || 0); } catch { /* the default stands */ }
+el.dockGrip.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  el.dockGrip.setPointerCapture(e.pointerId);
+  const bottom = el.dock.getBoundingClientRect().bottom;
+  const move = (ev) => setDockHeight(Math.max(140, Math.min(window.innerHeight - 160, bottom - ev.clientY)));
+  const up = () => {
+    el.dockGrip.removeEventListener("pointermove", move);
+    try { localStorage.setItem(DOCK_KEY, String(el.dock.offsetHeight)); } catch { /* not remembered */ }
+  };
+  el.dockGrip.addEventListener("pointermove", move);
+  el.dockGrip.addEventListener("pointerup", up, { once: true });
+});
+el.dockGrip.addEventListener("dblclick", () => {
+  setDockHeight(0);
+  try { localStorage.removeItem(DOCK_KEY); } catch { /* nothing kept */ }
+});
 
 function renderResult() {
   if (!result || result.loading) return;
@@ -872,11 +907,11 @@ function humanMS(ms) {
 }
 
 el.run.addEventListener("click", () => runQuery());
-el.modeResult.addEventListener("click", () => morph(() => {
+el.modeResult.addEventListener("click", () => {
   if (!result) return;
   showResult();
   renderResult();
-}));
+});
 
 // ---- the recipe's history ----
 
@@ -884,7 +919,6 @@ function showHistoryView() {
   if (!current) return;
   el.diff.hidden = true;
   el.diffHead.hidden = true;
-  el.result.hidden = true;
   el.code.hidden = true;
   el.hl.hidden = true;
   el.gutter.hidden = true;

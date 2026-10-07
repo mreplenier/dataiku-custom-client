@@ -206,8 +206,9 @@ une autre table n'est pas un schéma identique.
 
 **Voir ce que la requête rend.** `Exécuter` (ou `Ctrl`+`Entrée` dans le code) lance
 le `SELECT` d'une recipe SQL sur la connexion de ses entrées, variables
-remplacées, et affiche ses cent premières lignes à la place du code — `Code |
-Résultat` pour passer de l'un à l'autre. Rien n'est écrit. Quand la base ne peut
+remplacées, et affiche ses cent premières lignes **dans un panneau en bas**,
+à côté du code qui reste ouvert ; on le tire par son bord pour l'agrandir, `×`
+le ferme et `Résultat` le rouvre. Rien n'est écrit. Quand la base ne peut
 pas être limitée, le bouton s'arme d'abord et dit pourquoi.
 
 Après une sauvegarde, si le `SELECT` ne correspond plus au schéma déclaré de la
