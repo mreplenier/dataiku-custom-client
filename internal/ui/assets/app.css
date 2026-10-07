@@ -4589,7 +4589,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   padding-top: 14vh;
   background: var(--scrim);
   animation: fade-in var(--dur) var(--ease);
-  z-index: 20;
+  /* Over the top bar (41): a scrim that stops under the islands leaves them lit
+     while everything else is dimmed. Under the menus (55) and the toast. */
+  z-index: 42;
 }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
@@ -4761,7 +4763,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   padding: 24px;
   background: var(--scrim);
   animation: fade-in var(--dur) var(--ease);
-  z-index: 25;
+  z-index: 43;
 }
 
 .sheet-card {
@@ -5063,7 +5065,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   font-size: 12.5px;
   box-shadow: var(--shadow-md);
   animation: toast-in var(--dur) var(--ease);
-  z-index: 30;
+  z-index: 44;
 }
 .toast.error { border-color: color-mix(in srgb, var(--danger) 38%, transparent); }
 @keyframes toast-in {
