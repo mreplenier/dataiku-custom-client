@@ -296,7 +296,11 @@ body {
      lower half of the islands' shadows. Under the menus and sheets (55, 60). */
   position: relative;
   z-index: 41;
+  /* The canvas is under the gaps between islands, and a drag that starts there
+     must pan it. */
+  pointer-events: none;
 }
+.topbar :is(.island, .search, .jobs-wrap) { pointer-events: auto; }
 
 /* An island must never become a stacking context (no backdrop-filter, no
    transform, no z-index): the lists that hang from its buttons are z-index 40
@@ -681,13 +685,22 @@ body {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  overflow: hidden;
+  /* `clip` and not `hidden`, for the margin: the canvas rises into the top bar
+     (see #canvas) and must not be cut at the workspace's own edge. */
+  overflow: clip;
+  overflow-clip-margin: var(--topbar-h);
 }
 
+/* Up under the top bar, whose islands float over it: the bar is transparent
+   and a canvas that started below it left a hard edge, right under the
+   islands, where the cards were cut off. flow.js frames on what is below. */
 #canvas {
+  position: absolute;
+  left: 0;
+  top: calc(-1 * var(--topbar-h));
   display: block;
   width: 100%;
-  height: 100%;
+  height: calc(100% + var(--topbar-h));
   cursor: grab;
 }
 #canvas.panning { cursor: grabbing; }
@@ -697,10 +710,10 @@ body {
 
 .overlay {
   position: absolute;
-  inset: 0;
+  inset: calc(-1 * var(--topbar-h)) 0 0 0;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: calc(24px + var(--topbar-h)) 24px 24px;
   background: var(--bg);
   opacity: 0;
   pointer-events: none;
@@ -716,7 +729,10 @@ body {
 
 .home {
   position: absolute;
-  inset: 0;
+  /* Over the band the canvas rises into, with the bar's height as padding so
+     the first line starts below the islands. */
+  inset: calc(-1 * var(--topbar-h)) 0 0 0;
+  padding-top: var(--topbar-h);
   z-index: 12;
   overflow-y: auto;
   overscroll-behavior: contain;

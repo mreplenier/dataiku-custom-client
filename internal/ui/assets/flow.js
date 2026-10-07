@@ -512,7 +512,7 @@ export class FlowView {
     if (zone) return { zone: zone.id || "", scale: this.scale, ...screen(centre(zone)) };
     const node = this.selected || this.byId.get([...this.multi][0]);
     if (node) return { node: node.id, scale: this.scale, ...screen(centre(node)) };
-    const mid = this.toFlow(this.usableW / 2, this.viewH / 2);
+    const mid = this.toFlow(this.usableW / 2, this.midY);
     let best = null, bestD = Infinity;
     for (const n of this.nodes) {
       const c = centre(n);
@@ -711,6 +711,20 @@ export class FlowView {
   get viewW() { return this.canvas.clientWidth; }
   get viewH() { return this.canvas.clientHeight; }
 
+  // The canvas runs up under the top bar, whose islands float over it, so the
+  // top of the window is not the top of what is in sight. Framing — like the
+  // right-hand panels' inset above — works on what is left; painting and hit
+  // testing keep the whole canvas, which is why the cards scroll under the
+  // islands instead of being cut off by a band behind them.
+  get topInset() {
+    if (this._topInset === undefined) {
+      this._topInset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--topbar-h")) || 0;
+    }
+    return this._topInset;
+  }
+  get usableH() { return this.viewH - this.topInset; }
+  get midY() { return this.topInset + this.usableH / 2; }
+
   // The panels float *over* the canvas rather than beside it, so the canvas is
   // always the full window and half of it can be hidden. Framing something in
   // the middle of viewW then puts it behind the open panel — which is exactly
@@ -740,7 +754,7 @@ export class FlowView {
   _fitScale(padding = 48) {
     if (!this.contentW || !this.contentH) return 1;
     const sx = (this.viewW - padding * 2) / this.contentW;
-    const sy = (this.viewH - padding * 2) / this.contentH;
+    const sy = (this.usableH - padding * 2) / this.contentH;
     return Math.min(sx, sy);
   }
 
@@ -773,11 +787,11 @@ export class FlowView {
       return;
     }
     const sx = (this.usableW - padding * 2) / this.contentW;
-    const sy = (this.viewH - padding * 2) / this.contentH;
+    const sy = (this.usableH - padding * 2) / this.contentH;
     const scale = clamp(Math.min(sx, sy), this._minScale(), 1);
     this._goTo(scale,
       (this.usableW - this.contentW * scale) / 2,
-      (this.viewH - this.contentH * scale) / 2,
+      this.topInset + (this.usableH - this.contentH * scale) / 2,
       animate);
   }
 
@@ -805,7 +819,7 @@ export class FlowView {
       this._emit("viewport", this.scale);
       return;
     }
-    const mx = this.viewW / 2, my = this.viewH / 2;
+    const mx = this.viewW / 2, my = this.midY;
     this._cam = {
       t0: performance.now(),
       mx, my,
@@ -865,7 +879,7 @@ export class FlowView {
     const from = this._cam ? this._cam.target : this;
     const next = clamp(from.scale * factor, this._minScale(), MAX_SCALE);
     if (next === from.scale) return;
-    const sx = this.usableW / 2, sy = this.viewH / 2;
+    const sx = this.usableW / 2, sy = this.midY;
     const fx = (sx - from.offsetX) / from.scale;
     const fy = (sy - from.offsetY) / from.scale;
     this._goTo(next, sx - fx * next, sy - fy * next);
@@ -880,7 +894,7 @@ export class FlowView {
     const scale = targetScale ? clamp(targetScale, this._minScale(), MAX_SCALE) : this.scale;
     this._goTo(scale,
       this.usableW / 2 - (node.x + node.w / 2) * scale,
-      this.viewH / 2 - (node.y + node.h / 2) * scale);
+      this.midY - (node.y + node.h / 2) * scale);
   }
 
   toFlow(sx, sy) {
@@ -955,11 +969,11 @@ export class FlowView {
     const w = x1 - x0, h = y1 - y0;
     if (!(w > 0) || !(h > 0)) return;
     const sx = (this.usableW - padding * 2) / w;
-    const sy = (this.viewH - padding * 2) / h;
+    const sy = (this.usableH - padding * 2) / h;
     const scale = clamp(Math.min(sx, sy), this._minScale(), MAX_SCALE);
     this._goTo(scale,
       this.usableW / 2 - (x0 + w / 2) * scale,
-      this.viewH / 2 - (y0 + h / 2) * scale);
+      this.midY - (y0 + h / 2) * scale);
   }
 
   // ---- hit testing ----
@@ -985,12 +999,12 @@ export class FlowView {
   openZone(z, padding = 64) {
     this.pickedZone = null;
     const sx = (this.usableW - padding * 2) / z.w;
-    const sy = (this.viewH - padding * 2) / z.h;
+    const sy = (this.usableH - padding * 2) / z.h;
     const scale = clamp(Math.min(sx, sy), Math.max(this._minScale(), LOD.ZONE_MAP + LOD.FADE), MAX_SCALE);
     this.hoverZone = null;
     this._goTo(scale,
       this.usableW / 2 - (z.x + z.w / 2) * scale,
-      this.viewH / 2 - (z.y + z.h / 2) * scale);
+      this.midY - (z.y + z.h / 2) * scale);
   }
 
   nodeAt(sx, sy) {
@@ -2263,15 +2277,15 @@ export class FlowView {
       x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
     }
     const w = x1 - x0, h = y1 - y0;
-    const fit = Math.min((this.usableW - padding * 2) / w, (this.viewH - padding * 2) / h);
+    const fit = Math.min((this.usableW - padding * 2) / w, (this.usableH - padding * 2) / h);
     const scale = clamp(Math.min(fit, Math.max(this.scale, 1)), this._minScale(), MAX_SCALE);
-    const a = this.toFlow(padding, padding);
+    const a = this.toFlow(padding, this.topInset + padding);
     const b = this.toFlow(this.usableW - padding, this.viewH - padding);
     const inView = x0 >= a.x && y0 >= a.y && x1 <= b.x && y1 <= b.y;
     if (inView && scale <= this.scale) return true;
     this._goTo(scale,
       this.usableW / 2 - (x0 + w / 2) * scale,
-      this.viewH / 2 - (y0 + h / 2) * scale);
+      this.midY - (y0 + h / 2) * scale);
     return true;
   }
 
