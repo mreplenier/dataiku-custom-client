@@ -3105,6 +3105,10 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   box-shadow: 0 0 0 3px var(--bg-panel);
 }
 .tl-avatar.mine { background: var(--accent-soft); color: var(--accent); }
+/* --accent-soft is a translucent tint, and on the rail it let the line show
+   through the disc. Laid over the panel's own colour it reads the same and
+   hides what is behind it. */
+.tl .tl-avatar.mine { background: linear-gradient(var(--accent-soft) 0 0) var(--bg-panel); }
 
 /* The list: a rail down the left, each session hung on it by its author's
    avatar, the objects it touched indented under the name. */
