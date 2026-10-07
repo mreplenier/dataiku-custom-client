@@ -43,6 +43,10 @@
     <div class="select-wrap" title="Instance DSS">
       <select id="instance" class="select" aria-label="Instance"></select>
     </div>
+    <!-- The open project's name. Text and not a button: the palette (Ctrl+K)
+         and the home button are already the ways to change project, and this
+         label only answers which one is open. Hidden until a flow is loaded. -->
+    <span id="project-label" class="topbar-project" hidden></span>
     <!-- The three painted views open on their answer: a button that only lit
          a pill at the other end of the bar asked for a second press, on the far
          side of the window, before anything could be read. The list hangs from

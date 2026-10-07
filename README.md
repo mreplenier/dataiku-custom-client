@@ -62,6 +62,11 @@ marqué au hasard. En dézoomant, les cartes deviennent
 des points puis les **zones** prennent le relais : on voit la forme du projet au
 lieu d'une galaxie de rectangles.
 
+**Le projet ouvert se lit dans la barre.** À côté du sélecteur d'instance, une
+étiquette `/ PROJET` dit sur quoi on est — utile avec plusieurs fenêtres
+ouvertes côte à côte, ou en fenêtre native sans barre de titre visible. Elle
+disparaît sur l'accueil, et revient dès qu'un flow est ouvert.
+
 **Les noms tiennent en entier.** La largeur d'une carte suit la longueur de son
 nom plutôt qu'une constante, et une boîte de zone celle de son titre — un
 `int_core_i_gesp_i_releves_dossiers` et un `INT_OPERATIONS_ENREGISTREES` se

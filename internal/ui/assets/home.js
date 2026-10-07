@@ -32,7 +32,7 @@ const el = {
   homeBtn: $("home-btn"),
 };
 
-let hooks = { onOpen: () => {}, onSettings: () => {} };
+let hooks = { onOpen: () => {}, onSettings: () => {}, onShow: () => {} };
 let projects = [];
 let instance = "";
 // visible is the filtered list currently on screen, and cursor indexes into it.
@@ -41,7 +41,11 @@ let visible = [];
 let cursor = 0;
 
 export function initHome(h = {}) {
-  hooks = { onOpen: h.onOpen || (() => {}), onSettings: h.onSettings || (() => {}) };
+  hooks = {
+    onOpen: h.onOpen || (() => {}),
+    onSettings: h.onSettings || (() => {}),
+    onShow: h.onShow || (() => {}),
+  };
 
   el.search.addEventListener("input", () => {
     renderProjects();
@@ -92,6 +96,7 @@ function setContext({ instance: name, projects: list }) {
 }
 
 function show() {
+  hooks.onShow();
   el.root.hidden = false;
   render();
   el.search.focus();

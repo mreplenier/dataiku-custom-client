@@ -2150,6 +2150,25 @@ contrôle qu'elle remplace, et rappelle son raccourci. La barre tient ainsi
 entière jusqu'à **800 px** avec toutes ses pastilles allumées à la fois, et
 jusqu'à 940 px avec en plus une clé de projet de trente caractères.
 
+### Le nom du projet est revenu dans la barre
+
+Il en était sorti une fois : « le sélecteur de projet, que la palette rend
+inutile » — `Ctrl+K` trouve un projet plus vite qu'un menu déroulant qu'il
+fallait ouvrir pour le lire — et le nom du projet ouvert était passé dans le
+titre de la fenêtre, qui ne coûte rien à la barre.
+
+Le titre de fenêtre répond bien à « quel est le nom de ce document », mais pas
+à « lequel de mes trois onglets DSS est-ce ». Deux fenêtres ouvertes côte à
+côte sur deux projets différents, une troisième partagée à l'écran en réunion :
+le titre est là, mais il faut déjà savoir où regarder pour le lire. C'est le
+genre de lacune qui ne se voit pas tant qu'on n'a qu'une fenêtre ouverte.
+
+L'étiquette revient donc, mais pas le menu déroulant : un texte, pas un bouton
+— ouvrir un projet reste l'affaire de la palette ou de l'accueil. Elle
+s'abrège plutôt que de pousser la barre hors de l'écran, à la toute fin de
+l'ordre de cession ci-dessus, et disparaît sur l'accueil puisqu'il n'y a alors
+rien à nommer.
+
 ### Les vues peintes s'ouvrent sur leur réponse
 
 `Comparer`, `Durées` et `Changements` ont d'abord allumé une **pastille** à

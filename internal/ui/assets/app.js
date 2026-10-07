@@ -71,6 +71,7 @@ const $ = (id) => document.getElementById(id);
 
 const el = {
   instance: $("instance"),
+  projectLabel: $("project-label"),
   searchBtn: $("search-btn"),
   searchKbd: $("search-kbd"),
   stats: $("stats"),
@@ -467,10 +468,13 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
   state.isolated = null;
   state.jobView = null;
   view.setJobStates(null);
-  // Le projet n'a plus de place dans la barre — le sélecteur y a cédé la sienne
-  // aux scénarios, et la palette est la porte d'entrée. Il reste dans le titre
-  // de la fenêtre, qui est l'endroit où un nom de document se lit.
+  // The window title already names the project, but a native window without a
+  // visible title bar — or several windows side by side — makes it unreadable:
+  // the label in the bar answers "which project is this" where the eye already is.
   document.title = `${projectKey} — Dataiku`;
+  el.projectLabel.textContent = projectKey;
+  el.projectLabel.title = projectKey;
+  el.projectLabel.hidden = false;
   showOverlay(`Chargement de ${projectKey}…`, "", { spinner: true });
 
   try {
@@ -4413,6 +4417,10 @@ closeOnCanvas({ isOpen: () => !el.jobPanel.hidden, close: closeJobPanel });
 const home = initHome({
   onOpen: (projectKey) => loadFlow(projectKey),
   onSettings: () => settings.open(),
+  // The landing page can be reached straight from its own brand button, which
+  // never goes through goHome() — so the project label has to clear here too,
+  // or it would go on naming a project the canvas behind it no longer shows.
+  onShow: () => { el.projectLabel.hidden = true; },
 });
 
 

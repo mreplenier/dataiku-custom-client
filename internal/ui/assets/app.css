@@ -302,13 +302,26 @@ body {
 /* Bounded, because a project key is as long as someone decided it would be and
    the bar is not. Cut at the end here and not in the middle as the pills do:
    these keys are told apart by their beginning, and the menu carries the whole
-   of it anyway. */
-#project-label {
+   of it anyway. The full key still reaches you — it's the window title too,
+   and the native `title` attribute covers the hover case. */
+.topbar-project {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
   max-width: 200px;
+  flex: 0 1 auto;
+  padding: 0 2px 0 6px;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+/* A slash reads as "instance / project" — a path, not a second unrelated
+   count sitting next to the picker. */
+.topbar-project::before {
+  content: "/";
+  margin-right: 6px;
+  color: var(--text-faint);
 }
 
 .topbar-center { flex: 1 1 auto; justify-content: center; }
