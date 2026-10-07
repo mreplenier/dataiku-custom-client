@@ -79,8 +79,11 @@ export function wireCodeKeys(field) {
 
     // The case of the selection, in place. Ctrl+Maj+U and Ctrl+Maj+L, as in
     // the editors people come from; the selection stays selected, so the two
-    // can be tried one after the other.
-    if (mod && e.shiftKey && !e.altKey && (e.code === "KeyU" || e.code === "KeyL")) {
+    // can be tried one after the other. Alt+U and Alt+L do the same: on Linux,
+    // IBus and GTK take Ctrl+Maj+U for Unicode entry before the page sees it.
+    const chord = mod && e.shiftKey && !e.altKey;
+    const altChord = alt && !mod && !e.shiftKey;
+    if ((chord || altChord) && (e.code === "KeyU" || e.code === "KeyL")) {
       if (s === end) return;
       e.preventDefault();
       const text = value.slice(s, end);

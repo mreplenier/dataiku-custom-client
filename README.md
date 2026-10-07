@@ -431,7 +431,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `E` | Éditer le code de la recipe |
 | `Ctrl`+`S` | Forcer la sauvegarde |
 | `Ctrl`+`Entrée` (éditeur) | Exécuter la requête de la recipe |
-| `Ctrl`+`Maj`+`U` / `L` (éditeur) | Sélection en majuscules / minuscules |
+| `Ctrl`+`Maj`+`U` / `L` ou `Alt`+`U` / `L` (éditeur) | Sélection en majuscules / minuscules |
 | `Ctrl`+`Maj`+`F` (éditeur) | Formater le SQL |
 | `Tab` / `Maj`+`Tab` (éditeur) | Indenter / désindenter les lignes touchées |
 | `S` | Réglages du dataset, ou stockage de la sélection |

@@ -250,7 +250,8 @@ le compositeur) : une parenthèse, un crochet, une accolade ou un guillemet se
 ferment en s'ouvrant, se retapent par-dessus, s'effacent par paires et
 entourent une sélection au lieu de la remplacer ; `Entrée` garde l'indentation
 et ouvre un bloc entre deux crochets ; `Ctrl`+`Maj`+`U` / `L` passent la
-sélection en majuscules ou en minuscules. Deux limites tenues exprès : une
+sélection en majuscules ou en minuscules (`Alt`+`U` / `L` aussi : sous Linux, IBus
+et GTK prennent `Ctrl`+`Maj`+`U` pour la saisie Unicode avant que la page le voie). Deux limites tenues exprès : une
 paire ne s'ouvre pas devant un mot (elle entourerait un rien qu'on n'a pas
 voulu), et un guillemet ne s'ouvre pas collé à un mot — l'apostrophe de
 « l'année » dans un commentaire n'est pas une chaîne. Tout passe par

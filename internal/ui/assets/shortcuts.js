@@ -56,7 +56,7 @@ const GROUPS = [
     ["↑ / ↓", "Parcourir les propositions"],
     ["Entrée / Tab", "Prendre la proposition"],
     ["Tab / Maj+Tab", "Indenter / désindenter les lignes touchées"],
-    ["Ctrl+Maj+U / L", "Sélection en majuscules / minuscules"],
+    ["Ctrl+Maj+U / L, ou Alt+U / L", "Sélection en majuscules / minuscules"],
     ["Ctrl+Z", "Annuler, une paire de parenthèses d'un coup"],
     ["Échap", "Fermer la complétion, puis l'éditeur"],
   ] },
