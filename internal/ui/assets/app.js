@@ -1768,25 +1768,28 @@ function writing(job) {
     .filter(Boolean);
 }
 
+// jobState is a job's state in the window's own words. DSS's raw state is
+// English and upper case, and passed through it read as a log line in a French
+// panel — "running" in the job's detail, beside fields that were all French.
+function jobState(j) {
+  if (j.watching === false) return "suivi perdu";
+  if (j.done) return j.failed ? "en échec" : "réussi";
+  return "en cours";
+}
+
 // jobRow says how far a build has got and what it is at. The rest — the logs,
 // the timings, the activity that failed and why — is what the job's own page in
 // DSS is for, and is not worth building a second, worse copy of here.
 function jobRow(j) {
   const lost = j.watching === false;
   const kind = j.failed ? "failed" : j.done ? "done" : "running";
-  const label = lost
-    ? "suivi perdu"
-    : j.total
-    ? `${j.finished}/${j.total}`
-    : j.done
-    ? (j.failed ? "échec" : "terminé")
-    : j.state.toLowerCase();
+  const label = !lost && j.total ? `${j.finished}/${j.total}` : jobState(j);
   const pct = j.total ? Math.round((j.finished / j.total) * 100) : j.done ? 100 : 0;
   const now = writing(j);
   const line = lost
     ? `Ce build tourne toujours sur l'instance : ${j.error}`
     : j.done
-    ? (j.failed ? "Échec" : "Terminé") + ` · ${j.targets.map((ref) => objectLabel(j, ref)).join(", ")}`
+    ? (j.failed ? "En échec" : "Réussi")
     : now.length
     ? `En cours : ${now.map((ref) => objectLabel(j, ref)).join(", ")}`
     : j.note
@@ -1804,7 +1807,7 @@ function jobRow(j) {
     <div class="jobs-bar"><span style="width:${pct}%"></span></div>
     <div class="jobs-actions">
       ${placeable(j) ? `<button class="jobs-flow" type="button">Voir sur le flow</button>` : ""}
-      <a class="jobs-link" href="${escapeHTML(jobURL(j))}" target="_blank" rel="noopener">Voir le job dans DSS</a>
+      <a class="jobs-link" href="${escapeHTML(jobURL(j))}" target="_blank" rel="noopener">Ouvrir dans DSS</a>
     </div>
   </li>`;
 }
@@ -1830,15 +1833,21 @@ function jobURL(job) {
 
 function renderJobs() {
   const running = runningJobs();
-  const failed = state.jobs.filter((j) => j.failed);
   el.jobsPill.hidden = state.jobs.length === 0;
   el.jobsSpinner.hidden = running.length === 0;
-  el.jobsPill.dataset.state = running.length ? "running" : failed.length ? "failed" : "done";
+  // Once nothing runs, the pill says how the last build ended — the one you are
+  // waiting on. It used to count every failure still in the list, so a build
+  // fixed and relaunched went on showing red until the list was cleared.
+  const last = state.jobs[0];
+  const lost = !running.length && last?.watching === false;
+  el.jobsPill.dataset.state = running.length ? "running" : lost ? "lost" : last?.failed ? "failed" : "done";
   el.jobsPillText.textContent = running.length
     ? `${running.length} build${running.length > 1 ? "s" : ""}`
-    : failed.length
-    ? `${failed.length} en échec`
-    : "builds terminés";
+    : lost
+    ? "build : suivi perdu"
+    : last?.failed
+    ? "build en échec"
+    : "build réussi";
 
   if (state.openJob) renderJobPanel();
 
@@ -2549,7 +2558,7 @@ function renderJobPanel() {
   el.jobTitle.textContent = job.targets.map((ref) => objectLabel(job, ref)).join(", ");
 
   const fields = [
-    ["État", job.done ? (job.failed ? "Échec" : "Terminé") : job.state.toLowerCase()],
+    ["État", jobState(job)],
     ["Portée", JOB_MODES[job.mode] || job.mode],
     ["Lancé", since(job.at)],
   ];

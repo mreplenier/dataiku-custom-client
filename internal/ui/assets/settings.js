@@ -236,8 +236,8 @@ function applySecretState(node, state, w) {
 
 function renderStorage(storage) {
   const pill = storage.encrypted
-    ? `<span class="pill ok">chiffré · ${escapeHTML(storage.scheme)}</span>`
-    : `<span class="pill warn">non chiffré · ${escapeHTML(storage.scheme)}</span>`;
+    ? `<span class="state-tag ok">chiffré · ${escapeHTML(storage.scheme)}</span>`
+    : `<span class="state-tag warn">non chiffré · ${escapeHTML(storage.scheme)}</span>`;
   el.storage.innerHTML = `
     <div class="storage-row"><dt>Configuration</dt><dd>${softBreak(storage.configPath)}</dd></div>
     <div class="storage-row"><dt>Secrets</dt><dd>${softBreak(storage.secretsPath)}</dd></div>

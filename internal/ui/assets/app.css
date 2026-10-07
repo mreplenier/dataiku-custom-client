@@ -943,6 +943,12 @@ body {
 }
 .badge-quiet { --badge-color: var(--text-faint); }
 .job-bar { margin: 10px 0 4px; }
+.job-panel[data-state="failed"] .job-bar span { background: var(--danger); }
+.job-panel[data-state="done"] .job-bar span { background: var(--ok); }
+/* Relaunching is offered only once a job has stopped. While it runs, the link
+   out is the only button beside the primary one, and left in its half of the
+   grid it read as a button that had lost its neighbour. */
+.job-panel .inspector-actions:has(#job-retry[hidden]) #job-open { grid-column: 1 / -1; }
 .job-acts-head {
   display: flex;
   align-items: baseline;
@@ -1284,11 +1290,9 @@ body {
    there: it belongs in the chrome, beside the other thing that says what the
    window is currently doing. Quiet until there is something to say. */
 .jobs-wrap { position: relative; }
-/* Bounded, and scoped to the topbar — `.pill` is also the name of the small
-   state pill in the settings sheet, two different components sharing one class.
-   The builds pill gives ground rather than holding its two words at full width
-   while the bar runs out: its text is the same three states over and over, so
-   half of it still reads. It has to be said at each box between the bar and the
+/* Bounded. The builds pill gives ground rather than holding its two words at
+   full width while the bar runs out: its text is the same three states over and
+   over, so half of it still reads. It has to be said at each box between the bar and the
    words — the wrapper that places the panel, the pill, the span — because one
    of them refusing is enough to push the end of the bar off the window. */
 .topbar .pill { max-width: min(34vw, 380px); min-width: 0; }
@@ -1296,14 +1300,18 @@ body {
 #jobs-pill { min-width: 0; }
 #jobs-pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .pill > svg { flex: 0 0 auto; }
-.pill-quiet {
+/* Doubled class: `.pill` is defined further down and would otherwise win with
+   its accent wash, which put green "build réussi" on a violet ground. */
+.pill.pill-quiet {
   background: var(--bg-elevated);
   border-color: var(--border);
   color: var(--text-dim);
 }
-.pill-quiet:hover { background: var(--bg-hover); }
+.pill.pill-quiet:hover { background: var(--bg-hover); }
 .pill-quiet[data-state="running"] { color: var(--accent); }
 .pill-quiet[data-state="failed"] { color: var(--danger); }
+.pill-quiet[data-state="lost"] { color: var(--warn); }
+.pill-quiet[data-state="done"] { color: var(--ok); }
 
 .jobs-spinner {
   flex: 0 0 auto;
@@ -4605,7 +4613,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .storage-note.warn { color: var(--warn); }
 
-.pill {
+/* Not `.pill`: that is the topbar's, and this rule coming later in the file
+   gave the builds pill a dot beside its spinner and a squarer, shorter box. */
+.state-tag {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -4617,14 +4627,14 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   font-size: 10.5px;
   font-weight: 500;
 }
-.pill::before {
+.state-tag::before {
   content: "";
   width: 5px; height: 5px;
   border-radius: 50%;
   background: currentColor;
 }
-.pill.ok   { color: var(--ok); }
-.pill.warn { color: var(--warn); }
+.state-tag.ok   { color: var(--ok); }
+.state-tag.warn { color: var(--warn); }
 
 /* ---------- toast ---------- */
 
