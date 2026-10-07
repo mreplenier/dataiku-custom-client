@@ -100,9 +100,10 @@
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   /* The one exception: a panel turning into another (motion.js). It moves a
      box across half the window, and at --dur that reads as a jump, not a
-     change. Decelerating hard, so it arrives rather than drifts in. */
-  --dur-morph: 260ms;
-  --ease-morph: cubic-bezier(0.2, 0, 0, 1);
+     change. A critically damped spring: it leaves fast, arrives without
+     overshooting, and takes the length of the duration to come to rest. */
+  --dur-morph: 420ms;
+  --ease-morph: linear(0, 0.023, 0.079, 0.154, 0.237, 0.322, 0.404, 0.481, 0.552, 0.616, 0.672, 0.722, 0.765, 0.802, 0.834, 0.861, 0.884, 0.903, 0.92, 0.933, 0.945, 0.954, 0.962, 0.969, 0.975, 0.979, 0.983, 0.986, 0.988, 0.991, 0.992, 0.994, 1);
 
   --font: "Inter var", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
           system-ui, sans-serif;
@@ -1788,11 +1789,11 @@ body {
 /* Out fast, in late: two layouts at half opacity over each other read as a
    glitch, and the eye should find the new panel settled, not arriving. */
 ::view-transition-old(seat) {
-  animation: seat-out calc(var(--dur-morph) * 0.35) var(--ease) both;
+  animation: morph-out calc(var(--dur-morph) * 0.3) var(--ease) both;
 }
 ::view-transition-new(seat) {
-  animation: seat-in calc(var(--dur-morph) * 0.7) var(--ease)
-             calc(var(--dur-morph) * 0.3) both;
+  animation: morph-in calc(var(--dur-morph) * 0.5) var(--ease)
+             calc(var(--dur-morph) * 0.15) both;
 }
 /* A swap is the opposite case: both sides share most of their pixels — the
    frame, the close button, the field labels — and staggered, the box went
@@ -1839,6 +1840,13 @@ body {
 @keyframes seat-close { to { opacity: 0; translate: 6px; } }
 @keyframes seat-out { to { opacity: 0; } }
 @keyframes seat-in { from { opacity: 0; } }
+/* A change of shape trades its contents through a blur, the way a thing changes
+   focus rather than a thing being swapped: the old one melts away while the
+   box is still leaving, and the new one resolves once it has room. A swap keeps
+   the plain crossfade, where most of the pixels are shared and a blur would
+   smear them. Used by the seat and by the top bar's lists alike. */
+@keyframes morph-out { to { opacity: 0; filter: blur(4px); } }
+@keyframes morph-in { from { opacity: 0; filter: blur(8px); } }
 /* The name and the badge travel: the thread the eye follows from one panel to
    the next. A travelling snapshot is scaled by its width, so the name's box
    has to hug its text for the time of the morph — at full panel width, the
@@ -1892,19 +1900,9 @@ body {
 .island-views.pop-open:has(.jobs-panel:not([hidden], .scen-map-mode)) { width: min(46vw, 460px); }
 .jobs-wrap.pop-open { width: 310px; }
 .topbar:has(.pop-open) .search-wrap { min-width: 0; }
-/* A spring and not a curve: the box overshoots its size by two percent and
-   settles, which is what makes a thing read as pressed out of the bar and not
-   as drawn onto it. The same list is read by the group's size and its place,
-   so the two arrive together. */
-:root { --ease-spring: linear(0, 0.031, 0.109, 0.213, 0.327, 0.442, 0.55, 0.647, 0.732, 0.804, 0.862, 0.909, 0.945, 0.972, 0.991, 1.004, 1.013, 1.017, 1.02, 1.02, 1.019, 1.017, 1.015, 1.013, 1.01, 1.008, 1.006, 1.005, 1); }
-/* Opening a list from one of the views, the island stays up under it: the
-   neighbours of the pressed button are covered by the box as it grows, and
-   come back from under it as it folds, instead of vanishing the moment the
-   list is asked for. Once the transition ends the island steps aside again. */
-.popping .island-views.pop-open { visibility: visible; }
 ::view-transition-group(pop) {
-  animation-duration: calc(var(--dur-morph) * 1.85);
-  animation-timing-function: var(--ease-spring);
+  animation-duration: var(--dur-morph);
+  animation-timing-function: var(--ease-morph);
   overflow: clip;
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
@@ -1912,31 +1910,18 @@ body {
   outline-offset: -1px;
   box-shadow: var(--shadow-md);
 }
-/* Folding back does not bounce: the spring's overshoot is measured against
-   the distance travelled, and into a button 27 px tall it squeezed the box to
-   two thirds of its height before it settled. */
-:root[data-pop="close"]::view-transition-group(pop) {
-  animation-duration: calc(var(--dur-morph) * 1.2);
-  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-}
 ::view-transition-old(pop),
 ::view-transition-new(pop) {
   height: 100%;
   object-fit: none;
   object-position: left top;
 }
-/* The contents trade places through a blur, the way a thing changes focus
-   rather than a thing being swapped: the label of the button melts away before
-   the box is half open, and the list resolves out of the blur once it has
-   room. */
-@keyframes pop-out { to { opacity: 0; filter: blur(4px); } }
-@keyframes pop-in { from { opacity: 0; filter: blur(8px); } }
 ::view-transition-old(pop) {
-  animation: pop-out calc(var(--dur-morph) * 0.7) var(--ease) both;
+  animation: morph-out calc(var(--dur-morph) * 0.3) var(--ease) both;
 }
 ::view-transition-new(pop) {
-  animation: pop-in calc(var(--dur-morph) * 1.1) var(--ease)
-             calc(var(--dur-morph) * 0.35) both;
+  animation: morph-in calc(var(--dur-morph) * 0.5) var(--ease)
+             calc(var(--dur-morph) * 0.15) both;
 }
 
 .editor-head {
