@@ -12,6 +12,8 @@
 // the first stamping happens in the inline script in index.html, before the
 // page paints. This module owns everything after that.
 
+import { getPref, setPref } from "./prefs.js";
+
 const KEY = "dku.theme";
 
 const listeners = [];
@@ -26,14 +28,8 @@ function startTheme() {
 }
 
 function remembered() {
-  try {
-    const v = localStorage.getItem(KEY);
-    return v === "dark" || v === "light" ? v : "light";
-  } catch {
-    // Private modes and locked-down profiles throw here rather than returning
-    // null. The default is a better answer than an error.
-    return "light";
-  }
+  const v = getPref(KEY);
+  return v === "dark" || v === "light" ? v : "light";
 }
 
 // theme is the one on screen.
@@ -45,11 +41,7 @@ export function theme() {
 // get, and one click changes it.
 export function toggleTheme() {
   const next = theme() === "dark" ? "light" : "dark";
-  try {
-    localStorage.setItem(KEY, next);
-  } catch {
-    // The choice still applies to this session; it just will not be remembered.
-  }
+  setPref(KEY, next);
   toggled = true;
   apply(next);
 }

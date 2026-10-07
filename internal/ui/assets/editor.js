@@ -29,6 +29,7 @@
 // running: the panel knows the project and the name, which is all it takes.
 
 import { addressOf } from "./flow.js";
+import { getPref, setPref } from "./prefs.js";
 import { api, apiPost, apiPut, escapeHTML, softBreak } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
 import { wireCodeKeys } from "./codekeys.js";
@@ -950,7 +951,7 @@ function setDockHeight(px) {
   if (px) document.documentElement.style.setProperty("--run-h", `${px}px`);
   else document.documentElement.style.removeProperty("--run-h");
 }
-try { setDockHeight(Number(localStorage.getItem(DOCK_KEY)) || 0); } catch { /* the default stands */ }
+setDockHeight(Number(getPref(DOCK_KEY)) || 0);
 el.dockGrip.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   el.dockGrip.setPointerCapture(e.pointerId);
@@ -958,14 +959,14 @@ el.dockGrip.addEventListener("pointerdown", (e) => {
   const move = (ev) => setDockHeight(Math.max(120, Math.min(el.panel.offsetHeight - 220, bottom - ev.clientY)));
   const up = () => {
     el.dockGrip.removeEventListener("pointermove", move);
-    try { localStorage.setItem(DOCK_KEY, String(el.dock.offsetHeight)); } catch { /* not remembered */ }
+    setPref(DOCK_KEY, el.dock.offsetHeight);
   };
   el.dockGrip.addEventListener("pointermove", move);
   el.dockGrip.addEventListener("pointerup", up, { once: true });
 });
 el.dockGrip.addEventListener("dblclick", () => {
   setDockHeight(0);
-  try { localStorage.removeItem(DOCK_KEY); } catch { /* nothing kept */ }
+  setPref(DOCK_KEY, null);
 });
 
 function renderResult() {

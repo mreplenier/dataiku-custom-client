@@ -15,6 +15,8 @@
 // widens the editor wants the diff wide too, and four remembered widths are
 // four things to drift apart.
 
+import { getPref, setPref } from "./prefs.js";
+
 const KEY = "dku.slot";
 // The floor is the content's, not a taste: below it the line numbers and the
 // code no longer sit side by side.
@@ -51,7 +53,7 @@ export function initSlot() {
     // Going back to the default lives here, on the thing itself, rather than in
     // the settings: what is dragged by hand is put back by one gesture in the
     // same place.
-    try { localStorage.removeItem(KEY); } catch { /* no storage */ }
+    setPref(KEY, null);
     apply(null);
   });
 }
@@ -71,12 +73,8 @@ export function slotWidth() {
 }
 
 function stored() {
-  try {
-    const n = Number(localStorage.getItem(KEY));
-    return Number.isFinite(n) && n >= MIN ? n : null;
-  } catch {
-    return null;
-  }
+  const n = Number(getPref(KEY));
+  return Number.isFinite(n) && n >= MIN ? n : null;
 }
 
 // apply writes the width as a variable and never onto a panel: that is what
@@ -110,9 +108,7 @@ function drag(grip, start) {
     window.removeEventListener("pointerup", stop);
     window.removeEventListener("pointercancel", stop);
     const px = parseInt(document.documentElement.style.getPropertyValue("--slot-w"), 10);
-    try {
-      if (px) localStorage.setItem(KEY, String(px));
-    } catch { /* no storage: the width holds for this session */ }
+    if (px) setPref(KEY, px);
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", stop);

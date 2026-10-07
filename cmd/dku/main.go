@@ -462,6 +462,7 @@ func newServer(cfg *config.Config) (*ui.Server, error) {
 	if dir, err := os.UserCacheDir(); err == nil {
 		srv.KeepHistoriesIn(filepath.Join(dir, "dku", "history"))
 	}
+	srv.KeepPrefsIn(filepath.Join(config.Dir(), "ui.json"))
 	return srv, nil
 }
 

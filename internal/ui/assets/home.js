@@ -5,7 +5,8 @@
 // answer, without a click, the three questions you have on opening the tool:
 // which instance am I on, what was I last working on, and what else is there.
 //
-// Recents live in localStorage rather than in config.json. They are per-machine
+// Recents live in the server's interface state (prefs.js) rather than in
+// config.json. They are per-machine
 // interface state, not configuration: putting them in the config file would make
 // a file meant to be shareable churn on every project you open. They are also
 // keyed per instance, because a project key from dev means nothing on prod, and
@@ -14,6 +15,7 @@
 // when you click it.
 
 import { escapeHTML } from "./api.js";
+import { getPref, setPref } from "./prefs.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -121,7 +123,7 @@ function recentStorageKey() {
 
 function readRecents() {
   try {
-    const raw = JSON.parse(localStorage.getItem(recentStorageKey()));
+    const raw = JSON.parse(getPref(recentStorageKey()));
     return Array.isArray(raw) ? raw.filter((k) => typeof k === "string") : [];
   } catch {
     // A corrupt or unavailable store is not worth an error: an empty recents
@@ -135,12 +137,7 @@ function readRecents() {
 function remember(key) {
   if (!key) return;
   const next = [key, ...readRecents().filter((k) => k !== key)].slice(0, MAX_RECENT);
-  try {
-    localStorage.setItem(recentStorageKey(), JSON.stringify(next));
-  } catch {
-    // Private mode or a full quota. Recents are a convenience, not a feature to
-    // fail the app over.
-  }
+  setPref(recentStorageKey(), JSON.stringify(next));
 }
 
 // ---- render ----

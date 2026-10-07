@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -1682,6 +1683,7 @@ func main() {
 		log.Fatal(err)
 	}
 	srv.KeepHistoriesIn(*histDir)
+	srv.KeepPrefsIn(filepath.Join(config.Dir(), "ui.json"))
 
 	mux := http.NewServeMux()
 	// /preset?theme=light&to=%23project%3DSINISTRES opens the app with a theme

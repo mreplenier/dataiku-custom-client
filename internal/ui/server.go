@@ -82,6 +82,9 @@ type Server struct {
 	// histDir is where they are kept between sessions; see historystore.go.
 	histDir string
 
+	// prefs is the interface state kept between sessions; see prefs.go.
+	prefs prefs
+
 	tmpl *template.Template
 
 	// modules is every ES module the page imports, announced in its head. The
@@ -239,6 +242,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/history/diff", s.guard(http.HandlerFunc(s.handleHistoryDiff)))
 	mux.Handle("/api/changes", s.guard(http.HandlerFunc(s.handleChanges)))
 	mux.Handle("/api/variables", s.guard(http.HandlerFunc(s.handleVariables)))
+	mux.Handle("/api/prefs", s.guard(http.HandlerFunc(s.handlePrefs)))
 	mux.Handle("/api/settings", s.guard(http.HandlerFunc(s.handleSettings)))
 	mux.Handle("/api/settings/test", s.guard(http.HandlerFunc(s.handleTestConnection)))
 	mux.Handle("/api/settings/snowflake-test", s.guard(http.HandlerFunc(s.handleSnowflakeTest)))
@@ -296,7 +300,8 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		Token   string
 		Modules []string
 		Theme   string
-	}{Token: s.token, Modules: s.modules, Theme: theme}
+		Prefs   map[string]string
+	}{Token: s.token, Modules: s.modules, Theme: theme, Prefs: s.prefs.snapshot()}
 	if err := s.tmpl.Execute(w, page); err != nil {
 		log.Printf("ui: rendering index: %v", err)
 	}

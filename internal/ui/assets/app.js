@@ -61,6 +61,7 @@ import {
   initScenario, setScenarioContext, openScenarioId, closeScenario, isScenarioOpen,
 } from "./scenario.js";
 import { initSlot, slotWidth } from "./slot.js";
+import { getPref, setPref } from "./prefs.js";
 import { initLoading, startLoading, trackLoading } from "./loading.js";
 import {
   initVariables, setVariablesContext, openVariablesPanel, closeVariablesPanel,
@@ -1219,23 +1220,14 @@ function walkLineages(ids) {
 const LINEAGE_KEY = "dku.lineage";
 
 function storedLineageOn() {
-  try {
-    // "none" is what the off setting has always been stored as; the old
-    // one-direction values read as on.
-    return localStorage.getItem(LINEAGE_KEY) !== "none";
-  } catch {
-    // Private modes and locked-down profiles throw rather than returning null.
-    return true;
-  }
+  // "none" is what the off setting has always been stored as; the old
+  // one-direction values read as on.
+  return getPref(LINEAGE_KEY) !== "none";
 }
 
 function setLineageOn(on) {
   state.lineageOn = on;
-  try {
-    localStorage.setItem(LINEAGE_KEY, on ? "both" : "none");
-  } catch {
-    // Not being able to remember the choice is no reason to refuse it.
-  }
+  setPref(LINEAGE_KEY, on ? "both" : "none");
 }
 
 // showLineage is the explicit ask — a click on the control, or the L key. It

@@ -179,6 +179,10 @@ pastille d'état dit toujours laquelle de « modifié », « enregistrement » e
 largeur pour l'éditeur et les réglages, retenue d'une fois sur l'autre.
 Double-clic sur le bord pour revenir au défaut.
 
+**L'app se souvient.** Les projets récents, la largeur du panneau, la hauteur
+du volet d'exécution, le thème et le lineage sont gardés dans `ui.json`, à côté
+de `config.json`, et retrouvés à la prochaine ouverture.
+
 `Code | Comparer` lit la même recipe sur une autre instance et affiche le **diff
 à la place du code** : fonds verts et rouges, coloration syntaxique gardée,
 numéros de ligne **des deux côtés** (ici, puis là-bas), suites identiques
