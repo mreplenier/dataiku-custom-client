@@ -311,6 +311,12 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 			if out == nil || len(payload) == 0 {
 				return nil
 			}
+			// A few endpoints answer in plain text — a job's log — and are
+			// asked for as bytes rather than decoded.
+			if raw, ok := out.(*[]byte); ok {
+				*raw = payload
+				return nil
+			}
 			if err := json.Unmarshal(payload, out); err != nil {
 				return fmt.Errorf("dss: decoding %s %s: %w", method, path, err)
 			}

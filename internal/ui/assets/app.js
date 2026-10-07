@@ -132,6 +132,11 @@ const el = {
   jobBarFill: $("job-bar-fill"),
   jobActs: $("job-acts"),
   jobActsCount: $("job-acts-count"),
+  jobFailure: $("job-failure"),
+  jobFailureStep: $("job-failure-step"),
+  jobFailureMsg: $("job-failure-msg"),
+  jobFailureSrc: $("job-failure-src"),
+  jobFailureLog: $("job-failure-log"),
   jobOpen: $("job-open"),
   jobIsolate: $("job-isolate"),
   jobClose: $("job-close"),
@@ -1678,11 +1683,13 @@ async function watchJob(job) {
     }
     job.done = true;
     job.failed = res.failed;
+    job.failure = res.failure || null;
     renderJobs();
     if (job.failed) {
-      toast(`Build en échec : ${job.targets.map((ref) => objectLabel(job, ref)).join(", ")}`);
+      const why = failureLine(job);
+      toast(`Build en échec : ${job.targets.map((ref) => objectLabel(job, ref)).join(", ")}${why ? ` — ${why}` : ""}`);
       if (view.selected && job.targets.includes(view.selected.id)) {
-        setBuildNote(`Le build a échoué (${job.state.toLowerCase()}).`, "failed");
+        setBuildNote(why ? `Le build a échoué : ${why}` : "Le build a échoué.", "failed");
       }
       return;
     }
@@ -1777,9 +1784,15 @@ function jobState(j) {
   return "en cours";
 }
 
-// jobRow says how far a build has got and what it is at. The rest — the logs,
-// the timings, the activity that failed and why — is what the job's own page in
-// DSS is for, and is not worth building a second, worse copy of here.
+// failureLine is why a job failed, in one line. All of the message and not its
+// first line: a database's error says what is wrong on the second one.
+function failureLine(j) {
+  return (j.failure?.message || "").split("\n").map((l) => l.trim()).filter(Boolean).join(" — ");
+}
+
+// jobRow says how far a build has got and what it is at, and why it failed
+// when it has. The rest — the whole log, the timings — is what the job's own
+// page in DSS is for, and is not worth building a second, worse copy of here.
 function jobRow(j) {
   const lost = j.watching === false;
   const kind = j.failed ? "failed" : j.done ? "done" : "running";
@@ -1789,7 +1802,7 @@ function jobRow(j) {
   const line = lost
     ? `Ce build tourne toujours sur l'instance : ${j.error}`
     : j.done
-    ? (j.failed ? "En échec" : "Réussi")
+    ? (j.failed ? (failureLine(j) ? `En échec : ${failureLine(j)}` : "En échec") : "Réussi")
     : now.length
     ? `En cours : ${now.map((ref) => objectLabel(j, ref)).join(", ")}`
     : j.note
@@ -2575,6 +2588,8 @@ function renderJobPanel() {
     .map(([k, v]) => `<div><dt>${escapeHTML(k)}</dt><dd>${escapeHTML(v)}</dd></div>`)
     .join("");
 
+  renderJobFailure(job);
+
   // Offered once the job has stopped. Relaunching one that is still running
   // would put two builds of the same objects on the instance at once, which is
   // never what "retry" means.
@@ -2609,6 +2624,37 @@ function renderJobPanel() {
   // that holds it.
   el.jobIsolate.hidden = !dag;
   el.jobOpen.href = jobURL(job);
+}
+
+// renderJobFailure says why a failed job failed, and where that answer came
+// from: DSS's own message for the step, or a line of its log picked because it
+// reads as an error — which is a reading, and is labelled as one.
+function renderJobFailure(job) {
+  const f = job.failed ? job.failure : null;
+  el.jobFailure.hidden = !job.failed;
+  if (!job.failed) return;
+  if (!f) {
+    // An instance whose poll answered before the server could read anything:
+    // still a failure, and still said.
+    el.jobFailureStep.textContent = "";
+    el.jobFailureMsg.textContent = "DSS n'a pas dit pourquoi ce build a échoué.";
+    el.jobFailureSrc.textContent = "";
+    el.jobFailureLog.hidden = true;
+    return;
+  }
+  el.jobFailureStep.textContent = f.target ? `· ${objectLabel(job, flowRef(job, f.target))}` : "";
+  el.jobFailureMsg.innerHTML = softBreak(f.message || f.note || "DSS n'a pas dit pourquoi ce build a échoué.");
+  el.jobFailureMsg.classList.toggle("quiet", !f.message);
+  el.jobFailureSrc.textContent = f.source === "job"
+    ? "Message de DSS pour cette étape"
+    : f.source === "log"
+    ? "Dernière ligne du log qui ressemble à une erreur"
+    : "";
+  el.jobFailureLog.hidden = !(f.log && f.log.length);
+  el.jobFailureLog.textContent = (f.log || []).join("\n");
+  // The end of a log is what explains it; opened at the top, the box showed
+  // the lines leading up to the error and hid the error.
+  el.jobFailureLog.scrollTop = el.jobFailureLog.scrollHeight;
 }
 
 function stageHTML(stage, i, job) {

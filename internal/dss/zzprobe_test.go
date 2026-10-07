@@ -130,6 +130,24 @@ func TestZZProbeJob(t *testing.T) {
 			fmt.Printf("%s\n", head(indent(raw), 120))
 		}
 	}
+
+	// On a failed build: where the step's message is, and what the log
+	// endpoint answers. ExplainFailure reads both, and which one a version
+	// fills is only known from here.
+	j, err := c.Job(ctx, project, job)
+	if err != nil || !j.Failed {
+		return
+	}
+	for _, a := range j.Activities {
+		if a.Failed {
+			fmt.Printf("=== étape en échec %s → %s\n    message lu dans le job: %q\n", a.ID, a.Target, a.Error)
+		}
+	}
+	f := c.ExplainFailure(ctx, project, j)
+	fmt.Printf("=== ExplainFailure\n    source=%s message=%q note=%q\n    %d lignes de log\n", f.Source, f.Message, f.Note, len(f.Log))
+	for _, l := range f.Log {
+		fmt.Printf("    | %s\n", l)
+	}
 }
 
 // TestZZProbeSchema asks a real instance the two questions the schema flow is

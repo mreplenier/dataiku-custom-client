@@ -949,6 +949,46 @@ body {
    out is the only button beside the primary one, and left in its half of the
    grid it read as a button that had lost its neighbour. */
 .job-panel .inspector-actions:has(#job-retry[hidden]) #job-open { grid-column: 1 / -1; }
+/* Laid out as the inspector's sections are (.build): a rule, a faint label,
+   then what it says. */
+.job-failure {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid var(--border);
+}
+.job-failure[hidden] { display: none; }
+.job-failure .lineage-label { margin-bottom: 2px; }
+.job-failure-msg {
+  margin: 0;
+  color: var(--danger);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+}
+.job-failure-msg.quiet { color: var(--text-dim); font-family: var(--font); }
+.job-failure-src { margin: 0; color: var(--text-faint); font-size: 10.5px; }
+.job-failure-src:empty { display: none; }
+.job-log {
+  max-height: 150px;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: pre;
+  overflow: auto;
+}
+.job-log[hidden] { display: none; }
 .job-acts-head {
   display: flex;
   align-items: baseline;

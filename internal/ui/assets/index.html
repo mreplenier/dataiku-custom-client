@@ -359,6 +359,15 @@
     <h2 id="job-title" class="inspector-name"></h2>
     <dl id="job-fields" class="fields"></dl>
     <div class="jobs-bar job-bar"><span id="job-bar-fill"></span></div>
+    <!-- Why the build failed: the step's own message, or the line of its log
+         that reads as an error, and the end of that log under it. Never
+         folded: it is the one thing someone opens a failed build to read. -->
+    <div id="job-failure" class="job-failure" hidden>
+      <span class="lineage-label">Erreur <span id="job-failure-step"></span></span>
+      <p id="job-failure-msg" class="job-failure-msg"></p>
+      <p id="job-failure-src" class="job-failure-src"></p>
+      <pre id="job-failure-log" class="job-log" hidden></pre>
+    </div>
     <div class="job-acts-head">
       Activités <span id="job-acts-count" class="columns-count"></span>
     </div>

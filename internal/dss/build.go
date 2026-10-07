@@ -149,6 +149,12 @@ type Job struct {
 	// difference between "nothing has happened" and "this instance did not say"
 	// is the whole answer someone is looking at the panel for.
 	Note string `json:"note,omitempty"`
+
+	// Failure is why a failed job failed, as far as it could be read. Nil until
+	// the job has failed, and filled by ExplainFailure rather than by Job: the
+	// log it may have to read is a second request nobody needs while the job
+	// is still running.
+	Failure *Failure `json:"failure,omitempty"`
 }
 
 // Activity is one step of a job: a recipe being run to write something.
@@ -158,6 +164,9 @@ type Activity struct {
 	State  string `json:"state"`
 	Done   bool   `json:"done"`
 	Failed bool   `json:"failed"`
+
+	// Error is the message DSS attached to a failed step, when it attached one.
+	Error string `json:"error,omitempty"`
 }
 
 // jobResponse reads the job payload from either shape DSS has used: the status
@@ -375,6 +384,19 @@ type jobActivity struct {
 
 	StartTime int64 `json:"startTime"`
 	EndTime   int64 `json:"endTime"`
+
+	// Where a failed step's message may be. None of these is in the published
+	// reference; they are read across, as the targets are, and ZZProbeJob on a
+	// failed build is what says which one a given version fills.
+	FirstFailure failureText `json:"firstFailure"`
+	Failure      failureText `json:"failure"`
+	Error        failureText `json:"error"`
+	ErrorMessage failureText `json:"errorMessage"`
+}
+
+// message is the first message any of the failure fields carries.
+func (a jobActivity) message() string {
+	return firstNonEmpty(string(a.FirstFailure), string(a.Failure), string(a.Error), string(a.ErrorMessage))
 }
 
 // target is the one object this step writes, by its name in the flow.
@@ -420,6 +442,9 @@ func readActivities(raw json.RawMessage, projectKey string) ([]Activity, string)
 			State:  state,
 		}
 		act.Done, act.Failed = finished(state)
+		if act.Failed {
+			act.Error = a.message()
+		}
 		// A step DSS skipped did not run and did not fail: it had nothing to do.
 		if strings.Contains(strings.ToUpper(state), "SKIP") {
 			act.Done, act.Failed = true, false

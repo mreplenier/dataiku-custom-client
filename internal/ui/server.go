@@ -800,6 +800,9 @@ type JobResponse struct {
 	// or steps that do not name what they write. Passed through and shown: an
 	// empty list of steps and a build that has not started look the same.
 	Note string `json:"note,omitempty"`
+
+	// Failure is why a failed build failed, once it has.
+	Failure *dss.Failure `json:"failure,omitempty"`
 }
 
 // buildability answers, in one place, why a build may or may not be started —
@@ -1008,6 +1011,10 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		// before this job ran.
 		s.forget(client.Instance().Name + "/" + projectKey)
 	}
+	// Read once, on the poll that finds the job failed — the window stops
+	// asking after that — and after the steps were put on the flow, so the
+	// failed step is named the way the flow names it.
+	job.Failure = client.ExplainFailure(ctx, projectKey, job)
 	writeJSON(w, http.StatusOK, &JobResponse{
 		JobID:      job.ID,
 		State:      job.State,
@@ -1017,6 +1024,7 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		Total:      job.Total,
 		Activities: job.Activities,
 		Note:       job.Note,
+		Failure:    job.Failure,
 	})
 }
 

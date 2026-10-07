@@ -757,6 +757,65 @@ type demoJob struct {
 	done    time.Time
 	targets []string
 	stages  [][]string
+
+	// failRef is the step that breaks, when the build goes through an object
+	// whose last build failed: its recipe is still broken, so this build
+	// fails there too, and nothing after that wave runs. failAt is its wave,
+	// -1 when the build goes through.
+	failRef string
+	failAt  int
+}
+
+// stageEnd is when wave i finishes.
+func (j *demoJob) stageEnd(i int) time.Time {
+	span := j.done.Sub(j.started)
+	return j.started.Add(span * time.Duration(i+1) / time.Duration(len(j.stages)))
+}
+
+// failed says whether the job has failed by now.
+func (j *demoJob) failed(now time.Time) bool {
+	return j.failAt >= 0 && now.After(j.stageEnd(j.failAt))
+}
+
+// over says whether the job has stopped, one way or the other.
+func (j *demoJob) over(now time.Time) bool {
+	return now.After(j.done) || j.failed(now)
+}
+
+// log is the job's log, or one step's, in the shape a real one has: a line per
+// event with its level in brackets, and for the step that broke the exception
+// and the head of its stack. No error message is put in the job payload
+// itself — the log is the published way to read one, and the client must
+// manage with it alone.
+func (j *demoJob) log(now time.Time, activity string) string {
+	var b strings.Builder
+	states := j.stepStates(now)
+	for i, stage := range j.stages {
+		if now.Before(j.started.Add(j.done.Sub(j.started) * time.Duration(i) / time.Duration(len(j.stages)))) {
+			break
+		}
+		for _, ref := range stage {
+			id := fmt.Sprintf("compute_%s_NP", ref)
+			if activity != "" && activity != id {
+				continue
+			}
+			at := j.stageEnd(i).Format("2006/01/02-15:04:05.000")
+			fmt.Fprintf(&b, "[%s] [INFO] [dku.flow.activity] - Running activity %s\n", at, id)
+			fmt.Fprintf(&b, "[%s] [INFO] [dku.sql.snowflake] - Executing query on connection snowflake_prod\n", at)
+			switch states[ref] {
+			case "FAILED":
+				fmt.Fprintf(&b, "[%s] [ERROR] [dku.flow.activity] - Activity %s failed\n", at, id)
+				b.WriteString("com.dataiku.dip.exceptions.DKUSQLException: SQL compilation error: error line 4 at position 9\n")
+				b.WriteString("invalid identifier 'MONTANT_TTC'\n")
+				b.WriteString("\tat com.dataiku.dip.sql.SQLExecutor.execute(SQLExecutor.java:212)\n")
+				b.WriteString("\tat com.dataiku.dip.recipes.sql.SQLQueryRecipeRunner.run(SQLQueryRecipeRunner.java:88)\n")
+				fmt.Fprintf(&b, "[%s] [INFO] [dku.flow.activity] - Activity %s finished in state FAILED\n", at, id)
+			case "DONE":
+				fmt.Fprintf(&b, "[%s] [INFO] [dku.flow.activity] - Activity %s finished in state DONE\n", at, id)
+			}
+		}
+	}
+	return b.String()
 }
 
 // activities is where the job has got to, in the shape a real instance answers
@@ -797,15 +856,21 @@ func (j *demoJob) stepStates(now time.Time) map[string]string {
 	out := map[string]string{}
 	for i, stage := range j.stages {
 		from := j.started.Add(span * time.Duration(i) / time.Duration(len(j.stages)))
-		to := j.started.Add(span * time.Duration(i+1) / time.Duration(len(j.stages)))
+		to := j.stageEnd(i)
 		state := "WAITING"
 		switch {
+		case j.failAt >= 0 && i > j.failAt:
+			// Never reached: the wave before it broke.
 		case now.After(to):
 			state = "DONE"
 		case now.After(from):
 			state = "RUNNING"
 		}
 		for _, ref := range stage {
+			if state == "DONE" && ref == j.failRef {
+				out[ref] = "FAILED"
+				continue
+			}
 			out[ref] = state
 		}
 	}
@@ -1159,12 +1224,21 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			// Long enough that a wave spans more than one poll of the client,
 			// which is what makes a build something you watch rather than a
 			// sequence of states you catch between two refreshes.
-			jobs[id] = &demoJob{
+			job := &demoJob{
 				started: now,
 				done:    now.Add(time.Duration(2+4*len(stages)) * time.Second),
 				targets: refs,
 				stages:  stages,
+				failAt:  -1,
 			}
+			for i, stage := range stages {
+				for _, ref := range stage {
+					if proj.nodes[ref].BuildState == "FAILED" && job.failAt < 0 {
+						job.failRef, job.failAt = ref, i
+					}
+				}
+			}
+			jobs[id] = job
 			mu.Unlock()
 			fmt.Fprintf(w, `{"id":%q}`, id)
 		// The job listing, and the past builds behind it. A history this window
@@ -1184,6 +1258,19 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 				return
 			}
 			fmt.Fprint(w, body)
+		// The log, as text. Before the job itself, which would read "log" as
+		// the job's id.
+		case strings.HasSuffix(r.URL.Path, "/log/") && strings.Contains(r.URL.Path, "/jobs/"):
+			id := path.Base(strings.TrimSuffix(r.URL.Path, "/log/"))
+			mu.Lock()
+			defer mu.Unlock()
+			job, ok := jobs[id]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			fmt.Fprint(w, job.log(time.Now(), r.URL.Query().Get("activity")))
 		case strings.Contains(r.URL.Path, "/jobs/"):
 			id := path.Base(r.URL.Path)
 			mu.Lock()
@@ -1195,7 +1282,10 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			}
 			now := time.Now()
 			state := "RUNNING"
-			if now.After(job.done) {
+			switch {
+			case job.failed(now):
+				state = "FAILED"
+			case now.After(job.done):
 				state = "DONE"
 				for _, stage := range job.stages {
 					for _, ref := range stage {

@@ -414,6 +414,35 @@ pas détaillé ce build en étapes : seul son état est suivi. La réponse ne po
 que : baseStatus, globalState. » Une liste vide et un build qui n'a pas démarré
 se ressemblent trop pour qu'on laisse le panneau choisir pour vous.
 
+**Un build en échec dit pourquoi.** Le panneau du job, la ligne de la liste et
+le toast portent l'erreur, parce que « en échec » sans la raison renvoyait vers
+la page du job dans DSS — c'est-à-dire vers l'ancien client, pour la seule
+question qu'on se pose à ce moment-là. Deux sources, dans cet ordre :
+
+- **le message que DSS attache à l'étape en échec**, quand la réponse du job en
+  porte un. Aucun champ n'est documenté ; `firstFailure`, `failure`, `error` et
+  `errorMessage` sont lus, en chaîne ou en objet, et `ZZProbeJob` sur un build
+  raté dit lequel une version remplit ;
+- **sinon, la fin du log de cette étape** — `/jobs/{id}/log/?activity=…`, qui
+  est, lui, dans la référence publiée et marche donc partout. Le message est
+  alors la dernière ligne qui *ressemble* à une erreur (`[ERROR]`, une exception,
+  un `Caused by:`), avec les lignes qui la prolongent : Snowflake dit « SQL
+  compilation error » sur la première et « invalid identifier » sur la suivante,
+  et c'est la seconde qui répond.
+
+Ce choix de ligne est une lecture, pas une parole de DSS, et le panneau le dit
+sous le message (« Dernière ligne du log qui ressemble à une erreur »), avec les
+quarante dernières lignes du log en dessous, ouvertes sur leur fin. Un log sans
+ligne d'erreur ne donne pas de message plutôt que sa dernière ligne, qui est
+aussi souvent un « finished » qu'autre chose ; un log illisible est dit tel quel.
+Le log n'est lu qu'une fois, par le relevé qui trouve le job en échec — la
+fenêtre cesse de l'interroger ensuite — et jamais pendant qu'il tourne.
+
+**La pastille dit comment a fini le dernier build**, pas combien ont échoué dans
+la liste. Elle comptait les échecs encore affichés : un build corrigé et relancé
+avec succès laissait la pastille rouge jusqu'à ce qu'on vide la liste, alors que
+la question qu'elle sert est « est-ce que ce que je viens de lancer a marché ».
+
 Un job terminé propose `Relancer` : les mêmes objets, la même portée, le même
 projet. Les objets relancés sont ceux qui avaient été *demandés*, pas ceux que le
 job a réussi à écrire — c'est la même question reposée, ce qui est précisément ce

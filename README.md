@@ -233,10 +233,12 @@ Trois portées, dans l'inspecteur ou au clavier :
 | `Maj`+`B` | ce qui manque ou a vieilli en amont, puis lui |
 | `Alt`+`B` | tout l'amont, de force — **s'arme d'abord**, part au second appui |
 
-Le build est suivi ensuite : la pastille compte les jobs, le panneau donne
-l'avancement étape par étape, et **le flow s'allume** au fur et à mesure que le
-build le traverse. `Voir sur le flow` repose le build sur le canvas, dans son
-ordre d'exécution.
+Le build est suivi ensuite : la pastille compte les jobs puis dit comment a fini
+le dernier, le panneau donne l'avancement étape par étape, et **le flow
+s'allume** au fur et à mesure que le build le traverse. `Voir sur le flow`
+repose le build sur le canvas, dans son ordre d'exécution. **Un build en échec
+dit pourquoi** : l'erreur de l'étape fautive et la fin de son log, dans le
+panneau du job.
 
 ### Ce qui tourne tout seul
 
