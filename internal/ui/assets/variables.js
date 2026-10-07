@@ -157,6 +157,7 @@ const SCOPE_WORDS = {
   local: "locale",
   standard: "standard",
   instance: "instance",
+  declared: "déclarée",
   builtin: "intégrée",
   partition: "partition",
 };

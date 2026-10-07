@@ -4732,6 +4732,15 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .instance-head .select-wrap { flex: 0 0 auto; }
 
 .instance-key { margin-top: 11px; }
+.instance-vars { margin-top: 11px; }
+.instance-vars .f-vars {
+  height: auto;
+  min-height: 46px;
+  padding: 7px 9px;
+  font-family: var(--mono);
+  line-height: 1.5;
+  resize: vertical;
+}
 .instance-key-row { display: flex; gap: 8px; align-items: center; }
 .instance-key-row .input { flex: 1 1 auto; }
 .instance-key-row .btn {

@@ -220,6 +220,13 @@ function instanceCard(inst, i) {
     <span class="field-state${stateClass(inst.key)}">${secretStateHTML(inst.key, KEY_WORDS)}</span>
   </div>
 
+  <div class="instance-vars field">
+    <span class="field-label">Variables d'instance déclarées</span>
+    <textarea class="input f-vars" rows="2" spellcheck="false" autocomplete="off"
+              placeholder="snowflake_env = DEV" aria-label="Variables d'instance déclarées">${escapeHTML(inst.variables || "")}</textarea>
+    <span class="field-state">Une par ligne, <code>nom = valeur</code>. Pour ce que la clé ne peut pas lire (réservé aux administrateurs). Jamais écrit dans DSS.</span>
+  </div>
+
   <label class="check">
     <input type="checkbox" class="f-insecure"${inst.insecureSkipVerify ? " checked" : ""}>
     Ignorer la vérification du certificat TLS
@@ -333,6 +340,7 @@ function readCards() {
       role: card.querySelector(".f-role").value,
       insecureSkipVerify: card.querySelector(".f-insecure").checked,
       apiKey: keyField.dataset.dirty === "1" ? keyField.value : null,
+      variables: card.querySelector(".f-vars").value,
     };
   });
 }
@@ -347,8 +355,8 @@ async function save() {
   }
 
   const body = {
-    instances: cards.map(({ name, url, role, insecureSkipVerify, apiKey }) =>
-      ({ name, url, role, insecureSkipVerify, apiKey })),
+    instances: cards.map(({ name, url, role, insecureSkipVerify, apiKey, variables }) =>
+      ({ name, url, role, insecureSkipVerify, apiKey, variables })),
     gitlab: {
       url: el.gitlabURL.value.trim(),
       group: el.gitlabGroup.value.trim(),

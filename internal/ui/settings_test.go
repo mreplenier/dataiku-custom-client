@@ -464,3 +464,24 @@ func TestTheSQLKeywordCaseDrivesTheFormatter(t *testing.T) {
 		t.Errorf("du Python formaté comme du SQL : %d", rec.Code)
 	}
 }
+
+func TestDeclaredInstanceVariablesAreSavedKeptAndRefusedWhenMalformed(t *testing.T) {
+	s, _, _ := newSettingsServer(t, fakeDSS(t, 4, nil).URL)
+	decl := "snowflake_env = DEV\n"
+	save := func(vars *string) *httptest.ResponseRecorder {
+		return postJSON(t, s, "/api/settings", settingsUpdate{
+			Instances:       []instanceUpdate{{Name: "dev", URL: "https://dss-dev.invalid", Role: "design", Variables: vars}},
+			DefaultInstance: "dev",
+		})
+	}
+	if got := decodeSettings(t, save(&decl)); got.Instances[0].Variables != decl {
+		t.Fatalf("variables = %q", got.Instances[0].Variables)
+	}
+	if got := decodeSettings(t, save(nil)); got.Instances[0].Variables != decl {
+		t.Errorf("an untouched field must keep the declaration, got %q", got.Instances[0].Variables)
+	}
+	bad := "snowflake_env"
+	if rec := save(&bad); rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", rec.Code)
+	}
+}

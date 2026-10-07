@@ -48,6 +48,11 @@ type Instance struct {
 	// this exists so that case is an explicit, visible opt-in rather than
 	// something worked around silently.
 	InsecureSkipVerify bool `json:"insecureSkipVerify,omitempty"`
+
+	// Variables are instance-wide DSS variables whose value the person declared
+	// because the key cannot read them (that is an admin endpoint). They are
+	// used only for what the client runs itself, never written back to DSS.
+	Variables map[string]string `json:"variables,omitempty"`
 }
 
 // APIKeyEnvVar is the environment variable consulted when APIKey is empty,

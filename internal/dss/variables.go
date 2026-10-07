@@ -70,6 +70,7 @@ const (
 	ScopeLocal     = "local"
 	ScopeStandard  = "standard"
 	ScopeInstance  = "instance"
+	ScopeDeclared  = "declared"
 	ScopeBuiltin   = "builtin"
 	ScopePartition = "partition"
 )
@@ -80,6 +81,10 @@ type VarSources struct {
 	Local    map[string]any
 	Standard map[string]any
 	Instance map[string]any
+
+	// Declared are instance variables the person typed in because the key
+	// cannot read the real ones. They rank last: a value DSS gave wins.
+	Declared map[string]string
 
 	// InstanceUnread is why the instance's variables are not in Instance — a
 	// 403 on a key that is not an admin's, usually. Empty when they were read.
@@ -165,7 +170,11 @@ func (src VarSources) Lookup(name string) VarRef {
 		name string
 		vars map[string]any
 	}
-	for _, sc := range []scope{{ScopeLocal, src.Local}, {ScopeStandard, src.Standard}, {ScopeInstance, src.Instance}} {
+	declared := map[string]any{}
+	for k, v := range src.Declared {
+		declared[k] = v
+	}
+	for _, sc := range []scope{{ScopeLocal, src.Local}, {ScopeStandard, src.Standard}, {ScopeInstance, src.Instance}, {ScopeDeclared, declared}} {
 		v, ok := sc.vars[name]
 		if !ok {
 			continue
@@ -186,7 +195,7 @@ func (src VarSources) Lookup(name string) VarRef {
 	}
 	ref.Unknown = true
 	if src.InstanceUnread != "" {
-		ref.Note = "ni locale ni standard ; les variables d'instance n'ont pas pu être lues (" + src.InstanceUnread + ") : elle peut en être une"
+		ref.Note = "ni locale ni standard ; les variables d'instance n'ont pas pu être lues (" + src.InstanceUnread + ") : elle peut en être une, à déclarer dans les réglages de l'instance"
 	} else {
 		ref.Note = "définie nulle part : ni dans le projet, ni dans l'instance"
 	}
@@ -279,6 +288,9 @@ func ResolvedRows(src VarSources) []VarRow {
 		for k := range m {
 			names[k] = true
 		}
+	}
+	for k := range src.Declared {
+		names[k] = true
 	}
 	sorted := make([]string, 0, len(names))
 	for k := range names {

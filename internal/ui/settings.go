@@ -50,6 +50,9 @@ type SettingsInstance struct {
 	InsecureSkipVerify bool        `json:"insecureSkipVerify"`
 	Writable           bool        `json:"writable"`
 	Key                SecretState `json:"key"`
+
+	// Variables is the declared instance variables as the panel edits them.
+	Variables string `json:"variables"`
 }
 
 // SettingsSnowflake is the direct Snowflake connection.
@@ -205,6 +208,7 @@ type instanceUpdate struct {
 	Role               string  `json:"role"`
 	InsecureSkipVerify bool    `json:"insecureSkipVerify"`
 	APIKey             *string `json:"apiKey"`
+	Variables          *string `json:"variables"`
 }
 
 type gitlabUpdate struct {
@@ -283,6 +287,15 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			InsecureSkipVerify: in.InsecureSkipVerify,
 		}
 		old := previous[inst.Name]
+		inst.Variables = old.Variables
+		if in.Variables != nil {
+			vars, err := config.ParseDeclared(*in.Variables)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, errorResponse{Error: fmt.Sprintf("Variables d'instance de %s : %v", inst.Name, err)})
+				return
+			}
+			inst.Variables = vars
+		}
 
 		switch {
 		case in.APIKey != nil && s.store != nil:
@@ -406,6 +419,7 @@ func (s *Server) settingsSnapshotLocked() *SettingsResponse {
 			InsecureSkipVerify: inst.InsecureSkipVerify,
 			Writable:           inst.Writable(),
 			Key:                s.instanceKeyState(inst),
+			Variables:          config.DeclaredText(inst.Variables),
 		})
 	}
 	return &SettingsResponse{

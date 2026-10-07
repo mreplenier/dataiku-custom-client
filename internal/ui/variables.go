@@ -113,6 +113,9 @@ func (s *Server) variableSources(ctx context.Context, client *dss.Client, projec
 	key := client.Instance().Name + "/" + project
 	if !fresh {
 		if e, ok := s.vars.get(key); ok {
+			// Declared on every read: it is configuration, not something DSS
+			// said, and a settings save must not wait out the cache.
+			e.src.Declared = client.Instance().Variables
 			return e, nil
 		}
 	}
@@ -139,6 +142,7 @@ func (s *Server) variableSources(ctx context.Context, client *dss.Client, projec
 	}
 	e := cachedVars{src: src, raw: raw, fetched: time.Now()}
 	s.vars.put(key, e)
+	e.src.Declared = client.Instance().Variables
 	return e, nil
 }
 

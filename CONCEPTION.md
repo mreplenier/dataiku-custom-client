@@ -2075,6 +2075,15 @@ partait vers Snowflake avec un `${…}` dans le nom de base. Le développement e
 borné à 10 niveaux ; une variable qui se cite elle-même est refusée et nommée
 plutôt que laissée à moitié remplacée.
 
+Les variables d'instance (custom variables) ne se lisent que par
+`/admin/variables/`, un 403 pour une clé qui n'est pas administrateur — le cas
+de la vraie instance sondée, où `SPIDER_DB` vaut `${snowflake_env}_DB_SPIDER`.
+Plutôt que de deviner, ou de renoncer au filtre côté base, la personne les
+déclare par instance (`Instance.Variables`, réglages). Elles passent en dernier
+dans l'ordre de recherche, étiquetées « déclarée », ne servent qu'à ce que le
+client exécute lui-même et ne sont jamais écrites dans DSS ; relues à chaque
+appel, hors du cache, pour qu'un enregistrement des réglages joue tout de suite.
+
 `internal/dss/variables.go` fait la recherche en Go, dans l'ordre de DSS, et rend
 pour chaque variable **la portée qui gagne et celles qu'elle masque**. Le masque
 est la moitié utile : une locale qui cache une standard est exactement le cas où

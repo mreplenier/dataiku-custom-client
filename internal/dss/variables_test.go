@@ -141,3 +141,22 @@ func TestSubstituteExpandsVariablesThatUseVariables(t *testing.T) {
 		t.Fatalf("a variable that refers to itself must be refused, got %q %v", out, missing)
 	}
 }
+
+func TestADeclaredInstanceVariableFillsInWhatTheKeyCannotRead(t *testing.T) {
+	src := VarSources{
+		Standard:       map[string]any{"db": "${snowflake_env}_DB"},
+		Declared:       map[string]string{"snowflake_env": "DEV"},
+		InstanceUnread: "réservées aux administrateurs",
+	}
+	out, refs, missing := Substitute("FROM ${db}", src)
+	if out != "FROM DEV_DB" || len(missing) != 0 {
+		t.Fatalf("out=%q missing=%v", out, missing)
+	}
+	if refs[1].Name != "snowflake_env" || refs[1].Scope != ScopeDeclared {
+		t.Fatalf("refs = %+v, want the declared value named as such", refs)
+	}
+	src.Instance = map[string]any{"snowflake_env": "PRD"}
+	if r := src.Lookup("snowflake_env"); r.Value != "PRD" || len(r.Shadows) != 1 {
+		t.Fatalf("a value DSS gave must win: %+v", r)
+	}
+}

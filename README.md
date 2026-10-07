@@ -237,7 +237,10 @@ Sous le code d'une recipe SQL, **chaque `${variable}` qu'elle utilise** est
 listée avec la valeur que DSS mettra à sa place et d'où elle vient — locale,
 standard, instance — y compris ce qu'une locale masque. Une variable que rien ne
 définit est marquée, avec la raison. Une valeur qui en cite une autre
-(`"db": "${snowflake_env}"`) est développée jusqu'au bout.
+(`"db": "${snowflake_env}"`) est développée jusqu'au bout. Une variable de l'instance que la clé ne lit pas
+(réservée aux administrateurs) se déclare dans les réglages, sur la carte de
+l'instance : une ligne `nom = valeur`, marquée « déclarée » ; une valeur lue
+par DSS l'emporte toujours.
 
 `V` (ou `Variables du projet` sous le code) ouvre les deux portées en JSON, et
 au-dessus ce qu'une recipe verra réellement. `Enregistrer` écrit ; une portée
