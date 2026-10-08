@@ -175,7 +175,11 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     let text = it.insert || it.label;
     if (it.kind === "variable") {
       if (field.value.slice(span[0] - 2, span[0]) !== "${") text = "${" + it.label + "}";
-      else if (field.value[span[1]] !== "}") text += "}";
+      else {
+        // The brace the editor closed on its own is replaced, so the caret ends after it.
+        text += "}";
+        if (field.value[span[1]] === "}") field.selectionEnd = span[1] + 1;
+      }
     }
     inserting = true;
     if (!document.execCommand("insertText", false, text)) {
