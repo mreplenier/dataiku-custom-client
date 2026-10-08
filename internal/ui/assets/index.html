@@ -365,11 +365,8 @@
   <section id="home" class="home" hidden>
     <div class="home-inner">
       <header class="home-head">
-        <div class="home-title-row">
-          <h1 class="home-title">Flow</h1>
-          <span id="home-instance" class="home-instance" title="Instance active"></span>
-        </div>
-        <p id="home-sub" class="home-sub"></p>
+        <h1 class="home-title">Projets</h1>
+        <span id="home-count" class="home-count"></span>
       </header>
 
       <div class="home-search-wrap">
@@ -379,13 +376,27 @@
         </svg>
         <input id="home-search" class="home-search" type="text" autocomplete="off"
                spellcheck="false" aria-label="Chercher un projet"
-               placeholder="Chercher un projet, puis Entrée…">
+               placeholder="Chercher un projet, un tag, un propriétaire…">
+        <span class="home-search-keys" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd><kbd>⏎</kbd></span>
       </div>
 
       <section id="home-recent-section" class="home-section" hidden>
         <h2 class="home-section-title">Récents</h2>
         <ul id="home-recent" class="home-grid"></ul>
       </section>
+
+      <section class="home-section">
+        <div class="home-section-head">
+          <h2 id="home-all-title" class="home-section-title">Tous les projets</h2>
+          <div id="home-sort" class="seg seg-compact" role="group" aria-label="Trier">
+            <button class="seg-btn" type="button" data-sort="name" aria-pressed="true">Nom</button>
+            <button class="seg-btn" type="button" data-sort="modified" aria-pressed="false">Modifié</button>
+          </div>
+        </div>
+        <ul id="home-projects" class="home-grid"></ul>
+      </section>
+    </div>
+  </section>
 
       <section class="home-section">
         <h2 class="home-section-title">

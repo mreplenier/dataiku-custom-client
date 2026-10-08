@@ -23,29 +23,31 @@ const MAX_RECENT = 6;
 
 const el = {
   root: $("home"),
-  instance: $("home-instance"),
-  sub: $("home-sub"),
   search: $("home-search"),
   recentSection: $("home-recent-section"),
   recent: $("home-recent"),
   projects: $("home-projects"),
   count: $("home-count"),
-  settingsBtn: $("home-settings"),
+  sort: $("home-sort"),
+  allTitle: $("home-all-title"),
   homeBtn: $("home-btn"),
 };
 
-let hooks = { onOpen: () => {}, onSettings: () => {}, onShow: () => {} };
+let hooks = { onOpen: () => {}, onShow: () => {} };
 let projects = [];
 let instance = "";
 // visible is the filtered list currently on screen, and cursor indexes into it.
 // Both are kept so that Enter and the arrow keys act on what the user can see.
 let visible = [];
 let cursor = 0;
+// "name" is DSS's own order; "modified" puts what was touched last first. The
+// choice is kept: someone who sorts by activity once does not want to say so on
+// every opening.
+let sortBy = getPref("dku.home.sort") === "modified" ? "modified" : "name";
 
 export function initHome(h = {}) {
   hooks = {
     onOpen: h.onOpen || (() => {}),
-    onSettings: h.onSettings || (() => {}),
     onShow: h.onShow || (() => {}),
   };
 
@@ -78,7 +80,14 @@ export function initHome(h = {}) {
     });
   }
 
-  el.settingsBtn.addEventListener("click", () => hooks.onSettings());
+  el.sort.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-sort]");
+    if (!btn || btn.dataset.sort === sortBy) return;
+    sortBy = btn.dataset.sort;
+    setPref("dku.home.sort", sortBy);
+    renderProjects();
+  });
+
   el.homeBtn.addEventListener("click", () => show());
 
   return { show, hide, isOpen, setContext, remember };
@@ -90,7 +99,8 @@ export function isHomeOpen() {
 const isOpen = isHomeOpen;
 
 // setContext is called whenever the instance or its project list changes. The
-// home screen holds no opinion of its own about either.
+// home screen holds no opinion of its own about either; the instance is only
+// the key its recents are filed under.
 function setContext({ instance: name, projects: list }) {
   if (name !== undefined) instance = name;
   if (list !== undefined) projects = list;
@@ -100,6 +110,7 @@ function setContext({ instance: name, projects: list }) {
 function show() {
   hooks.onShow();
   el.root.hidden = false;
+  document.body.classList.add("on-home");
   render();
   el.search.focus();
   el.search.select();
@@ -107,6 +118,7 @@ function show() {
 
 function hide() {
   el.root.hidden = true;
+  document.body.classList.remove("on-home");
 }
 
 function open(key) {
@@ -143,12 +155,6 @@ function remember(key) {
 // ---- render ----
 
 function render() {
-  el.instance.textContent = instance || "—";
-  const n = projects.length;
-  el.sub.textContent = n
-    ? `${n} projet${n > 1 ? "s" : ""} accessible${n > 1 ? "s" : ""} avec votre clé.`
-    : "Aucun projet accessible avec cette clé.";
-
   renderRecents();
   renderProjects();
 }
@@ -161,18 +167,29 @@ function renderRecents() {
   el.recent.innerHTML = recents.map((p) => card(p, "")).join("");
 }
 
+function matches(p, q) {
+  return [p.projectKey, p.name, p.shortDesc, p.ownerLogin, ...(p.tags || [])]
+    .some((v) => (v || "").toLowerCase().includes(q));
+}
+
 function renderProjects() {
   const q = el.search.value.trim().toLowerCase();
-  visible = projects.filter((p) =>
-    !q ||
-    p.projectKey.toLowerCase().includes(q) ||
-    (p.name || "").toLowerCase().includes(q) ||
-    (p.tags || []).some((t) => t.toLowerCase().includes(q))
-  );
+  visible = projects.filter((p) => !q || matches(p, q));
+  // Array.sort is stable, so projects without a date keep the alphabetical order
+  // the server gave them, after every dated one.
+  if (sortBy === "modified") visible.sort((a, b) => (b.modifiedOn || 0) - (a.modifiedOn || 0));
   cursor = 0;
 
-  el.count.textContent = q ? `${visible.length} / ${projects.length}` : String(projects.length);
+  el.count.textContent = projects.length
+    ? (q ? `${visible.length} / ${projects.length}` : String(projects.length))
+    : "";
+  el.sort.querySelectorAll("[data-sort]").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.sort === sortBy)));
 
+  if (!projects.length) {
+    el.projects.innerHTML = `<li class="home-empty">Aucun projet accessible avec cette clé.</li>`;
+    return;
+  }
   if (!visible.length) {
     el.projects.innerHTML = `<li class="home-empty">Aucun projet ne correspond à « ${escapeHTML(el.search.value.trim())} »</li>`;
     return;
@@ -182,17 +199,44 @@ function renderProjects() {
   el.projects.innerHTML = visible.slice(0, 120).map((p, i) => card(p, q, i === 0)).join("");
 }
 
+const MAX_TAGS = 3;
+
 function card(p, q, active = false) {
-  const owner = p.ownerLogin ? `<span class="home-card-owner">${escapeHTML(p.ownerLogin)}</span>` : "";
   const desc = p.shortDesc
-    ? `<p class="home-card-desc">${escapeHTML(p.shortDesc)}</p>`
+    ? `<p class="home-card-desc">${highlight(p.shortDesc, q)}</p>`
+    : "";
+  const tags = p.tags || [];
+  const more = tags.length - MAX_TAGS;
+  const tagRow = tags.length
+    ? `<div class="home-card-tags">${tags.slice(0, MAX_TAGS).map((t) =>
+        `<span class="home-tag">${highlight(t, q)}</span>`).join("")}${
+        more > 0 ? `<span class="home-tag" title="${escapeHTML(tags.slice(MAX_TAGS).join(", "))}">+${more}</span>` : ""}</div>`
+    : "";
+  const owner = p.ownerLogin ? `<span>${highlight(p.ownerLogin, q)}</span>` : "<span></span>";
+  // No date when DSS did not give one: a blank is honest, "à l'instant" is not.
+  const when = p.modifiedOn
+    ? `<span title="${escapeHTML(new Date(p.modifiedOn).toLocaleString("fr-FR"))}">modifié ${ago(p.modifiedOn)}</span>`
     : "";
   return `<li class="home-card${active ? " active" : ""}" data-key="${escapeHTML(p.projectKey)}" tabindex="-1">
     <span class="home-card-key">${highlight(p.projectKey, q)}</span>
     <span class="home-card-name">${highlight(p.name || p.projectKey, q)}</span>
     ${desc}
-    <span class="home-card-foot">${owner}</span>
+    ${tagRow}
+    <span class="home-card-foot">${owner}${when}</span>
   </li>`;
+}
+
+function ago(ms) {
+  const min = Math.max(0, (Date.now() - ms) / 60000);
+  if (min < 1) return "à l'instant";
+  if (min < 60) return `il y a ${Math.round(min)} min`;
+  const h = min / 60;
+  if (h < 24) return `il y a ${Math.round(h)} h`;
+  const d = Math.round(h / 24);
+  if (d === 1) return "hier";
+  if (d < 31) return `il y a ${d} j`;
+  if (d < 365) return `il y a ${Math.round(d / 30)} mois`;
+  return `il y a ${Math.round(d / 365)} an${d >= 730 ? "s" : ""}`;
 }
 
 function highlight(text, q) {

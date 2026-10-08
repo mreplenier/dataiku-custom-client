@@ -758,9 +758,9 @@ body {
   min-height: 100%;
 }
 
-.home-title-row {
+.home-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 10px;
 }
 
@@ -769,22 +769,6 @@ body {
   font-size: 25px;
   font-weight: 600;
   letter-spacing: -0.022em;
-}
-
-.home-instance {
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--bg-elevated);
-  color: var(--text-dim);
-  font-family: var(--mono);
-  font-size: 11px;
-}
-
-.home-sub {
-  margin: 5px 0 0;
-  color: var(--text-dim);
-  font-size: 13px;
 }
 
 /* The search field is the primary action, so it is given the size that says so
@@ -805,7 +789,7 @@ body {
 .home-search {
   width: 100%;
   height: 42px;
-  padding: 0 14px 0 38px;
+  padding: 0 84px 0 38px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg-panel);
@@ -821,7 +805,37 @@ body {
   background: var(--bg-elevated);
 }
 
+/* The keys that drive the list, in the field they are used from: a footer of
+   shortcuts was read by nobody and cost the page its last line. */
+.home-search-keys {
+  position: absolute;
+  right: 11px;
+  display: flex;
+  gap: 3px;
+  pointer-events: none;
+}
+.home-search-keys kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg-elevated);
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
 .home-section { display: flex; flex-direction: column; gap: 11px; }
+
+.home-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 
 .home-section-title {
   margin: 0;
@@ -842,8 +856,6 @@ body {
   color: var(--text-faint);
   font-family: var(--mono);
   font-size: 10.5px;
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 .home-grid {
@@ -851,7 +863,7 @@ body {
   padding: 0;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   gap: 9px;
 }
 
@@ -893,7 +905,7 @@ body {
 
 .home-card-desc {
   margin: 1px 0 0;
-  color: var(--text-faint);
+  color: var(--text-dim);
   font-size: 11.5px;
   line-height: 1.35;
   display: -webkit-box;
@@ -902,11 +914,33 @@ body {
   overflow: hidden;
 }
 
+.home-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.home-tag {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--bg-active);
+  color: var(--text-dim);
+  font-size: 10.5px;
+  line-height: 17px;
+}
+
+/* margin-top:auto keeps the foot on the card's bottom edge, so cards of uneven
+   content still read as a row. */
 .home-card-foot {
-  margin-top: 2px;
+  margin-top: auto;
+  padding-top: 4px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
   color: var(--text-faint);
   font-size: 11px;
 }
+.home-card-foot > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .home-card mark {
   background: var(--accent-soft);
@@ -920,40 +954,13 @@ body {
   font-size: 12.5px;
 }
 
-.home-foot {
-  margin-top: auto;
-  padding-top: 20px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.home-keys {
-  color: var(--text-faint);
-  font-size: 11.5px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-.home-keys .sep { opacity: 0.4; }
-
-.home-keys kbd {
-  display: inline-grid;
-  place-items: center;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: var(--bg-elevated);
-  color: var(--text-dim);
-  font-family: var(--mono);
-  font-size: 10px;
-}
+/* No flow is on screen, so nothing that acts on one is either: the views, the
+   object search, the counts, the fit and refresh buttons, and the canvas dock
+   (zoom, legend, what is lit). What stays is what is true of the window — the
+   instance, the theme, the settings, the builds already running. */
+body.on-home :is(.topbar-center, .island-views, .island-view, #stats, #refresh,
+                 #project-label, .canvas-dock) { display: none; }
+body.on-home .topbar-right { margin-left: auto; }
 
 .overlay-card { max-width: 420px; text-align: center; }
 

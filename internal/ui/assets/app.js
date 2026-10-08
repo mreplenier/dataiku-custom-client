@@ -4675,7 +4675,6 @@ closeOnCanvas({ isOpen: () => !el.jobPanel.hidden, close: closeJobPanel });
 
 const home = initHome({
   onOpen: (projectKey) => loadFlow(projectKey),
-  onSettings: () => settings.open(),
   // The landing page can be reached straight from its own brand button, which
   // never goes through goHome() — so the project label has to clear here too,
   // or it would go on naming a project the canvas behind it no longer shows.

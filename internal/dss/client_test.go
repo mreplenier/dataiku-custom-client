@@ -350,6 +350,23 @@ func TestProjectsAreSortedByKey(t *testing.T) {
 	}
 }
 
+func TestAProjectCarriesItsLastModification(t *testing.T) {
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"projectKey":"A","versionTag":{"versionNumber":4,"lastModifiedOn":1700000000000}},
+		                 {"projectKey":"B"}]`))
+	}))
+	got, err := c.ListProjects(context.Background())
+	if err != nil {
+		t.Fatalf("ListProjects: %v", err)
+	}
+	if got[0].ModifiedOn != 1700000000000 {
+		t.Errorf("A.ModifiedOn = %d", got[0].ModifiedOn)
+	}
+	if got[1].ModifiedOn != 0 {
+		t.Errorf("B has no versionTag and must stay undated, got %d", got[1].ModifiedOn)
+	}
+}
+
 // ---- flow graph adapter ----
 
 // realisticFlowPayload is the documented shape: nodes keyed by ref, with edges

@@ -2,6 +2,7 @@ package dss
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"sync"
@@ -16,6 +17,29 @@ type Project struct {
 	OwnerLogin  string   `json:"ownerLogin"`
 	Description string   `json:"shortDesc"`
 	Tags        []string `json:"tags"`
+	// ModifiedOn is the project's last modification in epoch milliseconds, read
+	// from the versionTag DSS puts on every summary. Zero means the instance did
+	// not say, and the interface then shows no date rather than a made-up one.
+	ModifiedOn int64 `json:"modifiedOn,omitempty"`
+}
+
+// UnmarshalJSON lifts versionTag.lastModifiedOn out of the summary: the rest of
+// versionTag is not something this client has a use for.
+func (p *Project) UnmarshalJSON(b []byte) error {
+	type plain Project
+	aux := struct {
+		*plain
+		VersionTag struct {
+			LastModifiedOn int64 `json:"lastModifiedOn"`
+		} `json:"versionTag"`
+	}{plain: (*plain)(p)}
+	if err := json.Unmarshal(b, &aux); err != nil {
+		return err
+	}
+	if p.ModifiedOn == 0 {
+		p.ModifiedOn = aux.VersionTag.LastModifiedOn
+	}
+	return nil
 }
 
 // ListProjects returns every project the API key can read.

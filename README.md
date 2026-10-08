@@ -62,6 +62,13 @@ des points puis les **zones** prennent le relais : on voit la forme du projet au
 lieu d'une galaxie de rectangles. Une zone qui ne contient encore rien apparaît
 en pointillés sous les autres, prête à recevoir des objets.
 
+**L'accueil sert à choisir un projet.** Une recherche qui porte sur la clé, le
+nom, la description, les tags et le propriétaire (`↑` `↓` pour parcourir,
+`Entrée` pour ouvrir), les projets récents, puis tous les autres, triables par
+nom ou par dernière modification. Chaque carte montre description, tags et
+date de modification. La barre n'y garde que l'instance, le thème et les
+réglages : les vues, le zoom et les compteurs reviennent avec le flow.
+
 **Le projet ouvert se lit dans la barre.** À côté du sélecteur d'instance, une
 étiquette `/ PROJET` dit sur quoi on est — utile avec plusieurs fenêtres
 ouvertes côte à côte, ou en fenêtre native sans barre de titre visible. Elle

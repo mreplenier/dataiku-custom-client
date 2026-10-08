@@ -1557,9 +1557,20 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			}
 			json.NewEncoder(w).Encode(proj.datasetDef(name))
 		case strings.HasSuffix(r.URL.Path, "/projects/"):
-			fmt.Fprint(w, `[{"projectKey":"SINISTRES","name":"Sinistres","ownerLogin":"meplenier"},
-			                {"projectKey":"TARIFICATION","name":"Tarification","ownerLogin":"meplenier"},
-			                {"projectKey":"RISQUE","name":"Risque","ownerLogin":"meplenier"}]`)
+			now := time.Now()
+			ago := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
+			json.NewEncoder(w).Encode([]map[string]any{
+				{"projectKey": "SINISTRES", "name": "Sinistres", "ownerLogin": "meplenier",
+					"shortDesc":  "Déclarations, expertises et provisions des sinistres",
+					"tags":       []string{"socle", "prod"},
+					"versionTag": map[string]any{"lastModifiedOn": ago(3 * time.Hour)}},
+				{"projectKey": "TARIFICATION", "name": "Tarification", "ownerLogin": "meplenier",
+					"shortDesc":  "Modèles de prime et grilles tarifaires",
+					"tags":       []string{"ml", "pricing", "expérimental", "2026"},
+					"versionTag": map[string]any{"lastModifiedOn": ago(9 * 24 * time.Hour)}},
+				{"projectKey": "RISQUE", "name": "Risque", "ownerLogin": "meplenier",
+					"versionTag": map[string]any{"lastModifiedOn": ago(40 * 24 * time.Hour)}},
+			})
 		default:
 			http.NotFound(w, r)
 		}
