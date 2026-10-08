@@ -208,8 +208,14 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     if (field.readOnly) return close();
     // A space after a keyword that is followed by a column or a table: the list
     // opens on its own, for when the next word is not known yet.
-    const after = e.inputType === "insertText" && e.data === " " ? KEYWORD.exec(field.value.slice(0, field.selectionStart)) : null;
-    open(after ? (/from|join/i.test(after[1]) ? "tables" : "columns") : null);
+    const space = e.inputType === "insertText" && e.data === " ";
+    // After the key's own handling: typing `{` writes `{}` and only then puts the
+    // caret between, so reading it now would see `${}` with the caret past the brace.
+    queueMicrotask(() => {
+      if (document.activeElement !== field) return;
+      const after = space ? KEYWORD.exec(field.value.slice(0, field.selectionStart)) : null;
+      open(after ? (/from|join/i.test(after[1]) ? "tables" : "columns") : null);
+    });
   });
   field.addEventListener("blur", () => setTimeout(close, 120));
   field.addEventListener("click", close);
