@@ -239,6 +239,20 @@ export function currentRecipe() {
 
 const FOLD_KEY = "editor.fold.";
 
+// glide eases a band from the height it had to the one it has now. The folded
+// state is display:none, which CSS cannot transition, so the height is
+// animated by hand and clipped for the duration.
+function glide(band, from) {
+  const to = band.offsetHeight;
+  if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const css = getComputedStyle(document.documentElement);
+  band.style.overflow = "hidden";
+  band.animate([{ height: from + "px" }, { height: to + "px" }], {
+    duration: parseFloat(css.getPropertyValue("--dur")) * 1.6 || 200,
+    easing: css.getPropertyValue("--ease").trim() || "ease",
+  }).finished.catch(() => {}).finally(() => { band.style.overflow = ""; });
+}
+
 function wireFold(band) {
   const key = FOLD_KEY + band.dataset.fold;
   const toggle = band.querySelector(".fold-toggle");
@@ -249,7 +263,9 @@ function wireFold(band) {
   apply(getPref(key) === "1");
   toggle.addEventListener("click", () => {
     const folded = !band.classList.contains("folded");
+    const from = band.offsetHeight;
     apply(folded);
+    glide(band, from);
     setPref(key, folded ? "1" : null);
   });
 }
