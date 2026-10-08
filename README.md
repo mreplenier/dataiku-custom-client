@@ -166,16 +166,16 @@ allumée. Parenthèses et guillemets se ferment seuls, les crochets sont coloré
 par profondeur (la paire du curseur est encadrée, un crochet orphelin souligné
 en rouge), et `Ctrl`+`Maj`+`U` / `Ctrl`+`Maj`+`L` passent la sélection en
 majuscules / minuscules. En tapant, une liste propose **les tables des entrées et
-leurs colonnes avec leur type** (`↑`/`↓` pour parcourir, `Tab` pour choisir,
+leurs colonnes avec leur type** (`↑`/`↓` pour parcourir, `Entrée` pour choisir,
 `Ctrl`+`Espace` pour la rouvrir) ; après `alias.`, seulement les colonnes de
 cette table. La liste est rangée par groupes (les colonnes de chaque dataset, les
 tables), marque ce qui a été tapé, et une ligne en dessous décrit l'entrée
 choisie (type, commentaire de la colonne). Les
 variables du projet (valeur et portée en dessous) sont reconnues avec ou sans
-`${` : `Tab` sur `date_arr` écrit `${date_arrete}`. Après `SELECT`, `WHERE`,
+`${` : `Entrée` sur `date_arr` écrit `${date_arrete}`. Après `SELECT`, `WHERE`,
 `AND`, `OR`, `ON`, `BY`, `HAVING` (colonnes) ou `FROM`, `JOIN` (tables), la liste
-s'ouvre d'elle-même à l'espace tapé ; `Tab` seule choisit (`Entrée` reste un
-retour à la ligne), `Échap` ferme la liste. La liste suit la requête : elle ne propose que ce qui est à portée du curseur —
+s'ouvre d'elle-même à l'espace tapé ; `Entrée` seule choisit (`Tab` garde son
+rôle d'indentation), `Échap` ferme la liste. La liste suit la requête : elle ne propose que ce qui est à portée du curseur —
 les colonnes des tables du `FROM` (préfixées de leur alias, ou du nom de la
 table ou de la CTE, dès que le `FROM` contient une jointure), celles d'une CTE ou d'une sous-requête telles que son `SELECT` les
 rend (les `*` sont suivis jusqu'aux entrées, avec le type), et, après `FROM` ou

@@ -157,7 +157,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     // Never folded away: where the server stopped reading is part of the answer.
     warn.hidden = !notes.length;
     warn.innerHTML = notes.map((n) => `<p>${escapeHTML(n)}</p>`).join("");
-    foot.innerHTML = `<span class="cmp-what">${aboutHTML(items[cursor])}</span><span class="cmp-keys">${items.length ? `tab insérer · ` : ""}esc fermer</span>`;
+    foot.innerHTML = `<span class="cmp-what">${aboutHTML(items[cursor])}</span><span class="cmp-keys">${items.length ? `↵ insérer · ` : ""}esc fermer</span>`;
     pop.hidden = false;
     list.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
   }
@@ -223,15 +223,16 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     if (e.key === "Escape") return void (take(), close());
     // Nothing to pick from, or the list is about what was typed a moment ago:
     // the key does what it would have done without the list.
-    if (!items.length || (waiting && (e.key === "Tab" || e.key === "Enter"))) {
+    if (!items.length || (waiting && e.key === "Enter")) {
       if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) close();
       return;
     }
     if (e.key === "ArrowDown") { take(); cursor = (cursor + 1) % items.length; render(); }
     else if (e.key === "ArrowUp") { take(); cursor = (cursor - 1 + items.length) % items.length; render(); }
-    else if (e.key === "Tab") { take(); accept(); }
-    // Only Tab picks: Enter stays a new line, whatever the list is showing.
-    else if (e.key === "Enter") close();
+    // Only Enter picks, also in the list that opened by itself after a keyword;
+    // Tab is left to the field's own indentation.
+    else if (e.key === "Enter") { take(); accept(); }
+    else if (e.key === "Tab") close();
   }, { capture: true });
 
   field.addEventListener("input", (e) => {
