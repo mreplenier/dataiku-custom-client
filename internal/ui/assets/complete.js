@@ -49,8 +49,6 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
   let cursor = 0;
   let span = null; // [start, end] of the word being replaced
   let typed = ""; // what is in that span, for the highlight
-  // Opened by a keyword rather than by typing: Enter is then a new line, not a pick.
-  let offered = false;
   // Set while the completion writes its own pick, whose input event must not reopen the list.
   let inserting = false;
   // The question being asked: a newer one, or a close, makes an older answer moot.
@@ -85,7 +83,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     // `:` columns, `::` tables. Only after a space, a `(` or a `,`: a cast
     // (`montant::int`) follows its expression with nothing between, and is left alone.
     const k = /(?:^|[\s(,])(::?)([A-Za-z_][\w$]*)?$/.exec(before);
-    let ask, word, qual = null, quiet = false;
+    let ask, word, qual = null;
     if (k) {
       ask = k[1] === "::" ? "tables" : "columns";
       word = k[2] || "";
@@ -96,10 +94,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
       if (!word && !qual && !hint) return close();
       // Outside SQL there is nothing to scope: no inputs and no variables, no list.
       if (!SQL.test(type()) && !sources().length && !variables().length) return close();
-      if (hint === "tables" || hint === "columns") {
-        ask = hint;
-        quiet = true;
-      }
+      if (hint === "tables" || hint === "columns") ask = hint;
     }
     const at = k ? [caret - k[1].length - word.length, caret] : [caret - word.length, caret];
     const text = field.value;
@@ -110,14 +105,14 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
       waiting = false;
       // Moved on while it was being worked out, by an arrow key or a click.
       if (field.value !== text || field.selectionStart !== caret || field.selectionEnd !== caret) return;
-      offer(scope, at, word, { k: !!k, ask, qual, quiet, hint, asVariables });
+      offer(scope, at, word, { k: !!k, ask, qual, hint, asVariables });
     }).catch(() => {
       if (mine === ticket) close();
     });
   }
 
   // offer turns the server's scope into entries and shows them.
-  function offer(scope, at, word, { k, ask, qual, quiet, hint, asVariables }) {
+  function offer(scope, at, word, { k, ask, qual, hint, asVariables }) {
     if (scope.want === "none") return close();
     const tables = (scope.tables || []).map(tableItem);
     const columns = (scope.relations || []).flatMap(columnItems);
@@ -128,10 +123,10 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     // Recognised without their `${`; taking one writes it. Not after a
     // qualifier, and not when the person asked for columns or tables by name.
     if (!ask && !qual && (word || hint === "all")) found.push(...rank(asVariables(), word));
-    show(found, at, word, { inVar: k, quiet, notes: scope.notes || [], explicit: k || !!hint });
+    show(found, at, word, { inVar: k, notes: scope.notes || [], explicit: k || !!hint });
   }
 
-  function show(found, at, word, { inVar = false, quiet = false, notes: said = [], explicit = false } = {}) {
+  function show(found, at, word, { inVar = false, notes: said = [], explicit = false } = {}) {
     items = dedupe(found);
     notes = said;
     // Nothing to offer, or the only offer is what is already typed. What could
@@ -141,7 +136,6 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     span = at;
     cursor = 0;
     typed = word;
-    offered = quiet;
     pop.hidden = false;
     render();
     place();
@@ -163,7 +157,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     // Never folded away: where the server stopped reading is part of the answer.
     warn.hidden = !notes.length;
     warn.innerHTML = notes.map((n) => `<p>${escapeHTML(n)}</p>`).join("");
-    foot.innerHTML = `<span class="cmp-what">${aboutHTML(items[cursor])}</span><span class="cmp-keys">${items.length ? `${offered ? "tab" : "↵"} insérer · ` : ""}esc fermer</span>`;
+    foot.innerHTML = `<span class="cmp-what">${aboutHTML(items[cursor])}</span><span class="cmp-keys">${items.length ? `tab insérer · ` : ""}esc fermer</span>`;
     pop.hidden = false;
     list.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
   }
@@ -233,9 +227,10 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
       if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) close();
       return;
     }
-    if (e.key === "ArrowDown") { take(); offered = false; cursor = (cursor + 1) % items.length; render(); }
-    else if (e.key === "ArrowUp") { take(); offered = false; cursor = (cursor - 1 + items.length) % items.length; render(); }
-    else if (e.key === "Tab" || (e.key === "Enter" && !offered)) { take(); accept(); }
+    if (e.key === "ArrowDown") { take(); cursor = (cursor + 1) % items.length; render(); }
+    else if (e.key === "ArrowUp") { take(); cursor = (cursor - 1 + items.length) % items.length; render(); }
+    else if (e.key === "Tab") { take(); accept(); }
+    // Only Tab picks: Enter stays a new line, whatever the list is showing.
     else if (e.key === "Enter") close();
   }, { capture: true });
 
