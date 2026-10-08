@@ -100,15 +100,16 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
         kind: "table", label: i.table || i.dataset, group: "Tables", dataset: i.dataset, readsFrom: !!i.table,
       }));
       const cols = inputs.flatMap((i) => rank(columnsOf(i, inputs.length > 1), word));
-      if (hint) found = hint === "tables" ? tables : cols;
+      if (hint === "tables") found = tables;
+      else if (hint === "columns") found = cols;
       else found = [
         ...cols,
         ...rank(tables, word),
         // Recognised without their `${`; taking one writes it.
-        ...(word ? rank(asVariables(), word) : []),
+        ...(word || hint ? rank(asVariables(), word) : []),
       ];
     }
-    show(found, [caret - word.length, caret], word, false, !!hint);
+    show(found, [caret - word.length, caret], word, false, hint === "tables" || hint === "columns");
   }
 
   function show(found, at, word, inVar, quiet = false) {
@@ -187,7 +188,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     if (pop.hidden) {
       if ((e.ctrlKey || e.metaKey) && e.code === "Space") {
         e.preventDefault();
-        open();
+        open("all");
       }
       return;
     }
