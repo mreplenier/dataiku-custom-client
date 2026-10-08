@@ -63,6 +63,7 @@ function reveal(update) {
   const r = btn.getBoundingClientRect();
   const x = r.left + r.width / 2, y = r.top + r.height / 2;
   const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  root.style.setProperty("--wipe-at", `${x}px ${y}px`);
   root.dataset.wipe = "";
   // apply() recolours the canvas through the listeners, so it has to run inside
   // the callback: the new snapshot must already show the new theme.
@@ -70,10 +71,14 @@ function reveal(update) {
   vt.ready.then(() => {
     root.animate(
       { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
-      { duration: 450, easing: "cubic-bezier(0.3, 0, 0.2, 1)", pseudoElement: "::view-transition-new(root)" },
+      { duration: 450, easing: "cubic-bezier(0.3, 0, 0.2, 1)", fill: "forwards",
+        pseudoElement: "::view-transition-new(root)" },
     );
   }, () => {});
-  vt.finished.finally(() => { delete root.dataset.wipe; });
+  vt.finished.finally(() => {
+    delete root.dataset.wipe;
+    root.style.removeProperty("--wipe-at");
+  });
 }
 
 // toggled says the toggle has been used in this window, after which a change
