@@ -48,6 +48,8 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
   let typed = ""; // what is in that span, for the highlight
   // Opened by a keyword rather than by typing: Enter is then a new line, not a pick.
   let offered = false;
+  // Set while the completion writes its own pick, whose input event must not reopen the list.
+  let inserting = false;
 
   const close = () => {
     pop.hidden = true;
@@ -175,12 +177,14 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
       if (field.value.slice(span[0] - 2, span[0]) !== "${") text = "${" + it.label + "}";
       else if (field.value[span[1]] !== "}") text += "}";
     }
+    inserting = true;
     if (!document.execCommand("insertText", false, text)) {
       const v = field.value;
       field.value = v.slice(0, span[0]) + text + v.slice(span[1]);
       field.selectionStart = field.selectionEnd = span[0] + text.length;
       field.dispatchEvent(new Event("input"));
     }
+    inserting = false;
     close();
   }
 
@@ -203,6 +207,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
   }, { capture: true });
 
   field.addEventListener("input", (e) => {
+    if (inserting) return;
     // Opened by typing, not by a paste or by the completion's own insert.
     if (e.inputType && !e.inputType.startsWith("insertText") && e.inputType !== "deleteContentBackward") return close();
     if (field.readOnly) return close();
