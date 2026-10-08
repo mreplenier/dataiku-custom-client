@@ -589,3 +589,8 @@ Tout tourne hors ligne : aucun test n'a besoin d'une instance DSS.
   (builds lancés, renommages, zones illisibles…) va dans le journal `dku.log`, à
   côté de `config.json`.
 - Git / GitLab : la configuration et l'écran existent, le reste est à venir.
+
+## Licence
+
+© 2026 Mathieu Eplenier, tous droits réservés. Aucun usage, copie ou
+distribution sans accord écrit de l'auteur : voir [`LICENSE`](LICENSE).
