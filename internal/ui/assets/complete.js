@@ -78,7 +78,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
         : inputs.flatMap((i) => {
           // Prefixed by the alias the FROM gives the input, when it gives one.
           const alias = inputs.length > 1 ? aliasOf(i, text) : null;
-          return columnsOf(i, inputs.length > 1).map((c) => ({ ...c, insert: alias ? `${alias}.${c.label}` : c.label }));
+          return columnsOf(i).map((c) => ({ ...c, insert: alias ? `${alias}.${c.label}` : c.label }));
         });
       const w = k[2] || "";
       return show(rank(found, w), [caret - k[1].length - w.length, caret], w, true);
@@ -94,12 +94,12 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     let found;
     if (qual) {
       const owner = ownerOf(qual[1] || qual[2], field.value, inputs);
-      found = rank((owner ? [owner] : inputs).flatMap((i) => columnsOf(i, !owner && inputs.length > 1)), word);
+      found = rank((owner ? [owner] : inputs).flatMap((i) => columnsOf(i)), word);
     } else {
       const tables = inputs.map((i) => ({
         kind: "table", label: i.table || i.dataset, group: "Tables", dataset: i.dataset, readsFrom: !!i.table,
       }));
-      const cols = inputs.flatMap((i) => rank(columnsOf(i, inputs.length > 1), word));
+      const cols = inputs.flatMap((i) => rank(columnsOf(i), word));
       if (hint === "tables") found = tables;
       else if (hint === "columns") found = cols;
       else found = [
@@ -109,11 +109,13 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
         ...(word || hint ? rank(asVariables(), word) : []),
       ];
     }
-    show(found, [caret - word.length, caret], word, false, hint === "tables" || hint === "columns");
+    // Ctrl+Space asks for everything: the cap would cut the tables and variables
+    // off behind a long column list.
+    show(found, [caret - word.length, caret], word, false, hint === "tables" || hint === "columns", hint === "all" && !word ? Infinity : MAX_ITEMS);
   }
 
-  function show(found, at, word, inVar, quiet = false) {
-    items = dedupe(found).slice(0, MAX_ITEMS);
+  function show(found, at, word, inVar, quiet = false, limit = MAX_ITEMS) {
+    items = dedupe(found).slice(0, limit);
     // Nothing to offer, or the only offer is what is already typed.
     if (!items.length || (items.length === 1 && items[0].label === word && !inVar)) return close();
     span = at;
@@ -224,13 +226,12 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
   return { close };
 }
 
-// columnsOf are an input's columns. `heading` names the dataset in the group
-// when more than one is offered at once — with a single one it is the only
-// possible owner and the heading would say nothing.
-function columnsOf(input, heading = true) {
+// columnsOf are an input's columns. The group names the dataset, and the list
+// pins that heading while its columns scroll by.
+function columnsOf(input) {
   return (input.columns || []).map((c) => ({
     kind: "column", label: c.name, type: c.type, comment: c.comment, dataset: input.dataset,
-    group: heading ? `Colonnes · ${input.dataset}` : "Colonnes",
+    group: `Colonnes · ${input.dataset}`,
   }));
 }
 

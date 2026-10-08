@@ -2325,10 +2325,15 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   margin: 0;
   padding: 3px;
   overflow-y: auto;
+  scroll-padding-top: 26px; /* keeps the pinned heading off the highlighted entry */
   list-style: none;
 }
 .cmp-group {
+  position: sticky;
+  top: -3px; /* the list's own padding, so nothing shows above the heading */
+  z-index: 1;
   flex: 0 0 auto;
+  background: var(--bg-elevated);
   padding: 7px 7px 3px;
   color: var(--text-faint);
   font-size: 10.5px;

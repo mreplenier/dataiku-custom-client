@@ -175,7 +175,7 @@ variables du projet (valeur et portée en dessous) sont reconnues avec ou sans
 `${` : `Entrée` sur `date_arr` écrit `${date_arrete}`. Après `SELECT`, `WHERE`,
 `AND`, `OR`, `ON`, `BY`, `HAVING` (colonnes) ou `FROM`, `JOIN` (tables), la liste
 s'ouvre d'elle-même à l'espace tapé ; `Tab` choisit, `Entrée` reste un retour à la
-ligne tant qu'on n'a pas touché `↓`/`↑`. Sans rien à taper : `:` ouvre les colonnes (préfixées de leur alias quand le
+ligne tant qu'on n'a pas touché `↓`/`↑`. Les colonnes sont groupées par dataset, le titre du dataset reste épinglé en haut en défilant. `Ctrl`+`Espace` liste tout (colonnes, tables, variables). Sans rien à taper : `:` ouvre les colonnes (préfixées de leur alias quand le
 FROM en donne un), `::` les tables, après un espace, une `(` ou une `,` — un cast
 `col::int` n'y touche pas.
 
