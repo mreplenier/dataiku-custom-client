@@ -9,8 +9,8 @@
 // After `alias.` or `table.` only that input's columns are offered — the alias
 // is read off the FROM and JOIN clauses of the text, which is a reading of the
 // text and nothing more: an alias it cannot place offers every column rather
-// than guessing one table. After `${` only variables are offered, and the one
-// taken closes its own brace.
+// than guessing one table. After `${` only variables are offered; a bare
+// word is matched against them too, and the one taken is wrapped in `${…}`.
 
 import { escapeHTML } from "./api.js";
 
@@ -55,12 +55,9 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     const before = field.value.slice(0, caret);
 
     // `${na` — a variable, and nothing else is meant there.
+    const asVariables = () => variables().map((r) => ({ kind: "variable", label: r.name, row: r, group: "Variables" }));
     const v = /\$\{([\w.\-]*)$/.exec(before);
-    if (v) {
-      const known = variables();
-      const rows = known.map((r) => ({ kind: "variable", label: r.name, row: r, group: "Variables" }));
-      return show(rank(rows, v[1]), [caret - v[1].length, caret], v[1], true);
-    }
+    if (v) return show(rank(asVariables(), v[1]), [caret - v[1].length, caret], v[1], true);
 
     const word = /[A-Za-z_][\w$]*$/.exec(before)?.[0] || "";
     const lead = before.slice(0, before.length - word.length);
@@ -68,7 +65,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     if (!word && !qual) return close();
 
     const inputs = sources();
-    if (!inputs.length) return close();
+    if (!inputs.length && !variables().length) return close();
     let found;
     if (qual) {
       const owner = ownerOf(qual[1] || qual[2], field.value, inputs);
@@ -80,6 +77,8 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
       found = [
         ...inputs.flatMap((i) => rank(columnsOf(i, inputs.length > 1), word)),
         ...rank(tables, word),
+        // Recognised without their `${`; taking one writes it.
+        ...(word ? rank(asVariables(), word) : []),
       ];
     }
     show(found, [caret - word.length, caret], word, false);
@@ -138,8 +137,13 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     field.focus();
     field.selectionStart = span[0];
     field.selectionEnd = span[1];
-    // A variable closes its own brace, unless one is already there.
-    const text = it.kind === "variable" && field.value[span[1]] !== "}" ? it.label + "}" : it.label;
+    // A variable is written as DSS reads it: wrapped when it was typed bare,
+    // and closing its own brace after a `${` unless one is already there.
+    let text = it.label;
+    if (it.kind === "variable") {
+      if (field.value.slice(span[0] - 2, span[0]) !== "${") text = "${" + it.label + "}";
+      else if (field.value[span[1]] !== "}") text += "}";
+    }
     if (!document.execCommand("insertText", false, text)) {
       const v = field.value;
       field.value = v.slice(0, span[0]) + text + v.slice(span[1]);

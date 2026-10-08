@@ -170,8 +170,9 @@ leurs colonnes avec leur type** (`↑`/`↓`, `Entrée` ou `Tab` pour choisir,
 `Ctrl`+`Espace` pour la rouvrir) ; après `alias.`, seulement les colonnes de
 cette table. La liste est rangée par groupes (les colonnes de chaque dataset, les
 tables), marque ce qui a été tapé, et une ligne en dessous décrit l'entrée
-choisie (type, commentaire de la colonne). Après `${`, elle propose les
-variables du projet avec leur valeur et leur portée, et referme l'accolade.
+choisie (type, commentaire de la colonne). Les
+variables du projet (valeur et portée en dessous) sont reconnues avec ou sans
+`${` : `Entrée` sur `date_arr` écrit `${date_arrete}`.
 
 **Snowflake direct.** Dans les réglages, un compte Snowflake, un jeton (PAT) et
 les connexions DSS concernées : leurs datasets se lisent alors directement dans
