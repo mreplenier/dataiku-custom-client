@@ -52,8 +52,8 @@ type Scope struct {
 
 	Tables    []ScopeTable    `json:"tables,omitempty"`
 	Relations []ScopeRelation `json:"relations,omitempty"`
-	// Aliases are the names the FROM gives what it reads, offered where a
-	// column goes: writing one is how a column is pinned to its table.
+	// Aliases are the names the FROM gives what it reads, offered with the
+	// tables when they are asked for by `::`.
 	Aliases []ScopeAlias `json:"aliases,omitempty"`
 	Notes   []string     `json:"notes,omitempty"`
 }
@@ -182,9 +182,6 @@ func ScopeAt(a ScopeAsk) *Scope {
 	if scope.Want == "tables" || scope.Want == "any" {
 		scope.Tables = r.tablesIn(inner.env)
 	}
-	if scope.Want == "tables" {
-		return scope
-	}
 
 	// The relations the caret can read, innermost first.
 	var rels []*relation
@@ -205,6 +202,15 @@ func ScopeAt(a ScopeAsk) *Scope {
 	if noFrom && len(rels) == 0 {
 		scope.Open = true
 		rels = r.reach(inner.env)
+	}
+	if scope.Want == "tables" {
+		// Only the names the FROM gave: what it reads is not asked about here.
+		for _, rel := range rels {
+			if rel.alias != "" {
+				scope.Aliases = append(scope.Aliases, ScopeAlias{Name: rel.written, Label: rel.label})
+			}
+		}
+		return scope
 	}
 	if scope.Open && scope.Want == "columns" {
 		scope.Notes = append(scope.Notes, "Pas de FROM ici : les colonnes de toutes les entrées et CTE à portée.")
@@ -236,13 +242,6 @@ func ScopeAt(a ScopeAsk) *Scope {
 		scope.Notes = append(scope.Notes, rel.notes...)
 		if len(rel.cols) > 0 {
 			scope.Relations = append(scope.Relations, out)
-		}
-	}
-	if qualifier == "" {
-		for _, rel := range rels {
-			if rel.alias != "" {
-				scope.Aliases = append(scope.Aliases, ScopeAlias{Name: rel.written, Label: rel.label})
-			}
 		}
 	}
 	scope.Notes = uniqueStrings(scope.Notes)

@@ -21,7 +21,7 @@ const SQL = /sql|hive|impala/i;
 const KEYWORD = /(?:^|[\s(,])(select|where|and|or|on|by|having|from|join)\s$/i;
 
 // What each kind of entry is called in the list's headings and its chip.
-const CHIP = { column: "C", table: "T", variable: "$" };
+const CHIP = { column: "C", table: "T", alias: "A", variable: "$" };
 const SCOPES = {
   local: "locale au projet",
   standard: "standard du projet",
@@ -120,8 +120,9 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     if (scope.want === "tables") found = rankGroups(tables, word);
     else if (scope.want === "columns") found = rankGroups(columns, word);
     else found = [...rankGroups(columns, word), ...rankGroups(tables, word)];
-    // The FROM's own names are tables too, and sit with them.
-    if (scope.want !== "tables") found.push(...rank((scope.aliases || []).map(aliasItem), word));
+    // `::` asks for tables by hand, and the names the FROM already gave are
+    // among them; after a FROM or a JOIN a new table is wanted, not an alias.
+    if (k && scope.want === "tables") found.unshift(...rank((scope.aliases || []).map(aliasItem), word));
     // Recognised without their `${`; taking one writes it. Not after a
     // qualifier, and not when the person asked for columns or tables by name.
     if (!ask && !qual && (word || hint === "all")) found.push(...rank(asVariables(), word));
@@ -210,7 +211,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     inserting = false;
     close();
     // An alias is written with its dot: what follows is one of its columns.
-    if (it.alias) queueMicrotask(() => open());
+    if (it.kind === "alias") queueMicrotask(() => open());
   }
 
   // Capture, so the list has the keys before the field's own handlers: Enter
@@ -279,7 +280,7 @@ function tableItem(t) {
 
 // aliasItem is a name the FROM gave to something it reads.
 function aliasItem(a) {
-  return { kind: "table", label: a.name, alias: true, stands: a.label, group: "Tables", insert: `${a.name}.` };
+  return { kind: "alias", label: a.name, stands: a.label, group: "Alias", insert: `${a.name}.` };
 }
 
 // columnItems are one relation's columns. The group names where they come from,
@@ -320,7 +321,8 @@ function hit(label, word) {
 // table's dataset, a variable's value.
 function sideOf(it) {
   if (it.kind === "column") return it.type || (it.derived ? "calculée" : "");
-  if (it.kind === "table") return it.alias ? it.stands : it.cte ? "CTE" : it.readsFrom ? it.dataset : "dataset";
+  if (it.kind === "alias") return it.stands;
+  if (it.kind === "table") return it.cte ? "CTE" : it.readsFrom ? it.dataset : "dataset";
   return it.row.value ?? "";
 }
 
@@ -333,8 +335,8 @@ function aboutHTML(it) {
     const kind = it.type ? `<b>${e(it.type)}</b>` : it.derived ? "" : "<b>type inconnu</b>";
     return [kind, e(it.dataset), it.via ? e(it.via) : "", it.comment ? e(it.comment) : ""].filter(Boolean).join(" · ");
   }
+  if (it.kind === "alias") return `alias de <b>${e(it.stands)}</b>`;
   if (it.kind === "table") {
-    if (it.alias) return `alias de <b>${e(it.stands)}</b>`;
     if (it.cte) return `CTE <b>${e(it.label)}</b> déclarée plus haut dans cette requête`;
     return it.readsFrom ? `table du dataset <b>${e(it.dataset)}</b>` : `dataset <b>${e(it.dataset)}</b> : aucun nom de table lisible`;
   }

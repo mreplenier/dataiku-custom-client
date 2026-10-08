@@ -375,8 +375,8 @@ func TestACorrelatedSubqueryUnderAJoinKeepsTheOuterPrefixes(t *testing.T) {
 	}
 }
 
-func TestTheFromsAliasesAreOfferedWhereAColumnGoes(t *testing.T) {
-	s := scopeAt(t, `SELECT | FROM "AN"."DKU"."CLIENTS" cl LEFT JOIN contrats AS "ct" ON 1=1`, "")
+func TestTheFromsAliasesAreOfferedWithTheTablesAsked(t *testing.T) {
+	s := scopeAt(t, `SELECT | FROM "AN"."DKU"."CLIENTS" cl LEFT JOIN contrats AS "ct" ON 1=1`, "tables")
 	var got []string
 	for _, a := range s.Aliases {
 		got = append(got, a.Name)
@@ -384,12 +384,14 @@ func TestTheFromsAliasesAreOfferedWhereAColumnGoes(t *testing.T) {
 	if !same(got, []string{"cl", `"ct"`}) {
 		t.Fatalf("got %v", got)
 	}
-	// After `cl.` the column is what is wanted, not another alias.
-	if s := scopeAt(t, "SELECT cl.| FROM clients cl", ""); len(s.Aliases) != 0 {
-		t.Errorf("aliases after a qualifier: %v", s.Aliases)
+	if len(s.Relations) != 0 {
+		t.Errorf("columns came with the tables: %v", s.Relations)
 	}
-	// A table without alias has nothing to offer here.
-	if s := scopeAt(t, "SELECT | FROM clients", ""); len(s.Aliases) != 0 {
+	// Asking for columns does not carry them.
+	if s := scopeAt(t, "SELECT | FROM clients cl", "columns"); len(s.Aliases) != 0 {
+		t.Errorf("aliases among the columns: %v", s.Aliases)
+	}
+	if s := scopeAt(t, "SELECT | FROM clients", "tables"); len(s.Aliases) != 0 {
 		t.Errorf("aliases without any: %v", s.Aliases)
 	}
 }
