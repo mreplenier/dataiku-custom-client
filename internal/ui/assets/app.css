@@ -5279,30 +5279,3 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 /* A list that opens once its read is back says, meanwhile, that the press was
    heard. */
 .btn[aria-busy="true"] { opacity: 0.55; cursor: progress; }
-
-/* "Disponible": a sheet over the right of the code, over the text and not
-   beside it — the panel is 420 px and the SQL does not survive being narrower.
-   Its rows are the completion's own (.cmp-item and its parts). */
-.avl {
-  position: absolute;
-  z-index: 6;
-  top: 0; right: 0; bottom: 0;
-  display: flex;
-  flex-direction: column;
-  width: min(300px, 78%);
-  border-left: 1px solid var(--border-strong);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-md);
-}
-.avl[hidden] { display: none; }
-.editor-code-wrap:has(> .editor-history:not([hidden])) > .avl,
-.editor-code-wrap:has(> .editor-diff:not([hidden])) > .avl { display: none; }
-.avl-head { flex: 0 0 auto; padding: 8px; border-bottom: 1px solid var(--border); }
-.avl-filter { width: 100%; }
-.avl-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 3px; }
-.avl-list { margin: 0; padding: 0; list-style: none; }
-.avl-group { display: flex; gap: 6px; align-items: baseline; }
-.avl-alias { color: var(--text-dim); font-family: var(--mono); }
-.avl-item:hover { background: var(--accent-soft); }
-.avl-none, .avl-empty { margin: 0; padding: 4px 7px; color: var(--text-faint); font-size: 11.5px; }
-.editor-foot .btn[aria-pressed="true"] { color: var(--accent); }
