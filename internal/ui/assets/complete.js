@@ -193,8 +193,8 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
       return;
     }
     const take = () => { e.preventDefault(); e.stopImmediatePropagation(); };
-    if (e.key === "ArrowDown") { take(); cursor = (cursor + 1) % items.length; render(); }
-    else if (e.key === "ArrowUp") { take(); cursor = (cursor - 1 + items.length) % items.length; render(); }
+    if (e.key === "ArrowDown") { take(); offered = false; cursor = (cursor + 1) % items.length; render(); }
+    else if (e.key === "ArrowUp") { take(); offered = false; cursor = (cursor - 1 + items.length) % items.length; render(); }
     else if (e.key === "Tab" || (e.key === "Enter" && !offered)) { take(); accept(); }
     else if (e.key === "Enter") close();
     else if (e.key === "Escape") { take(); close(); }
