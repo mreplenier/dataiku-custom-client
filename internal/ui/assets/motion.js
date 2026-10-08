@@ -70,7 +70,25 @@ function panelOf(f) {
 // on a promise freezes the page's rendering until it resolves, and a save to a
 // real instance takes seconds. What update did synchronously is animated; what
 // it does after its first await lands without one.
-export function morph(update) {
+//
+// A panel with unsent work can ask before anything moves (guardMorph): a
+// question put inside the update would sit under the transition's snapshot of
+// the old seat, cut off by the very panel it is about. Asking first also lets
+// "stay" cancel the whole change. `inPlace` marks a change that keeps the
+// panel it is in, so there is nothing to ask about.
+let guard = null;
+export function guardMorph(fn) {
+  guard = fn;
+}
+
+export function morph(update, { inPlace = false } = {}) {
+  const ask = !inPlace && guard ? guard() : null;
+  if (ask) {
+    ask.then((go) => {
+      if (go) morph(update, { inPlace });
+    });
+    return;
+  }
   if (inside || !document.startViewTransition ||
       matchMedia("(prefers-reduced-motion: reduce)").matches) {
     update();

@@ -203,8 +203,8 @@ enregistrement est un commit dans l'historique Git de DSS : `Ctrl`+`S` ou un cli
 sur la pastille d'état. Le code part aussi avant une exécution et avant une
 comparaison. La pastille dit « Non enregistré » en orange ; fermer le panneau avec du
 code non envoyé — `Échap`, la croix, un clic ailleurs, un autre panneau — demande
-d'abord : `Enregistrer`, `Ne pas enregistrer`, ou `Continuer à éditer` (pour
-`Échap` et la croix). Quitter la page demande confirmation.
+d'abord : `Enregistrer`, `Ne pas enregistrer`, ou `Continuer à éditer`
+(sauf au rechargement du flow ou au changement de projet). Quitter la page demande confirmation.
 
 **Le panneau se tire.** Son bord gauche s'attrape et l'élargit — une seule
 largeur pour l'éditeur et les réglages, retenue d'une fois sur l'autre.

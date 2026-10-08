@@ -35,7 +35,7 @@ import { highlight, isHighlightable } from "./highlight.js";
 import { wireCodeKeys } from "./codekeys.js";
 import { wireCompletion } from "./complete.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
-import { morph } from "./motion.js";
+import { morph, guardMorph } from "./motion.js";
 import { varRowHTML } from "./variables.js";
 import { sampleHTML, wireSample } from "./sample.js";
 import { showHistory } from "./history.js";
@@ -215,9 +215,10 @@ export async function openEditor(node, { history = false } = {}) {
 // by closing. Whatever closes it comes through here — Escape, the cross, a
 // click on the canvas, another panel, another project.
 //
-// `cancellable` is only true for the two gestures whose sole effect is closing
-// this panel (Escape, the cross). Everywhere else the caller has already
-// started on what comes next, and "stay" would leave the editor open under it.
+// Changes of the seat that go through morph() are asked by guardMorph before
+// they start, and can be called off. What reaches this point unasked — a
+// reload, another project — has already started on what comes next, so
+// "stay" is only offered when `cancellable`.
 export async function closeEditor({ cancellable = false } = {}) {
   if (el.panel.hidden) return;
   if (dirty && !(await settleUnsaved(cancellable))) return;
@@ -437,6 +438,10 @@ function syncScroll() {
 // One question at a time: a close that arrives while the answer is awaited
 // shares it instead of asking again.
 let leaving = null;
+
+// Any change of the seat asks first while there is unsent code, and can be
+// called off: that is why the question has its third button for all of them.
+guardMorph(() => (!el.panel.hidden && dirty ? settleUnsaved(true) : null));
 
 export function isLeaving() {
   return leaving !== null;
@@ -858,7 +863,7 @@ function showCode() {
   renderCompareControl();
 }
 
-el.modeCode.addEventListener("click", () => morph(showCode));
+el.modeCode.addEventListener("click", () => morph(showCode, { inPlace: true }));
 el.modeDiff.addEventListener("click", () => morph(() => {
   // Already read against this instance, about the text that is still in the
   // field: show it again rather than read it twice. Anything else — the code
@@ -870,7 +875,7 @@ el.modeDiff.addEventListener("click", () => morph(() => {
     return;
   }
   askForComparison();
-}));
+}, { inPlace: true }));
 
 // ---- the output-schema question ----
 //
@@ -1218,4 +1223,4 @@ function showHistoryView() {
   });
 }
 
-el.modeHistory.addEventListener("click", () => morph(showHistoryView));
+el.modeHistory.addEventListener("click", () => morph(showHistoryView, { inPlace: true }));
