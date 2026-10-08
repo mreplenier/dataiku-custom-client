@@ -1502,6 +1502,11 @@ type RecipeResponse struct {
 	// Inputs are what the editor completes: each input's table and columns.
 	Inputs []dss.InputSchema `json:"inputs,omitempty"`
 
+	// Known are the variables a `${` can be completed with: every one the
+	// project and the instance define, each with the value that wins. Unlike
+	// Variables it does not depend on the text, only on what DSS holds.
+	Known []dss.VarRow `json:"known,omitempty"`
+
 	// Lint is what a reading of the SQL found worth a look, on the text DSS
 	// holds — so it follows the saves, as the variables do.
 	Lint []dss.LintNote `json:"lint,omitempty"`
@@ -1565,6 +1570,11 @@ func (s *Server) readRecipe(w http.ResponseWriter, r *http.Request) {
 		if defs, err := s.definitionsOf(ctx, client, project, inputs); err == nil {
 			vars, _ := s.variableSources(ctx, client, project, false)
 			resp.Inputs = dss.InputSchemas(inputs, defs, vars.src)
+		}
+	}
+	if substitutes(recipe.Type()) {
+		if e, err := s.variableSources(ctx, client, project, false); err == nil {
+			resp.Known = dss.ResolvedRows(e.src)
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)

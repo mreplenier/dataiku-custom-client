@@ -479,7 +479,10 @@ document.addEventListener("selectionchange", () => {
 });
 el.code.addEventListener("blur", repaintPairs);
 // Completion first: its keys are taken before the field's own.
-const completion = wireCompletion(el.code, { sources: () => current?.inputs || [] });
+const completion = wireCompletion(el.code, {
+  sources: () => current?.inputs || [],
+  variables: () => current?.known || [],
+});
 wireCodeKeys(el.code);
 el.code.addEventListener("click", () => markActive(el.gutter, el.code));
 

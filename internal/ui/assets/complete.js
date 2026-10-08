@@ -1,5 +1,7 @@
-// Completion in a code field: the recipe's input tables and their columns, with
-// their types, offered under the caret as you type.
+// Completion in a code field: the recipe's input tables, their columns with
+// their types, and the project's variables, offered under the caret as you type.
+// The list is grouped by what the entries are (the columns of one dataset, the
+// tables, the variables) and a line under it says what the highlighted one is.
 //
 // What can be completed is computed by the server when the recipe is read (the
 // inputs' tables as the query has to write them, their declared columns); this
@@ -7,22 +9,39 @@
 // After `alias.` or `table.` only that input's columns are offered — the alias
 // is read off the FROM and JOIN clauses of the text, which is a reading of the
 // text and nothing more: an alias it cannot place offers every column rather
-// than guessing one table.
+// than guessing one table. After `${` only variables are offered, and the one
+// taken closes its own brace.
 
 import { escapeHTML } from "./api.js";
 
-const MAX_ITEMS = 40;
+const MAX_ITEMS = 60;
 
-export function wireCompletion(field, { sources = () => [], wrap = field.parentElement } = {}) {
-  const pop = document.createElement("ul");
+// What each kind of entry is called in the list's headings and its chip.
+const CHIP = { column: "C", table: "T", variable: "$" };
+const SCOPES = {
+  local: "locale au projet",
+  standard: "standard du projet",
+  instance: "de l'instance",
+  declared: "déclarée dans les réglages",
+  builtin: "fournie par DSS",
+};
+
+export function wireCompletion(field, { sources = () => [], variables = () => [], wrap = field.parentElement } = {}) {
+  const pop = document.createElement("div");
   pop.className = "cmp-pop";
   pop.hidden = true;
-  pop.setAttribute("role", "listbox");
+  const list = document.createElement("ul");
+  list.className = "cmp-list";
+  list.setAttribute("role", "listbox");
+  const foot = document.createElement("div");
+  foot.className = "cmp-foot";
+  pop.append(list, foot);
   wrap.appendChild(pop);
 
   let items = [];
   let cursor = 0;
   let span = null; // [start, end] of the word being replaced
+  let typed = ""; // what is in that span, for the highlight
 
   const close = () => {
     pop.hidden = true;
@@ -34,6 +53,15 @@ export function wireCompletion(field, { sources = () => [], wrap = field.parentE
     const caret = field.selectionStart;
     if (caret !== field.selectionEnd) return close();
     const before = field.value.slice(0, caret);
+
+    // `${na` — a variable, and nothing else is meant there.
+    const v = /\$\{([\w.\-]*)$/.exec(before);
+    if (v) {
+      const known = variables();
+      const rows = known.map((r) => ({ kind: "variable", label: r.name, row: r, group: "Variables" }));
+      return show(rank(rows, v[1]), [caret - v[1].length, caret], v[1], true);
+    }
+
     const word = /[A-Za-z_][\w$]*$/.exec(before)?.[0] || "";
     const lead = before.slice(0, before.length - word.length);
     const qual = /(?:"([^"\n]+)"|([A-Za-z_][\w$]*))\.$/.exec(lead);
@@ -41,36 +69,48 @@ export function wireCompletion(field, { sources = () => [], wrap = field.parentE
 
     const inputs = sources();
     if (!inputs.length) return close();
-    let pool;
+    let found;
     if (qual) {
       const owner = ownerOf(qual[1] || qual[2], field.value, inputs);
-      pool = (owner ? [owner] : inputs).flatMap(columnsOf);
+      found = rank((owner ? [owner] : inputs).flatMap((i) => columnsOf(i, !owner && inputs.length > 1)), word);
     } else {
-      pool = [
-        ...inputs.flatMap(columnsOf),
-        ...inputs.map((i) => ({ label: i.table || i.dataset, detail: i.table ? `table · ${i.dataset}` : "dataset", kind: "table" })),
+      const tables = inputs.map((i) => ({
+        kind: "table", label: i.table || i.dataset, group: "Tables", dataset: i.dataset, readsFrom: !!i.table,
+      }));
+      found = [
+        ...inputs.flatMap((i) => rank(columnsOf(i, inputs.length > 1), word)),
+        ...rank(tables, word),
       ];
     }
-    const w = word.toLowerCase();
-    const starts = pool.filter((p) => p.label.toLowerCase().startsWith(w));
-    const inside = w ? pool.filter((p) => !p.label.toLowerCase().startsWith(w) && p.label.toLowerCase().includes(w)) : [];
-    items = dedupe([...starts, ...inside]).slice(0, MAX_ITEMS);
+    show(found, [caret - word.length, caret], word, false);
+  }
+
+  function show(found, at, word, inVar) {
+    items = dedupe(found).slice(0, MAX_ITEMS);
     // Nothing to offer, or the only offer is what is already typed.
-    if (!items.length || (items.length === 1 && items[0].label === word)) return close();
-    span = [caret - word.length, caret];
+    if (!items.length || (items.length === 1 && items[0].label === word && !inVar)) return close();
+    span = at;
     cursor = 0;
+    typed = word;
     render();
     place();
   }
 
   function render() {
-    pop.innerHTML = items.map((it, i) => `
+    let group = null;
+    list.innerHTML = items.map((it, i) => {
+      const head = it.group !== group ? `<li class="cmp-group" role="presentation">${escapeHTML(it.group)}</li>` : "";
+      group = it.group;
+      return `${head}
       <li class="cmp-item${i === cursor ? " is-on" : ""}" role="option" data-i="${i}">
-        <span class="cmp-label cmp-${it.kind}">${escapeHTML(it.label)}</span>
-        <span class="cmp-detail">${escapeHTML(it.detail || "")}</span>
-      </li>`).join("");
+        <span class="cmp-chip cmp-chip-${it.kind}" aria-hidden="true">${CHIP[it.kind]}</span>
+        <span class="cmp-label cmp-${it.kind}">${hit(it.label, typed)}</span>
+        <span class="cmp-detail">${escapeHTML(sideOf(it))}</span>
+      </li>`;
+    }).join("");
+    foot.innerHTML = `<span class="cmp-what">${aboutHTML(items[cursor])}</span><span class="cmp-keys">↵ insérer · esc fermer</span>`;
     pop.hidden = false;
-    pop.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
+    list.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
   }
 
   // place puts the list under the caret. The field is monospaced, so the caret
@@ -98,10 +138,12 @@ export function wireCompletion(field, { sources = () => [], wrap = field.parentE
     field.focus();
     field.selectionStart = span[0];
     field.selectionEnd = span[1];
-    if (!document.execCommand("insertText", false, it.label)) {
+    // A variable closes its own brace, unless one is already there.
+    const text = it.kind === "variable" && field.value[span[1]] !== "}" ? it.label + "}" : it.label;
+    if (!document.execCommand("insertText", false, text)) {
       const v = field.value;
-      field.value = v.slice(0, span[0]) + it.label + v.slice(span[1]);
-      field.selectionStart = field.selectionEnd = span[0] + it.label.length;
+      field.value = v.slice(0, span[0]) + text + v.slice(span[1]);
+      field.selectionStart = field.selectionEnd = span[0] + text.length;
       field.dispatchEvent(new Event("input"));
     }
     close();
@@ -134,6 +176,8 @@ export function wireCompletion(field, { sources = () => [], wrap = field.parentE
   field.addEventListener("click", close);
   field.addEventListener("scroll", () => { if (!pop.hidden) place(); });
   pop.addEventListener("mousedown", (e) => {
+    // The footer is not an entry, but a press on it must not take the focus.
+    if (!e.target.closest(".cmp-item")) return e.preventDefault();
     const li = e.target.closest(".cmp-item");
     if (!li) return;
     e.preventDefault();
@@ -143,16 +187,60 @@ export function wireCompletion(field, { sources = () => [], wrap = field.parentE
   return { close };
 }
 
-function columnsOf(input) {
+// columnsOf are an input's columns. `heading` names the dataset in the group
+// when more than one is offered at once — with a single one it is the only
+// possible owner and the heading would say nothing.
+function columnsOf(input, heading = true) {
   return (input.columns || []).map((c) => ({
-    label: c.name, detail: [c.type, input.dataset].filter(Boolean).join(" · "), kind: "column",
+    kind: "column", label: c.name, type: c.type, comment: c.comment, dataset: input.dataset,
+    group: heading ? `Colonnes · ${input.dataset}` : "Colonnes",
   }));
+}
+
+// rank keeps what matches the word, the ones that start with it first.
+function rank(pool, word) {
+  const w = word.toLowerCase();
+  const at = (p) => p.label.toLowerCase().indexOf(w);
+  return [...pool.filter((p) => at(p) === 0), ...(w ? pool.filter((p) => at(p) > 0) : [])];
+}
+
+// hit marks the part of a label the typed word matched.
+function hit(label, word) {
+  const i = word ? label.toLowerCase().indexOf(word.toLowerCase()) : -1;
+  if (i < 0) return escapeHTML(label);
+  const j = i + word.length;
+  return `${escapeHTML(label.slice(0, i))}<mark class="cmp-hit">${escapeHTML(label.slice(i, j))}</mark>${escapeHTML(label.slice(j))}`;
+}
+
+// sideOf is the short thing on the right of an entry: a column's type, a
+// table's dataset, a variable's value.
+function sideOf(it) {
+  if (it.kind === "column") return it.type || "";
+  if (it.kind === "table") return it.readsFrom ? it.dataset : "dataset";
+  return it.row.value ?? "";
+}
+
+// aboutHTML is the line under the list, about the highlighted entry alone: the
+// full value, the comment, where it comes from — what the row had no room for.
+function aboutHTML(it) {
+  if (!it) return "";
+  const e = escapeHTML;
+  if (it.kind === "column") {
+    return [`<b>${e(it.type || "type inconnu")}</b>`, e(it.dataset), it.comment ? e(it.comment) : ""].filter(Boolean).join(" · ");
+  }
+  if (it.kind === "table") {
+    return it.readsFrom ? `table du dataset <b>${e(it.dataset)}</b>` : `dataset <b>${e(it.dataset)}</b> : aucun nom de table lisible`;
+  }
+  const r = it.row;
+  const scope = SCOPES[r.scope] || r.scope || "";
+  const hides = r.shadows?.length ? ` · masque ${r.shadows.map((s) => e(SCOPES[s.scope] || s.scope)).join(", ")}` : "";
+  return `= <b>${e(r.value ?? "")}</b> · variable ${e(scope)}${hides}`;
 }
 
 function dedupe(list) {
   const seen = new Set();
   return list.filter((it) => {
-    const k = it.kind + "\u0000" + it.label + "\u0000" + it.detail;
+    const k = [it.kind, it.group, it.label].join("\u0000");
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
