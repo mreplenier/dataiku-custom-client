@@ -384,6 +384,9 @@ func TestTheFromsAliasesAreOfferedWithTheTablesAsked(t *testing.T) {
 	if !same(got, []string{"cl", `"ct"`}) {
 		t.Fatalf("got %v", got)
 	}
+	if s.Aliases[0].Target != "CLIENTS" || s.Aliases[1].Target != "contrats" {
+		t.Errorf("targets: %+v", s.Aliases)
+	}
 	if len(s.Relations) != 0 {
 		t.Errorf("columns came with the tables: %v", s.Relations)
 	}

@@ -153,7 +153,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
       return `${head}
       <li class="cmp-item${i === cursor ? " is-on" : ""}" role="option" data-i="${i}">
         <span class="cmp-chip cmp-chip-${it.kind}" aria-hidden="true">${CHIP[it.kind]}</span>
-        <span class="cmp-label cmp-${it.kind}">${hit(it.label, typed)}</span>
+        <span class="cmp-label cmp-${it.kind}">${hit(it.label, typed)}${it.tail ? ` <span class="cmp-tail">(${escapeHTML(it.tail)})</span>` : ""}</span>
         <span class="cmp-detail">${escapeHTML(sideOf(it))}</span>
       </li>`;
     }).join("");
@@ -280,7 +280,7 @@ function tableItem(t) {
 
 // aliasItem is a name the FROM gave to something it reads.
 function aliasItem(a) {
-  return { kind: "alias", label: a.name, stands: a.label, group: "Alias", insert: `${a.name}.` };
+  return { kind: "alias", label: a.name, stands: a.label, tail: a.target, group: "Alias", insert: `${a.name}.` };
 }
 
 // columnItems are one relation's columns. The group names where they come from,
@@ -335,7 +335,7 @@ function aboutHTML(it) {
     const kind = it.type ? `<b>${e(it.type)}</b>` : it.derived ? "" : "<b>type inconnu</b>";
     return [kind, e(it.dataset), it.via ? e(it.via) : "", it.comment ? e(it.comment) : ""].filter(Boolean).join(" · ");
   }
-  if (it.kind === "alias") return `alias de <b>${e(it.stands)}</b>`;
+  if (it.kind === "alias") return `alias${it.tail ? ` de <b>${e(it.tail)}</b>` : ""} · ${e(it.stands)}`;
   if (it.kind === "table") {
     if (it.cte) return `CTE <b>${e(it.label)}</b> déclarée plus haut dans cette requête`;
     return it.readsFrom ? `table du dataset <b>${e(it.dataset)}</b>` : `dataset <b>${e(it.dataset)}</b> : aucun nom de table lisible`;

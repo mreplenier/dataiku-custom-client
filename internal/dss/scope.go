@@ -89,6 +89,8 @@ type ScopeAlias struct {
 	Name string `json:"name"`
 	// Label says what it stands for: the dataset, the CTE, the subquery.
 	Label string `json:"label"`
+	// Target is the real name behind the alias: the table, the CTE.
+	Target string `json:"target,omitempty"`
 }
 
 // ScopeColumn is one column in scope. Type and Comment are carried through
@@ -207,7 +209,7 @@ func ScopeAt(a ScopeAsk) *Scope {
 		// Only the names the FROM gave: what it reads is not asked about here.
 		for _, rel := range rels {
 			if rel.alias != "" {
-				scope.Aliases = append(scope.Aliases, ScopeAlias{Name: rel.written, Label: rel.label})
+				scope.Aliases = append(scope.Aliases, ScopeAlias{Name: rel.written, Label: rel.label, Target: rel.target})
 			}
 		}
 		return scope
@@ -757,7 +759,7 @@ func lookup(env *cteNode, name string) *cteNode {
 // relation is something a query reads, with the columns it hands over.
 type relation struct {
 	label, kind, dataset string
-	alias                string   // as unquoted, empty when the FROM gives none
+	alias, target        string   // as unquoted, empty when the FROM gives none
 	names                []string // what a qualifier may call it
 	written              string   // how it is written in front of a column
 	cols                 []ScopeColumn
@@ -928,6 +930,7 @@ func (r *resolver) relationsOf(b branch, env *cteNode, depth int) []*relation {
 			}
 		default:
 			rel.names = []string{nonEmpty(ref.alias, ref.table)}
+			rel.target = ref.table
 			if node := lookup(env, ref.table); node != nil {
 				rel.kind, rel.label = "cte", "CTE "+node.name
 				rel.cols, rel.notes = r.cteOutput(node, depth+1)

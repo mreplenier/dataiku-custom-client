@@ -2374,6 +2374,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .cmp-table { color: var(--syn-string); }
 .cmp-alias { color: var(--syn-string); }
+.cmp-tail { color: var(--text-faint); }
 .cmp-variable { color: var(--accent); }
 .cmp-hit {
   background: none;
