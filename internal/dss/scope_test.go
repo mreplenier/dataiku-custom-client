@@ -374,3 +374,22 @@ func TestACorrelatedSubqueryUnderAJoinKeepsTheOuterPrefixes(t *testing.T) {
 		t.Fatalf("prefixes: %+v", s.Relations)
 	}
 }
+
+func TestTheFromsAliasesAreOfferedWhereAColumnGoes(t *testing.T) {
+	s := scopeAt(t, `SELECT | FROM "AN"."DKU"."CLIENTS" cl LEFT JOIN contrats AS "ct" ON 1=1`, "")
+	var got []string
+	for _, a := range s.Aliases {
+		got = append(got, a.Name)
+	}
+	if !same(got, []string{"cl", `"ct"`}) {
+		t.Fatalf("got %v", got)
+	}
+	// After `cl.` the column is what is wanted, not another alias.
+	if s := scopeAt(t, "SELECT cl.| FROM clients cl", ""); len(s.Aliases) != 0 {
+		t.Errorf("aliases after a qualifier: %v", s.Aliases)
+	}
+	// A table without alias has nothing to offer here.
+	if s := scopeAt(t, "SELECT | FROM clients", ""); len(s.Aliases) != 0 {
+		t.Errorf("aliases without any: %v", s.Aliases)
+	}
+}

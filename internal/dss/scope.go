@@ -52,7 +52,10 @@ type Scope struct {
 
 	Tables    []ScopeTable    `json:"tables,omitempty"`
 	Relations []ScopeRelation `json:"relations,omitempty"`
-	Notes     []string        `json:"notes,omitempty"`
+	// Aliases are the names the FROM gives what it reads, offered where a
+	// column goes: writing one is how a column is pinned to its table.
+	Aliases []ScopeAlias `json:"aliases,omitempty"`
+	Notes   []string     `json:"notes,omitempty"`
 }
 
 // ScopeTable is something a FROM or a JOIN can name: an input, or a CTE
@@ -78,6 +81,14 @@ type ScopeRelation struct {
 	// read and the name alone would not say which.
 	Prefix  string        `json:"prefix,omitempty"`
 	Columns []ScopeColumn `json:"columns"`
+}
+
+// ScopeAlias is a name a FROM gives to a table or a subquery.
+type ScopeAlias struct {
+	// Name is as it is written in the FROM, quotes included.
+	Name string `json:"name"`
+	// Label says what it stands for: the dataset, the CTE, the subquery.
+	Label string `json:"label"`
 }
 
 // ScopeColumn is one column in scope. Type and Comment are carried through
@@ -225,6 +236,13 @@ func ScopeAt(a ScopeAsk) *Scope {
 		scope.Notes = append(scope.Notes, rel.notes...)
 		if len(rel.cols) > 0 {
 			scope.Relations = append(scope.Relations, out)
+		}
+	}
+	if qualifier == "" {
+		for _, rel := range rels {
+			if rel.alias != "" {
+				scope.Aliases = append(scope.Aliases, ScopeAlias{Name: rel.written, Label: rel.label})
+			}
 		}
 	}
 	scope.Notes = uniqueStrings(scope.Notes)
@@ -740,6 +758,7 @@ func lookup(env *cteNode, name string) *cteNode {
 // relation is something a query reads, with the columns it hands over.
 type relation struct {
 	label, kind, dataset string
+	alias                string   // as unquoted, empty when the FROM gives none
 	names                []string // what a qualifier may call it
 	written              string   // how it is written in front of a column
 	cols                 []ScopeColumn
@@ -891,7 +910,7 @@ func (r *resolver) relationsOf(b branch, env *cteNode, depth int) []*relation {
 		if ref.typing {
 			continue
 		}
-		rel := &relation{written: ref.written}
+		rel := &relation{written: ref.written, alias: ref.alias}
 		switch {
 		case ref.unread != "":
 			rel.label, rel.kind = "?", "unknown"
