@@ -168,7 +168,7 @@ en rouge), et `Ctrl`+`Maj`+`U` / `Ctrl`+`Maj`+`L` passent la sélection en
 majuscules / minuscules. En tapant, une liste propose **les tables des entrées et
 leurs colonnes avec leur type** (`↑`/`↓` pour parcourir, `Entrée` pour choisir,
 `Ctrl`+`Espace` pour la rouvrir) ; après `alias.`, seulement les colonnes de
-cette table. Là où va une colonne, les **alias du `FROM`** viennent en tête (`Entrée` écrit `alias.` et rouvre ses colonnes). La liste est rangée par groupes (les colonnes de chaque dataset, les
+cette table. Là où va une colonne, les **alias du `FROM`** sont rangés avec les tables (`Entrée` écrit `alias.` et rouvre ses colonnes). La liste est rangée par groupes (les colonnes de chaque dataset, les
 tables), marque ce qui a été tapé, et une ligne en dessous décrit l'entrée
 choisie (type, commentaire de la colonne). Les
 variables du projet (valeur et portée en dessous) sont reconnues avec ou sans
