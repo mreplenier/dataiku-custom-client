@@ -172,7 +172,12 @@ cette table. La liste est rangée par groupes (les colonnes de chaque dataset, l
 tables), marque ce qui a été tapé, et une ligne en dessous décrit l'entrée
 choisie (type, commentaire de la colonne). Les
 variables du projet (valeur et portée en dessous) sont reconnues avec ou sans
-`${` : `Entrée` sur `date_arr` écrit `${date_arrete}`.
+`${` : `Entrée` sur `date_arr` écrit `${date_arrete}`. Après `SELECT`, `WHERE`,
+`AND`, `OR`, `ON`, `BY`, `HAVING` (colonnes) ou `FROM`, `JOIN` (tables), la liste
+s'ouvre d'elle-même à l'espace tapé ; `Tab` choisit, `Entrée` reste un retour à la
+ligne. Le bouton **Disponible** du pied de l'éditeur ouvre la même matière en
+volet, filtrable : un clic insère la colonne (préfixée de son alias quand le FROM
+en donne un), la table ou `${variable}` au curseur.
 
 **Snowflake direct.** Dans les réglages, un compte Snowflake, un jeton (PAT) et
 les connexions DSS concernées : leurs datasets se lisent alors directement dans

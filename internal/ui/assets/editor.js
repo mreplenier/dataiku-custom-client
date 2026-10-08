@@ -34,6 +34,7 @@ import { api, apiPost, apiPut, escapeHTML, softBreak } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
 import { wireCodeKeys } from "./codekeys.js";
 import { wireCompletion } from "./complete.js";
+import { wireAvailable } from "./available.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { morph } from "./motion.js";
 import { varRowHTML } from "./variables.js";
@@ -82,6 +83,7 @@ const el = {
   format: $("editor-format"),
   varsList: $("editor-vars-list"),
   varsOpen: $("editor-vars-open"),
+  avail: $("editor-avail"),
 };
 
 let ctx = { instance: null, project: null, dssURL: () => "#" };
@@ -163,6 +165,9 @@ export async function openEditor(node, { history = false } = {}) {
     el.format.hidden = !recipe.editable || !/sql|hive|impala/i.test(recipe.type || "");
     renderCompareControl();
     clearSchemaAsk();
+    available.close(false);
+    el.avail.hidden = !(recipe.inputs?.length || recipe.known?.length);
+    el.avail.setAttribute("aria-pressed", "false");
     renderVariables(recipe.variables);
     renderLint(recipe.lint);
     el.type.textContent = recipe.type || "recipe";
@@ -219,6 +224,7 @@ export async function closeEditor() {
   disarmRun();
   showCode();
   clearSchemaAsk();
+  available.close(false);
   renderVariables(null);
   onClosed();
 }
@@ -484,6 +490,15 @@ const completion = wireCompletion(el.code, {
   variables: () => current?.known || [],
 });
 wireCodeKeys(el.code);
+const available = wireAvailable(el.code, {
+  host: el.code.parentElement,
+  onToggle: (on) => el.avail.setAttribute("aria-pressed", String(on)),
+  sources: () => current?.inputs || [],
+  variables: () => current?.known || [],
+});
+el.avail.addEventListener("click", () => available.toggle());
+// The text moves under the list (aliases are read from it), so it follows the saves.
+el.code.addEventListener("input", () => available.refresh());
 el.code.addEventListener("click", () => markActive(el.gutter, el.code));
 
 el.close.addEventListener("click", () => morph(() => closeEditor()));

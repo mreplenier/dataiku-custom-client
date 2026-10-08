@@ -16,6 +16,9 @@ import { escapeHTML } from "./api.js";
 
 const MAX_ITEMS = 60;
 
+// What a column or a table is expected after, once a space follows it.
+const KEYWORD = /(?:^|[\s(,])(select|where|and|or|on|by|having|from|join)\s$/i;
+
 // What each kind of entry is called in the list's headings and its chip.
 const CHIP = { column: "C", table: "T", variable: "$" };
 const SCOPES = {
@@ -42,6 +45,8 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
   let cursor = 0;
   let span = null; // [start, end] of the word being replaced
   let typed = ""; // what is in that span, for the highlight
+  // Opened by a keyword rather than by typing: Enter is then a new line, not a pick.
+  let offered = false;
 
   const close = () => {
     pop.hidden = true;
@@ -49,7 +54,9 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     span = null;
   };
 
-  function open() {
+  // `hint` is set when the list opens by itself after a keyword: with nothing
+  // typed yet, only what that keyword takes is offered.
+  function open(hint = null) {
     const caret = field.selectionStart;
     if (caret !== field.selectionEnd) return close();
     const before = field.value.slice(0, caret);
@@ -62,7 +69,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     const word = /[A-Za-z_][\w$]*$/.exec(before)?.[0] || "";
     const lead = before.slice(0, before.length - word.length);
     const qual = /(?:"([^"\n]+)"|([A-Za-z_][\w$]*))\.$/.exec(lead);
-    if (!word && !qual) return close();
+    if (!word && !qual && !hint) return close();
 
     const inputs = sources();
     if (!inputs.length && !variables().length) return close();
@@ -74,23 +81,26 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
       const tables = inputs.map((i) => ({
         kind: "table", label: i.table || i.dataset, group: "Tables", dataset: i.dataset, readsFrom: !!i.table,
       }));
-      found = [
-        ...inputs.flatMap((i) => rank(columnsOf(i, inputs.length > 1), word)),
+      const cols = inputs.flatMap((i) => rank(columnsOf(i, inputs.length > 1), word));
+      if (hint) found = hint === "tables" ? tables : cols;
+      else found = [
+        ...cols,
         ...rank(tables, word),
         // Recognised without their `${`; taking one writes it.
         ...(word ? rank(asVariables(), word) : []),
       ];
     }
-    show(found, [caret - word.length, caret], word, false);
+    show(found, [caret - word.length, caret], word, false, !!hint);
   }
 
-  function show(found, at, word, inVar) {
+  function show(found, at, word, inVar, quiet = false) {
     items = dedupe(found).slice(0, MAX_ITEMS);
     // Nothing to offer, or the only offer is what is already typed.
     if (!items.length || (items.length === 1 && items[0].label === word && !inVar)) return close();
     span = at;
     cursor = 0;
     typed = word;
+    offered = quiet;
     render();
     place();
   }
@@ -107,7 +117,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
         <span class="cmp-detail">${escapeHTML(sideOf(it))}</span>
       </li>`;
     }).join("");
-    foot.innerHTML = `<span class="cmp-what">${aboutHTML(items[cursor])}</span><span class="cmp-keys">↵ insérer · esc fermer</span>`;
+    foot.innerHTML = `<span class="cmp-what">${aboutHTML(items[cursor])}</span><span class="cmp-keys">${offered ? "tab" : "↵"} insérer · esc fermer</span>`;
     pop.hidden = false;
     list.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
   }
@@ -166,7 +176,8 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     const take = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (e.key === "ArrowDown") { take(); cursor = (cursor + 1) % items.length; render(); }
     else if (e.key === "ArrowUp") { take(); cursor = (cursor - 1 + items.length) % items.length; render(); }
-    else if (e.key === "Enter" || e.key === "Tab") { take(); accept(); }
+    else if (e.key === "Tab" || (e.key === "Enter" && !offered)) { take(); accept(); }
+    else if (e.key === "Enter") close();
     else if (e.key === "Escape") { take(); close(); }
   }, { capture: true });
 
@@ -174,7 +185,10 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     // Opened by typing, not by a paste or by the completion's own insert.
     if (e.inputType && !e.inputType.startsWith("insertText") && e.inputType !== "deleteContentBackward") return close();
     if (field.readOnly) return close();
-    open();
+    // A space after a keyword that is followed by a column or a table: the list
+    // opens on its own, for when the next word is not known yet.
+    const after = e.inputType === "insertText" && e.data === " " ? KEYWORD.exec(field.value.slice(0, field.selectionStart)) : null;
+    open(after ? (/from|join/i.test(after[1]) ? "tables" : "columns") : null);
   });
   field.addEventListener("blur", () => setTimeout(close, 120));
   field.addEventListener("click", close);
@@ -264,6 +278,18 @@ function ownerOf(name, text, inputs) {
   const target = tail(m[1]);
   return inputs.find((i) => i.dataset.toLowerCase() === target || (i.table && tail(i.table) === target)) || null;
 }
+
+// aliasOf is the name an input goes by in this text: the alias given to it in a
+// FROM or JOIN. Null when it has none, or when the text does not use it yet —
+// it is not made up.
+export function aliasOf(input, text) {
+  const names = [input.dataset, input.table && input.table.split(".").pop().replace(/"/g, "")]
+    .filter(Boolean).map(escapeRe);
+  const re = new RegExp(`\\b(?:from|join)\\s+(?:[\\w."$\\{\\}]*\\.)?"?(?:${names.join("|")})"?\\s+(?:as\\s+)?"?([A-Za-z_]\\w*)"?`, "i");
+  const m = re.exec(text);
+  return m && !RESERVED.test(m[1]) ? m[1] : null;
+}
+const RESERVED = /^(on|where|left|right|inner|outer|full|cross|join|group|order|having|limit|union|using|natural|and|or|select|from|qualify|window)$/i;
 
 function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
