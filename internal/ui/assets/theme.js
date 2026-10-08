@@ -43,7 +43,37 @@ export function toggleTheme() {
   const next = theme() === "dark" ? "light" : "dark";
   setPref(KEY, next);
   toggled = true;
-  apply(next);
+  reveal(() => apply(next));
+}
+
+// reveal plays the change of theme as a circle growing from the button, the new
+// theme painted over the old one. Only the gesture gets it: a theme that
+// follows the system or a saved setting just changes. A running panel morph is
+// left alone too, since a second view transition would cut it short and the
+// panel would snap to its end.
+function reveal(update) {
+  const root = document.documentElement;
+  const btn = document.getElementById("theme-btn");
+  if (!document.startViewTransition || !btn || root.classList.contains("morphing") ||
+      root.classList.contains("popping") ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    update();
+    return;
+  }
+  const r = btn.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  root.dataset.wipe = "";
+  // apply() recolours the canvas through the listeners, so it has to run inside
+  // the callback: the new snapshot must already show the new theme.
+  const vt = document.startViewTransition(update);
+  vt.ready.then(() => {
+    root.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+      { duration: 450, easing: "cubic-bezier(0.3, 0, 0.2, 1)", pseudoElement: "::view-transition-new(root)" },
+    );
+  }, () => {});
+  vt.finished.finally(() => { delete root.dataset.wipe; });
 }
 
 // toggled says the toggle has been used in this window, after which a change

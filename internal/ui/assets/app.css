@@ -1759,6 +1759,13 @@ body {
   view-transition-name: none;
 }
 ::view-transition { pointer-events: none; }
+/* The theme wipe (theme.js): the new page is clipped by a circle that theme.js
+   animates, and the old one stays under it unmoving. */
+:root[data-wipe]::view-transition-old(root),
+:root[data-wipe]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
 /* Another object in the same form — the next card clicked, the next scenario
    of a chain — only trades contents: nothing travels, and it happens often
    enough that the long version would be felt as a wait. */
