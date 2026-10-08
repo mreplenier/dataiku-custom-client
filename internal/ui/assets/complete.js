@@ -1,21 +1,21 @@
-// Completion in a code field: the recipe's input tables, their columns with
-// their types, and the project's variables, offered under the caret as you type.
-// The list is grouped by what the entries are (the columns of one dataset, the
+// Completion in a code field: the tables and CTEs a query can read, the columns
+// it can name, and the project's variables, offered under the caret as you type.
+// The list is grouped by what the entries are (the columns of one relation, the
 // tables, the variables) and a line under it says what the highlighted one is.
 //
-// What can be completed is computed by the server when the recipe is read (the
-// inputs' tables as the query has to write them, their declared columns); this
-// only filters it against the word being typed and the qualifier before it.
-// After `alias.` or `table.` only that input's columns are offered — the alias
-// is read off the FROM and JOIN clauses of the text, which is a reading of the
-// text and nothing more: an alias it cannot place offers every column rather
-// than guessing one table. A `:` asks for the columns and a `::` for the tables,
-// when nothing is typed to ask by. After `${` only variables are offered; a bare
-// word is matched against them too, and the one taken is wrapped in `${…}`.
+// What is in scope at the caret is computed by the server (`/api/recipe/scope`),
+// from the text as it stands: the relations the enclosing SELECT reads, a CTE's
+// columns followed down to the inputs' schemas, the CTEs declared above the
+// caret. This only asks, filters the answer against the word being typed, and
+// says what the server could not read, in a band under the list. A `:` asks for
+// the columns and a `::` for the tables, when nothing is typed to ask by, and
+// neither is capped. After `${` only variables are offered, locally; a bare word
+// is matched against them too, and the one taken is wrapped in `${…}`.
 
-import { escapeHTML } from "./api.js";
+import { apiPost, escapeHTML } from "./api.js";
 
-const MAX_ITEMS = 60;
+// The recipe types whose code is a query, as the editor colours them.
+const SQL = /sql|hive|impala/i;
 
 // What a column or a table is expected after, once a space follows it.
 const KEYWORD = /(?:^|[\s(,])(select|where|and|or|on|by|having|from|join)\s$/i;
@@ -30,19 +30,22 @@ const SCOPES = {
   builtin: "fournie par DSS",
 };
 
-export function wireCompletion(field, { sources = () => [], variables = () => [], wrap = field.parentElement } = {}) {
+export function wireCompletion(field, { sources = () => [], variables = () => [], type = () => "", wrap = field.parentElement } = {}) {
   const pop = document.createElement("div");
   pop.className = "cmp-pop";
   pop.hidden = true;
   const list = document.createElement("ul");
   list.className = "cmp-list";
   list.setAttribute("role", "listbox");
+  const warn = document.createElement("div");
+  warn.className = "cmp-notes";
   const foot = document.createElement("div");
   foot.className = "cmp-foot";
-  pop.append(list, foot);
+  pop.append(list, warn, foot);
   wrap.appendChild(pop);
 
   let items = [];
+  let notes = []; // what the server could not read, shown whether or not anything is offered
   let cursor = 0;
   let span = null; // [start, end] of the word being replaced
   let typed = ""; // what is in that span, for the highlight
@@ -50,10 +53,17 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
   let offered = false;
   // Set while the completion writes its own pick, whose input event must not reopen the list.
   let inserting = false;
+  // The question being asked: a newer one, or a close, makes an older answer moot.
+  let ticket = 0;
+  // An answer is on its way, so the list on screen belongs to what was typed before.
+  let waiting = false;
 
   const close = () => {
+    ticket++;
+    waiting = false;
     pop.hidden = true;
     items = [];
+    notes = [];
     span = null;
   };
 
@@ -67,69 +77,79 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     // `${na` — a variable, and nothing else is meant there.
     const asVariables = () => variables().map((r) => ({ kind: "variable", label: r.name, row: r, group: "Variables" }));
     const v = /\$\{([\w.\-]*)$/.exec(before);
-    if (v) return show(rank(asVariables(), v[1]), [caret - v[1].length, caret], v[1], true);
+    if (v) {
+      close();
+      return show(rank(asVariables(), v[1]), [caret - v[1].length, caret], v[1], { inVar: true });
+    }
 
     // `:` columns, `::` tables. Only after a space, a `(` or a `,`: a cast
     // (`montant::int`) follows its expression with nothing between, and is left alone.
     const k = /(?:^|[\s(,])(::?)([A-Za-z_][\w$]*)?$/.exec(before);
+    let ask, word, qual = null, quiet = false;
     if (k) {
-      const inputs = sources();
-      const text = field.value;
-      const found = k[1] === "::"
-        ? inputs.map((i) => ({ kind: "table", label: i.table || i.dataset, group: "Tables", dataset: i.dataset, readsFrom: !!i.table }))
-        : inputs.flatMap((i) => {
-          // Prefixed by the alias the FROM gives the input, when it gives one.
-          const alias = inputs.length > 1 ? aliasOf(i, text) : null;
-          return columnsOf(i).map((c) => ({ ...c, insert: alias ? `${alias}.${c.label}` : c.label }));
-        });
-      const w = k[2] || "";
-      return show(rank(found, w), [caret - k[1].length - w.length, caret], w, true);
-    }
-
-    const word = /[A-Za-z_][\w$]*$/.exec(before)?.[0] || "";
-    const lead = before.slice(0, before.length - word.length);
-    const qual = /(?:"([^"\n]+)"|([A-Za-z_][\w$]*))\.$/.exec(lead);
-    if (!word && !qual && !hint) return close();
-
-    const inputs = sources();
-    if (!inputs.length && !variables().length) return close();
-    let found;
-    if (qual) {
-      const owner = ownerOf(qual[1] || qual[2], field.value, inputs);
-      found = rank((owner ? [owner] : inputs).flatMap((i) => columnsOf(i)), word);
+      ask = k[1] === "::" ? "tables" : "columns";
+      word = k[2] || "";
     } else {
-      const tables = inputs.map((i) => ({
-        kind: "table", label: i.table || i.dataset, group: "Tables", dataset: i.dataset, readsFrom: !!i.table,
-      }));
-      const cols = inputs.flatMap((i) => rank(columnsOf(i), word));
-      if (hint === "tables") found = tables;
-      else if (hint === "columns") found = cols;
-      else found = [
-        ...cols,
-        ...rank(tables, word),
-        // Recognised without their `${`; taking one writes it.
-        ...(word || hint ? rank(asVariables(), word) : []),
-      ];
+      word = /[A-Za-z_][\w$]*$/.exec(before)?.[0] || "";
+      const lead = before.slice(0, before.length - word.length);
+      qual = /(?:"([^"\n]+)"|([A-Za-z_][\w$]*))\.$/.exec(lead);
+      if (!word && !qual && !hint) return close();
+      // Outside SQL there is nothing to scope: no inputs and no variables, no list.
+      if (!SQL.test(type()) && !sources().length && !variables().length) return close();
+      if (hint === "tables" || hint === "columns") {
+        ask = hint;
+        quiet = true;
+      }
     }
-    // Ctrl+Space asks for everything: the cap would cut the tables and variables
-    // off behind a long column list.
-    show(found, [caret - word.length, caret], word, false, hint === "tables" || hint === "columns", hint === "all" && !word ? Infinity : MAX_ITEMS);
+    const at = k ? [caret - k[1].length - word.length, caret] : [caret - word.length, caret];
+    const text = field.value;
+    const mine = ++ticket;
+    waiting = true;
+    apiPost("/api/recipe/scope", { type: type(), text, caret, ask: ask || "", inputs: sources() }).then((scope) => {
+      if (mine !== ticket) return;
+      waiting = false;
+      // Moved on while it was being worked out, by an arrow key or a click.
+      if (field.value !== text || field.selectionStart !== caret || field.selectionEnd !== caret) return;
+      offer(scope, at, word, { k: !!k, ask, qual, quiet, hint, asVariables });
+    }).catch(() => {
+      if (mine === ticket) close();
+    });
   }
 
-  function show(found, at, word, inVar, quiet = false, limit = MAX_ITEMS) {
-    items = dedupe(found).slice(0, limit);
-    // Nothing to offer, or the only offer is what is already typed.
-    if (!items.length || (items.length === 1 && items[0].label === word && !inVar)) return close();
+  // offer turns the server's scope into entries and shows them.
+  function offer(scope, at, word, { k, ask, qual, quiet, hint, asVariables }) {
+    if (scope.want === "none") return close();
+    const tables = (scope.tables || []).map(tableItem);
+    const columns = (scope.relations || []).flatMap(columnItems);
+    let found;
+    if (scope.want === "tables") found = rankGroups(tables, word);
+    else if (scope.want === "columns") found = rankGroups(columns, word);
+    else found = [...rankGroups(columns, word), ...rankGroups(tables, word)];
+    // Recognised without their `${`; taking one writes it. Not after a
+    // qualifier, and not when the person asked for columns or tables by name.
+    if (!ask && !qual && (word || hint === "all")) found.push(...rank(asVariables(), word));
+    show(found, at, word, { inVar: k, quiet, notes: scope.notes || [], explicit: k || !!hint });
+  }
+
+  function show(found, at, word, { inVar = false, quiet = false, notes: said = [], explicit = false } = {}) {
+    items = dedupe(found);
+    notes = said;
+    // Nothing to offer, or the only offer is what is already typed. What could
+    // not be read is still said when the list was asked for by name.
+    const silent = !items.length || (items.length === 1 && items[0].label === word && !inVar);
+    if (silent && !(explicit && notes.length && !items.length)) return close();
     span = at;
     cursor = 0;
     typed = word;
     offered = quiet;
+    pop.hidden = false;
     render();
     place();
   }
 
   function render() {
     let group = null;
+    list.hidden = !items.length;
     list.innerHTML = items.map((it, i) => {
       const head = it.group !== group ? `<li class="cmp-group" role="presentation">${escapeHTML(it.group)}</li>` : "";
       group = it.group;
@@ -140,7 +160,10 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
         <span class="cmp-detail">${escapeHTML(sideOf(it))}</span>
       </li>`;
     }).join("");
-    foot.innerHTML = `<span class="cmp-what">${aboutHTML(items[cursor])}</span><span class="cmp-keys">${offered ? "tab" : "↵"} insérer · esc fermer</span>`;
+    // Never folded away: where the server stopped reading is part of the answer.
+    warn.hidden = !notes.length;
+    warn.innerHTML = notes.map((n) => `<p>${escapeHTML(n)}</p>`).join("");
+    foot.innerHTML = `<span class="cmp-what">${aboutHTML(items[cursor])}</span><span class="cmp-keys">${items.length ? `${offered ? "tab" : "↵"} insérer · ` : ""}esc fermer</span>`;
     pop.hidden = false;
     list.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
   }
@@ -203,11 +226,17 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
       return;
     }
     const take = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (e.key === "Escape") return void (take(), close());
+    // Nothing to pick from, or the list is about what was typed a moment ago:
+    // the key does what it would have done without the list.
+    if (!items.length || (waiting && (e.key === "Tab" || e.key === "Enter"))) {
+      if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) close();
+      return;
+    }
     if (e.key === "ArrowDown") { take(); offered = false; cursor = (cursor + 1) % items.length; render(); }
     else if (e.key === "ArrowUp") { take(); offered = false; cursor = (cursor - 1 + items.length) % items.length; render(); }
     else if (e.key === "Tab" || (e.key === "Enter" && !offered)) { take(); accept(); }
     else if (e.key === "Enter") close();
-    else if (e.key === "Escape") { take(); close(); }
   }, { capture: true });
 
   field.addEventListener("input", (e) => {
@@ -241,12 +270,21 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
   return { close };
 }
 
-// columnsOf are an input's columns. The group names the dataset, and the list
-// pins that heading while its columns scroll by.
-function columnsOf(input) {
-  return (input.columns || []).map((c) => ({
-    kind: "column", label: c.name, type: c.type, comment: c.comment, dataset: input.dataset,
-    group: `Colonnes · ${input.dataset}`,
+// tableItem is a table or a CTE a FROM can name.
+function tableItem(t) {
+  return t.kind === "cte"
+    ? { kind: "table", label: t.name, cte: true, group: "CTE" }
+    : { kind: "table", label: t.name, group: "Tables", dataset: t.dataset, readsFrom: !!t.table };
+}
+
+// columnItems are one relation's columns. The group names where they come from,
+// and the list pins that heading while they scroll by.
+function columnItems(rel) {
+  return rel.columns.map((c) => ({
+    kind: "column", label: c.name, type: c.type, comment: c.comment, derived: c.derived, via: c.via,
+    dataset: rel.label, group: `Colonnes · ${rel.label}`,
+    // Written after the alias, when several relations are read.
+    insert: rel.prefix ? `${rel.prefix}.${c.name}` : c.name,
   }));
 }
 
@@ -255,6 +293,14 @@ function rank(pool, word) {
   const w = word.toLowerCase();
   const at = (p) => p.label.toLowerCase().indexOf(w);
   return [...pool.filter((p) => at(p) === 0), ...(w ? pool.filter((p) => at(p) > 0) : [])];
+}
+
+// rankGroups ranks inside each group, which keep the order they came in: ranked
+// across groups, the heading of one would come back between the entries of another.
+function rankGroups(pool, word) {
+  const groups = new Map();
+  for (const it of pool) groups.set(it.group, [...(groups.get(it.group) || []), it]);
+  return [...groups.values()].flatMap((g) => rank(g, word));
 }
 
 // hit marks the part of a label the typed word matched.
@@ -268,8 +314,8 @@ function hit(label, word) {
 // sideOf is the short thing on the right of an entry: a column's type, a
 // table's dataset, a variable's value.
 function sideOf(it) {
-  if (it.kind === "column") return it.type || "";
-  if (it.kind === "table") return it.readsFrom ? it.dataset : "dataset";
+  if (it.kind === "column") return it.type || (it.derived ? "calculée" : "");
+  if (it.kind === "table") return it.cte ? "CTE" : it.readsFrom ? it.dataset : "dataset";
   return it.row.value ?? "";
 }
 
@@ -279,9 +325,11 @@ function aboutHTML(it) {
   if (!it) return "";
   const e = escapeHTML;
   if (it.kind === "column") {
-    return [`<b>${e(it.type || "type inconnu")}</b>`, e(it.dataset), it.comment ? e(it.comment) : ""].filter(Boolean).join(" · ");
+    const kind = it.type ? `<b>${e(it.type)}</b>` : it.derived ? "" : "<b>type inconnu</b>";
+    return [kind, e(it.dataset), it.via ? e(it.via) : "", it.comment ? e(it.comment) : ""].filter(Boolean).join(" · ");
   }
   if (it.kind === "table") {
+    if (it.cte) return `CTE <b>${e(it.label)}</b> déclarée plus haut dans cette requête`;
     return it.readsFrom ? `table du dataset <b>${e(it.dataset)}</b>` : `dataset <b>${e(it.dataset)}</b> : aucun nom de table lisible`;
   }
   const r = it.row;
@@ -298,36 +346,6 @@ function dedupe(list) {
     seen.add(k);
     return true;
   });
-}
-
-// ownerOf finds the input a qualifier names: its dataset or table name
-// directly, or an alias given to one of them in a FROM or JOIN.
-function ownerOf(name, text, inputs) {
-  const n = name.toLowerCase();
-  const tail = (s) => s.toLowerCase().split(".").pop().replace(/"/g, "");
-  const direct = inputs.find((i) => i.dataset.toLowerCase() === n || (i.table && tail(i.table) === n));
-  if (direct) return direct;
-  const alias = new RegExp(`\\b(?:from|join)\\s+([\\w."$\\{\\}]+)\\s+(?:as\\s+)?"?${escapeRe(name)}"?\\b`, "i");
-  const m = alias.exec(text);
-  if (!m) return null;
-  const target = tail(m[1]);
-  return inputs.find((i) => i.dataset.toLowerCase() === target || (i.table && tail(i.table) === target)) || null;
-}
-
-// aliasOf is the name an input goes by in this text: the alias given to it in a
-// FROM or JOIN. Null when it has none, or when the text does not use it yet —
-// it is not made up.
-export function aliasOf(input, text) {
-  const names = [input.dataset, input.table && input.table.split(".").pop().replace(/"/g, "")]
-    .filter(Boolean).map(escapeRe);
-  const re = new RegExp(`\\b(?:from|join)\\s+(?:[\\w."$\\{\\}]*\\.)?"?(?:${names.join("|")})"?\\s+(?:as\\s+)?"?([A-Za-z_]\\w*)"?`, "i");
-  const m = re.exec(text);
-  return m && !RESERVED.test(m[1]) ? m[1] : null;
-}
-const RESERVED = /^(on|where|left|right|inner|outer|full|cross|join|group|order|having|limit|union|using|natural|and|or|select|from|qualify|window)$/i;
-
-function escapeRe(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 let measured = null;

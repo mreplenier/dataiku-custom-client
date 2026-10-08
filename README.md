@@ -175,9 +175,15 @@ variables du projet (valeur et portée en dessous) sont reconnues avec ou sans
 `${` : `Entrée` sur `date_arr` écrit `${date_arrete}`. Après `SELECT`, `WHERE`,
 `AND`, `OR`, `ON`, `BY`, `HAVING` (colonnes) ou `FROM`, `JOIN` (tables), la liste
 s'ouvre d'elle-même à l'espace tapé ; `Tab` choisit, `Entrée` reste un retour à la
-ligne tant qu'on n'a pas touché `↓`/`↑`. Les colonnes sont groupées par dataset, le titre du dataset reste épinglé en haut en défilant. `Ctrl`+`Espace` liste tout (colonnes, tables, variables). Sans rien à taper : `:` ouvre les colonnes (préfixées de leur alias quand le
-FROM en donne un), `::` les tables, après un espace, une `(` ou une `,` — un cast
-`col::int` n'y touche pas.
+ligne tant qu'on n'a pas touché `↓`/`↑`. La liste suit la requête : elle ne propose que ce qui est à portée du curseur —
+les colonnes des tables du `FROM` (préfixées de leur alias quand il y en a
+plusieurs), celles d'une CTE ou d'une sous-requête telles que son `SELECT` les
+rend (les `*` sont suivis jusqu'aux entrées, avec le type), et, après `FROM` ou
+`JOIN`, les tables des entrées **et** les CTE déclarées plus haut. Ce qui n'a pas
+pu être lu (expression sans alias, table hors des entrées…) est dit sous la
+liste. `Ctrl`+`Espace` ouvre la liste sans rien taper ; `:` ouvre les colonnes,
+`::` les tables, après un espace, une `(` ou une `,` — un cast `col::int` n'y
+touche pas. Aucune liste n'est plafonnée.
 
 **Snowflake direct.** Dans les réglages, un compte Snowflake, un jeton (PAT) et
 les connexions DSS concernées : leurs datasets se lisent alors directement dans

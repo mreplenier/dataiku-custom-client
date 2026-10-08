@@ -482,6 +482,7 @@ el.code.addEventListener("blur", repaintPairs);
 const completion = wireCompletion(el.code, {
   sources: () => current?.inputs || [],
   variables: () => current?.known || [],
+  type: () => current?.type || "",
 });
 wireCodeKeys(el.code);
 el.code.addEventListener("click", () => markActive(el.gutter, el.code));
