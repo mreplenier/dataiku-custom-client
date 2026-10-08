@@ -168,7 +168,7 @@ function renderRecents() {
 }
 
 function matches(p, q) {
-  return [p.projectKey, p.name, p.shortDesc, p.ownerLogin, ...(p.tags || [])]
+  return [p.projectKey, p.name, p.shortDesc, p.ownerLogin, p.ownerDisplayName, ...(p.tags || [])]
     .some((v) => (v || "").toLowerCase().includes(q));
 }
 
@@ -212,7 +212,12 @@ function card(p, q, active = false) {
         `<span class="home-tag">${highlight(t, q)}</span>`).join("")}${
         more > 0 ? `<span class="home-tag" title="${escapeHTML(tags.slice(MAX_TAGS).join(", "))}">+${more}</span>` : ""}</div>`
     : "";
-  const owner = p.ownerLogin ? `<span>${highlight(p.ownerLogin, q)}</span>` : "<span></span>";
+  // The name when DSS gives one, the login otherwise; the login stays in the
+  // tooltip, since it is what a colleague would search for.
+  const who = p.ownerDisplayName || p.ownerLogin;
+  const owner = who
+    ? `<span title="${escapeHTML(p.ownerLogin || "")}">${highlight(who, q)}</span>`
+    : "<span></span>";
   // No date when DSS did not give one: a blank is honest, "à l'instant" is not.
   const when = p.modifiedOn
     ? `<span title="${escapeHTML(new Date(p.modifiedOn).toLocaleString("fr-FR"))}">modifié ${ago(p.modifiedOn)}</span>`

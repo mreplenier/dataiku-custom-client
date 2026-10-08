@@ -12,9 +12,11 @@ import (
 
 // Project is the summary DSS returns from the project list endpoint.
 type Project struct {
-	Key         string   `json:"projectKey"`
-	Name        string   `json:"name"`
-	OwnerLogin  string   `json:"ownerLogin"`
+	Key        string `json:"projectKey"`
+	Name       string `json:"name"`
+	OwnerLogin string `json:"ownerLogin"`
+	// OwnerName is the owner as people know them; the login is only a badge number.
+	OwnerName   string   `json:"ownerDisplayName,omitempty"`
 	Description string   `json:"shortDesc"`
 	Tags        []string `json:"tags"`
 	// ModifiedOn is the project's last modification in epoch milliseconds, read
