@@ -3035,6 +3035,41 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .hist-path { font-family: var(--mono); }
 .hist-count { color: var(--text-faint); }
 
+/* ---------- bands that fold (editor.js) ----------
+
+   The three bands under the code — variables, remarks, the schema question —
+   fold down to their header, and the header keeps saying how much is in there:
+   a dead end stays visible in warn colour even when the band is shut. */
+.foldable.folded > :not(.schema-ask-head) { display: none; }
+.foldable.folded { gap: 0; }
+.foldable > .schema-ask-head { min-height: 22px; }
+.fold-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fold-toggle:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.fold-toggle .schema-ask-title { flex: 0 1 auto; }
+.fold-toggle:hover .schema-ask-title { color: var(--accent-hover); }
+.fold-chevron {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  transition: transform var(--dur) var(--ease);
+}
+.fold-toggle[aria-expanded="true"] .fold-chevron { transform: rotate(90deg); }
+.fold-chip { flex: 0 0 auto; color: var(--text-faint); font-size: 11px; }
+.fold-chip.warn { color: var(--warn); }
+
 /* ---------- variables ---------- */
 
 /* Under the code, the same band as the schema question: it is about the code

@@ -194,7 +194,11 @@ Snowflake — aperçu, filtres, comptages, exécution des recipes — avec vos d
 dans la casse choisie dans les réglages (`Éditeur SQL`) et retire les espaces en
 fin de ligne — rien d'autre. Sous le code, `Remarques` signale ce qui s'exécute
 mais n'est probablement pas voulu (`JOIN` sans `ON`, `NOT IN` sur une
-sous-requête, `SELECT *` en sortie…) ; un clic va à la ligne. **Pas de bouton Enregistrer** : une pause dans la frappe suffit, et la
+sous-requête, `SELECT *` en sortie…) ; un clic va à la ligne. **Replier les
+bandes.** `Variables`, `Remarques` et la question du schéma se replient d'un clic
+sur leur titre ; le choix est retenu d'une recipe à l'autre et d'un lancement à
+l'autre, et l'en-tête garde le compte (en orange s'il y a une variable inconnue,
+une remarque ou un schéma à trancher). **Pas de bouton Enregistrer** : une pause dans la frappe suffit, et la
 pastille d'état dit toujours laquelle de « modifié », « enregistrement » et
 « enregistré » est vraie.
 

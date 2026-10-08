@@ -228,6 +228,40 @@ export function currentRecipe() {
   return current ? { project: current.project, name: current.name } : null;
 }
 
+// ---- bands that fold ----
+//
+// Variables, remarks and the schema question share the strip under the code, and
+// together they crowd it. Each folds to its header, remembered per kind — not
+// per recipe, so that shutting one stays shut from one recipe to the next, and
+// across the changes of variables and schema that re-render them. What the
+// header says (a count, in warn colour when something is a dead end) is how a
+// folded band still cannot hide what needs a decision.
+
+const FOLD_KEY = "editor.fold.";
+
+function wireFold(band) {
+  const key = FOLD_KEY + band.dataset.fold;
+  const toggle = band.querySelector(".fold-toggle");
+  const apply = (folded) => {
+    band.classList.toggle("folded", folded);
+    toggle.setAttribute("aria-expanded", String(!folded));
+  };
+  apply(getPref(key) === "1");
+  toggle.addEventListener("click", () => {
+    const folded = !band.classList.contains("folded");
+    apply(folded);
+    setPref(key, folded ? "1" : null);
+  });
+}
+
+function setChip(band, text, warn) {
+  const chip = band.querySelector(".fold-chip");
+  chip.textContent = text;
+  chip.classList.toggle("warn", !!warn);
+}
+
+[el.vars, el.lint, el.schema].forEach(wireFold);
+
 // ---- the variables the code uses ----
 
 // renderVariables lists each `${…}` of the code with what DSS will put there.
@@ -236,6 +270,8 @@ export function currentRecipe() {
 function renderVariables(vars) {
   const list = vars || [];
   el.vars.hidden = !list.length;
+  const unknown = list.filter((v) => v.unknown).length;
+  setChip(el.vars, unknown ? `${list.length} · ${unknown} inconnue${unknown > 1 ? "s" : ""}` : String(list.length), unknown);
   el.varsList.innerHTML = list.map(varRowHTML).join("");
 }
 
@@ -263,6 +299,7 @@ el.varsOpen.addEventListener("click", () => onOpenVariables());
 function renderLint(notes) {
   const list = notes || [];
   el.lint.hidden = !list.length;
+  setChip(el.lint, String(list.length), list.some((n) => n.level === "warn"));
   el.lintList.innerHTML = list.map((n) => `
     <li class="lint-${n.level}" data-line="${n.line}">
       <span class="lint-line">${n.line ? `L${n.line}` : ""}</span>
@@ -801,6 +838,8 @@ function showSchemaAsk(recipe, updates) {
   el.schemaRecreate.hidden = true;
   setSchemaNote("", "");
   el.schemaBody.innerHTML = updates.map(renderUpdate).join("");
+  const n = (k) => updates.reduce((t, u) => t + (u[k] || []).length, 0);
+  setChip(el.schema, [n("added") && `+${n("added")}`, n("removed") && `−${n("removed")}`, n("changed") && `~${n("changed")}`].filter(Boolean).join(" "), true);
 }
 
 // renderUpdate says what would change, column by column. A count would not be

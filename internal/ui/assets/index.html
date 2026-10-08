@@ -719,9 +719,9 @@
          impasse, et une impasse a son propre affichage qui n'est jamais replié.
          Calculé en Go sur le texte que DSS tient, donc à jour à chaque
          enregistrement. -->
-    <div id="editor-vars" class="vars-band" hidden>
+    <div id="editor-vars" class="vars-band foldable" data-fold="vars" hidden>
       <div class="schema-ask-head">
-        <span class="schema-ask-title">Variables</span>
+        <button class="fold-toggle" type="button" aria-expanded="true" title="Replier ou déplier"><svg class="fold-chevron" width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M2 1l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="schema-ask-title">Variables</span><span class="fold-chip"></span></button>
         <button id="editor-vars-open" class="btn btn-quiet btn-tiny" type="button"
                 title="Variables du projet (V)">Variables du projet</button>
       </div>
@@ -729,9 +729,9 @@
     </div>
     <!-- What a reading of the SQL found worth a look. Each line points at a
          line of the code, and none says it is wrong: they are readings. -->
-    <div id="editor-lint" class="vars-band" hidden>
+    <div id="editor-lint" class="vars-band foldable" data-fold="lint" hidden>
       <div class="schema-ask-head">
-        <span class="schema-ask-title">Remarques</span>
+        <button class="fold-toggle" type="button" aria-expanded="true" title="Replier ou déplier"><svg class="fold-chevron" width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M2 1l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="schema-ask-title">Remarques</span><span class="fold-chip"></span></button>
       </div>
       <ul id="editor-lint-list" class="vars-list lint-list"></ul>
     </div>
@@ -739,9 +739,9 @@
          not to ask at all: the recipe now writes columns its output dataset does
          not declare. It sits in the editor rather than in a modal — it is about
          the code just typed, and it should not take the keyboard away from it. -->
-    <div id="editor-schema" class="schema-ask" hidden>
+    <div id="editor-schema" class="schema-ask foldable" data-fold="schema" hidden>
       <div class="schema-ask-head">
-        <span class="schema-ask-title">Le schéma de sortie a changé</span>
+        <button class="fold-toggle" type="button" aria-expanded="true" title="Replier ou déplier"><svg class="fold-chevron" width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M2 1l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="schema-ask-title">Le schéma de sortie a changé</span><span class="fold-chip"></span></button>
         <button id="schema-dismiss" class="btn-icon" aria-label="Laisser le schéma en l'état">
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
             <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
