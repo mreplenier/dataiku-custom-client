@@ -177,14 +177,16 @@ func ScopeAt(a ScopeAsk) *Scope {
 
 	// The relations the caret can read, innermost first.
 	var rels []*relation
-	noFrom := false
+	noFrom, joined := false, false
 	for i := len(levels) - 1; i >= 0; i-- {
 		lv := levels[i]
 		if i < len(levels)-1 && !lv.visible {
 			break
 		}
 		if lv.br.from.s >= 0 && lv.br.hasSelect {
-			rels = append(rels, r.relationsOf(lv.br, lv.env, 0)...)
+			own := r.relationsOf(lv.br, lv.env, 0)
+			joined = joined || len(own) > 1
+			rels = append(rels, own...)
 		} else if i == len(levels)-1 {
 			noFrom = true
 		}
@@ -211,8 +213,10 @@ func ScopeAt(a ScopeAsk) *Scope {
 		}
 	}
 
-	// Qualified only where the name alone would not say which relation.
-	qualify := len(rels) > 1 && !scope.Open && qualifier == ""
+	// Qualified only once a FROM joins several relations: a correlated
+	// subquery reading one table resolves a bare name to its own, so the outer
+	// FROM alone gives no reason to prefix.
+	qualify := joined && len(rels) > 1 && !scope.Open && qualifier == ""
 	for _, rel := range rels {
 		out := ScopeRelation{Label: rel.label, Kind: rel.kind, Dataset: rel.dataset, Columns: rel.cols}
 		if qualify {

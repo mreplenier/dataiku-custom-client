@@ -344,3 +344,33 @@ func TestNestingIsBounded(t *testing.T) {
 		t.Errorf("got %+v", s)
 	}
 }
+
+func TestCTEsInAJoinAreQualifiedByTheirNameOrAlias(t *testing.T) {
+	s := scopeAt(t, "WITH a AS (SELECT client_id FROM clients), b AS (SELECT client_id FROM contrats)\nSELECT | FROM a JOIN b x ON a.client_id = x.client_id", "columns")
+	if len(s.Relations) != 2 || s.Relations[0].Prefix != "a" || s.Relations[1].Prefix != "x" {
+		t.Fatalf("prefixes: %+v", s.Relations)
+	}
+}
+
+func TestACommaJoinIsQualifiedToo(t *testing.T) {
+	s := scopeAt(t, "SELECT | FROM clients c, contrats k", "columns")
+	if len(s.Relations) != 2 || s.Relations[0].Prefix != "c" || s.Relations[1].Prefix != "k" {
+		t.Fatalf("prefixes: %+v", s.Relations)
+	}
+}
+
+func TestACorrelatedSubqueryOverOneTableIsNotQualified(t *testing.T) {
+	s := scopeAt(t, "SELECT * FROM clients c WHERE EXISTS (SELECT | FROM contrats k)", "columns")
+	for _, r := range s.Relations {
+		if r.Prefix != "" {
+			t.Errorf("%s prefixed %q with no join anywhere", r.Label, r.Prefix)
+		}
+	}
+}
+
+func TestACorrelatedSubqueryUnderAJoinKeepsTheOuterPrefixes(t *testing.T) {
+	s := scopeAt(t, "SELECT * FROM clients c JOIN contrats k ON 1=1 WHERE EXISTS (SELECT | FROM contrats z)", "columns")
+	if len(s.Relations) != 3 || s.Relations[0].Prefix != "z" {
+		t.Fatalf("prefixes: %+v", s.Relations)
+	}
+}

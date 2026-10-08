@@ -176,8 +176,8 @@ variables du projet (valeur et portée en dessous) sont reconnues avec ou sans
 `AND`, `OR`, `ON`, `BY`, `HAVING` (colonnes) ou `FROM`, `JOIN` (tables), la liste
 s'ouvre d'elle-même à l'espace tapé ; `Tab` choisit, `Entrée` reste un retour à la
 ligne tant qu'on n'a pas touché `↓`/`↑`. La liste suit la requête : elle ne propose que ce qui est à portée du curseur —
-les colonnes des tables du `FROM` (préfixées de leur alias quand il y en a
-plusieurs), celles d'une CTE ou d'une sous-requête telles que son `SELECT` les
+les colonnes des tables du `FROM` (préfixées de leur alias, ou du nom de la
+table ou de la CTE, dès que le `FROM` contient une jointure), celles d'une CTE ou d'une sous-requête telles que son `SELECT` les
 rend (les `*` sont suivis jusqu'aux entrées, avec le type), et, après `FROM` ou
 `JOIN`, les tables des entrées **et** les CTE déclarées plus haut. Ce qui n'a pas
 pu être lu (expression sans alias, table hors des entrées…) est dit sous la
