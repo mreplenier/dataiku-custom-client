@@ -198,9 +198,11 @@ sous-requête, `SELECT *` en sortie…) ; un clic va à la ligne. **Replier les
 bandes.** `Variables`, `Remarques` et la question du schéma se replient d'un clic
 sur leur titre ; le choix est retenu d'une recipe à l'autre et d'un lancement à
 l'autre, et l'en-tête garde le compte (en orange s'il y a une variable inconnue,
-une remarque ou un schéma à trancher). **Pas de bouton Enregistrer** : une pause dans la frappe suffit, et la
-pastille d'état dit toujours laquelle de « modifié », « enregistrement » et
-« enregistré » est vraie.
+une remarque ou un schéma à trancher). **Rien ne s'enregistre tout seul** — chaque
+enregistrement est un commit dans l'historique Git de DSS : `Ctrl`+`S` ou un clic
+sur la pastille d'état. Le code part aussi avant une exécution, avant une
+comparaison et à la fermeture ; la pastille dit « Non enregistré » en orange, et
+quitter la page avec du code non envoyé demande confirmation.
 
 **Le panneau se tire.** Son bord gauche s'attrape et l'élargit — une seule
 largeur pour l'éditeur et les réglages, retenue d'une fois sur l'autre.
@@ -321,8 +323,8 @@ sous silence ; la couverture d'un scénario qui en contient est marquée
 incomplète.
 
 Le code d'une étape SQL ou Python — et le script d'un scénario écrit en Python —
-s'ouvre sous l'étape par `Modifier le SQL` : coloré, numéroté, **enregistré tout
-seul** à la pause comme l'éditeur de recipe, avec sa connexion en étiquette. Si
+s'ouvre sous l'étape par `Modifier le SQL` : coloré, numéroté, **enregistré comme
+l'éditeur de recipe** (`Ctrl`+`S`, ou à la fermeture), avec sa connexion en étiquette. Si
 DSS a changé ce code entre-temps, l'enregistrement est refusé plutôt qu'écrasé.
 
 Les objets d'une étape sont des puces : une puce allume son objet sur le flow,
@@ -464,7 +466,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `L` | Lineage (amont et aval) |
 | clic sur une colonne | Suivre cette colonne à travers le flow |
 | `E` | Éditer le code de la recipe |
-| `Ctrl`+`S` | Forcer la sauvegarde |
+| `Ctrl`+`S` (éditeur) | Enregistrer la recipe |
 | `Ctrl`+`Entrée` (éditeur) | Exécuter la requête de la recipe |
 | `Ctrl`+`Maj`+`U` / `L` ou `Alt`+`U` / `L` (éditeur) | Sélection en majuscules / minuscules |
 | `Ctrl`+`Maj`+`F` (éditeur) | Formater le SQL |

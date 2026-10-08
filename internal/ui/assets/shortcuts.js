@@ -49,7 +49,7 @@ const GROUPS = [
     ["Suppr", "Supprimer (à confirmer)"],
   ] },
   { title: "L'éditeur de code", rows: [
-    ["Ctrl+S", "Enregistrer tout de suite"],
+    ["Ctrl+S", "Enregistrer (l'éditeur ne le fait pas tout seul)"],
     ["Ctrl+Entrée", "Exécuter la requête"],
     ["Ctrl+Maj+F", "Formater le SQL"],
     ["Ctrl+Espace", "Proposer une complétion"],

@@ -1997,7 +1997,7 @@ body {
   border-radius: 50%;
   background: currentColor;
 }
-.save-state.dirty  { color: var(--warn); }
+.save-state.dirty  { color: var(--warn); cursor: pointer; }
 .save-state.saving { color: var(--text-dim); }
 .save-state.saved  { color: var(--ok); }
 .save-state.error  { color: var(--danger); }

@@ -1,20 +1,20 @@
 // The recipe editor.
 //
-// It has no save button: a pause in typing is the save. That is a deliberate
-// trade and worth being explicit about, because the thing being written to is a
-// shared DSS project rather than a local file.
+// A save is a decision, not a pause. Every save DSS accepts is a commit in the
+// project's Git history, so one per pause in typing drowned the history of a
+// recipe in "mise à jour par DSS" lines — thirty of them in a few minutes of
+// editing one query. The buffer is sent when asked (Ctrl+S, a click on the
+// pill), and at the three moments where DSS has to hold what is on screen:
+// before a run, before a comparison, and when the panel closes.
 //
-// Three rules make it safe enough to be worth it:
-//
-//   The save is debounced, so a burst of typing is one version in the project's
-//   history rather than one per keystroke.
+// Two rules keep that from losing work:
 //
 //   A save that would change nothing is dropped by the server, so a keystroke
 //   and its undo leave no trace at all.
 //
-//   The state pill never goes quiet. An editor that saves by itself has to say
-//   which of "not sent yet", "sending" and "in DSS" is true, or it is asking to
-//   be trusted without evidence.
+//   The state pill never goes quiet, and an unsent buffer is said to be unsent
+//   ("Non enregistré"), in the warning colour; leaving the page with one asks
+//   first. An editor that does not save by itself has to say what is not in DSS.
 //
 // Only code recipes are editable. The visual ones carry a JSON settings blob in
 // the same payload field, and a text box over that is a way to corrupt a recipe
@@ -40,9 +40,7 @@ import { varRowHTML } from "./variables.js";
 import { sampleHTML, wireSample } from "./sample.js";
 import { showHistory } from "./history.js";
 
-// Long enough that a sentence of typing is one save, short enough that a glance
-// away from the keyboard means the work is already gone.
-const SAVE_DEBOUNCE = 900;
+const UNSAVED = "Non enregistré";
 
 const $ = (id) => document.getElementById(id);
 
@@ -88,7 +86,6 @@ let ctx = { instance: null, project: null, dssURL: () => "#" };
 let current = null; // the recipe on screen, as the server last knew it
 let dirty = false;
 let saving = false;
-let timer = null;
 let onClosed = () => {};
 let pendingSchema = null; // the outputs DSS says no longer match the code
 // The comparison, when one has been asked for on this recipe: which instance it
@@ -178,7 +175,7 @@ export async function openEditor(node, { history = false } = {}) {
     dirty = false;
 
     if (recipe.editable) {
-      el.note.textContent = "Sauvegarde automatique. Ctrl+S pour forcer. : colonnes · :: tables.";
+      el.note.textContent = "Ctrl+S enregistre. : colonnes · :: tables.";
       el.note.className = "editor-note";
       setStatus("saved", "À jour");
       el.code.focus();
@@ -203,12 +200,10 @@ export async function openEditor(node, { history = false } = {}) {
   }
 }
 
-// closeEditor flushes first: a pending debounce holds keystrokes that are not in
-// DSS yet, and closing a panel is not a reason to drop them.
+// closeEditor flushes first: the buffer holds keystrokes that are not in DSS
+// yet, and closing a panel is not a reason to drop them.
 export async function closeEditor() {
   if (el.panel.hidden) return;
-  clearTimeout(timer);
-  timer = null;
   if (dirty) await save();
   el.panel.hidden = true;
   current = null;
@@ -426,20 +421,11 @@ function setStatus(kind, text) {
   el.status.textContent = text;
 }
 
-function schedule() {
-  clearTimeout(timer);
-  timer = setTimeout(save, SAVE_DEBOUNCE);
-}
-
 async function save() {
-  clearTimeout(timer);
-  timer = null;
   if (!current || !current.editable || !dirty) return;
-  if (saving) {
-    // A save is already in flight. The keystrokes since are still marked dirty,
-    // and the in-flight save reschedules itself when it lands.
-    return;
-  }
+  // A save is already in flight. The keystrokes since stay marked dirty, and
+  // the pill says so when it lands.
+  if (saving) return;
 
   const sent = el.code.value;
   const recipe = current;
@@ -458,8 +444,7 @@ async function save() {
     // not what DSS now holds.
     dirty = el.code.value !== sent;
     if (dirty) {
-      setStatus("dirty", "Modifié");
-      schedule();
+      setStatus("dirty", UNSAVED);
       return;
     }
     setStatus("saved", res.savedAt ? `Enregistré à ${timeOf(res.savedAt)}` : "À jour");
@@ -493,14 +478,17 @@ el.code.addEventListener("input", () => {
   paint();
   if (!current || !current.editable) return;
   dirty = el.code.value !== current.payload;
-  setStatus(dirty ? "dirty" : "saved", dirty ? "Modifié" : "À jour");
-  if (dirty) schedule();
+  setStatus(dirty ? "dirty" : "saved", dirty ? UNSAVED : "À jour");
 });
 
-// Leaving the field is as good a signal as a pause: save now rather than wait
-// out the rest of the debounce.
-el.code.addEventListener("blur", () => {
+// The pill is the save button when there is something to save.
+el.status.addEventListener("click", () => {
   if (dirty) save();
+});
+
+// The one way to lose work now: the tab closes with a buffer DSS has not seen.
+window.addEventListener("beforeunload", (e) => {
+  if (dirty) e.preventDefault();
 });
 
 el.code.addEventListener("keydown", (e) => {
@@ -777,9 +765,9 @@ function showCode() {
   el.gutter.hidden = false;
   if (!current) return;
   if (current.editable) {
-    el.note.textContent = "Sauvegarde automatique. Ctrl+S pour forcer. : colonnes · :: tables.";
+    el.note.textContent = "Ctrl+S enregistre. : colonnes · :: tables.";
     el.note.className = "editor-note";
-    setStatus(dirty ? "dirty" : "saved", dirty ? "Modifié" : "À jour");
+    setStatus(dirty ? "dirty" : "saved", dirty ? UNSAVED : "À jour");
     el.code.focus();
   } else {
     el.note.textContent = current.reason || "Lecture seule.";

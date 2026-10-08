@@ -82,9 +82,12 @@ let editing = null;
 // every save, which is a new commit.
 let historyOf = null;
 
-// The recipe editor's pause: a sentence of typing is one version in the
-// scenario's history, and a glance away means it is already in DSS.
-const SAVE_DEBOUNCE = 900;
+const UNSAVED = "Non enregistré";
+
+// The one way to lose work: the tab closes with code DSS has not seen.
+window.addEventListener("beforeunload", (e) => {
+  if (editing?.dirty) e.preventDefault();
+});
 
 export function initScenario(options = {}) {
   hooks = { ...hooks, ...options };
@@ -439,8 +442,9 @@ function renderStep(s) {
 // ---- editing a step's code ----
 //
 // The recipe editor's contract, in the rail: the text is the query DSS holds,
-// a pause in typing saves it, and the state pill says where the last keystroke
-// got to. What is sent is the text alone, with the text it replaces; the server
+// Ctrl+S (or a click on the pill) saves it, and the state pill says where the
+// last keystroke got to. Each save is a commit in DSS's history, so none is
+// made by itself. What is sent is the text alone, with the text it replaces; the server
 // re-reads the scenario and puts it under the field its own reading found —
 // never a settings blob this page has been holding.
 
@@ -531,7 +535,6 @@ function openCode(key) {
     editable,
     dirty: false,
     saving: false,
-    timer: null,
     box,
     ta: box.querySelector("textarea"),
     hl: box.querySelector(".editor-highlight"),
@@ -544,7 +547,7 @@ function openCode(key) {
   c.ta.readOnly = !editable;
   setCodeState(c, editable ? "saved" : "", editable ? "À jour" : "Lecture seule");
   // Read-only says why once, at the foot of the scenario, not again here.
-  setCodeNote(c, editable ? "Sauvegarde automatique. Ctrl+S pour forcer." : "", false);
+  setCodeNote(c, editable ? "Ctrl+S enregistre." : "", false);
   wireCode(c);
   paintCode(c);
   setEntryOpen(key, true);
@@ -566,7 +569,6 @@ function dropCode() {
   const c = editing;
   if (!c) return;
   editing = null;
-  clearTimeout(c.timer);
   if (c.dirty) saveCode(c);
   c.box.hidden = true;
   c.box.innerHTML = "";
@@ -603,12 +605,9 @@ function wireCode(c) {
     paintCode(c);
     if (!c.editable) return;
     c.dirty = c.ta.value !== c.was;
-    setCodeState(c, c.dirty ? "dirty" : "saved", c.dirty ? "Modifié" : "À jour");
-    clearTimeout(c.timer);
-    if (c.dirty) c.timer = setTimeout(() => saveCode(c), SAVE_DEBOUNCE);
+    setCodeState(c, c.dirty ? "dirty" : "saved", c.dirty ? UNSAVED : "À jour");
   });
-  // Leaving the field is as good a signal as a pause.
-  c.ta.addEventListener("blur", () => {
+  c.state.addEventListener("click", () => {
     if (c.dirty) saveCode(c);
   });
   c.ta.addEventListener("keydown", (e) => {
@@ -660,8 +659,6 @@ function setCodeNote(c, text, warn) {
 }
 
 async function saveCode(c) {
-  clearTimeout(c.timer);
-  c.timer = null;
   if (!c.editable || !c.dirty) return;
   // One save in flight: the keystrokes since stay dirty, and the one in flight
   // sends them when it lands.
@@ -686,11 +683,10 @@ async function saveCode(c) {
     }
     c.dirty = c.ta.value !== sent;
     if (c.dirty) {
-      setCodeState(c, "dirty", "Modifié");
-      c.timer = setTimeout(() => saveCode(c), SAVE_DEBOUNCE);
+      setCodeState(c, "dirty", UNSAVED);
     } else {
       setCodeState(c, "saved", `Enregistré à ${new Date().toLocaleTimeString("fr-FR")}`);
-      setCodeNote(c, "Sauvegarde automatique. Ctrl+S pour forcer.", false);
+      setCodeNote(c, "Ctrl+S enregistre.", false);
     }
   } catch (err) {
     setCodeState(c, "error", "Échec — Ctrl+S pour réessayer");
