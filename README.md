@@ -200,9 +200,11 @@ sur leur titre ; le choix est retenu d'une recipe à l'autre et d'un lancement �
 l'autre, et l'en-tête garde le compte (en orange s'il y a une variable inconnue,
 une remarque ou un schéma à trancher). **Rien ne s'enregistre tout seul** — chaque
 enregistrement est un commit dans l'historique Git de DSS : `Ctrl`+`S` ou un clic
-sur la pastille d'état. Le code part aussi avant une exécution, avant une
-comparaison et à la fermeture ; la pastille dit « Non enregistré » en orange, et
-quitter la page avec du code non envoyé demande confirmation.
+sur la pastille d'état. Le code part aussi avant une exécution et avant une
+comparaison. La pastille dit « Non enregistré » en orange ; fermer le panneau avec du
+code non envoyé — `Échap`, la croix, un clic ailleurs, un autre panneau — demande
+d'abord : `Enregistrer`, `Ne pas enregistrer`, ou `Continuer à éditer` (pour
+`Échap` et la croix). Quitter la page demande confirmation.
 
 **Le panneau se tire.** Son bord gauche s'attrape et l'élargit — une seule
 largeur pour l'éditeur et les réglages, retenue d'une fois sur l'autre.

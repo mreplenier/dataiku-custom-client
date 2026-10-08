@@ -1338,6 +1338,24 @@
   </div>
 </div>
 
+<!-- Asked when the code editor is left with code DSS has not seen. -->
+<div id="editor-leave" class="sheet" hidden>
+  <div class="sheet-card leave-card" role="alertdialog" aria-modal="true" aria-labelledby="leave-title">
+    <header class="sheet-head">
+      <h2 id="leave-title" class="sheet-title">Code non enregistré</h2>
+    </header>
+    <div class="sheet-body">
+      <p id="leave-note" class="sheet-note leave-note"></p>
+    </div>
+    <footer class="sheet-foot">
+      <span class="sheet-status"></span>
+      <button id="leave-stay" class="btn btn-quiet">Continuer à éditer</button>
+      <button id="leave-discard" class="btn">Ne pas enregistrer</button>
+      <button id="leave-save" class="btn btn-primary">Enregistrer</button>
+    </footer>
+  </div>
+</div>
+
 <div id="toast" class="toast" hidden></div>
 
 <script type="module" src="/static/app.js"></script>

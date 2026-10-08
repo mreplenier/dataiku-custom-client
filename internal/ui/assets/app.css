@@ -4971,6 +4971,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .sheet-status.ok { color: var(--ok); }
 .sheet-foot .btn { height: 29px; padding: 0 13px; }
 
+.leave-card { width: min(440px, 100%); }
+.leave-note { margin: 12px 0 8px; font-size: 12.5px; color: var(--text-dim); }
+
 /* ---------- form primitives ---------- */
 
 .field { display: flex; flex-direction: column; gap: 5px; }

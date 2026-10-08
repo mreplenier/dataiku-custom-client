@@ -9,7 +9,7 @@ import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
 import { initTheme, toggleTheme, onThemeChange, setStartTheme } from "./theme.js";
 import {
-  initEditor, setEditorContext, openEditor, closeEditor, isEditorOpen, refreshVariables,
+  initEditor, setEditorContext, openEditor, closeEditor, isEditorOpen, isLeaving, refreshVariables,
 } from "./editor.js";
 import {
   initDatasetPanel, setDatasetContext, openDatasetPanel,
@@ -4697,7 +4697,7 @@ document.addEventListener("keydown", (e) => {
     toggleShortcuts();
     return;
   }
-  if (isSettingsOpen() || isShortcutsOpen()) return;
+  if (isSettingsOpen() || isShortcutsOpen() || isLeaving()) return;
 
   // The palette floats over every panel, so its Escape is the topmost one: it
   // must not fall through to the editor or panel underneath and close that too.
@@ -4710,7 +4710,7 @@ document.addEventListener("keydown", (e) => {
   // area, which the typing guard below would otherwise swallow.
   if (isEditorOpen() && e.key === "Escape") {
     e.preventDefault();
-    morph(() => closeEditor());
+    morph(() => closeEditor({ cancellable: true }));
     return;
   }
   if (isVariablesOpen() && e.key === "Escape") {

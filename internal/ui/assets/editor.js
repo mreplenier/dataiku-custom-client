@@ -82,6 +82,14 @@ const el = {
   varsOpen: $("editor-vars-open"),
 };
 
+const leave = {
+  root: $("editor-leave"),
+  note: $("leave-note"),
+  stay: $("leave-stay"),
+  discard: $("leave-discard"),
+  save: $("leave-save"),
+};
+
 let ctx = { instance: null, project: null, dssURL: () => "#" };
 let current = null; // the recipe on screen, as the server last knew it
 let dirty = false;
@@ -124,6 +132,8 @@ export function isEditorOpen() {
 
 export async function openEditor(node, { history = false } = {}) {
   if (!node || node.kind !== "recipe") return;
+  // Opening another recipe replaces the buffer, which is leaving this one.
+  if (!el.panel.hidden && dirty && !(await settleUnsaved(false))) return;
   // A recipe in another project is read from that project, not this one — and
   // in the instance view that is every recipe on screen.
   const { project, name } = addressOf(node, ctx.project);
@@ -155,7 +165,7 @@ export async function openEditor(node, { history = false } = {}) {
     // A second recipe opened while the first was loading wins; drop this one.
     if (el.panel.hidden || el.name.textContent !== (node.name || name)) return;
 
-    current = { ...recipe, project };
+    current = { ...recipe, project, instance: ctx.instance };
     el.run.hidden = recipe.type !== "sql_query";
     el.format.hidden = !recipe.editable || !/sql|hive|impala/i.test(recipe.type || "");
     renderCompareControl();
@@ -200,11 +210,19 @@ export async function openEditor(node, { history = false } = {}) {
   }
 }
 
-// closeEditor flushes first: the buffer holds keystrokes that are not in DSS
-// yet, and closing a panel is not a reason to drop them.
-export async function closeEditor() {
+// closeEditor asks first: the buffer holds keystrokes that are not in DSS yet,
+// and a save is a commit, so whether to make one is not for the panel to decide
+// by closing. Whatever closes it comes through here — Escape, the cross, a
+// click on the canvas, another panel, another project.
+//
+// `cancellable` is only true for the two gestures whose sole effect is closing
+// this panel (Escape, the cross). Everywhere else the caller has already
+// started on what comes next, and "stay" would leave the editor open under it.
+export async function closeEditor({ cancellable = false } = {}) {
   if (el.panel.hidden) return;
-  if (dirty) await save();
+  if (dirty && !(await settleUnsaved(cancellable))) return;
+  // A second close that was waiting on the same answer finds it done.
+  if (el.panel.hidden) return;
   el.panel.hidden = true;
   current = null;
   dirty = false;
@@ -416,6 +434,66 @@ function syncScroll() {
   moveGutter(el.gutter, el.code);
 }
 
+// One question at a time: a close that arrives while the answer is awaited
+// shares it instead of asking again.
+let leaving = null;
+
+export function isLeaving() {
+  return leaving !== null;
+}
+
+function settleUnsaved(cancellable) {
+  leaving ??= askLeave(cancellable).finally(() => { leaving = null; });
+  return leaving;
+}
+
+// askLeave resolves to whether the buffer is settled: saved, or given up on.
+// A save that fails leaves the panel open with the error on its pill.
+async function askLeave(cancellable) {
+  const choice = await promptLeave(cancellable);
+  if (choice === "stay") return false;
+  if (choice === "discard") {
+    dirty = false;
+    return true;
+  }
+  while (saving) await new Promise((r) => setTimeout(r, 50));
+  if (dirty) await save();
+  return !dirty;
+}
+
+function promptLeave(cancellable) {
+  return new Promise((resolve) => {
+    const { root, note, stay, discard, save: saveBtn } = leave;
+    note.textContent = `Le code de ${current?.name || "cette recipe"} n'est pas enregistré dans DSS. ` +
+      "Enregistrer crée une version dans l'historique du projet.";
+    stay.hidden = !cancellable;
+    root.hidden = false;
+    saveBtn.focus();
+
+    const done = (choice) => {
+      root.hidden = true;
+      stay.onclick = discard.onclick = saveBtn.onclick = null;
+      window.removeEventListener("keydown", onKey, true);
+      resolve(choice);
+    };
+    // The shortcuts behind the sheet must not fire while it is up: Escape here
+    // is "stay", or nothing when staying would leave the panel under its
+    // replacement.
+    const onKey = (e) => {
+      if (e.key === "Tab" || e.key === "Enter" || e.key === " ") return;
+      e.stopImmediatePropagation();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (cancellable) done("stay");
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    stay.onclick = () => done("stay");
+    discard.onclick = () => done("discard");
+    saveBtn.onclick = () => done("save");
+  });
+}
+
 function setStatus(kind, text) {
   el.status.className = "save-state" + (kind ? " " + kind : "");
   el.status.textContent = text;
@@ -433,7 +511,10 @@ async function save() {
   setStatus("saving", "Enregistrement…");
   try {
     const res = await apiPut("/api/recipe", {
-      instance: ctx.instance,
+      // The instance the recipe was read from, not the one on screen now: a
+      // save that is asked for while the panel is being left may land after the
+      // instance has changed.
+      instance: recipe.instance,
       project: recipe.project,
       name: recipe.name,
       payload: sent,
@@ -528,7 +609,7 @@ const completion = wireCompletion(el.code, {
 wireCodeKeys(el.code);
 el.code.addEventListener("click", () => markActive(el.gutter, el.code));
 
-el.close.addEventListener("click", () => morph(() => closeEditor()));
+el.close.addEventListener("click", () => morph(() => closeEditor({ cancellable: true })));
 
 // ---- the same recipe, on another instance ----
 
