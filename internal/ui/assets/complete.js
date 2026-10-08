@@ -21,7 +21,7 @@ const SQL = /sql|hive|impala/i;
 const KEYWORD = /(?:^|[\s(,])(select|where|and|or|on|by|having|from|join)\s$/i;
 
 // What each kind of entry is called in the list's headings and its chip.
-const CHIP = { column: "C", table: "T", alias: "A", variable: "$" };
+const CHIP = { column: "C", table: "T", variable: "$" };
 const SCOPES = {
   local: "locale au projet",
   standard: "standard du projet",
@@ -114,15 +114,15 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
   // offer turns the server's scope into entries and shows them.
   function offer(scope, at, word, { k, ask, qual, hint, asVariables }) {
     if (scope.want === "none") return close();
-    const tables = (scope.tables || []).map(tableItem);
+    // `::` asks for tables by hand: one the FROM already named is offered under
+    // the name it was given, the real one behind it. After a FROM or a JOIN a
+    // new table is wanted, and the real names stay.
+    const tables = k ? aliased(scope.tables || [], scope.aliases || []) : (scope.tables || []).map(tableItem);
     const columns = (scope.relations || []).flatMap(columnItems);
     let found;
     if (scope.want === "tables") found = rankGroups(tables, word);
     else if (scope.want === "columns") found = rankGroups(columns, word);
     else found = [...rankGroups(columns, word), ...rankGroups(tables, word)];
-    // `::` asks for tables by hand, and the names the FROM already gave are
-    // among them; after a FROM or a JOIN a new table is wanted, not an alias.
-    if (k && scope.want === "tables") found.unshift(...rank((scope.aliases || []).map(aliasItem), word));
     // Recognised without their `${`; taking one writes it. Not after a
     // qualifier, and not when the person asked for columns or tables by name.
     if (!ask && !qual && (word || hint === "all")) found.push(...rank(asVariables(), word));
@@ -211,7 +211,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     inserting = false;
     close();
     // An alias is written with its dot: what follows is one of its columns.
-    if (it.kind === "alias") queueMicrotask(() => open());
+    if (it.alias) queueMicrotask(() => open());
   }
 
   // Capture, so the list has the keys before the field's own handlers: Enter
@@ -278,9 +278,28 @@ function tableItem(t) {
     : { kind: "table", label: t.name, group: "Tables", dataset: t.dataset, readsFrom: !!t.table };
 }
 
-// aliasItem is a name the FROM gave to something it reads.
-function aliasItem(a) {
-  return { kind: "alias", label: a.name, stands: a.label, tail: a.target, group: "Alias", insert: `${a.name}.` };
+// aliased puts each alias in the place of the table or CTE it stands for, and
+// a subquery's, which stands for nothing named, in a group of its own.
+function aliased(tables, aliases) {
+  const last = (n) => /"?([^".]+)"?$/.exec(n)?.[1] || n;
+  const ctes = new Set(tables.filter((t) => t.kind === "cte").map((t) => t.name.toLowerCase()));
+  const is = (t, a) => {
+    const target = (a.target || "").toLowerCase();
+    // A CTE hides the input of the same name, as the FROM reads it.
+    if (t.kind !== "cte" && ctes.has(target)) return false;
+    return t.kind === "cte" ? t.name.toLowerCase() === target
+      : target && (last(t.name).toLowerCase() === target || (t.dataset || "").toLowerCase() === target);
+  };
+  const used = new Set();
+  const out = tables.flatMap((t) => {
+    const mine = aliases.filter((a) => is(t, a));
+    mine.forEach((a) => used.add(a));
+    return mine.length ? mine.map((a) => ({ ...tableItem(t), label: a.name, tail: a.target, alias: true, insert: `${a.name}.` })) : [tableItem(t)];
+  });
+  for (const a of aliases) {
+    if (!used.has(a)) out.push({ kind: "table", label: a.name, alias: true, tail: a.target, group: "Sous-requêtes", insert: `${a.name}.`, dataset: a.label, readsFrom: true });
+  }
+  return out;
 }
 
 // columnItems are one relation's columns. The group names where they come from,
@@ -321,7 +340,6 @@ function hit(label, word) {
 // table's dataset, a variable's value.
 function sideOf(it) {
   if (it.kind === "column") return it.type || (it.derived ? "calculée" : "");
-  if (it.kind === "alias") return it.stands;
   if (it.kind === "table") return it.cte ? "CTE" : it.readsFrom ? it.dataset : "dataset";
   return it.row.value ?? "";
 }
@@ -335,8 +353,8 @@ function aboutHTML(it) {
     const kind = it.type ? `<b>${e(it.type)}</b>` : it.derived ? "" : "<b>type inconnu</b>";
     return [kind, e(it.dataset), it.via ? e(it.via) : "", it.comment ? e(it.comment) : ""].filter(Boolean).join(" · ");
   }
-  if (it.kind === "alias") return `alias${it.tail ? ` de <b>${e(it.tail)}</b>` : ""} · ${e(it.stands)}`;
   if (it.kind === "table") {
+    if (it.alias) return `alias${it.tail ? ` de <b>${e(it.tail)}</b>` : ""}${it.cte ? " · CTE" : ""}`;
     if (it.cte) return `CTE <b>${e(it.label)}</b> déclarée plus haut dans cette requête`;
     return it.readsFrom ? `table du dataset <b>${e(it.dataset)}</b>` : `dataset <b>${e(it.dataset)}</b> : aucun nom de table lisible`;
   }

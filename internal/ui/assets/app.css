@@ -2360,7 +2360,6 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   font: 600 10px/1 var(--mono);
 }
 .cmp-chip-column   { color: var(--syn-func);   background: color-mix(in srgb, var(--syn-func) 16%, transparent); }
-.cmp-chip-alias    { color: var(--syn-string); background: color-mix(in srgb, var(--syn-string) 16%, transparent); }
 .cmp-chip-table    { color: var(--syn-string); background: color-mix(in srgb, var(--syn-string) 16%, transparent); }
 .cmp-chip-variable { color: var(--accent);     background: var(--accent-soft); }
 .cmp-label {
@@ -2373,7 +2372,6 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   font-family: var(--mono);
 }
 .cmp-table { color: var(--syn-string); }
-.cmp-alias { color: var(--syn-string); }
 .cmp-tail { color: var(--text-faint); }
 .cmp-variable { color: var(--accent); }
 .cmp-hit {

@@ -168,7 +168,7 @@ en rouge), et `Ctrl`+`Maj`+`U` / `Ctrl`+`Maj`+`L` passent la sélection en
 majuscules / minuscules. En tapant, une liste propose **les tables des entrées et
 leurs colonnes avec leur type** (`↑`/`↓` pour parcourir, `Entrée` pour choisir,
 `Ctrl`+`Espace` pour la rouvrir) ; après `alias.`, seulement les colonnes de
-cette table. Avec `::`, les **alias du `FROM`** (pastille `A`, le vrai nom entre parenthèses) viennent avant les tables (`Entrée` écrit `alias.` et rouvre ses colonnes). La liste est rangée par groupes (les colonnes de chaque dataset, les
+cette table. Avec `::`, une table ou CTE déjà dans le `FROM` se lit sous son **alias**, le vrai nom entre parenthèses (`Entrée` écrit `alias.` et rouvre ses colonnes). La liste est rangée par groupes (les colonnes de chaque dataset, les
 tables), marque ce qui a été tapé, et une ligne en dessous décrit l'entrée
 choisie (type, commentaire de la colonne). Les
 variables du projet (valeur et portée en dessous) sont reconnues avec ou sans
