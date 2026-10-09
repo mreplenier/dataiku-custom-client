@@ -4889,6 +4889,9 @@ document.addEventListener("keydown", (e) => {
       openProjectVariables();
       break;
     case "q": case "Q":
+      // The console focuses its field on opening; without this the keypress
+      // that follows this keydown lands in it and types the letter.
+      e.preventDefault();
       toggleConsole();
       break;
     case "i": case "I":
