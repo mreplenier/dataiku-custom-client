@@ -101,7 +101,7 @@ function reveal(update) {
       { ...timing, pseudoElement: "::view-transition-new(root)" },
     );
     for (const f of named) {
-      f.el.animate(
+      root.animate(
         { clipPath: [`circle(0px at ${f.x}px ${f.y}px)`, `circle(${radius}px at ${f.x}px ${f.y}px)`] },
         { ...timing, pseudoElement: `::view-transition-new(${f.name})` },
       );
