@@ -606,6 +606,7 @@ export class FlowView {
   // _prepareLabels. Both have to be refreshed or the graph keeps the old theme
   // while the chrome around it changes.
   refreshColors() {
+    this.prevColors = this.colors;
     this.colors = readColors();
     for (const n of this.nodes) {
       n._color = this.colors[NODE_COLORS[n.kind] || "--node-unknown"];
@@ -1096,11 +1097,8 @@ export class FlowView {
     return this._flowAmount() < 0.5;
   }
 
-  draw() {
-    const now = performance.now();
-    let travelling = this._cam ? this._stepCamera(now) : false;
-    const settle = this._layout ? this._stepLayout(now) : null;
-    if (settle) travelling = true;
+  // _paint draws the scene once, in whatever palette is current.
+  _paint() {
     const ctx = this.ctx;
     const { scale } = this;
 
@@ -1109,13 +1107,12 @@ export class FlowView {
     ctx.fillStyle = this.colors["--bg"];
     ctx.fillRect(0, 0, this.viewW, this.viewH);
 
-    if (!this.nodes.length) { ctx.restore(); settle?.(); return; }
+    if (!this.nodes.length) { ctx.restore(); return; }
 
     ctx.translate(this.offsetX, this.offsetY);
     ctx.scale(scale, scale);
 
     const view = this._visibleBounds();
-    this.flowing = false;
     const progress = this._flowAmount();
     const label = clamp(progress * 2, 0, 1);
     const content = clamp(progress * 2 - 1, 0, 1);
@@ -1145,11 +1142,59 @@ export class FlowView {
 
     if (!labelled || content < 1) this._drawNameChips(ctx);
 
+  }
+
+  // _paintWiped draws the scene twice during a theme change: the old palette
+  // outside the circle the wipe has grown so far, the new one inside. The page
+  // around the canvas is wiped by a view transition, whose old half is a still
+  // picture; the canvas is left out of it (see theme.js) and does the same job
+  // itself, live, so a lineage keeps pulsing on both sides of the edge.
+  _paintWiped({ x, y, r }) {
+    const ctx = this.ctx;
+    const rect = this.canvas.getBoundingClientRect();
+    const cx = x - rect.left, cy = y - rect.top;
+    const next = this.colors;
+    const circle = () => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    };
+    this._usePalette(this.prevColors);
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    circle();
+    ctx.rect(0, 0, this.viewW, this.viewH);
+    ctx.clip("evenodd");
+    this._paint();
+    ctx.restore();
+    this._usePalette(next);
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    circle();
+    ctx.clip();
+    this._paint();
+    ctx.restore();
+  }
+
+  _usePalette(colors) {
+    this.colors = colors;
+    for (const n of this.nodes) n._color = colors[NODE_COLORS[n.kind] || "--node-unknown"];
+  }
+
+  draw() {
+    const now = performance.now();
+    let travelling = this._cam ? this._stepCamera(now) : false;
+    const settle = this._layout ? this._stepLayout(now) : null;
+    if (settle) travelling = true;
+    this.flowing = false;
+    const wipe = this.wipe?.() || null;
+    if (wipe && this.prevColors) this._paintWiped(wipe);
+    else this._paint();
+
     // Something is moving, so ask for the next frame. Nothing else drives a
     // repaint once the pointer stops, and the loop ends by itself the moment
     // the last lit edge goes.
     settle?.();
-    if (this.flowing || travelling) this.schedule();
+    if (this.flowing || travelling || wipe) this.schedule();
   }
 
   // Names at a zoom where they no longer fit on the cards.

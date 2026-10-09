@@ -65,20 +65,67 @@ function reveal(update) {
   const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
   root.style.setProperty("--wipe-at", `${x}px ${y}px`);
   root.dataset.wipe = "";
+
+  // The old half of a view transition is a still picture, so a lineage pulsing
+  // on the canvas would freeze on the side the wipe has not reached. The canvas
+  // is therefore taken out of the root picture and painted live in both themes
+  // by flow.js (wipeCircle below), and whatever floats over it is taken out too
+  // so it stays above: each gets the same circle, expressed in its own box.
+  const canvas = document.getElementById("canvas");
+  const floaters = [...document.querySelectorAll(".workspace > :not(canvas)")]
+    .filter((el) => !el.hidden && el.getClientRects().length);
+  const named = floaters.map((el, i) => {
+    const box = el.getBoundingClientRect();
+    return { el, name: `wipe-${i}`, x: x - box.left, y: y - box.top };
+  });
+  canvas.style.viewTransitionName = "wipe-flow";
+  for (const f of named) f.el.style.viewTransitionName = f.name;
+  const sheet = document.createElement("style");
+  sheet.textContent =
+    "::view-transition-old(wipe-flow) { display: none; }" +
+    "::view-transition-new(wipe-flow), ::view-transition-group(wipe-flow) { animation: none; }" +
+    named.map((f) =>
+      `::view-transition-old(${f.name}), ::view-transition-new(${f.name}) { animation: none; mix-blend-mode: normal; }` +
+      `::view-transition-new(${f.name}) { clip-path: circle(0px at ${f.x}px ${f.y}px); }`).join("");
+  document.head.append(sheet);
+
+  const run = { x, y, radius, anim: null };
+  wipe = run;
   // apply() recolours the canvas through the listeners, so it has to run inside
   // the callback: the new snapshot must already show the new theme.
   const vt = document.startViewTransition(update);
+  const timing = { duration: 450, easing: "cubic-bezier(0.3, 0, 0.2, 1)", fill: "forwards" };
   vt.ready.then(() => {
-    root.animate(
+    run.anim = root.animate(
       { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
-      { duration: 450, easing: "cubic-bezier(0.3, 0, 0.2, 1)", fill: "forwards",
-        pseudoElement: "::view-transition-new(root)" },
+      { ...timing, pseudoElement: "::view-transition-new(root)" },
     );
+    for (const f of named) {
+      f.el.animate(
+        { clipPath: [`circle(0px at ${f.x}px ${f.y}px)`, `circle(${radius}px at ${f.x}px ${f.y}px)`] },
+        { ...timing, pseudoElement: `::view-transition-new(${f.name})` },
+      );
+    }
   }, () => {});
   vt.finished.finally(() => {
+    wipe = null;
     delete root.dataset.wipe;
     root.style.removeProperty("--wipe-at");
+    canvas.style.viewTransitionName = "";
+    for (const f of named) f.el.style.viewTransitionName = "";
+    sheet.remove();
   });
+}
+
+// The wipe in progress, for the canvas to follow.
+let wipe = null;
+
+// wipeCircle is the circle the wipe has grown to, in viewport pixels, or null
+// when no theme change is being played. Read by flow.js on every frame.
+export function wipeCircle() {
+  if (!wipe) return null;
+  const progress = wipe.anim ? wipe.anim.effect.getComputedTiming().progress ?? 1 : 0;
+  return { x: wipe.x, y: wipe.y, r: wipe.radius * progress };
 }
 
 // toggled says the toggle has been used in this window, after which a change
