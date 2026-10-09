@@ -40,6 +40,8 @@ dku flow SINISTRES  # ouvre directement ce projet
 
 Sous Windows la fenêtre est native (WebView2, déjà présent sur Windows 10 à jour
 et 11) ; ailleurs, `dku` ouvre votre navigateur par défaut sur la même interface.
+Dans le navigateur, `dku` s'arrête de lui-même quelques secondes après la
+fermeture du dernier onglet ouvert sur l'interface.
 
 **Au premier lancement**, la fenêtre s'ouvre sur les réglages. Deux choses à
 renseigner : vos instances (un nom court, l'URL de base sans `/public/api`, et un

@@ -2,7 +2,7 @@
 // handling and the inspector. The canvas itself lives in flow.js.
 
 import { FlowView, JOB_MARKS, addressOf, measureEm } from "./flow.js";
-import { api, apiPost, escapeHTML, softBreak } from "./api.js";
+import { api, apiPost, escapeHTML, softBreak, holdSession } from "./api.js";
 import { highlight as highlightCode } from "./highlight.js";
 import { morph, morphPop, islandOf } from "./motion.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
@@ -306,13 +306,23 @@ function iconAlert() {
 }
 
 let toastTimer = null;
+let serverGone = false;
 function toast(message, isError = false) {
+  // Once the server has stopped, every later failure is that one again, and
+  // its notice is the only thing left worth reading: it is never replaced.
+  if (serverGone) return;
   el.toast.textContent = message;
   el.toast.className = "toast" + (isError ? " error" : "");
   el.toast.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.toast.hidden = true; }, 3600);
 }
+
+holdSession(() => {
+  toast("Le serveur local s'est arrêté : relancez dku pour continuer.", true);
+  clearTimeout(toastTimer);
+  serverGone = true;
+});
 
 // ---- boot ----
 

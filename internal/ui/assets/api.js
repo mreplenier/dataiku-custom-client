@@ -53,6 +53,22 @@ export function apiDelete(path, body) {
   return request(path, { method: "DELETE", body });
 }
 
+// holdSession keeps the local server alive for as long as this page is open,
+// when it was started for a browser tab rather than a window: the server stops
+// once no page has held it for a few seconds. onLost runs if the socket closes
+// while the page is still here, which means the server has stopped — the page
+// can no longer do anything, and should say so rather than fail call by call.
+export function holdSession(onLost) {
+  if (!window.DKU_HOLD) return;
+  const url = new URL("/api/session", location.origin);
+  url.protocol = "ws:";
+  url.searchParams.set("token", window.DKU_TOKEN);
+  const ws = new WebSocket(url);
+  // Closing or reloading the tab closes the socket too, with the page already
+  // on its way out: at worst the notice shows for the instant before it goes.
+  ws.addEventListener("close", () => onLost());
+}
+
 // softBreak escapes an identifier and marks where it may be split across lines:
 // after each separator, and never inside a word.
 //

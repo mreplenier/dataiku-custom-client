@@ -85,6 +85,9 @@ type Server struct {
 	// prefs is the interface state kept between sessions; see prefs.go.
 	prefs prefs
 
+	// presence is the pages holding the session open; see presence.go.
+	presence presence
+
 	tmpl *template.Template
 
 	// modules is every ES module the page imports, announced in its head. The
@@ -198,6 +201,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("/", s.handleIndex)
 	mux.Handle("/static/", http.StripPrefix("/static/", s.staticHandler()))
+	mux.HandleFunc("/api/session", s.handleSession)
 
 	mux.Handle("/api/instances", s.guard(http.HandlerFunc(s.handleInstances)))
 	mux.Handle("/api/projects", s.guard(http.HandlerFunc(s.handleProjects)))
@@ -302,7 +306,8 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		Modules []string
 		Theme   string
 		Prefs   map[string]string
-	}{Token: s.token, Modules: s.modules, Theme: theme, Prefs: s.prefs.snapshot()}
+		Hold    bool
+	}{Token: s.token, Modules: s.modules, Theme: theme, Prefs: s.prefs.snapshot(), Hold: s.presence.holding()}
 	if err := s.tmpl.Execute(w, page); err != nil {
 		log.Printf("ui: rendering index: %v", err)
 	}
@@ -1817,6 +1822,9 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		// Shutdown leaves hijacked connections alone, so the held sessions are
+		// closed here.
+		s.presence.closeAll()
 		srv.Shutdown(shutdownCtx)
 	}()
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {

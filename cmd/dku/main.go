@@ -18,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 	"text/tabwriter"
+	"time"
 
 	"dku/internal/config"
 	"dku/internal/dss"
@@ -412,16 +413,15 @@ func cmdFlow(args []string) error {
 	go func() { serveErr <- srv.Serve(ctx, ln) }()
 
 	if *browser {
+		left := srv.Abandoned(firstPageWait, lastPageGrace)
 		if err := openBrowser(url); err != nil {
 			fmt.Fprintf(os.Stderr, "dku: impossible d'ouvrir le navigateur (%v)\n", err)
 			fmt.Printf("Ouvrez manuellement : %s\n", url)
+			// Pasting an address by hand can take longer than the wait for a
+			// first page, and this was started from a terminal that has Ctrl+C.
+			left = nil
 		}
-		select {
-		case err := <-serveErr:
-			return err
-		case <-ctx.Done():
-			return nil
-		}
+		return untilDone(ctx, serveErr, left)
 	}
 
 	if err := openWindow(url); err != nil {
@@ -433,15 +433,11 @@ func cmdFlow(args []string) error {
 			if nativeWindowExpected {
 				log.Printf("dku: fenêtre native indisponible, ouverture dans le navigateur : %s", url)
 			}
+			left := srv.Abandoned(firstPageWait, lastPageGrace)
 			if err := openBrowser(url); err != nil {
 				return fmt.Errorf("ouverture du navigateur : %w (ouvrez %s manuellement)", err, url)
 			}
-			select {
-			case err := <-serveErr:
-				return err
-			case <-ctx.Done():
-				return nil
-			}
+			return untilDone(ctx, serveErr, left)
 		}
 		return err
 	}
@@ -449,6 +445,29 @@ func cmdFlow(args []string) error {
 	// The window has closed, so shut the server down with it.
 	cancel()
 	return nil
+}
+
+// A browser tab, unlike a window, does not end the process when it closes, and
+// a dku started from its icon has no terminal to Ctrl+C: the server stops by
+// itself once no page holds it. The first wait covers a browser starting cold;
+// the grace after the last page leaves covers a reload.
+const (
+	firstPageWait = 2 * time.Minute
+	lastPageGrace = 15 * time.Second
+)
+
+// untilDone serves until the server fails, Ctrl+C, or left closes — the last
+// page gone. A nil left never closes.
+func untilDone(ctx context.Context, serveErr <-chan error, left <-chan struct{}) error {
+	select {
+	case err := <-serveErr:
+		return err
+	case <-ctx.Done():
+		return nil
+	case <-left:
+		log.Printf("dku: plus aucune page ouverte, arrêt du serveur local")
+		return nil
+	}
 }
 
 // newServer builds the local server, with the histories it reads kept between

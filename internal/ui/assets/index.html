@@ -28,8 +28,9 @@
 
 <!-- The session token is injected here rather than fetched, so the very first
      API call is already authenticated and the page never renders an empty
-     state it would immediately have to replace. -->
-<script>window.DKU_TOKEN = "{{.Token}}";</script>
+     state it would immediately have to replace. DKU_HOLD says whether the
+     process lives only as long as a page holds it: see holdSession in api.js. -->
+<script>window.DKU_TOKEN = "{{.Token}}"; window.DKU_HOLD = {{.Hold}};</script>
 
 <header class="topbar">
   <div class="topbar-group topbar-left">
