@@ -4592,6 +4592,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
   backdrop-filter: blur(12px);
+  /* The one family of floating surfaces that cast none: next to the islands
+     and the panels the dock read as printed on the canvas. */
+  box-shadow: var(--shadow-md);
 }
 /* The boxes that hold fixed text never shrink — squeezed, their contents ran
    over the next box. When the row is full the lens, which comes last and can
