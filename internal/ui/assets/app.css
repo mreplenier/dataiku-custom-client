@@ -133,12 +133,6 @@
   --scrim:     rgba(0, 0, 0, 0.62);
   --shadow-lg: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 3px rgba(0, 0, 0, 0.3), 0 12px 32px rgba(0, 0, 0, 0.38);
   --shadow-md: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.28), 0 6px 18px rgba(0, 0, 0, 0.3);
-  /* What the panels that float over the canvas do to it: blur it, and let a few
-     percent of it through, which the blur turns into a tint. Tokens because one
-     engine cannot afford the blur (see Gecko, under the seat morph), and there
-     what got through would be the canvas itself, sharp. */
-  --panel-blur: blur(12px);
-  --panel-through: transparent;
 
   /* color-scheme is what tells the engine that the widgets it draws itself
      belong on this background. Without it the parts no stylesheet can reach
@@ -257,7 +251,8 @@ html, body {
 ::-webkit-scrollbar-corner { background: transparent; }
 /* Gecko reads none of the above, and drew a full-width light track down the
    dark inspector. The standard properties are given to it alone: Chromium drops
-   every ::-webkit-scrollbar rule as soon as it sees scrollbar-color. */
+   every ::-webkit-scrollbar rule as soon as it sees scrollbar-color, so this is
+   what makes the two engines draw the same bar, not a second version of it. */
 @supports selector(::-moz-range-thumb) {
   * { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
 }
@@ -1042,8 +1037,8 @@ body.on-home .topbar-right { margin-left: auto; }
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-panel) 92%, var(--panel-through));
-  backdrop-filter: var(--panel-blur);
+  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
+  backdrop-filter: blur(12px);
   box-shadow: var(--shadow-md);
   animation: morph-open-left var(--dur-morph) var(--ease-morph);
   z-index: 22;
@@ -1203,8 +1198,8 @@ body.on-home .topbar-right { margin-left: auto; }
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-panel) 92%, var(--panel-through));
-  backdrop-filter: var(--panel-blur);
+  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
+  backdrop-filter: blur(12px);
   /* The one floating surface that cast none, and the seat's resting form: the
      other panels it turns into float with this shadow, and the box that morphs
      between them carries it, so without one here it flashed on and off. */
@@ -1762,8 +1757,8 @@ body.on-home .topbar-right { margin-left: auto; }
   flex-direction: column;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-panel) 96%, var(--panel-through));
-  backdrop-filter: var(--panel-blur);
+  background: color-mix(in srgb, var(--bg-panel) 96%, transparent);
+  backdrop-filter: blur(12px);
   box-shadow: var(--shadow-md);
   animation: morph-open var(--dur-morph) var(--ease-morph);
   overflow: hidden;
@@ -1913,34 +1908,6 @@ body.on-home .topbar-right { margin-left: auto; }
    smear them. Used by the seat and by the top bar's lists alike. */
 @keyframes morph-out { to { opacity: 0; filter: blur(4px); } }
 @keyframes morph-in { from { opacity: 0; filter: blur(8px); } }
-/* Gecko (Firefox, Zen) composites less of the page than Chromium does. On the
-   GPU it keeps up regardless; on software WebRender — its fallback whenever it
-   does not trust the driver, in a VM or over a remote session — two things
-   that cost Chromium nothing cost it frames:
-   - a backdrop-filter over a canvas that repaints is blurred again on every
-     frame, and a selected recipe keeps its edges pulsing. With the inspector
-     open Zen held 43 frames a second instead of 60, and a list of the top bar
-     opened at about 35. The panels are 92 to 97 % opaque, so what the blur let
-     through was a tint; without it they are opaque, since what would get
-     through is the cards and their names, sharp — and opaque, they also spare
-     it the canvas under them: the editor open, 26 frames a second became 60.
-   - an animated `filter` runs on the main thread, not the compositor, so the
-     panels that come in and trade places through a blur repainted their whole
-     box at every step. Here they only fade, as a swap does. */
-@supports selector(::-moz-range-thumb) {
-  :root { --panel-blur: none; --panel-through: var(--bg-panel); }
-  @keyframes morph-open-left {
-    from { opacity: 0; transform: translateX(-14px); }
-    to { opacity: 1; transform: none; }
-  }
-  @keyframes morph-open {
-    from { opacity: 0; transform: translateX(14px); }
-    to   { opacity: 1; transform: none; }
-  }
-  @keyframes seat-close { to { opacity: 0; translate: 14px; } }
-  @keyframes morph-out { to { opacity: 0; } }
-  @keyframes morph-in { from { opacity: 0; } }
-}
 /* The name and the badge travel: the thread the eye follows from one panel to
    the next. A travelling snapshot is scaled by its width, so the name's box
    has to hug its text for the time of the morph — at full panel width, the
@@ -3504,8 +3471,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   padding: 9px 11px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-panel) 97%, var(--panel-through));
-  backdrop-filter: var(--panel-blur);
+  background: color-mix(in srgb, var(--bg-panel) 97%, transparent);
+  backdrop-filter: blur(12px);
   box-shadow: var(--shadow-md);
   pointer-events: none;
   animation: slide-in var(--dur) var(--ease);
@@ -4718,8 +4685,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   height: 30px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--bg-panel) 92%, var(--panel-through));
-  backdrop-filter: var(--panel-blur);
+  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
+  backdrop-filter: blur(12px);
   /* The one family of floating surfaces that cast none: next to the islands
      and the panels the dock read as printed on the canvas. */
   box-shadow: var(--shadow-md);
@@ -4899,14 +4866,6 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 @keyframes rise {
   from { opacity: 0; filter: blur(8px); transform: translateY(-10px) scale(0.98); }
   to   { opacity: 1; filter: blur(0); transform: none; }
-}
-/* Without the blur in Gecko, which repaints a moving filter on the main thread
-   (see under the seat morph). */
-@supports selector(::-moz-range-thumb) {
-  @keyframes rise {
-    from { opacity: 0; transform: translateY(-10px) scale(0.98); }
-    to   { opacity: 1; transform: none; }
-  }
 }
 
 .palette-input {
@@ -5551,8 +5510,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   flex-direction: column;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-panel) 96%, var(--panel-through));
-  backdrop-filter: var(--panel-blur);
+  background: color-mix(in srgb, var(--bg-panel) 96%, transparent);
+  backdrop-filter: blur(12px);
   box-shadow: var(--shadow-md);
   animation: console-up var(--dur-morph) var(--ease-morph);
   transition: left var(--dur) var(--ease), right var(--dur) var(--ease);
@@ -5570,17 +5529,6 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 @keyframes console-up {
   from { opacity: 0; filter: blur(8px); transform: translateY(14px); }
   to   { opacity: 1; filter: blur(0); transform: none; }
-}
-/* Without the blur in Gecko (see under the seat morph). */
-@supports selector(::-moz-range-thumb) {
-  @keyframes console-down {
-    from { opacity: 1; transform: none; }
-    to   { opacity: 0; transform: translateY(14px); }
-  }
-  @keyframes console-up {
-    from { opacity: 0; transform: translateY(14px); }
-    to   { opacity: 1; transform: none; }
-  }
 }
 /* A build's detail takes the left of the canvas, and the dock moves past it
    (see .canvas-dock above); so does the console. */
