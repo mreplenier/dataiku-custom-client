@@ -128,6 +128,11 @@ const ZONE_LINK_REACH = 75;
 // should read as direction, not as traffic.
 const EDGE_PULSE = { DASH: 9, GAP: 62, SPEED: 90 };
 
+// The shortest time between two frames of something moving on a still view. A
+// pulse needs sixty a second to look smooth, and a screen at 144 Hz would
+// otherwise ask for every one of its own.
+const AMBIENT_MS = 1000 / 64;
+
 // How long the view takes to travel to what it was asked to frame, and how long
 // a new layout takes to settle from the old one. Longer than the panels' morph:
 // the camera crosses a whole project, and a layout moves every card at once —
@@ -271,13 +276,22 @@ export class FlowView {
     this.cellSize = 400;
 
     this.dirty = false;
+    // Whether the scene has changed since it was last painted whole. Only the
+    // render loop's own frames — the ones asked for because something is
+    // moving — leave it unset, and those repaint only where things move.
+    this.stale = true;
+    // Where the last whole paint drew something that moves, in flow
+    // coordinates: what the loop's next frames repaint, and nothing else.
+    this._moving = [];
+    this._ambientAt = 0;
     this.listeners = { select: [], hover: [], viewport: [], menu: [], pick: [], marquee: [], zoneselect: [], zonepick: [], zonemarquee: [] };
 
     this.colors = readColors();
     this.dpr = window.devicePixelRatio || 1;
 
     // Whether anything lit is currently animating, recomputed every frame: it
-    // is what keeps the render loop running, and what stops it.
+    // is what keeps the render loop running, and what stops it. Whatever sets
+    // it also says where it moves (_moves), for the frames that follow.
     this.flowing = false;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     this.motion = !still.matches;
@@ -1068,13 +1082,41 @@ export class FlowView {
 
   // ---- render loop ----
 
+  // schedule asks for a whole repaint: every change to what is on screen ends
+  // here. The loop's own frames go through _frame and leave the scene as it is.
   schedule() {
+    this.stale = true;
+    this._frame();
+  }
+
+  _frame() {
     if (this.dirty) return;
     this.dirty = true;
     requestAnimationFrame(() => {
       this.dirty = false;
       this.draw();
     });
+  }
+
+  // _moves records a box, in flow coordinates, where something is drawn that
+  // changes with time alone. Padded by the caller for what it strokes around
+  // the box: line width, round caps, an arrowhead.
+  _moves(x0, y0, x1, y1) {
+    this._moving.push({ x0, y0, x1, y1 });
+  }
+
+  // _movesAlong records a path's bounding box. The curves through its points
+  // stay inside it (their control points are the points' own coordinates), so
+  // the box with `pad` around it holds every pixel of the stroke.
+  _movesAlong(pts, pad) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of pts) {
+      if (p.x < x0) x0 = p.x;
+      if (p.x > x1) x1 = p.x;
+      if (p.y < y0) y0 = p.y;
+      if (p.y > y1) y1 = p.y;
+    }
+    this._moves(x0 - pad, y0 - pad, x1 + pad, y1 + pad);
   }
 
   _resize() {
@@ -1108,8 +1150,9 @@ export class FlowView {
     return this._flowAmount() < 0.5;
   }
 
-  // _paint draws the scene once, in whatever palette is current.
-  _paint() {
+  // _paint draws the scene once, in whatever palette is current. `view` is what
+  // is worth drawing, in flow coordinates; everything by default.
+  _paint(view = this._visibleBounds()) {
     const ctx = this.ctx;
     const { scale } = this;
 
@@ -1123,7 +1166,6 @@ export class FlowView {
     ctx.translate(this.offsetX, this.offsetY);
     ctx.scale(scale, scale);
 
-    const view = this._visibleBounds();
     const progress = this._flowAmount();
     const label = clamp(progress * 2, 0, 1);
     const content = clamp(progress * 2 - 1, 0, 1);
@@ -1203,15 +1245,85 @@ export class FlowView {
     let travelling = this._cam ? this._stepCamera(now) : false;
     const settle = this._layout ? this._stepLayout(now) : null;
     if (settle) travelling = true;
-    this.flowing = false;
-    if (this.wipe) this._paintWiped();
-    else this._paint();
+    const whole = this.stale || travelling || this.wipe;
+    this.stale = false;
+    if (whole) {
+      this.flowing = false;
+      this._moving = [];
+      if (this.wipe) this._paintWiped();
+      else this._paint();
+    } else {
+      this._paintMoving();
+    }
 
     // Something is moving, so ask for the next frame. Nothing else drives a
     // repaint once the pointer stops, and the loop ends by itself the moment
-    // the last lit edge goes.
+    // the last lit edge goes. The view travelling repaints whole; a pulse on
+    // a still view repaints only where it runs.
     settle?.();
-    if (this.flowing || travelling || this.wipe) this.schedule();
+    if (travelling || this.wipe) this.schedule();
+    else if (this.flowing) this._frame();
+  }
+
+  // _paintMoving repaints the boxes the last whole paint said were moving, and
+  // only them — the same drawing, clipped. A selected recipe keeps its edges
+  // pulsing for as long as it is selected, which is most of the time the
+  // editor is open, and repainting a whole project sixty times a second for a
+  // few dashes rasterised the whole canvas on every frame, and handed the
+  // compositor a whole canvas to redraw — with every glass panel over it to
+  // blur again. Clipped, the canvas reports only the clip as changed.
+  //
+  // What it does not save is the drawing calls: at the zoom a project is
+  // usually read at, everything is near enough to the boxes to be drawn.
+  //
+  // Exact, not approximate: inside the clip the scene is painted from its
+  // background up, in its own order, so a dash that passes under a card stays
+  // under it. The clip is snapped to device pixels so that its edge is not
+  // blended into what is already there. What is drawn is everything that
+  // reaches the boxes, with the same margin the screen's edge gets: a label
+  // that overhangs its card is drawn when its card is near.
+  _paintMoving() {
+    // What moves is out of sight: the loop stops, and a pan or a zoom, which
+    // repaints whole, starts it again if it comes back into view.
+    if (!this._moving.length) {
+      this.flowing = false;
+      return;
+    }
+    // The loop's frames come at the screen's rate, which on a fast screen is
+    // two or three times what a pulse needs to look smooth.
+    const now = performance.now();
+    if (now - this._ambientAt < AMBIENT_MS) {
+      this.flowing = true;
+      return;
+    }
+    this._ambientAt = now;
+    const { dpr, scale } = this;
+    let fx0 = Infinity, fy0 = Infinity, fx1 = -Infinity, fy1 = -Infinity;
+    for (const b of this._moving) {
+      fx0 = Math.min(fx0, b.x0); fy0 = Math.min(fy0, b.y0);
+      fx1 = Math.max(fx1, b.x1); fy1 = Math.max(fy1, b.y1);
+    }
+    // One rectangle around them all: a clip of several costs the canvas more
+    // on every operation than the pixels it spares.
+    const x0 = Math.max(0, Math.floor((fx0 * scale + this.offsetX) * dpr));
+    const y0 = Math.max(0, Math.floor((fy0 * scale + this.offsetY) * dpr));
+    const x1 = Math.min(this.canvas.width, Math.ceil((fx1 * scale + this.offsetX) * dpr));
+    const y1 = Math.min(this.canvas.height, Math.ceil((fy1 * scale + this.offsetY) * dpr));
+    if (x1 <= x0 || y1 <= y0) {
+      this.flowing = false;
+      return;
+    }
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.beginPath();
+    ctx.rect(x0, y0, x1 - x0, y1 - y0);
+    ctx.clip();
+    const margin = 200 / scale;
+    this.flowing = false;
+    this._moving = [];
+    this._paint({ x0: fx0 - margin, y0: fy0 - margin, x1: fx1 + margin, y1: fy1 + margin });
+    ctx.restore();
   }
 
   // Names at a zoom where they no longer fit on the cards.
@@ -1462,6 +1574,7 @@ export class FlowView {
       // right: what is moving is a whole zone's worth of work.
       if (step === "running" && this.motion) {
         this.flowing = true;
+        this._moves(z.x, z.y, z.x + z.w, z.y + z.h);
         const accent = this.colors["--accent"];
         const t = (performance.now() / 1000 / JOB_ANIM.SWEEP) % 1;
         const band = z.w * 0.5;
@@ -1632,7 +1745,12 @@ export class FlowView {
         // second stroke over a first would only muddy a colour that is already
         // saying everything it needs to.
         ctx.setLineDash([ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale]);
-        if (marching) ctx.lineDashOffset = -phase;
+        if (marching) {
+          ctx.lineDashOffset = -phase;
+          // Its bends reach past its points by up to the link's reach, and
+          // its head by its own size.
+          this._movesAlong(pts, ZONE_LINK_REACH + 16 / scale);
+        }
         ctx.strokeStyle = this.colors["--accent"];
         ctx.lineWidth = 2 / scale;
       } else {
@@ -1710,7 +1828,10 @@ export class FlowView {
     // the way the data is being written.
     ctx.lineDashOffset = -(performance.now() / 1000) * ZONE_DASH.SPEED / scale;
     ctx.beginPath();
-    for (const pts of active) tracePath(ctx, pts, scale);
+    for (const pts of active) {
+      tracePath(ctx, pts, scale);
+      this._movesAlong(pts, 8 / scale);
+    }
     ctx.stroke();
     ctx.restore();
   }
@@ -1807,6 +1928,8 @@ export class FlowView {
     ctx.beginPath();
     for (const pts of inside) tracePath(ctx, pts, scale);
     for (const pts of highlighted) tracePath(ctx, pts, scale);
+    for (const pts of inside) this._movesAlong(pts, 8 / scale);
+    for (const pts of highlighted) this._movesAlong(pts, 8 / scale);
     ctx.stroke();
     ctx.restore();
   }
@@ -2041,6 +2164,7 @@ export class FlowView {
       // alone: a border is a state, a sweep is work.
       if (step === "running" && !n._chip && this.motion) {
         this.flowing = true;
+        this._moves(n.x - 2, n.y - 2, n.x + n.w + 2, n.y + n.h + 2);
         const accent = this.colors["--accent"];
         const t = (performance.now() / 1000 / JOB_ANIM.SWEEP) % 1;
         const band = n.w * 0.5;
