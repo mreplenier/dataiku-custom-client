@@ -721,6 +721,9 @@ body {
   transition: opacity var(--dur) var(--ease);
 }
 .overlay.visible { opacity: 1; pointer-events: auto; }
+/* A faded overlay stays in the page, and its spinner kept turning under the
+   flow for as long as the project was open, restyled on every frame. */
+.overlay:not(.visible) .spinner { animation-play-state: paused; }
 
 /* ---------- landing page ----------
    Opaque and above the canvas, so a flow already laid out survives a trip back
