@@ -1,0 +1,42 @@
+// A sheet whose height is pulled from its top edge.
+//
+// The recipe editor's result and the console's both rise from the bottom of
+// their panel, and both are pulled the same way: by a grip along the top edge,
+// remembered for the next opening, put back by a double click. The height is a
+// custom property on the root and never a style on the sheet, so that the
+// stylesheet keeps the last word — its `min-height` and its share of the panel
+// when nothing was pulled.
+
+import { getPref, setPref } from "./prefs.js";
+
+// pullHeight wires `grip` to resize `sheet`.
+//
+//   cssVar   the root property the height is written to
+//   key      the pref it is remembered under
+//   max      how tall it may be, asked while pulling: the room is the panel's,
+//            and the panel may have been resized since
+export function pullHeight({ grip, sheet, cssVar, key, max, min = 120 }) {
+  const set = (px) => {
+    const root = document.documentElement.style;
+    if (px) root.setProperty(cssVar, `${px}px`);
+    else root.removeProperty(cssVar);
+  };
+  set(Number(getPref(key)) || 0);
+
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    const bottom = sheet.getBoundingClientRect().bottom;
+    const move = (ev) => set(Math.max(min, Math.min(max(), bottom - ev.clientY)));
+    const up = () => {
+      grip.removeEventListener("pointermove", move);
+      setPref(key, sheet.offsetHeight);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up, { once: true });
+  });
+  grip.addEventListener("dblclick", () => {
+    set(0);
+    setPref(key, null);
+  });
+}

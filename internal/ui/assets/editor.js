@@ -37,7 +37,9 @@ import { wireCompletion } from "./complete.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { morph, guardMorph } from "./motion.js";
 import { varRowHTML } from "./variables.js";
-import { sampleHTML, wireSample } from "./sample.js";
+import { renderRun } from "./runresult.js";
+import { createRunner } from "./runner.js";
+import { pullHeight } from "./sheet.js";
 import { showHistory } from "./history.js";
 
 const UNSAVED = "Non enregistré";
@@ -988,77 +990,41 @@ el.schemaDismiss.addEventListener("click", () => {
 // What the recipe returns, without building it: the query DSS holds, with its
 // variables replaced, sent to the connection its inputs share and limited in
 // that database's own dialect. All of that is decided in Go; this asks, draws
-// the rows, and arms the button when the database cannot be told to stop.
+// the rows (runresult.js), and arms the button when the database cannot be told
+// to stop (runner.js).
 
-const RUN_ARM_MS = 6000;
-let runArm = null;
-// What the armed press stands for: "whole" (the query cannot be limited) or
-// "writes" (the script changes more than its session). Writes accepted stay
-// accepted across the second question, so that one choice is not asked twice.
-let runArmKind = "";
-let writesOk = false;
-
-function disarmRun() {
-  clearTimeout(runArm);
-  runArm = null;
-  runArmKind = "";
-  el.run.classList.remove("armed");
-  el.run.textContent = "Exécuter";
-}
+const runner = createRunner({
+  button: el.run,
+  snapshot: () => el.code.value,
+  request: ({ unbounded, writes, statement }) => apiPost("/api/recipe/run", {
+    instance: ctx.instance,
+    project: current.project,
+    name: current.name,
+    unbounded,
+    writes,
+    statement,
+  }),
+  show: (r) => {
+    result = r;
+    if (r.loading) {
+      showResult();
+      el.result.innerHTML = `<div class="ed-note">Exécution de ${escapeHTML(current.name)}…</div>`;
+      return;
+    }
+    renderResult();
+  },
+});
+const disarmRun = () => runner.disarm();
 
 async function runQuery(statement = 0) {
   if (!current || el.run.hidden) return;
   const recipe = current;
-  const unbounded = runArmKind === "whole";
-  writesOk = runArmKind === "writes" || (writesOk && !!runArm);
-  disarmRun();
   // What DSS holds is what runs: a pending keystroke is saved first, so the
   // rows are those of the code on screen.
-  if (dirty) await save();
-  if (current !== recipe) return;
-
-  result = { loading: true, of: el.code.value };
-  showResult();
-  el.result.innerHTML = `<div class="ed-note">Exécution de ${escapeHTML(recipe.name)}…</div>`;
-  try {
-    const res = await apiPost("/api/recipe/run", {
-      instance: ctx.instance,
-      project: recipe.project,
-      name: recipe.name,
-      unbounded,
-      writes: writesOk,
-      statement,
-    });
-    if (current !== recipe) return;
-    if (res.statements) {
-      result = { statements: res.statements, why: res.why, variables: res.variables, of: el.code.value };
-    } else if (res.willWrite) {
-      // A script that changes more than its session is not a read, and what
-      // it would do is said before anything is sent: the button arms, the
-      // statements are on screen, and the second press is the choice.
-      result = { willWrite: res.willWrite, sql: res.pending, variables: res.variables, of: el.code.value };
-      el.run.classList.add("armed");
-      el.run.textContent = "Exécuter et écrire";
-      runArmKind = "writes";
-      runArm = setTimeout(disarmRun, RUN_ARM_MS);
-    } else if (res.needsConfirm) {
-      // The database cannot be told to stop after a hundred rows, so the whole
-      // query would run for them. That is a cost someone chooses, not one a
-      // click incurs: the button arms, the reason is on screen, and the second
-      // press is the choice.
-      result = { confirm: res, of: el.code.value };
-      el.run.classList.add("armed");
-      el.run.textContent = "Exécuter en entier";
-      runArmKind = "whole";
-      runArm = setTimeout(disarmRun, RUN_ARM_MS);
-    } else {
-      result = { data: res, of: el.code.value };
-    }
-  } catch (err) {
-    if (current !== recipe) return;
-    result = { error: err.hint ? `${err.message} — ${err.hint}` : err.message, of: el.code.value };
-  }
-  renderResult();
+  await runner.run(statement, {
+    before: () => (dirty ? save() : null),
+    alive: () => current === recipe,
+  });
 }
 
 // showResult raises the sheet; the code stays where it is, above it.
@@ -1079,27 +1045,12 @@ el.dockClose.addEventListener("click", () => {
 
 // The sheet's height is pulled from its top edge and remembered for the next
 // one; a double click puts it back.
-const DOCK_KEY = "dku.runDockH";
-function setDockHeight(px) {
-  if (px) document.documentElement.style.setProperty("--run-h", `${px}px`);
-  else document.documentElement.style.removeProperty("--run-h");
-}
-setDockHeight(Number(getPref(DOCK_KEY)) || 0);
-el.dockGrip.addEventListener("pointerdown", (e) => {
-  e.preventDefault();
-  el.dockGrip.setPointerCapture(e.pointerId);
-  const bottom = el.dock.getBoundingClientRect().bottom;
-  const move = (ev) => setDockHeight(Math.max(120, Math.min(el.panel.offsetHeight - 220, bottom - ev.clientY)));
-  const up = () => {
-    el.dockGrip.removeEventListener("pointermove", move);
-    setPref(DOCK_KEY, el.dock.offsetHeight);
-  };
-  el.dockGrip.addEventListener("pointermove", move);
-  el.dockGrip.addEventListener("pointerup", up, { once: true });
-});
-el.dockGrip.addEventListener("dblclick", () => {
-  setDockHeight(0);
-  setPref(DOCK_KEY, null);
+pullHeight({
+  grip: el.dockGrip,
+  sheet: el.dock,
+  cssVar: "--run-h",
+  key: "dku.runDockH",
+  max: () => el.panel.offsetHeight - 220,
 });
 
 function renderResult() {
@@ -1107,88 +1058,13 @@ function renderResult() {
   const stale = result.of !== el.code.value
     ? `<div class="ed-note warn">Résultat du code tel qu'il était à l'exécution : il a changé depuis.</div>`
     : "";
-  if (result.error) {
-    el.result.innerHTML = stale + `<div class="ed-note warn">${escapeHTML(result.error)}</div>`;
-    setDiffNote("Exécution impossible.", "warn");
-    return;
-  }
-  if (result.statements) {
-    const list = result.statements;
-    el.result.innerHTML = stale +
-      `<div class="ed-note warn">Ce texte contient ${list.length} instructions. ${escapeHTML(result.why || "")}
-       Une seule s'exécute ici, et les autres ne sont pas lancées : si l'une dépend d'une instruction qui crée ou règle quelque chose,
-       son résultat ne sera pas celui de la recipe. Choisissez laquelle lire.</div>` +
-      `<div class="ed-stmts">` + list.map((st) =>
-        `<button class="btn" data-stmt="${st.index}"${st.read ? "" : " disabled"}>` +
-        `<b>${st.index}${st.index === list.length ? " · dernière" : ""}</b> ` +
-        `<code>${escapeHTML(st.preview)}</code>${st.read ? "" : " <i>(n'est pas une lecture)</i>"}</button>`).join("") + `</div>`;
-    el.result.querySelectorAll("[data-stmt]").forEach((b) =>
-      b.addEventListener("click", () => runQuery(Number(b.dataset.stmt))));
-    setDiffNote("Rien n'a été exécuté.", "warn");
-    return;
-  }
-  if (result.willWrite) {
-    el.result.innerHTML = stale +
-      `<div class="ed-note warn">Ce texte change plus que sa session : ${result.willWrite.length > 1 ? "ces instructions peuvent" : "cette instruction peut"} modifier des données qui lui survivent.
-       Appuyez de nouveau sur « Exécuter et écrire » pour le lancer tel quel.</div>` +
-      `<ol class="smp-steps ed-writes">` + result.willWrite.map((st) =>
-        `<li><b>${st.index}</b> <code>${escapeHTML(st.preview)}</code></li>`).join("") + `</ol>` +
-      sentHTML(result.sql, result.variables);
-    setDiffNote("Rien n'a été exécuté.", "warn");
-    return;
-  }
-  if (result.confirm) {
-    const c = result.confirm;
-    el.result.innerHTML = stale +
-      `<div class="ed-note warn">Cette requête ne peut pas être limitée côté base (${escapeHTML(c.why || "")}) :
-       elle s'exécuterait en entier, pour n'en lire que les premières lignes.
-       Appuyez de nouveau sur « Exécuter en entier » pour la lancer quand même.</div>` +
-      sentHTML(c.pending, c.variables);
-    setDiffNote("Rien n'a été exécuté.", "warn");
-    return;
-  }
-  const r = result.data;
-  // Said when DSS was bypassed: the rows came with the token's rights, not
-  // with the connection's.
-  const where = r.target.direct
-    ? `${r.target.direct}, pour ${r.target.connection}`
-    : `${r.target.connection} (${r.target.type})`;
-  const head = `${where} · ${humanMS(r.elapsedMs)}` +
-    (r.steps && r.steps.length > 1 ? ` · ${r.steps.length} instructions, une session` : "");
-  const notes = [...(r.notes || [])];
-  if (!r.sent.bounded) notes.unshift(`Requête exécutée en entier : ${r.sent.why}.`);
-  const shown = { ...r, notes };
-  el.result.innerHTML = stale + sampleHTML(shown, { head }) + sentHTML(r.sent, r.variables, r.steps);
-  // Sorting only: a query's result is read again by running it, not through
-  // a filter.
-  wireSample(el.result, shown, { openMenu: openInstanceMenu, notify: setDiffNote });
-  // A script's temporary tables live as long as its session and no longer.
-  setDiffNote(r.wrote
-    ? `Exécuté tel quel : ce texte pouvait modifier des données dans ${r.target.connection}.`
-    : r.steps
-    ? `Rien n'a été écrit durablement dans ${r.target.connection} : la session n'a laissé que des tables temporaires.`
-    : `Lecture seule : rien n'a été écrit dans ${r.target.connection}.`, "");
-}
-
-// sentHTML is the query exactly as it went to the database — variables
-// replaced, limit added — folded under the rows: it is what to read when the
-// rows are not the ones expected.
-function sentHTML(sent, variables, steps) {
-  if (!sent || !sent.sql) return "";
-  const vars = (variables || []).filter((v) => !v.unknown)
-    .map((v) => `\${${v.name}} = ${v.value}`).join(" · ");
-  // A script: the order they ran in, and which one the rows are from.
-  const script = steps && steps.length > 1;
-  const order = (script ? steps : []).map((st) =>
-    `<li><b>${st.index}</b> <code>${escapeHTML(st.preview)}</code>${st.index === steps.length ? " <i>(le résultat)</i>" : ""}</li>`).join("");
-  return `<details class="smp-sent"><summary>${script ? `Session de ${steps.length} instructions, exécutées dans l'ordre` : "Requête envoyée"}${vars ? ` · ${escapeHTML(vars)}` : ""}</summary>` +
-    (order ? `<ol class="smp-steps">${order}</ol>` : "") +
-    `<pre>${escapeHTML(sent.sql)}</pre></details>`;
-}
-
-function humanMS(ms) {
-  if (!ms || ms < 1000) return `${ms || 0} ms`;
-  return `${(ms / 1000).toFixed(1)} s`;
+  const note = renderRun(el.result, result, {
+    stale,
+    onStatement: (n) => runQuery(n),
+    openMenu: openInstanceMenu,
+    notify: setDiffNote,
+  });
+  setDiffNote(note.text, note.kind);
 }
 
 el.run.addEventListener("click", () => runQuery());
