@@ -695,7 +695,7 @@ body {
 /* Up under the top bar, whose islands float over it: the bar is transparent
    and a canvas that started below it left a hard edge, right under the
    islands, where the cards were cut off. flow.js frames on what is below. */
-#canvas {
+#canvas, #canvas-prior {
   position: absolute;
   left: 0;
   top: calc(-1 * var(--topbar-h));
@@ -704,6 +704,7 @@ body {
   height: calc(100% + var(--topbar-h));
   cursor: grab;
 }
+#canvas-prior { pointer-events: none; }
 #canvas.panning { cursor: grabbing; }
 #canvas.over-node { cursor: pointer; }
 

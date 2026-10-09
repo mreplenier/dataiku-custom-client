@@ -68,36 +68,39 @@ function reveal(update) {
 
   // The old half of a view transition is a still picture, so a lineage pulsing
   // on the canvas would freeze on the side the wipe has not reached. The canvas
-  // is therefore taken out of the root picture and painted live in both themes
-  // by flow.js (wipeCircle below), and whatever floats over it is taken out too
-  // so it stays above: each gets the same circle, expressed in its own box.
-  const canvas = document.getElementById("canvas");
-  const floaters = [...document.querySelectorAll(
-    ".topbar, .workspace > :not(canvas), body > :is(.palette, .sheet, .toast, .menu)")]
+  // is therefore painted live in both themes, on two canvases (flow.js): the
+  // prior, in the old theme, whole, and the real one, in the new theme, wiped
+  // by the circle like everything else, so that every edge of the wipe is
+  // driven by the same animation. Whatever floats over the canvas is taken out
+  // of the root picture too, to stay above: each gets the circle in its own box.
+  for (const fn of wipeListeners) fn(true);
+  const prior = document.getElementById("canvas-prior");
+  const live = [document.getElementById("canvas"),
+    ...document.querySelectorAll(
+      ".topbar, .workspace > :not(canvas, #canvas-prior), body > :is(.palette, .sheet, .toast, .menu)")]
     .filter((el) => !el.hidden && el.getClientRects().length);
-  const named = floaters.map((el, i) => {
+  const named = live.map((el, i) => {
     const box = el.getBoundingClientRect();
-    return { el, name: `wipe-${i}`, x: x - box.left, y: y - box.top };
+    return { el, name: `wipe-${i}`, x: x - box.left, y: y - box.top, bare: i === 0 };
   });
-  canvas.style.viewTransitionName = "wipe-flow";
+  if (prior) prior.style.viewTransitionName = "wipe-prior";
   for (const f of named) f.el.style.viewTransitionName = f.name;
   const sheet = document.createElement("style");
   sheet.textContent =
-    "::view-transition-old(wipe-flow) { display: none; }" +
-    "::view-transition-new(wipe-flow), ::view-transition-group(wipe-flow) { animation: none; }" +
+    "::view-transition-old(wipe-prior) { display: none; }" +
+    "::view-transition-new(wipe-prior), ::view-transition-group(wipe-prior) { animation: none; }" +
     named.map((f) =>
       `::view-transition-old(${f.name}), ::view-transition-new(${f.name}) { animation: none; mix-blend-mode: normal; }` +
+      (f.bare ? `::view-transition-old(${f.name}) { display: none; }` : "") +
       `::view-transition-new(${f.name}) { clip-path: circle(0px at ${f.x}px ${f.y}px); }`).join("");
   document.head.append(sheet);
 
-  const run = { x, y, radius, anim: null };
-  wipe = run;
   // apply() recolours the canvas through the listeners, so it has to run inside
   // the callback: the new snapshot must already show the new theme.
   const vt = document.startViewTransition(update);
   const timing = { duration: 450, easing: "cubic-bezier(0.3, 0, 0.2, 1)", fill: "forwards" };
   vt.ready.then(() => {
-    run.anim = root.animate(
+    root.animate(
       { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
       { ...timing, pseudoElement: "::view-transition-new(root)" },
     );
@@ -106,6 +109,7 @@ function reveal(update) {
         { clipPath: [`circle(0px at ${f.x}px ${f.y}px)`, `circle(${radius}px at ${f.x}px ${f.y}px)`] },
         { ...timing, pseudoElement: `::view-transition-new(${f.name})` },
       );
+      if (f.bare) continue;
       // The old picture of a glass panel is not opaque like the root's: left
       // whole under the new one it shows through it, and its shadow stays as a
       // second halo. It is cut by the opposite circle instead, so that each
@@ -117,13 +121,20 @@ function reveal(update) {
     }
   }, () => {});
   vt.finished.finally(() => {
-    wipe = null;
     delete root.dataset.wipe;
     root.style.removeProperty("--wipe-at");
-    canvas.style.viewTransitionName = "";
+    if (prior) prior.style.viewTransitionName = "";
     for (const f of named) f.el.style.viewTransitionName = "";
     sheet.remove();
+    for (const fn of wipeListeners) fn(false);
   });
+}
+
+// onWipe tells flow.js when a wipe starts and ends, so it can paint the old
+// theme on a canvas of its own meanwhile.
+const wipeListeners = [];
+export function onWipe(fn) {
+  wipeListeners.push(fn);
 }
 
 // outside is everything but the circle of radius r around the wipe's centre, in
@@ -133,17 +144,6 @@ function outside(f, r) {
   const big = 20000;
   return `path(evenodd, "M${-big} ${-big}h${2 * big}v${2 * big}h${-2 * big}z ` +
     `M${f.x - r} ${f.y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z")`;
-}
-
-// The wipe in progress, for the canvas to follow.
-let wipe = null;
-
-// wipeCircle is the circle the wipe has grown to, in viewport pixels, or null
-// when no theme change is being played. Read by flow.js on every frame.
-export function wipeCircle() {
-  if (!wipe) return null;
-  const progress = wipe.anim ? wipe.anim.effect.getComputedTiming().progress ?? 1 : 0;
-  return { x: wipe.x, y: wipe.y, r: wipe.radius * progress };
 }
 
 // toggled says the toggle has been used in this window, after which a change

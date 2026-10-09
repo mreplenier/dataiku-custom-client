@@ -611,7 +611,10 @@ export class FlowView {
     for (const n of this.nodes) {
       n._color = this.colors[NODE_COLORS[n.kind] || "--node-unknown"];
     }
-    this.schedule();
+    // Inside a view transition's callback: both canvases have to be painted
+    // before the new picture is taken, or it would catch the ghost empty.
+    if (this.prior) this.draw();
+    else this.schedule();
   }
 
   // Labels are truncated once, at the node's fixed width, rather than per
@@ -1144,35 +1147,38 @@ export class FlowView {
 
   }
 
-  // _paintWiped draws the scene twice during a theme change: the old palette
-  // outside the circle the wipe has grown so far, the new one inside. The page
-  // around the canvas is wiped by a view transition, whose old half is a still
-  // picture; the canvas is left out of it (see theme.js) and does the same job
-  // itself, live, so a lineage keeps pulsing on both sides of the edge.
-  _paintWiped({ x, y, r }) {
-    const ctx = this.ctx;
-    const rect = this.canvas.getBoundingClientRect();
-    const cx = x - rect.left, cy = y - rect.top;
+  // setWipe is told when a theme change starts and ends. For its length the
+  // scene is painted a second time, in the previous palette, on a canvas laid
+  // under the real one: the page wipes between the two with a circle (theme.js),
+  // and a view transition's old half is a still picture, which would freeze
+  // whatever is animating.
+  setWipe(on) {
+    if (!on) {
+      this.prior?.remove();
+      this.prior = null;
+      this.schedule();
+      return;
+    }
+    const g = document.createElement("canvas");
+    g.id = "canvas-prior";
+    g.width = this.canvas.width;
+    g.height = this.canvas.height;
+    this.canvas.before(g);
+    this.prior = g;
+    // Painted at once in the palette still on screen, so that the picture of the
+    // old page is never taken with it empty.
+    this.prevColors = this.colors;
+    this._paintPrior();
+  }
+
+  _paintPrior() {
+    const real = this.ctx;
     const next = this.colors;
-    const circle = () => {
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    };
+    this.ctx = this.prior.getContext("2d");
     this._usePalette(this.prevColors);
-    ctx.save();
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    circle();
-    ctx.rect(0, 0, this.viewW, this.viewH);
-    ctx.clip("evenodd");
     this._paint();
-    ctx.restore();
+    this.ctx = real;
     this._usePalette(next);
-    ctx.save();
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    circle();
-    ctx.clip();
-    this._paint();
-    ctx.restore();
   }
 
   _usePalette(colors) {
@@ -1186,15 +1192,14 @@ export class FlowView {
     const settle = this._layout ? this._stepLayout(now) : null;
     if (settle) travelling = true;
     this.flowing = false;
-    const wipe = this.wipe?.() || null;
-    if (wipe && this.prevColors) this._paintWiped(wipe);
-    else this._paint();
+    if (this.prior && this.prevColors) this._paintPrior();
+    this._paint();
 
     // Something is moving, so ask for the next frame. Nothing else drives a
     // repaint once the pointer stops, and the loop ends by itself the moment
     // the last lit edge goes.
     settle?.();
-    if (this.flowing || travelling || wipe) this.schedule();
+    if (this.flowing || travelling) this.schedule();
   }
 
   // Names at a zoom where they no longer fit on the cards.
