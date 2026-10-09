@@ -2923,7 +2923,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   overflow: hidden;
   /* How tall the result is under the code, and how wide beside it: what was
      pulled, else a share; never so much that the code has nothing left. */
-  --sheet-h: min(var(--run-h, 42%), 100% - 160px);
+  --sheet-h: min(var(--run-h, 42%), 100% - 160px - var(--strip-h, 0px));
   --sheet-w: clamp(240px, var(--run-w, 50%), 100% - 240px);
 }
 .sheet-main {
@@ -2931,14 +2931,29 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   top: 0;
   left: 0;
   right: calc(var(--sheet-side) * var(--sheet-open) * var(--sheet-w));
-  bottom: calc((1 - var(--sheet-side)) * var(--sheet-open) * var(--sheet-h));
+  bottom: calc(var(--strip-h, 0px) + (1 - var(--sheet-side)) * var(--sheet-open) * var(--sheet-h));
   display: flex;
   flex-direction: column;
 }
+/* What hangs under the code — and, under it, under the result. It is as wide as
+   the code is, so beside the code it stays in the code's column. Its height is
+   its content's: editor.js measures it into --strip-h, which is how the code
+   above it and the result between know how much room is left. */
+.sheet-strip {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  right: calc(var(--sheet-side) * var(--sheet-open) * var(--sheet-w));
+  max-height: 40%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.sheet-strip > * { flex: 0 0 auto; }
 .run-sheet {
   position: absolute;
   right: 0;
-  bottom: 0;
+  bottom: calc((1 - var(--sheet-side)) * var(--strip-h, 0px));
   width: calc((1 - var(--sheet-side)) * 100% + var(--sheet-side) * var(--sheet-open) * var(--sheet-w));
   height: calc((1 - var(--sheet-side)) * var(--sheet-open) * var(--sheet-h) + var(--sheet-side) * 100%);
   display: flex;

@@ -807,6 +807,13 @@
                sauvegarde, son auteur, les bundles, et ce que chacune a changé. -->
           <div id="editor-history" class="editor-history hist-view" hidden></div>
         </div>
+      </div>
+      <!-- Under the result, not under the code: the rows are what is being read,
+           and what is said about the query — its variables, its remarks, the
+           schema question — is the margin to them. Out of .sheet-main so that
+           the result can slide in between the two; the height it takes is
+           measured (editor.js) and handed to the stylesheet. -->
+      <div id="editor-strip" class="sheet-strip">
         <!-- Ce que DSS mettra à la place de chaque ${…} du code, et d'où vient la
              valeur. Sous le code et pas au survol : une variable inconnue est une
              impasse, et une impasse a son propre affichage qui n'est jamais replié.

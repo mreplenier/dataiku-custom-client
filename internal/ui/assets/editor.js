@@ -296,6 +296,15 @@ function setChip(band, text, warn) {
 
 [el.vars, el.lint, el.schema].forEach(wireFold);
 
+// The strip's height is the one number the stylesheet cannot know: the result
+// is laid between the code and the strip, so both give way by exactly that much.
+// Observed rather than read after each change, since a band folding eases its
+// height over several frames (glide) and the code must follow each of them.
+const strip = el.vars.parentElement;
+new ResizeObserver(() => {
+  strip.parentElement.style.setProperty("--strip-h", strip.offsetHeight + "px");
+}).observe(strip);
+
 // ---- the variables the code uses ----
 
 // renderVariables lists each `${…}` of the code with what DSS will put there.
@@ -1052,7 +1061,7 @@ pullHeight({
   sheet: el.dock,
   cssVar: "--run-h",
   key: "dku.runDockH",
-  max: () => el.dock.parentElement.offsetHeight - 160,
+  max: () => el.dock.parentElement.offsetHeight - strip.offsetHeight - 160,
 });
 
 // Beside the code, the sheet is pulled from its left edge instead.

@@ -283,7 +283,7 @@ une autre table n'est pas un schéma identique.
 **Voir ce que la requête rend.** `Exécuter` (ou `Ctrl`+`Entrée` dans le code) lance
 le `SELECT` d'une recipe SQL sur la connexion de ses entrées, variables
 remplacées, et affiche ses cent premières lignes **dans un volet qui monte du bas de
-l'éditeur**, sous le code qui reste ouvert ; on le tire par son bord pour
+l'éditeur**, sous le code qui reste ouvert et au-dessus des variables et remarques ; on le tire par son bord pour
 l'agrandir, `×` le ferme et `Résultat` le rouvre. Le bouton à côté de `×` met
 le résultat à droite du code (le panneau s'élargit ; choix gardé). Rien n'est écrit. Quand la base ne peut
 pas être limitée, le bouton s'arme d'abord et dit pourquoi. Si le texte contient
