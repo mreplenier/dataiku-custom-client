@@ -18,7 +18,7 @@ import { wireCompletion } from "./complete.js";
 import { wireCodeField } from "./codefield.js";
 import { createRunner } from "./runner.js";
 import { renderRun } from "./runresult.js";
-import { pullHeight, pullWidth } from "./sheet.js";
+import { pullHeight, pullWidth, wireLayout } from "./sheet.js";
 import { closeOnOutside } from "./dismiss.js";
 import { watchSlot } from "./slot.js";
 
@@ -499,18 +499,7 @@ closeOnOutside({ isOpen: () => !el.hist.hidden, inside: ".console-hist", close: 
 // Where the result goes: under the code, or beside it. A wide screen has the
 // width for two columns, and a long query is read better against its rows than
 // above them. Remembered, like the heights.
-const LAYOUT_KEY = "dku.consoleLayout";
-
-function setLayout(side) {
-  el.panel.dataset.layout = side ? "side" : "stack";
-  el.layout.setAttribute("aria-pressed", String(side));
-}
-setLayout(getPref(LAYOUT_KEY) === "side");
-el.layout.addEventListener("click", () => {
-  const side = el.panel.dataset.layout !== "side";
-  setLayout(side);
-  setPref(LAYOUT_KEY, side ? "side" : null);
-});
+wireLayout({ panel: el.panel, button: el.layout, key: "dku.consoleLayout" });
 
 const topbar = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--topbar-h")) || 0;
 

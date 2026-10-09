@@ -39,7 +39,7 @@ import { morph, guardMorph } from "./motion.js";
 import { varRowHTML } from "./variables.js";
 import { renderRun } from "./runresult.js";
 import { createRunner } from "./runner.js";
-import { pullHeight } from "./sheet.js";
+import { pullHeight, pullWidth, wireLayout } from "./sheet.js";
 import { showHistory } from "./history.js";
 
 const UNSAVED = "Non enregistré";
@@ -65,6 +65,8 @@ const el = {
   dock: $("run-dock"),
   dockClose: $("run-close"),
   dockGrip: $("run-grip"),
+  dockGripV: $("run-grip-v"),
+  layout: $("editor-layout"),
   run: $("editor-run"),
   diff: $("editor-diff"),
   diffHead: $("editor-diff-head"),
@@ -1051,6 +1053,16 @@ pullHeight({
   cssVar: "--run-h",
   key: "dku.runDockH",
   max: () => el.panel.offsetHeight - 220,
+});
+
+// Beside the code, the sheet is pulled from its left edge instead.
+wireLayout({ panel: el.panel, button: el.layout, key: "dku.runLayout" });
+pullWidth({
+  grip: el.dockGripV,
+  sheet: el.dock,
+  cssVar: "--run-w",
+  key: "dku.runDockW",
+  max: () => el.panel.offsetWidth - 240,
 });
 
 function renderResult() {

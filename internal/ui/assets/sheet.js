@@ -41,6 +41,22 @@ export function pullHeight({ grip, sheet, cssVar, key, max, min = 120 }) {
   });
 }
 
+// wireLayout makes `button` switch `panel` between its result under the code and
+// beside it, and remembers the choice. The panel's stylesheet does the rest,
+// off `data-layout`: the script only says which.
+export function wireLayout({ panel, button, key }) {
+  const set = (side) => {
+    panel.dataset.layout = side ? "side" : "stack";
+    button.setAttribute("aria-pressed", String(side));
+  };
+  set(getPref(key) === "side");
+  button.addEventListener("click", () => {
+    const side = panel.dataset.layout !== "side";
+    set(side);
+    setPref(key, side ? "side" : null);
+  });
+}
+
 // pullWidth is pullHeight for a sheet beside the code instead of under it: the
 // grip runs along its left edge and the width is what is pulled.
 export function pullWidth({ grip, sheet, cssVar, key, max, min = 240 }) {
