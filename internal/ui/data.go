@@ -126,6 +126,21 @@ func (s *Server) handleRecipeRun(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	s.runText(ctx, w, client, body.Project, body.Name, target, text, refs, body, false)
+}
+
+// runText is the end of every run, a recipe's or the console's: the text with
+// its variables replaced, sent to a target, or the question asked in place of
+// sending it. It answers the request itself, since each of its outcomes is a
+// different status.
+//
+// asScript sends even a lone statement through the script path when the target
+// is read directly. A recipe is a SELECT by contract, so its single statement
+// keeps the plain path and its refusal of anything else; a console is not, and
+// "only a read runs here" would be the wrong thing to tell someone who typed a
+// CREATE and may have it armed.
+func (s *Server) runText(ctx context.Context, w http.ResponseWriter, client *dss.Client, project, label string,
+	target dss.QueryTarget, text string, refs []dss.VarRef, body runRequest, asScript bool) {
 	// Several statements are one script, and a script runs in one session —
 	// but only where this client can send it as one: Snowflake's SQL API takes
 	// the whole text in a single request, while DSS's query API runs one query
@@ -135,10 +150,11 @@ func (s *Server) handleRecipeRun(w http.ResponseWriter, r *http.Request) {
 		prepared dss.PreparedQuery
 		steps    []dss.Statement
 		wrote    bool
+		err      error
 	)
 	stmts := dss.SplitStatements(text)
 	direct := client.DirectName(target) != ""
-	if len(stmts) > 1 || (direct && len(stmts) == 1 && !stmts[0].Read) {
+	if len(stmts) > 1 || (direct && len(stmts) == 1 && (asScript || !stmts[0].Read)) {
 		if direct {
 			steps = stmts
 			var writes []dss.Statement
@@ -147,6 +163,15 @@ func (s *Server) handleRecipeRun(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			wrote = len(writes) > 0
+			// An instance kept read-only is read-only for the warehouse too:
+			// the role says what this window may change from here, and the
+			// question "do you want to?" would offer what it must not do.
+			if inst := client.Instance(); wrote && !inst.Writable() {
+				writeJSON(w, http.StatusForbidden, errorResponse{Error: fmt.Sprintf(
+					"L'instance %s est en lecture seule (rôle %s) : ce texte contient des instructions qui modifient des données (%s), et n'est pas exécuté.",
+					inst.Name, inst.Role, statementNames(writes))})
+				return
+			}
 			if wrote && !body.Writes {
 				writeJSON(w, http.StatusOK, &RunResponse{WillWrite: writes, Pending: prepared, Variables: refs})
 				return
@@ -171,9 +196,9 @@ func (s *Server) handleRecipeRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := client.RunQuery(ctx, body.Project, target, prepared, dss.SampleLimit)
+	res, err := client.RunQuery(ctx, project, target, prepared, dss.SampleLimit)
 	if err != nil {
-		log.Printf("ui: requête de %s/%s refusée sur %s: %v", body.Project, body.Name, target.Connection, err)
+		log.Printf("ui: requête de %s/%s refusée sur %s: %v", project, label, target.Connection, err)
 		if dss.IsForbidden(err) {
 			writeError(w, err)
 			return
@@ -182,6 +207,15 @@ func (s *Server) handleRecipeRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, &RunResponse{QueryResult: res, Variables: refs, Steps: steps, Wrote: wrote})
+}
+
+// statementNames lists the statements by their number, for a sentence.
+func statementNames(list []dss.Statement) string {
+	parts := make([]string, len(list))
+	for i, st := range list {
+		parts[i] = fmt.Sprintf("n° %d", st.Index)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // runnable says which recipes have a query to run: a sql_query is one

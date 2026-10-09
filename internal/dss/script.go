@@ -26,14 +26,17 @@ var (
 func tempName(s string) string { return strings.ToLower(unquoteIdent(s)) }
 
 // sessionStatement says whether a statement is one that cannot change anything
-// beyond the session: a read, a setting of the session, a temporary table, or
-// the drop of a temporary table this same script created. temps is the set of
+// beyond the session: a read (SHOW and DESCRIBE are reads of the catalogue), a
+// setting of the session, a temporary table, or the drop of a temporary table
+// this same script created. temps is the set of
 // those, and grows here.
 func sessionStatement(stmt string, temps map[string]bool) bool {
 	blank := strings.TrimSpace(blankLiterals(stmt))
 	hit := func(text string) bool { return writeWords.MatchString(text) }
 	switch {
-	case hasWordPrefix(stmt, "select"), hasWordPrefix(stmt, "with"), hasWordPrefix(stmt, "set"), hasWordPrefix(stmt, "use"):
+	case hasWordPrefix(stmt, "select"), hasWordPrefix(stmt, "with"), hasWordPrefix(stmt, "set"), hasWordPrefix(stmt, "use"),
+		hasWordPrefix(stmt, "show"), hasWordPrefix(stmt, "describe"), hasWordPrefix(stmt, "desc"),
+		hasWordPrefix(stmt, "explain"), hasWordPrefix(stmt, "list"):
 		return !hit(blank)
 	case hasWordPrefix(stmt, "alter"):
 		rest := strings.TrimSpace(blank[len("alter"):])

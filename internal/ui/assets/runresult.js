@@ -74,7 +74,7 @@ export function renderRun(box, result, { stale = "", onStatement, openMenu, noti
   return {
     text: r.wrote
       ? `Exécuté tel quel : ce texte pouvait modifier des données dans ${r.target.connection}.`
-      : r.steps
+      : r.steps && r.steps.length > 1
       ? `Rien n'a été écrit durablement dans ${r.target.connection} : la session n'a laissé que des tables temporaires.`
       : `Lecture seule : rien n'a été écrit dans ${r.target.connection}.`,
     kind: "",

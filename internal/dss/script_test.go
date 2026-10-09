@@ -54,3 +54,27 @@ func TestAWordInsideAStringIsNotAWrite(t *testing.T) {
 		t.Fatalf("%v %v", err, writes)
 	}
 }
+
+// What the console is mostly used for: looking at what is there before writing
+// the query. None of it changes anything, so none of it asks first.
+func TestTheCataloguesStatementsAreReadsAndNeverAsked(t *testing.T) {
+	for _, text := range []string{
+		"SHOW TABLES IN SCHEMA ANALYTICS.PUBLIC",
+		"USE SCHEMA ANALYTICS.PUBLIC;\nSHOW TABLES",
+		"DESCRIBE TABLE ANALYTICS.PUBLIC.CLIENTS",
+		"DESC TABLE clients",
+		"EXPLAIN SELECT * FROM clients",
+		"SHOW GRANTS ON TABLE clients",
+		"LIST @stage",
+	} {
+		p, writes, err := PrepareScript(SplitStatements(text), "Snowflake", 100)
+		if err != nil || len(writes) != 0 || !p.Bounded {
+			t.Errorf("%q: writes %v bounded %v err %v", text, writes, p.Bounded, err)
+		}
+	}
+	// A look that hides a write is still a write.
+	_, writes, _ := PrepareScript(SplitStatements("EXPLAIN INSERT INTO t SELECT 1"), "Snowflake", 100)
+	if len(writes) != 1 {
+		t.Errorf("an EXPLAIN naming an INSERT must be named: %v", writes)
+	}
+}
