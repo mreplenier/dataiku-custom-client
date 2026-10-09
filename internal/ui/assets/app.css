@@ -695,7 +695,7 @@ body {
 /* Up under the top bar, whose islands float over it: the bar is transparent
    and a canvas that started below it left a hard edge, right under the
    islands, where the cards were cut off. flow.js frames on what is below. */
-#canvas, #canvas-prior {
+#canvas {
   position: absolute;
   left: 0;
   top: calc(-1 * var(--topbar-h));
@@ -704,7 +704,6 @@ body {
   height: calc(100% + var(--topbar-h));
   cursor: grab;
 }
-#canvas-prior { pointer-events: none; }
 #canvas.panning { cursor: grabbing; }
 #canvas.over-node { cursor: pointer; }
 
@@ -1767,17 +1766,42 @@ body.on-home .topbar-right { margin-left: auto; }
   view-transition-name: none;
 }
 ::view-transition { pointer-events: none; }
-/* The theme wipe (theme.js): the new page is clipped by a circle that theme.js
-   animates, and the old one stays under it unmoving. */
-:root[data-wipe]::view-transition-old(root),
-:root[data-wipe]::view-transition-new(root) {
+/* The theme wipe (theme.js). The page is not captured whole, which would
+   freeze the canvas in the old picture: the canvas is captured on its own and
+   kept live under everything else, and paints both themes itself. The rest —
+   the body without the canvas — is cut by the circle, the new picture inside
+   and the old outside, from complementary masks so that no pixel shows both:
+   a glass panel is see-through, and two of them stacked would show a double
+   shadow. theme.js moves --wipe-r on every frame. */
+:root[data-wipe] { view-transition-name: none; }
+:root[data-wipe] body { view-transition-name: wipe-page; }
+:root[data-wipe] #canvas { view-transition-name: wipe-canvas; }
+::view-transition-group(wipe-page),
+::view-transition-group(wipe-canvas),
+::view-transition-old(wipe-page),
+::view-transition-new(wipe-page),
+::view-transition-new(wipe-canvas) {
   animation: none;
   mix-blend-mode: normal;
 }
-/* Closed from the first painted frame: the animation only starts once the
-   transition is ready, and until then the new page would show whole — the jump
-   at the start. */
-:root[data-wipe]::view-transition-new(root) { clip-path: circle(0px at var(--wipe-at)); }
+::view-transition-old(wipe-canvas) { display: none; }
+/* Without the canvas in its picture, a glass surface has nothing to blur, and
+   the cards under it would read through it sharp. It is opaque for the length
+   of the wipe instead: what it let through, blurred, was only a tint. */
+:root[data-wipe] :is(.job-panel, .inspector, .editor, .trail-card,
+    .canvas-dock > :not(.canvas-lens), .lens-seg) {
+  background: var(--bg-panel);
+}
+/* Its own capture would otherwise put it above the page it belongs under. */
+::view-transition-group(wipe-canvas) { z-index: -1; }
+::view-transition-new(wipe-page) {
+  mask-image: radial-gradient(circle at var(--wipe-at),
+    #000 calc(var(--wipe-r) - 0.5px), transparent calc(var(--wipe-r) + 0.5px));
+}
+::view-transition-old(wipe-page) {
+  mask-image: radial-gradient(circle at var(--wipe-at),
+    transparent calc(var(--wipe-r) - 0.5px), #000 calc(var(--wipe-r) + 0.5px));
+}
 /* Another object in the same form — the next card clicked, the next scenario
    of a chain — only trades contents: nothing travels, and it happens often
    enough that the long version would be felt as a wait. */

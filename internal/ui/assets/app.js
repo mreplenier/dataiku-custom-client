@@ -4590,7 +4590,7 @@ el.theme.addEventListener("click", toggleTheme);
 // No stylesheet rule reaches the canvas, so it does not follow a theme change on
 // its own: it has to be told to re-read the palette and repaint.
 onThemeChange(() => view.refreshColors());
-onWipe((on) => view.setWipe(on));
+onWipe((w) => view.setWipe(w));
 
 el.inspClose.addEventListener("click", () => morph(() => view.select(null)));
 el.zoomIn.addEventListener("click", () => view.zoomBy(1.25));

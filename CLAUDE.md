@@ -165,6 +165,10 @@ avant / après. Deux pièges qui ont chacun coûté un aller-retour :
   `morph()` (ouvrir l'éditeur, les réglages, les variables…) reste figé sur un
   canvas noir et le panneau ne s'ouvre jamais. Lancer Chrome avec
   `--force-prefers-reduced-motion` : `morph()` devient alors un appel direct.
+  Pour regarder une transition *en cours* (le balayage du thème), piloter
+  Chrome par CDP (`--headless=new --remote-debugging-port`, `Page.captureScreenshot`) :
+  là, elles se terminent, et `Animation.setPlaybackRate` à 0,1 les ralentit
+  assez pour capturer leur milieu.
 - **Un `probe` asynchrone doit écrire lui-même dans `#probe`** (la valeur rendue
   est stringifiée telle quelle, donc une promesse ne dit rien). Pour mesurer ce
   qui arrive après une requête : `setTimeout(() => { document.getElementById(
