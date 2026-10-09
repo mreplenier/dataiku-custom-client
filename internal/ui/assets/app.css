@@ -2906,16 +2906,37 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    right — and closing is immediate: a band that leaves is not watched.
 
    The numbers are registered so that they transition as numbers; a custom
-   property that is not would jump to its new value. */
-@property --sheet-side { syntax: "<number>"; inherits: true; initial-value: 0; }
-@property --sheet-open { syntax: "<number>"; inherits: true; initial-value: 0; }
-#editor { transition: --sheet-side var(--dur-morph) var(--ease-morph); }
-#editor:has(.run-sheet:not([hidden])) {
+   property that is not would jump to its new value. They are not inherited,
+   and each box that is laid out from them carries and moves its own: an
+   inherited number that changes on every frame restyles every cell of the
+   result and every token of the code under it, which was most of the cost of
+   the movement — the boxes are four, their contents thousands. */
+@property --sheet-side { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --sheet-open { syntax: "<number>"; inherits: false; initial-value: 0; }
+#editor, .sheet-main, .sheet-strip, .run-sheet {
+  transition: --sheet-side var(--dur-morph) var(--ease-morph);
+}
+#editor:has(.run-sheet:not([hidden])),
+:is(#editor, .console):has(.run-sheet:not([hidden])) :is(.sheet-main, .sheet-strip, .run-sheet) {
   transition: --sheet-side var(--dur-morph) var(--ease-morph),
               --sheet-open var(--dur-morph) var(--ease-morph);
+  --sheet-open: 1;
 }
-:is(#editor, .console)[data-layout="side"] { --sheet-side: 1; }
-:is(#editor, .console):has(.run-sheet:not([hidden])) { --sheet-open: 1; }
+#editor[data-layout="side"],
+:is(#editor, .console)[data-layout="side"] :is(.sheet-main, .sheet-strip, .run-sheet) { --sheet-side: 1; }
+/* The sheet itself was not laid out before it opened, so it has no number to
+   move from: it is given the closed one, and travels with the code beside it. */
+@starting-style {
+  :is(#editor, .console):has(.run-sheet:not([hidden])) .run-sheet { --sheet-open: 0; }
+}
+/* Each box is its own layer, so that moving it moves a picture of what it holds
+   instead of repainting the code and the rows at every step: their contents
+   keep their place inside the box, and only the box goes somewhere else. A
+   layer is also a stacking context, which would put the completion list
+   (z-index 5, inside the code) under the result laid after it; the code's box
+   is lifted above the result's instead — they never overlap otherwise. */
+.sheet-main, .run-sheet, .sheet-strip { will-change: transform; }
+.sheet-main { z-index: 1; }
 .sheet-work {
   position: relative;
   flex: 1 1 auto;
@@ -5483,15 +5504,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-md);
   animation: console-up var(--dur-morph) var(--ease-morph);
-  /* The two numbers of .sheet-work (see there) move with the rest. */
-  transition: left var(--dur) var(--ease), right var(--dur) var(--ease),
-              --sheet-side var(--dur-morph) var(--ease-morph);
+  transition: left var(--dur) var(--ease), right var(--dur) var(--ease);
   overflow: hidden;
-}
-.console:has(.run-sheet:not([hidden])) {
-  transition: left var(--dur) var(--ease), right var(--dur) var(--ease),
-              --sheet-side var(--dur-morph) var(--ease-morph),
-              --sheet-open var(--dur-morph) var(--ease-morph);
 }
 .console[hidden] { display: none; }
 .console.closing {
