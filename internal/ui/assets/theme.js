@@ -72,7 +72,8 @@ function reveal(update) {
   // by flow.js (wipeCircle below), and whatever floats over it is taken out too
   // so it stays above: each gets the same circle, expressed in its own box.
   const canvas = document.getElementById("canvas");
-  const floaters = [...document.querySelectorAll(".workspace > :not(canvas)")]
+  const floaters = [...document.querySelectorAll(
+    ".topbar, .workspace > :not(canvas), body > :is(.palette, .sheet, .toast, .menu)")]
     .filter((el) => !el.hidden && el.getClientRects().length);
   const named = floaters.map((el, i) => {
     const box = el.getBoundingClientRect();
@@ -105,6 +106,14 @@ function reveal(update) {
         { clipPath: [`circle(0px at ${f.x}px ${f.y}px)`, `circle(${radius}px at ${f.x}px ${f.y}px)`] },
         { ...timing, pseudoElement: `::view-transition-new(${f.name})` },
       );
+      // The old picture of a glass panel is not opaque like the root's: left
+      // whole under the new one it shows through it, and its shadow stays as a
+      // second halo. It is cut by the opposite circle instead, so that each
+      // pixel is shown in one theme only.
+      root.animate(
+        { clipPath: [outside(f, 0), outside(f, radius)] },
+        { ...timing, pseudoElement: `::view-transition-old(${f.name})` },
+      );
     }
   }, () => {});
   vt.finished.finally(() => {
@@ -115,6 +124,15 @@ function reveal(update) {
     for (const f of named) f.el.style.viewTransitionName = "";
     sheet.remove();
   });
+}
+
+// outside is everything but the circle of radius r around the wipe's centre, in
+// the box of a floating element, as a path that can be animated against another
+// of the same shape. The rectangle is far larger than any shadow.
+function outside(f, r) {
+  const big = 20000;
+  return `path(evenodd, "M${-big} ${-big}h${2 * big}v${2 * big}h${-2 * big}z ` +
+    `M${f.x - r} ${f.y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z")`;
 }
 
 // The wipe in progress, for the canvas to follow.
