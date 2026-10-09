@@ -5507,5 +5507,45 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .ch-meta { display: block; margin-top: 2px; color: var(--text-faint); font-size: 10.5px; }
 .ch-meta.draft { color: var(--warn); }
 .ch-empty { padding: 8px 6px; color: var(--text-dim); font-size: 12px; }
+/* Beside the code instead of under it. The sheet keeps its own top border as a
+   left one, its height grip gives way to a vertical one, and it slides in from
+   the right rather than up. The code takes what the sheet leaves. */
+.run-grip-v { display: none; }
+.console[data-layout="side"] .console-body { flex-direction: row; }
+.console[data-layout="side"] .console-code { flex: 1 1 0; min-width: 0; min-height: 0; }
+.console[data-layout="side"] .console-sheet {
+  flex: 0 0 auto;
+  width: var(--console-run-w, 50%);
+  min-width: 240px;
+  max-width: calc(100% - 240px);
+  height: auto;
+  border-top: 0;
+  border-left: 1px solid var(--border-strong);
+  animation-name: sheet-in;
+}
+.console[data-layout="side"] .console-sheet .run-grip { display: none; }
+.console[data-layout="side"] .console-sheet .run-grip-v {
+  display: block;
+  position: absolute;
+  top: 0; bottom: 0; left: 0;
+  width: 10px;
+  cursor: ew-resize;
+  z-index: 1;
+}
+.console[data-layout="side"] .run-grip-v::after {
+  content: "";
+  position: absolute;
+  left: 3px; top: 50%;
+  width: 3px; height: 32px;
+  margin-top: -16px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  transition: background var(--dur) var(--ease);
+}
+.console[data-layout="side"] .run-grip-v:hover::after { background: var(--accent); }
+@keyframes sheet-in {
+  from { width: 0; min-width: 0; opacity: 0; }
+}
+#console-layout[aria-pressed="true"] { color: var(--accent); }
 .console-stale { flex: 0 0 auto; margin: 0 10px 6px 14px; }
 .console-stale[hidden] { display: none; }

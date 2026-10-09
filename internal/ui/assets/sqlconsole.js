@@ -18,7 +18,7 @@ import { wireCompletion } from "./complete.js";
 import { wireCodeField } from "./codefield.js";
 import { createRunner } from "./runner.js";
 import { renderRun } from "./runresult.js";
-import { pullHeight } from "./sheet.js";
+import { pullHeight, pullWidth } from "./sheet.js";
 import { closeOnOutside } from "./dismiss.js";
 import { watchSlot } from "./slot.js";
 
@@ -40,6 +40,8 @@ const el = {
   gutter: $("console-gutter"),
   sheet: $("console-dock"),
   sheetGrip: $("console-sheet-grip"),
+  sheetGripV: $("console-sheet-grip-v"),
+  layout: $("console-layout"),
   sheetClose: $("console-sheet-close"),
   stale: $("console-stale"),
   result: $("console-result"),
@@ -494,6 +496,22 @@ closeOnOutside({ isOpen: () => !el.hist.hidden, inside: ".console-hist", close: 
 
 // ---- the panel ----
 
+// Where the result goes: under the code, or beside it. A wide screen has the
+// width for two columns, and a long query is read better against its rows than
+// above them. Remembered, like the heights.
+const LAYOUT_KEY = "dku.consoleLayout";
+
+function setLayout(side) {
+  el.panel.dataset.layout = side ? "side" : "stack";
+  el.layout.setAttribute("aria-pressed", String(side));
+}
+setLayout(getPref(LAYOUT_KEY) === "side");
+el.layout.addEventListener("click", () => {
+  const side = el.panel.dataset.layout !== "side";
+  setLayout(side);
+  setPref(LAYOUT_KEY, side ? "side" : null);
+});
+
 const topbar = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--topbar-h")) || 0;
 
 el.close.addEventListener("click", closeConsole);
@@ -515,4 +533,11 @@ pullHeight({
   cssVar: "--console-run-h",
   key: "dku.consoleRunH",
   max: () => el.body.offsetHeight - 90,
+});
+pullWidth({
+  grip: el.sheetGripV,
+  sheet: el.sheet,
+  cssVar: "--console-run-w",
+  key: "dku.consoleRunW",
+  max: () => el.body.offsetWidth - 240,
 });

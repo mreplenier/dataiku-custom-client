@@ -40,3 +40,31 @@ export function pullHeight({ grip, sheet, cssVar, key, max, min = 120 }) {
     setPref(key, null);
   });
 }
+
+// pullWidth is pullHeight for a sheet beside the code instead of under it: the
+// grip runs along its left edge and the width is what is pulled.
+export function pullWidth({ grip, sheet, cssVar, key, max, min = 240 }) {
+  const set = (px) => {
+    const root = document.documentElement.style;
+    if (px) root.setProperty(cssVar, `${px}px`);
+    else root.removeProperty(cssVar);
+  };
+  set(Number(getPref(key)) || 0);
+
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    const right = sheet.getBoundingClientRect().right;
+    const move = (ev) => set(Math.max(min, Math.min(max(), right - ev.clientX)));
+    const up = () => {
+      grip.removeEventListener("pointermove", move);
+      setPref(key, sheet.offsetWidth);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up, { once: true });
+  });
+  grip.addEventListener("dblclick", () => {
+    set(0);
+    setPref(key, null);
+  });
+}

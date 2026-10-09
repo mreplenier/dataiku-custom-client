@@ -203,7 +203,8 @@ Snowflake — aperçu, filtres, comptages, exécution des recipes — avec vos d
 bas une console : on y écrit du SQL, `Ctrl`+`Entrée` l'envoie à Snowflake — la
 sélection seule s'il y en a une — par la lecture directe des réglages, avec les
 droits du jeton. Elle prend la largeur du flow et s'arrête au bord du panneau de
-droite. Comme l'exécution d'une recipe : variables remplacées, cent premières
+droite. Le bouton de l'en-tête met le résultat à droite du code au lieu de
+dessous (choix gardé). Comme l'exécution d'une recipe : variables remplacées, cent premières
 lignes, et ce qui écrit s'arme d'abord et se nomme (jamais depuis une instance en
 lecture seule) ; `SHOW` et `DESCRIBE` n'ont rien à demander. Chaque exécution est
 une session : un `USE` ne survit pas à la suivante. La complétion propose les
