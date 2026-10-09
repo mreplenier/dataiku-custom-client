@@ -97,18 +97,18 @@ export function setConsoleContext({ instance, project }) {
 }
 
 export function isConsoleOpen() {
-  return !el.panel.hidden;
+  return !el.panel.hidden && !closing;
 }
 
 // consoleInset is how much of the canvas's bottom the console covers, for
 // framing: see FlowView.setInsetBottomSource.
 export function consoleInset() {
-  if (el.panel.hidden) return 0;
+  if (el.panel.hidden || closing) return 0;
   return Math.max(0, el.panel.parentElement.clientHeight - el.panel.offsetTop + 6);
 }
 
 export function toggleConsole() {
-  if (el.panel.hidden) openConsole();
+  if (el.panel.hidden || closing) openConsole();
   else closeConsole();
 }
 
@@ -117,7 +117,8 @@ export function toggleConsole() {
 export function openConsole({ sql, connection, note } = {}) {
   if (!ctx.project) return;
   if (sql !== undefined) setText(sql, { keep: true });
-  const wasHidden = el.panel.hidden;
+  const wasHidden = el.panel.hidden || closing;
+  finishClose(false);
   el.panel.hidden = false;
   el.button.setAttribute("aria-pressed", "true");
   if (wasHidden || connection) refresh(connection);
@@ -125,8 +126,30 @@ export function openConsole({ sql, connection, note } = {}) {
   el.code.focus();
 }
 
+// The panel leaves the way it came, and is hidden once that is over. The timer
+// is the fallback for when no animation runs (reduced motion), which would
+// never fire animationend; `closing` makes everything else read it as closed.
+let closing = false;
+let closeTimer = 0;
+
+function finishClose(hide) {
+  clearTimeout(closeTimer);
+  el.panel.removeEventListener("animationend", onCloseEnd);
+  el.panel.classList.remove("closing");
+  closing = false;
+  if (hide) el.panel.hidden = true;
+}
+
+function onCloseEnd(e) {
+  if (e.target === el.panel) finishClose(true);
+}
+
 export function closeConsole() {
-  el.panel.hidden = true;
+  if (el.panel.hidden || closing) return;
+  closing = true;
+  el.panel.classList.add("closing");
+  el.panel.addEventListener("animationend", onCloseEnd);
+  closeTimer = setTimeout(() => finishClose(true), 400);
   el.button.setAttribute("aria-pressed", "false");
   setHistoryOpen(false);
   flushDraft();
