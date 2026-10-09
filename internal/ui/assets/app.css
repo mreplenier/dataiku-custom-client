@@ -1759,7 +1759,7 @@ body.on-home .topbar-right { margin-left: auto; }
    Named only while a morph runs: a view-transition-name makes its element a
    stacking context and a backdrop root, and the panels have no business being
    either the rest of the time. */
-.morphing, .popping {
+.morphing, .popping, .laying {
   /* The rest of the page is not captured: the canvas stays live under the
      morph instead of freezing into a snapshot, and a build that progresses
      keeps progressing. */
@@ -1919,6 +1919,43 @@ body.on-home .topbar-right { margin-left: auto; }
 ::view-transition-old(seat-kind),
 ::view-transition-new(seat-kind) {
   animation-duration: var(--dur-morph);
+}
+
+/* The result sheet changing sides (morphLayout in motion.js). The boxes carry
+   the movement and the pictures inside them keep their size, as the seat's do.
+   The editor's panel is among them, since its width goes with the layout; the
+   code is the same text before and after, so it crossfades in place, and the
+   result, whose rows are drawn for another width, trades through a blur. */
+::view-transition-group(layout-panel),
+::view-transition-group(layout-code),
+::view-transition-group(layout-sheet) {
+  animation-duration: var(--dur-morph);
+  animation-timing-function: var(--ease-morph);
+  overflow: clip;
+}
+::view-transition-group(layout-panel) {
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+  box-shadow: var(--shadow-md);
+}
+::view-transition-old(layout-panel),
+::view-transition-new(layout-panel),
+::view-transition-old(layout-code),
+::view-transition-new(layout-code),
+::view-transition-old(layout-sheet),
+::view-transition-new(layout-sheet) {
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+  animation-duration: var(--dur-morph);
+}
+::view-transition-old(layout-sheet) {
+  animation: morph-out calc(var(--dur-morph) * 0.3) var(--ease) both;
+}
+::view-transition-new(layout-sheet) {
+  animation: morph-in calc(var(--dur-morph) * 0.5) var(--ease) calc(var(--dur-morph) * 0.15) both;
 }
 
 /* A theme change is one frame for everything (theme.js). */

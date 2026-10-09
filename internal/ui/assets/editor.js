@@ -1056,7 +1056,12 @@ pullHeight({
 });
 
 // Beside the code, the sheet is pulled from its left edge instead.
-wireLayout({ panel: el.panel, button: el.layout, key: "dku.runLayout" });
+wireLayout({
+  panel: el.panel,
+  button: el.layout,
+  key: "dku.runLayout",
+  moves: () => [[el.panel, "layout-panel"], [el.code.parentElement, "layout-code"], [el.dock, "layout-sheet"]],
+});
 pullWidth({
   grip: el.dockGripV,
   sheet: el.dock,
