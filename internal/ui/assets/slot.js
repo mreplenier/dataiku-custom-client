@@ -33,7 +33,7 @@ const EDGE = 10;
 // #job-panel is deliberately not among them: it is the one panel anchored on the
 // *left*, and counting it here would have shifted the framing to the right —
 // away from the side it actually covers.
-const PANELS = "#inspector, #editor, #dsettings, #variables, #compose, #remove";
+const PANELS = "#inspector, #editor, #dsettings, #variables, #compose, #remove, #storage";
 
 export function initSlot() {
   apply(stored());
@@ -70,6 +70,21 @@ export function slotWidth() {
     widest = Math.max(widest, panel.offsetWidth);
   }
   return widest ? widest + EDGE * 2 : 0;
+}
+
+// watchSlot tells `fn` how much of the right the panels cover, now and each time
+// that changes: a panel opens or closes, or is pulled wider. For what sits on
+// the canvas and has to stop at the panel's edge rather than go under it.
+export function watchSlot(fn) {
+  const panels = document.querySelectorAll(PANELS);
+  const tell = () => fn(slotWidth());
+  const opened = new MutationObserver(tell);
+  const sized = new ResizeObserver(tell);
+  for (const panel of panels) {
+    opened.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+    sized.observe(panel);
+  }
+  tell();
 }
 
 function stored() {

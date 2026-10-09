@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -55,12 +57,20 @@ func newSnowflake(projects map[string]*project) *httptest.Server {
 				}
 			}
 			answer, status := statement(queries, sql)
-			if st := strings.ToUpper(strings.TrimSpace(sql)); !strings.HasPrefix(st, "SELECT") && !strings.HasPrefix(st, "WITH") {
+			if st := strings.ToUpper(strings.TrimSpace(sql)); !strings.HasPrefix(st, "SELECT") && !strings.HasPrefix(st, "WITH") && !isCatalogue(st) {
 				// Not a read: what Snowflake answers an INSERT or a CREATE, a
-				// count, and nothing written anywhere here.
-				n, msg := "1", "Statement executed successfully."
+				// count, and nothing written anywhere here. A setting of the
+				// session answers with a status line instead.
+				n, msg, col := "1", "Statement executed successfully.", "number of rows inserted"
+				if strings.HasPrefix(st, "USE ") || strings.HasPrefix(st, "SET ") || strings.HasPrefix(st, "ALTER SESSION") {
+					n, col = msg, "status"
+				}
+				typ := "fixed"
+				if col == "status" {
+					typ = "text"
+				}
 				answer, status = map[string]any{"code": "090001",
-					"resultSetMetaData": map[string]any{"numRows": 1, "rowType": []map[string]any{{"name": "number of rows inserted", "type": "fixed", "scale": 0}}},
+					"resultSetMetaData": map[string]any{"numRows": 1, "rowType": []map[string]any{{"name": col, "type": typ, "scale": 0}}},
 					"data":              [][]*string{{&n}}, "message": msg}, http.StatusOK
 			}
 			if status != http.StatusOK {
@@ -115,6 +125,9 @@ func statement(q *queryAPI, sql string) (any, int) {
 				{"name": "CURRENT_WAREHOUSE()", "type": "text"}}},
 			"data": [][]*string{{&u, &r, &wh}},
 		}, http.StatusOK
+	}
+	if res, ok := catalogueAnswer(q, sql); ok {
+		return res, http.StatusOK
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -177,4 +190,124 @@ func statement(q *queryAPI, sql string) (any, int) {
 func itoa(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+// ---- what a console looks at before writing the query ----
+
+var (
+	showTables  = regexp.MustCompile(`(?is)^\s*SHOW\s+(?:TERSE\s+)?TABLES\b`)
+	describeTbl = regexp.MustCompile(`(?is)^\s*DESC(?:RIBE)?\s+TABLE\s+(?:"?\w+"?\.)*"?(\w+)"?\s*;?\s*$`)
+	// A SELECT of constants, as the client wraps it: `SELECT * FROM (\nSELECT 1 AS n\n) dku_apercu LIMIT 101`.
+	constantSelect = regexp.MustCompile(`(?is)^SELECT \* FROM \(\nSELECT\s+([^\n]*?)\n\) dku_apercu LIMIT \d+$`)
+	constantItem   = regexp.MustCompile(`(?is)^\s*(-?\d+(?:\.\d+)?|'[^']*'|CURRENT_(?:DATE|USER|ROLE|WAREHOUSE)\(\))\s+(?:AS\s+)?(\w+)\s*$`)
+)
+
+// isCatalogue says a statement is a look at what exists, which Snowflake answers
+// with rows.
+func isCatalogue(upper string) bool {
+	return strings.HasPrefix(upper, "SHOW ") || strings.HasPrefix(upper, "DESC ") || strings.HasPrefix(upper, "DESCRIBE ")
+}
+
+type sfColumn struct{ name, typ string }
+
+// sqlAnswer is a result set in the SQL API's shape: typed metadata and rows of
+// strings.
+func sqlAnswer(cols []sfColumn, rows [][]string) map[string]any {
+	rowType := make([]map[string]any, len(cols))
+	for i, c := range cols {
+		rowType[i] = map[string]any{"name": c.name, "type": c.typ, "scale": 0}
+	}
+	data := make([][]*string, len(rows))
+	for i, rec := range rows {
+		out := make([]*string, len(rec))
+		for j := range rec {
+			v := rec[j]
+			out[j] = &v
+		}
+		data[i] = out
+	}
+	return map[string]any{"code": "090001",
+		"resultSetMetaData": map[string]any{"numRows": len(rows), "format": "jsonv2", "rowType": rowType},
+		"data":              data}
+}
+
+// catalogueAnswer answers SHOW TABLES and DESCRIBE TABLE over the demo's
+// Snowflake tables, and a SELECT of constants: what is worth typing in a console
+// before there is anything to query.
+func catalogueAnswer(q *queryAPI, sql string) (any, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	switch {
+	case showTables.MatchString(sql):
+		seen := map[string]bool{}
+		var names []string
+		for _, p := range q.projects {
+			for name, n := range p.nodes {
+				if n.DatasetType == "Snowflake" && !seen[strings.ToUpper(name)] && p.datasetIdx != nil {
+					if _, ok := p.datasetIdx[name]; ok {
+						seen[strings.ToUpper(name)] = true
+						names = append(names, strings.ToUpper(name))
+					}
+				}
+			}
+		}
+		sort.Strings(names)
+		rows := make([][]string, len(names))
+		for i, n := range names {
+			rows[i] = []string{fmt.Sprintf("%d.000000000", time.Date(2026, 3, 2, 9, 14, 0, 0, time.UTC).Unix()), n, "ANALYTICS", "DKU", "TABLE", fmt.Sprint(1000 + 137*i)}
+		}
+		return sqlAnswer([]sfColumn{{"created_on", "timestamp_ltz"}, {"name", "text"}, {"database_name", "text"},
+			{"schema_name", "text"}, {"kind", "text"}, {"rows", "fixed"}}, rows), true
+	case describeTbl.MatchString(sql):
+		want := strings.ToUpper(describeTbl.FindStringSubmatch(sql)[1])
+		for _, p := range q.projects {
+			for name, n := range p.nodes {
+				if n.DatasetType != "Snowflake" || strings.ToUpper(name) != want {
+					continue
+				}
+				var rows [][]string
+				for _, c := range p.columnsOf(name) {
+					typ := "VARCHAR(16777216)"
+					switch strings.ToLower(c.Type) {
+					case "bigint", "int", "integer", "smallint", "tinyint":
+						typ = "NUMBER(38,0)"
+					case "double", "float", "decimal":
+						typ = "FLOAT"
+					case "boolean":
+						typ = "BOOLEAN"
+					case "date":
+						typ = "DATE"
+					}
+					rows = append(rows, []string{c.Name, typ, "COLUMN", "Y", "", "N", "N", "", "", "", ""})
+				}
+				return sqlAnswer([]sfColumn{{"name", "text"}, {"type", "text"}, {"kind", "text"}, {"null?", "text"},
+					{"default", "text"}, {"primary key", "text"}, {"unique key", "text"}, {"check", "text"},
+					{"expression", "text"}, {"comment", "text"}, {"policy name", "text"}}, rows), true
+			}
+		}
+		return map[string]string{"code": "002003", "message": "SQL compilation error:\nTable '" + want + "' does not exist or not authorized."}, true
+	}
+	if m := constantSelect.FindStringSubmatch(sql); m != nil && !strings.Contains(strings.ToUpper(m[1]), " FROM ") {
+		var cols []sfColumn
+		var row []string
+		for _, item := range strings.Split(m[1], ",") {
+			it := constantItem.FindStringSubmatch(item)
+			if it == nil {
+				return nil, false
+			}
+			val, typ := it[1], "fixed"
+			switch {
+			case strings.HasPrefix(val, "'"):
+				val, typ = strings.Trim(val, "'"), "text"
+			case strings.HasPrefix(strings.ToUpper(val), "CURRENT_DATE"):
+				val, typ = fmt.Sprint(time.Now().Unix()/86400), "date"
+			case strings.HasPrefix(strings.ToUpper(val), "CURRENT_"):
+				val, typ = "DEMO_USER", "text"
+			}
+			cols = append(cols, sfColumn{it[2], typ})
+			row = append(row, val)
+		}
+		return sqlAnswer(cols, [][]string{row}), true
+	}
+	return nil, false
 }

@@ -217,6 +217,13 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
   // Capture, so the list has the keys before the field's own handlers: Enter
   // here picks an item rather than opening a line.
   field.addEventListener("keydown", (e) => {
+    // Ctrl+Enter is "run", and a list that is open — or on its way — because a
+    // word was just typed is no reason to take it for "pick": the list goes and
+    // the key carries on.
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      if (!pop.hidden || waiting) close();
+      return;
+    }
     if (pop.hidden) {
       if ((e.ctrlKey || e.metaKey) && e.code === "Space") {
         e.preventDefault();

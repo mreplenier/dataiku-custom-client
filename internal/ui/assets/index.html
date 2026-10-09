@@ -300,6 +300,17 @@
       <button id="zoom-in" class="btn-icon" aria-label="Zoomer">+</button>
     </div>
 
+    <!-- La console SQL monte du bas, au-dessus de cette rangée : le bouton qui
+         l'ouvre reste donc visible, et allumé, tant qu'elle l'est. Dans la rangée
+         du zoom parce que c'est là que la main est déjà. -->
+    <button id="console-btn" class="dock-btn" type="button" aria-pressed="false" aria-controls="console"
+            title="Console SQL — écrire une requête et l'envoyer à Snowflake (Q)">
+      <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
+        <path d="M2.5 4.5l3 2.5-3 2.5M7 10h4.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>SQL</span>
+    </button>
+
     <!-- Ce que l'ouverture du projet lit encore en fond : les métriques, les
          historiques, les scénarios. Là pendant la lecture, et après seulement
          si une partie n'a pas pu être lue. -->
@@ -359,6 +370,78 @@
       </div>
     </div>
   </div>
+
+  <!-- La console SQL : une requête écrite à la main, envoyée à Snowflake par la
+       lecture directe des réglages. Un panneau du bas qui flotte au-dessus du
+       canvas comme les autres, pleine largeur mais s'arrêtant au bord du panneau
+       de droite quand il y en a un. Elle n'est fermée par aucun clic sur le
+       canvas : on y écrit en regardant le flow. Même construction que l'éditeur
+       d'une recipe — en-tête, code, feuille de résultat, pied — parce que c'est
+       la même chose avec une requête qui ne vient d'aucune recipe. -->
+  <section id="console" class="console" hidden role="region" aria-label="Console SQL">
+    <div id="console-grip" class="run-grip console-grip" role="separator" aria-orientation="horizontal"
+         title="Tirer pour agrandir · double-clic pour revenir au défaut"></div>
+    <header class="editor-head console-head">
+      <span class="badge">SQL</span>
+      <h3 class="editor-name">Console</h3>
+      <span class="select-wrap" id="console-conn-wrap" hidden>
+        <select id="console-conn" class="select" aria-label="Connexion dont les tables sont proposées"
+                title="La connexion dont les tables sont proposées à la complétion"></select>
+      </span>
+      <span id="console-who" class="console-who" title=""></span>
+      <button id="console-close" class="btn-icon" aria-label="Fermer la console">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </header>
+    <!-- Ce que la console ne peut pas faire, dit en haut et jamais replié : sans
+         compte Snowflake il n'y a rien à interroger, et un champ de texte qui
+         accepterait quand même la frappe se lirait comme une console cassée. -->
+    <div id="console-off" class="console-off" hidden>
+      <p id="console-off-text"></p>
+      <button id="console-off-settings" class="btn" type="button">Ouvrir les réglages</button>
+    </div>
+    <div id="console-body" class="console-body">
+      <div class="editor-code-wrap console-code">
+        <div id="console-gutter" class="editor-gutter" aria-hidden="true"><div></div></div>
+        <pre id="console-highlight" class="editor-code editor-highlight" aria-hidden="true"><code></code></pre>
+        <textarea id="console-code" class="editor-code" spellcheck="false" autocomplete="off"
+                  autocapitalize="off" wrap="off" aria-label="Requête SQL"
+                  placeholder="SELECT …   (Ctrl+Entrée pour exécuter, la sélection seule si elle existe)"></textarea>
+      </div>
+      <section id="console-dock" class="run-sheet console-sheet" hidden role="region" aria-label="Résultat de la requête">
+        <div id="console-sheet-grip" class="run-grip" role="separator" aria-orientation="horizontal"
+             title="Tirer pour agrandir · double-clic pour revenir au défaut"></div>
+        <header class="run-head">
+          <span class="run-label">Résultat</span>
+          <button id="console-sheet-close" class="btn-icon" aria-label="Fermer le résultat">
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </header>
+        <div id="console-stale" class="ed-note warn console-stale" hidden>Résultat du texte tel qu'il était à l'exécution : il a changé depuis.</div>
+        <div id="console-result" class="run-body smp-view" tabindex="0"></div>
+      </section>
+    </div>
+    <footer class="editor-foot">
+      <span id="console-note" class="editor-note"></span>
+      <span class="editor-foot-actions">
+        <span class="console-hist">
+          <button id="console-hist-btn" class="btn btn-quiet" type="button" aria-expanded="false"
+                  aria-controls="console-hist-pop" title="Les requêtes déjà exécutées">Historique</button>
+          <div id="console-hist-pop" class="jobs-panel console-hist-pop" hidden role="dialog"
+               aria-label="Historique des requêtes"></div>
+        </span>
+        <button id="console-format" class="btn btn-quiet" type="button"
+                title="Casse des mots-clés et espaces en fin de ligne, selon les réglages (Ctrl+Maj+F)">Formater</button>
+        <button id="console-result-btn" class="btn btn-quiet" type="button" hidden>Résultat</button>
+        <button id="console-run" class="btn" type="button"
+                title="Exécuter (Ctrl+Entrée) — la sélection seule si elle existe">Exécuter</button>
+      </span>
+    </footer>
+  </section>
 
   <!-- The landing page. It sits above the canvas rather than replacing it, so
        returning here does not throw away a flow that is already laid out and

@@ -61,6 +61,7 @@ import {
   initScenario, setScenarioContext, openScenarioId, closeScenario, isScenarioOpen,
 } from "./scenario.js";
 import { initSlot, slotWidth } from "./slot.js";
+import { initConsole, setConsoleContext, consoleInset, toggleConsole, queryTable } from "./sqlconsole.js";
 import { getPref, setPref } from "./prefs.js";
 import { initLoading, startLoading, trackLoading } from "./loading.js";
 import {
@@ -446,6 +447,7 @@ function setPanelContexts(projectKey) {
   state.detailsError = null;
   state.detailsOne = new Map();
   setEditorContext(ctx);
+  setConsoleContext(ctx);
   setDatasetContext(ctx);
   setVariablesContext(ctx);
   setComposerContext(ctx);
@@ -2909,6 +2911,11 @@ function menuItems({ node, zone }) {
         ? [
             { label: "Réglages du dataset", hint: "S", run: on(() => settingsForSelected()) },
             { label: "Premières lignes", hint: "D", run: on(() => settingsForSelected({ data: true })) },
+            // Only for a table the console can name: one entry, and the reason
+            // it cannot, if there is one, is said by the console itself.
+            ...(node.subType === "Snowflake"
+              ? [{ label: "Interroger…", run: () => queryTable(node.name) }]
+              : []),
             // Creating, from the object it would read.
             { label: "Nouvelle recipe à partir d'ici", hint: "N", run: on(() => compose("recipe")) },
           ]
@@ -3531,6 +3538,7 @@ function paletteEntries({ kind, q }) {
     if (node.kind === "dataset" && !node.foreign) {
       add("Réglages du dataset", "S", () => settingsForSelected(), node.name);
       add("Premières lignes", "D", () => settingsForSelected({ data: true }), node.name);
+      if (node.subType === "Snowflake") add("Interroger dans la console SQL", "", () => queryTable(node.name), node.name);
       add("Nouvelle recipe à partir d'ici", "N", () => compose("recipe"), node.name);
     }
     if (!node.foreign) {
@@ -3561,6 +3569,7 @@ function paletteEntries({ kind, q }) {
     add("Chercher un scénario…", "*", () => openPalette("*"));
     add("Scénarios du projet", "A", () => openScenariosPanel());
     add("Variables du projet", "V", () => openProjectVariables());
+    add("Console SQL", "Q", () => toggleConsole(), "écrire une requête et l'envoyer à Snowflake");
   }
   // Not gated on a project: the code search covers the instance, and it is the
   // one thing here that is worth doing before choosing where to look.
@@ -4660,6 +4669,14 @@ initScenario({
 initSlot();
 initLoading();
 view.setInsetSource(slotWidth);
+// The console covers the bottom the way the panels cover the right, and is
+// handed over the same way: read when framing, not pushed when it opens.
+view.setInsetBottomSource(consoleInset);
+initConsole({
+  openSettings: () => settings.open(),
+  // The menu primitive, for the cells and headers of a result.
+  openMenu,
+});
 
 // What is worked in closes only on the canvas: that is the one click meaning "I
 // am looking at the flow now". The editor flushes what it has not saved before
@@ -4708,6 +4725,17 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (isSettingsOpen() || isShortcutsOpen() || isLeaving()) return;
+
+  // The console is written in while looking at the flow, and closed by what
+  // opened it: an Escape pressed in it is not for the panels beside it, which
+  // would close under the hand that was only leaving a text field. Ctrl+J is
+  // its switch, before the typing guard — it is wanted most from the field.
+  if (e.key === "Escape" && e.target instanceof Element && e.target.closest("#console")) return;
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "j" && !isHomeOpen()) {
+    e.preventDefault();
+    toggleConsole();
+    return;
+  }
 
   // The palette floats over every panel, so its Escape is the topmost one: it
   // must not fall through to the editor or panel underneath and close that too.
@@ -4859,6 +4887,9 @@ document.addEventListener("keydown", (e) => {
       break;
     case "v": case "V":
       openProjectVariables();
+      break;
+    case "q": case "Q":
+      toggleConsole();
       break;
     case "i": case "I":
       if (state.isolated) leaveIsolation();

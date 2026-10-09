@@ -80,5 +80,7 @@ export function createRunner({ button, request, show, snapshot = () => "" }) {
     }
   }
 
-  return { run, disarm };
+  // armed says a question was asked and its answer is awaited: what is sent by
+  // the next press is what the question was about.
+  return { run, disarm, armed: () => timer !== null };
 }

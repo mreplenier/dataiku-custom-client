@@ -37,6 +37,7 @@ const GROUPS = [
     ["H", "Changements récents"],
     ["A", "Scénarios du projet"],
     ["V", "Variables du projet"],
+    ["Q / Ctrl+J", "Console SQL : écrire une requête et l'envoyer à Snowflake"],
   ] },
   { title: "L'objet sélectionné", rows: [
     ["E", "Éditer le code de la recipe"],
@@ -59,6 +60,13 @@ const GROUPS = [
     ["Ctrl+Maj+U / L, ou Alt+U / L", "Sélection en majuscules / minuscules"],
     ["Ctrl+Z", "Annuler, une paire de parenthèses d'un coup"],
     ["Échap", "Fermer la complétion, puis l'éditeur"],
+  ] },
+  { title: "La console SQL", rows: [
+    ["Ctrl+Entrée", "Exécuter — la sélection seule s'il y en a une"],
+    ["Ctrl+Maj+F", "Formater le SQL"],
+    ["Ctrl+Espace", "Proposer une complétion : les tables du projet sur la connexion"],
+    ["Échap", "Fermer la complétion, puis quitter le champ"],
+    ["Ctrl+J", "Ouvrir ou fermer la console, de n'importe où"],
   ] },
   { title: "La palette", rows: [
     ["> @ ! : # * $", "Commandes, datasets, recipes, colonnes, projets, scénarios, code"],

@@ -199,6 +199,19 @@ les connexions DSS concernées : leurs datasets se lisent alors directement dans
 Snowflake — aperçu, filtres, comptages, exécution des recipes — avec vos droits.
 `Tester` vérifie le jeton ; le panneau dit toujours par quel chemin il a lu.
 
+**Console SQL.** `Q`, `Ctrl`+`J` ou le bouton `SQL` à côté du zoom fait monter du
+bas une console : on y écrit du SQL, `Ctrl`+`Entrée` l'envoie à Snowflake — la
+sélection seule s'il y en a une — par la lecture directe des réglages, avec les
+droits du jeton. Elle prend la largeur du flow et s'arrête au bord du panneau de
+droite. Comme l'exécution d'une recipe : variables remplacées, cent premières
+lignes, et ce qui écrit s'arme d'abord et se nomme (jamais depuis une instance en
+lecture seule) ; `SHOW` et `DESCRIBE` n'ont rien à demander. Chaque exécution est
+une session : un `USE` ne survit pas à la suivante. La complétion propose les
+tables du projet sur la connexion choisie, leurs colonnes et les variables.
+`Interroger…`, dans le menu d'un dataset Snowflake, la remplit avec sa table ;
+`Historique` garde les 25 dernières requêtes, et le texte qu'on remplace n'y est
+jamais perdu.
+
 **Formater et relire le SQL.** `Formater` (ou `Ctrl`+`Maj`+`F`) met les mots-clés
 dans la casse choisie dans les réglages (`Éditeur SQL`) et retire les espaces en
 fin de ligne — rien d'autre. Sous le code, `Remarques` signale ce qui s'exécute
@@ -479,6 +492,8 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `E` | Éditer le code de la recipe |
 | `Ctrl`+`S` (éditeur) | Enregistrer la recipe |
 | `Ctrl`+`Entrée` (éditeur) | Exécuter la requête de la recipe |
+| `Q` / `Ctrl`+`J` | Console SQL : ouvrir ou fermer |
+| `Ctrl`+`Entrée` (console) | Exécuter, la sélection seule s'il y en a une |
 | `Ctrl`+`Maj`+`U` / `L` ou `Alt`+`U` / `L` (éditeur) | Sélection en majuscules / minuscules |
 | `Ctrl`+`Maj`+`F` (éditeur) | Formater le SQL |
 | `Tab` / `Maj`+`Tab` (éditeur) | Indenter / désindenter les lignes touchées |

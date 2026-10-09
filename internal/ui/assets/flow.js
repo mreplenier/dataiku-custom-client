@@ -193,6 +193,7 @@ export class FlowView {
     this.offsetY = 0;
     // What the open panels cover of the canvas; see usableW.
     this._insetRight = () => 0;
+    this._insetBottom = () => 0;
 
     // Les libellés sont tronqués une fois, au chargement, et la police web
     // arrive après. Mesurés avec la police de repli, ils sont coupés pour une
@@ -719,8 +720,17 @@ export class FlowView {
     }
     return this._topInset;
   }
-  get usableH() { return this.viewH - this.topInset; }
+  // Everything under the top bar, whatever is open over it: what bounds how far
+  // back the view may go (see _fitScale).
+  get fullH() { return this.viewH - this.topInset; }
+  // What is left in sight for framing: the console covers the bottom the way a
+  // panel covers the right (see usableW), and a window that is nearly all
+  // console still keeps a strip of flow to frame in.
+  get usableH() { return this.fullH - this._coveredBottom(); }
   get midY() { return this.topInset + this.usableH / 2; }
+  _coveredBottom() {
+    return Math.max(0, Math.min(this._insetBottom() || 0, this.fullH - 200));
+  }
 
   // The panels float *over* the canvas rather than beside it, so the canvas is
   // always the full window and half of it can be hidden. Framing something in
@@ -745,13 +755,18 @@ export class FlowView {
     if (typeof fn === "function") this._insetRight = fn;
   }
 
+  // The same for the bottom: what the console covers, read when framing.
+  setInsetBottomSource(fn) {
+    if (typeof fn === "function") this._insetBottom = fn;
+  }
+
   // The zoom at which the whole project is on screen. On the whole canvas and
   // not on usableW: this one bounds how far back the view may go, and a floor
   // that moved every time a panel opened would zoom the graph on its own.
   _fitScale(padding = 48) {
     if (!this.contentW || !this.contentH) return 1;
     const sx = (this.viewW - padding * 2) / this.contentW;
-    const sy = (this.usableH - padding * 2) / this.contentH;
+    const sy = (this.fullH - padding * 2) / this.contentH;
     return Math.min(sx, sy);
   }
 
@@ -2327,7 +2342,7 @@ export class FlowView {
     const fit = Math.min((this.usableW - padding * 2) / w, (this.usableH - padding * 2) / h);
     const scale = clamp(Math.min(fit, Math.max(this.scale, 1)), this._minScale(), MAX_SCALE);
     const a = this.toFlow(padding, this.topInset + padding);
-    const b = this.toFlow(this.usableW - padding, this.viewH - padding);
+    const b = this.toFlow(this.usableW - padding, this.viewH - this._coveredBottom() - padding);
     const inView = x0 >= a.x && y0 >= a.y && x1 <= b.x && y1 <= b.y;
     if (inView && scale <= this.scale) return true;
     this._goTo(scale,

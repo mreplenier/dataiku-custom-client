@@ -92,6 +92,7 @@ func writeRows(w io.Writer, header []string, rows [][]string) {
 // table, which is what the demo's derived datasets are.
 var wrapped = regexp.MustCompile(`(?s)^SELECT \* FROM \(\n(.*)\n\) dku_apercu LIMIT (\d+)$`)
 var fromTable = regexp.MustCompile(`(?i)\bFROM\s+"([^"]+)"`)
+var fromQualified = regexp.MustCompile(`(?i)\bFROM\s+((?:"[^"]+"\.?)+)`)
 
 type demoQuery struct {
 	cols []column
@@ -190,6 +191,14 @@ func (q *queryAPI) plan(projectKey, sql string) (*demoQuery, string) {
 				if table(ref) == m[1] {
 					cols = p.columnsOf(ref)
 					break
+				}
+			}
+		}
+		// The same, as someone writes it by hand: database, schema and table.
+		if cols == nil {
+			if m := fromQualified.FindStringSubmatch(inner); m != nil {
+				if name, found := tableOf(p, m[1]); found {
+					cols = p.columnsOf(name)
 				}
 			}
 		}

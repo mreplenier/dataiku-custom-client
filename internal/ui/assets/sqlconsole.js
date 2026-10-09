@@ -1,0 +1,495 @@
+// The SQL console: a query written by hand and sent to Snowflake.
+//
+// A panel of the bottom, opened from the dock row. What it sends and what comes
+// back are the recipe editor's — the same variables replaced, the same limit on
+// the last statement, the same two questions asked before sending (the text
+// that writes, the query that cannot be limited) — so the answer is drawn by the
+// same code (runresult.js) and the button armed by the same one (runner.js).
+// This module is the part that is not shared: where the text comes from, which
+// connection scopes the completion, and what is kept between two openings.
+//
+// What the text runs as is said in the header and not assumed: the rows come
+// with the token's rights, from the account the settings name, and every
+// execution is a session of its own — a USE does not survive to the next press.
+
+import { api, apiPost, escapeHTML } from "./api.js";
+import { getPref, setPref } from "./prefs.js";
+import { wireCompletion } from "./complete.js";
+import { wireCodeField } from "./codefield.js";
+import { createRunner } from "./runner.js";
+import { renderRun } from "./runresult.js";
+import { pullHeight } from "./sheet.js";
+import { closeOnOutside } from "./dismiss.js";
+import { watchSlot } from "./slot.js";
+
+const $ = (id) => document.getElementById(id);
+
+const el = {
+  panel: $("console"),
+  grip: $("console-grip"),
+  close: $("console-close"),
+  connWrap: $("console-conn-wrap"),
+  conn: $("console-conn"),
+  who: $("console-who"),
+  off: $("console-off"),
+  offText: $("console-off-text"),
+  offSettings: $("console-off-settings"),
+  body: $("console-body"),
+  code: $("console-code"),
+  hl: $("console-highlight"),
+  gutter: $("console-gutter"),
+  sheet: $("console-dock"),
+  sheetGrip: $("console-sheet-grip"),
+  sheetClose: $("console-sheet-close"),
+  stale: $("console-stale"),
+  result: $("console-result"),
+  note: $("console-note"),
+  histBtn: $("console-hist-btn"),
+  hist: $("console-hist-pop"),
+  format: $("console-format"),
+  resultBtn: $("console-result-btn"),
+  run: $("console-run"),
+  button: $("console-btn"),
+};
+
+// What is kept between two openings: the text being written, and the queries
+// that were run. In the interface's own prefs, on the server, so that a restart
+// of the window does not take them.
+const DRAFT_KEY = "dku.consoleDraft";
+const HISTORY_KEY = "dku.consoleHistory";
+// Bounds, because prefs are stamped into every page: a history of fifty
+// screens of SQL would be shipped with each load. A text over the bound is not
+// cut — a query with its tail missing is a different query — it is not kept,
+// and that is said.
+const MAX_ENTRIES = 25;
+const MAX_ENTRY = 8000;
+const MAX_DRAFT = 50000;
+
+let ctx = { instance: null, project: null };
+let info = null; // what /api/console last said, for this project and connection
+let ticket = 0;
+let result = null;
+let running = false;
+let pinned = ""; // the text the last press sent, and the one an armed press sends again
+let history = readHistory();
+let openSettings = () => {};
+let openMenu = null;
+
+export function initConsole(options = {}) {
+  openSettings = options.openSettings || openSettings;
+  openMenu = options.openMenu || openMenu;
+  // It stops where the right-hand panel starts: ten pixels of ground between
+  // the two, as everywhere else on the canvas.
+  watchSlot((covered) => el.panel.style.setProperty("--console-r", `${Math.max(10, covered)}px`));
+}
+
+export function setConsoleContext({ instance, project }) {
+  const changed = ctx.instance !== instance || ctx.project !== project;
+  ctx = { instance, project };
+  if (!changed) return;
+  // A result is about one project's variables and one instance's rights.
+  info = null;
+  result = null;
+  runner.disarm();
+  el.sheet.hidden = true;
+  renderFooter();
+  if (!el.panel.hidden) refresh();
+}
+
+export function isConsoleOpen() {
+  return !el.panel.hidden;
+}
+
+// consoleInset is how much of the canvas's bottom the console covers, for
+// framing: see FlowView.setInsetBottomSource.
+export function consoleInset() {
+  if (el.panel.hidden) return 0;
+  return Math.max(0, el.panel.parentElement.clientHeight - el.panel.offsetTop + 6);
+}
+
+export function toggleConsole() {
+  if (el.panel.hidden) openConsole();
+  else closeConsole();
+}
+
+// openConsole raises the panel. With `sql` the text is replaced — and what was
+// there, if it was never run, goes to the history first rather than being lost.
+export function openConsole({ sql, connection, note } = {}) {
+  if (!ctx.project) return;
+  if (sql !== undefined) setText(sql, { keep: true });
+  const wasHidden = el.panel.hidden;
+  el.panel.hidden = false;
+  el.button.setAttribute("aria-pressed", "true");
+  if (wasHidden || connection) refresh(connection);
+  if (note) setNote(note.text, note.kind || "");
+  el.code.focus();
+}
+
+export function closeConsole() {
+  el.panel.hidden = true;
+  el.button.setAttribute("aria-pressed", "false");
+  setHistoryOpen(false);
+  flushDraft();
+}
+
+// queryTable opens the console on a dataset's table. The name of the table is
+// worked out in Go, and when it cannot be — a dataset defined by a query, a
+// table that needs a variable not readable here, a connection not read
+// directly — the console opens all the same and says why, rather than the
+// gesture doing nothing.
+export async function queryTable(name) {
+  if (!ctx.project) return;
+  try {
+    const res = await api("/api/console/table", { instance: ctx.instance, project: ctx.project, name });
+    openConsole({ sql: res.sql, connection: res.connection, note: { text: `Table de ${name}.` } });
+  } catch (err) {
+    openConsole({ note: { text: err.message, kind: "warn" } });
+  }
+}
+
+// ---- what the server says the console can do ----
+
+async function refresh(connection) {
+  const mine = ++ticket;
+  const params = { instance: ctx.instance, project: ctx.project };
+  const want = connection || el.conn.value;
+  if (want) params.connection = want;
+  try {
+    const res = await api("/api/console", params);
+    if (mine !== ticket) return;
+    info = res;
+  } catch (err) {
+    if (mine !== ticket) return;
+    info = { ready: false, why: err.message };
+  }
+  renderInfo();
+}
+
+function renderInfo() {
+  const ready = !!info?.ready;
+  el.off.hidden = ready || !info;
+  el.body.hidden = !ready && !!info;
+  el.offText.textContent = info?.why || "";
+  // Without a Snowflake there is nothing to run or to format for: the buttons
+  // are not there rather than there and dead. The history is: it is a list of
+  // text, and worth reading wherever it can be copied from.
+  el.run.hidden = !ready && !!info;
+  el.format.hidden = !ready && !!info;
+  if (!ready) {
+    el.connWrap.hidden = true;
+    el.who.textContent = "";
+    return;
+  }
+  const conns = info.connections || [];
+  el.conn.innerHTML = conns.map((c) =>
+    `<option value="${escapeHTML(c)}"${c === info.connection ? " selected" : ""}>${escapeHTML(c)}</option>`).join("");
+  // One connection is not a choice, and a control that offers no choice is
+  // noise: it is named in the line beside it instead.
+  el.connWrap.hidden = conns.length < 2;
+  const bits = [conns.length < 2 ? info.connection : "", info.role, info.warehouse].filter(Boolean);
+  el.who.textContent = bits.join(" · ") || info.account;
+  el.who.title = [
+    `Compte ${info.account}`,
+    `rôle ${info.role || "par défaut du jeton"}`,
+    `entrepôt ${info.warehouse || "par défaut"}`,
+    info.database ? `base ${info.database}${info.schema ? "." + info.schema : ""}` : "",
+  ].filter(Boolean).join(" · ") +
+    "\nLes lignes sont lues avec les droits du jeton, pas ceux de la connexion DSS." +
+    "\nChaque exécution ouvre sa propre session : un USE ne survit pas à la suivante.";
+  // What could not be read is said where the person is looking, not folded.
+  if (info.notes?.length && !result) setNote(info.notes.join(" "), "warn");
+}
+
+el.conn.addEventListener("change", () => refresh(el.conn.value));
+el.offSettings.addEventListener("click", () => openSettings());
+
+// ---- the text ----
+
+wireCompletion(el.code, {
+  sources: () => info?.inputs || [],
+  variables: () => info?.known || [],
+  type: () => "sql_query",
+});
+const field = wireCodeField({ code: el.code, hl: el.hl, gutter: el.gutter, type: () => "sql_query" });
+
+el.code.value = getPref(DRAFT_KEY) || "";
+field.paint();
+
+let draftTimer = 0;
+el.code.addEventListener("input", () => {
+  // New text is a new question: what an armed press was about no longer is.
+  runner.disarm();
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(flushDraft, 600);
+  markStale();
+});
+function flushDraft() {
+  clearTimeout(draftTimer);
+  const text = el.code.value;
+  if (!text.trim()) setPref(DRAFT_KEY, null);
+  else if (text.length <= MAX_DRAFT) setPref(DRAFT_KEY, text);
+  else setNote(`Ce texte est trop long pour être gardé entre deux ouvertures (${MAX_DRAFT} caractères au plus).`, "warn");
+}
+window.addEventListener("pagehide", flushDraft);
+
+// setText replaces the text through the field's own undo stack when it can, so
+// that Ctrl+Z brings back what was there. `keep` puts what was there, if it was
+// not already in the history, into it: a gesture from the flow must not cost
+// what was being typed.
+function setText(text, { keep = false } = {}) {
+  const before = el.code.value;
+  if (keep && before.trim() && before !== text) remember(before, "", false);
+  el.code.focus();
+  el.code.setSelectionRange(0, before.length);
+  if (!document.execCommand("insertText", false, text)) {
+    el.code.value = text;
+    el.code.dispatchEvent(new Event("input"));
+  }
+  el.code.setSelectionRange(text.length, text.length);
+  el.code.scrollTop = 0;
+}
+
+// textToRun is the selection when there is one: running the line under the
+// caret out of a page of drafts is what a console is for.
+function textToRun() {
+  const { selectionStart: s, selectionEnd: e, value } = el.code;
+  return s !== e && value.slice(s, e).trim() ? value.slice(s, e) : value;
+}
+
+el.code.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+    e.preventDefault();
+    press();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyF") {
+    e.preventDefault();
+    formatCode();
+    return;
+  }
+  // Out of the field, to the flow. The completion has taken its own Escape
+  // before this when it was open; the document's handlers, which would close
+  // whichever panel is on the right, are not for a keystroke typed here.
+  if (e.key === "Escape") {
+    e.stopPropagation();
+    el.code.blur();
+  }
+});
+
+async function formatCode() {
+  const before = el.code.value;
+  if (!before.trim() || el.format.hidden) return;
+  try {
+    const res = await apiPost("/api/recipe/format", { type: "sql_query", code: before });
+    if (el.code.value !== before) return; // typed meanwhile
+    if (!res.changes) {
+      setNote("Déjà formaté : rien à changer.", "");
+      return;
+    }
+    const { selectionStart } = el.code;
+    setText(res.code);
+    const at = Math.min(selectionStart, res.code.length);
+    el.code.setSelectionRange(at, at);
+    setNote(`${res.changes} changement${res.changes > 1 ? "s" : ""} de forme. Ctrl+Z pour revenir.`, "");
+  } catch (err) {
+    setNote(err.message, "warn");
+  }
+}
+el.format.addEventListener("click", formatCode);
+
+// ---- running ----
+
+const runner = createRunner({
+  button: el.run,
+  snapshot: () => pinned,
+  request: ({ unbounded, writes }) => apiPost("/api/console/run", {
+    instance: ctx.instance,
+    project: ctx.project,
+    connection: info?.connection || el.conn.value,
+    sql: pinned,
+    unbounded,
+    writes,
+  }),
+  show,
+});
+
+function press() {
+  if (running || el.run.hidden || !ctx.project) return;
+  if (!info) {
+    setNote("La console se prépare : un instant.", "");
+    return;
+  }
+  // A question was asked of one text and is answered for that text, whatever
+  // was selected or typed since.
+  if (!runner.armed()) pinned = textToRun();
+  if (!pinned.trim()) {
+    setNote("Rien à exécuter : le texte est vide.", "warn");
+    return;
+  }
+  const project = ctx.project, instance = ctx.instance;
+  runner.run(0, { alive: () => ctx.project === project && ctx.instance === instance });
+}
+el.run.addEventListener("click", press);
+
+let tick = 0;
+function show(r) {
+  result = r;
+  if (r.loading) {
+    running = true;
+    showSheet();
+    const started = Date.now();
+    const say = () => {
+      const s = Math.round((Date.now() - started) / 1000);
+      el.result.innerHTML = `<div class="ed-note">Exécution sur ${escapeHTML(info?.connection || "")}…${s >= 2 ? ` ${s} s` : ""}</div>`;
+    };
+    say();
+    clearInterval(tick);
+    tick = setInterval(say, 1000);
+    return;
+  }
+  running = false;
+  clearInterval(tick);
+  // It ran — rows or a failure — so it is worth finding again. A question that
+  // was asked instead of running is not: nothing was sent.
+  if (r.data || r.error) remember(r.of, info?.connection || "", true);
+  showSheet();
+  renderResult();
+}
+
+function renderResult() {
+  if (!result || result.loading) return;
+  const note = renderRun(el.result, result, { openMenu, notify: setNote });
+  setNote(note.text, note.kind);
+  markStale();
+}
+
+// A band over the rows rather than a line inside them: the text changes with
+// every keystroke, and a table redrawn each time would lose its sort and its
+// scroll for a notice.
+function markStale() {
+  el.stale.hidden = !result || result.loading || !result.of || el.code.value.includes(result.of);
+}
+
+function showSheet() {
+  el.sheet.hidden = false;
+  renderFooter();
+}
+
+function renderFooter() {
+  el.resultBtn.hidden = !result || !el.sheet.hidden;
+}
+
+el.sheetClose.addEventListener("click", () => {
+  el.sheet.hidden = true;
+  renderFooter();
+  el.code.focus();
+});
+el.resultBtn.addEventListener("click", () => {
+  showSheet();
+  renderResult();
+});
+
+function setNote(text, kind) {
+  el.note.textContent = text;
+  el.note.className = "editor-note" + (kind ? " " + kind : "");
+}
+
+// ---- the history ----
+
+function readHistory() {
+  try {
+    const list = JSON.parse(getPref(HISTORY_KEY) || "[]");
+    return Array.isArray(list) ? list.filter((h) => h && typeof h.sql === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+// remember puts a text first, once. `ran` says it was sent; a text kept only
+// because it was about to be replaced is marked as a draft.
+function remember(sql, connection, ran) {
+  if (!sql.trim()) return;
+  // A draft already in the list is not worth more than what it already is.
+  if (!ran && history.some((h) => h.sql === sql)) return;
+  if (sql.length > MAX_ENTRY) {
+    setNote(`Cette requête est trop longue pour l'historique (${MAX_ENTRY} caractères au plus) : elle n'y est pas gardée.`, "warn");
+    return;
+  }
+  history = history.filter((h) => h.sql !== sql);
+  history.unshift({ sql, connection, at: Date.now(), ran });
+  history.length = Math.min(history.length, MAX_ENTRIES);
+  setPref(HISTORY_KEY, JSON.stringify(history));
+  if (!el.hist.hidden) renderHistory();
+}
+
+function setHistoryOpen(open) {
+  el.hist.hidden = !open;
+  el.histBtn.setAttribute("aria-expanded", String(open));
+  if (open) {
+    // The popup opens upward inside a panel that clips: it may not be taller
+    // than the room above its button.
+    el.hist.style.setProperty("--console-hist-h", `${Math.max(120, el.panel.offsetHeight - 70)}px`);
+    renderHistory();
+  }
+}
+
+function renderHistory() {
+  if (!history.length) {
+    el.hist.innerHTML = `<div class="ch-empty">Rien d'exécuté pour l'instant.</div>`;
+    return;
+  }
+  const when = (at) => new Date(at).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  el.hist.innerHTML = `<div class="jobs-head"><span>Historique</span>` +
+    `<button class="btn btn-quiet btn-tiny" type="button" data-clear>Vider</button></div>` +
+    history.map((h, i) => {
+      const first = h.sql.trim().split("\n").find((l) => l.trim()) || "";
+      return `<button class="ch-item" type="button" data-i="${i}" title="${escapeHTML(h.sql.slice(0, 600))}">` +
+        `<span class="ch-sql">${escapeHTML(first)}</span>` +
+        `<span class="ch-meta${h.ran ? "" : " draft"}">${escapeHTML(when(h.at))}${h.connection ? " · " + escapeHTML(h.connection) : ""}${h.ran ? "" : " · pas exécutée"}</span>` +
+        `</button>`;
+    }).join("");
+}
+
+el.hist.addEventListener("click", (e) => {
+  if (!(e.target instanceof Element)) return;
+  if (e.target.closest("[data-clear]")) {
+    history = [];
+    setPref(HISTORY_KEY, null);
+    renderHistory();
+    return;
+  }
+  const item = e.target.closest(".ch-item");
+  if (!item) return;
+  const entry = history[Number(item.dataset.i)];
+  if (!entry) return;
+  setHistoryOpen(false);
+  setText(entry.sql, { keep: true });
+  setNote("Requête remise dans le champ ; le texte d'avant est dans l'historique.", "");
+});
+el.histBtn.addEventListener("click", () => setHistoryOpen(el.hist.hidden));
+closeOnOutside({ isOpen: () => !el.hist.hidden, inside: ".console-hist", close: () => setHistoryOpen(false) });
+
+// ---- the panel ----
+
+const topbar = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--topbar-h")) || 0;
+
+el.close.addEventListener("click", closeConsole);
+el.button.addEventListener("click", toggleConsole);
+
+// Pulled from its top edge, and the result sheet from its own: what is
+// remembered is the height each was left at.
+pullHeight({
+  grip: el.grip,
+  sheet: el.panel,
+  cssVar: "--console-h",
+  key: "dku.consoleH",
+  min: 200,
+  max: () => el.panel.parentElement.clientHeight - topbar() - 70,
+});
+pullHeight({
+  grip: el.sheetGrip,
+  sheet: el.sheet,
+  cssVar: "--console-run-h",
+  key: "dku.consoleRunH",
+  max: () => el.body.offsetHeight - 90,
+});

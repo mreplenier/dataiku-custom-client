@@ -57,9 +57,11 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
   sous Windows, fichier ailleurs).
 - `internal/ui/assets` — des modules ES natifs. `app.js` est la coquille et tient
   l'état ; `flow.js` possède le canvas ; ensuite **un module par panneau**
-  (`editor`, `dataset` et `datarows` (son volet Données), `compose`, `remove`, `storage`, `multi`, `zone`, `diff`, `changes`, `timing`,
-  `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus sept transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
-  pour le résultat d'une requête), `history` (l'historique Git d'un objet, logé
+  (`editor`, `dataset` et `datarows` (son volet Données), `sqlconsole` (la console SQL, un panneau du bas), `compose`, `remove`, `storage`, `multi`, `zone`, `diff`, `changes`, `timing`,
+  `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus onze transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
+  pour le résultat d'une requête), `runresult` et `runner` (ce qu'une exécution répond, et le bouton qui s'arme
+  avant d'envoyer — l'éditeur et la console les partagent), `sheet` (une feuille dont on tire la hauteur), `codefield`
+  (le champ de code coloré, numéroté), `history` (l'historique Git d'un objet, logé
   dans l'éditeur comme dans le panneau dataset), `slot`
   (la largeur du panneau de droite), `dismiss` (fermer en cliquant ailleurs),
   `motion` (l'emplacement de droite est un seul panneau qui change de forme :
