@@ -499,12 +499,7 @@ closeOnOutside({ isOpen: () => !el.hist.hidden, inside: ".console-hist", close: 
 // Where the result goes: under the code, or beside it. A wide screen has the
 // width for two columns, and a long query is read better against its rows than
 // above them. Remembered, like the heights.
-wireLayout({
-  panel: el.panel,
-  button: el.layout,
-  key: "dku.consoleLayout",
-  moves: () => [[el.code.parentElement, "layout-code"], [el.sheet, "layout-sheet"]],
-});
+wireLayout({ panel: el.panel, button: el.layout, key: "dku.consoleLayout" });
 
 const topbar = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--topbar-h")) || 0;
 

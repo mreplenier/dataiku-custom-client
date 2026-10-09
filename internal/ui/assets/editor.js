@@ -1052,22 +1052,17 @@ pullHeight({
   sheet: el.dock,
   cssVar: "--run-h",
   key: "dku.runDockH",
-  max: () => el.panel.offsetHeight - 220,
+  max: () => el.dock.parentElement.offsetHeight - 160,
 });
 
 // Beside the code, the sheet is pulled from its left edge instead.
-wireLayout({
-  panel: el.panel,
-  button: el.layout,
-  key: "dku.runLayout",
-  moves: () => [[el.panel, "layout-panel"], [el.code.parentElement, "layout-code"], [el.dock, "layout-sheet"]],
-});
+wireLayout({ panel: el.panel, button: el.layout, key: "dku.runLayout" });
 pullWidth({
   grip: el.dockGripV,
   sheet: el.dock,
   cssVar: "--run-w",
   key: "dku.runDockW",
-  max: () => el.panel.offsetWidth - 240,
+  max: () => el.dock.parentElement.offsetWidth - 240,
 });
 
 function renderResult() {

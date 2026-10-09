@@ -8,7 +8,6 @@
 // when nothing was pulled.
 
 import { getPref, setPref } from "./prefs.js";
-import { morphLayout } from "./motion.js";
 
 // pullHeight wires `grip` to resize `sheet`.
 //
@@ -44,12 +43,9 @@ export function pullHeight({ grip, sheet, cssVar, key, max, min = 120 }) {
 
 // wireLayout makes `button` switch `panel` between its result under the code and
 // beside it, and remembers the choice. The panel's stylesheet does the rest,
-// off `data-layout`: the script only says which.
-//
-// `moves` are the elements that change place, [element, name] — see
-// morphLayout. The panel itself is among them where its width changes with the
-// layout (the recipe editor), and not where it does not (the console).
-export function wireLayout({ panel, button, key, moves }) {
+// off `data-layout` — including the movement from one to the other, which is a
+// transition of the layout itself (see .sheet-work in app.css).
+export function wireLayout({ panel, button, key }) {
   const set = (side) => {
     panel.dataset.layout = side ? "side" : "stack";
     button.setAttribute("aria-pressed", String(side));
@@ -57,7 +53,7 @@ export function wireLayout({ panel, button, key, moves }) {
   set(getPref(key) === "side");
   button.addEventListener("click", () => {
     const side = panel.dataset.layout !== "side";
-    morphLayout(() => set(side), moves());
+    set(side);
     setPref(key, side ? "side" : null);
   });
 }

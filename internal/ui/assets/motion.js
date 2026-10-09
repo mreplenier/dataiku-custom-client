@@ -260,39 +260,6 @@ function start(trigger, panel, opening, update) {
   });
 }
 
-// ---- the result sheet's side ----
-//
-// Where a result sits — under the code or beside it — is a change of layout and
-// not of panel, so it has its own, smaller transition: the parts that move are
-// named for as long as it runs, and the browser carries each from its old box
-// to its new one. Like the seat's, the snapshots are not scaled (a table drawn
-// into a box twice its size is a stretched table): each box is a window that
-// opens or closes over a picture that keeps its size.
-//
-// `parts` are [element, name] pairs, the names the stylesheet knows (`layout-`
-// in app.css). A plain call where a transition would not be welcome: another is
-// running, the user asked for less motion, or nothing named is on screen.
-export function morphLayout(update, parts) {
-  const shown = parts.filter(([el]) => rendered(el));
-  if (inside || running || pop || !shown.length || !document.startViewTransition ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    update();
-    return;
-  }
-  const root = document.documentElement;
-  const name = (on) => {
-    for (const [el, n] of parts) el.style.viewTransitionName = on ? n : "";
-  };
-  root.classList.add("laying");
-  name(true);
-  const vt = document.startViewTransition(update);
-  vt.ready.catch(() => {});
-  vt.finished.finally(() => {
-    name(false);
-    root.classList.remove("laying");
-  });
-}
-
 // popSettled resolves once the transition in flight, if any, has ended. A list
 // that opens on a placeholder and is filled when its read comes back must not be
 // filled before: the box the transition is heading to was measured with the
