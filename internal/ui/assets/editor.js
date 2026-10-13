@@ -152,7 +152,12 @@ export async function openEditor(node, { history = false } = {}) {
   compare = null;
   renderCompareControl();
   el.name.innerHTML = softBreak(node.name || name);
-  el.type.textContent = "…";
+  // The flow already knows the type, and the badge is where the inspector's
+  // travels to (motion.js): a placeholder filled when the read lands left the
+  // morph heading for a box the size of "…" — Firefox, which fixes the end of
+  // the way when it starts, landed there and jumped; Chrome followed the badge
+  // only because the read beat the morph, which a real instance does not.
+  el.type.textContent = node.subType || "…";
   el.code.value = "";
   el.code.readOnly = true;
   paint();
