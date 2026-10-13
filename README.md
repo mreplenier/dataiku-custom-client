@@ -213,8 +213,6 @@ tables du projet sur la connexion choisie, leurs colonnes et les variables.
 `Interroger…`, dans le menu d'un dataset Snowflake, la remplit avec sa table ;
 `Historique` garde les 25 dernières requêtes, et le texte qu'on remplace n'y est
 jamais perdu. `Échap` ferme d'abord l'historique, puis le résultat, puis la console.
-La console se tire par son bord haut, et son bord gauche la rétrécit ; double-clic
-revient au défaut.
 
 **Formater et relire le SQL.** `Formater` (ou `Ctrl`+`Maj`+`F`) met les mots-clés
 dans la casse choisie dans les réglages (`Éditeur SQL`) et retire les espaces en

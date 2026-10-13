@@ -5545,9 +5545,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 
 .console {
   position: absolute;
-  /* --console-l is how far the left edge was pulled in; the floor is the
-     default position, which is also what the job panel moves it to. */
-  left: max(10px, var(--console-l, 0px));
+  left: 10px;
   right: var(--console-r, 10px);
   /* The dock row: 30 px and its own 10 px of margin, and 10 px between. */
   bottom: 50px;
@@ -5566,28 +5564,6 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   overflow: hidden;
 }
 .console[hidden] { display: none; }
-/* No easing on the left edge while it is pulled: it would trail the pointer. */
-.console.pulling { transition: none; }
-/* The pill of .run-grip-v, on the console's own left edge. */
-.console-grip-l {
-  position: absolute;
-  top: 0; bottom: 0; left: 0;
-  width: 10px;
-  cursor: ew-resize;
-  z-index: 2;
-  touch-action: none;
-}
-.console-grip-l::after {
-  content: "";
-  position: absolute;
-  left: 3px; top: 50%;
-  width: 3px; height: 32px;
-  margin-top: -16px;
-  border-radius: 2px;
-  background: var(--border-strong);
-  transition: background var(--dur) var(--ease);
-}
-.console-grip-l:hover::after, .console.pulling .console-grip-l::after { background: var(--accent); }
 .console.closing {
   /* The opening's own duration and curve, run toward the closed form: at
      --dur it was a snap beside a rise that takes most of 400 ms to settle. */
@@ -5604,7 +5580,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 /* A build's detail takes the left of the canvas, and the dock moves past it
    (see .canvas-dock above); so does the console. */
-.workspace:has(> .job-panel:not([hidden])) .console { left: max(306px, var(--console-l, 0px)); }
+.workspace:has(> .job-panel:not([hidden])) .console { left: 306px; }
 
 .console-head .editor-name { flex: 0 0 auto; }
 .console-head .select-wrap { flex: 0 0 auto; }
