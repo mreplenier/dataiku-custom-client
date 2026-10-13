@@ -25,7 +25,8 @@ const BODIES = ["insp-scen", "insp-zone", "insp-multi"];
 const WIDTHS = ["inspector-wide", "inspector-code", "inspector-multi"];
 
 // WebKit offsets a blurred view-transition picture by the blur's outset, and
-// app.css takes it back where this class is set (search `blur-outset`). There
+// where this class is set app.css blurs the box around the picture instead
+// (search `blur-outset`). There
 // is nothing to feature-test: the offset only shows in the composited frame, so
 // the engine is read from the user agent — WebKit, but not Blink, whose agent
 // still says AppleWebKit. Chrome on iOS is WebKit underneath, and gets it too.
