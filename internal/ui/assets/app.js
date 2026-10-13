@@ -4679,6 +4679,7 @@ closeOnCanvas({
 });
 closeOnCanvas({ isOpen: isVariablesOpen, close: () => morph(dismissVariablesPanel) });
 closeOnCanvas({ isOpen: () => !el.jobPanel.hidden, close: closeJobPanel });
+closeOnCanvas({ isOpen: isConsoleOpen, close: toggleConsole });
 
 const home = initHome({
   onOpen: (projectKey) => loadFlow(projectKey),
