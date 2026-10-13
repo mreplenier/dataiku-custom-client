@@ -4856,7 +4856,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
      `.smp`): at the same level the later one in the page won, and the table
      painted over the grip's line and took the pointer on the panel's edge. */
   z-index: 5;
-  cursor: col-resize;
+  cursor: ew-resize;
   touch-action: none;
 }
 .slot-grip::after {
@@ -4874,7 +4874,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 
 /* Pendant le glissement : sans ça, tirer sélectionne le code sous le curseur, et
    le curseur repasse en barre de texte dès qu'il quitte les six pixels. */
-.slot-dragging, .slot-dragging * { cursor: col-resize !important; user-select: none !important; }
+.slot-dragging, .slot-dragging * { cursor: ew-resize !important; user-select: none !important; }
 
 /* ---------- command palette ---------- */
 
