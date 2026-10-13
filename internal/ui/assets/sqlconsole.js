@@ -18,7 +18,9 @@ import { wireCompletion } from "./complete.js";
 import { wireCodeField } from "./codefield.js";
 import { createRunner } from "./runner.js";
 import { renderRun } from "./runresult.js";
-import { pullHeight, pullWidth, wireLayout } from "./sheet.js";
+import {
+  pullHeight, pullWidth, wireLayout, dismissSheet, hideSheetNow, isSheetShown, revealSheet,
+} from "./sheet.js";
 import { closeOnOutside } from "./dismiss.js";
 import { watchSlot } from "./slot.js";
 
@@ -93,7 +95,7 @@ export function setConsoleContext({ instance, project }) {
   info = null;
   result = null;
   runner.disarm();
-  el.sheet.hidden = true;
+  hideSheetNow(el.sheet);
   renderFooter();
   if (!el.panel.hidden) refresh();
 }
@@ -411,20 +413,20 @@ function markStale() {
 }
 
 function showSheet() {
-  el.sheet.hidden = false;
+  revealSheet(el.sheet);
   renderFooter();
 }
 
 function renderFooter() {
-  el.resultBtn.hidden = !result || !el.sheet.hidden;
+  el.resultBtn.hidden = !result || isSheetShown(el.sheet);
 }
 
 export function isConsoleResultOpen() {
-  return isConsoleOpen() && !el.sheet.hidden;
+  return isConsoleOpen() && isSheetShown(el.sheet);
 }
 
 export function closeConsoleResult() {
-  el.sheet.hidden = true;
+  dismissSheet(el.sheet);
   renderFooter();
 }
 

@@ -2952,7 +2952,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    first: the rows blurred out, the box went empty, and they came back late.
 
    Opening slides the result in from its edge — up from the bottom, in from the
-   right — and closing is immediate: a band that leaves is not watched.
+   right — and closing is the same way back: sheet.js keeps the sheet on screen
+   under `.closing` while --sheet-open returns to 0, then hides it.
 
    The numbers are registered so that they transition as numbers; a custom
    property that is not would jump to its new value. They are not inherited,
@@ -2963,12 +2964,11 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 @property --sheet-side { syntax: "<number>"; inherits: false; initial-value: 0; }
 @property --sheet-open { syntax: "<number>"; inherits: false; initial-value: 0; }
 #editor, .sheet-main, .sheet-strip, .run-sheet {
-  transition: --sheet-side var(--dur-morph) var(--ease-morph);
-}
-#editor:has(.run-sheet:not([hidden])),
-:is(#editor, .console):has(.run-sheet:not([hidden])) :is(.sheet-main, .sheet-strip, .run-sheet) {
   transition: --sheet-side var(--dur-morph) var(--ease-morph),
               --sheet-open var(--dur-morph) var(--ease-morph);
+}
+#editor:has(.run-sheet:not([hidden], .closing)),
+:is(#editor, .console):has(.run-sheet:not([hidden], .closing)) :is(.sheet-main, .sheet-strip, .run-sheet) {
   --sheet-open: 1;
 }
 #editor[data-layout="side"],
@@ -2976,7 +2976,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 /* The sheet itself was not laid out before it opened, so it has no number to
    move from: it is given the closed one, and travels with the code beside it. */
 @starting-style {
-  :is(#editor, .console):has(.run-sheet:not([hidden])) .run-sheet { --sheet-open: 0; }
+  :is(#editor, .console):has(.run-sheet:not([hidden], .closing)) .run-sheet { --sheet-open: 0; }
 }
 /* Each box is its own layer, so that moving it moves a picture of what it holds
    instead of repainting the code and the rows at every step: their contents

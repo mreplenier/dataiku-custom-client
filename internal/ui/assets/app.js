@@ -9,7 +9,7 @@ import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
 import { initTheme, toggleTheme, onThemeChange, setStartTheme, onWipe } from "./theme.js";
 import {
-  initEditor, setEditorContext, openEditor, closeEditor, isEditorOpen, isLeaving, refreshVariables,
+  initEditor, setEditorContext, openEditor, closeEditor, isEditorOpen, isEditorResultOpen, closeEditorResult, isLeaving, refreshVariables,
 } from "./editor.js";
 import {
   initDatasetPanel, setDatasetContext, openDatasetPanel,
@@ -4698,6 +4698,8 @@ defineLayers([
   { isOpen: isMenuOpen, close: () => closeMenu() },
   { isOpen: () => !el.jobsPanel.hidden, close: () => setJobsPanel(false) },
   { isOpen: () => !el.trailPanel.hidden, close: () => { el.trailPanel.hidden = true; } },
+  // Before the editor: opened in the same instant, the result goes first.
+  { isOpen: isEditorResultOpen, close: closeEditorResult },
   { isOpen: isEditorOpen, close: () => morph(() => closeEditor({ cancellable: true })) },
   { isOpen: isVariablesOpen, close: () => morph(dismissVariablesPanel) },
   {

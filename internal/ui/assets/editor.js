@@ -39,7 +39,9 @@ import { morph, guardMorph } from "./motion.js";
 import { varRowHTML } from "./variables.js";
 import { renderRun } from "./runresult.js";
 import { createRunner } from "./runner.js";
-import { pullHeight, pullWidth, wireLayout } from "./sheet.js";
+import {
+  pullHeight, pullWidth, wireLayout, dismissSheet, hideSheetNow, isSheetShown, revealSheet,
+} from "./sheet.js";
 import { showHistory } from "./history.js";
 
 const UNSAVED = "Non enregistré";
@@ -134,6 +136,17 @@ export function isEditorOpen() {
   return !el.panel.hidden;
 }
 
+// The result sheet is a layer of its own: Escape takes it before the panel it
+// belongs to.
+export function isEditorResultOpen() {
+  return !el.panel.hidden && isSheetShown(el.dock);
+}
+
+export function closeEditorResult() {
+  hideResult();
+  el.code.focus();
+}
+
 export async function openEditor(node, { history = false } = {}) {
   if (!node || node.kind !== "recipe") return;
   // Opening another recipe replaces the buffer, which is leaving this one.
@@ -145,7 +158,7 @@ export async function openEditor(node, { history = false } = {}) {
   el.panel.hidden = false;
   result = null;
   historyOf = null;
-  el.dock.hidden = true;
+  hideSheetNow(el.dock);
   completion.close();
   disarmRun();
   showCode();
@@ -648,7 +661,7 @@ function renderCompareControl() {
   el.modeDiff.hidden = !targets.length;
   // The result has its own sheet at the bottom; the button brings it back once
   // closed.
-  el.modeResult.hidden = !result || !el.dock.hidden;
+  el.modeResult.hidden = !result || isSheetShown(el.dock);
   if (el.compare.hidden) return;
   const diffOn = !el.diff.hidden;
   const resultOn = false;
@@ -1045,19 +1058,16 @@ async function runQuery(statement = 0) {
 
 // showResult raises the sheet; the code stays where it is, above it.
 function showResult() {
-  el.dock.hidden = false;
+  revealSheet(el.dock);
   renderCompareControl();
 }
 
 function hideResult() {
-  el.dock.hidden = true;
+  dismissSheet(el.dock);
   renderCompareControl();
 }
 
-el.dockClose.addEventListener("click", () => {
-  hideResult();
-  el.code.focus();
-});
+el.dockClose.addEventListener("click", closeEditorResult);
 
 // The sheet's height is pulled from its top edge and remembered for the next
 // one; a double click puts it back.
