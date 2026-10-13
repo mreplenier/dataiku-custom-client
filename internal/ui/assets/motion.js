@@ -194,6 +194,18 @@ export const islandOf = (button) => button.closest(".island, .jobs-wrap") || but
 
 const rendered = (el) => !!el && el.getClientRects().length > 0;
 
+// name gives `el` the pop's name, and takes away what it draws outside its
+// border box while it has it: the group draws the shadow in its place, and a
+// focus ring was never meant to travel. WebKit puts a box's ink overflow in its
+// picture and has no object-view-box to crop it back, so pinned top left, the
+// island or the list sat as far right and down as its shadow reached, then
+// jumped home at the end. Elsewhere the group's clip already hid it.
+function name(el, on) {
+  el.style.viewTransitionName = on ? "pop" : "";
+  el.style.boxShadow = on ? "none" : "";
+  el.style.outline = on ? "none" : "";
+}
+
 // morphPop runs update() — a synchronous DOM change that shows or hides `panel`
 // — as the trigger turning into the panel (opening) or the panel into the
 // trigger (closing). update runs a frame later, like morph's, and for the same
@@ -232,7 +244,7 @@ function start(trigger, panel, opening, update) {
   }
   const from = opening ? trigger : panel;
   const to = opening ? panel : trigger;
-  from.style.viewTransitionName = "pop";
+  name(from, true);
   const root = document.documentElement;
   root.classList.add("popping");
   root.dataset.pop = opening ? "open" : "close";
@@ -242,16 +254,16 @@ function start(trigger, panel, opening, update) {
     for (const next of popQueue.splice(0)) next();
     // The panel's own entrance animation would play on top of the transition's.
     for (const a of panel.getAnimations()) a.finish();
-    from.style.viewTransitionName = "";
-    to.style.viewTransitionName = "pop";
+    name(from, false);
+    name(to, true);
   });
   pop = vt;
   popApplied = false;
   vt.ready.catch(() => {});
   vt.finished.finally(() => {
     // A newer transition may have taken over the names; clear only our own.
-    trigger.style.viewTransitionName = "";
-    panel.style.viewTransitionName = "";
+    name(trigger, false);
+    name(panel, false);
     if (pop === vt) {
       root.classList.remove("popping");
       delete root.dataset.pop;
