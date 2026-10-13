@@ -4845,14 +4845,13 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   overflow-wrap: break-word;
 }
 
-/* Le bord qu'on tire. Six pixels de prise, invisible tant qu'on ne le survole
-   pas : c'est une poignée, pas une bordure, et le panneau n'a pas besoin d'un
-   trait de plus sur son bord. Le trait qui apparaît au survol est celui de
-   `--border-strong`, comme partout ailleurs. */
+/* Le bord qu'on tire. Dix pixels de prise et une petite pastille, la même que
+   celle des poignées du résultat (`.run-grip-v`) : elle dit que le bord se tire,
+   et passe à l'accent au survol. */
 .slot-grip {
   position: absolute;
   top: 0; bottom: 0; left: 0;
-  width: 6px;
+  width: 10px;
   /* Above the sticky header and row-number cells of a table (z-index 2 in
      `.smp`): at the same level the later one in the page won, and the table
      painted over the grip's line and took the pointer on the panel's edge. */
@@ -4863,14 +4862,15 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .slot-grip::after {
   content: "";
   position: absolute;
-  top: 8px; bottom: 8px; left: 2px;
-  width: 2px;
-  border-radius: 1px;
-  background: transparent;
+  left: 3px; top: 50%;
+  width: 3px; height: 32px;
+  margin-top: -16px;
+  border-radius: 2px;
+  background: var(--border-strong);
   transition: background var(--dur) var(--ease);
 }
 .slot-grip:hover::after,
-.slot-dragging .slot-grip::after { background: var(--border-strong); }
+.slot-dragging .slot-grip::after { background: var(--accent); }
 
 /* Pendant le glissement : sans ça, tirer sélectionne le code sous le curseur, et
    le curseur repasse en barre de texte dès qu'il quitte les six pixels. */
