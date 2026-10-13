@@ -5562,7 +5562,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .console[hidden] { display: none; }
 .console.closing {
-  animation: console-down var(--dur) var(--ease) forwards;
+  /* The opening's own duration and curve, run toward the closed form: at
+     --dur it was a snap beside a rise that takes most of 400 ms to settle. */
+  animation: console-down var(--dur-morph) var(--ease-morph) forwards;
   pointer-events: none;
 }
 @keyframes console-down {

@@ -153,7 +153,7 @@ export function closeConsole() {
   closing = true;
   el.panel.classList.add("closing");
   el.panel.addEventListener("animationend", onCloseEnd);
-  closeTimer = setTimeout(() => finishClose(true), 400);
+  closeTimer = setTimeout(() => finishClose(true), 600);
   el.button.setAttribute("aria-pressed", "false");
   setHistoryOpen(false);
   flushDraft();
