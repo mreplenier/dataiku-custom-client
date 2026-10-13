@@ -90,12 +90,13 @@ lisent d'un bout à l'autre au lieu d'être coupés en leur milieu. Les boîtes
 d'une même colonne prennent toutes la largeur de la plus large.
 
 **Le lineage.** Sélectionnez un objet : tout ce qui n'est ni en amont ni en aval
-s'efface. `Aucun`, dans l'inspecteur, coupe ce comportement. `Isoler` va plus loin et redispose ce
+s'efface, et cela dure autant que la sélection : il n'y a pas de bouton pour l'éteindre,
+désélectionner (`Échap`) suffit. `L` cadre le lineage de l'objet. `Isoler` va plus loin et redispose ce
 chemin **pour lui seul**, comme un flow à part entière ; on y sélectionne comme
 ailleurs, et le lineage de l'objet choisi s'allume dans ce sous-flow. Ce qui est allumé —
 vue Durées, Comparer ou Changements, lineage, filtre, isolement, build — s'écrit en bas à
 gauche du flow, entre le zoom et la légende, avec `Isoler` à côté ; un clic sur le nom, ou
-`Échap`, l'éteint, sans rouvrir la liste de la barre du haut.
+`Échap`, l'éteint (sauf le lineage, qui suit la sélection), sans rouvrir la liste de la barre du haut.
 
 **L'inspecteur dit où la table est et ce qu'elle coûte.** Sélectionnez un
 dataset : son état de build — ou, sur les instances qui ne le rendent pas, **le
@@ -234,7 +235,7 @@ largeur pour l'éditeur et les réglages, retenue d'une fois sur l'autre.
 Double-clic sur le bord pour revenir au défaut.
 
 **L'app se souvient.** Les projets récents, la largeur du panneau, la hauteur
-du volet d'exécution, le thème et le lineage sont gardés dans `ui.json`, à côté
+du volet d'exécution et le thème sont gardés dans `ui.json`, à côté
 de `config.json`, et retrouvés à la prochaine ouverture.
 
 `Code | Comparer` lit la même recipe sur une autre instance et affiche le **diff
@@ -489,7 +490,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `Ctrl`+`K` / `/` | Palette : datasets, recipes, colonnes, projets, scénarios, code, commandes |
 | `Ctrl`+`Maj`+`?` | La liste de tous les raccourcis (aussi dans la palette : « Raccourcis clavier ») |
 | `Maj`+`Entrée` (palette) | Allumer sur le flow tout ce qui répond |
-| `L` | Lineage (amont et aval) |
+| `L` | Cadrer le lineage (amont et aval) |
 | clic sur une colonne | Suivre cette colonne à travers le flow |
 | `E` | Éditer le code de la recipe |
 | `Ctrl`+`S` (éditeur) | Enregistrer la recipe |

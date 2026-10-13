@@ -64,7 +64,6 @@ import { initSlot, slotWidth } from "./slot.js";
 import {
   initConsole, setConsoleContext, consoleInset, toggleConsole, isConsoleOpen, queryTable,
 } from "./sqlconsole.js";
-import { getPref, setPref } from "./prefs.js";
 import { initLoading, startLoading, trackLoading } from "./loading.js";
 import {
   initVariables, setVariablesContext, openVariablesPanel, closeVariablesPanel,
@@ -120,7 +119,6 @@ const el = {
   zoneCreate: $("zone-create"),
   zoneEdit: $("zone-edit"),
   zoneNote: $("zone-note"),
-  lineageSeg: $("lineage-seg"),
   columns: $("insp-columns"),
   colCount: $("insp-col-count"),
   colList: $("insp-col-list"),
@@ -189,10 +187,6 @@ const state = {
   // use and kept for the project it was loaded for. null until then.
   columns: null,
   columnsFor: null,
-
-  // Whether selecting an object lights its lineage. Read back from the last
-  // session.
-  lineageOn: true,
 
   // The objects currently shown on their own, or null. Isolating replaces the
   // flow on screen with a layout of just these, so it has to be remembered in
@@ -792,7 +786,6 @@ function showColumnSearch(column) {
   state.columnSearch = { column, count: hits.size };
   view.setMatches(hits);
   view.zoomToMatches();
-  renderLineage();
   renderColumnList(view.selected);
   renderPill();
 }
@@ -827,7 +820,6 @@ function showFilter(q, kind) {
   state.filter = { query: q, kind, count: hits.size };
   view.setMatches(hits);
   view.zoomToMatches();
-  renderLineage();
   renderColumnList(view.selected);
   renderPill();
 }
@@ -955,7 +947,6 @@ async function showColumnLineage(datasetId, column) {
   }
   state.lineage = null;
   state.critical = null;
-  renderLineage();
   state.columnLineage = { dataset: datasetId, column, loading: true, steps: [], lost: [] };
   renderColumnList(view.selected);
   renderPill();
@@ -1232,44 +1223,29 @@ function walkLineages(ids) {
 // was already standing in for, so it is asked straight away rather than on
 // request, always both ways. One direction at a time was offered and dropped:
 // it was a third state to keep in mind for a question nobody asked on its own,
-// and the half it hid was usually the half that mattered. What remains is a
-// preference — on or off — that survives a reload.
-const LINEAGE_KEY = "dku.lineage";
+// and the half it hid was usually the half that mattered. Then the off switch
+// went too: a lineage that can be dismissed while the object stays selected is
+// a selection that sometimes answers and sometimes doesn't, and nothing says
+// which. It lasts exactly as long as the selection — the way out is to select
+// something else, or nothing.
 
-function storedLineageOn() {
-  // "none" is what the off setting has always been stored as; the old
-  // one-direction values read as on.
-  return getPref(LINEAGE_KEY) !== "none";
-}
-
-function setLineageOn(on) {
-  state.lineageOn = on;
-  setPref(LINEAGE_KEY, on ? "both" : "none");
-}
-
-// showLineage is the explicit ask — a click on the control, or the L key. It
-// frames what it lit and says how much, which a lineage that came with the
+// showLineage is the explicit ask — the L key, or the menu entry. It frames
+// what the selection lit and says how much, which a lineage that came with the
 // selection deliberately does not: see the select handler.
-function showLineage(on = true) {
-  setLineageOn(on);
+function showLineage() {
   if (isMultiOpen()) {
     lightSelectionLineage(multiIds(), { announce: true });
-    renderLineage();
     return;
   }
   if (isZonePanelOpen()) {
     const boxes = state.flow?.zones || [];
     lightZoneLineage(openedZones().map((id) => boxes.find((z) => (z.id || "") === id)).filter(Boolean),
       { announce: true });
-    renderLineage();
     return;
   }
   const node = view.selected;
-  if (!on || !node || state.jobView) {
+  if (!node || state.jobView) {
     clearLineage();
-    // clearLineage has nothing to do when nothing was lit, but the control has
-    // just changed what a click means and has to say so either way.
-    renderLineage();
     return;
   }
   state.columnLineage = null;
@@ -1282,7 +1258,6 @@ function showLineage(on = true) {
   // lit on screen.
   state.filter = null;
   state.columnSearch = null;
-  renderLineage();
   renderPill();
   toast(`${count - 1} objet(s) en amont et en aval de ${node.name}`);
 }
@@ -1293,7 +1268,7 @@ function showLineage(on = true) {
 // single selection. Nothing is reframed unless it was asked for in so many
 // words.
 function lightSelectionLineage(ids, { announce = false } = {}) {
-  if (!state.lineageOn || state.jobView) {
+  if (state.jobView) {
     clearLineage();
     return;
   }
@@ -1315,8 +1290,24 @@ function clearLineage() {
   if (!state.lineage) return;
   state.lineage = null;
   view.setMatches(null);
-  renderLineage();
   renderPill();
+}
+
+// lightSelection gives the lineage back to whatever is selected. Something
+// else may have held the match set — a filter, a column trail — and once it is
+// dismissed the selection is still there, and still owes its answer.
+function lightSelection() {
+  if (state.jobView) return;
+  if (isMultiOpen()) {
+    lightSelectionLineage(multiIds());
+  } else if (isZonePanelOpen()) {
+    const boxes = state.flow?.zones || [];
+    lightZoneLineage(openedZones().map((id) => boxes.find((z) => (z.id || "") === id)).filter(Boolean));
+  } else if (view.selected) {
+    state.lineage = { id: view.selected.id };
+    view.setMatches(walkLineage(view.selected.id));
+    renderPill();
+  }
 }
 
 // What the lit lineage was asked about, as the pill names it. Inside an
@@ -1338,6 +1329,9 @@ function renderPill() {
     (!view.selected && (!view.matches || view.matches.size < 2));
 
   let text = "";
+  // A lineage is the selection's answer, so it is read here and not dismissed
+  // from here: the selection is what ends it.
+  let fixed = false;
   if (state.jobView) {
     const job = state.jobs.find((j) => j.id === state.jobView);
     text = `Build · ${job ? job.targets.map((ref) => objectLabel(job, ref)).join(", ") : state.jobView}`;
@@ -1355,6 +1349,7 @@ function renderPill() {
       : `Colonne ${state.columnLineage.column}`;
   } else if (state.lineage) {
     text = `Lineage · ${lineageSubject()}`;
+    fixed = true;
   } else if (state.scenarioLit) {
     const n = state.scenarioLit.count;
     const objets = `${n} objet${n > 1 ? "s" : ""}`;
@@ -1369,7 +1364,9 @@ function renderPill() {
     text = `« ${state.filter.query} » · ${state.filter.count} objets`;
   }
   el.pill.hidden = !text;
-  setPillLabel(text);
+  el.pill.classList.toggle("lens-static", fixed);
+  el.pill.tabIndex = fixed ? -1 : 0;
+  setPillLabel(text, fixed);
 
   // The painted view — durations, comparison, changes — is named by its own
   // list's title, which already says what it counts. It is the state the flow
@@ -1412,8 +1409,8 @@ const PILL_TAIL = 15;
 // Done with two spans rather than by measuring: the first takes the room that is
 // left and ellipsises, the second never shrinks. The browser does the arithmetic,
 // so it stays right through a window resize without anything listening for one.
-function setPillLabel(text) {
-  el.pill.title = text ? `${text} — cliquer pour effacer (Échap)` : "";
+function setPillLabel(text, fixed) {
+  el.pill.title = !text ? "" : fixed ? text : `${text} — cliquer pour effacer (Échap)`;
   const cut = text.length - PILL_TAIL;
   if (text.length <= 34 || cut <= 0) {
     el.pillText.textContent = text;
@@ -1432,7 +1429,7 @@ function clearHighlight() {
   state.columnSearch = null;
   state.scenarioLit = null;
   view.setMatches(null);
-  renderLineage();
+  lightSelection();
   renderColumnList(view.selected);
   renderPill();
 }
@@ -1442,20 +1439,6 @@ el.viewPill.addEventListener("click", () => paintedView()?.clear());
 el.pill.addEventListener("click", () => {
   if (state.isolated) leaveIsolation();
   else clearHighlight();
-});
-
-// The control shows the mode, not what happens to be lit: it answers "what does
-// clicking an object do", and that stays true after Escape has dismissed a
-// lineage. What *is* lit is the pill's job.
-function renderLineage() {
-  for (const btn of el.lineageSeg.querySelectorAll(".seg-btn")) {
-    btn.setAttribute("aria-pressed", String((btn.dataset.lineage === "on") === state.lineageOn));
-  }
-}
-
-el.lineageSeg.addEventListener("click", (e) => {
-  const btn = e.target.closest(".seg-btn");
-  if (btn) showLineage(btn.dataset.lineage === "on");
 });
 
 // ---- building ----
@@ -1971,13 +1954,9 @@ el.jobsList.addEventListener("click", (e) => {
 
 // isolationSet is what isolating throws the rest of the project away for.
 //
-// **A lineage isolates both ways by default.** Isolating asks "what is this
-// path", and a path has two ends: what this object is built from, and what is
-// built from it. Which way the lineage control happens to point is a preference
-// about what a click lights in place — a narrower question, and not the one
-// being asked when everything else is about to leave the screen. So a one-way
-// lineage is widened, and one is walked from the selection when nothing is lit
-// at all.
+// **A lineage isolates both ways.** Isolating asks "what is this path", and a
+// path has two ends: what this object is built from, and what is built from
+// it. So one is walked from the selection when nothing is lit at all.
 //
 // What is never widened is a match set that is not a lineage: a column trail, a
 // code search, a filter, the critical path. Those were asked for in so many
@@ -1987,8 +1966,8 @@ function isolationSet() {
   const lit = view.matches;
   if (!node) return { ids: [...(lit || [])], lineage: false };
   if (!lit || lit.size < 2) {
-    // walkLineage rather than showLineage: whether the control is on is the
-    // user's setting, and isolating is not the moment to rewrite it.
+    // walkLineage rather than showLineage: isolating is not the moment to
+    // reframe the view, and showLineage zooms.
     return { ids: [...walkLineage(node.id)], lineage: true };
   }
   // Whether what was already lit is a lineage decides whether it can be lit
@@ -2027,11 +2006,9 @@ async function enterIsolation() {
       view.centerOn(keep, scale);
       // And the path is lit again on the new layout. adoptFlow cleared it —
       // the ids are the same but the flow is not — and without this the edges
-      // sit there unanimated until the lineage control is clicked again, which
-      // is a click to be told something you just asked for. Not with the
-      // control on Aucun, though: the next click would light nothing, and the
-      // first state of the isolation should not contradict the ones after it.
-      if (lineage && state.lineageOn) {
+      // sit there unanimated until L is pressed, which is a key to be
+      // told something you just asked for.
+      if (lineage) {
         state.lineage = { id: keep };
         view.setMatches(walkLineage(keep));
         renderPill();
@@ -2348,7 +2325,6 @@ function adoptFlow(flow, opts) {
   renderStats(flow.stats);
   renderLegend();
   renderPill();
-  renderLineage();
 }
 
 el.isolate.addEventListener("click", enterIsolation);
@@ -2866,7 +2842,7 @@ function menuItems({ node, zone }) {
     };
     return [
       { head: node.name },
-      { label: "Lineage", hint: "L", run: on(() => showLineage()) },
+      { label: "Cadrer le lineage", hint: "L", run: on(() => showLineage()) },
       {
         label: "Isoler le lineage",
         hint: "I",
@@ -3101,10 +3077,11 @@ view.on("select", (node) => {
   renderBuild(node);
   renderColumnList(node);
 
-  // The lineage comes with the selection, unless the control is off. It does not reframe the view and says nothing in the toast: you
-  // clicked something you could see, and you should still be looking at it —
-  // both of those belong to the explicit ask, not to every click.
-  if (!state.lineageOn || state.jobView) {
+  // The lineage comes with the selection. It does not reframe the view and says
+  // nothing in the toast: you clicked something you could see, and you should
+  // still be looking at it — both of those belong to the explicit ask, not to
+  // every click.
+  if (state.jobView) {
     clearLineage();
   } else {
     state.columnLineage = null;
@@ -3115,11 +3092,10 @@ view.on("select", (node) => {
     state.scenarioLit = null;
     view.setMatches(walkLineage(node.id));
   }
-  // Unconditionally: with no lineage lit, clearLineage has nothing to do and
-  // returns early, and the pill still has to hear that something is selected —
-  // isolating walks a lineage on demand, so a selection alone is enough.
+  // Unconditionally: with no lineage lit (a build is on the flow), clearLineage
+  // has nothing to do and returns early, and the pill still has to hear that
+  // something is selected — isolating walks a lineage on demand.
   renderPill();
-  renderLineage();
 });
 
 // ---- les champs de l'inspecteur ----
@@ -3548,7 +3524,7 @@ function paletteEntries({ kind, q }) {
       add("Changer de zone…", "", () => focusZone(), node.name);
       add("Supprimer…", "Suppr", () => deleteSelected(), node.name);
     }
-    add("Lineage", "L", () => showLineage(), node.name);
+    add("Cadrer le lineage", "L", () => showLineage(), node.name);
     add("Isoler le lineage", "I", () => enterIsolation(), node.name);
     add("Ouvrir dans DSS", "", () => window.open(dssURL(node), "_blank", "noopener"), node.name);
   }
@@ -4349,7 +4325,7 @@ function selectZones(ids) {
 // strength, the links it runs along carry it, and the others recede.
 function lightZoneLineage(zones, { announce = false } = {}) {
   const ids = zones.flatMap((z) => zoneMembers(z.id || "").map((n) => n.id));
-  if (!state.lineageOn || state.jobView || !ids.length) {
+  if (state.jobView || !ids.length) {
     clearLineage();
     return;
   }
@@ -4778,7 +4754,8 @@ defineLayers([
   },
   { isOpen: isMultiOpen, close: () => morph(() => setSelection([])) },
   {
-    isOpen: () => !!(state.lineage || state.columnLineage || state.filter || state.columnSearch),
+    // Not the lineage: it is the selection's, and Escape ends it by ending that.
+    isOpen: () => !!(state.columnLineage || state.filter || state.columnSearch),
     close: clearHighlight,
   },
   // The selection, not the box: a working panel hides the inspector while it
@@ -4968,10 +4945,5 @@ function parseStartFragment(hash) {
 // initTheme hands it to the two places a stylesheet rule cannot reach: the
 // native window's title bar, and the canvas.
 initTheme();
-
-// Whether a selection lights its lineage is remembered between sessions, so the
-// control has to show last time's answer before anything is selected.
-state.lineageOn = storedLineageOn();
-renderLineage();
 
 boot({ project: start.project });

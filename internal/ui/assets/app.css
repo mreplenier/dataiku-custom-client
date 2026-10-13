@@ -1325,10 +1325,10 @@ body.on-home .topbar-right { margin-left: auto; }
   color: var(--text-dim);
 }
 
-/* The lineage control. A segmented group rather than three loose buttons: the
-   three answers are exclusive, and the frame around them says so before the
-   pressed state has to. */
-.lineage { margin-top: auto; padding-top: 11px; }
+/* What the lineage control used to be: the auto margin that sends what follows
+   to the foot of the inspector. The lineage itself is lit by the selection and
+   has nothing left to set. */
+.insp-spacer { margin-top: auto; height: 11px; }
 .lineage-label {
   display: block;
   margin-bottom: 6px;
@@ -4684,6 +4684,10 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .lens-lit { flex: 0 1 auto; min-width: 124px; color: var(--accent); }
 .lens-lit:hover { background: var(--accent-soft); color: var(--accent-hover); }
 .lens-lit > svg { flex: 0 0 auto; opacity: 0.7; }
+/* The lineage of a selection: said, not offered. Nothing to click, so nothing
+   that looks clickable. */
+.lens-static { cursor: default; pointer-events: none; }
+.lens-static > svg { display: none; }
 #lineage-pill-text { display: inline-flex; min-width: 0; }
 .pill-head { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pill-tail { flex: 0 0 auto; white-space: pre; }
