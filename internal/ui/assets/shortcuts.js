@@ -26,7 +26,7 @@ const GROUPS = [
     ["Ctrl+Maj+?", "Cette liste"],
     ["Ctrl+,", "Réglages"],
     ["T", "Thème clair / sombre"],
-    ["Échap", "Fermer, puis revenir d'un cran, jusqu'à l'accueil"],
+    ["Échap", "Fermer le dernier panneau ouvert, un par appui, jusqu'à l'accueil"],
   ] },
   { title: "Le flow", rows: [
     ["F", "Ajuster à l'écran"],

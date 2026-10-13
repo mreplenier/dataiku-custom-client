@@ -61,7 +61,9 @@ import {
   initScenario, setScenarioContext, openScenarioId, closeScenario, isScenarioOpen,
 } from "./scenario.js";
 import { initSlot, slotWidth } from "./slot.js";
-import { initConsole, setConsoleContext, consoleInset, toggleConsole, queryTable } from "./sqlconsole.js";
+import {
+  initConsole, setConsoleContext, consoleInset, toggleConsole, isConsoleOpen, queryTable,
+} from "./sqlconsole.js";
 import { getPref, setPref } from "./prefs.js";
 import { initLoading, startLoading, trackLoading } from "./loading.js";
 import {
@@ -69,6 +71,7 @@ import {
   dismissVariablesPanel, isVariablesOpen,
 } from "./variables.js";
 import { closeOnOutside, closeOnCanvas } from "./dismiss.js";
+import { defineLayers, closeTopLayer } from "./layers.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -4710,6 +4713,80 @@ const home = initHome({
 });
 
 
+// The panels that take the right-hand seat for working in. Escape pressed in
+// one of their fields is for the layers, not for the field.
+const WORKING_PANELS = "#editor, #dsettings, #variables, #compose, #remove, #storage";
+
+// Declared in the order they used to close; see layers.js for what that now means.
+defineLayers([
+  { isOpen: isMenuOpen, close: () => closeMenu() },
+  { isOpen: () => !el.jobsPanel.hidden, close: () => setJobsPanel(false) },
+  { isOpen: () => !el.trailPanel.hidden, close: () => { el.trailPanel.hidden = true; } },
+  { isOpen: isEditorOpen, close: () => morph(() => closeEditor({ cancellable: true })) },
+  { isOpen: isVariablesOpen, close: () => morph(dismissVariablesPanel) },
+  {
+    isOpen: isDatasetPanelOpen,
+    close: () => morph(() => {
+      closeDatasetPanel();
+      closeVariablesPanel();
+      returnToInspector();
+    }),
+  },
+  // Backing out of a pending deletion has to be the easiest thing in the room.
+  {
+    isOpen: isRemoveOpen,
+    close: () => morph(() => {
+      closeRemovePanel();
+      view.setDoomed(null);
+      returnToInspector();
+    }),
+  },
+  {
+    isOpen: isStorageOpen,
+    close: () => morph(() => {
+      closeStoragePanel();
+      returnToInspector();
+    }),
+  },
+  // Closing the composer takes the ghost off the flow with it.
+  {
+    isOpen: isComposerOpen,
+    close: () => morph(() => {
+      closeComposer();
+      view.setGhosts(null);
+      returnToInspector();
+    }),
+  },
+  { isOpen: isDiffPanelOpen, close: closeDiffPanel },
+  { isOpen: isChangesPanelOpen, close: closeChangesPanel },
+  { isOpen: isTimingPanelOpen, close: closeTimingPanel },
+  { isOpen: isDiffOn, close: clearDiff },
+  { isOpen: isChangesOn, close: clearChanges },
+  { isOpen: isTimingOn, close: clearTiming },
+  { isOpen: () => !el.jobPanel.hidden, close: closeJobPanel },
+  { isOpen: isScenariosPanelOpen, close: closeScenariosPanel },
+  { isOpen: isScenarioOpen, close: () => morph(closeScenario) },
+  { isOpen: isCoveragePainted, close: clearCoverage },
+  { isOpen: () => !!state.isolated, close: leaveIsolation },
+  { isOpen: isZonePanelOpen, close: () => morph(closeInspector) },
+  {
+    isOpen: () => !!view.pickedZone,
+    close: () => {
+      view.pickedZone = null;
+      view.schedule();
+    },
+  },
+  { isOpen: isMultiOpen, close: () => morph(() => setSelection([])) },
+  {
+    isOpen: () => !!(state.lineage || state.columnLineage || state.filter || state.columnSearch),
+    close: clearHighlight,
+  },
+  // The selection, not the box: a working panel hides the inspector while it
+  // holds the seat, and the inspector coming back must not count as opened last.
+  { isOpen: () => !el.inspector.hidden || !!view.selected, close: () => morph(() => view.select(null)) },
+  { isOpen: isConsoleOpen, close: toggleConsole },
+]);
+
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === ",") {
     e.preventDefault();
@@ -4744,55 +4821,18 @@ document.addEventListener("keydown", (e) => {
     closePalette();
     return;
   }
-  // The editor owns Escape while it is open, including from inside its own text
-  // area, which the typing guard below would otherwise swallow.
-  if (isEditorOpen() && e.key === "Escape") {
-    e.preventDefault();
-    morph(() => closeEditor({ cancellable: true }));
-    return;
-  }
-  if (isVariablesOpen() && e.key === "Escape") {
-    e.preventDefault();
-    morph(dismissVariablesPanel);
-    return;
-  }
-  if (isDatasetPanelOpen() && e.key === "Escape") {
-    e.preventDefault();
-    morph(() => {
-      closeDatasetPanel();
-      closeVariablesPanel();
-      returnToInspector();
-    });
-    return;
-  }
-  // Escape cancels a pending deletion outright. It is the panel where backing
-  // out has to be the easiest thing in the room.
-  if (isRemoveOpen() && e.key === "Escape") {
-    e.preventDefault();
-    morph(() => {
-      closeRemovePanel();
-      view.setDoomed(null);
-      returnToInspector();
-    });
-    return;
-  }
-  if (isStorageOpen() && e.key === "Escape") {
-    e.preventDefault();
-    morph(() => {
-      closeStoragePanel();
-      returnToInspector();
-    });
-    return;
-  }
-  // The composer owns Escape while it is up, including from inside its own code
-  // area — and closing it takes the ghost off the flow with it.
-  if (isComposerOpen() && e.key === "Escape") {
-    e.preventDefault();
-    morph(() => {
-      closeComposer();
-      view.setGhosts(null);
-      returnToInspector();
-    });
+  // Escape closes what was opened last (layers.js). It is read ahead of the
+  // typing guard below because the text areas of the working panels are where
+  // it is wanted most; a field anywhere else keeps its Escape for itself.
+  if (e.key === "Escape") {
+    const typed = e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLSelectElement ||
+      e.target instanceof HTMLTextAreaElement;
+    if (isHomeOpen() || (typed && !e.target.closest(WORKING_PANELS))) return;
+    // Held down, the key would run through every layer and out of the project;
+    // the landing page is one deliberate press away, not a repeat.
+    if (closeTopLayer()) e.preventDefault();
+    else if (!e.repeat) goHome();
     return;
   }
 
@@ -4897,33 +4937,6 @@ document.addEventListener("keydown", (e) => {
     case "i": case "I":
       if (state.isolated) leaveIsolation();
       else enterIsolation();
-      break;
-    case "Escape":
-      // Escape unwinds one layer at a time, ending at the landing page rather
-      // than at a flow with nothing selected and no way back but the mouse.
-      if (isMenuOpen()) closeMenu();
-      else if (isComposerOpen()) { closeComposer(); view.setGhosts(null); }
-      else if (isDiffPanelOpen()) closeDiffPanel();
-      else if (isChangesPanelOpen()) closeChangesPanel();
-      else if (isTimingPanelOpen()) closeTimingPanel();
-      else if (isDiffOn()) clearDiff();
-      else if (isChangesOn()) clearChanges();
-      else if (isTimingOn()) clearTiming();
-      else if (isPaletteOpen()) closePalette();
-      else if (!el.jobPanel.hidden) closeJobPanel();
-      else if (isScenariosPanelOpen()) closeScenariosPanel();
-      else if (isScenarioOpen()) morph(closeScenario);
-      else if (isCoveragePainted()) clearCoverage();
-      else if (state.isolated) leaveIsolation();
-      else if (isZonePanelOpen()) morph(closeInspector);
-      else if (view.pickedZone) {
-        view.pickedZone = null;
-        view.schedule();
-      }
-      else if (isMultiOpen()) morph(() => setSelection([]));
-      else if (state.lineage || state.columnLineage || state.filter || state.columnSearch) clearHighlight();
-      else if (!el.inspector.hidden) morph(() => view.select(null));
-      else goHome();
       break;
   }
 });

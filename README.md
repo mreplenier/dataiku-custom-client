@@ -511,7 +511,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `A` | Scénarios du projet |
 | `H` | Changements récents |
 | `T` / `Ctrl`+`,` | Thème (un cercle part du bouton et recouvre l'ancien thème) / réglages (le thème à l'ouverture se choisit dans les réglages) |
-| `Échap` | Revenir à l'accueil |
+| `Échap` | Ferme le dernier panneau ouvert, puis l'avant-dernier, etc. ; sans rien d'ouvert, revient à l'accueil |
 
 ## Les commandes
 
