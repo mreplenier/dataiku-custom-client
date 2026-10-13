@@ -24,6 +24,15 @@ const SEAT = "#inspector, #editor, #dsettings, #variables, #compose, #remove";
 const BODIES = ["insp-scen", "insp-zone", "insp-multi"];
 const WIDTHS = ["inspector-wide", "inspector-code", "inspector-multi"];
 
+// WebKit offsets a blurred view-transition picture by the blur's outset, and
+// app.css takes it back where this class is set (search `blur-outset`). There
+// is nothing to feature-test: the offset only shows in the composited frame, so
+// the engine is read from the user agent — WebKit, but not Blink, whose agent
+// still says AppleWebKit. Chrome on iOS is WebKit underneath, and gets it too.
+const ua = navigator.userAgent;
+document.documentElement.classList.toggle("vt-blur-outset",
+  /AppleWebKit/.test(ua) && !/Chrom(e|ium)\//.test(ua));
+
 // The transition in flight, so that one ending does not tear down the class a
 // newer one still needs, and the form it is heading to once its update has run.
 let running = null;

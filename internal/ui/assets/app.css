@@ -1910,9 +1910,28 @@ body.on-home .topbar-right { margin-left: auto; }
    focus rather than a thing being swapped: the old one melts away while the
    box is still leaving, and the new one resolves once it has room. A swap keeps
    the plain crossfade, where most of the pixels are shared and a blur would
-   smear them. Used by the seat and by the top bar's lists alike. */
+   smear them. Used by the seat and by the top bar's lists alike.
+
+   WebKit draws a blurred new picture — the live one; the old is a still and
+   stays put — as far right and down as the blur's outset reaches: 6, 12 and
+   22 px for 2, 4 and 8 px in Safari 27. Pinned top left, the contents arrived
+   low and slid up into place as the blur cleared. The translate takes the
+   outset back, moving with the blur; it is zero wherever motion.js has not set
+   it, since no other engine moves the picture.
+
+   The outset does not shrink to nothing with the blur: WebKit's kernel has a
+   floor, and any blur at all is 3 px of it, gone only when the blur is. So the
+   blur holds a trace to 99 % and the translate holds those 3 px with it, then
+   both let go on the same frame — tracked straight down to zero instead, the
+   sharp, opaque picture crept 3 px over the last third and jumped at the end.
+   The trace is a hundredth of a pixel, nothing to the eye of any engine, and
+   opacity has no 99 % keyframe, so its curve is the one it always had. */
 @keyframes morph-out { to { opacity: 0; filter: blur(4px); } }
-@keyframes morph-in { from { opacity: 0; filter: blur(8px); } }
+@keyframes morph-in {
+  from { opacity: 0; filter: blur(8px); translate: var(--blur-outset-8, 0); }
+  99% { filter: blur(0.01px); translate: var(--blur-outset-floor, 0); }
+}
+:root.vt-blur-outset { --blur-outset-8: -22px -22px; --blur-outset-floor: -3px -3px; }
 /* The name and the badge travel: the thread the eye follows from one panel to
    the next. A travelling snapshot is scaled by its width, so the name's box
    has to hug its text for the time of the morph — at full panel width, the
