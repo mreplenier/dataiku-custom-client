@@ -2980,12 +2980,15 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 /* Each box is its own layer, so that moving it moves a picture of what it holds
    instead of repainting the code and the rows at every step: their contents
-   keep their place inside the box, and only the box goes somewhere else. A
-   layer is also a stacking context, which would put the completion list
-   (z-index 5, inside the code) under the result laid after it; the code's box
-   is lifted above the result's instead — they never overlap otherwise. */
+   keep their place inside the box, and only the box goes somewhere else.
+
+   The result is laid after the code and so is above it. On the way from under
+   to beside, the two boxes cross — the result's corner travels while the code
+   gives up its room — and the code painted over the rows during the whole
+   movement when it was the one lifted. The completion list needs no lift: it
+   opens upward when it would leave the code's box (complete.js), so it never
+   reaches the result at rest. */
 .sheet-main, .run-sheet, .sheet-strip { will-change: transform; }
-.sheet-main { z-index: 1; }
 .sheet-work {
   position: relative;
   flex: 1 1 auto;
