@@ -555,3 +555,35 @@ pullWidth({
   key: "dku.consoleRunW",
   max: () => el.body.offsetWidth - 240,
 });
+
+// The left edge only narrows the console: its default is already as far left as
+// the canvas allows. What is remembered is the offset from the canvas's edge, and
+// the stylesheet's `max()` keeps it from going under the job panel.
+{
+  const grip = $("console-grip-l");
+  const set = (px) => {
+    const root = document.documentElement.style;
+    if (px) root.setProperty("--console-l", `${px}px`);
+    else root.removeProperty("--console-l");
+  };
+  set(Number(getPref("dku.consoleL")) || 0);
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    el.panel.classList.add("pulling");
+    const parent = el.panel.parentElement.getBoundingClientRect();
+    const right = parent.right - el.panel.getBoundingClientRect().right;
+    const move = (ev) => set(Math.max(0, Math.min(parent.width - right - 420, ev.clientX - parent.left)));
+    const up = () => {
+      grip.removeEventListener("pointermove", move);
+      el.panel.classList.remove("pulling");
+      setPref("dku.consoleL", Math.round(el.panel.getBoundingClientRect().left - parent.left) || null);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up, { once: true });
+  });
+  grip.addEventListener("dblclick", () => {
+    set(0);
+    setPref("dku.consoleL", null);
+  });
+}
