@@ -62,7 +62,7 @@ import {
 } from "./scenario.js";
 import { initSlot, slotWidth } from "./slot.js";
 import {
-  initConsole, setConsoleContext, consoleInset, toggleConsole, isConsoleOpen, queryTable,
+  initConsole, setConsoleContext, consoleInset, toggleConsole, isConsoleOpen, isConsoleResultOpen, closeConsoleResult, queryTable,
 } from "./sqlconsole.js";
 import { initLoading, startLoading, trackLoading } from "./loading.js";
 import {
@@ -4761,6 +4761,8 @@ defineLayers([
   // The selection, not the box: a working panel hides the inspector while it
   // holds the seat, and the inspector coming back must not count as opened last.
   { isOpen: () => !el.inspector.hidden || !!view.selected, close: () => morph(() => view.select(null)) },
+  // Declared before the console: opened in the same instant, the result goes first.
+  { isOpen: isConsoleResultOpen, close: closeConsoleResult },
   { isOpen: isConsoleOpen, close: toggleConsole },
 ]);
 

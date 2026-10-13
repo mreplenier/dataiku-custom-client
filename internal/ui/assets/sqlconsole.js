@@ -292,12 +292,27 @@ el.code.addEventListener("keydown", (e) => {
     formatCode();
     return;
   }
-  // Out of the field, to the flow. The completion has taken its own Escape
-  // before this when it was open; the document's handlers, which would close
-  // whichever panel is on the right, are not for a keystroke typed here.
-  if (e.key === "Escape") {
-    e.stopPropagation();
-    el.code.blur();
+});
+
+// Escape in the console is for the console, and takes what was opened last in
+// it: the history, then the result, then the panel itself. It listens on the
+// panel rather than the field so that it also works from the result table and
+// the buttons; the completion, the cell card and the like have taken their own
+// Escape before it gets here. The document's handlers, which would close
+// whichever panel is on the right, are not for a keystroke typed here.
+el.panel.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  e.stopPropagation();
+  e.preventDefault();
+  if (!el.hist.hidden) {
+    setHistoryOpen(false);
+    el.code.focus();
+  } else if (isConsoleResultOpen()) {
+    closeConsoleResult();
+    el.code.focus();
+  } else {
+    document.activeElement?.blur?.();
+    closeConsole();
   }
 });
 
@@ -404,9 +419,17 @@ function renderFooter() {
   el.resultBtn.hidden = !result || !el.sheet.hidden;
 }
 
-el.sheetClose.addEventListener("click", () => {
+export function isConsoleResultOpen() {
+  return isConsoleOpen() && !el.sheet.hidden;
+}
+
+export function closeConsoleResult() {
   el.sheet.hidden = true;
   renderFooter();
+}
+
+el.sheetClose.addEventListener("click", () => {
+  closeConsoleResult();
   el.code.focus();
 });
 el.resultBtn.addEventListener("click", () => {
