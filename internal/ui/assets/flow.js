@@ -184,6 +184,14 @@ const MAX_NAME_CHIPS = 40;
 const MIN_SCALE = 0.02;
 const MAX_SCALE = 3;
 
+// The ground: a grid of dots, anchored to the flow so that a pan or a zoom is
+// felt against it, and kept between MIN_PX and twice that apart on screen
+// whatever the zoom. Pulling back, every other dot fades out over the first
+// half of the octave before the grid doubles; past it the grid is even again,
+// which is what it is at almost every zoom. The dots themselves stay one size
+// on screen: they are the surface, not something drawn on it.
+const GROUND = { STEP: 24, MIN_PX: 14, RADIUS: 1, ALPHA: 0.26 };
+
 export class FlowView {
   constructor(canvas) {
     this.canvas = canvas;
@@ -1221,6 +1229,7 @@ export class FlowView {
     ctx.fillRect(0, 0, this.viewW, this.viewH);
 
     if (!this.nodes.length) { ctx.restore(); return; }
+    this._paintGround(ctx);
 
     ctx.translate(this.offsetX, this.offsetY);
     ctx.scale(scale, scale);
@@ -1254,6 +1263,65 @@ export class FlowView {
 
     if (!labelled || content < 1) this._drawNameChips(ctx);
 
+  }
+
+  // _paintGround lays the dot grid (GROUND) over the background. It is one
+  // pattern fill, not a dot per grid point: at the densest a 4K screen holds
+  // tens of thousands of them, and this is under every frame of a pan.
+  //
+  // The tile is two steps square and holds four dots — the one that stays as
+  // the grid doubles, and the three that fade — so that no dot is drawn twice
+  // over itself and comes out brighter than its neighbours.
+  _paintGround(ctx) {
+    const { scale, dpr } = this;
+    let step = GROUND.STEP;
+    while (step * scale < GROUND.MIN_PX) step *= 2;
+    while (step * scale >= GROUND.MIN_PX * 2) step /= 2;
+    const px = step * scale;
+    // Quantised, so that a zoom does not draw a new tile for every frame of it
+    // where the only change is a fade no one could see.
+    const fade = Math.round(clamp((px - GROUND.MIN_PX) / (GROUND.MIN_PX / 2), 0, 1) * 16) / 16;
+    const period = px * 2 * dpr;
+    const size = Math.max(4, Math.round(period));
+    const colour = this.colors["--text-faint"];
+    const key = `${size}|${fade}|${colour}`;
+    this._groundTiles ??= new Map();
+    let pattern = this._groundTiles.get(key);
+    if (!pattern) {
+      const tile = document.createElement("canvas");
+      tile.width = tile.height = size;
+      const t = tile.getContext("2d");
+      t.fillStyle = colour;
+      const dot = (x, y, alpha) => {
+        t.globalAlpha = GROUND.ALPHA * alpha;
+        t.beginPath();
+        t.arc(x, y, GROUND.RADIUS * dpr, 0, 2 * Math.PI);
+        t.fill();
+      };
+      const a = size / 4, b = (size * 3) / 4;
+      dot(a, a, 1);
+      if (fade > 0) {
+        dot(b, a, fade);
+        dot(a, b, fade);
+        dot(b, b, fade);
+      }
+      pattern = ctx.createPattern(tile, "repeat");
+      // A wipe between themes paints both palettes on every frame: room for
+      // both, and for the tiles a zoom is passing through.
+      if (this._groundTiles.size > 6) this._groundTiles.clear();
+      this._groundTiles.set(key, pattern);
+    }
+    // The tile is a whole number of pixels and the period is not: the
+    // pattern is scaled by the difference, which keeps the grid on the flow
+    // instead of drifting off it by a fraction of a pixel per period.
+    const f = period / size;
+    pattern.setTransform(new DOMMatrix([f, 0, 0, f,
+      this.offsetX * dpr - period / 4, this.offsetY * dpr - period / 4]));
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = pattern;
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.restore();
   }
 
   // setWipe follows a change of theme as it wipes across the window (theme.js),
@@ -1521,15 +1589,55 @@ export class FlowView {
         if (n) reached.add(n.zone || "");
       }
     }
-    ctx.save();
-    ctx.textBaseline = "alphabetic";
-    for (const zone of this.zones) {
-      // The box as it is drawn: the zone's own rectangle, or the one grown to
-      // hold the objects being created inside it. Identity stays with `zone`;
-      // everything geometric reads `z`.
+    // The box as it is drawn: the zone's own rectangle, or the one grown to
+    // hold the objects being created inside it. Identity stays with `zone`;
+    // everything geometric reads `z`.
+    const boxOf = (zone) => {
       const grown = this.zoneGrown && this.zoneGrown.get(zone.id || "");
       const z = grown ? { ...zone, ...grown } : zone;
-      if (z.x > view.x1 || z.x + z.w < view.x0 || z.y > view.y1 || z.y + z.h < view.y0) continue;
+      if (z.x > view.x1 || z.x + z.w < view.x0 || z.y > view.y1 || z.y + z.h < view.y0) return null;
+      return z;
+    };
+    const macro = 1 - labelAmount;
+    const groundOf = (zone) => {
+      const build = macro > 0 && this.jobZones ? this.jobZones.get(zone.id || "") : null;
+      const recede = reached && !reached.has(zone.id || "") ? lerp(1, 0.3, macro) : 1;
+      return (build?.state === "waiting" ? lerp(1, JOB_ANIM.GHOST, macro) : 1) * recede;
+    };
+
+    ctx.save();
+    // The boxes stand on the ground the way the panels stand over the canvas,
+    // on the same shadow. All the shadows go down before any box, so that one
+    // falls on the ground and never across a neighbour drawn before it. Not
+    // under an empty zone: dashed, it is a place still to be made, and a
+    // shadow would give it the weight of one that is there.
+    const lift = this.colors.lift || [];
+    for (const zone of this.zones) {
+      const z = boxOf(zone);
+      if (!z || zone.empty) continue;
+      // A zone that recedes also comes down to the ground, and faster than it
+      // fades: its box is see-through by then, and a shadow showing through
+      // it would be a stain.
+      const g = groundOf(zone);
+      ctx.globalAlpha = g * g * g;
+      roundRect(ctx, z.x, z.y, z.w, z.h, 14);
+      ctx.fillStyle = this.colors["--bg-panel"];
+      for (const l of lift) {
+        if (l.inset) continue;
+        ctx.shadowColor = l.colour;
+        ctx.shadowBlur = l.blur * this.dpr;
+        ctx.shadowOffsetX = l.x * this.dpr;
+        ctx.shadowOffsetY = l.y * this.dpr;
+        ctx.fill();
+      }
+    }
+    ctx.shadowColor = "transparent";
+    ctx.globalAlpha = 1;
+
+    ctx.textBaseline = "alphabetic";
+    for (const zone of this.zones) {
+      const z = boxOf(zone);
+      if (!z) continue;
 
       const hovered = zone === this.hoverZone || zone === this.pickedZone;
       const pad = Math.min(size, z.w * 0.1, z.h * 0.2);
@@ -1546,16 +1654,30 @@ export class FlowView {
       // again over the top of them is the same fact twice, in the weaker of the
       // two voices. So it fades in as they fade out, on the same crossfade — by
       // the time the boxes are all there is, they are carrying all of it.
-      const macro = 1 - labelAmount;
       const build = macro > 0 && this.jobZones ? this.jobZones.get(z.id || "") : null;
       const step = build ? build.state : null;
-      const recede = reached && !reached.has(zone.id || "") ? lerp(1, 0.3, macro) : 1;
-      const ground = (step === "waiting" ? lerp(1, JOB_ANIM.GHOST, macro) : 1) * recede;
+      const ground = groundOf(zone);
       ctx.globalAlpha = ground;
 
       roundRect(ctx, z.x, z.y, z.w, z.h, 14);
       ctx.fillStyle = this.colors["--bg-panel"];
       ctx.fill();
+      // The lit lip along the top edge, where the token has one: one screen
+      // pixel inside the box, the strip between it and itself moved down.
+      if (!zone.empty) {
+        for (const l of lift) {
+          if (!l.inset) continue;
+          ctx.save();
+          ctx.clip();
+          ctx.beginPath();
+          roundRectPath(ctx, z.x, z.y, z.w, z.h, 14);
+          roundRectPath(ctx, z.x + l.x / scale, z.y + l.y / scale, z.w, z.h, 14);
+          ctx.fillStyle = l.colour;
+          ctx.fill("evenodd");
+          ctx.restore();
+          roundRect(ctx, z.x, z.y, z.w, z.h, 14);
+        }
+      }
       // The built share of the box, filled from the side the flow runs from.
       // This is the thing a box can say that a card cannot, and the reason the
       // roll-up counts rather than votes: a zone half written looks half
@@ -2911,7 +3033,25 @@ function readColors() {
   // above: a missing token must fall back to a number, not to "".
   out.chipWash = parseFloat(s.getPropertyValue("--chip-wash")) || 0.12;
   out.chipEdge = parseFloat(s.getPropertyValue("--chip-edge")) || 0.34;
+  // A zone is lifted off the ground by the shadow the panels float on, read
+  // from the same token: in the dark theme that includes the lit top lip.
+  out.lift = parseShadow(s.getPropertyValue("--shadow-md"));
   return out;
+}
+
+// parseShadow reads a box-shadow value into its layers, in CSS pixels. Only
+// the forms the tokens use: offsets, an optional blur, a colour, maybe inset.
+function parseShadow(value) {
+  const layers = [];
+  for (const part of (value || "").split(/,(?![^(]*\))/)) {
+    const colour = /rgba?\([^)]*\)|#[0-9a-f]{3,8}\b/i.exec(part);
+    if (!colour) continue;
+    const nums = part.replace(colour[0], "").replace(/\binset\b/, "")
+      .trim().split(/\s+/).map(parseFloat).filter(Number.isFinite);
+    if (nums.length < 2) continue;
+    layers.push({ inset: /\binset\b/.test(part), x: nums[0], y: nums[1], blur: nums[2] || 0, colour: colour[0] });
+  }
+  return layers;
 }
 
 // heatColour is the ramp a duration is drawn in: the theme's own three, green
@@ -3194,8 +3334,13 @@ function clamp(v, lo, hi) {
 }
 
 function roundRect(ctx, x, y, w, h, r) {
-  const rr = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
+  roundRectPath(ctx, x, y, w, h, r);
+}
+
+// roundRectPath adds the shape to the current path, for a fill made of two.
+function roundRectPath(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
   ctx.moveTo(x + rr, y);
   ctx.arcTo(x + w, y, x + w, y + h, rr);
   ctx.arcTo(x + w, y + h, x, y + h, rr);
