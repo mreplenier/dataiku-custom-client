@@ -120,7 +120,7 @@ func TestAFlowThatSweepingAloneLeavesTangledIsUntangled(t *testing.T) {
 }
 
 // Separate pieces of a flow are the same distance apart however tall each one
-// is in the layer that happens to decide it. Here the middle piece is three
+// is in the layer that happens to decide it, and none bends another. Here the middle piece is three
 // cards tall in its first layer and has a second recipe, with a late input of
 // its own, in the others.
 func TestPiecesOfAFlowAreEvenlySpaced(t *testing.T) {
@@ -157,6 +157,17 @@ func TestPiecesOfAFlowAreEvenlySpaced(t *testing.T) {
 			t.Errorf("piece %d starts %.1f below the one before, want %.1f", i, top-prevBottom, want)
 		}
 		prevBottom = bottom
+	}
+
+	// And the piece under the tall one is a straight line: what the middle
+	// piece needs in its later layers does not push half of it down.
+	for _, ids := range [][]string{{"a", "ra", "oa"}, {"c", "rd", "od"}} {
+		want := centreY(nodeByID(t, res, ids[0]))
+		for _, id := range ids[1:] {
+			if got := centreY(nodeByID(t, res, id)); math.Abs(got-want) > 0.01 {
+				t.Errorf("%s: centre %.1f, want %.1f level with %s", id, got, want, ids[0])
+			}
+		}
 	}
 }
 

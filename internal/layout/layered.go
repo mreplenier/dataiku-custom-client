@@ -927,14 +927,30 @@ func restore(work, saved [][]*vnode) {
 // The order chosen by crossing reduction is treated as fixed: relaxation moves
 // coordinates, never positions. Re-sorting by coordinate would silently undo
 // the crossing minimisation we just paid for.
+//
+// Each connected piece of the flow is placed on its own and the pieces are
+// then stacked. Relaxing them together let pieces that share nothing push each
+// other around through the layers they share: a piece taller in its third
+// layer than in its first pushed its neighbour's output down but not that
+// neighbour's input, and a chain of one table, one recipe, one output came out
+// with a kink in it. Nothing links two pieces, so nothing is lost by keeping
+// them apart, and they no longer leave gaps that depend on which layer decided
+// them either.
 func assignCoords(work [][]*vnode, adj *adjacency, opts Options) {
 	step := opts.NodeHeight + opts.RowGap
+	pieces := splitPieces(work, adj)
+	for _, piece := range pieces {
+		relaxPiece(piece, adj, step, opts)
+	}
+	stackPieces(pieces, step, opts.BranchGap)
+}
+
+func relaxPiece(work [][]*vnode, adj *adjacency, step float64, opts Options) {
 	for _, layer := range work {
 		for i, v := range layer {
 			v.y = float64(i) * step
 		}
 	}
-
 	for pass := 0; pass < opts.CoordPasses; pass++ {
 		// Alternate direction so neither end of the flow dominates the result.
 		if pass%2 == 0 {
@@ -949,18 +965,13 @@ func assignCoords(work [][]*vnode, adj *adjacency, opts Options) {
 			}
 		}
 	}
-	stackBranches(work, adj, step, opts.BranchGap)
 }
 
-// stackBranches puts the flow's connected pieces one under the other, the same
-// distance apart. Placing layer by layer cannot give that: a piece that is
-// taller in one layer than in another leaves a gap above it in the first and
-// not in the second, and the pieces below come out at gaps that depend on which
-// layer decided them. A piece keeps its own shape — it only moves as a whole.
-//
-// Pieces are taken in the order they stand in, and the gap is measured between
-// the nearest centres, the same way separate measures it.
-func stackBranches(work [][]*vnode, adj *adjacency, step, branch float64) {
+// splitPieces returns each connected piece of the flow as its own set of
+// layers, in the order crossing reduction left them. The pieces come in the
+// order they stood in: by the mean of their nodes' relative positions in their
+// layers, which is where the eye found them before they were pulled apart.
+func splitPieces(work [][]*vnode, adj *adjacency) [][][]*vnode {
 	count := 0
 	for _, layer := range work {
 		count += len(layer)
@@ -969,8 +980,7 @@ func stackBranches(work [][]*vnode, adj *adjacency, step, branch float64) {
 	for i := range parent {
 		parent[i] = i
 	}
-	var find func(int) int
-	find = func(i int) int {
+	find := func(i int) int {
 		for parent[i] != i {
 			parent[i] = parent[parent[i]]
 			i = parent[i]
@@ -984,39 +994,58 @@ func stackBranches(work [][]*vnode, adj *adjacency, step, branch float64) {
 	}
 
 	type piece struct {
-		nodes     []*vnode
-		low, high float64
-		sum       float64
+		layers [][]*vnode
+		at     float64
+		size   int
 	}
-	pieces := make(map[int]*piece)
-	var order []*piece
-	for _, layer := range work {
-		for _, v := range layer {
+	byRoot := make(map[int]*piece)
+	var pieces []*piece
+	for l, layer := range work {
+		for i, v := range layer {
 			root := find(v.id)
-			p := pieces[root]
+			p := byRoot[root]
 			if p == nil {
-				p = &piece{low: v.y, high: v.y}
-				pieces[root] = p
-				order = append(order, p)
+				p = &piece{layers: make([][]*vnode, len(work))}
+				byRoot[root] = p
+				pieces = append(pieces, p)
 			}
-			p.nodes = append(p.nodes, v)
-			p.low, p.high = math.Min(p.low, v.y), math.Max(p.high, v.y)
-			p.sum += v.y
+			p.layers[l] = append(p.layers[l], v)
+			p.at += (float64(i) + 0.5) / float64(len(layer))
+			p.size++
 		}
 	}
-	if len(order) < 2 {
-		return
-	}
-	sort.SliceStable(order, func(a, b int) bool {
-		return order[a].sum/float64(len(order[a].nodes)) < order[b].sum/float64(len(order[b].nodes))
+	sort.SliceStable(pieces, func(a, b int) bool {
+		return pieces[a].at/float64(pieces[a].size) < pieces[b].at/float64(pieces[b].size)
 	})
-	edge := order[0].low
-	for _, p := range order {
-		shift := edge - p.low
-		for _, v := range p.nodes {
-			v.y += shift
+	out := make([][][]*vnode, len(pieces))
+	for i, p := range pieces {
+		out[i] = p.layers
+	}
+	return out
+}
+
+// stackPieces puts the pieces one under the other, the same distance apart,
+// measured between the nearest centres the way separate measures it. A piece
+// keeps its own shape: it only moves as a whole.
+func stackPieces(pieces [][][]*vnode, step, branch float64) {
+	edge := 0.0
+	for i, piece := range pieces {
+		low, high := math.Inf(1), math.Inf(-1)
+		for _, layer := range piece {
+			for _, v := range layer {
+				low, high = math.Min(low, v.y), math.Max(high, v.y)
+			}
 		}
-		edge = p.high + shift + step + branch
+		if i == 0 {
+			edge = low
+		}
+		shift := edge - low
+		for _, layer := range piece {
+			for _, v := range layer {
+				v.y += shift
+			}
+		}
+		edge = high + shift + step + branch
 	}
 }
 
