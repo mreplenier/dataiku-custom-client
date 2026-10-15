@@ -458,7 +458,10 @@ cas d'égalité) et le panneau le dit. La vue se cadre sur la source et ce qui v
 
 `Maj`+`N` crée un dataset sur une table ou un chemin qui existe déjà. Pour le
 **premier dataset d'un projet**, l'adresse est proposée d'après les autres
-projets de l'instance ; changer de connexion change les champs proposés.
+projets de l'instance ; changer de connexion change les champs proposés. Les
+**colonnes sont lues dans la table** (Snowflake direct ou requête DSS) et
+déclarées comme schéma du dataset, puisqu'aucune recipe ne le calculera ; si la
+table ne peut pas être lue, le dataset est créé sans schéma et la raison est dite.
 
 `Suppr` ouvre un plan lisible avant d'agir : ce qui part, ce qui casse, ce qui
 n'aura plus de producteur. Les données d'un dataset *managed* sont une case à

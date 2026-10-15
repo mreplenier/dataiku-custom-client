@@ -60,6 +60,13 @@ func (p *project) createDataset(def map[string]any, zone string) (string, bool) 
 	// that has never been written has no columns, and the schema question the
 	// editor asks after the first save is only interesting because of that.
 	p.schemaOverride[name] = []column{}
+	// A table someone else fills already exists, with columns, in the database;
+	// a table a recipe is going to write does not exist until it has.
+	if managed, _ := def["managed"].(bool); !managed {
+		if table, _ := p.datasetParams[name]["table"].(string); table != "" {
+			p.tables[name] = columnsFor(table)
+		}
+	}
 	return name, true
 }
 

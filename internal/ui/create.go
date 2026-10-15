@@ -84,6 +84,13 @@ type CreateResponse struct {
 	// letting the flow redraw somewhere the user did not expect.
 	Zone     string `json:"zone,omitempty"`
 	ZoneNote string `json:"zoneNote,omitempty"`
+
+	// Columns is how many columns were read from the new table and declared as
+	// its schema, and SchemaNote what stopped that. Same stance as the zone: the
+	// dataset exists either way, and one without a schema says so instead of
+	// failing the creation.
+	Columns    int    `json:"columns,omitempty"`
+	SchemaNote string `json:"schemaNote,omitempty"`
 }
 
 // handleDraft answers "what would this look like".
@@ -181,6 +188,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		resp.Name = settings.Name
+		s.inferSchema(ctx, client, body.Project, settings.Name, resp)
 
 	case "recipe", "":
 		resp.Kind = "recipe"
@@ -253,6 +261,24 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		log.Printf("ui: %s %s créé sur %s/%s", resp.Kind, resp.Name, client.Instance().Name, body.Project)
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// inferSchema declares a new dataset's columns from its table. A dataset
+// imported from a table has no recipe upstream to compute them, and without
+// them the next recipe is drafted blind and the editor has nothing to complete.
+func (s *Server) inferSchema(ctx context.Context, client *dss.Client, project, name string, resp *CreateResponse) {
+	vars, err := s.variableSources(ctx, client, project, false)
+	if err != nil {
+		// A table name with ${…} in it says so, and one without still reads.
+		vars = cachedVars{src: dss.VarSources{Project: project}}
+	}
+	cols, err := client.InferSchema(ctx, project, name, vars.src)
+	if err != nil {
+		resp.SchemaNote = "créé, mais sans schéma : " + dssMessage(err)
+		log.Printf("ui: schéma de %s/%s non lu depuis sa table: %v", project, name, err)
+		return
+	}
+	resp.Columns = len(cols)
 }
 
 // invalidate drops everything remembered about a project. A creation changes

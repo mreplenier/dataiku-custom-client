@@ -3877,12 +3877,19 @@ initComposer({
     // Three different things can have happened, and the toast is the only place
     // they are told apart: a dataset alone, a dataset and the recipe that writes
     // it, or a recipe that writes a dataset which was already there.
+    // A dataset imported from a table has its columns read from the table; when
+    // that could not be done the toast says why, in the warning colour.
     toast(
       created.reused
         ? `${created.recipe} créée, elle écrit ${created.name}`
         : created.recipe
         ? `${created.name} et ${created.recipe} créés`
-        : `${created.name} créé`
+        : created.schemaNote
+        ? `${created.name} ${created.schemaNote}`
+        : created.columns
+        ? `${created.name} créé · ${created.columns} colonnes lues dans la table`
+        : `${created.name} créé`,
+      !!created.schemaNote
     );
     view.setGhosts(null);
     await loadFlow(state.project, { refresh: true });

@@ -109,6 +109,25 @@ func (p *project) saveDatasetDef(name string, def map[string]any) {
 			}
 		}
 	}
+	// The columns of a schema the client declared from the table. Only a
+	// non-empty list: a save of a dataset that declares nothing sends back
+	// nothing, and must not turn "never computed" into "computed empty".
+	if schema, ok := def["schema"].(map[string]any); ok {
+		var cols []column
+		items, _ := schema["columns"].([]any)
+		for _, item := range items {
+			c, _ := item.(map[string]any)
+			n, _ := c["name"].(string)
+			t, _ := c["type"].(string)
+			if n != "" {
+				cols = append(cols, column{n, t})
+			}
+		}
+		if len(cols) > 0 {
+			p.schemaOverride[name] = cols
+			delete(p.uncomputed, name)
+		}
+	}
 	if desc, ok := def["shortDesc"].(string); ok {
 		p.datasetDesc[name] = desc
 	}
@@ -170,6 +189,10 @@ func (p *project) renameDataset(oldName, newName string) bool {
 	if v, ok := p.schemaOverride[oldName]; ok {
 		p.schemaOverride[newName] = v
 		delete(p.schemaOverride, oldName)
+	}
+	if v, ok := p.tables[oldName]; ok {
+		p.tables[newName] = v
+		delete(p.tables, oldName)
 	}
 	if v, ok := p.datasetParams[oldName]; ok {
 		p.datasetParams[newName] = v

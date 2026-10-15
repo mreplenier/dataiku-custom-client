@@ -376,7 +376,7 @@ func (q *queryAPI) browse(p *project, projectKey, sql string) (*demoQuery, strin
 		if !found {
 			return nil, "SQL compilation error: Object does not exist or not authorized.", true
 		}
-		cols := p.columnsOf(name)
+		cols := p.tableColumns(name)
 		rows := tableRows(cols, demoRows, projectKey+"."+name, q.drift)
 		if m[2] != "" {
 			terms, err := parseWhere(m[2])
@@ -395,7 +395,7 @@ func (q *queryAPI) browse(p *project, projectKey, sql string) (*demoQuery, strin
 	if !found {
 		return nil, "SQL compilation error: Object does not exist or not authorized.", true
 	}
-	cols := p.columnsOf(name)
+	cols := p.tableColumns(name)
 	rows := tableRows(cols, demoRows, projectKey+"."+name, q.drift)
 	if m[3] != "" {
 		terms, err := parseWhere(m[3])

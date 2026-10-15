@@ -135,3 +135,33 @@ func TestMoveToZoneTakesItOutOfTheLastOne(t *testing.T) {
 		t.Error("une zone inconnue a été acceptée")
 	}
 }
+
+// A table someone else fills exists in the database with its columns while the
+// dataset pointed at it declares none; one a recipe is going to write does not
+// exist yet. Declaring the columns read from the table is a save like another.
+func TestImportedTableIsKnownToTheDatabaseBeforeDSS(t *testing.T) {
+	p := syntheticProject(1)
+	params := map[string]any{"connection": "snowflake_prod", "table": "REF_PAYS"}
+
+	imported, _ := p.createDataset(map[string]any{"name": "ref_pays", "type": "Snowflake", "params": params}, "")
+	built, _ := p.createDataset(map[string]any{"name": "sortie", "type": "Snowflake", "managed": true, "params": params}, "")
+
+	if len(p.columnsOf(imported)) != 0 || len(p.tableColumns(imported)) == 0 {
+		t.Errorf("déclarées %d, dans la table %d", len(p.columnsOf(imported)), len(p.tableColumns(imported)))
+	}
+	if len(p.tableColumns(built)) != 0 {
+		t.Error("une table que personne n'a écrite a des colonnes")
+	}
+
+	p.saveDatasetDef(imported, map[string]any{"schema": map[string]any{"columns": []any{
+		map[string]any{"name": "pays_id", "type": "bigint"},
+	}}})
+	if cols := p.columnsOf(imported); len(cols) != 1 || cols[0].Name != "pays_id" {
+		t.Errorf("schéma déclaré = %v", cols)
+	}
+	// A save that carries no column must not wipe what was declared.
+	p.saveDatasetDef(imported, map[string]any{"schema": map[string]any{"columns": []any{}}})
+	if len(p.columnsOf(imported)) != 1 {
+		t.Error("une sauvegarde sans colonne a vidé le schéma")
+	}
+}

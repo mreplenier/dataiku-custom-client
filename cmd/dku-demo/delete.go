@@ -28,6 +28,7 @@ func (p *project) removeObject(ref string) bool {
 	delete(p.recipeTypes, ref)
 	delete(p.recipeKinds, ref)
 	delete(p.schemaOverride, ref)
+	delete(p.tables, ref)
 	delete(p.datasetParams, ref)
 	delete(p.datasetDesc, ref)
 	delete(p.datasetTags, ref)

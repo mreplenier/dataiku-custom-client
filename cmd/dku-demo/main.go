@@ -92,6 +92,11 @@ type project struct {
 	// DSS: their definition declares no schema at all.
 	uncomputed map[string]bool
 
+	// tables are what the database holds for a table a dataset was pointed at
+	// before DSS wrote anything for it: the columns exist there while the
+	// dataset declares none, until the client reads them and declares them.
+	tables map[string][]column
+
 	// What the project runs on its own, in the order it was written: see
 	// scenarios.go. They live on the project rather than in the server's own
 	// maps because the two instances hold two sets of projects, and a scenario
@@ -123,6 +128,7 @@ func newProject() *project {
 		edited:         map[string]string{},
 		schemaOverride: map[string][]column{},
 		uncomputed:     map[string]bool{},
+		tables:         map[string][]column{},
 		datasetParams:  map[string]map[string]any{},
 		datasetDesc:    map[string]string{},
 		datasetTags:    map[string][]string{},
@@ -760,6 +766,16 @@ func (p *project) columnsOf(name string) []column {
 	// derived dataset gets its schema from its recipe's SELECT instead, through
 	// settleSchemas, so this only ever answers for the tables the project reads.
 	return columnsFor(name)
+}
+
+// tableColumns is what a query on the dataset's table finds in the database:
+// the table's own columns when the dataset was pointed at one that exists,
+// otherwise what the dataset declares.
+func (p *project) tableColumns(name string) []column {
+	if cols, ok := p.tables[name]; ok {
+		return cols
+	}
+	return p.columnsOf(name)
 }
 
 // datasetsJSON is the project's dataset listing, which a real instance answers
