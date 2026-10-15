@@ -16,6 +16,7 @@ import { api, apiPost, escapeHTML } from "./api.js";
 import { getPref, setPref } from "./prefs.js";
 import { wireCompletion } from "./complete.js";
 import { wireCodeField } from "./codefield.js";
+import { wireLint } from "./lint.js";
 import { createRunner } from "./runner.js";
 import { renderRun } from "./runresult.js";
 import {
@@ -126,6 +127,7 @@ export function openConsole({ sql, connection, note } = {}) {
   finishClose(false);
   el.panel.hidden = false;
   el.button.setAttribute("aria-pressed", "true");
+  if (wasHidden) lint.refresh();
   if (wasHidden || connection) refresh(connection);
   if (note) setNote(note.text, note.kind || "");
   el.code.focus();
@@ -142,7 +144,10 @@ function finishClose(hide) {
   el.panel.removeEventListener("animationend", onCloseEnd);
   el.panel.classList.remove("closing");
   closing = false;
-  if (hide) el.panel.hidden = true;
+  if (hide) {
+    el.panel.hidden = true;
+    lint.clear();
+  }
 }
 
 function onCloseEnd(e) {
@@ -239,6 +244,15 @@ wireCompletion(el.code, {
   type: () => "sql_query",
 });
 const field = wireCodeField({ code: el.code, hl: el.hl, gutter: el.gutter, type: () => "sql_query" });
+// Read as the typing settles, with the rules of a query that is read once on
+// screen: what warns about a recipe's output table does not apply here.
+const lint = wireLint({
+  code: el.code,
+  hl: el.hl,
+  gutter: el.gutter,
+  context: "console",
+  enabled: () => !el.panel.hidden && !closing,
+});
 
 el.code.value = getPref(DRAFT_KEY) || "";
 field.paint();
