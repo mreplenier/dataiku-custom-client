@@ -41,7 +41,8 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
 - `cmd/dku-demo` — un DSS synthétique **et** l'application, dans un seul binaire.
   Voir « Vérifier sans instance DSS ».
 - `internal/dss` — le client DSS et **toute la lecture** : flow, schémas, trace de
-  colonne à travers le SQL, scénarios, comparaisons, durées, recherche de code.
+  colonne à travers le SQL, scénarios, comparaisons, durées, recherche de code,
+  linter SQL (`sqllint.go`, sur les jetons et non sur le texte brut).
   Les fonctions qui interprètent sont séparées de celles qui vont chercher
   (`ReadScenario` à côté de `ScenarioDef`), pour qu'elles se testent sans
   instance — c'est pour ça que ce paquet a le plus de tests.
@@ -58,10 +59,12 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
 - `internal/ui/assets` — des modules ES natifs. `app.js` est la coquille et tient
   l'état ; `flow.js` possède le canvas ; ensuite **un module par panneau**
   (`editor`, `dataset` et `datarows` (son volet Données), `sqlconsole` (la console SQL, un panneau du bas), `compose`, `remove`, `storage`, `multi`, `zone`, `diff`, `changes`, `timing`,
-  `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus onze transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
+  `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus douze transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
   pour le résultat d'une requête), `runresult` et `runner` (ce qu'une exécution répond, et le bouton qui s'arme
   avant d'envoyer — l'éditeur et la console les partagent), `sheet` (une feuille dont on tire la hauteur), `codefield`
-  (le champ de code coloré, numéroté), `history` (l'historique Git d'un objet, logé
+  (le champ de code coloré, numéroté), `lint` (les marques du linter SQL
+  dans le code — soulignement, numéro de ligne, carte au survol —, qui dessine
+  des plages que `dss/sqllint.go` a calculées), `history` (l'historique Git d'un objet, logé
   dans l'éditeur comme dans le panneau dataset), `slot`
   (la largeur du panneau de droite), `dismiss` (fermer en cliquant ailleurs),
   `motion` (l'emplacement de droite est un seul panneau qui change de forme :

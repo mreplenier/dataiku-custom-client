@@ -216,13 +216,17 @@ jamais perdu. `Échap` ferme d'abord l'historique, puis le résultat, puis la co
 
 **Formater et relire le SQL.** `Formater` (ou `Ctrl`+`Maj`+`F`) met les mots-clés
 dans la casse choisie dans les réglages (`Éditeur SQL`) et retire les espaces en
-fin de ligne — rien d'autre. Sous le code, `Remarques` signale ce qui s'exécute
-mais n'est probablement pas voulu (`JOIN` sans `ON`, `NOT IN` sur une
-sous-requête, `SELECT *` en sortie…) ; un clic va à la ligne. **Replier les
-bandes.** `Variables`, `Remarques` et la question du schéma se replient d'un clic
+fin de ligne — rien d'autre. Le linter souligne dans le code, pendant la frappe,
+ce qui s'exécute mais n'est probablement pas voulu : `JOIN` sans `ON`, `= NULL`,
+`DELETE` sans `WHERE`, `NOT IN` sur une sous-requête, `SELECT *` en sortie… Trait
+ondulé pour ce qui ressemble à une erreur, pointillé pour ce qui est à peser, et
+le numéro de la ligne prend la couleur ; la remarque s'ouvre quand le pointeur
+s'arrête sur les mots ou que le curseur y est (`Échap` la ferme). Même chose dans
+la console SQL, sans les règles qui ne valent que pour une table de sortie.
+**Replier les bandes.** `Variables` et la question du schéma se replient d'un clic
 sur leur titre ; le choix est retenu d'une recipe à l'autre et d'un lancement à
-l'autre, et l'en-tête garde le compte (en orange s'il y a une variable inconnue,
-une remarque ou un schéma à trancher). **Rien ne s'enregistre tout seul** — chaque
+l'autre, et l'en-tête garde le compte (en orange s'il y a une variable inconnue
+ou un schéma à trancher). **Rien ne s'enregistre tout seul** — chaque
 enregistrement est un commit dans l'historique Git de DSS : `Ctrl`+`S` ou un clic
 sur la pastille d'état. Le code part aussi avant une exécution et avant une
 comparaison. La pastille dit « Non enregistré » en orange ; fermer le panneau avec du

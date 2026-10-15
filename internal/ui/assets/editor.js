@@ -35,6 +35,7 @@ import { highlight, isHighlightable } from "./highlight.js";
 import { wireCodeKeys } from "./codekeys.js";
 import { wireCompletion } from "./complete.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
+import { wireLint } from "./lint.js";
 import { morph, guardMorph } from "./motion.js";
 import { varRowHTML } from "./variables.js";
 import { renderRun } from "./runresult.js";
@@ -81,8 +82,6 @@ const el = {
   schemaRecreate: $("schema-recreate"),
   schemaDismiss: $("schema-dismiss"),
   vars: $("editor-vars"),
-  lint: $("editor-lint"),
-  lintList: $("editor-lint-list"),
   format: $("editor-format"),
   varsList: $("editor-vars-list"),
   varsOpen: $("editor-vars-open"),
@@ -179,7 +178,7 @@ export async function openEditor(node, { history = false } = {}) {
   el.open.href = ctx.dssURL(node);
   el.run.hidden = true;
   renderVariables(null);
-  renderLint(null);
+  lint.clear();
   setStatus("", "Chargement…");
 
   try {
@@ -193,7 +192,6 @@ export async function openEditor(node, { history = false } = {}) {
     renderCompareControl();
     clearSchemaAsk();
     renderVariables(recipe.variables);
-    renderLint(recipe.lint);
     el.type.textContent = recipe.type || "recipe";
     el.code.value = recipe.payload || "";
     el.code.readOnly = !recipe.editable;
@@ -204,6 +202,7 @@ export async function openEditor(node, { history = false } = {}) {
     el.code.scrollTop = 0;
     el.code.scrollLeft = 0;
     paint();
+    lint.refresh();
     dirty = false;
 
     if (recipe.editable) {
@@ -226,6 +225,7 @@ export async function openEditor(node, { history = false } = {}) {
     current = null;
     el.code.value = "";
     paint();
+    lint.clear();
     el.note.textContent = err.hint ? `${err.message} — ${err.hint}` : err.message;
     el.note.className = "editor-note warn";
     setStatus("error", "Échec");
@@ -312,7 +312,7 @@ function setChip(band, text, warn) {
   chip.classList.toggle("warn", !!warn);
 }
 
-[el.vars, el.lint, el.schema].forEach(wireFold);
+[el.vars, el.schema].forEach(wireFold);
 
 // The strip's height is the one number the stylesheet cannot know: the result
 // is laid between the code and the strip, so both give way by exactly that much.
@@ -353,31 +353,19 @@ el.varsOpen.addEventListener("click", () => onOpenVariables());
 
 // ---- remarks and formatting ----
 //
-// Both computed in Go (dss/sqlformat.go). The remarks follow the saves; the
+// Both computed in Go (dss/sqllint.go, dss/sqlformat.go). The remarks are marks
+// in the code itself (lint.js), read from the buffer as the typing settles; the
 // formatting is put in the field as typing would be — through insertText, so
 // Ctrl+Z takes it back — and saved like typing.
 
-function renderLint(notes) {
-  const list = notes || [];
-  el.lint.hidden = !list.length;
-  setChip(el.lint, String(list.length), list.some((n) => n.level === "warn"));
-  el.lintList.innerHTML = list.map((n) => `
-    <li class="lint-${n.level}" data-line="${n.line}">
-      <span class="lint-line">${n.line ? `L${n.line}` : ""}</span>
-      <span class="lint-msg">${escapeHTML(n.message)}</span>
-    </li>`).join("");
-}
-
-el.lintList.addEventListener("click", (e) => {
-  const li = e.target.closest("li[data-line]");
-  const line = Number(li?.dataset.line);
-  if (!line) return;
-  const lines = el.code.value.split("\n");
-  const at = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0);
-  el.code.focus();
-  el.code.setSelectionRange(at, at + (lines[line - 1] || "").length);
-  const lh = parseFloat(getComputedStyle(el.code).lineHeight) || 18;
-  el.code.scrollTop = Math.max(0, (line - 4) * lh);
+const SQL_TYPE = /sql|hive|impala/i;
+const lint = wireLint({
+  code: el.code,
+  hl: el.hl,
+  gutter: el.gutter,
+  context: "recipe",
+  type: () => current?.type || "",
+  enabled: () => !!current && SQL_TYPE.test(current.type || ""),
 });
 
 async function formatCode() {
@@ -566,7 +554,6 @@ async function save() {
     }
     setStatus("saved", res.savedAt ? `Enregistré à ${timeOf(res.savedAt)}` : "À jour");
     renderVariables(res.variables);
-    renderLint(res.lint);
     // The save is a new commit: the history read before it is one short.
     historyOf = null;
     // The other half of what a save changes: a comparison open on this recipe

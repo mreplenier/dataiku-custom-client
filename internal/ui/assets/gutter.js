@@ -24,13 +24,29 @@ export function syncGutter(gutter, code) {
   const lines = countLines(code.value);
   if (gutter.dataset.lines !== String(lines)) {
     gutter.dataset.lines = String(lines);
-    gutter.firstElementChild.innerHTML = numbers(lines);
+    gutter.firstElementChild.innerHTML = numbers(lines, gutter._marks);
     // On the wrapper, because the code layers need it too: the text starts
     // where the gutter ends.
     gutter.parentElement.style.setProperty("--gut-w", String(lines).length + "ch");
   }
   markActive(gutter, code);
   moveGutter(gutter, code);
+}
+
+// markGutter colours the numbers of the lines a remark is about: a Map of line
+// to "warn" or "info". Kept on the strip, because the numbers are rebuilt when
+// the count of lines changes and the colours have to come with them.
+export function markGutter(gutter, levels) {
+  const was = gutter._marks;
+  gutter._marks = levels;
+  const spans = gutter.firstElementChild.children;
+  for (const [line] of was || []) if (!levels.has(line)) spans[line - 1]?.classList.remove("lint-warn", "lint-info");
+  for (const [line, level] of levels) {
+    const s = spans[line - 1];
+    if (!s) continue;
+    s.classList.toggle("lint-warn", level === "warn");
+    s.classList.toggle("lint-info", level !== "warn");
+  }
 }
 
 // markActive lights the number of the line the caret is on.
@@ -133,8 +149,11 @@ function countLines(text) {
 // without the strip being redrawn. It is more nodes than a single run of text,
 // and fewer than the coloured copy in front of it already holds for one screen
 // of SQL.
-function numbers(lines) {
+function numbers(lines, marks) {
   const out = new Array(lines);
-  for (let i = 0; i < lines; i++) out[i] = `<span>${i + 1}</span>`;
+  for (let i = 0; i < lines; i++) {
+    const level = marks?.get(i + 1);
+    out[i] = level ? `<span class="lint-${level}">${i + 1}</span>` : `<span>${i + 1}</span>`;
+  }
   return out.join("");
 }

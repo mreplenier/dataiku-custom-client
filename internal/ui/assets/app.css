@@ -2167,6 +2167,8 @@ textarea.editor-code {
 /* The line the caret is on. The only thing that moves as you type, and it moves
    in the one column you are not reading — a band across the code would fight the
    syntax colours for the line you are actually looking at. */
+.editor-gutter .lint-info { color: var(--text-dim); }
+.editor-gutter .lint-warn { color: var(--warn); }
 .editor-gutter .is-active { color: var(--text); }
 /* The code starts after the gutter — by *moving the box*, not by padding it.
    A scroll container's padding scrolls with its content: with the room made by
@@ -2195,6 +2197,55 @@ textarea.editor-code.coloured { color: transparent; }
 textarea.editor-code::selection { background: transparent; }
 .editor-highlight.editor-selection { color: transparent; }
 .editor-selection .sel { background: var(--code-selection); }
+/* The linter's marks (lint.js): the same text again, in a transparent ink, with
+   an underline under the words a remark is about. The decoration has its own
+   colour, so it shows although the glyphs do not. A remark that is likely to be
+   a mistake is a wave; one that is a reading to weigh is a dotted line, quiet
+   enough to leave on a query that was written on purpose. */
+.editor-highlight.editor-lint { color: transparent; }
+.editor-lint .lm {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+}
+.editor-lint .lm-warn { text-decoration-style: wavy; text-decoration-color: var(--warn); }
+.editor-lint .lm-info { text-decoration-style: dotted; text-decoration-color: var(--text-dim); }
+.editor-lint .lm-ws {
+  text-decoration: none;
+  background: color-mix(in srgb, var(--text-dim) 22%, transparent);
+}
+.editor-highlight[hidden] + .editor-lint { display: none; }
+/* The card a mark opens, on the pointer resting on the words or the caret in
+   them. In the page rather than in the panel: the panels animate with a
+   transform, and a fixed box inside a transformed one is placed against it. */
+.lint-tip {
+  position: fixed;
+  z-index: 80;
+  max-width: min(420px, calc(100vw - 16px));
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-dim);
+  animation: lint-tip-in var(--dur) var(--ease);
+}
+.lint-tip[hidden] { display: none; }
+@keyframes lint-tip-in { from { opacity: 0; } }
+.lt-item { padding: 4px 7px; }
+.lt-item + .lt-item { border-top: 1px solid var(--border); }
+.lt-rule {
+  display: block;
+  margin-bottom: 1px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--text-faint);
+}
+.lt-warn .lt-rule { color: var(--warn); }
 /* Behind the comparison, which takes the code's place, there is no selection. */
 .editor-code-wrap:has(> textarea.editor-code[hidden]) .editor-selection { display: none; }
 
@@ -3253,12 +3304,6 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   background: var(--bg-elevated);
 }
 .vars-band .vars-list { max-height: 132px; overflow-y: auto; }
-/* A remark: the line it points at, then what is worth a look there. */
-.lint-list li { flex-wrap: nowrap; align-items: baseline; gap: 9px; cursor: pointer; font-size: 11.5px; line-height: 1.45; }
-.lint-list li:hover .lint-msg { color: var(--text); }
-.lint-line { flex: 0 0 34px; color: var(--text-faint); font-family: var(--mono); font-size: 11px; }
-.lint-msg { flex: 1 1 auto; min-width: 0; color: var(--text-dim); }
-.lint-warn .lint-msg { color: var(--warn); }
 .vars-list {
   display: flex;
   flex-direction: column;

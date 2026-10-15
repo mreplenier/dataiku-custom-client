@@ -32,7 +32,7 @@ func TestFormatSQLTouchesOnlyWordsAndBlanks(t *testing.T) {
 
 // Joined back, the tokens are the text, whatever it holds.
 func TestLexSQLIsLossless(t *testing.T) {
-	for _, s := range []string{"", "'unterminated", "/* open", "${x", `"a""b" -- c`, "é ü\n\t"} {
+	for _, s := range []string{"", "'unterminated", "/* open", "${x", `"a""b" -- c`, "é ü\n\t", "$$ open", "a $$ x $$ b"} {
 		var b strings.Builder
 		for _, tok := range lexSQL(s) {
 			b.WriteString(tok.text)
@@ -40,21 +40,5 @@ func TestLexSQLIsLossless(t *testing.T) {
 		if b.String() != s {
 			t.Errorf("%q devient %q", s, b.String())
 		}
-	}
-}
-
-func TestLintSQLPointsAtLines(t *testing.T) {
-	sql := "WITH b AS (SELECT * FROM t)\nSELECT *\nFROM b\nJOIN c\nWHERE x NOT IN (SELECT y FROM d)\nORDER BY x"
-	rules := map[string]int{}
-	for _, n := range LintSQL(sql) {
-		rules[n.Rule] = n.Line
-	}
-	for rule, line := range map[string]int{"select-star": 2, "join-without-on": 4, "not-in-null": 5, "order-in-output": 6} {
-		if rules[rule] != line {
-			t.Errorf("%s à la ligne %d, attendu %d (%v)", rule, rules[rule], line, rules)
-		}
-	}
-	if notes := LintSQL("SELECT a FROM t JOIN u ON t.k = u.k\n"); len(notes) != 0 {
-		t.Errorf("remarques sur une requête propre : %+v", notes)
 	}
 }

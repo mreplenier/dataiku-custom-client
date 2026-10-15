@@ -15,14 +15,6 @@ func isSQLType(recipeType string) bool {
 	return strings.Contains(t, "sql") || t == "hive" || t == "impala"
 }
 
-// lintOf is the remarks on a recipe's code, for the SQL ones.
-func lintOf(recipeType, code string) []dss.LintNote {
-	if !isSQLType(recipeType) {
-		return nil
-	}
-	return dss.LintSQL(code)
-}
-
 type formatRequest struct {
 	Type string `json:"type"`
 	Code string `json:"code"`
@@ -30,9 +22,8 @@ type formatRequest struct {
 
 // FormatResponse is the code tidied, and how much changed.
 type FormatResponse struct {
-	Code    string         `json:"code"`
-	Changes int            `json:"changes"`
-	Lint    []dss.LintNote `json:"lint,omitempty"`
+	Code    string `json:"code"`
+	Changes int    `json:"changes"`
 }
 
 // handleFormat tidies SQL as the settings say. Nothing is read from or written
@@ -57,5 +48,41 @@ func (s *Server) handleFormat(w http.ResponseWriter, r *http.Request) {
 	words := dss.KeywordCase(s.cfg.SQLKeywords)
 	s.mu.Unlock()
 	code, n := dss.FormatSQL(body.Code, words)
-	writeJSON(w, http.StatusOK, &FormatResponse{Code: code, Changes: n, Lint: dss.LintSQL(code)})
+	writeJSON(w, http.StatusOK, &FormatResponse{Code: code, Changes: n})
+}
+
+type lintRequest struct {
+	Type    string `json:"type"`
+	Context string `json:"context"`
+	Code    string `json:"code"`
+}
+
+// LintResponse is what a reading of the SQL found worth a look, each remark
+// with the words it is about.
+type LintResponse struct {
+	Notes []dss.LintNote `json:"notes"`
+}
+
+// handleLint reads the text in the field, not the text DSS holds: the marks
+// follow the typing, and nothing is read from or written to DSS. The console
+// has no recipe type, so it says where the text will run instead.
+func (s *Server) handleLint(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+		return
+	}
+	var body lintRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible: " + err.Error()})
+		return
+	}
+	ctx := dss.LintRecipe
+	if body.Context == string(dss.LintConsole) {
+		ctx = dss.LintConsole
+	} else if !isSQLType(body.Type) {
+		writeJSON(w, http.StatusOK, &LintResponse{Notes: []dss.LintNote{}})
+		return
+	}
+	writeJSON(w, http.StatusOK, &LintResponse{Notes: dss.LintSQL(body.Code, ctx)})
 }

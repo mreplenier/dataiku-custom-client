@@ -485,3 +485,27 @@ func TestDeclaredInstanceVariablesAreSavedKeptAndRefusedWhenMalformed(t *testing
 		t.Errorf("status = %d, want 400", rec.Code)
 	}
 }
+
+// The marks follow the text in the field: a console says where the text runs,
+// a recipe says what it is, and only SQL is read.
+func TestLintReadsTheTextItIsSent(t *testing.T) {
+	s, _, _ := newSettingsServer(t, fakeDSS(t, 4, nil).URL)
+	read := func(req lintRequest) LintResponse {
+		t.Helper()
+		var res LintResponse
+		if err := json.NewDecoder(postJSON(t, s, "/api/sql/lint", req).Body).Decode(&res); err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	sql := "SELECT * FROM t JOIN u"
+	if res := read(lintRequest{Type: "sql_query", Code: sql}); len(res.Notes) != 2 {
+		t.Errorf("recipe : %+v", res.Notes)
+	}
+	if res := read(lintRequest{Context: "console", Code: sql}); len(res.Notes) != 1 || res.Notes[0].Rule != "join-without-on" {
+		t.Errorf("console : %+v", res.Notes)
+	}
+	if res := read(lintRequest{Type: "python", Code: sql}); res.Notes == nil || len(res.Notes) != 0 {
+		t.Errorf("python : %+v", res.Notes)
+	}
+}

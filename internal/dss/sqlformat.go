@@ -11,11 +11,7 @@ package dss
 // nicer and is left out on purpose: it is where formatters change a query's
 // meaning, and a recipe is production code.
 
-import (
-	"fmt"
-	"regexp"
-	"strings"
-)
+import "strings"
 
 // KeywordCase is how the formatter writes SQL's words.
 type KeywordCase string
@@ -57,7 +53,14 @@ type sqlToken struct {
 }
 
 // lexSQL cuts SQL into tokens, exactly: joined back, they are the text.
-func lexSQL(s string) []sqlToken {
+func lexSQL(s string) []sqlToken { return lexSQLOpts(s, false) }
+
+// lexSQLOpts is lexSQL, and `slashComments` reads // to the end of the line as
+// a comment, as Snowflake does. The formatter leaves it off: it only ever
+// touches words and blanks, and a // that is not a comment in the engine at
+// hand would have its words recased for nothing. The linter turns it on,
+// because reading a commented-out query as live is the worse mistake.
+func lexSQLOpts(s string, slashComments bool) []sqlToken {
 	var out []sqlToken
 	i := 0
 	for i < len(s) {
@@ -72,7 +75,7 @@ func lexSQL(s string) []sqlToken {
 			for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\r') {
 				j++
 			}
-		case c == '-' && j < len(s) && s[j] == '-':
+		case (c == '-' && j < len(s) && s[j] == '-') || (slashComments && c == '/' && j < len(s) && s[j] == '/'):
 			kind = "comment"
 			for j < len(s) && s[j] != '\n' {
 				j++
@@ -88,6 +91,15 @@ func lexSQL(s string) []sqlToken {
 			kind = "var"
 			if end := strings.IndexByte(s[i:], '}'); end >= 0 {
 				j = i + end + 1
+			} else {
+				j = len(s)
+			}
+		case c == '$' && j < len(s) && s[j] == '$':
+			// Snowflake's dollar-quoted string: a body of JavaScript or Python
+			// holds words that are nobody's SQL.
+			kind = "string"
+			if end := strings.Index(s[i+2:], "$$"); end >= 0 {
+				j = i + 2 + end + 2
 			} else {
 				j = len(s)
 			}
@@ -107,9 +119,12 @@ func lexSQL(s string) []sqlToken {
 				}
 				j++
 			}
-		case isIdentByte(c):
+		case isIdentByte(c) || c >= 0x80:
+			// The bytes of a multi-byte letter belong to the word: année is one
+			// name, not "ann" and two stray bytes that let "on" be read out of
+			// the end of "éon".
 			kind = "word"
-			for j < len(s) && isIdentByte(s[j]) {
+			for j < len(s) && (isIdentByte(s[j]) || s[j] >= 0x80) {
 				j++
 			}
 		}
@@ -181,87 +196,4 @@ func nextNonSpace(toks []sqlToken, i int) string {
 		}
 	}
 	return ""
-}
-
-// LintNote is one remark about a query: a line, what is worth a look, and how
-// sure the reading is.
-type LintNote struct {
-	Line    int    `json:"line"`
-	Rule    string `json:"rule"`
-	Level   string `json:"level"` // "warn" or "info"
-	Message string `json:"message"`
-}
-
-var (
-	selectStar = regexp.MustCompile(`(?i)^\s*select\s+(distinct\s+)?\*\s`)
-	joinWord   = regexp.MustCompile(`(?i)\b(inner|left|right|full)?\s*(outer\s+)?join\b`)
-	notInSub   = regexp.MustCompile(`(?i)\bnot\s+in\s*\(\s*select\b`)
-	unionBare  = regexp.MustCompile(`(?i)\bunion\s+(?:select|\()`)
-)
-
-// LintSQL reads a SQL recipe for what runs and is probably not what was
-// meant. Each rule is a reading of the text, and says so: they point at a
-// line to look at, never at a line that is wrong.
-func LintSQL(s string) []LintNote {
-	clean := stripComments(s)
-	var out []LintNote
-	add := func(at int, rule, level, msg string) {
-		out = append(out, LintNote{Line: lineAt(clean, at), Rule: rule, Level: level, Message: msg})
-	}
-
-	// The final SELECT: the last top-level one, which is what the recipe
-	// writes.
-	if at := lastTopLevel(clean, "select"); at >= 0 && selectStar.MatchString(clean[at:]) {
-		add(at, "select-star", "info",
-			"SELECT * en sortie : le schéma de la sortie suit celui des entrées sans qu'on le voie, et une colonne ajoutée en amont arrive sans prévenir.")
-	}
-	for _, m := range joinWord.FindAllStringIndex(clean, -1) {
-		// The optional words before JOIN let the match start on the blank
-		// ahead of it; the line is the word's.
-		m[0] += len(clean[m[0]:m[1]]) - len(strings.TrimLeft(clean[m[0]:m[1]], " \t\r\n"))
-		rest := clean[m[1]:]
-		next := len(rest)
-		if n := joinWord.FindStringIndex(rest); n != nil {
-			next = n[0]
-		}
-		for _, w := range []string{"where", "group", "order", "union", "having"} {
-			if p := findWord(rest[:next], w, false); p >= 0 && p < next {
-				next = p
-			}
-		}
-		seg := rest[:next]
-		if findWord(seg, "on", false) < 0 && findWord(seg, "using", false) < 0 && !strings.HasPrefix(strings.ToLower(strings.TrimSpace(clean[m[0]:m[1]])), "cross") {
-			add(m[0], "join-without-on", "warn",
-				"JOIN sans ON ni USING : chaque ligne d'un côté est associée à chaque ligne de l'autre.")
-		}
-	}
-	for _, m := range notInSub.FindAllStringIndex(clean, -1) {
-		add(m[0], "not-in-null", "info",
-			"NOT IN (SELECT …) ne rend aucune ligne dès que la sous-requête contient un NULL ; NOT EXISTS n'a pas ce piège.")
-	}
-	for _, m := range unionBare.FindAllStringIndex(clean, -1) {
-		add(m[0], "union-distinct", "info",
-			"UNION retire les doublons, ce qui coûte un tri ; UNION ALL les garde. À choisir exprès.")
-	}
-	if at := lastTopLevel(clean, "order"); at >= 0 && lastTopLevel(clean, "limit") < 0 && findWord(clean[at:], "by", false) >= 0 {
-		if sel := lastTopLevel(clean, "select"); sel >= 0 && at > sel {
-			add(at, "order-in-output", "info",
-				"ORDER BY final sans LIMIT : une table n'a pas d'ordre, et la base peut ne pas le garder en l'écrivant.")
-		}
-	}
-	if _, n := formatTokens(s, KeywordsKeep); n > 0 {
-		out = append(out, LintNote{Line: 0, Rule: "whitespace", Level: "info",
-			Message: fmt.Sprintf("%d espace(s) en fin de ligne ou tabulation(s) : « Formater » les retire.", n)})
-	}
-	return out
-}
-
-func lineAt(s string, at int) int {
-	if at < 0 {
-		return 0
-	}
-	if at > len(s) {
-		at = len(s)
-	}
-	return strings.Count(s[:at], "\n") + 1
 }
