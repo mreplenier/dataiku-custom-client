@@ -192,9 +192,19 @@ const MAX_SCALE = 3;
 // on screen: they are the surface, not something drawn on it.
 const GROUND = { STEP: 24, MIN_PX: 14, RADIUS: 1, ALPHA: 0.26 };
 
-// The dots near the pointer light up, in the accent: the ground answers to
-// where you are. CSS pixels from the pointer, and the strength at its centre.
-const GLOW = { RADIUS: 130, ALPHA: 0.8, GROW: 0.7, BUCKETS: 8 };
+// The ground rises under the pointer: the dots within RADIUS of it become
+// beads of the accent, lifted off the ground in proportion to a height that
+// follows the pointer with a delay. CSS pixels, except the times, which are
+// milliseconds. A dot is quick to rise and slow to settle (RISE, FALL), which
+// is what leaves a wake behind the pointer instead of a spot that jumps.
+// GROW is how much larger a bead at full height is than a dot at rest; LIFT
+// and PUSH are how far it is drawn above its place and out from the pointer,
+// the way a dome seen from above spreads out from its top; SHADOW is how far
+// down and to the right of its place the shadow it casts on the ground falls.
+const GLOW = { RADIUS: 120, RISE: 55, FALL: 320, GROW: 1.9, LIFT: 3.5, PUSH: 5, SHADOW: 3.2 };
+
+// The size, in pixels, of the pictures the beads of the ground are drawn from.
+const SPRITE = 32;
 
 const OPPOSITE_KEY = { ArrowLeft: "ArrowRight", ArrowRight: "ArrowLeft", ArrowUp: "ArrowDown", ArrowDown: "ArrowUp" };
 
@@ -248,7 +258,13 @@ export class FlowView {
     // once. The page owns the selection; this only draws it.
     this.zoneSel = new Set();
     this.selected = null;
+    // Where the pointer is over bare ground, or null; and the heights of the
+    // dots it has raised (_stepGlow), by their place in the grid.
     this.glowAt = null;
+    this._glowPos = null;
+    this._glowDots = new Map();
+    this._glowSig = "";
+    this._glowTick = 0;
     // The objects picked together for acting on them at once, by id. Drawn as
     // selected, each one: it is a selection, not a highlight, so it takes no
     // channel from the one foreground the flow has.
@@ -1463,7 +1479,7 @@ export class FlowView {
 
     if (!this.nodes.length) { ctx.restore(); return; }
     this._paintGround(ctx);
-    if (this.glowAt) this._paintGroundGlow(ctx);
+    if (this._glowDots.size) this._paintGroundGlow(ctx);
 
     ctx.translate(this.offsetX, this.offsetY);
     ctx.scale(scale, scale);
@@ -1499,6 +1515,17 @@ export class FlowView {
 
   }
 
+  // _groundStep is the spacing of the dot grid on screen, which doubles or
+  // halves as the zoom passes through it, and how present the dots that exist
+  // only part of the time are (0 to 1).
+  _groundStep() {
+    let step = GROUND.STEP;
+    while (step * this.scale < GROUND.MIN_PX) step *= 2;
+    while (step * this.scale >= GROUND.MIN_PX * 2) step /= 2;
+    const px = step * this.scale;
+    return { px, fade: clamp((px - GROUND.MIN_PX) / (GROUND.MIN_PX / 2), 0, 1) };
+  }
+
   // _paintGround lays the dot grid (GROUND) over the background. It is one
   // pattern fill, not a dot per grid point: at the densest a 4K screen holds
   // tens of thousands of them, and this is under every frame of a pan.
@@ -1507,14 +1534,11 @@ export class FlowView {
   // the grid doubles, and the three that fade — so that no dot is drawn twice
   // over itself and comes out brighter than its neighbours.
   _paintGround(ctx) {
-    const { scale, dpr } = this;
-    let step = GROUND.STEP;
-    while (step * scale < GROUND.MIN_PX) step *= 2;
-    while (step * scale >= GROUND.MIN_PX * 2) step /= 2;
-    const px = step * scale;
+    const { dpr } = this;
+    const { px, fade: exact } = this._groundStep();
     // Quantised, so that a zoom does not draw a new tile for every frame of it
     // where the only change is a fade no one could see.
-    const fade = Math.round(clamp((px - GROUND.MIN_PX) / (GROUND.MIN_PX / 2), 0, 1) * 16) / 16;
+    const fade = Math.round(exact * 16) / 16;
     const period = px * 2 * dpr;
     const size = Math.max(4, Math.round(period));
     const colour = this.colors["--text-faint"];
@@ -1558,53 +1582,136 @@ export class FlowView {
     ctx.restore();
   }
 
-  // _paintGroundGlow lights the dots of the grid that are near the pointer.
-  // The grid is the one _paintGround draws — the same step, anchored at the
-  // same place — and what is drawn here goes over those dots rather than
-  // beside them. A dot is worked out and drawn, not a pattern filled: there
-  // are a few hundred inside the radius, and they are drawn in a handful of
-  // fills, one per strength.
-  _paintGroundGlow(ctx) {
-    const { scale } = this;
-    let step = GROUND.STEP;
-    while (step * scale < GROUND.MIN_PX) step *= 2;
-    while (step * scale >= GROUND.MIN_PX * 2) step /= 2;
-    const px = step * scale;
-    const fade = clamp((px - GROUND.MIN_PX) / (GROUND.MIN_PX / 2), 0, 1);
-    const { x: gx, y: gy } = this.glowAt;
-    const R = GLOW.RADIUS;
-    const i0 = Math.ceil((gx - R - this.offsetX) / px), i1 = Math.floor((gx + R - this.offsetX) / px);
-    const j0 = Math.ceil((gy - R - this.offsetY) / px), j1 = Math.floor((gy + R - this.offsetY) / px);
-    const buckets = Array.from({ length: GLOW.BUCKETS }, () => []);
-    for (let i = i0; i <= i1; i++) {
-      for (let j = j0; j <= j1; j++) {
-        // The dots that are only there part of the time are lit as much as
-        // they are present, or one would appear under the pointer at full
-        // strength in the middle of a fade.
-        const present = (i & 1) === 0 && (j & 1) === 0 ? 1 : fade;
-        if (present === 0) continue;
-        const x = this.offsetX + i * px, y = this.offsetY + j * px;
-        const d = Math.hypot(x - gx, y - gy);
-        if (d >= R) continue;
-        const t = (1 - d / R) * present;
-        buckets[Math.min(GLOW.BUCKETS - 1, Math.floor(t * GLOW.BUCKETS))].push(x, y, t);
+  // _stepGlow moves the heights of the dots the pointer is raising, and says
+  // whether any is still on its way. It runs on every frame, before the paint,
+  // so that what is drawn is always the heights of this instant.
+  //
+  // The dots are the ones _paintGround draws — the same step, anchored at the
+  // same place — and are kept by their place in the grid. A pan or a zoom
+  // moves the grid under them, and a height means nothing at another place:
+  // they are dropped, and rise again where the pointer is.
+  _stepGlow(now) {
+    const dots = this._glowDots;
+    const dt = clamp(now - (this._glowTick || now), 0, 48);
+    this._glowTick = now;
+    if (!dots.size && !this.glowAt) return false;
+    const { px, fade } = this._groundStep();
+    const sig = `${px}|${this.offsetX}|${this.offsetY}`;
+    if (sig !== this._glowSig) {
+      dots.clear();
+      this._glowSig = sig;
+    }
+    for (const e of dots.values()) e.t = 0;
+    if (this.glowAt) {
+      const { x: gx, y: gy } = this.glowAt;
+      this._glowPos = this.glowAt;
+      const R = GLOW.RADIUS;
+      const i0 = Math.ceil((gx - R - this.offsetX) / px), i1 = Math.floor((gx + R - this.offsetX) / px);
+      const j0 = Math.ceil((gy - R - this.offsetY) / px), j1 = Math.floor((gy + R - this.offsetY) / px);
+      for (let i = i0; i <= i1; i++) {
+        for (let j = j0; j <= j1; j++) {
+          // The dots that are only there part of the time rise as much as they
+          // are present, or one would stand up under the pointer at full
+          // height in the middle of a fade.
+          const present = (i & 1) === 0 && (j & 1) === 0 ? 1 : fade;
+          if (present === 0) continue;
+          const d = Math.hypot(this.offsetX + i * px - gx, this.offsetY + j * px - gy);
+          if (d >= R) continue;
+          // A dome, flat at its top and at its foot, not a cone.
+          const u = 1 - d / R;
+          const key = i * 100003 + j;
+          let e = dots.get(key);
+          if (!e) dots.set(key, e = { i, j, h: 0, t: 0 });
+          e.t = u * u * (3 - 2 * u) * present;
+        }
       }
     }
-    ctx.fillStyle = this.colors["--accent"];
-    for (let b = 0; b < buckets.length; b++) {
-      const dots = buckets[b];
-      if (!dots.length) continue;
-      const t = (b + 0.5) / GLOW.BUCKETS;
-      ctx.globalAlpha = GLOW.ALPHA * t * t;
-      ctx.beginPath();
-      for (let k = 0; k < dots.length; k += 3) {
-        const r = GROUND.RADIUS * (1 + GLOW.GROW * dots[k + 2]);
-        ctx.moveTo(dots[k] + r, dots[k + 1]);
-        ctx.arc(dots[k], dots[k + 1], r, 0, 2 * Math.PI);
+    let moving = false;
+    for (const [key, e] of dots) {
+      if (!this.motion) {
+        e.h = e.t;
+      } else {
+        e.h += (e.t - e.h) * (1 - Math.exp(-dt / (e.t > e.h ? GLOW.RISE : GLOW.FALL)));
+        if (Math.abs(e.t - e.h) < 0.004) e.h = e.t;
+        else moving = true;
       }
-      ctx.fill();
+      if (e.h === 0 && e.t === 0) dots.delete(key);
+    }
+    return moving;
+  }
+
+  // _paintGroundGlow draws the raised dots as beads over the ground: each one
+  // a small sphere, lit from the top left, lifted above its place by its
+  // height and spread out from the pointer, with the shadow it throws on the
+  // ground drawn first so that every bead lies over every shadow. The dot
+  // that the ground draws is left where it is, which is the socket the bead
+  // has come out of.
+  _paintGroundGlow(ctx) {
+    const { px } = this._groundStep();
+    const { x: gx, y: gy } = this._glowPos;
+    const beads = [];
+    for (const e of this._glowDots.values()) {
+      if (e.h < 0.01) continue;
+      const x = this.offsetX + e.i * px, y = this.offsetY + e.j * px;
+      const dx = x - gx, dy = y - gy;
+      const d = Math.hypot(dx, dy);
+      // No direction at the pointer's own centre: the spread has to go to
+      // nothing there, not flicker between the sides as it crosses.
+      const out = d > 0 ? GLOW.PUSH * e.h * Math.min(1, d / 14) / d : 0;
+      beads.push({ x, y, h: e.h, bx: x + dx * out, by: y + dy * out - GLOW.LIFT * e.h });
+    }
+    if (!beads.length) return;
+    const { bead, shadow } = this._glowSprites();
+    // The tall ones last, so that they are over the ones beside them.
+    beads.sort((a, b) => a.h - b.h);
+    for (const b of beads) {
+      const r = GROUND.RADIUS * (1 + GLOW.GROW * b.h) * 1.7;
+      ctx.globalAlpha = 0.38 * Math.min(1, b.h * 1.4);
+      ctx.drawImage(shadow, b.x + GLOW.SHADOW * b.h - r, b.y + GLOW.SHADOW * b.h * 1.3 - r, 2 * r, 2 * r);
+    }
+    for (const b of beads) {
+      const r = GROUND.RADIUS * (1 + GLOW.GROW * b.h);
+      ctx.globalAlpha = Math.min(1, b.h * 1.6);
+      ctx.drawImage(bead, b.bx - r, b.by - r, 2 * r, 2 * r);
     }
     ctx.globalAlpha = 1;
+  }
+
+  // _glowSprites are the two pictures every bead is drawn from, once each and
+  // scaled: a sphere shaded from the accent, and a soft dark spot. A gradient
+  // per bead would be a few hundred of them every frame. Kept for the colour
+  // they were made in, since the palette changes with the theme.
+  _glowSprites() {
+    const accent = this.colors["--accent"];
+    if (this._sprites?.accent === accent) return this._sprites;
+    const make = (paint) => {
+      const c = document.createElement("canvas");
+      c.width = c.height = SPRITE;
+      paint(c.getContext("2d"), SPRITE / 2);
+      return c;
+    };
+    const bead = make((g, r) => {
+      // The light sits up and to the left, and the rim is darker than the
+      // body: what makes a flat disc read as a ball.
+      const grad = g.createRadialGradient(r * 0.65, r * 0.6, 0, r, r, r);
+      grad.addColorStop(0, mixHex(accent, "#ffffff", 0.75));
+      grad.addColorStop(0.3, mixHex(accent, "#ffffff", 0.3));
+      grad.addColorStop(0.7, accent);
+      grad.addColorStop(1, mixHex(accent, "#000000", 0.5));
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(r, r, r, 0, 2 * Math.PI);
+      g.fill();
+    });
+    const shadow = make((g, r) => {
+      const grad = g.createRadialGradient(r, r, 0, r, r, r);
+      grad.addColorStop(0, "rgba(0, 0, 0, 0.9)");
+      grad.addColorStop(0.5, "rgba(0, 0, 0, 0.35)");
+      grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 2 * r, 2 * r);
+    });
+    return (this._sprites = { accent, bead, shadow });
   }
 
   // setWipe follows a change of theme as it wipes across the window (theme.js),
@@ -1655,6 +1762,10 @@ export class FlowView {
     let travelling = this._cam ? this._stepCamera(now) : false;
     const settle = this._layout ? this._stepLayout(now) : null;
     if (settle) travelling = true;
+    // The dots the pointer has raised settle on their own time, so they keep
+    // the loop going like a camera on its way does: a pointer at rest on the
+    // ground is no cost once the last of them is down.
+    if (this._stepGlow(now)) travelling = true;
     const whole = this.stale || travelling || this.wipe;
     this.stale = false;
     if (whole) {
@@ -3113,9 +3224,9 @@ export class FlowView {
     });
 
     c.addEventListener("pointermove", (e) => {
-      // The light on the ground follows the pointer, and is put out while
-      // something is being dragged: a pan moves the ground under it, which
-      // would make the dots flicker.
+      // The ground rises under the pointer, and is let down while something
+      // is being dragged: a pan moves the ground under it, which would make
+      // the beads flicker.
       this.glowAt = dragging ? null : { x: e.offsetX, y: e.offsetY };
       if (this.nodes.length) this.schedule();
       if (dragging && this.marquee) {
