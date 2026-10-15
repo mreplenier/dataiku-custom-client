@@ -49,6 +49,11 @@ rôle `design` ou `automation`) et **une clé d'API par instance** — de préf�
 personnelle, elle hérite de vos droits et apparaît sous votre nom dans les logs.
 Le bouton `Tester` valide sans quitter l'écran.
 
+**Les réglages sont rangés en onglets**, dans une colonne à gauche : Instances,
+GitLab, Snowflake, Apparence, Éditeur SQL, Stockage. Les flèches haut/bas
+changent d'onglet ; un seul enregistrement couvre tous les onglets, et la
+fenêtre rouvre sur le dernier consulté.
+
 ---
 
 ## Ce que ça sait faire

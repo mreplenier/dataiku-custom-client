@@ -5193,6 +5193,61 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .sheet-status.ok { color: var(--ok); }
 .sheet-foot .btn { height: 29px; padding: 0 13px; }
 
+/* The settings sheet is a sidebar and a pane, like a system preferences window.
+   Its height is fixed so the card does not jump as the tabs change length. */
+.settings-card {
+  width: min(900px, 100%);
+  height: min(700px, calc(100vh - 48px));
+}
+.sheet-split {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+.sheet-nav {
+  flex: 0 0 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.sheet-tab {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.sheet-tab svg { flex: 0 0 auto; }
+.sheet-tab:hover { background: var(--bg-hover); color: var(--text); }
+.sheet-tab[aria-selected="true"] { background: var(--bg-active); color: var(--text); font-weight: 500; }
+.sheet-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+@media (max-width: 700px) {
+  .sheet-split { flex-direction: column; }
+  .sheet-nav {
+    flex: 0 0 auto;
+    flex-direction: row;
+    padding: 8px;
+    overflow: auto hidden;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
 .leave-card { width: min(480px, 100%); }
 .leave-card .sheet-body { padding: 16px; }
 .leave-note { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--text-dim); }

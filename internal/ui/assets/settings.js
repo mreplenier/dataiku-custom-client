@@ -1,5 +1,7 @@
 // The settings panel: DSS instances and their API keys, GitLab, and a plain
-// statement of where all of that is stored.
+// statement of where all of that is stored — in tabs down the left, one pane
+// at a time. Every field stays in the DOM whichever tab is showing, so the dirty
+// flags and the save read the whole form, not just the pane in view.
 //
 // Two rules shape the whole file. The server never sends a secret back, so a key
 // input always starts empty and is only submitted once the user types in it —
@@ -47,6 +49,9 @@ const el = {
 };
 
 let current = null;   // last snapshot from the server
+let tab = "instances";   // survives closing, so the sheet reopens where it was left
+
+const tabs = () => [...el.sheet.querySelectorAll(".sheet-tab")];
 let onSaved = () => {};
 
 export function initSettings(hooks = {}) {
@@ -57,6 +62,23 @@ export function initSettings(hooks = {}) {
   el.cancelBtn.addEventListener("click", () => requestClose());
   el.saveBtn.addEventListener("click", () => save());
   el.addBtn.addEventListener("click", addInstance);
+
+  // Roving tabindex: the tab list is one stop in the focus order, and the
+  // arrows move inside it.
+  el.sheet.querySelector(".sheet-nav").addEventListener("click", (e) => {
+    const t = e.target.closest(".sheet-tab");
+    if (t) showTab(t.dataset.tab);
+  });
+  el.sheet.querySelector(".sheet-nav").addEventListener("keydown", (e) => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    const all = tabs();
+    const to = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1
+      : step ? (all.findIndex((t) => t.dataset.tab === tab) + step + all.length) % all.length : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    showTab(all[to].dataset.tab, true);
+  });
+  showTab(tab);
 
   // Clicking the scrim closes, but only the scrim: a stray click inside a form
   // this long should never discard it.
@@ -125,6 +147,20 @@ export function isSettingsOpen() {
   return !el.sheet.hidden;
 }
 
+// ---- tabs ----
+
+function showTab(name, focus = false) {
+  tab = name;
+  for (const t of tabs()) {
+    const on = t.dataset.tab === name;
+    t.setAttribute("aria-selected", on ? "true" : "false");
+    t.tabIndex = on ? 0 : -1;
+    if (on && focus) t.focus();
+  }
+  for (const pane of el.sheet.querySelectorAll(".sheet-pane")) pane.hidden = pane.dataset.pane !== name;
+  el.sheet.querySelector(".sheet-body").scrollTop = 0;
+}
+
 // ---- open / close ----
 
 export async function open() {
@@ -139,7 +175,7 @@ export async function open() {
     setStatus(err.message, "error");
   }
   await shown;
-  el.list.querySelector(".f-name")?.focus();
+  if (tab === "instances") el.list.querySelector(".f-name")?.focus();
 }
 
 function close() {
