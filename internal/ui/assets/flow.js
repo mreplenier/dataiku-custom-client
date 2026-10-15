@@ -192,6 +192,10 @@ const MAX_SCALE = 3;
 // on screen: they are the surface, not something drawn on it.
 const GROUND = { STEP: 24, MIN_PX: 14, RADIUS: 1, ALPHA: 0.26 };
 
+// The dots near the pointer light up, in the accent: the ground answers to
+// where you are. CSS pixels from the pointer, and the strength at its centre.
+const GLOW = { RADIUS: 130, ALPHA: 0.8, GROW: 0.7, BUCKETS: 8 };
+
 const OPPOSITE_KEY = { ArrowLeft: "ArrowRight", ArrowRight: "ArrowLeft", ArrowUp: "ArrowDown", ArrowDown: "ArrowUp" };
 
 export class FlowView {
@@ -244,6 +248,7 @@ export class FlowView {
     // once. The page owns the selection; this only draws it.
     this.zoneSel = new Set();
     this.selected = null;
+    this.glowAt = null;
     // The objects picked together for acting on them at once, by id. Drawn as
     // selected, each one: it is a selection, not a highlight, so it takes no
     // channel from the one foreground the flow has.
@@ -1458,6 +1463,7 @@ export class FlowView {
 
     if (!this.nodes.length) { ctx.restore(); return; }
     this._paintGround(ctx);
+    if (this.glowAt) this._paintGroundGlow(ctx);
 
     ctx.translate(this.offsetX, this.offsetY);
     ctx.scale(scale, scale);
@@ -1550,6 +1556,55 @@ export class FlowView {
     ctx.fillStyle = pattern;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.restore();
+  }
+
+  // _paintGroundGlow lights the dots of the grid that are near the pointer.
+  // The grid is the one _paintGround draws — the same step, anchored at the
+  // same place — and what is drawn here goes over those dots rather than
+  // beside them. A dot is worked out and drawn, not a pattern filled: there
+  // are a few hundred inside the radius, and they are drawn in a handful of
+  // fills, one per strength.
+  _paintGroundGlow(ctx) {
+    const { scale } = this;
+    let step = GROUND.STEP;
+    while (step * scale < GROUND.MIN_PX) step *= 2;
+    while (step * scale >= GROUND.MIN_PX * 2) step /= 2;
+    const px = step * scale;
+    const fade = clamp((px - GROUND.MIN_PX) / (GROUND.MIN_PX / 2), 0, 1);
+    const { x: gx, y: gy } = this.glowAt;
+    const R = GLOW.RADIUS;
+    const i0 = Math.ceil((gx - R - this.offsetX) / px), i1 = Math.floor((gx + R - this.offsetX) / px);
+    const j0 = Math.ceil((gy - R - this.offsetY) / px), j1 = Math.floor((gy + R - this.offsetY) / px);
+    const buckets = Array.from({ length: GLOW.BUCKETS }, () => []);
+    for (let i = i0; i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
+        // The dots that are only there part of the time are lit as much as
+        // they are present, or one would appear under the pointer at full
+        // strength in the middle of a fade.
+        const present = (i & 1) === 0 && (j & 1) === 0 ? 1 : fade;
+        if (present === 0) continue;
+        const x = this.offsetX + i * px, y = this.offsetY + j * px;
+        const d = Math.hypot(x - gx, y - gy);
+        if (d >= R) continue;
+        const t = (1 - d / R) * present;
+        buckets[Math.min(GLOW.BUCKETS - 1, Math.floor(t * GLOW.BUCKETS))].push(x, y, t);
+      }
+    }
+    ctx.fillStyle = this.colors["--accent"];
+    for (let b = 0; b < buckets.length; b++) {
+      const dots = buckets[b];
+      if (!dots.length) continue;
+      const t = (b + 0.5) / GLOW.BUCKETS;
+      ctx.globalAlpha = GLOW.ALPHA * t * t;
+      ctx.beginPath();
+      for (let k = 0; k < dots.length; k += 3) {
+        const r = GROUND.RADIUS * (1 + GLOW.GROW * dots[k + 2]);
+        ctx.moveTo(dots[k] + r, dots[k + 1]);
+        ctx.arc(dots[k], dots[k + 1], r, 0, 2 * Math.PI);
+      }
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   // setWipe follows a change of theme as it wipes across the window (theme.js),
@@ -3058,6 +3113,11 @@ export class FlowView {
     });
 
     c.addEventListener("pointermove", (e) => {
+      // The light on the ground follows the pointer, and is put out while
+      // something is being dragged: a pan moves the ground under it, which
+      // would make the dots flicker.
+      this.glowAt = dragging ? null : { x: e.offsetX, y: e.offsetY };
+      if (this.nodes.length) this.schedule();
       if (dragging && this.marquee) {
         if (Math.abs(e.offsetX - lastX) + Math.abs(e.offsetY - lastY) > 2) moved = true;
         const p = this.toFlow(e.offsetX, e.offsetY);
@@ -3172,6 +3232,10 @@ export class FlowView {
     });
 
     c.addEventListener("pointerleave", () => {
+      if (this.glowAt) {
+        this.glowAt = null;
+        this.schedule();
+      }
       if (this.hoverZone) {
         this.hoverZone = null;
         this.schedule();

@@ -68,7 +68,7 @@ marqué au hasard. En dézoomant, les cartes deviennent
 des points puis les **zones** prennent le relais : on voit la forme du projet au
 lieu d'une galaxie de rectangles. Une zone qui ne contient encore rien apparaît
 en pointillés sous les autres, prête à recevoir des objets. Le fond est une
-grille de points qui suit le flow, et les zones se posent dessus avec une ombre.
+grille de points qui suit le flow (les points proches du curseur s'allument en violet), et les zones se posent dessus avec une ombre.
 
 Entre deux zones, un seul lien. Mais une recipe qui lit (ou écrit) un dataset
 d'une autre zone le voit **en relais à côté d'elle** : une carte en pointillés
