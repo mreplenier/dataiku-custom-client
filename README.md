@@ -512,7 +512,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 
 ## Raccourcis
 
-Au clavier, le contrôle qui a le focus porte un anneau violet doublé d'un halo, dans les deux thèmes ; un clic de souris n'en laisse que sur les champs de saisie.
+Au clavier, le contrôle qui a le focus porte un anneau violet doublé d'un halo, dans les deux thèmes ; la souris n'en laisse pas.
 
 | Touche | Action |
 | --- | --- |
