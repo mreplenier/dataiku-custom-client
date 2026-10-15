@@ -508,7 +508,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `Maj`+`Entrée` (palette) | Allumer sur le flow tout ce qui répond |
 | `C` | Centrer et zoomer sur l'objet sélectionné (une recherche choisie dans la palette y va d'elle-même) |
 | `L` | Cadrer le lineage (amont et aval) |
-| `←` / `→` | Sélectionner l'étape en amont / en aval, y compris les objets d'une autre zone dessinés en pointillé près d'une recipe ; la flèche opposée revient d'où on vient |
+| `←` / `→` | Sélectionner l'étape en amont / en aval, y compris les objets d'une autre zone dessinés en pointillé près d'une recipe ; la flèche opposée revient d'où on vient ; la vue recentre chaque carte atteinte |
 | `↑` / `↓` | Sélectionner l'objet au-dessus / au-dessous ; sans sélection, la première flèche prend l'objet au milieu de l'écran |
 | clic sur une colonne | Suivre cette colonne à travers le flow |
 | `E` | Éditer le code de la recipe |

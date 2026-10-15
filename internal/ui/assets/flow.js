@@ -1264,31 +1264,18 @@ export class FlowView {
     return best;
   }
 
-  // reveal brings an object into sight by the shortest move that does it, so
-  // that walking along a row of cards slides the view rather than recentring
-  // it on every step. From where the cards cannot be read — the map, a dot
-  // field — it goes to reading size, as the C key does: a walk is a reading.
-  // Counted from where the view is going rather than where it is, so that
-  // three quick presses add up instead of each starting from mid-travel.
+  // reveal centres the object the walk landed on, in the room the panels leave.
+  // A slide to the nearest edge was tried and read as the view lagging behind
+  // the selection: the eye follows the highlight, so the highlight stays put
+  // and the flow moves under it. From where the cards cannot be read — the
+  // map, a dot field — it also goes to reading size, as the C key does: a walk
+  // is a reading. Scale is taken from where the camera is heading rather than
+  // where it is, so that quick presses add up instead of each starting from
+  // mid-travel.
   reveal(node) {
     const from = this._cam ? this._cam.target : this;
-    if (from.scale < LOD.SIMPLE || this._flowAmount() < 1) {
-      this.centerOn(node, Math.max(from.scale, 1));
-      return;
-    }
-    const { scale } = from;
-    const pad = 56;
-    const left = pad, right = this.usableW - pad;
-    const top = this.topInset + pad, bottom = this.topInset + this.usableH - pad;
-    const x0 = node.x * scale + from.offsetX, x1 = (node.x + node.w) * scale + from.offsetX;
-    const y0 = node.y * scale + from.offsetY, y1 = (node.y + node.h) * scale + from.offsetY;
-    if (x1 - x0 > right - left || y1 - y0 > bottom - top) {
-      this.centerOn(node);
-      return;
-    }
-    const dx = x0 < left ? left - x0 : x1 > right ? right - x1 : 0;
-    const dy = y0 < top ? top - y0 : y1 > bottom ? bottom - y1 : 0;
-    if (dx || dy) this._goTo(scale, from.offsetX + dx, from.offsetY + dy);
+    const unreadable = from.scale < LOD.SIMPLE || this._flowAmount() < 1;
+    this.centerOn(node, unreadable ? Math.max(from.scale, 1) : from.scale);
   }
 
   // `card` is the proxy the selection was made on, when it was made on one.
