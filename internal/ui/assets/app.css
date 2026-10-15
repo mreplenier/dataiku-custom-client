@@ -122,9 +122,6 @@
      the light theme's graph an empty page. */
   --edge:            rgba(255, 255, 255, 0.15);
   --edge-dim:        rgba(255, 255, 255, 0.06);
-  /* What the corners of the canvas are darkened with, so that the middle, where
-     the flow is, reads as the lit part of the ground. */
-  --vignette:        rgba(0, 0, 0, 0.34);
 
   --scrollbar:       rgba(255, 255, 255, 0.13);
   --scrollbar-hover: rgba(255, 255, 255, 0.22);
@@ -199,7 +196,6 @@
 
   --edge:            rgba(0, 0, 0, 0.22);
   --edge-dim:        rgba(0, 0, 0, 0.07);
-  --vignette:        rgba(16, 18, 22, 0.07);
 
   --scrollbar:       rgba(0, 0, 0, 0.17);
   --scrollbar-hover: rgba(0, 0, 0, 0.30);
