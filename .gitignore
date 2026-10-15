@@ -19,3 +19,6 @@
 # des clés d'API et ne doivent jamais être commités.
 config.json
 secrets.json
+
+# Les worktrees de Claude Code : des copies complètes du dépôt.
+/.claude/worktrees/
