@@ -128,11 +128,17 @@ func TestARecipeStandsLevelWithItsOwnInputs(t *testing.T) {
 		}
 	}
 
-	// And the inputs are not stacked from the row they want, leaving the
-	// neighbours a hole: the two groups touch.
-	gap := centreY(nodeByID(t, res, "i1_0")) - centreY(nodeByID(t, res, "i0_2"))
-	if want := DefaultOptions().NodeHeight + DefaultOptions().RowGap; math.Abs(gap-want) > 0.01 {
-		t.Errorf("the two groups of inputs are %.1f apart, want %.1f", gap, want)
+	// The inputs of one recipe are a row apart, and the next recipe's inputs
+	// are further off than that: a group reads as a group. Nothing else is left
+	// as a hole, so the wider gap is exactly the branch gap.
+	o := DefaultOptions()
+	within := centreY(nodeByID(t, res, "i1_1")) - centreY(nodeByID(t, res, "i1_0"))
+	between := centreY(nodeByID(t, res, "i1_0")) - centreY(nodeByID(t, res, "i0_2"))
+	if want := o.NodeHeight + o.RowGap; math.Abs(within-want) > 0.01 {
+		t.Errorf("inputs of one recipe are %.1f apart, want %.1f", within, want)
+	}
+	if want := o.NodeHeight + o.RowGap + o.BranchGap; math.Abs(between-want) > 0.01 {
+		t.Errorf("the two groups of inputs are %.1f apart, want %.1f", between, want)
 	}
 }
 
