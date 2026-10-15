@@ -128,6 +128,12 @@ const ZONE_LINK_REACH = 75;
 // should read as direction, not as traffic.
 const EDGE_PULSE = { DASH: 9, GAP: 62, SPEED: 90 };
 
+// A proxy — an object of another zone drawn beside the recipe that uses it — is
+// an outline with the zone's ground showing through, dotted where an object of
+// another project is dashed, and a step back from the zone's own cards until
+// something asks about it.
+const PROXY = { ALPHA: 0.72, DASH: 1.5, GAP: 3 };
+
 // The shortest time between two frames of something moving on a still view. A
 // pulse needs sixty a second to look smooth, and a screen at 144 Hz would
 // otherwise ask for every one of its own.
@@ -185,6 +191,10 @@ export class FlowView {
 
     this.nodes = [];
     this.edges = [];
+    // The objects of other zones drawn again beside the recipes that use them,
+    // and the edges wiring them in; see setData.
+    this.proxies = [];
+    this.proxyEdges = [];
     this.zones = [];
     // A zone box grown to hold objects that do not exist yet; see _growZoneFor.
     this.zoneGrown = null;
@@ -364,6 +374,22 @@ export class FlowView {
     this.byId = new Map();
     for (const n of this.nodes) this.byId.set(n.id, n);
 
+    // A proxy (layout.Proxy) is its object for everything but where it stands.
+    // It inherits from it rather than copying it, so that every channel asking
+    // about an id — a lineage, a filter, a build, a comparison — answers for
+    // both cards at once, a state the object gains later shows on both, and
+    // clicking either selects the one object there is.
+    this.proxies = [];
+    this.proxyEdges = [];
+    for (const p of flow.proxies || []) {
+      const real = this.byId.get(p.of);
+      if (!real) continue;
+      const n = Object.create(real);
+      Object.assign(n, { x: p.x, y: p.y, w: p.w, h: p.h, proxy: p.id, real });
+      this.proxies.push(n);
+      for (const e of p.edges || []) this.proxyEdges.push({ ...e, proxy: p.id });
+    }
+
     this._prepareLabels();
     this._measureCardFloor();
     this._buildIndex();
@@ -390,6 +416,8 @@ export class FlowView {
     return {
       nodes: new Map(this.nodes.map((n) => [n.id, n])),
       edges: new Map(this.edges.map((e) => [e.from + "\u0000" + e.to, e])),
+      proxies: new Map(this.proxies.map((p) => [p.proxy, p])),
+      proxyEdges: new Map(this.proxyEdges.map((e) => [proxyEdgeKey(e), e])),
       zones: new Map(this.zones.map((z) => [z.id || "", { x: z.x, y: z.y, w: z.w, h: z.h }])),
       zoneObjs: this.zones,
       links: new Map(this.zoneLinks.map((l) => [l.from + "\u0000" + l.to, l.points])),
@@ -406,6 +434,15 @@ export class FlowView {
       else if (o.x !== n.x || o.y !== n.y) moves.push([n, o.x, o.y, n.x, n.y]);
     }
     const leaving = [...before.nodes.values()].filter((o) => !this.byId.has(o.id));
+    // A proxy travels as a card does, under its own id: it is a second card of
+    // the same object, somewhere else.
+    for (const p of this.proxies) {
+      const o = before.proxies.get(p.proxy);
+      if (!o) entering.push(p);
+      else if (o.x !== p.x || o.y !== p.y) moves.push([p, o.x, o.y, p.x, p.y]);
+    }
+    const shown = new Set(this.proxies.map((p) => p.proxy));
+    const leavingProxies = [...before.proxies.values()].filter((o) => !shown.has(o.proxy));
 
     const paths = (items, old, key, get) => {
       const out = [];
@@ -425,6 +462,10 @@ export class FlowView {
     const kept = new Set(this.edges.map((e) => e.from + "\u0000" + e.to));
     const goneEdges = [...before.edges.entries()].filter(([k]) => !kept.has(k)).map(([, e]) => e);
     const links = paths(this.zoneLinks, before.links, (l) => l.from + "\u0000" + l.to, (l) => l.points);
+    const proxyEdges = paths(this.proxyEdges, before.proxyEdges, proxyEdgeKey, (e) => e.points);
+    const keptProxyEdges = new Set(this.proxyEdges.map(proxyEdgeKey));
+    const goneProxyEdges = [...before.proxyEdges.entries()]
+      .filter(([k]) => !keptProxyEdges.has(k)).map(([, e]) => e);
     const zones = [];
     const newZones = new Set();
     for (const z of this.zones) {
@@ -435,10 +476,11 @@ export class FlowView {
     const ids = new Set(this.zones.map((z) => z.id || ""));
     const goneZones = before.zoneObjs.filter((z) => !ids.has(z.id || ""));
 
-    if (!moves.length && !entering.length && !leaving.length && !zones.length) return null;
+    if (!moves.length && !entering.length && !leaving.length && !leavingProxies.length && !zones.length) return null;
     return {
       t0: 0, cam0: before.cam, cam1: null,
       moves, entering, leaving, edges, goneEdges, links, zones, newZones, goneZones,
+      leavingProxies, proxyEdges, goneProxyEdges,
     };
   }
 
@@ -482,23 +524,28 @@ export class FlowView {
     const inn = clamp(t * 2 - 1, 0, 1);
     for (const n of L.entering) n._fade = inn;
     for (const n of L.leaving) n._fade = out;
+    for (const n of L.leavingProxies) n._fade = out;
     const setPts = (list) => {
       for (const [it, a, b] of list) it.points = a.map((p, i) => ({ x: lerp(p.x, b[i].x), y: lerp(p.y, b[i].y) }));
     };
     setPts(L.edges.out);
     setPts(L.links.out);
+    setPts(L.proxyEdges.out);
     for (const [z, a, b] of L.zones) {
       z.x = lerp(a.x, b.x); z.y = lerp(a.y, b.y);
       z.w = lerp(a.w, b.w); z.h = lerp(a.h, b.h);
     }
 
     const nodes = this.nodes, edges = this.edges, links = this.zoneLinks, boxes = this.zones;
+    const proxies = this.proxies, proxyEdges = this.proxyEdges;
     if (L.leaving.length && out > 0) this.nodes = nodes.concat(L.leaving);
+    if (L.leavingProxies.length && out > 0) this.proxies = proxies.concat(L.leavingProxies);
     // A link is one stroke in a batch and has no opacity of its own, so it
     // switches rather than fades: the links of what is leaving until the
     // middle, those of what arrives after it — each one with its card.
     if (t < 0.5) {
       this.edges = edges.filter((x) => !L.edges.fresh.has(x)).concat(L.goneEdges);
+      this.proxyEdges = proxyEdges.filter((x) => !L.proxyEdges.fresh.has(x)).concat(L.goneProxyEdges);
       this.zoneLinks = links.filter((x) => !L.links.fresh.has(x));
       // And the boxes: one that empties stays as long as its cards do.
       this.zones = boxes.filter((z) => !L.newZones.has(z)).concat(L.goneZones);
@@ -508,10 +555,13 @@ export class FlowView {
       this.zones = boxes;
       this.edges = edges;
       this.zoneLinks = links;
+      this.proxies = proxies;
+      this.proxyEdges = proxyEdges;
       for (const [n, , , x1, y1] of L.moves) { n.x = x1; n.y = y1; }
       for (const n of L.entering) delete n._fade;
       for (const [it, , , pts] of L.edges.out) it.points = pts;
       for (const [it, , , pts] of L.links.out) it.points = pts;
+      for (const [it, , , pts] of L.proxyEdges.out) it.points = pts;
       for (const [z, , b] of L.zones) Object.assign(z, b);
     };
   }
@@ -653,6 +703,15 @@ export class FlowView {
       n._label = truncateMiddle(ctx, n.name || n.id, room);
       n._sub = n.subType ? truncate(ctx, n.subType, room) : "";
     }
+    // Everything else a proxy shows is its object's, inherited; what it says
+    // under the name is where that object actually is. The type of a table is
+    // a detail, and on a card that is not the table, where to find it is not.
+    ctx.font = labelFont();
+    for (const p of this.proxies) {
+      const home = this.zones.find((z) => (z.id || "") === (p.zone || ""));
+      const where = home && (home.name || home.id) ? `dans ${home.name || home.id}` : "dans la zone par défaut";
+      p._sub = truncate(ctx, where, p.w - (p._mark ? 40 : 26));
+    }
     ctx.restore();
   }
 
@@ -702,7 +761,7 @@ export class FlowView {
   _buildIndex() {
     this.grid = new Map();
     if (!this.nodes.length) return;
-    for (const n of this.nodes) {
+    for (const n of this.nodes.concat(this.proxies)) {
       const c0 = Math.floor(n.x / this.cellSize);
       const c1 = Math.floor((n.x + n.w) / this.cellSize);
       const r0 = Math.floor(n.y / this.cellSize);
@@ -1783,7 +1842,7 @@ export class FlowView {
     const active = [];
     const broken = [];
     const ahead = [];
-    for (const e of this.edges) {
+    for (const e of this.edges.concat(this.proxyEdges)) {
       const pts = e.points;
       // A dependency leaving its zone is drawn once, as the link between the
       // boxes, exactly as it is everywhere else in this renderer.
@@ -1855,7 +1914,10 @@ export class FlowView {
     const inside = [];
     const highlighted = [];
     ctx.beginPath();
-    for (const e of this.edges) {
+    // A proxy's edges are the zone's own and drawn as such: they name the real
+    // objects at both ends, so a lineage or a selection lights them like any
+    // other — and the dependency they redraw stays undrawn below, as cross.
+    for (const e of this.edges.concat(this.proxyEdges)) {
       const pts = e.points;
       if (!pts || pts.length < 2) continue;
       if (!segmentVisible(pts, view)) continue;
@@ -1950,19 +2012,20 @@ export class FlowView {
     // is the cost this whole path exists to avoid.
     const lit = new Map();
     const dim = new Map();
-    for (const n of this.nodes) {
+    const faint = new Map();
+    for (const n of this.nodes.concat(this.proxies)) {
       if (n.x > view.x1 || n.x + n.w < view.x0 || n.y > view.y1 || n.y + n.h < view.y0) continue;
       // One alpha per batch, so a card arriving or leaving (see _stepLayout)
       // is either there or not — at this size a fade would not be seen anyway.
       if ((n._fade ?? 1) < 0.5) continue;
       const dimmed = this.matches !== null && !this.matches.has(n.id);
-      const groups = dimmed ? dim : lit;
+      const groups = dimmed ? dim : n.proxy ? faint : lit;
       const color = dimmed ? this.colors["--text-faint"] : n._color;
       let bucket = groups.get(color);
       if (!bucket) groups.set(color, (bucket = []));
       bucket.push(n);
     }
-    for (const [groups, opacity] of [[dim, 0.22], [lit, 0.9]]) {
+    for (const [groups, opacity] of [[dim, 0.22], [faint, PROXY.ALPHA * 0.6], [lit, 0.9]]) {
       ctx.globalAlpha = opacity * alpha;
       for (const [color, bucket] of groups) {
         ctx.fillStyle = color;
@@ -1978,9 +2041,9 @@ export class FlowView {
       ctx.strokeStyle = this.colors["--accent"];
       ctx.lineWidth = 2 / this.scale;
       ctx.beginPath();
-      for (const id of this.multi) {
-        const n = this.byId.get(id);
-        if (n) ctx.rect(n.x - 1 / this.scale, n.y - 1 / this.scale, n.w + 2 / this.scale, n.h + 2 / this.scale);
+      for (const n of this.nodes.concat(this.proxies)) {
+        if (!this.multi.has(n.id)) continue;
+        ctx.rect(n.x - 1 / this.scale, n.y - 1 / this.scale, n.w + 2 / this.scale, n.h + 2 / this.scale);
       }
       ctx.stroke();
     }
@@ -1996,7 +2059,7 @@ export class FlowView {
     const hoverId = this.hover?.id;
 
     const visible = [];
-    for (const n of this.nodes) {
+    for (const n of this.nodes.concat(this.proxies)) {
       if (n.x > view.x1 || n.x + n.w < view.x0 || n.y > view.y1 || n.y + n.h < view.y0) continue;
       visible.push(n);
     }
@@ -2033,6 +2096,11 @@ export class FlowView {
       const settled =
         (this.diff && !this.diff.has(n.id)) || (this.heat && !this.heat.has(n.id));
       ctx.globalAlpha = (dimmed ? 0.16 : settled ? 0.3 : pending ? JOB_ANIM.GHOST : 1) * alpha * (n._fade ?? 1);
+      // A proxy steps back unless it is part of what is being asked about: it
+      // is a reminder of an input, and a zone that reads twenty tables from
+      // elsewhere should still read as its own flow first.
+      const quiet = n.proxy && !isSelected && !isHover && !(filtering && !dimmed);
+      if (quiet) ctx.globalAlpha *= PROXY.ALPHA;
 
       // A recipe is not drawn like a dataset. A dataset is a thing the project
       // holds and carries its own name; a recipe is something done between two
@@ -2041,8 +2109,13 @@ export class FlowView {
       // operation, which is the part the flow could not otherwise tell you.
       const r = n._chip ? 8 : radius;
       roundRect(ctx, n.x, n.y, n.w, n.h, r);
-      ctx.fillStyle = this.colors["--bg-elevated"];
-      ctx.fill();
+      // A proxy is the outline of a card, not a card: the zone's own ground
+      // shows through it, which is what tells it from the objects that live
+      // here before any name is read.
+      if (!n.proxy) {
+        ctx.fillStyle = this.colors["--bg-elevated"];
+        ctx.fill();
+      }
 
       // A pending deletion tints the card, and not only its border. The warn
       // colour and a recipe's own colour are the same colour — an amber border
@@ -2143,12 +2216,13 @@ export class FlowView {
         ? this.colors[live]
         : isSelected
         ? this.colors["--accent"]
-        : isHover
+        : isHover || n.proxy
         ? this.colors["--border-strong"]
         : n._chip
         ? withAlpha(n._color, this.colors.chipEdge)
         : this.colors["--border"];
       if (n.foreign || (pending && !n._chip)) ctx.setLineDash([4 / scale, 3 / scale]);
+      else if (n.proxy && !isSelected) ctx.setLineDash([PROXY.DASH / scale, PROXY.GAP / scale]);
       // Struck through, in the sense a list is: what is going is drawn as
       // already on its way out, so that "part" and "casse" cannot be confused
       // for one another by colour alone.
@@ -2236,7 +2310,7 @@ export class FlowView {
       }
 
       const tx = n.x + 12;
-      ctx.fillStyle = this.colors["--text"];
+      ctx.fillStyle = this.colors[n.proxy ? "--text-dim" : "--text"];
       if (floored) {
         ctx.fillText(this._fittedLabel(n, size), tx, n.y + n.h / 2);
       } else if (n._sub) {
@@ -2561,7 +2635,9 @@ export class FlowView {
 
   // inMarquee is every card the rectangle touches. Touching rather than
   // containing: a long card half inside the box was aimed at, and a box that
-  // has to swallow a card whole is a box drawn twice.
+  // has to swallow a card whole is a box drawn twice. The proxies are left
+  // out: a box drawn round a zone's cards, to move them or delete them, is
+  // about what lives there, not about what it reads from elsewhere.
   _inMarquee() {
     const m = this.marquee;
     if (!m) return [];
@@ -2799,7 +2875,9 @@ export class FlowView {
       }
 
       const hit = this.nodeAt(e.offsetX, e.offsetY);
-      if (hit) this.centerOn(hit, Math.max(this.scale, 1));
+      // A proxy's double click goes where its object lives: the first click
+      // already selected it, and the one question left is where it is.
+      if (hit) this.centerOn(hit.real || hit, Math.max(this.scale, 1));
       else this.fit();
     });
   }
@@ -2919,6 +2997,13 @@ export function addressOf(node, fallback) {
   return { project, name };
 }
 
+
+// A proxy's edges share their ends with the dependency they redraw, and one
+// object's proxies in two zones share them with each other: the proxy is the
+// part that tells them apart.
+function proxyEdgeKey(e) {
+  return e.proxy + "\u0000" + e.from + "\u0000" + e.to;
+}
 
 function zoneName(z) {
   return z.name || z.id || "Zone par défaut";

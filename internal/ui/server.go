@@ -454,6 +454,12 @@ type FlowResponse struct {
 	// between boxes.
 	ZoneLinks []layout.ZoneLink `json:"zoneLinks,omitempty"`
 
+	// Proxies are the objects of other zones drawn again beside the recipes
+	// that read or write them. Each names the object it stands for, which is
+	// all the page needs to draw it as that object: the name, the kind, the
+	// state are the object's own, read from Nodes.
+	Proxies []layout.Proxy `json:"proxies,omitempty"`
+
 	// ZonePalette is what a zone's colour is picked from when it is edited —
 	// the list new zones are coloured from, sent rather than repeated.
 	ZonePalette []string `json:"zonePalette"`
@@ -680,6 +686,7 @@ func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64, scale
 		Height:     res.Height,
 		Zones:      res.Zones,
 		ZoneLinks:  res.ZoneLinks,
+		Proxies:    res.Proxies,
 
 		ZonePalette: dss.ZonePalette(),
 		Stats: FlowStats{

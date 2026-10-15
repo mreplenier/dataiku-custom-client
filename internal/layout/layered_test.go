@@ -1109,3 +1109,148 @@ func TestEmptyZonesWrapAtTheArrangementsWidth(t *testing.T) {
 	}
 	assertNoOverlap(t, r.Zones)
 }
+
+// proxyFlow is a zone whose recipe joins a table of its own with two from
+// another zone, and writes one of its outputs into a third.
+func proxyFlow() *model.Graph {
+	nodes := []model.Node{
+		{ID: "contrats", Name: "contrats", Kind: model.KindDataset, Zone: "src"},
+		{ID: "personnes", Name: "personnes", Kind: model.KindDataset, Zone: "src"},
+		{ID: "raw", Name: "raw", Kind: model.KindDataset, Zone: "work"},
+		{ID: "prep", Name: "prep", Kind: model.KindRecipe, Zone: "work"},
+		{ID: "enhanced", Name: "enhanced", Kind: model.KindDataset, Zone: "work"},
+		{ID: "join", Name: "join", Kind: model.KindRecipe, Zone: "work"},
+		{ID: "joined", Name: "joined", Kind: model.KindDataset, Zone: "work"},
+		{ID: "export", Name: "export", Kind: model.KindDataset, Zone: "out"},
+		{ID: "use", Name: "use", Kind: model.KindRecipe, Zone: "out"},
+		{ID: "final", Name: "final", Kind: model.KindDataset, Zone: "out"},
+	}
+	edges := []model.Edge{
+		{From: "raw", To: "prep"}, {From: "prep", To: "enhanced"},
+		{From: "enhanced", To: "join"}, {From: "contrats", To: "join"}, {From: "personnes", To: "join"},
+		{From: "join", To: "joined"}, {From: "join", To: "export"},
+		// Read twice in its own zone, so that one proxy has to serve both.
+		{From: "contrats", To: "prep"},
+		{From: "export", To: "use"}, {From: "use", To: "final"},
+	}
+	g := model.NewGraph("TEST", nodes, edges)
+	zones := map[string]string{}
+	for _, n := range nodes {
+		zones[n.ID] = n.Zone
+	}
+	g.AttachZones([]model.Zone{{ID: "src", Name: "Sources"}, {ID: "work", Name: "Travail"}, {ID: "out", Name: "Sorties"}}, zones)
+	return g
+}
+
+func proxyOf(r Result, zone, of string) (Proxy, int) {
+	var found Proxy
+	n := 0
+	for _, p := range r.Proxies {
+		if p.Zone == zone && p.Of == of {
+			found = p
+			n++
+		}
+	}
+	return found, n
+}
+
+// What a recipe reads from another zone is drawn beside it, in its own box,
+// wired to it: the one link between the boxes says that a zone feeds another,
+// and this says what the recipe reads.
+func TestAnInputFromAnotherZoneIsDrawnBesideItsRecipe(t *testing.T) {
+	g := proxyFlow()
+	r := Compute(g, Options{})
+	join := nodeByID(t, r, "join")
+	var work ZoneBox
+	for _, b := range r.Zones {
+		if b.ID == "work" {
+			work = b
+		}
+	}
+	for _, of := range []string{"contrats", "personnes"} {
+		p, n := proxyOf(r, "work", of)
+		if n != 1 {
+			t.Fatalf("want one proxy of %s in the zone that reads it, got %d", of, n)
+		}
+		if p.X < work.X || p.Y < work.Y || p.X+p.W > work.X+work.W || p.Y+p.H > work.Y+work.H {
+			t.Errorf("proxy of %s at (%.0f,%.0f) is outside the box of the zone it is drawn in", of, p.X, p.Y)
+		}
+		if p.X+p.W > join.X {
+			t.Errorf("proxy of %s ends at x=%.0f, after the recipe that reads it at x=%.0f", of, p.X+p.W, join.X)
+		}
+		wired := false
+		for _, e := range p.Edges {
+			if e.From == of && e.To == "join" && len(e.Points) >= 2 {
+				wired = true
+			}
+		}
+		if !wired {
+			t.Errorf("proxy of %s is not wired to join under the real names: %+v", of, p.Edges)
+		}
+		if _, n := proxyOf(r, "src", of); n != 0 {
+			t.Errorf("a proxy of %s stands in its own zone", of)
+		}
+	}
+}
+
+// One proxy per object and zone: a table read by two recipes of a zone is one
+// input with two edges, as it would be if it lived there.
+func TestAProxyServesEveryRecipeOfItsZone(t *testing.T) {
+	r := Compute(proxyFlow(), Options{})
+	p, n := proxyOf(r, "work", "contrats")
+	if n != 1 {
+		t.Fatalf("want one proxy of contrats in work, got %d", n)
+	}
+	to := map[string]bool{}
+	for _, e := range p.Edges {
+		to[e.To] = true
+	}
+	if !to["prep"] || !to["join"] {
+		t.Errorf("the proxy should feed both recipes that read contrats, feeds %v", to)
+	}
+}
+
+// What a recipe writes into another zone is drawn after it, and the zone that
+// holds it gets nothing: its own recipe is the one beside it there.
+func TestAnOutputInAnotherZoneIsDrawnAfterItsRecipe(t *testing.T) {
+	r := Compute(proxyFlow(), Options{})
+	join := nodeByID(t, r, "join")
+	p, n := proxyOf(r, "work", "export")
+	if n != 1 {
+		t.Fatalf("want one proxy of export beside the recipe writing it, got %d", n)
+	}
+	if p.X < join.X+join.W {
+		t.Errorf("proxy of an output at x=%.0f, before the recipe writing it ends at x=%.0f", p.X, join.X+join.W)
+	}
+	if _, n := proxyOf(r, "out", "join"); n != 0 {
+		t.Errorf("a recipe got a proxy; only the objects at the far end of a recipe do")
+	}
+}
+
+// A proxy is a picture of a dependency already in the payload, not an object:
+// the nodes, the edges and every zone's counts are what they were.
+func TestProxiesAreNotObjects(t *testing.T) {
+	g := proxyFlow()
+	r := Compute(g, Options{})
+	if len(r.Nodes) != len(g.Nodes) {
+		t.Errorf("want %d nodes, got %d", len(g.Nodes), len(r.Nodes))
+	}
+	if len(r.Edges) != len(g.Edges) {
+		t.Errorf("want %d edges, got %d", len(g.Edges), len(r.Edges))
+	}
+	for _, n := range r.Nodes {
+		if strings.HasPrefix(n.ID, proxyPrefix) {
+			t.Errorf("proxy %s left among the nodes", n.ID)
+		}
+	}
+	for _, e := range r.Edges {
+		if strings.HasPrefix(e.From, proxyPrefix) || strings.HasPrefix(e.To, proxyPrefix) {
+			t.Errorf("proxy edge %s→%s left among the edges", e.From, e.To)
+		}
+	}
+	for _, b := range r.Zones {
+		if b.ID == "work" && b.Datasets != 3 {
+			t.Errorf("work holds 3 datasets of its own, counted %d", b.Datasets)
+		}
+	}
+}

@@ -64,6 +64,11 @@ des points puis les **zones** prennent le relais : on voit la forme du projet au
 lieu d'une galaxie de rectangles. Une zone qui ne contient encore rien apparaît
 en pointillés sous les autres, prête à recevoir des objets.
 
+Entre deux zones, un seul lien. Mais une recipe qui lit (ou écrit) un dataset
+d'une autre zone le voit **en relais à côté d'elle** : une carte en pointillés
+fins, sans fond, qui dit `dans <zone>`. Un clic sélectionne le vrai dataset, un
+double clic emmène jusqu'à lui.
+
 **L'accueil sert à choisir un projet.** Une recherche qui porte sur la clé, le
 nom, la description, les tags et le propriétaire (`↑` `↓` pour parcourir,
 `Entrée` pour ouvrir), les projets récents, puis tous les autres, triables par

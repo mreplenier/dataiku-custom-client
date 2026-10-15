@@ -41,6 +41,13 @@ type zoneGroup struct {
 	nodes []model.Node
 	res   Result // laid out in the zone's own coordinates, from (0,0)
 
+	// proxies stand for objects of other zones that this zone's recipes read or
+	// write, with the edges that wire them in. proxyOf maps each one's ID to
+	// the object it stands for. See addProxies.
+	proxies    []model.Node
+	proxyEdges []model.Edge
+	proxyOf    map[string]string
+
 	// titleFlow is the size, in flow units, the map writes this zone's name at.
 	// The same for every zone — it is a scale — and set before placement.
 	titleFlow float64
@@ -117,6 +124,7 @@ func computeZoned(g *model.Graph, opts Options) Result {
 	if len(groups) == 0 && len(empties) == 0 {
 		return Result{}
 	}
+	addProxies(g, groups, zoneOf)
 	for _, z := range groups {
 		z.res = layoutZone(g, z, zoneOf, opts)
 	}
@@ -237,9 +245,16 @@ func count(span, card, gap float64) int {
 }
 
 func layoutZoneWith(g *model.Graph, z *zoneGroup, zoneOf map[string]int, opts Options) Result {
-	sub := model.NewGraph(g.ProjectKey, z.nodes, g.Edges)
+	// The proxies are laid out as the zone's own: each one has its recipe here,
+	// so it lands in the zone's flow, one column before what reads it.
+	nodes, edges := z.nodes, g.Edges
+	if len(z.proxies) > 0 {
+		nodes = append(append([]model.Node(nil), z.nodes...), z.proxies...)
+		edges = append(append([]model.Edge(nil), g.Edges...), z.proxyEdges...)
+	}
+	sub := model.NewGraph(g.ProjectKey, nodes, edges)
 
-	inside := make(map[string]int, len(z.nodes))
+	inside := make(map[string]int, len(nodes))
 	for _, e := range sub.Edges {
 		inside[e.From]++
 		inside[e.To]++
@@ -255,7 +270,7 @@ func layoutZoneWith(g *model.Graph, z *zoneGroup, zoneOf map[string]int, opts Op
 	}
 
 	var imports, core, exports []model.Node
-	for _, n := range z.nodes {
+	for _, n := range nodes {
 		switch {
 		case inside[n.ID] > 0:
 			core = append(core, n)
@@ -266,7 +281,7 @@ func layoutZoneWith(g *model.Graph, z *zoneGroup, zoneOf map[string]int, opts Op
 		}
 	}
 
-	middle := computePlain(model.NewGraph(g.ProjectKey, core, g.Edges), opts)
+	middle := computePlain(model.NewGraph(g.ProjectKey, core, edges), opts)
 	parts := []Result{
 		gridLayout(imports, blockRows(len(imports), middle.Height, opts), opts),
 		middle,
@@ -379,6 +394,110 @@ func appendShifted(out *Result, in Result, dx, dy float64) {
 		}
 		e.Points = points
 		out.Edges = append(out.Edges, e)
+	}
+}
+
+// ---- proxies ----
+
+// proxyPrefix starts every proxy's ID. DSS names its objects after their type —
+// dataset_…, recipe_… — so nothing it sends can be mistaken for one.
+const proxyPrefix = "proxy:"
+
+// addProxies gives each zone a proxy of every object of another zone that its
+// recipes read or write.
+//
+// A dependency between two zones has a recipe at one end, since a flow
+// alternates, and the proxy goes in that recipe's zone, standing for the other
+// end. That is the zone where the question is asked: what a recipe reads is
+// asked beside the recipe, and a dataset read by five zones would otherwise be
+// one card with five lines leaving it for the rest of the project.
+//
+// One proxy per object and zone, however many of the zone's recipes use it —
+// the same table read by two recipes is one input with two edges, as it would
+// be if it lived there.
+func addProxies(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int) {
+	for _, e := range g.Edges {
+		from, okF := zoneOf[e.From]
+		to, okT := zoneOf[e.To]
+		if !okF || !okT || from == to {
+			continue
+		}
+		a, _ := g.Node(e.From)
+		b, _ := g.Node(e.To)
+		var z *zoneGroup
+		var other model.Node
+		switch {
+		case b.Kind == model.KindRecipe && a.Kind != model.KindRecipe:
+			z, other = groups[to], a
+		case a.Kind == model.KindRecipe && b.Kind != model.KindRecipe:
+			z, other = groups[from], b
+		default:
+			// With no recipe at either end there is nothing for a proxy to
+			// stand beside, and the link between the boxes is all there is.
+			continue
+		}
+		id := proxyPrefix + z.id + ":" + other.ID
+		if _, ok := z.proxyOf[id]; !ok {
+			if z.proxyOf == nil {
+				z.proxyOf = map[string]string{}
+			}
+			z.proxyOf[id] = other.ID
+			p := other
+			p.ID = id
+			p.Zone = z.id
+			z.proxies = append(z.proxies, p)
+		}
+		if other.ID == e.From {
+			e.From = id
+		} else {
+			e.To = id
+		}
+		z.proxyEdges = append(z.proxyEdges, e)
+	}
+}
+
+// takeProxies moves the proxies out of the nodes and edges of an assembled
+// layout, where the zones' own layouts left them, into proxies of their own.
+// Their edges are renamed after the real objects on the way.
+func takeProxies(out *Result, groups []*zoneGroup) {
+	byID := map[string]*Proxy{}
+	var order []string
+	for _, z := range groups {
+		for _, p := range z.proxies {
+			byID[p.ID] = &Proxy{ID: p.ID, Of: z.proxyOf[p.ID], Zone: z.id}
+			order = append(order, p.ID)
+		}
+	}
+	if len(order) == 0 {
+		return
+	}
+	nodes := out.Nodes[:0]
+	for _, n := range out.Nodes {
+		if p, ok := byID[n.ID]; ok {
+			p.X, p.Y, p.W, p.H = n.X, n.Y, n.W, n.H
+			continue
+		}
+		nodes = append(nodes, n)
+	}
+	out.Nodes = nodes
+	edges := out.Edges[:0]
+	for _, e := range out.Edges {
+		p, ok := byID[e.From]
+		if ok {
+			e.From = p.Of
+		} else if p, ok = byID[e.To]; ok {
+			e.To = p.Of
+		}
+		if ok {
+			p.Edges = append(p.Edges, e)
+			continue
+		}
+		edges = append(edges, e)
+	}
+	out.Edges = edges
+	sort.Strings(order)
+	for _, id := range order {
+		out.Proxies = append(out.Proxies, *byID[id])
 	}
 }
 
@@ -868,6 +987,7 @@ func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, links 
 		out.Width = math.Max(out.Width, box.X+box.W)
 		out.Height = math.Max(out.Height, box.Y+box.H)
 	}
+	takeProxies(&out, groups)
 	for i := range out.Nodes {
 		placed[out.Nodes[i].ID] = out.Nodes[i]
 	}

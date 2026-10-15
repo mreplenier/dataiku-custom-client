@@ -292,6 +292,32 @@ type ZoneLink struct {
 	Points []Point `json:"points"`
 }
 
+// Proxy is an object of another zone drawn again inside a zone whose recipes
+// read it or write it.
+//
+// The single link between two boxes says that one zone feeds another; it does
+// not say what a given recipe reads. A recipe joining one table of its own zone
+// with two of another's was drawn with one input, and the other two were a
+// count on a line leaving the box. The proxy puts them back where the question
+// is asked — beside the recipe — without drawing the dependency across the
+// project: it is a card of the zone's own flow, wired to the recipe like any
+// other input.
+//
+// It is not an object. ID is unique on the page and never one DSS uses; Of is
+// the object it stands for, which is what selecting it selects. Its edges name
+// the real objects at both ends, so a lineage lights them exactly as it lights
+// the dependency they redraw.
+type Proxy struct {
+	ID    string  `json:"id"`
+	Of    string  `json:"of"`
+	Zone  string  `json:"zone"` // where it is drawn; "" for the default zone
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	W     float64 `json:"w"`
+	H     float64 `json:"h"`
+	Edges []Edge  `json:"edges"`
+}
+
 // Result is a complete layout, including the bounding box the renderer needs
 // in order to fit the flow to the viewport.
 type Result struct {
@@ -314,6 +340,11 @@ type Result struct {
 	// ZoneLinks is the zone-level dependency graph: what the renderer draws
 	// between the boxes, in place of the crossing edges themselves.
 	ZoneLinks []ZoneLink `json:"zoneLinks,omitempty"`
+
+	// Proxies are the objects of other zones a zone's recipes read or write,
+	// drawn again inside it. Not in Nodes: they are a picture of a dependency
+	// already in Edges, and counting them would count an object twice.
+	Proxies []Proxy `json:"proxies,omitempty"`
 }
 
 // ZoneBox is one flow zone's box, in the same coordinate space as the nodes.
