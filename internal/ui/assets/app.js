@@ -71,6 +71,7 @@ import {
 } from "./variables.js";
 import { closeOnOutside, closeOnCanvas } from "./dismiss.js";
 import { defineLayers, closeTopLayer } from "./layers.js";
+import "./glow.js";
 
 const $ = (id) => document.getElementById(id);
 

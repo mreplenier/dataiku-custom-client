@@ -150,7 +150,7 @@ d'un objet à un autre ne fait qu'un fondu rapide.
 
 `Ctrl`+`K` (ou `/`, ou le champ de la barre) ouvre la **palette** : datasets,
 recipes, colonnes, projets, scénarios, code et commandes dans le même champ, avec
-tolérance aux fautes de frappe. Un sigle en tête restreint à une sorte — `@`
+tolérance aux fautes de frappe (au survol, une lueur suit le curseur sur les lignes de la palette et les cartes de projet). Un sigle en tête restreint à une sorte — `@`
 datasets, `!` recipes, `:` colonnes, `#` projets, `*` scénarios, `$` code, `>`
 commandes — et `Tab` passe de l'une à l'autre. `Entrée` ouvre le premier
 résultat ; `Maj`+`Entrée` allume sur le flow tout ce qui répond.
