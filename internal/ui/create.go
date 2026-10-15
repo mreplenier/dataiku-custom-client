@@ -267,18 +267,79 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 // imported from a table has no recipe upstream to compute them, and without
 // them the next recipe is drafted blind and the editor has nothing to complete.
 func (s *Server) inferSchema(ctx context.Context, client *dss.Client, project, name string, resp *CreateResponse) {
-	vars, err := s.variableSources(ctx, client, project, false)
-	if err != nil {
-		// A table name with ${…} in it says so, and one without still reads.
-		vars = cachedVars{src: dss.VarSources{Project: project}}
-	}
-	cols, err := client.InferSchema(ctx, project, name, vars.src)
+	cols, err := s.readTableSchema(ctx, client, project, name)
 	if err != nil {
 		resp.SchemaNote = "créé, mais sans schéma : " + dssMessage(err)
 		log.Printf("ui: schéma de %s/%s non lu depuis sa table: %v", project, name, err)
 		return
 	}
 	resp.Columns = len(cols)
+}
+
+// readTableSchema declares a dataset's columns from its table, with the
+// variables its address may use.
+func (s *Server) readTableSchema(ctx context.Context, client *dss.Client, project, name string) ([]dss.Column, error) {
+	vars, err := s.variableSources(ctx, client, project, false)
+	if err != nil {
+		// A table name with ${…} in it says so, and one without still reads.
+		vars = cachedVars{src: dss.VarSources{Project: project}}
+	}
+	return client.InferSchema(ctx, project, name, vars.src)
+}
+
+// handleDatasetSchema declares the columns of a dataset that has none, read from
+// its table: the same act as on creation, for a dataset created without them.
+func (s *Server) handleDatasetSchema(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+		return
+	}
+	var body struct {
+		Instance string `json:"instance"`
+		Project  string `json:"project"`
+		Name     string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible: " + err.Error()})
+		return
+	}
+	body.Project, body.Name = strings.TrimSpace(body.Project), strings.TrimSpace(body.Name)
+	if body.Project == "" || body.Name == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et name requis"})
+		return
+	}
+	client, err := s.client(body.Instance)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	if ok, reason := datasetEditability(client.Instance()); !ok {
+		writeJSON(w, http.StatusForbidden, errorResponse{Error: reason})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	if _, err := s.readTableSchema(ctx, client, body.Project, body.Name); err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: dssMessage(err)})
+		return
+	}
+	// The column index is built from declared schemas.
+	s.invalidate(client.Instance().Name + "/" + body.Project)
+
+	settings, err := client.DatasetSettings(ctx, body.Project, body.Name)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	log.Printf("ui: schéma de %s/%s lu depuis sa table sur %s", body.Project, body.Name, client.Instance().Name)
+	writeJSON(w, http.StatusOK, &DatasetResponse{
+		Project:  body.Project,
+		Settings: settings,
+		Editable: true,
+		SavedAt:  time.Now().Format(time.RFC3339),
+	})
 }
 
 // invalidate drops everything remembered about a project. A creation changes

@@ -91,3 +91,29 @@ func TestCreatingADatasetSaysWhyItHasNoSchema(t *testing.T) {
 		t.Error("un schéma a été écrit sans avoir été lu")
 	}
 }
+
+// A dataset created without a schema can be given one later, from the panel.
+func TestADatasetWithoutSchemaCanReadItFromItsTableLater(t *testing.T) {
+	var saved map[string]any
+	s := newTestServer(t, importingDSS(t, true, &saved).URL)
+
+	rec := post(t, s, "/api/dataset/schema", `{"project":"SALES","name":"ref_pays"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	cols, _ := saved["schema"].(map[string]any)["columns"].([]any)
+	if len(cols) != 2 {
+		t.Errorf("schéma écrit = %v", saved["schema"])
+	}
+
+	// And a table that cannot be read is said, with nothing written.
+	saved = nil
+	s = newTestServer(t, importingDSS(t, false, &saved).URL)
+	rec = post(t, s, "/api/dataset/schema", `{"project":"SALES","name":"ref_pays"}`)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Object does not exist") {
+		t.Errorf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if saved != nil {
+		t.Error("un schéma a été écrit sans avoir été lu")
+	}
+}

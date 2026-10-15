@@ -50,6 +50,7 @@ const el = {
   diff: $("ds-diff"),
   diffHead: $("ds-diff-head"),
   colCount: $("ds-col-count"),
+  infer: $("ds-infer"),
   note: $("ds-note"),
   save: $("ds-save"),
 };
@@ -190,6 +191,10 @@ function fill(res) {
         )
         .join("")
     : `<li class="ds-empty">Aucune colonne déclarée.</li>`;
+  // A table someone else fills has no recipe to declare its columns; a managed
+  // dataset's table may not exist yet, so only the first can be asked.
+  el.infer.hidden = columns.length > 0 || !res.editable || !!s.managed;
+  el.infer.disabled = false;
 
   for (const input of [el.name, el.desc, el.tags, ...storageInputs()]) {
     input.disabled = !res.editable;
@@ -319,6 +324,28 @@ el.save.addEventListener("click", async () => {
     setStatus("error", "Échec");
     setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
     el.save.disabled = false;
+  }
+});
+
+el.infer.addEventListener("click", async () => {
+  if (!current) return;
+  el.infer.disabled = true;
+  setStatus("saving", "Lecture de la table…");
+  try {
+    const res = await apiPost("/api/dataset/schema", {
+      instance: ctx.instance,
+      project: owner,
+      name: current.savedName,
+    });
+    fill(res);
+    if (compare) compare = { ...compare, stale: true };
+    setStatus("saved", "Schéma déclaré");
+    setNote(`${(res.settings.columns || []).length} colonnes lues dans la table.`, "");
+    onSaved(current.savedName);
+  } catch (err) {
+    setStatus("error", "Échec");
+    setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
+    el.infer.disabled = false;
   }
 });
 
