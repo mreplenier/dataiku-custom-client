@@ -149,8 +149,8 @@ func DefaultOptions() Options {
 		OrderSweeps:  4,
 		CoordPasses:  6,
 		ZoneGap:      34,
-		ZonePad:      20,
-		ZonePadTop:   26,
+		ZonePad:      32,
+		ZonePadTop:   38,
 		ZoneGapX:     320,
 		ZoneGapY:     150,
 		// Big enough that a zone still reads as a card — its name and what it
@@ -948,6 +948,75 @@ func assignCoords(work [][]*vnode, adj *adjacency, opts Options) {
 				separate(work[l], adj, step, opts.BranchGap)
 			}
 		}
+	}
+	stackBranches(work, adj, step, opts.BranchGap)
+}
+
+// stackBranches puts the flow's connected pieces one under the other, the same
+// distance apart. Placing layer by layer cannot give that: a piece that is
+// taller in one layer than in another leaves a gap above it in the first and
+// not in the second, and the pieces below come out at gaps that depend on which
+// layer decided them. A piece keeps its own shape — it only moves as a whole.
+//
+// Pieces are taken in the order they stand in, and the gap is measured between
+// the nearest centres, the same way separate measures it.
+func stackBranches(work [][]*vnode, adj *adjacency, step, branch float64) {
+	count := 0
+	for _, layer := range work {
+		count += len(layer)
+	}
+	parent := make([]int, count)
+	for i := range parent {
+		parent[i] = i
+	}
+	var find func(int) int
+	find = func(i int) int {
+		for parent[i] != i {
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		}
+		return i
+	}
+	for id, next := range adj.next {
+		for _, n := range next {
+			parent[find(id)] = find(n.id)
+		}
+	}
+
+	type piece struct {
+		nodes     []*vnode
+		low, high float64
+		sum       float64
+	}
+	pieces := make(map[int]*piece)
+	var order []*piece
+	for _, layer := range work {
+		for _, v := range layer {
+			root := find(v.id)
+			p := pieces[root]
+			if p == nil {
+				p = &piece{low: v.y, high: v.y}
+				pieces[root] = p
+				order = append(order, p)
+			}
+			p.nodes = append(p.nodes, v)
+			p.low, p.high = math.Min(p.low, v.y), math.Max(p.high, v.y)
+			p.sum += v.y
+		}
+	}
+	if len(order) < 2 {
+		return
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		return order[a].sum/float64(len(order[a].nodes)) < order[b].sum/float64(len(order[b].nodes))
+	})
+	edge := order[0].low
+	for _, p := range order {
+		shift := edge - p.low
+		for _, v := range p.nodes {
+			v.y += shift
+		}
+		edge = p.high + shift + step + branch
 	}
 }
 

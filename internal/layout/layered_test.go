@@ -119,6 +119,47 @@ func TestAFlowThatSweepingAloneLeavesTangledIsUntangled(t *testing.T) {
 	}
 }
 
+// Separate pieces of a flow are the same distance apart however tall each one
+// is in the layer that happens to decide it. Here the middle piece is three
+// cards tall in its first layer and has a second recipe, with a late input of
+// its own, in the others.
+func TestPiecesOfAFlowAreEvenlySpaced(t *testing.T) {
+	ds := func(ids ...string) (n []model.Node) {
+		for _, id := range ids {
+			n = append(n, model.Node{ID: id, Kind: model.KindDataset})
+		}
+		return n
+	}
+	rc := func(ids ...string) (n []model.Node) {
+		for _, id := range ids {
+			n = append(n, model.Node{ID: id, Kind: model.KindRecipe})
+		}
+		return n
+	}
+	nodes := append(ds("a", "oa", "b1", "b2", "b3", "ob", "x", "oc", "c", "od"), rc("ra", "rb", "rc", "rd")...)
+	edges := []model.Edge{
+		{From: "a", To: "ra"}, {From: "ra", To: "oa"},
+		{From: "b1", To: "rb"}, {From: "b2", To: "rb"}, {From: "b3", To: "rb"}, {From: "rb", To: "ob"},
+		{From: "ob", To: "rc"}, {From: "x", To: "rc"}, {From: "rc", To: "oc"},
+		{From: "c", To: "rd"}, {From: "rd", To: "od"},
+	}
+	res := Compute(model.NewGraph("TEST", nodes, edges), Options{})
+
+	pieces := [][]string{{"a", "oa"}, {"b1", "b2", "b3", "ob", "x", "oc"}, {"c", "od"}}
+	var prevBottom float64
+	for i, ids := range pieces {
+		top, bottom := math.Inf(1), math.Inf(-1)
+		for _, id := range ids {
+			n := nodeByID(t, res, id)
+			top, bottom = math.Min(top, n.Y), math.Max(bottom, n.Y+n.H)
+		}
+		if want := DefaultOptions().RowGap + DefaultOptions().BranchGap; i > 0 && math.Abs(top-prevBottom-want) > 0.01 {
+			t.Errorf("piece %d starts %.1f below the one before, want %.1f", i, top-prevBottom, want)
+		}
+		prevBottom = bottom
+	}
+}
+
 // Two recipes in the same layers, one reading three tables and one reading
 // nine. Each recipe has to stand level with the middle of its own inputs: the
 // layer of inputs is twelve cards tall, and a recipe that is centred on the
