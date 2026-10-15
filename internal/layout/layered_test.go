@@ -96,6 +96,29 @@ func TestChainIsHorizontallyAligned(t *testing.T) {
 
 func centreY(n Node) float64 { return n.Y + n.H/2 }
 
+// A recipe reading its own table and one it shares with another recipe stands
+// level with its own table, and so does the other recipe with the shared one:
+// the only link that leaves at an angle is the one that has to.
+func TestARecipeStandsLevelWithItsOwnTable(t *testing.T) {
+	g := model.NewGraph("TEST", []model.Node{
+		{ID: "own", Kind: model.KindDataset}, {ID: "shared", Kind: model.KindDataset},
+		{ID: "r1", Kind: model.KindRecipe}, {ID: "r2", Kind: model.KindRecipe},
+		{ID: "o1", Kind: model.KindDataset}, {ID: "o2", Kind: model.KindDataset},
+	}, []model.Edge{
+		{From: "own", To: "r1"}, {From: "shared", To: "r1"}, {From: "shared", To: "r2"},
+		{From: "r1", To: "o1"}, {From: "r2", To: "o2"},
+	})
+	res := Compute(g, Options{})
+	for _, row := range [][]string{{"own", "r1", "o1"}, {"shared", "r2", "o2"}} {
+		want := centreY(nodeByID(t, res, row[0]))
+		for _, id := range row[1:] {
+			if got := centreY(nodeByID(t, res, id)); math.Abs(got-want) > 0.01 {
+				t.Errorf("%s: centre %.1f, want %.1f level with %s", id, got, want, row[0])
+			}
+		}
+	}
+}
+
 // One table read by two recipes with a recipe between them reading another:
 // d feeds r1 and r3, e feeds r2, s feeds r3. Putting r2 first untangles it, but
 // no single sweep from d, e, s gets there, so it takes a different start.

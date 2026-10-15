@@ -53,9 +53,9 @@ type Options struct {
 	RecipeHeight float64
 	LayerGap     float64 // horizontal space between consecutive layers
 	RowGap       float64 // minimum vertical space between nodes in a layer
-	// BranchGap is added to RowGap between two neighbours in a layer that have
-	// nothing in common, so that the inputs of one recipe read as a group apart
-	// from the inputs of the next.
+	// BranchGap is added to RowGap between two pieces of the flow that share
+	// nothing, so that the inputs of one recipe read as a group apart from the
+	// inputs of the next.
 	BranchGap float64
 
 	// OrderSweeps is how many down/up passes the crossing-reduction phase
@@ -955,13 +955,13 @@ func relaxPiece(work [][]*vnode, adj *adjacency, step float64, opts Options) {
 		// Alternate direction so neither end of the flow dominates the result.
 		if pass%2 == 0 {
 			for l := 1; l < len(work); l++ {
-				relax(work[l], adj.prev)
-				separate(work[l], adj, step, opts.BranchGap)
+				relax(work[l], adj.prev, adj.next)
+				separate(work[l], step)
 			}
 		} else {
 			for l := len(work) - 2; l >= 0; l-- {
-				relax(work[l], adj.next)
-				separate(work[l], adj, step, opts.BranchGap)
+				relax(work[l], adj.next, adj.prev)
+				separate(work[l], step)
 			}
 		}
 	}
@@ -1049,18 +1049,37 @@ func stackPieces(pieces [][][]*vnode, step, branch float64) {
 	}
 }
 
-func relax(layer []*vnode, side [][]*vnode) {
+// relax moves each node of a layer to the weighted mean of its neighbours on
+// one side — but only of its own neighbours when it has any: those whose only
+// link on the facing side is to this node (back is that facing side).
+//
+// A recipe reads its own table and one it shares with another recipe. Averaged
+// over both, it sits between them, the shared table sits between its two
+// readers, and every link out of that knot is bent. Held by its own table, the
+// recipe is level with it, and the only link that leaves at an angle is the one
+// to the shared table — which has to, being read from two rows. A recipe whose
+// inputs are all its own is still centred on them, and a fan from one table is
+// still centred on that table, since nobody in it has a neighbour of its own.
+func relax(layer []*vnode, side, back [][]*vnode) {
 	for _, v := range layer {
 		neighbours := side[v.id]
 		if len(neighbours) == 0 {
 			continue
 		}
-		var sum, wsum float64
+		var sum, wsum, ownSum, ownW float64
 		for _, n := range neighbours {
 			sum += n.y * n.weight
 			wsum += n.weight
+			if len(back[n.id]) == 1 {
+				ownSum += n.y * n.weight
+				ownW += n.weight
+			}
 		}
-		v.y = sum / wsum
+		if ownW > 0 {
+			v.y = ownSum / ownW
+		} else {
+			v.y = sum / wsum
+		}
 	}
 }
 
@@ -1076,25 +1095,19 @@ func relax(layer []*vnode, side [][]*vnode) {
 // two cards away from its own inputs.
 //
 // The solution is isotonic regression, by pooling adjacent violators: take
-// out the gap each position owes (z = y - offset) and what remains must not
-// decrease, so any run that does is replaced by its mean. The gap is wider
-// between two nodes that belong to different branches (see apart), which is
-// only a different offset per position.
-func separate(layer []*vnode, adj *adjacency, step, branch float64) {
+// out the gap each position owes (z = y - i*step) and what remains must not
+// decrease, so any run that does is replaced by its mean.
+//
+// Every gap is the same here: the wider one between unrelated groups is the
+// business of stackPieces, since a layer of one piece holds no such groups.
+func separate(layer []*vnode, step float64) {
 	type run struct {
 		sum   float64
 		count int
 	}
-	offset := make([]float64, len(layer))
-	for i := 1; i < len(layer); i++ {
-		offset[i] = offset[i-1] + step
-		if apart(layer[i-1], layer[i], adj) {
-			offset[i] += branch
-		}
-	}
 	runs := make([]run, 0, len(layer))
 	for i, v := range layer {
-		runs = append(runs, run{sum: v.y - offset[i], count: 1})
+		runs = append(runs, run{sum: v.y - float64(i)*step, count: 1})
 		for len(runs) > 1 {
 			last, prev := runs[len(runs)-1], runs[len(runs)-2]
 			if prev.sum/float64(prev.count) <= last.sum/float64(last.count) {
@@ -1108,35 +1121,10 @@ func separate(layer []*vnode, adj *adjacency, step, branch float64) {
 	for _, r := range runs {
 		base := r.sum / float64(r.count)
 		for k := 0; k < r.count; k++ {
-			layer[i].y = base + offset[i]
+			layer[i].y = base + float64(i)*step
 			i++
 		}
 	}
-}
-
-// apart reports whether two neighbours in a layer are on different branches:
-// both are real, both are connected, and no node is on the other side of both.
-// Virtual nodes are left out because a bundle of long edges is not a set of
-// branches, and a node with no link at all belongs to none.
-func apart(a, b *vnode, adj *adjacency) bool {
-	if a.real < 0 || b.real < 0 {
-		return false
-	}
-	connected := func(v *vnode) bool { return len(adj.prev[v.id])+len(adj.next[v.id]) > 0 }
-	if !connected(a) || !connected(b) {
-		return false
-	}
-	shares := func(x, y []*vnode) bool {
-		for _, p := range x {
-			for _, q := range y {
-				if p == q {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	return !shares(adj.prev[a.id], adj.prev[b.id]) && !shares(adj.next[a.id], adj.next[b.id])
 }
 
 // emit converts the working graph into the public Result, translating to
