@@ -12,6 +12,7 @@ package layout
 
 import (
 	"math"
+	"math/rand"
 	"sort"
 
 	"dku/internal/model"
@@ -719,10 +720,58 @@ func buildAdjacency(work [][]*vnode, links []link) *adjacency {
 // and up and keeping the best arrangement seen. The median heuristic beats
 // barycentre on the structure a DSS flow has, where datasets and recipes
 // alternate layer by layer. Returns the crossing count of the chosen ordering.
+//
+// Sweeping settles in the nearest local minimum, and which one depends on the
+// order the first layer happens to arrive in. A recipe reading two of three
+// tables, next to a recipe reading the third, leaves a crossing that no sweep
+// removes while a different starting order has none. So when a sweep leaves
+// crossings, it is tried again from other orders of the first layer — the same
+// ones every time, so that a flow does not shuffle between two refreshes — and
+// the arrangement with the fewest is kept. How many starts depends on the size,
+// because each one costs a full set of sweeps.
 func orderLayers(work [][]*vnode, adj *adjacency, opts Options) int {
+	initial := snapshot(work)
+	best, bestCross := sweeps(work, adj, opts)
+
+	nodes := 0
+	for _, layer := range work {
+		nodes += len(layer)
+	}
+	starts := nodes
+	if starts > 0 {
+		starts = restartBudget / starts
+	}
+	if starts > maxRestarts {
+		starts = maxRestarts
+	}
+	for attempt := 1; attempt <= starts && bestCross > 0 && len(work) > 0 && len(work[0]) > 1; attempt++ {
+		restore(work, initial)
+		rng := rand.New(rand.NewSource(int64(attempt)))
+		first := work[0]
+		rng.Shuffle(len(first), func(i, j int) { first[i], first[j] = first[j], first[i] })
+		for i, v := range first {
+			v.order = i
+		}
+		if arrangement, c := sweeps(work, adj, opts); c < bestCross {
+			best, bestCross = arrangement, c
+		}
+	}
+	restore(work, best)
+	return bestCross
+}
+
+// restartBudget is how many node-sweeps the restarts may spend in all, and
+// maxRestarts how many starts a small flow gets out of it.
+const (
+	restartBudget = 6000
+	maxRestarts   = 24
+)
+
+// sweeps runs the median sweeps from the current order and returns the best
+// arrangement seen, with its crossings.
+func sweeps(work [][]*vnode, adj *adjacency, opts Options) ([][]*vnode, int) {
 	best := snapshot(work)
 	bestCross := countAllCrossings(work, adj)
-
 	for sweep := 0; sweep < opts.OrderSweeps; sweep++ {
 		// Downward: order each layer against the one before it.
 		for l := 1; l < len(work); l++ {
@@ -737,8 +786,7 @@ func orderLayers(work [][]*vnode, adj *adjacency, opts Options) int {
 			best = snapshot(work)
 		}
 	}
-	restore(work, best)
-	return bestCross
+	return best, bestCross
 }
 
 // sortByMedian reorders one layer by the median position of each node's

@@ -96,6 +96,29 @@ func TestChainIsHorizontallyAligned(t *testing.T) {
 
 func centreY(n Node) float64 { return n.Y + n.H/2 }
 
+// One table read by two recipes with a recipe between them reading another:
+// d feeds r1 and r3, e feeds r2, s feeds r3. Putting r2 first untangles it, but
+// no single sweep from d, e, s gets there, so it takes a different start.
+func TestAFlowThatSweepingAloneLeavesTangledIsUntangled(t *testing.T) {
+	var nodes []model.Node
+	var edges []model.Edge
+	for _, id := range []string{"d", "e", "s"} {
+		nodes = append(nodes, model.Node{ID: id, Kind: model.KindDataset})
+	}
+	for _, id := range []string{"r1", "r2", "r3"} {
+		nodes = append(nodes, model.Node{ID: id, Kind: model.KindRecipe},
+			model.Node{ID: "o" + id, Kind: model.KindDataset})
+		edges = append(edges, model.Edge{From: id, To: "o" + id})
+	}
+	edges = append(edges,
+		model.Edge{From: "d", To: "r1"}, model.Edge{From: "d", To: "r3"},
+		model.Edge{From: "e", To: "r2"}, model.Edge{From: "s", To: "r3"})
+	res := Compute(model.NewGraph("TEST", nodes, edges), Options{})
+	if res.Crossings != 0 {
+		t.Errorf("want no crossings, got %d", res.Crossings)
+	}
+}
+
 // Two recipes in the same layers, one reading three tables and one reading
 // nine. Each recipe has to stand level with the middle of its own inputs: the
 // layer of inputs is twelve cards tall, and a recipe that is centred on the
