@@ -192,6 +192,8 @@ const MAX_SCALE = 3;
 // on screen: they are the surface, not something drawn on it.
 const GROUND = { STEP: 24, MIN_PX: 14, RADIUS: 1, ALPHA: 0.26 };
 
+const OPPOSITE_KEY = { ArrowLeft: "ArrowRight", ArrowRight: "ArrowLeft", ArrowUp: "ArrowDown", ArrowDown: "ArrowUp" };
+
 export class FlowView {
   constructor(canvas) {
     this.canvas = canvas;
@@ -1121,6 +1123,126 @@ export class FlowView {
     this.hover = null;
     this._emit("hover", null);
     this.schedule();
+  }
+
+  // ---- walking ----
+
+  // neighbour is the object an arrow key goes to from `node`, or null when
+  // there is nowhere that way.
+  //
+  // Left and right follow the flow rather than the picture: the steps that
+  // feed this object, the steps it feeds. Whatever is drawn beside a card is
+  // there because the layout had room for it, and walking to it would be
+  // walking out of the lineage the selection has just lit. Of several, the
+  // one in the same zone and nearest wins, which is the one the eye was
+  // already on. A dead end stays one: past the last step there is nothing
+  // downstream, and jumping to some other pipeline would say there is.
+  //
+  // Up and down are the picture's: the next card in the same column, or, when
+  // the column ends, the nearest one that way within a cone — across a zone's
+  // border if that is where it is.
+  //
+  // The opposite key always goes back to where the last one came from, so a
+  // step taken among several is undone by its reverse rather than by a second
+  // guess.
+  neighbour(node, key) {
+    const back = this._walked;
+    if (back && back.to === node.id && back.key === OPPOSITE_KEY[key] && this.byId.has(back.from)) {
+      return this.byId.get(back.from);
+    }
+    const cx = node.x + node.w / 2, cy = node.y + node.h / 2;
+    const centre = (n) => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 });
+    const zone = node.zone || "";
+
+    if (key === "ArrowLeft" || key === "ArrowRight") {
+      const down = key === "ArrowRight";
+      const seen = new Set();
+      const ends = [];
+      for (const e of this.edges) {
+        const id = down ? (e.from === node.id ? e.to : null) : (e.to === node.id ? e.from : null);
+        if (!id || seen.has(id) || !this.byId.has(id)) continue;
+        seen.add(id);
+        ends.push(this.byId.get(id));
+      }
+      const cost = (n) => {
+        const c = centre(n);
+        return ((n.zone || "") === zone ? 0 : 1e9) + Math.hypot(c.x - cx, c.y - cy);
+      };
+      ends.sort((a, b) => cost(a) - cost(b));
+      return ends[0] || null;
+    }
+
+    const dir = key === "ArrowDown" ? 1 : -1;
+    let column = null, columnDy = Infinity;
+    let near = null, nearCost = Infinity;
+    for (const n of this.nodes) {
+      if (n === node) continue;
+      const dy = (centre(n).y - cy) * dir;
+      if (dy <= 0) continue;
+      const gap = Math.max(0, Math.max(n.x, node.x) - Math.min(n.x + n.w, node.x + node.w));
+      if (gap === 0) {
+        if (dy < columnDy) { column = n; columnDy = dy; }
+      } else if (gap <= dy * 2) {
+        const c = dy + gap * 3;
+        if (c < nearCost) { near = n; nearCost = c; }
+      }
+    }
+    return column || near;
+  }
+
+  // walk moves the selection one step with an arrow key, and says where it
+  // went. With nothing selected the first press picks the object nearest the
+  // middle of what is in sight, so that a key is enough to start.
+  walk(key) {
+    let to;
+    if (this.selected) {
+      to = this.neighbour(this.selected, key);
+      if (to) this._walked = { from: this.selected.id, to: to.id, key };
+    } else {
+      to = this._nearestToMiddle();
+      this._walked = null;
+    }
+    if (!to) return null;
+    this.transition(() => this.select(to.id));
+    this.reveal(to);
+    return to;
+  }
+
+  _nearestToMiddle() {
+    const m = this.toFlow(this.usableW / 2, this.midY);
+    let best = null, bestD = Infinity;
+    for (const n of this.nodes) {
+      const d = Math.hypot(n.x + n.w / 2 - m.x, n.y + n.h / 2 - m.y);
+      if (d < bestD) { best = n; bestD = d; }
+    }
+    return best;
+  }
+
+  // reveal brings an object into sight by the shortest move that does it, so
+  // that walking along a row of cards slides the view rather than recentring
+  // it on every step. From where the cards cannot be read — the map, a dot
+  // field — it goes to reading size, as the C key does: a walk is a reading.
+  // Counted from where the view is going rather than where it is, so that
+  // three quick presses add up instead of each starting from mid-travel.
+  reveal(node) {
+    const from = this._cam ? this._cam.target : this;
+    if (from.scale < LOD.SIMPLE || this._flowAmount() < 1) {
+      this.centerOn(node, Math.max(from.scale, 1));
+      return;
+    }
+    const { scale } = from;
+    const pad = 56;
+    const left = pad, right = this.usableW - pad;
+    const top = this.topInset + pad, bottom = this.topInset + this.usableH - pad;
+    const x0 = node.x * scale + from.offsetX, x1 = (node.x + node.w) * scale + from.offsetX;
+    const y0 = node.y * scale + from.offsetY, y1 = (node.y + node.h) * scale + from.offsetY;
+    if (x1 - x0 > right - left || y1 - y0 > bottom - top) {
+      this.centerOn(node);
+      return;
+    }
+    const dx = x0 < left ? left - x0 : x1 > right ? right - x1 : 0;
+    const dy = y0 < top ? top - y0 : y1 > bottom ? bottom - y1 : 0;
+    if (dx || dy) this._goTo(scale, from.offsetX + dx, from.offsetY + dy);
   }
 
   select(id) {

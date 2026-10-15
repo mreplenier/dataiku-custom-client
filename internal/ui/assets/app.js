@@ -4699,6 +4699,7 @@ const home = initHome({
 // The panels that take the right-hand seat for working in. Escape pressed in
 // one of their fields is for the layers, not for the field.
 const WORKING_PANELS = "#editor, #dsettings, #variables, #compose, #remove, #storage";
+const WALK_KEYS = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1 };
 
 // Declared in the order they used to close; see layers.js for what that now means.
 defineLayers([
@@ -4876,6 +4877,18 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (e.altKey) forcedBuildSelected();
     else buildSelected(e.shiftKey ? "RECURSIVE_BUILD" : "NON_RECURSIVE_FORCED_BUILD");
+    return;
+  }
+
+  // Walking the flow (FlowView.walk). Not from a panel being worked in, nor
+  // from anything that already took the key — a table's row cursor, a list
+  // that scrolls — and not over a selection of several, which an arrow would
+  // silently drop for one of them.
+  if (e.key in WALK_KEYS && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    if (e.defaultPrevented || !state.project || view.multi.size) return;
+    if (e.target instanceof Element && e.target.closest(`${WORKING_PANELS}, #console, .sheet, [role=dialog]`)) return;
+    e.preventDefault();
+    view.walk(e.key);
     return;
   }
 

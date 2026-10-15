@@ -31,6 +31,8 @@ const GROUPS = [
   { title: "Le flow", rows: [
     ["F", "Ajuster à l'écran"],
     ["C", "Centrer sur l'objet sélectionné"],
+    ["← / →", "Sélectionner l'étape en amont / en aval"],
+    ["↑ / ↓", "Sélectionner l'objet au-dessus / au-dessous"],
     ["R", "Recharger depuis DSS"],
     ["L", "Cadrer le lineage de l'objet"],
     ["I", "Isoler le lineage"],
