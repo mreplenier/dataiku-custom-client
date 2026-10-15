@@ -1237,6 +1237,10 @@ export class FlowView {
   // went. With nothing selected the first press picks the card nearest the
   // middle of what is in sight, so that a key is enough to start.
   walk(key) {
+    // Zones are walked the way cards are, from the one selected zone — or,
+    // from the map where zones are what is drawn, from the one nearest the
+    // middle. Several selected at once are left alone, as several cards are.
+    if (!this.selected && (this.zoneSel.size || (this.zoneMode && this.zones.length))) return this._walkZone(key);
     let to;
     if (this.selected) {
       // The card the walk stands on: a proxy when that is what was clicked or
@@ -1251,6 +1255,73 @@ export class FlowView {
     if (!to) return null;
     this.transition(() => this.select(to.id, to));
     this.reveal(to);
+    return to;
+  }
+
+  // neighbourZone is neighbour() for zones. Left and right follow the links
+  // between boxes — the zones feeding this one, the zones it feeds — and a
+  // dead end stays one; up and down are the picture's: the box below that
+  // shares some of its width, else the nearest one within a cone.
+  neighbourZone(zone, key) {
+    const idOf = (z) => z.id || "";
+    const back = this._zoneWalked;
+    const sideways = key === "ArrowLeft" || key === "ArrowRight";
+    if (sideways && back && back.to === idOf(zone) && back.key === OPPOSITE_KEY[key]) {
+      const was = this.zones.find((z) => idOf(z) === back.from);
+      if (was) return was;
+    }
+    const cx = zone.x + zone.w / 2, cy = zone.y + zone.h / 2;
+    const dist = (z) => Math.hypot(z.x + z.w / 2 - cx, z.y + z.h / 2 - cy);
+    if (sideways) {
+      const down = key === "ArrowRight";
+      const ends = [];
+      for (const l of this.zoneLinks) {
+        if ((down ? l.from : l.to) !== idOf(zone)) continue;
+        const other = this.zones.find((z) => idOf(z) === (down ? l.to : l.from));
+        if (other && other !== zone && !ends.includes(other)) ends.push(other);
+      }
+      ends.sort((a, b) => dist(a) - dist(b));
+      return ends[0] || null;
+    }
+    const dir = key === "ArrowDown" ? 1 : -1;
+    let column = null, columnDy = Infinity;
+    let near = null, nearCost = Infinity;
+    for (const z of this.zones) {
+      if (z === zone) continue;
+      const dy = (z.y + z.h / 2 - cy) * dir;
+      if (dy <= 0) continue;
+      const gap = Math.max(0, Math.max(z.x, zone.x) - Math.min(z.x + z.w, zone.x + zone.w));
+      if (gap === 0) {
+        if (dy < columnDy) { column = z; columnDy = dy; }
+      } else if (gap <= dy * 2) {
+        const c = dy + gap * 3;
+        if (c < nearCost) { near = z; nearCost = c; }
+      }
+    }
+    return column || near;
+  }
+
+  _walkZone(key) {
+    let to;
+    if (this.zoneSel.size === 1) {
+      const here = this.zones.find((z) => this.zoneSel.has(z.id || ""));
+      to = here && this.neighbourZone(here, key);
+      if (to) this._zoneWalked = { from: here.id || "", to: to.id || "", key };
+    } else if (!this.zoneSel.size) {
+      const m = this.toFlow(this.usableW / 2, this.midY);
+      let bestD = Infinity;
+      for (const z of this.zones) {
+        const d = Math.hypot(z.x + z.w / 2 - m.x, z.y + z.h / 2 - m.y);
+        if (d < bestD) { to = z; bestD = d; }
+      }
+      this._zoneWalked = null;
+    }
+    if (!to) return null;
+    this.transition(() => this._emit("zoneselect", to));
+    // The scale is kept: a zone is a box to be seen whole from the map and a
+    // place to read from inside, and either way it is the pan that follows.
+    const from = this._cam ? this._cam.target : this;
+    this.centerOn(to, from.scale);
     return to;
   }
 
