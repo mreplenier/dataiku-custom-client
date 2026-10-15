@@ -890,30 +890,6 @@ body {
 }
 .home-card:hover { background: var(--bg-hover); border-color: var(--border-strong); }
 
-/* The light that follows the pointer, shared by the cards and the palette's
-   rows: glow.js writes --mx and --my, and this is the whole of the drawing. An
-   overlay rather than a background, because these elements already change
-   background on hover and on the keyboard cursor, and it must not undo either. */
-.home-card,
-.palette-list li:not(.palette-group),
-.palette-foot { position: relative; }
-.home-card::after,
-.palette-list li:not(.palette-group)::after,
-.palette-foot::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  background: radial-gradient(150px circle at var(--mx, 50%) var(--my, 50%),
-    color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%);
-  transition: opacity var(--dur) var(--ease);
-}
-.home-card:hover::after,
-.palette-list li:not(.palette-group):hover::after,
-.palette-foot:hover::after { opacity: 1; }
-
 /* The keyboard cursor is a filled accent border rather than a focus ring: it has
    to be legible while focus stays in the search field, where the typing is. */
 .home-card.active {
