@@ -365,6 +365,7 @@ const lint = wireLint({
   gutter: el.gutter,
   context: "recipe",
   type: () => current?.type || "",
+  inputs: () => current?.inputs || [],
   enabled: () => !!current && SQL_TYPE.test(current.type || ""),
 });
 

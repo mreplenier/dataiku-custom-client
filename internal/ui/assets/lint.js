@@ -41,7 +41,7 @@ function tipElement() {
 // wireLint returns { refresh, clear }: refresh reads the text now, to call
 // after it is set from code (typing is heard by itself); clear forgets the
 // marks, for when the field is about to show something else.
-export function wireLint({ code, hl, gutter, context, type = () => "", enabled = () => true }) {
+export function wireLint({ code, hl, gutter, context, type = () => "", inputs = () => [], enabled = () => true }) {
   const layer = document.createElement("pre");
   layer.className = "editor-code editor-highlight editor-lint";
   layer.setAttribute("aria-hidden", "true");
@@ -87,7 +87,7 @@ export function wireLint({ code, hl, gutter, context, type = () => "", enabled =
     }
     const sent = code.value;
     try {
-      const res = await apiPost("/api/sql/lint", { code: sent, type: type(), context });
+      const res = await apiPost("/api/sql/lint", { code: sent, type: type(), context, inputs: inputs() });
       // Typed since: the request that follows will say, and these ranges are
       // about text that is gone.
       if (mine !== ticket || code.value !== sent) return;

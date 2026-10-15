@@ -237,12 +237,15 @@ func (o *lintOut) add(rule, level, msg string, first, last lintTok) {
 }
 
 // LintSQL reads SQL for what runs and is probably not what was meant. The
-// notes are in the order of the text.
-func LintSQL(s string, ctx LintContext) []LintNote {
+// notes are in the order of the text. The inputs are the tables the query can
+// read, for the rule that checks column names; without them that rule is
+// silent.
+func LintSQL(s string, ctx LintContext, inputs []InputSchema) []LintNote {
 	o := &lintOut{x: newLintText(s)}
 	for _, toks := range lintStatements(s) {
 		lintStatement(o, toks, ctx)
 	}
+	lintColumns(o, s, inputs)
 	if ctx == LintRecipe {
 		lintBlanks(o, s)
 	}
@@ -268,6 +271,7 @@ func lintStatement(o *lintOut, toks []lintTok, ctx LintContext) {
 		}
 		lintJoins(o, b)
 		lintCommaJoin(o, b)
+		lintSelectList(o, b)
 		if recipe {
 			lintDistinctJoin(o, b)
 			lintLimitWithoutOrder(o, b)

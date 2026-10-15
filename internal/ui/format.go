@@ -55,6 +55,9 @@ type lintRequest struct {
 	Type    string `json:"type"`
 	Context string `json:"context"`
 	Code    string `json:"code"`
+	// Inputs are the tables the query can read, as the editor holds them: the
+	// column names are checked against them.
+	Inputs []dss.InputSchema `json:"inputs"`
 }
 
 // LintResponse is what a reading of the SQL found worth a look, each remark
@@ -84,5 +87,5 @@ func (s *Server) handleLint(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, &LintResponse{Notes: []dss.LintNote{}})
 		return
 	}
-	writeJSON(w, http.StatusOK, &LintResponse{Notes: dss.LintSQL(body.Code, ctx)})
+	writeJSON(w, http.StatusOK, &LintResponse{Notes: dss.LintSQL(body.Code, ctx, body.Inputs)})
 }

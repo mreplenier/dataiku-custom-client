@@ -218,7 +218,10 @@ jamais perdu. `Échap` ferme d'abord l'historique, puis le résultat, puis la co
 dans la casse choisie dans les réglages (`Éditeur SQL`) et retire les espaces en
 fin de ligne — rien d'autre. Le linter souligne dans le code, pendant la frappe,
 ce qui s'exécute mais n'est probablement pas voulu : `JOIN` sans `ON`, `= NULL`,
-`DELETE` sans `WHERE`, `NOT IN` sur une sous-requête, `SELECT *` en sortie… Trait
+`DELETE` sans `WHERE`, `NOT IN` sur une sous-requête, `SELECT *` en sortie, une virgule
+oubliée ou de trop dans le `SELECT`, une colonne que les tables lues n'ont pas (avec « peut-être
+… ? » quand elle est à une faute près) — celle-là seulement quand toutes les tables du `FROM`
+sont des entrées dont le schéma est lu, jamais sur une table inconnue. Trait
 ondulé pour tout : ambre pour ce qui ressemble à une erreur, gris pour ce qui est à peser, et
 le numéro de la ligne prend la couleur ; la remarque s'ouvre quand le pointeur
 s'arrête sur les mots ou que le curseur y est (`Échap` la ferme). Même chose dans

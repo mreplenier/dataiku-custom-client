@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"dku/internal/config"
+	"dku/internal/dss"
 	"dku/internal/secret"
 )
 
@@ -507,5 +508,10 @@ func TestLintReadsTheTextItIsSent(t *testing.T) {
 	}
 	if res := read(lintRequest{Type: "python", Code: sql}); res.Notes == nil || len(res.Notes) != 0 {
 		t.Errorf("python : %+v", res.Notes)
+	}
+	// The columns are judged against the inputs the editor was opened with.
+	inputs := []dss.InputSchema{{Dataset: "t", Columns: []dss.Column{{Name: "A"}}}}
+	if res := read(lintRequest{Type: "sql_query", Code: "SELECT b FROM t\n", Inputs: inputs}); len(res.Notes) != 1 || res.Notes[0].Rule != "unknown-column" {
+		t.Errorf("colonne : %+v", res.Notes)
 	}
 }

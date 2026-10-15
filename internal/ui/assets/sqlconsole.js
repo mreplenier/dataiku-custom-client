@@ -251,6 +251,7 @@ const lint = wireLint({
   hl: el.hl,
   gutter: el.gutter,
   context: "console",
+  inputs: () => info?.inputs || [],
   enabled: () => !el.panel.hidden && !closing,
 });
 
