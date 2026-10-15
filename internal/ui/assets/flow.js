@@ -192,6 +192,11 @@ const MAX_SCALE = 3;
 // on screen: they are the surface, not something drawn on it.
 const GROUND = { STEP: 24, MIN_PX: 14, RADIUS: 1, ALPHA: 0.26 };
 
+// Where the vignette starts, as a share of the way from the middle of the window
+// to its corner: the middle stays untouched and the darkening is felt only past
+// it, which is what keeps it a vignette and not a tint.
+const VIGNETTE = { FROM: 0.45 };
+
 const OPPOSITE_KEY = { ArrowLeft: "ArrowRight", ArrowRight: "ArrowLeft", ArrowUp: "ArrowDown", ArrowDown: "ArrowUp" };
 
 export class FlowView {
@@ -1455,6 +1460,7 @@ export class FlowView {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.fillStyle = this.colors["--bg"];
     ctx.fillRect(0, 0, this.viewW, this.viewH);
+    this._paintVignette(ctx);
 
     if (!this.nodes.length) { ctx.restore(); return; }
     this._paintGround(ctx);
@@ -1491,6 +1497,35 @@ export class FlowView {
 
     if (!labelled || content < 1) this._drawNameChips(ctx);
 
+  }
+
+  // _paintVignette darkens the corners of the ground, under the dots and the
+  // flow, so that the flow sits in the lit middle of it. It is part of the
+  // ground and not an overlay: a layer over the canvas would also dim the
+  // cards that happen to be near an edge, and the ones you are reading are
+  // often there. The gradient is kept until the size or the colour changes.
+  _paintVignette(ctx) {
+    const colour = this.colors["--vignette"];
+    if (!colour) return;
+    const { viewW: w, viewH: h, dpr } = this;
+    const key = `${w}|${h}|${dpr}|${colour}`;
+    if (this._vignette?.key !== key) {
+      // Rasterised once into a canvas of its own: a gradient is worked out
+      // pixel by pixel every time it is filled, and a picture is only copied.
+      const layer = document.createElement("canvas");
+      layer.width = Math.max(1, Math.round(w * dpr));
+      layer.height = Math.max(1, Math.round(h * dpr));
+      const g = layer.getContext("2d");
+      const reach = Math.hypot(layer.width, layer.height) / 2;
+      const gradient = g.createRadialGradient(layer.width / 2, layer.height / 2, reach * VIGNETTE.FROM,
+        layer.width / 2, layer.height / 2, reach);
+      gradient.addColorStop(0, "rgba(0, 0, 0, 0)");
+      gradient.addColorStop(1, colour);
+      g.fillStyle = gradient;
+      g.fillRect(0, 0, layer.width, layer.height);
+      this._vignette = { key, layer };
+    }
+    ctx.drawImage(this._vignette.layer, 0, 0, w, h);
   }
 
   // _paintGround lays the dot grid (GROUND) over the background. It is one
@@ -3247,7 +3282,7 @@ export class FlowView {
 function readColors() {
   const s = getComputedStyle(document.documentElement);
   const names = [
-    "--bg", "--bg-panel", "--bg-elevated", "--border", "--border-strong",
+    "--bg", "--vignette", "--bg-panel", "--bg-elevated", "--border", "--border-strong",
     "--text", "--text-dim", "--text-faint", "--accent", "--edge", "--edge-dim",
     "--ok", "--warn", "--danger",
     "--node-dataset", "--node-recipe", "--node-folder", "--node-model",
