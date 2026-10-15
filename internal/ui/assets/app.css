@@ -2200,8 +2200,8 @@ textarea.editor-code::selection { background: transparent; }
 /* The linter's marks (lint.js): the same text again, in a transparent ink, with
    an underline under the words a remark is about. The decoration has its own
    colour, so it shows although the glyphs do not. A remark that is likely to be
-   a mistake is a wave; one that is a reading to weigh is a dotted line, quiet
-   enough to leave on a query that was written on purpose. */
+   a mistake is an amber wave; one that is a reading to weigh is a grey wave,
+   quiet enough to leave on a query that was written on purpose. */
 .editor-highlight.editor-lint { color: transparent; }
 .editor-lint .lm {
   text-decoration-line: underline;
@@ -2210,7 +2210,7 @@ textarea.editor-code::selection { background: transparent; }
   text-underline-offset: 3px;
 }
 .editor-lint .lm-warn { text-decoration-style: wavy; text-decoration-color: var(--warn); }
-.editor-lint .lm-info { text-decoration-style: dotted; text-decoration-color: var(--text-dim); }
+.editor-lint .lm-info { text-decoration-style: wavy; text-decoration-color: var(--text-dim); }
 .editor-lint .lm-ws {
   text-decoration: none;
   background: color-mix(in srgb, var(--text-dim) 22%, transparent);

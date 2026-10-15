@@ -219,7 +219,7 @@ dans la casse choisie dans les réglages (`Éditeur SQL`) et retire les espaces 
 fin de ligne — rien d'autre. Le linter souligne dans le code, pendant la frappe,
 ce qui s'exécute mais n'est probablement pas voulu : `JOIN` sans `ON`, `= NULL`,
 `DELETE` sans `WHERE`, `NOT IN` sur une sous-requête, `SELECT *` en sortie… Trait
-ondulé pour ce qui ressemble à une erreur, pointillé pour ce qui est à peser, et
+ondulé pour tout : ambre pour ce qui ressemble à une erreur, gris pour ce qui est à peser, et
 le numéro de la ligne prend la couleur ; la remarque s'ouvre quand le pointeur
 s'arrête sur les mots ou que le curseur y est (`Échap` la ferme). Même chose dans
 la console SQL, sans les règles qui ne valent que pour une table de sortie.
@@ -288,7 +288,7 @@ une autre table n'est pas un schéma identique.
 **Voir ce que la requête rend.** `Exécuter` (ou `Ctrl`+`Entrée` dans le code) lance
 le `SELECT` d'une recipe SQL sur la connexion de ses entrées, variables
 remplacées, et affiche ses cent premières lignes **dans un volet qui monte du bas de
-l'éditeur**, sous le code qui reste ouvert et au-dessus des variables et remarques ; on le tire par son bord pour
+l'éditeur**, sous le code qui reste ouvert et au-dessus des variables ; on le tire par son bord pour
 l'agrandir, `×` ou `Échap` le ferme (il redescend comme il est monté) et `Résultat` le rouvre. Le bouton à côté de `×` met
 le résultat à droite du code (le panneau s'élargit ; choix gardé). Rien n'est écrit. Quand la base ne peut
 pas être limitée, le bouton s'arme d'abord et dit pourquoi. Si le texte contient
