@@ -192,12 +192,14 @@ const MAX_SCALE = 3;
 // on screen: they are the surface, not something drawn on it.
 const GROUND = { STEP: 24, MIN_PX: 14, RADIUS: 1, ALPHA: 0.26 };
 
-// A light follows the pointer over the ground, the way the spotlights of
-// Linear's or Vercel's pages do: a faint wash of the accent, and the dots
-// under it lit in the accent, a little larger at its centre. It glides after
-// the pointer rather than sitting on it (FOLLOW), and comes on and goes out
-// rather than appearing (ON, OFF). CSS pixels; the times are milliseconds.
-const GLOW = { RADIUS: 140, WASH: 0.1, DOTS: 1, GROW: 0.6, FOLLOW: 70, ON: 160, OFF: 320, BUCKETS: 8 };
+// The ground swells under the pointer: a low dome that the dots ride up,
+// told by their geometry alone — no shading, no shadow. A dot on the dome is
+// spread out from its top as through a lens (LENS), drawn a little higher than
+// its place, the way a slope seen from just in front rises (LIFT), larger
+// (GROW), and turned to the accent as it climbs. The dome glides after the
+// pointer rather than sitting on it (FOLLOW), and rises and settles rather
+// than appearing (ON, OFF). CSS pixels; the times are milliseconds.
+const GLOW = { RADIUS: 110, LENS: 0.32, LIFT: 3, GROW: 1.2, FOLLOW: 70, ON: 160, OFF: 320, BUCKETS: 10 };
 
 const OPPOSITE_KEY = { ArrowLeft: "ArrowRight", ArrowRight: "ArrowLeft", ArrowUp: "ArrowDown", ArrowDown: "ArrowUp" };
 
@@ -251,8 +253,8 @@ export class FlowView {
     // once. The page owns the selection; this only draws it.
     this.zoneSel = new Set();
     this.selected = null;
-    // Where the pointer is over the ground, or null; and the light that
-    // follows it (_stepGlow): where it is and how bright, 0 to 1.
+    // Where the pointer is over the ground, or null; and the dome that
+    // follows it (_stepGlow): where it is and how high, 0 to 1.
     this.glowAt = null;
     this._glow = { x: 0, y: 0, k: 0 };
     this._glowTick = 0;
@@ -1573,10 +1575,10 @@ export class FlowView {
     ctx.restore();
   }
 
-  // _stepGlow moves the light on the ground towards the pointer, and its
-  // brightness towards on or off, and says whether either is still on its
-  // way. It runs on every frame before the paint, so that what is drawn is
-  // the light of this instant.
+  // _stepGlow moves the dome on the ground towards the pointer, and its
+  // height towards up or down, and says whether either is still on its way.
+  // It runs on every frame before the paint, so that what is drawn is the
+  // dome of this instant.
   _stepGlow(now) {
     const g = this._glow;
     const dt = clamp(now - (this._glowTick || now), 0, 48);
@@ -1584,7 +1586,7 @@ export class FlowView {
     const on = this.glowAt ? 1 : 0;
     if (!on && g.k === 0) return false;
     if (this.glowAt && g.k === 0) {
-      // Coming on: where the pointer is, not where the light last went out.
+      // Rising: where the pointer is, not where the dome last settled.
       g.x = this.glowAt.x;
       g.y = this.glowAt.y;
     }
@@ -1604,55 +1606,69 @@ export class FlowView {
     return g.k !== on || (this.glowAt !== null && (g.x !== this.glowAt.x || g.y !== this.glowAt.y));
   }
 
-  // _paintGroundGlow draws the light: a wash, then the dots it reaches lit
-  // over the ones the ground drew. The dots are the grid _paintGround lays —
-  // the same step, anchored at the same place — worked out and drawn rather
-  // than a pattern filled: there are a few hundred under the light, drawn in
-  // a handful of fills, one per strength.
+  // _paintGroundGlow draws the dome. The dots under it are not where the
+  // ground drew them any more, so the ground is wiped inside its foot and the
+  // dots there drawn again, each where the dome carries it. At the foot the
+  // dome is flat and a dot is drawn exactly as the ground drew it, which is
+  // what leaves no seam. The dots are the grid _paintGround lays — the same
+  // step, anchored at the same place — in a handful of fills, one per height.
   _paintGroundGlow(ctx) {
     const { x: gx, y: gy, k } = this._glow;
     const R = GLOW.RADIUS;
-    const accent = this.colors["--accent"];
-    const wash = ctx.createRadialGradient(gx, gy, 0, gx, gy, R * 1.3);
-    wash.addColorStop(0, withAlpha(accent, GLOW.WASH * k));
-    wash.addColorStop(1, withAlpha(accent, 0));
-    ctx.fillStyle = wash;
-    ctx.fillRect(gx - R * 1.3, gy - R * 1.3, R * 2.6, R * 2.6);
+    ctx.fillStyle = this.colors["--bg"];
+    ctx.beginPath();
+    ctx.arc(gx, gy, R, 0, 2 * Math.PI);
+    ctx.fill();
 
     const { px, fade } = this._groundStep();
+    // Only the dots inside the foot, which is what was wiped: the dome is flat
+    // there, so none is carried across it either way.
     const i0 = Math.ceil((gx - R - this.offsetX) / px), i1 = Math.floor((gx + R - this.offsetX) / px);
     const j0 = Math.ceil((gy - R - this.offsetY) / px), j1 = Math.floor((gy + R - this.offsetY) / px);
-    const buckets = Array.from({ length: GLOW.BUCKETS }, () => []);
+    // Two sets of heights: the dots that are always there, and the ones that
+    // are only there part of the time, drawn as much as they are present.
+    const levels = [[], []].map(() => Array.from({ length: GLOW.BUCKETS }, () => []));
     for (let i = i0; i <= i1; i++) {
       for (let j = j0; j <= j1; j++) {
-        // The dots that are only there part of the time are lit as much as
-        // they are present, or one would appear under the light at full
-        // strength in the middle of a fade.
-        const present = (i & 1) === 0 && (j & 1) === 0 ? 1 : fade;
-        if (present === 0) continue;
+        const always = (i & 1) === 0 && (j & 1) === 0;
+        if (!always && fade === 0) continue;
         const x = this.offsetX + i * px, y = this.offsetY + j * px;
         const d = Math.hypot(x - gx, y - gy);
         if (d >= R) continue;
-        // Soft at the edge and flat at the centre, so that the light has no
-        // rim and no hot point.
+        // Flat at its top and at its foot: no ridge where it meets the ground.
         const u = 1 - d / R;
-        const t = u * u * (3 - 2 * u) * present * k;
-        buckets[Math.min(GLOW.BUCKETS - 1, Math.floor(t * GLOW.BUCKETS))].push(x, y);
+        const h = u * u * (3 - 2 * u) * k;
+        const spread = 1 + GLOW.LENS * h;
+        const b = Math.min(GLOW.BUCKETS - 1, Math.round(h * (GLOW.BUCKETS - 1)));
+        levels[always ? 0 : 1][b].push(gx + (x - gx) * spread, gy + (y - gy) * spread - GLOW.LIFT * h);
       }
     }
-    ctx.fillStyle = accent;
-    for (let b = 0; b < buckets.length; b++) {
-      const dots = buckets[b];
-      if (!dots.length) continue;
-      const t = (b + 0.5) / GLOW.BUCKETS;
-      const r = GROUND.RADIUS * (1 + GLOW.GROW * t);
-      ctx.globalAlpha = GLOW.DOTS * t;
-      ctx.beginPath();
-      for (let n = 0; n < dots.length; n += 2) {
-        ctx.moveTo(dots[n] + r, dots[n + 1]);
-        ctx.arc(dots[n], dots[n + 1], r, 0, 2 * Math.PI);
+    const faint = this.colors["--text-faint"], accent = this.colors["--accent"];
+    for (let set = 0; set < 2; set++) {
+      const present = set === 0 ? 1 : fade;
+      for (let b = 0; b < GLOW.BUCKETS; b++) {
+        const dots = levels[set][b];
+        if (!dots.length) continue;
+        const h = b / (GLOW.BUCKETS - 1);
+        const r = GROUND.RADIUS * (1 + GLOW.GROW * h);
+        ctx.beginPath();
+        for (let n = 0; n < dots.length; n += 2) {
+          ctx.moveTo(dots[n] + r, dots[n + 1]);
+          ctx.arc(dots[n], dots[n + 1], r, 0, 2 * Math.PI);
+        }
+        // The ground's own dot fading out as the accent comes in, one over
+        // the other, so that the foot of the dome is the ground unchanged.
+        if (h < 1) {
+          ctx.globalAlpha = GROUND.ALPHA * present * (1 - h);
+          ctx.fillStyle = faint;
+          ctx.fill();
+        }
+        if (h > 0) {
+          ctx.globalAlpha = present * h;
+          ctx.fillStyle = accent;
+          ctx.fill();
+        }
       }
-      ctx.fill();
     }
     ctx.globalAlpha = 1;
   }
@@ -1705,9 +1721,9 @@ export class FlowView {
     let travelling = this._cam ? this._stepCamera(now) : false;
     const settle = this._layout ? this._stepLayout(now) : null;
     if (settle) travelling = true;
-    // The light on the ground catches up with the pointer on its own time, so
+    // The dome on the ground catches up with the pointer on its own time, so
     // it keeps the loop going like a camera on its way does: a pointer at rest
-    // costs nothing once the light has reached it.
+    // costs nothing once the dome has reached it.
     if (this._stepGlow(now)) travelling = true;
     const whole = this.stale || travelling || this.wipe;
     this.stale = false;
@@ -3167,9 +3183,9 @@ export class FlowView {
     });
 
     c.addEventListener("pointermove", (e) => {
-      // The light follows the pointer, and goes out while something is being
-      // dragged: a pan moves the ground under it, which would make the dots
-      // flicker.
+      // The ground swells under the pointer, and settles while something is
+      // being dragged: a pan moves the ground under the dome, which would make
+      // the dots flicker.
       this.glowAt = dragging ? null : { x: e.offsetX, y: e.offsetY };
       if (this.nodes.length) this.schedule();
       if (dragging && this.marquee) {
