@@ -202,7 +202,7 @@ Snowflake — aperçu, filtres, comptages, exécution des recipes — avec vos d
 
 **Console SQL.** `Q`, `Ctrl`+`J` ou le bouton `SQL` à côté du zoom fait monter du
 bas une console : on y écrit du SQL, `Ctrl`+`Entrée` l'envoie à Snowflake — la
-sélection seule s'il y en a une — par la lecture directe des réglages, avec les
+sélection seule s'il y en a une, sinon la requête sous le curseur, délimitée par des `;` — par la lecture directe des réglages, avec les
 droits du jeton. Elle prend la largeur du flow et s'arrête au bord du panneau de
 droite. Le bouton à côté de `×`, dans l'en-tête du résultat, le met à droite du code au lieu de
 dessous (choix gardé). Comme l'exécution d'une recipe : variables remplacées, cent premières
@@ -497,7 +497,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `Ctrl`+`S` (éditeur) | Enregistrer la recipe |
 | `Ctrl`+`Entrée` (éditeur) | Exécuter la requête de la recipe |
 | `Q` / `Ctrl`+`J` | Console SQL : ouvrir ou fermer |
-| `Ctrl`+`Entrée` (console) | Exécuter, la sélection seule s'il y en a une |
+| `Ctrl`+`Entrée` (console) | Exécuter la sélection, sinon la requête (entre `;`) sous le curseur |
 | `Ctrl`+`Maj`+`U` / `L` ou `Alt`+`U` / `L` (éditeur) | Sélection en majuscules / minuscules |
 | `Ctrl`+`Maj`+`F` (éditeur) | Formater le SQL |
 | `Tab` / `Maj`+`Tab` (éditeur) | Indenter / désindenter les lignes touchées |

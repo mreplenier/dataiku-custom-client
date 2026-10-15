@@ -276,11 +276,51 @@ function setText(text, { keep = false } = {}) {
   el.code.scrollTop = 0;
 }
 
-// textToRun is the selection when there is one: running the line under the
-// caret out of a page of drafts is what a console is for.
+// statementAt returns the statement the caret is in, the way Snowflake's
+// worksheet does: the text between the ";" before it and the one after. A ";"
+// inside a string, a quoted identifier or a comment does not end anything.
+// A caret in the blanks after the last ";" means the last statement, and a
+// text without any ";" is one statement whole.
+function statementAt(value, caret) {
+  const spans = [];
+  let from = 0;
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i];
+    if ((c === "-" && value[i + 1] === "-") || (c === "/" && value[i + 1] === "/")) {
+      const nl = value.indexOf("\n", i);
+      i = nl < 0 ? value.length : nl;
+    } else if (c === "/" && value[i + 1] === "*") {
+      const end = value.indexOf("*/", i + 2);
+      i = end < 0 ? value.length : end + 1;
+    } else if (c === "'" || c === '"' || c === "`") {
+      for (i++; i < value.length; i++) {
+        if (value[i] === "\\" && c === "'") i++;
+        else if (value[i] === c) {
+          if (value[i + 1] === c) i++;
+          else break;
+        }
+      }
+    } else if (c === ";") {
+      spans.push([from, i + 1]);
+      from = i + 1;
+    }
+  }
+  spans.push([from, value.length]);
+  if (spans.length === 1) return value;
+  const real = spans.filter(([a, b]) => value.slice(a, b).replace(/;/g, "").trim());
+  if (!real.length) return value;
+  const hit = real.find(([a, b]) => caret >= a && caret <= b)
+    || real.filter(([, b]) => b <= caret).pop()
+    || real[0];
+  return value.slice(hit[0], hit[1]);
+}
+
+// textToRun is the selection when there is one, else the statement under the
+// caret: running one query out of a page of drafts is what a console is for.
 function textToRun() {
   const { selectionStart: s, selectionEnd: e, value } = el.code;
-  return s !== e && value.slice(s, e).trim() ? value.slice(s, e) : value;
+  if (s !== e && value.slice(s, e).trim()) return value.slice(s, e);
+  return statementAt(value, s);
 }
 
 el.code.addEventListener("keydown", (e) => {
