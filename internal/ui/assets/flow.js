@@ -1127,16 +1127,20 @@ export class FlowView {
 
   // ---- walking ----
 
-  // neighbour is the object an arrow key goes to from `node`, or null when
-  // there is nowhere that way.
+  // neighbour is the card an arrow key goes to from `card`, or null when there
+  // is nowhere that way. A card is an object or one of its proxies: the walk
+  // goes over what is drawn, so the dotted outlines beside a recipe are stops
+  // like any other, and the object they stand for is what gets selected.
   //
   // Left and right follow the flow rather than the picture: the steps that
-  // feed this object, the steps it feeds. Whatever is drawn beside a card is
-  // there because the layout had room for it, and walking to it would be
-  // walking out of the lineage the selection has just lit. Of several, the
-  // one in the same zone and nearest wins, which is the one the eye was
-  // already on. A dead end stays one: past the last step there is nothing
-  // downstream, and jumping to some other pipeline would say there is.
+  // feed this card, the steps it feeds, by the edges as they are drawn — a
+  // dependency leaving its zone is read through the proxy that redraws it.
+  // Whatever is drawn beside a card is there because the layout had room for
+  // it, and walking to it would be walking out of the lineage the selection
+  // has just lit. Of several, the one in the same zone and nearest wins, which
+  // is the one the eye was already on. A dead end stays one: past the last
+  // step there is nothing downstream, and jumping to some other pipeline would
+  // say there is.
   //
   // Up and down are the picture's: the next card in the same column, or, when
   // the column ends, the nearest one that way within a cone — across a zone's
@@ -1147,25 +1151,47 @@ export class FlowView {
   // by a second guess. Not up and down: a recipe sits beside its tables, so
   // going up from one lands on the table above-left, and honouring the reverse
   // there sent a press of down to the recipe instead of the card below.
-  neighbour(node, key) {
+  neighbour(card, key) {
+    const keyOf = (n) => n.proxy || n.id;
+    const cards = new Map();
+    for (const n of this.nodes) cards.set(n.id, n);
+    for (const n of this.proxies) cards.set(n.proxy, n);
     const back = this._walked;
     const sideways = key === "ArrowLeft" || key === "ArrowRight";
-    if (sideways && back && back.to === node.id && back.key === OPPOSITE_KEY[key] && this.byId.has(back.from)) {
-      return this.byId.get(back.from);
+    if (sideways && back && back.to === keyOf(card) && back.key === OPPOSITE_KEY[key] && cards.has(back.from)) {
+      return cards.get(back.from);
     }
-    const cx = node.x + node.w / 2, cy = node.y + node.h / 2;
+    const cx = card.x + card.w / 2, cy = card.y + card.h / 2;
     const centre = (n) => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 });
-    const zone = node.zone || "";
+    const zone = card.zone || "";
+    const me = keyOf(card);
 
-    if (key === "ArrowLeft" || key === "ArrowRight") {
+    if (sideways) {
       const down = key === "ArrowRight";
       const seen = new Set();
       const ends = [];
-      for (const e of this.edges) {
-        const id = down ? (e.from === node.id ? e.to : null) : (e.to === node.id ? e.from : null);
-        if (!id || seen.has(id) || !this.byId.has(id)) continue;
+      const take = (id) => {
+        if (!id || seen.has(id) || !cards.has(id)) return;
         seen.add(id);
-        ends.push(this.byId.get(id));
+        ends.push(cards.get(id));
+      };
+      // A dependency into a recipe that leaves its zone is drawn through a
+      // proxy, whose own edges stand in for it.
+      const drawn = (e) => !e.cross || (this.byId.get(e.from)?.kind !== "recipe" && this.byId.get(e.to)?.kind !== "recipe");
+      for (const e of this.edges) {
+        if (!drawn(e)) continue;
+        const [f, t] = [e.from, e.to];
+        if (down ? f === me : t === me) take(down ? t : f);
+      }
+      const proxyById = new Map(this.proxies.map((x) => [x.proxy, x]));
+      for (const e of this.proxyEdges) {
+        // The proxy end is the one that names the proxy's own object; the
+        // other end is the recipe it is wired to.
+        const p = proxyById.get(e.proxy);
+        if (!p) continue;
+        const proxyIsFrom = e.from === p.real.id;
+        const [f, t] = proxyIsFrom ? [e.proxy, e.to] : [e.from, e.proxy];
+        if (down ? f === me : t === me) take(down ? t : f);
       }
       const cost = (n) => {
         const c = centre(n);
@@ -1176,13 +1202,14 @@ export class FlowView {
     }
 
     const dir = key === "ArrowDown" ? 1 : -1;
+    const self = card.real || card;
     let column = null, columnDy = Infinity;
     let near = null, nearCost = Infinity;
-    for (const n of this.nodes) {
-      if (n === node) continue;
+    for (const n of cards.values()) {
+      if (n === card || (n.real || n) === self) continue;
       const dy = (centre(n).y - cy) * dir;
       if (dy <= 0) continue;
-      const gap = Math.max(0, Math.max(n.x, node.x) - Math.min(n.x + n.w, node.x + node.w));
+      const gap = Math.max(0, Math.max(n.x, card.x) - Math.min(n.x + n.w, card.x + card.w));
       if (gap === 0) {
         if (dy < columnDy) { column = n; columnDy = dy; }
       } else if (gap <= dy * 2) {
@@ -1194,19 +1221,22 @@ export class FlowView {
   }
 
   // walk moves the selection one step with an arrow key, and says where it
-  // went. With nothing selected the first press picks the object nearest the
+  // went. With nothing selected the first press picks the card nearest the
   // middle of what is in sight, so that a key is enough to start.
   walk(key) {
     let to;
     if (this.selected) {
-      to = this.neighbour(this.selected, key);
-      if (to) this._walked = { from: this.selected.id, to: to.id, key };
+      // The card the walk stands on: a proxy when that is what was clicked or
+      // walked to, which the selection alone — its object — cannot say.
+      const here = this._stand && this._stand.id === this.selected.id ? this._stand : this.selected;
+      to = this.neighbour(here, key);
+      if (to) this._walked = { from: here.proxy || here.id, to: to.proxy || to.id, key };
     } else {
       to = this._nearestToMiddle();
       this._walked = null;
     }
     if (!to) return null;
-    this.transition(() => this.select(to.id));
+    this.transition(() => this.select(to.id, to));
     this.reveal(to);
     return to;
   }
@@ -1214,7 +1244,7 @@ export class FlowView {
   _nearestToMiddle() {
     const m = this.toFlow(this.usableW / 2, this.midY);
     let best = null, bestD = Infinity;
-    for (const n of this.nodes) {
+    for (const n of this.nodes.concat(this.proxies)) {
       const d = Math.hypot(n.x + n.w / 2 - m.x, n.y + n.h / 2 - m.y);
       if (d < bestD) { best = n; bestD = d; }
     }
@@ -1248,8 +1278,10 @@ export class FlowView {
     if (dx || dy) this._goTo(scale, from.offsetX + dx, from.offsetY + dy);
   }
 
-  select(id) {
+  // `card` is the proxy the selection was made on, when it was made on one.
+  select(id, card = null) {
     this.selected = id ? this.byId.get(id) || null : null;
+    this._stand = this.selected && card && card.proxy ? card : null;
     this.schedule();
     this._emit("select", this.selected);
   }
@@ -3067,7 +3099,7 @@ export class FlowView {
           return;
         }
       }
-      this.transition(() => this.select(hit?.id || null));
+      this.transition(() => this.select(hit?.id || null, hit));
     });
 
     c.addEventListener("pointerleave", () => {
