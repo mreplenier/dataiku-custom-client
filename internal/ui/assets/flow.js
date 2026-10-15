@@ -58,11 +58,6 @@ const JOB_ANIM = {
   TINT: 0.3,
 };
 
-// How far a card stands off its zone, as a share of the lift a panel has. A
-// card is one step above the zone, not two above the canvas, and a share close
-// to one would make every card a window.
-const CARD_LIFT = { REST: 0.5 };
-
 // The colours the key uses, which are the ones the cards and edges use. The key
 // is allowed dots; the flow is not.
 export const JOB_MARKS = {
@@ -2431,58 +2426,8 @@ export class FlowView {
       ctx.textBaseline = "middle";
     }
 
-    // How present a card is, before it is drawn: the filter, a comparison, a
-    // build that has not reached it and a proxy's own step back all lower it.
-    // Its shadow follows the same number, or a card that has receded would
-    // keep a stain behind it.
-    const presence = (n, isSelected, isHover) => {
-      const dimmed = filtering && !this.matches.has(n.id);
-      const pending = this.jobStates ? (this.jobStates.get(n.id) || "waiting") === "waiting" : false;
-      // While a comparison is on, what matches recedes. It is almost the whole
-      // project on a healthy one, and leaving it at full strength would make the
-      // handful that differ a needle in it.
-      const settled =
-        (this.diff && !this.diff.has(n.id)) || (this.heat && !this.heat.has(n.id));
-      let a = (dimmed ? 0.16 : settled ? 0.3 : pending ? JOB_ANIM.GHOST : 1) * alpha * (n._fade ?? 1);
-      // A proxy steps back unless it is part of what is being asked about: it
-      // is a reminder of an input, and a zone that reads twenty tables from
-      // elsewhere should still read as its own flow first.
-      if (n.proxy && !isSelected && !isHover && !(filtering && !dimmed)) a *= PROXY.ALPHA;
-      return a;
-    };
-
-    // The cards stand on the zone the way the zone stands on the ground, on the
-    // same shadow at half the reach: a card is one step above its zone, not two
-    // above the canvas. Hovered or selected, one comes up to the full lift. All
-    // the shadows go down before any card so that none falls across a
-    // neighbour, and a shadow is the dearest thing a canvas draws — so past the
-    // point where the names give up, the cards go flat as well.
-    const lift = this.colors.lift || [];
-    if (withText) {
-      ctx.fillStyle = this.colors["--bg-elevated"];
-      for (const n of visible) {
-        if (n.proxy) continue;
-        const isUp = n.id === selectedId || n.id === hoverId || this.multi.has(n.id);
-        const gain = isUp ? 1 : CARD_LIFT.REST;
-        ctx.globalAlpha = presence(n, isUp, isUp);
-        roundRect(ctx, n.x, n.y, n.w, n.h, n._chip ? 8 : radius);
-        for (const l of lift) {
-          if (l.inset) continue;
-          ctx.shadowColor = l.colour;
-          ctx.shadowBlur = l.blur * gain * this.dpr;
-          ctx.shadowOffsetX = l.x * gain * this.dpr;
-          ctx.shadowOffsetY = l.y * gain * this.dpr;
-          ctx.fill();
-        }
-      }
-      ctx.shadowColor = "transparent";
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 0;
-      ctx.globalAlpha = 1;
-    }
-
     for (const n of visible) {
+      const dimmed = filtering && !this.matches.has(n.id);
       const isSelected = n.id === selectedId || this.multi.has(n.id);
       const isHover = n.id === hoverId;
 
@@ -2492,7 +2437,18 @@ export class FlowView {
       // what it is.
       const step = this.jobStates ? this.jobStates.get(n.id) || "waiting" : null;
       const pending = step === "waiting";
-      ctx.globalAlpha = presence(n, isSelected, isHover);
+
+      // While a comparison is on, what matches recedes. It is almost the whole
+      // project on a healthy one, and leaving it at full strength would make the
+      // handful that differ a needle in it.
+      const settled =
+        (this.diff && !this.diff.has(n.id)) || (this.heat && !this.heat.has(n.id));
+      ctx.globalAlpha = (dimmed ? 0.16 : settled ? 0.3 : pending ? JOB_ANIM.GHOST : 1) * alpha * (n._fade ?? 1);
+      // A proxy steps back unless it is part of what is being asked about: it
+      // is a reminder of an input, and a zone that reads twenty tables from
+      // elsewhere should still read as its own flow first.
+      const quiet = n.proxy && !isSelected && !isHover && !(filtering && !dimmed);
+      if (quiet) ctx.globalAlpha *= PROXY.ALPHA;
 
       // A recipe is not drawn like a dataset. A dataset is a thing the project
       // holds and carries its own name; a recipe is something done between two
@@ -2507,18 +2463,6 @@ export class FlowView {
       if (!n.proxy) {
         ctx.fillStyle = this.colors["--bg-elevated"];
         ctx.fill();
-        // The lit top lip the panels carry in the dark theme, so that a card is
-        // lit from the same side as everything it stands under. It is the
-        // inset layer of the shadow token, which the light theme does not have.
-        for (const l of lift) {
-          if (!l.inset) continue;
-          ctx.save();
-          roundRect(ctx, n.x, n.y, n.w, n.h, r);
-          ctx.clip();
-          ctx.fillStyle = l.colour;
-          ctx.fillRect(n.x, n.y, n.w, l.y / scale);
-          ctx.restore();
-        }
       }
 
       // A pending deletion tints the card, and not only its border. The warn
