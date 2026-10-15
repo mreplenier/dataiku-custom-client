@@ -490,6 +490,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `Ctrl`+`K` / `/` | Palette : datasets, recipes, colonnes, projets, scénarios, code, commandes |
 | `Ctrl`+`Maj`+`?` | La liste de tous les raccourcis (aussi dans la palette : « Raccourcis clavier ») |
 | `Maj`+`Entrée` (palette) | Allumer sur le flow tout ce qui répond |
+| `C` | Centrer et zoomer sur l'objet sélectionné (une recherche choisie dans la palette y va d'elle-même) |
 | `L` | Cadrer le lineage (amont et aval) |
 | clic sur une colonne | Suivre cette colonne à travers le flow |
 | `E` | Éditer le code de la recipe |

@@ -3443,6 +3443,13 @@ function scenariosBuilding(ref) {
 
 initPalette({ source: paletteEntries });
 
+// The framing a search lands on and the C key repeats: the object centred and
+// at least at reading size, so that a card found from afar is legible on arrival
+// rather than a dot in the middle of the screen.
+function focusNode(node) {
+  if (node) view.centerOn(node, Math.max(view.scale, 1));
+}
+
 function paletteEntries({ kind, q }) {
   // Columns are read right after the flow (preloadColumns); this covers the
   // moment before they land, and a reading that failed. It is told to wait
@@ -3656,8 +3663,7 @@ function paletteEntries({ kind, q }) {
       weight: 1,
       run: () => {
         view.select(n.id);
-        const fresh = state.nodeById.get(n.id);
-        if (fresh) view.centerOn(fresh);
+        focusNode(state.nodeById.get(n.id));
       },
     });
   }
@@ -4882,6 +4888,9 @@ document.addEventListener("keydown", (e) => {
       break;
     case "f": case "F":
       view.fit();
+      break;
+    case "c": case "C":
+      focusNode(view.selected);
       break;
     case "r": case "R":
       if (state.project) loadFlow(state.project, { refresh: true });

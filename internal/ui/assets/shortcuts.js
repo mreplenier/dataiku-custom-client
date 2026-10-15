@@ -30,6 +30,7 @@ const GROUPS = [
   ] },
   { title: "Le flow", rows: [
     ["F", "Ajuster à l'écran"],
+    ["C", "Centrer sur l'objet sélectionné"],
     ["R", "Recharger depuis DSS"],
     ["L", "Cadrer le lineage de l'objet"],
     ["I", "Isoler le lineage"],
