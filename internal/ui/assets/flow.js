@@ -1836,13 +1836,13 @@ export class FlowView {
     ctx.save();
     // The boxes stand on the ground the way the panels stand over the canvas,
     // on the same shadow. All the shadows go down before any box, so that one
-    // falls on the ground and never across a neighbour drawn before it. Not
-    // under an empty zone: dashed, it is a place still to be made, and a
-    // shadow would give it the weight of one that is there.
+    // falls on the ground and never across a neighbour drawn before it. An
+    // empty zone stands on it too: the dashed border alone says it is waiting
+    // for work, and a flat box beside raised ones read as a hole.
     const lift = this.colors.lift || [];
     for (const zone of this.zones) {
       const z = boxOf(zone);
-      if (!z || zone.empty) continue;
+      if (!z) continue;
       // A zone that recedes also comes down to the ground, and faster than it
       // fades: its box is see-through by then, and a shadow showing through
       // it would be a stain.
@@ -1892,19 +1892,17 @@ export class FlowView {
       ctx.fill();
       // The lit lip along the top edge, where the token has one: one screen
       // pixel inside the box, the strip between it and itself moved down.
-      if (!zone.empty) {
-        for (const l of lift) {
-          if (!l.inset) continue;
-          ctx.save();
-          ctx.clip();
-          ctx.beginPath();
-          roundRectPath(ctx, z.x, z.y, z.w, z.h, 14);
-          roundRectPath(ctx, z.x + l.x / scale, z.y + l.y / scale, z.w, z.h, 14);
-          ctx.fillStyle = l.colour;
-          ctx.fill("evenodd");
-          ctx.restore();
-          roundRect(ctx, z.x, z.y, z.w, z.h, 14);
-        }
+      for (const l of lift) {
+        if (!l.inset) continue;
+        ctx.save();
+        ctx.clip();
+        ctx.beginPath();
+        roundRectPath(ctx, z.x, z.y, z.w, z.h, 14);
+        roundRectPath(ctx, z.x + l.x / scale, z.y + l.y / scale, z.w, z.h, 14);
+        ctx.fillStyle = l.colour;
+        ctx.fill("evenodd");
+        ctx.restore();
+        roundRect(ctx, z.x, z.y, z.w, z.h, 14);
       }
       // The built share of the box, filled from the side the flow runs from.
       // This is the thing a box can say that a card cannot, and the reason the
