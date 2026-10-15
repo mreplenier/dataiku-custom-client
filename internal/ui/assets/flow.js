@@ -58,11 +58,6 @@ const JOB_ANIM = {
   TINT: 0.3,
 };
 
-// How much of the accent is left at the far end of an edge that leaves the
-// selected object. Not zero: the edge still has to be seen arriving.
-const EDGE_FADE = 0.3;
-const EDGE_FADE_MAX = 400;
-
 // The colours the key uses, which are the ones the cards and edges use. The key
 // is allowed dots; the flow is not.
 export const JOB_MARKS = {
@@ -2284,18 +2279,14 @@ export class FlowView {
       // moment you most need to read the picture, the thing that made it
       // readable. The zone link it passes through lights up instead.
       if (e.cross) continue;
-      if (focused) { highlighted.push(e); continue; }
+      if (focused) { highlighted.push(pts); continue; }
       if (lit) {
-        inside.push(e);
+        inside.push(pts);
         continue;
       }
       tracePath(ctx, pts, scale);
     }
-    // With an object selected and nothing else asking the question, the edges
-    // that are not its own step back, so that the ones that are read as a
-    // route out of it rather than as a few darker lines among all the rest.
-    const spotlight = !filtering && !!this.selected && highlighted.length > 0;
-    ctx.strokeStyle = filtering || spotlight ? this.colors["--edge-dim"] : this.colors["--edge"];
+    ctx.strokeStyle = filtering ? this.colors["--edge-dim"] : this.colors["--edge"];
     ctx.stroke();
 
     // Whether anything is lit at all decides both the animation and, through
@@ -2313,76 +2304,22 @@ export class FlowView {
     const track = running ? 0.42 : 1;
     if (inside.length) {
       ctx.globalAlpha *= track;
+      ctx.beginPath();
+      ctx.strokeStyle = this.colors["--accent"];
       ctx.lineWidth = Math.max(1, 1.5 / scale);
-      // A lineage fades with its distance from the object it was asked about,
-      // so that it reads as a route leaving it and not as a lit region. The
-      // distance is the horizontal one, which is the flow's own direction and
-      // costs no walk of the graph; and one stroke per edge, a gradient being a
-      // fill style, so a lineage too large for that is drawn flat.
-      const from = this.selected && !this.selected.proxy ? this.selected : null;
-      if (from && inside.length <= EDGE_FADE_MAX) {
-        const ax = from.x + from.w / 2;
-        let reach = 0;
-        for (const e of inside) {
-          for (const p of [e.points[0], e.points[e.points.length - 1]]) reach = Math.max(reach, Math.abs(p.x - ax));
-        }
-        const accent = this.colors["--accent"];
-        const at = (x) => withAlpha(accent, reach > 0 ? lerp(1, EDGE_FADE, Math.abs(x - ax) / reach) : 1);
-        for (const e of inside) {
-          const a = e.points[0];
-          const b = e.points[e.points.length - 1];
-          ctx.beginPath();
-          if (a.x === b.x) {
-            ctx.strokeStyle = at(a.x);
-          } else {
-            const fade = ctx.createLinearGradient(a.x, 0, b.x, 0);
-            fade.addColorStop(0, at(a.x));
-            fade.addColorStop(1, at(b.x));
-            ctx.strokeStyle = fade;
-          }
-          tracePath(ctx, e.points, scale);
-          ctx.stroke();
-        }
-      } else {
-        ctx.beginPath();
-        ctx.strokeStyle = this.colors["--accent"];
-        for (const e of inside) tracePath(ctx, e.points, scale);
-        ctx.stroke();
-      }
+      for (const pts of inside) tracePath(ctx, pts, scale);
+      ctx.stroke();
       ctx.globalAlpha /= track;
       ctx.lineWidth = Math.max(0.6, 1.1 / scale);
     }
 
     if (highlighted.length) {
       ctx.globalAlpha *= track;
+      ctx.beginPath();
+      ctx.strokeStyle = this.colors["--accent"];
       ctx.lineWidth = Math.max(1.1, 1.7 / scale);
-      if (filtering) {
-        ctx.beginPath();
-        ctx.strokeStyle = this.colors["--accent"];
-        for (const e of highlighted) tracePath(ctx, e.points, scale);
-        ctx.stroke();
-      } else {
-        // The accent is full where the edge leaves the object and fades along
-        // it, so the eye is carried away from the card instead of the line
-        // starting and ending at the same strength. One stroke per edge, since
-        // a gradient is a fill style: affordable because only the edges of one
-        // object come here.
-        const accent = this.colors["--accent"];
-        for (const e of highlighted) {
-          const pts = e.points;
-          const first = pts[0];
-          const last = pts[pts.length - 1];
-          const focus = this.selected?.id || this.hover?.id;
-          const [a, b] = e.from === focus ? [first, last] : [last, first];
-          const fade = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-          fade.addColorStop(0, accent);
-          fade.addColorStop(1, withAlpha(accent, EDGE_FADE));
-          ctx.beginPath();
-          ctx.strokeStyle = fade;
-          tracePath(ctx, pts, scale);
-          ctx.stroke();
-        }
-      }
+      for (const pts of highlighted) tracePath(ctx, pts, scale);
+      ctx.stroke();
       ctx.globalAlpha /= track;
     }
 
@@ -2399,10 +2336,10 @@ export class FlowView {
     ctx.setLineDash([EDGE_PULSE.DASH / scale, EDGE_PULSE.GAP / scale]);
     ctx.lineDashOffset = -phase;
     ctx.beginPath();
-    for (const e of inside) tracePath(ctx, e.points, scale);
-    for (const e of highlighted) tracePath(ctx, e.points, scale);
-    for (const e of inside) this._movesAlong(e.points, 8 / scale);
-    for (const e of highlighted) this._movesAlong(e.points, 8 / scale);
+    for (const pts of inside) tracePath(ctx, pts, scale);
+    for (const pts of highlighted) tracePath(ctx, pts, scale);
+    for (const pts of inside) this._movesAlong(pts, 8 / scale);
+    for (const pts of highlighted) this._movesAlong(pts, 8 / scale);
     ctx.stroke();
     ctx.restore();
   }

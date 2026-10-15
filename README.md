@@ -101,7 +101,7 @@ lisent d'un bout à l'autre au lieu d'être coupés en leur milieu. Les boîtes
 d'une même colonne prennent toutes la largeur de la plus large.
 
 **Le lineage.** Sélectionnez un objet : tout ce qui n'est ni en amont ni en aval
-s'efface, et les liens du lineage s'estompent à mesure qu'ils s'éloignent de lui, comme une route qui en part. Cela dure autant que la sélection : il n'y a pas de bouton pour l'éteindre,
+s'efface, et cela dure autant que la sélection : il n'y a pas de bouton pour l'éteindre,
 désélectionner (`Échap`) suffit. `L` cadre le lineage de l'objet. `Isoler` va plus loin et redispose ce
 chemin **pour lui seul**, comme un flow à part entière ; on y sélectionne comme
 ailleurs, et le lineage de l'objet choisi s'allume dans ce sous-flow. Ce qui est allumé —
