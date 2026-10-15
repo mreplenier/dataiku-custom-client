@@ -1183,6 +1183,7 @@ export class FlowView {
         const [f, t] = [e.from, e.to];
         if (down ? f === me : t === me) take(down ? t : f);
       }
+      const viaProxy = new Set();
       const proxyById = new Map(this.proxies.map((x) => [x.proxy, x]));
       for (const e of this.proxyEdges) {
         // The proxy end is the one that names the proxy's own object; the
@@ -1192,10 +1193,22 @@ export class FlowView {
         const proxyIsFrom = e.from === p.real.id;
         const [f, t] = proxyIsFrom ? [e.proxy, e.to] : [e.from, e.proxy];
         if (down ? f === me : t === me) take(down ? t : f);
+        // The object in its own zone, seen from the proxy: walking on from the
+        // proxy goes to where the object lives, past the recipe it is wired
+        // to. The proxy has the one edge, so the other way is the way out.
+        if (card.proxy && e.proxy === me && (down ? t === me : f === me)) take(card.real.id);
+        // And the other way round: an object whose dependency leaves its zone
+        // goes on through the proxy drawn beside the recipe that uses it.
+        if (!card.proxy && p.real === card && (down ? e.from === me : e.to === me)) {
+          take(e.proxy);
+          viaProxy.add(e.proxy);
+        }
       }
       const cost = (n) => {
         const c = centre(n);
-        return ((n.zone || "") === zone ? 0 : 1e9) + Math.hypot(c.x - cx, c.y - cy);
+        // Within the zone first; the way on through a proxy after what the
+        // zone itself offers.
+        return ((n.zone || "") === zone ? 0 : 1e9) + (viaProxy.has(n.proxy) ? 5e8 : 0) + Math.hypot(c.x - cx, c.y - cy);
       };
       ends.sort((a, b) => cost(a) - cost(b));
       return ends[0] || null;
