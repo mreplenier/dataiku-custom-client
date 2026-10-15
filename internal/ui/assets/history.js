@@ -8,6 +8,7 @@
 // recipe editor and the dataset panel, which host it in place of their body.
 
 import { api, escapeHTML } from "./api.js";
+import { skeleton } from "./skeleton.js";
 import { highlight, isHighlightable } from "./highlight.js";
 
 // The two questions a save of an object answers.
@@ -23,7 +24,7 @@ const MODES = {
 // file its code is in.
 export function showHistory(host, { instance, project, kind, name, type = "" }) {
   const state = { history: null, selected: null, mode: "commit", seq: 0 };
-  host.innerHTML = `<div class="ed-note">Lecture de l'historique de ${escapeHTML(name)}…</div>`;
+  host.innerHTML = `<div class="ed-note">Lecture de l'historique de ${escapeHTML(name)}…</div>` + skeleton("list");
   const params = { instance, project, kind, name, type };
 
   api("/api/history", params).then(
@@ -129,7 +130,7 @@ export function showHistory(host, { instance, project, kind, name, type = "" }) 
   async function readDiff({ from, to = "", label, bundle }) {
     const seq = ++state.seq;
     const patch = host.querySelector(".hist-patch");
-    if (patch) patch.innerHTML = `<div class="ed-note">Lecture du diff…</div>`;
+    if (patch) patch.innerHTML = `<div class="ed-note">Lecture du diff…</div>` + skeleton("code");
     if (label === "bundle") markBundle(bundle);
     try {
       const res = await api("/api/history/diff", {

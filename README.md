@@ -266,7 +266,7 @@ repliées. Il se relit à chaque enregistrement.
 
 **Les données d'un dataset.** `D` (ou l'onglet `Données` du panneau qu'ouvre
 `Réglages et données` dans l'inspecteur) ouvre ses
-cent premières lignes, colonnes typées, nombres alignés à droite. Sous chaque
+cent premières lignes (pendant la lecture, des barres qui brillent y dessinent la forme du tableau, comme pour l'historique), colonnes typées, nombres alignés à droite. Sous chaque
 nom de colonne, son profil sur les lignes lues : histogramme pour un nombre,
 part des valeurs fréquentes sinon, et les vides. Un dataset dont DSS n'a jamais
 calculé le schéma se lit quand même : les colonnes sont demandées à la table.

@@ -13,6 +13,7 @@
 
 import { api, escapeHTML } from "./api.js";
 import { copy, rowsAsTSV, sampleHTML, wireSample } from "./sample.js";
+import { skeleton } from "./skeleton.js";
 
 let box = null;
 let openMenu = null;
@@ -118,7 +119,7 @@ function render() {
   if (!box || !read) return;
   const bar = barHTML();
   if (read.loading) {
-    box.innerHTML = bar + `<div class="ed-note">${escapeHTML(loadingText())}</div>`;
+    box.innerHTML = bar + `<div class="ed-note">${escapeHTML(loadingText())}</div>` + skeleton("table");
     focusForm();
     return;
   }

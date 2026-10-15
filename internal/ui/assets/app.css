@@ -1021,6 +1021,37 @@ body.on-home .topbar-right { margin-left: auto; }
   * { transition-duration: 1ms !important; }
 }
 
+/* The placeholder of a read in flight (skeleton.js): bars in the shape of what
+   is coming, a highlight sliding across them. The sentence above says what is
+   being read; this says what it will look like. */
+.skel {
+  display: flex; flex-direction: column; gap: 9px; padding: 2px 14px 14px;
+  /* Not before a beat has passed: a read that answers at once would flash it. */
+  animation: skel-in var(--dur) var(--ease) 180ms backwards;
+}
+@keyframes skel-in { from { opacity: 0; } }
+.skel-bar {
+  display: block;
+  width: var(--w, 100%);
+  height: 9px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--bg-hover) 30%,
+    color-mix(in srgb, var(--text) 9%, var(--bg-hover)) 50%, var(--bg-hover) 70%) 100% 0 / 300% 100%;
+  animation: skel-sweep 1.5s linear infinite;
+}
+.skel-bar.thin { height: 7px; margin-top: 6px; }
+@keyframes skel-sweep { to { background-position: 0 0; } }
+.skel-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; align-items: center; }
+.skel-row.head .skel-bar { height: 7px; opacity: 0.7; }
+.skel-table { gap: 12px; }
+.skel-save { display: flex; gap: 10px; align-items: flex-start; }
+.skel-save > div { flex: 1 1 auto; min-width: 0; }
+.skel-dot { flex: 0 0 auto; width: 18px; height: 18px; border-radius: 50%; }
+.skel-code { gap: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  .skel-bar { animation: none; background: var(--bg-hover); }
+}
+
 /* ---------- inspector ---------- */
 
 /* A build's detail, on the left.
