@@ -30,6 +30,10 @@ const el = {
   ignoreRunAs: $("set-ignore-runas"),
   theme: $("set-theme"),
   sqlKeywords: $("set-sql-keywords"),
+  sqlFormat: $("set-sql-format"),
+  sqlLint: $("set-sql-lint"),
+  lintAll: $("set-lint-all"),
+  lintNone: $("set-lint-none"),
   sfAccount: $("set-sf-account"),
   sfWarehouse: $("set-sf-warehouse"),
   sfRole: $("set-sf-role"),
@@ -101,6 +105,18 @@ export function initSettings(hooks = {}) {
   el.ignoreRunAs.addEventListener("change", () => { el.ignoreRunAs.dataset.dirty = "1"; markDirty(); });
   el.theme.addEventListener("change", () => { el.theme.dataset.dirty = "1"; markDirty(); });
   el.sqlKeywords.addEventListener("change", () => { el.sqlKeywords.dataset.dirty = "1"; markDirty(); });
+  // The rows are drawn again at every render, so the one listener is on the
+  // list; a changed box says so on the list, which is what dirty() reads.
+  for (const list of [el.sqlFormat, el.sqlLint]) {
+    list.addEventListener("change", () => { list.dataset.dirty = "1"; markDirty(); });
+  }
+  for (const [btn, on] of [[el.lintAll, true], [el.lintNone, false]]) {
+    btn.addEventListener("click", () => {
+      for (const box of el.sqlLint.querySelectorAll("input")) box.checked = on;
+      el.sqlLint.dataset.dirty = "1";
+      markDirty();
+    });
+  }
 
   return { open, close, isOpen: () => !el.sheet.hidden };
 }
@@ -180,6 +196,8 @@ function render(data) {
   el.ignoreRunAs.checked = !!data.ignoreRunAs;
   el.theme.value = data.theme || "";
   el.sqlKeywords.value = data.sqlKeywords || "";
+  el.sqlFormat.innerHTML = (data.sqlFormat || []).map(ruleRow).join("");
+  el.sqlLint.innerHTML = (data.sqlLint || []).map(ruleRow).join("");
 
   const sf = data.snowflake || { connections: [], token: { envVar: "DKU_SNOWFLAKE_TOKEN" } };
   el.sfAccount.value = sf.account || "";
@@ -197,6 +215,27 @@ function render(data) {
 
   for (const field of el.sheet.querySelectorAll("[data-dirty]")) delete field.dataset.dirty;
 }
+
+// ruleRow is one switch of the SQL editor. What the rules are, and what each is
+// worth, comes from Go (dss/sqlrules.go): this only draws them.
+function ruleRow(r) {
+  const badge = !r.level ? "" : r.level === "warn"
+    ? `<span class="badge" style="--badge-color: var(--warn)">erreur probable</span>`
+    : `<span class="badge badge-quiet">à peser</span>`;
+  const where = r.recipe ? " Recettes seulement, pas dans la console." : "";
+  return `<label class="rule">
+  <input type="checkbox" data-id="${escapeHTML(r.id)}"${r.on ? " checked" : ""}>
+  <span class="rule-text">
+    <span class="rule-title">${escapeHTML(r.title)}${badge}</span>
+    <span class="rule-detail">${escapeHTML(r.detail)}${where}</span>
+  </span>
+</label>`;
+}
+
+// switchedOff is the ids left unchecked in a list, which is what the config
+// keeps: a rule added later is on until someone says otherwise.
+const switchedOff = (list) =>
+  [...list.querySelectorAll("input:not(:checked)")].map((box) => box.dataset.id);
 
 function instanceCard(inst, i) {
   return `<div class="instance-card" data-i="${i}" data-role="${escapeHTML(inst.role || "")}">
@@ -372,6 +411,8 @@ async function save() {
     ignoreRunAs: el.ignoreRunAs.checked,
     theme: el.theme.value,
     sqlKeywords: el.sqlKeywords.value,
+    sqlFormatOff: switchedOff(el.sqlFormat),
+    sqlLintOff: switchedOff(el.sqlLint),
     snowflake: snowflakeForm(),
   };
 
@@ -381,6 +422,8 @@ async function save() {
     current = await apiPost("/api/settings", body);
     render(current);
     setStatus("Enregistré.", "ok");
+    // The marks in an editor that is still open were read with the old rules.
+    document.dispatchEvent(new Event("dku:sql-prefs"));
     onSaved(current);
   } catch (err) {
     setStatus(err.hint ? `${err.message} — ${err.hint}` : err.message, "error");

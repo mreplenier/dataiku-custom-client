@@ -4,9 +4,10 @@ package dss
 //
 // The formatter changes nothing a database could read differently. It works on
 // tokens — strings, quoted names, comments and DSS variables are passed
-// through untouched — and only ever does three things: the case of the
-// language's own words, the whitespace at the end of a line, and tabs in
-// indentation. SQL's words are case-insensitive everywhere; a name in quotes
+// through untouched — and only ever does a few things, each of which the
+// person can switch off (sqlrules.go): the case of the language's own words,
+// the whitespace at the end of a line, tabs in indentation, and the end of
+// the text. SQL's words are case-insensitive everywhere; a name in quotes
 // is not, and is never touched. Re-flowing clauses onto lines would read
 // nicer and is left out on purpose: it is where formatters change a query's
 // meaning, and a recipe is production code.
@@ -135,8 +136,11 @@ func lexSQLOpts(s string, slashComments bool) []sqlToken {
 }
 
 // FormatSQL tidies a query and says how many changes it made.
-func FormatSQL(s string, words KeywordCase) (string, int) {
-	body, changes := formatTokens(s, words)
+func FormatSQL(s string, opts FormatOptions) (string, int) {
+	body, changes := formatTokens(s, opts)
+	if !opts.on("final-newline") {
+		return body, changes
+	}
 	out := strings.TrimRight(body, "\n") + "\n"
 	if strings.TrimSpace(out) == "" {
 		out = ""
@@ -149,7 +153,8 @@ func FormatSQL(s string, words KeywordCase) (string, int) {
 
 // formatTokens is the formatting itself, without the final newline: what it
 // counts are changes made inside the text.
-func formatTokens(s string, words KeywordCase) (string, int) {
+func formatTokens(s string, opts FormatOptions) (string, int) {
+	words := opts.Keywords
 	toks := lexSQL(s)
 	changes := 0
 	var b strings.Builder
@@ -169,12 +174,17 @@ func formatTokens(s string, words KeywordCase) (string, int) {
 		case "space":
 			// Nothing at the end of a line, and spaces rather than tabs.
 			if i+1 == len(toks) || toks[i+1].kind == "newline" {
-				text = ""
-			} else {
+				if opts.on("trailing-space") {
+					text = ""
+				}
+			} else if opts.on("tabs") {
 				text = strings.ReplaceAll(text, "\t", "    ")
 			}
 		case "comment":
 			// A comment's own trailing blanks, on each of its lines.
+			if !opts.on("trailing-space") {
+				break
+			}
 			lines := strings.Split(text, "\n")
 			for k := range lines {
 				lines[k] = strings.TrimRight(lines[k], " \t\r")

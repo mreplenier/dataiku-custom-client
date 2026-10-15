@@ -17,7 +17,7 @@ func TestLintSQLSeesAForgottenComma(t *testing.T) {
 			t.Errorf("%q : %v", sql, got)
 			continue
 		}
-		for _, n := range LintSQL(sql, LintRecipe, nil) {
+		for _, n := range LintSQL(sql, LintRecipe, nil, LintOptions{}) {
 			if n.Rule == "missing-comma" && n.Level != "warn" {
 				t.Errorf("%q : niveau %s, attendu warn", sql, n.Level)
 			}
@@ -27,7 +27,7 @@ func TestLintSQLSeesAForgottenComma(t *testing.T) {
 
 	// Two names on different lines are an alias to the database and a comma
 	// to whoever wrote them: said, but quietly.
-	got := LintSQL("SELECT\n  a\n  b,\n  c\nFROM t", LintRecipe, nil)
+	got := LintSQL("SELECT\n  a\n  b,\n  c\nFROM t", LintRecipe, nil, LintOptions{})
 	if len(got) != 1 || got[0].Rule != "missing-comma" || got[0].Level != "info" || got[0].Line != 2 {
 		t.Errorf("deux noms sur deux lignes : %+v", got)
 	}

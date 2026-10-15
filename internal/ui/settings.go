@@ -66,6 +66,18 @@ type SettingsSnowflake struct {
 	Token       SecretState `json:"token"`
 }
 
+// SettingsFormatStep is one step of « Formater », and whether it is on.
+type SettingsFormatStep struct {
+	dss.FormatStep
+	On bool `json:"on"`
+}
+
+// SettingsLintRule is one rule of the linter, and whether it is on.
+type SettingsLintRule struct {
+	dss.SQLRule
+	On bool `json:"on"`
+}
+
 // SettingsGitLab is the GitLab section.
 type SettingsGitLab struct {
 	URL   string      `json:"url"`
@@ -101,6 +113,11 @@ type SettingsResponse struct {
 
 	// SQLKeywords is how the formatter writes SQL's words.
 	SQLKeywords string `json:"sqlKeywords"`
+
+	// SQLFormat and SQLLint are the formatter's steps and the linter's rules,
+	// each with whether it is on: the panel draws its switches from them.
+	SQLFormat []SettingsFormatStep `json:"sqlFormat"`
+	SQLLint   []SettingsLintRule   `json:"sqlLint"`
 
 	Snowflake SettingsSnowflake `json:"snowflake"`
 }
@@ -188,6 +205,11 @@ type settingsUpdate struct {
 	Theme       *string          `json:"theme"`
 	SQLKeywords *string          `json:"sqlKeywords"`
 	Snowflake   *snowflakeUpdate `json:"snowflake"`
+
+	// What is switched off, by id, as the config keeps it. Pointers: absent
+	// leaves the choice alone, and an empty list switches everything back on.
+	SQLFormatOff *[]string `json:"sqlFormatOff"`
+	SQLLintOff   *[]string `json:"sqlLintOff"`
 }
 
 // snowflakeUpdate is the Snowflake section of a save; the token as the
@@ -257,6 +279,23 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		next.SQLKeywords = *body.SQLKeywords
+	}
+	next.SQLFormatOff, next.SQLLintOff = s.cfg.SQLFormatOff, s.cfg.SQLLintOff
+	if body.SQLFormatOff != nil {
+		off, err := knownIDs(*body.SQLFormatOff, dss.KnownFormatStep, "étape de formatage")
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+			return
+		}
+		next.SQLFormatOff = off
+	}
+	if body.SQLLintOff != nil {
+		off, err := knownIDs(*body.SQLLintOff, dss.KnownLintRule, "règle du linter")
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+			return
+		}
+		next.SQLLintOff = off
 	}
 	if body.GitLab != nil {
 		next.GitLab.URL = strings.TrimSpace(body.GitLab.URL)
@@ -407,6 +446,21 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.settingsSnapshotLocked())
 }
 
+// knownIDs refuses an id the lists in dss do not have, and drops repeats: a
+// typo kept in the file would be a switch that looks set and does nothing.
+func knownIDs(ids []string, known func(string) bool, what string) ([]string, error) {
+	var out []string
+	for _, id := range ids {
+		if !known(id) {
+			return nil, fmt.Errorf("%s inconnue : %q", what, id)
+		}
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
 // settingsSnapshotLocked is settingsSnapshot for callers already holding mu.
 func (s *Server) settingsSnapshotLocked() *SettingsResponse {
 	cfg := s.cfg
@@ -431,6 +485,8 @@ func (s *Server) settingsSnapshotLocked() *SettingsResponse {
 		IgnoreRunAs:     cfg.Compare.IgnoreRunAs,
 		Theme:           cfg.Theme,
 		SQLKeywords:     cfg.SQLKeywords,
+		SQLFormat:       formatStepsFor(cfg),
+		SQLLint:         lintRulesFor(cfg),
 		Snowflake: SettingsSnowflake{
 			Account: cfg.Snowflake.Account, Warehouse: cfg.Snowflake.Warehouse, Role: cfg.Snowflake.Role,
 			Database: cfg.Snowflake.Database, Schema: cfg.Snowflake.Schema,
@@ -438,6 +494,24 @@ func (s *Server) settingsSnapshotLocked() *SettingsResponse {
 			Token:       s.snowflakeTokenState(cfg.Snowflake),
 		},
 	}
+}
+
+func formatStepsFor(cfg *config.Config) []SettingsFormatStep {
+	off := idSet(cfg.SQLFormatOff)
+	out := make([]SettingsFormatStep, 0, len(dss.FormatSteps))
+	for _, st := range dss.FormatSteps {
+		out = append(out, SettingsFormatStep{FormatStep: st, On: !off[st.ID]})
+	}
+	return out
+}
+
+func lintRulesFor(cfg *config.Config) []SettingsLintRule {
+	off := idSet(cfg.SQLLintOff)
+	out := make([]SettingsLintRule, 0, len(dss.LintRules))
+	for _, r := range dss.LintRules {
+		out = append(out, SettingsLintRule{SQLRule: r, On: !off[r.ID]})
+	}
+	return out
 }
 
 // instanceFromSecretName reverses config.Instance.SecretName.

@@ -163,6 +163,12 @@ type Config struct {
 	// or empty to leave them as written.
 	SQLKeywords string `json:"sqlKeywords,omitempty"`
 
+	// SQLLintOff and SQLFormatOff are the linter's rules and the formatter's
+	// steps the person switched off, by id. What is off is stored rather than
+	// what is on, so that a rule added later is on until they say otherwise.
+	SQLLintOff   []string `json:"sqlLintOff,omitempty"`
+	SQLFormatOff []string `json:"sqlFormatOff,omitempty"`
+
 	// Snowflake is a direct connection to Snowflake, read in place of DSS's
 	// query API for the DSS connections it names.
 	Snowflake Snowflake `json:"snowflake,omitempty"`

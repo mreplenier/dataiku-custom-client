@@ -240,14 +240,25 @@ func (o *lintOut) add(rule, level, msg string, first, last lintTok) {
 // notes are in the order of the text. The inputs are the tables the query can
 // read, for the rule that checks column names; without them that rule is
 // silent.
-func LintSQL(s string, ctx LintContext, inputs []InputSchema) []LintNote {
+func LintSQL(s string, ctx LintContext, inputs []InputSchema, opts LintOptions) []LintNote {
 	o := &lintOut{x: newLintText(s)}
 	for _, toks := range lintStatements(s) {
 		lintStatement(o, toks, ctx)
 	}
-	lintColumns(o, s, inputs)
-	if ctx == LintRecipe {
-		lintBlanks(o, s)
+	if opts.on("unknown-column") {
+		lintColumns(o, s, inputs)
+	}
+	if ctx == LintRecipe && opts.on("whitespace") {
+		lintBlanks(o, s, opts.Format)
+	}
+	if len(opts.Off) > 0 {
+		kept := o.notes[:0]
+		for _, n := range o.notes {
+			if opts.on(n.Rule) {
+				kept = append(kept, n)
+			}
+		}
+		o.notes = kept
 	}
 	sort.SliceStable(o.notes, func(i, j int) bool { return o.notes[i].From < o.notes[j].From })
 	if o.notes == nil {
@@ -487,8 +498,8 @@ func lintWriteWithoutWhere(o *lintOut, toks []lintTok) {
 }
 
 // lintBlanks marks what the formatter would take away: the blanks at the end
-// of a line, and a tab.
-func lintBlanks(o *lintOut, s string) {
+// of a line, and a tab — each only while the formatter is set to do it.
+func lintBlanks(o *lintOut, s string, f FormatOptions) {
 	at := 0
 	toks := lexSQL(s)
 	for i, t := range toks {
@@ -499,8 +510,11 @@ func lintBlanks(o *lintOut, s string) {
 		}
 		tok := lintTok{at: start, end: at}
 		if i+1 == len(toks) || toks[i+1].kind == "newline" {
+			if !f.on("trailing-space") {
+				continue
+			}
 			o.add("whitespace", "info", "Espaces en fin de ligne : « Formater » les retire.", tok, tok)
-		} else if strings.Contains(t.text, "\t") {
+		} else if strings.Contains(t.text, "\t") && f.on("tabs") {
 			o.add("whitespace", "info", "Tabulation : « Formater » la remplace par des espaces.", tok, tok)
 		}
 	}

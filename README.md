@@ -221,8 +221,9 @@ tables du projet sur la connexion choisie, leurs colonnes et les variables.
 jamais perdu. `Échap` ferme d'abord l'historique, puis le résultat, puis la console ; un clic sur le flow la ferme aussi.
 
 **Formater et relire le SQL.** `Formater` (ou `Ctrl`+`Maj`+`F`) met les mots-clés
-dans la casse choisie dans les réglages (`Éditeur SQL`) et retire les espaces en
-fin de ligne — rien d'autre. Le linter souligne dans le code, pendant la frappe,
+dans la casse choisie dans les réglages (`Éditeur SQL`), retire les espaces en
+fin de ligne, remplace les tabulations et termine par une seule fin de ligne —
+rien d'autre, et chacune de ces étapes se décoche dans les réglages. Le linter souligne dans le code, pendant la frappe,
 ce qui s'exécute mais n'est probablement pas voulu : `JOIN` sans `ON`, `= NULL`,
 `DELETE` sans `WHERE`, `NOT IN` sur une sous-requête, `SELECT *` en sortie, une virgule
 oubliée ou de trop dans le `SELECT`, une colonne que les tables lues n'ont pas (avec « peut-être
@@ -231,7 +232,9 @@ sont des entrées dont le schéma est lu, jamais sur une table inconnue. Trait
 ondulé pour tout : ambre pour ce qui ressemble à une erreur, gris pour ce qui est à peser, et
 le numéro de la ligne prend la couleur ; la remarque s'ouvre quand le pointeur
 s'arrête sur les mots ou que le curseur y est (`Échap` la ferme). Même chose dans
-la console SQL, sans les règles qui ne valent que pour une table de sortie.
+la console SQL, sans les règles qui ne valent que pour une table de sortie. Chaque
+règle a sa case dans les réglages (`Remarques du linter SQL`, avec `Tout cocher` /
+`Tout décocher`) : une règle décochée ne souligne plus rien, éditeur ouvert compris.
 **Replier les bandes.** `Variables` et la question du schéma se replient d'un clic
 sur leur titre ; le choix est retenu d'une recipe à l'autre et d'un lancement à
 l'autre, et l'en-tête garde le compte (en orange s'il y a une variable inconnue

@@ -11,7 +11,7 @@ func TestFormatSQLTouchesOnlyWordsAndBlanks(t *testing.T) {
 	in := "select \"Select\", count(*) as n, 'from x'  \t\n" +
 		"from ${projectKey}_t -- select from  \n" +
 		"\twhere date = 'a''b' and first_value(x) over () is not null\n\n\n"
-	got, n := FormatSQL(in, KeywordsUpper)
+	got, n := FormatSQL(in, FormatOptions{Keywords: KeywordsUpper})
 	want := "SELECT \"Select\", COUNT(*) AS n, 'from x'\n" +
 		"FROM ${projectKey}_t -- select from\n" +
 		"    WHERE date = 'a''b' AND FIRST_VALUE(x) OVER () IS NOT NULL\n"
@@ -21,10 +21,10 @@ func TestFormatSQLTouchesOnlyWordsAndBlanks(t *testing.T) {
 	if n == 0 {
 		t.Error("aucun changement compté")
 	}
-	if again, n := FormatSQL(got, KeywordsUpper); again != got || n != 0 {
+	if again, n := FormatSQL(got, FormatOptions{Keywords: KeywordsUpper}); again != got || n != 0 {
 		t.Errorf("le formatage n'est pas stable : %d changements", n)
 	}
-	lower, _ := FormatSQL(got, KeywordsLower)
+	lower, _ := FormatSQL(got, FormatOptions{Keywords: KeywordsLower})
 	if !strings.HasPrefix(lower, "select \"Select\", count(*) as n") {
 		t.Errorf("minuscules : %q", lower)
 	}

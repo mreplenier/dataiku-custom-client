@@ -21,7 +21,7 @@ func lintInputs() []InputSchema {
 
 func columnsOf(sql string) map[string][]string {
 	out := map[string][]string{}
-	for _, n := range LintSQL(sql, LintRecipe, lintInputs()) {
+	for _, n := range LintSQL(sql, LintRecipe, lintInputs(), LintOptions{}) {
 		out[n.Rule] = append(out[n.Rule], sql[n.From:n.To])
 	}
 	return out
@@ -49,7 +49,7 @@ func TestLintSQLNamesAColumnTheTablesDoNotHave(t *testing.T) {
 }
 
 func TestLintSQLSuggestsTheColumnItIsASlipOf(t *testing.T) {
-	notes := LintSQL("SELECT nme FROM clients", LintRecipe, lintInputs())
+	notes := LintSQL("SELECT nme FROM clients", LintRecipe, lintInputs(), LintOptions{})
 	if len(notes) != 1 || notes[0].Level != "warn" || !strings.Contains(notes[0].Message, "« NAME »") {
 		t.Errorf("%+v", notes)
 	}
@@ -85,7 +85,7 @@ func TestLintSQLLeavesWhatItCannotReadAlone(t *testing.T) {
 		}
 	}
 	// No input, no judgement.
-	if n := LintSQL("SELECT nope FROM clients", LintRecipe, nil); len(n) != 0 {
+	if n := LintSQL("SELECT nope FROM clients", LintRecipe, nil, LintOptions{}); len(n) != 0 {
 		t.Errorf("sans entrées : %+v", n)
 	}
 }
@@ -98,6 +98,6 @@ func BenchmarkLintColumns(b *testing.B) {
 	script, inputs := sb.String(), lintInputs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		LintSQL(script, LintRecipe, inputs)
+		LintSQL(script, LintRecipe, inputs, LintOptions{})
 	}
 }

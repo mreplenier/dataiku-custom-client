@@ -515,3 +515,79 @@ func TestLintReadsTheTextItIsSent(t *testing.T) {
 		t.Errorf("colonne : %+v", res.Notes)
 	}
 }
+
+// What is switched off is kept, handed back as the list of switches, refused
+// when it names nothing, left alone by a save that does not mention it, and in
+// force for the next reading and the next formatting.
+func TestSwitchedOffSQLRulesAndStepsAreKeptAndFollowed(t *testing.T) {
+	s, _, _ := newSettingsServer(t, fakeDSS(t, 4, nil).URL)
+	instances := []instanceUpdate{{Name: "dev", URL: "https://dss-dev.invalid", Role: "design"}}
+	lintOf := func(code string) (rules []string) {
+		rec := postJSON(t, s, "/api/sql/lint", lintRequest{Type: "sql_query", Context: "recipe", Code: code})
+		var res LintResponse
+		if err := json.NewDecoder(rec.Body).Decode(&res); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range res.Notes {
+			rules = append(rules, n.Rule)
+		}
+		return rules
+	}
+	code := "SELECT *\nFROM t\n\tWHERE a = NULL\n"
+	if got := strings.Join(lintOf(code), " "); got != "select-star whitespace null-comparison" {
+		t.Fatalf("par défaut : %q", got)
+	}
+
+	lintOff, fmtOff := []string{"select-star", "select-star"}, []string{"tabs"}
+	got := decodeSettings(t, postJSON(t, s, "/api/settings", settingsUpdate{
+		Instances: instances, DefaultInstance: "dev", SQLLintOff: &lintOff, SQLFormatOff: &fmtOff,
+	}))
+	on := func() (off []string) {
+		for _, r := range got.SQLLint {
+			if !r.On {
+				off = append(off, r.ID)
+			}
+		}
+		for _, st := range got.SQLFormat {
+			if !st.On {
+				off = append(off, st.ID)
+			}
+		}
+		return off
+	}
+	if strings.Join(on(), " ") != "select-star tabs" || len(got.SQLLint) != len(dss.LintRules) {
+		t.Fatalf("interrupteurs : %v (%d règles)", on(), len(got.SQLLint))
+	}
+	// The tab is kept by the formatter, so it is no longer a remark either.
+	if got := strings.Join(lintOf(code), " "); got != "null-comparison" {
+		t.Errorf("après réglage : %q", got)
+	}
+	rec := postJSON(t, s, "/api/recipe/format", formatRequest{Type: "sql_query", Code: "select a\n\tfrom t  \n"})
+	var res FormatResponse
+	if err := json.NewDecoder(rec.Body).Decode(&res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Code != "select a\n\tfrom t\n" {
+		t.Errorf("formaté : %q", res.Code)
+	}
+
+	got = decodeSettings(t, postJSON(t, s, "/api/settings", settingsUpdate{Instances: instances, DefaultInstance: "dev"}))
+	if strings.Join(on(), " ") != "select-star tabs" {
+		t.Errorf("une sauvegarde muette a changé les interrupteurs : %v", on())
+	}
+	none := []string{}
+	got = decodeSettings(t, postJSON(t, s, "/api/settings", settingsUpdate{
+		Instances: instances, DefaultInstance: "dev", SQLLintOff: &none, SQLFormatOff: &none,
+	}))
+	if len(on()) != 0 {
+		t.Errorf("tout rallumé : %v encore coupés", on())
+	}
+
+	typo := []string{"select-start"}
+	if rec := postJSON(t, s, "/api/settings", settingsUpdate{Instances: instances, DefaultInstance: "dev", SQLLintOff: &typo}); rec.Code != http.StatusBadRequest {
+		t.Errorf("une règle inconnue a été acceptée : %d", rec.Code)
+	}
+	if rec := postJSON(t, s, "/api/settings", settingsUpdate{Instances: instances, DefaultInstance: "dev", SQLFormatOff: &typo}); rec.Code != http.StatusBadRequest {
+		t.Errorf("une étape inconnue a été acceptée : %d", rec.Code)
+	}
+}

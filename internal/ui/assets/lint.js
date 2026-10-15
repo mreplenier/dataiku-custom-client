@@ -240,6 +240,9 @@ export function wireLint({ code, hl, gutter, context, type = () => "", inputs = 
   }
   const hovering = () => code.matches(":hover") && !!overMark(lastX, lastY);
   document.addEventListener("selectionchange", caretCard);
+  // The rules are a setting: an editor left open under the settings sheet is
+  // read again when they are saved.
+  document.addEventListener("dku:sql-prefs", refresh);
 
   return { refresh, clear };
 }

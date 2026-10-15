@@ -8,7 +8,7 @@ import (
 // rulesOf is what a lint found, as rule → the text of each range it points at.
 func rulesOf(sql string, ctx LintContext) map[string][]string {
 	out := map[string][]string{}
-	for _, n := range LintSQL(sql, ctx, nil) {
+	for _, n := range LintSQL(sql, ctx, nil, LintOptions{}) {
 		// The range is in UTF-16 units; the tests that read it back use ASCII
 		// except where they say otherwise.
 		out[n.Rule] = append(out[n.Rule], sql[n.From:n.To])
@@ -30,13 +30,13 @@ func TestLintSQLPointsAtTheWords(t *testing.T) {
 	wantRule(t, got, "join-without-on", "LEFT JOIN")
 	wantRule(t, got, "not-in-null", "NOT IN")
 	wantRule(t, got, "order-in-output", "ORDER BY")
-	for _, n := range LintSQL(sql, LintRecipe, nil) {
+	for _, n := range LintSQL(sql, LintRecipe, nil, LintOptions{}) {
 		want := map[string]int{"select-star": 2, "join-without-on": 4, "not-in-null": 5, "order-in-output": 6}[n.Rule]
 		if want != n.Line {
 			t.Errorf("%s à la ligne %d, attendu %d", n.Rule, n.Line, want)
 		}
 	}
-	if notes := LintSQL("SELECT a FROM t JOIN u ON t.k = u.k\n", LintRecipe, nil); len(notes) != 0 {
+	if notes := LintSQL("SELECT a FROM t JOIN u ON t.k = u.k\n", LintRecipe, nil, LintOptions{}); len(notes) != 0 {
 		t.Errorf("remarques sur une requête propre : %+v", notes)
 	}
 }
@@ -64,7 +64,7 @@ func TestLintSQLReadsTokensNotText(t *testing.T) {
 		"SELECT a FROM t WHERE a = ${x} -- = NULL\n",
 	}
 	for _, sql := range quiet {
-		if notes := LintSQL(sql, LintRecipe, nil); len(notes) != 0 {
+		if notes := LintSQL(sql, LintRecipe, nil, LintOptions{}); len(notes) != 0 {
 			t.Errorf("%q : %+v", sql, notes)
 		}
 	}
@@ -116,7 +116,7 @@ func TestLintSQLContext(t *testing.T) {
 func TestLintSQLStatements(t *testing.T) {
 	sql := "SELECT a FROM t ORDER BY a LIMIT 3;\nSELECT * FROM u ORDER BY b;\nSELECT c FROM v"
 	var lines []int
-	for _, n := range LintSQL(sql, LintRecipe, nil) {
+	for _, n := range LintSQL(sql, LintRecipe, nil, LintOptions{}) {
 		if n.Rule == "select-star" || n.Rule == "order-in-output" {
 			lines = append(lines, n.Line)
 		}
@@ -132,7 +132,7 @@ func TestLintSQLOffsetsAreUTF16(t *testing.T) {
 	sql := "-- année 😀\nSELECT a FROM t JOIN u"
 	units := []rune(sql)
 	var join LintNote
-	for _, n := range LintSQL(sql, LintRecipe, nil) {
+	for _, n := range LintSQL(sql, LintRecipe, nil, LintOptions{}) {
 		if n.Rule == "join-without-on" {
 			join = n
 		}
@@ -163,12 +163,12 @@ func BenchmarkLintSQL(b *testing.B) {
 	union := strings.Join(parts[:600], "\nUNION ALL\n")
 	b.Run("script", func(b *testing.B) {
 		for i := 0; i < b.N; i++ {
-			LintSQL(script, LintRecipe, nil)
+			LintSQL(script, LintRecipe, nil, LintOptions{})
 		}
 	})
 	b.Run("union", func(b *testing.B) {
 		for i := 0; i < b.N; i++ {
-			LintSQL(union, LintRecipe, nil)
+			LintSQL(union, LintRecipe, nil, LintOptions{})
 		}
 	})
 }

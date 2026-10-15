@@ -44,10 +44,7 @@ func (s *Server) handleFormat(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: "Seul le SQL se formate ici."})
 		return
 	}
-	s.mu.Lock()
-	words := dss.KeywordCase(s.cfg.SQLKeywords)
-	s.mu.Unlock()
-	code, n := dss.FormatSQL(body.Code, words)
+	code, n := dss.FormatSQL(body.Code, s.formatOptions())
 	writeJSON(w, http.StatusOK, &FormatResponse{Code: code, Changes: n})
 }
 
@@ -87,5 +84,28 @@ func (s *Server) handleLint(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, &LintResponse{Notes: []dss.LintNote{}})
 		return
 	}
-	writeJSON(w, http.StatusOK, &LintResponse{Notes: dss.LintSQL(body.Code, ctx, body.Inputs)})
+	writeJSON(w, http.StatusOK, &LintResponse{Notes: dss.LintSQL(body.Code, ctx, body.Inputs, s.lintOptions())})
+}
+
+// formatOptions and lintOptions are the settings as the readers take them. Read
+// at each request, so that a save is in force for the next keystroke.
+func (s *Server) formatOptions() dss.FormatOptions {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return dss.FormatOptions{Keywords: dss.KeywordCase(s.cfg.SQLKeywords), Off: idSet(s.cfg.SQLFormatOff)}
+}
+
+func (s *Server) lintOptions() dss.LintOptions {
+	f := s.formatOptions()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return dss.LintOptions{Off: idSet(s.cfg.SQLLintOff), Format: f}
+}
+
+func idSet(ids []string) map[string]bool {
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out
 }

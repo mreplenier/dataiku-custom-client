@@ -1407,10 +1407,27 @@
         </label>
         <p class="sheet-note">
           « Formater » (ou <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>F</kbd> dans l'éditeur)
-          ne change que la casse des mots du langage, les espaces en fin de ligne et
-          les tabulations : rien qu'une base lirait autrement. Les chaînes, les noms
-          entre guillemets, les commentaires et les variables restent tels quels.
+          ne fait que ce qui est coché ici : rien qu'une base lirait autrement. Les
+          chaînes, les noms entre guillemets, les commentaires et les variables restent
+          tels quels.
         </p>
+        <div id="set-sql-format" class="rule-list"></div>
+      </section>
+
+      <section class="sheet-section">
+        <div class="sheet-section-head">
+          <h3>Remarques du linter SQL</h3>
+          <span class="rule-bulk">
+            <button id="set-lint-all" class="btn btn-quiet btn-tiny" type="button">Tout cocher</button>
+            <button id="set-lint-none" class="btn btn-quiet btn-tiny" type="button">Tout décocher</button>
+          </span>
+        </div>
+        <p class="sheet-note">
+          Soulignées dans le code pendant la frappe, pour ce qui s'exécute mais n'est
+          probablement pas voulu. Une règle décochée ne souligne plus rien, ni dans
+          l'éditeur ni dans la console.
+        </p>
+        <div id="set-sql-lint" class="rule-list"></div>
       </section>
 
       <section class="sheet-section">
