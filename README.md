@@ -202,7 +202,7 @@ Snowflake — aperçu, filtres, comptages, exécution des recipes — avec vos d
 
 **Console SQL.** `Q`, `Ctrl`+`J` ou le bouton `SQL` à côté du zoom fait monter du
 bas une console : on y écrit du SQL, `Ctrl`+`Entrée` l'envoie à Snowflake — la
-sélection seule s'il y en a une, sinon la requête sous le curseur, délimitée par des `;` — par la lecture directe des réglages, avec les
+sélection seule s'il y en a une, sinon la requête sous le curseur, délimitée par des `;` et marquée d'un liseré d'accent — par la lecture directe des réglages, avec les
 droits du jeton. Elle prend la largeur du flow et s'arrête au bord du panneau de
 droite. Le bouton à côté de `×`, dans l'en-tête du résultat, le met à droite du code au lieu de
 dessous (choix gardé). Comme l'exécution d'une recipe : variables remplacées, cent premières

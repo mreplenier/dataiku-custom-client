@@ -5618,6 +5618,25 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 /* Less than the recipe editor's 140 px: the result is what the console is for,
    and a three-line query does not need the room. */
 .console-code { min-height: 84px; }
+/* The statement Ctrl+Entrée would send, as a bar between the numbers and the
+   code. A strip clipped like the gutter, with the bar moved by the text area's
+   scroll, for the same reason the gutter is. */
+.console-mark {
+  position: absolute;
+  inset: 0 auto 0 calc(var(--gut-w) + 20px);
+  width: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.console-mark[hidden] { display: none; }
+.console-mark > div {
+  position: absolute;
+  left: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  will-change: transform;
+}
 .console-code textarea.editor-code::placeholder { color: var(--text-faint); }
 
 .console-hist { position: relative; display: inline-flex; }

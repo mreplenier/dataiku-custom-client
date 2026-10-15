@@ -40,6 +40,7 @@ const el = {
   code: $("console-code"),
   hl: $("console-highlight"),
   gutter: $("console-gutter"),
+  mark: $("console-mark"),
   sheet: $("console-dock"),
   sheetGrip: $("console-sheet-grip"),
   sheetGripV: $("console-sheet-grip-v"),
@@ -280,8 +281,9 @@ function setText(text, { keep = false } = {}) {
 // worksheet does: the text between the ";" before it and the one after. A ";"
 // inside a string, a quoted identifier or a comment does not end anything.
 // A caret in the blanks after the last ";" means the last statement, and a
-// text without any ";" is one statement whole.
-function statementAt(value, caret) {
+// text without any ";" is one statement whole. `alone` says there was no
+// choice to make, which is when there is nothing worth pointing at.
+function statementSpan(value, caret) {
   const spans = [];
   let from = 0;
   for (let i = 0; i < value.length; i++) {
@@ -306,13 +308,50 @@ function statementAt(value, caret) {
     }
   }
   spans.push([from, value.length]);
-  if (spans.length === 1) return value;
+  const whole = { from: 0, to: value.length, alone: true };
+  if (spans.length === 1) return whole;
   const real = spans.filter(([a, b]) => value.slice(a, b).replace(/;/g, "").trim());
-  if (!real.length) return value;
-  const hit = real.find(([a, b]) => caret >= a && caret <= b)
+  if (!real.length) return whole;
+  const [lo, hi] = real.find(([a, b]) => caret >= a && caret <= b)
     || real.filter(([, b]) => b <= caret).pop()
     || real[0];
-  return value.slice(hit[0], hit[1]);
+  return { from: lo, to: hi, alone: real.length < 2 };
+}
+
+function statementAt(value, caret) {
+  const { from, to } = statementSpan(value, caret);
+  return value.slice(from, to);
+}
+
+// The bar beside the lines that Ctrl+Entrée would send. A selection is its own
+// cue, and a text with a single statement has nothing to tell apart, so both
+// leave it away; what remains is the case where the caret decides.
+function markStatement() {
+  const { selectionStart: s, selectionEnd: e, value } = el.code;
+  const { from, to, alone } = statementSpan(value, s);
+  if (s !== e || alone || !value.slice(from, to).trim()) {
+    el.mark.hidden = true;
+    return;
+  }
+  const text = value.slice(from, to);
+  const a = from + text.length - text.trimStart().length;
+  const b = to - (text.length - text.trimEnd().length);
+  let first = 0, last = 0;
+  for (let i = 0; i < b; i++) {
+    if (value.charCodeAt(i) !== 10) continue;
+    if (i < a) first++;
+    last++;
+  }
+  const lh = parseFloat(getComputedStyle(el.code).lineHeight);
+  const bar = el.mark.firstElementChild;
+  bar.style.top = `${12 + first * lh}px`;
+  bar.style.height = `${(last - first + 1) * lh}px`;
+  el.mark.hidden = false;
+  moveMark();
+}
+
+function moveMark() {
+  el.mark.firstElementChild.style.transform = `translateY(${-el.code.scrollTop}px)`;
 }
 
 // textToRun is the selection when there is one, else the statement under the
@@ -322,6 +361,14 @@ function textToRun() {
   if (s !== e && value.slice(s, e).trim()) return value.slice(s, e);
   return statementAt(value, s);
 }
+
+el.code.addEventListener("input", markStatement);
+el.code.addEventListener("scroll", moveMark);
+el.code.addEventListener("blur", () => { el.mark.hidden = true; });
+el.code.addEventListener("focus", markStatement);
+document.addEventListener("selectionchange", () => {
+  if (document.activeElement === el.code) markStatement();
+});
 
 el.code.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
