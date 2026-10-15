@@ -121,6 +121,10 @@ const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
 // end, in flow units. Below this the curve would flatten into a diagonal.
 const ZONE_LINK_REACH = 75;
 
+// The head a link ends in, in screen pixels, capped in flow units so that on a
+// zoomed-out flow it does not outgrow the gap between two cards.
+const HEAD = { PX: 7, MAX: 12 };
+
 // The pulse that runs along a lit dependency, in screen pixels and pixels per
 // second. A lineage is a direction as much as a set, and a still line cannot
 // say which way the data goes — the arrowheads are too small to read at the
@@ -2261,6 +2265,7 @@ export class FlowView {
     // what was asked.
     const inside = [];
     const highlighted = [];
+    const plain = [];
     ctx.beginPath();
     // A proxy's edges are the zone's own and drawn as such: they name the real
     // objects at both ends, so a lineage or a selection lights them like any
@@ -2285,9 +2290,22 @@ export class FlowView {
         continue;
       }
       tracePath(ctx, pts, scale);
+      plain.push(pts);
     }
     ctx.strokeStyle = filtering ? this.colors["--edge-dim"] : this.colors["--edge"];
     ctx.stroke();
+
+    // Where a link ends, a head says which way it runs. One path of triangles
+    // per style, like the strokes: a fill per link is what this file is built
+    // not to do. Below the simple threshold the cards are specks and the heads
+    // would be bigger than what they join; and a filter has dimmed the plain
+    // links to a ground that a head on each would only thicken.
+    const heads = scale >= LOD.SIMPLE;
+    const headSize = Math.min(HEAD.PX / scale, HEAD.MAX);
+    if (heads && !filtering) {
+      ctx.fillStyle = this.colors["--edge"];
+      fillHeads(ctx, plain, headSize);
+    }
 
     // Whether anything is lit at all decides both the animation and, through
     // it, whether the next frame gets asked for.
@@ -2309,6 +2327,10 @@ export class FlowView {
       ctx.lineWidth = Math.max(1, 1.5 / scale);
       for (const pts of inside) tracePath(ctx, pts, scale);
       ctx.stroke();
+      if (heads) {
+        ctx.fillStyle = this.colors["--accent"];
+        fillHeads(ctx, inside, headSize);
+      }
       ctx.globalAlpha /= track;
       ctx.lineWidth = Math.max(0.6, 1.1 / scale);
     }
@@ -2320,6 +2342,10 @@ export class FlowView {
       ctx.lineWidth = Math.max(1.1, 1.7 / scale);
       for (const pts of highlighted) tracePath(ctx, pts, scale);
       ctx.stroke();
+      if (heads) {
+        ctx.fillStyle = this.colors["--accent"];
+        fillHeads(ctx, highlighted, headSize * 1.15);
+      }
       ctx.globalAlpha /= track;
     }
 
@@ -3414,6 +3440,22 @@ function traceZoneLink(ctx, pts) {
     ctx.bezierCurveTo(a.x + reach, a.y, b.x - reach, b.y, b.x, b.y);
   }
   return reach;
+}
+
+// fillHeads fills one small triangle at the end of each path, in a single fill.
+// A link arrives flat — the spline meets the card's side at a right angle — so
+// the head points along the axis, as a zone link's does.
+function fillHeads(ctx, paths, size) {
+  if (!paths.length) return;
+  ctx.beginPath();
+  for (const pts of paths) {
+    const tip = pts[pts.length - 1];
+    ctx.moveTo(tip.x, tip.y);
+    ctx.lineTo(tip.x - size, tip.y - size * 0.45);
+    ctx.lineTo(tip.x - size, tip.y + size * 0.45);
+    ctx.closePath();
+  }
+  ctx.fill();
 }
 
 // A zone link needs its direction: "these two zones exchange data" is a
