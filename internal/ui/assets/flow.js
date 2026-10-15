@@ -58,6 +58,20 @@ const JOB_ANIM = {
   TINT: 0.3,
 };
 
+// What a selected card is lit with: a glow of the accent under it, and a ring
+// that closes onto it when the selection is made. Screen pixels, like a panel's
+// shadow, so that the glow does not grow with the zoom.
+const SELECT_GLOW = {
+  BLUR: 14,
+  ALPHA: 0.5,
+  // The ring starts this far out, and the whole arrival takes this long.
+  RING: 9,
+  MS: 220,
+  // Past this many selected cards the glow is dropped: a shadow is the dearest
+  // thing a canvas draws, and a multiple selection is a set, not a focus.
+  MAX: 40,
+};
+
 // The colours the key uses, which are the ones the cards and edges use. The key
 // is allowed dots; the flow is not.
 export const JOB_MARKS = {
@@ -1352,6 +1366,7 @@ export class FlowView {
   // `card` is the proxy the selection was made on, when it was made on one.
   select(id, card = null) {
     this.selected = id ? this.byId.get(id) || null : null;
+    this._selectedAt = this.selected ? performance.now() : 0;
     this._stand = this.selected && card && card.proxy ? card : null;
     this.schedule();
     this._emit("select", this.selected);
@@ -2457,6 +2472,20 @@ export class FlowView {
       // operation, which is the part the flow could not otherwise tell you.
       const r = n._chip ? 8 : radius;
       roundRect(ctx, n.x, n.y, n.w, n.h, r);
+      // The glow goes down first and the card over it, so it shows only
+      // outside the card. It comes up with the ring rather than all at once.
+      let arrival = 1;
+      if (isSelected && !n.proxy && this.multi.size <= SELECT_GLOW.MAX) {
+        if (n.id === selectedId && this._selectedAt && this.motion) {
+          arrival = Math.min(1, (performance.now() - this._selectedAt) / SELECT_GLOW.MS);
+        }
+        ctx.shadowColor = withAlpha(this.colors["--accent"], SELECT_GLOW.ALPHA * arrival);
+        ctx.shadowBlur = SELECT_GLOW.BLUR * this.dpr;
+        ctx.fillStyle = this.colors["--bg-elevated"];
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.shadowBlur = 0;
+      }
       // A proxy is the outline of a card, not a card: the zone's own ground
       // shows through it, which is what tells it from the objects that live
       // here before any name is read.
@@ -2579,6 +2608,19 @@ export class FlowView {
       roundRect(ctx, n.x, n.y, n.w, n.h, r);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // The ring closing onto the card as the selection lands: ease-out, fast
+      // where it starts and settling on the border instead of stopping on it.
+      if (arrival < 1) {
+        const reach = ((1 - arrival) ** 3 * SELECT_GLOW.RING) / scale;
+        ctx.strokeStyle = withAlpha(this.colors["--accent"], 0.7 * (1 - arrival));
+        ctx.lineWidth = 1.5 / scale;
+        roundRect(ctx, n.x - reach, n.y - reach, n.w + reach * 2, n.h + reach * 2, r + reach);
+        ctx.stroke();
+        this.flowing = true;
+        const pad = (SELECT_GLOW.RING + SELECT_GLOW.BLUR + 4) / scale;
+        this._moves(n.x - pad, n.y - pad, n.x + n.w + pad, n.y + n.h + pad);
+      }
 
       // A band crossing the card while it is being written. It is the only
       // thing on screen that says "right now" rather than "as of the last
