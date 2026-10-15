@@ -79,8 +79,8 @@ func TestChainLayersAdvanceLeftToRight(t *testing.T) {
 }
 
 // A chain is one node per layer, so every node should sit on the same
-// horizontal axis. This is what centreLayers exists to guarantee, and getting
-// it wrong produces the staircase look that makes a flow hard to read.
+// horizontal axis. Getting it wrong produces the staircase look that makes a
+// flow hard to read.
 func TestChainIsHorizontallyAligned(t *testing.T) {
 	r := Compute(chain(8), Options{})
 	// On their centres, not their tops: a recipe chip is shorter than a dataset
@@ -95,6 +95,46 @@ func TestChainIsHorizontallyAligned(t *testing.T) {
 }
 
 func centreY(n Node) float64 { return n.Y + n.H/2 }
+
+// Two recipes in the same layers, one reading three tables and one reading
+// nine. Each recipe has to stand level with the middle of its own inputs: the
+// layer of inputs is twelve cards tall, and a recipe that is centred on the
+// layer rather than on what it reads ends up two cards off, with a hole under
+// it.
+func TestARecipeStandsLevelWithItsOwnInputs(t *testing.T) {
+	var nodes []model.Node
+	var edges []model.Edge
+	for r, reads := range []int{3, 9} {
+		recipe, out := fmt.Sprintf("r%d", r), fmt.Sprintf("o%d", r)
+		nodes = append(nodes,
+			model.Node{ID: recipe, Kind: model.KindRecipe},
+			model.Node{ID: out, Kind: model.KindDataset})
+		edges = append(edges, model.Edge{From: recipe, To: out})
+		for i := 0; i < reads; i++ {
+			in := fmt.Sprintf("i%d_%d", r, i)
+			nodes = append(nodes, model.Node{ID: in, Kind: model.KindDataset})
+			edges = append(edges, model.Edge{From: in, To: recipe})
+		}
+	}
+	res := Compute(model.NewGraph("TEST", nodes, edges), Options{})
+
+	for r, reads := range []int{3, 9} {
+		first := centreY(nodeByID(t, res, fmt.Sprintf("i%d_0", r)))
+		last := centreY(nodeByID(t, res, fmt.Sprintf("i%d_%d", r, reads-1)))
+		for _, id := range []string{fmt.Sprintf("r%d", r), fmt.Sprintf("o%d", r)} {
+			if got := centreY(nodeByID(t, res, id)); math.Abs(got-(first+last)/2) > 0.01 {
+				t.Errorf("%s: centre %.1f should be level with its inputs' %.1f", id, got, (first+last)/2)
+			}
+		}
+	}
+
+	// And the inputs are not stacked from the row they want, leaving the
+	// neighbours a hole: the two groups touch.
+	gap := centreY(nodeByID(t, res, "i1_0")) - centreY(nodeByID(t, res, "i0_2"))
+	if want := DefaultOptions().NodeHeight + DefaultOptions().RowGap; math.Abs(gap-want) > 0.01 {
+		t.Errorf("the two groups of inputs are %.1f apart, want %.1f", gap, want)
+	}
+}
 
 func TestDiamondFansOutAndBackIn(t *testing.T) {
 	// src → (a, b) → sink

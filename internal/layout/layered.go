@@ -893,7 +893,6 @@ func assignCoords(work [][]*vnode, adj *adjacency, opts Options) {
 			}
 		}
 	}
-	centreLayers(work)
 }
 
 func relax(layer []*vnode, side [][]*vnode) {
@@ -911,57 +910,43 @@ func relax(layer []*vnode, side [][]*vnode) {
 	}
 }
 
-// separate enforces the minimum gap in the layer's established order. It runs
-// a downward pass to remove overlap, then pulls the block back up by the mean
-// displacement so that layers do not drift steadily downwards over passes.
+// separate enforces the minimum gap in the layer's established order, moving
+// each node as little as it can: the placement closest to what relaxation asked
+// for (least squares) among those that keep the order and the gap.
+//
+// Pushing nodes down until they clear each other and then shifting the whole
+// layer back by the mean displacement does not do that. Nine cards that all
+// want the same row are stacked *from* that row rather than *around* it, and
+// the mean over the layer then drags every other group with them: a recipe
+// with three inputs, in a layer that also holds a recipe with nine, ended up
+// two cards away from its own inputs.
+//
+// The solution is isotonic regression, by pooling adjacent violators: take
+// out the gap each position owes (z = y - i*step) and what remains must not
+// decrease, so any run that does is replaced by its mean.
 func separate(layer []*vnode, step float64) {
-	if len(layer) == 0 {
-		return
+	type run struct {
+		sum   float64
+		count int
 	}
-	before := 0.0
-	for _, v := range layer {
-		before += v.y
-	}
-	for i := 1; i < len(layer); i++ {
-		if min := layer[i-1].y + step; layer[i].y < min {
-			layer[i].y = min
+	runs := make([]run, 0, len(layer))
+	for i, v := range layer {
+		runs = append(runs, run{sum: v.y - float64(i)*step, count: 1})
+		for len(runs) > 1 {
+			last, prev := runs[len(runs)-1], runs[len(runs)-2]
+			if prev.sum/float64(prev.count) <= last.sum/float64(last.count) {
+				break
+			}
+			runs = runs[:len(runs)-2]
+			runs = append(runs, run{sum: prev.sum + last.sum, count: prev.count + last.count})
 		}
 	}
-	after := 0.0
-	for _, v := range layer {
-		after += v.y
-	}
-	drift := (after - before) / float64(len(layer))
-	for _, v := range layer {
-		v.y -= drift
-	}
-}
-
-// centreLayers aligns every layer's midpoint on a common axis, so the flow
-// reads as a band rather than a staircase.
-func centreLayers(work [][]*vnode) {
-	centres := make([]float64, len(work))
-	var target float64
-	occupied := 0
-	for i, layer := range work {
-		if len(layer) == 0 {
-			continue
-		}
-		centres[i] = (layer[0].y + layer[len(layer)-1].y) / 2
-		target += centres[i]
-		occupied++
-	}
-	if occupied == 0 {
-		return
-	}
-	target /= float64(occupied)
-	for i, layer := range work {
-		if len(layer) == 0 {
-			continue
-		}
-		shift := target - centres[i]
-		for _, v := range layer {
-			v.y += shift
+	i := 0
+	for _, r := range runs {
+		base := r.sum / float64(r.count)
+		for k := 0; k < r.count; k++ {
+			layer[i].y = base + float64(i)*step
+			i++
 		}
 	}
 }
