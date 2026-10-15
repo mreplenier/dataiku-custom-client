@@ -83,6 +83,9 @@ type Options struct {
 	// also the room the links running between them have to turn in.
 	ZoneGapX float64
 	ZoneGapY float64
+	// ZoneBranchGap is added to ZoneGapY between two groups of zones that
+	// exchange nothing, as BranchGap is between two pieces of a flow.
+	ZoneBranchGap float64
 
 	// ZoneMinW and ZoneMinH are the smallest a zone's box may be, whatever it
 	// holds. A zone of two cards would otherwise come out as a sliver, and a
@@ -139,20 +142,21 @@ func DefaultOptions() Options {
 		// plus 12 d'air. Sans cet air, un nom calculé au pixel près se retrouve
 		// à un demi-pixel de l'ellipse, et la moindre différence de rendu
 		// entre la mesure et le tracé la ramène.
-		LabelPad:     52,
-		NodeHeight:   44,
-		RecipeWidth:  108,
-		RecipeHeight: 30,
-		LayerGap:     90,
-		RowGap:       28,
-		BranchGap:    28,
-		OrderSweeps:  4,
-		CoordPasses:  6,
-		ZoneGap:      34,
-		ZonePad:      32,
-		ZonePadTop:   38,
-		ZoneGapX:     320,
-		ZoneGapY:     150,
+		LabelPad:      52,
+		NodeHeight:    44,
+		RecipeWidth:   108,
+		RecipeHeight:  30,
+		LayerGap:      90,
+		RowGap:        28,
+		BranchGap:     28,
+		OrderSweeps:   4,
+		CoordPasses:   6,
+		ZoneGap:       34,
+		ZonePad:       32,
+		ZonePadTop:    38,
+		ZoneGapX:      320,
+		ZoneGapY:      150,
+		ZoneBranchGap: 60,
 		// Big enough that a zone still reads as a card — its name and what it
 		// holds, with room around them — when the whole project is on screen and
 		// then some. A zone with less in it than that is spread out to fill it
@@ -220,6 +224,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.ZoneGapY <= 0 {
 		o.ZoneGapY = d.ZoneGapY
+	}
+	if o.ZoneBranchGap <= 0 {
+		o.ZoneBranchGap = d.ZoneBranchGap
 	}
 	if o.ZoneTitleShare <= 0 {
 		o.ZoneTitleShare = d.ZoneTitleShare
