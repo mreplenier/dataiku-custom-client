@@ -1142,12 +1142,15 @@ export class FlowView {
   // the column ends, the nearest one that way within a cone — across a zone's
   // border if that is where it is.
   //
-  // The opposite key always goes back to where the last one came from, so a
-  // step taken among several is undone by its reverse rather than by a second
-  // guess.
+  // Left and right: the opposite key goes back to where the last one came
+  // from, so a step taken among several is undone by its reverse rather than
+  // by a second guess. Not up and down: a recipe sits beside its tables, so
+  // going up from one lands on the table above-left, and honouring the reverse
+  // there sent a press of down to the recipe instead of the card below.
   neighbour(node, key) {
     const back = this._walked;
-    if (back && back.to === node.id && back.key === OPPOSITE_KEY[key] && this.byId.has(back.from)) {
+    const sideways = key === "ArrowLeft" || key === "ArrowRight";
+    if (sideways && back && back.to === node.id && back.key === OPPOSITE_KEY[key] && this.byId.has(back.from)) {
       return this.byId.get(back.from);
     }
     const cx = node.x + node.w / 2, cy = node.y + node.h / 2;
