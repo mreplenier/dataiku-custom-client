@@ -117,6 +117,9 @@ const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
 // too short to give it room, drops what it holds before dropping its name, and
 // stops being written at all once it would be unreadable — the ordinary way a
 // map sheds detail rather than piling it up.
+// How far a zone link's spline reaches sideways before turning towards the other
+// end, in flow units. Below this the curve would flatten into a diagonal.
+const ZONE_LINK_REACH = 75;
 
 // The pulse that runs along a lit dependency, in screen pixels and pixels per
 // second. A lineage is a direction as much as a set, and a still line cannot
@@ -2110,11 +2113,8 @@ export class FlowView {
     this.flowing = this.flowing || marching;
     const phase = (performance.now() / 1000) * ZONE_DASH.SPEED / scale;
 
-    // Links sharing a look are stroked as one path. The edge colour is
-    // translucent, and links leaving one zone share the curve their bundle
-    // travels on (bundles.go): stroked one by one, that shared stretch would
-    // be laid down once per link and come out darker than the rest of each.
-    const groups = new Map();
+    ctx.save();
+    ctx.lineCap = "round";
     for (const link of this.zoneLinks) {
       const pts = link.points;
       if (!pts || pts.length < 2) continue;
@@ -2140,47 +2140,41 @@ export class FlowView {
           : "waiting"
         : null;
 
-      const alpha = step === "waiting" ? 0.3 : faded ? 0.22 : 1;
-      let color, width, dashed = false;
+      ctx.save();
+      ctx.globalAlpha = step === "waiting" ? 0.3 : faded ? 0.22 : 1;
       if (step && step !== "running") {
-        color = step === "failed" ? "--danger" : step === "done" ? "--ok" : "--edge-dim";
-        width = (step === "waiting" ? 1.6 : 1.9) / scale;
+        ctx.strokeStyle = this.colors[
+          step === "failed" ? "--danger" : step === "done" ? "--ok" : "--edge-dim"
+        ];
+        ctx.lineWidth = (step === "waiting" ? 1.6 : 1.9) / scale;
       } else if (onPath || step === "running") {
         // Dashed and marching: one line, not a line with something on it. A
         // second stroke over a first would only muddy a colour that is already
         // saying everything it needs to.
-        dashed = true;
-        // Its curves stay between its points; its head reaches past them by
-        // its own size.
-        if (marching) this._movesAlong(pts, 16 / scale);
-        color = "--accent";
-        width = 2 / scale;
+        ctx.setLineDash([ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale]);
+        if (marching) {
+          ctx.lineDashOffset = -phase;
+          // Its bends reach past its points by up to the link's reach, and
+          // its head by its own size.
+          this._movesAlong(pts, ZONE_LINK_REACH + 16 / scale);
+        }
+        ctx.strokeStyle = this.colors["--accent"];
+        ctx.lineWidth = 2 / scale;
       } else {
-        color = "--edge";
-        width = 1.6 / scale;
+        ctx.strokeStyle = this.colors["--edge"];
+        ctx.lineWidth = 1.6 / scale;
       }
-      const key = `${alpha}|${color}|${width}|${dashed}`;
-      if (!groups.has(key)) groups.set(key, { alpha, color, width, dashed, links: [] });
-      groups.get(key).links.push(pts);
-    }
 
-    const head = 9 / scale;
-    ctx.save();
-    ctx.lineCap = "butt";
-    for (const g of groups.values()) {
-      ctx.globalAlpha = g.alpha;
-      ctx.strokeStyle = ctx.fillStyle = this.colors[g.color];
-      ctx.lineWidth = g.width;
-      ctx.setLineDash(g.dashed ? [ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale] : []);
-      ctx.lineDashOffset = g.dashed && marching ? -phase : 0;
       ctx.beginPath();
-      for (const pts of g.links) traceZoneLink(ctx, pts, head);
+      const reach = traceZoneLink(ctx, pts);
       ctx.stroke();
-      // Heads of links reaching the same zone land on the same spot; filled as
-      // one path they cover it once.
-      ctx.beginPath();
-      for (const pts of g.links) arrowHead(ctx, pts, head);
-      ctx.fill();
+
+      // The spline arrives flat, so the head points along the axis rather than
+      // along the last straight segment, which would aim it off the curve.
+      ctx.setLineDash([]);
+      const tip = pts[pts.length - 1];
+      arrowHead(ctx, { x: tip.x - reach, y: tip.y }, tip, 9 / scale);
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -3400,56 +3394,41 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-// traceZoneLink adds a zone link to the current path, up to the base of its
-// head.
+// traceZoneLink draws a zone link, and returns the reach of the last segment so
+// the arrowhead can be aimed along it.
 //
-// The layout gives the places the link passes level (bundles.go); each stretch
-// between two of them is a curve leaving and arriving level, so the whole link
-// is smooth and its last stretch, into the box, is straight. The line stops
-// where the head begins: the colour is translucent, and a stroke running on
-// under the filled head would show through it.
-function traceZoneLink(ctx, pts, head) {
-  const n = pts.length;
+// Zone links get their own spline rather than the one the object edges use.
+// There is a handful of them, they can run nearly vertically — two zones stacked
+// in the same column, or a link to a box a long way up — and a control point at
+// the horizontal midpoint degenerates into a straight diagonal exactly then. A
+// minimum reach keeps a curve a curve however the two ends happen to line up,
+// which is what makes the link read the same at every zoom.
+function traceZoneLink(ctx, pts) {
   ctx.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < n; i++) {
+  let reach = ZONE_LINK_REACH;
+  for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1];
-    let b = pts[i];
-    if (i === n - 1) {
-      const u = lastRun(pts);
-      const back = Math.min(head * Math.cos(HEAD_SPREAD), Math.hypot(b.x - a.x, b.y - a.y));
-      b = { x: b.x - u.x * back, y: b.y - u.y * back };
-    }
-    const reach = (b.x - a.x) / 2;
+    const b = pts[i];
+    const dir = b.x >= a.x ? 1 : -1;
+    reach = Math.max(Math.abs(b.x - a.x) * 0.5, ZONE_LINK_REACH) * dir;
     ctx.bezierCurveTo(a.x + reach, a.y, b.x - reach, b.y, b.x, b.y);
   }
+  return reach;
 }
 
 // A zone link needs its direction: "these two zones exchange data" is a
-// different fact from "this one feeds that one". The head lies flat on the
-// level stretch every link arrives by, and is added to the current path so a
-// set of them takes one fill.
-const HEAD_SPREAD = 0.42;
-function arrowHead(ctx, pts, size) {
-  const tip = pts[pts.length - 1];
-  const u = lastRun(pts);
-  const along = size * Math.cos(HEAD_SPREAD);
-  const half = size * Math.sin(HEAD_SPREAD);
-  const bx = tip.x - u.x * along, by = tip.y - u.y * along;
-  ctx.moveTo(tip.x, tip.y);
-  ctx.lineTo(bx - u.y * half, by + u.x * half);
-  ctx.lineTo(bx + u.y * half, by - u.x * half);
+// different fact from "this one feeds that one".
+function arrowHead(ctx, from, to, size) {
+  const angle = Math.atan2(to.y - from.y, to.x - from.x);
+  const spread = 0.42;
+  ctx.beginPath();
+  ctx.moveTo(to.x, to.y);
+  ctx.lineTo(to.x - size * Math.cos(angle - spread), to.y - size * Math.sin(angle - spread));
+  ctx.lineTo(to.x - size * Math.cos(angle + spread), to.y - size * Math.sin(angle + spread));
   ctx.closePath();
+  ctx.fillStyle = ctx.strokeStyle;
+  ctx.fill();
 }
-
-// lastRun is the way a link's last stretch points: level for a link between
-// two columns, and down or up the column for two zones stacked in one.
-function lastRun(pts) {
-  const tip = pts[pts.length - 1];
-  const prev = pts[pts.length - 2];
-  const d = Math.hypot(tip.x - prev.x, tip.y - prev.y) || 1;
-  return { x: (tip.x - prev.x) / d, y: (tip.y - prev.y) / d };
-}
-
 function subFont() {
   return `400 10.5px ${fontStack()}`;
 }
