@@ -70,11 +70,12 @@ lieu d'une galaxie de rectangles. Une zone qui ne contient encore rien apparaît
 en pointillés sous les autres, prête à recevoir des objets. Le fond est une
 grille de points qui suit le flow, et les zones se posent dessus avec une ombre.
 Les zones sont rangées en colonnes (une par étape du projet), placées pour que
-ce qui court entre elles croise le moins possible et reste le plus à plat.
+ce qui court entre elles croise le moins possible et reste le plus à plat, en
+colonnes régulières, à intervalles égaux, centrées sur un même axe.
 
 Entre deux zones, un seul lien, dessiné comme un **ruban** de diagramme de
 Sankey : de gauche à droite, épais comme le nombre de dépendances qu'il porte,
-à la couleur de sa zone de départ ; ce qui sort d'une zone part en une seule
+de la couleur de sa zone de départ à celle d'arrivée ; ce qui sort d'une zone part en une seule
 bande qui s'ouvre vers ses destinations, ce qui y entre s'y rassemble, et un
 ruban qui saute une colonne passe entre ses boîtes. Un
 ruban qui remonte le flux n'est que contouré, en pointillés. Sur un lineage, la

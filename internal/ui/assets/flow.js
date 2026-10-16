@@ -117,14 +117,15 @@ const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
 // too short to give it room, drops what it holds before dropping its name, and
 // stops being written at all once it would be unreadable — the ordinary way a
 // map sheds detail rather than piling it up.
-// A zone link is a Sankey ribbon (sankey.go places them). At rest it is the
-// neutral edge colour, a band you read the project's shape from rather than a
-// subject. What a lineage passes through is lit inside it as a band of its
+// A zone link is a Sankey ribbon (sankey.go places them). At rest it is a pale
+// wash of its zones' colours, a band you read the project's shape from rather
+// than a subject; BLEND is how much of its length, at each end, keeps the
+// colour of the zone it touches. What a lineage passes through is lit inside it as a band of its
 // own, as thick as the share of the link the lineage takes, with crests
 // travelling along it the way the data goes — in screen pixels and pixels per
 // second. Long and soft on purpose: a ribbon is wide, and a short pulse on a
 // wide band reads as a block sliding rather than as a flow.
-const RIBBON = { TINT: 0.32, BACK_TINT: 0.7, BACK_DASH: 5, LIT_MIN_PX: 2.5, FADED: 0.3 };
+const RIBBON = { BLEND: 0.25, TINT: 0.32, BACK_TINT: 0.7, BACK_DASH: 5, LIT_MIN_PX: 2.5, FADED: 0.3 };
 const RIBBON_PULSE = { PERIOD: 200, SPEED: 120, BASE: 0.55, PEAK: 1, SHARP: 3 };
 
 // The pulse that runs along a lit dependency, in screen pixels and pixels per
@@ -2141,13 +2142,21 @@ export class FlowView {
       // A ribbon is a wide surface, so whatever colour it says something in is
       // a wash of it over the ground rather than the colour itself — a solid
       // band of green would outweigh the boxes it runs between.
-      const base = step === "failed" ? this.colors["--danger"] : step === "done" ? this.colors["--ok"]
-        : tints.get(link.from) || this.colors["--text-faint"];
+      //
+      // It leaves in its source zone's colour and arrives in its target's, so
+      // that the band leaving a zone is one colour and the band reaching one
+      // is one colour too. Coloured by the source alone, the ribbons gathering
+      // into a zone fed by several kept their own colours side by side and the
+      // band they make came apart into stripes.
+      const status = step === "failed" ? this.colors["--danger"] : step === "done" ? this.colors["--ok"] : null;
+      const faint = this.colors["--text-faint"];
       // What recedes is a weaker wash rather than a translucent one, which
       // would darken the rim where the seam stroke overlaps the fill.
       const alpha = step === "waiting" ? 0.3 : faded ? RIBBON.FADED : 1;
-      const paint = wash(this.colors["--bg"], base, (link.back ? RIBBON.BACK_TINT : RIBBON.TINT) * alpha);
-      ribbons.push({ link, share, paint, alpha });
+      const strength = (link.back ? RIBBON.BACK_TINT : RIBBON.TINT) * alpha;
+      const from = wash(this.colors["--bg"], status || tints.get(link.from) || faint, strength);
+      const to = wash(this.colors["--bg"], status || tints.get(link.to) || faint, strength);
+      ribbons.push({ link, share, paint: ribbonPaint(ctx, link, from, to), alpha });
     }
     if (!ribbons.length) return;
 
@@ -3475,6 +3484,25 @@ function traceBand(ctx, pts, top, bottom) {
   traceRibbon(ctx, pts, top);
   traceRibbon(ctx, pts, bottom, { reverse: true, join: true });
   ctx.closePath();
+}
+
+// ribbonPaint is the paint of a ribbon at rest: one colour, or a passage from
+// its source's to its target's. The passage keeps to the middle of its length,
+// so the stretches where it runs with others — leaving a zone together,
+// gathering into one — are each one colour. Kept on the link between frames:
+// a project draws hundreds of ribbons and they only change with the layout.
+function ribbonPaint(ctx, link, from, to) {
+  if (from === to) return from;
+  const pts = link.points;
+  const a = pts[0], b = pts[pts.length - 1];
+  const upright = Math.abs(a.x - b.x) < 0.5;
+  const key = from + to + a.x + "," + a.y + "," + b.x + "," + b.y;
+  if (link._paint?.key === key) return link._paint.g;
+  const g = upright ? ctx.createLinearGradient(0, a.y, 0, b.y) : ctx.createLinearGradient(a.x, 0, b.x, 0);
+  g.addColorStop(RIBBON.BLEND, from);
+  g.addColorStop(1 - RIBBON.BLEND, to);
+  link._paint = { key, g };
+  return g;
 }
 
 // ribbonPulse is the paint of a lit ribbon: the accent, with soft crests every

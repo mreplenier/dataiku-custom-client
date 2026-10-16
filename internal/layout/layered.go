@@ -138,6 +138,13 @@ type Options struct {
 	// ZoneRibbonRef is the height of the tallest column the ribbon sizes above
 	// are meant for; a taller project has them scaled up with it.
 	ZoneRibbonRef float64
+
+	// ZoneBalance is how strongly a zone is held to its place in its column
+	// packed and centred on the project's axis, against its ribbons' pull
+	// towards running level — as a share of what an average zone's ribbons
+	// weigh. Near zero the columns open voids and drift to wherever their
+	// links pull them; well above one they barely leave the axis.
+	ZoneBalance float64
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
@@ -186,6 +193,7 @@ func DefaultOptions() Options {
 		ZoneRibbonRun:   0.8,
 		ZoneGapXMax:     1100,
 		ZoneRibbonRef:   3200,
+		ZoneBalance:     0.75,
 	}
 }
 
@@ -271,6 +279,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.ZoneRibbonRun <= 0 {
 		o.ZoneRibbonRun = d.ZoneRibbonRun
+	}
+	if o.ZoneBalance <= 0 {
+		o.ZoneBalance = d.ZoneBalance
 	}
 	if o.ZoneRibbonRef <= 0 {
 		o.ZoneRibbonRef = d.ZoneRibbonRef

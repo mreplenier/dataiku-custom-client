@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"testing"
@@ -125,6 +126,43 @@ func TestTheHeaviestRibbonIsStillARibbon(t *testing.T) {
 	}
 }
 
+// However many ribbons leave one side of a box, they fit on it: a zone feeding
+// forty others by one dependency each does not leave by a band taller than
+// itself, floor or no floor.
+func TestTheRibbonsOfASideAlwaysFitOnIt(t *testing.T) {
+	names := []string{"hub"}
+	var links [][2]string
+	for i := 0; i < 40; i++ {
+		z := fmt.Sprintf("z%02d", i)
+		names = append(names, z)
+		links = append(links, [2]string{"hub", z})
+	}
+	links = append(links, [2]string{"z00", "z01"}, [2]string{"z00", "z01"}, [2]string{"z00", "z01"})
+	r := Compute(zoneChains(names, links), Options{})
+	boxes := map[string]ZoneBox{}
+	for _, z := range r.Zones {
+		boxes[z.ID] = z
+	}
+	type side struct {
+		zone  string
+		right bool
+	}
+	stacked := map[side]float64{}
+	for _, l := range r.ZoneLinks {
+		stacked[side{l.From, true}] += l.Width
+		stacked[side{l.To, false}] += l.Width
+	}
+	for s, total := range stacked {
+		if h := boxes[s.zone].H; total > h+1e-6 {
+			t.Errorf("the ribbons on a side of %s stack %.0f high, on a box %.0f high", s.zone, total, h)
+		}
+	}
+	thin, thick := ribbon(t, r, "hub", "z02"), ribbon(t, r, "z00", "z01")
+	if thick.Width <= thin.Width {
+		t.Errorf("a ribbon of three is %.1f thick, one of one %.1f", thick.Width, thin.Width)
+	}
+}
+
 // entrepotZones is the zone graph of the demo's warehouse: a referential read
 // by every core zone and by one mart past them, staging zones feeding one or
 // two core zones each, and two marts. The barycentres alone put the
@@ -178,6 +216,34 @@ func TestZoneOrderCrossesAsLittleAsPossible(t *testing.T) {
 	})
 	if got > best {
 		t.Errorf("the zones are ordered with %.0f crossings, where %.0f is possible", got, best)
+	}
+}
+
+// The columns keep an even rhythm and stand on one axis: ribbons pull a zone
+// towards running level, but not so far that its column opens voids between
+// its boxes or drifts off to a corner of the map.
+func TestColumnsStayEvenAndOnTheAxis(t *testing.T) {
+	groups, links, opts := entrepotZones()
+	layoutSankey(groups, links, opts)
+	byRank := map[int][]*zoneGroup{}
+	lo, hi := math.Inf(1), math.Inf(-1)
+	for _, z := range groups {
+		byRank[z.rank] = append(byRank[z.rank], z)
+		lo, hi = math.Min(lo, z.y), math.Max(hi, z.y+z.height(opts))
+	}
+	axis := (lo + hi) / 2
+	for r, column := range byRank {
+		sort.Slice(column, func(a, b int) bool { return column[a].y < column[b].y })
+		top, last := column[0], column[len(column)-1]
+		if mid := (top.y + last.y + last.height(opts)) / 2; math.Abs(mid-axis) > opts.ZoneMinH {
+			t.Errorf("column %d stands at %.0f, %.0f off the axis", r, mid, mid-axis)
+		}
+		for i := 1; i < len(column); i++ {
+			void := column[i].y - column[i-1].y - column[i-1].height(opts)
+			if void > 2*opts.ZoneGapY+opts.ZoneRibbonMax {
+				t.Errorf("column %d opens %.0f between %s and %s", r, void, column[i-1].name, column[i].name)
+			}
+		}
 	}
 }
 

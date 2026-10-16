@@ -63,6 +63,9 @@ type sankey struct {
 	level   []*skRibbon // between two zones of one column
 	left    []float64   // each column's x span, once widened
 	right   []float64
+
+	axis float64 // the height the columns are centred on
+	hold float64 // how strongly an item is held to its packed place
 }
 
 func layoutSankey(groups []*zoneGroup, links []zoneLink, opts Options) *sankey {
@@ -178,18 +181,24 @@ func (sk *sankey) join(r *skRibbon, u, v *skItem) {
 
 // ribbonWidths gives every link its thickness: proportional to the
 // dependencies it carries, on one scale for the whole project, so that two
-// ribbons as thick carry as much wherever they are. The scale is the widest the
-// options allow, or narrower when that is what the most crowded side of a box
-// needs to hold its ribbons. A link of one dependency in a project where
-// another carries two hundred keeps a floor, or it would not be drawn at all;
-// the heaviest has a ceiling, so a project of two zones and one link of forty
-// dependencies does not join them with a slab.
+// ribbons as thick carry as much wherever they are. The heaviest has a
+// ceiling, so a project of two zones and one link of forty dependencies does
+// not join them with a slab, and a link of one dependency in a project where
+// another carries two hundred keeps a floor, or it would not be drawn at all.
+//
+// Whatever the floor and the scale, the ribbons on a side of a box always fit
+// on it, within ZoneRibbonShare of its height. A floor applied after the scale
+// broke that: a zone feeding thirty others by one dependency each had thirty
+// ribbons at the floor, stacked into a band several times the height of the
+// box it left. So the floor gives way first — down to what the most crowded
+// side can hold — and the scale is then the largest under which every side,
+// floors counted, still fits.
 func ribbonWidths(groups []*zoneGroup, links []zoneLink, opts Options) []float64 {
 	type side struct {
 		zone  int
 		right bool
 	}
-	sum := map[side]float64{}
+	weights := map[side][]float64{}
 	for _, l := range links {
 		a, b := groups[l.from], groups[l.to]
 		if a.rank == b.rank {
@@ -197,19 +206,46 @@ func ribbonWidths(groups []*zoneGroup, links []zoneLink, opts Options) []float64
 		}
 		forward := b.rank > a.rank
 		for _, s := range []side{{l.from, forward}, {l.to, !forward}} {
-			sum[s] += float64(l.weight)
+			weights[s] = append(weights[s], float64(l.weight))
 		}
+	}
+	room := func(s side) float64 { return groups[s.zone].height(opts) * opts.ZoneRibbonShare }
+
+	floor := opts.ZoneRibbonMin
+	for s, ws := range weights {
+		floor = math.Min(floor, room(s)/float64(len(ws)))
 	}
 	unit := opts.ZoneRibbonUnit
 	for _, l := range links {
 		unit = math.Min(unit, opts.ZoneRibbonMax/float64(l.weight))
 	}
-	for s, total := range sum {
-		unit = math.Min(unit, groups[s.zone].height(opts)*opts.ZoneRibbonShare/total)
+	width := func(w, unit float64) float64 { return math.Max(floor, unit*w) }
+	for s, ws := range weights {
+		fits := func(u float64) bool {
+			total := 0.0
+			for _, w := range ws {
+				total += width(w, u)
+			}
+			return total <= room(s)*(1+1e-9)
+		}
+		if fits(unit) {
+			continue
+		}
+		// The stack grows with the scale, so the largest scale that fits is
+		// found by halving; the floor alone always fits, by construction.
+		lo, hi := 0.0, unit
+		for i := 0; i < 60; i++ {
+			if mid := (lo + hi) / 2; fits(mid) {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		unit = lo
 	}
 	out := make([]float64, len(links))
 	for i, l := range links {
-		out[i] = math.Max(opts.ZoneRibbonMin, unit*float64(l.weight))
+		out[i] = width(float64(l.weight), unit)
 	}
 	return out
 }
@@ -439,7 +475,8 @@ func crossingsIn(segs []*skSeg) float64 {
 
 // ---- place ----
 
-// place sets every item's height so that ribbons run as level as they can.
+// place sets every item's height so that ribbons run as level as they can,
+// in columns that still stand as columns.
 //
 // What is minimised is the sum, over every run between two columns, of its
 // weight times the square of how far its two ends are apart in y — subject to
@@ -449,12 +486,32 @@ func crossingsIn(segs []*skSeg) float64 {
 // columns in turn converges on the whole. The ribbons' slots along the sides
 // depend on where their far ends are, so they are recomputed on every sweep.
 //
-// A zone that exchanges with nothing would be free to go anywhere, and comes
-// to rest against its neighbour in the column rather than adrift.
+// Levelness alone makes for a strange balance. A column opens voids wherever
+// that straightens a ribbon, so its boxes come out at irregular intervals; a
+// short column drifts to whichever end its links pull it to, so the picture
+// is heavy at one corner; and a zone linked to nothing has no say at all. So
+// every item is also held, more weakly, to where it would stand in its column
+// packed tight and centred on the project's axis: a column keeps an even
+// rhythm and stands on the axis unless its ribbons have good reason to pull
+// it off, and a zone linked to nothing simply stands in its column's place.
 func (sk *sankey) place() {
-	sk.stack()
+	sk.axis = sk.stack()
+	total, n := 0.0, 0
+	for _, column := range sk.cols {
+		for _, it := range column {
+			if w := it.weight(); w > 0 {
+				total += w
+				n++
+			}
+		}
+	}
+	sk.hold = sk.opts.ZoneBalance
+	if n > 0 {
+		sk.hold *= total / float64(n)
+	}
 	for iter := 0; iter < 48; iter++ {
 		sk.slots()
+		sk.axis = sk.centre()
 		if iter%2 == 0 {
 			for _, column := range sk.cols {
 				sk.relax(column)
@@ -482,22 +539,44 @@ func (sk *sankey) place() {
 	}
 }
 
-// stack is where the iteration starts: each column stacked in order and
-// centred on one axis.
-func (sk *sankey) stack() {
-	heights := make([]float64, len(sk.cols))
-	tallest := 0.0
-	for r, column := range sk.cols {
-		for i, it := range column {
-			if i > 0 {
-				heights[r] += sk.gap(column[i-1], it)
-			}
-			heights[r] += it.h
+// centre is where the columns stand together: the middle of each, weighted by
+// how tall it is. Held to that rather than to a height fixed at the start, a
+// project whose ribbons all pull one way moves as a whole and stays balanced,
+// rather than leaving its columns strung out between the old axis and the new.
+func (sk *sankey) centre() float64 {
+	sum, total := 0.0, 0.0
+	for _, column := range sk.cols {
+		if len(column) == 0 {
+			continue
 		}
-		tallest = math.Max(tallest, heights[r])
+		last := column[len(column)-1]
+		h := sk.packed(column)
+		sum += h * (column[0].y + last.y + last.h) / 2
+		total += h
 	}
-	for r, column := range sk.cols {
-		y := (tallest - heights[r]) / 2
+	if total == 0 {
+		return sk.axis
+	}
+	return sum / total
+}
+
+func (it *skItem) weight() float64 {
+	w := 0.0
+	for _, s := range it.segs {
+		w += s.w
+	}
+	return w
+}
+
+// stack is where the iteration starts: each column stacked in order and
+// centred on one axis, which it returns.
+func (sk *sankey) stack() float64 {
+	tallest := 0.0
+	for _, column := range sk.cols {
+		tallest = math.Max(tallest, sk.packed(column))
+	}
+	for _, column := range sk.cols {
+		y := (tallest - sk.packed(column)) / 2
 		for i, it := range column {
 			if i > 0 {
 				y += sk.gap(column[i-1], it)
@@ -506,6 +585,19 @@ func (sk *sankey) stack() {
 			y += it.h
 		}
 	}
+	return tallest / 2
+}
+
+// packed is how tall a column is with its items as close as they may be.
+func (sk *sankey) packed(column []*skItem) float64 {
+	h := 0.0
+	for i, it := range column {
+		if i > 0 {
+			h += sk.gap(column[i-1], it)
+		}
+		h += it.h
+	}
+	return h
 }
 
 // gap is the least space between two items standing one above the other. A
@@ -528,10 +620,20 @@ func (sk *sankey) relax(column []*skItem) {
 	if n == 0 {
 		return
 	}
+	// With c_i the least distance from the first item's top to the i-th's,
+	// y_i - c_i must not decrease down the column: that is the isotonic form.
+	// The same c_i, shifted to centre the column on the axis, is where each
+	// item stands packed.
+	c := make([]float64, n)
+	for i := 1; i < n; i++ {
+		c[i] = c[i-1] + column[i-1].h + sk.gap(column[i-1], column[i])
+	}
+	top := sk.axis - sk.packed(column)/2
+
 	target := make([]float64, n)
 	weight := make([]float64, n)
 	for i, it := range column {
-		var sum, total float64
+		sum, total := sk.hold*(top+c[i]), sk.hold
 		for _, s := range it.segs {
 			if s.u == it {
 				sum += s.w * (s.v.y + s.offV - s.offU)
@@ -540,26 +642,10 @@ func (sk *sankey) relax(column []*skItem) {
 			}
 			total += s.w
 		}
-		if total > 0 {
-			target[i], weight[i] = sum/total, total
-			continue
+		if total == 0 {
+			sum, total = top+c[i], 1
 		}
-		target[i], weight[i] = it.y, 1e-3
-		switch {
-		case i > 0:
-			target[i] = column[i-1].y + column[i-1].h + sk.gap(column[i-1], it)
-		case n > 1:
-			target[i] = column[1].y - sk.gap(it, column[1]) - it.h
-		}
-	}
-	// With c_i the least distance from the first item's top to the i-th's,
-	// y_i - c_i must not decrease down the column: that is the isotonic form.
-	c := make([]float64, n)
-	for i := 1; i < n; i++ {
-		c[i] = c[i-1] + column[i-1].h + sk.gap(column[i-1], column[i])
-	}
-	for i := range target {
-		target[i] -= c[i]
+		target[i], weight[i] = sum/total-c[i], total
 	}
 	z := isotonic(target, weight)
 	for i, it := range column {
@@ -685,16 +771,20 @@ func (sk *sankey) slot(it *skItem, segs []*skSeg) {
 // ---- widen ----
 
 // widen sets the columns' x: every box of a column as wide as its widest, and
-// between two columns as much room as the steepest ribbon crossing there needs
-// to turn — a fixed gap would have the ribbons between two far-apart boxes
-// stand nearly on end, where a ribbon reads as a wall rather than as a flow.
+// between two columns as much room as the steepest ribbon needs to turn — a
+// fixed gap would have the ribbons between two far-apart boxes stand nearly on
+// end, where a ribbon reads as a wall rather than as a flow.
+//
+// The same room between every two columns, the steepest anywhere deciding:
+// gaps sized one by one gave a project an irregular stride, wide here and
+// narrow there for reasons no one reading the map can see.
 func (sk *sankey) widen() {
 	o := sk.opts
-	rise := make([]float64, len(sk.cols))
+	rise := 0.0
 	for _, s := range sk.runs() {
-		g := min(s.u.rank, s.v.rank)
-		rise[g] = math.Max(rise[g], math.Abs((s.u.y+s.offU)-(s.v.y+s.offV)))
+		rise = math.Max(rise, math.Abs((s.u.y+s.offU)-(s.v.y+s.offV)))
 	}
+	stride := math.Min(math.Max(o.ZoneGapX, rise*o.ZoneRibbonRun), o.ZoneGapXMax)
 	sk.left = make([]float64, len(sk.cols))
 	sk.right = make([]float64, len(sk.cols))
 	x := 0.0
@@ -712,7 +802,7 @@ func (sk *sankey) widen() {
 			}
 		}
 		sk.left[r], sk.right[r] = x, x+w
-		x += w + math.Min(math.Max(o.ZoneGapX, rise[r]*o.ZoneRibbonRun), o.ZoneGapXMax)
+		x += w + stride
 	}
 }
 
