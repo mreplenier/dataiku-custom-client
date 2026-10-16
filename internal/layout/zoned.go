@@ -933,9 +933,7 @@ func relaxZones(columns [][]*zoneGroup, up, down [][]zoneLink, opts Options) {
 	}
 	middle := func(idx int) float64 { return byIdx[idx].middle(opts) }
 
-	// Odd, so the last pass runs left to right: a box ends level with the zone
-	// it is fed by, and the ones after it are placed from where it stands.
-	const passes = 9
+	const passes = 8
 	for pass := 0; pass < passes; pass++ {
 		// Alternate direction so neither end of the project dominates.
 		if pass%2 == 0 {
@@ -953,13 +951,11 @@ func relaxZones(columns [][]*zoneGroup, up, down [][]zoneLink, opts Options) {
 }
 
 // aimZones moves each box of a column to the middle of its neighbours on one
-// side — or, when it has neighbours of its own (those whose only link on the
-// facing side (back) is to this zone), level with the nearest of them. It is
-// relax, for the reason given there: a zone fed by one zone of its own and one
-// it shares stands level with its own, and only the link to the shared one
-// leaves at an angle. With two of its own, the mean stood level with neither
-// and both links left at an angle; one of them straight is what reads. A box
-// with no neighbour on that side stays where it is.
+// side — of its own neighbours when it has any, those whose only link on the
+// facing side (back) is to this zone. It is relax, for the reason given there:
+// a zone fed by one zone of its own and one it shares stands level with its
+// own, and only the link to the shared one leaves at an angle. A box with no
+// neighbour on that side stays where it is.
 //
 // The mean is not weighted by how much each link carries. A zone handing three
 // tables to one zone and one to another was pulled towards the first, and the
@@ -972,22 +968,19 @@ func aimZones(column []*zoneGroup, side, back [][]zoneLink, middle func(int) flo
 		if len(near) == 0 {
 			continue
 		}
-		var sum float64
-		target, gap := 0.0, math.Inf(1)
-		owned := false
-		here := z.middle(opts)
+		var sum, own float64
+		var owned int
 		for _, l := range near {
 			m := middle(l.to)
 			sum += m
 			if len(back[l.to]) == 1 {
-				owned = true
-				if d := math.Abs(m - here); d < gap {
-					target, gap = m, d
-				}
+				own += m
+				owned++
 			}
 		}
-		if !owned {
-			target = sum / float64(len(near))
+		target := sum / float64(len(near))
+		if owned > 0 {
+			target = own / float64(owned)
 		}
 		z.y = target - z.height(opts)/2
 	}

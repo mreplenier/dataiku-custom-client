@@ -1481,24 +1481,6 @@ func TestAZoneStandsLevelWithItsOwnUpstreamZone(t *testing.T) {
 	}
 }
 
-// A zone fed by two zones that feed nothing else cannot stand level with both.
-// Standing between them left both links slanted; it stands level with one, and
-// the zone it feeds stands level with it in turn.
-func TestAZoneFedByTwoOwnZonesStandsLevelWithOne(t *testing.T) {
-	g := zoneChains([]string{"a", "b", "c", "d"},
-		[][2]string{{"a", "c"}, {"b", "c"}, {"c", "d"}})
-	b := zoneBoxes(Compute(g, Options{}))
-	straight := math.Abs(zoneMiddle(b["c"])-zoneMiddle(b["a"])) < 1 ||
-		math.Abs(zoneMiddle(b["c"])-zoneMiddle(b["b"])) < 1
-	if !straight {
-		t.Errorf("c is level with neither of the zones feeding it: %.0f, %.0f, %.0f",
-			zoneMiddle(b["a"]), zoneMiddle(b["b"]), zoneMiddle(b["c"]))
-	}
-	if d := zoneMiddle(b["d"]) - zoneMiddle(b["c"]); math.Abs(d) > 1 {
-		t.Errorf("d is %.0f off the only zone feeding it", d)
-	}
-}
-
 // Two groups of zones that exchange nothing stand apart, with a wider gap than
 // the one between two boxes of the same group, and every box of a group keeps
 // the place its links gave it whatever the other group looks like.
