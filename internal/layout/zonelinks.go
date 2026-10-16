@@ -225,6 +225,35 @@ func routeZoneLinks(groups []*zoneGroup, links []zoneLink, byRank [][]*zoneGroup
 	return out
 }
 
+// zoneFocusRoutes routes, for every zone, its own links among themselves only:
+// the path each link takes when its source is in focus, and when its target is.
+func zoneFocusRoutes(groups []*zoneGroup, links []zoneLink, byRank [][]*zoneGroup, opts Options) (out, in [][]Point) {
+	out = make([][]Point, len(links))
+	in = make([][]Point, len(links))
+	for _, z := range groups {
+		var subset []zoneLink
+		var index []int
+		for i, l := range links {
+			if l.from == z.idx || l.to == z.idx {
+				subset = append(subset, l)
+				index = append(index, i)
+			}
+		}
+		if len(subset) == 0 {
+			continue
+		}
+		for j, points := range routeZoneLinks(groups, subset, byRank, opts) {
+			i := index[j]
+			if links[i].from == z.idx {
+				out[i] = points
+			} else {
+				in[i] = points
+			}
+		}
+	}
+	return out, in
+}
+
 // placeLanes gives each lane of a gap its x: evenly spaced about the middle of
 // the gap, in the order that crosses the fewest level runs.
 func placeLanes(g *gap, byRank [][]*zoneGroup, opts Options) {

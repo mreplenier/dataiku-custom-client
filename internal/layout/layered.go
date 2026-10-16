@@ -299,14 +299,21 @@ type Edge struct {
 // glance and costs nothing, because the individual edges are still in Edges and
 // come back for whichever object is selected.
 //
-// Points runs between the two boxes' borders, held clear of them and offset to
-// the left of the direction of travel so that two zones feeding each other read
-// as two lanes rather than one line drawn twice.
+// Points runs between the two boxes' borders, routed among every other link
+// (see zonelinks.go): it is the path drawn when several links are shown at once,
+// as a lineage crossing zones is. Out and In are the same link routed among
+// only the links of its source zone, or of its target: what is drawn when that
+// one zone is in focus, which is the ordinary way a link is seen. Routed alone
+// with its neighbours, a zone's links make one trunk out of it and one
+// collector into it; routed among all the others, they would sit wherever the
+// whole project left room.
 type ZoneLink struct {
 	From   string  `json:"from"` // zone ID, "" for the default zone
 	To     string  `json:"to"`
 	Count  int     `json:"count"` // object-level dependencies it stands for
 	Points []Point `json:"points"`
+	Out    []Point `json:"out,omitempty"`
+	In     []Point `json:"in,omitempty"`
 }
 
 // Proxy is an object of another zone drawn again inside a zone whose recipes
@@ -383,6 +390,12 @@ type ZoneBox struct {
 	Datasets int `json:"datasets"`
 	Recipes  int `json:"recipes"`
 	Others   int `json:"others"`
+
+	// LinksIn and LinksOut count the zones feeding this one and the zones it
+	// feeds. The links themselves are only drawn for a zone in focus; at rest
+	// these are what the box shows on its sides.
+	LinksIn  int `json:"linksIn,omitempty"`
+	LinksOut int `json:"linksOut,omitempty"`
 
 	// Empty is a zone that holds nothing at all. It sits on a shelf under the
 	// arrangement rather than in it: placed among the others, it would claim a

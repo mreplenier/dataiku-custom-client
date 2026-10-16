@@ -918,11 +918,24 @@ func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, links 
 	}
 
 	byRank, _ := columns(groups)
-	for i, points := range routeZoneLinks(groups, links, byRank, opts) {
+	all := routeZoneLinks(groups, links, byRank, opts)
+	outR, inR := zoneFocusRoutes(groups, links, byRank, opts)
+	for i, points := range all {
 		l := links[i]
 		out.ZoneLinks = append(out.ZoneLinks, ZoneLink{
-			From: groups[l.from].id, To: groups[l.to].id, Count: l.weight, Points: points,
+			From: groups[l.from].id, To: groups[l.to].id, Count: l.weight,
+			Points: points, Out: outR[i], In: inR[i],
 		})
+	}
+	for _, l := range links {
+		for i := range out.Zones {
+			if out.Zones[i].ID == groups[l.from].id {
+				out.Zones[i].LinksOut++
+			}
+			if out.Zones[i].ID == groups[l.to].id {
+				out.Zones[i].LinksIn++
+			}
+		}
 	}
 
 	sort.Slice(out.Nodes, func(i, j int) bool { return out.Nodes[i].ID < out.Nodes[j].ID })

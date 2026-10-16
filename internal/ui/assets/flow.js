@@ -119,6 +119,15 @@ const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
 // map sheds detail rather than piling it up.
 // The radius of a zone link's turns, in screen pixels.
 const ZONE_LINK_RADIUS = 10;
+// A zone's ports, in screen pixels: their half height, the size of the count
+// they carry, and the box height below which a zone is too small to wear them.
+const ZONE_PORT = { R: 8, FONT: 9.5, DIGIT: 6, MIN_BOX_PX: 48 };
+
+// portHalf is half a port's width, in flow units: round for one digit, a pill
+// past that.
+function portHalf(count, scale) {
+  return Math.max(ZONE_PORT.R, (String(count).length * ZONE_PORT.DIGIT + 1.4 * ZONE_PORT.R) / 2) / scale;
+}
 
 // The pulse that runs along a lit dependency, in screen pixels and pixels per
 // second. A lineage is a direction as much as a set, and a still line cannot
@@ -1080,9 +1089,15 @@ export class FlowView {
     // reaches for to pick the zone out: the band it is drawn in counts as the
     // zone. On the map the title is inside the box, which already counts.
     const title = this.zoneMode ? 0 : Math.max(ZONE_LABEL.SIZE, ZONE_LABEL.MIN_PX / this.scale) * 1.5;
+    // A port sits half outside its box, and pointing at it asks about the
+    // zone it belongs to.
+    const reach = (ZONE_PORT.R + 4) / this.scale;
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i];
       if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y - title && p.y <= z.y + z.h) return z;
+      const near = Math.abs(p.y - (z.y + z.h / 2)) <= reach;
+      if (near && z.linksIn && Math.abs(p.x - z.x) <= portHalf(z.linksIn, this.scale) + 4 / this.scale) return z;
+      if (near && z.linksOut && Math.abs(p.x - (z.x + z.w)) <= portHalf(z.linksOut, this.scale) + 4 / this.scale) return z;
     }
     return null;
   }
@@ -1469,7 +1484,10 @@ export class FlowView {
     // passing behind it rather than through it. Their ends are held clear of
     // the boxes by the layout, which is what keeps the arrowheads visible.
     this._drawZoneLinks(ctx, view, scale);
-    if (this.zones.length) this._drawZones(ctx, view, scale, label);
+    if (this.zones.length) {
+      this._drawZones(ctx, view, scale, label);
+      this._drawZonePorts(ctx, view, scale);
+    }
 
     let labelled = true;
     if (content > 0) {
@@ -2076,78 +2094,77 @@ export class FlowView {
     return pairs;
   }
 
-  // What runs between the zones: one line per ordered pair.
+  // What runs between the zones: one line per ordered pair, drawn only when it
+  // answers a question.
   //
-  // This is what makes a zoned project readable. Its hundreds of crossing
-  // dependencies all run between the same handful of boxes, so drawn one by one
-  // they are a hatch of identical lines over the flow they cross, answering
-  // nothing the single line does not. They are neutral and thin on purpose: the
-  // zone graph is the shape of the project, not its subject. Hovering a zone
-  // lights what it touches.
+  // A real project has dozens of these, and drawn all at once they are a
+  // wiring diagram however they are routed: every gap between two columns full
+  // of vertical runs, every link skipping a column a rail across the boxes. At
+  // rest a zone says what it touches by the ports on its sides (_drawZonePorts),
+  // and its links are drawn when it is in focus — routed among themselves by the
+  // layout, so they leave by one trunk and arrive by one collector.
+  //
+  // What puts links on screen, strongest first: a lit lineage, which draws the
+  // links it crosses by; a zone picked out, or under the pointer on the map,
+  // which draws its own, lit; a zone under the pointer in the flow, which draws
+  // its own plainly — lit lines marching under every move of the mouse across
+  // the canvas would be noise; and a build, which draws the links its front is
+  // crossing.
   _drawZoneLinks(ctx, view, scale) {
     if (!this.zoneLinks.length) return;
 
-    // A lineage crossing a zone boundary is shown by the link it crosses by.
-    // That link then carries the same pulse the lit edges do, because it is
-    // part of the same answer — and the ones it does not pass through recede,
-    // exactly as the objects around a lineage do.
     const litPairs = this._litZonePairs();
-    // A zone under the pointer, or picked out, asks the same question a lineage
-    // does — what does this touch — so it gets the same answer, drawn the same
-    // way. On the map that is the whole of what there is to ask.
-    //
-    // Three rules keep the two from fighting. What is under the pointer wins
-    // over what was picked, as hovering a card wins over the selected one. A
-    // lit lineage wins over both: it is the answer on screen, and adding a
-    // zone's every link to it would draw paths the lineage does not take — the
-    // cards behave the same way, hover changes no edge while a lineage is lit.
-    // And in the flow the pointer only outlines the box: crossing the canvas
-    // would otherwise set lines marching under every move of the mouse.
     const pointed = this.zoneMode ? this.hoverZone : null;
     const zone = litPairs ? null : pointed || this.pickedZone;
-    // A build in progress is the third thing that sets these lines moving, and
-    // the only one that does so without anyone pointing at anything.
+    const peek = litPairs || zone || this.zoneMode ? null : this.hoverZone;
     const marching =
       this.motion && ((litPairs && litPairs.size > 0) || zone !== null || this.jobZones !== null);
     this.flowing = this.flowing || marching;
     const phase = (performance.now() / 1000) * ZONE_DASH.SPEED / scale;
+    // While the layout moves only the shared routes travel with the boxes.
+    const settled = !this._layout;
 
     // Links sharing a look are stroked as one path. The edge colour is
-    // translucent, and links leaving the same box share their anchor and the
-    // level run out of it: stroked one by one, that shared run would be laid
-    // down twice and come out darker than the rest of either line.
+    // translucent, and links leaving the same box share their trunk: stroked
+    // one by one, that shared run would be laid down twice and come out darker
+    // than the rest of either line.
     const groups = new Map();
     const head = 9 / scale;
+    const boxes = new Map(this.zones.map((z) => [z.id || "", z]));
     for (const link of this.zoneLinks) {
-      const pts = link.points;
+      const focus = zone || peek;
+      let pts = link.points;
+      let onPath = false;
+      if (litPairs) {
+        if (!litPairs.has(link.from + "\u0000" + link.to)) continue;
+        onPath = true;
+        // A lineage asked of a zone is mostly that zone's own links, and those
+        // take the zone's own routes: one trunk, one collector.
+        const asked = this.pickedZone ? this.pickedZone.id || "" : null;
+        if (settled && asked !== null) {
+          if (link.from === asked) pts = link.out || pts;
+          else if (link.to === asked) pts = link.in || pts;
+        }
+      } else if (focus) {
+        const id = focus.id || "";
+        if (link.from !== id && link.to !== id) continue;
+        if (settled) pts = (link.from === id ? link.out : link.in) || pts;
+        onPath = zone !== null;
+      }
+
+      // In a build view the links answer the same question the edges do, one
+      // level up: the front is crossing into this box, or has failed there.
+      // Only the front is drawn; behind it and ahead of it the boxes say it.
+      const into = this.jobZones?.get(link.to)?.state;
+      const step = this.jobZones ? (into === "failed" ? "failed" : into === "running" ? "running" : null) : null;
+      if (!litPairs && !focus && !step) continue;
       if (!pts || pts.length < 2) continue;
       if (!segmentVisible(pts, view)) continue;
 
-      const touched = zone !== null && (zone.id === link.from || zone.id === link.to);
-      const onPath = touched || (litPairs && litPairs.has(link.from + "\u0000" + link.to));
-      const faded = (litPairs || zone) && !onPath;
-
-      // In a build view the links answer the same question the edges do, one
-      // level up: the front has reached this box, is crossing into that one, or
-      // has not come this way yet. Without this they would be the only thing on
-      // screen drawn at full strength, and they would be saying nothing.
-      const into = this.jobZones?.get(link.to)?.state;
-      const outOf = this.jobZones?.get(link.from)?.state;
-      const step = this.jobZones
-        ? into === "failed"
-          ? "failed"
-          : into === "running"
-          ? "running"
-          : outOf === "done" && into === "done"
-          ? "done"
-          : "waiting"
-        : null;
-
-      const alpha = step === "waiting" ? 0.3 : faded ? 0.22 : 1;
       let color, width, dashed = false;
-      if (step && step !== "running") {
-        color = step === "failed" ? "--danger" : step === "done" ? "--ok" : "--edge-dim";
-        width = (step === "waiting" ? 1.6 : 1.9) / scale;
+      if (step === "failed" && !onPath) {
+        color = "--danger";
+        width = 1.9 / scale;
       } else if (onPath || step === "running") {
         // Dashed and marching: one line, not a line with something on it. A
         // second stroke over a first would only muddy a colour that is already
@@ -2162,15 +2179,14 @@ export class FlowView {
         color = "--edge";
         width = 1.6 / scale;
       }
-      const key = `${alpha}|${color}|${width}|${dashed}`;
-      if (!groups.has(key)) groups.set(key, { alpha, color, width, dashed, links: [] });
-      groups.get(key).links.push(pts);
+      const key = `${color}|${width}|${dashed}`;
+      if (!groups.has(key)) groups.set(key, { color, width, dashed, links: [] });
+      groups.get(key).links.push(portToPort(pts, boxes.get(link.from), boxes.get(link.to), scale));
     }
 
     ctx.save();
     ctx.lineCap = "butt";
     for (const g of groups.values()) {
-      ctx.globalAlpha = g.alpha;
       ctx.strokeStyle = ctx.fillStyle = this.colors[g.color];
       ctx.lineWidth = g.width;
       ctx.setLineDash(g.dashed ? [ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale] : []);
@@ -2181,6 +2197,59 @@ export class FlowView {
       ctx.beginPath();
       for (const end of ends) arrowHead(ctx, end.tip, end.dir, head);
       ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // The ports on a zone's sides: on the left, how many zones feed it; on the
+  // right, how many it feeds. They are what stands for the links at rest, and
+  // where a zone's links leave from and arrive at once it is in focus — the
+  // ports of the zone in focus, and of the zones at the far end of its links,
+  // take the accent.
+  _drawZonePorts(ctx, view, scale) {
+    const minBox = ZONE_PORT.MIN_BOX_PX / scale;
+    const r = ZONE_PORT.R / scale;
+    const litPairs = this._litZonePairs();
+    const pointed = this.zoneMode ? this.hoverZone : null;
+    const focus = litPairs ? null : pointed || this.pickedZone || this.hoverZone;
+    const lit = new Set();
+    if (focus) {
+      const id = focus.id || "";
+      lit.add(id + "\u0000in").add(id + "\u0000out");
+      for (const l of this.zoneLinks) {
+        if (l.from === id) lit.add(l.to + "\u0000in");
+        if (l.to === id) lit.add(l.from + "\u0000out");
+      }
+    } else if (litPairs) {
+      for (const pair of litPairs) {
+        const [from, to] = pair.split("\u0000");
+        lit.add(from + "\u0000out").add(to + "\u0000in");
+      }
+    }
+
+    ctx.save();
+    ctx.font = `600 ${ZONE_PORT.FONT / scale}px ${fontStack()}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 1 / scale;
+    for (const z of this.zones) {
+      if (z.h < minBox || z.empty) continue;
+      if (z.x - r > view.x1 || z.x + z.w + r < view.x0 || z.y > view.y1 || z.y + z.h < view.y0) continue;
+      const y = z.y + z.h / 2;
+      for (const [count, x, side] of [[z.linksIn, z.x, "in"], [z.linksOut, z.x + z.w, "out"]]) {
+        if (!count) continue;
+        const on = lit.has((z.id || "") + "\u0000" + side);
+        const text = String(count);
+        const w = 2 * portHalf(count, scale);
+        ctx.beginPath();
+        ctx.roundRect(x - w / 2, y - r, w, 2 * r, r);
+        ctx.fillStyle = this.colors["--bg-elevated"];
+        ctx.fill();
+        ctx.strokeStyle = on ? this.colors["--accent"] : this.colors["--border-strong"];
+        ctx.stroke();
+        ctx.fillStyle = on ? this.colors["--accent"] : this.colors["--text-faint"];
+        ctx.fillText(text, x, y + 0.5 / scale);
+      }
     }
     ctx.restore();
   }
@@ -3398,6 +3467,23 @@ function zoneHolds(z) {
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
+}
+
+// portToPort trims a link's ends to the ports it runs between. The layout holds
+// them a fixed distance off the boxes; the ports are a fixed size on screen, so
+// only here is it known where their edge is. An end that does not leave from a
+// box's side — two zones stacked in one column — is left where it was.
+function portToPort(pts, from, to, scale) {
+  const out = pts.slice();
+  const n = out.length;
+  const trim = (box, i, j, gap) => {
+    if (!box || out[i].y !== out[j].y) return;
+    if (out[i].x >= box.x + box.w) out[i] = { x: box.x + box.w + gap, y: out[i].y };
+    else if (out[i].x <= box.x) out[i] = { x: box.x - gap, y: out[i].y };
+  };
+  if (from) trim(from, 0, 1, portHalf(from.linksOut, scale));
+  if (to) trim(to, n - 1, n - 2, portHalf(to.linksIn, scale) + 2 / scale);
+  return out;
 }
 
 // traceZoneLink adds a zone link to the current path and says where its head

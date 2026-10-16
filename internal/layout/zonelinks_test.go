@@ -168,3 +168,45 @@ func TestFacingCornersAreAvoided(t *testing.T) {
 		t.Errorf("want the lane rising out of y=10 placed first, got %s then %s", got[0].key, got[1].key)
 	}
 }
+
+// A zone in focus shows its links routed among themselves: everything it feeds
+// leaves by one trunk, everything feeding it arrives by one collector.
+func TestAZoneInFocusHasOneTrunkAndOneCollector(t *testing.T) {
+	r := Compute(warehouse(), Options{})
+	trunk, collector := map[float64]bool{}, map[float64]bool{}
+	for _, l := range r.ZoneLinks {
+		// ref→mart_2 crosses the core column and may leave level past the trunk.
+		if l.From == "ref" && l.To != "mart_2" && len(l.Out) >= 3 {
+			trunk[l.Out[1].X] = true
+		}
+		if l.To == "mart_1" && len(l.In) >= 3 {
+			collector[l.In[len(l.In)-2].X] = true
+		}
+		if len(l.Out) < 2 || len(l.In) < 2 {
+			t.Errorf("link %s→%s has no route for one of its ends in focus", l.From, l.To)
+		}
+	}
+	if len(trunk) != 1 {
+		t.Errorf("ref in focus leaves by %d trunks, want one: %v", len(trunk), trunk)
+	}
+	if len(collector) != 1 {
+		t.Errorf("mart_1 in focus is reached by %d collectors, want one: %v", len(collector), collector)
+	}
+}
+
+// At rest a box says how many zones feed it and how many it feeds.
+func TestZoneBoxCountsItsLinks(t *testing.T) {
+	r := Compute(warehouse(), Options{})
+	for _, z := range r.Zones {
+		switch z.ID {
+		case "ref":
+			if z.LinksIn != 0 || z.LinksOut != 6 {
+				t.Errorf("ref: %d in, %d out, want 0 and 6", z.LinksIn, z.LinksOut)
+			}
+		case "mart_1":
+			if z.LinksIn != 2 || z.LinksOut != 0 {
+				t.Errorf("mart_1: %d in, %d out, want 2 and 0", z.LinksIn, z.LinksOut)
+			}
+		}
+	}
+}
