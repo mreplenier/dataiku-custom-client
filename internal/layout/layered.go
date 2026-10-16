@@ -122,13 +122,12 @@ type Options struct {
 	// whole project when one side is crowded; ZoneRibbonMin is the floor below
 	// which a ribbon would not be seen, and ZoneRibbonMax the ceiling above
 	// which the heaviest one stops reading as a ribbon and becomes a slab
-	// joining two boxes; ZoneRibbonGap is the space between two ribbons side
-	// by side.
+	// joining two boxes. The ribbons on one side of a box touch: what enters
+	// a zone or leaves it is one band that opens into its branches.
 	ZoneRibbonUnit  float64
 	ZoneRibbonShare float64
 	ZoneRibbonMin   float64
 	ZoneRibbonMax   float64
-	ZoneRibbonGap   float64
 
 	// ZoneRibbonRun is how much room between two columns a ribbon gets per
 	// unit it has to rise or fall across it, and ZoneGapXMax how far that may
@@ -184,7 +183,6 @@ func DefaultOptions() Options {
 		ZoneRibbonShare: 0.7,
 		ZoneRibbonMin:   8,
 		ZoneRibbonMax:   96,
-		ZoneRibbonGap:   12,
 		ZoneRibbonRun:   0.8,
 		ZoneGapXMax:     1100,
 		ZoneRibbonRef:   3200,
@@ -270,9 +268,6 @@ func (o Options) withDefaults() Options {
 	}
 	if o.ZoneRibbonMax < o.ZoneRibbonMin {
 		o.ZoneRibbonMax = max(d.ZoneRibbonMax, o.ZoneRibbonMin)
-	}
-	if o.ZoneRibbonGap <= 0 {
-		o.ZoneRibbonGap = d.ZoneRibbonGap
 	}
 	if o.ZoneRibbonRun <= 0 {
 		o.ZoneRibbonRun = d.ZoneRibbonRun

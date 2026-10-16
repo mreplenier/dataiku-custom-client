@@ -2143,8 +2143,10 @@ export class FlowView {
       // band of green would outweigh the boxes it runs between.
       const base = step === "failed" ? this.colors["--danger"] : step === "done" ? this.colors["--ok"]
         : tints.get(link.from) || this.colors["--text-faint"];
-      const paint = wash(this.colors["--bg"], base, link.back ? RIBBON.BACK_TINT : RIBBON.TINT);
+      // What recedes is a weaker wash rather than a translucent one, which
+      // would darken the rim where the seam stroke overlaps the fill.
       const alpha = step === "waiting" ? 0.3 : faded ? RIBBON.FADED : 1;
+      const paint = wash(this.colors["--bg"], base, (link.back ? RIBBON.BACK_TINT : RIBBON.TINT) * alpha);
       ribbons.push({ link, share, paint, alpha });
     }
     if (!ribbons.length) return;
@@ -2159,7 +2161,6 @@ export class FlowView {
     // being asked about is the one on top.
     ribbons.sort((a, b) => a.alpha - b.alpha || a.share - b.share);
     for (const r of ribbons) {
-      ctx.globalAlpha = r.alpha;
       ctx.strokeStyle = r.paint;
       if (r.link.back) {
         // A ribbon running back up the columns leaves its zone by the left and
@@ -2175,9 +2176,14 @@ export class FlowView {
         ctx.setLineDash([]);
         continue;
       }
-      ctx.lineWidth = r.link.width;
+      ctx.fillStyle = r.paint;
       ctx.beginPath();
-      traceRibbon(ctx, r.link.points);
+      traceBand(ctx, r.link.points, -r.link.width / 2, r.link.width / 2);
+      ctx.fill();
+      // Half a pixel more all round, in the same colour, so that two ribbons
+      // sharing an edge do not show the ground through the seam the
+      // antialiasing of two edges leaves.
+      ctx.lineWidth = 1 / scale;
       ctx.stroke();
     }
     // The lit part of each ribbon, down its middle: the whole of it for a zone
@@ -2188,14 +2194,15 @@ export class FlowView {
     for (const r of ribbons) {
       if (!r.share) continue;
       const pts = r.link.points;
-      ctx.strokeStyle = marching
+      const paint = marching
         ? ribbonPulse(ctx, pts, accent, scale, r.link.back ? -phase : phase)
         : withAlpha(accent, RIBBON_PULSE.PEAK);
+      const half = Math.max(r.link.width * r.share, RIBBON.LIT_MIN_PX / scale) / 2;
       ctx.beginPath();
       if (r.link.back) {
         // Still an outline, lit: filled, it would read as a ribbon going the
         // other way, which is the one thing the outline is there to prevent.
-        const half = Math.max(r.link.width * r.share, RIBBON.LIT_MIN_PX / scale) / 2;
+        ctx.strokeStyle = paint;
         ctx.lineWidth = 2 / scale;
         ctx.setLineDash([RIBBON.BACK_DASH / scale, RIBBON.BACK_DASH / scale]);
         traceRibbon(ctx, pts, -half);
@@ -2203,9 +2210,9 @@ export class FlowView {
         ctx.stroke();
         ctx.setLineDash([]);
       } else {
-        ctx.lineWidth = Math.max(r.link.width * r.share, RIBBON.LIT_MIN_PX / scale);
-        traceRibbon(ctx, pts);
-        ctx.stroke();
+        ctx.fillStyle = paint;
+        traceBand(ctx, pts, -half, half);
+        ctx.fill();
       }
       if (marching) this._movesAlong(pts, r.link.width / 2 + 2 / scale);
     }
@@ -3427,19 +3434,23 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-// traceRibbon adds a zone link's centre line to the current path. Between two
-// columns it leaves and arrives level — a ribbon meets a box's side square, so
-// its end sits flush on the border — and turns in the middle of the gap; across
-// a column it passes, it is already level and runs straight. Between two zones
-// of one column it leaves and arrives upright instead.
+// traceRibbon adds a line along a zone link to the current path: its centre
+// line, or with `off` one beside it. Between two columns it leaves and arrives
+// level — a ribbon meets a box's side square, so its end sits flush on the
+// border — and turns in the middle of the gap; across a column it passes, it is
+// already level and runs straight. Between two zones of one column it leaves
+// and arrives upright instead, and `off` moves it sideways rather than down.
 //
-// dy traces a line beside it instead, one of the ribbon's two edges: exact
-// where the ribbon is level, which is at both its ends and across a column,
-// and a little inside the true edge where it slants.
-function traceRibbon(ctx, pts, dy = 0) {
-  ctx.moveTo(pts[0].x, pts[0].y + dy);
-  for (let i = 1; i < pts.length; i++) {
-    const a = { x: pts[i - 1].x, y: pts[i - 1].y + dy }, b = { x: pts[i].x, y: pts[i].y + dy };
+// `reverse` traces it from its far end, and `join` continues the current
+// subpath rather than starting one, which is how traceBand goes round a ribbon.
+function traceRibbon(ctx, pts, off = 0, { reverse = false, join = false } = {}) {
+  const upright = pts.every((p) => Math.abs(p.x - pts[0].x) < 0.5);
+  const list = (reverse ? [...pts].reverse() : pts).map((p) =>
+    upright ? { x: p.x + off, y: p.y } : { x: p.x, y: p.y + off });
+  if (join) ctx.lineTo(list[0].x, list[0].y);
+  else ctx.moveTo(list[0].x, list[0].y);
+  for (let i = 1; i < list.length; i++) {
+    const a = list[i - 1], b = list[i];
     if (Math.abs(a.x - b.x) < 0.5) {
       const m = (a.y + b.y) / 2;
       ctx.bezierCurveTo(a.x, m, b.x, m, b.x, b.y);
@@ -3450,6 +3461,20 @@ function traceRibbon(ctx, pts, dy = 0) {
       ctx.bezierCurveTo(m, a.y, m, b.y, b.x, b.y);
     }
   }
+}
+
+// traceBand adds the stretch of a ribbon between two offsets from its centre
+// line, as a closed shape.
+//
+// Filled between its two edges rather than stroked along its centre: the
+// ribbons on one side of a box touch, and two stroked side by side keep their
+// width square to the curve, so where they slant together they cut into each
+// other and the band they make comes apart. Edges traced the same way as their
+// neighbour's are the same curve, and the band stays one band wherever it goes.
+function traceBand(ctx, pts, top, bottom) {
+  traceRibbon(ctx, pts, top);
+  traceRibbon(ctx, pts, bottom, { reverse: true, join: true });
+  ctx.closePath();
 }
 
 // ribbonPulse is the paint of a lit ribbon: the accent, with soft crests every

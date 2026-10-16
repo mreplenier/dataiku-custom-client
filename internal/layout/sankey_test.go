@@ -37,9 +37,9 @@ func TestARibbonThatCanRunLevelDoes(t *testing.T) {
 	assertNoOverlap(t, r.Zones)
 }
 
-// The ribbons leaving one side of a box are stacked along it, side by side and
-// in the order of where they arrive, so that they never cross on their way out
-// of it nor lie on top of each other.
+// The ribbons leaving one side of a box are stacked along it, touching and in
+// the order of where they arrive: one band that opens into its branches,
+// without crossing on the way out nor lying on top of each other.
 func TestRibbonsLeavingASideAreStackedInTheOrderTheyArrive(t *testing.T) {
 	g := zoneChains([]string{"hub", "a", "b", "c"}, [][2]string{
 		{"hub", "a"}, {"hub", "b"}, {"hub", "b"}, {"hub", "c"},
@@ -56,8 +56,8 @@ func TestRibbonsLeavingASideAreStackedInTheOrderTheyArrive(t *testing.T) {
 		if ends[i].in < ends[i-1].in {
 			t.Errorf("ribbons leave in one order and arrive in another, so they cross: %+v", ends)
 		}
-		if room := ends[i].out - ends[i-1].out; room < (ends[i].w+ends[i-1].w)/2 {
-			t.Errorf("two ribbons leaving the hub overlap: centres %.1f apart, widths %.1f and %.1f",
+		if room := ends[i].out - ends[i-1].out; math.Abs(room-(ends[i].w+ends[i-1].w)/2) > 1e-6 {
+			t.Errorf("two ribbons leaving the hub do not touch: centres %.1f apart, widths %.1f and %.1f",
 				room, ends[i-1].w, ends[i].w)
 		}
 	}

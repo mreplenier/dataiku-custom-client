@@ -164,7 +164,6 @@ func ribbonScale(groups []*zoneGroup, last int, opts Options) Options {
 	opts.ZoneRibbonUnit *= f
 	opts.ZoneRibbonMin *= f
 	opts.ZoneRibbonMax *= f
-	opts.ZoneRibbonGap *= f
 	opts.ZoneGapX *= f
 	opts.ZoneGapXMax *= f
 	opts.ZoneGapY *= f
@@ -191,7 +190,6 @@ func ribbonWidths(groups []*zoneGroup, links []zoneLink, opts Options) []float64
 		right bool
 	}
 	sum := map[side]float64{}
-	count := map[side]int{}
 	for _, l := range links {
 		a, b := groups[l.from], groups[l.to]
 		if a.rank == b.rank {
@@ -200,7 +198,6 @@ func ribbonWidths(groups []*zoneGroup, links []zoneLink, opts Options) []float64
 		forward := b.rank > a.rank
 		for _, s := range []side{{l.from, forward}, {l.to, !forward}} {
 			sum[s] += float64(l.weight)
-			count[s]++
 		}
 	}
 	unit := opts.ZoneRibbonUnit
@@ -208,10 +205,7 @@ func ribbonWidths(groups []*zoneGroup, links []zoneLink, opts Options) []float64
 		unit = math.Min(unit, opts.ZoneRibbonMax/float64(l.weight))
 	}
 	for s, total := range sum {
-		room := groups[s.zone].height(opts)*opts.ZoneRibbonShare - opts.ZoneRibbonGap*float64(count[s]-1)
-		if room > 0 {
-			unit = math.Min(unit, room/total)
-		}
+		unit = math.Min(unit, groups[s.zone].height(opts)*opts.ZoneRibbonShare/total)
 	}
 	out := make([]float64, len(links))
 	for i, l := range links {
@@ -516,7 +510,9 @@ func (sk *sankey) stack() {
 
 // gap is the least space between two items standing one above the other. A
 // passage keeps half the gap between boxes from each, so a ribbon going
-// between two boxes runs down the middle of the space they leave.
+// between two boxes runs down the middle of the space they leave, and two
+// passages touch, as the ribbons on one side of a box do: ribbons going the
+// same way through a gap go as one band.
 func (sk *sankey) gap(a, b *skItem) float64 {
 	switch {
 	case a.zone != nil && b.zone != nil:
@@ -524,7 +520,7 @@ func (sk *sankey) gap(a, b *skItem) float64 {
 	case a.zone != nil || b.zone != nil:
 		return sk.opts.ZoneGapY / 2
 	}
-	return sk.opts.ZoneRibbonGap
+	return 0
 }
 
 func (sk *sankey) relax(column []*skItem) {
@@ -602,8 +598,11 @@ func isotonic(v, w []float64) []float64 {
 
 // slots stacks the ribbons along each side of each box, in the order of where
 // their far ends are, so that two leaving one box never cross on the way out.
-// The stack is centred on the side. A passage is one ribbon, through its
-// middle.
+// They touch, the stack centred on the side: what leaves a zone leaves as one
+// band and opens into its branches, and what reaches one gathers into one
+// band before it arrives. With space between them they read as so many
+// separate links that happen to start near each other. A passage is one
+// ribbon, through its middle.
 func (sk *sankey) slots() {
 	for _, column := range sk.cols {
 		for _, it := range column {
@@ -642,7 +641,32 @@ func (sk *sankey) slot(it *skItem, segs []*skSeg) {
 		return s.u.y + s.offU
 	}
 	sort.SliceStable(segs, func(a, b int) bool { return farY(segs[a]) < farY(segs[b]) })
-	total := sk.opts.ZoneRibbonGap * float64(len(segs)-1)
+	// A ribbon running back is drawn hollow, and in the middle of the stack it
+	// would split the band in two. It goes to whichever end of the stack is
+	// nearer where it is going.
+	var above, along, below []*skSeg
+	mean, n := 0.0, 0
+	for _, s := range segs {
+		if !s.ribbon.back {
+			mean += farY(s)
+			n++
+		}
+	}
+	if n > 0 {
+		mean /= float64(n)
+	}
+	for _, s := range segs {
+		switch {
+		case !s.ribbon.back:
+			along = append(along, s)
+		case farY(s) < mean:
+			above = append(above, s)
+		default:
+			below = append(below, s)
+		}
+	}
+	segs = append(append(above, along...), below...)
+	total := 0.0
 	for _, s := range segs {
 		total += s.ribbon.width
 	}
@@ -654,7 +678,7 @@ func (sk *sankey) slot(it *skItem, segs []*skSeg) {
 		} else {
 			s.offV = y + w/2
 		}
-		y += w + sk.opts.ZoneRibbonGap
+		y += w
 	}
 }
 
