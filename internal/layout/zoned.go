@@ -918,14 +918,7 @@ func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, links 
 	}
 
 	byRank, _ := columns(groups)
-	for _, l := range links {
-		a, b := groups[l.from], groups[l.to]
-		if points := routeZoneLink(a, b, byRank, opts); points != nil {
-			out.ZoneLinks = append(out.ZoneLinks, ZoneLink{
-				From: a.id, To: b.id, Count: l.weight, Points: points,
-			})
-		}
-	}
+	out.ZoneLinks = routeRibbons(groups, links, byRank, opts)
 
 	sort.Slice(out.Nodes, func(i, j int) bool { return out.Nodes[i].ID < out.Nodes[j].ID })
 	return out
@@ -947,59 +940,10 @@ func betweenNodes(a, b Node) []Point {
 	}
 }
 
-// routeZoneLink builds the path a zone link takes between two boxes.
-//
-// A link that skips a column would otherwise run straight through whatever
-// stands in that column. Drawn behind the boxes it then disappears and comes out
-// the far side, which reads as a link starting there — the one thing the zone
-// graph must not say; drawn over them it writes a line across somebody else's
-// flow. So it is routed the way the object-level layout routes an edge spanning
-// several layers: out of the source box, through the gap between the boxes of
-// every column it crosses, and into the target. The vertical moves happen in the
-// space between columns, which is empty by construction, and inside a column the
-// path is level and in a gap.
-func routeZoneLink(a, b *zoneGroup, byRank [][]*zoneGroup, opts Options) []Point {
-	// Every link into or out of a zone uses the same anchor: the middle of the
-	// side it leaves by. A box with four links leaving it should read as one
-	// zone feeding four, not as four unrelated lines that happen to start near
-	// each other, and fanning the anchors out along the border is what makes the
-	// second reading possible.
-	from, to := anchor(a, b, opts), anchor(b, a, opts)
-
-	points := []Point{from}
-	if step := direction(a, b); step != 0 {
-		for r := a.rank + step; r != b.rank; r += step {
-			column := byRank[r]
-			if len(column) == 0 {
-				continue
-			}
-			left, right := columnEdges(column, opts)
-			// Where the link would like to be as it reaches this column, and the
-			// nearest gap that will actually let it through.
-			want := from.Y + (to.Y-from.Y)*(left-from.X)/(to.X-from.X)
-			y := freeLane(column, want, opts)
-			if step > 0 {
-				points = append(points, Point{X: left, Y: y}, Point{X: right, Y: y})
-			} else {
-				points = append(points, Point{X: right, Y: y}, Point{X: left, Y: y})
-			}
-		}
-	}
-	points = append(points, to)
-
-	// Two zones that feed each other share both anchors, so the second link
-	// would be the first one drawn again. The one running against the flow is
-	// bowed aside — it is the exception in the project's shape and reads as one.
-	if against(a, b) {
-		points = bow(points, opts.ZoneBow)
-	}
-	return points
-}
-
-// anchor is where a link between two zones meets the first one: the middle of
-// the side facing the other, held a little clear of the border because the
-// renderer draws these links behind the boxes and an arrowhead landing exactly
-// on a border would be half swallowed by the box it points at.
+// anchor is where a link between two zones of the same column meets the first
+// one: the middle of the side facing the other, held a little clear of the
+// border. Links between columns leave and arrive as ribbons stacked along the
+// boxes' sides instead (see ribbons.go).
 func anchor(z, towards *zoneGroup, opts Options) Point {
 	w, h := z.width(opts), z.height(opts)
 	gap := opts.ZoneLinkGap
@@ -1027,35 +971,6 @@ func direction(a, b *zoneGroup) int {
 	return 0
 }
 
-// against reports whether a link runs backwards through the project — upstream
-// in the ranks, or upwards inside a column.
-func against(a, b *zoneGroup) bool {
-	if a.rank != b.rank {
-		return b.rank < a.rank
-	}
-	return b.y < a.y
-}
-
-// bow pushes a path's middle sideways, leaving its ends where they are.
-func bow(points []Point, by float64) []Point {
-	first, last := points[0], points[len(points)-1]
-	dx, dy := last.X-first.X, last.Y-first.Y
-	d := math.Hypot(dx, dy)
-	if d == 0 {
-		return points
-	}
-	nx, ny := dy/d*by, -dx/d*by
-	out := make([]Point, 0, len(points)+1)
-	out = append(out, first)
-	if len(points) == 2 {
-		out = append(out, Point{X: (first.X+last.X)/2 + nx, Y: (first.Y+last.Y)/2 + ny})
-	}
-	for _, p := range points[1 : len(points)-1] {
-		out = append(out, Point{X: p.X + nx, Y: p.Y + ny})
-	}
-	return append(out, last)
-}
-
 // columnEdges is the horizontal span a column's boxes occupy.
 func columnEdges(column []*zoneGroup, opts Options) (left, right float64) {
 	left, right = math.Inf(1), math.Inf(-1)
@@ -1064,25 +979,4 @@ func columnEdges(column []*zoneGroup, opts Options) (left, right float64) {
 		right = math.Max(right, z.x+z.width(opts))
 	}
 	return left, right
-}
-
-// freeLane is the height at which a link can cross a column without running
-// through one of its boxes: the gap nearest the height it wanted to be at. The
-// boxes of a column are stacked in order with a wide gap between them, so there
-// is always one, and above the first and below the last count as gaps too.
-func freeLane(column []*zoneGroup, want float64, opts Options) float64 {
-	best, closest := want, math.Inf(1)
-	consider := func(y float64) {
-		if d := math.Abs(y - want); d < closest {
-			best, closest = y, d
-		}
-	}
-	consider(column[0].y - opts.ZoneGapY/2)
-	for i := 1; i < len(column); i++ {
-		above := column[i-1]
-		consider((above.y + above.height(opts) + column[i].y) / 2)
-	}
-	last := column[len(column)-1]
-	consider(last.y + last.height(opts) + opts.ZoneGapY/2)
-	return best
 }

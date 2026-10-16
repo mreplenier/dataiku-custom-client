@@ -72,7 +72,11 @@ grille de points qui suit le flow, et les zones se posent dessus avec une ombre.
 Les zones sont rangées en colonnes (une par étape du projet), chacune centrée
 verticalement sur le même axe.
 
-Entre deux zones, un seul lien. Mais une recipe qui lit (ou écrit) un dataset
+Entre deux zones, un seul lien, dessiné comme un **ruban** de diagramme de
+Sankey : son épaisseur dit combien de dépendances il porte, sa couleur passe de
+celle de la zone de départ à celle d'arrivée, et les rubans d'une zone partent
+côte à côte le long de son bord. Un ruban qui remonte le flux est en pointillés.
+Mais une recipe qui lit (ou écrit) un dataset
 d'une autre zone le voit **en relais à côté d'elle** : une carte en pointillés
 fins, sans fond, qui dit `dans <zone>`. Un clic sélectionne le vrai dataset, un
 double clic emmène jusqu'à lui.

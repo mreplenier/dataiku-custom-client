@@ -842,8 +842,8 @@ func TestZonesOfTheSameRankShareAColumn(t *testing.T) {
 	}
 }
 
-// A zone link has to start and end just off the border of the box it joins, or
-// it reads as a line passing through a zone rather than as one leaving it.
+// A zone link has to start and end on the side of the box it joins, or it reads
+// as a line passing through a zone rather than as one leaving it.
 func TestZoneLinkRunsBetweenBoxBorders(t *testing.T) {
 	g := zonesAcrossLayers()
 	r := Compute(g, Options{})
@@ -854,14 +854,11 @@ func TestZoneLinkRunsBetweenBoxBorders(t *testing.T) {
 	if len(r.ZoneLinks) == 0 {
 		t.Fatal("no zone link to check")
 	}
-	// Just outside the border, by the gap that keeps the arrowhead clear of the
-	// box it points at.
+	// On the left or right side, within its height: the ribbon plugs into the
+	// box, which is drawn over its end.
 	onBorder := func(b ZoneBox, p Point) bool {
-		slack := DefaultOptions().ZoneLinkGap + 1
-		insideX := p.X >= b.X-slack && p.X <= b.X+b.W+slack
-		insideY := p.Y >= b.Y-slack && p.Y <= b.Y+b.H+slack
-		outside := p.X < b.X || p.X > b.X+b.W || p.Y < b.Y || p.Y > b.Y+b.H
-		return insideX && insideY && outside
+		side := math.Abs(p.X-b.X) < 1e-6 || math.Abs(p.X-b.X-b.W) < 1e-6
+		return side && p.Y > b.Y && p.Y < b.Y+b.H
 	}
 	for _, bd := range r.ZoneLinks {
 		last := bd.Points[len(bd.Points)-1]
