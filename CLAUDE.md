@@ -59,7 +59,7 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
 - `internal/ui/assets` — des modules ES natifs. `app.js` est la coquille et tient
   l'état ; `flow.js` possède le canvas ; ensuite **un module par panneau**
   (`editor`, `dataset` et `datarows` (son volet Données), `sqlconsole` (la console SQL, un panneau du bas), `compose`, `remove`, `storage`, `multi`, `zone`, `diff`, `changes`, `timing`,
-  `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus douze transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
+  `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus quatorze transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
   pour le résultat d'une requête), `runresult` et `runner` (ce qu'une exécution répond, et le bouton qui s'arme
   avant d'envoyer — l'éditeur et la console les partagent), `sheet` (une feuille dont on tire la hauteur), `codefield`
   (le champ de code coloré, numéroté), `lint` (les marques du linter SQL
@@ -69,7 +69,9 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
   (la largeur du panneau de droite), `dismiss` (fermer en cliquant ailleurs),
   `motion` (l'emplacement de droite est un seul panneau qui change de forme :
   tout geste qui change ce qu'il montre passe par `morph()`), `loading` (la
-  pastille des lectures en fond, à côté du zoom) et `api` (le jeton de session et la
+  pastille des lectures en fond, à côté du zoom), `stale` (la pastille qui dit que d'autres
+  ont travaillé dans le projet depuis la lecture du flow), `places` (le retour arrière :
+  l'historique du navigateur porte les étapes — un projet, un objet, l'accueil) et `api` (le jeton de session et la
   forme des erreurs, en un seul endroit).
 
 ## La règle qui prime sur les autres : le round-trip

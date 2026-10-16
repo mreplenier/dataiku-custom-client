@@ -27,6 +27,7 @@ const GROUPS = [
     ["Ctrl+,", "Réglages"],
     ["T", "Thème clair / sombre"],
     ["Échap", "Fermer le dernier panneau ouvert, un par appui, jusqu'à l'accueil"],
+    ["Alt+← / Alt+→", "Revenir à la place précédente / suivante : un projet, un objet (aussi les boutons de la souris)"],
   ] },
   { title: "Le flow", rows: [
     ["F", "Ajuster à l'écran"],

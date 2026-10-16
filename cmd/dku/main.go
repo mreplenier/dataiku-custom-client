@@ -79,7 +79,7 @@ func usage() {
 	fmt.Fprint(os.Stderr, `dku — client rapide pour Dataiku DSS
 
 Usage:
-  dku flow [projet]     Ouvre le visualiseur de flow (fenêtre native)
+  dku flow [projet[/objet]]  Ouvre le visualiseur de flow (fenêtre native)
   dku settings          Ouvre les réglages (instances, clés d'API, GitLab)
   dku serve             Démarre seulement le serveur local
   dku init              Crée un fichier de configuration
@@ -164,14 +164,18 @@ func loadConfigForUI() (*config.Config, bool) {
 // Settings win over a named project: with no usable configuration there is
 // nothing to open the project with, and landing on a failed flow would hide the
 // form that fixes it.
-func startFragment(target string, settings bool, project string) string {
+func startFragment(target string, settings bool, project, object string) string {
 	switch {
 	case settings:
 		return target + "#settings"
 	case project != "":
 		// PathEscape rather than QueryEscape: a space must arrive as %20, which
 		// is what decodeURIComponent on the other side expects, not as a plus.
-		return target + "#project=" + neturl.PathEscape(project)
+		out := target + "#project=" + neturl.PathEscape(project)
+		if object != "" {
+			out += "&object=" + neturl.PathEscape(object)
+		}
+		return out
 	}
 	return target
 }
@@ -357,7 +361,7 @@ func cmdServe(args []string) error {
 	if err != nil {
 		return err
 	}
-	url := startFragment(fmt.Sprintf("http://%s/", ln.Addr().String()), firstRun, "")
+	url := startFragment(fmt.Sprintf("http://%s/", ln.Addr().String()), firstRun, "", "")
 	if firstRun {
 		fmt.Println("Aucune configuration utilisable : la page s'ouvrira sur les réglages.")
 	}
@@ -380,8 +384,9 @@ func cmdFlow(args []string) error {
 	}
 
 	// A project named on the command line opens straight onto its flow, which is
-	// what a desktop shortcut per project needs.
-	project := strings.TrimSpace(fs.Arg(0))
+	// what a desktop shortcut per project needs. PROJET/objet lands on one of its
+	// objects: what "Copier le lien dku" puts in the clipboard.
+	project, object, _ := strings.Cut(strings.TrimSpace(fs.Arg(0)), "/")
 
 	divertLog()
 	cfg, firstRun := loadConfigForUI()
@@ -402,7 +407,7 @@ func cmdFlow(args []string) error {
 	}
 	// With no usable configuration, land on the settings panel rather than on an
 	// empty flow view with no way to explain itself.
-	url := startFragment(fmt.Sprintf("http://%s/", ln.Addr().String()), firstRun || *settings, project)
+	url := startFragment(fmt.Sprintf("http://%s/", ln.Addr().String()), firstRun || *settings, project, object)
 
 	ctx, cancel := signalContext()
 	defer cancel()

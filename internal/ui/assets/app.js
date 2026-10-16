@@ -66,6 +66,7 @@ import {
 } from "./sqlconsole.js";
 import { initLoading, startLoading, trackLoading } from "./loading.js";
 import { initStale, watchStale } from "./stale.js";
+import { initPlaces, arrive, placeOf } from "./places.js";
 import {
   initVariables, setVariablesContext, openVariablesPanel, closeVariablesPanel,
   dismissVariablesPanel, isVariablesOpen,
@@ -330,7 +331,7 @@ holdSession(() => {
 // settings change that invalidated the current instance, and that rerun should
 // land on the landing page rather than reopening a project the user has moved on
 // from.
-async function boot({ project = "" } = {}) {
+async function boot({ project = "", object = "", instance = "" } = {}) {
   showOverlay("Connexion aux instances…", "", { spinner: true });
   try {
     const data = await api("/api/instances");
@@ -345,7 +346,11 @@ async function boot({ project = "" } = {}) {
 
     renderInstanceOptions();
 
-    const usable = state.instances.find((i) => i.name === data.default && i.hasKey)
+    state.defaultInstance = data.default;
+    // An address names the instance it was made on: coming back to a project
+    // on the default one, when it was on the other, would be a different flow.
+    const usable = state.instances.find((i) => i.name === instance && i.hasKey)
+      || state.instances.find((i) => i.name === data.default && i.hasKey)
       || state.instances.find((i) => i.hasKey);
     if (!usable) {
       showOverlay(
@@ -369,7 +374,7 @@ async function boot({ project = "" } = {}) {
     // page and the palette, not a flow that has opened.
     if (project && project === project.toUpperCase()) {
       listing.catch((err) => toast(`Liste des projets illisible : ${err.message}`, true));
-      await loadFlow(project);
+      await openProjectFlow(project, object);
       return;
     }
     await listing;
@@ -379,7 +384,7 @@ async function boot({ project = "" } = {}) {
       const match = state.projects.find((p) => p.projectKey.toLowerCase() === project.toLowerCase());
       // An unmatched key is still opened, so the failure names the project the
       // user asked for instead of silently dropping it.
-      await loadFlow(match ? match.projectKey : project);
+      await openProjectFlow(match ? match.projectKey : project, object);
       return;
     }
     // The landing page replaces what used to be an overlay telling the user to go
@@ -519,6 +524,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     if (seq !== state.requestSeq) return;
 
     state.flow = flow;
+    arrive({ instance: state.instance, project: projectKey });
     // Est-ce que cette instance rend l'état de build ? C'est un fait sur le
     // flow entier et pas sur un objet : ou bien DSS le renvoie, ou bien il ne
     // le renvoie pour personne. Calculé ici une fois plutôt qu'à chaque
@@ -2917,6 +2923,8 @@ function menuItems({ node, zone }) {
         : []),
       { label: "Ouvrir dans DSS", run: () => window.open(dssURL(node), "_blank", "noopener") },
       { label: "Copier le nom", run: () => copyText(node.name) },
+      // A line for a terminal or a message: `dku flow` opens on the object.
+      ...(node.foreign ? [] : [{ label: "Copier le lien dku", run: () => copyText(linkTo(node)) }]),
       // Last, and on its own: the one entry here that destroys something should
       // not sit between two it could be mistaken for. It opens the panel rather
       // than deleting — there is nowhere to arm in a menu. Another project's
@@ -3530,6 +3538,7 @@ function paletteEntries({ kind, q }) {
       add("Nouvelle recipe à partir d'ici", "N", () => compose("recipe"), node.name);
     }
     if (!node.foreign) {
+      add("Copier le lien dku", "", () => copyText(linkTo(node)), "la commande qui ouvre cet objet");
       add("Changer de zone…", "", () => focusZone(), node.name);
       add("Supprimer…", "Suppr", () => deleteSelected(), node.name);
     }
@@ -4499,7 +4508,9 @@ function settingsForSelected({ data = false, history = false } = {}) {
 // — the projects, the flow, and every answer computed from them — so it goes
 // back to the project list rather than carrying a selection across to an
 // instance where it may not exist.
-el.instance.addEventListener("change", async () => {
+el.instance.addEventListener("change", () => switchInstance());
+
+async function switchInstance() {
   state.instance = el.instance.value;
   // Before anything can be opened against the new instance. A panel still
   // holding the old one would write a recipe to the box you just left, and a
@@ -4535,7 +4546,7 @@ el.instance.addEventListener("change", async () => {
   } catch (err) {
     showOverlay("Chargement des projets impossible", err.message, { hint: err.hint, error: true });
   }
-});
+}
 
 // The three topbar controls that go with it, and that went the same way: the
 // project button opens the palette — which is the project chooser now that it
@@ -4707,9 +4718,59 @@ const home = initHome({
   // The landing page can be reached straight from its own brand button, which
   // never goes through goHome() — so the project label has to clear here too,
   // or it would go on naming a project the canvas behind it no longer shows.
-  onShow: () => { el.projectLabel.hidden = true; },
+  onShow: () => {
+    el.projectLabel.hidden = true;
+    arrive({ home: true });
+  },
 });
 
+
+// ---- places ----
+//
+// Back and forward are the browser's own (places.js); this says where a place is
+// and how the window gets to one. A selection is a place, so is a project and
+// so is the landing page. Anything else on screen — a panel, the lineage — is a
+// view of the object and not part of where one is.
+
+view.on("select", (node) => {
+  // The foreign proxies of another project and a cut of the flow are not places
+  // a bare address could name.
+  if (!node || node.foreign || !state.project || state.isolated) return;
+  arrive({ instance: state.instance, project: state.project, node: node.id });
+});
+
+async function restorePlace(place) {
+  if (place.home) {
+    if (!isHomeOpen()) goHome();
+    return;
+  }
+  if (place.instance && place.instance !== state.instance &&
+      state.instances.some((i) => i.name === place.instance && i.hasKey)) {
+    el.instance.value = place.instance;
+    await switchInstance();
+  }
+  const loaded = state.project === place.project && state.flow && !state.isolated;
+  if (!loaded) {
+    await openProjectFlow(place.project, place.node);
+    return;
+  }
+  home.hide();
+  if (place.node && state.nodeById.has(place.node)) {
+    view.select(place.node);
+    view.centerOn(place.node);
+  } else if (!place.node) {
+    view.select(null);
+  }
+}
+
+initPlaces({ restore: restorePlace });
+
+// linkTo is what `dku flow` opens on the object: the instance only when it is
+// not the one a bare `dku flow` would use.
+function linkTo(node) {
+  const instance = state.instance && state.instance !== state.defaultInstance ? ` -instance ${state.instance}` : "";
+  return `dku flow${instance} ${state.project}/${node.id}`;
+}
 
 // The panels that take the right-hand seat for working in. Escape pressed in
 // one of their fields is for the layers, not for the field.
@@ -4968,19 +5029,16 @@ const start = parseStartFragment(location.hash);
 if (start.settings) settings.open();
 
 function parseStartFragment(hash) {
-  if (hash === "#settings") return { settings: true, project: "" };
-  const prefix = "#project=";
-  if (hash.startsWith(prefix)) {
-    try {
-      return { settings: false, project: decodeURIComponent(hash.slice(prefix.length)) };
-    } catch {
-      // A malformed escape is not worth failing the whole start over; the
-      // landing page is the right place to land when we cannot tell what was
-      // asked for.
-      return { settings: false, project: "" };
-    }
+  if (hash === "#settings") return { settings: true, project: "", node: "", instance: "" };
+  try {
+    const place = placeOf(hash);
+    if (place) return { settings: false, ...place };
+  } catch {
+    // A malformed escape is not worth failing the whole start over; the
+    // landing page is the right place to land when we cannot tell what was
+    // asked for.
   }
-  return { settings: false, project: "" };
+  return { settings: false, project: "", node: "", instance: "" };
 }
 
 // The theme is already on screen — index.html stamps it before the first paint.
@@ -4988,4 +5046,4 @@ function parseStartFragment(hash) {
 // native window's title bar, and the canvas.
 initTheme();
 
-boot({ project: start.project });
+boot({ project: start.project, object: start.node, instance: start.instance });

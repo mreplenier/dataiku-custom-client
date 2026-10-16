@@ -140,6 +140,14 @@ Git, scénarios. Un clic les détaille une à une, chacune avec son propre temps
 qu'elle attend, quand elle passe après une autre. Elle s'efface quand tout est lu,
 et reste en ambre si une partie n'a pas pu l'être, la raison dans le détail.
 
+**Revenir en arrière.** Chaque projet ouvert et chaque objet sélectionné est une
+étape : `Alt`+`←` / `Alt`+`→` (ou les boutons précédent et suivant de la souris)
+reviennent à l'étape précédente ou suivante, accueil compris ; une série de flèches
+dans le flow ne fait qu'une étape. L'adresse de l'étape suit dans la fenêtre,
+donc un rechargement revient au même objet. `Copier le lien dku`, dans le menu
+d'une carte, met dans le presse-papiers la commande qui ouvre cet objet :
+`dku flow PROJET/objet` (avec `-instance` si ce n'est pas l'instance par défaut).
+
 **Le flow dit quand il n'est plus à jour.** Quand la fenêtre revient au premier plan,
 et toutes les deux minutes sinon, `dku` lit l'activité du projet : si d'autres y ont
 travaillé depuis l'ouverture du flow, une pastille ambre à côté du zoom dit combien
@@ -563,12 +571,13 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `H` | Changements récents |
 | `T` / `Ctrl`+`,` | Thème (un cercle part du bouton et recouvre l'ancien thème) / réglages (le thème à l'ouverture se choisit dans les réglages) |
 | `Échap` | Ferme le dernier panneau ouvert, puis l'avant-dernier, etc. ; sans rien d'ouvert, revient à l'accueil |
+| `Alt`+`←` / `Alt`+`→` | Étape précédente / suivante : un projet, un objet |
 
 ## Les commandes
 
 | Commande | Ce qu'elle fait |
 | --- | --- |
-| `dku` / `dku flow [projet]` | Ouvre le flow |
+| `dku` / `dku flow [projet[/objet]]` | Ouvre le flow, sur l'objet si on le nomme |
 | `dku settings` | Ouvre les réglages |
 | `dku serve` | Le serveur local seul, sans fenêtre |
 | `dku init` | Écrit un `config.json` d'exemple |
