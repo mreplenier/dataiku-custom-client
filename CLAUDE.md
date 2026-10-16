@@ -113,7 +113,8 @@ qui n'est jamais replié. Le code le dit aussi — `Lost`, `Reason`, `Note`,
 ## Vérifier sans instance DSS
 
 `cmd/dku-demo` sert un DSS synthétique complet : quatre projets de formes
-différentes (dont `ENTREPOT`, beaucoup de petites zones aux liens en éventail),
+différentes (dont `ENTREPOT`, beaucoup de petites zones aux liens en éventail,
+un lien qui saute une colonne et un qui remonte le flux),
 des recipes SQL réelles, des builds qui progressent. Il **mute pour
 de vrai** — création, suppression, changement de zone font grandir ou rétrécir le
 flow — donc toute fonctionnalité d'écriture doit y être vérifiable de bout en

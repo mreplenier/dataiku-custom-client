@@ -5,7 +5,8 @@ package main
 // projects has: a referential read by every core zone, staging zones each
 // feeding one or two of them, and marts reading the core column — one of them
 // reaching back past it to the referential. It is what draws a zone feeding
-// five, and a link skipping a column.
+// five, a link skipping a column, and one running back: the pilotage mart sets
+// the branches' targets, which the core branch zone reads.
 func entrepotProject() *project {
 	p := newProject()
 	ref := p.zone("z-ref", "REF_GEOGRAPHIE", "#4c8dff")
@@ -29,11 +30,13 @@ func entrepotProject() *project {
 
 	client := p.derive(coreClient, "core_client", "join", clients, communes, pays)
 	contrat := p.derive(coreContrat, "core_contrat", "join", contrats, pays)
-	agence := p.derive(coreAgence, "core_agence", "join", communes)
+	objectifs := p.derive(martPilotage, "objectifs_agence", "clean", p.source(martPilotage, "raw_objectifs", "S3"))
+	agence := p.derive(coreAgence, "core_agence", "join", communes, objectifs)
 	epargne := p.derive(coreEpargne, "core_epargne", "join", contrats, mouvements, pays)
 	credit := p.derive(coreCredit, "core_credit", "join", mouvements, communes)
 
 	p.derive(martPilotage, "mart_encours_agence", "aggregate", agence, epargne, credit)
+	p.derive(martPilotage, "mart_agences_ouvertes", "aggregate", agence)
 	p.derive(martPilotage, "mart_clients_actifs", "aggregate", client, contrat)
 	p.derive(martRegl, "mart_expositions_pays", "aggregate", credit, pays)
 	return p
