@@ -987,6 +987,24 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			queries.serve(w, r)
 			return
 		}
+		// A colleague saves something, for the page to find out about. Not a DSS
+		// route: it is how a demo is made to show activity it did not start.
+		if r.URL.Path == "/colleague" {
+			q := r.URL.Query()
+			mu.Lock()
+			defer mu.Unlock()
+			proj := projects[q.Get("project")]
+			if proj == nil {
+				http.NotFound(w, r)
+				return
+			}
+			proj.timeline = append(proj.timeline, timelineEntry{
+				Time: time.Now().UnixMilli(), User: "u01385", Action: "EDIT",
+				ObjectType: strings.ToUpper(q.Get("type")), ObjectID: q.Get("id"), ProjectKey: q.Get("project"),
+			})
+			fmt.Fprintln(w, "ok")
+			return
+		}
 		// Who the key is, which names no project either.
 		if r.URL.Path == "/public/api/auth/info" {
 			fmt.Fprintf(w, `{"authIdentifier":%q}`, demoUser)
@@ -1726,6 +1744,9 @@ func main() {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprintf(w, `<script>localStorage.setItem("dku.theme",%q);location.replace(%q)</script>`, theme, "/"+to)
 	})
+	// A colleague acts in a project, now: what the page asks the feed for when it
+	// wants to know whether its flow is still current. ?project=&type=&id=
+	mux.Handle("/colleague", design.Config.Handler)
 	// TEMPORARY drive page for headless smoke tests.
 	mux.HandleFunc("/drive", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

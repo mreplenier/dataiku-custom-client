@@ -140,6 +140,13 @@ Git, scénarios. Un clic les détaille une à une, chacune avec son propre temps
 qu'elle attend, quand elle passe après une autre. Elle s'efface quand tout est lu,
 et reste en ambre si une partie n'a pas pu l'être, la raison dans le détail.
 
+**Le flow dit quand il n'est plus à jour.** Quand la fenêtre revient au premier plan,
+et toutes les deux minutes sinon, `dku` lit l'activité du projet : si d'autres y ont
+travaillé depuis l'ouverture du flow, une pastille ambre à côté du zoom dit combien
+d'objets (le survol les nomme, avec qui et quoi) et un clic recharge. Ce que fait votre
+propre clé n'est pas compté ; si l'instance ne dit pas à qui elle appartient, tout l'est
+et la pastille le dit.
+
 **Un seul panneau, qui change de forme.** L'inspecteur devient l'éditeur, les
 réglages, le compositeur, la suppression, un scénario, une zone ou une sélection
 de plusieurs objets — et y revient, par la croix ou `Échap` : la boîte prend sa

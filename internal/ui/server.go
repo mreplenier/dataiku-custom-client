@@ -248,6 +248,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/subflow", s.guard(http.HandlerFunc(s.handleSubflow)))
 	mux.Handle("/api/build", s.guard(http.HandlerFunc(s.handleBuild)))
 	mux.Handle("/api/job", s.guard(http.HandlerFunc(s.handleJob)))
+	mux.Handle("/api/flow/stale", s.guard(http.HandlerFunc(s.handleFlowStale)))
 	mux.Handle("/api/history", s.guard(http.HandlerFunc(s.handleHistory)))
 	mux.Handle("/api/history/diff", s.guard(http.HandlerFunc(s.handleHistoryDiff)))
 	mux.Handle("/api/history/restore", s.guard(http.HandlerFunc(s.handleHistoryRestore)))

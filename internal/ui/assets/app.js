@@ -65,6 +65,7 @@ import {
   initConsole, setConsoleContext, consoleInset, toggleConsole, isConsoleOpen, isConsoleResultOpen, closeConsoleResult, queryTable,
 } from "./sqlconsole.js";
 import { initLoading, startLoading, trackLoading } from "./loading.js";
+import { initStale, watchStale } from "./stale.js";
 import {
   initVariables, setVariablesContext, openVariablesPanel, closeVariablesPanel,
   dismissVariablesPanel, isVariablesOpen,
@@ -526,6 +527,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     state.adj = buildAdjacency(flow);
     state.nodeById = new Map((flow.nodes || []).map((n) => [n.id, n]));
     startLoading(state.instance, projectKey);
+    watchStale(state.instance, projectKey);
     loadDetails(projectKey, seq);
     preloadScenarios(seq);
     preloadColumns(projectKey, seq);
@@ -4660,6 +4662,11 @@ initScenario({
 // width is handed over as a function, read at framing time; see setInsetSource.
 initSlot();
 initLoading();
+// The flow is read once; this says when others have worked in the project since.
+initStale({
+  current: () => (state.project && !isHomeOpen() ? { instance: state.instance, project: state.project } : null),
+  reload: () => state.project && loadFlow(state.project, { refresh: true }),
+});
 view.setInsetSource(slotWidth);
 // The console covers the bottom the way the panels cover the right, and is
 // handed over the same way: read when framing, not pushed when it opens.

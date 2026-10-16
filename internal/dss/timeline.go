@@ -443,6 +443,18 @@ func timelineItems(raw json.RawMessage) ([]timelineItem, map[string]string) {
 	return out, people
 }
 
+// TimelineNewest is the time of the newest action a timeline read holds, on
+// DSS's own clock, or zero when it holds none. A later read is compared with it
+// rather than with this machine's clock, which may not agree with the server's.
+func TimelineNewest(raw json.RawMessage) int64 {
+	var newest int64
+	items, _ := timelineItems(raw)
+	for _, it := range items {
+		newest = max(newest, it.time)
+	}
+	return newest
+}
+
 // TimelinePeople is the names behind the logins, from a timeline read. Other
 // views that only have logins — the Git history — borrow them from here.
 func TimelinePeople(raw json.RawMessage) map[string]string {

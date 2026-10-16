@@ -327,6 +327,15 @@
            aria-label="Lectures en fond"></div>
     </div>
 
+    <!-- Ce que d'autres ont fait dans le projet depuis que ce flow a été lu : là
+         seulement quand il y a quelque chose, et le clic recharge. -->
+    <button id="stale-btn" class="dock-btn dock-warn" type="button" hidden>
+      <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
+        <path d="M11.5 7a4.5 4.5 0 1 1-1.4-3.25M11.5 2v2.5H9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span id="stale-text"></span>
+    </button>
+
     <!-- La légende : la clé des couleurs des cartes, avant ce qui s'allume. -->
     <div id="legend" class="legend" hidden></div>
 

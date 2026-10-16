@@ -69,3 +69,43 @@ func TestChangesHideWhoIsAskedAndSayWhoIAm(t *testing.T) {
 		t.Fatalf("without an identity, that is said: %+v", resp)
 	}
 }
+
+// The flow is stale when others did something after the point it was read at,
+// on the feed's own clock; what the person's key did is not.
+func TestTheFlowIsStaleWhenOthersActedAfterTheReadingPoint(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/auth/info"):
+			fmt.Fprint(w, `{"authIdentifier":"me"}`)
+		case strings.HasSuffix(r.URL.Path, "/timeline"):
+			fmt.Fprint(w, `{"items":[
+			  {"time":3000,"user":"bob","action":"EDIT","objectType":"RECIPE","objectId":"b"},
+			  {"time":2500,"user":"me","action":"EDIT","objectType":"RECIPE","objectId":"mine"},
+			  {"time":2000,"user":"bob","action":"EDIT","objectType":"DATASET","objectId":"before"}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	s := newTestServer(t, srv.URL)
+	ask := func(since string) StaleResponse {
+		t.Helper()
+		var resp StaleResponse
+		rec := request(t, s, "/api/flow/stale?project=P&since="+since)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d : %s", rec.Code, rec.Body)
+		}
+		json.Unmarshal(rec.Body.Bytes(), &resp)
+		return resp
+	}
+
+	if got := ask("0"); got.Newest != 3000 || len(got.Objects) != 0 {
+		t.Fatalf("sans point : %+v", got)
+	}
+	if got := ask("2000"); len(got.Objects) != 1 || got.Objects[0].ID != "b" || got.More {
+		t.Fatalf("depuis 2000 : %+v", got)
+	}
+	if got := ask("3000"); len(got.Objects) != 0 {
+		t.Fatalf("depuis le plus récent, rien : %+v", got)
+	}
+}

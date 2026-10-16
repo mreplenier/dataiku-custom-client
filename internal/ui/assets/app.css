@@ -5696,7 +5696,15 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   cursor: pointer;
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
 }
+.canvas-dock > .dock-btn[hidden] { display: none; }
 .canvas-dock > .dock-btn:hover { background: var(--bg-hover); color: var(--text); }
+/* What asks for a decision rather than offers one: others changed the project
+   since the flow was read. */
+.canvas-dock > .dock-btn.dock-warn,
+.canvas-dock > .dock-btn.dock-warn:hover {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
 .canvas-dock > .dock-btn[aria-pressed="true"] {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
