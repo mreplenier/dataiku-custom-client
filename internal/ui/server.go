@@ -1534,6 +1534,14 @@ type recipeUpdate struct {
 	Project  string `json:"project"`
 	Name     string `json:"name"`
 	Payload  string `json:"payload"`
+
+	// Base is the code the editor was working from: what the last read or save
+	// left in DSS. A save that finds something else there is on top of someone
+	// else's work, and says so instead of writing. Absent for a caller that
+	// does not track one — the check is then not made, as before. Asking again
+	// with the code the refusal carried is how a save goes over it: it then
+	// overwrites what the person has seen, and not a third save they have not.
+	Base *string `json:"base,omitempty"`
 }
 
 func (s *Server) handleRecipe(w http.ResponseWriter, r *http.Request) {
@@ -1656,6 +1664,11 @@ func (s *Server) writeRecipe(w http.ResponseWriter, r *http.Request) {
 			Payload: current.Payload, Editable: true,
 			Variables: s.recipeVariables(ctx, client, body.Project, current.Type(), current.Payload),
 		})
+		return
+	}
+
+	if body.Base != nil && current.Payload != *body.Base {
+		writeJSON(w, http.StatusConflict, s.recipeConflict(ctx, client, body.Project, body.Name, current.Payload))
 		return
 	}
 

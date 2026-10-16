@@ -270,6 +270,13 @@ code non envoyé — `Échap`, la croix, un clic ailleurs, un autre panneau — 
 d'abord : `Enregistrer`, `Ne pas enregistrer`, ou `Continuer à éditer`
 (sauf au rechargement du flow ou au changement de projet). Quitter la page demande confirmation.
 
+**Enregistrer par-dessus quelqu'un.** Si le code de la recipe a changé dans DSS depuis
+qu'on l'a ouverte, l'enregistrement est refusé : la pastille passe à « Modifiée
+ailleurs », la note nomme la dernière personne à avoir agi sur la recipe (d'après
+l'activité du projet), et l'onglet `Historique` montre ce qui a changé. Un second
+`Ctrl`+`S` écrase leur version ; si quelqu'un a encore enregistré entre-temps, il
+est de nouveau refusé. Une exécution ne part pas tant que l'enregistrement est refusé.
+
 **Le panneau se tire.** Son bord gauche s'attrape et l'élargit — une seule
 largeur pour l'éditeur et les réglages, retenue d'une fois sur l'autre.
 Double-clic sur le bord pour revenir au défaut.

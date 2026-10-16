@@ -1002,6 +1002,11 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 				Time: time.Now().UnixMilli(), User: "u01385", Action: "EDIT",
 				ObjectType: strings.ToUpper(q.Get("type")), ObjectID: q.Get("id"), ProjectKey: q.Get("project"),
 			})
+			// A recipe the colleague saved has their code in it, not only a line in
+			// the feed: the editor's save is what finds the difference.
+			if code := q.Get("payload"); code != "" && strings.EqualFold(q.Get("type"), "recipe") {
+				payloads[q.Get("id")] = code
+			}
 			fmt.Fprintln(w, "ok")
 			return
 		}

@@ -47,13 +47,14 @@ export function createRunner({ button, request, show, snapshot = () => "" }) {
 
   // run sends the text. `before` is awaited after the arming is read and
   // before anything is sent — the editor saves there, so that what DSS holds is
-  // what runs. `alive` says the thing being run is still on screen: an answer
+  // what runs. A `before` that answers false stops the run: the save was refused
+  // and what would run is not the code on screen. `alive` says the thing being run is still on screen: an answer
   // for a recipe that has since been closed is dropped.
   async function run(statement = 0, { before = null, alive = () => true } = {}) {
     const unbounded = kind === "whole";
     writesOk = kind === "writes" || (writesOk && !!timer);
     disarm();
-    if (before) await before();
+    if (before && (await before()) === false) return;
     if (!alive()) return;
 
     show({ loading: true, of: snapshot() });

@@ -3,9 +3,12 @@
 // one place.
 
 export class AppError extends Error {
-  constructor(message, hint) {
+  // `data` is the whole answer, for the failures that say more than a message:
+  // a refused save carries the code it found.
+  constructor(message, hint, data = null) {
     super(message);
     this.hint = hint;
+    this.data = data;
   }
 }
 
@@ -33,7 +36,7 @@ async function request(path, { method = "GET", params = {}, body } = {}) {
     // worth reporting verbatim rather than as a parse error.
     throw new AppError(`Réponse inattendue du serveur local (${resp.status})`, text.slice(0, 200));
   }
-  if (!resp.ok) throw new AppError(payload?.error || `Erreur ${resp.status}`, payload?.hint);
+  if (!resp.ok) throw new AppError(payload?.error || `Erreur ${resp.status}`, payload?.hint, payload);
   return payload;
 }
 

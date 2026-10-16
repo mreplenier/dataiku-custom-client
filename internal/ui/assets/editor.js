@@ -46,6 +46,7 @@ import {
 import { showHistory } from "./history.js";
 
 const UNSAVED = "Non enregistré";
+const CONFLICT = "Modifiée ailleurs — Ctrl+S écrase";
 
 const $ = (id) => document.getElementById(id);
 
@@ -99,6 +100,10 @@ let ctx = { instance: null, project: null, dssURL: () => "#" };
 let current = null; // the recipe on screen, as the server last knew it
 let dirty = false;
 let saving = false;
+// A save that found the code in DSS changed since it was read: who touched it
+// and the code it found. A second save on top of that code is the overwrite;
+// until then the pill and the note say what is going on.
+let conflict = null;
 let onClosed = () => {};
 let pendingSchema = null; // the outputs DSS says no longer match the code
 // The comparison, when one has been asked for on this recipe: which instance it
@@ -157,6 +162,7 @@ export async function openEditor(node, { history = false } = {}) {
   el.panel.hidden = false;
   result = null;
   historyOf = null;
+  conflict = null;
   hideSheetNow(el.dock);
   completion.close();
   disarmRun();
@@ -528,11 +534,13 @@ function setStatus(kind, text) {
   el.status.textContent = text;
 }
 
+// save resolves to whether DSS holds what is on screen — false when the save
+// was refused or failed, which is what a run waits on.
 async function save() {
-  if (!current || !current.editable || !dirty) return;
+  if (!current || !current.editable || !dirty) return true;
   // A save is already in flight. The keystrokes since stay marked dirty, and
   // the pill says so when it lands.
-  if (saving) return;
+  if (saving) return false;
 
   const sent = el.code.value;
   const recipe = current;
@@ -547,16 +555,21 @@ async function save() {
       project: recipe.project,
       name: recipe.name,
       payload: sent,
+      // What this text was written on: the code as read or saved, or the code
+      // a refusal showed and the person chose to go over.
+      base: conflict?.recipe === recipe ? conflict.code : recipe.payload,
     });
-    if (current !== recipe) return; // another recipe took the panel meanwhile
+    if (current !== recipe) return true; // another recipe took the panel meanwhile
     current.payload = sent;
+    conflict = null;
     // Typing continued while the request was in flight, so what is on screen is
     // not what DSS now holds.
     dirty = el.code.value !== sent;
     if (dirty) {
       setStatus("dirty", UNSAVED);
-      return;
+      return false;
     }
+    clearConflictNote();
     setStatus("saved", res.savedAt ? `Enregistré à ${timeOf(res.savedAt)}` : "À jour");
     renderVariables(res.variables);
     // The save is a new commit: the history read before it is one short.
@@ -569,12 +582,38 @@ async function save() {
     // about it. It waits for the typing to stop — a decision put under a caret
     // that is still moving is a decision made by accident.
     showSchemaAsk(recipe, res.schema || []);
+    return true;
   } catch (err) {
+    if (current !== recipe) return false;
+    if (err.data?.conflict) {
+      conflict = { recipe, code: err.data.payload ?? "" };
+      historyOf = null;
+      setStatus("error", CONFLICT);
+      el.note.textContent = `${err.message} Historique : ce qu'ils ont changé. Ctrl+S de nouveau écrase leur version.`;
+      el.note.className = "editor-note warn";
+      return false;
+    }
     setStatus("error", "Échec — Ctrl+S pour réessayer");
     el.note.textContent = err.hint ? `${err.message} — ${err.hint}` : err.message;
     el.note.className = "editor-note warn";
+    return false;
   } finally {
     saving = false;
+  }
+}
+
+// The pill for a buffer that is not in DSS: the ordinary one, or the refusal
+// that is still waiting for an answer.
+function unsavedStatus() {
+  if (dirty && conflict?.recipe === current) setStatus("error", CONFLICT);
+  else setStatus(dirty ? "dirty" : "saved", dirty ? UNSAVED : "À jour");
+}
+
+// Back to the usual hint once what the refusal said is no longer true.
+function clearConflictNote() {
+  if (el.note.className.includes("warn") && el.note.textContent.includes("a changé dans DSS")) {
+    el.note.textContent = "Ctrl+S enregistre. : colonnes · :: tables.";
+    el.note.className = "editor-note";
   }
 }
 
@@ -587,7 +626,8 @@ el.code.addEventListener("input", () => {
   paint();
   if (!current || !current.editable) return;
   dirty = el.code.value !== current.payload;
-  setStatus(dirty ? "dirty" : "saved", dirty ? UNSAVED : "À jour");
+  unsavedStatus();
+  if (!dirty) clearConflictNote();
 });
 
 // The pill is the save button when there is something to save.
@@ -874,9 +914,12 @@ function showCode() {
   el.gutter.hidden = false;
   if (!current) return;
   if (current.editable) {
-    el.note.textContent = "Ctrl+S enregistre. : colonnes · :: tables.";
-    el.note.className = "editor-note";
-    setStatus(dirty ? "dirty" : "saved", dirty ? UNSAVED : "À jour");
+    // The refusal stays on screen until it is answered.
+    if (!(dirty && conflict?.recipe === current)) {
+      el.note.textContent = "Ctrl+S enregistre. : colonnes · :: tables.";
+      el.note.className = "editor-note";
+    }
+    unsavedStatus();
     el.code.focus();
   } else {
     el.note.textContent = current.reason || "Lecture seule.";
