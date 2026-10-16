@@ -97,38 +97,47 @@ func TestARibbonSkippingAColumnPassesBetweenItsBoxes(t *testing.T) {
 	assertNoOverlap(t, r.Zones)
 }
 
-// A ribbon is as thick as what it carries, on one scale for the whole project.
-func TestARibbonIsAsThickAsWhatItCarries(t *testing.T) {
-	g := zoneChains([]string{"s", "a", "b"}, [][2]string{
-		{"s", "a"}, {"s", "b"}, {"s", "b"}, {"s", "b"},
-	})
-	r := Compute(g, Options{})
-	one, three := ribbon(t, r, "s", "a"), ribbon(t, r, "s", "b")
-	if one.Count != 1 || three.Count != 3 {
-		t.Fatalf("counts %d and %d, want 1 and 3", one.Count, three.Count)
+// A ribbon is thicker the more it carries, on one scale for the whole
+// project: four times the dependencies, one unit more.
+func TestARibbonIsThickerTheMoreItCarries(t *testing.T) {
+	var links [][2]string
+	links = append(links, [2]string{"s", "a"})
+	for i := 0; i < 4; i++ {
+		links = append(links, [2]string{"s", "b"})
 	}
-	if ratio := three.Width / one.Width; math.Abs(ratio-3) > 1e-6 {
-		t.Errorf("a ribbon of three is %.2f times one of one, want 3", ratio)
+	for i := 0; i < 16; i++ {
+		links = append(links, [2]string{"s", "c"})
+	}
+	r := Compute(zoneChains([]string{"s", "a", "b", "c"}, links), Options{})
+	one, four, sixteen := ribbon(t, r, "s", "a"), ribbon(t, r, "s", "b"), ribbon(t, r, "s", "c")
+	if four.Count != 4 || sixteen.Count != 16 {
+		t.Fatalf("counts %d and %d, want 4 and 16", four.Count, sixteen.Count)
+	}
+	if d1, d2 := four.Width-one.Width, sixteen.Width-four.Width; d1 <= 0 || math.Abs(d1-d2) > 1e-6 || math.Abs(d1-one.Width) > 1e-6 {
+		t.Errorf("ribbons of 1, 4 and 16 are %.1f, %.1f and %.1f thick", one.Width, four.Width, sixteen.Width)
 	}
 }
 
-// The heaviest ribbon has a ceiling: two zones joined by forty dependencies
-// are joined by a ribbon, not by a slab as tall as the boxes.
+// The heaviest ribbon has a ceiling: two zones joined by two hundred
+// dependencies are joined by a ribbon, not by a slab as tall as the boxes.
 func TestTheHeaviestRibbonIsStillARibbon(t *testing.T) {
 	var links [][2]string
-	for i := 0; i < 40; i++ {
+	for i := 0; i < 200; i++ {
 		links = append(links, [2]string{"s", "a"})
 	}
 	r := Compute(zoneChains([]string{"s", "a"}, links), Options{})
-	ceiling := Options{}.withDefaults().ZoneRibbonMax
-	if w := ribbon(t, r, "s", "a").Width; w > ceiling+1e-6 {
-		t.Errorf("a ribbon of forty is %.0f thick", w)
+	w := ribbon(t, r, "s", "a").Width
+	for _, z := range r.Zones {
+		if w > z.H/2 {
+			t.Errorf("a ribbon of two hundred is %.0f thick, on a box %.0f high", w, z.H)
+		}
 	}
 }
 
 // However many ribbons leave one side of a box, they fit on it: a zone feeding
-// forty others by one dependency each does not leave by a band taller than
-// itself, floor or no floor.
+// forty others by one dependency each grows to hold them rather than leaving
+// by a band taller than itself — and the ribbons keep their thickness rather
+// than thinning to fit, which made every ribbon of the project a hairline.
 func TestTheRibbonsOfASideAlwaysFitOnIt(t *testing.T) {
 	names := []string{"hub"}
 	var links [][2]string
@@ -161,6 +170,51 @@ func TestTheRibbonsOfASideAlwaysFitOnIt(t *testing.T) {
 	if thick.Width <= thin.Width {
 		t.Errorf("a ribbon of three is %.1f thick, one of one %.1f", thick.Width, thin.Width)
 	}
+	if unit := (Options{}).withDefaults().ZoneRibbonUnit; thin.Width < unit-1e-6 {
+		t.Errorf("a ribbon of one leaving a crowded side is %.1f thick, want %.0f", thin.Width, unit)
+	}
+}
+
+// A column of forty small zones keeps the gaps a column of four has: the map
+// of a large project is its boxes, not the space between them.
+func TestAColumnOfManyZonesStaysTight(t *testing.T) {
+	names := []string{"hub"}
+	var links [][2]string
+	for i := 0; i < 40; i++ {
+		z := fmt.Sprintf("z%02d", i)
+		names = append(names, z)
+		links = append(links, [2]string{"hub", z})
+	}
+	r := Compute(zoneChains(names, links), Options{})
+	var column []ZoneBox
+	for _, z := range r.Zones {
+		if z.ID != "hub" {
+			column = append(column, z)
+		}
+	}
+	sort.Slice(column, func(a, b int) bool { return column[a].Y < column[b].Y })
+	gap := (Options{}).withDefaults().ZoneGapY
+	for i := 1; i < len(column); i++ {
+		if void := column[i].Y - column[i-1].Y - column[i-1].H; void > 2*gap {
+			t.Errorf("%s and %s are %.0f apart, in a column whose gap is %.0f", column[i-1].ID, column[i].ID, void, gap)
+		}
+	}
+}
+
+// Ribbons skipping the same column side by side go through it as one band,
+// touching, rather than spread across the gap as separate strands.
+func TestRibbonsPassingAColumnTogetherTouch(t *testing.T) {
+	g := zoneChains([]string{"s1", "s2", "m", "t"}, [][2]string{
+		{"s1", "m"}, {"m", "t"}, {"s1", "t"}, {"s2", "t"}, {"s2", "t"}, {"s2", "t"}, {"s2", "t"},
+	})
+	r := Compute(g, Options{})
+	a, b := ribbon(t, r, "s1", "t"), ribbon(t, r, "s2", "t")
+	if len(a.Points) != 4 || len(b.Points) != 4 {
+		t.Fatalf("both should cross m's column: %+v, %+v", a.Points, b.Points)
+	}
+	if room := math.Abs(a.Points[1].Y - b.Points[1].Y); math.Abs(room-(a.Width+b.Width)/2) > 1e-6 {
+		t.Errorf("two ribbons crossing a column together are %.1f apart, widths %.1f and %.1f", room, a.Width, b.Width)
+	}
 }
 
 // entrepotZones is the zone graph of the demo's warehouse: a referential read
@@ -182,7 +236,6 @@ func entrepotZones() ([]*zoneGroup, []zoneLink, Options) {
 	}
 	links := zoneLinks(g, zoneOf)
 	rankZones(groups, links)
-	sizeTitles(groups, opts)
 	return groups, links, opts
 }
 

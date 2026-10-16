@@ -74,10 +74,11 @@ ce qui court entre elles croise le moins possible et reste le plus à plat, en
 colonnes régulières, à intervalles égaux, centrées sur un même axe.
 
 Entre deux zones, un seul lien, dessiné comme un **ruban** de diagramme de
-Sankey : de gauche à droite, épais comme le nombre de dépendances qu'il porte,
+Sankey : de gauche à droite, plus épais à mesure qu'il porte de dépendances,
 de la couleur de sa zone de départ à celle d'arrivée ; ce qui sort d'une zone part en une seule
-bande qui s'ouvre vers ses destinations, ce qui y entre s'y rassemble, et un
-ruban qui saute une colonne passe entre ses boîtes. Un
+bande qui s'ouvre vers ses destinations, ce qui y entre s'y rassemble, une zone
+liée à beaucoup d'autres grandit pour tenir ses rubans, et les rubans qui
+sautent une colonne la traversent ensemble, en une seule bande. Un
 ruban qui remonte le flux n'est que contouré, en pointillés. Sur un lineage, la
 part d'un ruban que le lineage emprunte s'allume en son milieu et s'écoule dans
 le sens des données. Mais une recipe qui lit (ou écrit) un dataset

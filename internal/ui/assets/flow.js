@@ -162,6 +162,7 @@ const ZONE_DASH = { ON: 7, OFF: 8, SPEED: 74 };
 const ZONE_CARD = {
   TITLE_PX: 13,
   TITLE_SHARE: 0.3, // of the card's height, when 13px is more than it can give
+  ALONE_SHARE: 0.45, // the same, for a card too short to hold more than its name
   // Le plus petit qu'un titre accepte de devenir pour qu'un nom tienne, en part
   // de la taille qu'il aurait eue. En dessous, la lisibilité coûte plus que la
   // troncature ne rapporte.
@@ -755,14 +756,9 @@ export class FlowView {
         needed / z.w,
         (ZONE_CARD.SUB_MIN_PX + 3) / z.h
       );
-      // La taille de police, en unités de flow, à laquelle le nom de cette zone
-      // tient sur deux lignes dans sa boîte. Mesurée une fois : la largeur du
-      // nom en « em » ne dépend ni du zoom ni de rien d'autre, et la largeur de
-      // la boîte est fixe en unités de flow.
-      //
-      // 1.85 et pas 2 : un repli ne coupe pas en deux moitiés égales, il coupe
-      // au dernier séparateur qui tient, et la ligne du bas est donc plus
-      // courte que celle du haut.
+      // The font size, in flow units, at which this zone's name fits on its
+      // line in its box. Measured once: the name's width in em depends on
+      // nothing else, and the box's width is fixed in flow units.
       z._titleMax = zoneTitleCeiling(ctx, z);
     }
     ctx.restore();
@@ -1785,7 +1781,14 @@ export class FlowView {
     // reads as an accident rather than as a scale.
     let shortestPx = Infinity;
     for (const z of this.zones) shortestPx = Math.min(shortestPx, z.h * scale);
-    let titlePx = Math.min(ZONE_CARD.TITLE_PX, shortestPx * ZONE_CARD.TITLE_SHARE);
+    // A card too short to hold what the zone holds under its name gives the
+    // name alone a larger share of itself: on the map of a project of forty
+    // zones every card is that short, and at the share a two-line card leaves
+    // its title, none of them had a name at all. The layout made those boxes
+    // wide enough for it (ZoneTitleAloneShare in layered.go).
+    const withHoldings = shortestPx >= ZONE_CARD.SUB_MIN_PX;
+    let titlePx = Math.min(ZONE_CARD.TITLE_PX,
+      shortestPx * (withHoldings ? ZONE_CARD.TITLE_SHARE : ZONE_CARD.ALONE_SHARE));
     // Une seule taille pour toutes les zones — c'est une échelle, pas un
     // accident — mais choisie pour que les noms tiennent plutôt que fixée
     // d'avance. Le plancher empêche qu'un seul nom très long rende tous les
@@ -1797,7 +1800,6 @@ export class FlowView {
       titlePx = Math.max(titlePx * ZONE_CARD.TITLE_FLOOR_SHARE,
                          Math.min(titlePx, ceiling * scale));
     }
-    const withHoldings = shortestPx >= ZONE_CARD.SUB_MIN_PX;
 
     const size = lerp(
       titlePx / scale,
@@ -3609,7 +3611,7 @@ function truncate(ctx, text, maxWidth) {
 }
 
 // zoneTitleCeiling is the largest font size, in flow units, at which a zone's
-// name still fits inside its box on two lines.
+// name still fits on its line inside its box.
 //
 // C'est ce qui manquait : le titre d'une carte de zone est écrit à une taille
 // d'*écran* constante, donc sa taille en unités de flow grandit quand on
@@ -3629,7 +3631,7 @@ function zoneTitleCeiling(ctx, z) {
 // tous proportionnels à la taille — d'où la résolution en une division.
 // pad = min(size, z.w * 0.1), dot ≈ size * 0.42, écart = dot * 1.8.
   const usable = z.w * 0.8;
-  return (1.85 * usable) / em;
+  return usable / em;
 }
 
 // Truncation that keeps both ends of a name.

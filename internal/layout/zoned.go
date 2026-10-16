@@ -56,6 +56,9 @@ type zoneGroup struct {
 	// colW is the width every zone of this column takes, once placement has
 	// chosen it. Zero before then.
 	colW float64
+	// ribbonH is how tall the ribbons on its sides ask the box to be (see
+	// growBoxes). Zero before placement.
+	ribbonH float64
 
 	idx   int     // index in the group slice, which is how links name a zone
 	rank  int     // column in the zone graph
@@ -107,7 +110,7 @@ func (z *zoneGroup) intrinsicW(o Options) float64 {
 }
 
 func (z *zoneGroup) height(o Options) float64 {
-	return math.Max(z.res.Height+o.ZonePadTop+o.ZonePad, o.ZoneMinH)
+	return math.Max(math.Max(z.res.Height+o.ZonePadTop+o.ZonePad, o.ZoneMinH), z.ribbonH)
 }
 
 func (z *zoneGroup) middle(o Options) float64 { return z.y + z.height(o)/2 }
@@ -138,7 +141,6 @@ func computeZoned(g *model.Graph, opts Options) Result {
 	default:
 		links := zoneLinks(g, zoneOf)
 		rankZones(groups, links)
-		sizeTitles(groups, opts)
 		sk := layoutSankey(groups, links, opts)
 		res = assemble(g, groups, zoneOf, sk.links(groups), opts)
 	}
@@ -671,9 +673,11 @@ func rankZones(groups []*zoneGroup, links []zoneLink) {
 
 // sizeTitles sets the size the map writes the zones' names at, in flow units.
 // It is the same for every zone — it is a scale — and a share of the shortest
-// box's height, which is the one that constrains it. It comes before the widths,
-// because it is what says how much room a name asks for.
-func sizeTitles(groups []*zoneGroup, opts Options) {
+// box's height, which is the one that constrains it. It comes after the boxes
+// are placed, because the share depends on how tall the map stands
+// (ZoneTitleAloneBelow), and before the widths, because it is what says how
+// much room a name asks for.
+func sizeTitles(groups []*zoneGroup, opts Options, mapH float64) {
 	shortest := math.Inf(1)
 	for _, z := range groups {
 		shortest = math.Min(shortest, z.height(opts))
@@ -681,8 +685,12 @@ func sizeTitles(groups []*zoneGroup, opts Options) {
 	if math.IsInf(shortest, 1) {
 		return
 	}
+	share := opts.ZoneTitleShare
+	if shortest < opts.ZoneTitleAloneBelow*mapH {
+		share = opts.ZoneTitleAloneShare
+	}
 	for _, z := range groups {
-		z.titleFlow = opts.ZoneTitleShare * shortest
+		z.titleFlow = share * shortest
 	}
 }
 

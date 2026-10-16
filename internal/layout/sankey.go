@@ -73,7 +73,12 @@ func layoutSankey(groups []*zoneGroup, links []zoneLink, opts Options) *sankey {
 	for _, z := range groups {
 		last = max(last, z.rank)
 	}
-	opts = ribbonScale(groups, last, opts)
+	for _, z := range groups {
+		z.ribbonH = 0
+	}
+	opts = ribbonScale(groups, opts)
+	widths := ribbonWidths(links, opts)
+	growBoxes(groups, links, widths, opts)
 	sk := &sankey{opts: opts, cols: make([][]*skItem, last+1)}
 	box := make([]*skItem, len(groups))
 	for _, z := range groups {
@@ -82,7 +87,6 @@ func layoutSankey(groups []*zoneGroup, links []zoneLink, opts Options) *sankey {
 		sk.cols[z.rank] = append(sk.cols[z.rank], it)
 	}
 
-	widths := ribbonWidths(groups, links, opts)
 	for i, l := range links {
 		a, b := groups[l.from], groups[l.to]
 		r := &skRibbon{link: l, width: widths[i], back: b.rank < a.rank}
@@ -116,6 +120,7 @@ func layoutSankey(groups []*zoneGroup, links []zoneLink, opts Options) *sankey {
 	}
 	sk.order()
 	sk.place()
+	sizeTitles(groups, opts, sk.height())
 	sk.widen()
 	for _, column := range sk.cols {
 		for i, it := range column {
@@ -143,29 +148,35 @@ func (sk *sankey) runs() []*skSeg {
 	return out
 }
 
-// ribbonScale grows the ribbons' sizes with the project.
+// ribbonScale grows the ribbons' sizes, and the gaps they run in, with the
+// project's boxes.
 //
-// They are tuned for a project whose tallest column is ZoneRibbonRef high,
-// which is what a dozen small zones make. A project of zones holding hundreds
-// of objects each is ten times taller, so its map is drawn ten times smaller,
-// and ribbons of the same size in flow units come out as hairlines standing on
-// end in gaps a few pixels wide, between boxes a few pixels apart. Scaled with
-// the project — the ribbons and the gaps they run in — its map looks the way a
-// small one's does.
-func ribbonScale(groups []*zoneGroup, last int, opts Options) Options {
-	heights := make([]float64, last+1)
-	counts := make([]int, last+1)
+// They are tuned for zones of a few objects, which is what most zones are. A
+// project of zones holding hundreds of objects each has boxes ten times
+// larger, its map is drawn ten times smaller, and ribbons of the same size in
+// flow units come out as hairlines between boxes a few pixels apart. Scaled
+// with the boxes, its map looks the way a small one's does.
+//
+// With the boxes' size — the square root of their area, since a zone of many
+// parallel chains is tall and narrow, and scaled by its height alone its
+// ribbons were slabs a quarter as tall as it and wider than it — and their
+// median, so that one huge zone does not inflate every ribbon of a project of
+// small ones. And not with the tallest column: scaled with that, a project of
+// forty small zones had its gaps grown four times over, which made the column
+// taller still, and its map came out as a few white strips lost in the space
+// between them.
+func ribbonScale(groups []*zoneGroup, opts Options) Options {
+	sizes := make([]float64, 0, len(groups))
 	for _, z := range groups {
-		heights[z.rank] += z.height(opts)
-		counts[z.rank]++
+		w := math.Max(z.res.Width+2*opts.ZonePad, opts.ZoneMinW)
+		sizes = append(sizes, math.Sqrt(w*z.height(opts)))
 	}
-	tallest := 0.0
-	for r := range heights {
-		tallest = math.Max(tallest, heights[r]+opts.ZoneGapY*float64(max(counts[r]-1, 0)))
+	if len(sizes) == 0 {
+		return opts
 	}
-	f := math.Max(1, tallest/opts.ZoneRibbonRef)
+	sort.Float64s(sizes)
+	f := math.Max(1, sizes[len(sizes)/2]/opts.ZoneRibbonRef)
 	opts.ZoneRibbonUnit *= f
-	opts.ZoneRibbonMin *= f
 	opts.ZoneRibbonMax *= f
 	opts.ZoneGapX *= f
 	opts.ZoneGapXMax *= f
@@ -179,75 +190,53 @@ func (sk *sankey) join(r *skRibbon, u, v *skItem) {
 	v.segs = append(v.segs, s)
 }
 
-// ribbonWidths gives every link its thickness: proportional to the
-// dependencies it carries, on one scale for the whole project, so that two
-// ribbons as thick carry as much wherever they are. The heaviest has a
-// ceiling, so a project of two zones and one link of forty dependencies does
-// not join them with a slab, and a link of one dependency in a project where
-// another carries two hundred keeps a floor, or it would not be drawn at all.
+// ribbonWidths gives every link its thickness, on one scale for the whole
+// project: ZoneRibbonUnit for one dependency, a unit more each time the count
+// is multiplied by four, up to ZoneRibbonMax. So two ribbons as thick carry as
+// much wherever they are, and the heaviest is still a ribbon rather than a
+// slab between two boxes.
 //
-// Whatever the floor and the scale, the ribbons on a side of a box always fit
-// on it, within ZoneRibbonShare of its height. A floor applied after the scale
-// broke that: a zone feeding thirty others by one dependency each had thirty
-// ribbons at the floor, stacked into a band several times the height of the
-// box it left. So the floor gives way first — down to what the most crowded
-// side can hold — and the scale is then the largest under which every side,
-// floors counted, still fits.
-func ribbonWidths(groups []*zoneGroup, links []zoneLink, opts Options) []float64 {
+// Logarithmic rather than proportional, because of what a real project
+// carries: one pair of zones exchanging two hundred datasets beside pairs
+// exchanging one. Proportional, with a ceiling for the heavy one, left every
+// other ribbon at a floor a fortieth of its width — a hairline at the zoom
+// the map is seen at.
+//
+// The ribbons on a side of a box always fit on it, within ZoneRibbonShare of
+// its height, and it is the box that makes room (see growBoxes) rather than
+// the ribbons that give way. Shrunk to fit the most crowded side instead, a
+// referential read by thirty zones set the scale for the whole project, and
+// every ribbon in it was a hairline.
+func ribbonWidths(links []zoneLink, opts Options) []float64 {
+	out := make([]float64, len(links))
+	for i, l := range links {
+		out[i] = math.Min(opts.ZoneRibbonUnit*(1+math.Log2(float64(max(l.weight, 1)))/2), opts.ZoneRibbonMax)
+	}
+	return out
+}
+
+// growBoxes makes each box tall enough for the ribbons on either side of it,
+// as a Sankey diagram's nodes are: a zone read by thirty others stands taller
+// than one read by two. What it holds is centred in the room it gains.
+func growBoxes(groups []*zoneGroup, links []zoneLink, widths []float64, opts Options) {
 	type side struct {
 		zone  int
 		right bool
 	}
-	weights := map[side][]float64{}
-	for _, l := range links {
+	stacked := map[side]float64{}
+	for i, l := range links {
 		a, b := groups[l.from], groups[l.to]
 		if a.rank == b.rank {
 			continue
 		}
 		forward := b.rank > a.rank
-		for _, s := range []side{{l.from, forward}, {l.to, !forward}} {
-			weights[s] = append(weights[s], float64(l.weight))
-		}
+		stacked[side{l.from, forward}] += widths[i]
+		stacked[side{l.to, !forward}] += widths[i]
 	}
-	room := func(s side) float64 { return groups[s.zone].height(opts) * opts.ZoneRibbonShare }
-
-	floor := opts.ZoneRibbonMin
-	for s, ws := range weights {
-		floor = math.Min(floor, room(s)/float64(len(ws)))
+	for s, total := range stacked {
+		z := groups[s.zone]
+		z.ribbonH = math.Max(z.ribbonH, total/opts.ZoneRibbonShare)
 	}
-	unit := opts.ZoneRibbonUnit
-	for _, l := range links {
-		unit = math.Min(unit, opts.ZoneRibbonMax/float64(l.weight))
-	}
-	width := func(w, unit float64) float64 { return math.Max(floor, unit*w) }
-	for s, ws := range weights {
-		fits := func(u float64) bool {
-			total := 0.0
-			for _, w := range ws {
-				total += width(w, u)
-			}
-			return total <= room(s)*(1+1e-9)
-		}
-		if fits(unit) {
-			continue
-		}
-		// The stack grows with the scale, so the largest scale that fits is
-		// found by halving; the floor alone always fits, by construction.
-		lo, hi := 0.0, unit
-		for i := 0; i < 60; i++ {
-			if mid := (lo + hi) / 2; fits(mid) {
-				lo = mid
-			} else {
-				hi = mid
-			}
-		}
-		unit = lo
-	}
-	out := make([]float64, len(links))
-	for i, l := range links {
-		out[i] = width(float64(l.weight), unit)
-	}
-	return out
 }
 
 // ---- order ----
@@ -280,7 +269,7 @@ func (sk *sankey) order() {
 			it.pos = float64(i)
 		}
 	}
-	sk.sift(best)
+	sk.sift()
 	sk.exhaust()
 }
 
@@ -290,10 +279,23 @@ func (sk *sankey) order() {
 // zone of the next column — is exactly where the average misleads: it is
 // pulled to the middle, where its ribbons cross everyone else's. A project has
 // few enough zones that trying every place for every one costs nothing.
-func (sk *sankey) sift(crossed float64) {
+func (sk *sankey) sift() {
+	gaps := sk.gaps()
+	// Moving an item within its column changes only the two gaps beside it.
+	local := func(r int) float64 {
+		c := 0.0
+		if r > 0 {
+			c += crossingsIn(gaps[r-1])
+		}
+		if r < len(gaps) {
+			c += crossingsIn(gaps[r])
+		}
+		return c
+	}
 	for improved := true; improved; {
 		improved = false
 		for r := range sk.cols {
+			crossed := local(r)
 			for _, it := range append([]*skItem(nil), sk.cols[r]...) {
 				column := sk.cols[r]
 				from := int(it.pos)
@@ -305,13 +307,13 @@ func (sk *sankey) sift(crossed float64) {
 					}
 					sk.cols[r] = insertAt(rest, at, it)
 					sk.reindex(r)
-					if c := sk.crossings(); c < best {
+					if c := local(r); c < best-1e-9 {
 						bestAt, best = at, c
 					}
 				}
 				sk.cols[r] = insertAt(rest, bestAt, it)
 				sk.reindex(r)
-				if best < crossed {
+				if best < crossed-1e-9 {
 					crossed, improved = best, true
 				}
 			}
@@ -328,6 +330,20 @@ func (sk *sankey) sift(crossed float64) {
 // stops and keeps the best it has seen, which is never worse than where it
 // started.
 func (sk *sankey) exhaust() {
+	const limit = 100000
+	// Past a few columns of a dozen items the arrangements number in the
+	// billions, and a search cut off after a hundred thousand of them has
+	// only tried reorderings of the first column: it costs a tenth of a
+	// second and never finds anything the sifting did not.
+	space := 1.0
+	for _, column := range sk.cols {
+		for k := 2; k <= len(column); k++ {
+			space *= float64(k)
+		}
+		if space > 10*limit {
+			return
+		}
+	}
 	gaps := sk.gaps()
 	cross := func(g int) float64 { return crossingsIn(gaps[g]) }
 	best := 0.0
@@ -335,7 +351,7 @@ func (sk *sankey) exhaust() {
 		best += cross(g)
 	}
 	bestOrder := sk.snapshot()
-	budget := 100000
+	budget := limit
 	var search func(r int, partial float64)
 	search = func(r int, partial float64) {
 		if r == len(sk.cols) {
@@ -633,7 +649,14 @@ func (sk *sankey) relax(column []*skItem) {
 	target := make([]float64, n)
 	weight := make([]float64, n)
 	for i, it := range column {
-		sum, total := sk.hold*(top+c[i]), sk.hold
+		// A passage is not held: it is part of a ribbon, not of the column's
+		// rhythm, and held it bent the ribbon at every column it crossed —
+		// a bundle running past three columns wove up and down along the way.
+		hold := sk.hold
+		if it.zone == nil {
+			hold = 0
+		}
+		sum, total := hold*(top+c[i]), hold
 		for _, s := range it.segs {
 			if s.u == it {
 				sum += s.w * (s.v.y + s.offV - s.offU)
@@ -647,9 +670,35 @@ func (sk *sankey) relax(column []*skItem) {
 		}
 		target[i], weight[i] = sum/total-c[i], total
 	}
-	z := isotonic(target, weight)
-	for i, it := range column {
-		it.y = z[i] + c[i]
+	// Passages next to each other in a column touch: the ribbons going
+	// through one gap go through it as one band, placed where their pulls
+	// balance, rather than each where its own would have it — which spread
+	// them across the gap into a comb of separate strands.
+	var groups [][2]int
+	for i := 0; i < n; {
+		j := i + 1
+		if column[i].zone == nil {
+			for j < n && column[j].zone == nil {
+				j++
+			}
+		}
+		groups = append(groups, [2]int{i, j})
+		i = j
+	}
+	gt := make([]float64, len(groups))
+	gw := make([]float64, len(groups))
+	for g, span := range groups {
+		for i := span[0]; i < span[1]; i++ {
+			gt[g] += target[i] * weight[i]
+			gw[g] += weight[i]
+		}
+		gt[g] /= gw[g]
+	}
+	z := isotonic(gt, gw)
+	for g, span := range groups {
+		for i := span[0]; i < span[1]; i++ {
+			column[i].y = z[g] + c[i]
+		}
 	}
 }
 
@@ -784,17 +833,32 @@ func (sk *sankey) widen() {
 	for _, s := range sk.runs() {
 		rise = math.Max(rise, math.Abs((s.u.y+s.offU)-(s.v.y+s.offV)))
 	}
-	stride := math.Min(math.Max(o.ZoneGapX, rise*o.ZoneRibbonRun), o.ZoneGapXMax)
+	widths := make([]float64, len(sk.cols))
+	total := 0.0
+	for r, column := range sk.cols {
+		for _, it := range column {
+			if it.zone != nil {
+				widths[r] = math.Max(widths[r], it.zone.intrinsicW(o))
+			}
+		}
+		total += widths[r]
+	}
+	// A map is looked at whole, on a screen wider than it is tall. A project
+	// of a few columns, one of them forty zones tall, is fitted to the
+	// screen by its height whatever the columns' spacing, so spacing them by
+	// the usual ceiling left two thirds of the screen empty and the ribbons
+	// between them standing on end. Up to the screen's proportions the room
+	// is free: it costs no zoom.
+	ceiling := o.ZoneGapXMax
+	if n := len(sk.cols) - 1; n > 0 {
+		ceiling = math.Max(ceiling, (o.ZoneMapAspect*sk.height()-total)/float64(n))
+	}
+	stride := math.Min(math.Max(o.ZoneGapX, rise*o.ZoneRibbonRun), ceiling)
 	sk.left = make([]float64, len(sk.cols))
 	sk.right = make([]float64, len(sk.cols))
 	x := 0.0
 	for r, column := range sk.cols {
-		w := 0.0
-		for _, it := range column {
-			if it.zone != nil {
-				w = math.Max(w, it.zone.intrinsicW(o))
-			}
-		}
+		w := widths[r]
 		for _, it := range column {
 			if it.zone != nil {
 				it.zone.colW = w
@@ -804,6 +868,21 @@ func (sk *sankey) widen() {
 		sk.left[r], sk.right[r] = x, x+w
 		x += w + stride
 	}
+}
+
+// height is how tall the placed columns stand, from the highest item to the
+// lowest.
+func (sk *sankey) height() float64 {
+	top, bottom := math.Inf(1), math.Inf(-1)
+	for _, column := range sk.cols {
+		for _, it := range column {
+			top, bottom = math.Min(top, it.y), math.Max(bottom, it.y+it.h)
+		}
+	}
+	if top > bottom {
+		return 0
+	}
+	return bottom - top
 }
 
 // ---- out ----

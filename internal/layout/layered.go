@@ -101,8 +101,16 @@ type Options struct {
 	// ZoneTitleShare of the shortest box's height — so in flow units it is
 	// ZoneTitleShare × that height, and constant across zoom. That is what
 	// makes it computable here at all.
-	ZoneTitleShare  float64
-	ZoneTitleAround float64
+	//
+	// A card too short to write anything under its name gives the name alone
+	// ZoneTitleAloneShare of itself (ALONE_SHARE in flow.js). That is what
+	// every card of a large project's map is once the map is seen whole, and
+	// the layout cannot know the screen, so it takes a box shorter than
+	// ZoneTitleAloneBelow of the map's height for one.
+	ZoneTitleShare      float64
+	ZoneTitleAround     float64
+	ZoneTitleAloneShare float64
+	ZoneTitleAloneBelow float64
 
 	// ZoneMaxW bounds what a name may ask for. A zone called after a sentence
 	// would otherwise set the width of a whole column of the map.
@@ -117,26 +125,28 @@ type Options struct {
 	ZoneSpreadMax float64
 
 	// The ribbons between zones (see sankey.go). ZoneRibbonUnit is how thick a
-	// ribbon is per dependency it carries, at most; ZoneRibbonShare is how much
-	// of a box's side its ribbons may fill, which narrows the unit for the
-	// whole project when one side is crowded; ZoneRibbonMin is the floor below
-	// which a ribbon would not be seen, and ZoneRibbonMax the ceiling above
-	// which the heaviest one stops reading as a ribbon and becomes a slab
-	// joining two boxes. The ribbons on one side of a box touch: what enters
-	// a zone or leaves it is one band that opens into its branches.
+	// ribbon of one dependency is, and each time the count is multiplied by
+	// four it gains as much again, up to ZoneRibbonMax, past which the heaviest would stop
+	// reading as a ribbon and become a slab joining two boxes.
+	// ZoneRibbonShare is how much of a box's side its ribbons may fill: a box
+	// with more than that grows. The ribbons on one side of a box touch: what
+	// enters a zone or leaves it is one band that opens into its branches.
 	ZoneRibbonUnit  float64
 	ZoneRibbonShare float64
-	ZoneRibbonMin   float64
 	ZoneRibbonMax   float64
 
 	// ZoneRibbonRun is how much room between two columns a ribbon gets per
 	// unit it has to rise or fall across it, and ZoneGapXMax how far that may
-	// push two columns apart. ZoneGapX is the least.
+	// push two columns apart — further, up to the map being ZoneMapAspect
+	// times as wide as it is tall, when it is that much taller than wide.
+	// ZoneGapX is the least.
 	ZoneRibbonRun float64
 	ZoneGapXMax   float64
+	ZoneMapAspect float64
 
-	// ZoneRibbonRef is the height of the tallest column the ribbon sizes above
-	// are meant for; a taller project has them scaled up with it.
+	// ZoneRibbonRef is the size of box — the square root of its area — the
+	// ribbon sizes and the gaps between boxes are meant for; a project whose
+	// median box is larger has them scaled up with it.
 	ZoneRibbonRef float64
 
 	// ZoneBalance is how strongly a zone is held to its place in its column
@@ -183,17 +193,21 @@ func DefaultOptions() Options {
 		// pastille et son écart, la marge de droite.
 		ZoneTitleShare:  0.3,
 		ZoneTitleAround: 2.8,
-		ZoneMaxW:        2240,
-		ZoneMinH:        340,
-		ZoneSpreadMax:   2,
-		ZoneRibbonUnit:  40,
-		ZoneRibbonShare: 0.7,
-		ZoneRibbonMin:   8,
-		ZoneRibbonMax:   96,
-		ZoneRibbonRun:   0.8,
-		ZoneGapXMax:     1100,
-		ZoneRibbonRef:   3200,
-		ZoneBalance:     0.75,
+		// The renderer drops the second line below 54 px, and a map is seen
+		// whole on a screen some 900 px tall.
+		ZoneTitleAloneShare: 0.45,
+		ZoneTitleAloneBelow: 0.06,
+		ZoneMaxW:            2240,
+		ZoneMinH:            340,
+		ZoneSpreadMax:       2,
+		ZoneRibbonUnit:      40,
+		ZoneRibbonShare:     0.7,
+		ZoneRibbonMax:       160,
+		ZoneRibbonRun:       0.8,
+		ZoneGapXMax:         1100,
+		ZoneMapAspect:       1.6,
+		ZoneRibbonRef:       900,
+		ZoneBalance:         0.75,
 	}
 }
 
@@ -250,6 +264,12 @@ func (o Options) withDefaults() Options {
 	if o.ZoneTitleShare <= 0 {
 		o.ZoneTitleShare = d.ZoneTitleShare
 	}
+	if o.ZoneTitleAloneShare <= 0 {
+		o.ZoneTitleAloneShare = d.ZoneTitleAloneShare
+	}
+	if o.ZoneTitleAloneBelow <= 0 {
+		o.ZoneTitleAloneBelow = d.ZoneTitleAloneBelow
+	}
 	if o.ZoneTitleAround <= 0 {
 		o.ZoneTitleAround = d.ZoneTitleAround
 	}
@@ -271,11 +291,8 @@ func (o Options) withDefaults() Options {
 	if o.ZoneRibbonShare <= 0 {
 		o.ZoneRibbonShare = d.ZoneRibbonShare
 	}
-	if o.ZoneRibbonMin <= 0 {
-		o.ZoneRibbonMin = d.ZoneRibbonMin
-	}
-	if o.ZoneRibbonMax < o.ZoneRibbonMin {
-		o.ZoneRibbonMax = max(d.ZoneRibbonMax, o.ZoneRibbonMin)
+	if o.ZoneRibbonMax < o.ZoneRibbonUnit {
+		o.ZoneRibbonMax = max(d.ZoneRibbonMax, o.ZoneRibbonUnit)
 	}
 	if o.ZoneRibbonRun <= 0 {
 		o.ZoneRibbonRun = d.ZoneRibbonRun
@@ -285,6 +302,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.ZoneRibbonRef <= 0 {
 		o.ZoneRibbonRef = d.ZoneRibbonRef
+	}
+	if o.ZoneMapAspect <= 0 {
+		o.ZoneMapAspect = d.ZoneMapAspect
 	}
 	if o.ZoneGapXMax < o.ZoneGapX {
 		o.ZoneGapXMax = max(d.ZoneGapXMax, o.ZoneGapX)
