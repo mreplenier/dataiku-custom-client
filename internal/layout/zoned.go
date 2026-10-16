@@ -997,9 +997,9 @@ func routeZoneLink(a, b *zoneGroup, byRank [][]*zoneGroup, opts Options) []Point
 }
 
 // anchor is where a link between two zones meets the first one: the middle of
-// the side facing the other, held a little clear of the border because the
-// renderer draws these links behind the boxes and an arrowhead landing exactly
-// on a border would be half swallowed by the box it points at.
+// the side facing the other, held a hair clear of the border because the
+// renderer draws these links behind the boxes and the tip of an arrowhead
+// landing exactly on a border would be clipped by it.
 func anchor(z, towards *zoneGroup, opts Options) Point {
 	w, h := z.width(opts), z.height(opts)
 	gap := opts.ZoneLinkGap

@@ -120,9 +120,10 @@ type Options struct {
 	// against the flow, so that two zones feeding each other do not draw the
 	// same path twice — every link shares the one anchor in the middle of the
 	// side it leaves by, so the two directions would otherwise coincide.
-	// ZoneLinkGap holds a link's ends clear of the boxes, so the arrowhead is
-	// not swallowed by the box it points at: the renderer draws these links
-	// behind the boxes.
+	// ZoneLinkGap is how far a link's ends stand off the box border. The
+	// renderer draws these links behind the boxes, so the gap only has to keep
+	// the tip from being clipped by the border stroke: any more and the arrow
+	// stops short of what it points at, which reads as a link that goes nowhere.
 	ZoneBow     float64
 	ZoneLinkGap float64
 }
@@ -167,7 +168,7 @@ func DefaultOptions() Options {
 		ZoneMinH:        340,
 		ZoneSpreadMax:   2,
 		ZoneBow:         46,
-		ZoneLinkGap:     12,
+		ZoneLinkGap:     1,
 	}
 }
 
