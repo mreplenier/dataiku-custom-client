@@ -226,9 +226,13 @@ tables du projet sur la connexion choisie, leurs colonnes et les variables.
 jamais perdu. `Échap` ferme d'abord l'historique, puis le résultat, puis la console ; un clic sur le flow la laisse ouverte (`Q` ou `Ctrl`+`J` la ferme).
 
 **Formater et relire le SQL.** `Formater` (ou `Ctrl`+`Maj`+`F`) met les mots-clés
-dans la casse choisie dans les réglages (`Éditeur SQL`), retire les espaces en
-fin de ligne, remplace les tabulations et termine par une seule fin de ligne —
-rien d'autre, et chacune de ces étapes se décoche dans les réglages. Le linter souligne dans le code, pendant la frappe,
+dans la casse choisie dans les réglages (`Éditeur SQL`), écrit en minuscules les
+noms de colonnes et de tables (jamais ce qui est entre guillemets, un chemin JSON
+`col:Cle` ou un chemin de stage), met chaque argument d'un appel de fonction sur sa
+ligne dès deux arguments, passe les virgules en début de ligne, retire les espaces
+en fin de ligne, remplace les tabulations et termine par une seule fin de ligne —
+rien d'autre, les clauses ne sont jamais réorganisées, et chacune de ces étapes
+se décoche dans les réglages. Le linter souligne dans le code, pendant la frappe,
 ce qui s'exécute mais n'est probablement pas voulu : `JOIN` sans `ON`, `= NULL`,
 `DELETE` sans `WHERE`, `NOT IN` sur une sous-requête, `SELECT *` en sortie, une virgule
 oubliée ou de trop dans le `SELECT`, une colonne que les tables lues n'ont pas (avec « peut-être

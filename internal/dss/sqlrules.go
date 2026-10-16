@@ -70,6 +70,12 @@ var FormatSteps = []FormatStep{
 		Detail: "Quatre espaces par tabulation, hors des chaînes."},
 	{ID: "final-newline", Title: "Terminer par une seule fin de ligne",
 		Detail: "Les lignes vides à la fin disparaissent, et une fin de ligne est ajoutée."},
+	{ID: "lowercase-names", Title: "Écrire les noms de colonnes et de tables en minuscules",
+		Detail: "Hors guillemets, chemins JSON (col:Cle) et chemins de stage, où la casse compte."},
+	{ID: "wrap-args", Title: "Un argument par ligne dans un appel de fonction",
+		Detail: "Dès deux arguments, la parenthèse fermante sur sa ligne ; IN, VALUES, OVER et les types ne sont pas touchés."},
+	{ID: "leading-commas", Title: "Virgules en début de ligne",
+		Detail: "Une virgule en fin de ligne passe devant la ligne suivante, sans rien changer d'autre."},
 }
 
 // KnownLintRule and KnownFormatStep say whether an id is one of the lists above.
