@@ -116,17 +116,15 @@ type Options struct {
 	// limit the flow keeps its spacing and is centred in what is left over.
 	ZoneSpreadMax float64
 
-	// ZoneLinkGap holds the ends of a link between two zones of one column
-	// clear of the boxes.
-	// ZoneRibbonUnit is the widest a ribbon between two zones may be per square
-	// root of the dependencies it carries; ZoneRibbonShare is how much of a
-	// box's side its ribbons may fill, which shrinks the unit for the whole
-	// project when one side is crowded; ZoneRibbonGap is the space between two
-	// ribbons stacked on one side.
-	ZoneLinkGap     float64
-	ZoneRibbonUnit  float64
-	ZoneRibbonShare float64
-	ZoneRibbonGap   float64
+	// ZoneBow is how far the middle of a zone link is pushed aside when it runs
+	// against the flow, so that two zones feeding each other do not draw the
+	// same path twice — every link shares the one anchor in the middle of the
+	// side it leaves by, so the two directions would otherwise coincide.
+	// ZoneLinkGap holds a link's ends clear of the boxes, so the arrowhead is
+	// not swallowed by the box it points at: the renderer draws these links
+	// behind the boxes.
+	ZoneBow     float64
+	ZoneLinkGap float64
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
@@ -168,10 +166,8 @@ func DefaultOptions() Options {
 		ZoneMaxW:        2240,
 		ZoneMinH:        340,
 		ZoneSpreadMax:   2,
+		ZoneBow:         46,
 		ZoneLinkGap:     12,
-		ZoneRibbonUnit:  22,
-		ZoneRibbonShare: 0.6,
-		ZoneRibbonGap:   6,
 	}
 }
 
@@ -243,14 +239,8 @@ func (o Options) withDefaults() Options {
 	if o.ZoneSpreadMax <= 0 {
 		o.ZoneSpreadMax = d.ZoneSpreadMax
 	}
-	if o.ZoneRibbonUnit <= 0 {
-		o.ZoneRibbonUnit = d.ZoneRibbonUnit
-	}
-	if o.ZoneRibbonShare <= 0 {
-		o.ZoneRibbonShare = d.ZoneRibbonShare
-	}
-	if o.ZoneRibbonGap <= 0 {
-		o.ZoneRibbonGap = d.ZoneRibbonGap
+	if o.ZoneBow <= 0 {
+		o.ZoneBow = d.ZoneBow
 	}
 	if o.ZoneLinkGap <= 0 {
 		o.ZoneLinkGap = d.ZoneLinkGap
@@ -301,17 +291,14 @@ type Edge struct {
 // glance and costs nothing, because the individual edges are still in Edges and
 // come back for whichever object is selected.
 //
-// It is drawn as a ribbon, the way a Sankey diagram draws a flow: Points is its
-// centre line, from the source box's side to the target's, and Width how thick
-// it is, which grows with Count. Back is a link running against the columns,
-// from a zone to one upstream of it — the exception in a project's shape.
+// Points runs between the two boxes' borders, held clear of them and offset to
+// the left of the direction of travel so that two zones feeding each other read
+// as two lanes rather than one line drawn twice.
 type ZoneLink struct {
 	From   string  `json:"from"` // zone ID, "" for the default zone
 	To     string  `json:"to"`
 	Count  int     `json:"count"` // object-level dependencies it stands for
 	Points []Point `json:"points"`
-	Width  float64 `json:"width"`
-	Back   bool    `json:"back,omitempty"`
 }
 
 // Proxy is an object of another zone drawn again inside a zone whose recipes
