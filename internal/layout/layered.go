@@ -116,15 +116,19 @@ type Options struct {
 	// limit the flow keeps its spacing and is centred in what is left over.
 	ZoneSpreadMax float64
 
-	// ZoneBow is how far the middle of a zone link is pushed aside when it runs
-	// against the flow, so that two zones feeding each other do not draw the
-	// same path twice — every link shares the one anchor in the middle of the
-	// side it leaves by, so the two directions would otherwise coincide.
+	// ZoneReturnShift is how far below the middle of its boxes a link running
+	// against the flow leaves and arrives. Links are drawn as level runs joined
+	// by vertical ones, so two zones feeding each other would otherwise draw
+	// the same path twice, once in each direction.
+	// ZoneLaneStep is the widest spacing between two vertical runs sharing the
+	// gap between two columns: closer when there are many of them, never
+	// further apart than this, so the runs of a gap read as one bundle.
 	// ZoneLinkGap holds a link's ends clear of the boxes, so the arrowhead is
 	// not swallowed by the box it points at: the renderer draws these links
 	// behind the boxes.
-	ZoneBow     float64
-	ZoneLinkGap float64
+	ZoneReturnShift float64
+	ZoneLaneStep    float64
+	ZoneLinkGap     float64
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
@@ -166,7 +170,8 @@ func DefaultOptions() Options {
 		ZoneMaxW:        2240,
 		ZoneMinH:        340,
 		ZoneSpreadMax:   2,
-		ZoneBow:         46,
+		ZoneReturnShift: 46,
+		ZoneLaneStep:    40,
 		ZoneLinkGap:     12,
 	}
 }
@@ -239,8 +244,11 @@ func (o Options) withDefaults() Options {
 	if o.ZoneSpreadMax <= 0 {
 		o.ZoneSpreadMax = d.ZoneSpreadMax
 	}
-	if o.ZoneBow <= 0 {
-		o.ZoneBow = d.ZoneBow
+	if o.ZoneReturnShift <= 0 {
+		o.ZoneReturnShift = d.ZoneReturnShift
+	}
+	if o.ZoneLaneStep <= 0 {
+		o.ZoneLaneStep = d.ZoneLaneStep
 	}
 	if o.ZoneLinkGap <= 0 {
 		o.ZoneLinkGap = d.ZoneLinkGap

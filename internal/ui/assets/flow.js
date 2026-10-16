@@ -117,9 +117,8 @@ const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
 // too short to give it room, drops what it holds before dropping its name, and
 // stops being written at all once it would be unreadable — the ordinary way a
 // map sheds detail rather than piling it up.
-// How far a zone link's spline reaches sideways before turning towards the other
-// end, in flow units. Below this the curve would flatten into a diagonal.
-const ZONE_LINK_REACH = 75;
+// The radius of a zone link's turns, in screen pixels.
+const ZONE_LINK_RADIUS = 10;
 
 // The pulse that runs along a lit dependency, in screen pixels and pixels per
 // second. A lineage is a direction as much as a set, and a still line cannot
@@ -2154,9 +2153,9 @@ export class FlowView {
         // second stroke over a first would only muddy a colour that is already
         // saying everything it needs to.
         dashed = true;
-        // Its bends reach past its points by up to the link's reach, and its
-        // head by its own size.
-        if (marching) this._movesAlong(pts, ZONE_LINK_REACH + 16 / scale);
+        // Its turns stay inside its points; its head reaches past them by its
+        // own size.
+        if (marching) this._movesAlong(pts, 16 / scale);
         color = "--accent";
         width = 2 / scale;
       } else {
@@ -2177,7 +2176,7 @@ export class FlowView {
       ctx.setLineDash(g.dashed ? [ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale] : []);
       ctx.lineDashOffset = g.dashed && marching ? -phase : 0;
       ctx.beginPath();
-      const ends = g.links.map((pts) => traceZoneLink(ctx, pts, head));
+      const ends = g.links.map((pts) => traceZoneLink(ctx, pts, head, ZONE_LINK_RADIUS / scale));
       ctx.stroke();
       ctx.beginPath();
       for (const end of ends) arrowHead(ctx, end.tip, end.dir, head);
@@ -3402,52 +3401,32 @@ function lerp(a, b, t) {
 }
 
 // traceZoneLink adds a zone link to the current path and says where its head
-// goes: the tip, and which way along x it points.
+// goes: the tip, and the way it points.
 //
-// A link leaves its box level and arrives level, on a short straight run at
-// each end, and only bends in between. The head then sits on a line already
-// pointing where it points: laid on the tail of a curve it would be crooked
-// against whatever slope the curve still had at that spot. The runs are sized
-// on the head, in screen terms, so the picture is the same at every zoom, and
-// give way to the bend when the gap between two columns is too short for both.
+// The layout sends a link as level and vertical runs (see zonelinks.go); here
+// each turn is rounded, the way a transit map rounds its lines. The radius is
+// set in screen terms so a turn looks the same at every zoom, and shrinks to
+// half the shorter run on either side so a small step stays a step.
 //
 // The line stops where the head begins, because the colour is translucent and a
 // stroke running on under the filled head would show through it.
-//
-// Zone links get their own spline rather than the one the object edges use.
-// They can run nearly vertically — a link to a box a long way up — and a
-// control point at the horizontal midpoint degenerates into a straight diagonal
-// exactly then. A minimum reach keeps a curve a curve however the two ends
-// happen to line up.
-function traceZoneLink(ctx, pts, head) {
+function traceZoneLink(ctx, pts, head, radius) {
   const n = pts.length;
-  const first = pts[0];
   const tip = pts[n - 1];
-  const out = Math.sign(pts[1].x - first.x) || 1;
-  const dir = Math.sign(tip.x - pts[n - 2].x) || 1;
-  const headLen = head * Math.cos(HEAD_SPREAD);
-  const run = (a, b, want) => Math.min(want, Math.abs(b.x - a.x) * 0.25);
-  const lead = run(first, pts[1], head * 1.4);
-  const tail = run(pts[n - 2], tip, head * 1.4);
+  const prev = pts[n - 2];
+  const len = Math.hypot(tip.x - prev.x, tip.y - prev.y) || 1;
+  const dir = { x: (tip.x - prev.x) / len, y: (tip.y - prev.y) / len };
+  const back = Math.min(head * Math.cos(HEAD_SPREAD), len);
+  const end = { x: tip.x - dir.x * back, y: tip.y - dir.y * back };
 
-  const inner = pts.slice();
-  inner[0] = { x: first.x + out * lead, y: first.y };
-  inner[n - 1] = { x: tip.x - dir * (headLen + tail), y: tip.y };
-
-  ctx.moveTo(first.x, first.y);
-  ctx.lineTo(inner[0].x, inner[0].y);
-  for (let i = 1; i < n; i++) {
-    const a = inner[i - 1];
-    const b = inner[i];
-    if (a.y === b.y) {
-      ctx.lineTo(b.x, b.y);
-      continue;
-    }
-    const reach = Math.max(Math.abs(b.x - a.x) * 0.5, Math.min(ZONE_LINK_REACH, Math.abs(b.y - a.y) * 0.5));
-    const side = b.x >= a.x ? 1 : -1;
-    ctx.bezierCurveTo(a.x + side * reach, a.y, b.x - side * reach, b.y, b.x, b.y);
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < n - 1; i++) {
+    const a = pts[i - 1], b = pts[i], c = i + 1 === n - 1 ? end : pts[i + 1];
+    const before = Math.hypot(b.x - a.x, b.y - a.y) / (i === 1 ? 1 : 2);
+    const after = Math.hypot(c.x - b.x, c.y - b.y) / (i + 1 === n - 1 ? 1 : 2);
+    ctx.arcTo(b.x, b.y, c.x, c.y, Math.min(radius, before, after));
   }
-  ctx.lineTo(tip.x - dir * headLen, tip.y);
+  ctx.lineTo(end.x, end.y);
   return { tip, dir };
 }
 
@@ -3456,11 +3435,12 @@ function traceZoneLink(ctx, pts, head) {
 // current path, so a set of them takes one fill.
 const HEAD_SPREAD = 0.42;
 function arrowHead(ctx, tip, dir, size) {
-  const back = tip.x - dir * size * Math.cos(HEAD_SPREAD);
+  const along = size * Math.cos(HEAD_SPREAD);
   const half = size * Math.sin(HEAD_SPREAD);
+  const bx = tip.x - dir.x * along, by = tip.y - dir.y * along;
   ctx.moveTo(tip.x, tip.y);
-  ctx.lineTo(back, tip.y - half);
-  ctx.lineTo(back, tip.y + half);
+  ctx.lineTo(bx - dir.y * half, by + dir.x * half);
+  ctx.lineTo(bx + dir.y * half, by - dir.x * half);
   ctx.closePath();
 }
 function subFont() {
