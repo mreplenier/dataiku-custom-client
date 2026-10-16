@@ -948,6 +948,48 @@ func relaxZones(columns [][]*zoneGroup, up, down [][]zoneLink, opts Options) {
 			}
 		}
 	}
+	straightenZones(columns, up, down, opts)
+}
+
+// straightenZones takes the last few points off a link that is nearly level.
+// The passes above alternate between aiming at one side and the other and stop
+// wherever the eighth one happens to leave them, so a zone fed by one of its own
+// stands a few points off it, which a link drawn between two nearly level boxes
+// shows as a slant nobody asked for. Only a near miss is closed: a zone the
+// relaxation put far from its upstream stands there for a reason — it is between
+// two — and pulling it level would drag its whole fan with it.
+//
+// Left to right, so that what a box is snapped to is already where it will stay,
+// and one separation per column afterwards, which moves a neighbour only if the
+// snap took the room it had.
+func straightenZones(columns [][]*zoneGroup, up, down [][]zoneLink, opts Options) {
+	byIdx := map[int]*zoneGroup{}
+	for _, column := range columns {
+		for _, z := range column {
+			byIdx[z.idx] = z
+		}
+	}
+	for r := 1; r < len(columns); r++ {
+		for _, z := range columns[r] {
+			var from *zoneGroup
+			best := math.Inf(1)
+			for _, l := range up[z.idx] {
+				// Only a zone that feeds nothing else: standing level with one of
+				// several would take the fan out of its middle.
+				if len(down[l.to]) != 1 {
+					continue
+				}
+				u := byIdx[l.to]
+				if d := math.Abs(u.middle(opts) - z.middle(opts)); d < best {
+					from, best = u, d
+				}
+			}
+			if from != nil && best <= math.Min(z.height(opts), from.height(opts))/4 {
+				z.y = from.middle(opts) - z.height(opts)/2
+			}
+		}
+		separateZones(columns[r], opts)
+	}
 }
 
 // aimZones moves each box of a column to the middle of its neighbours on one
