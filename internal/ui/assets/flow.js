@@ -2166,14 +2166,12 @@ export class FlowView {
       }
 
       ctx.beginPath();
-      const reach = traceZoneLink(ctx, pts);
+      const head = 9 / scale;
+      const end = traceZoneLink(ctx, pts, head * Math.cos(HEAD_SPREAD));
       ctx.stroke();
 
-      // The spline arrives flat, so the head points along the axis rather than
-      // along the last straight segment, which would aim it off the curve.
       ctx.setLineDash([]);
-      const tip = pts[pts.length - 1];
-      arrowHead(ctx, { x: tip.x - reach, y: tip.y }, tip, 9 / scale);
+      arrowHead(ctx, end.from, end.tip, head);
       ctx.restore();
     }
     ctx.restore();
@@ -3394,8 +3392,8 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-// traceZoneLink draws a zone link, and returns the reach of the last segment so
-// the arrowhead can be aimed along it.
+// traceZoneLink draws a zone link, stopping at the base of its arrowhead, and
+// returns where that head goes: its tip and the point the line stopped at.
 //
 // Zone links get their own spline rather than the one the object edges use.
 // There is a handful of them, they can run nearly vertically — two zones stacked
@@ -3403,28 +3401,59 @@ function lerp(a, b, t) {
 // the horizontal midpoint degenerates into a straight diagonal exactly then. A
 // minimum reach keeps a curve a curve however the two ends happen to line up,
 // which is what makes the link read the same at every zoom.
-function traceZoneLink(ctx, pts) {
+//
+// The line stops short of the tip because the edge colour is translucent: a
+// stroke running on under a filled head shows through it as a darker seam. And
+// the head is aimed from where the line stopped, not along the axis the curve
+// arrives on — that axis is only reached at the very tip, so a head laid on it
+// sits crooked against the sloping line that feeds it.
+function traceZoneLink(ctx, pts, headLen) {
   ctx.moveTo(pts[0].x, pts[0].y);
-  let reach = ZONE_LINK_REACH;
-  for (let i = 1; i < pts.length; i++) {
+  for (let i = 1; i < pts.length - 1; i++) {
     const a = pts[i - 1];
     const b = pts[i];
-    const dir = b.x >= a.x ? 1 : -1;
-    reach = Math.max(Math.abs(b.x - a.x) * 0.5, ZONE_LINK_REACH) * dir;
+    const reach = Math.max(Math.abs(b.x - a.x) * 0.5, ZONE_LINK_REACH) * (b.x >= a.x ? 1 : -1);
     ctx.bezierCurveTo(a.x + reach, a.y, b.x - reach, b.y, b.x, b.y);
   }
-  return reach;
+  const a = pts[pts.length - 2];
+  const b = pts[pts.length - 1];
+  const reach = Math.max(Math.abs(b.x - a.x) * 0.5, ZONE_LINK_REACH) * (b.x >= a.x ? 1 : -1);
+  const c1 = { x: a.x + reach, y: a.y };
+  const c2 = { x: b.x - reach, y: b.y };
+  const at = (t) => {
+    const u = 1 - t;
+    return {
+      x: u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x,
+      y: u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y,
+    };
+  };
+  // The last t whose point is still a head's length from the tip.
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    const p = at(mid);
+    if (Math.hypot(b.x - p.x, b.y - p.y) >= headLen) lo = mid; else hi = mid;
+  }
+  const t = lo;
+  const m1 = { x: lerp(a.x, c1.x, t), y: lerp(a.y, c1.y, t) };
+  const m2 = { x: lerp(c1.x, c2.x, t), y: lerp(c1.y, c2.y, t) };
+  const m3 = { x: lerp(c2.x, b.x, t), y: lerp(c2.y, b.y, t) };
+  const n1 = { x: lerp(m1.x, m2.x, t), y: lerp(m1.y, m2.y, t) };
+  const n2 = { x: lerp(m2.x, m3.x, t), y: lerp(m2.y, m3.y, t) };
+  const stop = at(t);
+  ctx.bezierCurveTo(m1.x, m1.y, n1.x, n1.y, stop.x, stop.y);
+  return { tip: b, from: stop };
 }
 
 // A zone link needs its direction: "these two zones exchange data" is a
 // different fact from "this one feeds that one".
+const HEAD_SPREAD = 0.42;
 function arrowHead(ctx, from, to, size) {
   const angle = Math.atan2(to.y - from.y, to.x - from.x);
-  const spread = 0.42;
   ctx.beginPath();
   ctx.moveTo(to.x, to.y);
-  ctx.lineTo(to.x - size * Math.cos(angle - spread), to.y - size * Math.sin(angle - spread));
-  ctx.lineTo(to.x - size * Math.cos(angle + spread), to.y - size * Math.sin(angle + spread));
+  ctx.lineTo(to.x - size * Math.cos(angle - HEAD_SPREAD), to.y - size * Math.sin(angle - HEAD_SPREAD));
+  ctx.lineTo(to.x - size * Math.cos(angle + HEAD_SPREAD), to.y - size * Math.sin(angle + HEAD_SPREAD));
   ctx.closePath();
   ctx.fillStyle = ctx.strokeStyle;
   ctx.fill();
