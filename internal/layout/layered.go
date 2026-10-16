@@ -116,19 +116,15 @@ type Options struct {
 	// limit the flow keeps its spacing and is centred in what is left over.
 	ZoneSpreadMax float64
 
-	// ZoneReturnShift is how far below the middle of its boxes a link running
-	// against the flow leaves and arrives. Links are drawn as level runs joined
-	// by vertical ones, so two zones feeding each other would otherwise draw
-	// the same path twice, once in each direction.
-	// ZoneLaneStep is the widest spacing between two vertical runs sharing the
-	// gap between two columns: closer when there are many of them, never
-	// further apart than this, so the runs of a gap read as one bundle.
+	// ZoneBow is how far the middle of a zone link is pushed aside when it runs
+	// against the flow, so that two zones feeding each other do not draw the
+	// same path twice — every link shares the one anchor in the middle of the
+	// side it leaves by, so the two directions would otherwise coincide.
 	// ZoneLinkGap holds a link's ends clear of the boxes, so the arrowhead is
 	// not swallowed by the box it points at: the renderer draws these links
 	// behind the boxes.
-	ZoneReturnShift float64
-	ZoneLaneStep    float64
-	ZoneLinkGap     float64
+	ZoneBow     float64
+	ZoneLinkGap float64
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
@@ -170,8 +166,7 @@ func DefaultOptions() Options {
 		ZoneMaxW:        2240,
 		ZoneMinH:        340,
 		ZoneSpreadMax:   2,
-		ZoneReturnShift: 46,
-		ZoneLaneStep:    40,
+		ZoneBow:         46,
 		ZoneLinkGap:     12,
 	}
 }
@@ -244,11 +239,8 @@ func (o Options) withDefaults() Options {
 	if o.ZoneSpreadMax <= 0 {
 		o.ZoneSpreadMax = d.ZoneSpreadMax
 	}
-	if o.ZoneReturnShift <= 0 {
-		o.ZoneReturnShift = d.ZoneReturnShift
-	}
-	if o.ZoneLaneStep <= 0 {
-		o.ZoneLaneStep = d.ZoneLaneStep
+	if o.ZoneBow <= 0 {
+		o.ZoneBow = d.ZoneBow
 	}
 	if o.ZoneLinkGap <= 0 {
 		o.ZoneLinkGap = d.ZoneLinkGap
@@ -299,21 +291,14 @@ type Edge struct {
 // glance and costs nothing, because the individual edges are still in Edges and
 // come back for whichever object is selected.
 //
-// Points runs between the two boxes' borders, routed among every other link
-// (see zonelinks.go): it is the path drawn when several links are shown at once,
-// as a lineage crossing zones is. Out and In are the same link routed among
-// only the links of its source zone, or of its target: what is drawn when that
-// one zone is in focus, which is the ordinary way a link is seen. Routed alone
-// with its neighbours, a zone's links make one trunk out of it and one
-// collector into it; routed among all the others, they would sit wherever the
-// whole project left room.
+// Points runs between the two boxes' borders, held clear of them and offset to
+// the left of the direction of travel so that two zones feeding each other read
+// as two lanes rather than one line drawn twice.
 type ZoneLink struct {
 	From   string  `json:"from"` // zone ID, "" for the default zone
 	To     string  `json:"to"`
 	Count  int     `json:"count"` // object-level dependencies it stands for
 	Points []Point `json:"points"`
-	Out    []Point `json:"out,omitempty"`
-	In     []Point `json:"in,omitempty"`
 }
 
 // Proxy is an object of another zone drawn again inside a zone whose recipes
@@ -390,12 +375,6 @@ type ZoneBox struct {
 	Datasets int `json:"datasets"`
 	Recipes  int `json:"recipes"`
 	Others   int `json:"others"`
-
-	// LinksIn and LinksOut count the zones feeding this one and the zones it
-	// feeds. The links themselves are only drawn for a zone in focus; at rest
-	// these are what the box shows on its sides.
-	LinksIn  int `json:"linksIn,omitempty"`
-	LinksOut int `json:"linksOut,omitempty"`
 
 	// Empty is a zone that holds nothing at all. It sits on a shelf under the
 	// arrangement rather than in it: placed among the others, it would claim a

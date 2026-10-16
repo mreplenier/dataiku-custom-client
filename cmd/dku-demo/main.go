@@ -1612,9 +1612,6 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 					"versionTag": map[string]any{"lastModifiedOn": ago(9 * 24 * time.Hour)}},
 				{"projectKey": "RISQUE", "name": "Risque", "ownerLogin": "meplenier", "ownerDisplayName": "Mathieu Eplenier",
 					"versionTag": map[string]any{"lastModifiedOn": ago(40 * 24 * time.Hour)}},
-				{"projectKey": "ENTREPOT", "name": "Entrepôt", "ownerLogin": "meplenier", "ownerDisplayName": "Mathieu Eplenier",
-					"shortDesc":  "Référentiels, staging, core et marts",
-					"versionTag": map[string]any{"lastModifiedOn": ago(2 * 24 * time.Hour)}},
 			})
 		default:
 			http.NotFound(w, r)
@@ -1657,21 +1654,19 @@ func main() {
 		os.Setenv("DKU_CONFIG_DIR", dir)
 	}
 
-	// Four projects, generated once: the flows are deterministic, and the
+	// Three projects, generated once: the flows are deterministic, and the
 	// zones are derived from the refs they produced.
 	//
-	// Several rather than one because they are different shapes, and the
+	// Three rather than one because they are three different shapes, and the
 	// layout takes a different path through each: SINISTRES is zoned and tidy,
 	// TARIFICATION has no zones and is a funnel into a model, RISQUE is the
-	// untidy one — uneven zones, islands, a table everything reads — and
-	// ENTREPOT has many small zones with links fanning out between them.
-	// Serving the same flow under three names, which is what this did, meant
-	// two thirds of the picker went nowhere.
+	// untidy one — uneven zones, islands, a table everything reads. Serving the
+	// same flow under three names, which is what this did, meant two thirds of
+	// the picker went nowhere.
 	projects := map[string]*project{
 		"SINISTRES":    syntheticProject(*scale),
 		"TARIFICATION": tarificationProject(),
 		"RISQUE":       risqueProject(),
-		"ENTREPOT":     entrepotProject(),
 		// A project just created: nothing in it yet, which is where its first
 		// dataset has to be modelled on the others'.
 		"NOUVEAU": newProject(),
@@ -1830,7 +1825,6 @@ setTimeout(tick, 2500);
 	fmt.Printf("  SINISTRES    zoné, rangé      : %s#project=SINISTRES\n", url)
 	fmt.Printf("  TARIFICATION sans zones, ML   : %s#project=TARIFICATION\n", url)
 	fmt.Printf("  RISQUE       zones inégales   : %s#project=RISQUE\n", url)
-	fmt.Printf("  ENTREPOT     beaucoup de zones : %s#project=ENTREPOT\n", url)
 	fmt.Printf("  NOUVEAU      projet vide      : %s#project=NOUVEAU\n", url)
 	fmt.Println("Ctrl+C pour arrêter.")
 	log.Fatal(http.Serve(ln, mux))
