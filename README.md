@@ -69,11 +69,16 @@ des points puis les **zones** prennent le relais : on voit la forme du projet au
 lieu d'une galaxie de rectangles. Une zone qui ne contient encore rien apparaît
 en pointillés sous les autres, prête à recevoir des objets. Le fond est une
 grille de points qui suit le flow, et les zones se posent dessus avec une ombre.
-Les zones sont rangées en colonnes (une par étape du projet), chacune centrée
-verticalement sur le même axe.
+Les zones sont rangées en colonnes (une par étape du projet), placées pour que
+ce qui court entre elles croise le moins possible et reste le plus à plat.
 
-Entre deux zones, un seul lien, large à sa sortie et fin à son arrivée : c'est
-ce rétrécissement qui donne le sens, sans pointe de flèche. Mais une recipe qui lit (ou écrit) un dataset
+Entre deux zones, un seul lien, dessiné comme un **ruban** de diagramme de
+Sankey : de gauche à droite, épais comme le nombre de dépendances qu'il porte,
+à la couleur de sa zone de départ ; les rubans d'une zone partent côte à côte
+le long de son bord, et celui qui saute une colonne passe entre ses boîtes. Un
+ruban qui remonte le flux n'est que contouré, en pointillés. Sur un lineage, la
+part d'un ruban que le lineage emprunte s'allume en son milieu et s'écoule dans
+le sens des données. Mais une recipe qui lit (ou écrit) un dataset
 d'une autre zone le voit **en relais à côté d'elle** : une carte en pointillés
 fins, sans fond, qui dit `dans <zone>`. Un clic sélectionne le vrai dataset, un
 double clic emmène jusqu'à lui.

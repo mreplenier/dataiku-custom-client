@@ -116,11 +116,29 @@ type Options struct {
 	// limit the flow keeps its spacing and is centred in what is left over.
 	ZoneSpreadMax float64
 
-	// ZoneBow is how far the middle of a zone link is pushed aside when it runs
-	// against the flow, so that two zones feeding each other do not draw the
-	// same path twice — every link shares the one anchor in the middle of the
-	// side it leaves by, so the two directions would otherwise coincide.
-	ZoneBow float64
+	// The ribbons between zones (see sankey.go). ZoneRibbonUnit is how thick a
+	// ribbon is per dependency it carries, at most; ZoneRibbonShare is how much
+	// of a box's side its ribbons may fill, which narrows the unit for the
+	// whole project when one side is crowded; ZoneRibbonMin is the floor below
+	// which a ribbon would not be seen, and ZoneRibbonMax the ceiling above
+	// which the heaviest one stops reading as a ribbon and becomes a slab
+	// joining two boxes; ZoneRibbonGap is the space between two ribbons side
+	// by side.
+	ZoneRibbonUnit  float64
+	ZoneRibbonShare float64
+	ZoneRibbonMin   float64
+	ZoneRibbonMax   float64
+	ZoneRibbonGap   float64
+
+	// ZoneRibbonRun is how much room between two columns a ribbon gets per
+	// unit it has to rise or fall across it, and ZoneGapXMax how far that may
+	// push two columns apart. ZoneGapX is the least.
+	ZoneRibbonRun float64
+	ZoneGapXMax   float64
+
+	// ZoneRibbonRef is the height of the tallest column the ribbon sizes above
+	// are meant for; a taller project has them scaled up with it.
+	ZoneRibbonRef float64
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
@@ -162,7 +180,14 @@ func DefaultOptions() Options {
 		ZoneMaxW:        2240,
 		ZoneMinH:        340,
 		ZoneSpreadMax:   2,
-		ZoneBow:         46,
+		ZoneRibbonUnit:  40,
+		ZoneRibbonShare: 0.7,
+		ZoneRibbonMin:   8,
+		ZoneRibbonMax:   96,
+		ZoneRibbonGap:   12,
+		ZoneRibbonRun:   0.8,
+		ZoneGapXMax:     1100,
+		ZoneRibbonRef:   3200,
 	}
 }
 
@@ -234,8 +259,29 @@ func (o Options) withDefaults() Options {
 	if o.ZoneSpreadMax <= 0 {
 		o.ZoneSpreadMax = d.ZoneSpreadMax
 	}
-	if o.ZoneBow <= 0 {
-		o.ZoneBow = d.ZoneBow
+	if o.ZoneRibbonUnit <= 0 {
+		o.ZoneRibbonUnit = d.ZoneRibbonUnit
+	}
+	if o.ZoneRibbonShare <= 0 {
+		o.ZoneRibbonShare = d.ZoneRibbonShare
+	}
+	if o.ZoneRibbonMin <= 0 {
+		o.ZoneRibbonMin = d.ZoneRibbonMin
+	}
+	if o.ZoneRibbonMax < o.ZoneRibbonMin {
+		o.ZoneRibbonMax = max(d.ZoneRibbonMax, o.ZoneRibbonMin)
+	}
+	if o.ZoneRibbonGap <= 0 {
+		o.ZoneRibbonGap = d.ZoneRibbonGap
+	}
+	if o.ZoneRibbonRun <= 0 {
+		o.ZoneRibbonRun = d.ZoneRibbonRun
+	}
+	if o.ZoneRibbonRef <= 0 {
+		o.ZoneRibbonRef = d.ZoneRibbonRef
+	}
+	if o.ZoneGapXMax < o.ZoneGapX {
+		o.ZoneGapXMax = max(d.ZoneGapXMax, o.ZoneGapX)
 	}
 	return o
 }
@@ -283,14 +329,19 @@ type Edge struct {
 // glance and costs nothing, because the individual edges are still in Edges and
 // come back for whichever object is selected.
 //
-// Points runs between the two boxes' borders, held clear of them and offset to
-// the left of the direction of travel so that two zones feeding each other read
-// as two lanes rather than one line drawn twice.
+// It is drawn as a Sankey ribbon: Points is its centre line, from a slot on
+// the side of the source box to one on the target's, level across any column
+// it passes, and Width how thick it is, in proportion to Count. Between two
+// points in different columns the renderer draws a curve leaving and arriving
+// level; between two points of one column, a straight run. Back is a ribbon
+// running against the columns, from a zone to one upstream of it.
 type ZoneLink struct {
 	From   string  `json:"from"` // zone ID, "" for the default zone
 	To     string  `json:"to"`
 	Count  int     `json:"count"` // object-level dependencies it stands for
 	Points []Point `json:"points"`
+	Width  float64 `json:"width"`
+	Back   bool    `json:"back,omitempty"`
 }
 
 // Proxy is an object of another zone drawn again inside a zone whose recipes

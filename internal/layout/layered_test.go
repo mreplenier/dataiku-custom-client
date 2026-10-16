@@ -911,6 +911,7 @@ func TestZoneLayeringFollowsTheHeavierDirection(t *testing.T) {
 
 // The arrangement has to start at the origin: fit-to-viewport in the renderer
 // assumes the content begins there, and relaxing the boxes moves them freely.
+// The content is the boxes and the ribbons, one of which may pass above them.
 func TestZoneLayoutStartsAtTheOrigin(t *testing.T) {
 	for _, g := range []*model.Graph{zonesAcrossLayers(), demoLike(), zonedFan()} {
 		r := Compute(g, Options{})
@@ -918,6 +919,11 @@ func TestZoneLayoutStartsAtTheOrigin(t *testing.T) {
 		for _, z := range r.Zones {
 			minX = math.Min(minX, z.X)
 			minY = math.Min(minY, z.Y)
+		}
+		for _, l := range r.ZoneLinks {
+			for _, p := range l.Points {
+				minY = math.Min(minY, p.Y-l.Width/2)
+			}
 		}
 		if minX < -0.5 || minY < -0.5 || minX > 0.5 || minY > 0.5 {
 			t.Errorf("layout starts at (%.1f,%.1f), want the origin", minX, minY)
@@ -1442,35 +1448,3 @@ func zoneBoxes(r Result) map[string]ZoneBox {
 }
 
 func zoneMiddle(b ZoneBox) float64 { return b.Y + b.H/2 }
-
-// Every column of zones is centred on one axis, whatever it holds and whatever
-// is linked to what: the tallest column fixes the axis, and a shorter one
-// stands in the middle of it.
-func TestEveryColumnOfZonesIsCentredOnOneAxis(t *testing.T) {
-	g := zoneChains([]string{"s1", "s2", "s3", "a", "b", "c", "d"}, [][2]string{
-		{"s1", "a"}, {"s2", "b"}, {"s3", "c"}, {"a", "d"}, {"b", "d"},
-	})
-	r := Compute(g, Options{})
-	byX := map[float64][]ZoneBox{}
-	for _, z := range r.Zones {
-		byX[z.X] = append(byX[z.X], z)
-	}
-	if len(byX) < 3 {
-		t.Fatalf("want three columns at least, got %d", len(byX))
-	}
-	axis := math.NaN()
-	for x, column := range byX {
-		lo, hi := math.Inf(1), math.Inf(-1)
-		for _, z := range column {
-			lo, hi = math.Min(lo, z.Y), math.Max(hi, z.Y+z.H)
-		}
-		mid := (lo + hi) / 2
-		if math.IsNaN(axis) {
-			axis = mid
-		}
-		if math.Abs(mid-axis) > 1 {
-			t.Errorf("the column at x=%.0f is centred on %.0f, the others on %.0f", x, mid, axis)
-		}
-	}
-	assertNoOverlap(t, r.Zones)
-}

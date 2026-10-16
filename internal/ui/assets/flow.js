@@ -117,15 +117,15 @@ const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
 // too short to give it room, drops what it holds before dropping its name, and
 // stops being written at all once it would be unreadable — the ordinary way a
 // map sheds detail rather than piling it up.
-// How far a zone link's spline reaches sideways before turning towards the other
-// end, in flow units. Below this the curve would flatten into a diagonal.
-const ZONE_LINK_REACH = 75;
-
-// How wide a zone link is where it leaves its zone and where it reaches the
-// next, in screen pixels. The narrowing is its direction, so the two ends have
-// to differ by enough to be seen at a glance; the thin end stays over a pixel
-// so it is still there where it meets the box.
-const ZONE_TAPER = { REST: { FROM: 5, TO: 1.2 }, LIT: { FROM: 6, TO: 1.6 } };
+// A zone link is a Sankey ribbon (sankey.go places them). At rest it is the
+// neutral edge colour, a band you read the project's shape from rather than a
+// subject. What a lineage passes through is lit inside it as a band of its
+// own, as thick as the share of the link the lineage takes, with crests
+// travelling along it the way the data goes — in screen pixels and pixels per
+// second. Long and soft on purpose: a ribbon is wide, and a short pulse on a
+// wide band reads as a block sliding rather than as a flow.
+const RIBBON = { TINT: 0.32, BACK_TINT: 0.7, BACK_DASH: 5, LIT_MIN_PX: 2.5, FADED: 0.3 };
+const RIBBON_PULSE = { PERIOD: 200, SPEED: 120, BASE: 0.55, PEAK: 1, SHARP: 3 };
 
 // The pulse that runs along a lit dependency, in screen pixels and pixels per
 // second. A lineage is a direction as much as a set, and a still line cannot
@@ -151,15 +151,8 @@ const AMBIENT_MS = 1000 / 64;
 // both need the time for the eye to follow one object through the change.
 const MOTION = { CAMERA_MS: 420, LAYOUT_MS: 560 };
 
-// A zone link a lineage runs through is drawn dashed and set marching, rather
-// than given an occasional travelling pulse like the edges inside a zone.
-//
-// The two carry the same fact and want opposite patterns for it. Inside a zone
-// the line is short and already reads as a link, so a sparse pulse is enough
-// and anything denser would be traffic. A zone link is long and crosses the
-// whole picture: a pulse every hundred and forty units is a dot that appears
-// and vanishes, while a tight dash running end to end reads at a glance as one
-// thing moving, and reads as quick because the pattern is close together.
+// The dashes a build sets marching along the edges it is writing. Tight, so a
+// line running end to end reads at a glance as one thing moving.
 const ZONE_DASH = { ON: 7, OFF: 8, SPEED: 74 };
 
 
@@ -2060,16 +2053,19 @@ export class FlowView {
     ctx.restore();
   }
 
-  // Which zone links the thing currently lit actually passes through.
+  // Which zone links the thing currently lit actually passes through, and by
+  // how many of the dependencies each one carries.
   //
   // A lineage that leaves a zone does so by one of the links already drawn
-  // between the boxes, so that is what lights up. Returns null when nothing is
-  // lit, which is the ordinary case and the one worth not paying for.
+  // between the boxes, so that is what lights up — and only as much of it as
+  // the lineage takes, which is what a ribbon's thickness is for. Returns null
+  // when nothing is lit, which is the ordinary case and the one worth not
+  // paying for.
   _litZonePairs() {
     const filtering = this.matches !== null;
     const focus = this.selected?.id || this.hover?.id;
     if (!filtering && !focus) return null;
-    const pairs = new Set();
+    const pairs = new Map();
     for (const e of this.edges) {
       if (!e.cross) continue;
       const lit = filtering
@@ -2078,30 +2074,32 @@ export class FlowView {
       if (!lit) continue;
       const a = this.byId.get(e.from);
       const b = this.byId.get(e.to);
-      if (a && b) pairs.add((a.zone || "") + "\u0000" + (b.zone || ""));
+      if (!a || !b) continue;
+      const key = (a.zone || "") + "\u0000" + (b.zone || "");
+      pairs.set(key, (pairs.get(key) || 0) + 1);
     }
     return pairs;
   }
 
-  // What runs between the zones: one line per ordered pair.
+  // What runs between the zones: one ribbon per ordered pair.
   //
   // This is what makes a zoned project readable. Its hundreds of crossing
   // dependencies all run between the same handful of boxes, so drawn one by one
   // they are a hatch of identical lines over the flow they cross, answering
-  // nothing the single line does not. They are neutral and thin on purpose: the
-  // zone graph is the shape of the project, not its subject. Hovering a zone
+  // nothing the single ribbon does not — and the ribbon's thickness says how
+  // much runs there, which the lines only said by piling up. Hovering a zone
   // lights what it touches.
   _drawZoneLinks(ctx, view, scale) {
     if (!this.zoneLinks.length) return;
 
-    // A lineage crossing a zone boundary is shown by the link it crosses by.
-    // That link then carries the same pulse the lit edges do, because it is
-    // part of the same answer — and the ones it does not pass through recede,
-    // exactly as the objects around a lineage do.
+    // A lineage crossing a zone boundary is shown by the ribbon it crosses by,
+    // lit for the share of it the lineage takes — and the ribbons it does not
+    // pass through recede, exactly as the objects around a lineage do.
     const litPairs = this._litZonePairs();
     // A zone under the pointer, or picked out, asks the same question a lineage
     // does — what does this touch — so it gets the same answer, drawn the same
-    // way. On the map that is the whole of what there is to ask.
+    // way, with the whole of each ribbon it touches lit. On the map that is the
+    // whole of what there is to ask.
     //
     // Three rules keep the two from fighting. What is under the pointer wins
     // over what was picked, as hovering a card wins over the selected one. A
@@ -2109,32 +2107,20 @@ export class FlowView {
     // zone's every link to it would draw paths the lineage does not take — the
     // cards behave the same way, hover changes no edge while a lineage is lit.
     // And in the flow the pointer only outlines the box: crossing the canvas
-    // would otherwise set lines marching under every move of the mouse.
+    // would otherwise set ribbons flowing under every move of the mouse.
     const pointed = this.zoneMode ? this.hoverZone : null;
     const zone = litPairs ? null : pointed || this.pickedZone;
-    // A build in progress is the third thing that sets these lines moving, and
-    // the only one that does so without anyone pointing at anything.
-    const marching =
-      this.motion && ((litPairs && litPairs.size > 0) || zone !== null || this.jobZones !== null);
-    this.flowing = this.flowing || marching;
-    const phase = (performance.now() / 1000) * ZONE_DASH.SPEED / scale;
 
-    // Links that look alike are filled as one shape. Each is translucent, so
-    // filled one by one the place where a zone's links all leave together
-    // darkened once per link into a knot, and a crossing read as a third
-    // thing. Every taper winds the same way, so one non-zero fill is their
-    // union.
-    const looks = new Map();
+    const tints = new Map(this.zones.map((z) => [z.id || "", z.color]));
+    const ribbons = [];
     for (const link of this.zoneLinks) {
       const pts = link.points;
-      if (!pts || pts.length < 2) continue;
+      if (!pts || pts.length < 2 || !link.width) continue;
       if (!segmentVisible(pts, view)) continue;
 
       const touched = zone !== null && (zone.id === link.from || zone.id === link.to);
-      const onPath = touched || (litPairs && litPairs.has(link.from + "\u0000" + link.to));
-      const faded = (litPairs || zone) && !onPath;
-
-      // In a build view the links answer the same question the edges do, one
+      const through = litPairs ? litPairs.get(link.from + "\u0000" + link.to) || 0 : 0;
+      // In a build view the ribbons answer the same question the edges do, one
       // level up: the front has reached this box, is crossing into that one, or
       // has not come this way yet. Without this they would be the only thing on
       // screen drawn at full strength, and they would be saying nothing.
@@ -2150,43 +2136,78 @@ export class FlowView {
           : "waiting"
         : null;
 
-      const lit = onPath || step === "running";
-      const colour =
-        step && step !== "running"
-          ? step === "failed" ? "--danger" : step === "done" ? "--ok" : "--edge-dim"
-          : lit ? "--accent" : "--edge";
-      const alpha = step === "waiting" ? 0.3 : faded ? 0.22 : 1;
-      const key = colour + " " + alpha + " " + lit;
-      if (!looks.has(key)) looks.set(key, { colour, alpha, lit, links: [] });
-      looks.get(key).links.push(pts);
+      const share = touched || step === "running" ? 1 : clamp(through / Math.max(link.count, 1), 0, 1);
+      const faded = (litPairs || zone) && !share;
+      // A ribbon is a wide surface, so whatever colour it says something in is
+      // a wash of it over the ground rather than the colour itself — a solid
+      // band of green would outweigh the boxes it runs between.
+      const base = step === "failed" ? this.colors["--danger"] : step === "done" ? this.colors["--ok"]
+        : tints.get(link.from) || this.colors["--text-faint"];
+      const paint = wash(this.colors["--bg"], base, link.back ? RIBBON.BACK_TINT : RIBBON.TINT);
+      const alpha = step === "waiting" ? 0.3 : faded ? RIBBON.FADED : 1;
+      ribbons.push({ link, share, paint, alpha });
     }
+    if (!ribbons.length) return;
+
+    const marching = this.motion && ribbons.some((r) => r.share > 0);
+    this.flowing = this.flowing || marching;
+    const phase = (performance.now() / 1000) * RIBBON_PULSE.SPEED / scale;
 
     ctx.save();
-    // What recedes goes down first, so what is lit is never under it.
-    for (const look of [...looks.values()].sort((a, b) => a.alpha - b.alpha || a.lit - b.lit)) {
-      const taper = look.lit ? ZONE_TAPER.LIT : ZONE_TAPER.REST;
-      ctx.globalAlpha = look.alpha;
-      ctx.fillStyle = this.colors[look.colour];
-      ctx.beginPath();
-      for (const pts of look.links) {
-        const path = sampleZoneLink(pts, scale);
-        if (!look.lit) {
-          taperStretch(ctx, path, 0, path.length, taper, scale);
-          continue;
-        }
-        // Dashed and marching: the dashes are cut from the tapered body, so
-        // each one is narrower than the last and the two signs of direction
-        // say the same thing rather than one sitting on top of the other.
-        const on = ZONE_DASH.ON / scale;
-        const period = on + ZONE_DASH.OFF / scale;
-        const shift = marching ? phase % period : 0;
-        for (let s = shift - period; s < path.length; s += period) {
-          taperStretch(ctx, path, Math.max(s, 0), Math.min(s + on, path.length), taper, scale);
-        }
-        // Its bends reach past its points by up to the link's reach.
-        if (marching) this._movesAlong(pts, ZONE_LINK_REACH + taper.FROM / scale);
+    ctx.lineCap = "butt";
+    // What recedes goes down first, so that where two ribbons cross the one
+    // being asked about is the one on top.
+    ribbons.sort((a, b) => a.alpha - b.alpha || a.share - b.share);
+    for (const r of ribbons) {
+      ctx.globalAlpha = r.alpha;
+      ctx.strokeStyle = r.paint;
+      if (r.link.back) {
+        // A ribbon running back up the columns leaves its zone by the left and
+        // reaches the other by the right, which drawn like the others reads as
+        // a ribbon going the other way. So it is only outlined, dashed: the
+        // exception in a project's shape, and drawn as one.
+        ctx.lineWidth = 1.5 / scale;
+        ctx.setLineDash([RIBBON.BACK_DASH / scale, RIBBON.BACK_DASH / scale]);
+        ctx.beginPath();
+        traceRibbon(ctx, r.link.points, -r.link.width / 2);
+        traceRibbon(ctx, r.link.points, r.link.width / 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        continue;
       }
-      ctx.fill();
+      ctx.lineWidth = r.link.width;
+      ctx.beginPath();
+      traceRibbon(ctx, r.link.points);
+      ctx.stroke();
+    }
+    // The lit part of each ribbon, down its middle: the whole of it for a zone
+    // in focus or a build crossing it, the lineage's share otherwise, never so
+    // thin it could not be seen.
+    ctx.globalAlpha = 1;
+    const accent = this.colors["--accent"];
+    for (const r of ribbons) {
+      if (!r.share) continue;
+      const pts = r.link.points;
+      ctx.strokeStyle = marching
+        ? ribbonPulse(ctx, pts, accent, scale, r.link.back ? -phase : phase)
+        : withAlpha(accent, RIBBON_PULSE.PEAK);
+      ctx.beginPath();
+      if (r.link.back) {
+        // Still an outline, lit: filled, it would read as a ribbon going the
+        // other way, which is the one thing the outline is there to prevent.
+        const half = Math.max(r.link.width * r.share, RIBBON.LIT_MIN_PX / scale) / 2;
+        ctx.lineWidth = 2 / scale;
+        ctx.setLineDash([RIBBON.BACK_DASH / scale, RIBBON.BACK_DASH / scale]);
+        traceRibbon(ctx, pts, -half);
+        traceRibbon(ctx, pts, half);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        ctx.lineWidth = Math.max(r.link.width * r.share, RIBBON.LIT_MIN_PX / scale);
+        traceRibbon(ctx, pts);
+        ctx.stroke();
+      }
+      if (marching) this._movesAlong(pts, r.link.width / 2 + 2 / scale);
     }
     ctx.restore();
   }
@@ -3406,85 +3427,66 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-// sampleZoneLink follows a zone link's curve as a polyline, with how far along
-// it each point is and which way is sideways there, which is what a stroke of
-// varying width needs and canvas cannot give.
+// traceRibbon adds a zone link's centre line to the current path. Between two
+// columns it leaves and arrives level — a ribbon meets a box's side square, so
+// its end sits flush on the border — and turns in the middle of the gap; across
+// a column it passes, it is already level and runs straight. Between two zones
+// of one column it leaves and arrives upright instead.
 //
-// Zone links get their own spline rather than the one the object edges use.
-// There is a handful of them, they can run nearly vertically — two zones stacked
-// in the same column, or a link to a box a long way up — and a control point at
-// the horizontal midpoint degenerates into a straight diagonal exactly then. A
-// minimum reach keeps a curve a curve however the two ends happen to line up,
-// which is what makes the link read the same at every zoom.
-function sampleZoneLink(pts, scale) {
-  const xs = [pts[0].x], ys = [pts[0].y];
+// dy traces a line beside it instead, one of the ribbon's two edges: exact
+// where the ribbon is level, which is at both its ends and across a column,
+// and a little inside the true edge where it slants.
+function traceRibbon(ctx, pts, dy = 0) {
+  ctx.moveTo(pts[0].x, pts[0].y + dy);
   for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1];
-    const b = pts[i];
-    const dir = b.x >= a.x ? 1 : -1;
-    const reach = Math.max(Math.abs(b.x - a.x) * 0.5, ZONE_LINK_REACH) * dir;
-    const c1x = a.x + reach, c2x = b.x - reach;
-    // A point every few pixels on screen; the control polygon bounds the
-    // curve's length, so this never samples too sparsely.
-    const hull = Math.hypot(c1x - a.x, 0) + Math.hypot(c2x - c1x, b.y - a.y) + Math.hypot(b.x - c2x, 0);
-    const n = clamp(Math.ceil((hull * scale) / 4), 8, 96);
-    for (let k = 1; k <= n; k++) {
-      const t = k / n, u = 1 - t;
-      const w0 = u * u * u, w1 = 3 * u * u * t, w2 = 3 * u * t * t, w3 = t * t * t;
-      xs.push(w0 * a.x + w1 * c1x + w2 * c2x + w3 * b.x);
-      ys.push(w0 * a.y + w1 * a.y + w2 * b.y + w3 * b.y);
+    const a = { x: pts[i - 1].x, y: pts[i - 1].y + dy }, b = { x: pts[i].x, y: pts[i].y + dy };
+    if (Math.abs(a.x - b.x) < 0.5) {
+      const m = (a.y + b.y) / 2;
+      ctx.bezierCurveTo(a.x, m, b.x, m, b.x, b.y);
+    } else if (Math.abs(a.y - b.y) < 0.5) {
+      ctx.lineTo(b.x, b.y);
+    } else {
+      const m = (a.x + b.x) / 2;
+      ctx.bezierCurveTo(m, a.y, m, b.y, b.x, b.y);
     }
   }
-  const count = xs.length;
-  const s = new Float64Array(count), nx = new Float64Array(count), ny = new Float64Array(count);
-  for (let i = 0; i < count; i++) {
-    if (i > 0) s[i] = s[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]);
-    const p = Math.max(i - 1, 0), q = Math.min(i + 1, count - 1);
-    const dx = xs[q] - xs[p], dy = ys[q] - ys[p];
-    const d = Math.hypot(dx, dy) || 1;
-    nx[i] = -dy / d;
-    ny[i] = dx / d;
-  }
-  return { xs, ys, s, nx, ny, length: s[count - 1] };
 }
 
-// taperStretch adds to the current path the part of a zone link between two
-// distances along it, as wide as the link is there.
+// ribbonPulse is the paint of a lit ribbon: the accent, with soft crests every
+// period travelling the way the data goes.
 //
-// A zone link narrows from where it leaves to where it arrives, and that is how
-// it says which way it goes. An arrowhead could not: the gap between two
-// columns is a few pixels wide on the map, so the curve reaches its box nearly
-// vertical and a head laid flat on its end sat beside it rather than on it, and
-// where five links converged five heads piled into a smudge. A taper has no
-// end to aim and nothing to pile up, reads at any slope, and is what a viewer
-// tells direction from fastest (Holten & van Wijk, CHI 2009).
-function taperStretch(ctx, path, from, to, taper, scale) {
-  if (to <= from) return;
-  const { xs, ys, s, nx, ny, length } = path;
-  const half = (d) => lerp(taper.FROM, taper.TO, length ? d / length : 0) / 2 / scale;
-  const left = [], right = [];
-  const put = (x, y, ox, oy, d) => {
-    const h = half(d);
-    left.push(x + ox * h, y + oy * h);
-    right.push(x - ox * h, y - oy * h);
-  };
-  // Where a distance falls between two samples, the point and its sideways
-  // direction are interpolated, so a marching dash slides rather than snaps
-  // from one sample to the next.
-  const at = (d) => {
-    let i = 1;
-    while (i < s.length - 1 && s[i] < d) i++;
-    const t = s[i] > s[i - 1] ? (d - s[i - 1]) / (s[i] - s[i - 1]) : 0;
-    put(lerp(xs[i - 1], xs[i], t), lerp(ys[i - 1], ys[i], t), lerp(nx[i - 1], nx[i], t), lerp(ny[i - 1], ny[i], t), d);
-    return i;
-  };
-  for (let i = at(from); i < s.length && s[i] < to; i++) put(xs[i], ys[i], nx[i], ny[i], s[i]);
-  at(to);
-  ctx.moveTo(left[0], left[1]);
-  for (let i = 2; i < left.length; i += 2) ctx.lineTo(left[i], left[i + 1]);
-  for (let i = right.length - 2; i >= 0; i -= 2) ctx.lineTo(right[i], right[i + 1]);
-  ctx.closePath();
+// Laid along x, which every ribbon between columns is monotonic in — they run
+// left to right, or right to left for the one going back up — so a crest
+// crosses the ribbon square at the gap's ends and at a slant in its middle,
+// which is where the ribbon slants too. One between two zones of a column runs
+// along y instead.
+function ribbonPulse(ctx, pts, colour, scale, phase) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of pts) {
+    if (p.x < x0) x0 = p.x;
+    if (p.x > x1) x1 = p.x;
+    if (p.y < y0) y0 = p.y;
+    if (p.y > y1) y1 = p.y;
+  }
+  const upright = x1 - x0 < 0.5;
+  const lo = upright ? y0 : x0, span = Math.max((upright ? y1 - y0 : x1 - x0), 1e-6);
+  // Down a column a ribbon runs the way its points do, which is all the
+  // direction there is to say.
+  const dir = upright && pts[pts.length - 1].y < pts[0].y ? -1 : 1;
+  const g = upright ? ctx.createLinearGradient(0, y0, 0, y1) : ctx.createLinearGradient(x0, 0, x1, 0);
+  const period = RIBBON_PULSE.PERIOD / scale;
+  // Eight stops a period follow a crest closely enough to look smooth.
+  const n = clamp(Math.ceil((span / period) * 8), 8, 256);
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const at = lo + t * span;
+    const wave = 0.5 + 0.5 * Math.cos((2 * Math.PI * (at * dir - phase)) / period);
+    const a = RIBBON_PULSE.BASE + (RIBBON_PULSE.PEAK - RIBBON_PULSE.BASE) * Math.pow(wave, RIBBON_PULSE.SHARP);
+    g.addColorStop(t, withAlpha(colour, a));
+  }
+  return g;
 }
+
 function subFont() {
   return `400 10.5px ${fontStack()}`;
 }
@@ -3508,6 +3510,16 @@ function recipeLabel(node) {
 // withAlpha turns a node's colour into a wash. The palette gives them as
 // #rrggbb, but a theme token can land here too, so both that and the rgb() form
 // have to work; anything else is passed through and the canvas decides.
+// wash is a colour laid over the ground at a strength, as one opaque colour, so
+// that two ribbons crossing show the one on top rather than a third colour
+// where they overlap. A zone colour DSS does not give as hex falls back to the
+// translucent wash, which is still that colour.
+function wash(ground, color, t) {
+  let c = (color || "").trim();
+  if (/^#[0-9a-f]{3}$/i.test(c)) c = "#" + c[1] + c[1] + c[2] + c[2] + c[3] + c[3];
+  return /^#[0-9a-f]{6}$/i.test(c) && /^#[0-9a-f]{6}$/i.test(ground.trim()) ? mixHex(ground, c, t) : withAlpha(c, t);
+}
+
 function withAlpha(color, alpha) {
   const c = (color || "").trim();
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
