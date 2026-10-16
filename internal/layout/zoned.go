@@ -137,7 +137,7 @@ func computeZoned(g *model.Graph, opts Options) Result {
 		links := zoneLinks(g, zoneOf)
 		rankZones(groups, links)
 		orderZones(groups, links)
-		placeZones(groups, links, opts)
+		placeZones(groups, opts)
 		res = assemble(g, groups, zoneOf, links, opts)
 	}
 	shelve(&res, empties, groups, opts)
@@ -748,8 +748,7 @@ func weightedMean(near []zoneLink, value []float64, fallback float64) float64 {
 
 // ---- placement ----
 
-// placeZones puts the boxes on the page, then slides each one vertically
-// towards the zones it exchanges with.
+// placeZones puts the boxes on the page, each column centred on a common axis.
 //
 // One column per rank, always: zones at the same depth in the dependency graph
 // stand one above the other, aligned. That is the property the whole zoned
@@ -763,11 +762,10 @@ func weightedMean(near []zoneLink, value []float64, fallback float64) float64 {
 // three stages of a pipeline. A tall project is a tall project; the map view and
 // the zoom are what deal with its size.
 //
-// The vertical slide afterwards is what stops the picture being a staircase.
-// Stacking every rank from the top leaves a zone opposite whatever happens to
-// share its rank, and the links between boxes come out as long diagonals across
-// the project.
-func placeZones(groups []*zoneGroup, links []zoneLink, opts Options) {
+// Centring the columns afterwards is what stops the picture being a staircase:
+// stacking every rank from the top leaves a zone opposite whatever happens to
+// share its rank.
+func placeZones(groups []*zoneGroup, opts Options) {
 	// La taille à laquelle la carte écrira les titres, en unités de flow. Elle
 	// est la même pour toutes les zones — c'est une échelle — et elle vaut une
 	// part de la hauteur de la boîte la plus courte, parce que c'est celle qui
@@ -784,7 +782,7 @@ func placeZones(groups []*zoneGroup, links []zoneLink, opts Options) {
 	}
 	byRank, _ := columns(groups)
 	placeRanks(byRank, opts)
-	alignZones(groups, byRank, links, opts)
+	centreColumns(byRank, opts)
 	normalise(groups)
 }
 
@@ -813,241 +811,36 @@ func placeRanks(byRank [][]*zoneGroup, opts Options) {
 	}
 }
 
-// alignZones places the boxes vertically the way assignCoords places the
-// objects of a flow, and for the same reasons: each connected group of zones on
-// its own, then the groups stacked.
+// centreColumns puts every column on one horizontal axis: the middle of its
+// stack of boxes at the middle of the tallest column. The columns are what the
+// picture says — one rank, one stage — so a stage reads as a block standing on
+// the project's axis, and a project with a tall stage and a short one comes out
+// as a lens rather than a staircase.
 //
-// It used to slide every box towards the weighted mean of all the zones it
-// exchanges with, on both sides, push the column apart, pull it back by the mean
-// displacement, and finally centre every column on one axis. Each of those undid
-// a link: a zone fed by one zone and feeding three was pulled off the one by the
-// three, the pull-back dragged every box of a column with the one that had to
-// move, and the centring then moved whole columns away from what they were
-// aligned with. A zone that exchanged nothing at all sat in its column wherever
-// the others left room.
-func alignZones(groups []*zoneGroup, byRank [][]*zoneGroup, links []zoneLink, opts Options) {
-	up, down := sides(groups, links)
-	pieces := zonePieces(groups, byRank, links)
-	for _, piece := range pieces {
-		relaxZones(piece, up, down, opts)
-	}
-	stackZonePieces(pieces, opts)
-}
-
-// sides splits each zone's links by the column at their far end: up holds the
-// zones in earlier columns, down the ones in later columns. A link between two
-// zones of the same column — what is left of a cycle — pulls neither way.
-// Two links between the same pair, one each way, count as one neighbour.
-func sides(groups []*zoneGroup, links []zoneLink) (up, down [][]zoneLink) {
-	up = make([][]zoneLink, len(groups))
-	down = make([][]zoneLink, len(groups))
-	add := func(list []zoneLink, to, weight int) []zoneLink {
-		for i := range list {
-			if list[i].to == to {
-				list[i].weight += weight
-				return list
-			}
-		}
-		return append(list, zoneLink{to: to, weight: weight})
-	}
-	for _, l := range links {
-		a, b := groups[l.from], groups[l.to]
-		switch {
-		case a.rank < b.rank:
-			down[a.idx] = add(down[a.idx], b.idx, l.weight)
-			up[b.idx] = add(up[b.idx], a.idx, l.weight)
-		case a.rank > b.rank:
-			up[a.idx] = add(up[a.idx], b.idx, l.weight)
-			down[b.idx] = add(down[b.idx], a.idx, l.weight)
-		}
-	}
-	return up, down
-}
-
-// zonePieces returns each connected group of zones as its own set of columns,
-// in the order orderZones left them. The groups come in the order they stood
-// in, by the mean of their zones' relative positions in their columns.
-func zonePieces(groups []*zoneGroup, byRank [][]*zoneGroup, links []zoneLink) [][][]*zoneGroup {
-	parent := make([]int, len(groups))
-	for i := range parent {
-		parent[i] = i
-	}
-	find := func(i int) int {
-		for parent[i] != i {
-			parent[i] = parent[parent[i]]
-			i = parent[i]
-		}
-		return i
-	}
-	for _, l := range links {
-		parent[find(l.from)] = find(l.to)
-	}
-
-	type piece struct {
-		columns [][]*zoneGroup
-		at      float64
-		size    int
-	}
-	byRoot := map[int]*piece{}
-	var pieces []*piece
+// The boxes are not slid towards the zones they exchange with. That did make a
+// link between two boxes level when one of them could stand opposite the other,
+// and cost a picture where each column had a different offset from its
+// neighbours, which no one could predict from the project's shape. Where a
+// column's centre happens to meet its neighbour's, the link is straight; where
+// not, it bends, and the same column always sits the same way.
+func centreColumns(byRank [][]*zoneGroup, opts Options) {
+	heights := make([]float64, len(byRank))
+	tallest := 0.0
 	for r, column := range byRank {
 		for i, z := range column {
-			root := find(z.idx)
-			p := byRoot[root]
-			if p == nil {
-				p = &piece{columns: make([][]*zoneGroup, len(byRank))}
-				byRoot[root] = p
-				pieces = append(pieces, p)
+			if i > 0 {
+				heights[r] += opts.ZoneGapY
 			}
-			p.columns[r] = append(p.columns[r], z)
-			p.at += (float64(i) + 0.5) / float64(len(column))
-			p.size++
+			heights[r] += z.height(opts)
 		}
+		tallest = math.Max(tallest, heights[r])
 	}
-	sort.SliceStable(pieces, func(a, b int) bool {
-		return pieces[a].at/float64(pieces[a].size) < pieces[b].at/float64(pieces[b].size)
-	})
-	out := make([][][]*zoneGroup, len(pieces))
-	for i, p := range pieces {
-		out[i] = p.columns
-	}
-	return out
-}
-
-// relaxZones is relaxPiece for boxes: columns stacked from the top, then
-// alternate passes that move each box to the middle of the zones on one side
-// and restore the gaps.
-func relaxZones(columns [][]*zoneGroup, up, down [][]zoneLink, opts Options) {
-	for _, column := range columns {
-		y := 0.0
+	for r, column := range byRank {
+		y := (tallest - heights[r]) / 2
 		for _, z := range column {
 			z.y = y
 			y += z.height(opts) + opts.ZoneGapY
 		}
-	}
-	byIdx := map[int]*zoneGroup{}
-	for _, column := range columns {
-		for _, z := range column {
-			byIdx[z.idx] = z
-		}
-	}
-	middle := func(idx int) float64 { return byIdx[idx].middle(opts) }
-
-	const passes = 8
-	for pass := 0; pass < passes; pass++ {
-		// Alternate direction so neither end of the project dominates.
-		if pass%2 == 0 {
-			for r := 1; r < len(columns); r++ {
-				aimZones(columns[r], up, down, middle, opts)
-				separateZones(columns[r], opts)
-			}
-		} else {
-			for r := len(columns) - 2; r >= 0; r-- {
-				aimZones(columns[r], down, up, middle, opts)
-				separateZones(columns[r], opts)
-			}
-		}
-	}
-}
-
-// aimZones moves each box of a column to the middle of its neighbours on one
-// side — of its own neighbours when it has any, those whose only link on the
-// facing side (back) is to this zone. It is relax, for the reason given there:
-// a zone fed by one zone of its own and one it shares stands level with its
-// own, and only the link to the shared one leaves at an angle. A box with no
-// neighbour on that side stays where it is.
-//
-// The mean is not weighted by how much each link carries. A zone handing three
-// tables to one zone and one to another was pulled towards the first, and the
-// zone feeding it followed, so a fan of two came out lopsided around its
-// source. How much a link carries already decided the columns and the order;
-// once they are set, a balanced picture is what reads.
-func aimZones(column []*zoneGroup, side, back [][]zoneLink, middle func(int) float64, opts Options) {
-	for _, z := range column {
-		near := side[z.idx]
-		if len(near) == 0 {
-			continue
-		}
-		var sum, own float64
-		var owned int
-		for _, l := range near {
-			m := middle(l.to)
-			sum += m
-			if len(back[l.to]) == 1 {
-				own += m
-				owned++
-			}
-		}
-		target := sum / float64(len(near))
-		if owned > 0 {
-			target = own / float64(owned)
-		}
-		z.y = target - z.height(opts)/2
-	}
-}
-
-// separateZones restores the gap between the boxes of a column in their
-// established order, moving them as little as it can — separate's isotonic
-// regression, with the gap each box owes measured from middle to middle since
-// the boxes are not all the same height.
-func separateZones(column []*zoneGroup, opts Options) {
-	if len(column) == 0 {
-		return
-	}
-	owed := make([]float64, len(column))
-	for i := 1; i < len(column); i++ {
-		owed[i] = owed[i-1] + column[i-1].height(opts)/2 + opts.ZoneGapY + column[i].height(opts)/2
-	}
-	type run struct {
-		sum   float64
-		count int
-	}
-	runs := make([]run, 0, len(column))
-	for i, z := range column {
-		runs = append(runs, run{sum: z.middle(opts) - owed[i], count: 1})
-		for len(runs) > 1 {
-			last, prev := runs[len(runs)-1], runs[len(runs)-2]
-			if prev.sum/float64(prev.count) <= last.sum/float64(last.count) {
-				break
-			}
-			runs = runs[:len(runs)-2]
-			runs = append(runs, run{sum: prev.sum + last.sum, count: prev.count + last.count})
-		}
-	}
-	i := 0
-	for _, r := range runs {
-		base := r.sum / float64(r.count)
-		for k := 0; k < r.count; k++ {
-			column[i].y = base + owed[i] - column[i].height(opts)/2
-			i++
-		}
-	}
-}
-
-// stackZonePieces puts the groups of zones one under the other, each keeping
-// its own shape, with the wider gap between them that says they exchange
-// nothing. Every group has a zone in the first column — the one it starts from
-// — so stacking by the groups' overall extent is what keeps two of them from
-// ever standing side by side, which would read as one feeding the other.
-func stackZonePieces(pieces [][][]*zoneGroup, opts Options) {
-	edge := 0.0
-	for i, piece := range pieces {
-		top, bottom := math.Inf(1), math.Inf(-1)
-		for _, column := range piece {
-			for _, z := range column {
-				top, bottom = math.Min(top, z.y), math.Max(bottom, z.y+z.height(opts))
-			}
-		}
-		if i == 0 {
-			edge = top
-		}
-		shift := edge - top
-		for _, column := range piece {
-			for _, z := range column {
-				z.y += shift
-			}
-		}
-		edge = bottom + shift + opts.ZoneGapY + opts.ZoneBranchGap
 	}
 }
 

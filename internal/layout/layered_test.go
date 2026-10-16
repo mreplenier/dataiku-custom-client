@@ -1444,77 +1444,34 @@ func zoneBoxes(r Result) map[string]ZoneBox {
 
 func zoneMiddle(b ZoneBox) float64 { return b.Y + b.H/2 }
 
-// The zones get the same treatment as the objects inside them. A zone fed by a
-// single zone that feeds nothing else stands level with it, and what it feeds in
-// turn fans out around it: the project reads as one line with branches, rather
-// than as columns each centred on the page and joined by diagonals.
-func TestAZoneStandsLevelWithTheZoneThatFeedsIt(t *testing.T) {
-	// Core hands ops three tables and exports one, and a zone that exchanges
-	// nothing shares the first column: averaging over both sides and centring
-	// the columns on one axis both pull core off the zone feeding it.
-	g := zoneChains([]string{"ingest", "adhoc", "core", "ops", "exports"}, [][2]string{
-		{"ingest", "core"},
-		{"core", "ops"}, {"core", "ops"}, {"core", "ops"},
-		{"core", "exports"},
+// Every column of zones is centred on one axis, whatever it holds and whatever
+// is linked to what: the tallest column fixes the axis, and a shorter one
+// stands in the middle of it.
+func TestEveryColumnOfZonesIsCentredOnOneAxis(t *testing.T) {
+	g := zoneChains([]string{"s1", "s2", "s3", "a", "b", "c", "d"}, [][2]string{
+		{"s1", "a"}, {"s2", "b"}, {"s3", "c"}, {"a", "d"}, {"b", "d"},
 	})
-	b := zoneBoxes(Compute(g, Options{}))
-	if d := zoneMiddle(b["core"]) - zoneMiddle(b["ingest"]); math.Abs(d) > 1 {
-		t.Errorf("core is %.0f off the middle of the only zone feeding it", d)
-	}
-	fan := (zoneMiddle(b["ops"]) + zoneMiddle(b["exports"])) / 2
-	if d := fan - zoneMiddle(b["core"]); math.Abs(d) > 1 {
-		t.Errorf("the two zones core feeds are centred %.0f off it", d)
-	}
-}
-
-// A zone fed by one zone of its own and one it shares with another stands level
-// with its own; only the link to the shared one leaves at an angle.
-func TestAZoneStandsLevelWithItsOwnUpstreamZone(t *testing.T) {
-	g := zoneChains([]string{"own", "shared", "a", "b"},
-		[][2]string{{"own", "a"}, {"shared", "a"}, {"shared", "b"}})
-	b := zoneBoxes(Compute(g, Options{}))
-	if d := zoneMiddle(b["a"]) - zoneMiddle(b["own"]); math.Abs(d) > 1 {
-		t.Errorf("a is %.0f off its own upstream zone", d)
-	}
-	if d := zoneMiddle(b["b"]) - zoneMiddle(b["shared"]); math.Abs(d) > 1 {
-		t.Errorf("b is %.0f off the only zone feeding it", d)
-	}
-}
-
-// Two groups of zones that exchange nothing stand apart, with a wider gap than
-// the one between two boxes of the same group, and every box of a group keeps
-// the place its links gave it whatever the other group looks like.
-func TestUnrelatedGroupsOfZonesStandApart(t *testing.T) {
-	g := zoneChains([]string{"a1", "a2", "b1", "b2", "b3"},
-		[][2]string{{"a1", "a2"}, {"b1", "b2"}, {"b1", "b3"}})
 	r := Compute(g, Options{})
-	opts := Options{}.withDefaults()
-	assertNoOverlap(t, r.Zones)
-	b := zoneBoxes(r)
-
-	if d := zoneMiddle(b["a2"]) - zoneMiddle(b["a1"]); math.Abs(d) > 1 {
-		t.Errorf("a2 is %.0f off the only zone feeding it", d)
+	byX := map[float64][]ZoneBox{}
+	for _, z := range r.Zones {
+		byX[z.X] = append(byX[z.X], z)
 	}
-	if d := (zoneMiddle(b["b2"])+zoneMiddle(b["b3"]))/2 - zoneMiddle(b["b1"]); math.Abs(d) > 1 {
-		t.Errorf("the fan out of b1 is centred %.0f off it", d)
+	if len(byX) < 3 {
+		t.Fatalf("want three columns at least, got %d", len(byX))
 	}
-	bottom := func(ids ...string) (lo, hi float64) {
-		lo, hi = math.Inf(1), math.Inf(-1)
-		for _, id := range ids {
-			lo, hi = math.Min(lo, b[id].Y), math.Max(hi, b[id].Y+b[id].H)
+	axis := math.NaN()
+	for x, column := range byX {
+		lo, hi := math.Inf(1), math.Inf(-1)
+		for _, z := range column {
+			lo, hi = math.Min(lo, z.Y), math.Max(hi, z.Y+z.H)
 		}
-		return lo, hi
+		mid := (lo + hi) / 2
+		if math.IsNaN(axis) {
+			axis = mid
+		}
+		if math.Abs(mid-axis) > 1 {
+			t.Errorf("the column at x=%.0f is centred on %.0f, the others on %.0f", x, mid, axis)
+		}
 	}
-	aLo, aHi := bottom("a1", "a2")
-	bLo, bHi := bottom("b1", "b2", "b3")
-	gap := bLo - aHi
-	if aLo > bLo {
-		gap = aLo - bHi
-	}
-	if want := opts.ZoneGapY + opts.ZoneBranchGap; math.Abs(gap-want) > 1 {
-		t.Errorf("the two groups are %.0f apart, want %.0f", gap, want)
-	}
-	if inside := b["b3"].Y - (b["b2"].Y + b["b2"].H); math.Abs(inside-opts.ZoneGapY) > 1 {
-		t.Errorf("two boxes of one group are %.0f apart, want %.0f", inside, opts.ZoneGapY)
-	}
+	assertNoOverlap(t, r.Zones)
 }
