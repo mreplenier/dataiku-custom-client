@@ -116,15 +116,14 @@ type Options struct {
 	// limit the flow keeps its spacing and is centred in what is left over.
 	ZoneSpreadMax float64
 
-	// ZoneBow is how far the middle of a zone link is pushed aside when it runs
-	// against the flow, so that two zones feeding each other do not draw the
-	// same path twice — every link shares the one anchor in the middle of the
-	// side it leaves by, so the two directions would otherwise coincide.
+	// ZoneBackShift is how far below the middle of its boxes a link running
+	// against the columns leaves and arrives, so that two zones feeding each
+	// other do not draw the same path twice in opposite directions.
 	// ZoneLinkGap holds a link's ends clear of the boxes, so the arrowhead is
 	// not swallowed by the box it points at: the renderer draws these links
 	// behind the boxes.
-	ZoneBow     float64
-	ZoneLinkGap float64
+	ZoneBackShift float64
+	ZoneLinkGap   float64
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
@@ -166,7 +165,7 @@ func DefaultOptions() Options {
 		ZoneMaxW:        2240,
 		ZoneMinH:        340,
 		ZoneSpreadMax:   2,
-		ZoneBow:         46,
+		ZoneBackShift:   46,
 		ZoneLinkGap:     12,
 	}
 }
@@ -239,8 +238,8 @@ func (o Options) withDefaults() Options {
 	if o.ZoneSpreadMax <= 0 {
 		o.ZoneSpreadMax = d.ZoneSpreadMax
 	}
-	if o.ZoneBow <= 0 {
-		o.ZoneBow = d.ZoneBow
+	if o.ZoneBackShift <= 0 {
+		o.ZoneBackShift = d.ZoneBackShift
 	}
 	if o.ZoneLinkGap <= 0 {
 		o.ZoneLinkGap = d.ZoneLinkGap
@@ -291,9 +290,9 @@ type Edge struct {
 // glance and costs nothing, because the individual edges are still in Edges and
 // come back for whichever object is selected.
 //
-// Points runs between the two boxes' borders, held clear of them and offset to
-// the left of the direction of travel so that two zones feeding each other read
-// as two lanes rather than one line drawn twice.
+// Points runs between the two boxes' borders, held clear of them. The links
+// leaving one zone share their first stretch and those reaching one zone their
+// last (see bundles.go): every point of it is a place the curve passes level.
 type ZoneLink struct {
 	From   string  `json:"from"` // zone ID, "" for the default zone
 	To     string  `json:"to"`
