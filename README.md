@@ -72,7 +72,8 @@ grille de points qui suit le flow, et les zones se posent dessus avec une ombre.
 Les zones sont rangées en colonnes (une par étape du projet), chacune centrée
 verticalement sur le même axe.
 
-Entre deux zones, un seul lien. Mais une recipe qui lit (ou écrit) un dataset
+Entre deux zones, un seul lien, large à sa sortie et fin à son arrivée : c'est
+ce rétrécissement qui donne le sens, sans pointe de flèche. Mais une recipe qui lit (ou écrit) un dataset
 d'une autre zone le voit **en relais à côté d'elle** : une carte en pointillés
 fins, sans fond, qui dit `dans <zone>`. Un clic sélectionne le vrai dataset, un
 double clic emmène jusqu'à lui.

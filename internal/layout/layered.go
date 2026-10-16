@@ -120,11 +120,7 @@ type Options struct {
 	// against the flow, so that two zones feeding each other do not draw the
 	// same path twice — every link shares the one anchor in the middle of the
 	// side it leaves by, so the two directions would otherwise coincide.
-	// ZoneLinkGap holds a link's ends clear of the boxes, so the arrowhead is
-	// not swallowed by the box it points at: the renderer draws these links
-	// behind the boxes.
-	ZoneBow     float64
-	ZoneLinkGap float64
+	ZoneBow float64
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
@@ -167,7 +163,6 @@ func DefaultOptions() Options {
 		ZoneMinH:        340,
 		ZoneSpreadMax:   2,
 		ZoneBow:         46,
-		ZoneLinkGap:     12,
 	}
 }
 
@@ -241,9 +236,6 @@ func (o Options) withDefaults() Options {
 	}
 	if o.ZoneBow <= 0 {
 		o.ZoneBow = d.ZoneBow
-	}
-	if o.ZoneLinkGap <= 0 {
-		o.ZoneLinkGap = d.ZoneLinkGap
 	}
 	return o
 }

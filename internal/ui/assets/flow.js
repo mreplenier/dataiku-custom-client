@@ -121,6 +121,12 @@ const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
 // end, in flow units. Below this the curve would flatten into a diagonal.
 const ZONE_LINK_REACH = 75;
 
+// How wide a zone link is where it leaves its zone and where it reaches the
+// next, in screen pixels. The narrowing is its direction, so the two ends have
+// to differ by enough to be seen at a glance; the thin end stays over a pixel
+// so it is still there where it meets the box.
+const ZONE_TAPER = { REST: { FROM: 5, TO: 1.2 }, LIT: { FROM: 6, TO: 1.6 } };
+
 // The pulse that runs along a lit dependency, in screen pixels and pixels per
 // second. A lineage is a direction as much as a set, and a still line cannot
 // say which way the data goes — the arrowheads are too small to read at the
@@ -1467,8 +1473,8 @@ export class FlowView {
     const content = clamp(progress * 2 - 1, 0, 1);
 
     // The zone links go down first, so that one crossing a zone reads as
-    // passing behind it rather than through it. Their ends are held clear of
-    // the boxes by the layout, which is what keeps the arrowheads visible.
+    // passing behind it rather than through it. Their ends sit on the borders,
+    // so a link comes out from under one box and goes in under the next.
     this._drawZoneLinks(ctx, view, scale);
     if (this.zones.length) this._drawZones(ctx, view, scale, label);
 
@@ -2113,8 +2119,12 @@ export class FlowView {
     this.flowing = this.flowing || marching;
     const phase = (performance.now() / 1000) * ZONE_DASH.SPEED / scale;
 
-    ctx.save();
-    ctx.lineCap = "round";
+    // Links that look alike are filled as one shape. Each is translucent, so
+    // filled one by one the place where a zone's links all leave together
+    // darkened once per link into a knot, and a crossing read as a third
+    // thing. Every taper winds the same way, so one non-zero fill is their
+    // union.
+    const looks = new Map();
     for (const link of this.zoneLinks) {
       const pts = link.points;
       if (!pts || pts.length < 2) continue;
@@ -2140,41 +2150,43 @@ export class FlowView {
           : "waiting"
         : null;
 
-      ctx.save();
-      ctx.globalAlpha = step === "waiting" ? 0.3 : faded ? 0.22 : 1;
-      if (step && step !== "running") {
-        ctx.strokeStyle = this.colors[
-          step === "failed" ? "--danger" : step === "done" ? "--ok" : "--edge-dim"
-        ];
-        ctx.lineWidth = (step === "waiting" ? 1.6 : 1.9) / scale;
-      } else if (onPath || step === "running") {
-        // Dashed and marching: one line, not a line with something on it. A
-        // second stroke over a first would only muddy a colour that is already
-        // saying everything it needs to.
-        ctx.setLineDash([ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale]);
-        if (marching) {
-          ctx.lineDashOffset = -phase;
-          // Its bends reach past its points by up to the link's reach, and
-          // its head by its own size.
-          this._movesAlong(pts, ZONE_LINK_REACH + 16 / scale);
-        }
-        ctx.strokeStyle = this.colors["--accent"];
-        ctx.lineWidth = 2 / scale;
-      } else {
-        ctx.strokeStyle = this.colors["--edge"];
-        ctx.lineWidth = 1.6 / scale;
-      }
+      const lit = onPath || step === "running";
+      const colour =
+        step && step !== "running"
+          ? step === "failed" ? "--danger" : step === "done" ? "--ok" : "--edge-dim"
+          : lit ? "--accent" : "--edge";
+      const alpha = step === "waiting" ? 0.3 : faded ? 0.22 : 1;
+      const key = colour + " " + alpha + " " + lit;
+      if (!looks.has(key)) looks.set(key, { colour, alpha, lit, links: [] });
+      looks.get(key).links.push(pts);
+    }
 
+    ctx.save();
+    // What recedes goes down first, so what is lit is never under it.
+    for (const look of [...looks.values()].sort((a, b) => a.alpha - b.alpha || a.lit - b.lit)) {
+      const taper = look.lit ? ZONE_TAPER.LIT : ZONE_TAPER.REST;
+      ctx.globalAlpha = look.alpha;
+      ctx.fillStyle = this.colors[look.colour];
       ctx.beginPath();
-      const reach = traceZoneLink(ctx, pts);
-      ctx.stroke();
-
-      // The spline arrives flat, so the head points along the axis rather than
-      // along the last straight segment, which would aim it off the curve.
-      ctx.setLineDash([]);
-      const tip = pts[pts.length - 1];
-      arrowHead(ctx, { x: tip.x - reach, y: tip.y }, tip, 9 / scale);
-      ctx.restore();
+      for (const pts of look.links) {
+        const path = sampleZoneLink(pts, scale);
+        if (!look.lit) {
+          taperStretch(ctx, path, 0, path.length, taper, scale);
+          continue;
+        }
+        // Dashed and marching: the dashes are cut from the tapered body, so
+        // each one is narrower than the last and the two signs of direction
+        // say the same thing rather than one sitting on top of the other.
+        const on = ZONE_DASH.ON / scale;
+        const period = on + ZONE_DASH.OFF / scale;
+        const shift = marching ? phase % period : 0;
+        for (let s = shift - period; s < path.length; s += period) {
+          taperStretch(ctx, path, Math.max(s, 0), Math.min(s + on, path.length), taper, scale);
+        }
+        // Its bends reach past its points by up to the link's reach.
+        if (marching) this._movesAlong(pts, ZONE_LINK_REACH + taper.FROM / scale);
+      }
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -3394,8 +3406,9 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-// traceZoneLink draws a zone link, and returns the reach of the last segment so
-// the arrowhead can be aimed along it.
+// sampleZoneLink follows a zone link's curve as a polyline, with how far along
+// it each point is and which way is sideways there, which is what a stroke of
+// varying width needs and canvas cannot give.
 //
 // Zone links get their own spline rather than the one the object edges use.
 // There is a handful of them, they can run nearly vertically — two zones stacked
@@ -3403,31 +3416,74 @@ function lerp(a, b, t) {
 // the horizontal midpoint degenerates into a straight diagonal exactly then. A
 // minimum reach keeps a curve a curve however the two ends happen to line up,
 // which is what makes the link read the same at every zoom.
-function traceZoneLink(ctx, pts) {
-  ctx.moveTo(pts[0].x, pts[0].y);
-  let reach = ZONE_LINK_REACH;
+function sampleZoneLink(pts, scale) {
+  const xs = [pts[0].x], ys = [pts[0].y];
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1];
     const b = pts[i];
     const dir = b.x >= a.x ? 1 : -1;
-    reach = Math.max(Math.abs(b.x - a.x) * 0.5, ZONE_LINK_REACH) * dir;
-    ctx.bezierCurveTo(a.x + reach, a.y, b.x - reach, b.y, b.x, b.y);
+    const reach = Math.max(Math.abs(b.x - a.x) * 0.5, ZONE_LINK_REACH) * dir;
+    const c1x = a.x + reach, c2x = b.x - reach;
+    // A point every few pixels on screen; the control polygon bounds the
+    // curve's length, so this never samples too sparsely.
+    const hull = Math.hypot(c1x - a.x, 0) + Math.hypot(c2x - c1x, b.y - a.y) + Math.hypot(b.x - c2x, 0);
+    const n = clamp(Math.ceil((hull * scale) / 4), 8, 96);
+    for (let k = 1; k <= n; k++) {
+      const t = k / n, u = 1 - t;
+      const w0 = u * u * u, w1 = 3 * u * u * t, w2 = 3 * u * t * t, w3 = t * t * t;
+      xs.push(w0 * a.x + w1 * c1x + w2 * c2x + w3 * b.x);
+      ys.push(w0 * a.y + w1 * a.y + w2 * b.y + w3 * b.y);
+    }
   }
-  return reach;
+  const count = xs.length;
+  const s = new Float64Array(count), nx = new Float64Array(count), ny = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    if (i > 0) s[i] = s[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]);
+    const p = Math.max(i - 1, 0), q = Math.min(i + 1, count - 1);
+    const dx = xs[q] - xs[p], dy = ys[q] - ys[p];
+    const d = Math.hypot(dx, dy) || 1;
+    nx[i] = -dy / d;
+    ny[i] = dx / d;
+  }
+  return { xs, ys, s, nx, ny, length: s[count - 1] };
 }
 
-// A zone link needs its direction: "these two zones exchange data" is a
-// different fact from "this one feeds that one".
-function arrowHead(ctx, from, to, size) {
-  const angle = Math.atan2(to.y - from.y, to.x - from.x);
-  const spread = 0.42;
-  ctx.beginPath();
-  ctx.moveTo(to.x, to.y);
-  ctx.lineTo(to.x - size * Math.cos(angle - spread), to.y - size * Math.sin(angle - spread));
-  ctx.lineTo(to.x - size * Math.cos(angle + spread), to.y - size * Math.sin(angle + spread));
+// taperStretch adds to the current path the part of a zone link between two
+// distances along it, as wide as the link is there.
+//
+// A zone link narrows from where it leaves to where it arrives, and that is how
+// it says which way it goes. An arrowhead could not: the gap between two
+// columns is a few pixels wide on the map, so the curve reaches its box nearly
+// vertical and a head laid flat on its end sat beside it rather than on it, and
+// where five links converged five heads piled into a smudge. A taper has no
+// end to aim and nothing to pile up, reads at any slope, and is what a viewer
+// tells direction from fastest (Holten & van Wijk, CHI 2009).
+function taperStretch(ctx, path, from, to, taper, scale) {
+  if (to <= from) return;
+  const { xs, ys, s, nx, ny, length } = path;
+  const half = (d) => lerp(taper.FROM, taper.TO, length ? d / length : 0) / 2 / scale;
+  const left = [], right = [];
+  const put = (x, y, ox, oy, d) => {
+    const h = half(d);
+    left.push(x + ox * h, y + oy * h);
+    right.push(x - ox * h, y - oy * h);
+  };
+  // Where a distance falls between two samples, the point and its sideways
+  // direction are interpolated, so a marching dash slides rather than snaps
+  // from one sample to the next.
+  const at = (d) => {
+    let i = 1;
+    while (i < s.length - 1 && s[i] < d) i++;
+    const t = s[i] > s[i - 1] ? (d - s[i - 1]) / (s[i] - s[i - 1]) : 0;
+    put(lerp(xs[i - 1], xs[i], t), lerp(ys[i - 1], ys[i], t), lerp(nx[i - 1], nx[i], t), lerp(ny[i - 1], ny[i], t), d);
+    return i;
+  };
+  for (let i = at(from); i < s.length && s[i] < to; i++) put(xs[i], ys[i], nx[i], ny[i], s[i]);
+  at(to);
+  ctx.moveTo(left[0], left[1]);
+  for (let i = 2; i < left.length; i += 2) ctx.lineTo(left[i], left[i + 1]);
+  for (let i = right.length - 2; i >= 0; i -= 2) ctx.lineTo(right[i], right[i + 1]);
   ctx.closePath();
-  ctx.fillStyle = ctx.strokeStyle;
-  ctx.fill();
 }
 function subFont() {
   return `400 10.5px ${fontStack()}`;
