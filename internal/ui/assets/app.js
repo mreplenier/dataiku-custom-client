@@ -4677,7 +4677,9 @@ initConsole({
 // Neither the composer nor the removal panel is in this: their gesture *is* a
 // click on the canvas, and closing them on it would break them. Nor is the
 // inspector — it already follows the selection, and an emptied selection
-// closes it.
+// closes it. Nor is the SQL console: it is written in while looking at the
+// flow, to find the table a query needs, so a click there is part of using it.
+// Ctrl+J, Q and Escape close it.
 closeOnCanvas({ isOpen: isEditorOpen, close: () => morph(() => closeEditor()) });
 // Back to the inspector, as the editor goes: the same release usually selects,
 // and it then lands in the inspector already on its way instead of cutting the
@@ -4692,7 +4694,6 @@ closeOnCanvas({
 });
 closeOnCanvas({ isOpen: isVariablesOpen, close: () => morph(dismissVariablesPanel) });
 closeOnCanvas({ isOpen: () => !el.jobPanel.hidden, close: closeJobPanel });
-closeOnCanvas({ isOpen: isConsoleOpen, close: toggleConsole });
 
 const home = initHome({
   onOpen: (projectKey) => loadFlow(projectKey),
