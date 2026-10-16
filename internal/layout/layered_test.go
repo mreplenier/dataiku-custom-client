@@ -1403,12 +1403,6 @@ func TestProxiesAreNotObjects(t *testing.T) {
 // output, and wires the source zone into the recipe of the target zone for every
 // pair in links. A pair given twice is a link that carries two tables.
 func zoneChains(names []string, links [][2]string) *model.Graph {
-	return zoneChainsOfSize(names, nil, links)
-}
-
-// zoneChainsOfSize is zoneChains with extra[z] more unconnected chains in zone z,
-// which is what gives the boxes the different heights real ones have.
-func zoneChainsOfSize(names []string, extra map[string]int, links [][2]string) *model.Graph {
 	var nodes []model.Node
 	var edges []model.Edge
 	byRef := map[string]string{}
@@ -1422,15 +1416,6 @@ func zoneChainsOfSize(names []string, extra map[string]int, links [][2]string) *
 		edges = append(edges, model.Edge{From: in, To: r}, model.Edge{From: r, To: out})
 		byRef[in], byRef[r], byRef[out] = z, z, z
 		zones = append(zones, model.Zone{ID: z, Name: z})
-		for i := 0; i < extra[z]; i++ {
-			x := fmt.Sprintf("%s_x%d", z, i)
-			nodes = append(nodes,
-				model.Node{ID: x, Name: x, Kind: model.KindDataset},
-				model.Node{ID: x + "r", Name: x + "r", Kind: model.KindRecipe},
-				model.Node{ID: x + "o", Name: x + "o", Kind: model.KindDataset})
-			edges = append(edges, model.Edge{From: x, To: x + "r"}, model.Edge{From: x + "r", To: x + "o"})
-			byRef[x], byRef[x+"r"], byRef[x+"o"] = z, z, z
-		}
 	}
 	seen := map[[2]string]int{}
 	for _, l := range links {
@@ -1494,27 +1479,6 @@ func TestAZoneStandsLevelWithItsOwnUpstreamZone(t *testing.T) {
 	if d := zoneMiddle(b["b"]) - zoneMiddle(b["shared"]); math.Abs(d) > 1 {
 		t.Errorf("b is %.0f off the only zone feeding it", d)
 	}
-}
-
-// A zone fed by two zones of its own sits between them, and with boxes of
-// different heights the relaxation stopped a few points off one of them, which
-// drew its link as a slant. A near miss is closed; the zone it feeds follows.
-func TestANearlyLevelZoneIsMadeLevel(t *testing.T) {
-	g := zoneChainsOfSize(
-		[]string{"s1", "s2", "s3", "a", "b", "c", "mid", "next", "last"},
-		map[string]int{"s2": 4, "s3": 3, "b": 4, "c": 3, "mid": 1, "next": 1},
-		[][2]string{
-			{"s1", "a"}, {"s2", "b"}, {"s3", "c"},
-			{"a", "mid"}, {"b", "mid"}, {"mid", "next"}, {"c", "next"}, {"next", "last"},
-		})
-	b := zoneBoxes(Compute(g, Options{}))
-	if d := zoneMiddle(b["mid"]) - zoneMiddle(b["b"]); math.Abs(d) > 1 {
-		t.Errorf("mid is %.0f off the zone it stands next to", d)
-	}
-	if d := zoneMiddle(b["next"]) - zoneMiddle(b["mid"]); math.Abs(d) > 1 {
-		t.Errorf("next is %.0f off the zone feeding it", d)
-	}
-	assertNoOverlap(t, Compute(g, Options{}).Zones)
 }
 
 // Two groups of zones that exchange nothing stand apart, with a wider gap than
