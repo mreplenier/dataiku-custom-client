@@ -112,8 +112,9 @@ qui n'est jamais replié. Le code le dit aussi — `Lost`, `Reason`, `Note`,
 
 ## Vérifier sans instance DSS
 
-`cmd/dku-demo` sert un DSS synthétique complet : trois projets de formes
-différentes, des recipes SQL réelles, des builds qui progressent. Il **mute pour
+`cmd/dku-demo` sert un DSS synthétique complet : quatre projets de formes
+différentes (dont `ENTREPOT`, beaucoup de petites zones aux liens en éventail),
+des recipes SQL réelles, des builds qui progressent. Il **mute pour
 de vrai** — création, suppression, changement de zone font grandir ou rétrécir le
 flow — donc toute fonctionnalité d'écriture doit y être vérifiable de bout en
 bout, et le démo doit apprendre le nouvel endpoint en même temps que le client.
