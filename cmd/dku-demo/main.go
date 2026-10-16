@@ -1036,6 +1036,9 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			mu.Lock()
 			defer mu.Unlock()
 			proj.serveGit(key, w, r)
+		case strings.HasSuffix(r.URL.Path, "/git/status"):
+			// Every demo save is a commit, so the repository is never ahead of DSS.
+			fmt.Fprint(w, `{"currentBranch":"master","clean":true,"hasUncommittedChanges":false}`)
 		case strings.HasSuffix(r.URL.Path, "/timeline"):
 			mu.Lock()
 			defer mu.Unlock()

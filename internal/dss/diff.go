@@ -559,6 +559,11 @@ type DiffLine struct {
 	// all.
 	Here  int `json:"here,omitempty"`
 	There int `json:"there,omitempty"`
+
+	// NoEOL is git's "\ No newline at end of file" after this line: the file it
+	// belongs to ends here without one. It is not painted, but putting an old
+	// version back needs it.
+	NoEOL bool `json:"-"`
 }
 
 // maxDiffLines is where a line-by-line comparison stops being worth its cost.

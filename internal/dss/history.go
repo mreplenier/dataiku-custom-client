@@ -263,10 +263,67 @@ func readPatch(patch []string) []DiffLine {
 			newNo++
 			out = append(out, DiffLine{Kind: " ", Text: line[1:], Here: newNo, There: oldNo})
 		case '\\':
-			// "\ No newline at end of file": about the file, not a line of it.
+			// "\ No newline at end of file": about the file, not a line of it —
+			// but ReverseFile has to know it.
+			if n := len(out); n > 0 && out[n-1].Kind != "@" {
+				out[n-1].NoEOL = true
+			}
 		}
 	}
 	return out
+}
+
+// ReverseFile is a file as it was before a patch, from the file as it is after
+// it: the patch undone. Every line the patch names is checked against the file
+// first, and a file that is not the one the patch was made on is refused —
+// reading an old version off a file that has drifted would give a text nobody
+// ever saved.
+func ReverseFile(current string, f FilePatch) (string, error) {
+	if f.ChangeType == "ADD" {
+		return "", fmt.Errorf("ce fichier n'existait pas encore dans cette version")
+	}
+	endsWithEOL := strings.HasSuffix(current, "\n")
+	cur := strings.Split(strings.TrimSuffix(current, "\n"), "\n")
+	if current == "" {
+		cur = nil
+	}
+	var old []string
+	at := 0 // the next line of cur not copied yet, from zero
+	oldNoEOL, sawOld := false, false
+	for _, l := range f.Lines {
+		switch l.Kind {
+		case "@":
+			continue
+		case "-":
+			old = append(old, l.Text)
+			oldNoEOL, sawOld = l.NoEOL, true
+			continue
+		}
+		if l.Here < 1 || l.Here-1 < at || l.Here > len(cur) {
+			return "", fmt.Errorf("la ligne %d du patch n'existe pas dans le fichier lu", l.Here)
+		}
+		old = append(old, cur[at:l.Here-1]...)
+		at = l.Here - 1
+		if cur[at] != l.Text {
+			return "", fmt.Errorf("la ligne %d n'est pas celle que le dépôt Git a gardée", l.Here)
+		}
+		at++
+		if l.Kind == " " {
+			old = append(old, l.Text)
+			oldNoEOL, sawOld = l.NoEOL, true
+		}
+	}
+	reachedEnd := at == len(cur)
+	old = append(old, cur[at:]...)
+	eol := endsWithEOL
+	if reachedEnd && sawOld {
+		eol = !oldNoEOL
+	}
+	out := strings.Join(old, "\n")
+	if eol && len(old) > 0 {
+		out += "\n"
+	}
+	return out, nil
 }
 
 func foldText(n int) string {

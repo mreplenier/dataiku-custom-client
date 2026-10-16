@@ -19,10 +19,16 @@ const MODES = {
   since: "Depuis cette version",
 };
 
+const RESTORE = "Restaurer cette version";
+const RESTORE_ARMED = "Remplacer le code non enregistré";
+const ARM_MS = 6000;
+
 // showHistory fills host with the history of one object, and reads it.
 // `kind` is recipe or dataset; `type` the recipe's type, which decides which
-// file its code is in.
-export function showHistory(host, { instance, project, kind, name, type = "" }) {
+// file its code is in. `restore`, for a host that can take an old version of
+// the code back, is { dirty(), run(version, label) }: the button arms when
+// `dirty` says the text it replaces is not saved.
+export function showHistory(host, { instance, project, kind, name, type = "", restore = null }) {
   const state = { history: null, selected: null, mode: "commit", seq: 0 };
   host.innerHTML = `<div class="ed-note">Lecture de l'historique de ${escapeHTML(name)}…</div>` + skeleton("list");
   const params = { instance, project, kind, name, type };
@@ -99,6 +105,7 @@ export function showHistory(host, { instance, project, kind, name, type = "" }) 
               `<button class="seg-btn" type="button" data-mode="${m}" aria-pressed="${state.mode === m}">${label}</button>`).join("")}
           </div>
           <span class="hist-head"></span>
+          ${restore ? `<button class="btn btn-tiny hist-restore" type="button" data-act="restore" disabled>${RESTORE}</button>` : ""}
         </div>
         <div class="hist-patch" tabindex="0" role="region" aria-label="Ce qui a changé"></div>
       </div>`;
@@ -112,6 +119,7 @@ export function showHistory(host, { instance, project, kind, name, type = "" }) 
     for (const b of host.querySelectorAll(".hist-bar .seg-btn")) {
       b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
     }
+    syncRestore();
     const commits = state.history.commits;
     if (mode === "commit") {
       readDiff({ from: id, label: "commit" });
@@ -191,6 +199,11 @@ export function showHistory(host, { instance, project, kind, name, type = "" }) 
       sinceBundle(state.history.bundles.find((b) => b.id === sep.dataset.bundle));
       return;
     }
+    const restoreBtn = e.target.closest('[data-act="restore"]');
+    if (restoreBtn) {
+      restoreNow(restoreBtn);
+      return;
+    }
     if (e.target.closest('[data-act="bundle"]')) sinceBundle(state.history.lastBundle);
   };
 
@@ -202,6 +215,55 @@ export function showHistory(host, { instance, project, kind, name, type = "" }) 
     for (const li of host.querySelectorAll(".hist-row")) li.classList.remove("on");
     for (const li of host.querySelectorAll(".hist-sep")) li.classList.toggle("on", li.dataset.bundle === b.id);
     for (const btn of host.querySelectorAll(".hist-bar .seg-btn")) btn.setAttribute("aria-pressed", "false");
+    syncRestore();
+  }
+
+  // The version the button would put back: what the selected save left, or
+  // what the project was at the selected bundle.
+  function restoreTarget() {
+    const h = state.history;
+    if (state.selected) {
+      const c = h.commits.find((x) => x.id === state.selected);
+      return c && { id: c.id, label: `${when(c.time)} de ${who(c.author)}` };
+    }
+    const b = state.bundle;
+    const onBundle = b && host.querySelector(`.hist-sep.on[data-bundle="${CSS.escape(b.id)}"]`);
+    return onBundle ? { id: b.commit, label: `${when(b.time)} (bundle ${b.id})` } : null;
+  }
+
+  let armTimer = null;
+  function disarm() {
+    clearTimeout(armTimer);
+    armTimer = null;
+    const btn = host.querySelector('[data-act="restore"]');
+    if (!btn) return;
+    btn.classList.remove("armed");
+    btn.textContent = RESTORE;
+  }
+
+  function syncRestore() {
+    const btn = host.querySelector('[data-act="restore"]');
+    if (!btn) return;
+    disarm();
+    btn.disabled = !restoreTarget();
+  }
+
+  async function restoreNow(btn) {
+    const target = restoreTarget();
+    if (!target) return;
+    if (restore.dirty() && !btn.classList.contains("armed")) {
+      btn.classList.add("armed");
+      btn.textContent = RESTORE_ARMED;
+      armTimer = setTimeout(disarm, ARM_MS);
+      return;
+    }
+    disarm();
+    btn.disabled = true;
+    try {
+      await restore.run(target.id, target.label);
+    } finally {
+      btn.disabled = !restoreTarget();
+    }
   }
 
   // sinceBundle shows what changed in the object after a bundle was built;

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"dku/internal/config"
@@ -112,5 +113,180 @@ func TestTheHistoryFollowsARename(t *testing.T) {
 	}
 	if len(commits) != 2 || commits[1].Summary != "création" || len(files) != 2 {
 		t.Fatalf("commits=%+v files=%v", commits, files)
+	}
+}
+
+// An old version is the current file with the patch undone, to the byte: the
+// lines nobody touched, the ones a patch folds away, and the end of the file
+// with or without its newline.
+func TestAnOldVersionIsTheCurrentFileWithThePatchUndone(t *testing.T) {
+	cases := []struct {
+		name, before, after string
+	}{
+		{"middle", "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n", "a\nb\nC\nd\ne\nf\ng\nh\ni\nj\n"},
+		{"two hunks", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n", "1\n2\nx\n4\n5\n6\n7\n8\n9\n10\n11\n12\ny\n14\n"},
+		{"added at the end", "a\nb\n", "a\nb\nc\n"},
+		{"removed at the end", "a\nb\nc\n", "a\nb\n"},
+		{"newline lost", "a\nb\n", "a\nb"},
+		{"newline gained", "a\nb", "a\nb\n"},
+		{"last line changed, no newline", "a\nb", "a\nB"},
+		{"from nothing", "", "a\nb\n"},
+		{"to nothing", "a\nb\n", ""},
+		{"everything", "a\nb\n", "x\ny\nz\n"},
+	}
+	for _, c := range cases {
+		patch := goldenPatch(c.before, c.after)
+		var raw []string
+		for _, l := range patch {
+			raw = append(raw, l)
+		}
+		f := FilePatch{ChangeType: "MODIFY", Lines: readPatch(raw)}
+		got, err := ReverseFile(c.after, f)
+		if err != nil {
+			t.Errorf("%s : %v", c.name, err)
+			continue
+		}
+		if got != c.before {
+			t.Errorf("%s : %q, attendu %q", c.name, got, c.before)
+		}
+	}
+}
+
+// goldenPatch is git's unified diff, with one line of context so that the
+// folded runs are exercised, from a plain longest common subsequence.
+func goldenPatch(before, after string) []string {
+	split := func(s string) ([]string, bool) {
+		if s == "" {
+			return nil, true
+		}
+		eol := s[len(s)-1] == '\n'
+		return strings.Split(strings.TrimSuffix(s, "\n"), "\n"), eol
+	}
+	a, aEOL := split(before)
+	b, bEOL := split(after)
+	lcs := make([][]int, len(a)+1)
+	for i := range lcs {
+		lcs[i] = make([]int, len(b)+1)
+	}
+	for i := len(a) - 1; i >= 0; i-- {
+		for j := len(b) - 1; j >= 0; j-- {
+			switch {
+			case a[i] == b[j]:
+				lcs[i][j] = lcs[i+1][j+1] + 1
+			case lcs[i+1][j] >= lcs[i][j+1]:
+				lcs[i][j] = lcs[i+1][j]
+			default:
+				lcs[i][j] = lcs[i][j+1]
+			}
+		}
+	}
+	type op struct {
+		kind byte
+		text string
+		a, b int // zero-based position in each file
+	}
+	var ops []op
+	i, j := 0, 0
+	for i < len(a) || j < len(b) {
+		switch {
+		case i < len(a) && j < len(b) && a[i] == b[j]:
+			ops = append(ops, op{' ', a[i], i, j})
+			i, j = i+1, j+1
+		case j < len(b) && (i == len(a) || lcs[i][j+1] >= lcs[i+1][j]):
+			ops = append(ops, op{'+', b[j], i, j})
+			j++
+		default:
+			ops = append(ops, op{'-', a[i], i, j})
+			i++
+		}
+	}
+	// A line the two files share but one ends without a newline is a change.
+	if len(a) > 0 && len(b) > 0 && aEOL != bEOL && ops[len(ops)-1].kind == ' ' {
+		last := ops[len(ops)-1]
+		ops = append(ops[:len(ops)-1], op{'-', last.text, last.a, last.b}, op{'+', last.text, last.a, last.b})
+	}
+	lastOld, lastNew := -1, -1
+	for k, o := range ops {
+		if o.kind != '+' {
+			lastOld = k
+		}
+		if o.kind != '-' {
+			lastNew = k
+		}
+	}
+	const context = 1
+	keep := make([]bool, len(ops))
+	for k, o := range ops {
+		if o.kind == ' ' {
+			continue
+		}
+		for d := -context; d <= context; d++ {
+			if k+d >= 0 && k+d < len(ops) {
+				keep[k+d] = true
+			}
+		}
+	}
+	var out []string
+	for k := 0; k < len(ops); k++ {
+		if !keep[k] {
+			continue
+		}
+		end := k
+		for end < len(ops) && keep[end] {
+			end++
+		}
+		oldStart, newStart, oldN, newN := -1, -1, 0, 0
+		for _, o := range ops[k:end] {
+			if o.kind != '+' {
+				if oldStart < 0 {
+					oldStart = o.a
+				}
+				oldN++
+			}
+			if o.kind != '-' {
+				if newStart < 0 {
+					newStart = o.b
+				}
+				newN++
+			}
+		}
+		if oldStart < 0 {
+			oldStart = ops[k].a - 1
+		}
+		if newStart < 0 {
+			newStart = ops[k].b - 1
+		}
+		out = append(out, fmt.Sprintf("@@ -%d,%d +%d,%d @@", oldStart+1, oldN, newStart+1, newN))
+		for n, o := range ops[k:end] {
+			out = append(out, string(o.kind)+o.text)
+			at := k + n
+			endsOld := o.kind != '+' && at == lastOld && !aEOL
+			endsNew := o.kind != '-' && at == lastNew && !bEOL
+			if endsOld || endsNew {
+				out = append(out, `\ No newline at end of file`)
+			}
+		}
+		k = end - 1
+	}
+	return out
+}
+
+// A file that is not the one the patch was made on is refused, not read off at
+// the wrong place.
+func TestAnOldVersionIsNotReadOffAFileThatHasDrifted(t *testing.T) {
+	patch := readPatch([]string{"@@ -1,3 +1,3 @@", " a", "-b", "+B", " c"})
+	f := FilePatch{ChangeType: "MODIFY", Lines: patch}
+	if _, err := ReverseFile("a\nB\nc\n", f); err != nil {
+		t.Fatalf("le fichier du patch est refusé : %v", err)
+	}
+	for name, drifted := range map[string]string{
+		"line changed": "a\nZ\nc\n", "line shifted": "x\na\nB\nc\n", "too short": "a\n",
+	} {
+		if got, err := ReverseFile(drifted, f); err == nil {
+			t.Errorf("%s : accepté, donne %q", name, got)
+		}
+	}
+	if _, err := ReverseFile("a\n", FilePatch{ChangeType: "ADD"}); err == nil {
+		t.Error("un fichier ajouté depuis n'a pas de version antérieure")
 	}
 }

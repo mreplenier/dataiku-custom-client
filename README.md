@@ -434,6 +434,14 @@ partira au prochain déploiement ? ». L'historique de tout le projet est lu en 
 l'onglet répond aussitôt. Il est gardé d'une session à l'autre (dans le
 répertoire de cache de l'utilisateur) et seul ce qui a changé depuis est relu.
 
+**Restaurer une version.** Dans l'éditeur d'une recipe, `Restaurer cette version` remet
+dans le code celui que la sauvegarde (ou le bundle) sélectionné a laissé. Rien n'est
+enregistré : c'est une modification comme une autre, `Ctrl`+`S` l'enregistre, `Ctrl`+`Z`
+la défait, et le bouton s'arme d'abord s'il remplace du code non enregistré. Seul le
+code revient — la note dit si les réglages de la recipe ont aussi changé depuis. La
+version est refusée plutôt que devinée si le projet a des modifications non commitées
+ou si le code lu dans DSS n'est pas celui du dépôt.
+
 ### Ce qui a changé
 
 `Changements` (ou `H`) lit l'historique du projet et peint le flow : vert ce qui

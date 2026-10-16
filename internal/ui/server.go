@@ -250,6 +250,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/job", s.guard(http.HandlerFunc(s.handleJob)))
 	mux.Handle("/api/history", s.guard(http.HandlerFunc(s.handleHistory)))
 	mux.Handle("/api/history/diff", s.guard(http.HandlerFunc(s.handleHistoryDiff)))
+	mux.Handle("/api/history/restore", s.guard(http.HandlerFunc(s.handleHistoryRestore)))
 	mux.Handle("/api/changes", s.guard(http.HandlerFunc(s.handleChanges)))
 	mux.Handle("/api/variables", s.guard(http.HandlerFunc(s.handleVariables)))
 	mux.Handle("/api/prefs", s.guard(http.HandlerFunc(s.handlePrefs)))

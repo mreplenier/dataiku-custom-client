@@ -3260,7 +3260,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   padding: 7px 14px;
   border-bottom: 1px solid var(--border);
 }
-.hist-head { color: var(--text-faint); font-size: 10.5px; white-space: nowrap; }
+.hist-head { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); font-size: 10.5px; white-space: nowrap; }
+.hist-restore { flex: 0 0 auto; margin-left: auto; }
 .hist-head b { color: var(--text-dim); font-weight: 550; }
 .hist-patch {
   flex: 1 1 auto;

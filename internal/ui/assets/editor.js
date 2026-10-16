@@ -369,6 +369,18 @@ const lint = wireLint({
   enabled: () => !!current && SQL_TYPE.test(current.type || ""),
 });
 
+// replaceCode puts text in the field as typing would, so that Ctrl+Z gives the
+// old text back.
+function replaceCode(text, caret) {
+  el.code.focus();
+  el.code.setSelectionRange(0, el.code.value.length);
+  if (!document.execCommand("insertText", false, text)) {
+    el.code.value = text;
+    el.code.dispatchEvent(new Event("input"));
+  }
+  el.code.setSelectionRange(caret, caret);
+}
+
 async function formatCode() {
   if (!current || !current.editable || el.format.hidden) return;
   const recipe = current;
@@ -380,15 +392,7 @@ async function formatCode() {
       setDiffNote("Déjà formaté : rien à changer.", "");
       return;
     }
-    const { selectionStart } = el.code;
-    el.code.focus();
-    el.code.setSelectionRange(0, before.length);
-    if (!document.execCommand("insertText", false, res.code)) {
-      el.code.value = res.code;
-      el.code.dispatchEvent(new Event("input"));
-    }
-    const at = Math.min(selectionStart, res.code.length);
-    el.code.setSelectionRange(at, at);
+    replaceCode(res.code, Math.min(el.code.selectionStart, res.code.length));
     setDiffNote(`${res.changes} changement${res.changes > 1 ? "s" : ""} de forme. Ctrl+Z pour revenir.`, "");
   } catch (err) {
     setDiffNote(err.message, "warn");
@@ -1120,7 +1124,42 @@ function showHistoryView() {
     kind: "recipe",
     name: current.name,
     type: current.type,
+    // The code goes back into the field and nowhere else: saving it is the
+    // person's Ctrl+S, like any other edit.
+    restore: current.editable ? { dirty: () => dirty, run: restoreVersion } : null,
   });
+}
+
+// restoreVersion reads the recipe's code as an earlier save left it and puts it
+// in the editor, unsaved. The settings are not part of it, and the note says so
+// when the save changed them.
+async function restoreVersion(version, label) {
+  const recipe = current;
+  try {
+    const res = await api("/api/history/restore", {
+      instance: ctx.instance, project: recipe.project, name: recipe.name, type: recipe.type, version,
+    });
+    if (current !== recipe) return;
+    // Unchanged is about what DSS holds: the field may have been edited since,
+    // and then the version is still worth putting back.
+    if (res.unchanged && el.code.value === res.code) {
+      setDiffNote("Le code de cette recipe est déjà celui de cette version : rien à restaurer.", "");
+      return;
+    }
+    morph(() => {
+      showCode();
+      replaceCode(res.code, 0);
+      el.code.scrollTop = 0;
+      setDiffNote(
+        `Version du ${label} remise dans l'éditeur, ` +
+        (dirty ? "pas encore enregistrée : Ctrl+S l'enregistre, Ctrl+Z revient." : "c'est le code enregistré dans DSS.") +
+        (res.settingsChanged ? " Les réglages de la recipe (entrées, sorties, paramètres) ont aussi changé depuis : ils ne sont pas restaurés." : ""),
+        res.settingsChanged ? "warn" : "",
+      );
+    }, { inPlace: true });
+  } catch (err) {
+    if (current === recipe) setDiffNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
+  }
 }
 
 el.modeHistory.addEventListener("click", () => morph(showHistoryView, { inPlace: true }));

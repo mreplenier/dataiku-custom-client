@@ -194,3 +194,108 @@ func (s *Server) handleHistoryDiff(w http.ResponseWriter, r *http.Request) {
 	kept, others := patch.OnlyFiles(files)
 	writeJSON(w, http.StatusOK, &HistoryDiffResponse{From: patch.From, To: patch.To, Files: kept, Others: others})
 }
+
+// RestoreResponse is a recipe's code as an earlier save left it. The page puts
+// it in the editor; nothing is written to DSS here.
+type RestoreResponse struct {
+	Code string `json:"code"`
+	// Unchanged says the code on DSS already is what that save left.
+	Unchanged bool `json:"unchanged,omitempty"`
+	// SettingsChanged says the recipe's settings — inputs, outputs, parameters —
+	// differ from that save too. Only the code is put back, and the page says so.
+	SettingsChanged bool `json:"settingsChanged,omitempty"`
+}
+
+// handleHistoryRestore reads a recipe's code as it stood after a save.
+//
+// DSS has no endpoint for a file at a commit, only for patches, so the old text
+// is the current one with the patch from that save to the project's newest
+// commit undone. That is exact only if the code on DSS is the newest commit's,
+// hence the two refusals: a project with changes not yet committed, and a file
+// whose lines are not the ones the patch was made on. Either would give a text
+// nobody ever saved.
+func (s *Server) handleHistoryRestore(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	project := strings.TrimSpace(q.Get("project"))
+	name := strings.TrimSpace(q.Get("name"))
+	version := strings.TrimSpace(q.Get("version"))
+	if project == "" || name == "" || version == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "paramètres project, name et version requis"})
+		return
+	}
+	client, err := s.client(q.Get("instance"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	recipeType := q.Get("type")
+	if ok, reason := editability(client.Instance(), recipeType); !ok {
+		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: reason})
+		return
+	}
+	files, _ := dss.ObjectFiles("recipe", name, recipeType)
+	if len(files) != 2 {
+		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{
+			Error: "Le fichier de code d'une recipe " + recipeType + " n'est pas connu ici : sa version ne peut pas être cherchée dans le dépôt.",
+		})
+		return
+	}
+	settingsFile, codeFile := files[0], files[1]
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	status, err := client.GitStatus(ctx, project)
+	if err != nil || status == nil {
+		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{
+			Error: "L'état Git du projet n'a pas pu être lu : rien ne garantit que le dépôt est ce qui est à l'écran.",
+		})
+		return
+	}
+	if status.HasUncommittedChanges {
+		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{
+			Error: "Le projet a des modifications pas encore commitées : une version lue dans l'historique ne se reconstruit pas à partir d'un état qui n'y est pas.",
+		})
+		return
+	}
+	newest, _, err := client.GitLog(ctx, project, "", "", 1)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if len(newest) == 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: "Le dépôt du projet est vide."})
+		return
+	}
+	recipe, err := client.Recipe(ctx, project, name)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	resp := &RestoreResponse{Code: recipe.Payload, Unchanged: true}
+	if newest[0].ID == version {
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
+	patch, err := client.GitDiff(ctx, project, version, newest[0].ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	for _, f := range patch.Files {
+		switch f.Path {
+		case settingsFile:
+			resp.SettingsChanged = len(f.Lines) > 0
+		case codeFile:
+			code, err := dss.ReverseFile(recipe.Payload, f)
+			if err != nil {
+				writeJSON(w, http.StatusUnprocessableEntity, errorResponse{
+					Error: "Cette version ne peut pas être reconstruite : " + err.Error() + ".",
+					Hint:  "Le code lu dans DSS n'est pas celui du dépôt Git à la dernière sauvegarde.",
+				})
+				return
+			}
+			resp.Code, resp.Unchanged = code, code == recipe.Payload
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
