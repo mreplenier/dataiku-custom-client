@@ -842,9 +842,8 @@ func TestZonesOfTheSameRankShareAColumn(t *testing.T) {
 	}
 }
 
-// A zone link has to start and end on the border of the box it joins, or it
-// reads as a line passing through a zone, or floating beside it, rather than as
-// one leaving it.
+// A zone link has to start and end just off the border of the box it joins, or
+// it reads as a line passing through a zone rather than as one leaving it.
 func TestZoneLinkRunsBetweenBoxBorders(t *testing.T) {
 	g := zonesAcrossLayers()
 	r := Compute(g, Options{})
@@ -855,12 +854,14 @@ func TestZoneLinkRunsBetweenBoxBorders(t *testing.T) {
 	if len(r.ZoneLinks) == 0 {
 		t.Fatal("no zone link to check")
 	}
+	// Just outside the border, by the gap that keeps the arrowhead clear of the
+	// box it points at.
 	onBorder := func(b ZoneBox, p Point) bool {
-		const slack = 0.5
-		near := func(v, edge float64) bool { return math.Abs(v-edge) <= slack }
-		inX := p.X >= b.X-slack && p.X <= b.X+b.W+slack
-		inY := p.Y >= b.Y-slack && p.Y <= b.Y+b.H+slack
-		return inX && inY && (near(p.X, b.X) || near(p.X, b.X+b.W) || near(p.Y, b.Y) || near(p.Y, b.Y+b.H))
+		slack := DefaultOptions().ZoneLinkGap + 1
+		insideX := p.X >= b.X-slack && p.X <= b.X+b.W+slack
+		insideY := p.Y >= b.Y-slack && p.Y <= b.Y+b.H+slack
+		outside := p.X < b.X || p.X > b.X+b.W || p.Y < b.Y || p.Y > b.Y+b.H
+		return insideX && insideY && outside
 	}
 	for _, bd := range r.ZoneLinks {
 		last := bd.Points[len(bd.Points)-1]
@@ -911,7 +912,6 @@ func TestZoneLayeringFollowsTheHeavierDirection(t *testing.T) {
 
 // The arrangement has to start at the origin: fit-to-viewport in the renderer
 // assumes the content begins there, and relaxing the boxes moves them freely.
-// The content is the boxes and the ribbons, one of which may pass above them.
 func TestZoneLayoutStartsAtTheOrigin(t *testing.T) {
 	for _, g := range []*model.Graph{zonesAcrossLayers(), demoLike(), zonedFan()} {
 		r := Compute(g, Options{})
@@ -919,11 +919,6 @@ func TestZoneLayoutStartsAtTheOrigin(t *testing.T) {
 		for _, z := range r.Zones {
 			minX = math.Min(minX, z.X)
 			minY = math.Min(minY, z.Y)
-		}
-		for _, l := range r.ZoneLinks {
-			for _, p := range l.Points {
-				minY = math.Min(minY, p.Y-l.Width/2)
-			}
 		}
 		if minX < -0.5 || minY < -0.5 || minX > 0.5 || minY > 0.5 {
 			t.Errorf("layout starts at (%.1f,%.1f), want the origin", minX, minY)
@@ -1448,3 +1443,35 @@ func zoneBoxes(r Result) map[string]ZoneBox {
 }
 
 func zoneMiddle(b ZoneBox) float64 { return b.Y + b.H/2 }
+
+// Every column of zones is centred on one axis, whatever it holds and whatever
+// is linked to what: the tallest column fixes the axis, and a shorter one
+// stands in the middle of it.
+func TestEveryColumnOfZonesIsCentredOnOneAxis(t *testing.T) {
+	g := zoneChains([]string{"s1", "s2", "s3", "a", "b", "c", "d"}, [][2]string{
+		{"s1", "a"}, {"s2", "b"}, {"s3", "c"}, {"a", "d"}, {"b", "d"},
+	})
+	r := Compute(g, Options{})
+	byX := map[float64][]ZoneBox{}
+	for _, z := range r.Zones {
+		byX[z.X] = append(byX[z.X], z)
+	}
+	if len(byX) < 3 {
+		t.Fatalf("want three columns at least, got %d", len(byX))
+	}
+	axis := math.NaN()
+	for x, column := range byX {
+		lo, hi := math.Inf(1), math.Inf(-1)
+		for _, z := range column {
+			lo, hi = math.Min(lo, z.Y), math.Max(hi, z.Y+z.H)
+		}
+		mid := (lo + hi) / 2
+		if math.IsNaN(axis) {
+			axis = mid
+		}
+		if math.Abs(mid-axis) > 1 {
+			t.Errorf("the column at x=%.0f is centred on %.0f, the others on %.0f", x, mid, axis)
+		}
+	}
+	assertNoOverlap(t, r.Zones)
+}

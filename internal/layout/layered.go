@@ -101,16 +101,8 @@ type Options struct {
 	// ZoneTitleShare of the shortest box's height — so in flow units it is
 	// ZoneTitleShare × that height, and constant across zoom. That is what
 	// makes it computable here at all.
-	//
-	// A card too short to write anything under its name gives the name alone
-	// ZoneTitleAloneShare of itself (ALONE_SHARE in flow.js). That is what
-	// every card of a large project's map is once the map is seen whole, and
-	// the layout cannot know the screen, so it takes a box shorter than
-	// ZoneTitleAloneBelow of the map's height for one.
-	ZoneTitleShare      float64
-	ZoneTitleAround     float64
-	ZoneTitleAloneShare float64
-	ZoneTitleAloneBelow float64
+	ZoneTitleShare  float64
+	ZoneTitleAround float64
 
 	// ZoneMaxW bounds what a name may ask for. A zone called after a sentence
 	// would otherwise set the width of a whole column of the map.
@@ -124,37 +116,15 @@ type Options struct {
 	// limit the flow keeps its spacing and is centred in what is left over.
 	ZoneSpreadMax float64
 
-	// The ribbons between zones (see sankey.go). ZoneRibbonUnit is how thick a
-	// ribbon of one dependency is, and each time the count is multiplied by
-	// four it gains as much again, up to ZoneRibbonMax, past which the heaviest would stop
-	// reading as a ribbon and become a slab joining two boxes.
-	// ZoneRibbonShare is how much of a box's side its ribbons may fill: a box
-	// with more than that grows. The ribbons on one side of a box touch: what
-	// enters a zone or leaves it is one band that opens into its branches.
-	ZoneRibbonUnit  float64
-	ZoneRibbonShare float64
-	ZoneRibbonMax   float64
-
-	// ZoneRibbonRun is how much room between two columns a ribbon gets per
-	// unit it has to rise or fall across it, and ZoneGapXMax how far that may
-	// push two columns apart — further, up to the map being ZoneMapAspect
-	// times as wide as it is tall, when it is that much taller than wide.
-	// ZoneGapX is the least.
-	ZoneRibbonRun float64
-	ZoneGapXMax   float64
-	ZoneMapAspect float64
-
-	// ZoneRibbonRef is the size of box — the square root of its area — the
-	// ribbon sizes and the gaps between boxes are meant for; a project whose
-	// median box is larger has them scaled up with it.
-	ZoneRibbonRef float64
-
-	// ZoneBalance is how strongly a zone is held to its place in its column
-	// packed and centred on the project's axis, against its ribbons' pull
-	// towards running level — as a share of what an average zone's ribbons
-	// weigh. Near zero the columns open voids and drift to wherever their
-	// links pull them; well above one they barely leave the axis.
-	ZoneBalance float64
+	// ZoneBow is how far the middle of a zone link is pushed aside when it runs
+	// against the flow, so that two zones feeding each other do not draw the
+	// same path twice — every link shares the one anchor in the middle of the
+	// side it leaves by, so the two directions would otherwise coincide.
+	// ZoneLinkGap holds a link's ends clear of the boxes, so the arrowhead is
+	// not swallowed by the box it points at: the renderer draws these links
+	// behind the boxes.
+	ZoneBow     float64
+	ZoneLinkGap float64
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
@@ -193,21 +163,11 @@ func DefaultOptions() Options {
 		// pastille et son écart, la marge de droite.
 		ZoneTitleShare:  0.3,
 		ZoneTitleAround: 2.8,
-		// The renderer drops the second line below 54 px, and a map is seen
-		// whole on a screen some 900 px tall.
-		ZoneTitleAloneShare: 0.45,
-		ZoneTitleAloneBelow: 0.06,
-		ZoneMaxW:            2240,
-		ZoneMinH:            340,
-		ZoneSpreadMax:       2,
-		ZoneRibbonUnit:      40,
-		ZoneRibbonShare:     0.7,
-		ZoneRibbonMax:       160,
-		ZoneRibbonRun:       0.8,
-		ZoneGapXMax:         1100,
-		ZoneMapAspect:       1.6,
-		ZoneRibbonRef:       900,
-		ZoneBalance:         0.75,
+		ZoneMaxW:        2240,
+		ZoneMinH:        340,
+		ZoneSpreadMax:   2,
+		ZoneBow:         46,
+		ZoneLinkGap:     12,
 	}
 }
 
@@ -264,12 +224,6 @@ func (o Options) withDefaults() Options {
 	if o.ZoneTitleShare <= 0 {
 		o.ZoneTitleShare = d.ZoneTitleShare
 	}
-	if o.ZoneTitleAloneShare <= 0 {
-		o.ZoneTitleAloneShare = d.ZoneTitleAloneShare
-	}
-	if o.ZoneTitleAloneBelow <= 0 {
-		o.ZoneTitleAloneBelow = d.ZoneTitleAloneBelow
-	}
 	if o.ZoneTitleAround <= 0 {
 		o.ZoneTitleAround = d.ZoneTitleAround
 	}
@@ -285,29 +239,11 @@ func (o Options) withDefaults() Options {
 	if o.ZoneSpreadMax <= 0 {
 		o.ZoneSpreadMax = d.ZoneSpreadMax
 	}
-	if o.ZoneRibbonUnit <= 0 {
-		o.ZoneRibbonUnit = d.ZoneRibbonUnit
+	if o.ZoneBow <= 0 {
+		o.ZoneBow = d.ZoneBow
 	}
-	if o.ZoneRibbonShare <= 0 {
-		o.ZoneRibbonShare = d.ZoneRibbonShare
-	}
-	if o.ZoneRibbonMax < o.ZoneRibbonUnit {
-		o.ZoneRibbonMax = max(d.ZoneRibbonMax, o.ZoneRibbonUnit)
-	}
-	if o.ZoneRibbonRun <= 0 {
-		o.ZoneRibbonRun = d.ZoneRibbonRun
-	}
-	if o.ZoneBalance <= 0 {
-		o.ZoneBalance = d.ZoneBalance
-	}
-	if o.ZoneRibbonRef <= 0 {
-		o.ZoneRibbonRef = d.ZoneRibbonRef
-	}
-	if o.ZoneMapAspect <= 0 {
-		o.ZoneMapAspect = d.ZoneMapAspect
-	}
-	if o.ZoneGapXMax < o.ZoneGapX {
-		o.ZoneGapXMax = max(d.ZoneGapXMax, o.ZoneGapX)
+	if o.ZoneLinkGap <= 0 {
+		o.ZoneLinkGap = d.ZoneLinkGap
 	}
 	return o
 }
@@ -355,19 +291,14 @@ type Edge struct {
 // glance and costs nothing, because the individual edges are still in Edges and
 // come back for whichever object is selected.
 //
-// It is drawn as a Sankey ribbon: Points is its centre line, from a slot on
-// the side of the source box to one on the target's, level across any column
-// it passes, and Width how thick it is, in proportion to Count. Between two
-// points in different columns the renderer draws a curve leaving and arriving
-// level; between two points of one column, a straight run. Back is a ribbon
-// running against the columns, from a zone to one upstream of it.
+// Points runs between the two boxes' borders, held clear of them and offset to
+// the left of the direction of travel so that two zones feeding each other read
+// as two lanes rather than one line drawn twice.
 type ZoneLink struct {
 	From   string  `json:"from"` // zone ID, "" for the default zone
 	To     string  `json:"to"`
 	Count  int     `json:"count"` // object-level dependencies it stands for
 	Points []Point `json:"points"`
-	Width  float64 `json:"width"`
-	Back   bool    `json:"back,omitempty"`
 }
 
 // Proxy is an object of another zone drawn again inside a zone whose recipes
