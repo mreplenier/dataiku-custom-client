@@ -67,13 +67,11 @@ opération. La couleur dit l'état de build (à jour, périmé, jamais construit
 échec) — **sur les instances où DSS le rend** ; certaines ne le rendent pas, et
 rien n'est alors marqué plutôt que marqué au hasard. Les liens sont des courbes en S.
 
-**La vue d'ensemble.** En dézoomant (ou à l'ouverture d'un gros projet), le flow
-laisse place aux zones seules : une petite carte par zone, rangées en **couloirs
-par couleur de zone** — une couleur, un couloir de colonnes sous un en-tête — et
-un lien par paire de zones qui échangent des données. Double-cliquez un en-tête
-pour nommer le couloir (« Sources », « Entités »…, retenu par projet) ; sans nom,
-il s'appelle par sa place, « Étape 2 ». Double-cliquez une zone, ou zoomez
-dessus, pour l'ouvrir dans le flow. Une zone vide y apparaît en pointillés.
+**Zoom continu.** En dézoomant, les cartes s'effacent et les mêmes boîtes de
+zone restent : leur titre grandit jusqu'à se lire, et porte le build ou les
+durées à la place des objets. Zoomer ramène les datasets et les recipes au même
+endroit, sans changement de vue. Double-cliquez une zone pour la cadrer. Une zone
+vide apparaît en pointillés.
 
 Entre deux zones, un seul lien. Mais une recipe qui lit (ou écrit) un dataset
 d'une autre zone le voit **en relais à côté d'elle** : une carte en pointillés

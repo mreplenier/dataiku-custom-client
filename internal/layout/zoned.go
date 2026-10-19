@@ -131,7 +131,6 @@ func computeZoned(g *model.Graph, opts Options) Result {
 		res = assemble(g, groups, zoneOf, links, opts)
 	}
 	shelve(&res, empties, groups, opts)
-	res.ZoneMap = zoneMap(groups, empties, links, opts)
 	return res
 }
 

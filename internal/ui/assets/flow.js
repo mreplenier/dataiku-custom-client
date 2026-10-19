@@ -9,10 +9,10 @@ import { getPref, setPref } from "./prefs.js";
 //   Batching     — draw calls are grouped by colour so fillStyle changes once
 //                  per group rather than once per node; state changes are the
 //                  expensive part of Canvas2D, not the fills.
-//   Level of detail — pulled back, a zoned project is drawn as its overview
+//   Level of detail — pulled back, a zoned project is drawn as its zones
 //                  rather than as thousands of cards two pixels wide. Shaping
 //                  that many labels costs far more than every rectangle
-//                  combined, and the overview is what you pulled back to see.
+//                  combined, and the zones are what you pulled back to see.
 
 // What a build state is drawn as.
 //
@@ -79,29 +79,29 @@ const NODE_COLORS = {
   unknown: "--node-unknown",
 };
 
-// A zoned project is drawn two ways, and the zoom decides which.
+// A zoned project is drawn two ways, and the zoom decides — gradually, not by
+// a switch.
 //
-//   MAP    — below it the flow gives way to the overview: each zone a small
-//            card on a layout of its own (zonemap.go), grouped by colour into
-//            lanes. Pulled back that far the cards of the flow are a few pixels
-//            of grey, and the boxes around them say how much a zone holds and
-//            nothing about how the project runs. Zooming into the overview
-//            past MAP_LEAVE times its fit opens the zone under the pointer.
-//   SIMPLE — below it the cards become plain rectangles in one batched path
-//            per colour. Only a flow with no zones gets that far down.
-const LOD = { MAP: 0.4, MAP_LEAVE: 2.4, SIMPLE: 0.22 };
-
-// The overview's card, in its own units: MAP.FONT is layout.MapFont, and the
-// rest is what the card spends around the name (mapChipPad in zonemap.go).
-const MAP = { FONT: 11, HEAD: 10.5, RADIUS: 3, DOT: 7, DOT_X: 10, TEXT_X: 24 };
+//   ZONE_MAP — below it the cards inside a zone are a few pixels of grey and
+//              say nothing, and the project is read as its zones: boxes whose
+//              names have grown to be legible, and what runs between them.
+//              FADE is the band just above, where the zones give way to the
+//              objects, and one is never swapped for the other: the same boxes
+//              stay on screen all the way in.
+//   SIMPLE   — below it the cards become plain rectangles in one batched path
+//              per colour.
+const LOD = { ZONE_MAP: 0.26, FADE: 0.08, SIMPLE: 0.22 };
 
 // A zone's box in the flow: the header bar and what it holds. TITLE_MAX is the
 // size the title stops growing at as the view pulls back (layout.ZoneTitle),
 // and BAR has to fit under ZonePadTop.
-const ZONE_HEAD = { BAR: 48, TITLE: 14, TITLE_MAX: 20, PAD: 18, RADIUS: 10 };
-
-// How long the view takes to cross from the flow to the overview and back.
-const MODE_FADE_MS = 220;
+const ZONE_HEAD = {
+  BAR: 48, TITLE: 14, TITLE_MAX: 20, PAD: 18, RADIUS: 10,
+  // Pulled back to the zones alone, a title is written at MACRO_PX on screen,
+  // its bar BAR_PER_TITLE times as tall, and neither takes more than
+  // MACRO_SHARE of the shortest box.
+  MACRO_PX: 15, BAR_PER_TITLE: 1.7, MACRO_SHARE: 0.5,
+};
 
 // A name stops shrinking at this many pixels on screen. Below the size it would
 // otherwise take it is a smudge, and a flow whose objects have no names is a
@@ -223,14 +223,6 @@ export class FlowView {
     // the menu, and the card has to stay marked while it does.
     this.held = false;
     this.hoverZone = null;
-    this.onMap = false;
-    this.zmap = null;
-    this.flowZones = [];
-    this.flowLinks = [];
-    this.mapZones = [];
-    this.flowW = 0;
-    this.flowH = 0;
-    this._laneEditing = -1;
     // A zone picked out on the map. Hovering says what a zone touches while the
     // pointer is on it; picking one says it after the pointer has moved on,
     // which is what you need to read the rest of the picture.
@@ -347,34 +339,21 @@ export class FlowView {
   // whole — and the cards travel from where they were to where the new layout
   // puts them; see _layoutTween.
   setData(flow, { frame = true, morph = false } = {}) {
-    // The tween is the flow's: on the overview, the cards it would move are
-    // not on screen.
-    const before = morph && this.motion && this.nodes.length && !this.onMap ? this._layoutSnapshot() : null;
+    const before = morph && this.motion && this.nodes.length ? this._layoutSnapshot() : null;
     this._layout = null;
     this._cam = null;
     this.nodes = flow.nodes || [];
     this.edges = flow.edges || [];
     this.project = flow.projectKey || "";
     this.instance = flow.instance || "";
-    this.flowZones = flow.zones || [];
-    this.flowLinks = flow.zoneLinks || [];
-    this.flowW = flow.width || 0;
-    this.flowH = flow.height || 0;
-    // The overview, for a project with zones enough to have a shape. Its
-    // cards are the zones themselves, with the overview's geometry.
-    const zmap = flow.zoneMap;
-    this.zmap = zmap && this.flowZones.length >= 2 && zmap.zones?.length ? zmap : null;
-    const byZone = new Map(this.flowZones.map((z) => [z.id || "", z]));
-    this.mapZones = this.zmap
-      ? this.zmap.zones.map((m) => ({ ...(byZone.get(m.id || "") || { id: m.id }), x: m.x, y: m.y, w: m.w, h: m.h, lane: m.lane }))
-      : [];
-    // A reload while on the overview stays on it, where it was.
-    this.onMap = !!this.onMap && !!this.zmap && !frame;
-    this._flowCam = null;
+    this.zones = flow.zones || [];
+    this.zoneLinks = flow.zoneLinks || [];
+    this.contentW = flow.width || 0;
+    this.contentH = flow.height || 0;
     this.hover = null;
     this.held = false;
     this.pickedZone = null;
-    this._useGeometry();
+    this.hoverZone = null;
     this.zoneSel = new Set();
     this.selected = null;
     this.multi = new Set();
@@ -594,8 +573,6 @@ export class FlowView {
     const screen = (p) => ({ sx: p.x * this.scale + this.offsetX, sy: p.y * this.scale + this.offsetY });
     const zone = this.zones.find((z) => this.zoneSel.has(z.id || ""));
     if (zone) return { zone: zone.id || "", scale: this.scale, ...screen(centre(zone)) };
-    // On the overview there are only zones to hold on to.
-    if (this.onMap) return { scale: this.scale };
     const node = this.selected || this.byId.get([...this.multi][0]);
     if (node) return { node: node.id, scale: this.scale, ...screen(centre(node)) };
     const mid = this.toFlow(this.usableW / 2, this.midY);
@@ -824,29 +801,13 @@ export class FlowView {
     return Math.min(sx, sy);
   }
 
-  // How far back the view may go. A zoned project gives way to its overview
-  // below LOD.MAP rather than going further; the overview itself goes back a
-  // little past its own fit, and a flow without zones as far as it likes.
   _minScale() {
-    const fit = this._fitScale();
-    if (this.onMap) return Math.min(fit * 0.8, 0.5);
-    if (this.zmap) return LOD.MAP;
-    return Math.min(MIN_SCALE, fit);
-  }
-
-  // The zoom past which the overview opens the zone under the pointer.
-  _mapLeave() {
-    return Math.max(this._fitScale() * LOD.MAP_LEAVE, 1.6);
+    return Math.min(MIN_SCALE, this._fitScale());
   }
 
   // animate: false is for a flow that has just arrived, which has no previous
   // view on it to travel from.
   fit(padding = 48, { animate = true } = {}) {
-    // A zoned project too big to read whole is shown whole as its overview.
-    if (!this.onMap && this.zmap && this._fitFor(padding) < LOD.MAP) {
-      this._toMap();
-      return;
-    }
     if (!this.contentW || !this.contentH) {
       this._cam = null;
       this.scale = 1;
@@ -855,7 +816,7 @@ export class FlowView {
       this.schedule();
       return;
     }
-    const scale = clamp(this._fitFor(padding), this._minScale(), this.onMap ? 1.2 : 1);
+    const scale = clamp(this._fitFor(padding), this._minScale(), 1);
     this._goTo(scale,
       (this.usableW - this.contentW * scale) / 2,
       this.topInset + (this.usableH - this.contentH * scale) / 2,
@@ -863,17 +824,14 @@ export class FlowView {
   }
 
   _fitFor(padding) {
-    const sx = (this.usableW - padding * 2) / this.flowW;
-    const sy = (this.usableH - padding * 2) / this.flowH;
-    if (this.onMap || !this.zmap) {
-      return Math.min((this.usableW - padding * 2) / this.contentW, (this.usableH - padding * 2) / this.contentH);
-    }
+    const sx = (this.usableW - padding * 2) / this.contentW;
+    const sy = (this.usableH - padding * 2) / this.contentH;
     return Math.min(sx, sy);
   }
 
   // _fitNow frames the whole of what is on screen at once, without travel.
   _fitNow(padding) {
-    const scale = clamp(this._fitFor(padding), this._minScale(), this.onMap ? 1.2 : 1);
+    const scale = clamp(this._fitFor(padding), this._minScale(), 1);
     this._cam = null;
     this.scale = scale;
     this.offsetX = (this.usableW - this.contentW * scale) / 2;
@@ -947,14 +905,6 @@ export class FlowView {
   // Zoom anchored on a screen point, so the graph stays put under the cursor.
   zoomAt(factor, sx, sy) {
     this._stopCamera();
-    if (factor < 1 && !this.onMap && this.zmap && this.scale * factor < LOD.MAP) {
-      this._toMap();
-      return;
-    }
-    if (factor > 1 && this.onMap && this.scale * factor > this._mapLeave()) {
-      this._toFlow(this.zoneAt(sx, sy) || this._nearestZone(sx, sy));
-      return;
-    }
     const next = clamp(this.scale * factor, this._minScale(), MAX_SCALE);
     if (next === this.scale) return;
     const fx = (sx - this.offsetX) / this.scale;
@@ -985,8 +935,6 @@ export class FlowView {
   centerOn(node, targetScale) {
     if (typeof node === "string") node = this.byId.get(node);
     if (!node) return;
-    // An object is somewhere in the flow, not on the overview.
-    if (this.onMap && node.kind) this._toFlow(this.flowZones.find((z) => (z.id || "") === (node.zone || "")));
     const scale = targetScale ? clamp(targetScale, this._minScale(), MAX_SCALE) : this.scale;
     this._goTo(scale,
       this.usableW / 2 - (node.x + node.w / 2) * scale,
@@ -1028,8 +976,6 @@ export class FlowView {
       this.schedule();
       return 0;
     }
-    // A filter is a question about objects, and the overview has none.
-    this._toFlow();
     this.matches = new Set();
     for (const n of this.nodes) {
       const hay = (n.name + " " + n.id + " " + (n.subType || "")).toLowerCase();
@@ -1050,9 +996,6 @@ export class FlowView {
   setMatches(ids, { keepMap = false } = {}) {
     this.matches = ids && ids.size ? ids : null;
     this.keepMap = keepMap;
-    // A lineage of objects is answered on the objects; one asked about zones
-    // may stay on the overview, where its zones stay lit.
-    if (this.matches && !keepMap) this._toFlow();
     this.schedule();
     return this.matches ? this.matches.size : 0;
   }
@@ -1094,33 +1037,18 @@ export class FlowView {
   }
 
 
-  // Frames one zone, at a zoom where what is in it can be read. From the
-  // overview, that is the way into the flow.
+  // Frames one zone, at a zoom past the cross-fade so that opening a zone shows
+  // what is in it rather than a larger box.
   openZone(z, padding = 64) {
     this.pickedZone = null;
     this.hoverZone = null;
-    if (this.onMap) { this._toFlow(z); return; }
     const box = this.zones.find((b) => (b.id || "") === (z.id || "")) || z;
-    this._goTo(...this._zoneFrame(box, padding));
-  }
-
-  _zoneFrame(z, padding) {
-    const sx = (this.usableW - padding * 2) / z.w;
-    const sy = (this.usableH - padding * 2) / z.h;
-    const scale = clamp(Math.min(sx, sy), Math.max(this._minScale(), LOD.MAP), 1.2);
-    return [scale, this.usableW / 2 - (z.x + z.w / 2) * scale, this.midY - (z.y + z.h / 2) * scale];
-  }
-
-  // The zone card nearest a point of the overview, for a zoom that opens a
-  // zone from the space between them.
-  _nearestZone(sx, sy) {
-    const p = this.toFlow(sx, sy);
-    let best = null, bestD = Infinity;
-    for (const z of this.zones) {
-      const d = Math.hypot(z.x + z.w / 2 - p.x, z.y + z.h / 2 - p.y);
-      if (d < bestD) { best = z; bestD = d; }
-    }
-    return best;
+    const sx = (this.usableW - padding * 2) / box.w;
+    const sy = (this.usableH - padding * 2) / box.h;
+    const scale = clamp(Math.min(sx, sy), Math.max(this._minScale(), LOD.ZONE_MAP + LOD.FADE), MAX_SCALE);
+    this._goTo(scale,
+      this.usableW / 2 - (box.x + box.w / 2) * scale,
+      this.midY - (box.y + box.h / 2) * scale);
   }
 
   nodeAt(sx, sy) {
@@ -1456,92 +1384,14 @@ export class FlowView {
   // different question. Except a lineage asked about zones, which the map
   // answers in its own terms.
   _flowAmount() {
-    return this.onMap ? 0 : 1;
+    if (this.zones.length < 2 || (this.matches !== null && !this.keepMap)) return 1;
+    return clamp((this.scale - LOD.ZONE_MAP) / LOD.FADE, 0, 1);
   }
 
-  // Whether the overview is on screen rather than the flow, which is what
-  // decides if a click selects an object or a zone.
+  // Whether the pointer is over the zones rather than over the objects, which is
+  // what decides if a click selects an object or a zone.
   get zoneMode() {
-    return this.onMap;
-  }
-
-  // ---- the overview and the flow ----
-  //
-  // Two layouts of one project, each with its own camera. The zones, their
-  // links and the extent are swapped as one, so that everything that asks
-  // about zones — hit testing, walking, selection, a build rolled up per
-  // zone — answers in the geometry on screen without knowing there are two.
-
-  _useGeometry() {
-    const map = this.onMap;
-    const picked = this.pickedZone && (this.pickedZone.id || "");
-    this.zones = map ? this.mapZones : this.flowZones;
-    this.zoneLinks = map ? this.zmap.links : this.flowLinks;
-    this.contentW = map ? this.zmap.width : this.flowW;
-    this.contentH = map ? this.zmap.height : this.flowH;
-    this.pickedZone = picked == null ? null : this.zones.find((z) => (z.id || "") === picked) || null;
-    this.hoverZone = null;
-  }
-
-  // _toMap leaves the flow for the overview, framed whole. The flow's camera
-  // is kept, for a way back that is not into a particular zone.
-  _toMap() {
-    if (this.onMap || !this.zmap) return;
-    this._fadeFrom();
-    this._flowCam = { scale: this.scale, offsetX: this.offsetX, offsetY: this.offsetY };
-    this._stopCamera();
-    this.onMap = true;
-    this._useGeometry();
-    this._fitNow(48);
-    this._emit("viewport", this.scale);
-  }
-
-  // _toFlow leaves the overview, into a zone when one is given — framed whole,
-  // at a zoom where its objects can be read — and otherwise back to where the
-  // flow was left.
-  _toFlow(zone = null) {
-    if (!this.onMap) return;
-    this._fadeFrom();
-    this._stopCamera();
-    this.onMap = false;
-    this._useGeometry();
-    const z = zone && this.zones.find((b) => (b.id || "") === (zone.id || ""));
-    if (z) {
-      this._goTo(...this._zoneFrame(z, 64), false);
-    } else if (this._flowCam) {
-      Object.assign(this, this._flowCam);
-    } else {
-      const m = this.toFlow(this.usableW / 2, this.midY);
-      this.scale = LOD.MAP;
-      this.offsetX = this.usableW / 2 - m.x * this.scale;
-      this.offsetY = this.midY - m.y * this.scale;
-    }
-    this.schedule();
-    this._emit("viewport", this.scale);
-  }
-
-  // The crossing between the two is a crossfade: the last frame of the one
-  // being left, laid over the first frames of the other as it fades out.
-  _fadeFrom() {
-    if (!this.motion || !this.canvas.width) return;
-    const shot = document.createElement("canvas");
-    shot.width = this.canvas.width;
-    shot.height = this.canvas.height;
-    shot.getContext("2d").drawImage(this.canvas, 0, 0);
-    this._fade = { shot, t0: performance.now() };
-  }
-
-  _paintFade() {
-    const f = this._fade;
-    if (!f) return;
-    const t = (performance.now() - f.t0) / MODE_FADE_MS;
-    if (t >= 1) { this._fade = null; return; }
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = 1 - easeInOut(t);
-    ctx.drawImage(f.shot, 0, 0);
-    ctx.restore();
+    return this._flowAmount() < 0.5;
   }
 
   // _paint draws the scene once, in whatever palette is current. `view` is what
@@ -1561,37 +1411,33 @@ export class FlowView {
     ctx.translate(this.offsetX, this.offsetY);
     ctx.scale(scale, scale);
 
+    const progress = this._flowAmount();
+    const content = clamp(progress * 2 - 1, 0, 1);
+
     // The zone links go down first, so that one crossing a zone reads as
     // passing behind it rather than through it. Their ends are held clear of
     // the boxes by the layout, which is what keeps the arrowheads visible.
-    if (this.onMap) {
-      this._drawLanes(ctx);
-      this._drawZoneLinks(ctx, view, scale);
-      this._drawMapZones(ctx, view, scale);
-      this._drawMarquee(ctx, scale);
-      ctx.restore();
-      this._paintFade();
-      return;
-    }
     this._drawZoneLinks(ctx, view, scale);
-    if (this.zones.length) this._drawZoneBoxes(ctx, view, scale);
+    if (this.zones.length) this._drawZoneBoxes(ctx, view, scale, 1 - clamp(progress * 2, 0, 1));
 
-    let labelled;
-    this._drawEdges(ctx, view, scale);
-    if (scale < LOD.SIMPLE) {
-      this._drawNodesSimple(ctx, view);
-      labelled = false;
-    } else {
-      labelled = this._drawNodes(ctx, view, scale);
+    let labelled = true;
+    if (content > 0) {
+      ctx.globalAlpha = content;
+      this._drawEdges(ctx, view, scale);
+      ctx.globalAlpha = 1;
+      if (scale < LOD.SIMPLE) {
+        this._drawNodesSimple(ctx, view, content);
+        labelled = false;
+      } else {
+        labelled = this._drawNodes(ctx, view, scale, content);
+      }
+      this._drawGhosts(ctx, scale, content);
     }
-    this._drawGhosts(ctx, scale, 1);
 
     this._drawMarquee(ctx, scale);
     ctx.restore();
 
-    if (!labelled) this._drawNameChips(ctx);
-    this._paintFade();
-
+    if (!labelled || content < 1) this._drawNameChips(ctx);
   }
 
   // _paintGround lays the dot grid (GROUND) over the background. It is one
@@ -1701,7 +1547,6 @@ export class FlowView {
     let travelling = this._cam ? this._stepCamera(now) : false;
     const settle = this._layout ? this._stepLayout(now) : null;
     if (settle) travelling = true;
-    if (this._fade) travelling = true;
     const whole = this.stale || travelling || this.wipe;
     this.stale = false;
     if (whole) {
@@ -1881,22 +1726,53 @@ export class FlowView {
     ctx.restore();
   }
 
-  // The zones as they stand in the flow: a box around the zone's own objects,
-  // with a header bar carrying its name. The body is a shade off the ground
-  // rather than a white card, so that the cards inside — white, bordered — are
-  // the only cards on screen, and a zone reads as the place they stand in.
-  _drawZoneBoxes(ctx, view, scale) {
+  // The zones: a box around the zone's own objects, with a header bar carrying
+  // its name. The body is a shade off the ground rather than a white card, so
+  // that the cards inside — white, bordered — are the only cards on screen, and
+  // a zone reads as the place they stand in.
+  //
+  // `macro` is how far the view has pulled back to the zones alone, 0 in the
+  // flow and 1 once the cards are too small to say anything. The same boxes are
+  // drawn all the way; what changes is that the header grows until its name is
+  // legible, which it can only do over a body whose cards have faded out, and
+  // that the box carries what the cards no longer can — a build, the durations,
+  // a lineage asked about zones.
+  _drawZoneBoxes(ctx, view, scale, macro = 0) {
     const R = ZONE_HEAD.RADIUS;
-    const bar = ZONE_HEAD.BAR;
-    const size = clamp(LABEL_MIN_PX / scale, ZONE_HEAD.TITLE, ZONE_HEAD.TITLE_MAX);
+    let size = clamp(LABEL_MIN_PX / scale, ZONE_HEAD.TITLE, ZONE_HEAD.TITLE_MAX);
+    if (macro > 0) {
+      // One size for every zone, bounded by the shortest box so that no header
+      // swallows its body: a scale, not an accident of each box.
+      let shortest = Infinity;
+      for (const z of this.zones) shortest = Math.min(shortest, z.h);
+      const big = Math.min(ZONE_HEAD.MACRO_PX / scale, shortest * ZONE_HEAD.MACRO_SHARE / ZONE_HEAD.BAR_PER_TITLE);
+      size = lerp(size, Math.max(size, big), macro);
+    }
+    const bar = Math.max(ZONE_HEAD.BAR, size * ZONE_HEAD.BAR_PER_TITLE * macro + ZONE_HEAD.BAR * (1 - macro));
+    // A lineage asked about zones: the zones it reaches keep their strength and
+    // the rest recede, as dimming cards does in the flow.
+    let reached = null;
+    if (this.matches && this.keepMap) {
+      reached = new Set();
+      for (const id of this.matches) {
+        const n = this.byId.get(id);
+        if (n) reached.add(n.zone || "");
+      }
+    }
     ctx.save();
     ctx.textBaseline = "middle";
     for (const zone of this.zones) {
       const grown = this.zoneGrown && this.zoneGrown.get(zone.id || "");
       const z = grown ? { ...zone, ...grown } : zone;
       if (z.x > view.x1 || z.x + z.w < view.x0 || z.y > view.y1 || z.y + z.h < view.y0) continue;
+      const id = zone.id || "";
       const hovered = zone === this.hoverZone || zone === this.pickedZone;
-      const chosen = this.zoneSel.has(zone.id || "");
+      const chosen = this.zoneSel.has(id);
+      const build = macro > 0 && this.jobZones ? this.jobZones.get(id) : null;
+      const cost = macro > 0 && this.heatZones ? this.heatZones.get(id) : null;
+      const step = build ? build.state : null;
+      const recede = reached && !reached.has(id) ? lerp(1, 0.3, macro) : 1;
+      ctx.globalAlpha = recede * (step === "waiting" ? lerp(1, JOB_ANIM.GHOST, macro) : 1);
 
       roundRect(ctx, z.x, z.y, z.w, z.h, R);
       ctx.fillStyle = withAlpha(this.colors["--text"], this.colors.zoneWash);
@@ -1909,84 +1785,14 @@ export class FlowView {
       ctx.fillRect(z.x, z.y, z.w, bar);
       ctx.fillStyle = this.colors["--border"];
       ctx.fillRect(z.x, z.y + bar, z.w, Math.max(0.6, 1 / scale));
-      ctx.restore();
-
-      roundRect(ctx, z.x, z.y, z.w, z.h, R);
-      ctx.lineWidth = Math.max(chosen ? 1.6 : 0.8, (chosen ? 2 : 1) / scale);
-      ctx.strokeStyle = chosen ? this.colors["--accent"]
-        : hovered ? this.colors["--border-strong"] : this.colors["--border"];
-      // An empty zone is a place waiting for work, dashed as an object not yet
-      // built is.
-      if (zone.empty) ctx.setLineDash([6 / scale, 4 / scale]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      const dot = size * 0.55;
-      const x = z.x + ZONE_HEAD.PAD;
-      const cy = z.y + bar / 2;
-      ctx.fillStyle = z.color || this.colors["--text-faint"];
-      roundRect(ctx, x, cy - dot / 2, dot, dot, dot / 4);
-      ctx.fill();
-      ctx.font = `600 ${size}px ${fontStack()}`;
-      ctx.fillStyle = this.colors["--text"];
-      const tx = x + dot + size * 0.7;
-      ctx.fillText(truncate(ctx, zoneName(z), z.x + z.w - ZONE_HEAD.PAD - tx), tx, cy);
-    }
-    ctx.restore();
-  }
-
-  // The zones on the overview: one small card each, on the overview's own
-  // layout (zonemap.go). A card carries its zone's name and colour, and what is
-  // being asked of the project — a build, the durations, a lineage — in the
-  // same registers a card of the flow uses.
-  _drawMapZones(ctx, view, scale) {
-    let reached = null;
-    if (this.matches && this.keepMap) {
-      reached = new Set();
-      for (const id of this.matches) {
-        const n = this.byId.get(id);
-        if (n) reached.add(n.zone || "");
-      }
-    }
-    ctx.save();
-    ctx.textBaseline = "middle";
-    ctx.font = `600 ${MAP.FONT}px ${fontStack()}`;
-    for (const z of this.zones) {
-      if (z.x > view.x1 || z.x + z.w < view.x0 || z.y > view.y1 || z.y + z.h < view.y0) continue;
-      const id = z.id || "";
-      const build = this.jobZones ? this.jobZones.get(id) : null;
-      const cost = this.heatZones ? this.heatZones.get(id) : null;
-      const step = build ? build.state : null;
-      const hovered = z === this.hoverZone || z === this.pickedZone;
-      const chosen = this.zoneSel.has(id);
-      const ground = (reached && !reached.has(id) ? 0.3 : 1) * (step === "waiting" ? JOB_ANIM.GHOST : 1);
-      ctx.globalAlpha = ground;
-
-      roundRect(ctx, z.x, z.y, z.w, z.h, MAP.RADIUS);
-      ctx.fillStyle = this.colors["--bg-panel"];
-      ctx.fill();
-      // The share of the night, or of the build, filled from the side the
-      // flow runs from: a zone half written looks half written.
+      // The share of the night, or of the build, filled from the side the flow
+      // runs from: a zone half written looks half written.
       const share = cost && cost.share > 0 ? [heatColour(this.colors, cost.level), cost.share, 0.3]
         : build && build.ratio > 0 ? [this.colors["--ok"], build.ratio, 0.16] : null;
       if (share) {
-        ctx.save();
-        roundRect(ctx, z.x, z.y, z.w, z.h, MAP.RADIUS);
-        ctx.clip();
-        ctx.fillStyle = withAlpha(share[0], share[2]);
+        ctx.fillStyle = withAlpha(share[0], share[2] * macro);
         ctx.fillRect(z.x, z.y, z.w * share[1], z.h);
-        ctx.restore();
       }
-
-      const live = step === "running" ? "--accent" : step === "failed" ? "--danger" : null;
-      roundRect(ctx, z.x, z.y, z.w, z.h, MAP.RADIUS);
-      ctx.lineWidth = (chosen || live || cost?.critical ? 1.6 : 1) / scale;
-      ctx.strokeStyle = chosen || cost?.critical ? this.colors["--accent"]
-        : live ? this.colors[live]
-        : hovered ? this.colors["--border-strong"] : this.colors["--border"];
-      if (z.empty) ctx.setLineDash([4 / scale, 3 / scale]);
-      ctx.stroke();
-      ctx.setLineDash([]);
       if (step === "running" && this.motion) {
         this.flowing = true;
         this._moves(z.x, z.y, z.x + z.w, z.y + z.h);
@@ -1995,105 +1801,39 @@ export class FlowView {
         const head = z.x - band + (z.w + band * 2) * t;
         const wash = ctx.createLinearGradient(head - band, 0, head, 0);
         wash.addColorStop(0, withAlpha(this.colors["--accent"], 0));
-        wash.addColorStop(0.7, withAlpha(this.colors["--accent"], JOB_ANIM.TINT));
+        wash.addColorStop(0.7, withAlpha(this.colors["--accent"], JOB_ANIM.TINT * macro));
         wash.addColorStop(1, withAlpha(this.colors["--accent"], 0));
-        ctx.save();
-        roundRect(ctx, z.x, z.y, z.w, z.h, MAP.RADIUS);
-        ctx.clip();
         ctx.fillStyle = wash;
         ctx.fillRect(z.x, z.y, z.w, z.h);
-        ctx.restore();
       }
+      ctx.restore();
 
-      const cy = z.y + z.h / 2;
+      const live = step === "running" ? "--accent" : step === "failed" ? "--danger" : null;
+      const marked = chosen || cost?.critical || live;
+      roundRect(ctx, z.x, z.y, z.w, z.h, R);
+      ctx.lineWidth = Math.max(marked ? 1.6 : 0.8, (marked ? 2 : 1) / scale);
+      ctx.strokeStyle = chosen || cost?.critical ? this.colors["--accent"]
+        : live ? this.colors[live]
+        : hovered ? this.colors["--border-strong"] : this.colors["--border"];
+      // An empty zone is a place waiting for work, dashed as an object not yet
+      // built is.
+      if (zone.empty) ctx.setLineDash([6 / scale, 4 / scale]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const dot = size * 0.55;
+      const x = z.x + ZONE_HEAD.PAD * lerp(1, size / ZONE_HEAD.TITLE_MAX, macro);
+      const cy = z.y + bar / 2;
       ctx.fillStyle = z.color || this.colors["--text-faint"];
-      roundRect(ctx, z.x + MAP.DOT_X, cy - MAP.DOT / 2, MAP.DOT, MAP.DOT, 1.5);
+      roundRect(ctx, x, cy - dot / 2, dot, dot, dot / 4);
       ctx.fill();
-      ctx.fillStyle = this.colors[z.empty ? "--text-dim" : "--text"];
-      const tx = z.x + MAP.TEXT_X;
-      ctx.fillText(truncate(ctx, zoneName(z), z.x + z.w - 8 - tx), tx, cy + 0.5);
+      ctx.font = `600 ${size}px ${fontStack()}`;
+      ctx.fillStyle = this.colors[zone.empty ? "--text-dim" : "--text"];
+      const tx = x + dot + size * 0.7;
+      ctx.fillText(truncate(ctx, zoneName(z), z.x + z.w - ZONE_HEAD.PAD - tx), tx, cy);
     }
+    ctx.globalAlpha = 1;
     ctx.restore();
-  }
-
-  // A lane's header: its colour, its name in capitals, and how many zones it
-  // holds. The name is the one the person gave it — the colour is all DSS
-  // knows — and until then it is called by its place in the project.
-  _drawLanes(ctx) {
-    if (!this.zmap) return;
-    ctx.save();
-    ctx.textBaseline = "alphabetic";
-    ctx.font = `500 ${MAP.HEAD}px ${monoStack()}`;
-    ctx.letterSpacing = `${MAP.HEAD * 0.08}px`;
-    this.zmap.lanes.forEach((lane, i) => {
-      const y = lane.y + MAP.HEAD;
-      ctx.fillStyle = lane.color || this.colors["--text-faint"];
-      roundRect(ctx, lane.x, y - MAP.HEAD * 0.72, MAP.HEAD * 0.62, MAP.HEAD * 0.62, 1.5);
-      ctx.fill();
-      if (this._laneEditing === i) return;
-      const name = this.laneName(lane, i).toLocaleUpperCase("fr");
-      const x = lane.x + MAP.HEAD * 1.3;
-      ctx.fillStyle = this.colors["--text-dim"];
-      const shown = truncate(ctx, name, Math.max(lane.w, 120) - MAP.HEAD * 4);
-      ctx.fillText(shown, x, y);
-      ctx.fillStyle = this.colors["--text-faint"];
-      ctx.fillText(String(lane.zones), x + ctx.measureText(shown).width + MAP.HEAD * 0.8, y);
-    });
-    ctx.letterSpacing = "0px";
-    ctx.restore();
-  }
-
-  // What a lane is called: the name given to its colour in this project, or
-  // its place in the order the project runs in.
-  laneName(lane, i) {
-    return getPref(this._laneKey(lane)) || `Étape ${i + 1}`;
-  }
-
-  _laneKey(lane) {
-    return `lane:${this.instance || ""}/${this.project || ""}/${(lane.color || "").toLowerCase()}`;
-  }
-
-  _laneAt(sx, sy) {
-    if (!this.onMap || !this.zmap) return -1;
-    const p = this.toFlow(sx, sy);
-    return this.zmap.lanes.findIndex((l) =>
-      p.x >= l.x - 4 && p.x <= l.x + Math.max(l.w, 120) && p.y >= l.y - 6 && p.y <= l.y + MAP.HEAD + 6);
-  }
-
-  // Renaming a lane, in place: an input over its header. Enter keeps, Escape
-  // and an empty name give the lane back its default.
-  editLane(i) {
-    const lane = this.zmap?.lanes[i];
-    if (!lane) return;
-    const box = this.canvas.getBoundingClientRect();
-    const input = document.createElement("input");
-    input.className = "input lane-input";
-    input.value = getPref(this._laneKey(lane)) || "";
-    input.placeholder = `Étape ${i + 1}`;
-    const left = (lane.x + MAP.HEAD * 1.3) * this.scale + this.offsetX + box.left;
-    const top = lane.y * this.scale + this.offsetY + box.top;
-    input.style.left = `${left - 6}px`;
-    input.style.top = `${top - 6}px`;
-    this._laneEditing = i;
-    this.schedule();
-    let done = false;
-    const finish = (keep) => {
-      if (done) return;
-      done = true;
-      if (keep) setPref(this._laneKey(lane), input.value.trim() || null);
-      input.remove();
-      this._laneEditing = -1;
-      this.schedule();
-    };
-    input.addEventListener("keydown", (e) => {
-      e.stopPropagation();
-      if (e.key === "Enter") finish(true);
-      else if (e.key === "Escape") finish(false);
-    });
-    input.addEventListener("blur", () => finish(true));
-    document.body.appendChild(input);
-    input.focus();
-    input.select();
   }
 
   // Which zone links the thing currently lit actually passes through.
@@ -2204,7 +1944,7 @@ export class FlowView {
         ctx.lineWidth = 2 / scale;
       } else {
         ctx.strokeStyle = this.colors["--edge"];
-        ctx.lineWidth = (this.onMap ? 1 : 1.6) / scale;
+        ctx.lineWidth = 1.6 / scale;
       }
 
       ctx.beginPath();
@@ -2214,9 +1954,7 @@ export class FlowView {
       // The spline arrives along an axis, so the head points along it rather
       // than along the last straight segment, which would aim it off the curve.
       ctx.setLineDash([]);
-      // On the overview the project runs left to right and a head on every
-      // line would be a column of arrows; the S says where it is going.
-      if (!this.onMap) arrowHead(ctx, from, pts[pts.length - 1], 9 / scale);
+      arrowHead(ctx, from, pts[pts.length - 1], 9 / scale);
       ctx.restore();
     }
     ctx.restore();
@@ -3285,8 +3023,6 @@ export class FlowView {
 
     c.addEventListener("dblclick", (e) => {
       if (this.zoneMode) {
-        const lane = this._laneAt(e.offsetX, e.offsetY);
-        if (lane >= 0) { this.editLane(lane); return; }
         const zone = this.zoneAt(e.offsetX, e.offsetY);
         if (zone) this.openZone(zone);
         else this.fit();

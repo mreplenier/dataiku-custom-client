@@ -347,10 +347,6 @@ type Result struct {
 	// gained a shortcut edge rather than that the algorithm regressed.
 	Crossings int `json:"crossings"`
 
-	// ZoneMap is the project as its zones alone, which a zoned project opens
-	// on; see zonemap.go. Nil for a flow without zones.
-	ZoneMap *ZoneMap `json:"zoneMap,omitempty"`
-
 	// Zones are the boxes to paint behind the nodes, one per flow zone that has
 	// at least one node here, plus one for the objects DSS leaves in no zone.
 	// Each is the box that zone's own layout produced, so a box holds exactly

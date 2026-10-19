@@ -5873,14 +5873,3 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .console-stale { flex: 0 0 auto; margin: 0 10px 6px 14px; }
 .console-stale[hidden] { display: none; }
 
-/* Renaming a lane of the zone overview, over its header (flow.js, editLane). */
-.lane-input {
-  position: fixed;
-  z-index: 40;
-  width: 220px;
-  height: 26px;
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
