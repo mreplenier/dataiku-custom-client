@@ -189,7 +189,7 @@ const MAX_NAME_CHIPS = 40;
 // the lane's first box its baseline sits, how far under the top bar it stays
 // once the lane runs on above the window, the room the last one has, and the
 // space kept before the next.
-const LANE = { FONT: 15, ABOVE: 16, STICK: 18, MIN_W: 180, GAP: 16 };
+const LANE = { FONT: 15, ABOVE: 28, STICK: 18, MIN_W: 180, GAP: 16 };
 
 // The absolute floor, for a flow with no zones to set one of its own.
 const MIN_SCALE = 0.02;
