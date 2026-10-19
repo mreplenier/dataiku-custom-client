@@ -139,11 +139,11 @@ const ZONE_CARD = {
 const ZONE_RADIUS = 12;
 const ZONE_RADIUS_MIN_PX = 7;
 
-// A name stops shrinking at this many pixels on screen. Below the size it would
-// otherwise take it is a smudge, and a flow whose objects have no names is a
-// flow you cannot read — so the label keeps its size and the card loses its
-// subtitle instead. Names only give up past MAX_LABELS of them at once, where
-// they would overlap into a grey band whatever their size.
+// The smallest a label is written at on screen where it is held at a floor size
+// rather than shrunk with its box: a recipe's operation, a proposed object's
+// name. Cards themselves shrink whole (see _drawNodes). Names give up past
+// MAX_LABELS of them at once, where they would overlap into a grey band
+// whatever their size.
 const LABEL_MIN_PX = 9.5;
 const MAX_LABELS = 900;
 
@@ -2727,19 +2727,16 @@ export class FlowView {
       visible.push(n);
     }
 
-    // A name that would shrink below LABEL_MIN_PX keeps that size instead, in
-    // flow units, so it stays readable as you pull back. What it costs is the
-    // subtitle, which no longer fits beside a label that size — the name is the
-    // part worth keeping. Past MAX_LABELS visible cards the names would overlap
-    // into a band of grey whatever their size, so there they do give up and the
-    // chips take over for whatever is hovered, selected or lit.
-    const size = Math.max(12, LABEL_MIN_PX / scale);
-    const floored = size > 12.5;
+    // A card is one picture at every zoom: icon, name and subtitle shrink
+    // together until the zone map or the plain rectangles take over. Holding
+    // the name at a floor size while the card shrank under it meant a second,
+    // stripped card — no icon, no subtitle, another font — for the whole band
+    // between reading the flow and reading its map, and it read as a third
+    // view rather than as the flow pulled back. Past MAX_LABELS visible cards
+    // the names would overlap into a band of grey, so there they give up and
+    // the chips take over for whatever is hovered, selected or lit.
+    const size = 12;
     const withText = visible.length <= MAX_LABELS;
-    // Floored, a name in the mono is too wide for its card: the card gives up
-    // its icon and the name goes to the sans, which is narrower, so that a
-    // project read whole still reads its names whole.
-    const cardFont = floored ? labelFont : nameFont;
 
     // No shadow under the cards: the zones cast one, and a card is already
     // lifted off its zone by a rung of the background ladder and its edge. A
@@ -2749,7 +2746,7 @@ export class FlowView {
     // difference a screenshot comparison counted in a few hundred pixels.
 
     if (withText) {
-      ctx.font = cardFont(size);
+      ctx.font = nameFont(size);
       ctx.textBaseline = "middle";
     }
 
@@ -2853,12 +2850,7 @@ export class FlowView {
       // the part of the flow that has not been reached, because that is about
       // where the front is and not about the chip.
       const built = step === "done" && !n._chip;
-      if (!n._chip && floored) {
-        if (built) {
-          ctx.fillStyle = withAlpha(this.colors["--ok"], 0.1);
-          ctx.fill();
-        }
-      } else if (!n._chip) {
+      if (!n._chip) {
         if (built) {
           ctx.fillStyle = withAlpha(this.colors["--ok"], 0.1);
           ctx.fill();
@@ -2981,7 +2973,7 @@ export class FlowView {
         ctx.font = recipeFont();
         ctx.fillStyle = this.colors["--text-dim"];
         ctx.fillText(n._label, n.x + RECIPE.TEXT_X, n.y + n.h / 2 + 0.5);
-        ctx.font = cardFont(size);
+        ctx.font = nameFont(size);
         continue;
       }
 
@@ -3009,11 +3001,9 @@ export class FlowView {
         }
       }
 
-      const tx = n.x + (floored ? 12 : CARD.TEXT_X);
+      const tx = n.x + CARD.TEXT_X;
       ctx.fillStyle = this.colors[n.proxy ? "--text-dim" : "--text"];
-      if (floored) {
-        ctx.fillText(this._fittedLabel(n, size), tx, n.y + n.h / 2);
-      } else if (n._sub) {
+      if (n._sub) {
         ctx.fillText(n._label, tx, n.y + n.h / 2 - 7);
         ctx.font = subFont();
         ctx.fillStyle = this.colors["--text-faint"];
@@ -3025,18 +3015,6 @@ export class FlowView {
     }
     ctx.globalAlpha = 1;
     return withText;
-  }
-
-  // The label re-truncated for a floored font size, cached on the node by
-  // rounded size: measuring is what makes text expensive, and the size only
-  // changes while the zoom is actually moving.
-  _fittedLabel(node, size) {
-    const key = Math.round(size);
-    if (node._fitSize !== key) {
-      node._fitSize = key;
-      node._fitLabel = truncateMiddle(this.ctx, node.name || node.id, node.w - 12 - (node._mark ? 26 : 12));
-    }
-    return node._fitLabel;
   }
 
   // ---- what is about to exist ----
