@@ -66,11 +66,11 @@ leur type, leur nom et leur stockage ; les recipes des pastilles qui disent leur
 opération. La couleur dit l'état de build (à jour, périmé, jamais construit, en
 échec) — **sur les instances où DSS le rend** ; certaines ne le rendent pas, et
 rien n'est alors marqué plutôt que marqué au hasard. Les liens sont des courbes en S.
-Le fond est neutre, la boîte à peine plus sombre que lui, et la barre d'en-tête
+Le fond est neutre, le corps de la boîte est opaque et un cran plus sombre que lui, et la barre d'en-tête
 donne à droite ce que la zone contient (`7 datasets · 7 recipes`).
 
 **Zoom continu.** En dézoomant, les cartes s'effacent et les mêmes boîtes de
-zone restent : leur titre grandit jusqu'à se lire, et porte le build ou les
+zone restent : leur titre ne descend pas sous 11 px à l'écran puis grandit jusqu'à se lire, et porte le build ou les
 durées à la place des objets. Zoomer ramène les datasets et les recipes au même
 endroit, sans changement de vue. Double-cliquez une zone pour la cadrer. Une zone
 vide apparaît en pointillés. Tout dézoomé, une boîte devient une carte blanche et

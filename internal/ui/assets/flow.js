@@ -96,11 +96,12 @@ const LOD = { ZONE_MAP: 0.26, FADE: 0.08, SIMPLE: 0.22 };
 // size the title stops growing at as the view pulls back (layout.ZoneTitle),
 // and BAR has to fit under ZonePadTop.
 const ZONE_HEAD = {
-  BAR: 48, TITLE: 14, TITLE_MAX: 20, PAD: 18, RADIUS: 10,
-  // Pulled back to the zones alone, a title is written at MACRO_PX on screen,
-  // its bar BAR_PER_TITLE times as tall, and neither takes more than
-  // MACRO_SHARE of the shortest box.
-  MACRO_PX: 15, BAR_PER_TITLE: 1.7, MACRO_SHARE: 0.5,
+  BAR: 48, TITLE: 14, TITLE_MAX: 26, PAD: 18, RADIUS: 10,
+  // A name is not allowed to shrink below MIN_PX on screen while the bar can
+  // still hold it; once the cards have faded out it grows to MACRO_PX, its bar
+  // BAR_PER_TITLE times as tall, and neither takes more than MACRO_SHARE of
+  // the shortest box.
+  MIN_PX: 11, MACRO_PX: 15, BAR_PER_TITLE: 1.7, MACRO_SHARE: 0.5,
   // What the box holds, written at the right of the bar, as a share of the title.
   // and not at all once that would be written smaller than this on screen.
   HOLDS: 0.78, HOLDS_MIN_PX: 6,
@@ -1874,16 +1875,20 @@ export class FlowView {
   // a lineage asked about zones.
   _drawZoneBoxes(ctx, view, scale, macro = 0) {
     const R = ZONE_HEAD.RADIUS;
-    let size = clamp(LABEL_MIN_PX / scale, ZONE_HEAD.TITLE, ZONE_HEAD.TITLE_MAX);
-    if (macro > 0) {
+    // How far the header has grown towards its pulled-back form. It starts as
+    // soon as the cards begin to fade, not once they are gone: a name that has
+    // to wait for the cards to leave stays a smudge all the way down to there.
+    const head = 1 - clamp(this._flowAmount() * 2 - 1, 0, 1);
+    let size = clamp(ZONE_HEAD.MIN_PX / scale, ZONE_HEAD.TITLE, ZONE_HEAD.TITLE_MAX);
+    if (head > 0) {
       // One size for every zone, bounded by the shortest box so that no header
       // swallows its body: a scale, not an accident of each box.
       let shortest = Infinity;
       for (const z of this.zones) shortest = Math.min(shortest, z.h);
       const big = Math.min(ZONE_HEAD.MACRO_PX / scale, shortest * ZONE_HEAD.MACRO_SHARE / ZONE_HEAD.BAR_PER_TITLE);
-      size = lerp(size, Math.max(size, big), macro);
+      size = lerp(size, Math.max(size, big), head);
     }
-    const bar = Math.max(ZONE_HEAD.BAR, size * ZONE_HEAD.BAR_PER_TITLE * macro + ZONE_HEAD.BAR * (1 - macro));
+    const bar = Math.max(ZONE_HEAD.BAR, size * ZONE_HEAD.BAR_PER_TITLE * head + ZONE_HEAD.BAR * (1 - head));
     // A lineage asked about zones: the zones it reaches keep their strength and
     // the rest recede, as dimming cards does in the flow.
     let reached = null;
@@ -1914,7 +1919,7 @@ export class FlowView {
     // be told from its contents by, and there are no contents left to tell.
     const body = mixHex(
       mixHex(this.colors["--bg"], this.colors["--text"], this.colors.zoneWash),
-      this.colors["--bg-panel"], macro);
+      this.colors["--bg-panel"], head);
     const lift = this.colors.lift || [];
 
     ctx.save();
@@ -1961,21 +1966,12 @@ export class FlowView {
       ctx.save();
       roundRect(ctx, z.x, z.y, z.w, z.h, R);
       ctx.clip();
-      // The ground's dots go on under the cards, as they do outside the box: a
-      // box is a surface on the canvas, not a hole in it. Gone with the body's
-      // shade, by the time it is a white card.
-      if (macro < 1) {
-        const g = ctx.globalAlpha;
-        ctx.globalAlpha = g * (1 - macro);
-        this._paintGround(ctx);
-        ctx.globalAlpha = g;
-      }
       ctx.fillStyle = this.colors["--bg-panel"];
       ctx.fillRect(z.x, z.y, z.w, bar);
       // The rule under the title goes with the shade it divides.
-      if (macro < 1) {
+      if (head < 1) {
         const g = ctx.globalAlpha;
-        ctx.globalAlpha = g * (1 - macro);
+        ctx.globalAlpha = g * (1 - head);
         ctx.fillStyle = this.colors["--border"];
         ctx.fillRect(z.x, z.y + bar, z.w, Math.max(0.6, 1 / scale));
         ctx.globalAlpha = g;
@@ -2027,7 +2023,7 @@ export class FlowView {
       ctx.setLineDash([]);
 
       const dot = size * 0.55;
-      const x = z.x + ZONE_HEAD.PAD * lerp(1, size / ZONE_HEAD.TITLE_MAX, macro);
+      const x = z.x + ZONE_HEAD.PAD * lerp(1, size / ZONE_HEAD.TITLE_MAX, head);
       const cy = z.y + bar / 2;
       ctx.fillStyle = z.color || this.colors["--text-faint"];
       roundRect(ctx, x, cy - dot / 2, dot, dot, dot / 4);
@@ -2035,10 +2031,10 @@ export class FlowView {
       ctx.font = `600 ${size}px ${fontStack()}`;
       ctx.fillStyle = this.colors[zone.empty ? "--text-dim" : "--text"];
       const tx = x + dot + size * 0.7;
-      const right = z.x + z.w - ZONE_HEAD.PAD * lerp(1, size / ZONE_HEAD.TITLE_MAX, macro);
+      const right = z.x + z.w - ZONE_HEAD.PAD * lerp(1, size / ZONE_HEAD.TITLE_MAX, head);
       // What the box holds, at the right end of the bar, in whatever room the
       // title leaves: a count is a courtesy, and never costs the name a letter.
-      const holds = macro < 1 && size * ZONE_HEAD.HOLDS * scale >= ZONE_HEAD.HOLDS_MIN_PX ? zoneHolds(z) : "";
+      const holds = head < 1 && size * ZONE_HEAD.HOLDS * scale >= ZONE_HEAD.HOLDS_MIN_PX ? zoneHolds(z) : "";
       if (holds) {
         const name = zoneName(z);
         const titleW = ctx.measureText(name).width;
@@ -2046,7 +2042,7 @@ export class FlowView {
         ctx.font = `400 ${small}px ${fontStack()}`;
         const w = ctx.measureText(holds).width;
         if (tx + titleW + small * 2 + w <= right) {
-          ctx.globalAlpha = groundOf(zone) * (1 - macro);
+          ctx.globalAlpha = groundOf(zone) * (1 - head);
           ctx.fillStyle = this.colors["--text-faint"];
           ctx.textAlign = "right";
           ctx.fillText(holds, right, cy);

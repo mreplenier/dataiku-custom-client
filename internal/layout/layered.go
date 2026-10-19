@@ -169,7 +169,7 @@ func DefaultOptions() Options {
 		// ZONE_CARD.TITLE_SHARE dans flow.js, et ce que la ligne de titre prend
 		// autour du nom en multiples de sa taille : la marge de gauche, la
 		// pastille et son écart, la marge de droite.
-		ZoneTitle:       20,
+		ZoneTitle:       26,
 		ZoneTitleAround: 2.8,
 		ZoneMaxW:        2240,
 		ZoneMinH:        190,

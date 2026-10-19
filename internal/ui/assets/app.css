@@ -193,9 +193,9 @@
 
   --chip-wash: 0.12;
   --chip-edge: 0.34;
-  /* Barely a shade: the box is told from the ground by its edge and its
-     shadow, so the cards in it sit on a surface that is nearly the ground's. */
-  --zone-wash: 0.013;
+  /* A shade the eye can find on an off-white ground: at half of this the box
+     read as a hole in it. */
+  --zone-wash: 0.03;
 
   --syn-comment: #757a83;
   --syn-string:  #10715c;
