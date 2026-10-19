@@ -79,33 +79,53 @@ const NODE_COLORS = {
   unknown: "--node-unknown",
 };
 
-// A zoned project is drawn two ways, and the zoom decides — gradually, not by
-// a switch.
+// A flow is drawn at two levels of detail, and the threshold is the zoom at
+// which the level above it stops carrying information.
 //
-//   ZONE_MAP — below it the cards inside a zone are a few pixels of grey and
-//              say nothing, and the project is read as its zones: boxes whose
-//              names have grown to be legible, and what runs between them.
-//              FADE is the band just above, where the zones give way to the
-//              objects, and one is never swapped for the other: the same boxes
-//              stay on screen all the way in.
+//   ZONE_MAP — below it the cards inside a zone are a few pixels of grey and say
+//              nothing, so they are not drawn: the zone boxes stay exactly where
+//              they were, their names grow, and what is left is a map of the
+//              project and what runs between its zones. FADE is the band just
+//              above it over which the map turns back into the flow, so that
+//              zooming in resolves one into the other rather than switching.
+//
+//              That band happens in two halves rather than all at once. First
+//              the zone's name shrinks and slides out above its box; only then
+//              do the contents fade in underneath. Done together, the title of
+//              a card and the first column of cards it is turning into are
+//              written over each other for the whole width of the band.
 //   SIMPLE   — below it the cards become plain rectangles in one batched path
-//              per colour.
+//              per colour. Only a flow with no zones gets that far down, since a
+//              zoned one has become its map by then.
 const LOD = { ZONE_MAP: 0.26, FADE: 0.08, SIMPLE: 0.22 };
 
-// A zone's box in the flow: the header bar and what it holds. TITLE_MAX is the
-// size the title stops growing at as the view pulls back (layout.ZoneTitle),
-// and BAR has to fit under ZonePadTop.
-const ZONE_HEAD = {
-  BAR: 48, TITLE: 14, TITLE_MAX: 26, PAD: 18, RADIUS: 10,
-  // A name is not allowed to shrink below MIN_PX on screen while the bar can
-  // still hold it; once the cards have faded out it grows to MACRO_PX, its bar
-  // BAR_PER_TITLE times as tall, and neither takes more than MACRO_SHARE of
-  // the shortest box.
-  MIN_PX: 11, MACRO_PX: 15, BAR_PER_TITLE: 1.7, MACRO_SHARE: 0.5,
-  // What the box holds, written at the right of the bar, as a share of the title.
-  // and not at all once that would be written smaller than this on screen.
-  HOLDS: 0.78, HOLDS_MIN_PX: 6,
+// The zone's name inside the flow: in flow units, so it stays welded to its box
+// rather than drifting as the box grows under it, with a floor in screen pixels
+// below which it would be a smudge.
+const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
+
+// The zone's name once the box has become a card on the project map. Here the
+// type is sized in *screen* pixels and never grows: a label that keeps its size
+// in flow units while the box shrinks under it ends up filling the card edge to
+// edge, which is what a card is not. It shrinks with the card when the card gets
+// too short to give it room, drops what it holds before dropping its name, and
+// stops being written at all once it would be unreadable — the ordinary way a
+// map sheds detail rather than piling it up.
+const ZONE_CARD = {
+  TITLE_PX: 13,
+  TITLE_SHARE: 0.3, // of the card's height, when 13px is more than it can give
+  // The smallest a title agrees to become so that a long name fits, as a share
+  // of the size it would have had. Below it, legibility costs more than the
+  // truncation it spares.
+  TITLE_FLOOR_SHARE: 0.62,
+  SUB_RATIO: 0.78,
+  SUB_MIN_PX: 54, // card height below which what the zone holds is dropped
+  MIN_PX: 6.5, // title size below which nothing is written
 };
+
+// A zone box's corners: a little rounder than the cards it holds (CARD.RADIUS),
+// so the two read as nested rather than as two of the same thing.
+const ZONE_RADIUS = 12;
 
 // A name stops shrinking at this many pixels on screen. Below the size it would
 // otherwise take it is a smudge, and a flow whose objects have no names is a
@@ -410,6 +430,7 @@ export class FlowView {
     }
 
     this._prepareLabels();
+    this._measureCardFloor();
     this._buildIndex();
     if (before) this._layout = this._layoutTween(before);
     if (frame) this.fit(48, { animate: false });
@@ -736,6 +757,44 @@ export class FlowView {
     ctx.restore();
   }
 
+  // The zoom below which a zone card can no longer say what it is, measured
+  // rather than guessed.
+  //
+  // Both of the card's dimensions have a say. Its height has to hold the two
+  // lines; its width has to hold the longer of them — and the width is the one
+  // that bites first, because the padding and the colour dot are sized in screen
+  // pixels and so take a growing share of a box that is shrinking. Measuring the
+  // line that actually has to fit, rather than picking a minimum width and
+  // hoping, is what keeps this right for a project whose zones are named in
+  // another language or hold five-digit counts.
+  //
+  // The zone's *name* is deliberately left out of it: names are unbounded, and
+  // one long one would push the floor up for the whole project. A name that does
+  // not fit is truncated, as it is everywhere else.
+  _measureCardFloor() {
+    this._cardFloor = 0;
+    if (this.zones.length < 2) return;
+    const ctx = this.ctx;
+    ctx.save();
+    const title = ZONE_CARD.TITLE_PX;
+    ctx.font = `500 ${title * ZONE_CARD.SUB_RATIO}px ${fontStack()}`;
+    // Left padding, the dot and its gap, the line, right padding.
+    const around = title * 2 + title * 0.42 * 1.8;
+    for (const z of this.zones) {
+      const needed = around + ctx.measureText(zoneHolds(z)).width;
+      this._cardFloor = Math.max(
+        this._cardFloor,
+        needed / z.w,
+        (ZONE_CARD.SUB_MIN_PX + 3) / z.h
+      );
+      // The size, in flow units, at which this zone's name fits its box.
+      // Measured once: the name's width in ems depends on nothing else, and
+      // the box's width is fixed in flow units.
+      z._titleMax = zoneTitleCeiling(ctx, z);
+    }
+    ctx.restore();
+  }
+
   _buildIndex() {
     this.grid = new Map();
     if (!this.nodes.length) return;
@@ -821,8 +880,21 @@ export class FlowView {
     return Math.min(sx, sy);
   }
 
+  // How far back the view may go.
+  //
+  // Not as far as it likes. Past the point where a zone card can no longer
+  // carry its name and what it holds, pulling back costs the map the one thing
+  // it exists to say and gives nothing back — the project is already whole on
+  // screen, so there is nothing further out to see. Stopping there is what lets
+  // the cards keep their type at a fixed size instead of shrinking with the
+  // boxes until they have to start dropping lines.
+  //
+  // The floor never rises above the fit, though: a project too big for its zone
+  // cards to stay legible must still be viewable whole.
   _minScale() {
-    return Math.min(MIN_SCALE, this._fitScale());
+    const fit = this._fitScale();
+    if (!this._cardFloor) return Math.min(MIN_SCALE, fit);
+    return Math.max(MIN_SCALE, Math.min(this._cardFloor, fit));
   }
 
   // animate: false is for a flow that has just arrived, which has no previous
@@ -1049,9 +1121,10 @@ export class FlowView {
     // In the flow a zone's title sits above its box, and it is the handle one
     // reaches for to pick the zone out: the band it is drawn in counts as the
     // zone. On the map the title is inside the box, which already counts.
+    const title = this.zoneMode ? 0 : this._zoneLabelSize() * 1.5;
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i];
-      if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h) return z;
+      if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y - title && p.y <= z.y + z.h) return z;
     }
     return null;
   }
@@ -1414,6 +1487,20 @@ export class FlowView {
     return this._flowAmount() < 0.5;
   }
 
+  // The size, in flow units, a zone's name is written at above its box while
+  // the flow is on screen.
+  _zoneLabelSize() {
+    return Math.max(ZONE_LABEL.SIZE, ZONE_LABEL.MIN_PX / this.scale);
+  }
+
+  // How far, in screen pixels, the zone names stand above the top of their
+  // boxes: what a lane's header has to clear. Nothing on the map, where the
+  // names have slid down into the boxes.
+  _zoneLabelBand() {
+    const label = clamp(this._flowAmount() * 2, 0, 1);
+    return label * this._zoneLabelSize() * 1.6 * this.scale;
+  }
+
   // _paint draws the scene once, in whatever palette is current. `view` is what
   // is worth drawing, in flow coordinates; everything by default.
   _paint(view = this._visibleBounds()) {
@@ -1432,13 +1519,14 @@ export class FlowView {
     ctx.scale(scale, scale);
 
     const progress = this._flowAmount();
+    const label = clamp(progress * 2, 0, 1);
     const content = clamp(progress * 2 - 1, 0, 1);
 
     // The zone links go down first, so that one crossing a zone reads as
     // passing behind it rather than through it. Their ends are held clear of
     // the boxes by the layout, which is what keeps the arrowheads visible.
     this._drawZoneLinks(ctx, view, scale);
-    if (this.zones.length) this._drawZoneBoxes(ctx, view, scale, 1 - clamp(progress * 2, 0, 1));
+    if (this.zones.length) this._drawZones(ctx, view, scale, label);
 
     let labelled = true;
     if (content > 0) {
@@ -1471,6 +1559,7 @@ export class FlowView {
     const { scale } = this;
     const px = LANE.FONT;
     const top = this.topInset + LANE.STICK;
+    const band = this._zoneLabelBand();
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.textBaseline = "alphabetic";
@@ -1482,20 +1571,18 @@ export class FlowView {
       // lane of narrow boxes is often the one with the long name.
       const next = this.lanes[i + 1];
       const w = next ? next.x * scale + this.offsetX - x - LANE.GAP : Math.max(lane.w * scale, LANE.MIN_W);
-      // Under the band left for it, close above the first box, and never
-      // further down than the lane goes.
-      const natural = (lane.y + this.laneHead) * scale + this.offsetY - LANE.ABOVE;
+      // Under the band left for it, close above the first box's name, and
+      // never further down than the lane goes. The zone names come down into
+      // their boxes on the way to the map, and the header follows them down.
+      const natural = (lane.y + this.laneHead) * scale + this.offsetY - LANE.ABOVE - band;
       const bottom = (lane.y + lane.h) * scale + this.offsetY - LANE.ABOVE;
       const y = Math.min(Math.max(natural, top + px), bottom);
       if (x + w < 0 || x > this.viewW || y < this.topInset || y > this.viewH + px) return;
       const dot = px * 0.62;
-      ctx.fillStyle = lane.color || this.colors["--text-faint"];
-      roundRect(ctx, x, y - px * 0.72, dot, dot, 1.5);
-      ctx.fill();
       const tx = x + px * 1.3;
       const room = w - px * 1.3;
       this._laneHits.push({ i, x, y: y - px - 6, w, h: px + 12, tx });
-      if (this._laneEditing === i) return;
+      const editing = this._laneEditing === i;
       const label = this.laneName(lane, i).toLocaleUpperCase("fr");
       const count = String(lane.zones);
       // The name is what the header is for, and the count gives way to it: when
@@ -1508,11 +1595,32 @@ export class FlowView {
         name = truncate(ctx, label, room);
         counted = false;
       }
+      const nameW = ctx.measureText(name).width;
+      // Held under the top bar, the header floats over the lane's zones and
+      // their names pass under it: it stands on a pill, as the islands of the
+      // top bar do, which comes in over the first pixels of the hold rather
+      // than all at once.
+      const held = clamp((y - natural) / 8, 0, 1);
+      if (held > 0 && !editing) {
+        const end = tx + nameW + (counted ? gap + ctx.measureText(count).width : 0) + 8;
+        ctx.globalAlpha = held;
+        roundRect(ctx, x - 8, y - px - 5, end - x + 8, px + 11, 6);
+        ctx.fillStyle = this.colors["--bg-elevated"];
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = this.colors["--border"];
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = lane.color || this.colors["--text-faint"];
+      roundRect(ctx, x, y - px * 0.72, dot, dot, 1.5);
+      ctx.fill();
+      if (editing) return;
       ctx.fillStyle = this.colors["--text-dim"];
       ctx.fillText(name, tx, y);
       if (counted) {
         ctx.fillStyle = this.colors["--text-faint"];
-        ctx.fillText(count, tx + ctx.measureText(name).width + gap, y);
+        ctx.fillText(count, tx + nameW + gap, y);
       }
     });
     ctx.letterSpacing = "0px";
@@ -1862,35 +1970,40 @@ export class FlowView {
     ctx.restore();
   }
 
-  // The zones: a box around the zone's own objects, with a header bar carrying
-  // its name. The body is a shade off the ground rather than a white card, so
-  // that the cards inside — white, bordered — are the only cards on screen, and
-  // a zone reads as the place they stand in.
+  // The zones: one box per zone, around its own objects, and the zone's name.
   //
-  // `macro` is how far the view has pulled back to the zones alone, 0 in the
-  // flow and 1 once the cards are too small to say anything. The same boxes are
-  // drawn all the way; what changes is that the header grows until its name is
-  // legible, which it can only do over a body whose cards have faded out, and
-  // that the box carries what the cards no longer can — a build, the durations,
-  // a lineage asked about zones.
-  _drawZoneBoxes(ctx, view, scale, macro = 0) {
-    const R = ZONE_HEAD.RADIUS;
-    // How far the header has grown towards its pulled-back form. It starts as
-    // soon as the cards begin to fade, not once they are gone: a name that has
-    // to wait for the cards to leave stays a smudge all the way down to there.
-    const head = 1 - clamp(this._flowAmount() * 2 - 1, 0, 1);
-    let size = clamp(ZONE_HEAD.MIN_PX / scale, ZONE_HEAD.TITLE, ZONE_HEAD.TITLE_MAX);
-    if (head > 0) {
-      // One size for every zone, bounded by the shortest box so that no header
-      // swallows its body: a scale, not an accident of each box.
-      let shortest = Infinity;
-      for (const z of this.zones) shortest = Math.min(shortest, z.h);
-      const big = Math.min(ZONE_HEAD.MACRO_PX / scale, shortest * ZONE_HEAD.MACRO_SHARE / ZONE_HEAD.BAR_PER_TITLE);
-      size = lerp(size, Math.max(size, big), head);
+  // `labelAmount` is how far the view is into the flow, 0 on the map and 1 once
+  // the cards are drawn. In the flow the body is a shade off the ground, so that
+  // the cards inside — white, bordered — are the only white surfaces on screen
+  // and a zone reads as the place they stand in. Pulled back to the map the
+  // same box becomes a card, one white surface carrying its name and what it
+  // holds: the shade is what a box is told from its contents by, and there are
+  // no contents left to tell.
+  _drawZones(ctx, view, scale, labelAmount) {
+    const R = ZONE_RADIUS;
+    // One size for every zone, taken from the card least able to hold it: sizing
+    // each label to its own box would set every title at a different size, which
+    // reads as an accident rather than as a scale.
+    let shortestPx = Infinity;
+    for (const z of this.zones) shortestPx = Math.min(shortestPx, z.h * scale);
+    let titlePx = Math.min(ZONE_CARD.TITLE_PX, shortestPx * ZONE_CARD.TITLE_SHARE);
+    // Chosen so that the names fit rather than fixed beforehand, but with a
+    // floor: past it one very long name is truncated rather than every other
+    // title made tiny for its sake.
+    let ceiling = Infinity;
+    for (const z of this.zones) ceiling = Math.min(ceiling, z._titleMax ?? Infinity);
+    if (ceiling < Infinity) {
+      titlePx = Math.max(titlePx * ZONE_CARD.TITLE_FLOOR_SHARE,
+                         Math.min(titlePx, ceiling * scale));
     }
-    const bar = Math.max(ZONE_HEAD.BAR, size * ZONE_HEAD.BAR_PER_TITLE * head + ZONE_HEAD.BAR * (1 - head));
-    // A lineage asked about zones: the zones it reaches keep their strength and
-    // the rest recede, as dimming cards does in the flow.
+    const withHoldings = shortestPx >= ZONE_CARD.SUB_MIN_PX;
+
+    const size = lerp(titlePx / scale, this._zoneLabelSize(), labelAmount);
+    // Past the point where the card cannot give its title a readable size, the
+    // map says what it can with the boxes alone.
+    const named = titlePx >= ZONE_CARD.MIN_PX || labelAmount > 0;
+    // A lineage asked about zones, on the map: the zones it reaches keep their
+    // strength, the rest recede — what dimming cards does in the flow.
     let reached = null;
     if (this.matches && this.keepMap) {
       reached = new Set();
@@ -1901,38 +2014,42 @@ export class FlowView {
     }
     // The box as it is drawn: the zone's own rectangle, or the one grown to
     // hold the objects being created inside it. Identity stays with `zone`;
-    // everything geometric reads what this returns.
+    // everything geometric reads `z`.
     const boxOf = (zone) => {
       const grown = this.zoneGrown && this.zoneGrown.get(zone.id || "");
       const z = grown ? { ...zone, ...grown } : zone;
-      return z.x > view.x1 || z.x + z.w < view.x0 || z.y > view.y1 || z.y + z.h < view.y0 ? null : z;
+      if (z.x > view.x1 || z.x + z.w < view.x0 || z.y > view.y1 || z.y + z.h < view.y0) return null;
+      return z;
     };
+    const macro = 1 - labelAmount;
     const groundOf = (zone) => {
-      const id = zone.id || "";
-      const step = macro > 0 && this.jobZones ? this.jobZones.get(id)?.state : null;
-      const recede = reached && !reached.has(id) ? lerp(1, 0.3, macro) : 1;
-      return recede * (step === "waiting" ? lerp(1, JOB_ANIM.GHOST, macro) : 1);
+      const build = macro > 0 && this.jobZones ? this.jobZones.get(zone.id || "") : null;
+      const recede = reached && !reached.has(zone.id || "") ? lerp(1, 0.3, macro) : 1;
+      return (build?.state === "waiting" ? lerp(1, JOB_ANIM.GHOST, macro) : 1) * recede;
     };
-    // Opaque, a shade off the ground: a see-through body would show the shadow
-    // under it as a stain. Pulled back to the zones alone the box is a card, one
-    // white surface from its title to its foot: the shade is what a box has to
-    // be told from its contents by, and there are no contents left to tell.
+    // Opaque: a see-through body would show the shadow under it as a stain.
+    // It turns white on the same half of the band the name slides in on, so
+    // that the name lands on the card it belongs to.
     const body = mixHex(
       mixHex(this.colors["--bg"], this.colors["--text"], this.colors.zoneWash),
-      this.colors["--bg-panel"], head);
+      this.colors["--bg-panel"], macro);
     const lift = this.colors.lift || [];
 
     ctx.save();
     // The boxes stand on the ground the way the panels stand over the canvas,
-    // on the same shadow token. Every shadow goes down before any box, so that
-    // one falls on the ground and never across a neighbour drawn before it. A
-    // zone that recedes comes down to the ground faster than it fades: by then
-    // its box is see-through, and a shadow showing through it would be a stain.
+    // on the same shadow. All the shadows go down before any box, so that one
+    // falls on the ground and never across a neighbour drawn before it. An
+    // empty zone stands on it too: the dashed border alone says it is waiting
+    // for work, and a flat box beside raised ones read as a hole.
     for (const zone of this.zones) {
       const z = boxOf(zone);
       if (!z) continue;
+      // A zone that recedes also comes down to the ground, and faster than it
+      // fades: its box is see-through by then, and a shadow showing through
+      // it would be a stain.
       const g = groundOf(zone);
       ctx.globalAlpha = g * g * g;
+      roundRect(ctx, z.x, z.y, z.w, z.h, R);
       ctx.fillStyle = body;
       for (const l of lift) {
         if (l.inset) continue;
@@ -1940,81 +2057,71 @@ export class FlowView {
         ctx.shadowBlur = l.blur * this.dpr;
         ctx.shadowOffsetX = l.x * this.dpr;
         ctx.shadowOffsetY = l.y * this.dpr;
-        roundRect(ctx, z.x, z.y, z.w, z.h, R);
         ctx.fill();
       }
     }
     ctx.shadowColor = "transparent";
     ctx.globalAlpha = 1;
 
-    ctx.textBaseline = "middle";
+    ctx.textBaseline = "alphabetic";
     for (const zone of this.zones) {
       const z = boxOf(zone);
       if (!z) continue;
-      const id = zone.id || "";
+
       const hovered = zone === this.hoverZone || zone === this.pickedZone;
-      const chosen = this.zoneSel.has(id);
-      const build = macro > 0 && this.jobZones ? this.jobZones.get(id) : null;
-      const cost = macro > 0 && this.heatZones ? this.heatZones.get(id) : null;
+      const pad = Math.min(size, z.w * 0.1, z.h * 0.2);
+
+      // A box carries a build exactly as a card does, in the same three
+      // registers: pulled back far enough the boxes are all there is, and a
+      // build you can only follow by zooming into it is a build you cannot
+      // follow at all. It fades in as the cards fade out, on the same
+      // crossfade: while the flow is on screen the objects say all of this
+      // themselves, more precisely than a box ever could.
+      const build = macro > 0 && this.jobZones ? this.jobZones.get(z.id || "") : null;
       const step = build ? build.state : null;
-      ctx.globalAlpha = groundOf(zone);
+      const ground = groundOf(zone);
+      ctx.globalAlpha = ground;
 
       roundRect(ctx, z.x, z.y, z.w, z.h, R);
       ctx.fillStyle = body;
       ctx.fill();
-
-      ctx.save();
-      roundRect(ctx, z.x, z.y, z.w, z.h, R);
-      ctx.clip();
-      ctx.fillStyle = this.colors["--bg-panel"];
-      ctx.fillRect(z.x, z.y, z.w, bar);
-      // The rule under the title goes with the shade it divides.
-      if (head < 1) {
-        const g = ctx.globalAlpha;
-        ctx.globalAlpha = g * (1 - head);
-        ctx.fillStyle = this.colors["--border"];
-        ctx.fillRect(z.x, z.y + bar, z.w, Math.max(0.6, 1 / scale));
-        ctx.globalAlpha = g;
-      }
-      // The lit lip along the top edge, where the token has one: the strip
-      // between the box and itself moved down by the lip's offset on screen.
+      // The lit lip along the top edge, where the token has one: one screen
+      // pixel inside the box, the strip between it and itself moved down.
       for (const l of lift) {
         if (!l.inset) continue;
+        ctx.save();
+        ctx.clip();
         ctx.beginPath();
         roundRectPath(ctx, z.x, z.y, z.w, z.h, R);
         roundRectPath(ctx, z.x + l.x / scale, z.y + l.y / scale, z.w, z.h, R);
         ctx.fillStyle = l.colour;
         ctx.fill("evenodd");
+        ctx.restore();
+        roundRect(ctx, z.x, z.y, z.w, z.h, R);
       }
-      // The share of the night, or of the build, filled from the side the flow
-      // runs from: a zone half written looks half written.
-      const share = cost && cost.share > 0 ? [heatColour(this.colors, cost.level), cost.share, 0.3]
-        : build && build.ratio > 0 ? [this.colors["--ok"], build.ratio, 0.16] : null;
+      // The zone's share of the night, or of the build, filled from the side
+      // the flow runs from: a zone that eats two fifths of the build should
+      // look two fifths full, and a zone half written looks half written.
+      const cost = macro > 0 && this.heatZones ? this.heatZones.get(z.id || "") : null;
+      const share = cost && cost.share > 0 ? [heatColour(this.colors, cost.level), cost.share, 0.22]
+        : build && build.ratio > 0 ? [this.colors["--ok"], build.ratio, 0.11] : null;
       if (share) {
-        ctx.fillStyle = withAlpha(share[0], share[2] * macro);
+        ctx.save();
+        roundRect(ctx, z.x, z.y, z.w, z.h, R);
+        ctx.clip();
+        const edge = Math.min(z.w * 0.12, 60);
+        const end = z.x + z.w * share[1];
+        const level = ctx.createLinearGradient(end - edge, 0, end, 0);
+        level.addColorStop(0, withAlpha(share[0], share[2] * macro));
+        level.addColorStop(1, withAlpha(share[0], 0));
+        ctx.fillStyle = level;
         ctx.fillRect(z.x, z.y, z.w * share[1], z.h);
+        ctx.restore();
       }
-      if (step === "running" && this.motion) {
-        this.flowing = true;
-        this._moves(z.x, z.y, z.x + z.w, z.y + z.h);
-        const t = (performance.now() / 1000 / JOB_ANIM.SWEEP) % 1;
-        const band = z.w * 0.5;
-        const head = z.x - band + (z.w + band * 2) * t;
-        const wash = ctx.createLinearGradient(head - band, 0, head, 0);
-        wash.addColorStop(0, withAlpha(this.colors["--accent"], 0));
-        wash.addColorStop(0.7, withAlpha(this.colors["--accent"], JOB_ANIM.TINT * macro));
-        wash.addColorStop(1, withAlpha(this.colors["--accent"], 0));
-        ctx.fillStyle = wash;
-        ctx.fillRect(z.x, z.y, z.w, z.h);
-      }
-      ctx.restore();
-
-      const live = step === "running" ? "--accent" : step === "failed" ? "--danger" : null;
-      const marked = chosen || cost?.critical || live;
-      roundRect(ctx, z.x, z.y, z.w, z.h, R);
-      ctx.lineWidth = Math.max(marked ? 1.6 : 0.8, (marked ? 2 : 1) / scale);
-      ctx.strokeStyle = chosen || cost?.critical ? this.colors["--accent"]
-        : live ? this.colors[live]
+      // A selected zone is drawn as a selected card is: the accent, heavier.
+      const chosen = this.zoneSel.has(zone.id || "");
+      ctx.lineWidth = Math.max(chosen ? 1.6 : 0.8, (chosen ? 2 : 1) / scale);
+      ctx.strokeStyle = chosen ? this.colors["--accent"]
         : hovered ? this.colors["--border-strong"] : this.colors["--border"];
       // An empty zone is a place waiting for work, dashed as an object not yet
       // built is.
@@ -2022,39 +2129,91 @@ export class FlowView {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      const dot = size * 0.55;
-      const x = z.x + ZONE_HEAD.PAD * lerp(1, size / ZONE_HEAD.TITLE_MAX, head);
-      const cy = z.y + bar / 2;
-      ctx.fillStyle = z.color || this.colors["--text-faint"];
-      roundRect(ctx, x, cy - dot / 2, dot, dot, dot / 4);
-      ctx.fill();
-      ctx.font = `600 ${size}px ${fontStack()}`;
-      ctx.fillStyle = this.colors[zone.empty ? "--text-dim" : "--text"];
-      const tx = x + dot + size * 0.7;
-      const right = z.x + z.w - ZONE_HEAD.PAD * lerp(1, size / ZONE_HEAD.TITLE_MAX, head);
-      // What the box holds, at the right end of the bar, in whatever room the
-      // title leaves: a count is a courtesy, and never costs the name a letter.
-      const holds = head < 1 && size * ZONE_HEAD.HOLDS * scale >= ZONE_HEAD.HOLDS_MIN_PX ? zoneHolds(z) : "";
-      if (holds) {
-        const name = zoneName(z);
-        const titleW = ctx.measureText(name).width;
-        const small = size * ZONE_HEAD.HOLDS;
-        ctx.font = `400 ${small}px ${fontStack()}`;
-        const w = ctx.measureText(holds).width;
-        if (tx + titleW + small * 2 + w <= right) {
-          ctx.globalAlpha = groundOf(zone) * (1 - head);
-          ctx.fillStyle = this.colors["--text-faint"];
-          ctx.textAlign = "right";
-          ctx.fillText(holds, right, cy);
-          ctx.textAlign = "left";
-          ctx.globalAlpha = groundOf(zone);
-        }
-        ctx.font = `600 ${size}px ${fontStack()}`;
-        ctx.fillStyle = this.colors[zone.empty ? "--text-dim" : "--text"];
+      // The build's own border, and the accent of the zone the longest chain
+      // runs through, go over that one at the crossfade's strength rather than
+      // replacing it: two colours mixed by alpha, which is the one way to cross
+      // between them that never passes through a third.
+      const live = cost?.critical ? "--accent"
+        : step === "running" ? "--accent" : step === "failed" ? "--danger" : step === "done" ? "--ok" : null;
+      if (live) {
+        ctx.globalAlpha = ground * macro;
+        ctx.lineWidth = Math.max(0.8, 1.6 / scale);
+        ctx.strokeStyle = this.colors[live];
+        ctx.stroke();
+        ctx.globalAlpha = ground;
       }
-      ctx.fillText(truncate(ctx, zoneName(z), right - tx), tx, cy);
+
+      // The same band a card's sweep is, crossing the same way. A zone is
+      // wider than a card, so it sweeps faster across the screen for the same
+      // duration — which is right: what is moving is a whole zone's worth.
+      if (step === "running" && this.motion) {
+        this.flowing = true;
+        this._moves(z.x, z.y, z.x + z.w, z.y + z.h);
+        const accent = this.colors["--accent"];
+        const t = (performance.now() / 1000 / JOB_ANIM.SWEEP) % 1;
+        const band = z.w * 0.5;
+        const head = z.x - band + (z.w + band * 2) * t;
+        const wash = ctx.createLinearGradient(head - band, 0, head, 0);
+        wash.addColorStop(0, withAlpha(accent, 0));
+        wash.addColorStop(0.7, withAlpha(accent, JOB_ANIM.TINT * 0.6 * macro));
+        wash.addColorStop(1, withAlpha(accent, 0));
+        ctx.save();
+        roundRect(ctx, z.x, z.y, z.w, z.h, R);
+        ctx.clip();
+        ctx.fillStyle = wash;
+        ctx.fillRect(z.x, z.y, z.w, z.h);
+        ctx.restore();
+      }
+
+      if (!named) { ctx.globalAlpha = 1; continue; }
+
+      // The name sits above the box while the flow is showing — a label that
+      // has to stay readable as you pull back cannot also fit inside a padding
+      // that shrinks with the zoom, and every attempt to keep it in there ends
+      // with a zone's name written across its own first column of cards. As the
+      // contents fade it slides down into the box, which by then is empty and is
+      // exactly where a card's title belongs.
+      const dot = size * 0.42;
+      // With its holdings written under it the name is the first line of a
+      // block and sits at the top; alone, it is the whole of what the card says
+      // and belongs in the middle of it.
+      const inside = withHoldings
+        ? z.y + pad + size * 0.85
+        : z.y + z.h / 2 + size * 0.35;
+      const baseline = lerp(inside, z.y - size * 0.45, labelAmount);
+      const dotX = z.x + pad;
+      const textX = dotX + dot * 1.8;
+      ctx.fillStyle = z.color || this.colors["--text-faint"];
+      roundRect(ctx, dotX, baseline - dot, dot, dot, dot / 3);
+      ctx.fill();
+
+      ctx.font = `600 ${size}px ${fontStack()}`;
+      ctx.fillStyle = labelAmount > 0.5 ? this.colors["--text-dim"] : this.colors["--text"];
+      const room = z.x + z.w - pad - textX;
+      // On one line. The layout makes the box wide enough for its name (see
+      // intrinsicW in zoned.go), so truncating here is only the last resort
+      // for a name so long that the width cap has bitten.
+      ctx.fillText(truncate(ctx, zoneName(z), room), textX, baseline);
+
+      // What the zone holds, once its objects are no longer on screen to say so
+      // themselves.
+      if (labelAmount >= 1 || !withHoldings) { ctx.globalAlpha = 1; continue; }
+      const sub = size * ZONE_CARD.SUB_RATIO;
+      ctx.globalAlpha = ground * (1 - labelAmount);
+      ctx.font = `500 ${sub}px ${fontStack()}`;
+      ctx.fillStyle = this.colors["--text-dim"];
+      // The second line answers whichever question is on screen. During a build
+      // it is how much of the zone is written; with the durations on it is what
+      // the zone costs; otherwise it is what the zone holds, which is what a map
+      // of a project is for when nothing else is being asked.
+      const holds = build
+        ? `${build.done}/${build.total} construits`
+        : cost
+        ? widest(ctx, [cost.long, cost.text], room)
+        : zoneHolds(z);
+      ctx.fillText(truncate(ctx, holds, room), textX, baseline + sub * 1.8);
+      ctx.globalAlpha = 1;
     }
-    ctx.globalAlpha = 1;
     ctx.restore();
   }
 
@@ -3146,7 +3305,7 @@ export class FlowView {
         this.hoverZone = z;
         this.schedule();
       }
-      const onTitle = !!z && this.toFlow(e.offsetX, e.offsetY).y < z.y + ZONE_HEAD.BAR;
+      const onTitle = !!z && this.toFlow(e.offsetX, e.offsetY).y < z.y;
       c.classList.toggle("over-node", !!hit || onTitle);
     });
 
@@ -3599,6 +3758,38 @@ function truncate(ctx, text, maxWidth) {
   return text.slice(0, lo) + "…";
 }
 
+// widest returns the first of several wordings that fits the room available,
+// falling back to the last one truncated. Truncation cuts the end, and the end
+// is where the interesting half of a sentence usually is: "23 min · 12 min
+// d'attente" cut to fit becomes "23 min · 12 min…", which has spent the room it
+// had on saying the number twice.
+function widest(ctx, options, room) {
+  for (const text of options) {
+    if (ctx.measureText(text).width <= room) return text;
+  }
+  return truncate(ctx, options[options.length - 1], room);
+}
+
+// zoneTitleCeiling is the largest font size, in flow units, at which a zone's
+// name still fits its box on one line.
+//
+// A zone card writes its title at a constant *screen* size, so its size in flow
+// units grows as the view pulls back while the box does not move. Past some
+// zoom the name cannot fit whatever is done — on a real instance that came
+// at once, where a zone holds three objects and is called
+// INT_OPERATIONS_ENREGISTREES.
+function zoneTitleCeiling(ctx, z) {
+  const name = zoneName(z);
+  if (!name) return Infinity;
+  ctx.save();
+  ctx.font = `600 100px ${fontStack()}`;
+  const em = ctx.measureText(name).width / 100;
+  ctx.restore();
+  if (!em) return Infinity;
+  // What the title line leaves the name: the two margins and the dot, all in
+  // proportion to the size, which is why one division solves it.
+  return (z.w * 0.8) / em;
+}
 
 // Truncation that keeps both ends of a name.
 //

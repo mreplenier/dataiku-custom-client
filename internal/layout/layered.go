@@ -98,12 +98,16 @@ type Options struct {
 	// fill the box rather than centred in it.
 	ZoneMinW float64
 
-	// ZoneTitle and ZoneTitleAround mirror what the renderer spends on the
-	// title in a zone's header bar, so that the box can be made wide enough for
-	// the name before anything is drawn: the largest size the title reaches,
-	// in flow units (ZONE_HEAD.TITLE_MAX in flow.js), and what the line takes
-	// around the name in multiples of it. A change to either belongs in both.
-	ZoneTitle       float64
+	// ZoneTitleShare and ZoneTitleAround mirror what the renderer spends on a
+	// zone's title line, so that the box can be made wide enough for the name
+	// before anything is drawn. They are the layout's copy of two constants in
+	// flow.js (ZONE_CARD), and a change to either belongs in both.
+	//
+	// Pulled back to the map, the title is written at a constant *screen* size
+	// that is at most ZoneTitleShare of the shortest box's height — so in flow
+	// units it is at most ZoneTitleShare × that height, whatever the zoom.
+	// That is what makes it computable here at all.
+	ZoneTitleShare  float64
 	ZoneTitleAround float64
 
 	// ZoneMaxW bounds what a name may ask for. A zone called after a sentence
@@ -159,20 +163,21 @@ func DefaultOptions() Options {
 		CoordPasses:   6,
 		ZoneGap:       34,
 		ZonePad:       32,
-		// The header bar (ZONE_HEAD.BAR in flow.js) and the air under it.
-		ZonePadTop: 80,
-		ZoneGapX:   320,
-		ZoneGapY:   150,
-		// The overview draws zones on a layout of its own (zonemap.go), so a
-		// box only has to be big enough for its header and a little flow.
-		ZoneMinW: 320,
-		// ZONE_CARD.TITLE_SHARE dans flow.js, et ce que la ligne de titre prend
-		// autour du nom en multiples de sa taille : la marge de gauche, la
-		// pastille et son écart, la marge de droite.
-		ZoneTitle:       26,
+		ZonePadTop:    38,
+		ZoneGapX:      320,
+		ZoneGapY:      150,
+		// Big enough that a zone still reads as a card — its name and what it
+		// holds, with room around them — when the whole project is on screen and
+		// then some. A zone with less in it than that is spread out to fill it
+		// rather than left adrift in it.
+		ZoneMinW: 560,
+		// ZONE_CARD.TITLE_SHARE in flow.js, and what the title line takes around
+		// the name in multiples of its size: the left margin, the dot and its
+		// gap, the right margin.
+		ZoneTitleShare:  0.3,
 		ZoneTitleAround: 2.8,
 		ZoneMaxW:        2240,
-		ZoneMinH:        190,
+		ZoneMinH:        340,
 		ZoneSpreadMax:   2,
 		ZoneBow:         46,
 		ZoneLinkGap:     12,
@@ -233,8 +238,8 @@ func (o Options) withDefaults() Options {
 	if o.ZoneGapY <= 0 {
 		o.ZoneGapY = d.ZoneGapY
 	}
-	if o.ZoneTitle <= 0 {
-		o.ZoneTitle = d.ZoneTitle
+	if o.ZoneTitleShare <= 0 {
+		o.ZoneTitleShare = d.ZoneTitleShare
 	}
 	if o.ZoneTitleAround <= 0 {
 		o.ZoneTitleAround = d.ZoneTitleAround

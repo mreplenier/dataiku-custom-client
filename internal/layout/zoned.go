@@ -48,8 +48,8 @@ type zoneGroup struct {
 	proxyEdges []model.Edge
 	proxyOf    map[string]string
 
-	// titleFlow is the size, in flow units, the header bar writes this zone's
-	// name at, at most. The same for every zone, and set before placement.
+	// titleFlow is the size, in flow units, the map writes this zone's name at.
+	// The same for every zone — it is a scale — and set before placement.
 	titleFlow float64
 	// colW is the width every zone of this column takes, once placement has
 	// chosen it. Zero before then.
@@ -61,9 +61,10 @@ type zoneGroup struct {
 	x, y  float64 // top-left of the zone's box, in flow space
 }
 
-// The box a zone occupies: what its own layout needs plus the padding and the
-// header bar, or the minimum if that is bigger, and every box of a column at the
-// column's width once placement has chosen it.
+// The box a zone occupies: what its own layout needs plus the padding, or the
+// minimum if that is bigger — a zone holding three cards still has a name and a
+// count to show for itself when the project is drawn as a map — and every box
+// of a column at the column's width once placement has chosen it.
 func (z *zoneGroup) width(o Options) float64 {
 	if z.colW > 0 {
 		return z.colW
@@ -74,8 +75,12 @@ func (z *zoneGroup) width(o Options) float64 {
 // intrinsicW is what this zone alone would need: room for what it holds, the
 // minimum, and room for its own name on one line.
 //
-// The name matters because the header bar writes it on one line, at up to
-// ZoneTitle flow units once pulled back, and a box too narrow for it cuts it.
+// The name matters because the map writes the title at a constant *screen*
+// size — ZoneTitleShare of the shortest box's height at most — so in flow units
+// it is a constant, and a box that cannot hold it gets its title shrunk or cut.
+// Widening the box is the only thing that makes the title bigger *and* keeps it
+// on one line, and a zone's name is what says what the box holds once the cards
+// inside are too small to read.
 func (z *zoneGroup) intrinsicW(o Options) float64 {
 	w := math.Max(z.res.Width+2*o.ZonePad, o.ZoneMinW)
 	if z.name == "" || z.titleFlow <= 0 {
@@ -155,7 +160,7 @@ func shelve(res *Result, empties, groups []*zoneGroup, opts Options) {
 	if len(empties) == 0 {
 		return
 	}
-	title := opts.ZoneTitle
+	title := opts.ZoneTitleShare * opts.ZoneMinH
 	for _, z := range groups {
 		if z.titleFlow > 0 {
 			title = z.titleFlow
@@ -765,10 +770,18 @@ func weightedMean(near []zoneLink, value []float64, fallback float64) float64 {
 // stacking every rank from the top leaves a zone opposite whatever happens to
 // share its rank.
 func placeZones(groups []*zoneGroup, opts Options) {
-	// The size the header bar writes titles at, set before the widths because
-	// it is what says how much room a name asks for.
+	// The size the map writes titles at, in flow units: the same for every
+	// zone — it is a scale — and a share of the shortest box's height, because
+	// that is the one that constrains. Set before the widths, because it is
+	// what says how much room a name asks for.
+	shortest := math.Inf(1)
 	for _, z := range groups {
-		z.titleFlow = opts.ZoneTitle
+		shortest = math.Min(shortest, z.height(opts))
+	}
+	if !math.IsInf(shortest, 1) {
+		for _, z := range groups {
+			z.titleFlow = opts.ZoneTitleShare * shortest
+		}
 	}
 	byRank, _ := columns(groups)
 	placeRanks(byRank, opts)

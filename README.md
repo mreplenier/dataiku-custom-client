@@ -61,24 +61,25 @@ fenêtre rouvre sur le dernier consulté.
 ### Voir
 
 **Le flow, avec ses zones**, dessiné pour être lu : chaque zone est une boîte
-titrée dans sa barre d'en-tête ; les datasets sont des cartes avec l'icône de
+dont le nom est écrit au-dessus ; les datasets sont des cartes avec l'icône de
 leur type, leur nom et leur stockage ; les recipes des pastilles qui disent leur
 opération. La couleur dit l'état de build (à jour, périmé, jamais construit, en
 échec) — **sur les instances où DSS le rend** ; certaines ne le rendent pas, et
 rien n'est alors marqué plutôt que marqué au hasard. Les liens sont des courbes en S.
-Le fond est neutre, le corps de la boîte est opaque et un cran plus sombre que lui, et la barre d'en-tête
-donne à droite ce que la zone contient (`7 datasets · 7 recipes`).
+Le fond est neutre, et le corps de la boîte est opaque, un cran plus sombre que lui.
 
 **Zoom continu.** En dézoomant, les cartes s'effacent et les mêmes boîtes de
-zone restent : leur titre ne descend pas sous 11 px à l'écran puis grandit jusqu'à se lire, et porte le build ou les
-durées à la place des objets. Zoomer ramène les datasets et les recipes au même
+zone restent : le nom glisse dans la boîte, qui devient une carte blanche avec
+son titre et ce qu'elle contient (`7 datasets · 7 recipes`) — ou le build, ou
+les durées, quand c'est la question posée. Le dézoom s'arrête là où une carte
+ne peut plus dire son nom. Zoomer ramène les datasets et les recipes au même
 endroit, sans changement de vue. Double-cliquez une zone pour la cadrer. Une zone
-vide apparaît en pointillés. Tout dézoomé, une boîte devient une carte blanche et
-les liens entre zones des traits fins sans pointe ; la pointe revient quand on
-interroge une zone, un lignage ou un build.
+vide apparaît en pointillés. Les liens entre zones sont des traits fins sans
+pointe ; la pointe revient quand on interroge une zone, un lignage ou un build.
 
 **Couloirs par couleur.** Quand plusieurs zones partagent une couleur, chaque
-couleur a ses colonnes, sous un en-tête qui reste en haut de l'écran : le mot
+couleur a ses colonnes, sous un en-tête qui reste en haut de l'écran (posé sur
+une pastille quand la colonne défile dessous) : le mot
 qui commence tous ses noms de zone (`SRC`), sinon « Étape 2 ». Double-cliquez
 l'en-tête pour le renommer (retenu par projet).
 
