@@ -130,6 +130,11 @@
   --radius:    7px;
   --radius-lg: 10px;
 
+  /* The ground of the canvas dock, frosted rather than opaque, so that the
+     cards are felt passing under it: at 92 % the blur under it never showed.
+     Panels stay opaque, because they are read. */
+  --bg-float: color-mix(in srgb, var(--bg-panel) 74%, transparent);
+
   /* The islands of the top bar: 27 px controls, 3 px of padding and the edge. */
   --island-h: 35px;
   --topbar-h: 47px;
@@ -387,7 +392,13 @@ body {
 /* An island must never become a stacking context (no backdrop-filter, no
    transform, no z-index): the lists that hang from its buttons are z-index 40
    and have to paint over the panels and the canvas, which a context here would
-   cap at the island's own level. */
+   cap at the island's own level.
+
+   And it stays opaque, unlike the dock. Frosted, the islands blurred nothing:
+   a backdrop-filter anywhere inside the bar's box — on the island, or on a
+   pseudo-element over or behind its ground — left the cards under it sharp
+   in Chrome, while the same filter on the dock blurred them. A see-through
+   island over sharp cards is clutter, not glass. */
 .island {
   display: flex;
   align-items: center;
@@ -400,9 +411,17 @@ body {
   background: var(--bg-panel);
   box-shadow: var(--shadow-md);
 }
-/* The identity island reads as one line of text, so it is padded like one. */
-.island-where { padding-left: 2px; }
-.island-brand .brand { width: 27px; height: 27px; }
+/* The identity island holds the mark and then reads as one line of text. */
+.island-where { padding-left: 4px; }
+/* A hairline between the view's controls and the window's, in the one island
+   that holds both. */
+.island-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--border);
+}
 /* The select sits flush in its island and only takes a box when pointed at,
    otherwise the island would be a box with a second box inside it. */
 .island .select { border-color: transparent; background: transparent; }
@@ -453,19 +472,23 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-  max-width: 200px;
+  max-width: 220px;
   flex: 0 1 auto;
-  padding: 0 8px 0 6px;
-  color: var(--text-dim);
-  font-family: var(--mono);
-  font-size: var(--fs-xs);
+  padding: 0 9px 0 4px;
+  /* The project is the name of the page, so it is set as one — in the
+     interface's face and at full strength — and not as a path in the mono,
+     which made it read as a token beside the instance picker. */
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 550;
 }
 /* A slash reads as "instance / project" — a path, not a second unrelated
    count sitting next to the picker. */
 .topbar-project::before {
   content: "/";
-  margin-right: 6px;
+  margin-right: 8px;
   color: var(--text-faint);
+  font-weight: 400;
 }
 
 .topbar-center { flex: 1 1 auto; justify-content: center; }
@@ -474,21 +497,25 @@ body {
 .topbar-right { flex: 0 1 auto; min-width: 0; }
 
 /* The mark doubles as the way back to the landing page, which is where a logo
-   leads in every other tool, so it is a real button rather than a decoration. */
+   leads in every other tool, so it is a real button rather than a decoration.
+   It is drawn as an app's mark is — a tile of the accent — so that the window
+   has an identity before anything in it is read; a grey glyph the size of the
+   icons beside it was one more icon. */
 .brand {
   display: grid;
   place-items: center;
   width: 25px; height: 25px;
+  margin-right: 4px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text-dim);
+  border: 0;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--accent-fg);
   cursor: pointer;
   flex: 0 0 auto;
-  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+  transition: background var(--dur) var(--ease);
 }
-.brand:hover { color: var(--text); background: var(--bg-hover); }
+.brand:hover { background: var(--accent-hover); }
 
 /* ---------- controls ---------- */
 
@@ -514,6 +541,9 @@ body {
 .btn:active { background: var(--bg-active); }
 
 .btn-quiet { border-color: transparent; }
+/* An icon before a button's word: a shade quieter than the word, so the label
+   is still what is read. */
+.btn-glyph { flex: 0 0 auto; margin-left: -1px; opacity: 0.8; }
 
 .btn-primary {
   background: var(--accent);
@@ -728,7 +758,7 @@ body {
 }
 
 /* And below that, the actions that carry a word rather than a glyph —
-   Comparer, Durées, Changements, Ajuster — move into a menu.
+   Comparer, Durées, Changements — move into a menu.
    
    They are 200 px of the bar between them, which is the difference between a
    window that holds its right-hand end and one that pushes it off the screen.
@@ -738,7 +768,7 @@ body {
    out of room. */
 #more-btn { display: none; }
 @media (max-width: 1150px) {
-  #compare-btn, #timing-btn, #changes-btn, #fit { display: none; }
+  #compare-btn, #timing-btn, #changes-btn { display: none; }
   #more-btn { display: inline-flex; }
   /* Their wrappers stay, empty, because the list still hangs from them when
      the ⋯ menu presses the hidden button. The island has no buttons left to
@@ -754,7 +784,7 @@ body {
    also why the ⋯ button stays: one glyph is what a bar this narrow can afford,
    and everything behind it is one press away. */
 @media (max-width: 1000px) {
-  .island-app { display: none; }
+  :is(#refresh, #theme-btn, #settings-btn, .island-sep) { display: none; }
 }
 
 /* A cached response is worth showing: it explains why a view appeared
@@ -1042,8 +1072,8 @@ body {
    object search, the counts, the fit and refresh buttons, and the canvas dock
    (zoom, legend, what is lit). What stays is what is true of the window — the
    instance, the theme, the settings, the builds already running. */
-body.on-home :is(.topbar-center, .island-views, .island-view, #stats, #refresh,
-                 #project-label, .canvas-dock) { display: none; }
+body.on-home :is(.topbar-center, .island-views, #fit, #more-btn, .island-sep, #stats,
+                 #refresh, #project-label, .canvas-dock) { display: none; }
 body.on-home .topbar-right { margin-left: auto; }
 
 .overlay-card { max-width: 420px; text-align: center; }
@@ -4883,8 +4913,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   height: 30px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
-  backdrop-filter: blur(12px);
+  background: var(--bg-float);
+  backdrop-filter: blur(14px) saturate(1.4);
   /* The one family of floating surfaces that cast none: next to the islands
      and the panels the dock read as printed on the canvas. */
   box-shadow: var(--shadow-md);

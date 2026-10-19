@@ -38,19 +38,18 @@
 
 <header class="topbar">
   <div class="topbar-group topbar-left">
-    <div class="island island-brand">
+    <!-- Where you are, in one island: the mark (which is also the way home),
+         the instance, the project. -->
+    <div class="island island-where">
     <button id="home-btn" class="brand" type="button" title="Accueil" aria-label="Accueil">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <rect x="1.5" y="2.5" width="4" height="4" rx="1.2" fill="currentColor" opacity=".95"/>
-        <rect x="1.5" y="9.5" width="4" height="4" rx="1.2" fill="currentColor" opacity=".55"/>
-        <rect x="10.5" y="6" width="4" height="4" rx="1.2" fill="currentColor" opacity=".75"/>
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <rect x="1.5" y="2.5" width="4" height="4" rx="1.2" fill="currentColor"/>
+        <rect x="1.5" y="9.5" width="4" height="4" rx="1.2" fill="currentColor" opacity=".7"/>
+        <rect x="10.5" y="6" width="4" height="4" rx="1.2" fill="currentColor" opacity=".85"/>
         <path d="M5.5 4.5h2.2c.9 0 1.3.5 1.3 1.4v.6M5.5 11.5h2.2c.9 0 1.3-.5 1.3-1.4v-.6"
-              stroke="currentColor" stroke-width="1.1" opacity=".45" stroke-linecap="round"/>
+              stroke="currentColor" stroke-width="1.2" opacity=".7" stroke-linecap="round"/>
       </svg>
     </button>
-    </div>
-
-    <div class="island island-where">
     <div class="select-wrap" title="Instance DSS">
       <select id="instance" class="select" aria-label="Instance"></select>
     </div>
@@ -74,7 +73,9 @@
     <div class="pill-wrap view-wrap">
       <button id="compare-btn" class="btn btn-quiet btn-lit" type="button"
               aria-haspopup="dialog" aria-expanded="false" aria-pressed="false"
-              title="Comparer ce projet à une autre instance">Comparer</button>
+              title="Comparer ce projet à une autre instance"><svg class="btn-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M2.5 5.5h10M10 3l2.5 2.5L10 8M13.5 10.5h-10M6 8l-2.5 2.5L6 13" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>Comparer</button>
       <div id="diff-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Différences">
         <div class="jobs-head">
           <span id="diff-title" class="jobs-title"></span>
@@ -95,7 +96,10 @@
     <div class="pill-wrap view-wrap">
       <button id="timing-btn" class="btn btn-quiet btn-lit" type="button"
               aria-haspopup="dialog" aria-expanded="false" aria-pressed="false"
-              title="Durées de build, par objet">Durées</button>
+              title="Durées de build, par objet"><svg class="btn-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="8" cy="9" r="5.2" stroke="currentColor" stroke-width="1.3"/>
+        <path d="M8 6.3V9l1.8 1.2M6.3 1.8h3.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>Durées</button>
       <div id="timing-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Durées">
         <div class="jobs-head">
           <span id="timing-title" class="jobs-title"></span>
@@ -117,7 +121,9 @@
     <div class="pill-wrap view-wrap">
       <button id="changes-btn" class="btn btn-quiet btn-lit" type="button"
               aria-haspopup="dialog" aria-expanded="false" aria-pressed="false"
-              title="Ce qui a changé dans ce projet, et qui l'a fait (H)">Changements</button>
+              title="Ce qui a changé dans ce projet, et qui l'a fait (H)"><svg class="btn-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M2.2 8a5.8 5.8 0 1 0 1.7-4.1M2 1.8v2.6h2.6M8 5v3.2l2.2 1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>Changements</button>
       <div id="changes-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Changements">
         <div class="jobs-head">
           <span id="changes-title" class="jobs-title"></span>
@@ -149,7 +155,10 @@
     <div class="pill-wrap">
       <button id="scenarios-btn" class="btn btn-quiet" type="button" hidden
               aria-haspopup="dialog" aria-expanded="false"
-              title="Ce que ce projet construit tout seul (A)">Scénarios</button>
+              title="Ce que ce projet construit tout seul (A)"><svg class="btn-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.3"/>
+        <path d="M6.6 5.6v4.8L10.4 8z" fill="currentColor"/>
+      </svg>Scénarios</button>
       <!-- La liste, sous le bouton : on la lit en gardant le flow en vue, et
            cliquer une ligne allume ce que ce scénario construit. Le scénario
            lui-même s'ouvre à droite — deux surfaces, deux gestes. -->
@@ -230,8 +239,15 @@
       </div>
     </div>
     <div id="stats" class="stats island" aria-live="polite"></div>
-    <div class="island island-view">
-    <button id="fit" class="btn btn-quiet" title="Ajuster à l'écran (F)">Ajuster</button>
+    <!-- The view and the window, in one island: framing, the overflow, then
+         what is true of the whole window. -->
+    <div class="island island-tools">
+    <button id="fit" class="btn btn-quiet" title="Ajuster à l'écran (F)" aria-label="Ajuster à l'écran">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M2 5.5V3a1 1 0 0 1 1-1h2.5M10.5 2H13a1 1 0 0 1 1 1v2.5M14 10.5V13a1 1 0 0 1-1 1h-2.5M5.5 14H3a1 1 0 0 1-1-1v-2.5"
+              stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
     <!-- Ce que la barre met dans un menu quand elle n'a plus la place de le
          montrer. Il n'apparaît qu'à ce moment-là, et il contient exactement ce
          qui vient de disparaître : une action cachée sans porte reste
@@ -244,8 +260,7 @@
         <circle cx="12.8" cy="8" r="1.3" fill="currentColor"/>
       </svg>
     </button>
-    </div>
-    <div class="island island-app">
+    <span class="island-sep" aria-hidden="true"></span>
     <button id="refresh" class="btn btn-quiet" title="Recharger depuis DSS (R)">
       <svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true">
         <path d="M12 7a5 5 0 1 1-1.6-3.7M12 1.5V4.2H9.3"

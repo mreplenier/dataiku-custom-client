@@ -597,11 +597,14 @@ function renderStats(s) {
     `<span class="stat stat-minor"><b>${s.layerCount}</b> niveaux</span>`,
   ];
   if (s.zoneCount) parts.push(`<span class="stat stat-minor"><b>${s.zoneCount}</b> zones</span>`);
-  // Surfacing the timings is not vanity: it is the claim this tool makes, and
-  // showing it lets the user see when DSS itself is the slow part.
+  // Surfacing the timing is not vanity: it is the claim this tool makes, and
+  // showing it lets the user see when DSS itself is the slow part. One figure
+  // in the bar — the wait — and its two halves on hover: « 4 ms API · 0 ms
+  // layout » written out in full was the widest thing up there, and read as a
+  // debug line.
   const timing = s.cached
     ? `<span class="stat stat-timing cached">cache</span>`
-    : `<span class="stat stat-timing">${s.fetchMs} ms API <span class="sep">·</span> ${s.layoutMs} ms layout</span>`;
+    : `<span class="stat stat-timing" title="Lecture DSS ${s.fetchMs} ms · mise en page ${s.layoutMs} ms">${s.fetchMs + s.layoutMs} ms</span>`;
   // No separators written here: the dot is drawn by the CSS between two counts
   // that are both showing, so a count the bar had to drop does not leave its
   // dot behind.
