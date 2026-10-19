@@ -260,6 +260,7 @@ export class FlowView {
     // the menu, and the card has to stay marked while it does.
     this.held = false;
     this.hoverZone = null;
+    this.zonePreview = null;
     // A zone picked out on the map. Hovering says what a zone touches while the
     // pointer is on it; picking one says it after the pointer has moved on,
     // which is what you need to read the rest of the picture.
@@ -333,7 +334,7 @@ export class FlowView {
     // coordinates: what the loop's next frames repaint, and nothing else.
     this._moving = [];
     this._ambientAt = 0;
-    this.listeners = { select: [], hover: [], viewport: [], menu: [], pick: [], marquee: [], zoneselect: [], zonepick: [], zonemarquee: [] };
+    this.listeners = { select: [], hover: [], viewport: [], menu: [], pick: [], marquee: [], zoneselect: [], zonepick: [], zonemarquee: [], zonehover: [] };
 
     this.colors = readColors();
     this.dpr = window.devicePixelRatio || 1;
@@ -1113,6 +1114,27 @@ export class FlowView {
     this.keepMap = keepMap;
     this.schedule();
     return this.matches ? this.matches.size : 0;
+  }
+
+  // setZonePreview is what clicking the zone under the pointer would light: the
+  // lineage of everything it holds, walked by the caller with the same walk the
+  // click uses, so that the preview and the answer cannot disagree. It is tied
+  // to the zone it was worked out for, and only ever shown while that zone is
+  // the one hovered.
+  setZonePreview(zone, ids) {
+    this.zonePreview = zone && ids && ids.size ? { zone, ids } : null;
+    this.schedule();
+  }
+
+  // The set the map answers with: a zone's lineage that was asked for by a
+  // click, or the one under the pointer while nothing else owns the
+  // foreground. A filter or an object's lineage answer about objects, and the
+  // map greys nothing for them.
+  _zoneLit() {
+    if (this.matches) return this.keepMap ? this.matches : null;
+    const p = this.zonePreview;
+    if (!p || !this.zoneMode || p.zone !== this.hoverZone || this.jobZones) return null;
+    return p.ids;
   }
 
   // Frames the current matches, which is what makes filtering feel like
@@ -2045,12 +2067,14 @@ export class FlowView {
     // Past the point where the card cannot give its title a readable size, the
     // map says what it can with the boxes alone.
     const named = titlePx >= ZONE_CARD.MIN_PX || labelAmount > 0;
-    // A lineage asked about zones, on the map: the zones it reaches keep their
-    // strength, the rest recede — what dimming cards does in the flow.
+    // A lineage asked about zones, on the map — by a click, or previewed by
+    // the pointer resting on one: the zones it reaches keep their strength,
+    // the rest recede — what dimming cards does in the flow.
     let reached = null;
-    if (this.matches && this.keepMap) {
+    const zoneLit = this._zoneLit();
+    if (zoneLit) {
       reached = new Set();
-      for (const id of this.matches) {
+      for (const id of zoneLit) {
         const n = this.byId.get(id);
         if (n) reached.add(n.zone || "");
       }
@@ -2266,14 +2290,15 @@ export class FlowView {
   // between the boxes, so that is what lights up. Returns null when nothing is
   // lit, which is the ordinary case and the one worth not paying for.
   _litZonePairs() {
-    const filtering = this.matches !== null;
+    const set = this.matches ?? this._zoneLit();
+    const filtering = set !== null;
     const focus = this.selected?.id || this.hover?.id;
     if (!filtering && !focus) return null;
     const pairs = new Set();
     for (const e of this.edges) {
       if (!e.cross) continue;
       const lit = filtering
-        ? this.matches.has(e.from) && this.matches.has(e.to)
+        ? set.has(e.from) && set.has(e.to)
         : e.from === focus || e.to === focus;
       if (!lit) continue;
       const a = this.byId.get(e.from);
@@ -2301,7 +2326,9 @@ export class FlowView {
     const litPairs = this._litZonePairs();
     // A zone under the pointer, or picked out, asks the same question a lineage
     // does — what does this touch — so it gets the same answer, drawn the same
-    // way. On the map that is the whole of what there is to ask.
+    // way. On the map that is the whole of what there is to ask, and the zone
+    // under the pointer is answered in full: its lineage, previewed (see
+    // _zoneLit), arrives here as lit pairs like any other.
     //
     // Three rules keep the two from fighting. What is under the pointer wins
     // over what was picked, as hovering a card wins over the selected one. A
@@ -3325,6 +3352,7 @@ export class FlowView {
         if (zone !== this.hoverZone) {
           this.hoverZone = zone;
           c.classList.toggle("over-node", !!zone);
+          this._emit("zonehover", zone);
           this.schedule();
         }
         if (this.hover) {

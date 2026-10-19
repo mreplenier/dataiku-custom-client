@@ -4373,6 +4373,28 @@ function zoneSelection() {
   return isZonePanelOpen() ? openedZones() : [];
 }
 
+// Hovering a zone on the map previews what a click on it lights. The walk is
+// lightZoneLineage's, kept per zone for as long as the flow it was walked on:
+// the pointer crosses the same few boxes over and over.
+const zoneReach = { adj: null, byZone: new Map() };
+view.on("zonehover", (zone) => {
+  if (!zone || state.jobView) {
+    view.setZonePreview(null);
+    return;
+  }
+  if (zoneReach.adj !== state.adj) {
+    zoneReach.adj = state.adj;
+    zoneReach.byZone.clear();
+  }
+  const id = zone.id || "";
+  let ids = zoneReach.byZone.get(id);
+  if (!ids) {
+    ids = walkLineages(zoneMembers(id).map((n) => n.id));
+    zoneReach.byZone.set(id, ids);
+  }
+  view.setZonePreview(zone, ids);
+});
+
 view.on("zoneselect", (zone) => selectZones(zone ? [zone.id || ""] : []));
 view.on("zonepick", (zone) => {
   const ids = zoneSelection();
