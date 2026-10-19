@@ -132,6 +132,11 @@ type Options struct {
 	// behind the boxes.
 	ZoneBow     float64
 	ZoneLinkGap float64
+
+	// LaneHead is how far a zone's swimlane reaches above the highest box: the
+	// room for the column header, which the renderer writes there.
+	LaneHead  float64
+	LaneSplit float64
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
@@ -180,6 +185,8 @@ func DefaultOptions() Options {
 		ZoneSpreadMax:   2,
 		ZoneBow:         46,
 		ZoneLinkGap:     12,
+		LaneHead:        56,
+		LaneSplit:       16,
 	}
 }
 
@@ -247,6 +254,12 @@ func (o Options) withDefaults() Options {
 	}
 	if o.ZoneMinW <= 0 {
 		o.ZoneMinW = d.ZoneMinW
+	}
+	if o.LaneHead <= 0 {
+		o.LaneHead = d.LaneHead
+	}
+	if o.LaneSplit <= 0 {
+		o.LaneSplit = d.LaneSplit
 	}
 	if o.ZoneMinH <= 0 {
 		o.ZoneMinH = d.ZoneMinH
@@ -395,6 +408,21 @@ type ZoneBox struct {
 	// arrangement rather than in it: placed among the others, it would claim a
 	// rank — a place in the order work flows in — that it has no edge to earn.
 	Empty bool `json:"empty,omitempty"`
+
+	// Lane is the zone's swimlane: its column, top to bottom of the whole
+	// arrangement, shared with the zones stacked in the same column at the
+	// middle of the gap between them. Drawn in place of the box while the flow
+	// is on screen, so a stage of the project reads as a band of its colour
+	// rather than as one more white card around white cards.
+	Lane *Rect `json:"lane,omitempty"`
+}
+
+// Rect is an axis-aligned rectangle in flow space.
+type Rect struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
 }
 
 // sizeOf is how much room an object takes: what it is decides the shape, and

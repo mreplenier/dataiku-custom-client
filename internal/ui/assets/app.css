@@ -85,6 +85,10 @@
      other. Here the fill nearly vanishes and the outline carries the hue. */
   --chip-wash: 0.06;
   --chip-edge: 0.5;
+  /* A zone's swimlane, as a share of the zone's colour. Low enough that the
+     cards on it stay the brightest thing, high enough that two neighbouring
+     stages read as two bands. */
+  --lane-wash: 0.08;
 
   --radius-sm: 5px;
   --radius:    7px;
@@ -187,6 +191,7 @@
 
   --chip-wash: 0.12;
   --chip-edge: 0.34;
+  --lane-wash: 0.06;
 
   --syn-comment: #757a83;
   --syn-string:  #10715c;

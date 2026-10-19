@@ -178,6 +178,8 @@ func shelve(res *Result, empties, groups []*zoneGroup, opts Options) {
 		res.Zones = append(res.Zones, ZoneBox{
 			ID: z.id, Name: z.name, Color: z.color,
 			X: x, Y: y, W: w, H: h, Empty: true,
+			// Its own box: on the shelf it stands in no column.
+			Lane: &Rect{X: x, Y: y, W: w, H: h},
 		})
 		res.Width = math.Max(res.Width, x+w)
 		res.Height = math.Max(res.Height, y+h)
@@ -899,6 +901,7 @@ func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, links 
 		out.Height = math.Max(out.Height, box.Y+box.H)
 	}
 	takeProxies(&out, groups)
+	setLanes(out.Zones, groups, opts)
 	for i := range out.Nodes {
 		placed[out.Nodes[i].ID] = out.Nodes[i]
 	}
@@ -1085,4 +1088,46 @@ func freeLane(column []*zoneGroup, want float64, opts Options) float64 {
 	last := column[len(column)-1]
 	consider(last.y + last.height(opts) + opts.ZoneGapY/2)
 	return best
+}
+
+// setLanes gives each placed zone its swimlane. A column's lanes run from the
+// top of the tallest column to its bottom, so every stage of the project is
+// one band of the same height whatever it holds; zones stacked in a column
+// split the gap between them at its middle, keeping LaneSplit apart so that
+// two stages read as two bands and not as one band changing colour. The band reaches LaneHead above
+// the highest box, which is where the zone's name is written as the column's
+// header — level across columns, the way a table's headers are.
+func setLanes(boxes []ZoneBox, groups []*zoneGroup, opts Options) {
+	if len(groups) == 0 {
+		return
+	}
+	at := make(map[*zoneGroup]int, len(groups))
+	for i, z := range groups {
+		at[z] = i
+	}
+	top, bottom := math.Inf(1), math.Inf(-1)
+	for _, b := range boxes {
+		top = math.Min(top, b.Y)
+		bottom = math.Max(bottom, b.Y+b.H)
+	}
+	top -= opts.LaneHead
+	bottom += opts.ZonePad
+	byRank, _ := columns(groups)
+	for _, column := range byRank {
+		stack := append([]*zoneGroup(nil), column...)
+		sort.SliceStable(stack, func(a, b int) bool { return stack[a].y < stack[b].y })
+		for i, z := range stack {
+			b := &boxes[at[z]]
+			y0, y1 := top, bottom
+			if i > 0 {
+				above := boxes[at[stack[i-1]]]
+				y0 = (above.Y+above.H+b.Y)/2 + opts.LaneSplit/2
+			}
+			if i < len(stack)-1 {
+				below := boxes[at[stack[i+1]]]
+				y1 = (b.Y+b.H+below.Y)/2 - opts.LaneSplit/2
+			}
+			b.Lane = &Rect{X: b.X, Y: y0, W: b.W, H: y1 - y0}
+		}
+	}
 }

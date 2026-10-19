@@ -119,9 +119,6 @@ const ZONE_LABEL = { SIZE: 15, MIN_PX: 11, HEAD: 0.8 };
 // too short to give it room, drops what it holds before dropping its name, and
 // stops being written at all once it would be unreadable — the ordinary way a
 // map sheds detail rather than piling it up.
-// How far a zone link's spline reaches sideways before turning towards the other
-// end, in flow units. Below this the curve would flatten into a diagonal.
-const ZONE_LINK_REACH = 75;
 
 // The pulse that runs along a lit dependency, in screen pixels and pixels per
 // second. A lineage is a direction as much as a set, and a still line cannot
@@ -441,7 +438,7 @@ export class FlowView {
       edges: new Map(this.edges.map((e) => [e.from + "\u0000" + e.to, e])),
       proxies: new Map(this.proxies.map((p) => [p.proxy, p])),
       proxyEdges: new Map(this.proxyEdges.map((e) => [proxyEdgeKey(e), e])),
-      zones: new Map(this.zones.map((z) => [z.id || "", { x: z.x, y: z.y, w: z.w, h: z.h }])),
+      zones: new Map(this.zones.map((z) => [z.id || "", { x: z.x, y: z.y, w: z.w, h: z.h, lane: z.lane }])),
       zoneObjs: this.zones,
       links: new Map(this.zoneLinks.map((l) => [l.from + "\u0000" + l.to, l.points])),
       cam: { scale: this.scale, offsetX: this.offsetX, offsetY: this.offsetY },
@@ -493,7 +490,7 @@ export class FlowView {
     const newZones = new Set();
     for (const z of this.zones) {
       const o = before.zones.get(z.id || "");
-      if (o) zones.push([z, o, { x: z.x, y: z.y, w: z.w, h: z.h }]);
+      if (o) zones.push([z, o, { x: z.x, y: z.y, w: z.w, h: z.h, lane: z.lane }]);
       else newZones.add(z);
     }
     const ids = new Set(this.zones.map((z) => z.id || ""));
@@ -557,6 +554,10 @@ export class FlowView {
     for (const [z, a, b] of L.zones) {
       z.x = lerp(a.x, b.x); z.y = lerp(a.y, b.y);
       z.w = lerp(a.w, b.w); z.h = lerp(a.h, b.h);
+      if (a.lane && b.lane) {
+        z.lane = { x: lerp(a.lane.x, b.lane.x), y: lerp(a.lane.y, b.lane.y),
+                   w: lerp(a.lane.w, b.lane.w), h: lerp(a.lane.h, b.lane.h) };
+      }
     }
 
     const nodes = this.nodes, edges = this.edges, links = this.zoneLinks, boxes = this.zones;
@@ -1098,6 +1099,12 @@ export class FlowView {
     const title = this.zoneMode ? 0 : Math.max(ZONE_LABEL.SIZE, ZONE_LABEL.MIN_PX / this.scale) * 1.5;
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i];
+      // In the flow the whole swimlane is the zone, header included.
+      if (!this.zoneMode && z.lane) {
+        const l = z.lane;
+        if (p.x >= l.x && p.x <= l.x + l.w && p.y >= l.y && p.y <= l.y + l.h) return z;
+        continue;
+      }
       if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y - title && p.y <= z.y + z.h) return z;
     }
     return null;
@@ -1841,10 +1848,27 @@ export class FlowView {
     const boxOf = (zone) => {
       const grown = this.zoneGrown && this.zoneGrown.get(zone.id || "");
       const z = grown ? { ...zone, ...grown } : zone;
-      if (z.x > view.x1 || z.x + z.w < view.x0 || z.y > view.y1 || z.y + z.h < view.y0) return null;
+      const r = shapeOf(z);
+      if (r.x > view.x1 || r.x + r.w < view.x0 || r.y > view.y1 || r.y + r.h < view.y0) return null;
       return z;
     };
     const macro = 1 - labelAmount;
+    // What is drawn for a zone: its swimlane while the flow is on screen, its
+    // box once it is a card on the map, and in between the one stretching into
+    // the other — so zooming in, the cards' ground grows into the band of the
+    // stage they belong to. A box grown for what is being created inside it
+    // keeps its lane around it.
+    const laneShare = (z) => (z.lane ? labelAmount : 0);
+    const shapeOf = (z) => {
+      const t = laneShare(z);
+      if (!t) return z;
+      const l = z.lane;
+      const y0 = Math.min(l.y, z.y), y1 = Math.max(l.y + l.h, z.y + z.h);
+      return {
+        x: lerp(z.x, l.x, t), w: lerp(z.w, l.w, t),
+        y: lerp(z.y, y0, t), h: lerp(z.h, y1 - y0, t),
+      };
+    };
     const groundOf = (zone) => {
       const build = macro > 0 && this.jobZones ? this.jobZones.get(zone.id || "") : null;
       const recede = reached && !reached.has(zone.id || "") ? lerp(1, 0.3, macro) : 1;
@@ -1865,8 +1889,11 @@ export class FlowView {
       // fades: its box is see-through by then, and a shadow showing through
       // it would be a stain.
       const g = groundOf(zone);
-      ctx.globalAlpha = g * g * g;
-      roundRect(ctx, z.x, z.y, z.w, z.h, 14);
+      // A lane lies on the ground; only the card the map makes of it stands.
+      ctx.globalAlpha = g * g * g * (1 - laneShare(z));
+      if (!ctx.globalAlpha) continue;
+      const r = shapeOf(z);
+      roundRect(ctx, r.x, r.y, r.w, r.h, 14);
       ctx.fillStyle = this.colors["--bg-panel"];
       for (const l of lift) {
         if (l.inset) continue;
@@ -1903,11 +1930,19 @@ export class FlowView {
       const build = macro > 0 && this.jobZones ? this.jobZones.get(z.id || "") : null;
       const step = build ? build.state : null;
       const ground = groundOf(zone);
-      ctx.globalAlpha = ground;
+      const lane = laneShare(z);
+      const r = shapeOf(z);
+      ctx.globalAlpha = ground * (1 - lane);
 
-      roundRect(ctx, z.x, z.y, z.w, z.h, 14);
+      roundRect(ctx, r.x, r.y, r.w, r.h, 14);
       ctx.fillStyle = this.colors["--bg-panel"];
       ctx.fill();
+      if (lane) {
+        ctx.globalAlpha = ground * lane;
+        ctx.fillStyle = withAlpha(z.color || this.colors["--text-faint"], this.colors.laneWash);
+        ctx.fill();
+        ctx.globalAlpha = ground * (1 - lane);
+      }
       // The lit lip along the top edge, where the token has one: one screen
       // pixel inside the box, the strip between it and itself moved down.
       for (const l of lift) {
@@ -1920,8 +1955,9 @@ export class FlowView {
         ctx.fillStyle = l.colour;
         ctx.fill("evenodd");
         ctx.restore();
-        roundRect(ctx, z.x, z.y, z.w, z.h, 14);
+        roundRect(ctx, r.x, r.y, r.w, r.h, 14);
       }
+      ctx.globalAlpha = ground;
       // The built share of the box, filled from the side the flow runs from.
       // This is the thing a box can say that a card cannot, and the reason the
       // roll-up counts rather than votes: a zone half written looks half
@@ -1960,7 +1996,11 @@ export class FlowView {
         ctx.restore();
       }
       // A selected zone is drawn as a selected card is: the accent, heavier.
+      // A lane has no border of its own — its colour is its edge — so only a
+      // zone picked out or pointed at gets one there.
       const chosen = this.zoneSel.has(zone.id || "");
+      if (!chosen && !hovered && !zone.empty) ctx.globalAlpha = ground * (1 - lane);
+      roundRect(ctx, r.x, r.y, r.w, r.h, 14);
       ctx.lineWidth = Math.max(chosen ? 1.6 : 0.8, (chosen ? 2 : 1) / scale);
       ctx.strokeStyle = chosen ? this.colors["--accent"]
         : hovered ? this.colors["--border-strong"] : this.colors["--border"];
@@ -1970,6 +2010,7 @@ export class FlowView {
       if (zone.empty) ctx.setLineDash([6 / scale, 4 / scale]);
       ctx.stroke();
       ctx.setLineDash([]);
+      ctx.globalAlpha = ground;
 
       // The build's own border goes over that one at the crossfade's strength,
       // rather than replacing it: two colours mixed by alpha, which is the one
@@ -2031,7 +2072,12 @@ export class FlowView {
       const inside = withHoldings
         ? z.y + pad + size * 0.85
         : z.y + z.h / 2 + size * 0.35;
-      const baseline = lerp(inside, z.y - size * 0.45, labelAmount);
+      // Over the flow the name heads its lane, level with the other columns'
+      // headers, and never lower than just above its own box.
+      const above = z.lane
+        ? Math.min(z.y - size * 0.45, z.lane.y + 14 + size * 0.9)
+        : z.y - size * 0.45;
+      const baseline = lerp(inside, above, labelAmount);
       const dotX = z.x + pad;
       const textX = dotX + dot * 1.8;
       ctx.fillStyle = z.color || this.colors["--text-faint"];
@@ -2197,9 +2243,9 @@ export class FlowView {
         ctx.setLineDash([ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale]);
         if (marching) {
           ctx.lineDashOffset = -phase;
-          // Its bends reach past its points by up to the link's reach, and
-          // its head by its own size.
-          this._movesAlong(pts, ZONE_LINK_REACH + 16 / scale);
+          // Its bends stay inside its points' box; its head reaches past
+          // the end by its own size.
+          this._movesAlong(pts, 16 / scale);
         }
         ctx.strokeStyle = this.colors["--accent"];
         ctx.lineWidth = 2 / scale;
@@ -2209,14 +2255,13 @@ export class FlowView {
       }
 
       ctx.beginPath();
-      const reach = traceZoneLink(ctx, pts);
+      const from = traceZoneLink(ctx, pts);
       ctx.stroke();
 
-      // The spline arrives flat, so the head points along the axis rather than
-      // along the last straight segment, which would aim it off the curve.
+      // The spline arrives along an axis, so the head points along it rather
+      // than along the last straight segment, which would aim it off the curve.
       ctx.setLineDash([]);
-      const tip = pts[pts.length - 1];
-      arrowHead(ctx, { x: tip.x - reach, y: tip.y }, tip, 9 / scale);
+      arrowHead(ctx, from, pts[pts.length - 1], 9 / scale);
       ctx.restore();
     }
     ctx.restore();
@@ -3310,6 +3355,7 @@ function readColors() {
   // above: a missing token must fall back to a number, not to "".
   out.chipWash = parseFloat(s.getPropertyValue("--chip-wash")) || 0.12;
   out.chipEdge = parseFloat(s.getPropertyValue("--chip-edge")) || 0.34;
+  out.laneWash = parseFloat(s.getPropertyValue("--lane-wash")) || 0.06;
   // A zone is lifted off the ground by the shadow the panels float on, read
   // from the same token: in the dark theme that includes the lit top lip.
   out.lift = parseShadow(s.getPropertyValue("--shadow-md"));
@@ -3445,26 +3491,36 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-// traceZoneLink draws a zone link, and returns the reach of the last segment so
-// the arrowhead can be aimed along it.
+// traceZoneLink draws a zone link as S-curves, and returns a point behind its
+// tip along the direction it arrives in, for the arrowhead to be aimed by.
 //
-// Zone links get their own spline rather than the one the object edges use.
-// There is a handful of them, they can run nearly vertically — two zones stacked
-// in the same column, or a link to a box a long way up — and a control point at
-// the horizontal midpoint degenerates into a straight diagonal exactly then. A
-// minimum reach keeps a curve a curve however the two ends happen to line up,
-// which is what makes the link read the same at every zoom.
+// Every bend is an S: it leaves along an axis and arrives along the same axis,
+// with both control points at the middle of the run. A link between two
+// columns runs horizontally; one between two zones stacked in a column leaves
+// by the bottom of one box and enters by the top of the other, so it runs
+// vertically. A fixed minimum reach used to keep a short run curved, and
+// overshot both ends of it into a loop — the arcs a stacked pair drew around
+// their own boxes.
 function traceZoneLink(ctx, pts) {
   ctx.moveTo(pts[0].x, pts[0].y);
-  let reach = ZONE_LINK_REACH;
+  // Two boxes of one column share their x, and are anchored on the sides that
+  // face each other: top and bottom.
+  const vertical = Math.abs(pts[pts.length - 1].x - pts[0].x) < 1;
+  let behind = pts[0];
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1];
     const b = pts[i];
-    const dir = b.x >= a.x ? 1 : -1;
-    reach = Math.max(Math.abs(b.x - a.x) * 0.5, ZONE_LINK_REACH) * dir;
-    ctx.bezierCurveTo(a.x + reach, a.y, b.x - reach, b.y, b.x, b.y);
+    if (vertical) {
+      const my = (a.y + b.y) / 2;
+      ctx.bezierCurveTo(a.x, my, b.x, my, b.x, b.y);
+      behind = { x: b.x, y: my };
+    } else {
+      const mx = (a.x + b.x) / 2;
+      ctx.bezierCurveTo(mx, a.y, mx, b.y, b.x, b.y);
+      behind = { x: mx, y: b.y };
+    }
   }
-  return reach;
+  return behind;
 }
 
 // A zone link needs its direction: "these two zones exchange data" is a
