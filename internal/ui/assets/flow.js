@@ -121,16 +121,10 @@ const ZONE_CARD = {
   // The line under the title is in the mono, a step down and faint: figures
   // that line up from card to card, and a voice clearly not the title's.
   SUB_RATIO: 0.8,
-  // What the zone holds, as figures rather than a sentence, once the card is
-  // tall enough to give them a line of their own: a map card that is a title in
-  // its corner and nine tenths empty reads as a placeholder, not as a summary.
-  FIGURE_PX: 20,
-  // The height every card must have before any of them sets its holdings as
-  // figures: decided once for the map, as the title's size is, because a map
-  // where the tall cards carry figures and the short ones a sentence reads
-  // as two kinds of zone.
-  FIGURES_MIN_PX: 84,
-  SUB_MIN_PX: 54, // card height below which what the zone holds is dropped
+  // Card height below which what the zone holds is dropped. Low enough that the
+  // map pulled all the way back still says it: the counts are what a map of a
+  // project is read for, more than the shape of its boxes.
+  SUB_MIN_PX: 30,
   // The title is set heavier on the map than above a box in the flow: on a
   // card it is the one thing in ink, and the line under it is in the mono.
   WEIGHT: 700,
@@ -2076,9 +2070,6 @@ export class FlowView {
                          Math.min(titlePx, ceiling * scale));
     }
     const withHoldings = shortestPx >= ZONE_CARD.SUB_MIN_PX;
-    let shortestFull = Infinity;
-    for (const z of this.zones) if (!z.empty) shortestFull = Math.min(shortestFull, z.h * scale);
-    const figures = shortestFull >= ZONE_CARD.FIGURES_MIN_PX;
 
     const size = lerp(titlePx / scale, this._zoneLabelSize(), labelAmount);
     // Past the point where the card cannot give its title a readable size, the
@@ -2299,61 +2290,38 @@ export class FlowView {
       const sub = size * ZONE_CARD.SUB_RATIO;
       ctx.globalAlpha = ground * (1 - labelAmount);
       ctx.fillStyle = this.colors["--text-faint"];
-      // When nothing else is asked and the card has the height, what it holds
-      // is set as figures along its foot rather than as a line under the name.
-      if (figures && !build && !cost && !z.empty &&
-          this._drawZoneFigures(ctx, z, textX, room, size, sub, pad)) {
-        ctx.globalAlpha = 1;
-        continue;
-      }
       ctx.font = `400 ${sub}px ${monoStack()}`;
       // The second line answers whichever question is on screen. During a build
       // it is how much of the zone is written; with the durations on it is what
       // the zone costs; otherwise it is what the zone holds, which is what a map
       // of a project is for when nothing else is being asked.
-      const holds = build
-        ? `${build.done}/${build.total} construits`
-        : cost
-        ? widest(ctx, [cost.long, cost.text], room)
-        : zoneHolds(z);
-      ctx.fillText(truncate(ctx, holds, room), textX, baseline + sub * 2);
+      // A short card cannot give the line its full gap under the title: it
+      // keeps the same margin at its foot as the title has at its head.
+      const first = Math.max(baseline + sub * 1.4,
+        Math.min(baseline + sub * 2, z.y + z.h - Math.max(pad, sub * 0.6)));
+      if (build || cost) {
+        const line = build ? `${build.done}/${build.total} construits`
+          : widest(ctx, [cost.long, cost.text], room);
+        ctx.fillText(truncate(ctx, line, room), textX, first);
+      } else {
+        // A line too long for the card breaks between its counts rather than
+        // losing the last one to an ellipsis, set closer to keep the block
+        // inside a card sized for two lines — and only where it then fits.
+        const lines = holdLines(ctx, zoneHoldParts(z), room);
+        let top = first, step = 0;
+        if (lines.length > 1) {
+          top = baseline + sub * 1.7;
+          step = sub * 1.25;
+          if (top + step * (lines.length - 1) + sub * 0.3 > z.y + z.h) {
+            lines.splice(0, lines.length, zoneHoldParts(z, true).join(" · "));
+            top = first;
+          }
+        }
+        lines.forEach((l, i) => ctx.fillText(truncate(ctx, l, room), textX, top + step * i));
+      }
       ctx.globalAlpha = 1;
     }
     ctx.restore();
-  }
-
-  // _drawZoneFigures sets what a zone holds as a row of figures at the foot of
-  // its card: the count large, what it counts small under it. Returns false,
-  // drawing nothing, when the row does not fit the card's width — the line
-  // under the title then says it instead.
-  _drawZoneFigures(ctx, z, x, room, size, sub, pad) {
-    const big = size * (ZONE_CARD.FIGURE_PX / ZONE_CARD.TITLE_PX);
-    const parts = zoneFigures(z);
-    if (!parts.length) return false;
-    const figFont = `600 ${big}px ${fontStack()}`;
-    const labFont = `400 ${sub}px ${monoStack()}`;
-    const gap = size * 1.8;
-    const cols = parts.map(([n, word]) => {
-      ctx.font = figFont;
-      const a = ctx.measureText(String(n)).width;
-      ctx.font = labFont;
-      const b = ctx.measureText(word).width;
-      return { n: String(n), word, w: Math.max(a, b) };
-    });
-    const total = cols.reduce((t, c) => t + c.w, 0) + gap * (cols.length - 1);
-    if (total > room) return false;
-    const foot = z.y + z.h - pad * 0.9;
-    let cx = x;
-    for (const c of cols) {
-      ctx.font = figFont;
-      ctx.fillStyle = this.colors["--text"];
-      ctx.fillText(c.n, cx, foot - sub * 1.55);
-      ctx.font = labFont;
-      ctx.fillStyle = this.colors["--text-faint"];
-      ctx.fillText(c.word, cx, foot);
-      cx += c.w + gap;
-    }
-    return true;
   }
 
   // Which zone links the thing currently lit actually passes through.
@@ -3775,22 +3743,31 @@ function plural(n, word) {
 // What a zone holds, for when its objects are too small to be drawn. Zeroes are
 // left out rather than written as "0 recipes", which is a fact about nothing.
 function zoneHolds(z) {
-  if (z.empty) return "zone vide";
-  const parts = [];
-  if (z.datasets) parts.push(`${z.datasets} ${plural(z.datasets, "dataset")}`);
-  if (z.recipes) parts.push(`${z.recipes} ${plural(z.recipes, "recipe")}`);
-  if (z.others) parts.push(`${z.others} ${plural(z.others, "objet")}`);
-  return parts.join(" · ");
+  return zoneHoldParts(z).join(" · ");
 }
 
-// The same holdings as figures: [count, what it counts], zeroes left out.
-function zoneFigures(z) {
+// The holdings set on as few lines as fit `room`, broken only between counts.
+function holdLines(ctx, parts, room) {
+  const lines = [];
+  for (const p of parts) {
+    const joined = lines.length ? `${lines[lines.length - 1]} · ${p}` : null;
+    if (joined && ctx.measureText(joined).width <= room) lines[lines.length - 1] = joined;
+    else lines.push(p);
+  }
+  return lines;
+}
+
+// short is for a card too narrow for the words: the counts are what the map is
+// read for, and an abbreviation keeps all of them where an ellipsis drops one.
+function zoneHoldParts(z, short = false) {
+  if (z.empty) return ["zone vide"];
   const parts = [];
-  if (z.datasets) parts.push([z.datasets, plural(z.datasets, "dataset")]);
-  if (z.recipes) parts.push([z.recipes, plural(z.recipes, "recipe")]);
-  if (z.others) parts.push([z.others, plural(z.others, "objet")]);
+  if (z.datasets) parts.push(`${z.datasets} ${short ? "ds" : plural(z.datasets, "dataset")}`);
+  if (z.recipes) parts.push(`${z.recipes} ${short ? "rec" : plural(z.recipes, "recipe")}`);
+  if (z.others) parts.push(`${z.others} ${short ? "obj" : plural(z.others, "objet")}`);
   return parts;
 }
+
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
