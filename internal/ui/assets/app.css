@@ -5883,9 +5883,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   position: fixed;
   z-index: 40;
   width: 260px;
-  height: 32px;
-  font-family: var(--mono);
+  height: 34px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: -0.01em;
 }
