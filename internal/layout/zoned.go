@@ -26,8 +26,10 @@ package layout
 // picture, and the renderer brings back the ones touching whatever is selected.
 
 import (
+	"fmt"
 	"math"
 	"sort"
+	"strings"
 
 	"dku/internal/model"
 )
@@ -74,7 +76,8 @@ func (z *zoneGroup) width(o Options) float64 {
 }
 
 // intrinsicW is what this zone alone would need: room for what it holds, the
-// minimum, and room for its own name on one line.
+// minimum, room for its own name on one line, and room for the line under it
+// that counts its datasets and recipes.
 //
 // The name matters because the map writes the title at a constant *screen*
 // size — ZoneTitleShare of the shortest box's height at most — so in flow units
@@ -96,7 +99,55 @@ func (z *zoneGroup) intrinsicW(o Options) float64 {
 	// ses objets dehors, ce qui est exactement ce qui est arrivé au premier
 	// essai.
 	need := math.Min(o.ZoneTitleAround*z.titleFlow+em, o.ZoneMaxW)
-	return math.Max(w, need)
+	// The counts are not capped: they are a few characters whatever the
+	// project, and a map card that cuts one off — or has to abbreviate it —
+	// loses the one thing the map is read for. Rounded up to a whole unit, as every other width here is, so that boxes
+	// laid side by side do not gather float noise in their gaps.
+	holds := math.Ceil(o.ZoneTitleAround*z.titleFlow + MonoWidth(z.holds(), z.titleFlow*zoneSubRatio))
+	return math.Max(w, math.Max(need, holds))
+}
+
+// zoneSubRatio is the size of the line under a zone's title, as a share of the
+// title's: ZONE_CARD.SUB_RATIO in flow.js, and a change belongs in both.
+const zoneSubRatio = 0.8
+
+// counts is what the zone holds, by kind, as its box reports it.
+func (z *zoneGroup) counts() (datasets, recipes, others int) {
+	for _, n := range z.nodes {
+		switch n.Kind {
+		case model.KindDataset:
+			datasets++
+		case model.KindRecipe:
+			recipes++
+		default:
+			others++
+		}
+	}
+	return
+}
+
+// holds is the line flow.js writes under the title (zoneHolds there), for its
+// width: the two must say the same thing for the box to be sized for it.
+func (z *zoneGroup) holds() string {
+	if len(z.nodes) == 0 {
+		return "zone vide"
+	}
+	d, r, o := z.counts()
+	var parts []string
+	for _, c := range []struct {
+		n    int
+		word string
+	}{{d, "dataset"}, {r, "recipe"}, {o, "objet"}} {
+		if c.n == 0 {
+			continue
+		}
+		word := c.word
+		if c.n > 1 {
+			word += "s"
+		}
+		parts = append(parts, fmt.Sprintf("%d %s", c.n, word))
+	}
+	return strings.Join(parts, " · ")
 }
 
 func (z *zoneGroup) height(o Options) float64 {
@@ -892,16 +943,7 @@ func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, links 
 			ID: z.id, Name: z.name, Color: z.color,
 			X: z.x, Y: z.y, W: z.width(opts), H: z.height(opts),
 		}
-		for _, n := range z.nodes {
-			switch n.Kind {
-			case model.KindDataset:
-				box.Datasets++
-			case model.KindRecipe:
-				box.Recipes++
-			default:
-				box.Others++
-			}
-		}
+		box.Datasets, box.Recipes, box.Others = z.counts()
 		boxes[z.idx] = box
 		// The default zone gets a box like any other: DSS shows it that way, and
 		// without one the objects it holds would sit on the page with nothing

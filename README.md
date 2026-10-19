@@ -72,10 +72,9 @@ Le fond est neutre, et le corps de la boîte est opaque, un cran plus sombre que
 
 **Zoom continu.** En dézoomant, les cartes s'effacent et les mêmes boîtes de
 zone restent : le nom glisse dans la boîte, qui devient une carte marquée du
-carré de couleur de sa zone, avec son titre et ce qu'elle contient — `7 datasets · 7 recipes`,
-sur deux lignes ou en `7 ds · 7 rec` quand la carte est étroite, jusqu'au dézoom
-maximal — ou le build, ou
-les durées, quand c'est la question posée. Le dézoom s'arrête là où une carte
+carré de couleur de sa zone, avec son titre et ce qu'elle contient —
+`7 datasets · 7 recipes`, sur une ligne jusqu'au dézoom maximal, chaque boîte
+étant assez large pour ses compteurs — ou le build, ou les durées, quand c'est la question posée. Le dézoom s'arrête là où une carte
 ne peut plus dire son nom. Zoomer ramène les datasets et les recipes au même
 endroit, sans changement de vue. Double-cliquez une zone pour la cadrer. Une zone
 vide apparaît en pointillés. Les liens entre zones sont des traits fins sans

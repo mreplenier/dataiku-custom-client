@@ -1475,3 +1475,25 @@ func TestEveryColumnOfZonesIsCentredOnOneAxis(t *testing.T) {
 	}
 	assertNoOverlap(t, r.Zones)
 }
+
+// A zone of many objects in one column is tall and narrow, yet its card on the
+// map writes "120 datasets · 120 recipes" on one line: the box is widened for
+// the counts as it is for the name, so the map neither cuts nor abbreviates them.
+func TestAZoneIsWideEnoughForItsCountsOnOneLine(t *testing.T) {
+	g := zoneChains([]string{"a", "b"}, [][2]string{{"a", "b"}})
+	for i := 0; i < 120; i++ {
+		d, r := fmt.Sprintf("d%d", i), fmt.Sprintf("r%d", i)
+		g.Nodes = append(g.Nodes,
+			model.Node{ID: d, Name: d, Kind: model.KindDataset, Zone: "b"},
+			model.Node{ID: r, Name: r, Kind: model.KindRecipe, Zone: "b"})
+		g.Edges = append(g.Edges, model.Edge{From: d, To: r})
+	}
+	o := DefaultOptions()
+	r := Compute(g, Options{})
+	b := zoneBoxes(r)
+	title := o.ZoneTitleShare * math.Min(b["a"].H, b["b"].H)
+	line := fmt.Sprintf("%d datasets · %d recipes", b["b"].Datasets, b["b"].Recipes)
+	if need := o.ZoneTitleAround*title + MonoWidth(line, title*zoneSubRatio); b["b"].W < need {
+		t.Errorf("b is %.0f wide, %q needs %.0f", b["b"].W, line, need)
+	}
+}
