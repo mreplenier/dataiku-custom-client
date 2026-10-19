@@ -51,8 +51,13 @@ type Options struct {
 	// which operation it is, and that fits in a chip.
 	RecipeWidth  float64
 	RecipeHeight float64
-	LayerGap     float64 // horizontal space between consecutive layers
-	RowGap       float64 // minimum vertical space between nodes in a layer
+	// LayerGap is the horizontal space between two layers when edges fan out
+	// across it. A gap that only carries straight runs is narrower, down to
+	// StraightShare of this: the room a gap needs is the room its edges need to
+	// bend in, and a one-to-one chain bends nowhere.
+	LayerGap      float64
+	StraightShare float64
+	RowGap        float64 // minimum vertical space between nodes in a layer
 	// BranchGap is added to RowGap between two pieces of the flow that share
 	// nothing, so that the inputs of one recipe read as a group apart from the
 	// inputs of the next.
@@ -139,20 +144,21 @@ func DefaultOptions() Options {
 		// plus 12 d'air. Sans cet air, un nom calculé au pixel près se retrouve
 		// à un demi-pixel de l'ellipse, et la moindre différence de rendu
 		// entre la mesure et le tracé la ramène.
-		LabelPad:     52,
-		NodeHeight:   44,
-		RecipeWidth:  108,
-		RecipeHeight: 30,
-		LayerGap:     140,
-		RowGap:       28,
-		BranchGap:    28,
-		OrderSweeps:  4,
-		CoordPasses:  6,
-		ZoneGap:      34,
-		ZonePad:      32,
-		ZonePadTop:   38,
-		ZoneGapX:     320,
-		ZoneGapY:     150,
+		LabelPad:      52,
+		NodeHeight:    44,
+		RecipeWidth:   108,
+		RecipeHeight:  30,
+		LayerGap:      160,
+		StraightShare: 0.4,
+		RowGap:        28,
+		BranchGap:     28,
+		OrderSweeps:   4,
+		CoordPasses:   6,
+		ZoneGap:       34,
+		ZonePad:       32,
+		ZonePadTop:    38,
+		ZoneGapX:      320,
+		ZoneGapY:      150,
 		// Big enough that a zone still reads as a card — its name and what it
 		// holds, with room around them — when the whole project is on screen and
 		// then some. A zone with less in it than that is spread out to fill it
@@ -193,6 +199,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.LayerGap <= 0 {
 		o.LayerGap = d.LayerGap
+	}
+	if o.StraightShare <= 0 || o.StraightShare > 1 {
+		o.StraightShare = d.StraightShare
 	}
 	if o.RowGap <= 0 {
 		o.RowGap = d.RowGap
@@ -1127,6 +1136,47 @@ func separate(layer []*vnode, step float64) {
 	}
 }
 
+// layerGaps is the space after each layer, sized by the edges that cross it.
+//
+// A fixed gap is wrong both ways: it leaves a one-to-one chain of datasets and
+// recipes strung out on long flat lines, and it leaves ten edges converging on
+// one recipe with no more room to bend in than a single one has. What an edge
+// needs in order to bend well is horizontal room in proportion to how far it
+// has to travel vertically, so each gap takes the steepest edge it carries:
+// none gives StraightShare of LayerGap, and four rows or more give all of it.
+func layerGaps(work [][]*vnode, segments []segment, opts Options) []float64 {
+	if len(work) < 2 {
+		return nil
+	}
+	rise := make([]float64, len(work)-1)
+	for _, seg := range segments {
+		chain := make([]*vnode, 0, len(seg.virtuals)+2)
+		chain = append(chain, seg.from)
+		chain = append(chain, seg.virtuals...)
+		chain = append(chain, seg.to)
+		for i := 1; i < len(chain); i++ {
+			a, b := chain[i-1], chain[i]
+			l := a.layer
+			if b.layer < l {
+				l = b.layer
+			}
+			if l < 0 || l >= len(rise) {
+				continue
+			}
+			if dy := math.Abs(a.y - b.y); dy > rise[l] {
+				rise[l] = dy
+			}
+		}
+	}
+	full := 4 * (opts.NodeHeight + opts.RowGap)
+	gaps := make([]float64, len(rise))
+	for l, dy := range rise {
+		share := math.Min(dy/full, 1)
+		gaps[l] = opts.LayerGap * (opts.StraightShare + (1-opts.StraightShare)*share)
+	}
+	return gaps
+}
+
 // emit converts the working graph into the public Result, translating to
 // positive coordinates and rebuilding each edge's polyline.
 func emit(g *model.Graph, work [][]*vnode, segments []segment, opts Options) Result {
@@ -1149,6 +1199,7 @@ func emit(g *model.Graph, work [][]*vnode, segments []segment, opts Options) Res
 	// full-width cards.
 	columnW := make([]float64, len(work))
 	columnX := make([]float64, len(work))
+	gaps := layerGaps(work, segments, opts)
 	x := 0.0
 	for l, layer := range work {
 		w := 0.0
@@ -1167,7 +1218,10 @@ func emit(g *model.Graph, work [][]*vnode, segments []segment, opts Options) Res
 		}
 		columnW[l] = w
 		columnX[l] = x
-		x += w + opts.LayerGap
+		x += w
+		if l < len(gaps) {
+			x += gaps[l]
+		}
 	}
 	nodes := make([]Node, 0, len(g.Nodes))
 	placed := make(map[*vnode]Node, len(g.Nodes))

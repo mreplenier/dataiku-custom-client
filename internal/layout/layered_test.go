@@ -71,8 +71,8 @@ func TestChainLayersAdvanceLeftToRight(t *testing.T) {
 			}
 			continue
 		}
-		if gap := n.X - (prev.X + prev.W); gap < opts.LayerGap-0.01 {
-			t.Errorf("n%d starts %.1f after n%d ends, want at least %.1f", i, gap, i-1, opts.LayerGap)
+		if gap := n.X - (prev.X + prev.W); gap < opts.LayerGap*opts.StraightShare-0.01 {
+			t.Errorf("n%d starts %.1f after n%d ends, want at least %.1f", i, gap, i-1, opts.LayerGap*opts.StraightShare)
 		}
 		prev = n
 	}
