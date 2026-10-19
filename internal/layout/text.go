@@ -83,10 +83,11 @@ func LabelWidth(s string, scale float64) float64 {
 }
 
 // The names on the flow's cards are written in the mono (--mono in app.css),
-// at these sizes; flow.js writes them at the same ones.
+// and a recipe's operation in the interface's face, at these sizes; flow.js
+// writes them at the same ones.
 const (
 	labelFont  = 12.0
-	recipeFont = 11.0
+	recipeFont = 12.0
 	// recipePad is what a recipe's pill keeps around its operation: the left
 	// inset, the dot and its gap, the right inset.
 	recipePad = 40.0
@@ -100,9 +101,42 @@ func MonoWidth(s string, size float64) float64 {
 	return float64(utf8.RuneCountInString(s)) * size * 0.61
 }
 
+// recipeNames are the operations as DSS's own interface names them, for the
+// types whose identifier says it differently: a "shaker" is a Prepare recipe to
+// anyone who has used DSS, and "sql" in lower case reads as a token rather than
+// as a word.
+var recipeNames = map[string]string{
+	"sql":                   "SQL",
+	"sql_script":            "SQL script",
+	"sparksql":              "Spark SQL",
+	"hive":                  "Hive",
+	"impala":                "Impala",
+	"python":                "Python",
+	"pyspark":               "PySpark",
+	"spark_scala":           "Spark Scala",
+	"r":                     "R",
+	"sparkr":                "SparkR",
+	"shell":                 "Shell",
+	"shaker":                "Prepare",
+	"grouping":              "Group",
+	"vstack":                "Stack",
+	"topn":                  "Top N",
+	"sampling":              "Sample",
+	"fuzzyjoin":             "Fuzzy join",
+	"geojoin":               "Geo join",
+	"prediction_scoring":    "Score",
+	"clustering_scoring":    "Score",
+	"evaluation":            "Evaluate",
+	"standalone_evaluation": "Evaluate",
+	"generate_features":     "Generate features",
+	"merge_folder":          "Merge folder",
+	"csync":                 "Sync",
+}
+
 // RecipeLabel is what a recipe's pill says: its operation, spelled the way you
-// would say it — sql_query is a SQL recipe — or its name when the instance did
-// not say which operation it is. recipeLabel in flow.js is the same rule.
+// would say it — sql_query is a SQL recipe, shaker is Prepare — or its name when
+// the instance did not say which operation it is. recipeLabel in flow.js is the
+// same rule and the same table.
 func RecipeLabel(n model.Node) string {
 	if n.SubType == "" {
 		if n.Name != "" {
@@ -110,5 +144,14 @@ func RecipeLabel(n model.Node) string {
 		}
 		return n.ID
 	}
-	return strings.ReplaceAll(strings.TrimSuffix(n.SubType, "_query"), "_", " ")
+	t := strings.TrimSuffix(n.SubType, "_query")
+	if name, ok := recipeNames[t]; ok {
+		return name
+	}
+	t = strings.ReplaceAll(t, "_", " ")
+	if t == "" {
+		return n.SubType
+	}
+	r, size := utf8.DecodeRuneInString(t)
+	return strings.ToUpper(string(r)) + t[size:]
 }

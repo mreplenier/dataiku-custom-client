@@ -422,6 +422,11 @@ type FlowNode struct {
 	Foreign string `json:"foreign,omitempty"`
 	Zone    string `json:"zone,omitempty"`
 
+	// Operation is what a recipe's chip says ("SQL", "Prepare"), the same
+	// string the layout sized the chip for — so the two cannot disagree, and
+	// the table of DSS's type names lives in one place (layout.RecipeLabel).
+	Operation string `json:"operation,omitempty"`
+
 	// Details are the inspector's lines about a dataset, carried with the flow
 	// so that selecting one shows them at once.
 	Details []model.Detail `json:"details,omitempty"`
@@ -661,15 +666,20 @@ func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64, scale
 		if name == "" {
 			name = ln.ID
 		}
+		operation := ""
+		if meta.Kind == model.KindRecipe {
+			operation = layout.RecipeLabel(meta)
+		}
 		nodes = append(nodes, FlowNode{
-			ID:      ln.ID,
-			Name:    name,
-			Kind:    meta.Kind.String(),
-			SubType: meta.SubType,
-			Foreign: meta.ForeignProject,
-			Zone:    meta.Zone,
-			State:   stateName(meta.State),
-			Details: meta.Details,
+			Operation: operation,
+			ID:        ln.ID,
+			Name:      name,
+			Kind:      meta.Kind.String(),
+			SubType:   meta.SubType,
+			Foreign:   meta.ForeignProject,
+			Zone:      meta.Zone,
+			State:     stateName(meta.State),
+			Details:   meta.Details,
 
 			LastBuilt: meta.LastBuilt,
 			X:         ln.X,

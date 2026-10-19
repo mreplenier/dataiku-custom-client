@@ -176,6 +176,12 @@
   --edge:            rgba(255, 255, 255, 0.12);
   --edge-dim:        rgba(255, 255, 255, 0.06);
 
+  /* A card on the flow: its outline, and the shadow every card casts at once
+     (see _drawNodes). On the dark ladder a card is one rung above its zone, and
+     the hairline that holds a panel's edge was not enough to hold a card's —
+     the cards read as printed on the zone rather than set on it. */
+  --card-edge:       rgba(255, 255, 255, 0.12);
+  --card-drop:       rgba(0, 0, 0, 0.5);
 
   --scrollbar:       rgba(255, 255, 255, 0.13);
   --scrollbar-hover: rgba(255, 255, 255, 0.22);
@@ -256,6 +262,8 @@
   --edge:            rgba(0, 0, 0, 0.16);
   --edge-dim:        rgba(0, 0, 0, 0.07);
 
+  --card-edge:       rgba(0, 0, 0, 0.10);
+  --card-drop:       rgba(16, 18, 22, 0.09);
 
   --scrollbar:       rgba(0, 0, 0, 0.17);
   --scrollbar-hover: rgba(0, 0, 0, 0.30);

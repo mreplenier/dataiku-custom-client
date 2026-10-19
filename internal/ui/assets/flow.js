@@ -112,20 +112,34 @@ const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
 // stops being written at all once it would be unreadable — the ordinary way a
 // map sheds detail rather than piling it up.
 const ZONE_CARD = {
-  TITLE_PX: 13,
-  TITLE_SHARE: 0.3, // of the card's height, when 13px is more than it can give
+  TITLE_PX: 14,
+  TITLE_SHARE: 0.3, // of the card's height, when 14px is more than it can give
   // The smallest a title agrees to become so that a long name fits, as a share
   // of the size it would have had. Below it, legibility costs more than the
   // truncation it spares.
   TITLE_FLOOR_SHARE: 0.62,
-  SUB_RATIO: 0.78,
+  SUB_RATIO: 0.86, // 12px under a 14px title: the interface's two text steps
+  // What the zone holds, as figures rather than a sentence, once the card is
+  // tall enough to give them a line of their own: a map card that is a title in
+  // its corner and nine tenths empty reads as a placeholder, not as a summary.
+  FIGURE_PX: 20,
+  // The height every card must have before any of them sets its holdings as
+  // figures: decided once for the map, as the title's size is, because a map
+  // where the tall cards carry figures and the short ones a sentence reads
+  // as two kinds of zone.
+  FIGURES_MIN_PX: 84,
+  STRIP_PX: 3, // the zone's colour, across the top of the card
   SUB_MIN_PX: 54, // card height below which what the zone holds is dropped
   MIN_PX: 6.5, // title size below which nothing is written
 };
 
 // A zone box's corners: a little rounder than the cards it holds (CARD.RADIUS),
-// so the two read as nested rather than as two of the same thing.
+// so the two read as nested rather than as two of the same thing. In flow units,
+// so the corner shrinks with the box — down to a floor in screen pixels, past
+// which a project map pulled back far enough was a grid of square tiles in an
+// interface where every other surface is rounded.
 const ZONE_RADIUS = 12;
+const ZONE_RADIUS_MIN_PX = 7;
 
 // A name stops shrinking at this many pixels on screen. Below the size it would
 // otherwise take it is a smudge, and a flow whose objects have no names is a
@@ -159,8 +173,12 @@ const AMBIENT_MS = 1000 / 64;
 // both need the time for the eye to follow one object through the change.
 const MOTION = { CAMERA_MS: 420, LAYOUT_MS: 560 };
 
-// How much of its strength a zone link keeps while nothing is asked of it.
-const ZONE_LINK_REST = 0.7;
+// How much of its strength a zone link keeps while nothing is asked of it, and
+// how that depends on how many there are. A project of five zones has a handful
+// of links and they are its whole structure, worth drawing firmly; one of thirty
+// has a hundred, and at the same strength they become a hatch over the map.
+// The strength falls with the square root of the count past DENSE, down to MIN.
+const ZONE_LINK_REST = { MAX: 0.95, MIN: 0.32, DENSE: 10 };
 
 // A zone link a lineage runs through is drawn dashed and set marching, rather
 // than given an occasional travelling pulse like the edges inside a zone.
@@ -189,7 +207,7 @@ const MAX_NAME_CHIPS = 40;
 // the lane's first box its baseline sits, how far under the top bar it stays
 // once the lane runs on above the window, the room the last one has, and the
 // space kept before the next. FONT is one step of a 4:3 scale above a zone
-// card's title (ZONE_CARD.TITLE_PX): close enough to read as the same family,
+// card's title (ZONE_CARD.TITLE_PX, 14 → 18): close enough to read as the same family,
 // far enough apart that the lane reads as what holds the cards. COUNT is the
 // size of the zone count, on its own pill so that "Étape 2" and its 14 zones
 // never read as "Étape 214".
@@ -214,7 +232,12 @@ const CARD = { RADIUS: 8, ICON: 26, ICON_X: 10, TEXT_X: 46 };
 
 // A recipe is a pill carrying its operation, after a dot of the recipe colour:
 // layout.recipePad and recipeFont are its measures.
-const RECIPE = { FONT: 11, DOT_X: 15, TEXT_X: 25 };
+const RECIPE = { FONT: 12, DOT_X: 15, TEXT_X: 25 };
+
+// The arrowhead at the end of a dependency, in screen pixels, and the zoom below
+// which it is left off: there the edges are hairlines between cards a few pixels
+// wide, and a head on each is a speck that only thickens the line's end.
+const EDGE_HEAD = { SIZE: 5, MIN_SCALE: 0.45 };
 
 const OPPOSITE_KEY = { ArrowLeft: "ArrowRight", ArrowRight: "ArrowLeft", ArrowUp: "ArrowDown", ArrowDown: "ArrowUp" };
 
@@ -730,7 +753,7 @@ export class FlowView {
       if (n._chip) {
         // Written under the junction rather than inside it, so it is bounded by
         // the gap it sits in and not by the dot's own width.
-        ctx.font = nameFont(RECIPE.FONT);
+        ctx.font = recipeFont();
         n._label = truncateMiddle(ctx, recipeLabel(n), n.w - RECIPE.TEXT_X - 12);
         n._sub = "";
         continue;
@@ -2045,7 +2068,7 @@ export class FlowView {
   // holds: the shade is what a box is told from its contents by, and there are
   // no contents left to tell.
   _drawZones(ctx, view, scale, labelAmount) {
-    const R = ZONE_RADIUS;
+    const R = Math.max(ZONE_RADIUS, ZONE_RADIUS_MIN_PX / scale);
     // One size for every zone, taken from the card least able to hold it: sizing
     // each label to its own box would set every title at a different size, which
     // reads as an accident rather than as a scale.
@@ -2062,6 +2085,9 @@ export class FlowView {
                          Math.min(titlePx, ceiling * scale));
     }
     const withHoldings = shortestPx >= ZONE_CARD.SUB_MIN_PX;
+    let shortestFull = Infinity;
+    for (const z of this.zones) if (!z.empty) shortestFull = Math.min(shortestFull, z.h * scale);
+    const figures = shortestFull >= ZONE_CARD.FIGURES_MIN_PX;
 
     const size = lerp(titlePx / scale, this._zoneLabelSize(), labelAmount);
     // Past the point where the card cannot give its title a readable size, the
@@ -2166,6 +2192,19 @@ export class FlowView {
         ctx.restore();
         roundRect(ctx, z.x, z.y, z.w, z.h, R);
       }
+      // The zone's colour across the top of its card, on the map only: there
+      // the card is the zone, and a dot beside the title was the one place
+      // the colour showed — a few pixels on a box three hundred wide. In the
+      // flow the box is a ground for cards and keeps to its dot.
+      if (macro > 0 && z.color) {
+        ctx.save();
+        ctx.clip();
+        ctx.globalAlpha = ground * macro;
+        ctx.fillStyle = z.color;
+        ctx.fillRect(z.x, z.y, z.w, ZONE_CARD.STRIP_PX / scale);
+        ctx.restore();
+        roundRect(ctx, z.x, z.y, z.w, z.h, R);
+      }
       // The zone's share of the night, or of the build, filled from the side
       // the flow runs from: a zone that eats two fifths of the build should
       // look two fifths full, and a zone half written looks half written.
@@ -2248,13 +2287,23 @@ export class FlowView {
         ? z.y + pad + size * 0.85
         : z.y + z.h / 2 + size * 0.35;
       const baseline = lerp(inside, z.y - size * 0.45, labelAmount);
-      const dotX = z.x + pad;
+      ctx.font = `600 ${size}px ${fontStack()}`;
+      // Above a box wider than the window the name stays in sight, sliding
+      // along the top edge as the box is panned — as far as the box's own
+      // right end, which it never passes. On the map the card is whole on
+      // screen or nearly, and the name stays in its corner.
+      let dotX = z.x + pad;
+      if (labelAmount > 0) {
+        const left = (ZONE_LABEL.MIN_PX - this.offsetX) / scale;
+        const span = dot * 1.8 + ctx.measureText(zoneName(z)).width;
+        const stuck = clamp(left, dotX, Math.max(dotX, z.x + z.w - pad - span));
+        dotX = lerp(dotX, stuck, labelAmount);
+      }
       const textX = dotX + dot * 1.8;
       ctx.fillStyle = z.color || this.colors["--text-faint"];
       roundRect(ctx, dotX, baseline - dot, dot, dot, dot / 3);
       ctx.fill();
 
-      ctx.font = `600 ${size}px ${fontStack()}`;
       ctx.fillStyle = labelAmount > 0.5 ? this.colors["--text-dim"] : this.colors["--text"];
       const room = z.x + z.w - pad - textX;
       // On one line. The layout makes the box wide enough for its name (see
@@ -2267,8 +2316,15 @@ export class FlowView {
       if (labelAmount >= 1 || !withHoldings) { ctx.globalAlpha = 1; continue; }
       const sub = size * ZONE_CARD.SUB_RATIO;
       ctx.globalAlpha = ground * (1 - labelAmount);
-      ctx.font = `500 ${sub}px ${fontStack()}`;
       ctx.fillStyle = this.colors["--text-dim"];
+      // When nothing else is asked and the card has the height, what it holds
+      // is set as figures along its foot rather than as a line under the name.
+      if (figures && !build && !cost && !z.empty &&
+          this._drawZoneFigures(ctx, z, textX, room, size, sub, pad)) {
+        ctx.globalAlpha = 1;
+        continue;
+      }
+      ctx.font = `500 ${sub}px ${fontStack()}`;
       // The second line answers whichever question is on screen. During a build
       // it is how much of the zone is written; with the durations on it is what
       // the zone costs; otherwise it is what the zone holds, which is what a map
@@ -2282,6 +2338,40 @@ export class FlowView {
       ctx.globalAlpha = 1;
     }
     ctx.restore();
+  }
+
+  // _drawZoneFigures sets what a zone holds as a row of figures at the foot of
+  // its card: the count large, what it counts small under it. Returns false,
+  // drawing nothing, when the row does not fit the card's width — the line
+  // under the title then says it instead.
+  _drawZoneFigures(ctx, z, x, room, size, sub, pad) {
+    const big = size * (ZONE_CARD.FIGURE_PX / ZONE_CARD.TITLE_PX);
+    const parts = zoneFigures(z);
+    if (!parts.length) return false;
+    const figFont = `600 ${big}px ${fontStack()}`;
+    const labFont = `500 ${sub}px ${fontStack()}`;
+    const gap = size * 1.8;
+    const cols = parts.map(([n, word]) => {
+      ctx.font = figFont;
+      const a = ctx.measureText(String(n)).width;
+      ctx.font = labFont;
+      const b = ctx.measureText(word).width;
+      return { n: String(n), word, w: Math.max(a, b) };
+    });
+    const total = cols.reduce((t, c) => t + c.w, 0) + gap * (cols.length - 1);
+    if (total > room) return false;
+    const foot = z.y + z.h - pad * 0.9;
+    let cx = x;
+    for (const c of cols) {
+      ctx.font = figFont;
+      ctx.fillStyle = this.colors["--text"];
+      ctx.fillText(c.n, cx, foot - sub * 1.55);
+      ctx.font = labFont;
+      ctx.fillStyle = this.colors["--text-faint"];
+      ctx.fillText(c.word, cx, foot);
+      cx += c.w + gap;
+    }
+    return true;
   }
 
   // Which zone links the thing currently lit actually passes through.
@@ -2345,6 +2435,12 @@ export class FlowView {
       this.motion && ((litPairs && litPairs.size > 0) || zone !== null || this.jobZones !== null);
     this.flowing = this.flowing || marching;
     const phase = (performance.now() / 1000) * ZONE_DASH.SPEED / scale;
+    const count = this.zoneLinks.length;
+    const rest = count <= ZONE_LINK_REST.DENSE ? ZONE_LINK_REST.MAX
+      : clamp(ZONE_LINK_REST.MAX * Math.sqrt(ZONE_LINK_REST.DENSE / count), ZONE_LINK_REST.MIN, ZONE_LINK_REST.MAX);
+    // A few links are drawn a little heavier as well as stronger: they are the
+    // project's whole structure, and a hairline across a map read as a trace.
+    const restWidth = count <= ZONE_LINK_REST.DENSE ? 1.5 : 1.1;
 
     ctx.save();
     ctx.lineCap = "round";
@@ -2379,7 +2475,7 @@ export class FlowView {
       // pointed at, a lineage, a build — when direction is what is being asked.
       const idle = !step && !onPath;
       ctx.save();
-      ctx.globalAlpha = step === "waiting" ? 0.3 : faded ? 0.22 : idle ? ZONE_LINK_REST : 1;
+      ctx.globalAlpha = step === "waiting" ? 0.3 : faded ? 0.22 : idle ? rest : 1;
       if (step && step !== "running") {
         ctx.strokeStyle = this.colors[
           step === "failed" ? "--danger" : step === "done" ? "--ok" : "--edge-dim"
@@ -2400,7 +2496,7 @@ export class FlowView {
         ctx.lineWidth = 2 / scale;
       } else {
         ctx.strokeStyle = this.colors["--edge"];
-        ctx.lineWidth = 1.1 / scale;
+        ctx.lineWidth = restWidth / scale;
       }
 
       ctx.beginPath();
@@ -2530,6 +2626,25 @@ export class FlowView {
     ctx.strokeStyle = filtering ? this.colors["--edge-dim"] : this.colors["--edge"];
     ctx.stroke();
 
+    // Which way each dependency runs. The layout lays the flow out left to
+    // right, but inside a zone of two hundred edges that is a convention you
+    // have to know; a head on each says it. One path for all of them, like the
+    // lines, and left off where it would be a speck.
+    const heads = scale >= EDGE_HEAD.MIN_SCALE;
+    const headSize = EDGE_HEAD.SIZE / scale;
+    if (heads) {
+      ctx.beginPath();
+      for (const e of this.edges.concat(this.proxyEdges)) {
+        const pts = e.points;
+        if (!pts || pts.length < 2 || e.cross || !segmentVisible(pts, view)) continue;
+        if (this._edgeIsFocused(e)) continue;
+        if (filtering && this.matches.has(e.from) && this.matches.has(e.to)) continue;
+        edgeHeadPath(ctx, pts, headSize);
+      }
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.fill();
+    }
+
     // Whether anything is lit at all decides both the animation and, through
     // it, whether the next frame gets asked for.
     const running = this.motion && (inside.length + highlighted.length) > 0;
@@ -2562,6 +2677,16 @@ export class FlowView {
       for (const pts of highlighted) tracePath(ctx, pts, scale);
       ctx.stroke();
       ctx.globalAlpha /= track;
+    }
+
+    // The lit heads at full strength, track or not: they are what says which
+    // way the answer runs while the pulse is between two of its dashes.
+    if (heads && inside.length + highlighted.length) {
+      ctx.beginPath();
+      for (const pts of inside) edgeHeadPath(ctx, pts, headSize * 1.15);
+      for (const pts of highlighted) edgeHeadPath(ctx, pts, headSize * 1.15);
+      ctx.fillStyle = this.colors["--accent"];
+      ctx.fill();
     }
 
     // The pulse, run along the lit edges in the direction the data moves. The
@@ -2665,6 +2790,35 @@ export class FlowView {
     // its icon and the name goes to the sans, which is narrower, so that a
     // project read whole still reads its names whole.
     const cardFont = floored ? labelFont : nameFont;
+
+    // The cards stand on the zone the way the zones stand on the ground: one
+    // soft shadow under all of them, cast by a single fill of every card's
+    // outline — a shadow per card would be a blur per card per frame. Only
+    // what is drawn at full strength casts one; a receding card over a full
+    // shadow would read as a stain, and a proxy is an outline with nothing to
+    // cast it.
+    if (this.colors.cardDrop && scale >= LOD.SIMPLE) {
+      ctx.save();
+      ctx.beginPath();
+      let any = false;
+      for (const n of visible) {
+        if (n.proxy || (n._fade ?? 1) < 1 || alpha < 1) continue;
+        if (filtering && !this.matches.has(n.id)) continue;
+        if ((this.diff && !this.diff.has(n.id)) || (this.heat && !this.heat.has(n.id))) continue;
+        if (this.jobStates && (this.jobStates.get(n.id) || "waiting") === "waiting") continue;
+        roundRectPath(ctx, n.x, n.y, n.w, n.h, n._chip ? n.h / 2 : CARD.RADIUS);
+        any = true;
+      }
+      if (any) {
+        ctx.fillStyle = this.colors["--bg-elevated"];
+        ctx.shadowColor = this.colors.cardDrop;
+        ctx.shadowBlur = 6 * this.dpr;
+        ctx.shadowOffsetY = 1.5 * this.dpr;
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     if (withText) {
       ctx.font = cardFont(size);
       ctx.textBaseline = "middle";
@@ -2814,7 +2968,7 @@ export class FlowView {
         ? this.colors["--border-strong"]
         : n._chip
         ? this.colors["--border-strong"]
-        : this.colors["--border"];
+        : this.colors["--card-edge"] || this.colors["--border"];
       if (n.foreign || (pending && !n._chip)) ctx.setLineDash([4 / scale, 3 / scale]);
       else if (n.proxy && !isSelected) ctx.setLineDash([PROXY.DASH / scale, PROXY.GAP / scale]);
       // Struck through, in the sense a list is: what is going is drawn as
@@ -2895,7 +3049,7 @@ export class FlowView {
       if (n._chip) {
         // Below the size it is readable at, the pill keeps its dot and shape.
         if (RECIPE.FONT * scale < LABEL_MIN_PX * 0.8) continue;
-        ctx.font = nameFont(RECIPE.FONT);
+        ctx.font = recipeFont();
         ctx.fillStyle = this.colors["--text-dim"];
         ctx.fillText(n._label, n.x + RECIPE.TEXT_X, n.y + n.h / 2 + 0.5);
         ctx.font = cardFont(size);
@@ -3519,7 +3673,7 @@ function readColors() {
   const names = [
     "--bg", "--bg-panel", "--bg-elevated", "--bg-hover", "--border", "--border-strong",
     "--text", "--text-dim", "--text-faint", "--accent", "--edge", "--edge-dim",
-    "--ok", "--warn", "--danger",
+    "--ok", "--warn", "--danger", "--card-edge",
     "--node-dataset", "--node-recipe", "--node-folder", "--node-model",
     "--node-streaming", "--node-unknown",
   ];
@@ -3534,6 +3688,7 @@ function readColors() {
   // a box seen whole from far back needs more than a panel's to read as
   // raised — and in the dark theme that includes the lit top lip.
   out.lift = parseShadow(s.getPropertyValue("--shadow-lg"));
+  out.cardDrop = s.getPropertyValue("--card-drop").trim();
   return out;
 }
 
@@ -3668,6 +3823,15 @@ function zoneHolds(z) {
   return parts.join(" · ");
 }
 
+// The same holdings as figures: [count, what it counts], zeroes left out.
+function zoneFigures(z) {
+  const parts = [];
+  if (z.datasets) parts.push([z.datasets, plural(z.datasets, "dataset")]);
+  if (z.recipes) parts.push([z.recipes, plural(z.recipes, "recipe")]);
+  if (z.others) parts.push([z.others, plural(z.others, "objet")]);
+  return parts;
+}
+
 function lerp(a, b, t) {
   return a + (b - a) * t;
 }
@@ -3718,18 +3882,25 @@ function arrowHead(ctx, from, to, size) {
   ctx.fill();
 }
 function subFont() {
-  return `400 10.5px ${fontStack()}`;
+  return `400 12px ${fontStack()}`;
 }
 
-// What a recipe chip says: the operation, spelled the way you would say it.
-// DSS's own type names carry a suffix that adds nothing once the word is on a
-// recipe — sql_query is a SQL recipe — and an underscore where a space belongs.
+// A recipe's operation is a word ("SQL", "Join"), not an identifier, so it is
+// set in the interface's face; layout.recipeFont is the same size.
+function recipeFont() {
+  return `500 ${RECIPE.FONT}px ${fontStack()}`;
+}
+
+// What a recipe chip says: the operation, as the server spelled it for the
+// chip it sized (layout.RecipeLabel) — "SQL", "Prepare" — or, from a server
+// that did not send one, the type with its suffix and underscores taken off.
 //
 // When the instance does not say what type a recipe is, the chip falls back to
 // its name. That is worse than the type and better than the alternative: a
 // column of chips all reading "recipe" says less than nothing, and the whole
 // reason the chip replaced the name was that the type carried more.
 function recipeLabel(node) {
+  if (node.operation) return node.operation;
   if (!node.subType) return node.name || node.id || "recipe";
   return node.subType.replace(/_query$/, "").replace(/_/g, " ");
 }
@@ -3956,6 +4127,20 @@ function tracePath(ctx, pts, scale) {
     const mx = (a.x + b.x) / 2;
     ctx.bezierCurveTo(mx, a.y, mx, b.y, b.x, b.y);
   }
+}
+
+// edgeHeadPath adds a dependency's arrowhead to the current path. A traced edge
+// arrives along the horizontal (tracePath's control points share the end's y),
+// so the head points along x, towards the side the edge comes in from.
+function edgeHeadPath(ctx, pts, size) {
+  const b = pts[pts.length - 1];
+  const a = pts[pts.length - 2];
+  const dir = b.x >= a.x ? 1 : -1;
+  const half = size * 0.62;
+  ctx.moveTo(b.x, b.y);
+  ctx.lineTo(b.x - dir * size, b.y - half);
+  ctx.lineTo(b.x - dir * size, b.y + half);
+  ctx.closePath();
 }
 
 // Cheap rejection on the polyline's bounding box.

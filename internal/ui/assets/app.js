@@ -3670,7 +3670,7 @@ function paletteEntries({ kind, q }) {
     out.push({
       kind: n.kind === "recipe" ? "recipe" : "dataset",
       label: n.id,
-      sub: (n.subType || n.kind) + (n.foreign ? " · d'un autre projet" : ""),
+      sub: (n.operation || n.subType || n.kind) + (n.foreign ? " · d'un autre projet" : ""),
       weight: 1,
       run: () => {
         view.select(n.id);

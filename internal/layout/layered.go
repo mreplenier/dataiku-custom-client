@@ -161,7 +161,7 @@ func DefaultOptions() Options {
 		LayerGap:      160,
 		StraightShare: 0.4,
 		RowGap:        28,
-		BranchGap:     28,
+		BranchGap:     16,
 		OrderSweeps:   4,
 		CoordPasses:   6,
 		ZoneGap:       34,
@@ -421,7 +421,7 @@ type ZoneBox struct {
 // fixed. A dataset's card exists to show a name, so it follows one.
 func sizeOf(n model.Node, opts Options) (w, h float64) {
 	if n.Kind == model.KindRecipe {
-		w = recipePad + MonoWidth(RecipeLabel(n), recipeFont)
+		w = recipePad + LabelWidth(RecipeLabel(n), opts.CharScale)*recipeFont/12
 		return math.Max(math.Round(w), opts.RecipeWidth), opts.RecipeHeight
 	}
 	label := n.Name
