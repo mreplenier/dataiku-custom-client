@@ -71,9 +71,10 @@ que la fenêtre la suit quand on la parcourt.
 Le fond est neutre, et le corps de la boîte est opaque, un cran plus sombre que lui.
 
 **Zoom continu.** En dézoomant, les cartes s'effacent et les mêmes boîtes de
-zone restent : le nom glisse dans la boîte, qui devient une carte barrée de la
-couleur de sa zone, avec son titre et ce qu'elle contient — en chiffres quand
-toutes les cartes ont la place, sinon `7 datasets · 7 recipes` — ou le build, ou
+zone restent : le nom glisse dans la boîte, qui devient une carte marquée du
+carré de couleur de sa zone, avec son titre et ce qu'elle contient — en chiffres
+quand toutes les cartes ont la place, sinon `7 datasets · 7 recipes · ↑1 ↓2`
+(zones en amont, en aval) — ou le build, ou
 les durées, quand c'est la question posée. Le dézoom s'arrête là où une carte
 ne peut plus dire son nom. Zoomer ramène les datasets et les recipes au même
 endroit, sans changement de vue. Double-cliquez une zone pour la cadrer. Une zone
@@ -83,7 +84,8 @@ Survoler une zone de la carte montre son lineage : les zones en amont et en aval
 restent, les autres se grisent, comme au clic.
 
 **Couloirs par couleur.** Quand plusieurs zones partagent une couleur, chaque
-couleur a ses colonnes, sous un en-tête qui reste en haut de l'écran (posé sur
+couleur a ses colonnes, sous un en-tête en petites capitales suivi du nombre de
+zones, qui reste en haut de l'écran (posé sur
 une pastille quand la colonne défile dessous) : le mot
 qui commence tous ses noms de zone (`SRC`), sinon « Étape 2 ». Double-cliquez
 l'en-tête pour le renommer (retenu par projet).

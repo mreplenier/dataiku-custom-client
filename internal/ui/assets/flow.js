@@ -118,7 +118,9 @@ const ZONE_CARD = {
   // of the size it would have had. Below it, legibility costs more than the
   // truncation it spares.
   TITLE_FLOOR_SHARE: 0.62,
-  SUB_RATIO: 0.86, // 12px under a 14px title: the interface's two text steps
+  // The line under the title is in the mono, a step down and faint: figures
+  // that line up from card to card, and a voice clearly not the title's.
+  SUB_RATIO: 0.8,
   // What the zone holds, as figures rather than a sentence, once the card is
   // tall enough to give them a line of their own: a map card that is a title in
   // its corner and nine tenths empty reads as a placeholder, not as a summary.
@@ -128,8 +130,10 @@ const ZONE_CARD = {
   // where the tall cards carry figures and the short ones a sentence reads
   // as two kinds of zone.
   FIGURES_MIN_PX: 84,
-  STRIP_PX: 3, // the zone's colour, across the top of the card
   SUB_MIN_PX: 54, // card height below which what the zone holds is dropped
+  // The title is set heavier on the map than above a box in the flow: on a
+  // card it is the one thing in ink, and the line under it is in the mono.
+  WEIGHT: 700,
   MIN_PX: 6.5, // title size below which nothing is written
 };
 
@@ -206,12 +210,10 @@ const MAX_NAME_CHIPS = 40;
 // A lane's header, in screen pixels: the size it is written at, how far above
 // the lane's first box its baseline sits, how far under the top bar it stays
 // once the lane runs on above the window, the room the last one has, and the
-// space kept before the next. FONT is one step of a 4:3 scale above a zone
-// card's title (ZONE_CARD.TITLE_PX, 14 → 18): close enough to read as the same family,
-// far enough apart that the lane reads as what holds the cards. COUNT is the
-// size of the zone count, on its own pill so that "Étape 2" and its 14 zones
-// never read as "Étape 214".
-const LANE = { FONT: 18, COUNT: 12, ABOVE: 36, STICK: 12, MIN_W: 180, GAP: 16 };
+// space kept before the next. TRACK is the letter-spacing of the capitals, in
+// ems; COUNT_GAP the space before the count, wide enough, with the count a
+// shade fainter, that "ÉTAPE 2" and its 14 zones never read as "ÉTAPE 214".
+const LANE = { FONT: 11, TRACK: 0.06, COUNT_GAP: 12, ABOVE: 26, STICK: 12, MIN_W: 180, GAP: 16 };
 
 // The absolute floor, for a flow with no zones to set one of its own.
 const MIN_SCALE = 0.02;
@@ -805,9 +807,9 @@ export class FlowView {
     const ctx = this.ctx;
     ctx.save();
     const title = ZONE_CARD.TITLE_PX;
-    ctx.font = `500 ${title * ZONE_CARD.SUB_RATIO}px ${fontStack()}`;
-    // Left padding, the dot and its gap, the line, right padding.
-    const around = title * 2 + title * 0.42 * 1.8;
+    ctx.font = `400 ${title * ZONE_CARD.SUB_RATIO}px ${monoStack()}`;
+    // Left padding, the swatch and its gap, the line, right padding.
+    const around = title * 2 + title * 0.5 * 1.8;
     for (const z of this.zones) {
       const needed = around + ctx.measureText(zoneHolds(z)).width;
       this._cardFloor = Math.max(
@@ -1622,10 +1624,10 @@ export class FlowView {
   // zoom, and it stays at the top of the window while the lane runs under it:
   // a tall project is read lane by lane, scrolled down.
   //
-  // Set in the interface's own face, as the zone cards are, and in the case it
-  // was given: the hierarchy between a lane and its zones is carried by size
-  // and weight, not by capitals and letter-spacing that would make the lane
-  // the quieter of the two.
+  // Set as a group heading is in a list: small capitals in the mono, spaced
+  // and dim. The lane is the quieter of the two on purpose — it names a
+  // column, the cards under it are what is read; set larger than their
+  // titles it competed with every one of them.
   _drawLanes(ctx) {
     this._laneHits = [];
     if (!this.lanes.length) return;
@@ -1633,11 +1635,13 @@ export class FlowView {
     const px = LANE.FONT;
     const top = this.topInset + LANE.STICK;
     const band = this._zoneLabelBand();
-    const nameFont = `600 ${px}px ${fontStack()}`;
-    const countFont = `500 ${LANE.COUNT}px ${fontStack()}`;
+    const font = `500 ${px}px ${monoStack()}`;
+    const track = `${px * LANE.TRACK}px`;
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.textBaseline = "alphabetic";
+    ctx.font = font;
+    ctx.letterSpacing = track;
     this.lanes.forEach((lane, i) => {
       const x = lane.x * scale + this.offsetX;
       // A header may run on past its lane's boxes, up to the next header: a
@@ -1651,24 +1655,19 @@ export class FlowView {
       const bottom = (lane.y + lane.h) * scale + this.offsetY - LANE.ABOVE;
       const y = Math.min(Math.max(natural, top + px), bottom);
       if (x + w < 0 || x > this.viewW || y < this.topInset || y > this.viewH + px) return;
-      // Marker, name and count all hang on the middle of the name's capitals.
+      // Marker, name and count all hang on the middle of the capitals.
       const mid = y - px * 0.36;
-      const dot = px * 0.5;
-      const tx = x + px * 1.05;
-      const room = w - px * 1.05;
+      const dot = 6;
+      const tx = x + dot + 8;
+      const room = w - (tx - x);
       this._laneHits.push({ i, x, y: mid - px * 0.5 - 8, w, h: px + 16, tx });
       const editing = this._laneEditing === i;
-      const label = this.laneName(lane, i);
+      const label = this.laneName(lane, i).toLocaleUpperCase("fr");
       const count = String(lane.zones);
-      ctx.font = countFont;
-      const pillH = LANE.COUNT + 6;
-      const pillW = Math.max(pillH, ctx.measureText(count).width + LANE.COUNT);
+      const countW = ctx.measureText(count).width;
       // The name is what the header is for, and the count gives way to it: when
       // both only fit by cutting the name, the count is dropped.
-      ctx.font = nameFont;
-      ctx.letterSpacing = `${-px * 0.01}px`;
-      const gap = px * 0.5;
-      let name = truncate(ctx, label, room - pillW - gap);
+      let name = truncate(ctx, label, room - countW - LANE.COUNT_GAP);
       let counted = true;
       if (name !== label) {
         name = truncate(ctx, label, room);
@@ -1681,10 +1680,10 @@ export class FlowView {
       // than all at once.
       const held = clamp((y - natural) / 8, 0, 1);
       if (held > 0 && !editing) {
-        const end = tx + nameW + (counted ? gap + pillW : 0) + 8;
-        const h = px + 14;
+        const end = tx + nameW + (counted ? LANE.COUNT_GAP + countW : 0) + 10;
+        const h = px + 16;
         ctx.globalAlpha = held;
-        roundRect(ctx, x - 10, mid - h / 2, end - x + 10, h, 8);
+        roundRect(ctx, x - 10, mid - h / 2, end - x + 10, h, 7);
         ctx.fillStyle = this.colors["--bg-elevated"];
         ctx.fill();
         ctx.lineWidth = 1;
@@ -1693,22 +1692,14 @@ export class FlowView {
         ctx.globalAlpha = 1;
       }
       ctx.fillStyle = lane.color || this.colors["--text-faint"];
-      roundRect(ctx, x, mid - dot / 2, dot, dot, dot / 3);
+      roundRect(ctx, x, mid - dot / 2, dot, dot, 1.5);
       ctx.fill();
       if (editing) return;
-      ctx.fillStyle = this.colors["--text"];
-      ctx.fillText(name, tx, y);
-      ctx.letterSpacing = "0px";
-      if (!counted) return;
-      const cx = tx + nameW + gap;
-      roundRect(ctx, cx, mid - pillH / 2, pillW, pillH, pillH / 2);
-      ctx.fillStyle = this.colors["--bg-hover"];
-      ctx.fill();
-      ctx.font = countFont;
-      ctx.textAlign = "center";
       ctx.fillStyle = this.colors["--text-dim"];
-      ctx.fillText(count, cx + pillW / 2, mid + LANE.COUNT * 0.36);
-      ctx.textAlign = "left";
+      ctx.fillText(name, tx, y);
+      if (!counted) return;
+      ctx.fillStyle = this.colors["--text-faint"];
+      ctx.fillText(count, tx + nameW + LANE.COUNT_GAP, y);
     });
     ctx.letterSpacing = "0px";
     ctx.restore();
@@ -2192,19 +2183,6 @@ export class FlowView {
         ctx.restore();
         roundRect(ctx, z.x, z.y, z.w, z.h, R);
       }
-      // The zone's colour across the top of its card, on the map only: there
-      // the card is the zone, and a dot beside the title was the one place
-      // the colour showed — a few pixels on a box three hundred wide. In the
-      // flow the box is a ground for cards and keeps to its dot.
-      if (macro > 0 && z.color) {
-        ctx.save();
-        ctx.clip();
-        ctx.globalAlpha = ground * macro;
-        ctx.fillStyle = z.color;
-        ctx.fillRect(z.x, z.y, z.w, ZONE_CARD.STRIP_PX / scale);
-        ctx.restore();
-        roundRect(ctx, z.x, z.y, z.w, z.h, R);
-      }
       // The zone's share of the night, or of the build, filled from the side
       // the flow runs from: a zone that eats two fifths of the build should
       // look two fifths full, and a zone half written looks half written.
@@ -2279,7 +2257,9 @@ export class FlowView {
       // with a zone's name written across its own first column of cards. As the
       // contents fade it slides down into the box, which by then is empty and is
       // exactly where a card's title belongs.
-      const dot = size * 0.42;
+      // The zone's colour is this swatch and nothing else: a band across the
+      // top of every card made the map a row of tabs, louder than the names.
+      const dot = size * lerp(0.5, 0.42, labelAmount);
       // With its holdings written under it the name is the first line of a
       // block and sits at the top; alone, it is the whole of what the card says
       // and belongs in the middle of it.
@@ -2287,7 +2267,8 @@ export class FlowView {
         ? z.y + pad + size * 0.85
         : z.y + z.h / 2 + size * 0.35;
       const baseline = lerp(inside, z.y - size * 0.45, labelAmount);
-      ctx.font = `600 ${size}px ${fontStack()}`;
+      ctx.font = `${labelAmount < 0.5 ? ZONE_CARD.WEIGHT : 600} ${size}px ${fontStack()}`;
+      ctx.letterSpacing = `${-size * 0.01}px`;
       // Above a box wider than the window the name stays in sight, sliding
       // along the top edge as the box is panned — as far as the box's own
       // right end, which it never passes. On the map the card is whole on
@@ -2310,13 +2291,14 @@ export class FlowView {
       // intrinsicW in zoned.go), so truncating here is only the last resort
       // for a name so long that the width cap has bitten.
       ctx.fillText(truncate(ctx, zoneName(z), room), textX, baseline);
+      ctx.letterSpacing = "0px";
 
       // What the zone holds, once its objects are no longer on screen to say so
       // themselves.
       if (labelAmount >= 1 || !withHoldings) { ctx.globalAlpha = 1; continue; }
       const sub = size * ZONE_CARD.SUB_RATIO;
       ctx.globalAlpha = ground * (1 - labelAmount);
-      ctx.fillStyle = this.colors["--text-dim"];
+      ctx.fillStyle = this.colors["--text-faint"];
       // When nothing else is asked and the card has the height, what it holds
       // is set as figures along its foot rather than as a line under the name.
       if (figures && !build && !cost && !z.empty &&
@@ -2324,7 +2306,7 @@ export class FlowView {
         ctx.globalAlpha = 1;
         continue;
       }
-      ctx.font = `500 ${sub}px ${fontStack()}`;
+      ctx.font = `400 ${sub}px ${monoStack()}`;
       // The second line answers whichever question is on screen. During a build
       // it is how much of the zone is written; with the durations on it is what
       // the zone costs; otherwise it is what the zone holds, which is what a map
@@ -2333,8 +2315,8 @@ export class FlowView {
         ? `${build.done}/${build.total} construits`
         : cost
         ? widest(ctx, [cost.long, cost.text], room)
-        : zoneHolds(z);
-      ctx.fillText(truncate(ctx, holds, room), textX, baseline + sub * 1.8);
+        : widest(ctx, [zoneLine(z), zoneHolds(z)], room);
+      ctx.fillText(truncate(ctx, holds, room), textX, baseline + sub * 2);
       ctx.globalAlpha = 1;
     }
     ctx.restore();
@@ -2349,7 +2331,7 @@ export class FlowView {
     const parts = zoneFigures(z);
     if (!parts.length) return false;
     const figFont = `600 ${big}px ${fontStack()}`;
-    const labFont = `500 ${sub}px ${fontStack()}`;
+    const labFont = `400 ${sub}px ${monoStack()}`;
     const gap = size * 1.8;
     const cols = parts.map(([n, word]) => {
       ctx.font = figFont;
@@ -3823,6 +3805,16 @@ function zoneHolds(z) {
   return parts.join(" · ");
 }
 
+// The holdings and where the zone stands: how many zones it reads from (↑,
+// upstream) and how many read from it (↓, downstream). Not ← and →, though the
+// flow runs left to right: the mono shipped with the binary carries only the
+// vertical arrows, and the others fell back to a glyph half their size.
+function zoneLine(z) {
+  const holds = zoneHolds(z);
+  if (z.empty) return holds;
+  return `${holds} · ↑${z.upstream || 0} ↓${z.downstream || 0}`;
+}
+
 // The same holdings as figures: [count, what it counts], zeroes left out.
 function zoneFigures(z) {
   const parts = [];
@@ -4036,7 +4028,7 @@ function zoneTitleCeiling(ctx, z) {
   const name = zoneName(z);
   if (!name) return Infinity;
   ctx.save();
-  ctx.font = `600 100px ${fontStack()}`;
+  ctx.font = `${ZONE_CARD.WEIGHT} 100px ${fontStack()}`;
   const em = ctx.measureText(name).width / 100;
   ctx.restore();
   if (!em) return Infinity;
