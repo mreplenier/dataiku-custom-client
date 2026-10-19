@@ -63,14 +63,17 @@ fenêtre rouvre sur le dernier consulté.
 **Le flow, avec ses zones**, dessiné pour être lu : chaque zone est une boîte
 dont le nom est écrit au-dessus ; les datasets sont des cartes avec l'icône de
 leur type, leur nom et leur stockage ; les recipes des pastilles qui disent leur
-opération. La couleur dit l'état de build (à jour, périmé, jamais construit, en
+opération (`SQL`, `Prepare`, `Group`…). La couleur dit l'état de build (à jour, périmé, jamais construit, en
 échec) — **sur les instances où DSS le rend** ; certaines ne le rendent pas, et
-rien n'est alors marqué plutôt que marqué au hasard. Les liens sont des courbes en S.
+rien n'est alors marqué plutôt que marqué au hasard. Les liens sont des courbes en S,
+fléchées dès qu'on zoome assez pour lire les cartes. Le nom d'une zone plus large
+que la fenêtre la suit quand on la parcourt.
 Le fond est neutre, et le corps de la boîte est opaque, un cran plus sombre que lui.
 
 **Zoom continu.** En dézoomant, les cartes s'effacent et les mêmes boîtes de
-zone restent : le nom glisse dans la boîte, qui devient une carte blanche avec
-son titre et ce qu'elle contient (`7 datasets · 7 recipes`) — ou le build, ou
+zone restent : le nom glisse dans la boîte, qui devient une carte barrée de la
+couleur de sa zone, avec son titre et ce qu'elle contient — en chiffres quand
+toutes les cartes ont la place, sinon `7 datasets · 7 recipes` — ou le build, ou
 les durées, quand c'est la question posée. Le dézoom s'arrête là où une carte
 ne peut plus dire son nom. Zoomer ramène les datasets et les recipes au même
 endroit, sans changement de vue. Double-cliquez une zone pour la cadrer. Une zone
@@ -141,7 +144,7 @@ ferme dès qu'on presse ailleurs ; un panneau de droite se ferme quand on
 retourne au flow. Le compositeur et la suppression restent, parce que leur geste
 est justement un clic sur le flow.
 
-**La vue voyage, le flow se réarrange.** `Ajuster`, les boutons de zoom, un
+**La vue voyage, le flow se réarrange.** Le cadrage (l'icône à côté du rechargement, `F`), les boutons de zoom, un
 résultat de recherche ou un objet ouvert depuis un panneau : la vue s'y déplace
 au lieu d'y sauter. Isoler un lineage, en sortir, poser un build sur le flow ou
 recharger après une création, une suppression ou un changement de zone : les
