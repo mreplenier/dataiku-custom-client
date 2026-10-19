@@ -174,10 +174,11 @@ func DefaultOptions() Options {
 		// then some. A zone with less in it than that is spread out to fill it
 		// rather than left adrift in it.
 		ZoneMinW: 560,
-		// ZONE_CARD.TITLE_SHARE in flow.js, and what the title line takes around
-		// the name in multiples of its size: the left margin, the dot and its
-		// gap, the right margin.
-		ZoneTitleShare:  0.3,
+		// ZONE_CARD.HELD_SHARE in flow.js — the share the map titles at
+		// whenever it writes the counts under them, which is wherever it is
+		// read — and what the title line takes around the name in multiples of
+		// its size: the left margin, the dot and its gap, the right margin.
+		ZoneTitleShare:  0.22,
 		ZoneTitleAround: 2.8,
 		ZoneMaxW:        2240,
 		ZoneMinH:        340,

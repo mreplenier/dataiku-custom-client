@@ -113,7 +113,13 @@ const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
 // map sheds detail rather than piling it up.
 const ZONE_CARD = {
   TITLE_PX: 13,
-  TITLE_SHARE: 0.3, // of the card's height, when 13px is more than it can give
+  // Of the card's height, when 13px is more than it can give. A title alone is
+  // centred and can take more; one with its counts under it is the top of a
+  // block — margin, title, gap, counts, margin — about 4.5 titles tall, and at
+  // the one-line share the shortest cards had their margins and gap squeezed
+  // until the two lines touched.
+  TITLE_SHARE: 0.3,
+  HELD_SHARE: 0.22,
   // The smallest a title agrees to become so that a long name fits, as a share
   // of the size it would have had. Below it, legibility costs more than the
   // truncation it spares.
@@ -123,8 +129,9 @@ const ZONE_CARD = {
   SUB_RATIO: 0.85,
   // Card height below which what the zone holds is dropped. Low enough that the
   // map pulled all the way back still says it: the counts are what a map of a
-  // project is read for, more than the shape of its boxes.
-  SUB_MIN_PX: 30,
+  // project is read for, more than the shape of its boxes. At HELD_SHARE it
+  // leaves the title about 8 px, the smallest worth keeping the counts for.
+  SUB_MIN_PX: 38,
   // Semibold, as the project's name in the top bar: at 700 the names were
   // the loudest thing on screen, louder than the cards they stand for.
   WEIGHT: 600,
@@ -2059,7 +2066,9 @@ export class FlowView {
     // reads as an accident rather than as a scale.
     let shortestPx = Infinity;
     for (const z of this.zones) shortestPx = Math.min(shortestPx, z.h * scale);
-    let titlePx = Math.min(ZONE_CARD.TITLE_PX, shortestPx * ZONE_CARD.TITLE_SHARE);
+    const withHoldings = shortestPx >= ZONE_CARD.SUB_MIN_PX;
+    const share = withHoldings ? ZONE_CARD.HELD_SHARE : ZONE_CARD.TITLE_SHARE;
+    let titlePx = Math.min(ZONE_CARD.TITLE_PX, shortestPx * share);
     // Chosen so that the names fit rather than fixed beforehand, but with a
     // floor: past it one very long name is truncated rather than every other
     // title made tiny for its sake.
@@ -2069,7 +2078,6 @@ export class FlowView {
       titlePx = Math.max(titlePx * ZONE_CARD.TITLE_FLOOR_SHARE,
                          Math.min(titlePx, ceiling * scale));
     }
-    const withHoldings = shortestPx >= ZONE_CARD.SUB_MIN_PX;
 
     const size = lerp(titlePx / scale, this._zoneLabelSize(), labelAmount);
     // Past the point where the card cannot give its title a readable size, the
