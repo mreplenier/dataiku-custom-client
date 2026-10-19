@@ -154,7 +154,9 @@
    dark canvas reads as washed out on white, and the node stripe is the one
    piece of the card carrying its meaning. */
 :root[data-theme="light"] {
-  --bg:            #f5f6f8;
+  /* A neutral ground, a hair off white: the cards and the panels are the white
+     things on it, and a blue cast in the ground made them read as cold. */
+  --bg:            #fafafa;
   --bg-panel:      #ffffff;
   --bg-elevated:   #ffffff;
   --bg-hover:      #f0f1f4;
@@ -191,7 +193,9 @@
 
   --chip-wash: 0.12;
   --chip-edge: 0.34;
-  --zone-wash: 0.025;
+  /* Barely a shade: the box is told from the ground by its edge and its
+     shadow, so the cards in it sit on a surface that is nearly the ground's. */
+  --zone-wash: 0.013;
 
   --syn-comment: #757a83;
   --syn-string:  #10715c;

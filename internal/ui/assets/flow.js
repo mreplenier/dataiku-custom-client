@@ -101,6 +101,9 @@ const ZONE_HEAD = {
   // its bar BAR_PER_TITLE times as tall, and neither takes more than
   // MACRO_SHARE of the shortest box.
   MACRO_PX: 15, BAR_PER_TITLE: 1.7, MACRO_SHARE: 0.5,
+  // What the box holds, written at the right of the bar, as a share of the title.
+  // and not at all once that would be written smaller than this on screen.
+  HOLDS: 0.78, HOLDS_MIN_PX: 6,
 };
 
 // A name stops shrinking at this many pixels on screen. Below the size it would
@@ -134,6 +137,9 @@ const AMBIENT_MS = 1000 / 64;
 // the camera crosses a whole project, and a layout moves every card at once —
 // both need the time for the eye to follow one object through the change.
 const MOTION = { CAMERA_MS: 420, LAYOUT_MS: 560 };
+
+// How much of its strength a zone link keeps while nothing is asked of it.
+const ZONE_LINK_REST = 0.7;
 
 // A zone link a lineage runs through is drawn dashed and set marching, rather
 // than given an occasional travelling pulse like the edges inside a zone.
@@ -1486,14 +1492,27 @@ export class FlowView {
       roundRect(ctx, x, y - px * 0.72, dot, dot, 1.5);
       ctx.fill();
       const tx = x + px * 1.3;
-      const room = w - px * 4;
+      const room = w - px * 1.3;
       this._laneHits.push({ i, x, y: y - px - 6, w, h: px + 12, tx });
       if (this._laneEditing === i) return;
-      const name = truncate(ctx, this.laneName(lane, i).toLocaleUpperCase("fr"), room);
+      const label = this.laneName(lane, i).toLocaleUpperCase("fr");
+      const count = String(lane.zones);
+      // The name is what the header is for, and the count gives way to it: when
+      // both only fit by cutting the name to a stub, the count is dropped.
+      const gap = px * 0.8;
+      const reserved = ctx.measureText(count).width + gap;
+      let name = truncate(ctx, label, room - reserved);
+      let counted = true;
+      if (name.length < Math.min(label.length, 4)) {
+        name = truncate(ctx, label, room);
+        counted = false;
+      }
       ctx.fillStyle = this.colors["--text-dim"];
       ctx.fillText(name, tx, y);
-      ctx.fillStyle = this.colors["--text-faint"];
-      ctx.fillText(String(lane.zones), tx + ctx.measureText(name).width + px * 0.8, y);
+      if (counted) {
+        ctx.fillStyle = this.colors["--text-faint"];
+        ctx.fillText(count, tx + ctx.measureText(name).width + gap, y);
+      }
     });
     ctx.letterSpacing = "0px";
     ctx.restore();
@@ -1890,8 +1909,12 @@ export class FlowView {
       return recede * (step === "waiting" ? lerp(1, JOB_ANIM.GHOST, macro) : 1);
     };
     // Opaque, a shade off the ground: a see-through body would show the shadow
-    // under it as a stain.
-    const body = mixHex(this.colors["--bg"], this.colors["--text"], this.colors.zoneWash);
+    // under it as a stain. Pulled back to the zones alone the box is a card, one
+    // white surface from its title to its foot: the shade is what a box has to
+    // be told from its contents by, and there are no contents left to tell.
+    const body = mixHex(
+      mixHex(this.colors["--bg"], this.colors["--text"], this.colors.zoneWash),
+      this.colors["--bg-panel"], macro);
     const lift = this.colors.lift || [];
 
     ctx.save();
@@ -1938,10 +1961,25 @@ export class FlowView {
       ctx.save();
       roundRect(ctx, z.x, z.y, z.w, z.h, R);
       ctx.clip();
+      // The ground's dots go on under the cards, as they do outside the box: a
+      // box is a surface on the canvas, not a hole in it. Gone with the body's
+      // shade, by the time it is a white card.
+      if (macro < 1) {
+        const g = ctx.globalAlpha;
+        ctx.globalAlpha = g * (1 - macro);
+        this._paintGround(ctx);
+        ctx.globalAlpha = g;
+      }
       ctx.fillStyle = this.colors["--bg-panel"];
       ctx.fillRect(z.x, z.y, z.w, bar);
-      ctx.fillStyle = this.colors["--border"];
-      ctx.fillRect(z.x, z.y + bar, z.w, Math.max(0.6, 1 / scale));
+      // The rule under the title goes with the shade it divides.
+      if (macro < 1) {
+        const g = ctx.globalAlpha;
+        ctx.globalAlpha = g * (1 - macro);
+        ctx.fillStyle = this.colors["--border"];
+        ctx.fillRect(z.x, z.y + bar, z.w, Math.max(0.6, 1 / scale));
+        ctx.globalAlpha = g;
+      }
       // The lit lip along the top edge, where the token has one: the strip
       // between the box and itself moved down by the lip's offset on screen.
       for (const l of lift) {
@@ -1997,7 +2035,28 @@ export class FlowView {
       ctx.font = `600 ${size}px ${fontStack()}`;
       ctx.fillStyle = this.colors[zone.empty ? "--text-dim" : "--text"];
       const tx = x + dot + size * 0.7;
-      ctx.fillText(truncate(ctx, zoneName(z), z.x + z.w - ZONE_HEAD.PAD - tx), tx, cy);
+      const right = z.x + z.w - ZONE_HEAD.PAD * lerp(1, size / ZONE_HEAD.TITLE_MAX, macro);
+      // What the box holds, at the right end of the bar, in whatever room the
+      // title leaves: a count is a courtesy, and never costs the name a letter.
+      const holds = macro < 1 && size * ZONE_HEAD.HOLDS * scale >= ZONE_HEAD.HOLDS_MIN_PX ? zoneHolds(z) : "";
+      if (holds) {
+        const name = zoneName(z);
+        const titleW = ctx.measureText(name).width;
+        const small = size * ZONE_HEAD.HOLDS;
+        ctx.font = `400 ${small}px ${fontStack()}`;
+        const w = ctx.measureText(holds).width;
+        if (tx + titleW + small * 2 + w <= right) {
+          ctx.globalAlpha = groundOf(zone) * (1 - macro);
+          ctx.fillStyle = this.colors["--text-faint"];
+          ctx.textAlign = "right";
+          ctx.fillText(holds, right, cy);
+          ctx.textAlign = "left";
+          ctx.globalAlpha = groundOf(zone);
+        }
+        ctx.font = `600 ${size}px ${fontStack()}`;
+        ctx.fillStyle = this.colors[zone.empty ? "--text-dim" : "--text"];
+      }
+      ctx.fillText(truncate(ctx, zoneName(z), right - tx), tx, cy);
     }
     ctx.globalAlpha = 1;
     ctx.restore();
@@ -2089,8 +2148,13 @@ export class FlowView {
           : "waiting"
         : null;
 
+      // At rest a link is a hairline and carries no head: the lanes already run
+      // the way the data does, and a head on every one of forty links is what
+      // made the map read as a tangle. It turns up with the question — a zone
+      // pointed at, a lineage, a build — when direction is what is being asked.
+      const idle = !step && !onPath;
       ctx.save();
-      ctx.globalAlpha = step === "waiting" ? 0.3 : faded ? 0.22 : 1;
+      ctx.globalAlpha = step === "waiting" ? 0.3 : faded ? 0.22 : idle ? ZONE_LINK_REST : 1;
       if (step && step !== "running") {
         ctx.strokeStyle = this.colors[
           step === "failed" ? "--danger" : step === "done" ? "--ok" : "--edge-dim"
@@ -2111,12 +2175,16 @@ export class FlowView {
         ctx.lineWidth = 2 / scale;
       } else {
         ctx.strokeStyle = this.colors["--edge"];
-        ctx.lineWidth = 1.6 / scale;
+        ctx.lineWidth = 1.1 / scale;
       }
 
       ctx.beginPath();
       const from = traceZoneLink(ctx, pts);
       ctx.stroke();
+      if (idle) {
+        ctx.restore();
+        continue;
+      }
 
       // The spline arrives along an axis, so the head points along it rather
       // than along the last straight segment, which would aim it off the curve.
@@ -3271,8 +3339,10 @@ function heatColour(colors, t) {
 // mixHex blends two #rrggbb colours. The tokens are hex, which is the only
 // reason this is three lines rather than a colour library.
 function mixHex(a, b, t) {
-  const parse = (hex) => {
-    const v = parseInt(hex.trim().replace("#", ""), 16);
+  // Its own result is an rgb() string, so a mix of a mix has to read one.
+  const parse = (colour) => {
+    if (colour.trim().startsWith("rgb")) return colour.match(/[\d.]+/g).slice(0, 3).map(Number);
+    const v = parseInt(colour.trim().replace("#", ""), 16);
     return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
   };
   try {
