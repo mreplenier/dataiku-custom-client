@@ -89,6 +89,10 @@ une pastille quand la colonne défile dessous) : le mot
 qui commence tous ses noms de zone (`SRC`), sinon « Étape 2 ». Double-cliquez
 l'en-tête pour le renommer (retenu par projet).
 
+Une étape compte une colonne. Seule exception : une étape d'au moins vingt-quatre
+zones, plus de deux fois plus haute que les autres, se replie en grille. Ses
+colonnes sont plus serrées que celles de deux étapes.
+
 Entre deux zones, un seul lien. Mais une recipe qui lit (ou écrit) un dataset
 d'une autre zone le voit **en relais à côté d'elle** : une carte en pointillés
 fins, sans fond, qui dit `dans <zone>`. Un clic sélectionne le vrai dataset, un

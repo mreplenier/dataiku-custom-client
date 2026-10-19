@@ -138,6 +138,12 @@ type Options struct {
 	// the next.
 	LaneHead float64
 	LaneGapX float64
+
+	// ZoneWrapMin is the fewest zones a rank must hold before it may be
+	// wrapped into several columns (placeRanks). Below it a rank is one
+	// column however it compares with the others: fourteen ingestion zones
+	// are a tall stage, not one to fold.
+	ZoneWrapMin int
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
@@ -187,6 +193,7 @@ func DefaultOptions() Options {
 		ZoneLinkGap:     12,
 		LaneHead:        120,
 		LaneGapX:        720,
+		ZoneWrapMin:     24,
 	}
 }
 
@@ -272,6 +279,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.LaneGapX <= 0 {
 		o.LaneGapX = d.LaneGapX
+	}
+	if o.ZoneWrapMin <= 0 {
+		o.ZoneWrapMin = d.ZoneWrapMin
 	}
 	return o
 }

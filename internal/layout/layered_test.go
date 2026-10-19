@@ -842,6 +842,93 @@ func TestZonesOfTheSameRankShareAColumn(t *testing.T) {
 	}
 }
 
+// The exception to one rank, one column: dozens of zones fed by one, which
+// stacked would stand many times taller than the rest of the project. They wrap
+// into a grid no taller than twice the tallest other rank, its columns packed at
+// the gap between two boxes of a column — closer than any two ranks — and every
+// link into them still arrives from the left without crossing a box.
+func TestACrowdedRankWrapsIntoAPackedGrid(t *testing.T) {
+	var nodes []model.Node
+	var edges []model.Edge
+	byRef := map[string]string{}
+	zones := []model.Zone{{ID: "hub", Name: "Hub"}}
+
+	// The hub is tall: twelve chains of its own.
+	for i := 0; i < 12; i++ {
+		src, prep, out := fmt.Sprintf("src_%d", i), fmt.Sprintf("prep_%d", i), fmt.Sprintf("out_%d", i)
+		nodes = append(nodes,
+			model.Node{ID: src, Name: src, Kind: model.KindDataset},
+			model.Node{ID: prep, Name: prep, Kind: model.KindRecipe},
+			model.Node{ID: out, Name: out, Kind: model.KindDataset})
+		edges = append(edges, model.Edge{From: src, To: prep}, model.Edge{From: prep, To: out})
+		byRef[src], byRef[prep], byRef[out] = "hub", "hub", "hub"
+	}
+	const sinks = 60
+	for i := 0; i < sinks; i++ {
+		zone := fmt.Sprintf("sink%02d", i)
+		load, done := fmt.Sprintf("load_%d", i), fmt.Sprintf("done_%d", i)
+		nodes = append(nodes,
+			model.Node{ID: load, Name: load, Kind: model.KindRecipe},
+			model.Node{ID: done, Name: done, Kind: model.KindDataset})
+		edges = append(edges,
+			model.Edge{From: fmt.Sprintf("out_%d", i%12), To: load},
+			model.Edge{From: load, To: done})
+		byRef[load], byRef[done] = zone, zone
+		zones = append(zones, model.Zone{ID: zone, Name: zone})
+	}
+	g := model.NewGraph("TEST", nodes, edges)
+	g.AttachZones(zones, byRef)
+
+	o := DefaultOptions()
+	r := Compute(g, Options{})
+	assertNoOverlap(t, r.Zones)
+	b := zoneBoxes(r)
+	hub := b["hub"]
+
+	lefts := map[float64]bool{}
+	top, bottom := math.Inf(1), math.Inf(-1)
+	for id, z := range b {
+		if id == "hub" {
+			continue
+		}
+		if z.X < hub.X+hub.W+o.ZoneGapX {
+			t.Errorf("%s at x=%.0f is not right of the hub", id, z.X)
+		}
+		lefts[z.X] = true
+		top, bottom = math.Min(top, z.Y), math.Max(bottom, z.Y+z.H)
+	}
+	if len(lefts) < 2 {
+		t.Fatalf("the %d sinks stand in %d column, want them wrapped", sinks, len(lefts))
+	}
+	// Twice the hub, unless that is less than ZoneWrapMin boxes: a rank that
+	// may not wrap below that count may not be wrapped shorter than it either.
+	limit := math.Max(2*hub.H, float64(o.ZoneWrapMin)*(o.ZoneMinH+o.ZoneGapY))
+	if bottom-top > limit {
+		t.Errorf("the wrapped rank is %.0f tall, more than %.0f", bottom-top, limit)
+	}
+	xs := make([]float64, 0, len(lefts))
+	for x := range lefts {
+		xs = append(xs, x)
+	}
+	sort.Float64s(xs)
+	for i := 1; i < len(xs); i++ {
+		w := b["sink00"].W
+		if gap := xs[i] - xs[i-1] - w; math.Abs(gap-o.ZoneGapY) > 0.5 {
+			t.Errorf("columns of one rank %.0f apart, want %.0f", gap, o.ZoneGapY)
+		}
+	}
+	for _, l := range r.ZoneLinks {
+		for i := 1; i < len(l.Points)-1; i++ {
+			p := l.Points[i]
+			for id, z := range b {
+				if p.X > z.X && p.X < z.X+z.W && p.Y > z.Y && p.Y < z.Y+z.H {
+					t.Errorf("the link %s→%s bends inside %s", l.From, l.To, id)
+				}
+			}
+		}
+	}
+}
+
 // A zone link has to start and end just off the border of the box it joins, or
 // it reads as a line passing through a zone rather than as one leaving it.
 func TestZoneLinkRunsBetweenBoxBorders(t *testing.T) {

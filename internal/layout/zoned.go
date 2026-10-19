@@ -13,8 +13,10 @@ package layout
 // Each zone is laid out as its own small flow, left to right, by the same
 // layered pipeline the whole graph uses when there are no zones. The zones are
 // then placed by the dependencies that cross between them: one column per rank
-// in the zone graph — always one, so that two zones side by side always means
-// one feeds the other — and the zones of a column stacked. Boxes cannot overlap because
+// in the zone graph — so that two zones side by side means one feeds the other —
+// and the zones of a column stacked. The one exception is a rank so crowded it
+// would set the height of the whole map, which wraps into columns packed closer
+// than ranks ever stand (placeRanks). Boxes cannot overlap because
 // the columns own disjoint bands of x and the boxes of a column own disjoint
 // bands of y — it is a property of the placement, not something checked after.
 //
@@ -59,8 +61,9 @@ type zoneGroup struct {
 
 	idx   int     // index in the group slice, which is how links name a zone
 	rank  int     // column in the zone graph
+	col   int     // column on the page: the rank's, or one of its own once it wraps
 	lane  int     // which lane of colour it stands in (lanes.go), 0 without lanes
-	order int     // position within that column
+	order int     // position within that rank
 	x, y  float64 // top-left of the zone's box, in flow space
 }
 
@@ -811,12 +814,14 @@ func weightedMean(near []zoneLink, value []float64, fallback float64) float64 {
 // layout is for — the horizontal axis means "what comes after what", so two
 // zones side by side must mean one feeds the other, and only that.
 //
-// This used to fold a tall rank into several columns to keep the picture from
+// This used to fold any tall rank into several columns to keep the picture from
 // becoming a strip, which made the arrangement fit a screen at the cost of the
 // one thing it was saying: a project with twelve ingestion zones came out with
 // them in three columns, and nothing on screen distinguished those columns from
-// three stages of a pipeline. A tall project is a tall project; the map view and
-// the zoom are what deal with its size.
+// three stages of a pipeline. A tall project is a tall project. What still wraps
+// is the outlier placeRanks describes: a rank of dozens of zones, many times
+// taller than the rest, which left as a strip makes the fit shrink every other
+// zone of the project to nothing.
 //
 // Centring the columns afterwards is what stops the picture being a staircase:
 // stacking every rank from the top leaves a zone opposite whatever happens to
@@ -841,10 +846,44 @@ func placeZones(groups []*zoneGroup, opts Options) {
 	normalise(groups)
 }
 
-// placeRanks writes every box's position: one column per rank, left to right.
+// placeRanks writes every box's position: one column per rank, left to right,
+// each stacked from y = 0 — centreColumns then sets the ranks on their axis.
+//
+// A rank wraps into several columns only when it is an outlier on both counts:
+// it holds at least ZoneWrapMin zones, and stacked it would stand more than
+// twice as tall as the tallest rank holding fewer. It then takes as few columns
+// as bring it under that height. On a real project, eighty-four zones of three
+// cards each fed by one zone made a column forty thousand units tall beside a
+// project eight thousand tall, and the fit drew everything else as specks.
+//
+// The columns of one rank stand ZoneGapY apart — the gap between two boxes of a
+// column — where ranks stand ZoneGapX apart and lanes further still: the rank
+// reads as one block of a grid, not as stages of a pipeline. Its zones run down
+// the first column, then the second, in the order orderZones chose.
 func placeRanks(byRank [][]*zoneGroup, opts Options) {
+	stacked := func(column []*zoneGroup) float64 {
+		h := 0.0
+		for i, z := range column {
+			if i > 0 {
+				h += opts.ZoneGapY
+			}
+			h += z.height(opts)
+		}
+		return h
+	}
+	// The ranks that can never wrap set the scale for the ones that can. With
+	// none of them, the scale is ZoneWrapMin boxes of the smallest size, so a
+	// project made only of crowded ranks still wraps them into something.
+	limit := float64(opts.ZoneWrapMin) * (opts.ZoneMinH + opts.ZoneGapY)
+	for _, column := range byRank {
+		if len(column) < opts.ZoneWrapMin {
+			limit = math.Max(limit, 2*stacked(column))
+		}
+	}
+
 	x := 0.0
 	lane := 0
+	col := 0
 	for _, column := range byRank {
 		// A lane's columns stand at the usual gap from one another and further
 		// from the next lane's: the gap is what tells a kind of zone from the
@@ -857,25 +896,37 @@ func placeRanks(byRank [][]*zoneGroup, opts Options) {
 		for _, z := range column {
 			w = math.Max(w, z.intrinsicW(opts))
 		}
-		y := 0.0
-		for _, z := range column {
-			// Toutes les boîtes d'une colonne à la même largeur, celle de la
-			// plus large. Centrer une boîte étroite dans une colonne large
-			// laissait deux vides de part et d'autre qu'aucune lecture de la
-			// carte n'explique : une colonne de boîtes alignées se lit comme
-			// une colonne, une colonne de boîtes de tailles différentes se lit
-			// comme un désordre.
-			z.colW = w
-			z.x = x
-			z.y = y
-			y += z.height(opts) + opts.ZoneGapY
+		wraps := 1
+		if h := stacked(column); len(column) >= opts.ZoneWrapMin && h > limit {
+			wraps = int(math.Ceil(h / limit))
+		}
+		per := (len(column) + wraps - 1) / wraps
+		for start := 0; start < len(column); start += per {
+			if start > 0 {
+				x += w + opts.ZoneGapY
+			}
+			y := 0.0
+			for _, z := range column[start:min(start+per, len(column))] {
+				// Toutes les boîtes d'une colonne à la même largeur, celle de la
+				// plus large. Centrer une boîte étroite dans une colonne large
+				// laissait deux vides de part et d'autre qu'aucune lecture de la
+				// carte n'explique : une colonne de boîtes alignées se lit comme
+				// une colonne, une colonne de boîtes de tailles différentes se lit
+				// comme un désordre.
+				z.colW = w
+				z.x = x
+				z.y = y
+				z.col = col
+				y += z.height(opts) + opts.ZoneGapY
+			}
+			col++
 		}
 		x += w + opts.ZoneGapX
 	}
 }
 
-// centreColumns puts every column on one horizontal axis: the middle of its
-// stack of boxes at the middle of the tallest column. The columns are what the
+// centreColumns puts every rank on one horizontal axis: the middle of its
+// block of boxes at the middle of the tallest rank. The columns are what the
 // picture says — one rank, one stage — so a stage reads as a block standing on
 // the project's axis, and a project with a tall stage and a short one comes out
 // as a lens rather than a staircase.
@@ -886,23 +937,22 @@ func placeRanks(byRank [][]*zoneGroup, opts Options) {
 // neighbours, which no one could predict from the project's shape. Where a
 // column's centre happens to meet its neighbour's, the link is straight; where
 // not, it bends, and the same column always sits the same way.
+//
+// A wrapped rank is centred as one block, its columns top-aligned inside it:
+// a grid whose columns each sat on the axis would have ragged tops and read as
+// several stacks again.
 func centreColumns(byRank [][]*zoneGroup, opts Options) {
 	heights := make([]float64, len(byRank))
 	tallest := 0.0
 	for r, column := range byRank {
-		for i, z := range column {
-			if i > 0 {
-				heights[r] += opts.ZoneGapY
-			}
-			heights[r] += z.height(opts)
+		for _, z := range column {
+			heights[r] = math.Max(heights[r], z.y+z.height(opts))
 		}
 		tallest = math.Max(tallest, heights[r])
 	}
 	for r, column := range byRank {
-		y := (tallest - heights[r]) / 2
 		for _, z := range column {
-			z.y = y
-			y += z.height(opts) + opts.ZoneGapY
+			z.y += (tallest - heights[r]) / 2
 		}
 	}
 }
@@ -971,10 +1021,10 @@ func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, links 
 		out.Edges = append(out.Edges, Edge{From: e.From, To: e.To, Points: betweenNodes(a, b), Cross: true})
 	}
 
-	byRank, _ := columns(groups)
+	byCol := pageColumns(groups)
 	for _, l := range links {
 		a, b := groups[l.from], groups[l.to]
-		if points := routeZoneLink(a, b, byRank, opts); points != nil {
+		if points := routeZoneLink(a, b, byCol, opts); points != nil {
 			out.ZoneLinks = append(out.ZoneLinks, ZoneLink{
 				From: a.id, To: b.id, Count: l.weight, Points: points,
 			})
@@ -1012,7 +1062,10 @@ func betweenNodes(a, b Node) []Point {
 // every column it crosses, and into the target. The vertical moves happen in the
 // space between columns, which is empty by construction, and inside a column the
 // path is level and in a gap.
-func routeZoneLink(a, b *zoneGroup, byRank [][]*zoneGroup, opts Options) []Point {
+//
+// What it walks is the columns on the page, not the ranks: a wrapped rank is
+// several columns, and a link into the third of them crosses the first two.
+func routeZoneLink(a, b *zoneGroup, byCol [][]*zoneGroup, opts Options) []Point {
 	// Every link into or out of a zone uses the same anchor: the middle of the
 	// side it leaves by. A box with four links leaving it should read as one
 	// zone feeding four, not as four unrelated lines that happen to start near
@@ -1022,8 +1075,8 @@ func routeZoneLink(a, b *zoneGroup, byRank [][]*zoneGroup, opts Options) []Point
 
 	points := []Point{from}
 	if step := direction(a, b); step != 0 {
-		for r := a.rank + step; r != b.rank; r += step {
-			column := byRank[r]
+		for c := a.col + step; c != b.col; c += step {
+			column := byCol[c]
 			if len(column) == 0 {
 				continue
 			}
@@ -1070,7 +1123,7 @@ func anchor(z, towards *zoneGroup, opts Options) Point {
 }
 
 // direction is the way the columns are walked between two zones, or 0 when they
-// share one and there is nothing in between.
+// share a rank and there is nothing in between to walk.
 func direction(a, b *zoneGroup) int {
 	switch {
 	case b.rank > a.rank:
@@ -1079,6 +1132,23 @@ func direction(a, b *zoneGroup) int {
 		return -1
 	}
 	return 0
+}
+
+// pageColumns groups the zones by the column they stand in on the page, each
+// from the top down — what routing walks, where ranks are what ordering walks.
+func pageColumns(groups []*zoneGroup) [][]*zoneGroup {
+	last := 0
+	for _, z := range groups {
+		last = max(last, z.col)
+	}
+	out := make([][]*zoneGroup, last+1)
+	for _, z := range groups {
+		out[z.col] = append(out[z.col], z)
+	}
+	for _, column := range out {
+		sort.SliceStable(column, func(a, b int) bool { return column[a].y < column[b].y })
+	}
+	return out
 }
 
 // against reports whether a link runs backwards through the project — upstream

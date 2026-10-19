@@ -5,8 +5,8 @@ import "strings"
 // patrimoineProject is a project organised the way a large warehouse is: many
 // small zones, one per source system or business entity, and the zones'
 // colours saying what kind each one is — sources, entities, aggregates,
-// summaries. It is the shape the zone overview is built for, and the only one
-// of the demo projects where several zones share a colour.
+// summaries, exports. It is the shape the zone overview is built for, and the
+// only one of the demo projects where several zones share a colour.
 func patrimoineProject() *project {
 	p := newProject()
 	const (
@@ -14,6 +14,7 @@ func patrimoineProject() *project {
 		entity    = "#4c6fd8"
 		aggregate = "#16a394"
 		summary   = "#e08a1e"
+		export    = "#e86a8c"
 	)
 
 	// Sources: one zone per system, each landing a few raw tables.
@@ -94,5 +95,17 @@ func patrimoineProject() *project {
 	s3 := p.derive(p.zone("z-synth-reseau", "SYNTHESE_RESEAU", summary), "synthese_reseau", "aggregate",
 		s2, distribution)
 	p.derive(p.zone("z-tableau", "TABLEAU_DE_BORD", summary), "tableau_de_bord", "report", s3)
+
+	// Exports: two small zones per entity, all at the same depth — the shape of
+	// a project that hands every entity to a graph database. Twenty-eight zones
+	// in one rank is what makes the layout wrap it into a grid rather than
+	// stand it as a column four times the height of the rest.
+	for _, e := range entities {
+		name := strings.ToLower(e.name)
+		for _, part := range []string{"NOEUDS", "LIENS"} {
+			z := p.zone("z-export-"+name+"-"+strings.ToLower(part), "EXPORT_"+e.name+"_"+part, export)
+			p.derive(z, "exp_"+name+"_"+strings.ToLower(part), "clean", built[e.name])
+		}
+	}
 	return p
 }
