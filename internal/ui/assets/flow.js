@@ -189,7 +189,7 @@ const MAX_NAME_CHIPS = 40;
 // the lane's first box its baseline sits, how far under the top bar it stays
 // once the lane runs on above the window, the room the last one has, and the
 // space kept before the next.
-const LANE = { FONT: 11, ABOVE: 14, STICK: 18, MIN_W: 140, GAP: 12 };
+const LANE = { FONT: 15, ABOVE: 16, STICK: 18, MIN_W: 180, GAP: 16 };
 
 // The absolute floor, for a flow with no zones to set one of its own.
 const MIN_SCALE = 0.02;
@@ -1563,8 +1563,8 @@ export class FlowView {
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.textBaseline = "alphabetic";
-    ctx.font = `500 ${px}px ${monoStack()}`;
-    ctx.letterSpacing = `${px * 0.08}px`;
+    ctx.font = `600 ${px}px ${monoStack()}`;
+    ctx.letterSpacing = `${px * 0.06}px`;
     this.lanes.forEach((lane, i) => {
       const x = lane.x * scale + this.offsetX;
       // A header may run on past its lane's boxes, up to the next header: a
@@ -1581,17 +1581,17 @@ export class FlowView {
       const dot = px * 0.62;
       const tx = x + px * 1.3;
       const room = w - px * 1.3;
-      this._laneHits.push({ i, x, y: y - px - 6, w, h: px + 12, tx });
+      this._laneHits.push({ i, x, y: y - px - 8, w, h: px + 16, tx });
       const editing = this._laneEditing === i;
       const label = this.laneName(lane, i).toLocaleUpperCase("fr");
       const count = String(lane.zones);
       // The name is what the header is for, and the count gives way to it: when
-      // both only fit by cutting the name to a stub, the count is dropped.
+      // both only fit by cutting the name, the count is dropped.
       const gap = px * 0.8;
       const reserved = ctx.measureText(count).width + gap;
       let name = truncate(ctx, label, room - reserved);
       let counted = true;
-      if (name.length < Math.min(label.length, 4)) {
+      if (name !== label) {
         name = truncate(ctx, label, room);
         counted = false;
       }
@@ -1602,9 +1602,9 @@ export class FlowView {
       // than all at once.
       const held = clamp((y - natural) / 8, 0, 1);
       if (held > 0 && !editing) {
-        const end = tx + nameW + (counted ? gap + ctx.measureText(count).width : 0) + 8;
+        const end = tx + nameW + (counted ? gap + ctx.measureText(count).width : 0) + 10;
         ctx.globalAlpha = held;
-        roundRect(ctx, x - 8, y - px - 5, end - x + 8, px + 11, 6);
+        roundRect(ctx, x - 10, y - px - 6, end - x + 10, px + 14, 7);
         ctx.fillStyle = this.colors["--bg-elevated"];
         ctx.fill();
         ctx.lineWidth = 1;
@@ -1663,6 +1663,7 @@ export class FlowView {
     input.placeholder = lane.name || `Étape ${i + 1}`;
     input.style.left = `${box.left + hit.tx - 6}px`;
     input.style.top = `${box.top + hit.y}px`;
+    input.style.fontSize = `${LANE.FONT}px`;
     this._laneEditing = i;
     this.schedule();
     let done = false;

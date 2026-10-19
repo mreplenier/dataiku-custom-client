@@ -86,6 +86,7 @@ func laneZones(groups []*zoneGroup, links []zoneLink) []*laneGroup {
 	for i, l := range lanes {
 		for _, z := range l.zones {
 			laneOf[z] = i
+			z.lane = i
 		}
 	}
 

@@ -57,6 +57,7 @@ type zoneGroup struct {
 
 	idx   int     // index in the group slice, which is how links name a zone
 	rank  int     // column in the zone graph
+	lane  int     // which lane of colour it stands in (lanes.go), 0 without lanes
 	order int     // position within that column
 	x, y  float64 // top-left of the zone's box, in flow space
 }
@@ -792,7 +793,15 @@ func placeZones(groups []*zoneGroup, opts Options) {
 // placeRanks writes every box's position: one column per rank, left to right.
 func placeRanks(byRank [][]*zoneGroup, opts Options) {
 	x := 0.0
+	lane := 0
 	for _, column := range byRank {
+		// A lane's columns stand at the usual gap from one another and further
+		// from the next lane's: the gap is what tells a kind of zone from the
+		// next stage of the same kind.
+		if len(column) > 0 && column[0].lane != lane {
+			lane = column[0].lane
+			x += opts.LaneGapX
+		}
 		w := 0.0
 		for _, z := range column {
 			w = math.Max(w, z.intrinsicW(opts))

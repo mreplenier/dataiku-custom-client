@@ -133,8 +133,11 @@ type Options struct {
 	ZoneLinkGap float64
 
 	// LaneHead is the band left above the boxes for the lanes' headers, when
-	// the zones are grouped into lanes by colour (lanes.go).
+	// the zones are grouped into lanes by colour (lanes.go). LaneGapX is
+	// added to ZoneGapX between the last column of a lane and the first of
+	// the next.
 	LaneHead float64
+	LaneGapX float64
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
@@ -182,6 +185,7 @@ func DefaultOptions() Options {
 		ZoneBow:         46,
 		ZoneLinkGap:     12,
 		LaneHead:        120,
+		LaneGapX:        480,
 	}
 }
 
@@ -264,6 +268,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.LaneHead <= 0 {
 		o.LaneHead = d.LaneHead
+	}
+	if o.LaneGapX <= 0 {
+		o.LaneGapX = d.LaneGapX
 	}
 	return o
 }

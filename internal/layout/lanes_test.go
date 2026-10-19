@@ -37,6 +37,12 @@ func TestZonesOfOneColourShareALane(t *testing.T) {
 			t.Errorf("lane %d is %q with %d zones, want %q with %d", i, l.Name, l.Zones, want[i].name, want[i].zones)
 		}
 	}
+	// Lanes stand further apart than the columns inside one.
+	o := DefaultOptions()
+	src := r.Lanes[0]
+	if gap := r.Lanes[1].X - (src.X + src.W); gap < o.ZoneGapX+o.LaneGapX {
+		t.Errorf("the SRC and BASE lanes are %.0f apart, want at least %.0f", gap, o.ZoneGapX+o.LaneGapX)
+	}
 	// The headers have a band of their own above every box.
 	for _, z := range r.Zones {
 		if z.Y < r.Lanes[0].Y+DefaultOptions().LaneHead {
