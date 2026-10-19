@@ -249,7 +249,7 @@ export class FlowView {
     // police qui ne sera pas celle affichée — c'est le même piège que la rangée
     // de puces de la palette, et ici il coupe des noms de tables. On remesure
     // quand les polices sont là.
-    document.fonts?.ready.then(() => {
+    canvasFonts().then(() => {
       if (!this.nodes.length) return;
       this._prepareLabels();
       this.schedule();
@@ -3612,6 +3612,18 @@ const CALIBRATION =
 // ici. Un nombre à la place d'une table entière — le serveur met la sienne à
 // l'échelle. Et mesuré une fois les polices arrivées, sinon on calibre sur la
 // police de repli et chaque carte est dimensionnée pour une autre.
+// canvasFonts resolves once the faces the canvas draws with are loaded.
+// document.fonts.ready is not enough: it waits for loads already under way, and a
+// web font starts loading only when some text asks for it — the canvas's own
+// requests come too late for the measurement that sizes the cards.
+export function canvasFonts() {
+  if (!document.fonts?.load) return Promise.resolve();
+  return Promise.all([
+    document.fonts.load(labelFont()),
+    document.fonts.load(nameFont()),
+  ]).catch(() => {});
+}
+
 export function measureEm(canvas) {
   const c = (canvas || document.getElementById("canvas"))?.getContext("2d");
   if (!c) return 0;

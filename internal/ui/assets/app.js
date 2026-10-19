@@ -1,7 +1,7 @@
 // Application shell: instance and project selection, the flow fetch, keyboard
 // handling and the inspector. The canvas itself lives in flow.js.
 
-import { FlowView, JOB_MARKS, addressOf, measureEm } from "./flow.js";
+import { FlowView, JOB_MARKS, addressOf, canvasFonts, measureEm } from "./flow.js";
 import { api, apiPost, escapeHTML, softBreak, holdSession } from "./api.js";
 import { highlight as highlightCode } from "./highlight.js";
 import { morph, morphPop, islandOf } from "./motion.js";
@@ -511,7 +511,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     // largeur des noms, et mesurer avec la police de repli demanderait au
     // serveur des cartes dimensionnées pour une police qui ne sera pas affichée.
     // C'est une attente, une seule fois, et elle est déjà finie au second flow.
-    await document.fonts?.ready;
+    await canvasFonts();
     const flow = await api("/api/flow", {
       instance: state.instance,
       project: projectKey,

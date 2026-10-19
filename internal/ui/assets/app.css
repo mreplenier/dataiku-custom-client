@@ -1,3 +1,39 @@
+/* The two typefaces travel with the binary. The stack below used to name Inter
+   and JetBrains Mono and ship neither, so every machine without them installed —
+   every Windows workstation this runs on — drew the whole interface in Segoe UI
+   and Consolas, and the canvas calibrated its cards on those. Both are variable
+   fonts: the stylesheet asks for 450, 550 and 650, which no static cut has.
+   `block` rather than `swap`: the canvas measures names once the faces are in
+   (canvasFonts in flow.js), and a frame of fallback text that reflows when they
+   land is the jump this is here to remove. They are local, so the wait is one
+   read from the embedded files. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  src: url("fonts/Inter.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: block;
+  src: url("fonts/JetBrainsMono-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: block;
+  src: url("fonts/JetBrainsMono-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF,
+    U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 /* Design tokens.
    The values are deliberately low-contrast against the background and rely on
    thin borders rather than shadows for separation: that is what makes a dense
@@ -109,7 +145,7 @@
   --dur-morph: 420ms;
   --ease-morph: linear(0, 0.023, 0.079, 0.154, 0.237, 0.322, 0.404, 0.481, 0.552, 0.616, 0.672, 0.722, 0.765, 0.802, 0.834, 0.861, 0.884, 0.903, 0.92, 0.933, 0.945, 0.954, 0.962, 0.969, 0.975, 0.979, 0.983, 0.986, 0.988, 0.991, 0.992, 0.994, 1);
 
-  --font: "Inter var", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+  --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
           system-ui, sans-serif;
   --mono: "JetBrains Mono", "SF Mono", "Cascadia Mono", Consolas, monospace;
 
@@ -223,6 +259,10 @@
 :root[data-theme="light"] .icon-sun { display: none; }
 
 *, *::before, *::after { box-sizing: border-box; }
+/* A form control takes the browser's own font (Arial at 13.33 px) unless told
+   otherwise, and each control class here used to say so one by one: a button
+   that missed it fell back silently. */
+button, input, select, textarea { font: inherit; letter-spacing: inherit; }
 
 /* The `hidden` attribute is how every panel in this app is shown and hidden from
    JavaScript, and on its own it does not work here. It is only a `display: none`
@@ -276,8 +316,10 @@ body {
      kind of stylesheet. It is a macOS idiom, and on Windows — where this runs —
      it switches ClearType's subpixel antialiasing off in favour of greyscale,
      which makes light text on a near-black background look thin and soft. The
-     platform default is the sharp one. */
-  font-feature-settings: "cv11", "ss01";
+     platform default is the sharp one.
+     No stylistic sets either: the canvas cannot apply font-feature-settings,
+     so a single-storey "a" in the chrome would sit beside the default one on
+     every card. */
   letter-spacing: -0.006em;
   display: flex;
   flex-direction: column;

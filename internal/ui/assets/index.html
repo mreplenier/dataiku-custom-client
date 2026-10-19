@@ -19,6 +19,10 @@
   })();
 </script>
 <link rel="stylesheet" href="/static/app.css">
+<!-- Asked for now rather than when the first text in them is laid out: the
+     canvas measures card names in both before it asks for the flow. -->
+<link rel="preload" href="/static/fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/JetBrainsMono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <!-- Every module at once, rather than one level of imports per round trip. The
      list is the server's, read from the embedded files, so a new module is in
      it without anyone having to remember. -->
