@@ -60,22 +60,20 @@ fenêtre rouvre sur le dernier consulté.
 
 ### Voir
 
-**Le flow, avec ses zones**, dessiné pour être lu : les datasets sont des cartes
-marquées d'un carré à la couleur de leur type, les recipes des nœuds posés sur le
-lien (leur opération s'écrit dessous quand on zoome, ou au survol), chaque zone est
-titrée en capitales avec son nombre d'objets, et la couleur dit l'état de build
-(à jour, périmé, jamais construit, en échec) — **sur les instances où DSS le
-rend** ; certaines ne le rendent pas, et rien n'est alors marqué plutôt que
-marqué au hasard. En dézoomant, les cartes deviennent
-des points puis les **zones** prennent le relais : on voit la forme du projet au
-lieu d'une galaxie de rectangles. Une zone qui ne contient encore rien apparaît
-en pointillés sous les autres, prête à recevoir des objets. Le fond est une
-grille de points qui suit le flow ; sur la carte des zones, les zones s'y posent avec une ombre.
-Les zones sont rangées en colonnes (une par étape du projet), chacune centrée
-verticalement sur le même axe. Au zoom de travail, chaque zone devient un couloir
-vertical teinté de sa couleur, qui court sur toute la hauteur du projet, titré en
-haut ; en dézoomant, les couloirs redeviennent les cartes de la carte des zones.
-Les liens, entre objets comme entre zones, sont des courbes en S.
+**Le flow, avec ses zones**, dessiné pour être lu : chaque zone est une boîte
+titrée dans sa barre d'en-tête ; les datasets sont des cartes avec l'icône de
+leur type, leur nom et leur stockage ; les recipes des pastilles qui disent leur
+opération. La couleur dit l'état de build (à jour, périmé, jamais construit, en
+échec) — **sur les instances où DSS le rend** ; certaines ne le rendent pas, et
+rien n'est alors marqué plutôt que marqué au hasard. Les liens sont des courbes en S.
+
+**La vue d'ensemble.** En dézoomant (ou à l'ouverture d'un gros projet), le flow
+laisse place aux zones seules : une petite carte par zone, rangées en **couloirs
+par couleur de zone** — une couleur, un couloir de colonnes sous un en-tête — et
+un lien par paire de zones qui échangent des données. Double-cliquez un en-tête
+pour nommer le couloir (« Sources », « Entités »…, retenu par projet) ; sans nom,
+il s'appelle par sa place, « Étape 2 ». Double-cliquez une zone, ou zoomez
+dessus, pour l'ouvrir dans le flow. Une zone vide y apparaît en pointillés.
 
 Entre deux zones, un seul lien. Mais une recipe qui lit (ou écrit) un dataset
 d'une autre zone le voit **en relais à côté d'elle** : une carte en pointillés
@@ -650,7 +648,7 @@ internal/config/  instances, rôles, clés
 cmd/dku-demo/     un DSS synthétique, pour travailler sans instance
 ```
 
-**Travailler sans instance DSS** : le démo sert trois projets complets, avec des
+**Travailler sans instance DSS** : le démo sert quatre projets complets, avec des
 recipes SQL réelles, un historique de builds et deux instances qui divergent.
 
 ```sh

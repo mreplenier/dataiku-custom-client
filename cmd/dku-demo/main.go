@@ -1612,6 +1612,9 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 					"versionTag": map[string]any{"lastModifiedOn": ago(9 * 24 * time.Hour)}},
 				{"projectKey": "RISQUE", "name": "Risque", "ownerLogin": "meplenier", "ownerDisplayName": "Mathieu Eplenier",
 					"versionTag": map[string]any{"lastModifiedOn": ago(40 * 24 * time.Hour)}},
+				{"projectKey": "PATRIMOINE", "name": "Patrimoine", "ownerLogin": "meplenier", "ownerDisplayName": "Mathieu Eplenier",
+					"shortDesc":  "Entrepôt épargne et prévoyance, une zone par système et par entité",
+					"versionTag": map[string]any{"lastModifiedOn": ago(26 * time.Hour)}},
 			})
 		default:
 			http.NotFound(w, r)
@@ -1667,6 +1670,7 @@ func main() {
 		"SINISTRES":    syntheticProject(*scale),
 		"TARIFICATION": tarificationProject(),
 		"RISQUE":       risqueProject(),
+		"PATRIMOINE":   patrimoineProject(),
 		// A project just created: nothing in it yet, which is where its first
 		// dataset has to be modelled on the others'.
 		"NOUVEAU": newProject(),
@@ -1825,6 +1829,7 @@ setTimeout(tick, 2500);
 	fmt.Printf("  SINISTRES    zoné, rangé      : %s#project=SINISTRES\n", url)
 	fmt.Printf("  TARIFICATION sans zones, ML   : %s#project=TARIFICATION\n", url)
 	fmt.Printf("  RISQUE       zones inégales   : %s#project=RISQUE\n", url)
+	fmt.Printf("  PATRIMOINE   trente zones     : %s#project=PATRIMOINE\n", url)
 	fmt.Printf("  NOUVEAU      projet vide      : %s#project=NOUVEAU\n", url)
 	fmt.Println("Ctrl+C pour arrêter.")
 	log.Fatal(http.Serve(ln, mux))

@@ -1,5 +1,12 @@
 package layout
 
+import (
+	"strings"
+	"unicode/utf8"
+
+	"dku/internal/model"
+)
+
 // How wide a card's label is, so that the card can be made to fit it.
 //
 // A card used to be 210 units wide whatever it held, and the renderer cut the
@@ -73,4 +80,35 @@ func LabelWidth(s string, scale float64) float64 {
 		scale = 1
 	}
 	return textWidth(s) * scale
+}
+
+// The names on the flow's cards are written in the mono (--mono in app.css),
+// at these sizes; flow.js writes them at the same ones.
+const (
+	labelFont  = 12.0
+	recipeFont = 11.0
+	// recipePad is what a recipe's pill keeps around its operation: the left
+	// inset, the dot and its gap, the right inset.
+	recipePad = 40.0
+)
+
+// MonoWidth is how wide a name is in the mono at a given size. A monospace font
+// needs no table and no calibration: every glyph has the same advance, which is
+// 0.6 em in JetBrains Mono and within a few percent of it in the fallbacks —
+// rounded up, since a card a little too wide costs nothing.
+func MonoWidth(s string, size float64) float64 {
+	return float64(utf8.RuneCountInString(s)) * size * 0.61
+}
+
+// RecipeLabel is what a recipe's pill says: its operation, spelled the way you
+// would say it — sql_query is a SQL recipe — or its name when the instance did
+// not say which operation it is. recipeLabel in flow.js is the same rule.
+func RecipeLabel(n model.Node) string {
+	if n.SubType == "" {
+		if n.Name != "" {
+			return n.Name
+		}
+		return n.ID
+	}
+	return strings.ReplaceAll(strings.TrimSuffix(n.SubType, "_query"), "_", " ")
 }

@@ -85,10 +85,10 @@
      other. Here the fill nearly vanishes and the outline carries the hue. */
   --chip-wash: 0.06;
   --chip-edge: 0.5;
-  /* A zone's swimlane, as a share of the zone's colour. Low enough that the
-     cards on it stay the brightest thing, high enough that two neighbouring
-     stages read as two bands. */
-  --lane-wash: 0.08;
+  /* The body of a zone's box in the flow, as a share of the text colour: a
+     shade off the ground — darker in light, lighter in dark — so the cards in
+     it are the only white cards on screen. */
+  --zone-wash: 0.03;
 
   --radius-sm: 5px;
   --radius:    7px;
@@ -191,7 +191,7 @@
 
   --chip-wash: 0.12;
   --chip-edge: 0.34;
-  --lane-wash: 0.06;
+  --zone-wash: 0.025;
 
   --syn-comment: #757a83;
   --syn-string:  #10715c;
@@ -5872,3 +5872,15 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 [aria-pressed="true"]:is(#console-layout, #editor-layout) { color: var(--accent); }
 .console-stale { flex: 0 0 auto; margin: 0 10px 6px 14px; }
 .console-stale[hidden] { display: none; }
+
+/* Renaming a lane of the zone overview, over its header (flow.js, editLane). */
+.lane-input {
+  position: fixed;
+  z-index: 40;
+  width: 220px;
+  height: 26px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
