@@ -407,11 +407,6 @@ type ZoneBox struct {
 	Recipes  int `json:"recipes"`
 	Others   int `json:"others"`
 
-	// Upstream and Downstream count the zones this one reads from and the
-	// zones that read from it — distinct zones, not edges.
-	Upstream   int `json:"upstream"`
-	Downstream int `json:"downstream"`
-
 	// Empty is a zone that holds nothing at all. It sits on a shelf under the
 	// arrangement rather than in it: placed among the others, it would claim a
 	// rank — a place in the order work flows in — that it has no edge to earn.

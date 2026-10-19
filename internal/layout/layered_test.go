@@ -1475,24 +1475,3 @@ func TestEveryColumnOfZonesIsCentredOnOneAxis(t *testing.T) {
 	}
 	assertNoOverlap(t, r.Zones)
 }
-
-// A zone counts the zones on either side of it, not the edges: two tables from
-// the same zone are one zone upstream.
-func TestZonesCountTheZonesAroundThem(t *testing.T) {
-	g := zoneChains([]string{"a", "b", "c"}, [][2]string{{"a", "b"}, {"a", "b"}, {"a", "c"}, {"b", "c"}})
-	want := map[string][2]int{"a": {0, 2}, "b": {1, 1}, "c": {2, 0}}
-	r := Compute(g, Options{})
-	for _, z := range r.Zones {
-		w, ok := want[z.ID]
-		if !ok {
-			continue
-		}
-		if z.Upstream != w[0] || z.Downstream != w[1] {
-			t.Errorf("zone %s: want %d upstream, %d downstream; got %d, %d", z.ID, w[0], w[1], z.Upstream, z.Downstream)
-		}
-		delete(want, z.ID)
-	}
-	if len(want) > 0 {
-		t.Errorf("zones missing from the result: %v", want)
-	}
-}

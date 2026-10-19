@@ -2315,7 +2315,7 @@ export class FlowView {
         ? `${build.done}/${build.total} construits`
         : cost
         ? widest(ctx, [cost.long, cost.text], room)
-        : widest(ctx, [zoneLine(z), zoneHolds(z)], room);
+        : zoneHolds(z);
       ctx.fillText(truncate(ctx, holds, room), textX, baseline + sub * 2);
       ctx.globalAlpha = 1;
     }
@@ -3781,16 +3781,6 @@ function zoneHolds(z) {
   if (z.recipes) parts.push(`${z.recipes} ${plural(z.recipes, "recipe")}`);
   if (z.others) parts.push(`${z.others} ${plural(z.others, "objet")}`);
   return parts.join(" · ");
-}
-
-// The holdings and where the zone stands: how many zones it reads from (↑,
-// upstream) and how many read from it (↓, downstream). Not ← and →, though the
-// flow runs left to right: the mono shipped with the binary carries only the
-// vertical arrows, and the others fell back to a glyph half their size.
-function zoneLine(z) {
-  const holds = zoneHolds(z);
-  if (z.empty) return holds;
-  return `${holds} · ↑${z.upstream || 0} ↓${z.downstream || 0}`;
 }
 
 // The same holdings as figures: [count, what it counts], zeroes left out.

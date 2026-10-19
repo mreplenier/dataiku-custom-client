@@ -929,23 +929,6 @@ func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, links 
 		out.Edges = append(out.Edges, Edge{From: e.From, To: e.To, Points: betweenNodes(a, b), Cross: true})
 	}
 
-	// How many zones feed each zone and how many it feeds, for the map card to
-	// say where a zone stands in the project without the links being traced.
-	// Counted from the links themselves, not from the routed lines: a link the
-	// router could not draw is still a dependency.
-	at := make(map[string]int, len(out.Zones))
-	for i, z := range out.Zones {
-		at[z.ID] = i
-	}
-	for _, l := range links {
-		if i, ok := at[groups[l.to].id]; ok {
-			out.Zones[i].Upstream++
-		}
-		if i, ok := at[groups[l.from].id]; ok {
-			out.Zones[i].Downstream++
-		}
-	}
-
 	byRank, _ := columns(groups)
 	for _, l := range links {
 		a, b := groups[l.from], groups[l.to]
