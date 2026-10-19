@@ -186,7 +186,7 @@ func DefaultOptions() Options {
 		ZoneBow:         46,
 		ZoneLinkGap:     12,
 		LaneHead:        120,
-		LaneGapX:        480,
+		LaneGapX:        720,
 	}
 }
 
