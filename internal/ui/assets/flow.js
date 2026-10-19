@@ -108,7 +108,9 @@ const MAX_LABELS = 900;
 // The zone's name inside the flow: in flow units, so it stays welded to its box
 // rather than drifting as the box grows under it, with a floor in screen pixels
 // below which it would be a smudge.
-const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
+// HEAD is the header's size against that: mono capitals read larger than the
+// same size in Inter, and a header is smaller than what it labels.
+const ZONE_LABEL = { SIZE: 15, MIN_PX: 11, HEAD: 0.8 };
 
 // The zone's name once the box has become a card on the project map. Here the
 // type is sized in *screen* pixels and never grows: a label that keeps its size
@@ -191,6 +193,17 @@ const MAX_SCALE = 3;
 // which is what it is at almost every zoom. The dots themselves stay one size
 // on screen: they are the surface, not something drawn on it.
 const GROUND = { STEP: 24, MIN_PX: 14, RADIUS: 1, ALPHA: 0.26 };
+
+// A dataset's card: the kind's colour as a small square before the name, which
+// survives at small sizes the way a stripe did without framing the card in it.
+// INSET is what the square and its gap add to the name's left margin; the
+// layout's LabelPad counts it too, and a change here belongs there.
+const CARD = { DOT: 7, DOT_X: 12, INSET: 14 };
+
+// A recipe is a junction on the lines between datasets. Its operation is
+// written under it in flow units, and only once that is MIN_PX on screen — or
+// when it is pointed at, since then it is the question being asked.
+const RECIPE = { LABEL: 10, MIN_PX: 8.5, HIT_PX: 7 };
 
 const OPPOSITE_KEY = { ArrowLeft: "ArrowRight", ArrowRight: "ArrowLeft", ArrowUp: "ArrowDown", ArrowDown: "ArrowUp" };
 
@@ -694,8 +707,10 @@ export class FlowView {
       n._color = this.colors[NODE_COLORS[n.kind] || "--node-unknown"];
       n._chip = n.kind === "recipe";
       if (n._chip) {
-        ctx.font = chipFont();
-        n._label = truncateMiddle(ctx, recipeLabel(n), n.w - 16);
+        // Written under the junction rather than inside it, so it is bounded by
+        // the gap it sits in and not by the dot's own width.
+        ctx.font = chipFont(RECIPE.LABEL);
+        n._label = truncateMiddle(ctx, recipeLabel(n), 96);
         n._sub = "";
         continue;
       }
@@ -709,7 +724,7 @@ export class FlowView {
       ctx.font = labelFont();
       // A marked card gives up the room the mark takes, rather than letting the
       // two overlap at the width where the name is longest.
-      const room = n.w - (n._mark ? 40 : 26);
+      const room = n.w - (n._mark ? 40 : 26) - CARD.INSET;
       n._label = truncateMiddle(ctx, n.name || n.id, room);
       n._sub = n.subType ? truncate(ctx, n.subType, room) : "";
     }
@@ -720,7 +735,7 @@ export class FlowView {
     for (const p of this.proxies) {
       const home = this.zones.find((z) => (z.id || "") === (p.zone || ""));
       const where = home && (home.name || home.id) ? `dans ${home.name || home.id}` : "dans la zone par défaut";
-      p._sub = truncate(ctx, where, p.w - (p._mark ? 40 : 26));
+      p._sub = truncate(ctx, where, p.w - (p._mark ? 40 : 26) - CARD.INSET);
     }
     ctx.restore();
   }
@@ -1111,7 +1126,10 @@ export class FlowView {
     // Reverse order so the node drawn last — the one visually on top — wins.
     for (let i = bucket.length - 1; i >= 0; i--) {
       const n = bucket[i];
-      if (p.x >= n.x && p.x <= n.x + n.w && p.y >= n.y && p.y <= n.y + n.h) return n;
+      // A junction is a few pixels across once pulled back, so it keeps a
+      // target of its own size on screen whatever the zoom.
+      const pad = n.kind === "recipe" ? Math.min(24, Math.max(0, RECIPE.HIT_PX / this.scale - n.w / 2)) : 0;
+      if (p.x >= n.x - pad && p.x <= n.x + n.w + pad && p.y >= n.y - pad && p.y <= n.y + n.h + pad) return n;
     }
     return null;
   }
@@ -2020,14 +2038,39 @@ export class FlowView {
       roundRect(ctx, dotX, baseline - dot, dot, dot, dot / 3);
       ctx.fill();
 
-      ctx.font = `600 ${size}px ${fontStack()}`;
-      ctx.fillStyle = labelAmount > 0.5 ? this.colors["--text-dim"] : this.colors["--text"];
       const room = z.x + z.w - pad - textX;
       // Sur une ligne. La boîte est dimensionnée pour son nom par la mise en
       // page — voir intrinsicW dans zoned.go —, donc la troncature ici ne sert
       // plus que de dernier recours, pour un nom si long que le plafond de
       // largeur a fini par mordre.
-      ctx.fillText(truncate(ctx, zoneName(z), room), textX, baseline);
+      //
+      // Two voices for one name. On the map it is a card's title. Above the
+      // box, over the flow, it is a column header — capitals in the mono, with
+      // how many objects stand under it — so that it labels the cards below
+      // rather than competing with their names. It changes voice halfway down
+      // the slide, in one step: crossfaded, the two spellings of different
+      // widths sit on top of each other for the whole band.
+      if (labelAmount <= 0.5) {
+        ctx.font = `600 ${size}px ${fontStack()}`;
+        ctx.fillStyle = this.colors["--text"];
+        ctx.fillText(truncate(ctx, zoneName(z), room), textX, baseline);
+      } else {
+        const head = size * ZONE_LABEL.HEAD;
+        ctx.font = `500 ${head}px ${monoStack()}`;
+        ctx.letterSpacing = `${head * 0.08}px`;
+        ctx.fillStyle = this.colors["--text-dim"];
+        const name = truncate(ctx, zoneName(z).toLocaleUpperCase("fr"), room);
+        ctx.fillText(name, textX, baseline);
+        const count = (z.datasets || 0) + (z.others || 0);
+        if (count && name === zoneName(z).toLocaleUpperCase("fr")) {
+          const after = textX + ctx.measureText(name).width + head * 0.7;
+          if (after < z.x + z.w - pad) {
+            ctx.fillStyle = this.colors["--text-faint"];
+            ctx.fillText(String(count), after, baseline);
+          }
+        }
+        ctx.letterSpacing = "0px";
+      }
 
       // What the zone holds, once its objects are no longer on screen to say so
       // themselves.
@@ -2246,7 +2289,7 @@ export class FlowView {
   _drawEdges(ctx, view, scale) {
     if (this.jobStates) { this._drawJobEdges(ctx, view, scale); return; }
     const filtering = this.matches !== null;
-    ctx.lineWidth = Math.max(0.6, 1.1 / scale);
+    ctx.lineWidth = Math.max(0.6, 1 / scale);
 
     // The dash pattern's travel, in flow units, so that it advances at a
     // steady speed on screen whatever the zoom. Every lit edge shares it, so
@@ -2310,7 +2353,7 @@ export class FlowView {
       for (const pts of inside) tracePath(ctx, pts, scale);
       ctx.stroke();
       ctx.globalAlpha /= track;
-      ctx.lineWidth = Math.max(0.6, 1.1 / scale);
+      ctx.lineWidth = Math.max(0.6, 1 / scale);
     }
 
     if (highlighted.length) {
@@ -2455,7 +2498,7 @@ export class FlowView {
       // of them, and its name — compute_<output>, as DSS writes it — is the
       // dataset beside it said twice. So it comes out as a chip carrying the
       // operation, which is the part the flow could not otherwise tell you.
-      const r = n._chip ? 8 : radius;
+      const r = n._chip ? n.w / 2 : radius;
       roundRect(ctx, n.x, n.y, n.w, n.h, r);
       // A proxy is the outline of a card, not a card: the zone's own ground
       // shows through it, which is what tells it from the objects that live
@@ -2534,15 +2577,12 @@ export class FlowView {
           ctx.fillStyle = withAlpha(this.colors["--ok"], 0.1);
           ctx.fill();
         }
-        // A left stripe in the kind's colour: it survives at small sizes, where
-        // an icon would not, and keeps the card itself neutral. In a build the
-        // kind is not the question and the stripe answers the one that is.
-        ctx.save();
-        roundRect(ctx, n.x, n.y, n.w, n.h, r);
-        ctx.clip();
+        // The kind's square keeps the card itself neutral. In a build the kind
+        // is not the question and the square answers the one that is.
         ctx.fillStyle = built ? this.colors["--ok"] : n._color;
-        ctx.fillRect(n.x, n.y, built ? 4 : 3, n.h);
-        ctx.restore();
+        roundRect(ctx, n.x + CARD.DOT_X, n.y + (n.h - CARD.DOT) / 2, CARD.DOT, CARD.DOT, 1.6);
+        ctx.fill();
+        roundRect(ctx, n.x, n.y, n.w, n.h, r);
       }
 
       // Border. Foreign objects get a dashed one: they belong to another
@@ -2567,7 +2607,7 @@ export class FlowView {
         : isHover || n.proxy
         ? this.colors["--border-strong"]
         : n._chip
-        ? withAlpha(n._color, this.colors.chipEdge)
+        ? withAlpha(n._color, Math.min(1, this.colors.chipEdge * 2))
         : this.colors["--border"];
       if (n.foreign || (pending && !n._chip)) ctx.setLineDash([4 / scale, 3 / scale]);
       else if (n.proxy && !isSelected) ctx.setLineDash([PROXY.DASH / scale, PROXY.GAP / scale]);
@@ -2579,6 +2619,15 @@ export class FlowView {
       roundRect(ctx, n.x, n.y, n.w, n.h, r);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // The junction's core, so that a recipe reads as a point the lines pass
+      // through rather than as an empty ring.
+      if (n._chip) {
+        ctx.beginPath();
+        ctx.arc(n.x + n.w / 2, n.y + n.h / 2, n.w * 0.17, 0, Math.PI * 2);
+        ctx.fillStyle = doom ? tintColor : n._color;
+        ctx.fill();
+      }
 
       // A band crossing the card while it is being written. It is the only
       // thing on screen that says "right now" rather than "as of the last
@@ -2624,11 +2673,15 @@ export class FlowView {
       if (!withText) continue;
 
       if (n._chip) {
-        ctx.font = chipFont(size * 0.92);
-        ctx.fillStyle = n._color;
+        const asked = isHover || isSelected;
+        if (!asked && RECIPE.LABEL * scale < RECIPE.MIN_PX) continue;
+        ctx.font = chipFont(Math.max(RECIPE.LABEL, RECIPE.MIN_PX / scale));
+        ctx.fillStyle = this.colors[asked ? "--text-dim" : "--text-faint"];
         ctx.textAlign = "center";
-        ctx.fillText(this._fittedLabel(n, size, true), n.x + n.w / 2, n.y + n.h / 2);
+        ctx.textBaseline = "top";
+        ctx.fillText(n._label, n.x + n.w / 2, n.y + n.h + 4 / scale);
         ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
         ctx.font = labelFont(size);
         continue;
       }
@@ -2650,14 +2703,14 @@ export class FlowView {
             : this.colors["--accent"];
           ctx.fillText(
             truncateMiddle(ctx, here.lost ? here.name + " ?" : here.name, n.w - 24),
-            n.x + 12,
+            n.x + CARD.DOT_X + CARD.INSET,
             n.y + n.h + 9
           );
           ctx.restore();
         }
       }
 
-      const tx = n.x + 12;
+      const tx = n.x + CARD.DOT_X + CARD.INSET;
       ctx.fillStyle = this.colors[n.proxy ? "--text-dim" : "--text"];
       if (floored) {
         ctx.fillText(this._fittedLabel(n, size), tx, n.y + n.h / 2);
@@ -2678,13 +2731,11 @@ export class FlowView {
   // The label re-truncated for a floored font size, cached on the node by
   // rounded size: measuring is what makes text expensive, and the size only
   // changes while the zoom is actually moving.
-  _fittedLabel(node, size, chip = false) {
+  _fittedLabel(node, size) {
     const key = Math.round(size);
     if (node._fitSize !== key) {
       node._fitSize = key;
-      node._fitLabel = chip
-        ? truncateMiddle(this.ctx, recipeLabel(node), node.w - 14)
-        : truncateMiddle(this.ctx, node.name || node.id, node.w - (node._mark ? 38 : 24));
+      node._fitLabel = truncateMiddle(this.ctx, node.name || node.id, node.w - (node._mark ? 38 : 24) - CARD.INSET);
     }
     return node._fitLabel;
   }
@@ -3467,6 +3518,9 @@ function withAlpha(color, alpha) {
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
   return c;
+}
+function monoStack() {
+  return getComputedStyle(document.documentElement).getPropertyValue("--mono").trim() || "monospace";
 }
 function fontStack() {
   return getComputedStyle(document.documentElement).getPropertyValue("--font").trim() ||

@@ -120,7 +120,7 @@
   /* Flow edges. They are read by the canvas renderer, which is why they are
      tokens here rather than literals in flow.js: white-on-white would have made
      the light theme's graph an empty page. */
-  --edge:            rgba(255, 255, 255, 0.15);
+  --edge:            rgba(255, 255, 255, 0.12);
   --edge-dim:        rgba(255, 255, 255, 0.06);
 
   --scrollbar:       rgba(255, 255, 255, 0.13);
@@ -194,7 +194,7 @@
   --syn-number:  #9a6a10;
   --syn-func:    #2160c4;
 
-  --edge:            rgba(0, 0, 0, 0.22);
+  --edge:            rgba(0, 0, 0, 0.16);
   --edge-dim:        rgba(0, 0, 0, 0.07);
 
   --scrollbar:       rgba(0, 0, 0, 0.17);

@@ -60,8 +60,10 @@ fenêtre rouvre sur le dernier consulté.
 
 ### Voir
 
-**Le flow, avec ses zones**, dessiné pour être lu : les datasets sont des cartes,
-les recipes des puces posées sur le lien, et la couleur dit l'état de build
+**Le flow, avec ses zones**, dessiné pour être lu : les datasets sont des cartes
+marquées d'un carré à la couleur de leur type, les recipes des nœuds posés sur le
+lien (leur opération s'écrit dessous quand on zoome, ou au survol), chaque zone est
+titrée en capitales avec son nombre d'objets, et la couleur dit l'état de build
 (à jour, périmé, jamais construit, en échec) — **sur les instances où DSS le
 rend** ; certaines ne le rendent pas, et rien n'est alors marqué plutôt que
 marqué au hasard. En dézoomant, les cartes deviennent

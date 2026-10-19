@@ -47,8 +47,10 @@ type Options struct {
 	// them the same way throws away the one distinction a flow is built on. A
 	// recipe also has almost nothing of its own to show: DSS names it
 	// compute_<output>, so its card spends a full width repeating the name of
-	// the dataset sitting next to it. What is worth knowing about a recipe is
-	// which operation it is, and that fits in a chip.
+	// the dataset sitting next to it. It is drawn as a junction on the lines
+	// between datasets, with its operation written under it once the zoom
+	// leaves room for words — a column of chips all reading "sql" was the
+	// loudest thing on a flow and the least informative.
 	RecipeWidth  float64
 	RecipeHeight float64
 	// LayerGap is the horizontal space between two layers when edges fan out
@@ -135,19 +137,23 @@ type Options struct {
 // DefaultOptions are tuned for the node card size the renderer draws.
 func DefaultOptions() Options {
 	return Options{
-		NodeWidth: 210,
+		// 184 for the name once the card's own margins are paid. Wider than a
+		// short name needs, because pulled back the name keeps a readable size
+		// while the card shrinks (LABEL_MIN_PX in flow.js), and that is the zoom
+		// a whole project is read at.
+		NodeWidth: 224,
 		// Assez pour `int_r_core_spider_t_cartes_nationales_identite`, qui est
 		// un nom réel et le plus long qu'une vraie instance ait montré ici.
 		NodeWidthMax: 390,
-		// 40 pour ce que la carte réserve autour du nom — le retrait de gauche,
-		// celui de droite, et la pastille d'état quand l'objet en porte une —
-		// plus 12 d'air. Sans cet air, un nom calculé au pixel près se retrouve
-		// à un demi-pixel de l'ellipse, et la moindre différence de rendu
-		// entre la mesure et le tracé la ramène.
-		LabelPad:      52,
+		// 54 for what the card keeps around its name — the left inset and the
+		// kind's square before it, the right inset, and the state mark when the
+		// object carries one — plus 12 of air. Without that air, a name measured
+		// to the pixel lands half a pixel from the ellipsis, and the slightest
+		// difference between measuring and drawing brings it back.
+		LabelPad:      66,
 		NodeHeight:    44,
-		RecipeWidth:   108,
-		RecipeHeight:  30,
+		RecipeWidth:   16,
+		RecipeHeight:  16,
 		LayerGap:      160,
 		StraightShare: 0.4,
 		RowGap:        28,
