@@ -1945,10 +1945,18 @@ export class FlowView {
     ctx.beginPath();
     ctx.rect(x0, y0, x1 - x0, y1 - y0);
     ctx.clip();
+    // Drawn no further than the screen's own margin. A lit zone link or a long
+    // edge reaches far past the window, and their box with it: at half zoom
+    // on a large project the pulse redrew three times the cards a whole
+    // repaint does, all of them clipped away.
     const margin = 200 / scale;
+    const seen = this._visibleBounds();
     this.flowing = false;
     this._moving = [];
-    this._paint({ x0: fx0 - margin, y0: fy0 - margin, x1: fx1 + margin, y1: fy1 + margin });
+    this._paint({
+      x0: Math.max(fx0 - margin, seen.x0), y0: Math.max(fy0 - margin, seen.y0),
+      x1: Math.min(fx1 + margin, seen.x1), y1: Math.min(fy1 + margin, seen.y1),
+    });
     ctx.restore();
   }
 
@@ -3848,7 +3856,21 @@ function withAlpha(color, alpha) {
   return c;
 }
 function monoStack() {
-  return getComputedStyle(document.documentElement).getPropertyValue("--mono").trim() || "monospace";
+  return fontToken("--mono", "monospace");
+}
+
+// The two stacks are fixed in app.css, so they are read once. Read per call,
+// they cost a style lookup for every font a card sets, on every frame: in
+// Gecko that was 12 to 16 % of a whole repaint. An empty read — the stylesheet
+// not there yet — is not kept.
+const fontTokens = new Map();
+function fontToken(name, fallback) {
+  let v = fontTokens.get(name);
+  if (!v) {
+    v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    if (v) fontTokens.set(name, v);
+  }
+  return v || fallback;
 }
 
 // kindIcon draws what kind of object a card is, in the tinted square before
@@ -3917,8 +3939,7 @@ function kindIcon(ctx, kind, cx, cy, colour, scale) {
 }
 
 function fontStack() {
-  return getComputedStyle(document.documentElement).getPropertyValue("--font").trim() ||
-    "system-ui, sans-serif";
+  return fontToken("--font", "system-ui, sans-serif");
 }
 
 function truncate(ctx, text, maxWidth) {
@@ -4022,14 +4043,10 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 // roundRectPath adds the shape to the current path, for a fill made of two.
+// The canvas's own roundRect rather than four arcTo: the same outline, in one
+// call where Gecko spent up to a fifth of a repaint on the four.
 function roundRectPath(ctx, x, y, w, h, r) {
-  const rr = Math.min(r, w / 2, h / 2);
-  ctx.moveTo(x + rr, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rr);
-  ctx.arcTo(x + w, y + h, x, y + h, rr);
-  ctx.arcTo(x, y + h, x, y, rr);
-  ctx.arcTo(x, y, x + w, y, rr);
-  ctx.closePath();
+  ctx.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
 }
 
 // Curves read better than polylines for dependencies, but only above a zoom
