@@ -2126,6 +2126,10 @@ export class FlowView {
       this.colors["--bg-panel"], macro);
     const lift = this.colors.lift || [];
 
+    // How far past its box a shadow reaches, in flow units.
+    const reach = lift.reduce((m, l) => l.inset ? m
+      : Math.max(m, (l.blur + Math.abs(l.x) + Math.abs(l.y)) * 2), 0) / scale;
+
     ctx.save();
     // The boxes stand on the ground the way the panels stand over the canvas,
     // on the same shadow. All the shadows go down before any box, so that one
@@ -2140,7 +2144,14 @@ export class FlowView {
       // it would be a stain.
       const g = groundOf(zone);
       ctx.globalAlpha = g * g * g;
-      roundRect(ctx, z.x, z.y, z.w, z.h, R);
+      // Cast by the part of the box that can reach the screen, and not by the
+      // whole box: Gecko blurs the whole shape, and zoomed in, one zone is
+      // several screens wide — a pan dropped to 45 frames a second for
+      // shadows drawn almost entirely off screen. The edges cut here are
+      // further out than any shadow reaches, so what shows is the same.
+      const x0 = Math.max(z.x, view.x0 - reach), y0 = Math.max(z.y, view.y0 - reach);
+      const x1 = Math.min(z.x + z.w, view.x1 + reach), y1 = Math.min(z.y + z.h, view.y1 + reach);
+      roundRect(ctx, x0, y0, x1 - x0, y1 - y0, R);
       ctx.fillStyle = body;
       for (const l of lift) {
         if (l.inset) continue;
