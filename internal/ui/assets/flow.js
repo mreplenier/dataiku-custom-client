@@ -196,6 +196,9 @@ const ZONE_LINK_REST = { MAX: 0.95, MIN: 0.32, DENSE: 10 };
 // thing moving, and reads as quick because the pattern is close together.
 const ZONE_DASH = { ON: 7, OFF: 8, SPEED: 74 };
 
+// How finely dashAlong walks a curve, in screen pixels per chord.
+const DASH_CHORD = 8;
+
 
 
 
@@ -2462,9 +2465,7 @@ export class FlowView {
         // Dashed and marching: one line, not a line with something on it. A
         // second stroke over a first would only muddy a colour that is already
         // saying everything it needs to.
-        ctx.setLineDash([ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale]);
         if (marching) {
-          ctx.lineDashOffset = -phase;
           // Its bends stay inside its points' box; its head reaches past
           // the end by its own size.
           this._movesAlong(pts, 16 / scale);
@@ -2477,7 +2478,12 @@ export class FlowView {
       }
 
       ctx.beginPath();
-      const from = traceZoneLink(ctx, pts);
+      let from;
+      if (onPath || step === "running") {
+        const curves = zoneLinkCurves(pts);
+        dashAlong(ctx, curves, scale, ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale, marching ? -phase : 0);
+        from = curves[curves.length - 1][2];
+      } else from = traceZoneLink(ctx, pts);
       ctx.stroke();
       if (idle) {
         ctx.restore();
@@ -2486,7 +2492,6 @@ export class FlowView {
 
       // The spline arrives along an axis, so the head points along it rather
       // than along the last straight segment, which would aim it off the curve.
-      ctx.setLineDash([]);
       arrowHead(ctx, from, pts[pts.length - 1], 9 / scale);
       ctx.restore();
     }
@@ -2544,13 +2549,12 @@ export class FlowView {
     ctx.lineCap = "round";
     ctx.strokeStyle = this.colors["--accent"];
     ctx.lineWidth = Math.max(1.4, 2.2 / scale);
-    ctx.setLineDash([ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale]);
     // Traced source to target, so an offset growing negative carries the dashes
     // the way the data is being written.
-    ctx.lineDashOffset = -(performance.now() / 1000) * ZONE_DASH.SPEED / scale;
+    const offset = -(performance.now() / 1000) * ZONE_DASH.SPEED / scale;
     ctx.beginPath();
     for (const pts of active) {
-      tracePath(ctx, pts, scale);
+      dashAlong(ctx, edgeCurves(pts, scale), scale, ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale, offset);
       this._movesAlong(pts, 8 / scale);
     }
     ctx.stroke();
@@ -2676,11 +2680,10 @@ export class FlowView {
     ctx.lineCap = "round";
     ctx.strokeStyle = this.colors["--accent"];
     ctx.lineWidth = Math.max(1.4, 2.2 / scale);
-    ctx.setLineDash([EDGE_PULSE.DASH / scale, EDGE_PULSE.GAP / scale]);
-    ctx.lineDashOffset = -phase;
     ctx.beginPath();
-    for (const pts of inside) tracePath(ctx, pts, scale);
-    for (const pts of highlighted) tracePath(ctx, pts, scale);
+    for (const pts of inside.concat(highlighted)) {
+      dashAlong(ctx, edgeCurves(pts, scale), scale, EDGE_PULSE.DASH / scale, EDGE_PULSE.GAP / scale, -phase);
+    }
     for (const pts of inside) this._movesAlong(pts, 8 / scale);
     for (const pts of highlighted) this._movesAlong(pts, 8 / scale);
     ctx.stroke();
@@ -3789,25 +3792,100 @@ function lerp(a, b, t) {
 // overshot both ends of it into a loop — the arcs a stacked pair drew around
 // their own boxes.
 function traceZoneLink(ctx, pts) {
+  const curves = zoneLinkCurves(pts);
   ctx.moveTo(pts[0].x, pts[0].y);
+  for (const [, c1, c2, b] of curves) ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, b.x, b.y);
+  return curves[curves.length - 1][2];
+}
+
+// zoneLinkCurves is traceZoneLink's shape as data, one cubic [a, c1, c2, b]
+// per run, so that dashAlong can walk the same curve.
+function zoneLinkCurves(pts) {
   // Two boxes of one column share their x, and are anchored on the sides that
   // face each other: top and bottom.
   const vertical = Math.abs(pts[pts.length - 1].x - pts[0].x) < 1;
-  let behind = pts[0];
+  const curves = [];
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1];
     const b = pts[i];
     if (vertical) {
       const my = (a.y + b.y) / 2;
-      ctx.bezierCurveTo(a.x, my, b.x, my, b.x, b.y);
-      behind = { x: b.x, y: my };
+      curves.push([a, { x: a.x, y: my }, { x: b.x, y: my }, b]);
     } else {
       const mx = (a.x + b.x) / 2;
-      ctx.bezierCurveTo(mx, a.y, mx, b.y, b.x, b.y);
-      behind = { x: mx, y: b.y };
+      curves.push([a, { x: mx, y: a.y }, { x: mx, y: b.y }, b]);
     }
   }
-  return behind;
+  return curves;
+}
+
+// edgeCurves is tracePath's shape as data, for dashAlong.
+function edgeCurves(pts, scale) {
+  const curves = [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    if (scale < LOD.SIMPLE) curves.push([a, a, b, b]);
+    else {
+      const mx = (a.x + b.x) / 2;
+      curves.push([a, { x: mx, y: a.y }, { x: mx, y: b.y }, b]);
+    }
+  }
+  return curves;
+}
+
+// dashAlong adds the dashes of a dashed stroke along cubic curves to the
+// current path, as plain subpaths, to be stroked with no line dash set. The
+// pattern and the offset mean what setLineDash and lineDashOffset mean.
+//
+// Gecko's canvas strokes a dashed curve at a cost per dash that Chrome's does
+// not have: a zone's lineage marching across thirty zone links — two thousand
+// dashes — held Zen at ten frames a second, while the same dashes traced here
+// and stroked whole kept it at sixty. Clipping the curves to the screen saved
+// nothing; it is the dashing, not the length.
+function dashAlong(ctx, curves, scale, on, off, offset) {
+  const period = on + off;
+  // The curve is walked as chords a few screen pixels long, short enough that
+  // a dash bent over several of them still reads as the curve.
+  const chord = DASH_CHORD / scale;
+  let pos = ((offset % period) + period) % period;
+  let drawing = false;
+  let x = curves[0][0].x;
+  let y = curves[0][0].y;
+  for (const [a, c1, c2, b] of curves) {
+    const reach = Math.hypot(c1.x - a.x, c1.y - a.y) + Math.hypot(c2.x - c1.x, c2.y - c1.y) + Math.hypot(b.x - c2.x, b.y - c2.y);
+    const n = Math.max(1, Math.ceil(reach / chord));
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      const u = 1 - t;
+      const nx = u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x;
+      const ny = u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y;
+      const d = Math.hypot(nx - x, ny - y);
+      // Each step goes to the next change of the pattern or the chord's end,
+      // whichever is first; a dash runs on across chords without a break.
+      let done = 0;
+      while (d - done > 1e-9) {
+        const inDash = pos < on;
+        const edge = inDash ? on - pos : period - pos;
+        const step = Math.min(edge, d - done);
+        if (inDash && !drawing) {
+          ctx.moveTo(x + ((nx - x) * done) / d, y + ((ny - y) * done) / d);
+          drawing = true;
+        }
+        done += step;
+        pos += step;
+        if (inDash) {
+          ctx.lineTo(x + ((nx - x) * done) / d, y + ((ny - y) * done) / d);
+          if (pos >= on - 1e-9) {
+            pos = on;
+            drawing = false;
+          }
+        } else if (pos >= period - 1e-9) pos = 0;
+      }
+      x = nx;
+      y = ny;
+    }
+  }
 }
 
 // A zone link needs its direction: "these two zones exchange data" is a
