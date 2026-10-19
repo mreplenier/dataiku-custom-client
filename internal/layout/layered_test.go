@@ -917,14 +917,11 @@ func TestACrowdedRankWrapsIntoAPackedGrid(t *testing.T) {
 			t.Errorf("columns of one rank %.0f apart, want %.0f", gap, o.ZoneGapY)
 		}
 	}
+	// The links into the far columns pass under the near ones rather than
+	// detouring around them: one curve from the hub to each sink.
 	for _, l := range r.ZoneLinks {
-		for i := 1; i < len(l.Points)-1; i++ {
-			p := l.Points[i]
-			for id, z := range b {
-				if p.X > z.X && p.X < z.X+z.W && p.Y > z.Y && p.Y < z.Y+z.H {
-					t.Errorf("the link %s→%s bends inside %s", l.From, l.To, id)
-				}
-			}
+		if len(l.Points) != 2 {
+			t.Errorf("the link %s→%s has %d points, want a single curve", l.From, l.To, len(l.Points))
 		}
 	}
 }

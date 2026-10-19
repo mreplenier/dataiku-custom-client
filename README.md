@@ -77,8 +77,8 @@ carré de couleur de sa zone, avec son titre et ce qu'elle contient —
 étant assez large pour ses compteurs — ou le build, ou les durées, quand c'est la question posée. Le dézoom s'arrête là où une carte
 ne peut plus dire son nom. Zoomer ramène les datasets et les recipes au même
 endroit, sans changement de vue. Double-cliquez une zone pour la cadrer. Une zone
-vide apparaît en pointillés. Les liens entre zones sont des traits fins sans
-pointe ; la pointe revient quand on interroge une zone, un lignage ou un build.
+vide apparaît en pointillés. Les liens entre zones sont des courbes fines sans
+pointe, qui passent sous les zones qu'elles enjambent ; la pointe revient quand on interroge une zone, un lignage ou un build.
 Survoler une zone de la carte montre son lineage : les zones en amont et en aval
 restent, les autres se grisent, comme au clic.
 
