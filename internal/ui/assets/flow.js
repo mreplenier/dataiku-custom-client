@@ -2773,33 +2773,12 @@ export class FlowView {
     // project read whole still reads its names whole.
     const cardFont = floored ? labelFont : nameFont;
 
-    // The cards stand on the zone the way the zones stand on the ground: one
-    // soft shadow under all of them, cast by a single fill of every card's
-    // outline — a shadow per card would be a blur per card per frame. Only
-    // what is drawn at full strength casts one; a receding card over a full
-    // shadow would read as a stain, and a proxy is an outline with nothing to
-    // cast it.
-    if (this.colors.cardDrop && scale >= LOD.SIMPLE) {
-      ctx.save();
-      ctx.beginPath();
-      let any = false;
-      for (const n of visible) {
-        if (n.proxy || (n._fade ?? 1) < 1 || alpha < 1) continue;
-        if (filtering && !this.matches.has(n.id)) continue;
-        if ((this.diff && !this.diff.has(n.id)) || (this.heat && !this.heat.has(n.id))) continue;
-        if (this.jobStates && (this.jobStates.get(n.id) || "waiting") === "waiting") continue;
-        roundRectPath(ctx, n.x, n.y, n.w, n.h, n._chip ? n.h / 2 : CARD.RADIUS);
-        any = true;
-      }
-      if (any) {
-        ctx.fillStyle = this.colors["--bg-elevated"];
-        ctx.shadowColor = this.colors.cardDrop;
-        ctx.shadowBlur = 6 * this.dpr;
-        ctx.shadowOffsetY = 1.5 * this.dpr;
-        ctx.fill();
-      }
-      ctx.restore();
-    }
+    // No shadow under the cards: the zones cast one, and a card is already
+    // lifted off its zone by a rung of the background ladder and its edge. A
+    // canvas blur costs the area it covers, and on a real project (SPIDER,
+    // 1 068 objects) a single cast under every card added 5 to 12 ms to each
+    // whole repaint zoomed in — most of a frame while panning — for a
+    // difference a screenshot comparison counted in a few hundred pixels.
 
     if (withText) {
       ctx.font = cardFont(size);
@@ -3670,7 +3649,6 @@ function readColors() {
   // a box seen whole from far back needs more than a panel's to read as
   // raised — and in the dark theme that includes the lit top lip.
   out.lift = parseShadow(s.getPropertyValue("--shadow-lg"));
-  out.cardDrop = s.getPropertyValue("--card-drop").trim();
   return out;
 }
 
