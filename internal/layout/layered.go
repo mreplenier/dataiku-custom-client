@@ -127,6 +127,10 @@ type Options struct {
 	// behind the boxes.
 	ZoneBow     float64
 	ZoneLinkGap float64
+
+	// LaneHead is the band left above the boxes for the lanes' headers, when
+	// the zones are grouped into lanes by colour (lanes.go).
+	LaneHead float64
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
@@ -172,6 +176,7 @@ func DefaultOptions() Options {
 		ZoneSpreadMax:   2,
 		ZoneBow:         46,
 		ZoneLinkGap:     12,
+		LaneHead:        120,
 	}
 }
 
@@ -251,6 +256,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.ZoneLinkGap <= 0 {
 		o.ZoneLinkGap = d.ZoneLinkGap
+	}
+	if o.LaneHead <= 0 {
+		o.LaneHead = d.LaneHead
 	}
 	return o
 }
@@ -356,6 +364,10 @@ type Result struct {
 	// ZoneLinks is the zone-level dependency graph: what the renderer draws
 	// between the boxes, in place of the crossing edges themselves.
 	ZoneLinks []ZoneLink `json:"zoneLinks,omitempty"`
+
+	// Lanes group the zones' columns by colour, with a header each. Nil when
+	// the colours do not sort the zones into kinds; see lanes.go.
+	Lanes []Lane `json:"lanes,omitempty"`
 
 	// Proxies are the objects of other zones a zone's recipes read or write,
 	// drawn again inside it. Not in Nodes: they are a picture of a dependency

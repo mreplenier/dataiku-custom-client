@@ -126,9 +126,18 @@ func computeZoned(g *model.Graph, opts Options) Result {
 	default:
 		links = zoneLinks(g, zoneOf)
 		rankZones(groups, links)
+		lanes := laneZones(groups, links)
 		orderZones(groups, links)
 		placeZones(groups, opts)
+		if lanes != nil {
+			for _, z := range groups {
+				z.y += opts.LaneHead
+			}
+		}
 		res = assemble(g, groups, zoneOf, links, opts)
+		if lanes != nil {
+			res.Lanes = laneBoxes(lanes, res.Height, opts)
+		}
 	}
 	shelve(&res, empties, groups, opts)
 	return res

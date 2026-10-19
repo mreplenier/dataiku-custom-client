@@ -73,6 +73,11 @@ durées à la place des objets. Zoomer ramène les datasets et les recipes au m�
 endroit, sans changement de vue. Double-cliquez une zone pour la cadrer. Une zone
 vide apparaît en pointillés.
 
+**Couloirs par couleur.** Quand plusieurs zones partagent une couleur, chaque
+couleur a ses colonnes, sous un en-tête qui reste en haut de l'écran : le mot
+qui commence tous ses noms de zone (`SRC`), sinon « Étape 2 ». Double-cliquez
+l'en-tête pour le renommer (retenu par projet).
+
 Entre deux zones, un seul lien. Mais une recipe qui lit (ou écrit) un dataset
 d'une autre zone le voit **en relais à côté d'elle** : une carte en pointillés
 fins, sans fond, qui dit `dans <zone>`. Un clic sélectionne le vrai dataset, un

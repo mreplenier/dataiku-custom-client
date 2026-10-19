@@ -158,6 +158,12 @@ const ZONE_GHOST_PAD = 22;
 // would overlap into a single band of text and say less than nothing.
 const MAX_NAME_CHIPS = 40;
 
+// A lane's header, in screen pixels: the size it is written at, how far above
+// the lane's first box its baseline sits, how far under the top bar it stays
+// once the lane runs on above the window, the room the last one has, and the
+// space kept before the next.
+const LANE = { FONT: 11, ABOVE: 14, STICK: 18, MIN_W: 140, GAP: 12 };
+
 // The absolute floor, for a flow with no zones to set one of its own.
 const MIN_SCALE = 0.02;
 const MAX_SCALE = 3;
@@ -230,6 +236,11 @@ export class FlowView {
     // The zones selected on the map, by id — one to edit, several to act on at
     // once. The page owns the selection; this only draws it.
     this.zoneSel = new Set();
+    // The zones' columns grouped by colour (layout/lanes.go), the header of
+    // each as last drawn on screen, and the one being renamed.
+    this.lanes = [];
+    this._laneHits = [];
+    this._laneEditing = -1;
     this.selected = null;
     // The objects picked together for acting on them at once, by id. Drawn as
     // selected, each one: it is a selection, not a highlight, so it takes no
@@ -348,6 +359,8 @@ export class FlowView {
     this.instance = flow.instance || "";
     this.zones = flow.zones || [];
     this.zoneLinks = flow.zoneLinks || [];
+    this.lanes = flow.lanes || [];
+    this._laneHits = [];
     this.contentW = flow.width || 0;
     this.contentH = flow.height || 0;
     this.hover = null;
@@ -1438,6 +1451,109 @@ export class FlowView {
     ctx.restore();
 
     if (!labelled || content < 1) this._drawNameChips(ctx);
+    this._drawLanes(this.ctx);
+  }
+
+  // A lane's header: its colour, its name in capitals, and how many zones it
+  // holds. Written on screen rather than in the flow, so it keeps one size at
+  // every zoom, and it stays at the top of the window while the lane runs
+  // under it: a tall project is read lane by lane, scrolled down.
+  _drawLanes(ctx) {
+    this._laneHits = [];
+    if (!this.lanes.length) return;
+    const { scale } = this;
+    const px = LANE.FONT;
+    const top = this.topInset + LANE.STICK;
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.textBaseline = "alphabetic";
+    ctx.font = `500 ${px}px ${monoStack()}`;
+    ctx.letterSpacing = `${px * 0.08}px`;
+    this.lanes.forEach((lane, i) => {
+      const x = lane.x * scale + this.offsetX;
+      // A header may run on past its lane's boxes, up to the next header: a
+      // lane of narrow boxes is often the one with the long name.
+      const next = this.lanes[i + 1];
+      const w = next ? next.x * scale + this.offsetX - x - LANE.GAP : Math.max(lane.w * scale, LANE.MIN_W);
+      // Under the band left for it, close above the first box, and never
+      // further down than the lane goes.
+      const natural = (lane.y + this.laneHead) * scale + this.offsetY - LANE.ABOVE;
+      const bottom = (lane.y + lane.h) * scale + this.offsetY - LANE.ABOVE;
+      const y = Math.min(Math.max(natural, top + px), bottom);
+      if (x + w < 0 || x > this.viewW || y < this.topInset || y > this.viewH + px) return;
+      const dot = px * 0.62;
+      ctx.fillStyle = lane.color || this.colors["--text-faint"];
+      roundRect(ctx, x, y - px * 0.72, dot, dot, 1.5);
+      ctx.fill();
+      const tx = x + px * 1.3;
+      const room = w - px * 4;
+      this._laneHits.push({ i, x, y: y - px - 6, w, h: px + 12, tx });
+      if (this._laneEditing === i) return;
+      const name = truncate(ctx, this.laneName(lane, i).toLocaleUpperCase("fr"), room);
+      ctx.fillStyle = this.colors["--text-dim"];
+      ctx.fillText(name, tx, y);
+      ctx.fillStyle = this.colors["--text-faint"];
+      ctx.fillText(String(lane.zones), tx + ctx.measureText(name).width + px * 0.8, y);
+    });
+    ctx.letterSpacing = "0px";
+    ctx.restore();
+  }
+
+  // The band the layout leaves above the boxes for the headers: where the
+  // highest box of any lane starts.
+  get laneHead() {
+    let top = Infinity;
+    for (const z of this.zones) if (!z.empty) top = Math.min(top, z.y);
+    return Number.isFinite(top) ? top : 0;
+  }
+
+  // What a lane is called: the name given to its colour in this project, or
+  // the word its zones' names all start with, or its place in the project.
+  laneName(lane, i) {
+    return getPref(this._laneKey(lane)) || lane.name || `Étape ${i + 1}`;
+  }
+
+  _laneKey(lane) {
+    return `lane:${this.instance || ""}/${this.project || ""}/${(lane.color || "").toLowerCase()}`;
+  }
+
+  _laneAt(sx, sy) {
+    const h = this._laneHits.find((r) => sx >= r.x - 4 && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h);
+    return h ? h.i : -1;
+  }
+
+  // Renaming a lane, in place: an input over its header. Enter keeps, Escape
+  // gives up, and an empty name gives the lane back its default.
+  editLane(i) {
+    const lane = this.lanes[i];
+    const hit = this._laneHits.find((r) => r.i === i);
+    if (!lane || !hit) return;
+    const box = this.canvas.getBoundingClientRect();
+    const input = document.createElement("input");
+    input.className = "input lane-input";
+    input.value = getPref(this._laneKey(lane)) || "";
+    input.placeholder = lane.name || `Étape ${i + 1}`;
+    input.style.left = `${box.left + hit.tx - 6}px`;
+    input.style.top = `${box.top + hit.y}px`;
+    this._laneEditing = i;
+    this.schedule();
+    let done = false;
+    const finish = (keep) => {
+      if (done) return;
+      done = true;
+      if (keep) setPref(this._laneKey(lane), input.value.trim() || null);
+      input.remove();
+      this._laneEditing = -1;
+      this.schedule();
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") finish(true);
+      else if (e.key === "Escape") finish(false);
+    });
+    input.addEventListener("blur", () => finish(true));
+    document.body.appendChild(input);
+    input.focus();
   }
 
   // _paintGround lays the dot grid (GROUND) over the background. It is one
@@ -1759,23 +1875,64 @@ export class FlowView {
         if (n) reached.add(n.zone || "");
       }
     }
-    ctx.save();
-    ctx.textBaseline = "middle";
-    for (const zone of this.zones) {
+    // The box as it is drawn: the zone's own rectangle, or the one grown to
+    // hold the objects being created inside it. Identity stays with `zone`;
+    // everything geometric reads what this returns.
+    const boxOf = (zone) => {
       const grown = this.zoneGrown && this.zoneGrown.get(zone.id || "");
       const z = grown ? { ...zone, ...grown } : zone;
-      if (z.x > view.x1 || z.x + z.w < view.x0 || z.y > view.y1 || z.y + z.h < view.y0) continue;
+      return z.x > view.x1 || z.x + z.w < view.x0 || z.y > view.y1 || z.y + z.h < view.y0 ? null : z;
+    };
+    const groundOf = (zone) => {
+      const id = zone.id || "";
+      const step = macro > 0 && this.jobZones ? this.jobZones.get(id)?.state : null;
+      const recede = reached && !reached.has(id) ? lerp(1, 0.3, macro) : 1;
+      return recede * (step === "waiting" ? lerp(1, JOB_ANIM.GHOST, macro) : 1);
+    };
+    // Opaque, a shade off the ground: a see-through body would show the shadow
+    // under it as a stain.
+    const body = mixHex(this.colors["--bg"], this.colors["--text"], this.colors.zoneWash);
+    const lift = this.colors.lift || [];
+
+    ctx.save();
+    // The boxes stand on the ground the way the panels stand over the canvas,
+    // on the same shadow token. Every shadow goes down before any box, so that
+    // one falls on the ground and never across a neighbour drawn before it. A
+    // zone that recedes comes down to the ground faster than it fades: by then
+    // its box is see-through, and a shadow showing through it would be a stain.
+    for (const zone of this.zones) {
+      const z = boxOf(zone);
+      if (!z) continue;
+      const g = groundOf(zone);
+      ctx.globalAlpha = g * g * g;
+      ctx.fillStyle = body;
+      for (const l of lift) {
+        if (l.inset) continue;
+        ctx.shadowColor = l.colour;
+        ctx.shadowBlur = l.blur * this.dpr;
+        ctx.shadowOffsetX = l.x * this.dpr;
+        ctx.shadowOffsetY = l.y * this.dpr;
+        roundRect(ctx, z.x, z.y, z.w, z.h, R);
+        ctx.fill();
+      }
+    }
+    ctx.shadowColor = "transparent";
+    ctx.globalAlpha = 1;
+
+    ctx.textBaseline = "middle";
+    for (const zone of this.zones) {
+      const z = boxOf(zone);
+      if (!z) continue;
       const id = zone.id || "";
       const hovered = zone === this.hoverZone || zone === this.pickedZone;
       const chosen = this.zoneSel.has(id);
       const build = macro > 0 && this.jobZones ? this.jobZones.get(id) : null;
       const cost = macro > 0 && this.heatZones ? this.heatZones.get(id) : null;
       const step = build ? build.state : null;
-      const recede = reached && !reached.has(id) ? lerp(1, 0.3, macro) : 1;
-      ctx.globalAlpha = recede * (step === "waiting" ? lerp(1, JOB_ANIM.GHOST, macro) : 1);
+      ctx.globalAlpha = groundOf(zone);
 
       roundRect(ctx, z.x, z.y, z.w, z.h, R);
-      ctx.fillStyle = withAlpha(this.colors["--text"], this.colors.zoneWash);
+      ctx.fillStyle = body;
       ctx.fill();
 
       ctx.save();
@@ -1785,6 +1942,16 @@ export class FlowView {
       ctx.fillRect(z.x, z.y, z.w, bar);
       ctx.fillStyle = this.colors["--border"];
       ctx.fillRect(z.x, z.y + bar, z.w, Math.max(0.6, 1 / scale));
+      // The lit lip along the top edge, where the token has one: the strip
+      // between the box and itself moved down by the lip's offset on screen.
+      for (const l of lift) {
+        if (!l.inset) continue;
+        ctx.beginPath();
+        roundRectPath(ctx, z.x, z.y, z.w, z.h, R);
+        roundRectPath(ctx, z.x + l.x / scale, z.y + l.y / scale, z.w, z.h, R);
+        ctx.fillStyle = l.colour;
+        ctx.fill("evenodd");
+      }
       // The share of the night, or of the build, filled from the side the flow
       // runs from: a zone half written looks half written.
       const share = cost && cost.share > 0 ? [heatColour(this.colors, cost.level), cost.share, 0.3]
@@ -3022,6 +3189,8 @@ export class FlowView {
     });
 
     c.addEventListener("dblclick", (e) => {
+      const lane = this._laneAt(e.offsetX, e.offsetY);
+      if (lane >= 0) { this.editLane(lane); return; }
       if (this.zoneMode) {
         const zone = this.zoneAt(e.offsetX, e.offsetY);
         if (zone) this.openZone(zone);
@@ -3067,9 +3236,10 @@ function readColors() {
   out.chipWash = parseFloat(s.getPropertyValue("--chip-wash")) || 0.12;
   out.chipEdge = parseFloat(s.getPropertyValue("--chip-edge")) || 0.34;
   out.zoneWash = parseFloat(s.getPropertyValue("--zone-wash")) || 0.025;
-  // A zone is lifted off the ground by the shadow the panels float on, read
-  // from the same token: in the dark theme that includes the lit top lip.
-  out.lift = parseShadow(s.getPropertyValue("--shadow-md"));
+  // A zone is lifted off the ground by the deeper of the two shadow tokens —
+  // a box seen whole from far back needs more than a panel's to read as
+  // raised — and in the dark theme that includes the lit top lip.
+  out.lift = parseShadow(s.getPropertyValue("--shadow-lg"));
   return out;
 }
 

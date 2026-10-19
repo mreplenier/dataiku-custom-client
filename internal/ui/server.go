@@ -457,6 +457,9 @@ type FlowResponse struct {
 	// between boxes.
 	ZoneLinks []layout.ZoneLink `json:"zoneLinks,omitempty"`
 
+	// Lanes are the zones' columns grouped by colour, each with a header.
+	Lanes []layout.Lane `json:"lanes,omitempty"`
+
 	// Proxies are the objects of other zones drawn again beside the recipes
 	// that read or write them. Each names the object it stands for, which is
 	// all the page needs to draw it as that object: the name, the kind, the
@@ -689,6 +692,7 @@ func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64, scale
 		Height:     res.Height,
 		Zones:      res.Zones,
 		ZoneLinks:  res.ZoneLinks,
+		Lanes:      res.Lanes,
 		Proxies:    res.Proxies,
 
 		ZonePalette: dss.ZonePalette(),
