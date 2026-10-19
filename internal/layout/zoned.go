@@ -48,8 +48,8 @@ type zoneGroup struct {
 	proxyEdges []model.Edge
 	proxyOf    map[string]string
 
-	// titleFlow is the size, in flow units, the header bar writes this zone's
-	// name at, at most. The same for every zone, and set before placement.
+	// titleFlow is the size, in flow units, the map writes this zone's name at.
+	// The same for every zone — it is a scale — and set before placement.
 	titleFlow float64
 	// colW is the width every zone of this column takes, once placement has
 	// chosen it. Zero before then.
@@ -61,9 +61,16 @@ type zoneGroup struct {
 	x, y  float64 // top-left of the zone's box, in flow space
 }
 
-// The box a zone occupies: what its own layout needs plus the padding and the
-// header bar, or the minimum if that is bigger, and every box of a column at the
-// column's width once placement has chosen it.
+// The box a zone occupies. It is what its own layout needs plus the padding, or
+// the minimum if that is bigger — a zone holding three cards still has a name
+// and a count to show for itself when the project is drawn as a map.
+//
+// Sa largeur ne suit *pas* la longueur de son nom, contrairement à celle d'une
+// carte, et c'est une différence de nature : la carte de zone écrit son titre à
+// une taille d'écran constante, donc sa taille en unités de flow grandit à
+// mesure qu'on dézoome. Une boîte assez large pour tenir son nom à la vue carte
+// le serait dix fois trop à la vue objets. C'est au rendu de s'arranger, en
+// passant le titre sur deux lignes.
 func (z *zoneGroup) width(o Options) float64 {
 	if z.colW > 0 {
 		return z.colW
@@ -74,8 +81,12 @@ func (z *zoneGroup) width(o Options) float64 {
 // intrinsicW is what this zone alone would need: room for what it holds, the
 // minimum, and room for its own name on one line.
 //
-// The name matters because the header bar writes it on one line, at up to
-// ZoneTitle flow units once pulled back, and a box too narrow for it cuts it.
+// The name matters because the title is written at a constant *screen* size —
+// ZoneTitleShare of the shortest box's height — so in flow units it is a
+// constant, and a box that cannot hold it gets its title shrunk or cut. Widening
+// the box is the only thing that makes the title bigger *and* keeps it on one
+// line, and a zone's name is what says what the box holds once the cards inside
+// are too small to read.
 func (z *zoneGroup) intrinsicW(o Options) float64 {
 	w := math.Max(z.res.Width+2*o.ZonePad, o.ZoneMinW)
 	if z.name == "" || z.titleFlow <= 0 {
@@ -118,20 +129,18 @@ func computeZoned(g *model.Graph, opts Options) Result {
 		z.res = layoutZone(g, z, zoneOf, opts)
 	}
 	var res Result
-	var links []zoneLink
 	switch len(groups) {
 	case 0:
 	case 1:
 		res = assemble(g, groups, zoneOf, nil, opts)
 	default:
-		links = zoneLinks(g, zoneOf)
+		links := zoneLinks(g, zoneOf)
 		rankZones(groups, links)
 		orderZones(groups, links)
 		placeZones(groups, opts)
 		res = assemble(g, groups, zoneOf, links, opts)
 	}
 	shelve(&res, empties, groups, opts)
-	res.ZoneMap = zoneMap(groups, empties, links, opts)
 	return res
 }
 
@@ -147,7 +156,7 @@ func shelve(res *Result, empties, groups []*zoneGroup, opts Options) {
 	if len(empties) == 0 {
 		return
 	}
-	title := opts.ZoneTitle
+	title := opts.ZoneTitleShare * opts.ZoneMinH
 	for _, z := range groups {
 		if z.titleFlow > 0 {
 			title = z.titleFlow
@@ -169,6 +178,8 @@ func shelve(res *Result, empties, groups []*zoneGroup, opts Options) {
 		res.Zones = append(res.Zones, ZoneBox{
 			ID: z.id, Name: z.name, Color: z.color,
 			X: x, Y: y, W: w, H: h, Empty: true,
+			// Its own box: on the shelf it stands in no column.
+			Lane: &Rect{X: x, Y: y, W: w, H: h},
 		})
 		res.Width = math.Max(res.Width, x+w)
 		res.Height = math.Max(res.Height, y+h)
@@ -757,10 +768,19 @@ func weightedMean(near []zoneLink, value []float64, fallback float64) float64 {
 // stacking every rank from the top leaves a zone opposite whatever happens to
 // share its rank.
 func placeZones(groups []*zoneGroup, opts Options) {
-	// The size the header bar writes titles at, set before the widths because
-	// it is what says how much room a name asks for.
+	// La taille à laquelle la carte écrira les titres, en unités de flow. Elle
+	// est la même pour toutes les zones — c'est une échelle — et elle vaut une
+	// part de la hauteur de la boîte la plus courte, parce que c'est celle qui
+	// contraint. Calculée ici, avant les largeurs, parce que c'est elle qui dit
+	// combien de place un nom demande.
+	shortest := math.Inf(1)
 	for _, z := range groups {
-		z.titleFlow = opts.ZoneTitle
+		shortest = math.Min(shortest, z.height(opts))
+	}
+	if !math.IsInf(shortest, 1) {
+		for _, z := range groups {
+			z.titleFlow = opts.ZoneTitleShare * shortest
+		}
 	}
 	byRank, _ := columns(groups)
 	placeRanks(byRank, opts)
@@ -881,6 +901,7 @@ func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, links 
 		out.Height = math.Max(out.Height, box.Y+box.H)
 	}
 	takeProxies(&out, groups)
+	setLanes(out.Zones, groups, opts)
 	for i := range out.Nodes {
 		placed[out.Nodes[i].ID] = out.Nodes[i]
 	}
@@ -1067,4 +1088,46 @@ func freeLane(column []*zoneGroup, want float64, opts Options) float64 {
 	last := column[len(column)-1]
 	consider(last.y + last.height(opts) + opts.ZoneGapY/2)
 	return best
+}
+
+// setLanes gives each placed zone its swimlane. A column's lanes run from the
+// top of the tallest column to its bottom, so every stage of the project is
+// one band of the same height whatever it holds; zones stacked in a column
+// split the gap between them at its middle, keeping LaneSplit apart so that
+// two stages read as two bands and not as one band changing colour. The band reaches LaneHead above
+// the highest box, which is where the zone's name is written as the column's
+// header — level across columns, the way a table's headers are.
+func setLanes(boxes []ZoneBox, groups []*zoneGroup, opts Options) {
+	if len(groups) == 0 {
+		return
+	}
+	at := make(map[*zoneGroup]int, len(groups))
+	for i, z := range groups {
+		at[z] = i
+	}
+	top, bottom := math.Inf(1), math.Inf(-1)
+	for _, b := range boxes {
+		top = math.Min(top, b.Y)
+		bottom = math.Max(bottom, b.Y+b.H)
+	}
+	top -= opts.LaneHead
+	bottom += opts.ZonePad
+	byRank, _ := columns(groups)
+	for _, column := range byRank {
+		stack := append([]*zoneGroup(nil), column...)
+		sort.SliceStable(stack, func(a, b int) bool { return stack[a].y < stack[b].y })
+		for i, z := range stack {
+			b := &boxes[at[z]]
+			y0, y1 := top, bottom
+			if i > 0 {
+				above := boxes[at[stack[i-1]]]
+				y0 = (above.Y+above.H+b.Y)/2 + opts.LaneSplit/2
+			}
+			if i < len(stack)-1 {
+				below := boxes[at[stack[i+1]]]
+				y1 = (b.Y+b.H+below.Y)/2 - opts.LaneSplit/2
+			}
+			b.Lane = &Rect{X: b.X, Y: y0, W: b.W, H: y1 - y0}
+		}
+	}
 }

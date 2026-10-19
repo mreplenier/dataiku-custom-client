@@ -40,16 +40,17 @@ type Options struct {
 	// actually loaded; see text.go. Zero means uncalibrated.
 	CharScale float64
 
-	// RecipeWidth and RecipeHeight are the smallest size of a recipe, which is
-	// not drawn like a dataset and does not need the room of one: a pill
-	// carrying its operation, as wide as that word needs.
+	// RecipeWidth and RecipeHeight are the size of a recipe, which is not drawn
+	// like a dataset and does not need the room of one.
 	//
 	// A dataset is a thing and a recipe is something done to it, and drawing
 	// them the same way throws away the one distinction a flow is built on. A
 	// recipe also has almost nothing of its own to show: DSS names it
 	// compute_<output>, so its card spends a full width repeating the name of
-	// the dataset sitting next to it. What is worth knowing about a recipe is
-	// which operation it is, and that fits in a pill.
+	// the dataset sitting next to it. It is drawn as a junction on the lines
+	// between datasets, with its operation written under it once the zoom
+	// leaves room for words — a column of chips all reading "sql" was the
+	// loudest thing on a flow and the least informative.
 	RecipeWidth  float64
 	RecipeHeight float64
 	// LayerGap is the horizontal space between two layers when edges fan out
@@ -98,12 +99,16 @@ type Options struct {
 	// fill the box rather than centred in it.
 	ZoneMinW float64
 
-	// ZoneTitle and ZoneTitleAround mirror what the renderer spends on the
-	// title in a zone's header bar, so that the box can be made wide enough for
-	// the name before anything is drawn: the largest size the title reaches,
-	// in flow units (ZONE_HEAD.TITLE_MAX in flow.js), and what the line takes
-	// around the name in multiples of it. A change to either belongs in both.
-	ZoneTitle       float64
+	// ZoneTitleShare and ZoneTitleAround mirror what the renderer spends on a
+	// zone's title line, so that the box can be made wide enough for the name
+	// before anything is drawn. They are the layout's copy of two constants in
+	// flow.js, and a change to either belongs in both.
+	//
+	// The title is written at a constant *screen* size, which is
+	// ZoneTitleShare of the shortest box's height — so in flow units it is
+	// ZoneTitleShare × that height, and constant across zoom. That is what
+	// makes it computable here at all.
+	ZoneTitleShare  float64
 	ZoneTitleAround float64
 
 	// ZoneMaxW bounds what a name may ask for. A zone called after a sentence
@@ -127,26 +132,33 @@ type Options struct {
 	// behind the boxes.
 	ZoneBow     float64
 	ZoneLinkGap float64
+
+	// LaneHead is how far a zone's swimlane reaches above the highest box: the
+	// room for the column header, which the renderer writes there.
+	LaneHead  float64
+	LaneSplit float64
 }
 
 // DefaultOptions are tuned for the node card size the renderer draws.
 func DefaultOptions() Options {
 	return Options{
-		// Wider than a short name needs, because pulled back the name keeps a
-		// readable size while the card shrinks (LABEL_MIN_PX in flow.js).
-		NodeWidth: 210,
+		// 184 for the name once the card's own margins are paid. Wider than a
+		// short name needs, because pulled back the name keeps a readable size
+		// while the card shrinks (LABEL_MIN_PX in flow.js), and that is the zoom
+		// a whole project is read at.
+		NodeWidth: 224,
 		// Assez pour `int_r_core_spider_t_cartes_nationales_identite`, qui est
 		// un nom réel et le plus long qu'une vraie instance ait montré ici.
 		NodeWidthMax: 390,
-		// 72 for what the card keeps around its name — the left inset, the
-		// kind's icon and its gap, the right inset, and the state mark when the
+		// 54 for what the card keeps around its name — the left inset and the
+		// kind's square before it, the right inset, and the state mark when the
 		// object carries one — plus 12 of air. Without that air, a name measured
 		// to the pixel lands half a pixel from the ellipsis, and the slightest
 		// difference between measuring and drawing brings it back.
-		LabelPad:      84,
-		NodeHeight:    46,
-		RecipeWidth:   68,
-		RecipeHeight:  28,
+		LabelPad:      66,
+		NodeHeight:    44,
+		RecipeWidth:   16,
+		RecipeHeight:  16,
 		LayerGap:      160,
 		StraightShare: 0.4,
 		RowGap:        28,
@@ -155,23 +167,26 @@ func DefaultOptions() Options {
 		CoordPasses:   6,
 		ZoneGap:       34,
 		ZonePad:       32,
-		// The header bar (ZONE_HEAD.BAR in flow.js) and the air under it.
-		ZonePadTop: 80,
-		ZoneGapX:   320,
-		ZoneGapY:   150,
-		// The overview draws zones on a layout of its own (zonemap.go), so a
-		// box only has to be big enough for its header and a little flow.
-		ZoneMinW: 320,
+		ZonePadTop:    38,
+		ZoneGapX:      320,
+		ZoneGapY:      150,
+		// Big enough that a zone still reads as a card — its name and what it
+		// holds, with room around them — when the whole project is on screen and
+		// then some. A zone with less in it than that is spread out to fill it
+		// rather than left adrift in it.
+		ZoneMinW: 560,
 		// ZONE_CARD.TITLE_SHARE dans flow.js, et ce que la ligne de titre prend
 		// autour du nom en multiples de sa taille : la marge de gauche, la
 		// pastille et son écart, la marge de droite.
-		ZoneTitle:       20,
+		ZoneTitleShare:  0.3,
 		ZoneTitleAround: 2.8,
 		ZoneMaxW:        2240,
-		ZoneMinH:        190,
+		ZoneMinH:        340,
 		ZoneSpreadMax:   2,
 		ZoneBow:         46,
 		ZoneLinkGap:     12,
+		LaneHead:        56,
+		LaneSplit:       16,
 	}
 }
 
@@ -228,8 +243,8 @@ func (o Options) withDefaults() Options {
 	if o.ZoneGapY <= 0 {
 		o.ZoneGapY = d.ZoneGapY
 	}
-	if o.ZoneTitle <= 0 {
-		o.ZoneTitle = d.ZoneTitle
+	if o.ZoneTitleShare <= 0 {
+		o.ZoneTitleShare = d.ZoneTitleShare
 	}
 	if o.ZoneTitleAround <= 0 {
 		o.ZoneTitleAround = d.ZoneTitleAround
@@ -239,6 +254,12 @@ func (o Options) withDefaults() Options {
 	}
 	if o.ZoneMinW <= 0 {
 		o.ZoneMinW = d.ZoneMinW
+	}
+	if o.LaneHead <= 0 {
+		o.LaneHead = d.LaneHead
+	}
+	if o.LaneSplit <= 0 {
+		o.LaneSplit = d.LaneSplit
 	}
 	if o.ZoneMinH <= 0 {
 		o.ZoneMinH = d.ZoneMinH
@@ -347,10 +368,6 @@ type Result struct {
 	// gained a shortcut edge rather than that the algorithm regressed.
 	Crossings int `json:"crossings"`
 
-	// ZoneMap is the project as its zones alone, which a zoned project opens
-	// on; see zonemap.go. Nil for a flow without zones.
-	ZoneMap *ZoneMap `json:"zoneMap,omitempty"`
-
 	// Zones are the boxes to paint behind the nodes, one per flow zone that has
 	// at least one node here, plus one for the objects DSS leaves in no zone.
 	// Each is the box that zone's own layout produced, so a box holds exactly
@@ -391,6 +408,21 @@ type ZoneBox struct {
 	// arrangement rather than in it: placed among the others, it would claim a
 	// rank — a place in the order work flows in — that it has no edge to earn.
 	Empty bool `json:"empty,omitempty"`
+
+	// Lane is the zone's swimlane: its column, top to bottom of the whole
+	// arrangement, shared with the zones stacked in the same column at the
+	// middle of the gap between them. Drawn in place of the box while the flow
+	// is on screen, so a stage of the project reads as a band of its colour
+	// rather than as one more white card around white cards.
+	Lane *Rect `json:"lane,omitempty"`
+}
+
+// Rect is an axis-aligned rectangle in flow space.
+type Rect struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
 }
 
 // sizeOf is how much room an object takes: what it is decides the shape, and
@@ -401,14 +433,13 @@ type ZoneBox struct {
 // fixed. A dataset's card exists to show a name, so it follows one.
 func sizeOf(n model.Node, opts Options) (w, h float64) {
 	if n.Kind == model.KindRecipe {
-		w = recipePad + MonoWidth(RecipeLabel(n), recipeFont)
-		return math.Max(math.Round(w), opts.RecipeWidth), opts.RecipeHeight
+		return opts.RecipeWidth, opts.RecipeHeight
 	}
 	label := n.Name
 	if label == "" {
 		label = n.ID
 	}
-	w = opts.LabelPad + MonoWidth(label, labelFont)
+	w = opts.LabelPad + LabelWidth(label, opts.CharScale)
 	if w < opts.NodeWidth {
 		w = opts.NodeWidth
 	}
