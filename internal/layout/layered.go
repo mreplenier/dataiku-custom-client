@@ -143,7 +143,7 @@ func DefaultOptions() Options {
 		NodeHeight:   44,
 		RecipeWidth:  108,
 		RecipeHeight: 30,
-		LayerGap:     90,
+		LayerGap:     140,
 		RowGap:       28,
 		BranchGap:    28,
 		OrderSweeps:  4,
