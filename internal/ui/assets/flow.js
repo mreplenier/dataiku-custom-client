@@ -112,22 +112,22 @@ const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
 // stops being written at all once it would be unreadable — the ordinary way a
 // map sheds detail rather than piling it up.
 const ZONE_CARD = {
-  TITLE_PX: 14,
-  TITLE_SHARE: 0.3, // of the card's height, when 14px is more than it can give
+  TITLE_PX: 13,
+  TITLE_SHARE: 0.3, // of the card's height, when 13px is more than it can give
   // The smallest a title agrees to become so that a long name fits, as a share
   // of the size it would have had. Below it, legibility costs more than the
   // truncation it spares.
   TITLE_FLOOR_SHARE: 0.62,
   // The line under the title is in the mono, a step down and faint: figures
   // that line up from card to card, and a voice clearly not the title's.
-  SUB_RATIO: 0.8,
+  SUB_RATIO: 0.85,
   // Card height below which what the zone holds is dropped. Low enough that the
   // map pulled all the way back still says it: the counts are what a map of a
   // project is read for, more than the shape of its boxes.
   SUB_MIN_PX: 30,
-  // The title is set heavier on the map than above a box in the flow: on a
-  // card it is the one thing in ink, and the line under it is in the mono.
-  WEIGHT: 700,
+  // Semibold, as the project's name in the top bar: at 700 the names were
+  // the loudest thing on screen, louder than the cards they stand for.
+  WEIGHT: 600,
   MIN_PX: 6.5, // title size below which nothing is written
 };
 
@@ -2258,7 +2258,7 @@ export class FlowView {
         ? z.y + pad + size * 0.85
         : z.y + z.h / 2 + size * 0.35;
       const baseline = lerp(inside, z.y - size * 0.45, labelAmount);
-      ctx.font = `${labelAmount < 0.5 ? ZONE_CARD.WEIGHT : 600} ${size}px ${fontStack()}`;
+      ctx.font = `${ZONE_CARD.WEIGHT} ${size}px ${fontStack()}`;
       ctx.letterSpacing = `${-size * 0.01}px`;
       // Above a box wider than the window the name stays in sight, sliding
       // along the top edge as the box is panned — as far as the box's own

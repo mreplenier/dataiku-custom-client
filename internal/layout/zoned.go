@@ -109,7 +109,7 @@ func (z *zoneGroup) intrinsicW(o Options) float64 {
 
 // zoneSubRatio is the size of the line under a zone's title, as a share of the
 // title's: ZONE_CARD.SUB_RATIO in flow.js, and a change belongs in both.
-const zoneSubRatio = 0.8
+const zoneSubRatio = 0.85
 
 // counts is what the zone holds, by kind, as its box reports it.
 func (z *zoneGroup) counts() (datasets, recipes, others int) {
