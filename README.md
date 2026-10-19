@@ -70,7 +70,7 @@ marqué au hasard. En dézoomant, les cartes deviennent
 des points puis les **zones** prennent le relais : on voit la forme du projet au
 lieu d'une galaxie de rectangles. Une zone qui ne contient encore rien apparaît
 en pointillés sous les autres, prête à recevoir des objets. Le fond est une
-grille de points qui suit le flow ; sur la carte des zones, elles s'y posent avec une ombre.
+grille de points qui suit le flow ; sur la carte des zones, les zones s'y posent avec une ombre.
 Les zones sont rangées en colonnes (une par étape du projet), chacune centrée
 verticalement sur le même axe. Au zoom de travail, chaque zone devient un couloir
 vertical teinté de sa couleur, qui court sur toute la hauteur du projet, titré en
