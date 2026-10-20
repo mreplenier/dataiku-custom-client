@@ -2569,7 +2569,12 @@ export class FlowView {
       // A card with room keeps its name at the top and its counts under it; one
       // without packs the two lines tight and centred, and one shorter still
       // shrinks both to what its own height allows.
-      const roomy = z.h * scale >= titlePx / ZONE_CARD.HELD_SHARE;
+      // Eased between the two layouts by the card's height in titles: a switch
+      // would jump the counts closer to the name at some zoom as you pull back.
+      const ratio = z.h * scale / titlePx;
+      const held = clamp((ratio - 1 / ZONE_CARD.PACKED_SHARE)
+        / (1 / ZONE_CARD.HELD_SHARE - 1 / ZONE_CARD.PACKED_SHARE), 0, 1);
+      const roomy = held >= 1;
       const own = Math.min(titlePx, z.h * scale * ZONE_CARD.PACKED_SHARE);
       if (own < ZONE_CARD.MIN_PX && labelAmount === 0) continue;
       const size = lerp(own / scale, this._zoneLabelSize(), labelAmount);
@@ -2588,7 +2593,7 @@ export class FlowView {
       // With its holdings written under it the name is the first line of a
       // block and sits at the top; alone, it is the whole of what the card says
       // and belongs in the middle of it.
-      const inside = roomy ? z.y + pad + size * 0.85 : z.y + z.h / 2 - size * 0.1;
+      const inside = lerp(z.y + z.h / 2 - size * 0.1, z.y + pad + size * 0.85, held);
       const baseline = lerp(inside, z.y - size * 0.45, labelAmount);
       ctx.font = `${ZONE_CARD.WEIGHT} ${size}px ${fontStack()}`;
       ctx.letterSpacing = `${-size * 0.01}px`;
@@ -2629,9 +2634,9 @@ export class FlowView {
       // of a project is for when nothing else is being asked.
       // A short card cannot give the line its full gap under the title: it
       // keeps the same margin at its foot as the title has at its head.
-      const first = !roomy ? baseline + sub * 1.2
-        : Math.max(baseline + sub * 1.4,
-          Math.min(baseline + sub * 2, z.y + z.h - Math.max(pad, sub * 0.6)));
+      const first = lerp(baseline + sub * 1.2,
+        Math.max(baseline + sub * 1.4,
+          Math.min(baseline + sub * 2, z.y + z.h - Math.max(pad, sub * 0.6))), held);
       if (build || cost) {
         const line = build ? `${build.done}/${build.total} construits`
           : widest(ctx, [cost.long, cost.text], room);
