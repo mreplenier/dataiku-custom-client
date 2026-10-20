@@ -78,7 +78,7 @@ carré de couleur de sa zone, avec son titre et ce qu'elle contient —
 ne peut plus dire son nom. Zoomer ramène les datasets et les recipes au même
 endroit, sans changement de vue. Double-cliquez une zone pour la cadrer. Une zone
 vide apparaît en pointillés. Les liens entre zones sont des courbes fines sans
-pointe, qui passent sous les zones qu'elles enjambent ; la pointe revient quand on interroge une zone, un lignage ou un build.
+pointe, qui passent sous les zones qu'elles enjambent ; les liens, dans une zone comme entre zones, n'ont jamais de pointe de flèche.
 Survoler une zone de la carte montre son lineage : les zones en amont et en aval
 restent, les autres se grisent, comme au clic, et ses liens se dessinent par vagues
 à partir de la zone survolée. Rien ne défile en continu, sauf le front d'un build.

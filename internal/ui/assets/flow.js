@@ -175,8 +175,8 @@ const MAX_LABELS = 900;
 const BEAM = { LENGTH: 72, GAP: 150, SPEED: 150, LIFT: 0.35, LEVELS: 8, TRACK: 0.38 };
 
 // A lineage draws itself, once, in waves outwards from what was asked about,
-// and then holds still: the streaks said which way data runs, which the
-// arrowheads already say, and never where the answer starts.
+// and then holds still: the streaks said which way data runs, and never
+// where the answer starts.
 //
 // Every lit route is some hops from the origins — downstream along the edges,
 // upstream against them — and starts drawing HOP_MS after the routes one hop
@@ -285,11 +285,6 @@ const CARD = { RADIUS: 8, ICON: 26, ICON_X: 10, TEXT_X: 46 };
 // A recipe is a pill carrying its operation, after a dot of the recipe colour:
 // layout.recipePad and recipeFont are its measures.
 const RECIPE = { FONT: 12, DOT_X: 15, TEXT_X: 25 };
-
-// The arrowhead at the end of a dependency, in screen pixels, and the zoom below
-// which it is left off: there the edges are hairlines between cards a few pixels
-// wide, and a head on each is a speck that only thickens the line's end.
-const EDGE_HEAD = { SIZE: 5, MIN_SCALE: 0.45 };
 
 const OPPOSITE_KEY = { ArrowLeft: "ArrowRight", ArrowRight: "ArrowLeft", ArrowUp: "ArrowDown", ArrowDown: "ArrowUp" };
 
@@ -2850,7 +2845,7 @@ export class FlowView {
     const batch = (rank, alpha, colour, width) => {
       const key = `${rank}|${alpha}|${colour}|${width}`;
       let b = batches.get(key);
-      if (!b) batches.set(key, (b = { rank, alpha, colour, width, lines: new Path2D(), heads: null, headAlpha: 1 }));
+      if (!b) batches.set(key, (b = { rank, alpha, colour, width, lines: new Path2D() }));
       return b;
     };
     for (const link of this.zoneLinks) {
@@ -2880,11 +2875,6 @@ export class FlowView {
           : "waiting"
         : null;
 
-      // At rest a link is a hairline and carries no head: the lanes already run
-      // the way the data does, and a head on every one of forty links is what
-      // made the map read as a tangle. It turns up with the question — a zone
-      // pointed at, a lineage, a build — when direction is what is being asked.
-      const idle = !step && !onPath;
       let b;
       if (plan && litPairs && onPath && !step) {
         // Ahead of the wave the link keeps the look of the ones it does not
@@ -2900,9 +2890,6 @@ export class FlowView {
         if (p < 1) {
           traceZoneLink(batch(0, 0.22 * fade, this.colors["--edge"], restWidth / scale).lines, pts);
           if (p > 0) growing.push([pts, p, start.rev, fade]);
-          if (!start.rev) continue;
-          lit.heads ??= new Path2D();
-          arrowHeadPath(lit.heads, zoneLinkCurves(pts).at(-1)[2], pts[pts.length - 1], 9 / scale);
           continue;
         }
         b = lit;
@@ -2911,25 +2898,16 @@ export class FlowView {
           this.colors[step === "failed" ? "--danger" : step === "done" ? "--ok" : "--edge-dim"],
           (step === "waiting" ? 1.6 : 1.9) / scale);
       } else if (onPath || step === "running") {
-        // The track the light runs on, stepped back as the edges' is. Its
-        // bends stay inside its points' box; its arrowhead reaches past the
-        // end by its own size.
+        // The track the light runs on, stepped back as the edges' is.
         b = batch(1, (running ? BEAM.TRACK : faded ? 0.22 : 1) * fade, this.colors["--accent"], 2 / scale);
         if (running) {
           routes.push(flatRoute(pts, "zone"));
           this._movesAlong(pts, 16 / scale);
-          // At full strength over a stepped-back track, as the edges' lit heads.
-          b.headAlpha = 1 / BEAM.TRACK;
         }
       } else {
         b = batch(0, (faded ? 0.22 : rest) * fade, this.colors["--edge"], restWidth / scale);
       }
-      const from = traceZoneLink(b.lines, pts);
-      if (idle) continue;
-      // The spline arrives along an axis, so the head points along it rather
-      // than along the last straight segment, which would aim it off the curve.
-      b.heads ??= new Path2D();
-      arrowHeadPath(b.heads, from, pts[pts.length - 1], 9 / scale);
+      traceZoneLink(b.lines, pts);
     }
     ctx.save();
     ctx.lineCap = "round";
@@ -2939,9 +2917,6 @@ export class FlowView {
       ctx.strokeStyle = ctx.fillStyle = b.colour;
       ctx.lineWidth = b.width;
       ctx.stroke(b.lines);
-      if (!b.heads) continue;
-      ctx.globalAlpha = Math.min(1, base * b.alpha * b.headAlpha);
-      ctx.fill(b.heads);
     }
     if (growing.length) {
       ctx.strokeStyle = this.colors["--accent"];
@@ -2972,8 +2947,6 @@ export class FlowView {
     const set = this.matches;
     const focus = this.selected?.id || this.hover?.id;
     const job = this.jobStates;
-    const heads = inside && scale >= EDGE_HEAD.MIN_SCALE;
-    const headSize = EDGE_HEAD.SIZE / scale;
     const normal = Math.max(0.6, 1 / scale);
     const litWidth = Math.max(1, 1.5 / scale);
     const jobWidth = (w) => Math.max(w * 0.7, w / scale);
@@ -2981,13 +2954,8 @@ export class FlowView {
     const look = (colour, width, alpha, beams = false) => {
       const key = `${colour}|${width}|${alpha}|${beams}`;
       let b = looks.get(key);
-      if (!b) looks.set(key, (b = { colour, width, alpha, lines: new Path2D(), heads: null, routes: beams ? [] : null }));
+      if (!b) looks.set(key, (b = { colour, width, alpha, lines: new Path2D(), routes: beams ? [] : null }));
       return b;
-    };
-    const head = (b, pts, size) => {
-      if (!heads) return;
-      b.heads ??= new Path2D();
-      arrowHeadPath(b.heads, pts[2], pts[3], size);
     };
     const streaks = this.motion;
     for (const l of this.proxyLinks) {
@@ -3020,19 +2988,16 @@ export class FlowView {
         b = look(this.colors["--accent"], litWidth, 1);
         if (p >= 1) {
           traceProxyLink(b.lines, pts, route, 0, end, part);
-          head(b, pts, headSize * 1.15);
           continue;
         }
         traceProxyLink(look(this.colors["--edge-dim"], normal, 1).lines, pts, route, 0, end, part);
         if (p > 0) traceProxyLink(b.lines, pts, route, start.rev ? end * (1 - p) : 0, start.rev ? end : end * p, part);
-        if (start.rev) head(b, pts, headSize * 1.15);
         continue;
       }
       if (lit) b = look(this.colors["--accent"], litWidth, 1);
       else if (focused) b = look(this.colors["--accent"], Math.max(1.1, 1.7 / scale), 1);
       else b = look(this.colors[set ? "--edge-dim" : "--edge"], normal, 1);
       traceProxyLink(b.lines, pts, route, 0, end, part);
-      head(b, pts, lit || focused ? headSize * 1.15 : headSize);
       b.routes?.push([route, pts]);
     }
     ctx.save();
@@ -3042,10 +3007,6 @@ export class FlowView {
       ctx.strokeStyle = ctx.fillStyle = b.colour;
       ctx.lineWidth = b.width;
       ctx.stroke(b.lines);
-      if (!b.heads) continue;
-      // Heads at full strength over a stepped-back track, as the edges'.
-      ctx.globalAlpha = base;
-      ctx.fill(b.heads);
     }
     ctx.restore();
     // The streaks run once, over the boxes, along the whole link.
@@ -3173,25 +3134,6 @@ export class FlowView {
     ctx.strokeStyle = filtering ? this.colors["--edge-dim"] : this.colors["--edge"];
     ctx.stroke();
 
-    // Which way each dependency runs. The layout lays the flow out left to
-    // right, but inside a zone of two hundred edges that is a convention you
-    // have to know; a head on each says it. One path for all of them, like the
-    // lines, and left off where it would be a speck.
-    const heads = scale >= EDGE_HEAD.MIN_SCALE;
-    const headSize = EDGE_HEAD.SIZE / scale;
-    if (heads) {
-      ctx.beginPath();
-      for (const e of this.edges.concat(this.proxyEdges)) {
-        const pts = e.points;
-        if (!pts || pts.length < 2 || e.cross || !segmentVisible(pts, view)) continue;
-        if (this._edgeIsFocused(e)) continue;
-        if (filtering && this.matches.has(e.from) && this.matches.has(e.to)) continue;
-        edgeHeadPath(ctx, pts, headSize);
-      }
-      ctx.fillStyle = ctx.strokeStyle;
-      ctx.fill();
-    }
-
     this._drawProxyLinks(ctx, "inside", view, scale);
 
     if (growing.length) {
@@ -3207,13 +3149,6 @@ export class FlowView {
       ctx.lineWidth = Math.max(1, 1.5 / scale);
       ctx.stroke();
       ctx.lineWidth = Math.max(0.6, 1 / scale);
-      // Drawn from its target end, an edge has its head from the start.
-      if (heads) {
-        ctx.beginPath();
-        for (const [pts, , rev] of growing) if (rev) edgeHeadPath(ctx, pts, headSize * 1.15);
-        ctx.fillStyle = this.colors["--accent"];
-        ctx.fill();
-      }
     }
 
     // An edge with both ends lit *is* the lineage. Drawing it in the accent
@@ -3235,16 +3170,6 @@ export class FlowView {
       ctx.lineWidth = Math.max(1.1, 1.7 / scale);
       for (const pts of highlighted) tracePath(ctx, pts, scale);
       ctx.stroke();
-    }
-
-    // The lit heads at full strength, track or not: they are what says which
-    // way the answer runs while no light is passing.
-    if (heads && inside.length + highlighted.length) {
-      ctx.beginPath();
-      for (const pts of inside) edgeHeadPath(ctx, pts, headSize * 1.15);
-      for (const pts of highlighted) edgeHeadPath(ctx, pts, headSize * 1.15);
-      ctx.fillStyle = this.colors["--accent"];
-      ctx.fill();
     }
   }
 
@@ -4686,17 +4611,6 @@ function beamsAlong(out, route, scale, offset, view) {
   }
 }
 
-// A zone link needs its direction: "these two zones exchange data" is a
-// different fact from "this one feeds that one". Added to `path`, for the
-// heads of a batch of links to be filled at once.
-function arrowHeadPath(path, from, to, size) {
-  const angle = Math.atan2(to.y - from.y, to.x - from.x);
-  const spread = 0.42;
-  path.moveTo(to.x, to.y);
-  path.lineTo(to.x - size * Math.cos(angle - spread), to.y - size * Math.sin(angle - spread));
-  path.lineTo(to.x - size * Math.cos(angle + spread), to.y - size * Math.sin(angle + spread));
-  path.closePath();
-}
 function subFont() {
   return `400 12px ${fontStack()}`;
 }
@@ -5019,20 +4933,6 @@ function tracePath(ctx, pts, scale) {
     const mx = (a.x + b.x) / 2;
     ctx.bezierCurveTo(mx, a.y, mx, b.y, b.x, b.y);
   }
-}
-
-// edgeHeadPath adds a dependency's arrowhead to the current path. A traced edge
-// arrives along the horizontal (tracePath's control points share the end's y),
-// so the head points along x, towards the side the edge comes in from.
-function edgeHeadPath(ctx, pts, size) {
-  const b = pts[pts.length - 1];
-  const a = pts[pts.length - 2];
-  const dir = b.x >= a.x ? 1 : -1;
-  const half = size * 0.62;
-  ctx.moveTo(b.x, b.y);
-  ctx.lineTo(b.x - dir * size, b.y - half);
-  ctx.lineTo(b.x - dir * size, b.y + half);
-  ctx.closePath();
 }
 
 // Cheap rejection on the polyline's bounding box.
