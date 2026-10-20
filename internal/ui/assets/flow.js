@@ -4303,7 +4303,11 @@ function kindIcon(ctx, kind, cx, cy, colour, scale) {
   ctx.save();
   ctx.strokeStyle = colour;
   ctx.fillStyle = colour;
-  ctx.lineWidth = Math.max(1.2, 1.1 / scale);
+  // Never under a pixel on screen, and a pixel exactly once the card is small
+  // enough for that to be the floor: a line a pixel wide is one Chrome draws
+  // for almost nothing, where a hair more is turned into triangles on the
+  // CPU — for every card on screen, every frame of a pan.
+  ctx.lineWidth = Math.max(1.2, 1 / scale);
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   ctx.beginPath();
