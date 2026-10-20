@@ -1287,7 +1287,7 @@ body.on-home .topbar-right { margin-left: auto; }
 
 .job-act {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 7px;
   padding: 4px 5px;
   border-radius: var(--radius-sm);
@@ -1305,12 +1305,12 @@ body.on-home .topbar-right { margin-left: auto; }
 .job-act[data-state="running"] .job-act-dot { border-color: var(--accent); background: var(--accent); }
 .job-act[data-state="done"] .job-act-dot { border-color: var(--ok); background: var(--ok); }
 .job-act[data-state="failed"] .job-act-dot { border-color: var(--danger); background: var(--danger); }
+/* Wrapped at the separators (softBreak) rather than cut with an ellipsis: two
+   steps whose names share a long prefix were indistinguishable once truncated. */
 .job-act-name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: break-word;
   color: var(--text);
 }
 .job-act[data-state="waiting"] .job-act-name { color: var(--text-dim); }

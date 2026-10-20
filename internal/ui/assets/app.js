@@ -2612,7 +2612,7 @@ function renderJobPanel() {
     return;
   }
   el.jobPanel.hidden = false;
-  el.jobTitle.textContent = job.targets.map((ref) => objectLabel(job, ref)).join(", ");
+  el.jobTitle.innerHTML = job.targets.map((ref) => softBreak(objectLabel(job, ref))).join(", ");
 
   const fields = [
     ["État", jobState(job)],
@@ -2629,7 +2629,7 @@ function renderJobPanel() {
   const now = job.done ? [] : writing(job);
   if (now.length) fields.push(["En cours", now.map((ref) => objectLabel(job, ref)).join(", ")]);
   el.jobFields.innerHTML = fields
-    .map(([k, v]) => `<div><dt>${escapeHTML(k)}</dt><dd>${escapeHTML(v)}</dd></div>`)
+    .map(([k, v]) => `<div><dt>${escapeHTML(k)}</dt><dd>${softBreak(v)}</dd></div>`)
     .join("");
 
   renderJobFailure(job);
@@ -2720,7 +2720,7 @@ function actHTML(a, job) {
   return `<li class="job-act${known ? "" : " job-act-missing"}" data-state="${actState(a)}"
               data-target="${escapeHTML(a.target || "")}" title="${escapeHTML(a.id)}">
     <span class="job-act-dot"></span>
-    <span class="job-act-name">${escapeHTML(name)}</span>
+    <span class="job-act-name">${softBreak(name)}</span>
   </li>`;
 }
 
