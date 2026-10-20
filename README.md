@@ -89,8 +89,10 @@ trait vers la recipe. Un lineage déjà allumé garde la main.
 
 **Couloirs par couleur.** Quand plusieurs zones partagent une couleur, chaque
 couleur a ses colonnes, sous un en-tête en petites capitales suivi du nombre de
-zones, qui reste en haut de l'écran (posé sur
-une pastille quand la colonne défile dessous) : le mot
+zones, qui reste dans la fenêtre — en haut comme à gauche, posé sur
+une pastille quand la colonne défile dessous, poussé par le suivant — et
+souligné d'un filet à la couleur du couloir ; il grossit et passe en texte plein sur la vue
+d'ensemble : le mot
 qui commence tous ses noms de zone (`SRC`), sinon « Étape 2 ». Double-cliquez
 l'en-tête pour le renommer (retenu par projet).
 Un couloir n'est jamais plus étroit que son en-tête : tous prennent la largeur
