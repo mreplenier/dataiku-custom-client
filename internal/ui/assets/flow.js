@@ -304,11 +304,6 @@ export class FlowView {
     // A zone box grown to hold objects that do not exist yet; see _growZoneFor.
     this.zoneGrown = null;
     this.zoneLinks = [];
-    // The dependencies between zones drawn at the scale of the objects, from
-    // a real card to its proxy, which take over from the zone links as the
-    // view comes close enough to read the cards; see _nearAmount. Drawn only
-    // for what is lit or pointed at.
-    this.proxyLinks = [];
     this.contentW = 0;
     this.contentH = 0;
     // What a lineage was asked about, which is where it draws itself from
@@ -512,7 +507,6 @@ export class FlowView {
     // clicking either selects the one object there is.
     this.proxies = [];
     this.proxyEdges = [];
-    this.proxyLinks = [];
     for (const p of flow.proxies || []) {
       const real = this.byId.get(p.of);
       if (!real) continue;
@@ -520,14 +514,6 @@ export class FlowView {
       Object.assign(n, { x: p.x, y: p.y, w: p.w, h: p.h, proxy: p.id, real });
       this.proxies.push(n);
       for (const e of p.edges || []) this.proxyEdges.push({ ...e, proxy: p.id });
-      // The link stands for the dependencies the proxy redraws in its
-      // direction, and is lit by them: the layout gives a proxy both read and
-      // written the link of its reads.
-      if (p.link?.length === 4) {
-        const reads = (p.edges || []).some((e) => e.from === p.of);
-        const ends = (p.edges || []).filter((e) => (e.from === p.of) === reads).map((e) => ({ from: e.from, to: e.to }));
-        this.proxyLinks.push({ proxy: p.id, points: p.link, ends });
-      }
     }
 
     this._prepareLabels();
@@ -561,7 +547,6 @@ export class FlowView {
       zones: new Map(this.zones.map((z) => [z.id || "", { x: z.x, y: z.y, w: z.w, h: z.h }])),
       zoneObjs: this.zones,
       links: new Map(this.zoneLinks.map((l) => [l.from + "\u0000" + l.to, l.points])),
-      proxyLinks: new Map(this.proxyLinks.map((l) => [l.proxy, l.points])),
       cam: { scale: this.scale, offsetX: this.offsetX, offsetY: this.offsetY },
     };
   }
@@ -604,7 +589,6 @@ export class FlowView {
     const goneEdges = [...before.edges.entries()].filter(([k]) => !kept.has(k)).map(([, e]) => e);
     const links = paths(this.zoneLinks, before.links, (l) => l.from + "\u0000" + l.to, (l) => l.points);
     const proxyEdges = paths(this.proxyEdges, before.proxyEdges, proxyEdgeKey, (e) => e.points);
-    const proxyLinks = paths(this.proxyLinks, before.proxyLinks, (l) => l.proxy, (l) => l.points);
     const keptProxyEdges = new Set(this.proxyEdges.map(proxyEdgeKey));
     const goneProxyEdges = [...before.proxyEdges.entries()]
       .filter(([k]) => !keptProxyEdges.has(k)).map(([, e]) => e);
@@ -622,7 +606,7 @@ export class FlowView {
     return {
       t0: 0, cam0: before.cam, cam1: null,
       moves, entering, leaving, edges, goneEdges, links, zones, newZones, goneZones,
-      leavingProxies, proxyEdges, goneProxyEdges, proxyLinks,
+      leavingProxies, proxyEdges, goneProxyEdges,
     };
   }
 
@@ -673,14 +657,13 @@ export class FlowView {
     setPts(L.edges.out);
     setPts(L.links.out);
     setPts(L.proxyEdges.out);
-    setPts(L.proxyLinks.out);
     for (const [z, a, b] of L.zones) {
       z.x = lerp(a.x, b.x); z.y = lerp(a.y, b.y);
       z.w = lerp(a.w, b.w); z.h = lerp(a.h, b.h);
     }
 
     const nodes = this.nodes, edges = this.edges, links = this.zoneLinks, boxes = this.zones;
-    const proxies = this.proxies, proxyEdges = this.proxyEdges, proxyLinks = this.proxyLinks;
+    const proxies = this.proxies, proxyEdges = this.proxyEdges;
     if (L.leaving.length && out > 0) this.nodes = nodes.concat(L.leaving);
     if (L.leavingProxies.length && out > 0) this.proxies = proxies.concat(L.leavingProxies);
     // A link is one stroke in a batch and has no opacity of its own, so it
@@ -690,7 +673,6 @@ export class FlowView {
       this.edges = edges.filter((x) => !L.edges.fresh.has(x)).concat(L.goneEdges);
       this.proxyEdges = proxyEdges.filter((x) => !L.proxyEdges.fresh.has(x)).concat(L.goneProxyEdges);
       this.zoneLinks = links.filter((x) => !L.links.fresh.has(x));
-      this.proxyLinks = proxyLinks.filter((x) => !L.proxyLinks.fresh.has(x));
       // And the boxes: one that empties stays as long as its cards do.
       this.zones = boxes.filter((z) => !L.newZones.has(z)).concat(L.goneZones);
     }
@@ -701,13 +683,11 @@ export class FlowView {
       this.zoneLinks = links;
       this.proxies = proxies;
       this.proxyEdges = proxyEdges;
-      this.proxyLinks = proxyLinks;
       for (const [n, , , x1, y1] of L.moves) { n.x = x1; n.y = y1; }
       for (const n of L.entering) delete n._fade;
       for (const [it, , , pts] of L.edges.out) it.points = pts;
       for (const [it, , , pts] of L.links.out) it.points = pts;
       for (const [it, , , pts] of L.proxyEdges.out) it.points = pts;
-      for (const [it, , , pts] of L.proxyLinks.out) it.points = pts;
       for (const [z, , b] of L.zones) Object.assign(z, b);
     };
   }
@@ -1350,16 +1330,7 @@ export class FlowView {
       const z = zones.get(pair);
       if (!z || at.link < z.at) zones.set(pair, { at: at.link, rev: h.rev });
     }
-    const links = new Map();
-    for (const l of this.proxyLinks) {
-      for (const end of l.ends) {
-        const at = edges.get(end.from + "\u0000" + end.to);
-        if (!at) continue;
-        const was = links.get(l);
-        if (!was || at.link < was.at) links.set(l, { at: at.link, rev: at.rev });
-      }
-    }
-    return { t0, edges, zones, links, end: t0 + last * hop + WAVE.DRAW_MS };
+    return { t0, edges, zones, end: t0 + last * hop + WAVE.DRAW_MS };
   }
 
   // How far a route of the lineage has drawn itself, 0 to 1, and whether the
@@ -1375,16 +1346,6 @@ export class FlowView {
     if (at === undefined) return false;
     const t = now - plan.t0 - at;
     return t > -3 * AMBIENT_MS && t < WAVE.DRAW_MS + 3 * AMBIENT_MS;
-  }
-
-  // How far the view has come in from the zone map towards the cards, which
-  // brings in the proxies' links (see layout.Proxy.Link) as the cards come in.
-  // Read from the zoom alone — a lineage that keeps the cards on screen far
-  // out still has its crossings drawn box to box there, where a line per
-  // object would be a hatch.
-  _nearAmount() {
-    if (this.zones.length < 2) return 1;
-    return clamp(((this.scale - LOD.ZONE_MAP) / LOD.FADE) * 2 - 1, 0, 1);
   }
 
   // setZonePreview is what clicking the zone under the pointer would light: the
@@ -1868,8 +1829,8 @@ export class FlowView {
     const content = clamp(progress * 2 - 1, 0, 1);
 
     // The zone links go down first, so that one crossing a zone reads as
-    // passing behind it rather than through it. Their ends are held clear of
-    // the boxes by the layout, which is what keeps the arrowheads visible.
+    // passing behind it rather than through it. Their ends sit on the borders
+    // of the boxes they join.
     this._drawZoneLinks(ctx, view, scale);
     if (this.zones.length) this._drawZones(ctx, view, scale, label);
 
@@ -2840,10 +2801,9 @@ export class FlowView {
   // zone graph is the shape of the project, not its subject. Hovering a zone
   // lights what it touches.
   //
-  // These stay at every zoom. The routes of a lit object to the proxies that
-  // stand for it are drawn over them (see _drawProxyLinks), never instead.
+  // These stay at every zoom: the project's shape, whatever the view is close
+  // enough to read inside the boxes.
   _drawZoneLinks(ctx, view, scale) {
-    this._drawProxyLinks(ctx, "between", view, scale);
     if (!this.zoneLinks.length) return;
     // A lineage draws itself across the links it takes (see WAVE).
     const plan = this._wavePlan();
@@ -2982,99 +2942,6 @@ export class FlowView {
     this._drawBeams(ctx, routes, view, scale, 2 / scale);
   }
 
-  // _drawProxyLinks draws one part of the proxies' links (see traceProxyLink)
-  // the way the zone's own edges are drawn — at rest, receding, lit, under
-  // the pointer, in a build — so that the two read as one flow: what crosses
-  // between zones only changes what it is drawn to.
-  _drawProxyLinks(ctx, part, view, scale) {
-    const near = this._nearAmount();
-    if (!this.proxyLinks.length || near <= 0) return;
-    const inside = part === "inside";
-    const plan = this._wavePlan();
-    const now = performance.now();
-    const shown = this.matches ?? this._nodeLit();
-    const set = this.matches;
-    const focus = this.selected?.id || this.hover?.id;
-    const job = this.jobStates;
-    const normal = Math.max(0.6, 1 / scale);
-    const litWidth = Math.max(1, 1.5 / scale);
-    const jobWidth = (w) => Math.max(w * 0.7, w / scale);
-    const looks = new Map();
-    const look = (colour, width, alpha, beams = false) => {
-      const key = `${colour}|${width}|${alpha}|${beams}`;
-      let b = looks.get(key);
-      if (!b) looks.set(key, (b = { colour, width, alpha, lines: new Path2D(), routes: beams ? [] : null }));
-      return b;
-    };
-    const streaks = this.motion;
-    for (const l of this.proxyLinks) {
-      const pts = l.points;
-      if (!pts || pts.length !== 4 || !segmentVisible(pts, view)) continue;
-      const route = flatRoute(pts, "link");
-      const end = route.at[route.at.length - 1];
-      let b;
-      if (job) {
-        const e = l.ends[0];
-        const to = (e && job.get(e.to)) || "waiting";
-        const from = (e && job.get(e.from)) || "waiting";
-        if (to === "failed") b = look(this.colors["--danger"], jobWidth(1.6), 1);
-        else if (to === "running") b = look(this.colors["--accent"], jobWidth(1.5), streaks ? BEAM.TRACK : 1, streaks);
-        else if (to === "done" && from === "done") b = look(this.colors["--ok"], jobWidth(1.5), 1);
-        else b = look(this.colors["--edge-dim"], jobWidth(1.1), 0.5);
-        traceProxyLink(b.lines, pts, route, 0, end, part);
-        b.routes?.push([route, pts]);
-        continue;
-      }
-      const lit = shown && l.ends.some((e) => shown.has(e.from) && shown.has(e.to));
-      const focused = !lit && focus && l.ends.some((e) => e.from === focus || e.to === focus);
-      if (lit && plan) {
-        const start = plan.links.get(l);
-        const p = this._waveAt(plan, start?.at, now);
-        if (this._waveLive(plan, start?.at, now)) {
-          this._movesAlong(pts, 8 / scale);
-          this.flowing = true;
-        }
-        b = look(this.colors["--accent"], litWidth, 1);
-        if (p >= 1) {
-          traceProxyLink(b.lines, pts, route, 0, end, part);
-          continue;
-        }
-        traceProxyLink(look(this.colors["--edge-dim"], normal, 1).lines, pts, route, 0, end, part);
-        if (p > 0) traceProxyLink(b.lines, pts, route, start.rev ? end * (1 - p) : 0, start.rev ? end : end * p, part);
-        continue;
-      }
-      // At rest the link between the boxes says that two zones touch, and the
-      // proxy beside its recipe says that an object comes from elsewhere; a
-      // line per object on top of both is a hatch. It is drawn when asked for.
-      if (!lit && !focused) continue;
-      b = lit
-        ? look(this.colors["--accent"], litWidth, 1)
-        : look(this.colors["--accent"], Math.max(1.1, 1.7 / scale), 1);
-      traceProxyLink(b.lines, pts, route, 0, end, part);
-      b.routes?.push([route, pts]);
-    }
-    ctx.save();
-    const base = ctx.globalAlpha * near;
-    for (const b of looks.values()) {
-      ctx.globalAlpha = base * b.alpha;
-      ctx.strokeStyle = ctx.fillStyle = b.colour;
-      ctx.lineWidth = b.width;
-      ctx.stroke(b.lines);
-    }
-    ctx.restore();
-    // The streaks run once, over the boxes, along the whole link.
-    if (!inside) return;
-    for (const b of looks.values()) {
-      if (!b.routes?.length) continue;
-      this.flowing = true;
-      for (const [, pts] of b.routes) this._movesAlong(pts, 8 / scale);
-      ctx.save();
-      ctx.globalAlpha *= near;
-      this._drawBeams(ctx, b.routes.map(([route]) => route), view, scale, b.width);
-      ctx.restore();
-    }
-  }
-
   // The edges of a build, which are where its progress is actually legible.
   //
   // Solid behind the front, lit and running across it, faint ahead of it. A glance
@@ -3114,8 +2981,6 @@ export class FlowView {
     stroke(ahead, this.colors["--edge-dim"], 1.1, 0.5);
     stroke(written, this.colors["--ok"], 1.5);
     stroke(broken, this.colors["--danger"], 1.6);
-    this._drawProxyLinks(ctx, "inside", view, scale);
-
     if (!active.length) return;
     const running = this.motion;
     this.flowing = this.flowing || running;
@@ -3187,8 +3052,6 @@ export class FlowView {
     }
     ctx.strokeStyle = filtering ? this.colors["--edge-dim"] : this.colors["--edge"];
     ctx.stroke();
-
-    this._drawProxyLinks(ctx, "inside", view, scale);
 
     if (growing.length) {
       const shape = scale < LOD.SIMPLE ? "line" : "edge";
@@ -4438,39 +4301,6 @@ function zoneLinkCurves(pts) {
   return curves;
 }
 
-// proxyLinkCurves is a proxy link's shape (see layout.Proxy.Link): straight
-// from the card to its zone's border, an S across to the other box along the
-// same axis — a zone link's own S — and straight again to the card.
-function proxyLinkCurves(pts) {
-  const [a, b, c, d] = pts;
-  const vertical = Math.abs(b.x - a.x) < Math.abs(b.y - a.y);
-  const m = vertical ? (b.y + c.y) / 2 : (b.x + c.x) / 2;
-  const c1 = vertical ? { x: b.x, y: m } : { x: m, y: b.y };
-  const c2 = vertical ? { x: c.x, y: m } : { x: m, y: c.y };
-  return [[a, a, b, b], [b, c1, c2, c], [c, c, d, d]];
-}
-
-// traceProxyLink adds `part` of a proxy link to path, as far as it is drawn
-// from s to e, distances along its flat route. "between" is the S across the
-// gap, drawn behind the boxes as the zone links are; "inside" the two runs
-// inside the boxes, drawn over them with the zone's own edges. A piece drawn
-// whole is traced exactly; one cut by a wave in progress, along its flat route.
-function traceProxyLink(path, pts, route, s, e, part) {
-  const { at } = route;
-  const end = at[at.length - 1], b = at[1], c = at[at.length - 2];
-  const pieces = part === "between" ? [[b, c, 1]] : [[0, b, 0], [c, end, 2]];
-  for (const [p0, p1, k] of pieces) {
-    const from = Math.max(s, p0), to = Math.min(e, p1);
-    if (to <= from) continue;
-    if (from > p0 || to < p1) { traceRouteRange(path, route, from, to); continue; }
-    const [, c1, c2, q] = proxyLinkCurves(pts)[k];
-    const o = pts[k];
-    path.moveTo(o.x, o.y);
-    if (k === 1) path.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, q.x, q.y);
-    else path.lineTo(q.x, q.y);
-  }
-}
-
 // traceRouteRange adds to path the stretch of a flat route (see flatRoute)
 // from distance a to distance b along it: what a lineage's wave has drawn of
 // a route so far.
@@ -4532,7 +4362,6 @@ function flatRoute(pts, shape) {
   if (!byShape) flatRoutes.set(pts, (byShape = {}));
   if (byShape[shape]) return byShape[shape];
   const curves = shape === "zone" ? zoneLinkCurves(pts)
-    : shape === "link" ? proxyLinkCurves(pts)
     : edgeCurves(pts, shape === "line");
   const xs = [pts[0].x], ys = [pts[0].y], at = [0];
   for (const [a, c1, c2, b] of curves) {

@@ -126,11 +126,7 @@ type Options struct {
 	// against the flow, so that two zones feeding each other do not draw the
 	// same path twice — every link shares the one anchor in the middle of the
 	// side it leaves by, so the two directions would otherwise coincide.
-	// ZoneLinkGap holds a link's ends clear of the boxes, so the arrowhead is
-	// not swallowed by the box it points at: the renderer draws these links
-	// behind the boxes.
-	ZoneBow     float64
-	ZoneLinkGap float64
+	ZoneBow float64
 
 	// LaneHead is the band left above the boxes for the lanes' headers, when
 	// the zones are grouped into lanes by colour (lanes.go). LaneGapX is
@@ -190,7 +186,6 @@ func DefaultOptions() Options {
 		ZoneMinH:        340,
 		ZoneSpreadMax:   2,
 		ZoneBow:         46,
-		ZoneLinkGap:     12,
 		LaneHead:        120,
 		LaneGapX:        720,
 		ZoneWrapMin:     24,
@@ -271,9 +266,6 @@ func (o Options) withDefaults() Options {
 	if o.ZoneBow <= 0 {
 		o.ZoneBow = d.ZoneBow
 	}
-	if o.ZoneLinkGap <= 0 {
-		o.ZoneLinkGap = d.ZoneLinkGap
-	}
 	if o.LaneHead <= 0 {
 		o.LaneHead = d.LaneHead
 	}
@@ -329,9 +321,9 @@ type Edge struct {
 // glance and costs nothing, because the individual edges are still in Edges and
 // come back for whichever object is selected.
 //
-// Points runs between the two boxes' borders, held clear of them and offset to
-// the left of the direction of travel so that two zones feeding each other read
-// as two lanes rather than one line drawn twice.
+// Points runs between the two boxes' borders, from one to the other, with the
+// one running against the flow bowed aside so that two zones feeding each other
+// read as two lanes rather than one line drawn twice.
 type ZoneLink struct {
 	From   string  `json:"from"` // zone ID, "" for the default zone
 	To     string  `json:"to"`
@@ -363,14 +355,6 @@ type Proxy struct {
 	W     float64 `json:"w"`
 	H     float64 `json:"h"`
 	Edges []Edge  `json:"edges"`
-	// Link is the dependency between the boxes drawn at the scale of the
-	// objects: from the real object to its proxy for an input, from the proxy
-	// to the real object for an output — the way the data goes. It leaves the
-	// card flat to its zone's border, crosses to the other box as an S, and
-	// runs flat again to the card, so that zoomed in, the line between two
-	// zones lands on what it carries instead of on the middle of a border.
-	// Four points: card, border, border, card.
-	Link []Point `json:"link,omitempty"`
 }
 
 // Result is a complete layout, including the bounding box the renderer needs

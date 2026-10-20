@@ -926,8 +926,8 @@ func TestACrowdedRankWrapsIntoAPackedGrid(t *testing.T) {
 	}
 }
 
-// A zone link has to start and end just off the border of the box it joins, or
-// it reads as a line passing through a zone rather than as one leaving it.
+// A zone link has to start and end on the border of the box it joins, or it
+// reads as a line passing through a zone rather than as one leaving it.
 func TestZoneLinkRunsBetweenBoxBorders(t *testing.T) {
 	g := zonesAcrossLayers()
 	r := Compute(g, Options{})
@@ -938,14 +938,13 @@ func TestZoneLinkRunsBetweenBoxBorders(t *testing.T) {
 	if len(r.ZoneLinks) == 0 {
 		t.Fatal("no zone link to check")
 	}
-	// Just outside the border, by the gap that keeps the arrowhead clear of the
-	// box it points at.
 	onBorder := func(b ZoneBox, p Point) bool {
-		slack := DefaultOptions().ZoneLinkGap + 1
-		insideX := p.X >= b.X-slack && p.X <= b.X+b.W+slack
-		insideY := p.Y >= b.Y-slack && p.Y <= b.Y+b.H+slack
-		outside := p.X < b.X || p.X > b.X+b.W || p.Y < b.Y || p.Y > b.Y+b.H
-		return insideX && insideY && outside
+		const eps = 0.01
+		insideX := p.X >= b.X-eps && p.X <= b.X+b.W+eps
+		insideY := p.Y >= b.Y-eps && p.Y <= b.Y+b.H+eps
+		onEdge := math.Abs(p.X-b.X) < eps || math.Abs(p.X-b.X-b.W) < eps ||
+			math.Abs(p.Y-b.Y) < eps || math.Abs(p.Y-b.Y-b.H) < eps
+		return insideX && insideY && onEdge
 	}
 	for _, bd := range r.ZoneLinks {
 		last := bd.Points[len(bd.Points)-1]
@@ -1453,41 +1452,6 @@ func TestAnOutputInAnotherZoneIsDrawnAfterItsRecipe(t *testing.T) {
 	if _, n := proxyOf(r, "out", "join"); n != 0 {
 		t.Errorf("a recipe got a proxy; only the objects at the far end of a recipe do")
 	}
-}
-
-// Zoomed in, the line between two zones lands on the objects it carries: it
-// leaves the real card, reaches its zone's border level with it, crosses to
-// the other box and runs on to the proxy — and the other way round for an
-// output, which runs from the proxy beside its recipe to the real card.
-func TestAProxyLinkRunsBetweenTheCardsItJoins(t *testing.T) {
-	r := Compute(proxyFlow(), Options{})
-	boxes := map[string]ZoneBox{}
-	for _, z := range r.Zones {
-		boxes[z.ID] = z
-	}
-	gap := DefaultOptions().ZoneLinkGap
-	near := func(a, b float64) bool { return math.Abs(a-b) < 0.01 }
-	check := func(name string, link []Point, from Node, fromBox ZoneBox, to Node, toBox ZoneBox) {
-		t.Helper()
-		if len(link) != 4 {
-			t.Fatalf("%s: want card, border, border, card, got %v", name, link)
-		}
-		want := []Point{
-			{X: from.X + from.W, Y: from.Y + from.H/2},
-			{X: fromBox.X + fromBox.W + gap, Y: from.Y + from.H/2},
-			{X: toBox.X - gap, Y: to.Y + to.H/2},
-			{X: to.X, Y: to.Y + to.H/2},
-		}
-		for i, w := range want {
-			if !near(link[i].X, w.X) || !near(link[i].Y, w.Y) {
-				t.Errorf("%s: point %d at (%.1f,%.1f), want (%.1f,%.1f)", name, i, link[i].X, link[i].Y, w.X, w.Y)
-			}
-		}
-	}
-	in, _ := proxyOf(r, "work", "contrats")
-	check("input", in.Link, nodeByID(t, r, "contrats"), boxes["src"], Node{X: in.X, Y: in.Y, W: in.W, H: in.H}, boxes["work"])
-	out, _ := proxyOf(r, "work", "export")
-	check("output", out.Link, Node{X: out.X, Y: out.Y, W: out.W, H: out.H}, boxes["work"], nodeByID(t, r, "export"), boxes["out"])
 }
 
 // A proxy is a picture of a dependency already in the payload, not an object:

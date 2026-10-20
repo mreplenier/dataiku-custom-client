@@ -1021,7 +1021,6 @@ func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, links 
 		out.Edges = append(out.Edges, Edge{From: e.From, To: e.To, Points: betweenNodes(a, b), Cross: true})
 	}
 
-	linkProxies(&out, groups, zoneOf, placed, opts)
 	for _, l := range links {
 		a, b := groups[l.from], groups[l.to]
 		if points := routeZoneLink(a, b, opts); points != nil {
@@ -1033,63 +1032,6 @@ func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, links 
 
 	sort.Slice(out.Nodes, func(i, j int) bool { return out.Nodes[i].ID < out.Nodes[j].ID })
 	return out
-}
-
-// linkProxies routes each proxy's Link.
-//
-// A proxy both read and written by its zone stands for dependencies running
-// both ways, and gets the link of its reads.
-func linkProxies(out *Result, groups []*zoneGroup, zoneOf map[string]int, placed map[string]Node, opts Options) {
-	byID := make(map[string]*zoneGroup, len(groups))
-	for _, z := range groups {
-		byID[z.id] = z
-	}
-	for i := range out.Proxies {
-		p := &out.Proxies[i]
-		home, okH := byID[p.Zone]
-		at, okA := zoneOf[p.Of]
-		real, okR := placed[p.Of]
-		if !okH || !okA || !okR {
-			continue
-		}
-		there := groups[at]
-		card := Node{ID: p.ID, X: p.X, Y: p.Y, W: p.W, H: p.H}
-		reads := false
-		for _, e := range p.Edges {
-			if e.From == p.Of {
-				reads = true
-			}
-		}
-		if reads {
-			p.Link = routeProxyLink(real, there, card, home, opts)
-		} else {
-			p.Link = routeProxyLink(card, home, real, there, opts)
-		}
-	}
-}
-
-// routeProxyLink is the path from card a, in zone za, to card b, in zone zb.
-// It leaves and enters by the same sides a zone link between the two boxes
-// does (see anchor), each end level with its card, so that the S between the
-// borders is the zone link's own shape with its ends slid to the cards. The
-// runs inside the boxes go under whatever cards stand between the card and
-// the border, as a zone link goes under the zones it crosses.
-func routeProxyLink(a Node, za *zoneGroup, b Node, zb *zoneGroup, opts Options) []Point {
-	gap := opts.ZoneLinkGap
-	ax, ay, aw, ah := za.x, za.y, za.width(opts), za.height(opts)
-	bx, by, bw, bh := zb.x, zb.y, zb.width(opts), zb.height(opts)
-	acx, acy := a.X+a.W/2, a.Y+a.H/2
-	bcx, bcy := b.X+b.W/2, b.Y+b.H/2
-	switch {
-	case zb.rank > za.rank:
-		return []Point{{X: a.X + a.W, Y: acy}, {X: ax + aw + gap, Y: acy}, {X: bx - gap, Y: bcy}, {X: b.X, Y: bcy}}
-	case zb.rank < za.rank:
-		return []Point{{X: a.X, Y: acy}, {X: ax - gap, Y: acy}, {X: bx + bw + gap, Y: bcy}, {X: b.X + b.W, Y: bcy}}
-	case zb.y > za.y:
-		return []Point{{X: acx, Y: a.Y + a.H}, {X: acx, Y: ay + ah + gap}, {X: bcx, Y: by - gap}, {X: bcx, Y: b.Y}}
-	default:
-		return []Point{{X: acx, Y: a.Y}, {X: acx, Y: ay - gap}, {X: bcx, Y: by + bh + gap}, {X: bcx, Y: b.Y + b.H}}
-	}
 }
 
 // betweenNodes anchors a crossing edge on the sides of the two cards that face
@@ -1136,21 +1078,19 @@ func routeZoneLink(a, b *zoneGroup, opts Options) []Point {
 }
 
 // anchor is where a link between two zones meets the first one: the middle of
-// the side facing the other, held a little clear of the border because the
-// renderer draws these links behind the boxes and an arrowhead landing exactly
-// on a border would be half swallowed by the box it points at.
+// the side facing the other, on the border itself. The renderer draws these
+// links behind the boxes, so the end is not seen to stop short of them.
 func anchor(z, towards *zoneGroup, opts Options) Point {
 	w, h := z.width(opts), z.height(opts)
-	gap := opts.ZoneLinkGap
 	switch {
 	case towards.rank > z.rank:
-		return Point{X: z.x + w + gap, Y: z.y + h/2}
+		return Point{X: z.x + w, Y: z.y + h/2}
 	case towards.rank < z.rank:
-		return Point{X: z.x - gap, Y: z.y + h/2}
+		return Point{X: z.x, Y: z.y + h/2}
 	case towards.y > z.y:
-		return Point{X: z.x + w/2, Y: z.y + h + gap}
+		return Point{X: z.x + w/2, Y: z.y + h}
 	default:
-		return Point{X: z.x + w/2, Y: z.y - gap}
+		return Point{X: z.x + w/2, Y: z.y}
 	}
 }
 
