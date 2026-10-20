@@ -193,7 +193,13 @@ const BEAM = { LENGTH: 72, GAP: 150, SPEED: 150, LIFT: 0.35, LEVELS: 8, TRACK: 0
 // the zone map counts only the crossings: the map draws nothing inside a
 // zone, so a hop there is a zone further, and a slower one (MAP_HOP_MS). A
 // lineage long enough to outlast MAX_MS steps faster rather than drag on.
-const WAVE = { HOP_MS: 160, MAP_HOP_MS: 220, DRAW_MS: 400, MAX_MS: 2600 };
+//
+// A piece of a crossing waits for the one drawn before it to get there:
+// edges overlap by design, the next starting while the last is 80% drawn, but
+// a link that left the zone's edge before the line into it had reached it
+// read as the lineage skipping ahead. The link starts LEAD hops after the
+// inner edge that comes before it, and the pieces of a crossing are GAP apart.
+const WAVE = { HOP_MS: 160, MAP_HOP_MS: 220, DRAW_MS: 400, MAX_MS: 2600, LEAD: 1, GAP: 2 };
 const waveEase = cubicBezier(0.3, 0.7, 0.3, 1);
 
 // A proxy — an object of another zone drawn beside the recipe that uses it — is
@@ -1255,7 +1261,7 @@ export class FlowView {
   _planWave(set, wanted, t0) {
     const origins = new Set([...wanted].filter((id) => set.has(id)));
     const map = this.zoneMode;
-    const weight = (e) => (e.cross ? (map ? 1 : 2) : map ? 0 : 1);
+    const weight = (e) => (e.cross ? (map ? 1 : WAVE.LEAD + WAVE.GAP + 1) : map ? 0 : 1);
     const down = new Map(), up = new Map();
     const lit = [];
     for (const e of this.edges) {
@@ -1306,17 +1312,22 @@ export class FlowView {
       // The pieces of a crossing in the order the data takes them: the link
       // then the proxy's edge into the recipe reading it, the recipe's edge
       // to the proxy then the link for one writing into another zone. Drawn
-      // against the data, the second piece goes first.
+      // against the data, the second piece goes first. The link waits for the
+      // inner edge before it: LEAD hops when it opens the crossing, GAP after
+      // the piece before it otherwise.
       const writes = this.byId.get(e.from)?.kind === "recipe";
-      const second = w > 1 ? 1 : 0;
-      const first = rev ? n + second : n;
-      const next = rev ? n : n + second;
+      const cross = w > 1;
+      const linkFirst = writes === rev;
+      const opens = n + (cross && linkFirst ? WAVE.LEAD : 0);
+      const closes = opens + (cross ? WAVE.GAP : 0);
+      const first = rev ? closes : opens;
+      const next = rev ? opens : closes;
       hops.set(e.from + "\u0000" + e.to, {
         n, rev, cross: !!e.cross,
         link: writes ? next : first,
         proxy: writes ? first : next,
       });
-      last = Math.max(last, n + second);
+      last = Math.max(last, closes);
     }
     const hop = Math.min(map ? WAVE.MAP_HOP_MS : WAVE.HOP_MS, (WAVE.MAX_MS - WAVE.DRAW_MS) / Math.max(1, last));
     const edges = new Map();

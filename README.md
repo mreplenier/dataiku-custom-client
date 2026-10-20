@@ -133,7 +133,7 @@ les zooms ; il n'y a pas de lien par dataset entre deux zones.
 
 **Le lineage.** Sélectionnez un objet : tout ce qui n'est ni en amont ni en aval
 s'efface, et le lineage se dessine par vagues à partir de l'objet, saut après saut, vers
-l'aval dans le sens des données et vers l'amont à rebours. Cela dure autant que la sélection : il n'y a pas de bouton pour l'éteindre,
+l'aval dans le sens des données et vers l'amont à rebours ; un lien entre zones ne part qu'une fois arrivé le trait qui y mène. Cela dure autant que la sélection : il n'y a pas de bouton pour l'éteindre,
 désélectionner (`Échap`) suffit. `L` cadre le lineage de l'objet. `Isoler` va plus loin et redispose ce
 chemin **pour lui seul**, comme un flow à part entière ; on y sélectionne comme
 ailleurs, et le lineage de l'objet choisi s'allume dans ce sous-flow. Ce qui est allumé —
