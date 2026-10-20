@@ -2147,7 +2147,16 @@ export class FlowView {
     if (settle) travelling = true;
     const whole = this.stale || travelling || this.wipe;
     this.stale = false;
-    if (whole) {
+    // A wave in progress repaints whole, at the same pace the clipped light
+    // does. The clip is the box of what the last paint found moving, and a
+    // route that starts later, far from it, is never in it: it was not drawn,
+    // so it never said it was about to move, and it showed up all at once at
+    // the next whole paint — the lineage's routes arriving by batches.
+    const waving = !whole && this._waving(now);
+    if (waving && now - this._ambientAt < AMBIENT_MS) {
+      this.flowing = true;
+    } else if (whole || waving) {
+      if (waving) this._ambientAt = now;
       this.flowing = false;
       this._moving = [];
       if (this.wipe) this._paintWiped();
@@ -2163,6 +2172,14 @@ export class FlowView {
     settle?.();
     if (travelling || this.wipe) this.schedule();
     else if (this.flowing) this._frame();
+  }
+
+  // Whether a lineage is still drawing itself, with a few frames' margin so
+  // that the one that finishes the last route is a whole paint too.
+  _waving(now) {
+    if (this.jobStates || this.jobZones) return false;
+    const plan = this._wavePlan();
+    return plan !== null && now < plan.end + 4 * AMBIENT_MS;
   }
 
   // _paintMoving repaints the boxes the last whole paint said were moving, and
