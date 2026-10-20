@@ -45,8 +45,8 @@ const BUILDING_MARK = { token: "--accent", hollow: false };
 //                outline while it is still only planned
 //   the border   what is happening to it now — accent while it is being
 //                written, danger where it stopped
-//   the edges    how far the front has come: solid behind it, marching across
-//                it, faint ahead of it
+//   the edges    how far the front has come: solid behind it, lit and running
+//                across it, faint ahead of it
 //
 // Read together they are a front advancing through the flow, which is the one
 // thing neither a list of steps nor a legend of dots can show.
@@ -154,12 +154,24 @@ const ZONE_RADIUS_MIN_PX = 7;
 const LABEL_MIN_PX = 9.5;
 const MAX_LABELS = 900;
 
-// The pulse that runs along a lit dependency, in screen pixels and pixels per
-// second. A lineage is a direction as much as a set, and a still line cannot
-// say which way the data goes — the arrowheads are too small to read at the
-// zoom you look at a lineage from. Short and widely spaced on purpose: this
-// should read as direction, not as traffic.
-const EDGE_PULSE = { DASH: 9, GAP: 62, SPEED: 90 };
+// The light that runs along a lit route, in screen pixels and pixels per
+// second: a streak that brightens from its tail to its head, over a track that
+// steps back to let it be read. A lineage is a direction as much as a set, and
+// a still line cannot say which way the data goes — the arrowheads are too
+// small to read at the zoom you look at a lineage from.
+//
+// One pattern for every lit route, inside a zone and between zones alike, and
+// for a build's front too. They once had two — a sparse pulse on the edges and
+// a tight march of dashes on the zone links — and a lineage crossing a zone
+// boundary changed its look at the moment it was most worth following. A
+// streak works at both lengths: on a short edge it is one light passing, on a
+// long link several, and its tail says which way it goes even when frozen.
+// Every route shares the phase, so lights leave every source at once and the
+// whole lineage moves as one thing.
+//
+// LEVELS is how many steps the tail fades in: each is one stroke for every
+// lit route on screen, so the cost is in strokes, not in streaks.
+const BEAM = { LENGTH: 72, GAP: 150, SPEED: 150, WIDTH: 2.6, LIFT: 0.35, LEVELS: 8, TRACK: 0.38 };
 
 // A proxy — an object of another zone drawn beside the recipe that uses it — is
 // an outline with the zone's ground showing through, dotted where an object of
@@ -168,7 +180,7 @@ const EDGE_PULSE = { DASH: 9, GAP: 62, SPEED: 90 };
 const PROXY = { ALPHA: 0.72, DASH: 1.5, GAP: 3 };
 
 // The shortest time between two frames of something moving on a still view. A
-// pulse needs sixty a second to look smooth, and a screen at 144 Hz would
+// running light needs sixty a second to look smooth, and a screen at 144 Hz would
 // otherwise ask for every one of its own.
 const AMBIENT_MS = 1000 / 64;
 
@@ -185,19 +197,8 @@ const MOTION = { CAMERA_MS: 420, LAYOUT_MS: 560 };
 // The strength falls with the square root of the count past DENSE, down to MIN.
 const ZONE_LINK_REST = { MAX: 0.95, MIN: 0.32, DENSE: 10 };
 
-// A zone link a lineage runs through is drawn dashed and set marching, rather
-// than given an occasional travelling pulse like the edges inside a zone.
-//
-// The two carry the same fact and want opposite patterns for it. Inside a zone
-// the line is short and already reads as a link, so a sparse pulse is enough
-// and anything denser would be traffic. A zone link is long and crosses the
-// whole picture: a pulse every hundred and forty units is a dot that appears
-// and vanishes, while a tight dash running end to end reads at a glance as one
-// thing moving, and reads as quick because the pattern is close together.
-const ZONE_DASH = { ON: 7, OFF: 8, SPEED: 74 };
-
-// How finely dashAlong walks a curve, in screen pixels per chord.
-const DASH_CHORD = 8;
+// How finely beamsAlong walks a curve, in screen pixels per chord.
+const BEAM_CHORD = 8;
 
 
 
@@ -1887,7 +1888,7 @@ export class FlowView {
 
     // Something is moving, so ask for the next frame. Nothing else drives a
     // repaint once the pointer stops, and the loop ends by itself the moment
-    // the last lit edge goes. The view travelling repaints whole; a pulse on
+    // the last lit edge goes. The view travelling repaints whole; a light on
     // a still view repaints only where it runs.
     settle?.();
     if (travelling || this.wipe) this.schedule();
@@ -1919,7 +1920,7 @@ export class FlowView {
       return;
     }
     // The loop's frames come at the screen's rate, which on a fast screen is
-    // two or three times what a pulse needs to look smooth.
+    // two or three times what a running light needs to look smooth.
     const now = performance.now();
     if (now - this._ambientAt < AMBIENT_MS) {
       this.flowing = true;
@@ -1950,7 +1951,7 @@ export class FlowView {
     ctx.clip();
     // Drawn no further than the screen's own margin. A lit zone link or a long
     // edge reaches far past the window, and their box with it: at half zoom
-    // on a large project the pulse redrew three times the cards a whole
+    // on a large project the light redrew three times the cards a whole
     // repaint does, all of them clipped away.
     const margin = 200 / scale;
     const seen = this._visibleBounds();
@@ -2390,7 +2391,7 @@ export class FlowView {
     if (!this.zoneLinks.length) return;
 
     // A lineage crossing a zone boundary is shown by the link it crosses by.
-    // That link then carries the same pulse the lit edges do, because it is
+    // That link then carries the same light the lit edges do, because it is
     // part of the same answer — and the ones it does not pass through recede,
     // exactly as the objects around a lineage do.
     const litPairs = this._litZonePairs();
@@ -2406,15 +2407,15 @@ export class FlowView {
     // zone's every link to it would draw paths the lineage does not take — the
     // cards behave the same way, hover changes no edge while a lineage is lit.
     // And in the flow the pointer only outlines the box: crossing the canvas
-    // would otherwise set lines marching under every move of the mouse.
+    // would otherwise set lights running under every move of the mouse.
     const pointed = this.zoneMode ? this.hoverZone : null;
     const zone = litPairs ? null : pointed || this.pickedZone;
     // A build in progress is the third thing that sets these lines moving, and
     // the only one that does so without anyone pointing at anything.
-    const marching =
+    const running =
       this.motion && ((litPairs && litPairs.size > 0) || zone !== null || this.jobZones !== null);
-    this.flowing = this.flowing || marching;
-    const phase = (performance.now() / 1000) * ZONE_DASH.SPEED / scale;
+    this.flowing = this.flowing || running;
+    const routes = [];
     const count = this.zoneLinks.length;
     const rest = count <= ZONE_LINK_REST.DENSE ? ZONE_LINK_REST.MAX
       : clamp(ZONE_LINK_REST.MAX * Math.sqrt(ZONE_LINK_REST.DENSE / count), ZONE_LINK_REST.MIN, ZONE_LINK_REST.MAX);
@@ -2462,12 +2463,12 @@ export class FlowView {
         ];
         ctx.lineWidth = (step === "waiting" ? 1.6 : 1.9) / scale;
       } else if (onPath || step === "running") {
-        // Dashed and marching: one line, not a line with something on it. A
-        // second stroke over a first would only muddy a colour that is already
-        // saying everything it needs to.
-        if (marching) {
-          // Its bends stay inside its points' box; its head reaches past
-          // the end by its own size.
+        // The track the light runs on, stepped back as the edges' is. Its
+        // bends stay inside its points' box; its arrowhead reaches past the
+        // end by its own size.
+        if (running) {
+          ctx.globalAlpha = BEAM.TRACK;
+          routes.push(zoneLinkCurves(pts));
           this._movesAlong(pts, 16 / scale);
         }
         ctx.strokeStyle = this.colors["--accent"];
@@ -2478,12 +2479,7 @@ export class FlowView {
       }
 
       ctx.beginPath();
-      let from;
-      if (onPath || step === "running") {
-        const curves = zoneLinkCurves(pts);
-        dashAlong(ctx, curves, scale, ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale, marching ? -phase : 0);
-        from = curves[curves.length - 1][2];
-      } else from = traceZoneLink(ctx, pts);
+      const from = traceZoneLink(ctx, pts);
       ctx.stroke();
       if (idle) {
         ctx.restore();
@@ -2492,15 +2488,18 @@ export class FlowView {
 
       // The spline arrives along an axis, so the head points along it rather
       // than along the last straight segment, which would aim it off the curve.
+      // At full strength over a stepped-back track, as the edges' lit heads.
+      if (running && (onPath || step === "running")) ctx.globalAlpha = 1;
       arrowHead(ctx, from, pts[pts.length - 1], 9 / scale);
       ctx.restore();
     }
     ctx.restore();
+    this._drawBeams(ctx, routes, scale);
   }
 
   // The edges of a build, which are where its progress is actually legible.
   //
-  // Solid behind the front, marching across it, faint ahead of it. A glance
+  // Solid behind the front, lit and running across it, faint ahead of it. A glance
   // gives you how far it has come and where it is working; the panel beside it
   // gives you the names. Nothing here is dimmed to make a point — what is faint
   // is faint because it does not exist yet.
@@ -2539,38 +2538,20 @@ export class FlowView {
     stroke(broken, this.colors["--danger"], 1.6);
 
     if (!active.length) return;
-    const marching = this.motion;
-    this.flowing = this.flowing || marching;
-    // The track steps back under the dashes for the same reason the lineage's
-    // does: what moves is what you read.
-    stroke(active, this.colors["--accent"], 1.5, marching ? 0.42 : 1);
-    if (!marching) return;
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.strokeStyle = this.colors["--accent"];
-    ctx.lineWidth = Math.max(1.4, 2.2 / scale);
-    // Traced source to target, so an offset growing negative carries the dashes
-    // the way the data is being written.
-    const offset = -(performance.now() / 1000) * ZONE_DASH.SPEED / scale;
-    ctx.beginPath();
-    for (const pts of active) {
-      dashAlong(ctx, edgeCurves(pts, scale), scale, ZONE_DASH.ON / scale, ZONE_DASH.OFF / scale, offset);
-      this._movesAlong(pts, 8 / scale);
-    }
-    ctx.stroke();
-    ctx.restore();
+    const running = this.motion;
+    this.flowing = this.flowing || running;
+    // The front runs the same light a lineage does, over the same stepped-back
+    // track: what moves is what you read.
+    stroke(active, this.colors["--accent"], 1.5, running ? BEAM.TRACK : 1);
+    if (!running) return;
+    for (const pts of active) this._movesAlong(pts, 8 / scale);
+    this._drawBeams(ctx, active.map((pts) => edgeCurves(pts, scale)), scale);
   }
 
   _drawEdges(ctx, view, scale) {
     if (this.jobStates) { this._drawJobEdges(ctx, view, scale); return; }
     const filtering = this.matches !== null;
     ctx.lineWidth = Math.max(0.6, 1 / scale);
-
-    // The dash pattern's travel, in flow units, so that it advances at a
-    // steady speed on screen whatever the zoom. Every lit edge shares it, so
-    // the whole lineage moves as one thing rather than as a set of lines that
-    // happen to be animating.
-    const phase = (performance.now() / 1000) * EDGE_PULSE.SPEED / scale;
 
     // One path per stroke style: a stroke() per edge would dominate the frame
     // on a dense flow. An edge with both ends inside the match set keeps the
@@ -2635,10 +2616,10 @@ export class FlowView {
     // rather than merely leaving it undimmed is what turns a set of lit cards
     // into a route you can follow with your eye.
     //
-    // The line itself steps back while the pulse runs over it, so that what
+    // The line itself steps back while the light runs over it, so that what
     // moves is what you read; with the animation off it stays at full strength
     // and the lineage is exactly what it was before.
-    const track = running ? 0.42 : 1;
+    const track = running ? BEAM.TRACK : 1;
     if (inside.length) {
       ctx.globalAlpha *= track;
       ctx.beginPath();
@@ -2661,7 +2642,7 @@ export class FlowView {
     }
 
     // The lit heads at full strength, track or not: they are what says which
-    // way the answer runs while the pulse is between two of its dashes.
+    // way the answer runs while no light is passing.
     if (heads && inside.length + highlighted.length) {
       ctx.beginPath();
       for (const pts of inside) edgeHeadPath(ctx, pts, headSize * 1.15);
@@ -2670,23 +2651,48 @@ export class FlowView {
       ctx.fill();
     }
 
-    // The pulse, run along the lit edges in the direction the data moves. The
-    // path is traced source to target, so a dash offset that grows negative
-    // carries it downstream — which is the way a lineage reads from either
-    // end: towards the selected object when you asked what feeds it, away from
-    // it when you asked what it feeds.
-    if (!running || !(inside.length + highlighted.length)) return;
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.strokeStyle = this.colors["--accent"];
-    ctx.lineWidth = Math.max(1.4, 2.2 / scale);
-    ctx.beginPath();
+    if (!running) return;
+    const routes = [];
     for (const pts of inside.concat(highlighted)) {
-      dashAlong(ctx, edgeCurves(pts, scale), scale, EDGE_PULSE.DASH / scale, EDGE_PULSE.GAP / scale, -phase);
+      routes.push(edgeCurves(pts, scale));
+      this._movesAlong(pts, 8 / scale);
     }
-    for (const pts of inside) this._movesAlong(pts, 8 / scale);
-    for (const pts of highlighted) this._movesAlong(pts, 8 / scale);
-    ctx.stroke();
+    this._drawBeams(ctx, routes, scale);
+  }
+
+  // _drawBeams runs BEAM's light along every route given, as curves traced
+  // source to target, so that an offset growing negative carries the streaks
+  // downstream — which is the way a lineage reads from either end: towards the
+  // selected object when you asked what feeds it, away from it when you asked
+  // what it feeds. One stroke per step of the tail, whatever the number of
+  // routes.
+  _drawBeams(ctx, routes, scale) {
+    if (!routes.length) return;
+    // The travel is in flow units, so that the streaks advance at a steady
+    // speed on screen whatever the zoom.
+    const offset = -(performance.now() / 1000) * BEAM.SPEED / scale;
+    const steps = Array.from({ length: BEAM.LEVELS }, () => new Path2D());
+    for (const curves of routes) beamsAlong(steps, curves, scale, offset);
+    // The tail is the accent fading in; the head is the accent pushed towards
+    // the text colour, which is towards the light on a dark canvas and towards
+    // ink on a light one — away from the ground either way, so that it reads
+    // over a track of its own colour.
+    const accent = this.colors["--accent"];
+    const bright = mixHex(accent, this.colors["--text"], BEAM.LIFT);
+    ctx.save();
+    // Butt ends, or each step's cap would bead over the next one's start.
+    ctx.lineCap = "butt";
+    ctx.lineJoin = "round";
+    steps.forEach((path, i) => {
+      const f = (i + 1) / steps.length;
+      const last = i === steps.length - 1;
+      ctx.strokeStyle = last ? bright : mixHex(accent, bright, f * f);
+      ctx.globalAlpha = 0.12 + 0.88 * f;
+      ctx.lineWidth = (BEAM.WIDTH * (0.45 + 0.55 * f)) / scale;
+      // The head ends round: it is the light, the rest is its wake.
+      if (last) ctx.lineCap = "round";
+      ctx.stroke(path);
+    });
     ctx.restore();
   }
 
@@ -3799,7 +3805,7 @@ function traceZoneLink(ctx, pts) {
 }
 
 // zoneLinkCurves is traceZoneLink's shape as data, one cubic [a, c1, c2, b]
-// per run, so that dashAlong can walk the same curve.
+// per run, so that beamsAlong can walk the same curve.
 function zoneLinkCurves(pts) {
   // Two boxes of one column share their x, and are anchored on the sides that
   // face each other: top and bottom.
@@ -3819,7 +3825,7 @@ function zoneLinkCurves(pts) {
   return curves;
 }
 
-// edgeCurves is tracePath's shape as data, for dashAlong.
+// edgeCurves is tracePath's shape as data, for beamsAlong.
 function edgeCurves(pts, scale) {
   const curves = [];
   for (let i = 1; i < pts.length; i++) {
@@ -3834,22 +3840,27 @@ function edgeCurves(pts, scale) {
   return curves;
 }
 
-// dashAlong adds the dashes of a dashed stroke along cubic curves to the
-// current path, as plain subpaths, to be stroked with no line dash set. The
-// pattern and the offset mean what setLineDash and lineDashOffset mean.
+// beamsAlong adds the streaks of BEAM along cubic curves, as plain subpaths:
+// the part of a streak in its i-th step from the tail goes into paths[i], so
+// that each step is stroked once for every route. Streaks advance with the
+// offset as a dash pattern does with lineDashOffset, and their head is their
+// downstream end.
 //
-// Gecko's canvas strokes a dashed curve at a cost per dash that Chrome's does
-// not have: a zone's lineage marching across thirty zone links — two thousand
-// dashes — held Zen at ten frames a second, while the same dashes traced here
-// and stroked whole kept it at sixty. Clipping the curves to the screen saved
-// nothing; it is the dashing, not the length.
-function dashAlong(ctx, curves, scale, on, off, offset) {
-  const period = on + off;
+// Traced rather than left to setLineDash: Gecko's canvas strokes a dashed
+// curve at a cost per dash that Chrome's does not have — a zone's lineage
+// marching across thirty zone links, two thousand dashes, held Zen at ten
+// frames a second, while the same dashes traced here and stroked whole kept it
+// at sixty.
+function beamsAlong(paths, curves, scale, offset) {
+  const steps = paths.length;
+  const length = BEAM.LENGTH / scale;
+  const period = length + BEAM.GAP / scale;
+  const seg = length / steps;
   // The curve is walked as chords a few screen pixels long, short enough that
-  // a dash bent over several of them still reads as the curve.
-  const chord = DASH_CHORD / scale;
+  // a streak bent over several of them still reads as the curve.
+  const chord = BEAM_CHORD / scale;
   let pos = ((offset % period) + period) % period;
-  let drawing = false;
+  let pen = -1;
   let x = curves[0][0].x;
   let y = curves[0][0].y;
   for (const [a, c1, c2, b] of curves) {
@@ -3862,25 +3873,24 @@ function dashAlong(ctx, curves, scale, on, off, offset) {
       const ny = u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y;
       const d = Math.hypot(nx - x, ny - y);
       // Each step goes to the next change of the pattern or the chord's end,
-      // whichever is first; a dash runs on across chords without a break.
+      // whichever is first; a step of the streak runs on across chords.
       let done = 0;
       while (d - done > 1e-9) {
-        const inDash = pos < on;
-        const edge = inDash ? on - pos : period - pos;
-        const step = Math.min(edge, d - done);
-        if (inDash && !drawing) {
-          ctx.moveTo(x + ((nx - x) * done) / d, y + ((ny - y) * done) / d);
-          drawing = true;
+        const at = pos < length ? Math.min(steps - 1, Math.floor(pos / seg)) : -1;
+        // The last step ends at the streak's length, not at steps × seg, which
+        // rounding can leave short of it.
+        const edge = at < 0 ? period - pos : at === steps - 1 ? length - pos : (at + 1) * seg - pos;
+        if (at !== pen) {
+          if (at >= 0) paths[at].moveTo(x + ((nx - x) * done) / d, y + ((ny - y) * done) / d);
+          pen = at;
         }
+        // Never a step of nothing: at a boundary that rounding puts a hair past
+        // pos, the edge comes out zero and the walk would never move again.
+        const step = Math.min(Math.max(edge, 1e-6 / scale), d - done);
         done += step;
         pos += step;
-        if (inDash) {
-          ctx.lineTo(x + ((nx - x) * done) / d, y + ((ny - y) * done) / d);
-          if (pos >= on - 1e-9) {
-            pos = on;
-            drawing = false;
-          }
-        } else if (pos >= period - 1e-9) pos = 0;
+        if (at >= 0) paths[at].lineTo(x + ((nx - x) * done) / d, y + ((ny - y) * done) / d);
+        if (pos >= period - 1e-9) pos = 0;
       }
       x = nx;
       y = ny;
