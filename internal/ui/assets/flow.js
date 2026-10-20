@@ -264,19 +264,13 @@ const ZONE_GHOST_PAD = 22;
 // would overlap into a single band of text and say less than nothing.
 const MAX_NAME_CHIPS = 40;
 
-// A lane's header, in screen pixels: the size it is written at (FONT among the
-// cards, FONT_MAP on the project map, where the lanes are the structure and
-// nothing else is yet legible), how far above the lane's first box its
-// baseline sits, how far under the top bar it stays once the lane runs on above
-// the window, how far from the window's left edge it stays once the lane runs
-// on past it, the room the last one has, and the space kept before the next.
-// RULE is the thickness of the line in the lane's colour under the header, which
-// runs the lane's width and so still says whose column it is when the name has
-// been pushed aside. TRACK is the letter-spacing of the capitals, in ems;
-// COUNT_GAP the space before the count, wide enough, with the count a shade
-// fainter, that "ÉTAPE 2" and its 14 zones never read as "ÉTAPE 214".
-// FONT_MAP is what layout/lanes.go sizes the lanes for, the larger of the two.
-const LANE = { FONT: 11, FONT_MAP: 13, TRACK: 0.06, COUNT_GAP: 12, ABOVE: 26, STICK: 12, EDGE: 16, RULE: 2, MIN_W: 180, GAP: 16 };
+// A lane's header, in screen pixels: the size it is written at, how far above
+// the lane's first box its baseline sits, how far under the top bar it stays
+// once the lane runs on above the window, the room the last one has, and the
+// space kept before the next. TRACK is the letter-spacing of the capitals, in
+// ems; COUNT_GAP the space before the count, wide enough, with the count a
+// shade fainter, that "ÉTAPE 2" and its 14 zones never read as "ÉTAPE 214".
+const LANE = { FONT: 11, TRACK: 0.06, COUNT_GAP: 12, ABOVE: 26, STICK: 12, MIN_W: 180, GAP: 16 };
 
 // The absolute floor, for a flow with no zones to set one of its own.
 const MIN_SCALE = 0.02;
@@ -988,7 +982,7 @@ export class FlowView {
   // under the top bar and pressed against the boxes they name.
   _headRoom(padding) {
     if (!this.lanes.length) return 0;
-    return Math.max(0, LANE.STICK + LANE.FONT_MAP + LANE.ABOVE - padding);
+    return Math.max(0, LANE.STICK + LANE.FONT + LANE.ABOVE - padding);
   }
 
   // How far back the view may go.
@@ -1875,25 +1869,19 @@ export class FlowView {
   }
 
   // A lane's header: its colour, its name, and how many zones it holds.
-  // Written on screen rather than in the flow, so it keeps its size whatever
-  // the zoom does to the lane, and it stays in the window while the lane runs
-  // out of it: at the top while the lane runs on above, at the left while it
-  // runs on past — a tall or wide project is read lane by lane, scrolled. A
-  // header that lets go of its lane's start is set on a pill, and is pushed
-  // out by the next one as it arrives rather than run over it.
+  // Written on screen rather than in the flow, so it keeps one size at every
+  // zoom, and it stays at the top of the window while the lane runs under it:
+  // a tall project is read lane by lane, scrolled down.
   //
   // Set as a group heading is in a list: small capitals in the mono, spaced
   // and dim. The lane is the quieter of the two on purpose — it names a
   // column, the cards under it are what is read; set larger than their
-  // titles it competed with every one of them. On the project map it is the
-  // other way about: the lanes are what the map is made of, so the header
-  // grows to FONT_MAP and takes the full text colour as the cards give way.
+  // titles it competed with every one of them.
   _drawLanes(ctx) {
     this._laneHits = [];
     if (!this.lanes.length) return;
     const { scale } = this;
-    const flow = this._flowAmount();
-    const px = LANE.FONT + (LANE.FONT_MAP - LANE.FONT) * (1 - flow);
+    const px = LANE.FONT;
     const top = this.topInset + LANE.STICK;
     const band = this._zoneLabelBand();
     const font = `500 ${px}px ${monoStack()}`;
@@ -1909,25 +1897,25 @@ export class FlowView {
       // lane of narrow boxes is often the one with the long name.
       const next = this.lanes[i + 1];
       const w = next ? next.x * scale + this.offsetX - x - LANE.GAP : Math.max(lane.w * scale, LANE.MIN_W);
-      const end = x + w;
       // Under the band left for it, above the first box's name, and never
       // further down than the lane goes. The zone names come down into their
       // boxes on the way to the map, and the header follows them down.
       const natural = (lane.y + this.laneHead) * scale + this.offsetY - LANE.ABOVE - band;
       const bottom = (lane.y + lane.h) * scale + this.offsetY - LANE.ABOVE;
       const y = Math.min(Math.max(natural, top + px), bottom);
-      if (end < 0 || x > this.viewW || y < this.topInset || y > this.viewH + px) return;
+      if (x + w < 0 || x > this.viewW || y < this.topInset || y > this.viewH + px) return;
       // Marker, name and count all hang on the middle of the capitals.
       const mid = y - px * 0.36;
       const dot = 6;
+      const tx = x + dot + 8;
+      const room = w - (tx - x);
+      this._laneHits.push({ i, x, y: mid - px * 0.5 - 8, w, h: px + 16, tx });
+      const editing = this._laneEditing === i;
       const label = this.laneName(lane, i).toLocaleUpperCase("fr");
       const count = String(lane.zones);
       const countW = ctx.measureText(count).width;
       // The name is what the header is for, and the count gives way to it: when
-      // both only fit by cutting the name, the count is dropped. Cut for the
-      // lane's own room, not for what is left of it on screen, so that a pan
-      // never changes what a header says.
-      const room = w - dot - 8;
+      // both only fit by cutting the name, the count is dropped.
       let name = truncate(ctx, label, room - countW - LANE.COUNT_GAP);
       let counted = true;
       if (name !== label) {
@@ -1935,33 +1923,16 @@ export class FlowView {
         counted = false;
       }
       const nameW = ctx.measureText(name).width;
-      const span = dot + 8 + nameW + (counted ? LANE.COUNT_GAP + countW : 0);
-      // Kept in the window at the left, as far as the lane lasts.
-      const hx = Math.max(x, Math.min(LANE.EDGE, end - span));
-      const tx = hx + dot + 8;
-      this._laneHits.push({ i, x: hx, y: mid - px * 0.5 - 8, w: span + 10, h: px + 16, tx, px });
-      const editing = this._laneEditing === i;
-      // The lane's colour, along its width: the one thing of a header that a
-      // pan cannot take away, since it is drawn from the lane and not from the
-      // name. Under the pill rather than through it.
-      const colour = lane.color || this.colors["--text-faint"];
-      const from = Math.max(x, 0);
-      const to = Math.min(end, this.viewW);
-      if (to > from) {
-        ctx.globalAlpha = 0.55;
-        ctx.fillStyle = colour;
-        ctx.fillRect(from, mid + px * 0.5 + 8, to - from, LANE.RULE);
-        ctx.globalAlpha = 1;
-      }
-      // Held under the top bar or at the left edge, the header floats over the
-      // lane's zones and their names pass under it: it stands on a pill, as
-      // the islands of the top bar do, which comes in over the first pixels of
-      // the hold rather than all at once.
-      const held = clamp(Math.max(y - natural, hx - x) / 8, 0, 1);
+      // Held under the top bar, the header floats over the lane's zones and
+      // their names pass under it: it stands on a pill, as the islands of the
+      // top bar do, which comes in over the first pixels of the hold rather
+      // than all at once.
+      const held = clamp((y - natural) / 8, 0, 1);
       if (held > 0 && !editing) {
+        const end = tx + nameW + (counted ? LANE.COUNT_GAP + countW : 0) + 10;
         const h = px + 16;
         ctx.globalAlpha = held;
-        roundRect(ctx, hx - 10, mid - h / 2, span + 20, h, 7);
+        roundRect(ctx, x - 10, mid - h / 2, end - x + 10, h, 7);
         ctx.fillStyle = this.colors["--bg-elevated"];
         ctx.fill();
         ctx.lineWidth = 1;
@@ -1969,18 +1940,12 @@ export class FlowView {
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
-      ctx.fillStyle = colour;
-      roundRect(ctx, hx, mid - dot / 2, dot, dot, 1.5);
+      ctx.fillStyle = lane.color || this.colors["--text-faint"];
+      roundRect(ctx, x, mid - dot / 2, dot, dot, 1.5);
       ctx.fill();
       if (editing) return;
       ctx.fillStyle = this.colors["--text-dim"];
       ctx.fillText(name, tx, y);
-      if (flow < 1) {
-        ctx.globalAlpha = 1 - flow;
-        ctx.fillStyle = this.colors["--text"];
-        ctx.fillText(name, tx, y);
-        ctx.globalAlpha = 1;
-      }
       if (!counted) return;
       ctx.fillStyle = this.colors["--text-faint"];
       ctx.fillText(count, tx + nameW + LANE.COUNT_GAP, y);
@@ -2025,7 +1990,7 @@ export class FlowView {
     input.placeholder = lane.name || `Étape ${i + 1}`;
     input.style.left = `${box.left + hit.tx - 6}px`;
     input.style.top = `${box.top + hit.y}px`;
-    input.style.fontSize = `${hit.px}px`;
+    input.style.fontSize = `${LANE.FONT}px`;
     this._laneEditing = i;
     this.schedule();
     let done = false;

@@ -169,13 +169,11 @@ func laneName(zones []*zoneGroup) string {
 }
 
 // What flow.js's _drawLanes writes, in screen pixels: the header is set in the
-// mono with laneTrack of letter-spacing, a marker and a gap before the name,
-// the count after it, and the next header LANE.GAP further on. A change to LANE
-// there belongs here.
+// mono at laneFont with laneTrack of letter-spacing, a marker and a gap before
+// the name, the count after it, and the next header LANE.GAP further on. A
+// change to LANE there belongs here.
 const (
-	// laneFont is LANE.FONT_MAP: the header grows from LANE.FONT as the flow
-	// becomes the project map, and the map is where the lanes are laid out for.
-	laneFont     = 13.0
+	laneFont     = 11.0
 	laneTrack    = 0.06
 	laneMarker   = 6.0 + 8.0
 	laneCountGap = 12.0
