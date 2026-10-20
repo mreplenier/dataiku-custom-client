@@ -80,7 +80,8 @@ endroit, sans changement de vue. Double-cliquez une zone pour la cadrer. Une zon
 vide apparaît en pointillés. Les liens entre zones sont des courbes fines sans
 pointe, qui passent sous les zones qu'elles enjambent ; la pointe revient quand on interroge une zone, un lignage ou un build.
 Survoler une zone de la carte montre son lineage : les zones en amont et en aval
-restent, les autres se grisent, comme au clic.
+restent, les autres se grisent, comme au clic, et ses liens se dessinent par vagues
+à partir de la zone survolée. Rien ne défile en continu, sauf le front d'un build.
 
 **Couloirs par couleur.** Quand plusieurs zones partagent une couleur, chaque
 couleur a ses colonnes, sous un en-tête en petites capitales suivi du nombre de

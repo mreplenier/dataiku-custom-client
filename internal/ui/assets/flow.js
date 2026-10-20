@@ -156,9 +156,11 @@ const MAX_LABELS = 900;
 
 // The light that runs along a lit route, in screen pixels and pixels per
 // second: a streak that brightens from its tail to its head, over a track that
-// steps back to let it be read. It says which way the data goes along what a
-// filter or a search lit, a build's front, and the links of a zone picked
-// out; a lineage draws itself instead (see WAVE).
+// steps back to let it be read. It runs along a build's front, and only
+// there: a build is the one thing that moves on its own. A lineage draws
+// itself once (see WAVE); what a filter, a hover or a selection lights holds
+// still — streaks on those kept the whole canvas repainting under a
+// question that had already been answered.
 //
 // One pattern for every lit route, inside a zone and between zones alike.
 // They once had two — a sparse pulse on the edges and a tight march of dashes
@@ -319,6 +321,7 @@ export class FlowView {
     this._wave = null;
     this._waveSig = null;
     this._waveFresh = false;
+    this._waveCarry = null;
 
     // Viewport transform: flow coords -> screen = (p * scale) + offset.
     this.scale = 1;
@@ -1214,7 +1217,7 @@ export class FlowView {
   //
   // origins names what a lineage was asked about, which is where it draws
   // itself from (see WAVE). A set without them — a filter, a search — has no
-  // such place, and carries the streaks.
+  // such place, and is lit still.
   setMatches(ids, { keepMap = false, origins = null } = {}) {
     this.matches = ids && ids.size ? ids : null;
     this.keepMap = keepMap;
@@ -1234,6 +1237,14 @@ export class FlowView {
       : null;
     this._waveFresh = sig !== null && sig !== this._waveSig;
     this._waveSig = sig;
+    // Clicking the zone being hovered answers with the lineage its preview is
+    // already drawing: the wave carries on rather than starting over.
+    const p = this.zonePreview;
+    this._waveCarry = null;
+    if (this._waveFresh && p?.wave && p.sig === sig) {
+      this._waveFresh = false;
+      this._waveCarry = p.wave.t0;
+    }
   }
 
   // _wavePlan is when each lit route of a lineage starts drawing, and which
@@ -1244,11 +1255,26 @@ export class FlowView {
   // A route's start is in milliseconds from the plan's t0, and rev says it is
   // drawn from its target end. A crossing between zones has two pieces, the
   // link and the proxy's edge: `link` and `proxy` are their starts.
+  //
+  // Two things draw themselves so: a lineage that was asked for, and the one
+  // the zone under the pointer previews on the map (see setZonePreview),
+  // drawn afresh each time the pointer comes onto a zone.
   _wavePlan() {
-    if (!this.origins || !this.matches) return null;
-    if (this._wave) return this._wave;
-    const set = this.matches;
-    const origins = new Set([...this.origins].filter((id) => set.has(id)));
+    if (this.origins && this.matches) {
+      if (this._wave) return this._wave;
+      const t0 = this._waveFresh && this.motion ? performance.now() : this._waveCarry ?? -Infinity;
+      this._waveFresh = false;
+      this._waveCarry = null;
+      return (this._wave = this._planWave(this.matches, this.origins, t0));
+    }
+    const p = this.zonePreview;
+    if (!p || this.matches || this._zoneLit() !== p.ids) return null;
+    p.wave ??= this._planWave(p.ids, p.origins, this.motion ? performance.now() : -Infinity);
+    return p.wave;
+  }
+
+  _planWave(set, wanted, t0) {
+    const origins = new Set([...wanted].filter((id) => set.has(id)));
     const map = this.zoneMode;
     const weight = (e) => (e.cross ? (map ? 1 : 2) : map ? 0 : 1);
     const down = new Map(), up = new Map();
@@ -1334,23 +1360,21 @@ export class FlowView {
         if (!was || at.link < was.at) links.set(l, { at: at.link, rev: at.rev });
       }
     }
-    const t0 = this._waveFresh && this.motion ? performance.now() : -Infinity;
-    this._waveFresh = false;
-    return (this._wave = { t0, edges, zones, links, end: t0 + last * hop + WAVE.DRAW_MS });
+    return { t0, edges, zones, links, end: t0 + last * hop + WAVE.DRAW_MS };
   }
 
   // How far a route of the lineage has drawn itself, 0 to 1, and whether the
   // next frames still have to repaint it: from just before it starts to just
   // after it ends, so that the frame drawing its first piece and the one
   // drawing its last are both asked for.
-  _waveAt(at, now) {
+  _waveAt(plan, at, now) {
     if (at === undefined) return 1;
-    return waveEase(clamp((now - this._wave.t0 - at) / WAVE.DRAW_MS, 0, 1));
+    return waveEase(clamp((now - plan.t0 - at) / WAVE.DRAW_MS, 0, 1));
   }
 
-  _waveLive(at, now) {
+  _waveLive(plan, at, now) {
     if (at === undefined) return false;
-    const t = now - this._wave.t0 - at;
+    const t = now - plan.t0 - at;
     return t > -3 * AMBIENT_MS && t < WAVE.DRAW_MS + 3 * AMBIENT_MS;
   }
 
@@ -1370,8 +1394,19 @@ export class FlowView {
   // click uses, so that the preview and the answer cannot disagree. It is tied
   // to the zone it was worked out for, and only ever shown while that zone is
   // the one hovered.
+  //
+  // Its wave starts from the zone's own objects, and each time the pointer
+  // comes onto a zone: the caller hands a new preview only then.
   setZonePreview(zone, ids) {
-    this.zonePreview = zone && ids && ids.size ? { zone, ids } : null;
+    if (!zone || !ids || !ids.size) {
+      this.zonePreview = null;
+      this.schedule();
+      return;
+    }
+    const id = zone.id || "";
+    const origins = this.nodes.filter((n) => (n.zone || "") === id).map((n) => n.id);
+    const sig = [...origins].sort().join("\u0000") + "|" + ids.size + "|true";
+    this.zonePreview = { zone, ids, origins, sig, wave: null };
     this.schedule();
   }
 
@@ -2789,10 +2824,10 @@ export class FlowView {
     // would otherwise set lights running under every move of the mouse.
     const pointed = this.zoneMode ? this.hoverZone : null;
     const zone = litPairs ? null : pointed || this.pickedZone;
-    // A build in progress is the third thing that sets these lines moving, and
-    // the only one that does so without anyone pointing at anything.
-    const running =
-      this.motion && ((!plan && litPairs && litPairs.size > 0) || zone !== null || this.jobZones !== null);
+    // A build in progress is the one thing that sets these lines moving: a
+    // lineage draws itself across them once (see WAVE), and a zone pointed at
+    // or picked out lights its links and leaves them still.
+    const running = this.motion && this.jobZones !== null;
     this.flowing = this.flowing || running;
     const routes = [];
     const count = this.zoneLinks.length;
@@ -2856,8 +2891,8 @@ export class FlowView {
         // take; the wave draws over it, and its head comes with its end — at
         // once for one drawn from its end, against the data.
         const start = plan.zones.get(link.from + "\u0000" + link.to);
-        const p = this._waveAt(start?.at, now);
-        if (this._waveLive(start?.at, now)) {
+        const p = this._waveAt(plan, start?.at, now);
+        if (this._waveLive(plan, start?.at, now)) {
           this._movesAlong(pts, 16 / scale);
           this.flowing = true;
         }
@@ -2977,8 +3012,8 @@ export class FlowView {
       const focused = !lit && focus && l.ends.some((e) => e.from === focus || e.to === focus);
       if (lit && plan) {
         const start = plan.links.get(l);
-        const p = this._waveAt(start?.at, now);
-        if (this._waveLive(start?.at, now)) {
+        const p = this._waveAt(plan, start?.at, now);
+        if (this._waveLive(plan, start?.at, now)) {
           this._movesAlong(pts, 8 / scale);
           this.flowing = true;
         }
@@ -2993,8 +3028,8 @@ export class FlowView {
         if (start.rev) head(b, pts, headSize * 1.15);
         continue;
       }
-      if (lit) b = look(this.colors["--accent"], litWidth, streaks ? BEAM.TRACK : 1, streaks);
-      else if (focused) b = look(this.colors["--accent"], Math.max(1.1, 1.7 / scale), streaks ? BEAM.TRACK : 1, streaks);
+      if (lit) b = look(this.colors["--accent"], litWidth, 1);
+      else if (focused) b = look(this.colors["--accent"], Math.max(1.1, 1.7 / scale), 1);
       else b = look(this.colors[set ? "--edge-dim" : "--edge"], normal, 1);
       traceProxyLink(b.lines, pts, route, 0, end, part);
       head(b, pts, lit || focused ? headSize * 1.15 : headSize);
@@ -3118,11 +3153,11 @@ export class FlowView {
       if (lit && plan) {
         const start = plan.edges.get(e.from + "\u0000" + e.to);
         const at = e.proxy ? start?.proxy : start?.at;
-        if (this._waveLive(at, now)) {
+        if (this._waveLive(plan, at, now)) {
           this._movesAlong(pts, 8 / scale);
           this.flowing = true;
         }
-        const p = this._waveAt(at, now);
+        const p = this._waveAt(plan, at, now);
         if (p >= 1) { inside.push(pts); continue; }
         tracePath(ctx, pts, scale);
         if (p > 0) growing.push([pts, p, start.rev]);
@@ -3181,40 +3216,25 @@ export class FlowView {
       }
     }
 
-    // Whether anything is lit at all decides both the animation and, through
-    // it, whether the next frame gets asked for. A lineage drawn whole is
-    // lit and still.
-    const running = this.motion && (plan ? highlighted.length : inside.length + highlighted.length) > 0;
-    this.flowing = this.flowing || running;
-
     // An edge with both ends lit *is* the lineage. Drawing it in the accent
     // rather than merely leaving it undimmed is what turns a set of lit cards
-    // into a route you can follow with your eye.
-    //
-    // The line itself steps back while the light runs over it, so that what
-    // moves is what you read; with the animation off it stays at full strength
-    // and the lineage is exactly what it was before.
-    const track = running ? BEAM.TRACK : 1;
+    // into a route you can follow with your eye. Lit and still: outside a
+    // build nothing runs along it (see BEAM).
     if (inside.length) {
-      const own = plan ? 1 : track;
-      ctx.globalAlpha *= own;
       ctx.beginPath();
       ctx.strokeStyle = this.colors["--accent"];
       ctx.lineWidth = Math.max(1, 1.5 / scale);
       for (const pts of inside) tracePath(ctx, pts, scale);
       ctx.stroke();
-      ctx.globalAlpha /= own;
       ctx.lineWidth = Math.max(0.6, 1 / scale);
     }
 
     if (highlighted.length) {
-      ctx.globalAlpha *= track;
       ctx.beginPath();
       ctx.strokeStyle = this.colors["--accent"];
       ctx.lineWidth = Math.max(1.1, 1.7 / scale);
       for (const pts of highlighted) tracePath(ctx, pts, scale);
       ctx.stroke();
-      ctx.globalAlpha /= track;
     }
 
     // The lit heads at full strength, track or not: they are what says which
@@ -3226,13 +3246,6 @@ export class FlowView {
       ctx.fillStyle = this.colors["--accent"];
       ctx.fill();
     }
-
-    if (!running) return;
-    const streaked = plan ? [] : inside;
-    for (const pts of streaked.concat(highlighted)) this._movesAlong(pts, 8 / scale);
-    const shape = scale < LOD.SIMPLE ? "line" : "edge";
-    this._drawBeams(ctx, streaked.map((pts) => flatRoute(pts, shape)), view, scale, Math.max(1, 1.5 / scale));
-    this._drawBeams(ctx, highlighted.map((pts) => flatRoute(pts, shape)), view, scale, Math.max(1.1, 1.7 / scale));
   }
 
   // _drawBeams runs BEAM's light along every route given, source to target,
