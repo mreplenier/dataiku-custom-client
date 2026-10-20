@@ -2426,10 +2426,24 @@ export class FlowView {
       : clamp(ZONE_LINK_REST.MAX * Math.sqrt(ZONE_LINK_REST.DENSE / count), ZONE_LINK_REST.MIN, ZONE_LINK_REST.MAX);
     // A few links are drawn a little heavier as well as stronger: they are the
     // project's whole structure, and a hairline across a map read as a trace.
-    const restWidth = count <= ZONE_LINK_REST.DENSE ? 1.5 : 1.1;
+    // Many are a pixel wide exactly, the one width Chrome strokes a batch of
+    // for the cost of one.
+    const restWidth = count <= ZONE_LINK_REST.DENSE ? 1.5 : 1;
 
-    ctx.save();
-    ctx.lineCap = "round";
+    // One stroke per look rather than one per link: Chrome's canvas turns
+    // every stroke wider than a pixel into triangles on the CPU, and paid for
+    // a project's two hundred links one by one on every frame of a pan. A
+    // stroke covers a pixel once, so where links fan out of a zone they no
+    // longer add up into a bright knot: the fan keeps the strength ZONE_LINK_REST
+    // gives a link. The links at rest go down first, so that what a question lights
+    // is drawn over them.
+    const batches = new Map();
+    const batch = (rank, alpha, colour, width) => {
+      const key = `${rank}|${alpha}|${colour}|${width}`;
+      let b = batches.get(key);
+      if (!b) batches.set(key, (b = { rank, alpha, colour, width, lines: new Path2D(), heads: null, headAlpha: 1 }));
+      return b;
+    };
     for (const link of this.zoneLinks) {
       const pts = link.points;
       if (!pts || pts.length < 2) continue;
@@ -2460,43 +2474,43 @@ export class FlowView {
       // made the map read as a tangle. It turns up with the question — a zone
       // pointed at, a lineage, a build — when direction is what is being asked.
       const idle = !step && !onPath;
-      ctx.save();
-      ctx.globalAlpha = step === "waiting" ? 0.3 : faded ? 0.22 : idle ? rest : 1;
+      let b;
       if (step && step !== "running") {
-        ctx.strokeStyle = this.colors[
-          step === "failed" ? "--danger" : step === "done" ? "--ok" : "--edge-dim"
-        ];
-        ctx.lineWidth = (step === "waiting" ? 1.6 : 1.9) / scale;
+        b = batch(1, step === "waiting" ? 0.3 : faded ? 0.22 : 1,
+          this.colors[step === "failed" ? "--danger" : step === "done" ? "--ok" : "--edge-dim"],
+          (step === "waiting" ? 1.6 : 1.9) / scale);
       } else if (onPath || step === "running") {
         // The track the light runs on, stepped back as the edges' is. Its
         // bends stay inside its points' box; its arrowhead reaches past the
         // end by its own size.
+        b = batch(1, running ? BEAM.TRACK : faded ? 0.22 : 1, this.colors["--accent"], 2 / scale);
         if (running) {
-          ctx.globalAlpha = BEAM.TRACK;
           routes.push(flatRoute(pts, "zone"));
           this._movesAlong(pts, 16 / scale);
+          // At full strength over a stepped-back track, as the edges' lit heads.
+          b.headAlpha = 1 / BEAM.TRACK;
         }
-        ctx.strokeStyle = this.colors["--accent"];
-        ctx.lineWidth = 2 / scale;
       } else {
-        ctx.strokeStyle = this.colors["--edge"];
-        ctx.lineWidth = restWidth / scale;
+        b = batch(0, faded ? 0.22 : rest, this.colors["--edge"], restWidth / scale);
       }
-
-      ctx.beginPath();
-      const from = traceZoneLink(ctx, pts);
-      ctx.stroke();
-      if (idle) {
-        ctx.restore();
-        continue;
-      }
-
+      const from = traceZoneLink(b.lines, pts);
+      if (idle) continue;
       // The spline arrives along an axis, so the head points along it rather
       // than along the last straight segment, which would aim it off the curve.
-      // At full strength over a stepped-back track, as the edges' lit heads.
-      if (running && (onPath || step === "running")) ctx.globalAlpha = 1;
-      arrowHead(ctx, from, pts[pts.length - 1], 9 / scale);
-      ctx.restore();
+      b.heads ??= new Path2D();
+      arrowHeadPath(b.heads, from, pts[pts.length - 1], 9 / scale);
+    }
+    ctx.save();
+    ctx.lineCap = "round";
+    const base = ctx.globalAlpha;
+    for (const b of [...batches.values()].sort((x, y) => x.rank - y.rank)) {
+      ctx.globalAlpha = base * b.alpha;
+      ctx.strokeStyle = ctx.fillStyle = b.colour;
+      ctx.lineWidth = b.width;
+      ctx.stroke(b.lines);
+      if (!b.heads) continue;
+      ctx.globalAlpha = Math.min(1, base * b.alpha * b.headAlpha);
+      ctx.fill(b.heads);
     }
     ctx.restore();
     this._drawBeams(ctx, routes, view, scale, 2 / scale);
@@ -4042,17 +4056,15 @@ function beamsAlong(out, route, scale, offset, view) {
 }
 
 // A zone link needs its direction: "these two zones exchange data" is a
-// different fact from "this one feeds that one".
-function arrowHead(ctx, from, to, size) {
+// different fact from "this one feeds that one". Added to `path`, for the
+// heads of a batch of links to be filled at once.
+function arrowHeadPath(path, from, to, size) {
   const angle = Math.atan2(to.y - from.y, to.x - from.x);
   const spread = 0.42;
-  ctx.beginPath();
-  ctx.moveTo(to.x, to.y);
-  ctx.lineTo(to.x - size * Math.cos(angle - spread), to.y - size * Math.sin(angle - spread));
-  ctx.lineTo(to.x - size * Math.cos(angle + spread), to.y - size * Math.sin(angle + spread));
-  ctx.closePath();
-  ctx.fillStyle = ctx.strokeStyle;
-  ctx.fill();
+  path.moveTo(to.x, to.y);
+  path.lineTo(to.x - size * Math.cos(angle - spread), to.y - size * Math.sin(angle - spread));
+  path.lineTo(to.x - size * Math.cos(angle + spread), to.y - size * Math.sin(angle + spread));
+  path.closePath();
 }
 function subFont() {
   return `400 12px ${fontStack()}`;
