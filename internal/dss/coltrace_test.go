@@ -378,3 +378,67 @@ func TestTraceReadsTheRecipesTogether(t *testing.T) {
 		t.Errorf("%d lecture(s) de recipe à la fois : les recipes du voisinage doivent partir ensemble", peak)
 	}
 }
+
+// ---- a bare column in a join ----
+
+// `email` is declared by clients alone, so a bare `email` over a join of the two
+// cannot be anything else: that is a reading of the schemas, and the hop says so.
+func TestTraceSettlesABareColumnBySchema(t *testing.T) {
+	c, g := joinClient(t, `SELECT email, montant FROM "DKU"."CLIENTS" c JOIN "DKU"."CONTRATS" k ON c.client_id = k.client_id`, true)
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "a", "email")
+	if len(tr.Lost) != 0 {
+		t.Fatalf("impasse alors que les schémas tranchent : %+v", tr.Lost)
+	}
+	if got := steps(tr); got != "clients.email → a.email\n" {
+		t.Errorf("trace =\n%s", got)
+	}
+	if n := tr.Steps[0].Note; !strings.Contains(n, "seul clients la déclare") {
+		t.Errorf("la lecture par le schéma n'est pas dite : %q", n)
+	}
+}
+
+// Both declare it: a database would refuse the bare name unless the join says
+// USING, so both ways are shown and the hop says why rather than picking one.
+func TestTraceShowsBothSidesOfABareColumnBothDeclare(t *testing.T) {
+	c, g := joinClient(t, `SELECT client_id FROM "DKU"."CLIENTS" c JOIN "DKU"."CONTRATS" k USING (client_id)`, true)
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "a", "client_id")
+	got := steps(tr)
+	if !strings.Contains(got, "clients.client_id → a.client_id") || !strings.Contains(got, "contrats.client_id → a.client_id") {
+		t.Errorf("les deux côtés devraient être montrés:\n%s", got)
+	}
+	for _, s := range tr.Steps {
+		if s.Note == "" {
+			t.Errorf("étape sans note : %+v", s)
+		}
+	}
+}
+
+// No schema to ask: the owner of a bare name is not readable, and the trail
+// stops there and says which schema was missing.
+func TestTraceStopsOnABareColumnWhenSchemasAreMissing(t *testing.T) {
+	c, g := joinClient(t, `SELECT email FROM "DKU"."CLIENTS" c JOIN "DKU"."CONTRATS" k ON c.client_id = k.client_id`, false)
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "a", "email")
+	if len(tr.Steps) != 0 {
+		t.Errorf("une étape a été inventée : %+v", tr.Steps)
+	}
+	if len(tr.Lost) == 0 || !strings.Contains(tr.Lost[0].Reason, "n'est pas déclaré") {
+		t.Errorf("l'impasse devrait dire quel schéma manque : %+v", tr.Lost)
+	}
+}
+
+// And downstream: a bare name no schema can place may be the column followed, so
+// the recipe is reported rather than skipped as if it had not read it.
+func TestTraceDownStopsOnAnAmbiguousBareColumn(t *testing.T) {
+	c, g := joinClient(t, `SELECT email FROM "DKU"."CLIENTS" c JOIN "DKU"."CONTRATS" k ON c.client_id = k.client_id`, false)
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "clients", "email")
+	if len(tr.Steps) != 0 {
+		t.Errorf("une étape a été inventée : %+v", tr.Steps)
+	}
+	if len(tr.Lost) == 0 {
+		t.Fatal("la recipe qui lit la colonne a été passée sous silence")
+	}
+}
