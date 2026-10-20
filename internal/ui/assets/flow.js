@@ -407,6 +407,7 @@ export class FlowView {
     // rather than in a list beside them — a trail is a path, and a path is a
     // thing this window already knows how to draw.
     this.trail = null;
+    this.trailWarm = null;
 
     this.grid = null; // spatial index for hit testing
     this.cellSize = 400;
@@ -499,6 +500,7 @@ export class FlowView {
     this.heat = null;
     this.heatZones = null;
     this.trail = null;
+    this.trailWarm = null;
     this.gap = null;
 
     // Index nodes by id once: edges reference ids, and resolving them per frame
@@ -3027,6 +3029,11 @@ export class FlowView {
     // a set of lit nodes joined by invisible lines, which is the opposite of
     // what was asked.
     const inside = [];
+    // The links where the followed column is computed rather than recopied,
+    // when a trail is on: the same lit edges, drawn in the amber the card's
+    // name already carries.
+    const insideWarm = [];
+    const warm = this.trailWarm;
     const highlighted = [];
     ctx.beginPath();
     // A proxy's edges are the zone's own and drawn as such: they name the real
@@ -3046,6 +3053,7 @@ export class FlowView {
       // moment you most need to read the picture, the thing that made it
       // readable. The zone link it passes through lights up instead.
       if (e.cross) continue;
+      const hot = lit && warm !== null && warm.has(e.from + "\u0000" + e.to);
       if (lit && plan) {
         const start = plan.edges.get(e.from + "\u0000" + e.to);
         const at = e.proxy ? start?.proxy : start?.at;
@@ -3054,14 +3062,14 @@ export class FlowView {
           this.flowing = true;
         }
         const p = this._waveAt(plan, at, now);
-        if (p >= 1) { inside.push(pts); continue; }
+        if (p >= 1) { (hot ? insideWarm : inside).push(pts); continue; }
         tracePath(ctx, pts, scale);
-        if (p > 0) growing.push([pts, p, start.rev]);
+        if (p > 0) growing.push([pts, p, start.rev, hot]);
         continue;
       }
       if (focused) { highlighted.push(pts); continue; }
       if (lit) {
-        inside.push(pts);
+        (hot ? insideWarm : inside).push(pts);
         continue;
       }
       tracePath(ctx, pts, scale);
@@ -3071,16 +3079,19 @@ export class FlowView {
 
     if (growing.length) {
       const shape = scale < LOD.SIMPLE ? "line" : "edge";
-      ctx.beginPath();
-      for (const [pts, p, rev] of growing) {
-        if (p <= 0) continue;
-        const route = flatRoute(pts, shape);
-        const end = route.at[route.at.length - 1];
-        traceRouteRange(ctx, route, rev ? end * (1 - p) : 0, rev ? end : end * p);
+      // One stroke per colour, and the amber ones only when there are some.
+      for (const amber of warm === null ? [false] : [false, true]) {
+        ctx.beginPath();
+        for (const [pts, p, rev, hot] of growing) {
+          if (p <= 0 || hot !== amber) continue;
+          const route = flatRoute(pts, shape);
+          const end = route.at[route.at.length - 1];
+          traceRouteRange(ctx, route, rev ? end * (1 - p) : 0, rev ? end : end * p);
+        }
+        ctx.strokeStyle = this.colors[amber ? "--warn" : "--accent"];
+        ctx.lineWidth = Math.max(1, 1.5 / scale);
+        ctx.stroke();
       }
-      ctx.strokeStyle = this.colors["--accent"];
-      ctx.lineWidth = Math.max(1, 1.5 / scale);
-      ctx.stroke();
       ctx.lineWidth = Math.max(0.6, 1 / scale);
     }
 
@@ -3093,6 +3104,14 @@ export class FlowView {
       ctx.strokeStyle = this.colors["--accent"];
       ctx.lineWidth = Math.max(1, 1.5 / scale);
       for (const pts of inside) tracePath(ctx, pts, scale);
+      ctx.stroke();
+      ctx.lineWidth = Math.max(0.6, 1 / scale);
+    }
+    if (insideWarm.length) {
+      ctx.beginPath();
+      ctx.strokeStyle = this.colors["--warn"];
+      ctx.lineWidth = Math.max(1, 1.5 / scale);
+      for (const pts of insideWarm) tracePath(ctx, pts, scale);
       ctx.stroke();
       ctx.lineWidth = Math.max(0.6, 1 / scale);
     }
@@ -3589,8 +3608,11 @@ export class FlowView {
   }
 
   // setTrail names a column on every object it passes through, or stops.
-  setTrail(names) {
+  setTrail(names, warm = null) {
     this.trail = names && names.size ? names : null;
+    // The links that compute the column, as "recipe\0output" — the key the
+    // edges are known by.
+    this.trailWarm = this.trail && warm && warm.size ? warm : null;
     this._prepareLabels();
     this.schedule();
   }

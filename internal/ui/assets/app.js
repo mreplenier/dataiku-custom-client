@@ -129,7 +129,9 @@ const el = {
   trailPillText: $("trail-pill-text"),
   trailCard: $("trail-card"),
   trailPanel: $("trail-panel"),
-  trailList: $("trail-list"),
+  trailTitle: $("trail-title"),
+  trailSummary: $("trail-summary"),
+  trailBody: $("trail-body"),
   inspClose: $("insp-close"),
   build: $("build"),
   buildNote: $("build-note"),
@@ -983,9 +985,10 @@ async function showColumnLineage(datasetId, column, { keep = false } = {}) {
       dataset: datasetId, column,
       steps: trail.steps || [],
       lost: trail.lost || [],
+      objects: trail.objects || [datasetId],
     };
     view.setMatches(new Set(trail.objects || [datasetId]), { origins: [datasetId] });
-    view.setTrail(trailNames(state.columnLineage));
+    view.setTrail(trailNames(state.columnLineage), warmLinks(state.columnLineage));
     renderColumnList(view.selected);
     renderPill();
     // The dead ends do not fit on a card, and they are the half of the answer
@@ -1108,6 +1111,17 @@ const KIND_WORDS = {
   func: ["calculé", "la calcule"],
   expr: ["calculé", "la calcule"],
 };
+
+// warmLinks are the links of the flow where the followed column is computed:
+// from the recipe to the dataset that gets the computed column. The one before
+// it, from the input, is the column being read, not made.
+function warmLinks(trail) {
+  const out = new Set();
+  for (const s of trail.steps || []) {
+    if (s.derived) out.add(s.recipe + "\u0000" + s.toDataset);
+  }
+  return out;
+}
 
 function clearColumnLineage() {
   if (!state.columnLineage) return;
@@ -1234,27 +1248,159 @@ function highlightSQL(expr) {
   }
 }
 
-// renderTrailPanel lists where the reading stopped, and nothing else: the hops
-// themselves are on the flow, where they mean something.
+// What a trail reaches, as the numbers the pill says and the paths the panel
+// lists. Worked out from the flow's own adjacency, restricted to the objects the
+// trail lit: a dataset is upstream of the followed one when it can be reached
+// going up through lit objects only. depth is how many datasets away.
+function trailReach(trail) {
+  const lit = new Set(trail.objects || []);
+  const reach = (side) => {
+    const depth = new Map([[trail.dataset, 0]]);
+    let queue = [trail.dataset];
+    while (queue.length) {
+      const next = [];
+      for (const id of queue) {
+        for (const to of state.adj[side].get(id) || []) {
+          if (!lit.has(to) || depth.has(to)) continue;
+          // A recipe is on the way and is no distance: the next dataset is one.
+          const isData = state.nodeById.get(to)?.kind === "dataset";
+          depth.set(to, depth.get(id) + (isData ? 1 : 0));
+          next.push(to);
+        }
+      }
+      queue = next;
+    }
+    return depth;
+  };
+  return { up: reach("up"), down: reach("down") };
+}
+
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
+// trailFacts is the summary of a trail: how far it goes either way, and in how
+// many places the column is made rather than recopied.
+function trailFacts(trail) {
+  const reach = trailReach(trail);
+  const datasets = (map) => [...map.keys()].filter((id) => id !== trail.dataset && state.nodeById.get(id)?.kind === "dataset").length;
+  const computing = new Set();
+  for (const s of trail.steps || []) if (s.derived) computing.add(s.recipe);
+  return {
+    reach,
+    up: datasets(reach.up),
+    down: datasets(reach.down),
+    computing: computing.size,
+    lost: (trail.lost || []).filter((l) => !l.origin),
+    born: (trail.lost || []).filter((l) => l.origin),
+  };
+}
+
+// The steps worth a line: the ones where the column changes name or is
+// computed. A hop that recopies a column under its own name is on the flow and
+// says nothing the flow does not, so it is counted and left out.
+function trailChanges(trail, reach) {
+  const seen = new Set();
+  const rows = [];
+  let same = 0;
+  for (const s of trail.steps || []) {
+    const key = [s.recipe, s.fromDataset, s.fromColumn, s.toDataset, s.toColumn].join("\u0000");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!s.derived && s.fromColumn.toLowerCase() === s.toColumn.toLowerCase()) {
+      same++;
+      continue;
+    }
+    // Upstream hops are read from the farthest to the followed dataset, then the
+    // downstream ones outwards: the order the column lived them in.
+    const upstream = reach.up.has(s.toDataset);
+    rows.push({ s, order: upstream ? -(reach.up.get(s.toDataset) ?? 0) - 1000 : reach.down.get(s.fromDataset) ?? 0 });
+  }
+  rows.sort((a, b) => a.order - b.order);
+  return { rows: rows.map((r) => r.s), same };
+}
+
+// renderTrailPanel is the followed column read as a list: what it touches, the
+// steps where it changes, where it is born, and where the reading stopped. The
+// pill that opens it says so in a few words, amber when there is a dead end.
 function renderTrailPanel() {
   const trail = state.columnLineage;
-  const lost = trail && !trail.loading ? (trail.lost || []).filter((l) => !l.origin) : [];
-  el.trailPill.hidden = !lost || !lost.length;
+  const ready = trail && !trail.loading;
+  el.trailPill.hidden = !ready;
   syncLens();
-  if (!lost || !lost.length) {
+  if (!ready) {
     el.trailPanel.hidden = true;
+    el.trailPill.setAttribute("aria-expanded", "false");
     return;
   }
-  el.trailPillText.textContent = `${lost.length} impasse${lost.length > 1 ? "s" : ""}`;
-  el.trailList.innerHTML = lost
-    .map(
-      (l) => `<li class="trail-lost">
+  const facts = trailFacts(trail);
+  const { rows, same } = trailChanges(trail, facts.reach);
+
+  const bits = [];
+  if (facts.up) bits.push(`${facts.up} en amont`);
+  if (facts.down) bits.push(`${facts.down} en aval`);
+  if (!bits.length) bits.push("aucun lien");
+  if (facts.lost.length) bits.push(plural(facts.lost.length, "impasse", "impasses"));
+  el.trailPillText.textContent = bits.join(" · ");
+  el.trailPill.classList.toggle("lens-warn", facts.lost.length > 0);
+  el.trailPill.title = "Ce que la colonne touche, où elle change, où la lecture s'arrête";
+
+  el.trailTitle.textContent = trail.column;
+  el.trailSummary.textContent =
+    `${plural(facts.up, "dataset en amont", "datasets en amont")}, ${plural(facts.down, "en aval", "en aval")}` +
+    (facts.computing ? ` · calculée dans ${plural(facts.computing, "recipe", "recipes")}` : " · jamais calculée, seulement recopiée");
+
+  const sections = [];
+  if (rows.length) {
+    const shown = rows.slice(0, 40);
+    sections.push(`<h4 class="trail-sec">Là où elle change</h4><ul class="diff-list">${shown.map((s) => {
+      const word = s.derived ? (KIND_WORDS[s.kind] || KIND_WORDS.func)[0] : "renommé";
+      return `<li class="trail-hop${s.derived ? " is-derived" : ""}" data-ref="${escapeHTML(s.recipe)}" tabindex="0">
+        <span class="trail-col">${escapeHTML(s.fromDataset)}.<b>${escapeHTML(s.fromColumn)}</b></span>
+        <span class="trail-col">→ ${escapeHTML(s.toDataset)}.<b>${escapeHTML(s.toColumn)}</b></span>
+        <span class="trail-why">${escapeHTML(word)} · via ${escapeHTML(s.recipe)}${s.expr ? " · " + escapeHTML(s.expr) : ""}</span>
+      </li>`;
+    }).join("")}</ul>` +
+      (rows.length > shown.length ? `<p class="trail-more">… et ${rows.length - shown.length} autres</p>` : ""));
+  }
+  if (same) {
+    sections.push(`<p class="trail-more">${plural(same, "étape recopie", "étapes recopient")} la colonne sous son nom, sans la changer.</p>`);
+  }
+  if (facts.born.length) {
+    sections.push(`<h4 class="trail-sec">Là où elle naît</h4><ul class="diff-list">${facts.born.map((l) => `
+      <li class="trail-hop" data-ref="${escapeHTML(l.recipe || l.dataset)}" tabindex="0">
         <span class="trail-col">${escapeHTML(l.dataset)}.<b>${escapeHTML(l.column)}</b></span>
         <span class="trail-why">${escapeHTML(l.reason)}</span>
-      </li>`
-    )
-    .join("");
+      </li>`).join("")}</ul>`);
+  }
+  if (facts.lost.length) {
+    sections.push(`<h4 class="trail-sec trail-sec-warn">Où la lecture s'arrête</h4><ul class="diff-list">${facts.lost.map((l) => `
+      <li class="trail-lost" data-ref="${escapeHTML(l.dataset)}" tabindex="0">
+        <span class="trail-col">${escapeHTML(l.dataset)}.<b>${escapeHTML(l.column)}</b></span>
+        <span class="trail-why">${escapeHTML(l.reason)}</span>
+      </li>`).join("")}</ul>`);
+  }
+  el.trailBody.innerHTML = sections.join("");
 }
+
+// A line of the panel goes to its object on the flow: selected, so that the
+// inspector and E are one key away, and brought into view. Selecting a card the
+// trail crosses keeps the trail.
+function goToTrailObject(ref) {
+  const node = state.nodeById.get(ref);
+  if (!node) return;
+  view.select(ref);
+  view.reveal(node);
+}
+el.trailBody.addEventListener("click", (e) => {
+  const row = e.target.closest("[data-ref]");
+  if (row) goToTrailObject(row.dataset.ref);
+});
+el.trailBody.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const row = e.target.closest("[data-ref]");
+  if (!row) return;
+  e.preventDefault();
+  goToTrailObject(row.dataset.ref);
+});
 
 el.colList.addEventListener("click", (e) => {
   const row = e.target.closest("li[data-column]");

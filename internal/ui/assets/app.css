@@ -3824,6 +3824,34 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   border-bottom: 1px solid var(--border);
 }
 .trail-lost:last-child { border-bottom: 0; }
+.trail-summary { margin: 0; padding: 0 14px 8px; color: var(--text-dim); font-size: var(--fs-xs); }
+.trail-sec {
+  margin: 8px 0 2px;
+  padding: 0 14px;
+  color: var(--text-faint);
+  font-size: var(--fs-2xs);
+  font-weight: 550;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.trail-sec-warn { color: var(--warn); }
+.trail-more { margin: 4px 0 0; padding: 0 14px; color: var(--text-faint); font-size: var(--fs-2xs); }
+/* A step where the column changes, laid out as an impasse is — the same box —
+   with the accent where the impasse has its warning, and the amber where the
+   step computes the column. */
+.trail-hop {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 0 7px 9px;
+  border-left: 2px solid var(--accent);
+  border-bottom: 1px solid var(--border);
+}
+.trail-hop.is-derived { border-left-color: var(--warn); }
+.trail-hop:last-child { border-bottom: 0; }
+/* Every line goes to its object on the flow. */
+.trail-hop, .trail-lost { cursor: pointer; }
+.trail-hop:hover, .trail-lost:hover, .trail-hop:focus-visible, .trail-lost:focus-visible { background: var(--bg-hover); outline: none; }
 .trail-col { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-dim); }
 .trail-col b { color: var(--text); font-weight: 550; }
 .trail-why { color: var(--text-faint); font-size: var(--fs-2xs); line-height: 1.45; }

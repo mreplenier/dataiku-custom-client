@@ -389,12 +389,17 @@
         <button id="trail-pill" class="lens-seg lens-warn" type="button" hidden
                 aria-haspopup="dialog" aria-expanded="false"><span id="trail-pill-text"></span></button>
       </div>
-      <div id="trail-panel" class="jobs-panel diff-panel lens-pop" hidden role="dialog" aria-label="Impasses">
+      <!-- La colonne suivie, lue ailleurs que sur les cartes : ce qu'elle touche,
+           les étapes où elle change, et là où la lecture s'est arrêtée. Les
+           étapes elles-mêmes sont sur le flow, où elles veulent dire quelque chose ;
+           ici ne sont listées que celles qui changent le nom ou le calcul. -->
+      <div id="trail-panel" class="jobs-panel diff-panel lens-pop" hidden role="dialog" aria-label="La colonne suivie">
         <div class="jobs-head">
-          <span class="jobs-title">Où la lecture s'arrête</span>
+          <span id="trail-title" class="jobs-title">La colonne suivie</span>
           <button id="trail-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
         </div>
-        <ul id="trail-list" class="diff-list"></ul>
+        <p id="trail-summary" class="trail-summary"></p>
+        <div id="trail-body"></div>
       </div>
     </div>
   </div>

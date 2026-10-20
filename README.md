@@ -234,11 +234,17 @@ marquées). Cliquer une carte de la trace la sélectionne sans éteindre la trac
 `Alt`+`C` (ou `Suivre la colonne`) suit la colonne de la sortie sous le curseur,
 même écrite dans une CTE. On suit aussi depuis le titre d'une colonne dans les
 données d'un dataset, et depuis la palette (`:` puis une colonne qui n'est que
-dans un dataset). Et **ce qu'il n'a pas pu lire est dit** :
-« colonne sans préfixe dans une jointure de deux tables : impossible de
-trancher » est une réponse utile ; une réponse inventée serait crue. Une colonne
-qui naît dans la recipe (un littéral, `COUNT(*)`) y est dite *née ici* : ce n'est
-pas une impasse.
+dans un dataset).
+
+Le lien qui calcule la colonne est tracé en ambre. La pastille du bas résume ce
+que la colonne touche (« 3 en amont · 5 en aval · 1 impasse ») et ouvre la liste :
+les étapes où elle change de nom ou de calcul, celles où elle naît, celles où la
+lecture s'arrête — chaque ligne mène à son objet sur le flow.
+
+**Ce qu'il n'a pas pu lire est dit** : « colonne sans préfixe dans une jointure
+de deux tables : impossible de trancher » est une réponse utile ; une réponse
+inventée serait crue. Une colonne qui naît dans la recipe (un littéral,
+`COUNT(*)`) y est dite *née ici* : ce n'est pas une impasse.
 
 ### Éditer une recipe
 
