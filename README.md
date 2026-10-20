@@ -83,8 +83,8 @@ Survoler une zone de la carte montre son lineage : les zones en amont et en aval
 restent, les autres se grisent, comme au clic, et ses liens se dessinent par vagues
 à partir de la zone survolée. Rien ne défile en continu, sauf le front d'un build.
 Survoler une carte dans le flow dessine de la même façon son lineage, par vagues
-à partir d'elle, sans rien griser, mais sans sortir de sa zone (le clic, lui, le suit
-partout) ; elle s'arrête aux raccourcis des tables d'autres zones, qui s'allument avec leur
+à partir d'elle, sans rien griser, mais sans sortir de sa zone — aucun lien entre zones
+ne s'allume (le clic, lui, suit le lineage partout) ; elle s'arrête aux raccourcis des tables d'autres zones, qui s'allument avec leur
 trait vers la recipe. Un lineage déjà allumé garde la main.
 
 **Couloirs par couleur.** Quand plusieurs zones partagent une couleur, chaque

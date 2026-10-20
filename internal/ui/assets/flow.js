@@ -2774,10 +2774,13 @@ export class FlowView {
   // between the boxes, so that is what lights up. Returns null when nothing is
   // lit, which is the ordinary case and the one worth not paying for.
   _litZonePairs() {
-    const set = this.matches ?? this._zoneLit() ?? this._nodeLit();
+    // A card under the pointer lights no link between zones, though the
+    // shortcut it stops at has a dependency across one: the link starts
+    // drawing with that shortcut, so the wave left the zone while the cards
+    // inside it were still being reached. A selection always has a lineage,
+    // which sets `filtering`.
+    const set = this.matches ?? this._zoneLit();
     const filtering = set !== null;
-    // Hover alone lights no link between zones: it would leave the zone the
-    // pointer is in. A selection always has a lineage, which sets `filtering`.
     const focus = this.selected?.id;
     if (!filtering && !focus) return null;
     const pairs = new Set();
