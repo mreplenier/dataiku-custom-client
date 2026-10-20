@@ -82,6 +82,8 @@ pointe, qui passent sous les zones qu'elles enjambent ; les liens, dans une zone
 Survoler une zone de la carte montre son lineage : les zones en amont et en aval
 restent, les autres se grisent, comme au clic, et ses liens se dessinent par vagues
 à partir de la zone survolée. Rien ne défile en continu, sauf le front d'un build.
+Survoler une carte dans le flow dessine de la même façon tout son lineage, par vagues
+à partir d'elle, sans rien griser ; un lineage déjà allumé garde la main.
 
 **Couloirs par couleur.** Quand plusieurs zones partagent une couleur, chaque
 couleur a ses colonnes, sous un en-tête en petites capitales suivi du nombre de

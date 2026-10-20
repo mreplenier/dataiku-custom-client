@@ -344,6 +344,7 @@ export class FlowView {
     this.held = false;
     this.hoverZone = null;
     this.zonePreview = null;
+    this.nodePreview = null;
     // A zone picked out on the map. Hovering says what a zone touches while the
     // pointer is on it; picking one says it after the pointer has moved on,
     // which is what you need to read the rest of the picture.
@@ -1263,8 +1264,9 @@ export class FlowView {
       this._waveCarry = null;
       return (this._wave = this._planWave(this.matches, this.origins, t0));
     }
-    const p = this.zonePreview;
-    if (!p || this.matches || this._zoneLit() !== p.ids) return null;
+    const q = this._nodeLit() ? this.nodePreview : null;
+    const p = q || this.zonePreview;
+    if (!p || this.matches || (!q && this._zoneLit() !== p.ids)) return null;
     p.wave ??= this._planWave(p.ids, p.origins, this.motion ? performance.now() : -Infinity);
     return p.wave;
   }
@@ -1404,6 +1406,24 @@ export class FlowView {
     const sig = [...origins].sort().join("\u0000") + "|" + ids.size + "|true";
     this.zonePreview = { zone, ids, origins, sig, wave: null };
     this.schedule();
+  }
+
+  // setNodePreview is the same preview for a card in the flow: pointing at one
+  // draws its whole lineage in waves out of it, then holds still. Handed over
+  // by the caller on each new card, so the wave starts afresh with it.
+  setNodePreview(node, ids) {
+    this.nodePreview = node && ids && ids.size > 1
+      ? { node, ids, origins: [node.id], wave: null }
+      : null;
+    this.schedule();
+  }
+
+  // What the card under the pointer lights, while nothing asked owns the
+  // foreground: a lineage on screen wins, as it does over a zone's.
+  _nodeLit() {
+    const p = this.nodePreview;
+    if (!p || this.zoneMode || this.matches || this.jobStates || p.node !== this.hover) return null;
+    return p.ids;
   }
 
   // The set the map answers with: a zone's lineage that was asked for by a
@@ -2776,7 +2796,7 @@ export class FlowView {
   // between the boxes, so that is what lights up. Returns null when nothing is
   // lit, which is the ordinary case and the one worth not paying for.
   _litZonePairs() {
-    const set = this.matches ?? this._zoneLit();
+    const set = this.matches ?? this._zoneLit() ?? this._nodeLit();
     const filtering = set !== null;
     const focus = this.selected?.id || this.hover?.id;
     if (!filtering && !focus) return null;
@@ -2960,6 +2980,7 @@ export class FlowView {
     const inside = part === "inside";
     const plan = this._wavePlan();
     const now = performance.now();
+    const shown = this.matches ?? this._nodeLit();
     const set = this.matches;
     const focus = this.selected?.id || this.hover?.id;
     const job = this.jobStates;
@@ -2992,7 +3013,7 @@ export class FlowView {
         b.routes?.push([route, pts]);
         continue;
       }
-      const lit = set && l.ends.some((e) => set.has(e.from) && set.has(e.to));
+      const lit = shown && l.ends.some((e) => shown.has(e.from) && shown.has(e.to));
       const focused = !lit && focus && l.ends.some((e) => e.from === focus || e.to === focus);
       if (lit && plan) {
         const start = plan.links.get(l);
@@ -3094,6 +3115,7 @@ export class FlowView {
   _drawEdges(ctx, view, scale) {
     if (this.jobStates) { this._drawJobEdges(ctx, view, scale); return; }
     const filtering = this.matches !== null;
+    const shown = this.matches ?? this._nodeLit();
     ctx.lineWidth = Math.max(0.6, 1 / scale);
     // A lineage draws itself (see WAVE): what the wave has finished with is
     // drawn whole, what it is crossing in part over the receding line it
@@ -3119,7 +3141,7 @@ export class FlowView {
       if (!segmentVisible(pts, view)) continue;
 
       const focused = this._edgeIsFocused(e);
-      const lit = filtering && this.matches.has(e.from) && this.matches.has(e.to);
+      const lit = shown !== null && shown.has(e.from) && shown.has(e.to);
       // A dependency that leaves its zone is never drawn here, not even when it
       // is the one being asked about. What crosses between two zones is drawn
       // once, as the link between their boxes — and a lineage that ignored that

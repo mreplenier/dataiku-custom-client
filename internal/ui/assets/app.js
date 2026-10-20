@@ -3940,7 +3940,30 @@ initComposer({
 // The card follows the pointer from card to card while a trail is up, and
 // answers with nothing anywhere else: it is about one trail, and a tooltip that
 // appeared over an object with nothing to say would be a tooltip in the way.
-view.on("hover", (node) => showTrailCard(node));
+view.on("hover", (node) => {
+  showTrailCard(node);
+  previewNodeLineage(node);
+});
+
+// Pointing at a card draws its lineage in waves, as pointing at a zone does.
+// The walk is kept per object for as long as the flow it was walked on.
+const nodeReach = { adj: null, byId: new Map() };
+function previewNodeLineage(node) {
+  if (!node || state.jobView) {
+    view.setNodePreview(null);
+    return;
+  }
+  if (nodeReach.adj !== state.adj) {
+    nodeReach.adj = state.adj;
+    nodeReach.byId.clear();
+  }
+  let ids = nodeReach.byId.get(node.id);
+  if (!ids) {
+    ids = walkLineage(node.id);
+    nodeReach.byId.set(node.id, ids);
+  }
+  view.setNodePreview(node, ids);
+}
 
 view.on("pick", (node) => {
   if (toggleInput(node)) {
