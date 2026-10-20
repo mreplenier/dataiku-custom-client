@@ -205,6 +205,24 @@ const BEAM_FLAT = 0.3;
 // enough that smoothing it when it is stretched blurs only the seam.
 const BEAM_STRIP_STEP = 16;
 
+// Where the canvas is not left to cast a zone's shadows itself: a blur up to
+// RINGS_UNDER device pixels wide is drawn ring by ring (see _castRings), a
+// wider one on a small canvas where it comes out SAMPLE pixels wide (see
+// _castShadow).
+const SHADOW = { SAMPLE: 4, RINGS_UNDER: 8 };
+
+// Whether the canvas casts the shadow of a rounded box for next to nothing,
+// which Gecko's does and Chrome's does not: Chrome blurs each one in a GPU
+// pass of its own, Gecko draws it from a blur it keeps. The hundred shadows of
+// the zone map, which cost Chrome most of a frame, cost Gecko a millisecond —
+// and the ways around them that spare Chrome cost Gecko more: ten
+// milliseconds on a small canvas, and fifty for the boxes in a single path,
+// whose whole bounding box Gecko blurs on the CPU. Both engines draw the same
+// picture at a different price, so there is nothing to feature-test, and the
+// engine is read from the user agent: Gecko's says Gecko/ and a date, where
+// Blink's and WebKit's say "like Gecko".
+const CASTS_ROUND_SHADOWS = /\bGecko\/\d/.test(navigator.userAgent);
+
 
 
 
@@ -2145,6 +2163,7 @@ export class FlowView {
     // falls on the ground and never across a neighbour drawn before it. An
     // empty zone stands on it too: the dashed border alone says it is waiting
     // for work, and a flat box beside raised ones read as a hole.
+    const casts = [];
     for (const zone of this.zones) {
       const z = boxOf(zone);
       if (!z) continue;
@@ -2152,7 +2171,6 @@ export class FlowView {
       // fades: its box is see-through by then, and a shadow showing through
       // it would be a stain.
       const g = groundOf(zone);
-      ctx.globalAlpha = g * g * g;
       // Cast by the part of the box that can reach the screen, and not by the
       // whole box: Gecko blurs the whole shape, and zoomed in, one zone is
       // several screens wide — a pan dropped to 45 frames a second for
@@ -2160,28 +2178,44 @@ export class FlowView {
       // further out than any shadow reaches, so what shows is the same.
       const x0 = Math.max(z.x, view.x0 - reach), y0 = Math.max(z.y, view.y0 - reach);
       const x1 = Math.min(z.x + z.w, view.x1 + reach), y1 = Math.min(z.y + z.h, view.y1 + reach);
-      roundRect(ctx, x0, y0, x1 - x0, y1 - y0, R);
+      casts.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0, alpha: g * g * g });
+    }
+    if (CASTS_ROUND_SHADOWS) {
       ctx.fillStyle = body;
+      for (const c of casts) {
+        ctx.globalAlpha = c.alpha;
+        roundRect(ctx, c.x, c.y, c.w, c.h, R);
+        for (const l of lift) {
+          if (l.inset) continue;
+          ctx.shadowColor = l.colour;
+          ctx.shadowBlur = l.blur * this.dpr;
+          ctx.shadowOffsetX = l.x * this.dpr;
+          ctx.shadowOffsetY = l.y * this.dpr;
+          ctx.fill();
+        }
+      }
+      ctx.shadowColor = "transparent";
+    } else {
       for (const l of lift) {
         if (l.inset) continue;
-        ctx.shadowColor = l.colour;
-        ctx.shadowBlur = l.blur * this.dpr;
-        ctx.shadowOffsetX = l.x * this.dpr;
-        ctx.shadowOffsetY = l.y * this.dpr;
-        ctx.fill();
+        if (l.blur * this.dpr <= SHADOW.RINGS_UNDER) this._castRings(ctx, l, R, casts);
+        else this._castShadow(ctx, l, R, casts);
       }
     }
-    ctx.shadowColor = "transparent";
     ctx.globalAlpha = 1;
 
-    ctx.textBaseline = "alphabetic";
+    // The boxes go down in passes — bodies, lips, borders — rather than box by
+    // box, so that the lips and the borders, which are lines a pixel wide,
+    // can each be one stroke per look: Chrome draws a batch of thin lines at
+    // the cost of one, where a hundred zones made each of them a hundred
+    // operations on every frame of a pan. The bodies stay one fill each: a
+    // single rounded box is a shape the canvas fills for almost nothing, and
+    // a hundred of them in one path is one it has to rasterise on the CPU.
+    // Zones never overlap, so the order between two of them is never seen.
+    const shown = [];
     for (const zone of this.zones) {
       const z = boxOf(zone);
       if (!z) continue;
-
-      const hovered = zone === this.hoverZone || zone === this.pickedZone;
-      const pad = Math.min(size, z.w * 0.1, z.h * 0.2);
-
       // A box carries a build exactly as a card does, in the same three
       // registers: pulled back far enough the boxes are all there is, and a
       // build you can only follow by zooming into it is a build you cannot
@@ -2189,57 +2223,82 @@ export class FlowView {
       // crossfade: while the flow is on screen the objects say all of this
       // themselves, more precisely than a box ever could.
       const build = macro > 0 && this.jobZones ? this.jobZones.get(z.id || "") : null;
-      const step = build ? build.state : null;
-      const ground = groundOf(zone);
-      ctx.globalAlpha = ground;
-
-      roundRect(ctx, z.x, z.y, z.w, z.h, R);
-      ctx.fillStyle = body;
-      ctx.fill();
-      // The lit lip along the top edge, where the token has one: one screen
-      // pixel inside the box, the strip between it and itself moved down.
-      for (const l of lift) {
-        if (!l.inset) continue;
-        ctx.save();
-        ctx.clip();
-        ctx.beginPath();
-        roundRectPath(ctx, z.x, z.y, z.w, z.h, R);
-        roundRectPath(ctx, z.x + l.x / scale, z.y + l.y / scale, z.w, z.h, R);
-        ctx.fillStyle = l.colour;
-        ctx.fill("evenodd");
-        ctx.restore();
-        roundRect(ctx, z.x, z.y, z.w, z.h, R);
-      }
-      // The zone's share of the night, or of the build, filled from the side
-      // the flow runs from: a zone that eats two fifths of the build should
-      // look two fifths full, and a zone half written looks half written.
       const cost = macro > 0 && this.heatZones ? this.heatZones.get(z.id || "") : null;
+      shown.push({ zone, z, build, step: build ? build.state : null, cost, ground: groundOf(zone) });
+    }
+    const batches = new Map();
+    const batch = (key, make) => {
+      let b = batches.get(key);
+      if (!b) batches.set(key, (b = { ...make(), path: new Path2D() }));
+      return b.path;
+    };
+    const paint = (prefix, draw) => {
+      for (const [key, b] of batches) {
+        if (!key.startsWith(prefix)) continue;
+        ctx.globalAlpha = b.alpha;
+        draw(b);
+      }
+    };
+    ctx.fillStyle = body;
+    for (const { z, ground } of shown) {
+      ctx.globalAlpha = ground;
+      roundRect(ctx, z.x, z.y, z.w, z.h, R);
+      ctx.fill();
+      // The lit lip along the top edge, where the token has one: a line as
+      // thick as the token's offset, just inside the top of the box.
+      lift.forEach((l, i) => {
+        if (l.inset) lipPath(batch(`lip|${ground}|${i}`, () => ({ alpha: ground, colour: l.colour, width: l.y / scale })), z.x, z.y, z.w, z.h, R, l.y / scale);
+      });
+    }
+    paint("lip|", (b) => {
+      ctx.strokeStyle = b.colour;
+      ctx.lineWidth = b.width;
+      ctx.stroke(b.path);
+    });
+
+    // The zone's share of the night, or of the build, filled from the side
+    // the flow runs from: a zone that eats two fifths of the build should
+    // look two fifths full, and a zone half written looks half written.
+    for (const { z, build, cost, ground } of shown) {
       const share = cost && cost.share > 0 ? [heatColour(this.colors, cost.level), cost.share, 0.22]
         : build && build.ratio > 0 ? [this.colors["--ok"], build.ratio, 0.11] : null;
-      if (share) {
-        ctx.save();
-        roundRect(ctx, z.x, z.y, z.w, z.h, R);
-        ctx.clip();
-        const edge = Math.min(z.w * 0.12, 60);
-        const end = z.x + z.w * share[1];
-        const level = ctx.createLinearGradient(end - edge, 0, end, 0);
-        level.addColorStop(0, withAlpha(share[0], share[2] * macro));
-        level.addColorStop(1, withAlpha(share[0], 0));
-        ctx.fillStyle = level;
-        ctx.fillRect(z.x, z.y, z.w * share[1], z.h);
-        ctx.restore();
-      }
+      if (!share) continue;
+      ctx.globalAlpha = ground;
+      ctx.save();
+      roundRect(ctx, z.x, z.y, z.w, z.h, R);
+      ctx.clip();
+      const edge = Math.min(z.w * 0.12, 60);
+      const end = z.x + z.w * share[1];
+      const level = ctx.createLinearGradient(end - edge, 0, end, 0);
+      level.addColorStop(0, withAlpha(share[0], share[2] * macro));
+      level.addColorStop(1, withAlpha(share[0], 0));
+      ctx.fillStyle = level;
+      ctx.fillRect(z.x, z.y, z.w * share[1], z.h);
+      ctx.restore();
+    }
+
+    for (const { zone, z, ground } of shown) {
       // A selected zone is drawn as a selected card is: the accent, heavier.
       const chosen = this.zoneSel.has(zone.id || "");
-      ctx.lineWidth = Math.max(chosen ? 1.6 : 0.8, (chosen ? 2 : 1) / scale);
-      ctx.strokeStyle = chosen ? this.colors["--accent"]
+      const hovered = zone === this.hoverZone || zone === this.pickedZone;
+      const width = Math.max(chosen ? 1.6 : 0.8, (chosen ? 2 : 1) / scale);
+      const colour = chosen ? this.colors["--accent"]
         : hovered ? this.colors["--border-strong"] : this.colors["--border"];
-      // An empty zone is a place waiting for work, dashed as an object not yet
-      // built is.
-      if (zone.empty) ctx.setLineDash([6 / scale, 4 / scale]);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      const dashed = !!zone.empty;
+      roundRectPath(batch(`border|${ground}|${colour}|${width}|${dashed}`,
+        () => ({ alpha: ground, colour, width, dashed })), z.x, z.y, z.w, z.h, R);
+    }
+    paint("border|", (b) => {
+      ctx.lineWidth = b.width;
+      ctx.strokeStyle = b.colour;
+      // An empty zone is a place waiting for work, dashed as an object not
+      // yet built is. The dashes start again at each box, batched or not.
+      ctx.setLineDash(b.dashed ? [6 / scale, 4 / scale] : []);
+      ctx.stroke(b.path);
+    });
+    ctx.setLineDash([]);
 
+    for (const { z, step, cost, ground } of shown) {
       // The build's own border, and the accent of the zone the longest chain
       // runs through, go over that one at the crossfade's strength rather than
       // replacing it: two colours mixed by alpha, which is the one way to cross
@@ -2247,11 +2306,11 @@ export class FlowView {
       const live = cost?.critical ? "--accent"
         : step === "running" ? "--accent" : step === "failed" ? "--danger" : step === "done" ? "--ok" : null;
       if (live) {
+        roundRect(ctx, z.x, z.y, z.w, z.h, R);
         ctx.globalAlpha = ground * macro;
         ctx.lineWidth = Math.max(0.8, 1.6 / scale);
         ctx.strokeStyle = this.colors[live];
         ctx.stroke();
-        ctx.globalAlpha = ground;
       }
 
       // The same band a card's sweep is, crossing the same way. A zone is
@@ -2268,6 +2327,7 @@ export class FlowView {
         wash.addColorStop(0, withAlpha(accent, 0));
         wash.addColorStop(0.7, withAlpha(accent, JOB_ANIM.TINT * 0.6 * macro));
         wash.addColorStop(1, withAlpha(accent, 0));
+        ctx.globalAlpha = ground;
         ctx.save();
         roundRect(ctx, z.x, z.y, z.w, z.h, R);
         ctx.clip();
@@ -2275,8 +2335,13 @@ export class FlowView {
         ctx.fillRect(z.x, z.y, z.w, z.h);
         ctx.restore();
       }
+    }
+    ctx.globalAlpha = 1;
 
-      if (!named) { ctx.globalAlpha = 1; continue; }
+    ctx.textBaseline = "alphabetic";
+    for (const { z, build, cost, ground } of named ? shown : []) {
+      const pad = Math.min(size, z.w * 0.1, z.h * 0.2);
+      ctx.globalAlpha = ground;
 
       // The name sits above the box while the flow is showing — a label that
       // has to stay readable as you pull back cannot also fit inside a padding
@@ -2357,6 +2422,109 @@ export class FlowView {
       }
       ctx.globalAlpha = 1;
     }
+    ctx.restore();
+  }
+
+  // _castRings lays a tight shadow under every box in `casts` as the blur
+  // would come out, ring by ring: one line a pixel wide at each pixel's
+  // distance from the edge of the box moved by the shadow's offset, as dark
+  // as a Gaussian blur of that edge is at that distance. A line a pixel wide
+  // is the one thing Chrome draws in a batch for the cost of one, so each
+  // ring is a single stroke for all the boxes — where blurring them, on the
+  // GPU or on a canvas of its own, cost it a pass per box or the upload of a
+  // screenful. The rings round the corners as the box does, a shade darker
+  // there than a true blur, which at a blur of a few pixels no one can see.
+  _castRings(ctx, l, R, casts) {
+    const unit = 1 / (this.dpr * this.scale);
+    const sigma = (l.blur * this.dpr) / 2;
+    const strength = alphaOf(l.colour);
+    // From as far inside the moved box as the offset uncovers, out to where
+    // the blur has faded to nothing.
+    const inside = Math.ceil(Math.max(Math.abs(l.x), Math.abs(l.y)) * this.dpr);
+    const outside = Math.ceil(sigma * 3);
+    const dx = l.x * this.dpr * unit, dy = l.y * this.dpr * unit;
+    // A box that recedes casts a fainter shadow: one batch per strength.
+    const heights = new Map();
+    for (const c of casts) {
+      if (!heights.has(c.alpha)) heights.set(c.alpha, []);
+      heights.get(c.alpha).push(c);
+    }
+    ctx.save();
+    ctx.lineWidth = unit;
+    for (let i = -inside; i < outside; i++) {
+      const d = i + 0.5;
+      const alpha = strength * (1 - normalCdf(d / sigma));
+      if (alpha < 0.002) continue;
+      const grow = d * unit;
+      ctx.strokeStyle = withAlpha(l.colour, alpha);
+      for (const [height, boxes] of heights) {
+        const path = new Path2D();
+        for (const c of boxes) {
+          if (c.w + grow * 2 <= 0 || c.h + grow * 2 <= 0) continue;
+          roundRectPath(path, c.x + dx - grow, c.y + dy - grow, c.w + grow * 2, c.h + grow * 2, Math.max(0, R + grow));
+        }
+        ctx.globalAlpha = height;
+        ctx.stroke(path);
+      }
+    }
+    ctx.restore();
+  }
+
+  // _castShadow lays one wide shadow layer under every box in `casts`, cast
+  // on a small canvas of its own by the CPU and stretched back over the
+  // screen. Chrome, left to cast them on the canvas itself, blurs each box in
+  // a GPU pass of its own, and a hundred zones on the map paid that a hundred
+  // times a frame.
+  //
+  // Small, because a blur is all low frequencies: cast where it comes out
+  // SAMPLE pixels wide — an eighth of the screen's resolution for the zones'
+  // 32-pixel lift — and stretched back, it cannot be told apart from the
+  // full-size one, and the box it falls from covers its sharp side.
+  _castShadow(ctx, l, R, casts) {
+    const { dpr, scale } = this;
+    // Pixels of the small canvas per pixel of the screen's.
+    const k = Math.min(1, SHADOW.SAMPLE / (l.blur * dpr));
+    const w = Math.ceil(this.canvas.width * k) + 1;
+    const h = Math.ceil(this.canvas.height * k) + 1;
+    // One canvas per resolution, so that the layers do not reallocate one
+    // another's on every frame.
+    this._shadowLayers ??= new Map();
+    let layer = this._shadowLayers.get(k);
+    if (!layer) this._shadowLayers.set(k, (layer = document.createElement("canvas")));
+    if (layer.width !== w || layer.height !== h) {
+      layer.width = w;
+      layer.height = h;
+    }
+    // Drawn by the CPU: a hundred blurs on a canvas this small cost it next to
+    // nothing, where the GPU pays a fixed price for each one, and handing the
+    // result over is one small upload.
+    const s = layer.getContext("2d", { willReadFrequently: true });
+    s.setTransform(1, 0, 0, 1, 0, 0);
+    s.clearRect(0, 0, w, h);
+    // Each box is drawn far enough to the left to be out of the canvas, and
+    // its shadow is cast back into place: only the shadow lands. Far enough
+    // means past the right end of the box furthest right, which may lie
+    // beyond the screen's own edge.
+    const f = dpr * k * scale;
+    let right = w;
+    for (const c of casts) right = Math.max(right, (c.x + c.w) * f + this.offsetX * dpr * k);
+    const away = Math.ceil(right) + l.blur * dpr * k * 4;
+    s.setTransform(f, 0, 0, f, this.offsetX * dpr * k - away, this.offsetY * dpr * k);
+    s.shadowColor = l.colour;
+    s.shadowBlur = l.blur * dpr * k;
+    s.shadowOffsetX = away + l.x * dpr * k;
+    s.shadowOffsetY = l.y * dpr * k;
+    s.fillStyle = "#000";
+    for (const c of casts) {
+      s.globalAlpha = c.alpha;
+      roundRect(s, c.x, c.y, c.w, c.h, R);
+      s.fill();
+    }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(layer, 0, 0, w / k, h / k);
     ctx.restore();
   }
 
@@ -4301,6 +4469,39 @@ function roundRect(ctx, x, y, w, h, r) {
 // call where Gecko spent up to a fifth of a repaint on the four.
 function roundRectPath(ctx, x, y, w, h, r) {
   ctx.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
+}
+
+// alphaOf reads the opacity of a colour written rgba(…) or #rrggbbaa; any
+// other form is opaque.
+function alphaOf(colour) {
+  const c = (colour || "").trim();
+  const rgba = /^rgba\(([^)]+)\)$/i.exec(c);
+  if (rgba) {
+    const parts = rgba[1].split(",");
+    return parts.length > 3 ? parseFloat(parts[3]) : 1;
+  }
+  const hex = /^#[0-9a-f]{6}([0-9a-f]{2})$/i.exec(c);
+  return hex ? parseInt(hex[1], 16) / 255 : 1;
+}
+
+// normalCdf is the share of a unit Gaussian below x (Abramowitz and Stegun
+// 7.1.26, good to a few parts in a hundred thousand).
+function normalCdf(x) {
+  const z = Math.abs(x) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * z);
+  const erf = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z);
+  return x >= 0 ? (1 + erf) / 2 : (1 - erf) / 2;
+}
+
+// lipPath adds to p the line a lip of thickness d is stroked along: the top
+// edge of a box with rounded corners, d/2 inside it, round the two corners.
+function lipPath(p, x, y, w, h, r, d) {
+  r = Math.min(r, w / 2, h / 2);
+  const inner = Math.max(0, r - d / 2);
+  p.moveTo(x + d / 2, y + r);
+  p.arc(x + r, y + r, inner, Math.PI, Math.PI * 1.5);
+  p.lineTo(x + w - r, y + d / 2);
+  p.arc(x + w - r, y + r, inner, Math.PI * 1.5, Math.PI * 2);
 }
 
 // Curves read better than polylines for dependencies, but only above a zoom

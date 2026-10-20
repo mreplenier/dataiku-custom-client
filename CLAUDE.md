@@ -180,6 +180,12 @@ avant / après. Deux pièges qui ont chacun coûté un aller-retour :
   est stringifiée telle quelle, donc une promesse ne dit rien). Pour mesurer ce
   qui arrive après une requête : `setTimeout(() => { document.getElementById(
   "probe").textContent = … }, 2000)`.
+- **Le coût d'un dessin canvas dépend du moteur, et rAF ne le dit pas.** Chrome
+  triangule sur CPU tout trait de plus d'un pixel et floute chaque ombre dans
+  une passe GPU à elle ; Gecko, lui, retombe en logiciel — et y reste — devant
+  un dégradé tourné ou un gros chemin ombré. Un rAF à 60 cachait 40 images
+  affichées : se mesure dans un Chrome fenêtré (images présentées, thread GPU)
+  **et** dans Zen, avant / après, sur SPIDER.
 
 ## Conventions de langue
 
