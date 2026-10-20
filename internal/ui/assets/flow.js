@@ -1003,12 +1003,12 @@ export class FlowView {
   // the cards keep their type at a fixed size instead of shrinking with the
   // boxes until they have to start dropping lines.
   //
-  // The floor holds even for a project too big to fit whole above it: cards
-  // that squeeze until their titles centre and shrink read worse than a map
-  // that is partly off screen, and the zone cards are what it is read for.
+  // The floor never rises above the fit, though: a project too big for its zone
+  // cards to stay legible must still be viewable whole.
   _minScale() {
-    if (!this._cardFloor) return Math.min(MIN_SCALE, this._fitScale());
-    return Math.max(MIN_SCALE, this._cardFloor);
+    const fit = this._fitScale();
+    if (!this._cardFloor) return Math.min(MIN_SCALE, fit);
+    return Math.max(MIN_SCALE, Math.min(this._cardFloor, fit));
   }
 
   // animate: false is for a flow that has just arrived, which has no previous
