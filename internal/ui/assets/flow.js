@@ -113,12 +113,8 @@ const ZONE_LABEL = { SIZE: 15, MIN_PX: 11 };
 // map sheds detail rather than piling it up.
 const ZONE_CARD = {
   TITLE_PX: 13,
-  // Of the card's height, when 13px is more than it can give. A title alone is
-  // centred and can take more; one with its counts under it is the top of a
-  // block — margin, title, gap, counts, margin — about 4.5 titles tall, and at
-  // the one-line share the shortest cards had their margins and gap squeezed
-  // until the two lines touched.
-  TITLE_SHARE: 0.3,
+  // Of the card's height, for the block — margin, title, gap, counts, margin —
+  // about 4.5 titles tall.
   HELD_SHARE: 0.22,
   // The smallest a title agrees to become so that a long name fits, as a share
   // of the size it would have had. Below it, legibility costs more than the
@@ -135,7 +131,7 @@ const ZONE_CARD = {
   // Semibold, as the project's name in the top bar: at 700 the names were
   // the loudest thing on screen, louder than the cards they stand for.
   WEIGHT: 600,
-  MIN_PX: 6.5, // title size below which nothing is written
+  MIN_PX: 3, // title size below which nothing is written
 };
 
 // A zone box's corners: a little rounder than the cards it holds (CARD.RADIUS),
@@ -2327,9 +2323,10 @@ export class FlowView {
     // reads as an accident rather than as a scale.
     let shortestPx = Infinity;
     for (const z of this.zones) shortestPx = Math.min(shortestPx, z.h * scale);
-    const withHoldings = shortestPx >= ZONE_CARD.SUB_MIN_PX;
-    const share = withHoldings ? ZONE_CARD.HELD_SHARE : ZONE_CARD.TITLE_SHARE;
-    let titlePx = Math.min(ZONE_CARD.TITLE_PX, shortestPx * share);
+    // The counts are written at every zoom, down to the whole project on one
+    // screen: a card that only said its name sent you back in to learn what
+    // it held, so the type shrinks with the boxes instead of dropping a line.
+    let titlePx = Math.min(ZONE_CARD.TITLE_PX, shortestPx * ZONE_CARD.HELD_SHARE);
     // Chosen so that the names fit rather than fixed beforehand, but with a
     // floor: past it one very long name is truncated rather than every other
     // title made tiny for its sake.
@@ -2581,9 +2578,7 @@ export class FlowView {
       // With its holdings written under it the name is the first line of a
       // block and sits at the top; alone, it is the whole of what the card says
       // and belongs in the middle of it.
-      const inside = withHoldings
-        ? z.y + pad + size * 0.85
-        : z.y + z.h / 2 + size * 0.35;
+      const inside = z.y + pad + size * 0.85;
       const baseline = lerp(inside, z.y - size * 0.45, labelAmount);
       ctx.font = `${ZONE_CARD.WEIGHT} ${size}px ${fontStack()}`;
       ctx.letterSpacing = `${-size * 0.01}px`;
@@ -2613,7 +2608,7 @@ export class FlowView {
 
       // What the zone holds, once its objects are no longer on screen to say so
       // themselves.
-      if (labelAmount >= 1 || !withHoldings) { ctx.globalAlpha = 1; continue; }
+      if (labelAmount >= 1) { ctx.globalAlpha = 1; continue; }
       const sub = size * ZONE_CARD.SUB_RATIO;
       ctx.globalAlpha = ground * (1 - labelAmount);
       ctx.fillStyle = this.colors["--text-faint"];
