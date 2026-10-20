@@ -67,3 +67,21 @@ func TestAttachZonesKeepsATrulyEmptyZone(t *testing.T) {
 		t.Errorf("a subset keeps %d zones, want only the one holding a", len(sub.Zones))
 	}
 }
+
+// The default zone can be renamed and recoloured; the objects it holds are
+// listed in no zone, so they must land in it or its name never reaches the box.
+func TestAttachZonesPutsUnzonedObjectsInTheDeclaredDefaultZone(t *testing.T) {
+	g := NewGraph("P", []Node{{ID: "a", Kind: KindDataset}, {ID: "b", Kind: KindDataset}}, nil)
+	g.AttachZones(
+		[]Zone{{ID: "default", Name: "Socle", Color: "#4c8dff"}, {ID: "x", Name: "X"}},
+		map[string]string{"b": "x"},
+	)
+	if n, _ := g.Node("a"); n.Zone != "default" {
+		t.Errorf("a is in zone %q, want default", n.Zone)
+	}
+	for _, z := range g.Zones {
+		if z.ID == "default" && z.Empty {
+			t.Errorf("the default zone is drawn as empty")
+		}
+	}
+}

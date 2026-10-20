@@ -194,6 +194,9 @@ func (g *Graph) Node(id string) (Node, bool) {
 	return g.Nodes[i], true
 }
 
+// DefaultZoneID is how DSS names the zone every object without one is in.
+const DefaultZoneID = "default"
+
 // AttachZones records the project's zones and stamps each node with the zone it
 // belongs to. byRef maps a node ID to a zone ID; anything it does not mention
 // keeps an empty Zone, which is how DSS represents the default zone.
@@ -206,9 +209,23 @@ func (g *Graph) Node(id string) (Node, bool) {
 // anything into it.
 func (g *Graph) AttachZones(zones []Zone, byRef map[string]string) {
 	used := make(map[string]bool, len(zones))
+	// DSS lists objects of the default zone in no zone's items, so they would be
+	// drawn in an anonymous box while the default zone itself — the one that
+	// carries the name and colour someone gave it — sat apart as an empty one.
+	// When the instance declares it, the unzoned objects are its members.
+	defaultDeclared := false
+	for _, z := range zones {
+		if z.ID == DefaultZoneID {
+			defaultDeclared = true
+		}
+	}
 	for i := range g.Nodes {
 		zoneID, ok := byRef[g.Nodes[i].ID]
 		if !ok {
+			if defaultDeclared && g.Nodes[i].ForeignProject == "" {
+				g.Nodes[i].Zone = DefaultZoneID
+				used[DefaultZoneID] = true
+			}
 			continue
 		}
 		g.Nodes[i].Zone = zoneID
