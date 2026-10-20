@@ -80,10 +80,10 @@ endroit, sans changement de vue. Double-cliquez une zone pour la cadrer. Une zon
 vide apparaît en pointillés. Les liens entre zones sont des courbes fines sans
 pointe, qui passent sous les zones qu'elles enjambent ; les liens, dans une zone comme entre zones, n'ont jamais de pointe de flèche.
 Survoler une zone de la carte montre son lineage : les zones en amont et en aval
-restent, les autres se grisent, comme au clic, et ses liens se dessinent
-tous ensemble, chacun pour son compte, depuis la zone survolée. Rien ne défile en continu, sauf le front d'un build.
-Survoler une carte dans le flow dessine de la même façon tout son lineage, tous les tracés
-à la fois, sans rien griser ; un lineage déjà allumé garde la main.
+restent, les autres se grisent, comme au clic, et ses liens se dessinent par vagues
+à partir de la zone survolée. Rien ne défile en continu, sauf le front d'un build.
+Survoler une carte dans le flow dessine de la même façon tout son lineage, par vagues
+à partir d'elle, sans rien griser ; un lineage déjà allumé garde la main.
 
 **Couloirs par couleur.** Quand plusieurs zones partagent une couleur, chaque
 couleur a ses colonnes, sous un en-tête en petites capitales suivi du nombre de
@@ -131,7 +131,7 @@ d'une boîte à l'autre ; en zoomant, il se fond dans un lien par dataset, qui p
 de la carte et arrive sur sa copie dans la zone qui la lit.
 
 **Le lineage.** Sélectionnez un objet : tout ce qui n'est ni en amont ni en aval
-s'efface, et chaque tracé du lineage se dessine pour son compte, tous au même instant, vers
+s'efface, et le lineage se dessine par vagues à partir de l'objet, saut après saut, vers
 l'aval dans le sens des données et vers l'amont à rebours. Cela dure autant que la sélection : il n'y a pas de bouton pour l'éteindre,
 désélectionner (`Échap`) suffit. `L` cadre le lineage de l'objet. `Isoler` va plus loin et redispose ce
 chemin **pour lui seul**, comme un flow à part entière ; on y sélectionne comme
