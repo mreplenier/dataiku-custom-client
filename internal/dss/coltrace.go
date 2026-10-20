@@ -195,7 +195,8 @@ func (t *tracer) locate(trail *ColumnTrail) {
 	}
 }
 
-// query reads and parses one recipe, once.
+// query reads and parses one recipe, once — and once for the next trail too,
+// when it was read lately and nothing has written to the project since.
 func (t *tracer) query(ctx context.Context, recipe string) *QueryColumns {
 	t.mu.Lock()
 	if q, ok := t.queries[recipe]; ok {
@@ -203,6 +204,13 @@ func (t *tracer) query(ctx context.Context, recipe string) *QueryColumns {
 		return q
 	}
 	t.mu.Unlock()
+
+	if kept, ok := t.client.recipes.get(t.project, recipe); ok {
+		t.mu.Lock()
+		t.queries[recipe], t.code[recipe] = kept.q, kept.code
+		t.mu.Unlock()
+		return kept.q
+	}
 
 	var q *QueryColumns
 	var code string
@@ -219,9 +227,13 @@ func (t *tracer) query(ctx context.Context, recipe string) *QueryColumns {
 		code = rp.Payload
 	}
 	t.mu.Lock()
-	t.code[recipe] = code
-	t.queries[recipe] = q
+	t.queries[recipe], t.code[recipe] = q, code
 	t.mu.Unlock()
+	// A recipe that could not be read is read again next time: the failure may
+	// have been a moment's.
+	if err == nil {
+		t.client.recipes.put(t.project, recipe, memoRecipe{q: q, code: code})
+	}
 	return q
 }
 

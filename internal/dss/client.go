@@ -59,6 +59,9 @@ type Client struct {
 	// listings is the shared dataset listing of each project; see listing.go.
 	listings listings
 
+	// recipes is what column trails have read of recipes; see recipememo.go.
+	recipes recipeMemo
+
 	// MaxRetries is how many times a request is retried after a transport
 	// error or a 5xx. Only idempotent verbs are retried; see shouldRetry.
 	MaxRetries int

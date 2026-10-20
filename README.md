@@ -224,6 +224,8 @@ renommages (`client_id AS id`), les expressions, les CTE, les sous-requêtes, le
 plusieurs autres les suit toutes, et dit de quel calcul il s'agit : agrégé,
 fenêtre, conditionnel, converti, calculé. Une colonne sans préfixe dans une
 jointure est placée par les schémas des tables lues, quand un seul la déclare.
+Les recipes lues sont gardées deux minutes : suivre une autre colonne du même
+endroit est instantané, et une écriture ou un rechargement les oublie.
 
 Survolez une carte allumée pour voir l'étape en détail : quelle recipe, depuis
 quelle colonne, avec quelle expression. Et **ce qu'il n'a pas pu lire est dit** :

@@ -9,6 +9,7 @@ import (
 
 	"dku/internal/model"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -563,5 +564,90 @@ func TestTraceLocatesEachHopInItsRecipe(t *testing.T) {
 		if s.Recipe == "compute_b" && s.Site.Text != "COUNT(cid) AS nb_clients" {
 			t.Errorf("site de compute_b = %+v", s.Site)
 		}
+	}
+}
+
+// ---- what a trail keeps for the next one ----
+
+func countingTraceClient(t *testing.T) (*Client, *model.Graph, *int32) {
+	t.Helper()
+	var reads int32
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/flow/zones/"):
+			w.Write([]byte(`[]`))
+		case strings.HasSuffix(r.URL.Path, "/flow/graph/"):
+			w.Write([]byte(traceFlow))
+		case strings.HasSuffix(r.URL.Path, "/datasets/"):
+			w.Write([]byte(traceDatasets))
+		case strings.Contains(r.URL.Path, "/recipes/") && r.Method == http.MethodGet:
+			atomic.AddInt32(&reads, 1)
+			name := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+			payload := map[string]string{
+				"compute_a": `SELECT client_id AS cid FROM "DKU"."CLIENTS"`,
+				"compute_b": `SELECT COUNT(cid) AS nb_clients FROM "DKU"."A"`,
+			}[name]
+			out, _ := json.Marshal(map[string]any{
+				"recipe":  map[string]any{"name": name, "type": "sql_query"},
+				"payload": payload,
+			})
+			w.Write(out)
+		case r.Method == http.MethodPut:
+			w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	g, err := c.FlowGraph(context.Background(), "P")
+	if err != nil {
+		t.Fatalf("FlowGraph: %v", err)
+	}
+	return c, g, &reads
+}
+
+func TestASecondTrailDoesNotReadTheRecipesAgain(t *testing.T) {
+	c, g, reads := countingTraceClient(t)
+	ctx := context.Background()
+
+	c.TraceColumn(ctx, "P", g, "b", "nb_clients")
+	first := atomic.LoadInt32(reads)
+	if first == 0 {
+		t.Fatal("aucune recipe lue")
+	}
+	tr, _ := c.TraceColumn(ctx, "P", g, "clients", "client_id")
+	if got := atomic.LoadInt32(reads); got != first {
+		t.Errorf("%d lecture(s) de plus pour une deuxième trace", got-first)
+	}
+	// Kept with their sites, not only their queries.
+	if len(tr.Steps) == 0 || tr.Steps[0].Site == nil {
+		t.Errorf("la trace servie du cache a perdu ses sites : %+v", tr.Steps)
+	}
+}
+
+func TestAWriteToTheProjectMakesTheNextTrailReadAgain(t *testing.T) {
+	c, g, reads := countingTraceClient(t)
+	ctx := context.Background()
+
+	c.TraceColumn(ctx, "P", g, "b", "nb_clients")
+	first := atomic.LoadInt32(reads)
+	if err := c.SaveRecipe(ctx, "P", "compute_a", &RecipeAndPayload{}); err != nil {
+		t.Fatalf("SaveRecipe: %v", err)
+	}
+	c.TraceColumn(ctx, "P", g, "b", "nb_clients")
+	if atomic.LoadInt32(reads) == first {
+		t.Error("la trace a répondu avec une recipe lue avant l'écriture")
+	}
+}
+
+func TestAReloadMakesTheNextTrailReadAgain(t *testing.T) {
+	c, g, reads := countingTraceClient(t)
+	ctx := context.Background()
+
+	c.TraceColumn(ctx, "P", g, "b", "nb_clients")
+	first := atomic.LoadInt32(reads)
+	c.ListDatasets(Fresh(ctx), "P")
+	c.TraceColumn(ctx, "P", g, "b", "nb_clients")
+	if atomic.LoadInt32(reads) == first {
+		t.Error("un rechargement n'a pas oublié les recipes lues")
 	}
 }
