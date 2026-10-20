@@ -175,25 +175,16 @@ const MAX_LABELS = 900;
 // lit route on screen, so the cost is in strokes, not in streaks.
 const BEAM = { LENGTH: 72, GAP: 150, SPEED: 150, LIFT: 0.35, LEVELS: 8, TRACK: 0.38 };
 
-// A lineage draws itself, once, in waves outwards from what was asked about,
-// and then holds still: the streaks said which way data runs, and never
-// where the answer starts.
+// A lineage draws itself, once, and then holds still: the streaks said which
+// way data runs, and never where the answer starts.
 //
-// Every lit route is some hops from the origins — downstream along the edges,
-// upstream against them — and starts drawing HOP_MS after the routes one hop
-// nearer, over DRAW_MS. Downstream it is drawn from its source, upstream from
-// its target, so both halves grow away from the selection. Hops and not
-// distance: what is two steps away arrives together however long the edges,
-// which is what reads as a wave. (A fill moving at one speed along the drawn
-// routes was tried and taken out: the front crawled along long edges and
-// raced along short ones, and nothing arrived together.)
-//
-// A crossing between zones is two hops, the link between the boxes and the
-// proxy's edge, drawn in the order the data takes them. A lineage started on
-// the zone map counts only the crossings: the map draws nothing inside a
-// zone, so a hop there is a zone further, and a slower one (MAP_HOP_MS). A
-// lineage long enough to outlast MAX_MS steps faster rather than drag on.
-const WAVE = { HOP_MS: 160, MAP_HOP_MS: 220, DRAW_MS: 400, MAX_MS: 2600 };
+// Every lit route draws on its own, all at the same moment and over DRAW_MS,
+// whatever its distance from what was asked about. They once waited their
+// turn, a wave of hops outwards (HOP_MS after the routes one hop nearer), and
+// a departure that had to wait for the previous hop read as a route that
+// failed to draw. Downstream a route is drawn from its source, upstream from
+// its target, so both halves still grow away from the selection.
+const WAVE = { DRAW_MS: 400 };
 const waveEase = cubicBezier(0.3, 0.7, 0.3, 1);
 
 // A proxy — an object of another zone drawn beside the recipe that uses it — is
@@ -1244,14 +1235,13 @@ export class FlowView {
     }
   }
 
-  // _wavePlan is when each lit route of a lineage starts drawing, and which
-  // way (see WAVE), worked out on the first paint of the lineage: two walks of
-  // the lit set, down along its edges and up against them, counting hops.
-  // Null when what is lit is not a lineage.
+  // _wavePlan is how each lit route of a lineage draws itself, worked out on
+  // the first paint of the lineage (see WAVE). Null when what is lit is not a
+  // lineage.
   //
-  // A route's start is in milliseconds from the plan's t0, and rev says it is
-  // drawn from its target end. A crossing between zones has two pieces, the
-  // link and the proxy's edge: `link` and `proxy` are their starts.
+  // Every route starts at the plan's t0 (`at`, in milliseconds from it), and
+  // rev says it is drawn from its target end. A crossing between zones has
+  // two pieces, the link and the proxy's edge: `link` and `proxy` are theirs.
   //
   // Two things draw themselves so: a lineage that was asked for, and the one
   // the zone under the pointer previews on the map (see setZonePreview),
@@ -1273,92 +1263,45 @@ export class FlowView {
 
   _planWave(set, wanted, t0) {
     const origins = new Set([...wanted].filter((id) => set.has(id)));
-    const map = this.zoneMode;
-    const weight = (e) => (e.cross ? (map ? 1 : 2) : map ? 0 : 1);
-    const down = new Map(), up = new Map();
+    const up = new Map();
     const lit = [];
     for (const e of this.edges) {
       if (!set.has(e.from) || !set.has(e.to)) continue;
       lit.push(e);
-      const w = weight(e);
-      if (!down.has(e.from)) down.set(e.from, []);
       if (!up.has(e.to)) up.set(e.to, []);
-      down.get(e.from).push([e.to, w]);
-      up.get(e.to).push([e.from, w]);
+      up.get(e.to).push(e.from);
     }
-    // The weights are 0, 1 and 2, so the shortest walk needs no heap: a
-    // bucket per distance, a 0 putting the next one back in the bucket being
-    // emptied.
-    const walk = (adj) => {
-      const dist = new Map();
-      const buckets = [[...origins]];
-      for (const id of origins) dist.set(id, 0);
-      for (let d = 0; d < buckets.length; d++) {
-        const bucket = buckets[d];
-        while (bucket?.length) {
-          const id = bucket.pop();
-          if (dist.get(id) < d) continue;
-          for (const [next, w] of adj.get(id) || []) {
-            const nd = d + w;
-            if (dist.has(next) && dist.get(next) <= nd) continue;
-            dist.set(next, nd);
-            (buckets[nd] ??= []).push(next);
-          }
-        }
+    const above = new Set(origins);
+    const todo = [...origins];
+    while (todo.length) {
+      for (const next of up.get(todo.pop()) || []) {
+        if (above.has(next)) continue;
+        above.add(next);
+        todo.push(next);
       }
-      return dist;
-    };
-    const below = walk(down), above = walk(up);
-
-    // Hops first, milliseconds once the longest is known.
-    const hops = new Map();
-    let last = 0;
-    for (const e of lit) {
-      const w = weight(e);
-      let n, rev = false;
-      if (origins.has(e.from) && origins.has(e.to)) n = 0;
-      else if (above.has(e.to) && above.has(e.from) && !origins.has(e.from)) { n = above.get(e.to); rev = true; }
-      else if (below.has(e.from) && below.has(e.to) && !origins.has(e.to)) n = below.get(e.from);
-      // Lit without lying on either walk — from something upstream of the
-      // origins to something downstream — and drawn once both ends are.
-      else n = Math.max(above.get(e.from) ?? below.get(e.from) ?? 0, above.get(e.to) ?? below.get(e.to) ?? 0);
-      // The pieces of a crossing in the order the data takes them: the link
-      // then the proxy's edge into the recipe reading it, the recipe's edge
-      // to the proxy then the link for one writing into another zone. Drawn
-      // against the data, the second piece goes first.
-      const writes = this.byId.get(e.from)?.kind === "recipe";
-      const second = w > 1 ? 1 : 0;
-      const first = rev ? n + second : n;
-      const next = rev ? n : n + second;
-      hops.set(e.from + "\u0000" + e.to, {
-        n, rev, cross: !!e.cross,
-        link: writes ? next : first,
-        proxy: writes ? first : next,
-      });
-      last = Math.max(last, n + second);
     }
-    const hop = Math.min(map ? WAVE.MAP_HOP_MS : WAVE.HOP_MS, (WAVE.MAX_MS - WAVE.DRAW_MS) / Math.max(1, last));
+
     const edges = new Map();
     const zones = new Map();
-    for (const [key, h] of hops) {
-      const at = { at: h.n * hop, link: h.link * hop, proxy: h.proxy * hop, rev: h.rev };
-      edges.set(key, at);
-      if (!h.cross) continue;
-      const [from, to] = key.split("\u0000");
-      const pair = (this.byId.get(from)?.zone || "") + "\u0000" + (this.byId.get(to)?.zone || "");
-      const z = zones.get(pair);
-      if (!z || at.link < z.at) zones.set(pair, { at: at.link, rev: h.rev });
+    for (const e of lit) {
+      // Upstream of the origins a route grows from its target, the way the
+      // lineage grows away from what was asked about.
+      const rev = !(origins.has(e.from) && origins.has(e.to)) &&
+        above.has(e.to) && above.has(e.from) && !origins.has(e.from);
+      const at = { at: 0, link: 0, proxy: 0, rev };
+      edges.set(e.from + "\u0000" + e.to, at);
+      if (!e.cross) continue;
+      const pair = (this.byId.get(e.from)?.zone || "") + "\u0000" + (this.byId.get(e.to)?.zone || "");
+      if (!zones.has(pair)) zones.set(pair, { at: 0, rev });
     }
     const links = new Map();
     for (const l of this.proxyLinks) {
       for (const end of l.ends) {
         const at = edges.get(end.from + "\u0000" + end.to);
-        if (!at) continue;
-        const was = links.get(l);
-        if (!was || at.link < was.at) links.set(l, { at: at.link, rev: at.rev });
+        if (at) links.set(l, { at: 0, rev: at.rev });
       }
     }
-    return { t0, edges, zones, links, end: t0 + last * hop + WAVE.DRAW_MS };
+    return { t0, edges, zones, links, end: t0 + WAVE.DRAW_MS };
   }
 
   // How far a route of the lineage has drawn itself, 0 to 1, and whether the
