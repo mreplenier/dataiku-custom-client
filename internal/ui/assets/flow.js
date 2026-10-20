@@ -3563,8 +3563,8 @@ export class FlowView {
       if (!withText) continue;
 
       if (n._chip) {
-        // Below the size it is readable at, the pill keeps its dot and shape.
-        if (RECIPE.FONT * scale < LABEL_MIN_PX * 0.8) continue;
+        // Drawn at every zoom, like the cards beside it: a floor here made the
+        // pill lose its operation while the names next to it were still on.
         ctx.font = recipeFont();
         ctx.fillStyle = this.colors["--text-dim"];
         ctx.fillText(n._label, n.x + RECIPE.TEXT_X, n.y + n.h / 2 + 0.5);
