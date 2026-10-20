@@ -1204,7 +1204,10 @@ function buildAdjacency(flow) {
 // A lineage is the union of the two directed walks from the object — not a
 // walk of the undirected graph, which would bring back everything that shares
 // an ancestor. With `within`, a zone id, the walk does not step out of it: the
-// lineage of what that zone holds of the object, not of the project.
+// lineage of what that zone holds of the object, not of the project. It still
+// names the tables of other zones that the zone's recipes read or write —
+// the dotted shortcuts drawn beside them — as the last stop of each branch.
+// Not a recipe of another zone: its shortcut stands in that zone, not this one.
 function walkLineage(startId, within) {
   const seen = new Set([startId]);
   for (const side of ["up", "down"]) {
@@ -1213,7 +1216,13 @@ function walkLineage(startId, within) {
     while (queue.length) {
       for (const next of adj.get(queue.pop()) || []) {
         if (seen.has(next)) continue;
-        if (within !== undefined && (state.nodeById.get(next)?.zone || "") !== within) continue;
+        if (within !== undefined) {
+          const far = state.nodeById.get(next);
+          if ((far?.zone || "") !== within) {
+            if (far && far.kind !== "recipe") seen.add(next);
+            continue;
+          }
+        }
         seen.add(next);
         queue.push(next);
       }
@@ -3948,7 +3957,8 @@ view.on("hover", (node) => {
 });
 
 // Pointing at a card draws its lineage in waves, as pointing at a zone does,
-// but only as far as its zone: the click is what follows it out.
+// but only as far as its zone and the shortcuts on its border: the click is
+// what follows it out.
 // The walk is kept per object for as long as the flow it was walked on.
 const nodeReach = { adj: null, byId: new Map() };
 function previewNodeLineage(node) {
