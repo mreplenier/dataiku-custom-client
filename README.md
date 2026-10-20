@@ -123,8 +123,13 @@ nom plutôt qu'une constante, et une boîte de zone celle de son titre — un
 lisent d'un bout à l'autre au lieu d'être coupés en leur milieu. Les boîtes
 d'une même colonne prennent toutes la largeur de la plus large.
 
+**Les liens entre zones suivent le zoom.** De loin, un lien par paire de zones,
+d'une boîte à l'autre ; en zoomant, il se fond dans un lien par dataset, qui part
+de la carte et arrive sur sa copie dans la zone qui la lit.
+
 **Le lineage.** Sélectionnez un objet : tout ce qui n'est ni en amont ni en aval
-s'efface, et cela dure autant que la sélection : il n'y a pas de bouton pour l'éteindre,
+s'efface, et le lineage se dessine par vagues à partir de l'objet, saut après saut, vers
+l'aval dans le sens des données et vers l'amont à rebours. Cela dure autant que la sélection : il n'y a pas de bouton pour l'éteindre,
 désélectionner (`Échap`) suffit. `L` cadre le lineage de l'objet. `Isoler` va plus loin et redispose ce
 chemin **pour lui seul**, comme un flow à part entière ; on y sélectionne comme
 ailleurs, et le lineage de l'objet choisi s'allume dans ce sous-flow. Ce qui est allumé —

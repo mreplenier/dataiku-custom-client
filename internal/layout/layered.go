@@ -337,6 +337,11 @@ type ZoneLink struct {
 	To     string  `json:"to"`
 	Count  int     `json:"count"` // object-level dependencies it stands for
 	Points []Point `json:"points"`
+	// Covered says every dependency the link stands for has a Proxy.Link of
+	// its own, so that a view close enough to read the objects can draw those
+	// and let this one go. A pair with one dependency no proxy redraws keeps
+	// its link at every zoom: fading it would hide that the two zones touch.
+	Covered bool `json:"covered,omitempty"`
 }
 
 // Proxy is an object of another zone drawn again inside a zone whose recipes
@@ -363,6 +368,14 @@ type Proxy struct {
 	W     float64 `json:"w"`
 	H     float64 `json:"h"`
 	Edges []Edge  `json:"edges"`
+	// Link is the dependency between the boxes drawn at the scale of the
+	// objects: from the real object to its proxy for an input, from the proxy
+	// to the real object for an output — the way the data goes. It leaves the
+	// card flat to its zone's border, crosses to the other box as an S, and
+	// runs flat again to the card, so that zoomed in, the line between two
+	// zones lands on what it carries instead of on the middle of a border.
+	// Four points: card, border, border, card.
+	Link []Point `json:"link,omitempty"`
 }
 
 // Result is a complete layout, including the bounding box the renderer needs

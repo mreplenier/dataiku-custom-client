@@ -978,7 +978,7 @@ async function showColumnLineage(datasetId, column) {
       steps: trail.steps || [],
       lost: trail.lost || [],
     };
-    view.setMatches(new Set(trail.objects || [datasetId]));
+    view.setMatches(new Set(trail.objects || [datasetId]), { origins: [datasetId] });
     view.setTrail(trailNames(state.columnLineage));
     renderColumnList(view.selected);
     renderPill();
@@ -1262,7 +1262,7 @@ function showLineage() {
   state.columnLineage = null;
   state.scenarioLit = null;
   state.lineage = { id: node.id };
-  const count = view.setMatches(walkLineage(node.id));
+  const count = view.setMatches(walkLineage(node.id), { origins: [node.id] });
   view.zoomToMatches();
   // The text filter and the lineage both own the match set; whichever is asked
   // for last wins, and a pill still naming the other would misexplain what is
@@ -1289,7 +1289,7 @@ function lightSelectionLineage(ids, { announce = false } = {}) {
   state.columnSearch = null;
   state.scenarioLit = null;
   state.lineage = { id: ids[0], ids: [...ids] };
-  const count = view.setMatches(walkLineages(ids));
+  const count = view.setMatches(walkLineages(ids), { origins: ids });
   renderPill();
   if (announce) {
     view.zoomToMatches();
@@ -1316,7 +1316,7 @@ function lightSelection() {
     lightZoneLineage(openedZones().map((id) => boxes.find((z) => (z.id || "") === id)).filter(Boolean));
   } else if (view.selected) {
     state.lineage = { id: view.selected.id };
-    view.setMatches(walkLineage(view.selected.id));
+    view.setMatches(walkLineage(view.selected.id), { origins: [view.selected.id] });
     renderPill();
   }
 }
@@ -2021,7 +2021,7 @@ async function enterIsolation() {
       // told something you just asked for.
       if (lineage) {
         state.lineage = { id: keep };
-        view.setMatches(walkLineage(keep));
+        view.setMatches(walkLineage(keep), { origins: [keep] });
         renderPill();
       }
     }
@@ -2230,7 +2230,8 @@ initTiming({
     state.critical = chain;
     state.filter = null;
     state.columnSearch = null;
-    view.setMatches(new Set(chain));
+    // Filled from its first object: the chain is read as the build runs it.
+    view.setMatches(new Set(chain), { origins: chain.slice(0, 1) });
     renderPill();
   },
 });
@@ -3103,7 +3104,7 @@ view.on("select", (node) => {
     state.filter = null;
     state.columnSearch = null;
     state.scenarioLit = null;
-    view.setMatches(walkLineage(node.id));
+    view.setMatches(walkLineage(node.id), { origins: [node.id] });
   }
   // Unconditionally: with no lineage lit (a build is on the flow), clearLineage
   // has nothing to do and returns early, and the pill still has to hear that
@@ -4365,7 +4366,7 @@ function lightZoneLineage(zones, { announce = false } = {}) {
     id: ids[0], ids,
     zones: zones.map((z) => z.name || "Zone par défaut"),
   };
-  const count = view.setMatches(walkLineages(ids), { keepMap: true });
+  const count = view.setMatches(walkLineages(ids), { keepMap: true, origins: ids });
   renderPill();
   if (announce) {
     toast(`${count - ids.length} objet(s) en amont et en aval de ${zones.length > 1 ? `${zones.length} zones` : zones[0].name}`);

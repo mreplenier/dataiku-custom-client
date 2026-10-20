@@ -1021,17 +1021,90 @@ func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, links 
 		out.Edges = append(out.Edges, Edge{From: e.From, To: e.To, Points: betweenNodes(a, b), Cross: true})
 	}
 
+	covered := linkProxies(&out, groups, zoneOf, placed, opts)
 	for _, l := range links {
 		a, b := groups[l.from], groups[l.to]
 		if points := routeZoneLink(a, b, opts); points != nil {
 			out.ZoneLinks = append(out.ZoneLinks, ZoneLink{
 				From: a.id, To: b.id, Count: l.weight, Points: points,
+				Covered: covered[[2]int{l.from, l.to}] == l.weight,
 			})
 		}
 	}
 
 	sort.Slice(out.Nodes, func(i, j int) bool { return out.Nodes[i].ID < out.Nodes[j].ID })
 	return out
+}
+
+// linkProxies routes each proxy's Link, and counts, per ordered pair of
+// zones, the dependencies those links redraw.
+//
+// A proxy both read and written by its zone stands for dependencies running
+// both ways, and gets the link of its reads: the writes it also stands for are
+// left uncounted, so the pair they cross keeps its zone link.
+func linkProxies(out *Result, groups []*zoneGroup, zoneOf map[string]int, placed map[string]Node, opts Options) map[[2]int]int {
+	byID := make(map[string]*zoneGroup, len(groups))
+	for _, z := range groups {
+		byID[z.id] = z
+	}
+	covered := map[[2]int]int{}
+	for i := range out.Proxies {
+		p := &out.Proxies[i]
+		home, okH := byID[p.Zone]
+		at, okA := zoneOf[p.Of]
+		real, okR := placed[p.Of]
+		if !okH || !okA || !okR {
+			continue
+		}
+		there := groups[at]
+		card := Node{ID: p.ID, X: p.X, Y: p.Y, W: p.W, H: p.H}
+		reads := false
+		for _, e := range p.Edges {
+			if e.From == p.Of {
+				reads = true
+			}
+		}
+		if reads {
+			p.Link = routeProxyLink(real, there, card, home, opts)
+		} else {
+			p.Link = routeProxyLink(card, home, real, there, opts)
+		}
+		for _, e := range p.Edges {
+			if (e.From == p.Of) != reads {
+				continue
+			}
+			if reads {
+				covered[[2]int{there.idx, home.idx}]++
+			} else {
+				covered[[2]int{home.idx, there.idx}]++
+			}
+		}
+	}
+	return covered
+}
+
+// routeProxyLink is the path from card a, in zone za, to card b, in zone zb.
+// It leaves and enters by the same sides a zone link between the two boxes
+// does (see anchor), each end level with its card, so that the S between the
+// borders is the zone link's own shape with its ends slid to the cards. The
+// runs inside the boxes go under whatever cards stand between the card and
+// the border, as a zone link goes under the zones it crosses.
+func routeProxyLink(a Node, za *zoneGroup, b Node, zb *zoneGroup, opts Options) []Point {
+	gap := opts.ZoneLinkGap
+	ax, ay, aw, ah := za.x, za.y, za.width(opts), za.height(opts)
+	bx, by, bw, bh := zb.x, zb.y, zb.width(opts), zb.height(opts)
+	acx, acy := a.X+a.W/2, a.Y+a.H/2
+	bcx, bcy := b.X+b.W/2, b.Y+b.H/2
+	switch {
+	case zb.rank > za.rank:
+		return []Point{{X: a.X + a.W, Y: acy}, {X: ax + aw + gap, Y: acy}, {X: bx - gap, Y: bcy}, {X: b.X, Y: bcy}}
+	case zb.rank < za.rank:
+		return []Point{{X: a.X, Y: acy}, {X: ax - gap, Y: acy}, {X: bx + bw + gap, Y: bcy}, {X: b.X + b.W, Y: bcy}}
+	case zb.y > za.y:
+		return []Point{{X: acx, Y: a.Y + a.H}, {X: acx, Y: ay + ah + gap}, {X: bcx, Y: by - gap}, {X: bcx, Y: b.Y}}
+	default:
+		return []Point{{X: acx, Y: a.Y}, {X: acx, Y: ay - gap}, {X: bcx, Y: by + bh + gap}, {X: bcx, Y: b.Y + b.H}}
+	}
 }
 
 // betweenNodes anchors a crossing edge on the sides of the two cards that face
