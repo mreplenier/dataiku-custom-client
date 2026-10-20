@@ -70,6 +70,10 @@ type TrailStep struct {
 	// recipe's own expression only wraps or recopies it.
 	Inner string `json:"inner,omitempty"`
 
+	// Site is where the recipe's code writes the column this hop produced, so
+	// that the page can show the expression as written and open the code on it.
+	Site *ColumnSite `json:"site,omitempty"`
+
 	// Note is what is worth knowing about *how* this hop was read, when the
 	// query did not name the column: a `SELECT *` carries it without spelling
 	// it, and where it came from was then settled by the schemas rather than by
@@ -132,6 +136,7 @@ func (c *Client) TraceColumn(ctx context.Context, projectKey string, graph *mode
 		seen:    map[string]bool{},
 		objects: map[string]bool{},
 		queries: map[string]*QueryColumns{},
+		code:    map[string]string{},
 	}
 	// The listing is only read once the walk starts, so it is fetched during
 	// the prefetch rather than before it: one after the other, a trail cost a
@@ -150,6 +155,7 @@ func (c *Client) TraceColumn(ctx context.Context, projectKey string, graph *mode
 			trail.Objects = append(trail.Objects, n.ID)
 		}
 	}
+	r.locate(trail)
 	return trail, nil
 }
 
@@ -166,6 +172,27 @@ type tracer struct {
 
 	mu      sync.Mutex
 	queries map[string]*QueryColumns
+	// code is the text of each SQL recipe read, which is what the sites are
+	// located in.
+	code map[string]string
+}
+
+// locate says, for every hop, where its recipe's code writes the column.
+func (t *tracer) locate(trail *ColumnTrail) {
+	type key struct{ recipe, column string }
+	sites := map[key]*ColumnSite{}
+	for i := range trail.Steps {
+		step := &trail.Steps[i]
+		k := key{step.Recipe, strings.ToLower(step.ToColumn)}
+		site, done := sites[k]
+		if !done {
+			if code := t.code[step.Recipe]; code != "" {
+				site = LocateColumn(code, step.ToColumn)
+			}
+			sites[k] = site
+		}
+		step.Site = site
+	}
 }
 
 // query reads and parses one recipe, once.
@@ -178,6 +205,7 @@ func (t *tracer) query(ctx context.Context, recipe string) *QueryColumns {
 	t.mu.Unlock()
 
 	var q *QueryColumns
+	var code string
 	rp, err := t.client.Recipe(ctx, t.project, recipe)
 	switch {
 	case err != nil:
@@ -188,8 +216,10 @@ func (t *tracer) query(ctx context.Context, recipe string) *QueryColumns {
 		q = &QueryColumns{Reason: "recipe " + rp.Type() + " : ce n'est pas du SQL"}
 	default:
 		q = ReadQueryColumns(rp.Payload)
+		code = rp.Payload
 	}
 	t.mu.Lock()
+	t.code[recipe] = code
 	t.queries[recipe] = q
 	t.mu.Unlock()
 	return q

@@ -541,3 +541,27 @@ func TestTraceNamesTheTableABareColumnMayComeFrom(t *testing.T) {
 		t.Errorf("l'impasse ne nomme pas la table d'ailleurs : %+v", tr.Lost)
 	}
 }
+
+// Each hop says where its recipe writes the column, which is what the page
+// opens the code on.
+func TestTraceLocatesEachHopInItsRecipe(t *testing.T) {
+	c, g := traceClient(t, map[string]string{
+		"compute_a": "SELECT\n  client_id AS cid\nFROM \"DKU\".\"CLIENTS\"",
+		"compute_b": `SELECT COUNT(cid) AS nb_clients FROM "DKU"."A"`,
+	})
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "b", "nb_clients")
+	for _, s := range tr.Steps {
+		if s.Site == nil {
+			t.Fatalf("étape sans site : %+v", s)
+		}
+	}
+	for _, s := range tr.Steps {
+		if s.Recipe == "compute_a" && (s.Site.Text != "client_id AS cid" || s.Site.Line != 2) {
+			t.Errorf("site de compute_a = %+v", s.Site)
+		}
+		if s.Recipe == "compute_b" && s.Site.Text != "COUNT(cid) AS nb_clients" {
+			t.Errorf("site de compute_b = %+v", s.Site)
+		}
+	}
+}
