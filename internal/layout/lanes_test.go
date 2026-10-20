@@ -1,6 +1,9 @@
 package layout
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 // The zones of one colour stand in one run of columns, whatever their depth in
 // the zone graph: a staging zone fed straight from a source stands with the
@@ -66,5 +69,59 @@ func TestColoursThatSortNothingMakeNoLanes(t *testing.T) {
 		if r := Compute(g, Options{}); r.Lanes != nil {
 			t.Errorf("same colour=%v: got lanes %+v", same, r.Lanes)
 		}
+	}
+}
+
+// A lane's header is written at a size that does not follow the zoom, so a
+// lane narrower than its name cuts it off. Every lane stands at least as wide
+// as the longest header asks for — the lanes of short names too, so that the
+// headers stand at one pitch — and a project whose names are short is left as
+// it was.
+func TestEveryLaneIsAsWideAsTheLongestHeader(t *testing.T) {
+	ids := []string{"SRC_A", "STG_A"}
+	links := [][2]string{{"SRC_A", "STG_A"}}
+	colours := map[string]string{"SRC_A": "#aa00aa", "STG_A": "#eecc00"}
+	prev := "STG_A"
+	for i := 0; i < 40; i++ {
+		id := fmt.Sprintf("EXP_%d", i)
+		ids = append(ids, id)
+		links = append(links, [2]string{prev, id})
+		colours[id] = "#00aa00"
+		prev = id
+	}
+	run := func(names map[string]string) Result {
+		g := zoneChains(ids, links)
+		for i := range g.Zones {
+			g.Zones[i].Color = colours[g.Zones[i].ID]
+		}
+		return Compute(g, Options{LaneNames: names})
+	}
+	pitches := func(r Result) []float64 {
+		if len(r.Lanes) != 3 {
+			t.Fatalf("want 3 lanes, got %d: %+v", len(r.Lanes), r.Lanes)
+		}
+		return []float64{r.Lanes[1].X - r.Lanes[0].X, r.Lanes[2].X - r.Lanes[1].X}
+	}
+
+	plain := run(nil)
+	named := run(map[string]string{"#eecc00": "Rolling history"})
+	before, after := pitches(plain), pitches(named)
+
+	need := laneHeaderPx(&laneGroup{color: "#eecc00", zones: []*zoneGroup{{name: "STG_A"}}}, 1,
+		map[string]string{"#eecc00": "Rolling history"})
+	// Asked for at the zoom the fit gives the width it ends up with; the width
+	// moves a little as the pitch is found, hence the margin.
+	want := 0.8 * need * named.Width / laneRefView
+	for i, p := range after {
+		if p < want {
+			t.Errorf("lane %d stands %.0f before the next, want at least %.0f for a %.0f px header", i, p, want, need)
+		}
+	}
+	if after[0] <= before[0] || after[1] <= before[1] {
+		t.Errorf("the pitch is %v with the long name and %v without: the other lane did not widen with it", after, before)
+	}
+	// The last lane's header has no next one to run on to: its width is all it has.
+	if last := named.Lanes[2]; last.W < want {
+		t.Errorf("the last lane is %.0f wide, want at least %.0f", last.W, want)
 	}
 }

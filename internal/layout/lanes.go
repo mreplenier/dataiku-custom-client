@@ -15,9 +15,12 @@ package layout
 // ordering, placement and link routing run exactly as they do without them.
 
 import (
+	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Lane is one colour's run of columns, in flow space. X and W span its boxes;
@@ -124,15 +127,21 @@ func laneZones(groups []*zoneGroup, links []zoneLink) []*laneGroup {
 // been moved down by LaneHead to leave their headers a band of their own.
 func laneBoxes(lanes []*laneGroup, height float64, opts Options) []Lane {
 	out := make([]Lane, 0, len(lanes))
-	for _, l := range lanes {
+	for i, l := range lanes {
 		x0, x1 := math.Inf(1), math.Inf(-1)
 		for _, z := range l.zones {
 			x0 = math.Min(x0, z.x)
 			x1 = math.Max(x1, z.x+z.width(opts))
 		}
+		// The last lane has no next header to run on to, so its own width is
+		// all its header gets.
+		w := x1 - x0
+		if i == len(lanes)-1 {
+			w = math.Max(w, opts.laneMin)
+		}
 		out = append(out, Lane{
 			Color: l.color, Name: laneName(l.zones), Zones: len(l.zones),
-			X: x0, Y: 0, W: x1 - x0, H: height,
+			X: x0, Y: 0, W: w, H: height,
 		})
 	}
 	return out
@@ -157,4 +166,68 @@ func laneName(zones []*zoneGroup) string {
 		}
 	}
 	return name
+}
+
+// What flow.js's _drawLanes writes, in screen pixels: the header is set in the
+// mono at laneFont with laneTrack of letter-spacing, a marker and a gap before
+// the name, the count after it, and the next header LANE.GAP further on. A
+// change to LANE there belongs here.
+const (
+	laneFont     = 11.0
+	laneTrack    = 0.06
+	laneMarker   = 6.0 + 8.0
+	laneCountGap = 12.0
+	laneGap      = 16.0
+	// laneRefView is the window width the fit is assumed to draw the project
+	// in: the headers keep their size on screen while a lane's width shrinks
+	// with the zoom, so a width in flow units has to be asked for at some zoom.
+	laneRefView = 1600.0
+)
+
+// laneHeaderPx is the room the header of lane i asks for on screen: the name
+// the user gave the lane, the word its zones share or, failing both, the place
+// flow.js gives it (laneName there), then the count and the gap to the next header.
+func laneHeaderPx(l *laneGroup, i int, given map[string]string) float64 {
+	name := given[strings.ToLower(l.color)]
+	if name == "" {
+		name = laneName(l.zones)
+	}
+	if name == "" {
+		name = fmt.Sprintf("Étape %d", i+1)
+	}
+	em := laneFont * (0.61 + laneTrack)
+	chars := utf8.RuneCountInString(name) + len(strconv.Itoa(len(l.zones)))
+	return laneMarker + laneCountGap + laneGap + float64(chars)*em
+}
+
+// fitLaneHeaders widens the lanes' pitch until the longest header fits in a
+// lane at the fitted zoom, and returns that pitch. It is one width for every
+// lane — the headers stand in a row, and lanes of unequal width under names of
+// the same size read as a mistake — and it only ever pushes a lane's successor
+// further, never changes a box.
+//
+// The fit zoom depends on the width the pitch widens, so the width is asked
+// for again at the zoom the last one gave, a few times over. Where the headers
+// alone would take most of the window nothing is asked: that is no lane
+// layout, and the pitch would grow without end.
+func fitLaneHeaders(lanes []*laneGroup, groups []*zoneGroup, opts Options) float64 {
+	need := 0.0
+	for i, l := range lanes {
+		need = math.Max(need, laneHeaderPx(l, i, opts.LaneNames))
+	}
+	if need*float64(len(lanes)) >= 0.6*laneRefView {
+		return 0
+	}
+	extent := func() float64 {
+		w := 0.0
+		for _, z := range groups {
+			w = math.Max(w, z.x+z.width(opts))
+		}
+		return w
+	}
+	for range 4 {
+		opts.laneMin = need * extent() / laneRefView
+		placeZones(groups, opts)
+	}
+	return opts.laneMin
 }

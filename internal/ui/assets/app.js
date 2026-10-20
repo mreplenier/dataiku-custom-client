@@ -258,6 +258,8 @@ const state = {
 const view = new FlowView(el.canvas);
 // A click on the canvas reshapes the right-hand panel: see motion.js.
 view.transition = morph;
+// A lane's name sets its width, which the server computes: see layout/lanes.go.
+view.onLaneRenamed = () => loadFlow(state.project);
 
 // ---- overlay states ----
 

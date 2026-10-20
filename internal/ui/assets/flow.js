@@ -1997,7 +1997,12 @@ export class FlowView {
     const finish = (keep) => {
       if (done) return;
       done = true;
-      if (keep) setPref(this._laneKey(lane), input.value.trim() || null);
+      if (keep && (input.value.trim() || null) !== getPref(this._laneKey(lane))) {
+        // The lanes' widths come from the layout, which asks for this name to
+        // be held: once the server has it, the flow is laid out again — a hook
+        // of the shell does that.
+        setPref(this._laneKey(lane), input.value.trim() || null).then(() => this.onLaneRenamed?.());
+      }
       input.remove();
       this._laneEditing = -1;
       this.schedule();

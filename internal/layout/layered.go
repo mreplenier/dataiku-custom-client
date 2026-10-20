@@ -135,6 +135,15 @@ type Options struct {
 	LaneHead float64
 	LaneGapX float64
 
+	// LaneNames are the names the user gave the lanes, by lower-cased colour:
+	// what a header says in place of the word its zones share, and so what its
+	// width has to hold. flow.js writes the same names from the same keys.
+	LaneNames map[string]string
+
+	// laneMin is the narrowest a lane may stand, from one lane's first column
+	// to the next lane's: set by fitLaneHeaders, never by the caller.
+	laneMin float64
+
 	// ZoneWrapMin is the fewest zones a rank must hold before it may be
 	// wrapped into several columns (placeRanks). Below it a rank is one
 	// column however it compares with the others: fourteen ingestion zones

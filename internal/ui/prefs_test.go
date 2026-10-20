@@ -41,3 +41,23 @@ func TestPreferencesSurviveANewServer(t *testing.T) {
 		t.Errorf("recents lost across servers: %v", got)
 	}
 }
+
+// The layout is given the names a project's lanes were renamed to, under the
+// keys flow.js writes them with, and no other project's.
+func TestLaneNamesComeFromThePrefsOfTheProject(t *testing.T) {
+	s := &Server{}
+	s.KeepPrefsIn(filepath.Join(t.TempDir(), "prefs.json"))
+	for k, v := range map[string]string{
+		"lane:dev/RISQUE/#EECC00": "Rolling history",
+		"lane:dev/OTHER/#eecc00":  "Not this one",
+		"lane:dev/RISQUE/#00aa00": "",
+	} {
+		if err := s.prefs.set(k, &v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := s.laneNames("dev", "RISQUE")
+	if len(got) != 1 || got["#eecc00"] != "Rolling history" {
+		t.Errorf("got %v, want the one name of RISQUE under its lower-cased colour", got)
+	}
+}

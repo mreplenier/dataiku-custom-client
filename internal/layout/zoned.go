@@ -190,6 +190,7 @@ func computeZoned(g *model.Graph, opts Options) Result {
 		orderZones(groups, links)
 		placeZones(groups, opts)
 		if lanes != nil {
+			opts.laneMin = fitLaneHeaders(lanes, groups, opts)
 			for _, z := range groups {
 				z.y += opts.LaneHead
 			}
@@ -197,6 +198,9 @@ func computeZoned(g *model.Graph, opts Options) Result {
 		res = assemble(g, groups, zoneOf, links, opts)
 		if lanes != nil {
 			res.Lanes = laneBoxes(lanes, res.Height, opts)
+			for _, l := range res.Lanes {
+				res.Width = math.Max(res.Width, l.X+l.W)
+			}
 		}
 	}
 	shelve(&res, empties, groups, opts)
@@ -882,6 +886,7 @@ func placeRanks(byRank [][]*zoneGroup, opts Options) {
 	}
 
 	x := 0.0
+	laneStart := 0.0
 	lane := 0
 	col := 0
 	for _, column := range byRank {
@@ -891,6 +896,10 @@ func placeRanks(byRank [][]*zoneGroup, opts Options) {
 		if len(column) > 0 && column[0].lane != lane {
 			lane = column[0].lane
 			x += opts.LaneGapX
+			// A lane is never narrower than its header, or the longest of the
+			// headers: see fitLaneHeaders.
+			x = math.Max(x, laneStart+opts.laneMin)
+			laneStart = x
 		}
 		w := 0.0
 		for _, z := range column {

@@ -93,6 +93,8 @@ zones, qui reste en haut de l'écran (posé sur
 une pastille quand la colonne défile dessous) : le mot
 qui commence tous ses noms de zone (`SRC`), sinon « Étape 2 ». Double-cliquez
 l'en-tête pour le renommer (retenu par projet).
+Un couloir n'est jamais plus étroit que son en-tête : tous prennent la largeur
+du plus long nom, compté avec le renommage, pour qu'aucun ne soit coupé.
 
 Une étape compte une colonne. Seule exception : une étape d'au moins vingt-quatre
 zones, plus de deux fois plus haute que les autres, se replie en grille. Ses

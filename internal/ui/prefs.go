@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -115,4 +116,21 @@ func (s *Server) handlePrefs(w http.ResponseWriter, r *http.Request) {
 		log.Printf("ui: keeping preference %q: %v", body.Key, err)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// laneNames are the names the user gave a project's lanes, by lower-cased
+// colour, from the keys flow.js keeps them under (_laneKey there). The layout
+// needs them because a header is as wide as its name and a lane no narrower.
+func (s *Server) laneNames(instance, project string) map[string]string {
+	prefix := "lane:" + instance + "/" + project + "/"
+	var out map[string]string
+	for k, v := range s.prefs.snapshot() {
+		if color, ok := strings.CutPrefix(k, prefix); ok && v != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[strings.ToLower(color)] = v
+		}
+	}
+	return out
 }

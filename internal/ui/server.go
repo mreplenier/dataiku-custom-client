@@ -106,6 +106,9 @@ type cachedFlow struct {
 	// independent of it, so a window with different metrics re-runs the layout
 	// on the graph already in hand rather than reading the project again.
 	scale float64
+	// lanes is the lane names the layout was run with, written out: a rename
+	// changes the lanes' widths, so it is a second reason to lay out again.
+	lanes string
 }
 
 type cachedColumns struct {
@@ -515,19 +518,21 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 	// Une fenêtre aux métriques différentes refait la mise en page sur le
 	// graphe déjà en main.
 	scale := flowScale(q.Get("em"))
+	laneNames := s.laneNames(instanceName, projectKey)
+	lanesSig := fmt.Sprint(laneNames)
 	cacheKey := instanceName + "/" + projectKey
 	if q.Get("refresh") != "1" {
-		if hit := s.cached(cacheKey); hit != nil && hit.scale == scale {
+		if hit := s.cached(cacheKey); hit != nil && hit.scale == scale && hit.lanes == lanesSig {
 			resp := *hit.payload
 			resp.Stats.Cached = true
 			writeJSON(w, http.StatusOK, &resp)
 			return
 		} else if hit != nil && hit.graphRaw != nil {
-			resp := buildFlowResponse(hit.graphRaw, instanceName, 0, scale)
+			resp := buildFlowResponse(hit.graphRaw, instanceName, 0, scale, laneNames)
 			resp.Stats.Cached = true
 			s.cacheMu.Lock()
 			s.cache[cacheKey] = &cachedFlow{
-				payload: resp, fetched: hit.fetched, graphRaw: hit.graphRaw, scale: scale,
+				payload: resp, fetched: hit.fetched, graphRaw: hit.graphRaw, scale: scale, lanes: lanesSig,
 			}
 			s.cacheMu.Unlock()
 			writeJSON(w, http.StatusOK, resp)
@@ -590,10 +595,10 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 	}
 	fetchMS := time.Since(fetchStart).Milliseconds()
 
-	resp := buildFlowResponse(graph, instanceName, fetchMS, scale)
+	resp := buildFlowResponse(graph, instanceName, fetchMS, scale, laneNames)
 
 	s.cacheMu.Lock()
-	s.cache[cacheKey] = &cachedFlow{payload: resp, fetched: time.Now(), graphRaw: graph, scale: scale}
+	s.cache[cacheKey] = &cachedFlow{payload: resp, fetched: time.Now(), graphRaw: graph, scale: scale, lanes: lanesSig}
 	s.cacheMu.Unlock()
 	// The listing the types came from carries every schema: the column index
 	// is kept now, so the page's request for it right after is a cache hit
@@ -654,9 +659,9 @@ func flowScale(em string) float64 {
 }
 
 // buildFlowResponse runs the layout and merges it with node metadata.
-func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64, scale float64) *FlowResponse {
+func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64, scale float64, laneNames map[string]string) *FlowResponse {
 	layoutStart := time.Now()
-	res := layout.Compute(graph, layout.Options{CharScale: scale})
+	res := layout.Compute(graph, layout.Options{CharScale: scale, LaneNames: laneNames})
 	layoutMS := time.Since(layoutStart).Milliseconds()
 
 	nodes := make([]FlowNode, 0, len(res.Nodes))
@@ -798,7 +803,8 @@ func (s *Server) handleSubflow(w http.ResponseWriter, r *http.Request) {
 		keep[id] = true
 	}
 	writeJSON(w, http.StatusOK,
-		buildFlowResponse(graph.Subset(keep), client.Instance().Name, 0, flowScale(body.Em)))
+		buildFlowResponse(graph.Subset(keep), client.Instance().Name, 0, flowScale(body.Em),
+			s.laneNames(client.Instance().Name, body.Project)))
 }
 
 // ---- building ----

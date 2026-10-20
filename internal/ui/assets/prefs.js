@@ -15,10 +15,13 @@ export function getPref(key) {
 // setPref with null forgets the key. A failed write is no reason to refuse the
 // gesture: the value holds for this session, which is all localStorage in a
 // private window ever promised.
+//
+// It returns the write, for the gesture whose next request reads the value back
+// from the server (a lane's name, which the layout sets a width from).
 export function setPref(key, value) {
   if (value === null || value === undefined) delete kept[key];
   else kept[key] = String(value);
-  fetch("/api/prefs", {
+  return fetch("/api/prefs", {
     method: "PUT",
     headers: { "X-DKU-Token": window.DKU_TOKEN, "Content-Type": "application/json" },
     body: JSON.stringify({ key, value: getPref(key) }),
