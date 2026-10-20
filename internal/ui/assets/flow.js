@@ -197,8 +197,13 @@ const MOTION = { CAMERA_MS: 420, LAYOUT_MS: 560 };
 // The strength falls with the square root of the count past DENSE, down to MIN.
 const ZONE_LINK_REST = { MAX: 0.95, MIN: 0.32, DENSE: 10 };
 
-// How finely beamsAlong walks a curve, in screen pixels per chord.
+// How finely beamsAlong walks a curve, in screen pixels per chord, and how far
+// in screen pixels a straight piece of a streak may stray from it.
 const BEAM_CHORD = 8;
+const BEAM_FLAT = 0.3;
+// How wide each step of the streak is in its picture (see _beamStrip): wide
+// enough that smoothing it when it is stretched blurs only the seam.
+const BEAM_STRIP_STEP = 16;
 
 
 
@@ -2468,7 +2473,7 @@ export class FlowView {
         // end by its own size.
         if (running) {
           ctx.globalAlpha = BEAM.TRACK;
-          routes.push(zoneLinkCurves(pts));
+          routes.push(flatRoute(pts, "zone"));
           this._movesAlong(pts, 16 / scale);
         }
         ctx.strokeStyle = this.colors["--accent"];
@@ -2494,7 +2499,7 @@ export class FlowView {
       ctx.restore();
     }
     ctx.restore();
-    this._drawBeams(ctx, routes, scale, 2 / scale);
+    this._drawBeams(ctx, routes, view, scale, 2 / scale);
   }
 
   // The edges of a build, which are where its progress is actually legible.
@@ -2545,7 +2550,8 @@ export class FlowView {
     stroke(active, this.colors["--accent"], 1.5, running ? BEAM.TRACK : 1);
     if (!running) return;
     for (const pts of active) this._movesAlong(pts, 8 / scale);
-    this._drawBeams(ctx, active.map((pts) => edgeCurves(pts, scale)), scale, Math.max(1.5 * 0.7, 1.5 / scale));
+    const shape = scale < LOD.SIMPLE ? "line" : "edge";
+    this._drawBeams(ctx, active.map((pts) => flatRoute(pts, shape)), view, scale, Math.max(1.5 * 0.7, 1.5 / scale));
   }
 
   _drawEdges(ctx, view, scale) {
@@ -2653,46 +2659,91 @@ export class FlowView {
 
     if (!running) return;
     for (const pts of inside.concat(highlighted)) this._movesAlong(pts, 8 / scale);
-    this._drawBeams(ctx, inside.map((pts) => edgeCurves(pts, scale)), scale, Math.max(1, 1.5 / scale));
-    this._drawBeams(ctx, highlighted.map((pts) => edgeCurves(pts, scale)), scale, Math.max(1.1, 1.7 / scale));
+    const shape = scale < LOD.SIMPLE ? "line" : "edge";
+    this._drawBeams(ctx, inside.map((pts) => flatRoute(pts, shape)), view, scale, Math.max(1, 1.5 / scale));
+    this._drawBeams(ctx, highlighted.map((pts) => flatRoute(pts, shape)), view, scale, Math.max(1.1, 1.7 / scale));
   }
 
-  // _drawBeams runs BEAM's light along every route given, as curves traced
-  // source to target, so that an offset growing negative carries the streaks
-  // downstream — which is the way a lineage reads from either end: towards the
-  // selected object when you asked what feeds it, away from it when you asked
-  // what it feeds. One stroke per step of the tail, whatever the number of
-  // routes.
+  // _drawBeams runs BEAM's light along every route given, source to target,
+  // so that an offset growing negative carries the streaks downstream — which
+  // is the way a lineage reads from either end: towards the selected object
+  // when you asked what feeds it, away from it when you asked what it feeds.
   //
   // The light is exactly as wide as the track under it, in flow units like
   // the track: it runs inside the line rather than over it. Wider, its head
   // read as a bead swelling out of the edge.
-  _drawBeams(ctx, routes, scale, width) {
+  _drawBeams(ctx, routes, view, scale, width) {
     if (!routes.length) return;
     // The travel is in flow units, so that the streaks advance at a steady
     // speed on screen whatever the zoom.
     const offset = -(performance.now() / 1000) * BEAM.SPEED / scale;
-    const steps = Array.from({ length: BEAM.LEVELS }, () => new Path2D());
-    for (const curves of routes) beamsAlong(steps, curves, scale, offset);
-    // The tail is the accent fading in; the head is the accent pushed towards
-    // the text colour, which is towards the light on a dark canvas and towards
-    // ink on a light one — away from the ground either way, so that it reads
-    // over a track of its own colour.
+    // Held to the screen, and to the part of it being repainted.
+    const seen = this._visibleBounds(0);
+    const pad = width * 2;
+    const within = {
+      x0: Math.max(view.x0, seen.x0) - pad, y0: Math.max(view.y0, seen.y0) - pad,
+      x1: Math.min(view.x1, seen.x1) + pad, y1: Math.min(view.y1, seen.y1) + pad,
+    };
+    const pieces = [];
+    for (const route of routes) beamsAlong(pieces, route, scale, offset, within);
+    if (!pieces.length) return;
+    // Every streak is the same picture (see _beamStrip), laid along x from the
+    // tail (0) to the head: each piece is a rectangle turned onto its stretch
+    // of route and slid along x by its distance from the tail, and shows the
+    // part of the picture that falls there, so the streak continues from one
+    // piece to the next.
+    const strip = this._beamStrip();
+    const length = BEAM.LENGTH / scale;
+    const across = strip.width / length;
+    const m = ctx.getTransform();
+    const h = width / 2;
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    for (let i = 0; i < pieces.length; i += 5) {
+      const x0 = pieces[i], y0 = pieces[i + 1], u = pieces[i + 4];
+      const dx = pieces[i + 2] - x0, dy = pieces[i + 3] - y0;
+      const len = Math.hypot(dx, dy);
+      if (!len) continue;
+      const c = dx / len, sn = dy / len;
+      // The piece's own frame, with its origin back along it at the tail.
+      const ox = x0 - c * u, oy = y0 - sn * u;
+      ctx.setTransform(
+        m.a * c + m.c * sn, m.b * c + m.d * sn,
+        m.c * c - m.a * sn, m.d * c - m.b * sn,
+        m.a * ox + m.c * oy + m.e, m.b * ox + m.d * oy + m.f);
+      ctx.drawImage(strip, u * across, 0, Math.min(len * across, strip.width - u * across), 1, u, -h, len, width);
+    }
+    ctx.restore();
+  }
+
+  // _beamStrip is a streak as a picture a pixel high, kept for as long as the
+  // palette: BEAM.LEVELS hard steps from tail to head. The tail is the accent
+  // fading in; the head is the accent pushed towards the text colour, which
+  // is towards the light on a dark canvas and towards ink on a light one —
+  // away from the ground either way, so that it reads over a track of its
+  // own colour.
+  //
+  // A picture rather than a gradient: Gecko's canvas cannot draw a gradient
+  // turned along a route on the GPU, draws it on the CPU instead, and after
+  // enough of those leaves the whole canvas there — the lineage of a zone on
+  // SPIDER fell to twenty frames a second and stayed there. A picture turned
+  // any way is what both engines draw for almost nothing.
+  _beamStrip() {
     const accent = this.colors["--accent"];
     const bright = mixHex(accent, this.colors["--text"], BEAM.LIFT);
-    ctx.save();
-    // Butt ends: a cap would reach past the streak's ends by half the width,
-    // beading where two steps meet and poking out ahead of the head.
-    ctx.lineCap = "butt";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = width;
-    steps.forEach((path, i) => {
-      const f = (i + 1) / steps.length;
-      ctx.strokeStyle = mixHex(accent, bright, f * f);
-      ctx.globalAlpha = 0.12 + 0.88 * f;
-      ctx.stroke(path);
-    });
-    ctx.restore();
+    const key = accent + "|" + bright;
+    if (this._strip?.key === key) return this._strip.canvas;
+    const canvas = document.createElement("canvas");
+    canvas.width = BEAM.LEVELS * BEAM_STRIP_STEP;
+    canvas.height = 1;
+    const s = canvas.getContext("2d");
+    for (let i = 0; i < BEAM.LEVELS; i++) {
+      const f = (i + 1) / BEAM.LEVELS;
+      s.fillStyle = withAlpha(mixHex(accent, bright, f * f), 0.12 + 0.88 * f);
+      s.fillRect(i * BEAM_STRIP_STEP, 0, BEAM_STRIP_STEP, 1);
+    }
+    this._strip = { key, canvas };
+    return canvas;
   }
 
   // An edge is focused when it touches the selection or the hovered node,
@@ -3824,13 +3875,14 @@ function zoneLinkCurves(pts) {
   return curves;
 }
 
-// edgeCurves is tracePath's shape as data, for beamsAlong.
-function edgeCurves(pts, scale) {
+// edgeCurves is tracePath's shape as data, for beamsAlong: straight runs where
+// tracePath draws them straight.
+function edgeCurves(pts, straight) {
   const curves = [];
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1];
     const b = pts[i];
-    if (scale < LOD.SIMPLE) curves.push([a, a, b, b]);
+    if (straight) curves.push([a, a, b, b]);
     else {
       const mx = (a.x + b.x) / 2;
       curves.push([a, { x: mx, y: a.y }, { x: mx, y: b.y }, b]);
@@ -3839,60 +3891,152 @@ function edgeCurves(pts, scale) {
   return curves;
 }
 
-// beamsAlong adds the streaks of BEAM along cubic curves, as plain subpaths:
-// the part of a streak in its i-th step from the tail goes into paths[i], so
-// that each step is stroked once for every route. Streaks advance with the
-// offset as a dash pattern does with lineDashOffset, and their head is their
-// downstream end.
+// A route a light runs along, flattened once into a polyline with the
+// distance travelled at each of its points, and boxed in runs of
+// ROUTE_RUN points so that what lies off screen is skipped a run at a time.
 //
-// Traced rather than left to setLineDash: Gecko's canvas strokes a dashed
-// curve at a cost per dash that Chrome's does not have — a zone's lineage
-// marching across thirty zone links, two thousand dashes, held Zen at ten
-// frames a second, while the same dashes traced here and stroked whole kept it
-// at sixty.
-function beamsAlong(paths, curves, scale, offset) {
-  const steps = paths.length;
-  const length = BEAM.LENGTH / scale;
-  const period = length + BEAM.GAP / scale;
-  const seg = length / steps;
-  // The curve is walked as chords a few screen pixels long, short enough that
-  // a streak bent over several of them still reads as the curve.
-  const chord = BEAM_CHORD / scale;
-  let pos = ((offset % period) + period) % period;
-  let pen = -1;
-  let x = curves[0][0].x;
-  let y = curves[0][0].y;
+// Kept per points array and per shape: the arrays are the flow's own and are
+// replaced, never changed in place (a layout settling writes new ones each
+// frame), so a lineage lit for minutes flattens its routes once. Fine enough
+// for the closest zoom, so that the distances, and with them where the
+// streaks fall, are the same at every zoom: a streak never jumps as the view
+// zooms past a threshold.
+const ROUTE_STEP = BEAM_CHORD / MAX_SCALE;
+const ROUTE_RUN = 32;
+const flatRoutes = new WeakMap();
+
+function flatRoute(pts, shape) {
+  let byShape = flatRoutes.get(pts);
+  if (!byShape) flatRoutes.set(pts, (byShape = {}));
+  if (byShape[shape]) return byShape[shape];
+  const curves = shape === "zone" ? zoneLinkCurves(pts) : edgeCurves(pts, shape === "line");
+  const xs = [pts[0].x], ys = [pts[0].y], at = [0];
   for (const [a, c1, c2, b] of curves) {
     const reach = Math.hypot(c1.x - a.x, c1.y - a.y) + Math.hypot(c2.x - c1.x, c2.y - c1.y) + Math.hypot(b.x - c2.x, b.y - c2.y);
-    const n = Math.max(1, Math.ceil(reach / chord));
+    const n = a === c1 && b === c2 ? 1 : Math.max(1, Math.ceil(reach / ROUTE_STEP));
     for (let k = 1; k <= n; k++) {
       const t = k / n;
       const u = 1 - t;
-      const nx = u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x;
-      const ny = u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y;
-      const d = Math.hypot(nx - x, ny - y);
-      // Each step goes to the next change of the pattern or the chord's end,
-      // whichever is first; a step of the streak runs on across chords.
-      let done = 0;
-      while (d - done > 1e-9) {
-        const at = pos < length ? Math.min(steps - 1, Math.floor(pos / seg)) : -1;
-        // The last step ends at the streak's length, not at steps × seg, which
-        // rounding can leave short of it.
-        const edge = at < 0 ? period - pos : at === steps - 1 ? length - pos : (at + 1) * seg - pos;
-        if (at !== pen) {
-          if (at >= 0) paths[at].moveTo(x + ((nx - x) * done) / d, y + ((ny - y) * done) / d);
-          pen = at;
-        }
-        // Never a step of nothing: at a boundary that rounding puts a hair past
-        // pos, the edge comes out zero and the walk would never move again.
-        const step = Math.min(Math.max(edge, 1e-6 / scale), d - done);
-        done += step;
-        pos += step;
-        if (at >= 0) paths[at].lineTo(x + ((nx - x) * done) / d, y + ((ny - y) * done) / d);
-        if (pos >= period - 1e-9) pos = 0;
+      const x = u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x;
+      const y = u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y;
+      at.push(at[at.length - 1] + Math.hypot(x - xs[xs.length - 1], y - ys[ys.length - 1]));
+      xs.push(x);
+      ys.push(y);
+    }
+  }
+  const runs = [];
+  for (let i = 0; i < xs.length - 1; i += ROUTE_RUN) {
+    const j = Math.min(i + ROUTE_RUN, xs.length - 1);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let k = i; k <= j; k++) {
+      if (xs[k] < x0) x0 = xs[k];
+      if (xs[k] > x1) x1 = xs[k];
+      if (ys[k] < y0) y0 = ys[k];
+      if (ys[k] > y1) y1 = ys[k];
+    }
+    runs.push({ i, j, x0, y0, x1, y1 });
+  }
+  return (byShape[shape] = { xs, ys, at, runs });
+}
+
+// beamsAlong lays the streaks of BEAM along a flat route, as straight pieces
+// pushed onto `out` five numbers each: where a piece starts, where it ends,
+// and how far its start is from its streak's tail — which is what places the
+// streak's gradient on it (see _drawBeams). Streaks advance with the offset
+// as a dash pattern does with lineDashOffset, and their head is their
+// downstream end.
+//
+// Neither setLineDash nor a stroke of traced subpaths. Gecko's canvas strokes
+// a dashed curve at a cost per dash: a zone's lineage marching across thirty
+// zone links held Zen at ten frames a second. And Chrome's turns a stroke
+// wider than a pixel into triangles on the CPU, path by path, vertex by
+// vertex: the same lineage traced as subpaths, a few thousand a frame, held
+// it at forty frames a second with the page's own thread idle. A rectangle
+// is the one shape both draw for almost nothing, so a streak is a few of
+// them: as many straight pieces as its bend needs to stay within a third of
+// a pixel of the curve, which on most routes is one or two.
+//
+// Only the streaks that reach `view` are laid: the canvas would pay for the
+// others before clipping them away, and zoomed in on a large lineage that is
+// most of them.
+function beamsAlong(out, route, scale, offset, view) {
+  const length = BEAM.LENGTH / scale;
+  const period = length + BEAM.GAP / scale;
+  const { xs, ys, at, runs } = route;
+  const total = at[at.length - 1];
+  const stride = Math.max(1, Math.floor(BEAM_CHORD / scale / ROUTE_STEP));
+  const tolerance = BEAM_FLAT / scale;
+  // Where the pattern stands at the route's start: a streak begins wherever
+  // start + distance is a whole number of periods.
+  const start = ((offset % period) + period) % period;
+  // k is the point a distance is measured from: found by halving at the
+  // start of each streak, then walked forward along it.
+  let k = 0;
+  const seek = (d) => {
+    let lo = 0, hi = at.length - 2;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (at[mid] <= d) lo = mid;
+      else hi = mid - 1;
+    }
+    k = lo;
+  };
+  const xAt = (d) => {
+    while (k < at.length - 2 && at[k + 1] < d) k++;
+    const span = at[k + 1] - at[k];
+    return span > 0 ? (d - at[k]) / span : 0;
+  };
+  // One streak, from distance d0 to d1 along the route, its tail at `tail`.
+  // Pieces are grown point by point and cut where the next point would take
+  // the one before it more than the tolerance off the straight line.
+  const streak = (tail, d0, d1) => {
+    seek(d0);
+    let f = xAt(d0);
+    let ax = xs[k] + (xs[k + 1] - xs[k]) * f, ay = ys[k] + (ys[k + 1] - ys[k]) * f, au = d0 - tail;
+    let px = ax, py = ay, pu = au, held = false;
+    const cut = () => {
+      out.push(ax, ay, px, py, au);
+      ax = px; ay = py; au = pu;
+    };
+    const reach = (qx, qy, qu) => {
+      if (held) {
+        // How far the point held back lies off the line from the piece's
+        // start to the new one.
+        const dx = qx - ax, dy = qy - ay;
+        const len = Math.hypot(dx, dy);
+        if (len > 0 && Math.abs((px - ax) * dy - (py - ay) * dx) / len > tolerance) cut();
       }
-      x = nx;
-      y = ny;
+      px = qx; py = qy; pu = qu; held = true;
+    };
+    let last = k;
+    for (let i = k + 1; i < at.length && at[i] < d1; i++) {
+      if (i - last < stride) continue;
+      reach(xs[i], ys[i], at[i] - tail);
+      last = i;
+    }
+    f = xAt(d1);
+    reach(xs[k] + (xs[k + 1] - xs[k]) * f, ys[k] + (ys[k + 1] - ys[k]) * f, d1 - tail);
+    cut();
+  };
+  let done = -Infinity;
+  for (let r = 0; r < runs.length; r++) {
+    const b = runs[r];
+    if (b.x0 > view.x1 || b.x1 < view.x0 || b.y0 > view.y1 || b.y1 < view.y0) continue;
+    // The visible stretch, as distances along the route, joined with the
+    // visible runs after it so that a streak across two is laid once.
+    let r1 = r;
+    while (r1 + 1 < runs.length) {
+      const c = runs[r1 + 1];
+      if (c.x0 > view.x1 || c.x1 < view.x0 || c.y0 > view.y1 || c.y1 < view.y0) break;
+      r1++;
+    }
+    const a = at[b.i], z = at[runs[r1].j];
+    r = r1;
+    for (let d = Math.ceil((a - length + start) / period) * period - start; d < z; d += period) {
+      if (d <= done) continue;
+      done = d;
+      const d0 = Math.max(0, d), d1 = Math.min(total, d + length);
+      if (d1 > d0) streak(d, d0, d1);
     }
   }
 }
