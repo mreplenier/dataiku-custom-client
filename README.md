@@ -126,9 +126,9 @@ nom plutôt qu'une constante, et une boîte de zone celle de son titre — un
 lisent d'un bout à l'autre au lieu d'être coupés en leur milieu. Les boîtes
 d'une même colonne prennent toutes la largeur de la plus large.
 
-**Les liens entre zones suivent le zoom.** De loin, un lien par paire de zones,
-d'une boîte à l'autre ; en zoomant, il se fond dans un lien par dataset, qui part
-de la carte et arrive sur sa copie dans la zone qui la lit.
+**Les liens entre zones.** Un lien par paire de zones, d'une boîte à l'autre, à tous
+les zooms. En zoomant, survoler ou sélectionner une carte (ou sa copie dans une autre
+zone) dessine en plus le lien du dataset, de la carte à sa copie ; au repos il n'est pas tracé.
 
 **Le lineage.** Sélectionnez un objet : tout ce qui n'est ni en amont ni en aval
 s'efface, et le lineage se dessine par vagues à partir de l'objet, saut après saut, vers

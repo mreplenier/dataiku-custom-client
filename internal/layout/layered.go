@@ -337,11 +337,6 @@ type ZoneLink struct {
 	To     string  `json:"to"`
 	Count  int     `json:"count"` // object-level dependencies it stands for
 	Points []Point `json:"points"`
-	// Covered says every dependency the link stands for has a Proxy.Link of
-	// its own, so that a view close enough to read the objects can draw those
-	// and let this one go. A pair with one dependency no proxy redraws keeps
-	// its link at every zoom: fading it would hide that the two zones touch.
-	Covered bool `json:"covered,omitempty"`
 }
 
 // Proxy is an object of another zone drawn again inside a zone whose recipes

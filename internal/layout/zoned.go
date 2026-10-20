@@ -1021,13 +1021,12 @@ func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, links 
 		out.Edges = append(out.Edges, Edge{From: e.From, To: e.To, Points: betweenNodes(a, b), Cross: true})
 	}
 
-	covered := linkProxies(&out, groups, zoneOf, placed, opts)
+	linkProxies(&out, groups, zoneOf, placed, opts)
 	for _, l := range links {
 		a, b := groups[l.from], groups[l.to]
 		if points := routeZoneLink(a, b, opts); points != nil {
 			out.ZoneLinks = append(out.ZoneLinks, ZoneLink{
 				From: a.id, To: b.id, Count: l.weight, Points: points,
-				Covered: covered[[2]int{l.from, l.to}] == l.weight,
 			})
 		}
 	}
@@ -1036,18 +1035,15 @@ func assemble(g *model.Graph, groups []*zoneGroup, zoneOf map[string]int, links 
 	return out
 }
 
-// linkProxies routes each proxy's Link, and counts, per ordered pair of
-// zones, the dependencies those links redraw.
+// linkProxies routes each proxy's Link.
 //
 // A proxy both read and written by its zone stands for dependencies running
-// both ways, and gets the link of its reads: the writes it also stands for are
-// left uncounted, so the pair they cross keeps its zone link.
-func linkProxies(out *Result, groups []*zoneGroup, zoneOf map[string]int, placed map[string]Node, opts Options) map[[2]int]int {
+// both ways, and gets the link of its reads.
+func linkProxies(out *Result, groups []*zoneGroup, zoneOf map[string]int, placed map[string]Node, opts Options) {
 	byID := make(map[string]*zoneGroup, len(groups))
 	for _, z := range groups {
 		byID[z.id] = z
 	}
-	covered := map[[2]int]int{}
 	for i := range out.Proxies {
 		p := &out.Proxies[i]
 		home, okH := byID[p.Zone]
@@ -1069,18 +1065,7 @@ func linkProxies(out *Result, groups []*zoneGroup, zoneOf map[string]int, placed
 		} else {
 			p.Link = routeProxyLink(card, home, real, there, opts)
 		}
-		for _, e := range p.Edges {
-			if (e.From == p.Of) != reads {
-				continue
-			}
-			if reads {
-				covered[[2]int{there.idx, home.idx}]++
-			} else {
-				covered[[2]int{home.idx, there.idx}]++
-			}
-		}
 	}
-	return covered
 }
 
 // routeProxyLink is the path from card a, in zone za, to card b, in zone zb.

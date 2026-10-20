@@ -1490,40 +1490,6 @@ func TestAProxyLinkRunsBetweenTheCardsItJoins(t *testing.T) {
 	check("output", out.Link, Node{X: out.X, Y: out.Y, W: out.W, H: out.H}, boxes["work"], nodeByID(t, r, "export"), boxes["out"])
 }
 
-// A zone link lets the proxies' links stand for it only when they redraw every
-// dependency it carries. One that no proxy can redraw — no recipe at either
-// end — keeps the pair's link, or a closer look would hide that they touch.
-func TestAZoneLinkIsCoveredOnlyWhenEveryDependencyIsRedrawn(t *testing.T) {
-	covered := func(r Result) map[string]bool {
-		out := map[string]bool{}
-		for _, l := range r.ZoneLinks {
-			out[l.From+">"+l.To] = l.Covered
-		}
-		return out
-	}
-	got := covered(Compute(proxyFlow(), Options{}))
-	if !got["src>work"] || !got["work>out"] {
-		t.Errorf("every dependency has a proxy link, want both links covered, got %v", got)
-	}
-
-	g := proxyFlow()
-	nodes := append(g.Nodes, model.Node{ID: "copie", Name: "copie", Kind: model.KindDataset, Zone: "out"})
-	edges := append(g.Edges, model.Edge{From: "contrats", To: "copie"}, model.Edge{From: "personnes", To: "use"})
-	g2 := model.NewGraph("TEST", nodes, edges)
-	zones := map[string]string{}
-	for _, n := range nodes {
-		zones[n.ID] = n.Zone
-	}
-	g2.AttachZones([]model.Zone{{ID: "src", Name: "Sources"}, {ID: "work", Name: "Travail"}, {ID: "out", Name: "Sorties"}}, zones)
-	got = covered(Compute(g2, Options{}))
-	if got["src>out"] {
-		t.Errorf("contrats→copie has no recipe to stand a proxy beside, want src→out uncovered")
-	}
-	if !got["src>work"] {
-		t.Errorf("src→work is still redrawn in full, want it covered")
-	}
-}
-
 // A proxy is a picture of a dependency already in the payload, not an object:
 // the nodes, the edges and every zone's counts are what they were.
 func TestProxiesAreNotObjects(t *testing.T) {

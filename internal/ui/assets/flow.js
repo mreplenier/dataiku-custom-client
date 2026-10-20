@@ -306,7 +306,8 @@ export class FlowView {
     this.zoneLinks = [];
     // The dependencies between zones drawn at the scale of the objects, from
     // a real card to its proxy, which take over from the zone links as the
-    // view comes close enough to read the cards; see _nearAmount.
+    // view comes close enough to read the cards; see _nearAmount. Drawn only
+    // for what is lit or pointed at.
     this.proxyLinks = [];
     this.contentW = 0;
     this.contentH = 0;
@@ -1377,11 +1378,10 @@ export class FlowView {
   }
 
   // How far the view has come in from the zone map towards the cards, which
-  // is what hands the dependencies between zones from the boxes' links to
-  // the proxies' (see layout.Proxy.Link): the two cross-fade exactly as the
-  // cards come in. Read from the zoom alone — a lineage that keeps the cards
-  // on screen far out still has its crossings drawn box to box there, where
-  // a line per object would be a hatch.
+  // brings in the proxies' links (see layout.Proxy.Link) as the cards come in.
+  // Read from the zoom alone — a lineage that keeps the cards on screen far
+  // out still has its crossings drawn box to box there, where a line per
+  // object would be a hatch.
   _nearAmount() {
     if (this.zones.length < 2) return 1;
     return clamp(((this.scale - LOD.ZONE_MAP) / LOD.FADE) * 2 - 1, 0, 1);
@@ -2840,13 +2840,11 @@ export class FlowView {
   // zone graph is the shape of the project, not its subject. Hovering a zone
   // lights what it touches.
   //
-  // Close enough to read the cards, a link whose every dependency a proxy
-  // link redraws (layout.ZoneLink.Covered) fades out as those fade in: the
-  // line between the boxes becomes the lines between the objects.
+  // These stay at every zoom. The routes of a lit object to the proxies that
+  // stand for it are drawn over them (see _drawProxyLinks), never instead.
   _drawZoneLinks(ctx, view, scale) {
     this._drawProxyLinks(ctx, "between", view, scale);
     if (!this.zoneLinks.length) return;
-    const near = this._nearAmount();
     // A lineage draws itself across the links it takes (see WAVE).
     const plan = this._wavePlan();
     const now = performance.now();
@@ -2905,9 +2903,6 @@ export class FlowView {
       const pts = link.points;
       if (!pts || pts.length < 2) continue;
       if (!segmentVisible(pts, view)) continue;
-      const fade = link.covered ? 1 - near : 1;
-      if (fade <= 0) continue;
-
       const touched = zone !== null && (zone.id === link.from || zone.id === link.to);
       const onPath = touched || (litPairs && litPairs.has(link.from + "\u0000" + link.to));
       const faded = (litPairs || zone) && !onPath;
@@ -2939,26 +2934,26 @@ export class FlowView {
           this._movesAlong(pts, 16 / scale);
           this.flowing = true;
         }
-        const lit = batch(1, fade, this.colors["--accent"], 2 / scale);
+        const lit = batch(1, 1, this.colors["--accent"], 2 / scale);
         if (p < 1) {
-          traceZoneLink(batch(0, 0.22 * fade, this.colors["--edge"], restWidth / scale).lines, pts);
-          if (p > 0) growing.push([pts, p, start.rev, fade]);
+          traceZoneLink(batch(0, 0.22, this.colors["--edge"], restWidth / scale).lines, pts);
+          if (p > 0) growing.push([pts, p, start.rev]);
           continue;
         }
         b = lit;
       } else if (step && step !== "running") {
-        b = batch(1, (step === "waiting" ? 0.3 : faded ? 0.22 : 1) * fade,
+        b = batch(1, (step === "waiting" ? 0.3 : faded ? 0.22 : 1),
           this.colors[step === "failed" ? "--danger" : step === "done" ? "--ok" : "--edge-dim"],
           (step === "waiting" ? 1.6 : 1.9) / scale);
       } else if (onPath || step === "running") {
         // The track the light runs on, stepped back as the edges' is.
-        b = batch(1, (running ? BEAM.TRACK : faded ? 0.22 : 1) * fade, this.colors["--accent"], 2 / scale);
+        b = batch(1, (running ? BEAM.TRACK : faded ? 0.22 : 1), this.colors["--accent"], 2 / scale);
         if (running) {
           routes.push(flatRoute(pts, "zone"));
           this._movesAlong(pts, 16 / scale);
         }
       } else {
-        b = batch(0, (faded ? 0.22 : rest) * fade, this.colors["--edge"], restWidth / scale);
+        b = batch(0, (faded ? 0.22 : rest), this.colors["--edge"], restWidth / scale);
       }
       traceZoneLink(b.lines, pts);
     }
@@ -2974,10 +2969,10 @@ export class FlowView {
     if (growing.length) {
       ctx.strokeStyle = this.colors["--accent"];
       ctx.lineWidth = 2 / scale;
-      for (const [pts, p, rev, fade] of growing) {
+      for (const [pts, p, rev] of growing) {
         const route = flatRoute(pts, "zone");
         const end = route.at[route.at.length - 1];
-        ctx.globalAlpha = base * fade;
+        ctx.globalAlpha = base;
         ctx.beginPath();
         traceRouteRange(ctx, route, rev ? end * (1 - p) : 0, rev ? end : end * p);
         ctx.stroke();
@@ -3048,9 +3043,13 @@ export class FlowView {
         if (p > 0) traceProxyLink(b.lines, pts, route, start.rev ? end * (1 - p) : 0, start.rev ? end : end * p, part);
         continue;
       }
-      if (lit) b = look(this.colors["--accent"], litWidth, 1);
-      else if (focused) b = look(this.colors["--accent"], Math.max(1.1, 1.7 / scale), 1);
-      else b = look(this.colors[set ? "--edge-dim" : "--edge"], normal, 1);
+      // At rest the link between the boxes says that two zones touch, and the
+      // proxy beside its recipe says that an object comes from elsewhere; a
+      // line per object on top of both is a hatch. It is drawn when asked for.
+      if (!lit && !focused) continue;
+      b = lit
+        ? look(this.colors["--accent"], litWidth, 1)
+        : look(this.colors["--accent"], Math.max(1.1, 1.7 / scale), 1);
       traceProxyLink(b.lines, pts, route, 0, end, part);
       b.routes?.push([route, pts]);
     }
