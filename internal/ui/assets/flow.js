@@ -193,11 +193,7 @@ const BEAM = { LENGTH: 72, GAP: 150, SPEED: 150, LIFT: 0.35, LEVELS: 8, TRACK: 0
 // the zone map counts only the crossings: the map draws nothing inside a
 // zone, so a hop there is a zone further (MAP_HOP_MS, the pace the flow now shares). A
 // lineage long enough to outlast MAX_MS steps faster rather than drag on.
-// The flow has many more hops than the map for the same lineage — an edge per
-// object rather than a link per zone — so at the map's pace it ran for seconds
-// where the map answers in one. It is held to FLOW_MAX_MS, hops tightening as
-// the lineage deepens, so that a click on a card answers as fast as the map.
-const WAVE = { HOP_MS: 220, MAP_HOP_MS: 220, DRAW_MS: 400, MAX_MS: 2600, FLOW_MAX_MS: 1400 };
+const WAVE = { HOP_MS: 220, MAP_HOP_MS: 220, DRAW_MS: 400, MAX_MS: 2600 };
 const waveEase = cubicBezier(0.3, 0.7, 0.3, 1);
 
 // A proxy — an object of another zone drawn beside the recipe that uses it — is
@@ -1341,7 +1337,7 @@ export class FlowView {
       });
       last = Math.max(last, n + second);
     }
-    const hop = Math.min(map ? WAVE.MAP_HOP_MS : WAVE.HOP_MS, ((map ? WAVE.MAX_MS : WAVE.FLOW_MAX_MS) - WAVE.DRAW_MS) / Math.max(1, last));
+    const hop = Math.min(map ? WAVE.MAP_HOP_MS : WAVE.HOP_MS, (WAVE.MAX_MS - WAVE.DRAW_MS) / Math.max(1, last));
     const edges = new Map();
     const zones = new Map();
     for (const [key, h] of hops) {
