@@ -182,6 +182,10 @@ const (
 	// in: the headers keep their size on screen while a lane's width shrinks
 	// with the zoom, so a width in flow units has to be asked for at some zoom.
 	laneRefView = 1600.0
+	// laneBudget is the share of that window the headers may take between
+	// them. Past it the pitch asked for grows faster than the window it is
+	// asked in, and nothing is asked.
+	laneBudget = 0.85
 )
 
 // laneHeaderPx is the room the header of lane i asks for on screen: the name
@@ -208,14 +212,14 @@ func laneHeaderPx(l *laneGroup, i int, given map[string]string) float64 {
 //
 // The fit zoom depends on the width the pitch widens, so the width is asked
 // for again at the zoom the last one gave, a few times over. Where the headers
-// alone would take most of the window nothing is asked: that is no lane
+// alone would take most of the window (laneBudget) nothing is asked: that is no lane
 // layout, and the pitch would grow without end.
 func fitLaneHeaders(lanes []*laneGroup, groups []*zoneGroup, opts Options) float64 {
 	need := 0.0
 	for i, l := range lanes {
 		need = math.Max(need, laneHeaderPx(l, i, opts.LaneNames))
 	}
-	if need*float64(len(lanes)) >= 0.6*laneRefView {
+	if need*float64(len(lanes)) >= laneBudget*laneRefView {
 		return 0
 	}
 	extent := func() float64 {
@@ -225,9 +229,17 @@ func fitLaneHeaders(lanes []*laneGroup, groups []*zoneGroup, opts Options) float
 		}
 		return w
 	}
-	for range 4 {
-		opts.laneMin = need * extent() / laneRefView
+	// Each pass closes a share of the gap that is the headers' share of the
+	// window, so the nearer the budget the more passes: until it moves by less
+	// than a percent.
+	for range 24 {
+		want := need * extent() / laneRefView
+		settled := math.Abs(want-opts.laneMin) < 0.01*want
+		opts.laneMin = want
 		placeZones(groups, opts)
+		if settled {
+			break
+		}
 	}
 	return opts.laneMin
 }
