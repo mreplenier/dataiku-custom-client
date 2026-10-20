@@ -86,7 +86,10 @@ export function initDatasetPanel(options = {}) {
   onDismissed = options.onDismissed || onDismissed;
   // The rows have their own module: what this panel knows is which dataset,
   // and where the room is.
-  initRows({ box: el.data, openMenu: openInstanceMenu, instancesToCompare, setNote });
+  initRows({
+    box: el.data, openMenu: openInstanceMenu, instancesToCompare, setNote,
+    onFollow: options.onFollowColumn,
+  });
 }
 
 export function setDatasetContext({ instance, project }) {

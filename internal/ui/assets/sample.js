@@ -131,6 +131,7 @@ function bodyHTML(s, sort, pinned) {
 //                         than the rows read
 //   onHide(column)        stop reading a column
 //   onPin(column|"")      hold a column at the left edge
+//   onFollow(column)      follow the column through the flow's recipes
 export function wireSample(box, s, opts = {}) {
   const first = !mounted.has(box);
   const st = { s, sort: null, card: null, notify: () => {}, ...opts };
@@ -225,7 +226,7 @@ function columnItems(box, st, j) {
     if (st.sort) items.push({ label: "Ordre de lecture", title: "L'ordre dans lequel les lignes ont été rendues",
       run: () => setSort(box, st, null) });
   }
-  if (st.onPin || st.onHide) items.push({ sep: true });
+  if (st.onPin || st.onHide || st.onFollow) items.push({ sep: true });
   if (st.onPin) {
     items.push(st.pinned === c.name
       ? { label: "Ne plus épingler", run: () => st.onPin("") }
@@ -234,6 +235,10 @@ function columnItems(box, st, j) {
   if (st.onHide) {
     items.push({ label: "Masquer cette colonne", title: "Ne plus la lire : la lecture suivante est plus légère",
       disabled: (st.s.columns || []).length < 2, run: () => st.onHide(c.name) });
+  }
+  if (st.onFollow) {
+    items.push({ label: "Suivre sur le flow", title: "D'où vient cette colonne, et dans quoi elle finit : à travers les recipes",
+      run: () => st.onFollow(c.name) });
   }
   if (!st.onFilter) return items;
   // The most frequent values are at most three, so the menu stays short;

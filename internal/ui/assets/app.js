@@ -3822,7 +3822,11 @@ function paletteEntries({ kind, q }) {
         label: c.name,
         sub: c.in.length === 1 ? c.in[0] : `${c.in.length} datasets`,
         weight: 1,
-        run: () => showColumnSearch(c.name),
+        // A column in one dataset has one trail to follow; in several, what
+        // there is to show is where the name is.
+        run: c.in.length === 1
+          ? () => showColumnLineage(c.in[0], c.name, { keep: true })
+          : () => showColumnSearch(c.name),
       });
     }
   }
@@ -3881,6 +3885,12 @@ initDatasetPanel({
   // object.
   instancesToCompare: comparableInstances,
   openInstanceMenu: openMenu,
+  // A column of the rows on screen can be followed from its heading.
+  onFollowColumn: (target, column) => {
+    if (target.project === state.project && state.nodeById.has(target.name)) {
+      showColumnLineage(target.name, column, { keep: true });
+    }
+  },
 });
 
 function editSelected(node = view.selected, { history = false } = {}) {

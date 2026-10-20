@@ -232,7 +232,9 @@ quelle colonne, avec le code tel qu'il est écrit (sa ligne, les colonnes qu'il 
 marquées). Cliquer une carte de la trace la sélectionne sans éteindre la trace :
 `E` ouvre alors l'éditeur sur ces lignes, marquées dans le code. Dans l'éditeur,
 `Alt`+`C` (ou `Suivre la colonne`) suit la colonne de la sortie sous le curseur,
-même écrite dans une CTE. Et **ce qu'il n'a pas pu lire est dit** :
+même écrite dans une CTE. On suit aussi depuis le titre d'une colonne dans les
+données d'un dataset, et depuis la palette (`:` puis une colonne qui n'est que
+dans un dataset). Et **ce qu'il n'a pas pu lire est dit** :
 « colonne sans préfixe dans une jointure de deux tables : impossible de
 trancher » est une réponse utile ; une réponse inventée serait crue. Une colonne
 qui naît dans la recipe (un littéral, `COUNT(*)`) y est dite *née ici* : ce n'est
