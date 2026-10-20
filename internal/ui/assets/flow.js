@@ -2566,9 +2566,9 @@ export class FlowView {
 
     ctx.textBaseline = "alphabetic";
     for (const { z, build, cost, ground } of shown) {
-      // A card with room keeps its name at the top and its counts under it; one
-      // without packs the two lines tight and centred, and one shorter still
-      // shrinks both to what its own height allows.
+      // A card with room gives its counts a full gap under the name; a shorter
+      // one closes the gap, and one shorter still shrinks both to what its own
+      // height allows.
       // Eased between the two layouts by the card's height in titles: a switch
       // would jump the counts closer to the name at some zoom as you pull back.
       const ratio = z.h * scale / titlePx;
@@ -2590,10 +2590,9 @@ export class FlowView {
       // The zone's colour is this swatch and nothing else: a band across the
       // top of every card made the map a row of tabs, louder than the names.
       const dot = size * lerp(0.5, 0.42, labelAmount);
-      // With its holdings written under it the name is the first line of a
-      // block and sits at the top; alone, it is the whole of what the card says
-      // and belongs in the middle of it.
-      const inside = lerp(z.y + z.h / 2 - size * 0.1, z.y + pad + size * 0.85, held);
+      // The name stays anchored top-left at every zoom, so the card reads the
+      // same as it shrinks; only the gap to the counts closes.
+      const inside = z.y + pad + size * 0.85;
       const baseline = lerp(inside, z.y - size * 0.45, labelAmount);
       ctx.font = `${ZONE_CARD.WEIGHT} ${size}px ${fontStack()}`;
       ctx.letterSpacing = `${-size * 0.01}px`;
