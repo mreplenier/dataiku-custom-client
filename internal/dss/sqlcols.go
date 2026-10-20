@@ -45,6 +45,20 @@ type ColumnOrigin struct {
 	// Expr is the text this came out of, kept for the one case that matters:
 	// saying what could not be read.
 	Expr string `json:"expr,omitempty"`
+
+	// Kind says what sort of computation a derived column is: "window",
+	// "agg", "case", "cast", "func" or "expr".
+	Kind string `json:"kind,omitempty"`
+
+	// Inner is the expression that computed the column further down, when this
+	// query only recopies or wraps a column a CTE or a subquery had computed:
+	// `SELECT total AS ca FROM base` holds no SUM, `base` does.
+	Inner string `json:"inner,omitempty"`
+
+	// Unread is what the expression holds that could not be followed — a
+	// bracketed query whose columns did not resolve — so that the trail can
+	// say its answer for this column is not complete.
+	Unread string `json:"unread,omitempty"`
 }
 
 // ColumnRef is a column named in a query, with whatever qualified it.
@@ -254,6 +268,9 @@ func mergeBranches(ctes map[string]string, branches []string, depth int) *QueryC
 				out.Columns[i].Sources = append(out.Columns[i].Sources, sub.unalias(src))
 			}
 			out.Columns[i].Derived = out.Columns[i].Derived || col.Derived
+			out.Columns[i].Kind = nonEmpty(out.Columns[i].Kind, col.Kind)
+			out.Columns[i].Inner = nonEmpty(out.Columns[i].Inner, col.Inner)
+			out.Columns[i].Unread = nonEmpty(out.Columns[i].Unread, col.Unread)
 		}
 	}
 	for i := range out.Columns {
@@ -288,8 +305,9 @@ func (q *QueryColumns) resolve(inner map[string]*QueryColumns) {
 
 	for i := range q.Columns {
 		var resolved []ColumnRef
-		derived := q.Columns[i].Derived
-		for _, src := range q.Columns[i].Sources {
+		col := &q.Columns[i]
+		outer := *col
+		for _, src := range outer.Sources {
 			sub := inner[strings.ToLower(src.Qualifier)]
 			if sub == nil && src.Qualifier == "" {
 				sub = only
@@ -299,17 +317,31 @@ func (q *QueryColumns) resolve(inner map[string]*QueryColumns) {
 				continue
 			}
 			found := false
-			for _, col := range sub.Columns {
-				if col.Name != "" && strings.EqualFold(col.Name, src.Column) {
+			for _, got := range sub.Columns {
+				if got.Name != "" && strings.EqualFold(got.Name, src.Column) {
 					// Through the inner query's own FROM on the way out. Its
 					// sources are qualified by *its* aliases — `h`, `b`, `r` —
 					// and those name nothing in this scope. Carrying them
 					// outward unchanged is how a trail ends up reporting that a
 					// column comes from a table called "h".
-					for _, inner := range col.Sources {
-						resolved = append(resolved, sub.unalias(inner))
+					for _, s := range got.Sources {
+						resolved = append(resolved, sub.unalias(s))
 					}
-					derived = derived || col.Derived
+					if got.Derived {
+						col.Derived = true
+						// What computed the column is the inner query's
+						// expression, and an outer one that only recopies it
+						// (`SELECT total AS ca FROM base`) has nothing to say
+						// about the computation. One that wraps it as well
+						// keeps its own and says what was inside.
+						if outer.Derived {
+							col.Inner = nonEmpty(col.Inner, got.Expr)
+						} else {
+							col.Expr, col.Kind = got.Expr, got.Kind
+							col.Inner = got.Inner
+						}
+					}
+					col.Unread = nonEmpty(col.Unread, got.Unread)
 					found = true
 					break
 				}
@@ -330,8 +362,7 @@ func (q *QueryColumns) resolve(inner map[string]*QueryColumns) {
 				resolved = append(resolved, src)
 			}
 		}
-		q.Columns[i].Sources = dedupeRefs(resolved)
-		q.Columns[i].Derived = derived
+		col.Sources = dedupeRefs(resolved)
 	}
 }
 
@@ -521,22 +552,43 @@ func readItem(item string) selectItem {
 		}}
 	}
 
-	// Anything else. Every identifier in it that is not a function name or a
-	// keyword is a column it reads — which is a heuristic, and is why the result
-	// is marked derived rather than presented as a rename.
-	refs := identifiers(expr)
-	name := alias
-	if name == "" {
-		// An expression with no alias has a name only the engine knows. Reported
-		// as unnamed rather than invented.
-		name = ""
+	// Anything else: a computation. Every name it reads that is not a function,
+	// a keyword or a type is a column it depends on — which is a reading of the
+	// expression's words and not of the database, and is why the result is
+	// marked derived rather than presented as a rename.
+	scan := scanExpression(expr)
+	var refs []ColumnRef
+	for _, r := range scan.refs {
+		refs = append(refs, r.ColumnRef)
 	}
-	return selectItem{origin: ColumnOrigin{
-		Name:    name,
-		Sources: refs,
+	origin := ColumnOrigin{
+		Name:    alias,
 		Derived: true,
 		Expr:    strings.Join(strings.Fields(expr), " "),
-	}}
+		Kind:    exprKind(expr, scan),
+	}
+	// A query written inside the expression has columns of its own. Its output
+	// is one value, and the columns that value reads are read as the CTE's would
+	// be — through the subquery's own tables.
+	for _, sub := range scan.subs {
+		q := readQuery(sub.text, maxNesting-3)
+		switch {
+		case !q.Parsed || len(q.Columns) != 1 || q.Star:
+			origin.Unread = "sous-requête dans l'expression, non suivie : (" + shorten(sub.text) + ")"
+		default:
+			for _, src := range q.Columns[0].Sources {
+				refs = append(refs, q.unalias(src))
+			}
+			if len(q.Columns[0].Sources) == 0 {
+				origin.Unread = "sous-requête dans l'expression qui ne lit aucune colonne : (" + shorten(sub.text) + ")"
+			}
+			origin.Unread = nonEmpty(origin.Unread, q.Columns[0].Unread)
+		}
+	}
+	// An expression with no alias has a name only the engine knows. Reported as
+	// unnamed rather than invented.
+	origin.Sources = dedupeRefs(refs)
+	return selectItem{origin: origin}
 }
 
 // splitAlias separates an item from its output name: `expr AS name`, or

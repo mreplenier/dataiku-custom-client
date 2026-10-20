@@ -1025,17 +1025,28 @@ function trailNames(trail) {
     to.names.add(s.toColumn);
     // The mark travels with the column it was computed into.
     to.derived = to.derived || !!s.derived;
+    if (s.kind) to.kind = strongerKind(to.kind, s.kind);
     // And the hop itself is kept, because it is what the card shows: which
     // recipe wrote this column here, out of what, and with what expression.
     to.hops.push(s);
-    at(s.recipe).hops.push(s);
-    at(s.recipe).names.add(s.toColumn);
+    const via = at(s.recipe);
+    via.hops.push(s);
+    via.names.add(s.toColumn);
+    if (s.kind) via.kind = strongerKind(via.kind, s.kind);
   }
   for (const l of trail.lost || []) {
     const stop = at(l.dataset);
     stop.names.add(l.column);
-    stop.lost = true;
     stop.reasons.push(l.reason);
+    // A column born here — a literal, a COUNT(*) — is where the trail ends for
+    // a good reason, and nothing was missed: it is not marked as a reading that
+    // stopped.
+    if (l.origin) {
+      stop.born = true;
+      stop.derived = true;
+    } else {
+      stop.lost = true;
+    }
   }
 
   for (const entry of out.values()) {
@@ -1043,6 +1054,28 @@ function trailNames(trail) {
   }
   return out;
 }
+
+// The kinds of computation, from the one that changes the most to the one that
+// changes the least: a column that is a SUM inside a CASE is an aggregate first.
+const KIND_RANK = ["window", "agg", "case", "func", "expr", "cast"];
+function strongerKind(a, b) {
+  if (!a) return b;
+  const ra = KIND_RANK.indexOf(a);
+  const rb = KIND_RANK.indexOf(b);
+  return rb >= 0 && (ra < 0 || rb < ra) ? b : a;
+}
+
+// What to say of a column, by how it was computed. The recipe's own wording is a
+// verb ("l'agrège") because the verdict is about what it did; the dataset's is
+// a participle ("agrégé") because it is about what the column is.
+const KIND_WORDS = {
+  agg: ["agrégé", "l'agrège"],
+  window: ["calculé sur une fenêtre", "la calcule sur une fenêtre"],
+  case: ["conditionnel", "la calcule selon une condition"],
+  cast: ["converti", "la convertit"],
+  func: ["calculé", "la calcule"],
+  expr: ["calculé", "la calcule"],
+};
 
 function clearColumnLineage() {
   if (!state.columnLineage) return;
@@ -1079,11 +1112,14 @@ function showTrailCard(node) {
   const isRecipe = node.kind === "recipe";
   const derived = here.derived || here.hops.some((h) => h.derived);
   const kind = here.lost ? "warn" : derived ? "derived" : "copied";
+  const kindWord = KIND_WORDS[here.kind || "func"] || KIND_WORDS.func;
   const word = here.lost
     ? "lecture interrompue"
+    : here.born
+    ? "née ici"
     : isRecipe
-    ? derived ? "la calcule" : "la recopie"
-    : derived ? "calculé" : "recopié";
+    ? derived ? kindWord[1] : "la recopie"
+    : derived ? kindWord[0] : "recopié";
 
   const parts = [
     `<div class="tc-head">
@@ -1101,10 +1137,10 @@ function showTrailCard(node) {
     // The note joins the key: a hop read through a star and one read from a
     // named column are two different accounts of the same output column, and
     // merging them would print one of the two explanations over both.
-    const key = hop.recipe + "|" + (hop.expr || "") + "|" + hop.toColumn + "|" + (hop.note || "");
+    const key = hop.recipe + "|" + (hop.expr || "") + "|" + (hop.inner || "") + "|" + hop.toColumn + "|" + (hop.note || "");
     let block = blocks.get(key);
     if (!block) {
-      block = { recipe: hop.recipe, expr: hop.expr, to: hop.toColumn, note: hop.note, from: [] };
+      block = { recipe: hop.recipe, expr: hop.expr, inner: hop.inner, to: hop.toColumn, note: hop.note, from: [] };
       blocks.set(key, block);
     }
     const label = hop.fromDataset + "." + hop.fromColumn;
@@ -1114,6 +1150,7 @@ function showTrailCard(node) {
     parts.push(`<div class="tc-hop">
       <div class="tc-from"><span class="tc-via">via ${escapeHTML(block.recipe)}</span></div>
       ${block.expr ? `<pre class="tc-expr"><code>${highlightSQL(block.expr)}</code></pre>` : ""}
+      ${block.inner ? `<div class="tc-note">calculé plus bas dans la requête :</div><pre class="tc-expr"><code>${highlightSQL(block.inner)}</code></pre>` : ""}
       <div class="tc-from">${block.from.map((f) => {
         const at = f.lastIndexOf(".");
         return `${escapeHTML(f.slice(0, at))}.<b>${escapeHTML(f.slice(at + 1))}</b>`;
@@ -1125,7 +1162,7 @@ function showTrailCard(node) {
     parts.push(`<div class="tc-hop"><span class="tc-via">Colonne d'origine : rien en amont ne la produit.</span></div>`);
   }
   for (const reason of here.reasons) {
-    parts.push(`<div class="tc-hop tc-stop">${escapeHTML(reason)}</div>`);
+    parts.push(`<div class="tc-hop ${here.born ? "tc-note" : "tc-stop"}">${escapeHTML(reason)}</div>`);
   }
 
   el.trailCard.innerHTML = parts.join("");
@@ -1158,7 +1195,7 @@ function highlightSQL(expr) {
 // themselves are on the flow, where they mean something.
 function renderTrailPanel() {
   const trail = state.columnLineage;
-  const lost = trail && !trail.loading ? trail.lost : [];
+  const lost = trail && !trail.loading ? (trail.lost || []).filter((l) => !l.origin) : [];
   el.trailPill.hidden = !lost || !lost.length;
   syncLens();
   if (!lost || !lost.length) {

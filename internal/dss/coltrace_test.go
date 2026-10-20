@@ -442,3 +442,102 @@ func TestTraceDownStopsOnAnAmbiguousBareColumn(t *testing.T) {
 		t.Fatal("la recipe qui lit la colonne a été passée sous silence")
 	}
 }
+
+// ---- computed columns ----
+
+// A column born in a query — a count of rows, a literal — is where its trail
+// ends for a good reason, and it is not listed as a reading that failed.
+func TestTraceSaysAColumnIsBornWhereNothingIsRead(t *testing.T) {
+	c, g := traceClient(t, map[string]string{
+		"compute_a": `SELECT client_id AS cid FROM "DKU"."CLIENTS"`,
+		"compute_b": `SELECT COUNT(*) AS nb FROM "DKU"."A"`,
+	})
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "b", "nb")
+	if len(tr.Lost) != 1 || !tr.Lost[0].Origin || !strings.Contains(tr.Lost[0].Reason, "COUNT(*)") {
+		t.Errorf("fin = %+v", tr.Lost)
+	}
+}
+
+// A column that is a function of two: both are followed, and each hop carries
+// the expression and what kind of computation it is.
+func TestTraceFollowsEveryColumnAFunctionReads(t *testing.T) {
+	c, g := traceClient(t, map[string]string{
+		"compute_a": `SELECT client_id AS cid, nom AS libelle FROM "DKU"."CLIENTS"`,
+		"compute_b": `SELECT CONCAT(libelle, '-', CAST(cid AS VARCHAR)) AS code FROM "DKU"."A"`,
+	})
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "b", "code")
+	got := steps(tr)
+	for _, want := range []string{"a.libelle → b.code (calculé)", "a.cid → b.code (calculé)", "clients.client_id → a.cid", "clients.nom → a.libelle"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("manque %q:\n%s", want, got)
+		}
+	}
+	for _, s := range tr.Steps {
+		if s.ToColumn == "code" && (s.Kind != "func" || !strings.HasPrefix(s.Expr, "CONCAT(")) {
+			t.Errorf("étape = %+v", s)
+		}
+	}
+}
+
+// Downstream, the same: a column feeding a function is followed into the column
+// the function makes.
+func TestTraceFollowsAColumnDownIntoAFunction(t *testing.T) {
+	c, g := traceClient(t, map[string]string{
+		"compute_a": `SELECT client_id AS cid, nom AS libelle FROM "DKU"."CLIENTS"`,
+		"compute_b": `SELECT CONCAT(libelle, '-', CAST(cid AS VARCHAR)) AS code FROM "DKU"."A"`,
+	})
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "clients", "nom")
+	if got := steps(tr); !strings.Contains(got, "a.libelle → b.code (calculé)") {
+		t.Errorf("la fonction n'a pas été suivie vers l'aval:\n%s", got)
+	}
+}
+
+// The computation lives in the CTE; the card must show it, not the rename.
+func TestTraceShowsTheComputationOfACTE(t *testing.T) {
+	c, g := traceClient(t, map[string]string{
+		"compute_a": `SELECT client_id AS cid FROM "DKU"."CLIENTS"`,
+		"compute_b": `WITH base AS (SELECT COUNT(cid) AS n FROM "DKU"."A") SELECT n AS nb FROM base`,
+	})
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "b", "nb")
+	var hop *TrailStep
+	for i := range tr.Steps {
+		if tr.Steps[i].ToDataset == "b" {
+			hop = &tr.Steps[i]
+		}
+	}
+	if hop == nil || hop.Expr != "COUNT(cid)" || hop.Kind != "agg" || !hop.Derived {
+		t.Errorf("étape = %+v", hop)
+	}
+}
+
+// What a function holds that could not be read is an impasse, said where it is.
+func TestTraceSaysWhenAnExpressionHoldsAQueryItCannotRead(t *testing.T) {
+	c, g := traceClient(t, map[string]string{
+		"compute_a": `SELECT client_id AS cid FROM "DKU"."CLIENTS"`,
+		"compute_b": `SELECT cid + (SELECT * FROM fx) AS v FROM "DKU"."A"`,
+	})
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "b", "v")
+	if len(tr.Lost) == 0 || !strings.Contains(tr.Lost[0].Reason, "sous-requête") || tr.Lost[0].Origin {
+		t.Errorf("impasse = %+v", tr.Lost)
+	}
+	if got := steps(tr); !strings.Contains(got, "a.cid → b.v") {
+		t.Errorf("la partie lisible a été perdue:\n%s", got)
+	}
+}
+
+// The column may belong to a table that is not one of the recipe's datasets (a
+// shared table from another project): the impasse names it instead of blaming
+// the schemas that were read.
+func TestTraceNamesTheTableABareColumnMayComeFrom(t *testing.T) {
+	c, g := joinClient(t, `SELECT zz FROM "DKU"."CLIENTS" c JOIN "OTHER"."AILLEURS" x ON c.client_id = x.client_id`, true)
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "a", "zz")
+	if len(tr.Lost) == 0 || !strings.Contains(tr.Lost[0].Reason, "AILLEURS") {
+		t.Errorf("l'impasse ne nomme pas la table d'ailleurs : %+v", tr.Lost)
+	}
+}

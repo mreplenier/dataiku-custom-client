@@ -61,6 +61,15 @@ type TrailStep struct {
 	// a derived column came out of.
 	Expr string `json:"expr,omitempty"`
 
+	// Kind is the sort of computation, for a derived column: "agg", "window",
+	// "case", "cast", "func" or "expr". "calculé" says a column was computed;
+	// "agrégé" says it was computed and no longer has the grain of its source.
+	Kind string `json:"kind,omitempty"`
+
+	// Inner is the expression that computed the column further down, when the
+	// recipe's own expression only wraps or recopies it.
+	Inner string `json:"inner,omitempty"`
+
 	// Note is what is worth knowing about *how* this hop was read, when the
 	// query did not name the column: a `SELECT *` carries it without spelling
 	// it, and where it came from was then settled by the schemas rather than by
@@ -75,6 +84,12 @@ type LostEnd struct {
 	Column  string `json:"column"`
 	Recipe  string `json:"recipe,omitempty"`
 	Reason  string `json:"reason"`
+
+	// Origin says the column is *born* here — a literal, a COUNT(*), a date
+	// taken from the clock — and not that a reading failed. It stops the trail
+	// all the same, so it is listed with the ends, but nothing was missed and
+	// it is not an impasse to the person reading.
+	Origin bool `json:"origin,omitempty"`
 }
 
 // lose records a dead end once: the same recipe failing to read the same column
@@ -276,11 +291,16 @@ func (t *tracer) walkUp(ctx context.Context, trail *ColumnTrail, dataset, column
 		}
 		t.objects[recipe] = true
 
+		if origin.Unread != "" {
+			trail.lose(LostEnd{Dataset: dataset, Column: column, Recipe: recipe, Reason: origin.Unread})
+		}
 		if len(origin.Sources) == 0 {
-			trail.lose(LostEnd{
-				Dataset: dataset, Column: column, Recipe: recipe,
-				Reason: "calculée sans lire de colonne : " + shorten(origin.Expr),
-			})
+			if origin.Unread == "" {
+				trail.lose(LostEnd{
+					Dataset: dataset, Column: column, Recipe: recipe, Origin: true,
+					Reason: "née ici, calculée sans lire de colonne : " + shorten(origin.Expr),
+				})
+			}
 			continue
 		}
 		for _, src := range origin.Sources {
@@ -300,6 +320,8 @@ func (t *tracer) walkUp(ctx context.Context, trail *ColumnTrail, dataset, column
 					ToDataset: dataset, ToColumn: column,
 					Derived: origin.Derived,
 					Expr:    derivedExpr(origin),
+					Kind:    origin.Kind,
+					Inner:   shorten(origin.Inner),
 					Note:    note,
 				})
 				t.walkUp(ctx, trail, from, src.Column, depth+1)
@@ -477,6 +499,8 @@ func (t *tracer) walkDown(ctx context.Context, trail *ColumnTrail, dataset, colu
 					ToDataset: out, ToColumn: name,
 					Derived: col.Derived,
 					Expr:    derivedExpr(&col),
+					Kind:    col.Kind,
+					Inner:   shorten(col.Inner),
 					Note:    c.note,
 				})
 				t.walkDown(ctx, trail, out, name, depth+1)
@@ -535,7 +559,7 @@ func (t *tracer) resolve(q *QueryColumns, inputs []string, ref ColumnRef) (names
 // table without that column, it is a table nobody has said anything about, and
 // reading "not declared" out of it would be the guess this exists to avoid.
 func (t *tracer) resolveBySchema(q *QueryColumns, inputs []string, column string) ([]string, string, string) {
-	read := t.readDatasets(q, inputs)
+	read, elsewhere := t.readDatasets(q, inputs)
 	all := strings.Join(read, ", ")
 	fail := "colonne « " + column + " » sans préfixe dans une requête qui lit " + all
 
@@ -563,23 +587,33 @@ func (t *tracer) resolveBySchema(q *QueryColumns, inputs []string, column string
 		return declared, "colonne sans préfixe : " + strings.Join(declared, " et ") +
 			" la déclarent (jointure USING ?), les deux chemins sont montrés", ""
 	}
+	if len(elsewhere) > 0 {
+		return nil, "", fail + " : aucun de leurs schémas ne la déclare, elle peut venir de « " +
+			strings.Join(elsewhere, " », « ") + " », qui n'est pas un dataset de cette recipe"
+	}
 	return nil, "", fail + " : aucun de leurs schémas ne la déclare"
 }
 
 // readDatasets is the inputs the final FROM names, or all of them when the FROM
 // cannot be matched to any — the case where narrowing would leave nothing to
-// ask.
-func (t *tracer) readDatasets(q *QueryColumns, inputs []string) []string {
-	var out []string
+// ask. elsewhere is the tables the FROM names that are none of the recipe's
+// inputs: a bare column that no input declares may be one of theirs.
+func (t *tracer) readDatasets(q *QueryColumns, inputs []string) (read, elsewhere []string) {
 	for _, f := range q.From {
-		if name, _ := t.datasetFor(q, inputs, f.Table); name != "" && !contains(out, name) {
-			out = append(out, name)
+		name, table := t.datasetFor(q, inputs, f.Table)
+		switch {
+		case name == "":
+			if !contains(elsewhere, table) {
+				elsewhere = append(elsewhere, table)
+			}
+		case !contains(read, name):
+			read = append(read, name)
 		}
 	}
-	if len(out) == 0 {
-		return inputs
+	if len(read) == 0 {
+		return inputs, nil
 	}
-	return out
+	return read, elsewhere
 }
 
 // datasetFor is the qualifier half of that join, on its own because a star has a

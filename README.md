@@ -220,12 +220,17 @@ croire à une réponse entière.
 Cliquez une colonne dans l'inspecteur : `dku` la suit **à travers les recipes**,
 en lisant leur SQL — pas en cherchant son nom ailleurs. Il comprend les
 renommages (`client_id AS id`), les expressions, les CTE, les sous-requêtes, les
-`UNION` et les `SELECT *`.
+`UNION` et les `SELECT *`. Une colonne qui est le **résultat d'une fonction** de
+plusieurs autres les suit toutes, et dit de quel calcul il s'agit : agrégé,
+fenêtre, conditionnel, converti, calculé. Une colonne sans préfixe dans une
+jointure est placée par les schémas des tables lues, quand un seul la déclare.
 
 Survolez une carte allumée pour voir l'étape en détail : quelle recipe, depuis
 quelle colonne, avec quelle expression. Et **ce qu'il n'a pas pu lire est dit** :
 « colonne sans préfixe dans une jointure de deux tables : impossible de
-trancher » est une réponse utile ; une réponse inventée serait crue.
+trancher » est une réponse utile ; une réponse inventée serait crue. Une colonne
+qui naît dans la recipe (un littéral, `COUNT(*)`) y est dite *née ici* : ce n'est
+pas une impasse.
 
 ### Éditer une recipe
 

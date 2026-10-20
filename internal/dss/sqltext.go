@@ -339,66 +339,13 @@ func splitQualified(expr string) []string {
 	}
 }
 
-// identifiers pulls out every name in an expression that reads like a column:
-// not a keyword, not a number, not immediately followed by an opening bracket —
-// which is how a function is told from a column without a list of functions —
-// and not the word after AS or OVER.
-//
-// Those last two are one rule twice: **after AS comes an alias or a type, and
-// after OVER comes a window**, and neither is ever a column. Without it
-// `CAST(x AS BIGINT)` reports a column called BIGINT and `LAG(m) OVER w` reports
-// one called w, which is the kind of claim a trail would carry all the way to
-// someone's screen.
+// identifiers pulls out every name in an expression that reads like a column.
+// See scanExpression for what it leaves out and why.
 func identifiers(expr string) []ColumnRef {
-	var out []ColumnRef
-	previous := ""
-	s := expr
-	for i := 0; i < len(s); {
-		switch {
-		case s[i] == '\'':
-			i++
-			for i < len(s) {
-				if s[i] == '\'' {
-					if i+1 < len(s) && s[i+1] == '\'' {
-						i += 2
-						continue
-					}
-					i++
-					break
-				}
-				i++
-			}
-		case s[i] == '"' || isIdentByte(s[i]) && !(s[i] >= '0' && s[i] <= '9'):
-			parts := splitQualifiedPrefix(s[i:])
-			if parts.length == 0 {
-				i++
-				continue
-			}
-			i += parts.length
-			// A name followed by ( is a call, and its own name is not a column.
-			rest := strings.TrimLeft(s[i:], " \t\n\r")
-			if strings.HasPrefix(rest, "(") {
-				previous = strings.ToLower(parts.parts[len(parts.parts)-1])
-				continue
-			}
-			names := parts.parts
-			last := names[len(names)-1]
-			after := previous
-			previous = strings.ToLower(last)
-			if isKeyword(last) {
-				continue
-			}
-			if after == "as" || after == "over" {
-				continue
-			}
-			ref := ColumnRef{Column: last}
-			if len(names) >= 2 {
-				ref.Qualifier = names[len(names)-2]
-			}
-			out = append(out, ref)
-		default:
-			i++
-		}
+	scan := scanExpression(expr)
+	out := make([]ColumnRef, 0, len(scan.refs))
+	for _, r := range scan.refs {
+		out = append(out, r.ColumnRef)
 	}
 	return dedupeRefs(out)
 }
