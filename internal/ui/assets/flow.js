@@ -1234,11 +1234,11 @@ export class FlowView {
       : null;
     this._waveFresh = sig !== null && sig !== this._waveSig;
     this._waveSig = sig;
-    // Clicking the zone being hovered answers with the lineage its preview is
+    // Clicking the zone or card being hovered answers with the lineage its preview is
     // already drawing: the wave carries on rather than starting over.
-    const p = this.zonePreview;
+    const p = [this.nodePreview, this.zonePreview].find((q) => q?.wave && q.sig === sig);
     this._waveCarry = null;
-    if (this._waveFresh && p?.wave && p.sig === sig) {
+    if (this._waveFresh && p) {
       this._waveFresh = false;
       this._waveCarry = p.wave.t0;
     }
@@ -1413,7 +1413,7 @@ export class FlowView {
   // by the caller on each new card, so the wave starts afresh with it.
   setNodePreview(node, ids) {
     this.nodePreview = node && ids && ids.size > 1
-      ? { node, ids, origins: [node.id], wave: null }
+      ? { node, ids, origins: [node.id], sig: node.id + "|" + ids.size + "|false", wave: null }
       : null;
     this.schedule();
   }
