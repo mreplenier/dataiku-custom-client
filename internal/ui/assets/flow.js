@@ -191,9 +191,9 @@ const BEAM = { LENGTH: 72, GAP: 150, SPEED: 150, LIFT: 0.35, LEVELS: 8, TRACK: 0
 // A crossing between zones is two hops, the link between the boxes and the
 // proxy's edge, drawn in the order the data takes them. A lineage started on
 // the zone map counts only the crossings: the map draws nothing inside a
-// zone, so a hop there is a zone further (MAP_HOP_MS, the pace the flow now shares). A
+// zone, so a hop there is a zone further, and a slower one (MAP_HOP_MS). A
 // lineage long enough to outlast MAX_MS steps faster rather than drag on.
-const WAVE = { HOP_MS: 220, MAP_HOP_MS: 220, DRAW_MS: 400, MAX_MS: 2600 };
+const WAVE = { HOP_MS: 160, MAP_HOP_MS: 220, DRAW_MS: 400, MAX_MS: 2600 };
 const waveEase = cubicBezier(0.3, 0.7, 0.3, 1);
 
 // A proxy — an object of another zone drawn beside the recipe that uses it — is
@@ -1234,11 +1234,11 @@ export class FlowView {
       : null;
     this._waveFresh = sig !== null && sig !== this._waveSig;
     this._waveSig = sig;
-    // Clicking the zone or card being hovered answers with the lineage its preview is
+    // Clicking the zone being hovered answers with the lineage its preview is
     // already drawing: the wave carries on rather than starting over.
-    const p = [this.nodePreview, this.zonePreview].find((q) => q?.wave && q.sig === sig);
+    const p = this.zonePreview;
     this._waveCarry = null;
-    if (this._waveFresh && p) {
+    if (this._waveFresh && p?.wave && p.sig === sig) {
       this._waveFresh = false;
       this._waveCarry = p.wave.t0;
     }
@@ -1413,7 +1413,7 @@ export class FlowView {
   // by the caller on each new card, so the wave starts afresh with it.
   setNodePreview(node, ids) {
     this.nodePreview = node && ids && ids.size > 1
-      ? { node, ids, origins: [node.id], sig: node.id + "|" + ids.size + "|false", wave: null }
+      ? { node, ids, origins: [node.id], wave: null }
       : null;
     this.schedule();
   }
