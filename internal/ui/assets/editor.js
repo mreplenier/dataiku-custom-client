@@ -36,6 +36,7 @@ import { wireCodeKeys } from "./codekeys.js";
 import { wireCompletion } from "./complete.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { wireLint } from "./lint.js";
+import { wireTrailMarks } from "./trailmarks.js";
 import { morph, guardMorph } from "./motion.js";
 import { varRowHTML } from "./variables.js";
 import { renderRun } from "./runresult.js";
@@ -86,6 +87,8 @@ const el = {
   format: $("editor-format"),
   varsList: $("editor-vars-list"),
   varsOpen: $("editor-vars-open"),
+  trail: $("editor-trail"),
+  follow: $("editor-follow"),
 };
 
 const leave = {
@@ -115,6 +118,13 @@ let compare = null;
 let instancesToCompare = () => [];
 let openInstanceMenu = null;
 let onOpenVariables = () => {};
+// What the page knows of the column being followed, for this recipe: the sites
+// where its code writes it (app.js trailSitesFor); and what to do when the
+// caret's column is the one to follow (app.js followFromEditor).
+let trailFor = () => null;
+let onFollowColumn = () => {};
+// The flow's id for the recipe on screen: the trail names recipes by it.
+let nodeId = null;
 // The last run of this recipe's query: what came back, or why nothing did, and
 // the text it was run on — so that a result about code that has since changed
 // says so. Dropped with the recipe.
@@ -127,6 +137,8 @@ export function initEditor(options = {}) {
   ctx = { ...ctx, ...options };
   onClosed = options.onClosed || onClosed;
   onOpenVariables = options.onOpenVariables || onOpenVariables;
+  trailFor = options.trailFor || trailFor;
+  onFollowColumn = options.onFollowColumn || onFollowColumn;
   instancesToCompare = options.instancesToCompare || instancesToCompare;
   openInstanceMenu = options.openInstanceMenu || openInstanceMenu;
 }
@@ -158,6 +170,7 @@ export async function openEditor(node, { history = false } = {}) {
   // A recipe in another project is read from that project, not this one — and
   // in the instance view that is every recipe on screen.
   const { project, name } = addressOf(node, ctx.project);
+  nodeId = node.id;
 
   el.panel.hidden = false;
   result = null;
@@ -185,6 +198,8 @@ export async function openEditor(node, { history = false } = {}) {
   el.run.hidden = true;
   renderVariables(null);
   lint.clear();
+  clearTrail();
+  el.follow.hidden = true;
   setStatus("", "Chargement…");
 
   try {
@@ -194,6 +209,7 @@ export async function openEditor(node, { history = false } = {}) {
 
     current = { ...recipe, project, instance: ctx.instance };
     el.run.hidden = recipe.type !== "sql_query";
+    el.follow.hidden = !SQL_TYPE.test(recipe.type || "");
     el.format.hidden = !recipe.editable || !/sql|hive|impala/i.test(recipe.type || "");
     renderCompareControl();
     clearSchemaAsk();
@@ -210,6 +226,7 @@ export async function openEditor(node, { history = false } = {}) {
     paint();
     lint.refresh();
     dirty = false;
+    showTrail({ scroll: true });
 
     if (recipe.editable) {
       el.note.textContent = "Ctrl+S enregistre. : colonnes · :: tables.";
@@ -254,6 +271,8 @@ export async function closeEditor({ cancellable = false } = {}) {
   if (el.panel.hidden) return;
   el.panel.hidden = true;
   current = null;
+  nodeId = null;
+  clearTrail();
   dirty = false;
   compare = null;
   result = null;
@@ -374,6 +393,116 @@ const lint = wireLint({
   inputs: () => current?.inputs || [],
   enabled: () => !!current && SQL_TYPE.test(current.type || ""),
 });
+
+// ---- the column being followed ----
+//
+// The trail is drawn on the flow (app.js). Here it is the other half: where this
+// recipe's code writes the column, marked in the text, and the way back — the
+// column under the caret, followed from the code. The ranges come from Go
+// (dss/coltracesite.go) and are about the code the trail read, so they are drawn
+// only where it still reads the same, and typing drops them.
+
+const trailMarks = wireTrailMarks({ code: el.code, hl: el.hl });
+let shownTrail = null;
+
+function clearTrail() {
+  trailMarks.clear();
+  shownTrail = null;
+  shownSig = "";
+  el.trail.hidden = true;
+  el.trail.innerHTML = "";
+}
+
+// refreshTrail is for the page to call when the trail changes under an open
+// editor: a column was followed, or let go.
+export function refreshTrail() {
+  if (!current) return;
+  // Called whenever what the flow has lit changes, which is most of the time
+  // not the trail: an unchanged answer leaves the marks, and the scroll, alone.
+  if (trailSignature(trailFor(nodeId)) === shownSig) return;
+  showTrail({ scroll: true });
+}
+
+let shownSig = "";
+function trailSignature(found) {
+  return found ? found.column + "|" + found.sites.map((s) => s.site.from + "-" + s.site.to).join(",") : "";
+}
+
+function showTrail({ scroll = false } = {}) {
+  clearTrail();
+  const found = current ? trailFor(nodeId) : null;
+  if (!found) return;
+  shownSig = trailSignature(found);
+  const sites = trailMarks.show(found.sites.map((s) => s.site));
+  shownTrail = { ...found, drawn: sites };
+  el.trail.hidden = false;
+  el.trail.classList.remove("is-stale");
+  const label = `<span class="et-label">Colonne suivie</span><b class="et-col">${escapeHTML(found.column)}</b>`;
+  if (!sites.length) {
+    // The recipe was changed after the trail read it: its ranges are about
+    // other text, and are not drawn rather than drawn wrong.
+    el.trail.classList.add("is-stale");
+    el.trail.innerHTML = `${label}<span class="et-note">le code a changé depuis la trace : suivez la colonne de nouveau</span>`;
+    return;
+  }
+  el.trail.innerHTML = label + `<span class="et-sites">${sites.map((site, i) =>
+    `<button class="et-site" type="button" data-i="${i}" title="${escapeHTML(site.text.slice(0, 200))}">ligne ${site.line}</button>`).join("")}</span>`;
+  if (scroll) {
+    const line = parseFloat(getComputedStyle(el.code).lineHeight) || 20;
+    el.code.scrollTop = Math.max(0, (sites[0].line - 1) * line - el.code.clientHeight / 3);
+    syncScroll();
+  }
+}
+
+el.trail.addEventListener("click", (e) => {
+  const btn = e.target.closest(".et-site");
+  if (btn && shownTrail) trailMarks.reveal(shownTrail.drawn[Number(btn.dataset.i)]);
+});
+// A keystroke makes the ranges about text that is gone, and the bar says so.
+trailMarks.layer.addEventListener("dku:trail-stale", () => {
+  if (!shownTrail) return;
+  el.trail.classList.add("is-stale");
+  el.trail.innerHTML = `<span class="et-label">Colonne suivie</span><b class="et-col">${escapeHTML(shownTrail.column)}</b>` +
+    `<span class="et-note">le code a changé : suivez la colonne de nouveau</span>`;
+  shownTrail = null;
+  shownSig = "stale";
+});
+
+// followColumn follows the output column the caret is in. The trail reads the
+// recipe as DSS holds it, so unsaved code is said not to be what is followed.
+let noteTimer = 0;
+function say(text, warn = false) {
+  const was = { text: el.note.textContent, cls: el.note.className };
+  el.note.textContent = text;
+  el.note.className = warn ? "editor-note warn" : "editor-note";
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => {
+    if (el.note.textContent === text) {
+      el.note.textContent = was.text;
+      el.note.className = was.cls;
+    }
+  }, 5000);
+}
+
+async function followColumn() {
+  if (!current || el.follow.hidden) return;
+  const recipe = current;
+  const caret = el.code.selectionStart;
+  try {
+    const res = await apiPost("/api/recipe/column-at", { type: recipe.type, code: el.code.value, caret });
+    if (current !== recipe) return;
+    if (!res.name) {
+      say("Le curseur n'est pas sur une colonne de la sortie : mettez-le dans le SELECT final.", true);
+      return;
+    }
+    if (dirty) say("Code non enregistré : la trace lit la recipe telle que DSS la tient.");
+    onFollowColumn({ node: nodeId, column: res.name });
+  } catch (err) {
+    say(err.message, true);
+  }
+}
+
+el.follow.addEventListener("click", () => followColumn());
 
 // replaceCode puts text in the field as typing would, so that Ctrl+Z gives the
 // old text back.
@@ -649,6 +778,11 @@ el.code.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyF") {
     e.preventDefault();
     formatCode();
+    return;
+  }
+  if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyC") {
+    e.preventDefault();
+    followColumn();
     return;
   }
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !el.run.hidden) {

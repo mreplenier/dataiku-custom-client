@@ -802,6 +802,10 @@
          plutôt qu'une étiquette posée sur le code : elle appartient au cadre du
          panneau, pas au texte qui défile dessous. -->
     <div id="editor-diff-head" class="editor-diff-head" hidden></div>
+    <!-- La colonne qu'on suit sur le flow, et les lignes de cette recipe qui
+         l'écrivent. Une bande sous l'en-tête, comme celle de la comparaison :
+         elle parle du code, et ne doit pas défiler avec lui. -->
+    <div id="editor-trail" class="editor-trail" hidden></div>
 
     <!-- The code and its result share this surface: the result sits in its
          bottom-right corner and the code takes what it leaves, which is what
@@ -906,6 +910,8 @@
     <footer class="editor-foot">
       <span id="editor-note" class="editor-note"></span>
       <span class="editor-foot-actions">
+        <button id="editor-follow" class="btn btn-quiet" type="button" hidden
+                title="Suivre sur le flow la colonne de la sortie où se trouve le curseur (Alt+C)">Suivre la colonne</button>
         <button id="editor-format" class="btn btn-quiet" type="button" hidden
                 title="Casse des mots-clés et espaces en fin de ligne, selon les réglages (Ctrl+Maj+F)">Formater</button>
         <button id="editor-run" class="btn" type="button" hidden

@@ -9,8 +9,9 @@ import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
 import { initTheme, toggleTheme, onThemeChange, setStartTheme, onWipe } from "./theme.js";
 import {
-  initEditor, setEditorContext, openEditor, closeEditor, isEditorOpen, isEditorResultOpen, closeEditorResult, isLeaving, refreshVariables,
+  initEditor, setEditorContext, openEditor, closeEditor, isEditorOpen, isEditorResultOpen, closeEditorResult, isLeaving, refreshVariables, refreshTrail,
 } from "./editor.js";
+import { siteHTML } from "./trailmarks.js";
 import {
   initDatasetPanel, setDatasetContext, openDatasetPanel,
   closeDatasetPanel, isDatasetPanelOpen,
@@ -950,11 +951,16 @@ function walkColumn(datasetId, column) {
 // the renames included. It is a request rather than a walk over what the page
 // already has, because what the page has is the flow and not the code: the
 // answer needs the queries, and only the handful the trail actually crosses.
-async function showColumnLineage(datasetId, column) {
+async function showColumnLineage(datasetId, column, { keep = false } = {}) {
   const active = state.columnLineage;
   if (active && active.dataset === datasetId && active.column === column) {
-    clearColumnLineage();
-    return;
+    // Asking again for the column already followed is a toggle from the list.
+    // From the code it asks for the trail to be read again — the recipe may
+    // have been saved since — and not for it to be put out.
+    if (!keep) {
+      clearColumnLineage();
+      return;
+    }
   }
   state.lineage = null;
   state.critical = null;
@@ -989,10 +995,46 @@ async function showColumnLineage(datasetId, column) {
     // Framing the result is the difference between lighting a path and showing
     // it: a column's trail crosses zones, and what it lit is usually off screen.
     view.zoomToMatches();
+    // An editor open on one of the recipes crossed marks where it writes it.
+    if (isEditorOpen()) refreshTrail();
   } catch (err) {
     clearColumnLineage();
     toast(err.message, true);
   }
+}
+
+// trailSitesFor is what the editor draws of the followed column in a recipe:
+// every place its code writes the column on the way, once each, with the hops
+// that went through it.
+function trailSitesFor(recipeId) {
+  const trail = state.columnLineage;
+  if (!trail || trail.loading) return null;
+  const sites = new Map();
+  for (const s of trail.steps || []) {
+    if (s.recipe !== recipeId || !s.site) continue;
+    const key = s.site.from + "-" + s.site.to;
+    if (!sites.has(key)) sites.set(key, { site: s.site, hops: [] });
+    sites.get(key).hops.push(s);
+  }
+  if (!sites.size) return null;
+  return {
+    column: trail.column,
+    sites: [...sites.values()].sort((a, b) => a.site.from - b.site.from),
+  };
+}
+
+// followFromEditor follows the output column the caret is in. Which dataset
+// that is: the one the recipe writes, or — for a recipe with several outputs —
+// the one whose schema has the column.
+function followFromEditor({ node, column }) {
+  const outputs = (state.adj.down.get(node) || []).filter((id) => state.nodeById.get(id)?.kind === "dataset");
+  const has = (id) => (state.columns?.byDataset.get(id) || []).some((c) => (c.name || "").toLowerCase() === column.toLowerCase());
+  const target = outputs.find(has) || (outputs.length === 1 ? outputs[0] : null);
+  if (!target) {
+    toast(`« ${column} » n'est pas dans le schéma de la sortie de cette recipe : enregistrez, puis mettez le schéma à jour.`, true);
+    return;
+  }
+  showColumnLineage(target, column, { keep: true });
 }
 
 // trailNames is what the flow paints: for each object the column crosses, the
@@ -1012,7 +1054,7 @@ function trailNames(trail) {
   const at = (ref) => {
     let entry = out.get(ref);
     if (!entry) {
-      entry = { names: new Set(), derived: false, lost: false, hops: [], reasons: [] };
+      entry = { names: new Set(), kinds: new Set(), derived: false, lost: false, hops: [], reasons: [] };
       out.set(ref, entry);
     }
     return entry;
@@ -1025,14 +1067,14 @@ function trailNames(trail) {
     to.names.add(s.toColumn);
     // The mark travels with the column it was computed into.
     to.derived = to.derived || !!s.derived;
-    if (s.kind) to.kind = strongerKind(to.kind, s.kind);
+    if (s.kind) to.kinds.add(s.kind);
     // And the hop itself is kept, because it is what the card shows: which
     // recipe wrote this column here, out of what, and with what expression.
     to.hops.push(s);
     const via = at(s.recipe);
     via.hops.push(s);
     via.names.add(s.toColumn);
-    if (s.kind) via.kind = strongerKind(via.kind, s.kind);
+    if (s.kind) via.kinds.add(s.kind);
   }
   for (const l of trail.lost || []) {
     const stop = at(l.dataset);
@@ -1053,16 +1095,6 @@ function trailNames(trail) {
     entry.name = [...entry.names].join(", ");
   }
   return out;
-}
-
-// The kinds of computation, from the one that changes the most to the one that
-// changes the least: a column that is a SUM inside a CASE is an aggregate first.
-const KIND_RANK = ["window", "agg", "case", "func", "expr", "cast"];
-function strongerKind(a, b) {
-  if (!a) return b;
-  const ra = KIND_RANK.indexOf(a);
-  const rb = KIND_RANK.indexOf(b);
-  return rb >= 0 && (ra < 0 || rb < ra) ? b : a;
 }
 
 // What to say of a column, by how it was computed. The recipe's own wording is a
@@ -1086,6 +1118,7 @@ function clearColumnLineage() {
   renderColumnList(view.selected);
   renderTrailPanel();
   renderPill();
+  if (isEditorOpen()) refreshTrail();
 }
 
 // ---- the card that explains one hop ----
@@ -1112,7 +1145,9 @@ function showTrailCard(node) {
   const isRecipe = node.kind === "recipe";
   const derived = here.derived || here.hops.some((h) => h.derived);
   const kind = here.lost ? "warn" : derived ? "derived" : "copied";
-  const kindWord = KIND_WORDS[here.kind || "func"] || KIND_WORDS.func;
+  // One kind of computation names the card; several are just "computed", since
+  // a card that says "agrégé" over a column that was only recopied is wrong.
+  const kindWord = KIND_WORDS[here.kinds?.size === 1 ? [...here.kinds][0] : "func"] || KIND_WORDS.func;
   const word = here.lost
     ? "lecture interrompue"
     : here.born
@@ -1140,16 +1175,21 @@ function showTrailCard(node) {
     const key = hop.recipe + "|" + (hop.expr || "") + "|" + (hop.inner || "") + "|" + hop.toColumn + "|" + (hop.note || "");
     let block = blocks.get(key);
     if (!block) {
-      block = { recipe: hop.recipe, expr: hop.expr, inner: hop.inner, to: hop.toColumn, note: hop.note, from: [] };
+      block = { recipe: hop.recipe, expr: hop.expr, inner: hop.inner, to: hop.toColumn, note: hop.note, site: hop.site, from: [] };
       blocks.set(key, block);
     }
     const label = hop.fromDataset + "." + hop.fromColumn;
     if (!block.from.includes(label)) block.from.push(label);
   }
   for (const block of blocks.values()) {
+    // The code as it is written, with the columns it reads marked, when the
+    // server could say where it is; the expression alone otherwise.
+    const code = block.site && block.expr
+      ? `<pre class="tc-expr"><code>${siteHTML(block.site, highlightSQL)}</code></pre>`
+      : block.expr ? `<pre class="tc-expr"><code>${highlightSQL(block.expr)}</code></pre>` : "";
     parts.push(`<div class="tc-hop">
-      <div class="tc-from"><span class="tc-via">via ${escapeHTML(block.recipe)}</span></div>
-      ${block.expr ? `<pre class="tc-expr"><code>${highlightSQL(block.expr)}</code></pre>` : ""}
+      <div class="tc-from"><span class="tc-via">via ${escapeHTML(block.recipe)}</span>${block.site ? ` <span class="tc-line">· ligne ${block.site.line}</span>` : ""}</div>
+      ${code}
       ${block.inner ? `<div class="tc-note">calculé plus bas dans la requête :</div><pre class="tc-expr"><code>${highlightSQL(block.inner)}</code></pre>` : ""}
       <div class="tc-from">${block.from.map((f) => {
         const at = f.lastIndexOf(".");
@@ -1157,6 +1197,9 @@ function showTrailCard(node) {
       }).join(" · ")}</div>
       ${block.note ? `<div class="tc-note">${escapeHTML(block.note)}</div>` : ""}
     </div>`);
+  }
+  if (isRecipe && view.selected?.id === node.id && here.hops.some((h) => h.site)) {
+    parts.push(`<div class="tc-hint">E · ouvre le code sur ces lignes</div>`);
   }
   if (!here.hops.length && !here.lost) {
     parts.push(`<div class="tc-hop"><span class="tc-via">Colonne d'origine : rien en amont ne la produit.</span></div>`);
@@ -1382,6 +1425,8 @@ function lineageSubject(inSentence = false) {
 // renderPill keeps the canvas honest about what is lit. Both lineages and the
 // text filter share one match set, so one pill describes whichever owns it.
 function renderPill() {
+  // An editor open on a recipe the trail crossed follows what the flow lights.
+  if (isEditorOpen()) refreshTrail();
   // Offered whenever isolating has something to work on, which since a lineage
   // is walked on demand means: any selection at all, or anything lit.
   el.isolate.hidden = state.isolated !== null ||
@@ -3143,8 +3188,16 @@ view.on("select", (node) => {
   // nothing in the toast: you clicked something you could see, and you should
   // still be looking at it — both of those belong to the explicit ask, not to
   // every click.
+  //
+  // Except on a card the column's trail crosses: reading a trail is clicking
+  // along it — a recipe to open its code, a dataset to see its columns — and a
+  // lineage that took the flow at the first click would end the reading at the
+  // first card.
+  const onTrail = state.columnLineage && !state.columnLineage.loading && view.trail?.has(node.id);
   if (state.jobView) {
     clearLineage();
+  } else if (onTrail) {
+    state.lineage = null;
   } else {
     state.columnLineage = null;
     state.critical = null;
@@ -3798,6 +3851,8 @@ initEditor({
   // the menu to pick from it, so both are handed to it.
   instancesToCompare: comparableInstances,
   openInstanceMenu: openMenu,
+  trailFor: trailSitesFor,
+  onFollowColumn: followFromEditor,
   // The band under the code names the variables it uses; the project's own
   // panel is one click from there, and closing it comes back to the recipe.
   onOpenVariables: () => {

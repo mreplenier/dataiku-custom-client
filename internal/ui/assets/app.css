@@ -2480,6 +2480,47 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   white-space: nowrap;
 }
 .editor-diff-head b { color: var(--text-dim); font-weight: 550; }
+
+/* The column being followed, and the lines of this recipe that write it. Same
+   place and same metrics as the comparison's caption: a band of the panel's
+   chrome, not something laid over the code. */
+.editor-trail {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 14px 7px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-faint);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.editor-trail[hidden] { display: none; }
+.et-label { flex: 0 0 auto; }
+.et-col { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--accent); font-family: var(--mono); font-weight: 550; }
+.et-sites { flex: 0 0 auto; display: flex; gap: 4px; margin-left: auto; }
+.et-site {
+  height: 18px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--text-dim);
+  font: inherit;
+  cursor: pointer;
+}
+.et-site:hover { color: var(--text); border-color: var(--border-strong); }
+.editor-trail.is-stale .et-col { color: var(--text-dim); }
+.et-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--warn); }
+
+/* The marks in the code (trailmarks.js): the same text again behind the coloured
+   copy, in a transparent ink, with a background where the column is written —
+   and a stronger one on the columns that expression reads. */
+.editor-highlight.editor-trailmarks { color: transparent; }
+.editor-trailmarks .tm-site { background: var(--accent-soft); border-radius: 2px; }
+.editor-trailmarks .tm-ref { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.editor-trailmarks:has(+ .editor-highlight[hidden]) { display: none; }
 .ed-add { background: var(--diff-add); }
 .ed-del { background: var(--diff-del); }
 /* The sticky strip carries its line's tint over an opaque base rather than the
@@ -3745,6 +3786,16 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 /* How a hop was read, when the query did not name the column. Not a warning —
    the hop happened — so it carries none of the marks .tc-stop does. */
+/* The columns an expression reads, marked in it. */
+.tc-expr .tc-ref {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: inherit;
+}
+.tc-cut { color: var(--text-faint); }
+.tc-line { color: var(--text-faint); font-family: var(--font); font-size: var(--fs-2xs); }
+.tc-hint { margin-top: 8px; color: var(--text-faint); font-size: var(--fs-2xs); }
 .tc-note {
   margin-top: 3px;
   color: var(--text-faint);

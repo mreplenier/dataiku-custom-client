@@ -57,6 +57,7 @@ const GROUPS = [
     ["Ctrl+S", "Enregistrer (l'éditeur ne le fait pas tout seul)"],
     ["Ctrl+Entrée", "Exécuter la requête"],
     ["Ctrl+Maj+F", "Formater le SQL"],
+    ["Alt+C", "Suivre sur le flow la colonne de la sortie où se trouve le curseur"],
     ["Ctrl+Espace", "Proposer une complétion"],
     ["↑ / ↓", "Parcourir les propositions"],
     ["Entrée / Tab", "Prendre la proposition"],

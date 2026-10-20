@@ -149,3 +149,29 @@ func utf16Slice(u []uint16, from, to int) []rune {
 	}
 	return out
 }
+
+// Most of a recipe's work is in its CTEs: the caret there is on the output
+// column that item ends up in.
+func TestColumnAtInACTEIsTheOutputColumnItEndsIn(t *testing.T) {
+	code := "WITH base AS (SELECT SUM(m) AS total, k FROM t GROUP BY k)\nSELECT total AS ca, k FROM base"
+	name, site := ColumnAt(code, strings.Index(code, "SUM")+1)
+	if name != "ca" || site == nil || code[site.From:site.To] != "SUM(m) AS total" {
+		t.Errorf("name = %q site = %+v", name, site)
+	}
+}
+
+func TestColumnAtInACTEReachedByAStarKeepsItsName(t *testing.T) {
+	code := "WITH a AS (SELECT SUM(m) AS total FROM t), b AS (SELECT * FROM a)\nSELECT * FROM b"
+	name, _ := ColumnAt(code, strings.Index(code, "SUM")+1)
+	if name != "total" {
+		t.Errorf("name = %q", name)
+	}
+}
+
+// An item the output does not come from is not guessed at.
+func TestColumnAtInACTEThatFeedsNoOutputColumnSaysNothing(t *testing.T) {
+	code := "WITH base AS (SELECT SUM(m) AS total, k FROM t GROUP BY k)\nSELECT k FROM base"
+	if name, _ := ColumnAt(code, strings.Index(code, "SUM")+1); name != "" {
+		t.Errorf("name = %q", name)
+	}
+}

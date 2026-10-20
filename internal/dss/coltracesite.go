@@ -99,10 +99,14 @@ func LocateColumn(sql, column string) *ColumnSite {
 	return nil
 }
 
-// ColumnAt is the output column the caret is in, and where it is written: the
-// select item of the recipe's final query, not one of a CTE's — a CTE's column
-// is not a column of the output, and which of the output's it feeds is a
-// question for the trail.
+// ColumnAt is the output column the caret is in, and where it is written.
+//
+// In the final SELECT that is the item itself. In a CTE or a subquery — which is
+// where most of a recipe's work is written — it is the output column that item
+// ends up in: the one the final SELECT recopies it as, or that a `*` carries.
+// The caret in an item that no output column comes from answers nothing: which
+// of the output's columns it feeds is a question the trail can answer, and a
+// guess here would follow the wrong one.
 func ColumnAt(sql string, caret int) (string, *ColumnSite) {
 	x := newSiteReader(sql)
 	q, names, ok := x.finalQuery()
@@ -125,7 +129,73 @@ func ColumnAt(sql string, caret int) (string, *ColumnSite) {
 		}
 		return name, x.site(it)
 	}
+
+	// Inside a query within the query: the item under the caret, and the output
+	// column it ends up in.
+	blocks := x.r.blocksAt(x.r.statementAt(pos), pos)
+	if len(blocks) < 2 {
+		return "", nil
+	}
+	inner := blocks[len(blocks)-1]
+	ish := x.r.shapeOf(inner)
+	var here *siteItem
+	for _, it := range x.items(ish.branchAt(pos)) {
+		if pos >= it.sp.s && pos <= it.sp.e {
+			it := it
+			here = &it
+			break
+		}
+	}
+	if here == nil || here.star {
+		return "", nil
+	}
+	for _, branch := range sh.branches[:1] {
+		for idx, out := range x.items(branch) {
+			if out.star {
+				if here.name != "" && x.starReaches(q, inner, 0, nil) {
+					return here.name, x.site(*here)
+				}
+				continue
+			}
+			name := out.name
+			if names != nil && idx < len(names) {
+				name = names[idx]
+			}
+			if name == "" {
+				continue
+			}
+			if got := x.locate(q, names, name, 0, nil); got != nil && got.sp == here.sp {
+				return name, x.site(*here)
+			}
+		}
+	}
 	return "", nil
+}
+
+// starReaches says a `*` of the query passes through the one in target: the
+// query selects `*` from a CTE or subquery that is target, or that selects `*`
+// from it in turn.
+func (x *siteReader) starReaches(q, target span, depth int, env []cteDef) bool {
+	if q == target {
+		return true
+	}
+	if depth >= maxSiteDepth {
+		return false
+	}
+	sh := x.r.shapeOf(q)
+	env = append(append([]cteDef{}, env...), sh.ctes...)
+	for _, b := range sh.branches {
+		for _, it := range x.items(b) {
+			if !it.star {
+				continue
+			}
+			read := readItem(x.r.clean[it.sp.s:it.sp.e])
+			if body, ok := x.source(b, ColumnRef{Qualifier: read.starQualifier}, env); ok && x.starReaches(body, target, depth+1, env) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // finalQuery is where the recipe writes its output: the last statement that
