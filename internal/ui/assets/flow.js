@@ -2776,7 +2776,9 @@ export class FlowView {
   _litZonePairs() {
     const set = this.matches ?? this._zoneLit() ?? this._nodeLit();
     const filtering = set !== null;
-    const focus = this.selected?.id || this.hover?.id;
+    // Hover alone lights no link between zones: it would leave the zone the
+    // pointer is in. A selection always has a lineage, which sets `filtering`.
+    const focus = this.selected?.id;
     if (!filtering && !focus) return null;
     const pairs = new Set();
     for (const e of this.edges) {
@@ -3174,10 +3176,22 @@ export class FlowView {
 
   // An edge is focused when it touches the selection or the hovered node,
   // which is how the graph answers "what feeds this?" without a click.
+  //
+  // A proxy's edge is the exception for hover: it names the object it stands
+  // for, which lives in another zone, and pointing at that object must not
+  // light a line in the zone the proxy is drawn in. Only the recipe it is wired
+  // to, or the proxy itself, lights it.
   _edgeIsFocused(e) {
-    const focus = this.selected?.id || this.hover?.id;
-    if (!focus) return false;
-    return e.from === focus || e.to === focus;
+    const picked = this.selected?.id;
+    if (picked) return e.from === picked || e.to === picked;
+    const hover = this.hover;
+    if (!hover) return false;
+    if (e.proxy) {
+      if (hover.proxy) return hover.proxy === e.proxy;
+      const recipe = this.byId.get(e.from)?.kind === "recipe" ? e.from : e.to;
+      return recipe === hover.id;
+    }
+    return e.from === hover.id || e.to === hover.id;
   }
 
   // At very low zoom a node is a couple of pixels: colour and position are the
@@ -3265,7 +3279,9 @@ export class FlowView {
     for (const n of visible) {
       const dimmed = filtering && !this.matches.has(n.id);
       const isSelected = n.id === selectedId || this.multi.has(n.id);
-      const isHover = n.id === hoverId;
+      // The pointer is on one card: a proxy of the hovered object, drawn in
+      // another zone, is not hovered with it.
+      const isHover = n.proxy ? n === this.hover : n.id === hoverId;
 
       // Where this object has got to in the build, when a build is what the
       // flow on screen is. Anything the DAG does not place is treated as not
