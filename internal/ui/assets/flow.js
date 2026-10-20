@@ -171,7 +171,7 @@ const MAX_LABELS = 900;
 //
 // LEVELS is how many steps the tail fades in: each is one stroke for every
 // lit route on screen, so the cost is in strokes, not in streaks.
-const BEAM = { LENGTH: 72, GAP: 150, SPEED: 150, WIDTH: 2.6, LIFT: 0.35, LEVELS: 8, TRACK: 0.38 };
+const BEAM = { LENGTH: 72, GAP: 150, SPEED: 150, LIFT: 0.35, LEVELS: 8, TRACK: 0.38 };
 
 // A proxy — an object of another zone drawn beside the recipe that uses it — is
 // an outline with the zone's ground showing through, dotted where an object of
@@ -2494,7 +2494,7 @@ export class FlowView {
       ctx.restore();
     }
     ctx.restore();
-    this._drawBeams(ctx, routes, scale);
+    this._drawBeams(ctx, routes, scale, 2 / scale);
   }
 
   // The edges of a build, which are where its progress is actually legible.
@@ -2545,7 +2545,7 @@ export class FlowView {
     stroke(active, this.colors["--accent"], 1.5, running ? BEAM.TRACK : 1);
     if (!running) return;
     for (const pts of active) this._movesAlong(pts, 8 / scale);
-    this._drawBeams(ctx, active.map((pts) => edgeCurves(pts, scale)), scale);
+    this._drawBeams(ctx, active.map((pts) => edgeCurves(pts, scale)), scale, Math.max(1.5 * 0.7, 1.5 / scale));
   }
 
   _drawEdges(ctx, view, scale) {
@@ -2652,12 +2652,9 @@ export class FlowView {
     }
 
     if (!running) return;
-    const routes = [];
-    for (const pts of inside.concat(highlighted)) {
-      routes.push(edgeCurves(pts, scale));
-      this._movesAlong(pts, 8 / scale);
-    }
-    this._drawBeams(ctx, routes, scale);
+    for (const pts of inside.concat(highlighted)) this._movesAlong(pts, 8 / scale);
+    this._drawBeams(ctx, inside.map((pts) => edgeCurves(pts, scale)), scale, Math.max(1, 1.5 / scale));
+    this._drawBeams(ctx, highlighted.map((pts) => edgeCurves(pts, scale)), scale, Math.max(1.1, 1.7 / scale));
   }
 
   // _drawBeams runs BEAM's light along every route given, as curves traced
@@ -2666,7 +2663,11 @@ export class FlowView {
   // selected object when you asked what feeds it, away from it when you asked
   // what it feeds. One stroke per step of the tail, whatever the number of
   // routes.
-  _drawBeams(ctx, routes, scale) {
+  //
+  // The light is exactly as wide as the track under it, in flow units like
+  // the track: it runs inside the line rather than over it. Wider, its head
+  // read as a bead swelling out of the edge.
+  _drawBeams(ctx, routes, scale, width) {
     if (!routes.length) return;
     // The travel is in flow units, so that the streaks advance at a steady
     // speed on screen whatever the zoom.
@@ -2680,17 +2681,15 @@ export class FlowView {
     const accent = this.colors["--accent"];
     const bright = mixHex(accent, this.colors["--text"], BEAM.LIFT);
     ctx.save();
-    // Butt ends, or each step's cap would bead over the next one's start.
+    // Butt ends: a cap would reach past the streak's ends by half the width,
+    // beading where two steps meet and poking out ahead of the head.
     ctx.lineCap = "butt";
     ctx.lineJoin = "round";
+    ctx.lineWidth = width;
     steps.forEach((path, i) => {
       const f = (i + 1) / steps.length;
-      const last = i === steps.length - 1;
-      ctx.strokeStyle = last ? bright : mixHex(accent, bright, f * f);
+      ctx.strokeStyle = mixHex(accent, bright, f * f);
       ctx.globalAlpha = 0.12 + 0.88 * f;
-      ctx.lineWidth = (BEAM.WIDTH * (0.45 + 0.55 * f)) / scale;
-      // The head ends round: it is the light, the rest is its wake.
-      if (last) ctx.lineCap = "round";
       ctx.stroke(path);
     });
     ctx.restore();
