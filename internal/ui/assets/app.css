@@ -434,7 +434,7 @@ body {
 .pill-wrap:has(> .btn[hidden]) { display: none; }
 .jobs-wrap:has(> #jobs-pill:not([hidden])) {
   height: var(--island-h);
-  padding: 0 8px 0 6px;
+  padding: 0 3px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
@@ -1595,6 +1595,10 @@ body.on-home .topbar-right { margin-left: auto; }
   color: var(--text-dim);
 }
 .pill.pill-quiet:hover { background: var(--bg-hover); }
+/* In its island the pill sits flush and only takes a box when pointed at, as
+   the select does: otherwise the island is a frame with a second frame in it. */
+.jobs-wrap .pill.pill-quiet { background: transparent; border-color: transparent; padding: 0 10px 0 9px; }
+.jobs-wrap .pill.pill-quiet:hover { background: var(--bg-hover); }
 .pill-quiet[data-state="running"] { color: var(--accent); }
 .pill-quiet[data-state="failed"] { color: var(--danger); }
 .pill-quiet[data-state="lost"] { color: var(--warn); }
