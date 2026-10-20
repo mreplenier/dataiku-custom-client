@@ -2331,7 +2331,9 @@ export class FlowView {
     // The counts are written at every zoom, down to the whole project on one
     // screen: a card that only said its name sent you back in to learn what
     // it held, so the type shrinks with the boxes instead of dropping a line.
-    let titlePx = Math.min(ZONE_CARD.TITLE_PX, shortestPx * ZONE_CARD.PACKED_SHARE);
+    // At the share a card has when the type is at full size, so pulling back
+    // scales the whole card down together instead of swelling the type in it.
+    let titlePx = Math.min(ZONE_CARD.TITLE_PX, shortestPx * ZONE_CARD.HELD_SHARE);
     // Chosen so that the names fit rather than fixed beforehand, but with a
     // floor: past it one very long name is truncated rather than every other
     // title made tiny for its sake.
