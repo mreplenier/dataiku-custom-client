@@ -156,22 +156,40 @@ const MAX_LABELS = 900;
 
 // The light that runs along a lit route, in screen pixels and pixels per
 // second: a streak that brightens from its tail to its head, over a track that
-// steps back to let it be read. A lineage is a direction as much as a set, and
-// a still line cannot say which way the data goes — the arrowheads are too
-// small to read at the zoom you look at a lineage from.
+// steps back to let it be read. It says which way the data goes along what a
+// filter or a search lit, a build's front, and the links of a zone picked out;
+// a lineage fills instead (see FILL), and its front carries one streak.
 //
-// One pattern for every lit route, inside a zone and between zones alike, and
-// for a build's front too. They once had two — a sparse pulse on the edges and
-// a tight march of dashes on the zone links — and a lineage crossing a zone
-// boundary changed its look at the moment it was most worth following. A
-// streak works at both lengths: on a short edge it is one light passing, on a
-// long link several, and its tail says which way it goes even when frozen.
-// Every route shares the phase, so lights leave every source at once and the
-// whole lineage moves as one thing.
+// One pattern for every lit route, inside a zone and between zones alike.
+// They once had two — a sparse pulse on the edges and a tight march of dashes
+// on the zone links — and a lit set crossing a zone boundary changed its look
+// at the moment it was most worth following. A streak works at both lengths:
+// on a short edge it is one light passing, on a long link several, and its
+// tail says which way it goes even when frozen. Every route shares the phase,
+// so lights leave every source at once and the whole set moves as one thing.
 //
 // LEVELS is how many steps the tail fades in: each is one stroke for every
 // lit route on screen, so the cost is in strokes, not in streaks.
 const BEAM = { LENGTH: 72, GAP: 150, SPEED: 150, LIFT: 0.35, LEVELS: 8, TRACK: 0.38 };
+
+// A lineage is not lit by the streaks: it fills, once, outwards from what it
+// was asked about — downstream the way the data goes, upstream against it —
+// and then holds still. The streaks said which way data runs, which the
+// arrowheads already say; what they could not say is where the answer starts,
+// and a fill leaving the selected object on both sides is that sentence. A
+// lineage held for minutes while the editor is open then costs nothing per
+// frame, where the streaks repainted it sixty times a second.
+//
+// The front advances at one speed along every route, through each card it
+// reaches (which lights as it passes), so that what is three steps away
+// lights after what is two. SPEED is in screen pixels a second at the zoom
+// the fill started at: slow enough to be watched filling the edges around
+// the object, which is where the eye is. A lineage too long to fill at that
+// pace within MAX_MS gathers speed as it goes — the near part keeps its pace,
+// the far part, mostly off screen, sweeps — and one too short to be seen
+// takes MIN_MS. Cards of the lineage wait at FLOOR until the front reaches
+// them.
+const FILL = { SPEED: 700, MIN_MS: 350, MAX_MS: 1600, FLOOR: 0.4 };
 
 // A proxy — an object of another zone drawn beside the recipe that uses it — is
 // an outline with the zone's ground showing through, dotted where an object of
@@ -334,6 +352,13 @@ export class FlowView {
     // The rectangle a shift-drag is drawing, in flow coordinates, or null.
     this.marquee = null;
     this.matches = null; // Set of ids when a filter is active, else null
+    // What the lit set was asked about, when it is a lineage: the objects its
+    // fill starts from (see FILL). Null for a set that has no such origin — a
+    // filter, a search.
+    this.origins = null;
+    // The fill on screen: what it answers, when it started, and its timing
+    // (see _wave).
+    this._fill = null;
 
     // Objects a build is writing right now, by id.
     this.building = new Set();
@@ -457,6 +482,7 @@ export class FlowView {
     this.multi = new Set();
     this.marquee = null;
     this.matches = null;
+    this.origins = null;
     this.ghosts = null;
     this.doomed = null;
     this.diff = null;
@@ -1140,6 +1166,7 @@ export class FlowView {
   setFilter(query) {
     const q = (query || "").trim().toLowerCase();
     this.keepMap = false;
+    this.origins = null;
     if (!q) {
       this.matches = null;
       this.schedule();
@@ -1162,9 +1189,13 @@ export class FlowView {
   // keepMap says the set answers a question asked about zones — the lineage of
   // a zone selected on the map — and the map may stay the map: the zones it
   // touches stay lit, the others recede, and the links carry the lineage.
-  setMatches(ids, { keepMap = false } = {}) {
+  //
+  // origins names what a lineage was asked about, which is where its fill
+  // starts. A set without them — a filter, a search — lights with the streaks.
+  setMatches(ids, { keepMap = false, origins = null } = {}) {
     this.matches = ids && ids.size ? ids : null;
     this.keepMap = keepMap;
+    this.origins = this.matches && origins && origins.length ? new Set(origins) : null;
     this.schedule();
     return this.matches ? this.matches.size : 0;
   }
@@ -1616,6 +1647,10 @@ export class FlowView {
     ctx.translate(this.offsetX, this.offsetY);
     ctx.scale(scale, scale);
 
+    // Once per paint, so that the links, the edges and the cards drawn in it
+    // agree on where the front is.
+    this._front = this._wave();
+
     const progress = this._flowAmount();
     const label = clamp(progress * 2, 0, 1);
     const content = clamp(progress * 2 - 1, 0, 1);
@@ -1919,10 +1954,9 @@ export class FlowView {
   }
 
   // _paintMoving repaints the boxes the last whole paint said were moving, and
-  // only them — the same drawing, clipped. A selected recipe keeps its edges
-  // pulsing for as long as it is selected, which is most of the time the
-  // editor is open, and repainting a whole project sixty times a second for a
-  // few dashes rasterised the whole canvas on every frame, and handed the
+  // only them — the same drawing, clipped. A build's front or a filter's
+  // streaks keep moving for as long as they are on screen, and repainting a
+  // whole project sixty times a second for a few dashes rasterised the whole canvas on every frame, and handed the
   // compositor a whole canvas to redraw — with every glass panel over it to
   // blur again. Clipped, the canvas reports only the clip as changed.
   //
@@ -2585,10 +2619,13 @@ export class FlowView {
     const zone = litPairs ? null : pointed || this.pickedZone;
     // A build in progress is the third thing that sets these lines moving, and
     // the only one that does so without anyone pointing at anything.
+    // A lineage fills them instead (see FILL), as it fills the edges.
+    const wave = litPairs ? this._front : null;
     const running =
-      this.motion && ((litPairs && litPairs.size > 0) || zone !== null || this.jobZones !== null);
+      this.motion && ((litPairs && litPairs.size > 0 && !wave) || zone !== null || this.jobZones !== null);
     this.flowing = this.flowing || running;
     const routes = [];
+    const fronts = [];
     const count = this.zoneLinks.length;
     const rest = count <= ZONE_LINK_REST.DENSE ? ZONE_LINK_REST.MAX
       : clamp(ZONE_LINK_REST.MAX * Math.sqrt(ZONE_LINK_REST.DENSE / count), ZONE_LINK_REST.MIN, ZONE_LINK_REST.MAX);
@@ -2647,6 +2684,20 @@ export class FlowView {
         b = batch(1, step === "waiting" ? 0.3 : faded ? 0.22 : 1,
           this.colors[step === "failed" ? "--danger" : step === "done" ? "--ok" : "--edge-dim"],
           (step === "waiting" ? 1.6 : 1.9) / scale);
+      } else if (wave && onPath) {
+        const spec = wave.refs?.get(link);
+        const cover = fillCover(spec, wave.front);
+        b = batch(1, cover ? BEAM.TRACK : 1, this.colors["--accent"], 2 / scale);
+        if (cover) {
+          // The track and what is filled over it are _drawFronts'; the head
+          // turns up once the fill covers the end it sits at.
+          b.headAlpha = 1 / BEAM.TRACK;
+          fronts.push({ pts, cover, shape: "zone", len: spec.len });
+          if (!(cover[1] > 0)) continue;
+          b.heads ??= new Path2D();
+          arrowHeadPath(b.heads, zoneLinkCurves(pts).at(-1)[2], pts[pts.length - 1], 9 / scale);
+          continue;
+        }
       } else if (onPath || step === "running") {
         // The track the light runs on, stepped back as the edges' is. Its
         // bends stay inside its points' box; its arrowhead reaches past the
@@ -2682,6 +2733,10 @@ export class FlowView {
     }
     ctx.restore();
     this._drawBeams(ctx, routes, view, scale, 2 / scale);
+    ctx.save();
+    ctx.lineCap = "round";
+    this._drawFronts(ctx, fronts, view, scale, 2 / scale, (c, pts) => traceZoneLink(c, pts), 16 / scale);
+    ctx.restore();
   }
 
   // The edges of a build, which are where its progress is actually legible.
@@ -2727,8 +2782,8 @@ export class FlowView {
     if (!active.length) return;
     const running = this.motion;
     this.flowing = this.flowing || running;
-    // The front runs the same light a lineage does, over the same stepped-back
-    // track: what moves is what you read.
+    // The front runs the same light a filter's edges do, over the same
+    // stepped-back track: what moves is what you read.
     stroke(active, this.colors["--accent"], 1.5, running ? BEAM.TRACK : 1);
     if (!running) return;
     for (const pts of active) this._movesAlong(pts, 8 / scale);
@@ -2766,9 +2821,9 @@ export class FlowView {
       // moment you most need to read the picture, the thing that made it
       // readable. The zone link it passes through lights up instead.
       if (e.cross) continue;
-      if (focused) { highlighted.push(pts); continue; }
+      if (focused) { highlighted.push(e); continue; }
       if (lit) {
-        inside.push(pts);
+        inside.push(e);
         continue;
       }
       tracePath(ctx, pts, scale);
@@ -2795,55 +2850,297 @@ export class FlowView {
       ctx.fill();
     }
 
-    // Whether anything is lit at all decides both the animation and, through
-    // it, whether the next frame gets asked for.
-    const running = this.motion && (inside.length + highlighted.length) > 0;
-    this.flowing = this.flowing || running;
-
     // An edge with both ends lit *is* the lineage. Drawing it in the accent
     // rather than merely leaving it undimmed is what turns a set of lit cards
     // into a route you can follow with your eye.
     //
-    // The line itself steps back while the light runs over it, so that what
-    // moves is what you read; with the animation off it stays at full strength
-    // and the lineage is exactly what it was before.
+    // A lineage fills (see FILL): an edge the fill has not finished with is
+    // drawn by _drawFronts, and is full once it has. Anything else lit — a
+    // filter, a search — runs the streaks, and its line steps back while they
+    // run over it, so that what moves is what you read; with the animation off
+    // it stays at full strength.
+    const wave = this._front;
+    const running = !wave && this.motion && (inside.length + highlighted.length) > 0;
+    this.flowing = this.flowing || running;
     const track = running ? BEAM.TRACK : 1;
-    if (inside.length) {
+    const shape = scale < LOD.SIMPLE ? "line" : "edge";
+    const trace = (c, pts) => tracePath(c, pts, scale);
+    const widths = [Math.max(1, 1.5 / scale), Math.max(1.1, 1.7 / scale)];
+    // The heads at full strength, track or not: they are what says which way
+    // the answer runs while no light is passing — once the fill has reached
+    // the end they sit at.
+    const headed = [];
+    [inside, highlighted].forEach((edges, i) => {
+      if (!edges.length) return;
+      const fronts = [];
       ctx.globalAlpha *= track;
       ctx.beginPath();
       ctx.strokeStyle = this.colors["--accent"];
-      ctx.lineWidth = Math.max(1, 1.5 / scale);
-      for (const pts of inside) tracePath(ctx, pts, scale);
+      ctx.lineWidth = widths[i];
+      for (const e of edges) {
+        const spec = wave?.refs?.get(e);
+        const cover = wave && fillCover(spec, wave.front);
+        if (cover) {
+          fronts.push({ pts: e.points, cover, shape, len: spec.len });
+          if (cover[1] > 0) headed.push(e.points);
+          continue;
+        }
+        tracePath(ctx, e.points, scale);
+        headed.push(e.points);
+      }
       ctx.stroke();
       ctx.globalAlpha /= track;
-      ctx.lineWidth = Math.max(0.6, 1 / scale);
-    }
+      this._drawFronts(ctx, fronts, view, scale, widths[i], trace, 8 / scale);
+    });
+    ctx.lineWidth = Math.max(0.6, 1 / scale);
 
-    if (highlighted.length) {
-      ctx.globalAlpha *= track;
+    if (heads && headed.length) {
       ctx.beginPath();
-      ctx.strokeStyle = this.colors["--accent"];
-      ctx.lineWidth = Math.max(1.1, 1.7 / scale);
-      for (const pts of highlighted) tracePath(ctx, pts, scale);
-      ctx.stroke();
-      ctx.globalAlpha /= track;
-    }
-
-    // The lit heads at full strength, track or not: they are what says which
-    // way the answer runs while no light is passing.
-    if (heads && inside.length + highlighted.length) {
-      ctx.beginPath();
-      for (const pts of inside) edgeHeadPath(ctx, pts, headSize * 1.15);
-      for (const pts of highlighted) edgeHeadPath(ctx, pts, headSize * 1.15);
+      for (const pts of headed) edgeHeadPath(ctx, pts, headSize * 1.15);
       ctx.fillStyle = this.colors["--accent"];
       ctx.fill();
     }
 
     if (!running) return;
-    for (const pts of inside.concat(highlighted)) this._movesAlong(pts, 8 / scale);
-    const shape = scale < LOD.SIMPLE ? "line" : "edge";
-    this._drawBeams(ctx, inside.map((pts) => flatRoute(pts, shape)), view, scale, Math.max(1, 1.5 / scale));
-    this._drawBeams(ctx, highlighted.map((pts) => flatRoute(pts, shape)), view, scale, Math.max(1.1, 1.7 / scale));
+    for (const e of inside.concat(highlighted)) this._movesAlong(e.points, 8 / scale);
+    this._drawBeams(ctx, inside.map((e) => flatRoute(e.points, shape)), view, scale, widths[0]);
+    this._drawBeams(ctx, highlighted.map((e) => flatRoute(e.points, shape)), view, scale, widths[1]);
+  }
+
+  // _wave is the fill on screen (see FILL), as of now: how far its front has
+  // got, in flow units from where it started, and the plan it follows — or
+  // null when what is lit is not a lineage, or is not to move.
+  //
+  // Three things are a lineage here: a lit set that names its origins, the
+  // lineage of the zone under the pointer on the map, and the edges of the
+  // card under the pointer while nothing else is lit. Each is told apart from
+  // the one before by what it answers, so a fill starts when the question
+  // changes and never because the screen was repainted.
+  _wave() {
+    if (!this.motion || this.jobStates || this.jobZones) return null;
+    let key, sig, origins, set;
+    if (this.matches) {
+      if (!this.origins) return null;
+      key = this.matches;
+      origins = this.origins;
+      set = this.matches;
+      // A reload hands the same lineage back in a new set, and a lineage that
+      // filled again after every save would be a lineage that blinks.
+      sig = () => [...origins].sort().join("\u0000") + "|" + set.size;
+    } else if (this._zoneLit()) {
+      key = this._zoneLit();
+      set = key;
+      const zone = this.zonePreview.zone.id || "";
+      origins = new Set(this.nodes.filter((n) => (n.zone || "") === zone).map((n) => n.id));
+    } else {
+      const focus = this.selected?.id || this.hover?.id;
+      if (!focus) return null;
+      key = "focus\u0000" + focus;
+      origins = new Set([focus]);
+      set = null;
+    }
+    let f = this._fill;
+    if (!f || f.key !== key) {
+      const same = f && sig && f.sig === sig();
+      f = this._fill = {
+        key, origins, set, sig: sig ? sig() : null, map: this.zoneMode,
+        start: same ? f.start : performance.now(),
+        ms: same ? f.ms : null, v: same ? f.v : 0, a: same ? f.a : 0,
+        plan: null,
+      };
+    }
+    const elapsed = performance.now() - f.start;
+    if (f.ms !== null && elapsed >= f.ms) return { front: Infinity };
+    const plan = this._wavePlan(f);
+    if (f.ms === null) {
+      // In flow units per millisecond, and the acceleration that brings a
+      // long lineage home within MAX_MS: front = v·t + a·t²/2.
+      f.v = FILL.SPEED / this.scale / 1000;
+      f.ms = clamp(plan.total / f.v, FILL.MIN_MS, FILL.MAX_MS);
+      if (plan.total / f.v < FILL.MIN_MS) f.v = plan.total / f.ms;
+      f.a = Math.max(0, (2 * (plan.total - f.v * f.ms)) / (f.ms * f.ms));
+    }
+    if (elapsed >= f.ms) return { front: Infinity };
+    return { front: f.v * elapsed + (f.a * elapsed * elapsed) / 2, refs: plan.refs, arrive: plan.arrive };
+  }
+
+  // _litBy is how far the fill on screen has lit a card, from 0 to 1. A card
+  // still waiting for it is said to be moving, for the frames that follow.
+  //
+  // What the lineage was asked about is lit from the start, on every card
+  // that stands for it: a proxy clicked is the object selected, and waiting
+  // for the front to reach the card just clicked would read as a miss.
+  _litBy(n) {
+    const wave = this._front;
+    const at = wave?.arrive?.get(n.proxy || n.id);
+    if (at === undefined || this._fill.origins.has(n.id)) return 1;
+    const lit = n.w > 0 ? clamp((wave.front - at) / n.w, 0, 1) : wave.front >= at ? 1 : 0;
+    if (lit < 1) {
+      this.flowing = true;
+      const pad = 6 / this.scale;
+      this._moves(n.x - pad, n.y - pad, n.x + n.w + pad, n.y + n.h + pad);
+    }
+    return lit;
+  }
+
+  // _wavePlan works out, for the fill `f`, when the front reaches each card
+  // and when it starts along each route, in flow units from the origins.
+  //
+  // Downstream, the front leaves a card by its outputs and runs each edge
+  // from source to target; upstream, it leaves by its inputs and runs each
+  // edge from target to source. It crosses a card at the card's width, so
+  // that a route leaves a card after it has lit. A dependency between two
+  // zones is drawn as the link between the boxes and, beside the recipe at
+  // one end, a proxy and its edge: the front runs both, in the order they
+  // stand along the dependency. Both walks are shortest paths: where two
+  // routes reach a card, the first one in lights it.
+  //
+  // An edge between an ancestor and a descendant of the origin, past it, is
+  // reached by neither walk from its own end's side: it fills from both ends
+  // and the fronts meet.
+  //
+  // A fill that starts on the zone map crosses the inside of a zone in no
+  // time: the map does not draw it, and the links would otherwise sit
+  // waiting on a front no one can see.
+  _wavePlan(f) {
+    const p = f.plan;
+    if (p && p.edges === this.edges && p.proxyEdges === this.proxyEdges && p.links === this.zoneLinks) return p;
+    const lit = f.set
+      ? (a, b) => f.set.has(a) && f.set.has(b)
+      : (a, b) => f.origins.has(a) || f.origins.has(b);
+    const inside = f.map ? 0 : 1;
+    const proxyById = new Map(this.proxies.map((n) => [n.proxy, n]));
+    const width = (v) => inside * ((this.byId.get(v) || proxyById.get(v))?.w || 0);
+    const links = new Map(this.zoneLinks.map((l) => [l.from + "\u0000" + l.to, l]));
+    const redrawn = new Map(this.proxyEdges.map((e) => [e.from + "\u0000" + e.to, e]));
+    const zoneOf = (id) => this.byId.get(id)?.zone || "";
+    const length = (pts, shape) => {
+      if (!pts || pts.length < 2) return 0;
+      const at = flatRoute(pts, shape).at;
+      return at[at.length - 1];
+    };
+
+    // The routes the front runs, as arcs between cards — a proxy is a card of
+    // its own here, with its own place in the order — and, per thing drawn,
+    // when the front starts along it from either end.
+    const refs = new Map();
+    const arcs = [];
+    const arc = (from, to, ref, len) => {
+      if (ref && !refs.has(ref)) refs.set(ref, { len, fwd: Infinity, back: Infinity });
+      arcs.push({ from, to, ref, len });
+    };
+    for (const e of this.edges) {
+      if (!lit(e.from, e.to)) continue;
+      if (!e.cross) {
+        arc(e.from, e.to, e, inside * length(e.points, "edge"));
+        continue;
+      }
+      const link = links.get(zoneOf(e.from) + "\u0000" + zoneOf(e.to)) || null;
+      const over = link ? length(link.points, "zone") : 0;
+      const pe = redrawn.get(e.from + "\u0000" + e.to);
+      if (!pe) {
+        arc(e.from, e.to, link, over);
+      } else if (proxyById.get(pe.proxy)?.real?.id === e.from) {
+        arc(e.from, pe.proxy, link, over);
+        arc(pe.proxy, e.to, pe, inside * length(pe.points, "edge"));
+      } else {
+        arc(e.from, pe.proxy, pe, inside * length(pe.points, "edge"));
+        arc(pe.proxy, e.to, link, over);
+      }
+    }
+
+    const walk = (down) => {
+      const out = new Map();
+      for (const a of arcs) {
+        const at = down ? a.from : a.to;
+        if (!out.has(at)) out.set(at, []);
+        out.get(at).push(a);
+      }
+      // When the front reaches each card; it leaves it a width later. An
+      // origin is lit from the start, and the front leaves it at zero.
+      const arrive = new Map();
+      const queue = [];
+      for (const o of f.origins) {
+        arrive.set(o, -width(o));
+        heapPush(queue, 0, o);
+      }
+      while (queue.length) {
+        const [leave, v] = heapPop(queue);
+        if (leave > arrive.get(v) + width(v)) continue;
+        for (const a of out.get(v) || []) {
+          const spec = a.ref && refs.get(a.ref);
+          if (spec) {
+            if (down) spec.fwd = Math.min(spec.fwd, leave);
+            else spec.back = Math.min(spec.back, leave);
+          }
+          const next = down ? a.to : a.from;
+          const t = leave + a.len;
+          if (t < (arrive.get(next) ?? Infinity)) {
+            arrive.set(next, t);
+            heapPush(queue, t + width(next), next);
+          }
+        }
+      }
+      return arrive;
+    };
+    const arrive = walk(true);
+    for (const [v, t] of walk(false)) if (t < (arrive.get(v) ?? Infinity)) arrive.set(v, t);
+
+    // How far the front goes before everything it reaches is full: the last
+    // card crossed, or the last route filled — from one end, or from both
+    // where two fronts meet.
+    let total = 0;
+    for (const [v, t] of arrive) total = Math.max(total, t + width(v));
+    for (const s of refs.values()) {
+      let full = Math.min(s.fwd, s.back) + s.len;
+      if (s.fwd < Infinity && s.back < Infinity) full = Math.min(full, (s.fwd + s.back + s.len) / 2);
+      if (full < Infinity) total = Math.max(total, full);
+    }
+    return (f.plan = { edges: this.edges, proxyEdges: this.proxyEdges, links: this.zoneLinks, refs, arrive, total });
+  }
+
+  // _drawFronts draws routes the fill has not finished with: the whole route
+  // as the stepped-back track, what the fill covers over it at full strength,
+  // and a light at each front — the streak's own picture, its head where the
+  // fill has got to. Each item is { pts, cover, shape }, cover as fillCover
+  // gives it, in the units of the route the plan measured.
+  _drawFronts(ctx, items, view, scale, width, trace, pad) {
+    if (!items.length) return;
+    this.flowing = true;
+    ctx.save();
+    ctx.lineWidth = width;
+    ctx.strokeStyle = this.colors["--accent"];
+    const base = ctx.globalAlpha;
+    ctx.globalAlpha = base * BEAM.TRACK;
+    ctx.beginPath();
+    for (const { pts } of items) trace(ctx, pts);
+    ctx.stroke();
+
+    ctx.globalAlpha = base;
+    ctx.beginPath();
+    const pieces = [];
+    const light = BEAM.LENGTH / scale;
+    for (const { pts, cover, shape, len } of items) {
+      this._movesAlong(pts, pad);
+      const route = flatRoute(pts, shape);
+      const total = route.at[route.at.length - 1];
+      // The plan measured the route as an edge is drawn close up; at a zoom
+      // where it is drawn straight it is shorter, and the cover is the same
+      // share of it.
+      const k = len > 0 ? total / len : 0;
+      const a = cover[0] * k, b = total - cover[1] * k;
+      if (a > 0) {
+        traceSpan(ctx, route, 0, a);
+        streakAlong(pieces, route, a - light, a, scale);
+      }
+      if (b < total) {
+        traceSpan(ctx, route, b, total);
+        streakAlong(pieces, route, b + light, b, scale);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+    this._drawStreaks(ctx, pieces, scale, width);
   }
 
   // _drawBeams runs BEAM's light along every route given, source to target,
@@ -2868,6 +3165,12 @@ export class FlowView {
     };
     const pieces = [];
     for (const route of routes) beamsAlong(pieces, route, scale, offset, within);
+    this._drawStreaks(ctx, pieces, scale, width);
+  }
+
+  // _drawStreaks lays pieces of streak, as beamsAlong and streakAlong give
+  // them, at `width` across.
+  _drawStreaks(ctx, pieces, scale, width) {
     if (!pieces.length) return;
     // Every streak is the same picture (see _beamStrip), laid along x from the
     // tail (0) to the head: each piece is a rectangle turned onto its stretch
@@ -2950,7 +3253,7 @@ export class FlowView {
       // One alpha per batch, so a card arriving or leaving (see _stepLayout)
       // is either there or not — at this size a fade would not be seen anyway.
       if ((n._fade ?? 1) < 0.5) continue;
-      const dimmed = this.matches !== null && !this.matches.has(n.id);
+      const dimmed = this.matches !== null && (!this.matches.has(n.id) || this._litBy(n) < 0.5);
       const groups = dimmed ? dim : n.proxy ? faint : lit;
       const color = dimmed ? this.colors["--text-faint"] : n._color;
       let bucket = groups.get(color);
@@ -3036,6 +3339,12 @@ export class FlowView {
       const settled =
         (this.diff && !this.diff.has(n.id)) || (this.heat && !this.heat.has(n.id));
       ctx.globalAlpha = (dimmed ? 0.16 : settled ? 0.3 : pending ? JOB_ANIM.GHOST : 1) * alpha * (n._fade ?? 1);
+      // A card of a lineage that is filling waits for the front, and lights
+      // as it passes through.
+      if (filtering && !dimmed) {
+        const lit = this._litBy(n);
+        if (lit < 1) ctx.globalAlpha *= FILL.FLOOR + (1 - FILL.FLOOR) * lit;
+      }
       // A proxy steps back unless it is part of what is being asked about: it
       // is a reminder of an input, and a zone that reads twenty tables from
       // elsewhere should still read as its own flow first.
@@ -3198,7 +3507,8 @@ export class FlowView {
       // alone: a border is a state, a sweep is work.
       if (step === "running" && !n._chip && this.motion) {
         this.flowing = true;
-        this._moves(n.x - 2, n.y - 2, n.x + n.w + 2, n.y + n.h + 2);
+        const pad = 6 / this.scale;
+      this._moves(n.x - pad, n.y - pad, n.x + n.w + pad, n.y + n.h + pad);
         const accent = this.colors["--accent"];
         const t = (performance.now() / 1000 / JOB_ANIM.SWEEP) % 1;
         const band = n.w * 0.5;
@@ -4079,7 +4389,7 @@ function edgeCurves(pts, straight) {
 //
 // Kept per points array and per shape: the arrays are the flow's own and are
 // replaced, never changed in place (a layout settling writes new ones each
-// frame), so a lineage lit for minutes flattens its routes once. Fine enough
+// frame), so a set lit for minutes flattens its routes once. Fine enough
 // for the closest zoom, so that the distances, and with them where the
 // streaks fall, are the same at every zoom: a streak never jumps as the view
 // zooms past a threshold.
@@ -4139,7 +4449,7 @@ function flatRoute(pts, shape) {
 // a pixel of the curve, which on most routes is one or two.
 //
 // Only the streaks that reach `view` are laid: the canvas would pay for the
-// others before clipping them away, and zoomed in on a large lineage that is
+// others before clipping them away, and zoomed in on a large lit set that is
 // most of them.
 function beamsAlong(out, route, scale, offset, view) {
   const length = BEAM.LENGTH / scale;
@@ -4221,6 +4531,94 @@ function beamsAlong(out, route, scale, offset, view) {
       if (d1 > d0) streak(d, d0, d1);
     }
   }
+}
+
+// fillCover is how much of a route the fill covers with its front at `front`,
+// as [from its start, from its end] in the plan's units — or null when the
+// route is full, or was never part of the fill and is drawn as it always is.
+function fillCover(spec, front) {
+  if (!spec || front === Infinity || !(spec.len > 0)) return null;
+  const a = clamp(front - spec.fwd, 0, spec.len);
+  const b = clamp(front - spec.back, 0, spec.len);
+  return a + b >= spec.len ? null : [a, b];
+}
+
+// pointAlong is where a flat route is at distance d along it.
+function pointAlong(route, d) {
+  const { xs, ys, at } = route;
+  let lo = 0, hi = at.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (at[mid] <= d) lo = mid;
+    else hi = mid - 1;
+  }
+  const span = at[lo + 1] - at[lo];
+  const f = span > 0 ? clamp((d - at[lo]) / span, 0, 1) : 0;
+  return { x: xs[lo] + (xs[lo + 1] - xs[lo]) * f, y: ys[lo] + (ys[lo + 1] - ys[lo]) * f, k: lo };
+}
+
+// traceSpan adds the stretch of a flat route from d0 to d1 to the path.
+function traceSpan(ctx, route, d0, d1) {
+  const { xs, ys, at } = route;
+  const a = pointAlong(route, d0);
+  const b = pointAlong(route, d1);
+  ctx.moveTo(a.x, a.y);
+  for (let i = a.k + 1; i <= b.k; i++) ctx.lineTo(xs[i], ys[i]);
+  ctx.lineTo(b.x, b.y);
+}
+
+// streakAlong lays one streak on a flat route, as beamsAlong lays its own,
+// from its tail to its head — which may run either way along the route: a
+// fill going upstream runs against it. What falls off either end of the route
+// is left off, and the rest keeps its place in the picture.
+function streakAlong(out, route, tail, head, scale) {
+  const total = route.at[route.at.length - 1];
+  const from = clamp(tail, 0, total), to = clamp(head, 0, total);
+  if (from === to) return;
+  const dir = to > from ? 1 : -1;
+  // Chords a few pixels long stay within a fraction of a pixel of a curve
+  // that bends no tighter than a card's corner.
+  const step = Math.max(BEAM_CHORD / scale, ROUTE_STEP);
+  let d = from, p = pointAlong(route, d);
+  while (dir * (to - d) > 0) {
+    const next = dir > 0 ? Math.min(to, d + step) : Math.max(to, d - step);
+    const q = pointAlong(route, next);
+    out.push(p.x, p.y, q.x, q.y, Math.abs(d - tail));
+    d = next;
+    p = q;
+  }
+}
+
+// A binary heap of [priority, value] for the fill's shortest paths: a
+// lineage of a few thousand routes, walked once each time one is lit.
+function heapPush(heap, priority, value) {
+  heap.push([priority, value]);
+  let i = heap.length - 1;
+  while (i > 0) {
+    const up = (i - 1) >> 1;
+    if (heap[up][0] <= heap[i][0]) break;
+    [heap[up], heap[i]] = [heap[i], heap[up]];
+    i = up;
+  }
+}
+
+function heapPop(heap) {
+  const top = heap[0];
+  const last = heap.pop();
+  if (heap.length) {
+    heap[0] = last;
+    let i = 0;
+    for (;;) {
+      const l = 2 * i + 1, r = l + 1;
+      let m = i;
+      if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+      if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+      if (m === i) break;
+      [heap[m], heap[i]] = [heap[i], heap[m]];
+      i = m;
+    }
+  }
+  return top;
 }
 
 // A zone link needs its direction: "these two zones exchange data" is a
