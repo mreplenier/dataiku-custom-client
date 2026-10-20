@@ -31,7 +31,11 @@ type Lane struct {
 	// Name is the word every one of the lane's zone names starts with —
 	// SRC_SPI and SRC_ULIS make SRC — or "" when they do not share one. DSS has
 	// no name for a colour; this is read off the names, never invented.
-	Name  string  `json:"name,omitempty"`
+	Name string `json:"name,omitempty"`
+	// Index is the lane's place among the project's lanes. A subflow keeps only
+	// the lanes it crosses, and the default header ("Étape 3") has to go on
+	// saying 3 there rather than count again from 1.
+	Index int     `json:"index"`
 	Zones int     `json:"zones"`
 	X     float64 `json:"x"`
 	Y     float64 `json:"y"`
@@ -41,6 +45,9 @@ type Lane struct {
 
 type laneGroup struct {
 	color string
+	index int    // the lane's place among the project's lanes
+	name  string // what the project's lane is called, when a frame says
+	named bool   // the frame spoke: name is final, empty or not
 	zones []*zoneGroup
 	first int     // the shallowest rank among its zones
 	mean  float64 // their average rank, which breaks ties on first
@@ -50,7 +57,12 @@ type laneGroup struct {
 // column across all of them, or leaves the ranks alone and returns nil when the
 // colours do not sort the zones into kinds: one colour for the whole project,
 // or a colour per zone, says nothing a lane could show.
-func laneZones(groups []*zoneGroup, links []zoneLink) []*laneGroup {
+//
+// A subflow is laid out with the lanes of the project it was cut from
+// (Options.LaneFrame) rather than asked again: three zones of three colours are
+// no kinds on their own, but they are still the sources, the staging and the
+// entities of the project they came from, and the headers say so.
+func laneZones(groups []*zoneGroup, links []zoneLink, frame []Lane) []*laneGroup {
 	byColor := map[string]*laneGroup{}
 	var lanes []*laneGroup
 	shared := false
@@ -66,8 +78,25 @@ func laneZones(groups []*zoneGroup, links []zoneLink) []*laneGroup {
 		}
 		l.zones = append(l.zones, z)
 	}
-	if len(lanes) < 2 || !shared {
+	if len(frame) == 0 && (len(lanes) < 2 || !shared) {
 		return nil
+	}
+	if len(frame) > 0 {
+		framed := map[string]int{}
+		for i, f := range frame {
+			framed[strings.ToLower(f.Color)] = i
+		}
+		unknown := len(frame)
+		for _, l := range lanes {
+			if i, ok := framed[strings.ToLower(l.color)]; ok {
+				l.index, l.name, l.named = i, frame[i].Name, true
+			} else {
+				// A colour the project's lanes do not know, which only a
+				// graph changed since can bring: it stands after them.
+				l.index = unknown
+				unknown++
+			}
+		}
 	}
 
 	// Lanes in the order their earliest zone comes in the zone graph: the
@@ -80,6 +109,9 @@ func laneZones(groups []*zoneGroup, links []zoneLink) []*laneGroup {
 		l.mean /= float64(len(l.zones))
 	}
 	sort.SliceStable(lanes, func(a, b int) bool {
+		if len(frame) > 0 && lanes[a].index != lanes[b].index {
+			return lanes[a].index < lanes[b].index
+		}
 		if lanes[a].first != lanes[b].first {
 			return lanes[a].first < lanes[b].first
 		}
@@ -87,6 +119,9 @@ func laneZones(groups []*zoneGroup, links []zoneLink) []*laneGroup {
 	})
 	laneOf := map[*zoneGroup]int{}
 	for i, l := range lanes {
+		if len(frame) == 0 {
+			l.index = i
+		}
 		for _, z := range l.zones {
 			laneOf[z] = i
 			z.lane = i
@@ -139,8 +174,12 @@ func laneBoxes(lanes []*laneGroup, height float64, opts Options) []Lane {
 		if i == len(lanes)-1 {
 			w = math.Max(w, opts.laneMin)
 		}
+		name := l.name
+		if !l.named {
+			name = laneName(l.zones)
+		}
 		out = append(out, Lane{
-			Color: l.color, Name: laneName(l.zones), Zones: len(l.zones),
+			Color: l.color, Name: name, Index: l.index, Zones: len(l.zones),
 			X: x0, Y: 0, W: w, H: height,
 		})
 	}
@@ -191,13 +230,16 @@ const (
 // laneHeaderPx is the room the header of lane i asks for on screen: the name
 // the user gave the lane, the word its zones share or, failing both, the place
 // flow.js gives it (laneName there), then the count and the gap to the next header.
-func laneHeaderPx(l *laneGroup, i int, given map[string]string) float64 {
+func laneHeaderPx(l *laneGroup, given map[string]string) float64 {
 	name := given[strings.ToLower(l.color)]
-	if name == "" {
+	if name == "" && l.named {
+		name = l.name
+	}
+	if name == "" && !l.named {
 		name = laneName(l.zones)
 	}
 	if name == "" {
-		name = fmt.Sprintf("Étape %d", i+1)
+		name = fmt.Sprintf("Étape %d", l.index+1)
 	}
 	em := laneFont * (0.61 + laneTrack)
 	chars := utf8.RuneCountInString(name) + len(strconv.Itoa(len(l.zones)))
@@ -216,8 +258,8 @@ func laneHeaderPx(l *laneGroup, i int, given map[string]string) float64 {
 // layout, and the pitch would grow without end.
 func fitLaneHeaders(lanes []*laneGroup, groups []*zoneGroup, opts Options) float64 {
 	need := 0.0
-	for i, l := range lanes {
-		need = math.Max(need, laneHeaderPx(l, i, opts.LaneNames))
+	for _, l := range lanes {
+		need = math.Max(need, laneHeaderPx(l, opts.LaneNames))
 	}
 	if need*float64(len(lanes)) >= laneBudget*laneRefView {
 		return 0

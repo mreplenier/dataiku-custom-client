@@ -1965,7 +1965,7 @@ export class FlowView {
   // What a lane is called: the name given to its colour in this project, or
   // the word its zones' names all start with, or its place in the project.
   laneName(lane, i) {
-    return getPref(this._laneKey(lane)) || lane.name || `Étape ${i + 1}`;
+    return getPref(this._laneKey(lane)) || lane.name || `Étape ${(lane.index ?? i) + 1}`;
   }
 
   _laneKey(lane) {
@@ -1987,7 +1987,7 @@ export class FlowView {
     const input = document.createElement("input");
     input.className = "input lane-input";
     input.value = getPref(this._laneKey(lane)) || "";
-    input.placeholder = lane.name || `Étape ${i + 1}`;
+    input.placeholder = lane.name || `Étape ${(lane.index ?? i) + 1}`;
     input.style.left = `${box.left + hit.tx - 6}px`;
     input.style.top = `${box.top + hit.y}px`;
     input.style.fontSize = `${LANE.FONT}px`;

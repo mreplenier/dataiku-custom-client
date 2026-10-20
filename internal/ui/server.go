@@ -659,9 +659,9 @@ func flowScale(em string) float64 {
 }
 
 // buildFlowResponse runs the layout and merges it with node metadata.
-func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64, scale float64, laneNames map[string]string) *FlowResponse {
+func buildFlowResponse(graph *model.Graph, instance string, fetchMS int64, scale float64, laneNames map[string]string, frame ...layout.Lane) *FlowResponse {
 	layoutStart := time.Now()
-	res := layout.Compute(graph, layout.Options{CharScale: scale, LaneNames: laneNames})
+	res := layout.Compute(graph, layout.Options{CharScale: scale, LaneNames: laneNames, LaneFrame: frame})
 	layoutMS := time.Since(layoutStart).Milliseconds()
 
 	nodes := make([]FlowNode, 0, len(res.Nodes))
@@ -802,9 +802,19 @@ func (s *Server) handleSubflow(w http.ResponseWriter, r *http.Request) {
 	for _, id := range body.Only {
 		keep[id] = true
 	}
+	scale := flowScale(body.Em)
+	names := s.laneNames(client.Instance().Name, body.Project)
+	// The subset is laid out under the project's own lanes: what a path or a
+	// zone is part of does not change because the rest was put away. Read off
+	// the flow's cached layout when it is warm, and laid out otherwise.
+	var frame []layout.Lane
+	if hit := s.cached(client.Instance().Name + "/" + body.Project); hit != nil && hit.payload != nil {
+		frame = hit.payload.Lanes
+	} else {
+		frame = layout.Compute(graph, layout.Options{CharScale: scale, LaneNames: names}).Lanes
+	}
 	writeJSON(w, http.StatusOK,
-		buildFlowResponse(graph.Subset(keep), client.Instance().Name, 0, flowScale(body.Em),
-			s.laneNames(client.Instance().Name, body.Project)))
+		buildFlowResponse(graph.Subset(keep), client.Instance().Name, 0, scale, names, frame...))
 }
 
 // ---- building ----

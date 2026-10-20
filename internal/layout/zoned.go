@@ -179,14 +179,14 @@ func computeZoned(g *model.Graph, opts Options) Result {
 	}
 	var res Result
 	var links []zoneLink
-	switch len(groups) {
-	case 0:
-	case 1:
+	switch {
+	case len(groups) == 0:
+	case len(groups) == 1 && len(opts.LaneFrame) == 0:
 		res = assemble(g, groups, zoneOf, nil, opts)
 	default:
 		links = zoneLinks(g, zoneOf)
 		rankZones(groups, links)
-		lanes := laneZones(groups, links)
+		lanes := laneZones(groups, links, opts.LaneFrame)
 		orderZones(groups, links)
 		placeZones(groups, opts)
 		if lanes != nil {

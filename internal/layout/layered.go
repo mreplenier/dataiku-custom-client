@@ -140,6 +140,11 @@ type Options struct {
 	// width has to hold. flow.js writes the same names from the same keys.
 	LaneNames map[string]string
 
+	// LaneFrame is the lanes of the project this graph was cut from, for a
+	// subflow: the lanes it lays out are those, in that order and under those
+	// names, even where its few zones would not make lanes on their own.
+	LaneFrame []Lane
+
 	// laneMin is the narrowest a lane may stand, from one lane's first column
 	// to the next lane's: set by fitLaneHeaders, never by the caller.
 	laneMin float64

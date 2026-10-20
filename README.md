@@ -92,7 +92,8 @@ couleur a ses colonnes, sous un en-tête en petites capitales suivi du nombre de
 zones, qui reste en haut de l'écran (posé sur
 une pastille quand la colonne défile dessous) : le mot
 qui commence tous ses noms de zone (`SRC`), sinon « Étape 2 ». Double-cliquez
-l'en-tête pour le renommer (retenu par projet).
+l'en-tête pour le renommer (retenu par projet). Un sous-flow isolé garde les couloirs du projet,
+dans le même ordre et sous les mêmes noms, même quand il ne traverse que quelques zones — ou une seule.
 Un couloir n'est jamais plus étroit que son en-tête : tous prennent la largeur
 du plus long nom, compté avec le renommage, pour qu'aucun ne soit coupé.
 

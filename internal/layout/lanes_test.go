@@ -107,7 +107,7 @@ func TestEveryLaneIsAsWideAsTheLongestHeader(t *testing.T) {
 	named := run(map[string]string{"#eecc00": "Rolling history"})
 	before, after := pitches(plain), pitches(named)
 
-	need := laneHeaderPx(&laneGroup{color: "#eecc00", zones: []*zoneGroup{{name: "STG_A"}}}, 1,
+	need := laneHeaderPx(&laneGroup{color: "#eecc00", index: 1, zones: []*zoneGroup{{name: "STG_A"}}},
 		map[string]string{"#eecc00": "Rolling history"})
 	// Asked for at the zoom the fit gives the width it ends up with; the width
 	// moves a little as the pitch is found, hence the margin.
@@ -123,5 +123,60 @@ func TestEveryLaneIsAsWideAsTheLongestHeader(t *testing.T) {
 	// The last lane's header has no next one to run on to: its width is all it has.
 	if last := named.Lanes[2]; last.W < want {
 		t.Errorf("the last lane is %.0f wide, want at least %.0f", last.W, want)
+	}
+}
+
+// A subflow keeps the lanes of the project it was cut from. Three zones of
+// three colours make no lanes alone, and a single zone none at all; laid out
+// under the project's lanes they keep their order, their names and their
+// numbers, so the header still says which kind of zone the path is in.
+func TestASubflowKeepsTheLanesOfItsProject(t *testing.T) {
+	frame := []Lane{
+		{Color: "#aa00aa", Name: "SRC", Index: 0},
+		{Color: "#00aa00", Index: 1},
+		{Color: "#eecc00", Name: "STG", Index: 2},
+	}
+	colours := map[string]string{"SRC_A": "#aa00aa", "BASE_B": "#00AA00", "STG_A": "#eecc00"}
+	cut := func(ids ...string) Result {
+		g := zoneChains(ids, nil)
+		for i := range g.Zones {
+			g.Zones[i].Color = colours[g.Zones[i].ID]
+		}
+		return Compute(g, Options{LaneFrame: frame})
+	}
+
+	r := cut("STG_A", "BASE_B")
+	if len(r.Lanes) != 2 {
+		t.Fatalf("two zones of two colours under a frame: want 2 lanes, got %+v", r.Lanes)
+	}
+	if r.Lanes[0].Index != 1 || r.Lanes[1].Index != 2 || r.Lanes[1].Name != "STG" {
+		t.Errorf("the lanes lost their place or their name: %+v", r.Lanes)
+	}
+	// BASE_B alone shares a word with itself, which the project's lane, of other
+	// names, does not: the header must not claim it.
+	if r.Lanes[0].Name != "" {
+		t.Errorf("the lane was named %q from a subset, the project's lane has no name", r.Lanes[0].Name)
+	}
+	if r.Lanes[0].X >= r.Lanes[1].X {
+		t.Errorf("the project's order was not kept: %+v", r.Lanes)
+	}
+
+	one := cut("STG_A")
+	if len(one.Lanes) != 1 || one.Lanes[0].Index != 2 || one.Lanes[0].Zones != 1 {
+		t.Errorf("a single zone should keep its lane: %+v", one.Lanes)
+	}
+	for _, z := range one.Zones {
+		if z.Y < one.Lanes[0].Y+DefaultOptions().LaneHead {
+			t.Errorf("%s at y=%.0f reaches into the header's band", z.ID, z.Y)
+		}
+	}
+
+	// Without a frame nothing changes: the same zones make no lane.
+	g := zoneChains([]string{"STG_A", "BASE_B"}, nil)
+	for i := range g.Zones {
+		g.Zones[i].Color = colours[g.Zones[i].ID]
+	}
+	if r := Compute(g, Options{}); len(r.Lanes) != 0 {
+		t.Errorf("no frame, no shared colour: got lanes %+v", r.Lanes)
 	}
 }
