@@ -1597,8 +1597,17 @@ body.on-home .topbar-right { margin-left: auto; }
 .pill.pill-quiet:hover { background: var(--bg-hover); }
 /* In its island the pill sits flush and only takes a box when pointed at, as
    the select does: otherwise the island is a frame with a second frame in it. */
-.jobs-wrap .pill.pill-quiet { background: transparent; border-color: transparent; padding: 0 10px 0 9px; }
+.jobs-wrap .pill.pill-quiet {
+  height: 27px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border-color: transparent;
+  font-size: var(--fs-sm);
+  font-weight: 450;
+}
 .jobs-wrap .pill.pill-quiet:hover { background: var(--bg-hover); }
+.jobs-wrap .pill.pill-quiet:active { background: var(--bg-active); }
 .pill-quiet[data-state="running"] { color: var(--accent); }
 .pill-quiet[data-state="failed"] { color: var(--danger); }
 .pill-quiet[data-state="lost"] { color: var(--warn); }
