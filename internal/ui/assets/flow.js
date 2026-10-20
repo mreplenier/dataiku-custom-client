@@ -181,8 +181,7 @@ const BEAM = { LENGTH: 72, GAP: 150, SPEED: 150, LIFT: 0.35, LEVELS: 8, TRACK: 0
 //
 // Every lit route is some hops from the origins — downstream along the edges,
 // upstream against them — and starts drawing HOP_MS after the routes one hop
-// nearer, over that same time, so that a route sets off just as the one before
-// it arrives and the line reads as one run. Downstream it is drawn from its source, upstream from
+// nearer, over DRAW_MS. Downstream it is drawn from its source, upstream from
 // its target, so both halves grow away from the selection. Hops and not
 // distance: what is two steps away arrives together however long the edges,
 // which is what reads as a wave. (A fill moving at one speed along the drawn
@@ -194,10 +193,8 @@ const BEAM = { LENGTH: 72, GAP: 150, SPEED: 150, LIFT: 0.35, LEVELS: 8, TRACK: 0
 // the zone map counts only the crossings: the map draws nothing inside a
 // zone, so a hop there is a zone further, and a slower one (MAP_HOP_MS). A
 // lineage long enough to outlast MAX_MS steps faster rather than drag on.
-// A hop and the drawing of a route last the same time, and the drawing is
-// linear: an ease that slows at each route's end made the front stop at every
-// card and set off again, which broke the line into pieces.
-const WAVE = { HOP_MS: 280, MAP_HOP_MS: 280, MAX_MS: 2600 };
+const WAVE = { HOP_MS: 160, MAP_HOP_MS: 220, DRAW_MS: 400, MAX_MS: 2600 };
+const waveEase = cubicBezier(0.3, 0.7, 0.3, 1);
 
 // A proxy — an object of another zone drawn beside the recipe that uses it — is
 // an outline with the zone's ground showing through, dotted where an object of
@@ -1340,7 +1337,7 @@ export class FlowView {
       });
       last = Math.max(last, n + second);
     }
-    const hop = Math.min(map ? WAVE.MAP_HOP_MS : WAVE.HOP_MS, WAVE.MAX_MS / (last + 1));
+    const hop = Math.min(map ? WAVE.MAP_HOP_MS : WAVE.HOP_MS, (WAVE.MAX_MS - WAVE.DRAW_MS) / Math.max(1, last));
     const edges = new Map();
     const zones = new Map();
     for (const [key, h] of hops) {
@@ -1361,7 +1358,7 @@ export class FlowView {
         if (!was || at.link < was.at) links.set(l, { at: at.link, rev: at.rev });
       }
     }
-    return { t0, edges, zones, links, draw: hop, end: t0 + (last + 1) * hop };
+    return { t0, edges, zones, links, end: t0 + last * hop + WAVE.DRAW_MS };
   }
 
   // How far a route of the lineage has drawn itself, 0 to 1, and whether the
@@ -1370,13 +1367,13 @@ export class FlowView {
   // drawing its last are both asked for.
   _waveAt(plan, at, now) {
     if (at === undefined) return 1;
-    return clamp((now - plan.t0 - at) / plan.draw, 0, 1);
+    return waveEase(clamp((now - plan.t0 - at) / WAVE.DRAW_MS, 0, 1));
   }
 
   _waveLive(plan, at, now) {
     if (at === undefined) return false;
     const t = now - plan.t0 - at;
-    return t > -3 * AMBIENT_MS && t < plan.draw + 3 * AMBIENT_MS;
+    return t > -3 * AMBIENT_MS && t < WAVE.DRAW_MS + 3 * AMBIENT_MS;
   }
 
   // How far the view has come in from the zone map towards the cards, which
@@ -4873,6 +4870,36 @@ function stretch(pts, m) {
 
 // Slow at both ends: a view that leaves at full speed looks thrown, and one
 // that arrives at full speed looks as if it hit something.
+// cubicBezier is CSS's cubic-bezier() as a function of time: the curve's x
+// solved for t by Newton's method, falling back on bisection where its slope
+// is too flat to follow.
+function cubicBezier(x1, y1, x2, y2) {
+  const at = (p1, p2, t) => ((1 - 3 * p2 + 3 * p1) * t + (3 * p2 - 6 * p1)) * t * t + 3 * p1 * t;
+  const slope = (p1, p2, t) => 3 * (1 - 3 * p2 + 3 * p1) * t * t + 2 * (3 * p2 - 6 * p1) * t + 3 * p1;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) {
+      const d = slope(x1, x2, t);
+      if (Math.abs(d) < 1e-6) break;
+      const err = at(x1, x2, t) - x;
+      if (Math.abs(err) < 1e-6) return at(y1, y2, t);
+      t -= err / d;
+    }
+    let lo = 0, hi = 1;
+    t = clamp(t, 0, 1);
+    if (Math.abs(at(x1, x2, t) - x) > 1e-5) {
+      for (let i = 0; i < 30; i++) {
+        t = (lo + hi) / 2;
+        if (at(x1, x2, t) < x) lo = t;
+        else hi = t;
+      }
+    }
+    return at(y1, y2, t);
+  };
+}
+
 function easeInOut(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
