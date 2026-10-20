@@ -133,7 +133,10 @@ const ZONE_CARD = {
   // Semibold, as the project's name in the top bar: at 700 the names were
   // the loudest thing on screen, louder than the cards they stand for.
   WEIGHT: 600,
-  MIN_PX: 3, // title size below which nothing is written
+  MIN_PX: 2, // title size below which nothing is written
+  // The shared type stops shrinking here, so a card a little lower than the
+  // fifth it is sized on still shows a smear of text rather than nothing.
+  FLOOR_PX: 4,
 };
 
 // A zone box's corners: a little rounder than the cards it holds (CARD.RADIUS),
@@ -2333,7 +2336,8 @@ export class FlowView {
     // it held, so the type shrinks with the boxes instead of dropping a line.
     // At the share a card has when the type is at full size, so pulling back
     // scales the whole card down together instead of swelling the type in it.
-    let titlePx = Math.min(ZONE_CARD.TITLE_PX, shortestPx * ZONE_CARD.HELD_SHARE);
+    let titlePx = Math.min(ZONE_CARD.TITLE_PX,
+      Math.max(ZONE_CARD.FLOOR_PX, shortestPx * ZONE_CARD.HELD_SHARE));
     // Chosen so that the names fit rather than fixed beforehand, but with a
     // floor: past it one very long name is truncated rather than every other
     // title made tiny for its sake.
