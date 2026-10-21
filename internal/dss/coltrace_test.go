@@ -296,23 +296,54 @@ func TestTraceFollowsAQualifiedStarToItsOwnSide(t *testing.T) {
 	}
 }
 
-// Nothing to narrow it with: both sides are shown, and the hop says why rather
-// than presenting one of them as the answer.
+// Nothing to narrow it with: the trail stops and says why. Showing both sides
+// put the column in a table that does not have it, which is what a reader then
+// believed.
 func TestTraceSaysWhenAStarCannotBeNarrowed(t *testing.T) {
 	c, g := joinClient(t, `SELECT * FROM "DKU"."CLIENTS" c JOIN "DKU"."CONTRATS" k ON c.client_id = k.client_id`, false)
 
 	tr, _ := c.TraceColumn(context.Background(), "P", g, "a", "email")
+	if len(tr.Steps) != 0 {
+		t.Errorf("une étoile non tranchée a été suivie:\n%s", steps(tr))
+	}
+	if len(tr.Lost) != 1 || !strings.Contains(tr.Lost[0].Reason, "aucun schéma déclaré") {
+		t.Errorf("attendait une impasse qui dit pourquoi : %+v", tr.Lost)
+	}
+}
+
+// What a star carries downstream lands only where the output declares it: a
+// `SELECT *` over a join does not put every column of both sides in a table
+// whose schema keeps a few of them.
+func TestAStarLandsOnlyWhatTheOutputDeclares(t *testing.T) {
+	c, g := traceClientWith(t, lineageDatasets, map[string]string{
+		"compute_a": `SELECT * FROM "DKU"."CLIENTS"`,
+		"compute_b": `SELECT COUNT(cid) AS nb_clients FROM "DKU"."A"`,
+	})
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "clients", "ville")
+	if got := steps(tr); strings.Contains(got, "a.ville") {
+		t.Errorf("ville n'est pas dans le schéma de a et y a été posée:\n%s", got)
+	}
 	if len(tr.Lost) != 0 {
-		t.Fatalf("impasse alors que la colonne passe : %+v", tr.Lost)
+		t.Errorf("une colonne qu'une étoile n'a pas posée n'est pas une impasse : %+v", tr.Lost)
 	}
-	got := steps(tr)
-	if !strings.Contains(got, "clients.email → a.email") || !strings.Contains(got, "contrats.email → a.email") {
-		t.Errorf("les deux côtés devraient être montrés:\n%s", got)
+	tr, _ = c.TraceColumn(context.Background(), "P", g, "clients", "nom")
+	if got := steps(tr); !strings.Contains(got, "clients.nom → a.nom") {
+		t.Errorf("nom est déclaré par a et n'y arrive pas:\n%s", got)
 	}
-	for _, s := range tr.Steps {
-		if s.Note == "" {
-			t.Errorf("étape sans note sur une étoile non tranchée : %+v", s)
-		}
+}
+
+// A column the query names and the output's schema does not have is a
+// disagreement between the two, and is said rather than drawn.
+func TestANamedColumnMissingFromTheSchemaIsAnImpasse(t *testing.T) {
+	c, g := traceClientWith(t, lineageDatasets, map[string]string{
+		"compute_a": `SELECT client_id AS cid, ville AS commune FROM "DKU"."CLIENTS"`,
+	})
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "clients", "ville")
+	if got := steps(tr); strings.Contains(got, "a.commune") {
+		t.Errorf("commune n'est pas déclarée par a et y a été posée:\n%s", got)
+	}
+	if len(tr.Lost) != 1 || !strings.Contains(tr.Lost[0].Reason, "schéma déclaré de a") {
+		t.Errorf("attendait une impasse qui nomme le schéma : %+v", tr.Lost)
 	}
 }
 

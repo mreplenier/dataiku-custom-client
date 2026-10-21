@@ -368,6 +368,13 @@ func (t *tracer) walkUp(ctx context.Context, trail *ColumnTrail, dataset, column
 				continue
 			}
 			for _, from := range froms {
+				if t.lacks(from, src.Column) {
+					trail.lose(LostEnd{
+						Dataset: dataset, Column: column, Recipe: recipe,
+						Reason: "la requête lit « " + src.Column + " » dans " + from + ", dont le schéma déclaré n'a pas cette colonne",
+					})
+					continue
+				}
 				t.steps++
 				t.objects[from] = true
 				trail.Steps = append(trail.Steps, TrailStep{
@@ -393,7 +400,8 @@ func (t *tracer) walkUp(ctx context.Context, trail *ColumnTrail, dataset, column
 // emits the columns of what it reads, so an input whose schema has no column of
 // this name did not produce it. That is a reading, not a guess, and where it
 // leaves more than one input standing the trail goes through all of them and
-// says so on the hop rather than picking one.
+// says so on the hop rather than picking one. Where it leaves none, the trail
+// stops: drawing a link to every input would be drawing a guess.
 func (t *tracer) walkUpStar(ctx context.Context, trail *ColumnTrail, q *QueryColumns, inputs []string, recipe, dataset, column string, depth int) {
 	covered, why := t.starCovers(q, inputs)
 	if len(covered) == 0 {
@@ -403,6 +411,10 @@ func (t *tracer) walkUpStar(ctx context.Context, trail *ColumnTrail, q *QueryCol
 		return
 	}
 	from, note := t.narrowToSchema(covered, column)
+	if len(from) == 0 {
+		trail.lose(LostEnd{Dataset: dataset, Column: column, Recipe: recipe, Reason: note})
+		return
+	}
 	for _, src := range from {
 		t.steps++
 		t.objects[src] = true
@@ -444,9 +456,13 @@ func (t *tracer) starCovers(q *QueryColumns, inputs []string) ([]string, string)
 }
 
 // narrowToSchema keeps, of the datasets a star covers, those whose declared
-// schema carries the column — and says what it could not settle.
+// schema carries the column — and says what it could not settle. Nothing kept
+// means nothing could be read, and the string is then why.
 func (t *tracer) narrowToSchema(covered []string, column string) ([]string, string) {
 	if len(covered) == 1 {
+		if t.lacks(covered[0], column) {
+			return nil, "colonne portée par « * » : le schéma déclaré de " + covered[0] + " n'a pas cette colonne"
+		}
 		return covered, ""
 	}
 	var declared []string
@@ -469,10 +485,10 @@ func (t *tracer) narrowToSchema(covered []string, column string) ([]string, stri
 	case len(declared) > 1:
 		return declared, "colonne portée par « * » : " + strings.Join(declared, " et ") + " la déclarent, les deux chemins sont montrés"
 	default:
-		// No schema says anything. The star does carry the column — the hop is
-		// real — but which input it came out of is not readable, so every one of
-		// them is shown and the hop says that is what this is.
-		return covered, "colonne portée par « * » : aucun schéma déclaré ne dit laquelle de " + all + " la porte"
+		// No schema says anything. The star does carry the column, but which
+		// input it came out of is not readable, and a link to each of them
+		// would put the column in tables that do not have it.
+		return nil, "colonne portée par « * » : aucun schéma déclaré ne dit laquelle de " + all + " la porte"
 	}
 }
 
@@ -499,6 +515,8 @@ func (t *tracer) walkDown(ctx context.Context, trail *ColumnTrail, dataset, colu
 		type carry struct {
 			col  ColumnOrigin
 			note string
+			// star: carried by a `*` rather than named by the query.
+			star bool
 		}
 		var carried []carry
 		for _, col := range q.Columns {
@@ -518,7 +536,7 @@ func (t *tracer) walkDown(ctx context.Context, trail *ColumnTrail, dataset, colu
 					continue
 				}
 				if contains(froms, dataset) {
-					carried = append(carried, carry{col, note})
+					carried = append(carried, carry{col: col, note: note})
 					break
 				}
 			}
@@ -529,7 +547,7 @@ func (t *tracer) walkDown(ctx context.Context, trail *ColumnTrail, dataset, colu
 		// what is joined to it.
 		if q.Star {
 			if covered, _ := t.starCovers(q, inputs); contains(covered, dataset) {
-				carried = append(carried, carry{col: ColumnOrigin{Name: column, Sources: []ColumnRef{{Column: column}}}})
+				carried = append(carried, carry{col: ColumnOrigin{Name: column, Sources: []ColumnRef{{Column: column}}}, star: true})
 			}
 		}
 		if len(carried) == 0 {
@@ -546,6 +564,20 @@ func (t *tracer) walkDown(ctx context.Context, trail *ColumnTrail, dataset, colu
 				col := c.col
 				name := col.Name
 				if name == "" {
+					continue
+				}
+				// What lands in a table is what its schema declares. A `*`
+				// emits every column of what it reads, and the ones the output
+				// does not declare did not land there — this is the usual case,
+				// not a failure. A column the query names and the schema does
+				// not is a disagreement between the two, and is said.
+				if t.lacks(out, name) {
+					if !c.star {
+						trail.lose(LostEnd{
+							Dataset: dataset, Column: column, Recipe: recipe,
+							Reason: "la requête produit « " + name + " », que le schéma déclaré de " + out + " n'a pas",
+						})
+					}
 					continue
 				}
 				t.steps++
@@ -699,6 +731,22 @@ func (t *tracer) datasetFor(q *QueryColumns, inputs []string, qualifier string) 
 		}
 	}
 	return "", table
+}
+
+// lacks says a dataset declares a schema and the column is not in it. A table
+// with no declared schema lacks nothing: nothing is known about it, and that is
+// not the same as knowing the column is not there.
+func (t *tracer) lacks(dataset, column string) bool {
+	s := t.tables[dataset]
+	if s == nil || len(s.Columns) == 0 {
+		return false
+	}
+	for _, c := range s.Columns {
+		if strings.EqualFold(c.Name, column) {
+			return false
+		}
+	}
+	return true
 }
 
 func contains(list []string, want string) bool {
