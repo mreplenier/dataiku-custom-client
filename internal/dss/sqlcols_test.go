@@ -167,6 +167,84 @@ func TestACTEThatSelectsStarPassesNamesThrough(t *testing.T) {
 	}
 }
 
+// A star over a CTE whose list is known is that list. The join key is the case
+// that matters: every table declares it, and the CTE says which one it took.
+func TestAStarOverAKnownCTEIsItsColumns(t *testing.T) {
+	q := ReadQueryColumns(`
+WITH
+clients AS (SELECT * FROM raw_clients),
+contrats AS (SELECT * FROM raw_contrats),
+emails AS (SELECT * FROM raw_emails),
+avec_email AS (
+    SELECT
+    clients.id_client
+    , clients.nom
+    -- emails
+    , emails.adresse
+    FROM clients
+    LEFT JOIN emails ON TRUE AND emails.id_client = clients.id_client
+    QUALIFY ROW_NUMBER() OVER (PARTITION BY clients.id_client ORDER BY emails.maj DESC) = 1
+),
+avec_contrat AS (
+    SELECT
+        avec_email.*
+        , contrats.numero
+    FROM avec_email
+    LEFT JOIN contrats ON contrats.id_client = avec_email.id_client
+)
+SELECT DISTINCT * FROM avec_contrat`)
+	if q.Star {
+		t.Errorf("étoile restée : %+v", q)
+	}
+	want := "id_client <- raw_clients.id_client\n" +
+		"nom <- raw_clients.nom\n" +
+		"adresse <- raw_emails.adresse\n" +
+		"numero <- raw_contrats.numero\n"
+	if got := origins(q); got != want {
+		t.Errorf("origines =\n%s\nattendu\n%s", got, want)
+	}
+}
+
+// The statements a Snowflake recipe opens with set up the session and produce
+// nothing: the WITH after them is the query, and its CTEs are CTEs.
+func TestASessionPreambleDoesNotHideTheCTEs(t *testing.T) {
+	q := ReadQueryColumns(`ALTER session SET timezone = 'UTC';
+-- DKU_END_STATEMENT
+use database ${PROJET_DB};
+-- DKU_END_STATEMENT
+use schema ${PROJET_SCHEMA};
+-- DKU_END_STATEMENT
+
+WITH clients AS (SELECT * FROM raw_clients)
+, emails AS (SELECT * FROM raw_emails)
+, joined AS (
+    SELECT clients.id_client, emails.adresse
+    FROM clients LEFT JOIN emails ON emails.id_client = clients.id_client
+)
+SELECT DISTINCT * FROM joined`)
+	want := "id_client <- raw_clients.id_client\nadresse <- raw_emails.adresse\n"
+	if got := origins(q); got != want || q.Star {
+		t.Errorf("origines =\n%s(étoile %v)", got, q.Star)
+	}
+	if got := tables(q); got != "raw_clients, raw_emails" {
+		t.Errorf("tables = %q", got)
+	}
+}
+
+// A star over a CTE that is itself a star over a real table stays a star, said
+// by the real table rather than by an alias that names nothing here.
+func TestAStarOverAStarCTENamesTheRealTable(t *testing.T) {
+	q := ReadQueryColumns(`
+WITH base AS (SELECT * FROM raw_clients)
+SELECT b.*, h.nb FROM base b JOIN hist h ON h.id = b.id`)
+	if !q.Star || q.StarBare || strings.Join(q.StarQualifiers, ",") != "raw_clients" {
+		t.Errorf("étoile = %v %v %v", q.Star, q.StarBare, q.StarQualifiers)
+	}
+	if got := origins(q); got != "nb <- h.nb\n" {
+		t.Errorf("origines = %q", got)
+	}
+}
+
 // Comments carry commas, quotes and the word SELECT. None of it is syntax.
 func TestCommentsAreNotSyntax(t *testing.T) {
 	q := ReadQueryColumns(`

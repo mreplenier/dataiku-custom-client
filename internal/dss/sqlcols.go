@@ -120,7 +120,7 @@ func ReadQueryColumns(sql string) *QueryColumns {
 const maxNesting = 6
 
 func readQuery(sql string, depth int) *QueryColumns {
-	clean := stripComments(sql)
+	clean := withoutSessionPreamble(stripComments(sql))
 	if strings.TrimSpace(clean) == "" {
 		return &QueryColumns{Reason: "requête vide"}
 	}
@@ -157,16 +157,9 @@ func readQuery(sql string, depth int) *QueryColumns {
 
 	out := &QueryColumns{Parsed: true}
 	for _, item := range sel.items {
-		if item.star {
-			out.Star = true
-			if item.starQualifier == "" {
-				out.StarBare = true
-			} else {
-				out.StarQualifiers = append(out.StarQualifiers, item.starQualifier)
-			}
-			continue
+		if !item.star {
+			out.Columns = append(out.Columns, item.origin)
 		}
-		out.Columns = append(out.Columns, item.origin)
 	}
 
 	// What the FROM names that is not a real table: a CTE, or a subquery written
@@ -179,6 +172,9 @@ func readQuery(sql string, depth int) *QueryColumns {
 	// loses the table the trail was following.
 	inner := map[string]*QueryColumns{}
 	var real []FromRef
+	// opaque: a FROM entry that is a query and could not be read. A bare `*`
+	// over it covers columns nobody can list, so it stays a star.
+	opaque := false
 	if depth < maxNesting {
 		for _, f := range sel.from {
 			var sub *QueryColumns
@@ -201,6 +197,7 @@ func readQuery(sql string, depth int) *QueryColumns {
 				continue
 			}
 			if !sub.Parsed {
+				opaque = true
 				continue
 			}
 			for _, name := range []string{f.Alias, f.Table} {
@@ -225,7 +222,128 @@ func readQuery(sql string, depth int) *QueryColumns {
 	if len(inner) > 0 {
 		out.resolve(inner)
 	}
+	out.expandStars(sel, inner, opaque)
 	return out
+}
+
+// expandStars puts the output list back in the order the SELECT wrote it, with
+// every star over a CTE or a subquery replaced by the columns that query
+// produces.
+//
+// A star over a query whose output list is known is not a star: it is that
+// list. Left as a star, `SELECT j.* FROM joined j` handed the trail nothing but
+// a name to look for in every table underneath, and a join key — the one
+// column every side declares — came out as coming from all of them, when the
+// CTE had said `personnes.numero_personne` in so many words.
+//
+// What stays a star is what really is one: a star over a real table, or over a
+// query that itself ends in a star — said then in terms of the real tables,
+// since the alias it was written against names nothing at this level.
+func (q *QueryColumns) expandStars(sel *parsedSelect, inner map[string]*QueryColumns, opaque bool) {
+	explicit := q.Columns
+	q.Columns = nil
+	next := 0
+	for _, item := range sel.items {
+		if !item.star {
+			q.Columns = append(q.Columns, explicit[next])
+			next++
+			continue
+		}
+		if item.starQualifier != "" {
+			if sub := inner[strings.ToLower(item.starQualifier)]; sub != nil {
+				q.passThrough(sub)
+			} else {
+				q.Star = true
+				q.StarQualifiers = append(q.StarQualifiers, item.starQualifier)
+			}
+			continue
+		}
+		// A bare star covers every FROM entry, and an unreadable one would leave
+		// a hole in the list nobody could point at: it stays what it was.
+		if opaque || len(inner) == 0 {
+			q.Star, q.StarBare = true, true
+			continue
+		}
+		for _, f := range sel.from {
+			key := nonEmpty(f.Alias, f.Table)
+			if sub := inner[strings.ToLower(key)]; sub != nil {
+				q.passThrough(sub)
+				continue
+			}
+			q.Star = true
+			q.StarQualifiers = append(q.StarQualifiers, key)
+		}
+	}
+	seen := map[string]bool{}
+	var quals []string
+	for _, s := range q.StarQualifiers {
+		if !seen[strings.ToLower(s)] {
+			seen[strings.ToLower(s)] = true
+			quals = append(quals, s)
+		}
+	}
+	q.StarQualifiers = quals
+}
+
+// passThrough appends what a star over an inner query carries: its columns,
+// with their sources said through its own FROM, and its own leftover star, said
+// by the real tables it covers.
+func (q *QueryColumns) passThrough(sub *QueryColumns) {
+	for _, col := range sub.Columns {
+		c := col
+		c.Sources = nil
+		for _, s := range col.Sources {
+			c.Sources = append(c.Sources, sub.unalias(s))
+		}
+		q.Columns = append(q.Columns, c)
+	}
+	if !sub.Star {
+		return
+	}
+	q.Star = true
+	if sub.StarBare {
+		if len(sub.From) == 0 {
+			q.StarBare = true
+		}
+		for _, f := range sub.From {
+			q.StarQualifiers = append(q.StarQualifiers, f.Table)
+		}
+	}
+	for _, qual := range sub.StarQualifiers {
+		q.StarQualifiers = append(q.StarQualifiers, sub.unalias(ColumnRef{Qualifier: qual}).Qualifier)
+	}
+}
+
+// withoutSessionPreamble drops the statements that only set up the session —
+// `ALTER SESSION`, `USE DATABASE`, `SET` — when one statement is left after
+// them.
+//
+// A Snowflake recipe in DSS routinely opens with those, each followed by
+// `-- DKU_END_STATEMENT`. Read as one text, the WITH no longer stood at the
+// head of it, so its CTEs were never found: the final `SELECT * FROM joined`
+// came out as a star over a real table called `joined`, and every input
+// declaring the column was offered as its origin. Anything more than a
+// preamble — a temporary table, a second query — is left as it was, since
+// which statement feeds the output is then a question this does not answer.
+func withoutSessionPreamble(sql string) string {
+	parts := splitTopLevel(sql, ';')
+	var kept []string
+	for _, part := range parts {
+		p := strings.TrimSpace(part)
+		if p == "" {
+			continue
+		}
+		lower := strings.ToLower(p)
+		if hasWordPrefix(lower, "use") || hasWordPrefix(lower, "set") ||
+			hasWordPrefix(lower, "alter") && hasWordPrefix(strings.TrimSpace(lower[len("alter"):]), "session") {
+			continue
+		}
+		kept = append(kept, p)
+	}
+	if len(parts) < 2 || len(kept) != 1 {
+		return sql
+	}
+	return kept[0]
 }
 
 // mergeBranches reads every branch of a set operation and folds them into one
