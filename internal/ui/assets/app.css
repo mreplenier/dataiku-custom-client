@@ -5315,6 +5315,11 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   margin-top: 13px;
 }
 
+/* Sibling rows in one section share a control width, sized for the longest
+   option, so the right edge reads as a column rather than two ragged ends. */
+.select-matched { flex: 0 0 auto; width: 232px; }
+.select-matched .select { width: 100%; }
+
 .field-label {
   display: flex;
   align-items: center;
