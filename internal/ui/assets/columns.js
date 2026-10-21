@@ -15,6 +15,7 @@
 import {
   paintGround, kindIcon, roundRect, withAlpha, truncateMiddle, nameFont, subFont,
   readColors, easeInOut, clamp, MOTION, fontStack,
+  castLift, strokeLiftLip, paintLaneHeader, laneHeaderFont, LANE,
 } from "./flow.js";
 
 // The measures layout/columns.go lays out with. The header is a flow card's
@@ -22,7 +23,8 @@ import {
 const BOX = { HEADER: 46, FOOT: 22, PAD_END: 6, RADIUS: 8, ICON: 26, ICON_X: 10, TEXT_X: 46, ROW_X: 16, TYPE_PAD: 14 };
 
 // How long one hop of the wave takes to draw, as on the flow's lineage: the
-// links arrive from the table asked about outwards, one layer at a time.
+// links arrive from the table asked about outwards, one layer at a time. A
+// column's trail, when it lights up, arrives the same way from that column.
 const HOP_MS = 280;
 
 // The scale the view frames at: never past 1, where the tables are at their
@@ -273,29 +275,44 @@ export class ColumnView {
   // server walked by.
   _trail(at) {
     const rows = new Set([key(at.box, at.col)]);
-    const links = new Set();
+    // Each link with how many hops it is from the column, and which way the
+    // walk crossed it: the wave that draws the trail goes by both. Breadth
+    // first, so that a link reached by two paths counts the shorter.
+    const links = new Map();
     const ls = this.data.links;
-    const walk = (k, up) => {
-      ls.forEach((l, i) => {
-        const here = up ? key(l.to, l.toCol || "") : key(l.from, l.fromCol || "");
-        if (here !== k || links.has(i)) return;
-        links.add(i);
-        const next = up ? key(l.from, l.fromCol || "") : key(l.to, l.toCol || "");
-        rows.add(next);
-        walk(next, up);
-      });
-    };
-    walk(key(at.box, at.col), true);
-    walk(key(at.box, at.col), false);
-    return { rows, links };
+    for (const up of [true, false]) {
+      let front = [key(at.box, at.col)];
+      for (let hop = 0; front.length; hop++) {
+        const next = [];
+        for (const k of front) {
+          ls.forEach((l, i) => {
+            const here = up ? key(l.to, l.toCol || "") : key(l.from, l.fromCol || "");
+            if (here !== k || links.has(i)) return;
+            links.set(i, { hop, up });
+            const far = up ? key(l.from, l.fromCol || "") : key(l.to, l.toCol || "");
+            rows.add(far);
+            next.push(far);
+          });
+        }
+        front = next;
+      }
+    }
+    return { rows, links, at: key(at.box, at.col) };
+  }
+
+  // _light lights the trail of a column, or none. A trail that is not the one
+  // already lit starts its wave; the same one, asked for again, stays drawn.
+  _light(at) {
+    const lit = at ? this._trail(at) : null;
+    lit && (lit.t0 = lit.at === this._lit?.at ? this._lit.t0 : performance.now());
+    this._lit = lit;
   }
 
   _setHot(hit) {
     const same = (a, b) => (a && b ? a.box === b.box && a.col === b.col : a === b);
     if (same(hit, this.hot)) return;
     this.hot = hit;
-    const at = this.pinned || this.hot;
-    this._lit = at ? this._trail(at) : null;
+    this._light(this.pinned || this.hot);
     this._emit("hover", hit ? { ...hit, ...this.describe(hit) } : null);
     this.schedule();
   }
@@ -375,7 +392,7 @@ export class ColumnView {
       const at = hit?.col ? { box: hit.box, col: hit.col } : null;
       const same = at && this.pinned && at.box === this.pinned.box && at.col === this.pinned.col;
       this.pinned = same ? null : at;
-      this._lit = this.pinned || this.hot ? this._trail(this.pinned || this.hot) : null;
+      this._light(this.pinned || this.hot);
       this.schedule();
     });
     c.addEventListener("pointerleave", () => {
@@ -405,7 +422,7 @@ export class ColumnView {
     this.offsetY = this.flow.midY - y * this.scale;
     if (row) {
       this.pinned = { box: table, col };
-      this._lit = this._trail(this.pinned);
+      this._light(this.pinned);
     }
     this.schedule();
   }
@@ -474,6 +491,7 @@ export class ColumnView {
     if (linkAlpha > 0) waving = this._drawLinks(ctx, now, linkAlpha);
 
     const e = easeInOut(t);
+    const drawn = [];
     for (const b of this.data.boxes) {
       const end = this._screenOf(b);
       let rect = end, alpha = 1;
@@ -494,14 +512,27 @@ export class ColumnView {
       // close as it returns to it. Between two lineages a table is a table
       // the whole way, and its rows stay.
       const open = !m ? 1 : m.to ? 1 - t : m.snapshot === "out" ? t : 1;
-      if (alpha > 0) this._drawBox(ctx, b, rect, alpha, open);
+      if (alpha > 0) drawn.push({ b, rect, alpha, open });
     }
     if (m) {
       for (const { box, rect } of m.leaving) {
         const alpha = 1 - clamp(t * 2, 0, 1);
-        if (alpha > 0) this._drawBox(ctx, box, rect, alpha, 1);
+        if (alpha > 0) drawn.push({ b: box, rect, alpha, open: 1 });
       }
     }
+    // Every table stands off the ground on the zones' own lift, and all the
+    // shadows go down before any table, so that one never falls across a
+    // neighbour drawn before it. Cast by the height the table is open to.
+    castLift(ctx, this.colors, this.dpr, drawn.map(({ b, rect, alpha }) => {
+      const s = rect.w / b.w;
+      return { x: rect.x, y: rect.y, w: rect.w, h: rect.h, r: BOX.RADIUS * s, alpha: alpha * alpha * alpha };
+    }));
+    for (const d of drawn) this._drawBox(ctx, d.b, d.rect, d.alpha, d.open);
+
+    // The flow's lanes, with the flow's headers: they come in with the
+    // tables and go with them.
+    const laneAlpha = !m ? 1 : m.to ? 1 - clamp(t / 0.3, 0, 1) : m.snapshot === "out" ? clamp(t * 2 - 1, 0, 1) : 1;
+    if (laneAlpha > 0) this._drawLanes(ctx, laneAlpha);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
 
@@ -514,6 +545,40 @@ export class ColumnView {
     }
     // The frame that ends the motion drew no links; the wave starts on the next.
     if (this._morph || waving || (m && this._wave)) this.schedule();
+  }
+
+  // _drawLanes writes each lane's header over its run of tables, as the flow
+  // writes it over its zones: held under the top bar when the lane runs on
+  // above the window, never past the lane's end.
+  _drawLanes(ctx, alpha) {
+    const lanes = this.data.lanes;
+    if (!lanes?.length) return;
+    const { scale } = this;
+    const px = LANE.FONT;
+    const top = this.flow.topInset + LANE.STICK;
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.globalAlpha = alpha;
+    laneHeaderFont(ctx);
+    // All on one line, as on the flow: above the highest table of any lane.
+    const head = Math.min(...lanes.map((l) => l.top));
+    lanes.forEach((lane, i) => {
+      const x = lane.x * scale + this.offsetX;
+      const next = lanes[i + 1];
+      const w = next ? next.x * scale + this.offsetX - x - LANE.GAP : Math.max(lane.w * scale, LANE.MIN_W);
+      // By as much as the band left for it allows once zoomed out.
+      const natural = head * scale + this.offsetY - Math.min(LANE.ABOVE, 30 * scale);
+      const bottom = lane.bottom * scale + this.offsetY - LANE.ABOVE;
+      const y = Math.min(Math.max(natural, top + px), bottom);
+      if (x + w < 0 || x > this.viewW || y < this.flow.topInset || y > this.viewH + px) return;
+      ctx.globalAlpha = alpha;
+      paintLaneHeader(ctx, this.colors, {
+        x, y, w, held: clamp((y - natural) / 8, 0, 1) * alpha,
+        label: this.flow.laneName(lane, lane.index), count: lane.tables, color: lane.color,
+      });
+    });
+    ctx.letterSpacing = "0px";
+    ctx.restore();
   }
 
   // The rectangle a box had under the camera at the start of a motion: where
@@ -544,6 +609,7 @@ export class ColumnView {
     roundRect(ctx, 0, 0, b.w, h, BOX.RADIUS);
     ctx.fillStyle = c["--bg-elevated"];
     ctx.fill();
+    strokeLiftLip(ctx, c, b.w, h, BOX.RADIUS, 1 / s);
 
     ctx.save();
     roundRect(ctx, 0, 0, b.w, h, BOX.RADIUS);
@@ -695,7 +761,15 @@ export class ColumnView {
         if (!a || !b) return;
         let p = 1;
         let back = false;
-        if (w && !w.still) {
+        const trail = on ? lit.links.get(i) : null;
+        if (trail && !(w && !w.still)) {
+          // The trail arrives from the column, hop by hop, on the side the
+          // walk went — under it, the link is already drawn faint.
+          back = trail.up;
+          p = this.flow.motion ? clamp((now - lit.t0 - trail.hop * HOP_MS) / HOP_MS, 0, 1) : 1;
+          if (p < 1) going = true;
+          if (p <= 0) return;
+        } else if (w && !w.still) {
           const hop = a.layer >= focusLayer ? a.layer - focusLayer : focusLayer - b.layer;
           back = a.layer < focusLayer;
           p = clamp((now - w.t0 - hop * HOP_MS) / HOP_MS, 0, 1);

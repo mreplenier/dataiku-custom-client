@@ -1875,13 +1875,9 @@ export class FlowView {
     const px = LANE.FONT;
     const top = this.topInset + LANE.STICK;
     const band = this._zoneLabelBand();
-    const font = `500 ${px}px ${monoStack()}`;
-    const track = `${px * LANE.TRACK}px`;
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.textBaseline = "alphabetic";
-    ctx.font = font;
-    ctx.letterSpacing = track;
+    laneHeaderFont(ctx);
     this.lanes.forEach((lane, i) => {
       const x = lane.x * scale + this.offsetX;
       // A header may run on past its lane's boxes, up to the next header: a
@@ -1897,49 +1893,12 @@ export class FlowView {
       if (x + w < 0 || x > this.viewW || y < this.topInset || y > this.viewH + px) return;
       // Marker, name and count all hang on the middle of the capitals.
       const mid = y - px * 0.36;
-      const dot = 6;
-      const tx = x + dot + 8;
-      const room = w - (tx - x);
-      this._laneHits.push({ i, x, y: mid - px * 0.5 - 8, w, h: px + 16, tx });
       const editing = this._laneEditing === i;
-      const label = this.laneName(lane, i).toLocaleUpperCase("fr");
-      const count = String(lane.zones);
-      const countW = ctx.measureText(count).width;
-      // The name is what the header is for, and the count gives way to it: when
-      // both only fit by cutting the name, the count is dropped.
-      let name = truncate(ctx, label, room - countW - LANE.COUNT_GAP);
-      let counted = true;
-      if (name !== label) {
-        name = truncate(ctx, label, room);
-        counted = false;
-      }
-      const nameW = ctx.measureText(name).width;
-      // Held under the top bar, the header floats over the lane's zones and
-      // their names pass under it: it stands on a pill, as the islands of the
-      // top bar do, which comes in over the first pixels of the hold rather
-      // than all at once.
-      const held = clamp((y - natural) / 8, 0, 1);
-      if (held > 0 && !editing) {
-        const end = tx + nameW + (counted ? LANE.COUNT_GAP + countW : 0) + 10;
-        const h = px + 16;
-        ctx.globalAlpha = held;
-        roundRect(ctx, x - 10, mid - h / 2, end - x + 10, h, 7);
-        ctx.fillStyle = this.colors["--bg-elevated"];
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = this.colors["--border"];
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-      ctx.fillStyle = lane.color || this.colors["--text-faint"];
-      roundRect(ctx, x, mid - dot / 2, dot, dot, 1.5);
-      ctx.fill();
-      if (editing) return;
-      ctx.fillStyle = this.colors["--text-dim"];
-      ctx.fillText(name, tx, y);
-      if (!counted) return;
-      ctx.fillStyle = this.colors["--text-faint"];
-      ctx.fillText(count, tx + nameW + LANE.COUNT_GAP, y);
+      const tx = paintLaneHeader(ctx, this.colors, {
+        x, y, w, held: clamp((y - natural) / 8, 0, 1), editing,
+        label: this.laneName(lane, i), count: lane.zones, color: lane.color,
+      });
+      this._laneHits.push({ i, x, y: mid - px * 0.5 - 8, w, h: px + 16, tx });
     });
     ctx.letterSpacing = "0px";
     ctx.restore();
@@ -4792,6 +4751,168 @@ function normalCdf(x) {
 
 // lipPath adds to p the line a lip of thickness d is stroked along: the top
 // edge of a box with rounded corners, d/2 inside it, round the two corners.
+// paintLaneHeader writes a lane's header, in screen pixels, at its baseline y:
+// the colour's marker, the name in spaced capitals, the count a shade fainter.
+// The context must carry LANE's font and tracking. `held` is how far the header
+// is held under the top bar, where it stands on a pill over what passes under
+// it. Returns where the name starts. The flow and the column lineage both
+// write their lanes with it, so that a lane reads the same in the two.
+export function paintLaneHeader(ctx, colors, { x, y, w, label, count, held = 0, editing = false, color }) {
+  const px = LANE.FONT;
+  const mid = y - px * 0.36;
+  const dot = 6;
+  const tx = x + dot + 8;
+  const room = w - (tx - x);
+  const upper = label.toLocaleUpperCase("fr");
+  const counted0 = String(count);
+  const countW = ctx.measureText(counted0).width;
+  // The name is what the header is for, and the count gives way to it: when
+  // both only fit by cutting the name, the count is dropped.
+  let name = truncate(ctx, upper, room - countW - LANE.COUNT_GAP);
+  let counted = true;
+  if (name !== upper) {
+    name = truncate(ctx, upper, room);
+    counted = false;
+  }
+  const nameW = ctx.measureText(name).width;
+  // Held under the top bar, the header floats over what is under it: it
+  // stands on a pill, as the islands of the top bar do, which comes in over
+  // the first pixels of the hold rather than all at once.
+  if (held > 0 && !editing) {
+    const end = tx + nameW + (counted ? LANE.COUNT_GAP + countW : 0) + 10;
+    const h = px + 16;
+    ctx.globalAlpha = held;
+    roundRect(ctx, x - 10, mid - h / 2, end - x + 10, h, 7);
+    ctx.fillStyle = colors["--bg-elevated"];
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = colors["--border"];
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = color || colors["--text-faint"];
+  roundRect(ctx, x, mid - dot / 2, dot, dot, 1.5);
+  ctx.fill();
+  if (editing) return tx;
+  ctx.fillStyle = colors["--text-dim"];
+  ctx.fillText(name, tx, y);
+  if (counted) {
+    ctx.fillStyle = colors["--text-faint"];
+    ctx.fillText(counted0, tx + nameW + LANE.COUNT_GAP, y);
+  }
+  return tx;
+}
+
+// laneHeaderFont sets the context up for paintLaneHeader: the mono, small and
+// spaced. The caller puts letterSpacing back to "0px".
+export function laneHeaderFont(ctx) {
+  ctx.textBaseline = "alphabetic";
+  ctx.font = `500 ${LANE.FONT}px ${monoStack()}`;
+  ctx.letterSpacing = `${LANE.FONT * LANE.TRACK}px`;
+}
+
+export { LANE };
+
+// castLift lays the zones' lift — the deeper shadow token, read into
+// colors.lift — under boxes given in screen pixels, {x, y, w, h, r, alpha}, so
+// that a box elsewhere stands off the ground exactly as a zone's does. Each
+// shadow is nine slices of one small picture of it, cut once per corner and
+// blur: blurring every box on the canvas costs Chrome a GPU pass per box on
+// every frame, where the shadow of a rounded box depends on nothing but its
+// corner and its blur. The middle is left out, the box being drawn over it.
+// The context's transform is left alone; `dpr` maps the pixels.
+export function castLift(ctx, colors, dpr, boxes) {
+  const lift = colors.lift || [];
+  if (!boxes.length) return;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  const W = ctx.canvas.width, H = ctx.canvas.height;
+  for (const l of lift) {
+    if (l.inset) continue;
+    const blur = l.blur * dpr;
+    const pad = Math.ceil(blur * 1.5 + Math.max(Math.abs(l.x), Math.abs(l.y)) * dpr);
+    for (const b of boxes) {
+      if (!(b.alpha > 0)) continue;
+      const rpx = Math.max(1, Math.round(b.r * dpr));
+      const corner = pad + rpx + 1;
+      const size = corner * 2 + 2;
+      const X = Math.round(b.x * dpr) - pad, Y = Math.round(b.y * dpr) - pad;
+      const w = Math.round(b.w * dpr) + pad * 2, h = Math.round(b.h * dpr) + pad * 2;
+      if (X > W || Y > H || X + w < 0 || Y + h < 0) continue;
+      // Shorter than its own two corners: left to the canvas, which at that
+      // size blurs it for next to nothing.
+      if (w < corner * 2 || h < corner * 2) {
+        ctx.globalAlpha = b.alpha;
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.shadowColor = l.colour;
+        ctx.shadowBlur = blur;
+        ctx.shadowOffsetX = l.x * dpr;
+        ctx.shadowOffsetY = l.y * dpr;
+        ctx.fillStyle = "#000";
+        roundRect(ctx, b.x, b.y, b.w, b.h, b.r);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
+      const sprite = liftSprite(l, dpr, rpx, pad, size);
+      const mid = size - corner;
+      ctx.globalAlpha = b.alpha;
+      const piece = (sx, sy, sw, sh, dx, dy, dw, dh) => {
+        if (dw > 0 && dh > 0) ctx.drawImage(sprite, sx, sy, sw, sh, dx, dy, dw, dh);
+      };
+      piece(0, 0, corner, corner, X, Y, corner, corner);
+      piece(corner, 0, mid - corner, corner, X + corner, Y, w - corner * 2, corner);
+      piece(mid, 0, corner, corner, X + w - corner, Y, corner, corner);
+      piece(0, corner, corner, mid - corner, X, Y + corner, corner, h - corner * 2);
+      piece(mid, corner, corner, mid - corner, X + w - corner, Y + corner, corner, h - corner * 2);
+      piece(0, mid, corner, corner, X, Y + h - corner, corner, corner);
+      piece(corner, mid, mid - corner, corner, X + corner, Y + h - corner, w - corner * 2, corner);
+      piece(mid, mid, corner, corner, X + w - corner, Y + h - corner, corner, corner);
+    }
+  }
+  ctx.restore();
+}
+
+// The pictures castLift cuts, by what shapes them: a few per theme and zoom.
+const liftSprites = new Map();
+function liftSprite(l, dpr, rpx, pad, size) {
+  const key = `${l.colour}|${l.blur}|${l.x}|${l.y}|${dpr}|${rpx}`;
+  let c = liftSprites.get(key);
+  if (c) return c;
+  if (liftSprites.size > 32) liftSprites.clear();
+  c = document.createElement("canvas");
+  c.width = c.height = size;
+  const s = c.getContext("2d");
+  // The box is drawn far enough to the left to be out of the picture and its
+  // shadow cast back in: only the shadow lands, as in FlowView._castShadow.
+  const away = size + Math.ceil(l.blur * dpr * 4) + 8;
+  s.shadowColor = l.colour;
+  s.shadowBlur = l.blur * dpr;
+  s.shadowOffsetX = away + l.x * dpr;
+  s.shadowOffsetY = l.y * dpr;
+  s.fillStyle = "#000";
+  roundRect(s, pad - away, pad, size - pad * 2, size - pad * 2, rpx);
+  s.fill();
+  liftSprites.set(key, c);
+  return c;
+}
+
+// strokeLiftLip draws the lit lip the lift token has in the dark theme — an
+// inset line along the top edge — on a box at the origin of the current
+// transform. `unit` is a screen pixel in that transform's units.
+export function strokeLiftLip(ctx, colors, w, h, r, unit) {
+  for (const l of colors.lift || []) {
+    if (!l.inset) continue;
+    const p = new Path2D();
+    lipPath(p, 0, 0, w, h, r, l.y * unit);
+    ctx.strokeStyle = l.colour;
+    ctx.lineWidth = l.y * unit;
+    ctx.stroke(p);
+  }
+}
+
 function lipPath(p, x, y, w, h, r, d) {
   r = Math.min(r, w / 2, h / 2);
   const inner = Math.max(0, r - d / 2);

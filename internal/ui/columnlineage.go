@@ -26,6 +26,9 @@ type ColumnLineageResponse struct {
 
 	Boxes []LineageBox  `json:"boxes"`
 	Links []LineageLink `json:"links"`
+	// Lanes are the flow's lanes the tables stand in, with the header the flow
+	// writes over each; absent when the flow has none.
+	Lanes []LineageLane `json:"lanes,omitempty"`
 
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
@@ -56,6 +59,16 @@ type LineageBox struct {
 
 	// Ends are the places a row's lineage stopped, by row name.
 	Ends map[string][]dss.LineageEnd `json:"ends,omitempty"`
+}
+
+// LineageLane is a run of columns under the header of a flow lane. Color, Name
+// and Index are the flow's own, so that the page names it as the flow does,
+// with the name the user may have given it.
+type LineageLane struct {
+	layout.ColPlacedLane
+	Color string `json:"color,omitempty"`
+	Name  string `json:"name,omitempty"`
+	Index int    `json:"index"`
 }
 
 // LineageLink is a hop between two rows, or between a row and a stop.
@@ -113,18 +126,53 @@ func (s *Server) handleColumnLineage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, layoutLineage(lineage, graph, flowScale(q.Get("em"))))
+	scale := flowScale(q.Get("em"))
+	// The flow's lanes, read off its cached layout when it is warm, as a
+	// subflow does: the tables stand in the lanes the flow shows them in.
+	var lanes []layout.Lane
+	if hit := s.cached(client.Instance().Name + "/" + project); hit != nil && hit.payload != nil {
+		lanes = hit.payload.Lanes
+	} else {
+		names := s.laneNames(client.Instance().Name, project)
+		lanes = layout.Compute(graph, layout.Options{CharScale: scale, LaneNames: names}).Lanes
+	}
+	writeJSON(w, http.StatusOK, layoutLineage(lineage, graph, scale, lanes...))
 }
 
 // layoutLineage turns a lineage into boxes and wires. Apart from the handler
 // so that it can be tested on a lineage written by hand.
-func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64) *ColumnLineageResponse {
+func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64, lanes ...layout.Lane) *ColumnLineageResponse {
 	out := &ColumnLineageResponse{Project: l.Project, Dataset: l.Dataset, Reason: l.Reason, Partial: l.Partial}
+
+	// A lane is a colour: a box stands in the lane of its zone's colour, by
+	// its place, from 1, in the flow's lanes.
+	laneOfColor := map[string]int{}
+	for i, ln := range lanes {
+		laneOfColor[strings.ToLower(ln.Color)] = i + 1
+	}
+	zoneColor := map[string]string{}
+	for _, z := range graph.Zones {
+		zoneColor[z.ID] = strings.ToLower(z.Color)
+	}
+	laneOf := func(id string) int {
+		if len(lanes) == 0 {
+			return 0
+		}
+		n, ok := graph.Node(id)
+		if !ok {
+			return 0
+		}
+		c, ok := zoneColor[n.Zone]
+		if !ok {
+			return 0
+		}
+		return laneOfColor[c]
+	}
 
 	var boxes []layout.ColBox
 	var metas []LineageBox
 	for _, t := range l.Tables {
-		b := layout.ColBox{ID: t.Name, Title: t.Name, Others: t.Others, Focus: t.Name == l.Dataset}
+		b := layout.ColBox{ID: t.Name, Title: t.Name, Others: t.Others, Focus: t.Name == l.Dataset, Lane: laneOf(t.Name)}
 		for _, c := range t.Columns {
 			b.Columns = append(b.Columns, layout.ColCell{Name: c.Name, Type: c.Type})
 		}
@@ -147,7 +195,7 @@ func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64) *Co
 			label = layout.RecipeLabel(n)
 		}
 		sub := label + " · non lu"
-		boxes = append(boxes, layout.ColBox{ID: s.Recipe, Title: s.Recipe, Sub: sub, Stop: true})
+		boxes = append(boxes, layout.ColBox{ID: s.Recipe, Title: s.Recipe, Sub: sub, Stop: true, Lane: laneOf(s.Recipe)})
 		metas = append(metas, LineageBox{Kind: "stop", SubType: s.Type, Title: s.Recipe, Sub: sub, Reason: s.Reason})
 	}
 
@@ -195,6 +243,10 @@ func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64) *Co
 	}
 	for i := range out.Links {
 		out.Links[i].ColPlacedWire = placed.Wires[i]
+	}
+	for _, p := range placed.Lanes {
+		ln := lanes[p.Lane-1]
+		out.Lanes = append(out.Lanes, LineageLane{ColPlacedLane: p, Color: ln.Color, Name: ln.Name, Index: ln.Index})
 	}
 	out.Width, out.Height = placed.Width, placed.Height
 	out.Summary = columnsSummary(len(l.Tables), len(l.Links), impasses+len(l.Stops))

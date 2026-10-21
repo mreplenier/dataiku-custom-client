@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"dku/internal/dss"
+	"dku/internal/layout"
 	"dku/internal/model"
 )
 
@@ -59,5 +60,59 @@ func TestAColumnLineageDrawsWhereItStopped(t *testing.T) {
 	}
 	if got.Summary != "2 tables · 1 lien · 1 impasse" {
 		t.Errorf("résumé = %q", got.Summary)
+	}
+}
+
+// The tables stand in the flow's lanes: a lane per colour their zones have,
+// named and counted as the flow's header says it, and a table of another
+// project in none.
+func TestAColumnLineageStandsInTheFlowsLanes(t *testing.T) {
+	graph := model.NewGraph("P", []model.Node{
+		{ID: "src_a", Name: "src_a", Kind: model.KindDataset},
+		{ID: "src_b", Name: "src_b", Kind: model.KindDataset},
+		{ID: "out", Name: "out", Kind: model.KindDataset},
+		{ID: "other", Name: "other", Kind: model.KindDataset, ForeignProject: "Q"},
+		{ID: "r1", Name: "r1", Kind: model.KindRecipe},
+		{ID: "r2", Name: "r2", Kind: model.KindRecipe},
+	}, []model.Edge{{From: "src_a", To: "r1"}, {From: "r1", To: "out"}, {From: "src_b", To: "r2"}, {From: "r2", To: "out"}})
+	graph.AttachZones([]model.Zone{
+		{ID: "z1", Name: "SRC_ONE", Color: "#2ab1ac"},
+		{ID: "z2", Name: "SRC_TWO", Color: "#2AB1AC"},
+		{ID: "z3", Name: "MART", Color: "#9e7cf2"},
+	}, map[string]string{"src_a": "z1", "r1": "z1", "src_b": "z2", "r2": "z2", "out": "z3"})
+	lanes := []layout.Lane{{Color: "#2ab1ac", Name: "SRC", Index: 0}, {Color: "#9e7cf2", Index: 1}}
+	l := &dss.DatasetLineage{
+		Project: "P", Dataset: "out",
+		Tables: []dss.LineageTable{
+			{Name: "out", Columns: []dss.DatasetColumn{{Name: "x"}, {Name: "y"}, {Name: "z"}}},
+			{Name: "src_a", Columns: []dss.DatasetColumn{{Name: "x"}}},
+			{Name: "src_b", Columns: []dss.DatasetColumn{{Name: "y"}}},
+			{Name: "other", Columns: []dss.DatasetColumn{{Name: "z"}}},
+		},
+		Links: []dss.TrailStep{
+			{Recipe: "r1", FromDataset: "src_a", FromColumn: "x", ToDataset: "out", ToColumn: "x"},
+			{Recipe: "r2", FromDataset: "src_b", FromColumn: "y", ToDataset: "out", ToColumn: "y"},
+			{Recipe: "r2", FromDataset: "other", FromColumn: "z", ToDataset: "out", ToColumn: "z"},
+		},
+	}
+	got := layoutLineage(l, graph, 1, lanes...)
+	if len(got.Lanes) != 2 {
+		t.Fatalf("%d lanes, attendait 2: %+v", len(got.Lanes), got.Lanes)
+	}
+	if a := got.Lanes[0]; a.Name != "SRC" || a.Tables != 2 || a.Color != "#2ab1ac" {
+		t.Errorf("premier lane = %+v", a)
+	}
+	if b := got.Lanes[1]; b.Index != 1 || b.Tables != 1 {
+		t.Errorf("second lane = %+v", b)
+	}
+	at := map[string]LineageBox{}
+	for _, b := range got.Boxes {
+		at[b.ID] = b
+	}
+	if at["src_a"].X >= got.Lanes[1].X || at["out"].X < got.Lanes[1].X {
+		t.Errorf("tables hors de leur lane: src_a x=%v, out x=%v, second lane x=%v", at["src_a"].X, at["out"].X, got.Lanes[1].X)
+	}
+	if at["other"].X >= got.Lanes[0].X {
+		t.Errorf("la table d'un autre projet devrait précéder les lanes: x=%v", at["other"].X)
 	}
 }
