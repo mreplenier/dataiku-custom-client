@@ -291,23 +291,6 @@ toutes : un travail fini, vérifié par les commandes ci-dessous, se commite et 
 pousse dans la foulée. Un commit par changement qui se tient tout seul, plutôt
 qu'un gros commit de fin de session.
 
-**Un worktree ne se crée qu'à la demande de Mathieu.** Sans mention explicite,
-Claude travaille dans le dépôt principal et commite/pousse directement sur
-`main` — il n'ouvre pas de worktree de son propre chef, même pour un travail
-long ou lancé en tâche de fond.
-
-**Dans un git worktree** (créé à la demande), Claude ne touche pas à `main` : il
-commite et pousse sur la branche associée au worktree, la rebase
-régulièrement sur `main` pour qu'elle ne dérive pas, puis **attend** — le squash
-merge sur `main` n'a lieu que sur demande explicite. Ce merge produit un seul
-commit, au message conforme à la nomenclature ci-dessus (`feat:` / `fix:`, titre
-court en anglais, corps qui explique le *pourquoi*). L'autorisation de pousser
-sans demander vaut pour la branche du worktree, pas pour `main`.
-
-Pousser sur n'importe quelle branche est permis sans demander. Une fois la
-branche squash mergée sur `main`, le worktree et la branche sont supprimés,
-en local comme sur le dépôt distant.
-
 ## Avant de dire que c'est fini
 
 ```sh
