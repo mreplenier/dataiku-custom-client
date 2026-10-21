@@ -48,8 +48,8 @@ import {
 } from "./timing.js";
 import {
   initPalette, openPalette, closePalette, isPaletteOpen, togglePalette, refreshPalette,
-  match as matchText,
 } from "./palette.js";
+import { match as matchText } from "./fuzzy.js";
 import { openShortcuts, toggleShortcuts, isShortcutsOpen } from "./shortcuts.js";
 import {
   initScenarios, setScenariosContext, openScenariosPanel, closeScenariosPanel,

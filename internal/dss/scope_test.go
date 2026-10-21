@@ -398,3 +398,37 @@ func TestTheFromsAliasesAreOfferedWithTheTablesAsked(t *testing.T) {
 		t.Errorf("aliases without any: %v", s.Aliases)
 	}
 }
+
+// The completion writes the columns and the tables an input provides in the case
+// asked for. A name in quotes is another name to the database once its case
+// changes, and a CTE is what the person wrote: both stay as they are.
+func TestRecasingTheScopeLeavesQuotedNamesAndCTEsAlone(t *testing.T) {
+	scope := &Scope{
+		Tables: []ScopeTable{
+			{Kind: "input", Name: "Clients"},
+			{Kind: "input", Name: `"DB"."Sc"."Clients"`},
+			{Kind: "cte", Name: "Base"},
+		},
+		Relations: []ScopeRelation{{Columns: []ScopeColumn{{Name: "Client_Id"}, {Name: `"Mixed"`}}}},
+	}
+	scope.Recase(KeywordsLower)
+	var names []string
+	for _, tb := range scope.Tables {
+		names = append(names, tb.Name)
+	}
+	cols := scope.Relations[0].Columns
+	if got := strings.Join(names, " "); got != `clients "DB"."Sc"."Clients" Base` {
+		t.Errorf("tables = %s", got)
+	}
+	if cols[0].Name != "client_id" || cols[1].Name != `"Mixed"` {
+		t.Errorf("columns = %+v", cols)
+	}
+	scope.Recase(KeywordsUpper)
+	if scope.Tables[0].Name != "CLIENTS" || scope.Relations[0].Columns[0].Name != "CLIENT_ID" {
+		t.Errorf("upper: %+v", scope)
+	}
+	scope.Recase(KeywordsKeep)
+	if scope.Tables[0].Name != "CLIENTS" {
+		t.Errorf("keep changed a name: %+v", scope.Tables)
+	}
+}

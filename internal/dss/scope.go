@@ -104,6 +104,35 @@ type ScopeColumn struct {
 	Via     string `json:"via,omitempty"`
 }
 
+// Recase writes the columns and the tables an input provides in the case
+// asked for, as the completion offers them. A name in quotes keeps its case,
+// since to the database `"Client"` and `client` are two names; a CTE or an
+// alias is the person's own spelling and is left as they wrote it.
+func (s *Scope) Recase(c KeywordCase) {
+	if c != KeywordsUpper && c != KeywordsLower {
+		return
+	}
+	one := func(name string) string {
+		if strings.ContainsAny(name, "\"`[") {
+			return name
+		}
+		if c == KeywordsUpper {
+			return strings.ToUpper(name)
+		}
+		return strings.ToLower(name)
+	}
+	for i, t := range s.Tables {
+		if t.Kind == "input" {
+			s.Tables[i].Name = one(t.Name)
+		}
+	}
+	for i := range s.Relations {
+		for j, col := range s.Relations[i].Columns {
+			s.Relations[i].Columns[j].Name = one(col.Name)
+		}
+	}
+}
+
 // ScopeAt answers what can be completed at the caret.
 func ScopeAt(a ScopeAsk) *Scope {
 	if !a.SQL {

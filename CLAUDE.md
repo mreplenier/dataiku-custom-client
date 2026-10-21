@@ -59,10 +59,10 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
 - `internal/ui/assets` — des modules ES natifs. `app.js` est la coquille et tient
   l'état ; `flow.js` possède le canvas ; ensuite **un module par panneau**
   (`editor`, `dataset` et `datarows` (son volet Données), `sqlconsole` (la console SQL, un panneau du bas), `compose`, `remove`, `storage`, `multi`, `zone`, `diff`, `changes`, `timing`,
-  `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus quatorze transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
+  `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus quinze transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
   pour le résultat d'une requête), `runresult` et `runner` (ce qu'une exécution répond, et le bouton qui s'arme
   avant d'envoyer — l'éditeur et la console les partagent), `sheet` (une feuille dont on tire la hauteur), `codefield`
-  (le champ de code coloré, numéroté), `lint` (les marques du linter SQL
+  (le champ de code coloré, numéroté), `fuzzy` (le classement flou, partagé par la palette et la complétion), `lint` (les marques du linter SQL
   dans le code — soulignement, numéro de ligne, carte au survol —, qui dessine
   des plages que `dss/sqllint.go` a calculées), `history` (l'historique Git d'un objet, logé
   dans l'éditeur comme dans le panneau dataset), `slot`

@@ -30,8 +30,14 @@ func (s *Server) handleScope(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible: " + err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, dss.ScopeAt(dss.ScopeAsk{
+	scope := dss.ScopeAt(dss.ScopeAsk{
 		Text: body.Text, Caret: body.Caret, Ask: body.Ask,
 		SQL: isSQLType(body.Type), Inputs: body.Inputs,
-	}))
+	})
+	// Read at each request, like the formatter's: a save is in force for the next keystroke.
+	s.mu.Lock()
+	names := dss.KeywordCase(s.cfg.SQLNames)
+	s.mu.Unlock()
+	scope.Recase(names)
+	writeJSON(w, http.StatusOK, scope)
 }

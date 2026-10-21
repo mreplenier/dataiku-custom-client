@@ -10,9 +10,11 @@
 // says what the server could not read, in a band under the list. A `:` asks for
 // the columns and a `::` for the tables, when nothing is typed to ask by, and
 // neither is capped. After `${` only variables are offered, locally; a bare word
-// is matched against them too, and the one taken is wrapped in `${…}`.
+// is matched against them too, and the one taken is wrapped in `${…}`. Matching
+// is fuzzy (`fuzzy.js`, the palette's): a typo or scattered letters still find a name.
 
 import { apiPost, escapeHTML } from "./api.js";
+import { match } from "./fuzzy.js";
 
 // The recipe types whose code is a query, as the editor colours them.
 const SQL = /sql|hive|impala/i;
@@ -320,11 +322,20 @@ function columnItems(rel) {
   }));
 }
 
-// rank keeps what matches the word, the ones that start with it first.
+// rank keeps what the word matches, best first: a typed prefix, then the word
+// found inside a name, then letters scattered through it (`cse` for
+// `compute_sinistres_export`) or the word with a typo. A stable sort, so what
+// matches equally well keeps the order the schema gave it.
 function rank(pool, word) {
   const w = word.toLowerCase();
-  const at = (p) => p.label.toLowerCase().indexOf(w);
-  return [...pool.filter((p) => at(p) === 0), ...(w ? pool.filter((p) => at(p) > 0) : [])];
+  // Scattered letters from one or two typed is most of any list: not a match
+  // but an accident, and it would bury what the word really names.
+  const fits = (m) => m.score > 0 && (m.tier !== "scattered" || w.length >= 3);
+  return pool
+    .map((p) => ({ p, m: match(p.label, w) }))
+    .filter(({ m }) => fits(m))
+    .sort((a, b) => b.m.score - a.m.score)
+    .map(({ p }) => p);
 }
 
 // rankGroups ranks inside each group, which keep the order they came in: ranked
@@ -335,11 +346,12 @@ function rankGroups(pool, word) {
   return [...groups.values()].flatMap((g) => rank(g, word));
 }
 
-// hit marks the part of a label the typed word matched.
+// hit marks the run of a label the typed word matched. Letters scattered
+// through a name are not marked: spread across it they read as noise.
 function hit(label, word) {
-  const i = word ? label.toLowerCase().indexOf(word.toLowerCase()) : -1;
-  if (i < 0) return escapeHTML(label);
-  const j = i + word.length;
+  const span = word ? match(label, word.toLowerCase()).span : null;
+  if (!span) return escapeHTML(label);
+  const [i, j] = span;
   return `${escapeHTML(label.slice(0, i))}<mark class="cmp-hit">${escapeHTML(label.slice(i, j))}</mark>${escapeHTML(label.slice(j))}`;
 }
 

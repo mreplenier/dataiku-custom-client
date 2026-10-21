@@ -163,6 +163,11 @@ type Config struct {
 	// or empty to leave them as written.
 	SQLKeywords string `json:"sqlKeywords,omitempty"`
 
+	// SQLNames is the case the completion writes the columns and tables it
+	// offers in, with the same values as SQLKeywords; empty keeps them as the
+	// dataset's schema spells them.
+	SQLNames string `json:"sqlNames,omitempty"`
+
 	// SQLLintOff and SQLFormatOff are the linter's rules and the formatter's
 	// steps the person switched off, by id. What is off is stored rather than
 	// what is on, so that a rule added later is on until they say otherwise.
@@ -212,7 +217,7 @@ func (s Snowflake) ResolveToken(store Secrets) (token, source string, err error)
 	return "", "", fmt.Errorf("aucun jeton Snowflake : renseignez-le dans les réglages ou exportez DKU_SNOWFLAKE_TOKEN")
 }
 
-// SQLKeywordCases are the values SQLKeywords may take, empty included.
+// SQLKeywordCases are the values SQLKeywords and SQLNames may take, empty included.
 var SQLKeywordCases = []string{"", "upper", "lower"}
 
 // Themes are the values Theme may take, empty included.

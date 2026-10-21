@@ -591,3 +591,30 @@ func TestSwitchedOffSQLRulesAndStepsAreKeptAndFollowed(t *testing.T) {
 		t.Errorf("une étape inconnue a été acceptée : %d", rec.Code)
 	}
 }
+
+// The case the completion writes names in is a setting, and the scope follows it.
+func TestTheSQLNamesCaseDrivesTheCompletion(t *testing.T) {
+	s, _, _ := newSettingsServer(t, fakeDSS(t, 4, nil).URL)
+	instances := []instanceUpdate{{Name: "dev", URL: "https://dss-dev.invalid", Role: "design"}}
+	upper := "upper"
+	if got := decodeSettings(t, postJSON(t, s, "/api/settings", settingsUpdate{
+		Instances: instances, DefaultInstance: "dev", SQLNames: &upper,
+	})); got.SQLNames != "upper" {
+		t.Fatalf("sqlNames = %q", got.SQLNames)
+	}
+	rec := postJSON(t, s, "/api/recipe/scope", map[string]any{
+		"type": "sql_query", "text": "SELECT  FROM clients", "caret": len("SELECT "), "ask": "columns",
+		"inputs": []dss.InputSchema{{Dataset: "clients", Columns: []dss.Column{{Name: "client_id"}}}},
+	})
+	var got dss.Scope
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Relations) != 1 || got.Relations[0].Columns[0].Name != "CLIENT_ID" {
+		t.Errorf("got %+v", got)
+	}
+	bad := "title"
+	if rec := postJSON(t, s, "/api/settings", settingsUpdate{Instances: instances, DefaultInstance: "dev", SQLNames: &bad}); rec.Code != http.StatusBadRequest {
+		t.Errorf("an unknown case was accepted: %d", rec.Code)
+	}
+}

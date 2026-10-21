@@ -242,7 +242,11 @@ rend (les `*` sont suivis jusqu'aux entrées, avec le type), et, après `FROM` o
 pu être lu (expression sans alias, table hors des entrées…) est dit sous la
 liste. `Ctrl`+`Espace` ouvre la liste sans rien taper ; `:` ouvre les colonnes,
 `::` les tables, après un espace, une `(` ou une `,` — un cast `col::int` n'y
-touche pas. Aucune liste n'est plafonnée.
+touche pas. Aucune liste n'est plafonnée. Le filtre est **flou** — celui de la palette : une
+faute de frappe (`souscirpteur`) ou des lettres éparses (`cse` pour
+`compute_sinistres_export`) retrouvent le nom, les préfixes passant devant. Dans les
+réglages (`Éditeur SQL`), `Colonnes et tables à la complétion` les écrit en
+majuscules ou en minuscules ; un nom entre guillemets garde sa casse.
 
 **Snowflake direct.** Dans les réglages, un compte Snowflake, un jeton (PAT) et
 les connexions DSS concernées : leurs datasets se lisent alors directement dans

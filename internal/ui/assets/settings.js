@@ -32,6 +32,7 @@ const el = {
   ignoreRunAs: $("set-ignore-runas"),
   theme: $("set-theme"),
   sqlKeywords: $("set-sql-keywords"),
+  sqlNames: $("set-sql-names"),
   sqlFormat: $("set-sql-format"),
   sqlLint: $("set-sql-lint"),
   lintAll: $("set-lint-all"),
@@ -127,6 +128,7 @@ export function initSettings(hooks = {}) {
   el.ignoreRunAs.addEventListener("change", () => { el.ignoreRunAs.dataset.dirty = "1"; markDirty(); });
   el.theme.addEventListener("change", () => { el.theme.dataset.dirty = "1"; markDirty(); });
   el.sqlKeywords.addEventListener("change", () => { el.sqlKeywords.dataset.dirty = "1"; markDirty(); });
+  el.sqlNames.addEventListener("change", () => { el.sqlNames.dataset.dirty = "1"; markDirty(); });
   // The rows are drawn again at every render, so the one listener is on the
   // list; a changed box says so on the list, which is what dirty() reads.
   for (const list of [el.sqlFormat, el.sqlLint]) {
@@ -232,6 +234,7 @@ function render(data) {
   el.ignoreRunAs.checked = !!data.ignoreRunAs;
   el.theme.value = data.theme || "";
   el.sqlKeywords.value = data.sqlKeywords || "";
+  el.sqlNames.value = data.sqlNames || "";
   el.sqlFormat.innerHTML = (data.sqlFormat || []).map(ruleRow).join("");
   el.sqlLint.innerHTML = (data.sqlLint || []).map(ruleRow).join("");
 
@@ -447,6 +450,7 @@ async function save() {
     ignoreRunAs: el.ignoreRunAs.checked,
     theme: el.theme.value,
     sqlKeywords: el.sqlKeywords.value,
+    sqlNames: el.sqlNames.value,
     sqlFormatOff: switchedOff(el.sqlFormat),
     sqlLintOff: switchedOff(el.sqlLint),
     snowflake: snowflakeForm(),

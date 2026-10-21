@@ -114,6 +114,9 @@ type SettingsResponse struct {
 	// SQLKeywords is how the formatter writes SQL's words.
 	SQLKeywords string `json:"sqlKeywords"`
 
+	// SQLNames is the case the completion writes columns and tables in.
+	SQLNames string `json:"sqlNames"`
+
 	// SQLFormat and SQLLint are the formatter's steps and the linter's rules,
 	// each with whether it is on: the panel draws its switches from them.
 	SQLFormat []SettingsFormatStep `json:"sqlFormat"`
@@ -204,6 +207,7 @@ type settingsUpdate struct {
 	IgnoreRunAs *bool            `json:"ignoreRunAs"`
 	Theme       *string          `json:"theme"`
 	SQLKeywords *string          `json:"sqlKeywords"`
+	SQLNames    *string          `json:"sqlNames"`
 	Snowflake   *snowflakeUpdate `json:"snowflake"`
 
 	// What is switched off, by id, as the config keeps it. Pointers: absent
@@ -279,6 +283,14 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		next.SQLKeywords = *body.SQLKeywords
+	}
+	next.SQLNames = s.cfg.SQLNames
+	if body.SQLNames != nil {
+		if !slices.Contains(config.SQLKeywordCases, *body.SQLNames) {
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: fmt.Sprintf("casse inconnue : %q", *body.SQLNames)})
+			return
+		}
+		next.SQLNames = *body.SQLNames
 	}
 	next.SQLFormatOff, next.SQLLintOff = s.cfg.SQLFormatOff, s.cfg.SQLLintOff
 	if body.SQLFormatOff != nil {
@@ -485,6 +497,7 @@ func (s *Server) settingsSnapshotLocked() *SettingsResponse {
 		IgnoreRunAs:     cfg.Compare.IgnoreRunAs,
 		Theme:           cfg.Theme,
 		SQLKeywords:     cfg.SQLKeywords,
+		SQLNames:        cfg.SQLNames,
 		SQLFormat:       formatStepsFor(cfg),
 		SQLLint:         lintRulesFor(cfg),
 		Snowflake: SettingsSnowflake{
