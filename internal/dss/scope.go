@@ -908,11 +908,26 @@ func lastWritten(w string) string {
 func (r *resolver) inputNamed(name string) *InputSchema {
 	for i := range r.inputs {
 		in := &r.inputs[i]
-		if strings.EqualFold(in.Dataset, name) || (in.Table != "" && strings.EqualFold(lastSegment(in.Table), name)) {
-			return in
+		for _, n := range inputNames(in) {
+			if strings.EqualFold(n, name) {
+				return in
+			}
 		}
 	}
 	return nil
+}
+
+// inputNames are the names a FROM can read an input by: the dataset, its
+// table substituted, and its table as the definition writes it.
+func inputNames(in *InputSchema) []string {
+	names := []string{in.Dataset}
+	if in.Table != "" {
+		names = append(names, lastSegment(in.Table))
+	}
+	if in.Written != "" {
+		names = append(names, lastSegment(in.Written))
+	}
+	return names
 }
 
 func inputColumns(in *InputSchema) []ScopeColumn {
@@ -986,10 +1001,7 @@ func (r *resolver) reach(env *cteNode) []*relation {
 	for i := range r.inputs {
 		in := &r.inputs[i]
 		rel := &relation{kind: "input", label: in.Dataset, dataset: in.Dataset, cols: inputColumns(in)}
-		rel.names = []string{in.Dataset}
-		if in.Table != "" {
-			rel.names = append(rel.names, lastSegment(in.Table))
-		}
+		rel.names = inputNames(in)
 		if len(rel.cols) == 0 {
 			rel.notes = append(rel.notes, in.Dataset+" : "+nonEmpty(in.Note, "aucune colonne connue")+".")
 		}

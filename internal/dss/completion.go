@@ -11,6 +11,12 @@ type InputSchema struct {
 	Table   string   `json:"table,omitempty"`
 	Columns []Column `json:"columns"`
 
+	// Written is the table as the definition names it, variables left in:
+	// `${projectKey}_CLIENTS`. A recipe usually spells it that way too, and
+	// Table, substituted, no longer reads like it. It is also the only name
+	// left when another part of the address needs a variable with no value.
+	Written string `json:"written,omitempty"`
+
 	// Note says why a part is missing: no schema declared, or a table name
 	// that needs a variable this window cannot resolve.
 	Note string `json:"note,omitempty"`
@@ -32,6 +38,8 @@ func InputSchemas(inputs []string, defs map[string]map[string]any, src VarSource
 		if len(in.Columns) == 0 {
 			in.Note = "aucun schéma déclaré"
 		}
+		params, _ := def["params"].(map[string]any)
+		in.Written = firstString(params, "table")
 		if plan, _ := PlanTable(def, src); plan != nil {
 			in.Table = plan.Table
 		}

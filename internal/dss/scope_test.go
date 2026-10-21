@@ -432,3 +432,29 @@ func TestRecasingTheScopeLeavesQuotedNamesAndCTEsAlone(t *testing.T) {
 		t.Errorf("keep changed a name: %+v", scope.Tables)
 	}
 }
+
+// DSS stores a table as `${projectKey}_CLIENTS` and a recipe reads it under
+// that name; the input arrives with its table substituted, which no longer
+// reads like what the recipe wrote.
+func TestAnInputIsFoundByTheTableNameItsDefinitionWrites(t *testing.T) {
+	in := []InputSchema{{
+		Dataset: "clients_joined", Table: `"AN"."DKU"."PROJ_CLIENTS_JOINED"`, Written: "${projectKey}_clients_joined",
+		Columns: []Column{{Name: "client_id"}, {Name: "nom"}},
+	}}
+	text := "WITH c AS (SELECT * FROM ${DB}.${SCHEMA}.${projectKey}_clients_joined)\nSELECT | FROM c"
+	at := strings.Index(text, "|")
+	s := ScopeAt(ScopeAsk{Text: text[:at] + text[at+1:], Caret: at, Ask: "columns", SQL: true, Inputs: in})
+	if got := columnNames(s); !same(got["CTE c"], []string{"client_id", "nom"}) || len(s.Notes) != 0 {
+		t.Errorf("got %v, notes %v", got, s.Notes)
+	}
+}
+
+func TestInputSchemasKeepTheTableAsWritten(t *testing.T) {
+	def := map[string]any{"type": "Snowflake", "params": map[string]any{
+		"connection": "sf", "schema": "DKU", "table": "${projectKey}_CLIENTS",
+	}}
+	got := InputSchemas([]string{"clients"}, map[string]map[string]any{"clients": def}, VarSources{})
+	if got[0].Written != "${projectKey}_CLIENTS" {
+		t.Errorf("got %+v", got[0])
+	}
+}
