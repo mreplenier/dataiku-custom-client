@@ -23,6 +23,8 @@ package dss
 // whose final SELECT names none of the real tables.
 
 import (
+	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -88,6 +90,11 @@ type QueryColumns struct {
 	StarBare       bool     `json:"starBare,omitempty"`
 	StarQualifiers []string `json:"starQualifiers,omitempty"`
 
+	// StarExcept is the names a star does not carry as they are: Snowflake's
+	// `* EXCLUDE (a)` drops them, `* REPLACE (… AS a)` and `* RENAME (a AS b)`
+	// give them as columns of their own, in Columns.
+	StarExcept []string `json:"starExcept,omitempty"`
+
 	// From is the tables the final SELECT reads, by alias. A CTE that was
 	// resolved does not appear here; what appears is what the query really
 	// touches, which is what a caller has to match against the recipe's inputs.
@@ -112,14 +119,34 @@ type FromRef struct {
 // Only SELECT statements. A script of several statements, an INSERT, anything
 // with a shape this does not recognise comes back unparsed and says why.
 func ReadQueryColumns(sql string) *QueryColumns {
-	return readQuery(sql, 0)
+	return readQuery(sql, 0, nil)
 }
 
 // maxNesting stops a query that refers to itself from taking the process with
-// it. Six is deeper than any query anyone writes by hand.
-const maxNesting = 6
+// it. Not a bound on honest queries: a recipe written as a chain of CTEs —
+// sources, base, a branch per case, a UNION of them, an aggregate, a join, a
+// dedup — is ten deep, and at six the last CTE read as a real table.
+const maxNesting = 32
 
-func readQuery(sql string, depth int) *QueryColumns {
+// queryMemo is the queries already read in one parse, by text. A CTE that two
+// others read — the stacked rows that are both aggregated and joined back —
+// is read once: read again on each path, a chain of such diamonds cost two to
+// the power of its depth.
+type queryMemo map[string]*QueryColumns
+
+func (m queryMemo) read(sql string, depth int) *QueryColumns {
+	if q, ok := m[sql]; ok {
+		return q
+	}
+	q := readQuery(sql, depth, m)
+	m[sql] = q
+	return q
+}
+
+func readQuery(sql string, depth int, memo queryMemo) *QueryColumns {
+	if memo == nil {
+		memo = queryMemo{}
+	}
 	clean := withoutSessionPreamble(stripComments(sql))
 	if strings.TrimSpace(clean) == "" {
 		return &QueryColumns{Reason: "requête vide"}
@@ -130,7 +157,7 @@ func readQuery(sql string, depth int) *QueryColumns {
 	// in the brackets, not the ones in the SELECT. Read the query and rename by
 	// position — which is what the statement itself does.
 	if names, rest, ok := insertTargets(clean); ok {
-		q := readQuery(rest, depth)
+		q := readQuery(rest, depth, memo)
 		for i := range q.Columns {
 			if i < len(names) {
 				q.Columns[i].Name = names[i]
@@ -147,7 +174,7 @@ func readQuery(sql string, depth int) *QueryColumns {
 	// the last SELECT amounted to, dropped the other half of the lineage without
 	// saying a word about it.
 	if branches := splitSetOps(body); len(branches) > 1 && depth < maxNesting {
-		return mergeBranches(ctes, branches, depth)
+		return mergeBranches(ctes, branches, depth, memo)
 	}
 
 	sel := parseSelect(body)
@@ -160,6 +187,7 @@ func readQuery(sql string, depth int) *QueryColumns {
 		if !item.star {
 			out.Columns = append(out.Columns, item.origin)
 		}
+		out.Columns = append(out.Columns, item.extra...)
 	}
 
 	// What the FROM names that is not a real table: a CTE, or a subquery written
@@ -186,10 +214,10 @@ func readQuery(sql string, depth int) *QueryColumns {
 				// the column comes from a table called `retenues` — a name that
 				// matches no dataset on any instance, so the trail died at the
 				// one hop that was supposed to cross the query.
-				sub = readQuery(carryCTEs(ctes, f.sub), depth+1)
+				sub = memo.read(carryCTEs(ctes, f.sub), depth+1)
 			default:
 				if body, isCTE := ctes[strings.ToLower(f.Table)]; isCTE {
-					sub = readQuery(carryCTEs(ctes, body), depth+1)
+					sub = memo.read(carryCTEs(ctes, body), depth+1)
 				}
 			}
 			if sub == nil {
@@ -249,30 +277,10 @@ func (q *QueryColumns) expandStars(sel *parsedSelect, inner map[string]*QueryCol
 			next++
 			continue
 		}
-		if item.starQualifier != "" {
-			if sub := inner[strings.ToLower(item.starQualifier)]; sub != nil {
-				q.passThrough(sub)
-			} else {
-				q.Star = true
-				q.StarQualifiers = append(q.StarQualifiers, item.starQualifier)
-			}
-			continue
-		}
-		// A bare star covers every FROM entry, and an unreadable one would leave
-		// a hole in the list nobody could point at: it stays what it was.
-		if opaque || len(inner) == 0 {
-			q.Star, q.StarBare = true, true
-			continue
-		}
-		for _, f := range sel.from {
-			key := nonEmpty(f.Alias, f.Table)
-			if sub := inner[strings.ToLower(key)]; sub != nil {
-				q.passThrough(sub)
-				continue
-			}
-			q.Star = true
-			q.StarQualifiers = append(q.StarQualifiers, key)
-		}
+		q.expandStar(item, sel, inner, opaque)
+		// What the star's REPLACE and RENAME made, after what it carried.
+		q.Columns = append(q.Columns, explicit[next:next+len(item.extra)]...)
+		next += len(item.extra)
 	}
 	seen := map[string]bool{}
 	var quals []string
@@ -285,11 +293,62 @@ func (q *QueryColumns) expandStars(sel *parsedSelect, inner map[string]*QueryCol
 	q.StarQualifiers = quals
 }
 
+// expandStar is one star of the list: the columns of the queries it covers
+// where they are known, and a star over the real tables where they are not.
+func (q *QueryColumns) expandStar(item selectItem, sel *parsedSelect, inner map[string]*QueryColumns, opaque bool) {
+	keep := func() {
+		q.Star = true
+		q.StarExcept = append(q.StarExcept, item.drop...)
+	}
+	if item.starQualifier != "" {
+		if sub := inner[strings.ToLower(item.starQualifier)]; sub != nil {
+			q.passThrough(sub, item.drop)
+		} else {
+			keep()
+			q.StarQualifiers = append(q.StarQualifiers, item.starQualifier)
+		}
+		return
+	}
+	// A bare star covers every FROM entry, and an unreadable one would leave
+	// a hole in the list nobody could point at: it stays what it was.
+	if opaque || len(inner) == 0 {
+		keep()
+		q.StarBare = true
+		return
+	}
+	for _, f := range sel.from {
+		key := nonEmpty(f.Alias, f.Table)
+		if sub := inner[strings.ToLower(key)]; sub != nil {
+			q.passThrough(sub, item.drop)
+			continue
+		}
+		keep()
+		q.StarQualifiers = append(q.StarQualifiers, key)
+	}
+}
+
+// StarCarries says a star of this query carries a column under its own name:
+// there is a star, and no EXCLUDE, REPLACE or RENAME took the name out of it.
+func (q *QueryColumns) StarCarries(column string) bool {
+	if !q.Star {
+		return false
+	}
+	for _, name := range q.StarExcept {
+		if strings.EqualFold(name, column) {
+			return false
+		}
+	}
+	return true
+}
+
 // passThrough appends what a star over an inner query carries: its columns,
 // with their sources said through its own FROM, and its own leftover star, said
-// by the real tables it covers.
-func (q *QueryColumns) passThrough(sub *QueryColumns) {
+// by the real tables it covers. drop is the names the star leaves out.
+func (q *QueryColumns) passThrough(sub *QueryColumns, drop []string) {
 	for _, col := range sub.Columns {
+		if containsFold(drop, col.Name) {
+			continue
+		}
 		c := col
 		c.Sources = nil
 		for _, s := range col.Sources {
@@ -301,6 +360,7 @@ func (q *QueryColumns) passThrough(sub *QueryColumns) {
 		return
 	}
 	q.Star = true
+	q.StarExcept = append(append(q.StarExcept, drop...), sub.StarExcept...)
 	if sub.StarBare {
 		if len(sub.From) == 0 {
 			q.StarBare = true
@@ -315,8 +375,13 @@ func (q *QueryColumns) passThrough(sub *QueryColumns) {
 }
 
 // withoutSessionPreamble drops the statements that only set up the session —
-// `ALTER SESSION`, `USE DATABASE`, `SET` — when one statement is left after
-// them.
+// `ALTER SESSION`, `USE DATABASE`, `SET`, `CALL` — when one statement is left
+// after them.
+//
+// A CALL is there because Snowflake recipes use one to fill a session
+// variable, `CALL latest_partition(…) ->> SET p = (SELECT … FROM $1)`, which
+// the query then filters on. What a procedure does besides is not the query's
+// output either way: the statement left is still the one that writes it.
 //
 // A Snowflake recipe in DSS routinely opens with those, each followed by
 // `-- DKU_END_STATEMENT`. Read as one text, the WITH no longer stood at the
@@ -328,13 +393,20 @@ func (q *QueryColumns) passThrough(sub *QueryColumns) {
 func withoutSessionPreamble(sql string) string {
 	parts := splitTopLevel(sql, ';')
 	var kept []string
+	sets := map[string]string{}
 	for _, part := range parts {
 		p := strings.TrimSpace(part)
 		if p == "" {
 			continue
 		}
 		lower := strings.ToLower(p)
-		if hasWordPrefix(lower, "use") || hasWordPrefix(lower, "set") ||
+		if hasWordPrefix(lower, "set") {
+			if m := setLiteral.FindStringSubmatch(p); m != nil {
+				sets[strings.ToLower(m[1])] = strings.ReplaceAll(m[2], "''", "'")
+			}
+			continue
+		}
+		if hasWordPrefix(lower, "use") || hasWordPrefix(lower, "call") ||
 			hasWordPrefix(lower, "alter") && hasWordPrefix(strings.TrimSpace(lower[len("alter"):]), "session") {
 			continue
 		}
@@ -343,7 +415,35 @@ func withoutSessionPreamble(sql string) string {
 	if len(parts) < 2 || len(kept) != 1 {
 		return sql
 	}
-	return kept[0]
+	return withIdentifiers(kept[0], sets)
+}
+
+// setLiteral is `SET name = 'text'`: a session variable given a string the
+// script spells out, which is the only kind whose value can be read here.
+var setLiteral = regexp.MustCompile(`(?is)^set\s+([a-z_][a-z0-9_]*)\s*=\s*'((?:[^']|'')*)'\s*$`)
+
+// identifierCall is Snowflake's `IDENTIFIER($name)` or `IDENTIFIER('text')`,
+// a table named by a string.
+var identifierCall = regexp.MustCompile(`(?i)\bidentifier\s*\(\s*(?:\$([a-z_][a-z0-9_]*)|'((?:[^']|'')*)')\s*\)`)
+
+// withIdentifiers writes out the tables a query names through IDENTIFIER().
+//
+// `SET t = 'DB.SCHEMA.CLIENTS'` and then `FROM IDENTIFIER($t)` is how a
+// Snowflake recipe picks its table at run time, and the name is in the script
+// all along. Left as it was, the FROM named a table called
+// `IDENTIFIER($t)`, which no dataset is. A variable the script does not set
+// to a string is left alone: its value is not in the text.
+func withIdentifiers(stmt string, sets map[string]string) string {
+	return identifierCall.ReplaceAllStringFunc(stmt, func(call string) string {
+		m := identifierCall.FindStringSubmatch(call)
+		if m[1] == "" {
+			return strings.ReplaceAll(m[2], "''", "'")
+		}
+		if v, ok := sets[strings.ToLower(m[1])]; ok {
+			return v
+		}
+		return call
+	})
 }
 
 // mergeBranches reads every branch of a set operation and folds them into one
@@ -357,11 +457,11 @@ func withoutSessionPreamble(sql string) string {
 // A branch that could not be read is said rather than dropped: what comes back
 // is the lineage of the branches that *were* read, carrying the reason the
 // others were not.
-func mergeBranches(ctes map[string]string, branches []string, depth int) *QueryColumns {
+func mergeBranches(ctes map[string]string, branches []string, depth int, memo queryMemo) *QueryColumns {
 	out := &QueryColumns{}
 	var unread []string
 	for _, branch := range branches {
-		sub := readQuery(carryCTEs(ctes, branch), depth+1)
+		sub := memo.read(carryCTEs(ctes, branch), depth+1)
 		if !sub.Parsed {
 			unread = append(unread, sub.Reason)
 			continue
@@ -370,6 +470,7 @@ func mergeBranches(ctes map[string]string, branches []string, depth int) *QueryC
 		out.Star = out.Star || sub.Star
 		out.StarBare = out.StarBare || sub.StarBare
 		out.StarQualifiers = append(out.StarQualifiers, sub.StarQualifiers...)
+		out.StarExcept = append(out.StarExcept, sub.StarExcept...)
 		out.From = append(out.From, sub.From...)
 		for i, col := range sub.Columns {
 			if i == len(out.Columns) {
@@ -554,17 +655,22 @@ func carryCTEs(ctes map[string]string, body string) string {
 	if len(ctes) == 0 {
 		return body
 	}
+	// In a fixed order, so that the same query is the same text — which is
+	// what the memo knows it by.
+	names := make([]string, 0, len(ctes))
+	for name := range ctes {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 	var b strings.Builder
 	b.WriteString("WITH ")
-	first := true
-	for name, text := range ctes {
-		if !first {
+	for i, name := range names {
+		if i > 0 {
 			b.WriteString(", ")
 		}
-		first = false
 		b.WriteString(name)
 		b.WriteString(" AS (")
-		b.WriteString(text)
+		b.WriteString(ctes[name])
 		b.WriteString(")")
 	}
 	b.WriteString(" ")
@@ -578,6 +684,10 @@ type selectItem struct {
 	origin        ColumnOrigin
 	star          bool
 	starQualifier string
+	// drop and extra are a star's modifiers: the names it no longer carries
+	// as they are, and the columns its REPLACE and RENAME give in their place.
+	drop  []string
+	extra []ColumnOrigin
 }
 
 type parsedSelect struct {
@@ -645,6 +755,9 @@ func parseSelect(body string) *parsedSelect {
 
 // readItem works out what one entry of a SELECT list produces and from what.
 func readItem(item string) selectItem {
+	if star, ok := readStar(item); ok {
+		return star
+	}
 	expr, alias := splitAlias(item)
 	expr = strings.TrimSpace(expr)
 
@@ -689,7 +802,7 @@ func readItem(item string) selectItem {
 	// is one value, and the columns that value reads are read as the CTE's would
 	// be — through the subquery's own tables.
 	for _, sub := range scan.subs {
-		q := readQuery(sub.text, maxNesting-3)
+		q := readQuery(sub.text, maxNesting-3, nil)
 		switch {
 		case !q.Parsed || len(q.Columns) != 1 || q.Star:
 			origin.Unread = "sous-requête dans l'expression, non suivie : (" + shorten(sub.text) + ")"
@@ -729,10 +842,105 @@ func splitAlias(item string) (expr, alias string) {
 	return trimmed, ""
 }
 
+// readStar reads a star, with what Snowflake lets follow it: `* EXCLUDE (a,
+// b)`, `* REPLACE (expr AS a)`, `* RENAME (a AS b)`. Read as an expression, `* REPLACE (CURRENT_TIMESTAMP() AS
+// built_at)` came out as one computed column, and every other column of the
+// table stopped there. `* ILIKE 'pattern'` keeps a star: which names the
+// pattern lets through is the schema's to say.
+func readStar(item string) (selectItem, bool) {
+	s := strings.TrimSpace(item)
+	at := strings.IndexByte(s, '*')
+	if at < 0 {
+		return selectItem{}, false
+	}
+	head := strings.TrimSpace(s[:at])
+	if head != "" && (!strings.HasSuffix(head, ".") || strings.ContainsAny(head, " ()'")) {
+		return selectItem{}, false
+	}
+	out := selectItem{star: true, starQualifier: unquoteIdent(strings.TrimSuffix(head, "."))}
+	rest := strings.TrimSpace(s[at+1:])
+	for rest != "" {
+		word := strings.ToLower(leadingWord(rest))
+		if word == "" {
+			return selectItem{}, false
+		}
+		rest = strings.TrimSpace(rest[len(word):])
+		var args []string
+		if strings.HasPrefix(rest, "(") {
+			end := matchParen(rest)
+			if end < 0 {
+				return selectItem{}, false
+			}
+			args = splitTopLevel(rest[1:end], ',')
+			rest = strings.TrimSpace(rest[end+1:])
+		} else if word == "ilike" || word == "like" {
+			end := strings.IndexByte(rest[min(1, len(rest)):], '\'')
+			if !strings.HasPrefix(rest, "'") || end < 0 {
+				return selectItem{}, false
+			}
+			rest = strings.TrimSpace(rest[end+2:])
+			continue
+		} else {
+			// One name, or for RENAME one `a AS b`, without brackets.
+			n := len(leadingWord(rest))
+			if word == "rename" {
+				if fields := strings.Fields(rest); len(fields) >= 3 && strings.EqualFold(fields[1], "as") {
+					n = strings.Index(rest, fields[2]) + len(fields[2])
+				}
+			}
+			args = []string{rest[:n]}
+			rest = strings.TrimSpace(rest[n:])
+		}
+		for _, arg := range args {
+			arg = strings.TrimSpace(arg)
+			switch word {
+			case "exclude":
+				out.drop = append(out.drop, unquoteIdent(arg))
+			case "replace", "rename":
+				expr, alias := splitAlias(arg)
+				if alias == "" {
+					return selectItem{}, false
+				}
+				out.extra = append(out.extra, readItem(arg).origin)
+				out.drop = append(out.drop, alias)
+				if word == "rename" {
+					out.drop = append(out.drop, unquoteIdent(strings.TrimSpace(expr)))
+				}
+			default:
+				return selectItem{}, false
+			}
+		}
+	}
+	return out, true
+}
+
+// leadingWord is the identifier a text starts with, or nothing.
+func leadingWord(s string) string {
+	i := 0
+	for i < len(s) && (isIdentByte(s[i]) || s[i] == '"') {
+		i++
+	}
+	return s[:i]
+}
+
+func containsFold(list []string, want string) bool {
+	for _, got := range list {
+		if strings.EqualFold(got, want) {
+			return true
+		}
+	}
+	return false
+}
+
 // plainRef reads `col`, `"col"`, `t.col` or `"t"."col"` and nothing else.
 func plainRef(expr string) (ColumnRef, bool) {
 	parts := splitQualified(expr)
 	if parts == nil {
+		return ColumnRef{}, false
+	}
+	// `1 AS un` is a number, not a column called 1: no unquoted name starts
+	// with a digit.
+	if t := strings.TrimSpace(expr); t != "" && t[0] >= '0' && t[0] <= '9' {
 		return ColumnRef{}, false
 	}
 	switch len(parts) {

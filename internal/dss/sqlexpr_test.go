@@ -38,6 +38,8 @@ func TestAnExpressionReadsEveryColumnAndNothingElse(t *testing.T) {
 		{`SELECT z::NUMBER(38, 0) + w AS c FROM T`, "c", "z,w"},
 		{`SELECT CAST(x AS VARCHAR) AS a FROM T`, "a", "x"},
 		{`SELECT DATE_TRUNC(month, d) AS m FROM T`, "m", "d"},
+		{`SELECT ${DB}.${SCHEMA}.BLANK_STRING_TO_NULL(numero) AS n FROM T`, "n", "numero"},
+		{`SELECT CASE WHEN d = $partition THEN x END AS v FROM T`, "v", "d,x"},
 		{`SELECT EXTRACT(YEAR FROM d) AS y FROM T`, "y", "d"},
 		{`SELECT DATEDIFF(day, debut, fin) AS n FROM T`, "n", "debut,fin"},
 		// Past the first argument a date part's name is a column's.

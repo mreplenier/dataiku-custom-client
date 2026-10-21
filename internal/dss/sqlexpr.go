@@ -66,8 +66,8 @@ max_by min_by`)
 // A name is not a column when it is: a keyword or a number; a function (followed
 // by an opening bracket); the word after AS or OVER (an alias, a type, a
 // window); the type after `::`; a path into a variant after a single `:`; the
-// date part that opens a date function; or anything inside a bracketed query,
-// which is returned apart in subs.
+// date part that opens a date function; a variable, `${VAR}` or `$name`; or
+// anything inside a bracketed query, which is returned apart in subs.
 func scanExpression(s string) exprScan {
 	var out exprScan
 	previous := ""
@@ -90,6 +90,26 @@ func scanExpression(s string) exprScan {
 				}
 				i++
 			}
+		case s[i] == '$':
+			// `${VAR}` is text DSS writes in before the query runs, and
+			// `$name` a Snowflake session variable: neither is a column.
+			// `${DB}.${SCHEMA}.BLANK_TO_NULL(x)` is a function in a schema
+			// named by variables, and the dot after one goes with it, so
+			// that what follows reads as the call it is.
+			i++
+			if i < len(s) && s[i] == '{' {
+				if end := strings.IndexByte(s[i:], '}'); end >= 0 {
+					i += end + 1
+				}
+				for i < len(s) && s[i] == '.' {
+					i++
+				}
+			} else {
+				for i < len(s) && isIdentByte(s[i]) {
+					i++
+				}
+			}
+			previous = ""
 		case s[i] == '(':
 			if sub, ok := subqueryAt(s, i); ok {
 				out.subs = append(out.subs, exprSub{text: s[i+1 : i+len(sub)-1], at: i + 1})

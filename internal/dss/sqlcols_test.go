@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // origins renders a parse as "out <- src, src" lines, which is the whole of what
@@ -470,5 +471,93 @@ SELECT client_id, raison_sociale FROM "DB"."S"."CLIENTS"`)
 	}
 	if q.Columns[0].Sources[0].Column != "client_id" {
 		t.Errorf("source de id = %+v", q.Columns[0].Sources)
+	}
+}
+
+// A Snowflake script that picks its table at run time — a SET, a CALL that
+// fills a partition variable, then `FROM IDENTIFIER($t)` — still has one query
+// in it, and the table it reads is written in the script.
+func TestReadsAScriptThatNamesItsTableThroughASessionVariable(t *testing.T) {
+	q := ReadQueryColumns(`ALTER SESSION SET TIMEZONE = 'UTC';
+-- DKU_END_STATEMENT
+USE DATABASE ${DB};
+-- DKU_END_STATEMENT
+SET full_table_name = '${RAW_DB}.${RAW_SCHEMA}.B_R_GARAGES';
+-- DKU_END_STATEMENT
+CALL GET_LATEST_PARTITION($full_table_name, '${RUN_START_DATE}'::DATE)
+->> SET year_month_partition = (SELECT GET_LATEST_PARTITION FROM $1)
+;
+-- DKU_END_STATEMENT
+WITH source AS (
+    SELECT * FROM IDENTIFIER($full_table_name)
+    WHERE dt_partition = $year_month_partition
+)
+, renamed AS (
+    SELECT BLANK_STRING_TO_NULL(garc) AS code_garage, dt_partition
+    FROM source
+)
+SELECT * FROM renamed`)
+	if !q.Parsed || q.Star {
+		t.Fatalf("lu = %v, étoile = %v (%s)", q.Parsed, q.Star, q.Reason)
+	}
+	if got := tables(q); got != "B_R_GARAGES" {
+		t.Errorf("tables = %q", got)
+	}
+	if got := origins(q); got != "code_garage <- B_R_GARAGES.garc (calculé)\ndt_partition <- B_R_GARAGES.dt_partition\n" {
+		t.Errorf("origines = %q", got)
+	}
+}
+
+// Snowflake's star modifiers: over a real table the star stays one, without
+// the names it gave back; over a CTE they act on the CTE's own list.
+func TestReadsTheModifiersOfAStar(t *testing.T) {
+	q := ReadQueryColumns(`SELECT * REPLACE (CURRENT_TIMESTAMP() AS built_at) FROM "DKU"."CLIENTS"`)
+	if !q.Star || q.StarCarries("built_at") || !q.StarCarries("nom") {
+		t.Errorf("REPLACE sur une table : étoile = %v, sauf %v", q.Star, q.StarExcept)
+	}
+	if got := origins(q); got != "built_at <- (calculé)\n" {
+		t.Errorf("REPLACE : origines = %q", got)
+	}
+
+	q = ReadQueryColumns(`
+		WITH c AS (SELECT client_id, nom, ville, UPPER(code) AS code FROM "DKU"."CLIENTS")
+		SELECT * EXCLUDE (ville) RENAME (nom AS nom_client), 1 AS un FROM c`)
+	if q.Star {
+		t.Errorf("une étoile sur un CTE lu est restée une étoile : %v", q.StarQualifiers)
+	}
+	want := "client_id <- CLIENTS.client_id\ncode <- CLIENTS.code (calculé)\nnom_client <- CLIENTS.nom\nun <- (calculé)\n"
+	if got := origins(q); got != want {
+		t.Errorf("EXCLUDE et RENAME sur un CTE :\n%s\nattendait\n%s", got, want)
+	}
+
+	q = ReadQueryColumns(`SELECT c.* EXCLUDE ville FROM "DKU"."CLIENTS" c`)
+	if !q.Star || q.StarCarries("ville") || len(q.Columns) != 0 {
+		t.Errorf("EXCLUDE sans parenthèses : %+v", q)
+	}
+	q = ReadQueryColumns(`SELECT * ILIKE '%id%' FROM "DKU"."CLIENTS"`)
+	if !q.Star || !q.Parsed {
+		t.Errorf("ILIKE : %+v", q)
+	}
+}
+
+// A long chain of CTEs is read to its end, and one that each step reads twice
+// is read once per step rather than once per path.
+func TestALongChainOfCTEsIsReadToTheTable(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("WITH c0 AS (SELECT client_id, nom FROM DKU.CLIENTS)")
+	for i := 1; i <= 20; i++ {
+		fmt.Fprintf(&b, ", c%d AS (SELECT l.client_id, r.nom FROM c%d l JOIN c%d r ON l.client_id = r.client_id)", i, i-1, i-1)
+	}
+	b.WriteString(" SELECT client_id, nom FROM c20")
+
+	done := make(chan *QueryColumns, 1)
+	go func() { done <- ReadQueryColumns(b.String()) }()
+	select {
+	case q := <-done:
+		if got := origins(q); got != "client_id <- CLIENTS.client_id\nnom <- CLIENTS.nom\n" {
+			t.Errorf("origines = %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("vingt CTE en losange ne sont pas lus en cinq secondes")
 	}
 }
