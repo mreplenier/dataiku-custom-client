@@ -2594,7 +2594,7 @@ function menuItems({ node, zone }) {
             // Only for a table the console can name: one entry, and the reason
             // it cannot, if there is one, is said by the console itself.
             ...(node.subType === "Snowflake"
-              ? [{ label: "Interroger…", run: () => queryTable(node.name) }]
+              ? [{ label: "Interroger…", hint: "⇧Q", run: () => queryTable(node.name) }]
               : []),
             // Creating, from the object it would read.
             { label: "Nouvelle recipe à partir d'ici", hint: "N", run: on(() => compose("recipe")) },
@@ -4683,6 +4683,17 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     view.walk(e.key);
     return;
+  }
+
+  // Maj+Q is Q's narrower sibling: the console, already filled with the
+  // selected table. Anything it cannot name falls back to the plain toggle.
+  if (e.code === "KeyQ" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const node = view.selected;
+    if (node && node.kind === "dataset" && !node.foreign && node.subType === "Snowflake") {
+      e.preventDefault();
+      queryTable(node.name);
+      return;
+    }
   }
 
   switch (e.key) {

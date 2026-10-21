@@ -263,7 +263,7 @@ lignes, et ce qui écrit s'arme d'abord et se nomme (jamais depuis une instance 
 lecture seule) ; `SHOW` et `DESCRIBE` n'ont rien à demander. Chaque exécution est
 une session : un `USE` ne survit pas à la suivante. La complétion propose les
 tables du projet sur la connexion choisie, leurs colonnes et les variables.
-`Interroger…`, dans le menu d'un dataset Snowflake, la remplit avec sa table ;
+`Interroger…` (`Maj`+`Q`), dans le menu d'un dataset Snowflake, la remplit avec sa table ;
 `Historique` garde les 25 dernières requêtes, et le texte qu'on remplace n'y est
 jamais perdu. `Échap` ferme d'abord l'historique, puis le résultat, puis la console ; un clic sur le flow la laisse ouverte (`Q` ou `Ctrl`+`J` la ferme).
 
@@ -587,6 +587,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `Ctrl`+`S` (éditeur) | Enregistrer la recipe |
 | `Ctrl`+`Entrée` (éditeur) | Exécuter la requête de la recipe |
 | `Q` / `Ctrl`+`J` | Console SQL : ouvrir ou fermer |
+| `Maj`+`Q` | Console SQL remplie avec la table Snowflake sélectionnée |
 | `Ctrl`+`Entrée` (console) | Exécuter la sélection, sinon la requête (entre `;`) sous le curseur |
 | `Ctrl`+`Maj`+`U` / `L` ou `Alt`+`U` / `L` (éditeur) | Sélection en majuscules / minuscules |
 | `Ctrl`+`Maj`+`F` (éditeur) | Formater le SQL |
