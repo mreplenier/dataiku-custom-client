@@ -785,7 +785,10 @@ export class ColumnView {
         if (Math.max(x1, x2) < -20 || Math.min(x1, x2) > this.viewW + 20 ||
           Math.max(y1, y2) < -20 || Math.min(y1, y2) > this.viewH + 20) return;
         ctx.globalAlpha = alpha * (lit && !on ? 0.16 : 1);
-        ctx.strokeStyle = on ? c["--accent"] : l.stop ? c["--warn"] : c["--edge"];
+        // A link into a recipe that could not be read keeps its amber when
+        // the trail goes by: lit in the accent, the impasse would read as a
+        // lineage like the others.
+        ctx.strokeStyle = l.stop ? c["--warn"] : on ? c["--accent"] : c["--edge"];
         // A pixel, or a hair over for what is lit: a wider stroke is one
         // Chrome triangulates on the CPU, and these are many.
         ctx.lineWidth = on ? 1.6 : 1;
