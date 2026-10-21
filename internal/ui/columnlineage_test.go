@@ -65,7 +65,7 @@ func TestAColumnLineageDrawsWhereItStopped(t *testing.T) {
 
 // The tables stand in the flow's lanes: a lane per colour their zones have,
 // named and counted as the flow's header says it, and a table of another
-// project in none.
+// project in none. Each card names its own zone.
 func TestAColumnLineageStandsInTheFlowsLanes(t *testing.T) {
 	graph := model.NewGraph("P", []model.Node{
 		{ID: "src_a", Name: "src_a", Kind: model.KindDataset},
@@ -111,6 +111,9 @@ func TestAColumnLineageStandsInTheFlowsLanes(t *testing.T) {
 	}
 	if at["src_a"].X >= got.Lanes[1].X || at["out"].X < got.Lanes[1].X {
 		t.Errorf("tables hors de leur lane: src_a x=%v, out x=%v, second lane x=%v", at["src_a"].X, at["out"].X, got.Lanes[1].X)
+	}
+	if at["src_a"].Sub != "SRC_ONE" || at["out"].Sub != "MART" || at["other"].Sub != "" {
+		t.Errorf("zones des cartes: src_a=%q out=%q other=%q", at["src_a"].Sub, at["out"].Sub, at["other"].Sub)
 	}
 	if at["other"].X >= got.Lanes[0].X {
 		t.Errorf("la table d'un autre projet devrait précéder les lanes: x=%v", at["other"].X)

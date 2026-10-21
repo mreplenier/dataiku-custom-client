@@ -153,7 +153,8 @@ gauche du flow, entre le zoom et la légende, avec `Isoler` à côté ; un clic 
 d'`Isoler` (ou `Maj`+`L`, ou le menu de la carte) : sa carte s'ouvre en table de
 colonnes, celles des datasets d'où elles viennent et où elles vont font de même,
 et chaque colonne est reliée aux siennes, lues dans le SQL des recipes. Les
-tables se rangent dans les lanes du flow, sous les mêmes en-têtes. Σ marque
+tables se rangent dans les lanes du flow, sous les mêmes en-têtes, et chacune
+nomme sa zone sous son titre. Σ marque
 un agrégat, ƒ un calcul ; survoler une colonne allume sa trace, qui se dessine par
 vagues depuis la colonne, et dit d'où elle vient, un clic la garde allumée, un clic sur l'en-tête d'une autre table recentre
 sur elle. Une recipe illisible (Python, visuelle…) est une boîte pointillée, une

@@ -225,7 +225,7 @@ export class ColumnView {
       ctx.font = nameFont(12);
       b._title = truncateMiddle(ctx, b.title || b.id, b.w - BOX.TEXT_X - 14);
       ctx.font = subFont();
-      b._sub = truncateMiddle(ctx, b.kind === "stop" ? b.sub : b.undeclared ? "schéma non déclaré" : b.sub || "", b.w - BOX.TEXT_X - 14);
+      b._sub = truncateMiddle(ctx, b.sub || "", b.w - BOX.TEXT_X - 14);
       b._colour = this.colors[b.kind === "stop" ? "--node-recipe" : "--node-dataset"];
       for (const r of b.rows || []) {
         const ins = incoming.get(key(b.id, r.name)) || [];

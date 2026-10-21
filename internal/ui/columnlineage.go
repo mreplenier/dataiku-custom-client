@@ -151,8 +151,10 @@ func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64, lan
 		laneOfColor[strings.ToLower(ln.Color)] = i + 1
 	}
 	zoneColor := map[string]string{}
+	zoneName := map[string]string{}
 	for _, z := range graph.Zones {
 		zoneColor[z.ID] = strings.ToLower(z.Color)
+		zoneName[z.ID] = z.Name
 	}
 	laneOf := func(id string) int {
 		if len(lanes) == 0 {
@@ -177,15 +179,26 @@ func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64, lan
 			b.Columns = append(b.Columns, layout.ColCell{Name: c.Name, Type: c.Type})
 		}
 		meta := LineageBox{Kind: "dataset", Title: t.Name, Focus: b.Focus, Others: t.Others, Undeclared: t.Undeclared}
+		if t.Undeclared {
+			meta.Sub = "schéma non déclaré"
+		}
 		if n, ok := graph.Node(t.Name); ok {
 			meta.SubType = n.SubType
-			meta.Sub = n.SubType
+			if !t.Undeclared {
+				meta.Sub = n.SubType
+			}
 			meta.Foreign = n.ForeignProject != ""
 			if n.Name != "" {
 				meta.Title = n.Name
 				b.Title = n.Name
 			}
+			// The lane says the kind of zone, not which one: the zone's own
+			// name goes on the card, after what it already said.
+			if z := zoneName[n.Zone]; z != "" {
+				meta.Sub = strings.TrimPrefix(meta.Sub+" · "+z, " · ")
+			}
 		}
+		b.Sub = meta.Sub
 		boxes = append(boxes, b)
 		metas = append(metas, meta)
 	}
