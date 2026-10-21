@@ -8,9 +8,10 @@ import (
 	"dku/internal/model"
 )
 
-// A recipe that could not be read is a box of its own, wired to every column
-// that runs into it, and counted once; a column born in its recipe is said on
-// its row and not counted as an impasse.
+// A recipe that could not be read is no box of its own: every column that runs
+// into it gets a stub out of its row, amber and labelled with the recipe, and
+// the recipe is counted once; a column born in its recipe is said on its row
+// and not counted as an impasse.
 func TestAColumnLineageDrawsWhereItStopped(t *testing.T) {
 	graph := model.NewGraph("P", []model.Node{
 		{ID: "a", Name: "a", Kind: model.KindDataset, SubType: "Snowflake"},
@@ -34,22 +35,29 @@ func TestAColumnLineageDrawsWhereItStopped(t *testing.T) {
 	}
 	got := layoutLineage(l, graph, 1)
 
-	var stop *LineageBox
-	for i := range got.Boxes {
-		if got.Boxes[i].Kind == "stop" {
-			stop = &got.Boxes[i]
+	for _, b := range got.Boxes {
+		if b.ID == "compute_py" {
+			t.Fatalf("la recipe illisible a une boîte: %+v", b)
 		}
 	}
-	if stop == nil || stop.ID != "compute_py" || stop.Sub != "Python · non lu" {
-		t.Fatalf("pas de boîte pour la recipe illisible: %+v", got.Boxes)
+	if len(got.Stops) != 1 || got.Stops[0].Label != "Python · non lu" || got.Stops[0].Columns != 2 || got.Stops[0].Table != "a" {
+		t.Fatalf("recipe illisible = %+v", got.Stops)
 	}
+	a := got.Boxes[0]
 	var cut int
 	for _, link := range got.Links {
-		if link.Stop {
-			cut++
-			if link.To != "compute_py" || link.X2 != stop.X {
-				t.Errorf("fil d'impasse mal posé: %+v", link)
+		if !link.Stop {
+			continue
+		}
+		cut++
+		var y float64
+		for _, r := range a.Rows {
+			if r.Name == link.FromCol {
+				y = r.Y
 			}
+		}
+		if link.Label != "Python · non lu" || link.X1 != a.X+a.W || link.X2 <= link.X1 || link.Y1 != y || link.Y2 != y {
+			t.Errorf("fil d'impasse mal posé: %+v", link)
 		}
 	}
 	if cut != 2 {

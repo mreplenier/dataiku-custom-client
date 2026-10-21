@@ -29,6 +29,10 @@ type ColumnLineageResponse struct {
 	// Lanes are the flow's lanes the tables stand in, with the header the flow
 	// writes over each; absent when the flow has none.
 	Lanes []LineageLane `json:"lanes,omitempty"`
+	// Stops are the recipes the lineage could not read, once each: the links
+	// that run into one say so on themselves, and this is the list the page's
+	// impasses name them in.
+	Stops []LineageStopInfo `json:"stops,omitempty"`
 
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
@@ -40,11 +44,11 @@ type ColumnLineageResponse struct {
 	Partial string `json:"partial,omitempty"`
 }
 
-// LineageBox is a table, or a recipe the lineage could not read.
+// LineageBox is a table.
 type LineageBox struct {
 	layout.ColPlacedBox
-	// Kind is "dataset" or "stop"; SubType is the connection or the recipe's
-	// type, which is what the card's icon is drawn from.
+	// Kind is "dataset"; SubType is the connection, which is what the card's
+	// icon is drawn from.
 	Kind    string `json:"kind"`
 	SubType string `json:"subType,omitempty"`
 	Title   string `json:"title"`
@@ -54,8 +58,6 @@ type LineageBox struct {
 	// Undeclared: the table has no schema, its rows are only what links named.
 	Undeclared bool `json:"undeclared,omitempty"`
 	Foreign    bool `json:"foreign,omitempty"`
-	// Reason is why a stop could not be read.
-	Reason string `json:"reason,omitempty"`
 
 	// Ends are the places a row's lineage stopped, by row name.
 	Ends map[string][]dss.LineageEnd `json:"ends,omitempty"`
@@ -71,7 +73,26 @@ type LineageLane struct {
 	Index int    `json:"index"`
 }
 
-// LineageLink is a hop between two rows, or between a row and a stop.
+// LineageStopInfo is a recipe that could not be read: its name, what kind of
+// recipe it is as the flow says it, why, and how many columns run into it.
+type LineageStopInfo struct {
+	Recipe  string `json:"recipe"`
+	Label   string `json:"label"`
+	Reason  string `json:"reason,omitempty"`
+	Columns int    `json:"columns"`
+	// Table and Column are the first row that runs into it, where the page
+	// takes someone who asks to see it.
+	Table  string `json:"table"`
+	Column string `json:"column"`
+}
+
+// stubLen is how far a link into a recipe that could not be read runs out of
+// its row: far enough to read as a link going somewhere, well short of the
+// next layer, since there is nothing at its end to draw.
+const stubLen = 44.0
+
+// LineageLink is a hop between two rows, or a link out of a row into a recipe
+// that could not be read.
 type LineageLink struct {
 	layout.ColPlacedWire
 	From    string `json:"from"`
@@ -84,11 +105,14 @@ type LineageLink struct {
 	Expr    string `json:"expr,omitempty"`
 	Inner   string `json:"inner,omitempty"`
 	Note    string `json:"note,omitempty"`
-	// Stop: the far end is a recipe that was not read, so this is where the
-	// lineage was cut, drawn dashed.
-	Stop bool `json:"stop,omitempty"`
+	// Stop: the far end is a recipe that was not read, and nothing past it
+	// was found by name either. The link is a stub out of its row, in amber,
+	// and Label says what the recipe is: the recipe is not a box of its own,
+	// because nothing was read in it that a box could show.
+	Stop  bool   `json:"stop,omitempty"`
+	Label string `json:"label,omitempty"`
 	// ByName: the two rows are joined by their name across a recipe that was
-	// not read — a lead, drawn dotted.
+	// not read — a guess, drawn dotted and in amber like every other.
 	ByName bool `json:"byName,omitempty"`
 }
 
@@ -207,14 +231,14 @@ func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64, lan
 		boxes = append(boxes, b)
 		metas = append(metas, meta)
 	}
+	stopAt := map[string]int{}
 	for _, s := range l.Stops {
 		label := s.Type
 		if n, ok := graph.Node(s.Recipe); ok {
 			label = layout.RecipeLabel(n)
 		}
-		sub := label + " · non lu"
-		boxes = append(boxes, layout.ColBox{ID: s.Recipe, Title: s.Recipe, Sub: sub, Stop: true, Lane: laneOf(s.Recipe)})
-		metas = append(metas, LineageBox{Kind: "stop", SubType: s.Type, Title: s.Recipe, Sub: sub, Reason: s.Reason})
+		stopAt[s.Recipe] = len(out.Stops)
+		out.Stops = append(out.Stops, LineageStopInfo{Recipe: s.Recipe, Label: label + " · non lu", Reason: s.Reason})
 	}
 
 	var wires []layout.ColWire
@@ -253,6 +277,16 @@ func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64, lan
 		if e.Side == "up" {
 			link = LineageLink{From: e.Recipe, To: e.Dataset, ToCol: e.Column, Recipe: e.Recipe, Stop: true}
 		}
+		if i, ok := stopAt[e.Recipe]; ok {
+			st := &out.Stops[i]
+			link.Label = st.Label
+			if st.Columns == 0 {
+				st.Table, st.Column = e.Dataset, e.Column
+			}
+			st.Columns++
+		}
+		// The layout skips a wire to a box it was not given, and keeps its
+		// place: the stub's ends are set once its row is placed.
 		wires = append(wires, layout.ColWire{From: link.From, FromCol: link.FromCol, To: link.To, ToCol: link.ToCol})
 		out.Links = append(out.Links, link)
 	}
@@ -264,8 +298,27 @@ func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64, lan
 		m.Ends = ends[p.ID]
 		out.Boxes = append(out.Boxes, m)
 	}
+	rowAt := map[[2]string]float64{}
+	boxAt := map[string]layout.ColPlacedBox{}
+	for _, b := range placed.Boxes {
+		boxAt[b.ID] = b
+		for _, r := range b.Rows {
+			rowAt[[2]string{b.ID, strings.ToLower(r.Name)}] = r.Y
+		}
+	}
 	for i := range out.Links {
-		out.Links[i].ColPlacedWire = placed.Wires[i]
+		link := &out.Links[i]
+		link.ColPlacedWire = placed.Wires[i]
+		if !link.Stop {
+			continue
+		}
+		if b, ok := boxAt[link.From]; ok {
+			y := rowAt[[2]string{b.ID, strings.ToLower(link.FromCol)}]
+			link.ColPlacedWire = layout.ColPlacedWire{X1: b.X + b.W, Y1: y, X2: b.X + b.W + stubLen, Y2: y}
+		} else if b, ok := boxAt[link.To]; ok {
+			y := rowAt[[2]string{b.ID, strings.ToLower(link.ToCol)}]
+			link.ColPlacedWire = layout.ColPlacedWire{X1: b.X - stubLen, Y1: y, X2: b.X, Y2: y}
+		}
 	}
 	for _, p := range placed.Lanes {
 		ln := lanes[p.Lane-1]

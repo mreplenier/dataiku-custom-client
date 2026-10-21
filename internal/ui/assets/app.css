@@ -859,7 +859,7 @@ body {
 .cc-kind { flex: 0 0 auto; font-size: var(--fs-2xs); letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-faint); }
 .cc-copied  { color: var(--accent); }
 .cc-derived { color: var(--warn); }
-.cc-byname  { color: var(--text-dim); }
+.cc-byname  { color: var(--warn); }
 .cc-hop { margin-top: 8px; }
 .cc-from { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-dim); }
 .cc-from b { color: var(--text); font-weight: 550; }

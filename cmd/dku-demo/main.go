@@ -493,6 +493,11 @@ func risqueProject() *project {
 		"export_audit", "export_finance", "export_risque"} {
 		p.derive(exports, out, "report", nettes)
 	}
+	// A Python step, which no reading of SQL gets into: what it writes shares
+	// some column names with what it reads, which the column lineage links
+	// as a guess, and has others nothing upstream declares — the impasse a
+	// real instance's graph exports end in.
+	p.derive(exports, "neo4j_relations_expositions", "python", nettes)
 	return p
 }
 

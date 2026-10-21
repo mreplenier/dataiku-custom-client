@@ -24,6 +24,8 @@ func TestRecipesAreSQL(t *testing.T) {
 		"compute_scores_test":      true,
 		"compute_eval_tarif":       true,
 		"compute_grille_tarifaire": true,
+		// And RISQUE's Python step, which the column lineage stops at.
+		"compute_neo4j_relations_expositions": true,
 	}
 	for key, p := range demoProjects() {
 		for recipe, recipeType := range p.recipeTypes {

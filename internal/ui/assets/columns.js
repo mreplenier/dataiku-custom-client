@@ -221,12 +221,26 @@ export class ColumnView {
       incoming.get(k).push(l);
     }
     this.incoming = incoming;
+    // A recipe that could not be read has no box: the links into it are stubs
+    // out of their rows, and the topmost of each table's stubs to one recipe
+    // says what kind of recipe it is, beside its free end.
+    const tops = new Map();
+    for (const l of this.data.links) {
+      if (!l.stop) continue;
+      l._label = "";
+      const g = (l.toCol ? l.to : l.from) + "\u0000" + l.recipe;
+      if (!tops.has(g) || l.y1 < tops.get(g).y1) tops.set(g, l);
+    }
+    // What the recipe is, and not its name: between a stub's end and the next
+    // layer there is room for « Python · non lu » and no more — a name is
+    // forty characters on a real instance. The row's card names the recipe.
+    for (const l of tops.values()) l._label = l.label || "non lu";
     for (const b of this.data.boxes) {
       ctx.font = nameFont(12);
       b._title = truncateMiddle(ctx, b.title || b.id, b.w - BOX.TEXT_X - 14);
       ctx.font = subFont();
       b._sub = truncateMiddle(ctx, b.sub || "", b.w - BOX.TEXT_X - 14);
-      b._colour = this.colors[b.kind === "stop" ? "--node-recipe" : "--node-dataset"];
+      b._colour = this.colors["--node-dataset"];
       for (const r of b.rows || []) {
         const ins = incoming.get(key(b.id, r.name)) || [];
         const derived = ins.find((l) => l.derived);
@@ -342,11 +356,17 @@ export class ColumnView {
     const p = this.toLayout(sx, sy);
     for (const b of this.data.boxes) {
       if (p.x < b.x || p.x > b.x + b.w || p.y < b.y || p.y > b.y + b.h) continue;
-      if (p.y < b.y + BOX.HEADER || b.kind === "stop") return { box: b.id, header: true };
+      if (p.y < b.y + BOX.HEADER) return { box: b.id, header: true };
       for (const r of b.rows || []) {
         if (Math.abs(r.y - p.y) <= 12) return { box: b.id, col: r.name };
       }
       return { box: b.id };
+    }
+    // A stub stands for its row: what the pointer finds there is the row's
+    // card, which says which recipe stopped it and why.
+    for (const l of this.data.links) {
+      if (!l.stop || p.x < Math.min(l.x1, l.x2) || p.x > Math.max(l.x1, l.x2) || Math.abs(p.y - l.y1) > 8) continue;
+      return l.toCol ? { box: l.to, col: l.toCol } : { box: l.from, col: l.fromCol };
     }
     return null;
   }
@@ -611,7 +631,6 @@ export class ColumnView {
     ctx.globalAlpha = alpha;
     const c = this.colors;
     const lit = this._lit;
-    const stop = b.kind === "stop";
 
     roundRect(ctx, 0, 0, b.w, h, BOX.RADIUS);
     ctx.fillStyle = c["--bg-elevated"];
@@ -627,34 +646,26 @@ export class ColumnView {
     }
 
     // The header: a flow card, as it was on the flow.
-    const headH = stop ? b.h : BOX.HEADER;
-    const iy = (Math.min(headH, BOX.HEADER) - BOX.ICON) / 2;
+    const iy = (BOX.HEADER - BOX.ICON) / 2;
     roundRect(ctx, BOX.ICON_X, iy, BOX.ICON, BOX.ICON, 6);
     ctx.fillStyle = withAlpha(b._colour, 0.13);
     ctx.fill();
-    if (stop) {
-      ctx.beginPath();
-      ctx.arc(BOX.ICON_X + BOX.ICON / 2, iy + BOX.ICON / 2, 3.2, 0, Math.PI * 2);
-      ctx.fillStyle = b._colour;
-      ctx.fill();
-    } else {
-      kindIcon(ctx, "dataset", BOX.ICON_X + BOX.ICON / 2, iy + BOX.ICON / 2, b._colour, s);
-    }
+    kindIcon(ctx, "dataset", BOX.ICON_X + BOX.ICON / 2, iy + BOX.ICON / 2, b._colour, s);
     ctx.textBaseline = "middle";
     const big = s * 12 >= MIN_TEXT_PX;
     if (big) {
       ctx.font = nameFont(12);
-      ctx.fillStyle = c[stop ? "--text-dim" : "--text"];
-      const mid = Math.min(headH, BOX.HEADER) / 2;
+      ctx.fillStyle = c["--text"];
+      const mid = BOX.HEADER / 2;
       ctx.fillText(b._title, BOX.TEXT_X, b._sub ? mid - 7 : mid);
       if (b._sub) {
         ctx.font = subFont();
-        ctx.fillStyle = c[stop ? "--warn" : "--text-faint"];
+        ctx.fillStyle = c["--text-faint"];
         ctx.fillText(b._sub, BOX.TEXT_X, mid + 8);
       }
     }
 
-    if (!stop && h > BOX.HEADER + 1) {
+    if (h > BOX.HEADER + 1) {
       ctx.globalAlpha = alpha * clamp(open * 1.6 - 0.4, 0, 1);
       ctx.beginPath();
       ctx.moveTo(0, BOX.HEADER + 0.5 / s);
@@ -712,19 +723,19 @@ export class ColumnView {
     ctx.globalAlpha = alpha;
 
     // The edge: the accent for the table asked about, dashed for what this
-    // view cannot see inside of — a recipe it could not read, a table of
-    // another project.
+    // view cannot see inside of — a table of another project.
     roundRect(ctx, 0, 0, b.w, h, BOX.RADIUS);
     ctx.lineWidth = (b.focus ? 1.8 : 1) / s;
     ctx.strokeStyle = b.focus ? c["--accent"] : b.id === this.hoverHeader ? c["--border-strong"] : c["--card-edge"] || c["--border"];
-    if (stop || b.foreign) ctx.setLineDash([4 / s, 3 / s]);
+    if (b.foreign) ctx.setLineDash([4 / s, 3 / s]);
     ctx.stroke();
     ctx.setLineDash([]);
 
     // Where a row's reading stopped, on the side it stopped: an amber dot for
     // an impasse, a hollow one for a column born in its recipe. Never folded
     // away — the hover card says why, but the dot says where without asking.
-    if (!stop && open > 0.6) {
+    // A recipe that could not be read at all has its stub instead.
+    if (open > 0.6) {
       for (const r of b.rows || []) {
         const y = r.y - b.y;
         if (y > h) break;
@@ -764,7 +775,9 @@ export class ColumnView {
       this.data.links.forEach((l, i) => {
         const isLit = lit ? lit.links.has(i) : false;
         if (isLit !== on) return;
-        const a = this.boxes.get(l.from), b = this.boxes.get(l.to);
+        // A stub has a box at one end only, which stands for both.
+        const a = this.boxes.get(l.from) || (l.stop && this.boxes.get(l.to));
+        const b = this.boxes.get(l.to) || (l.stop && a);
         if (!a || !b) return;
         let p = 1;
         let back = false;
@@ -788,19 +801,26 @@ export class ColumnView {
         if (Math.max(x1, x2) < -20 || Math.min(x1, x2) > this.viewW + 20 ||
           Math.max(y1, y2) < -20 || Math.min(y1, y2) > this.viewH + 20) return;
         ctx.globalAlpha = alpha * (lit && !on ? 0.16 : 1);
-        // A link into a recipe that could not be read keeps its amber when
-        // the trail goes by: lit in the accent, the impasse would read as a
-        // lineage like the others.
-        ctx.strokeStyle = l.stop ? c["--warn"] : on ? c["--accent"] : c["--edge"];
+        // Amber is everything that was not read: a stub into a recipe that
+        // could not be, and a link guessed by the column's name across one.
+        // It keeps its amber when the trail goes by — lit in the accent, a
+        // guess would read as a lineage like the others.
+        const guess = l.stop || l.byName;
+        ctx.strokeStyle = guess ? c["--warn"] : on ? c["--accent"] : c["--edge"];
         // A pixel, or a hair over for what is lit: a wider stroke is one
         // Chrome triangulates on the CPU, and these are many.
         ctx.lineWidth = on ? 1.6 : 1;
         // Dashed, an impasse; dotted, a link by name — neither was read.
         const dash = l.stop ? [4, 3] : l.byName ? [1.5, 3] : null;
         if (dash) ctx.setLineDash(dash);
-        traceWire(ctx, x1, y1, x2, y2, p, back);
+        if (l.stop) {
+          traceStub(ctx, x1, y1, x2, y2, p, back);
+        } else {
+          traceWire(ctx, x1, y1, x2, y2, p, back);
+        }
         ctx.stroke();
         if (dash) ctx.setLineDash([]);
+        if (l.stop) this._drawStubEnd(ctx, l, x1, x2, y1, p);
       });
     };
     pass(false);
@@ -808,6 +828,46 @@ export class ColumnView {
     ctx.globalAlpha = 1;
     if (w && !going) this._wave = null;
     return going;
+  }
+
+  // _drawStubEnd closes a stub on an amber dot where the reading stopped, and
+  // the topmost of a group writes the recipe beside it.
+  _drawStubEnd(ctx, l, x1, x2, y, p) {
+    if (p < 1) return;
+    const c = this.colors;
+    const free = l.toCol ? x1 : x2;
+    ctx.beginPath();
+    ctx.arc(free, y, 2.6, 0, Math.PI * 2);
+    ctx.fillStyle = c["--warn"];
+    ctx.fill();
+    if (!l._label || this.scale * 11 < MIN_TEXT_PX) return;
+    ctx.save();
+    ctx.translate(free, y);
+    ctx.scale(this.scale, this.scale);
+    ctx.font = subFont();
+    ctx.textBaseline = "middle";
+    // On a ground of its own: it is written where the next layer's wires fan
+    // out, and would otherwise be read through them.
+    const tw = ctx.measureText(l._label).width;
+    const tx = l.toCol ? -8 - tw : 8;
+    ctx.fillStyle = c["--bg"];
+    ctx.fillRect(tx - 4, -8, tw + 8, 16);
+    ctx.fillStyle = c["--warn"];
+    ctx.fillText(l._label, tx, 0.5);
+    ctx.restore();
+  }
+}
+
+// traceStub is a stub drawn whole or up to a fraction of its length, from its
+// row outwards.
+function traceStub(ctx, x1, y1, x2, y2, p, back) {
+  ctx.beginPath();
+  if (back) {
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 + (x1 - x2) * p, y1);
+  } else {
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x1 + (x2 - x1) * p, y2);
   }
 }
 

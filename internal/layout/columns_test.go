@@ -98,12 +98,15 @@ func TestColumnTablesOfOneLayerDoNotOverlap(t *testing.T) {
 	}
 }
 
-// A wire to a recipe that could not be read ends in the middle of its box.
-func TestAWireToAStopEndsOnTheBox(t *testing.T) {
-	boxes := []ColBox{colBox("mid", true, "a"), {ID: "compute_x", Title: "compute_x", Sub: "Python · non lu", Stop: true}}
-	l := LayoutColumns(boxes, []ColWire{{From: "mid", FromCol: "a", To: "compute_x"}}, 1)
-	stop := placed(l, "compute_x")
-	if w := l.Wires[0]; w.X2 != stop.X || w.Y2 != stop.Y+stop.H/2 {
-		t.Errorf("fil vers l'impasse mal posé: %+v, boîte %+v", w, stop)
+// A wire to a box the layout was not given keeps its place in the list, so
+// that the caller can still match wires to links by index.
+func TestAWireToNoBoxKeepsItsPlace(t *testing.T) {
+	boxes := []ColBox{colBox("mid", true, "a", "b"), colBox("up", false, "a")}
+	l := LayoutColumns(boxes, []ColWire{
+		{From: "mid", FromCol: "a", To: "compute_x"},
+		{From: "up", FromCol: "a", To: "mid", ToCol: "a"},
+	}, 1)
+	if len(l.Wires) != 2 || l.Wires[0] != (ColPlacedWire{}) || l.Wires[1].X2 != placed(l, "mid").X {
+		t.Errorf("fils = %+v", l.Wires)
 	}
 }

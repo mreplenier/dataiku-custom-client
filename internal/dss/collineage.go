@@ -47,7 +47,7 @@ type DatasetLineage struct {
 	// Stops are the recipes the lineage reached and could not read at all — a
 	// Python recipe, a visual one, one that failed to load. Every column that
 	// runs into one is in Lost too, marked Stop; this is the recipe once, for
-	// the view that draws it as a box of its own.
+	// the view that names it once among its impasses.
 	Stops []LineageStop `json:"stops,omitempty"`
 
 	// Reason is set when there was nothing to follow from — a dataset whose

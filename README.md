@@ -155,10 +155,10 @@ un agrégat, ƒ un calcul ; survoler une colonne allume sa trace, qui se dessine
 vagues depuis la colonne, et dit d'où elle vient, un clic la garde allumée, un clic sur l'en-tête d'une autre table recentre
 sur elle. Quand une recipe ne se lit pas (Python, visuelle…) ou que son SQL ne
 dit pas d'où vient une colonne, la trace va chercher, jusqu'à quatre recipes plus
-loin, les datasets qui déclarent une colonne du même nom : ce lien-là est en
-pointillé fin, marqué ≈, et le survol dit ce qu'il saute. Sans homonyme, la recipe
-est une boîte pointillée, la colonne porte un point ambre, et `N impasses` en
-donne la liste.
+loin, les datasets qui déclarent une colonne du même nom : ce lien-là est
+orange, en pointillé fin, marqué ≈, et le survol dit ce qu'il saute. Sans
+homonyme, un court fil orange sort de la colonne et nomme la recipe non lue, et
+`N impasses` en donne la liste.
 `Échap` ou un clic sur le nom referme.
 
 **L'inspecteur dit où la table est et ce qu'elle coûte.** Sélectionnez un

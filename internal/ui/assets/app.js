@@ -1829,7 +1829,7 @@ function dropColumns() {
 function columnsLost() {
   const data = state.colLineage?.data;
   if (!data) return { stops: [], ends: [], count: 0 };
-  const stops = (data.boxes || []).filter((b) => b.kind === "stop");
+  const stops = data.stops || [];
   const ends = [];
   for (const b of data.boxes || []) {
     for (const [col, list] of Object.entries(b.ends || {})) {
@@ -1850,9 +1850,9 @@ function renderColumnsLost() {
   let html = "";
   if (data.partial) html += `<div class="cl-lost" role="note"><span class="cl-why">${escapeHTML(data.partial)}</span></div>`;
   for (const s of stops) {
-    const n = (data.links || []).filter((l) => l.stop && (l.from === s.id || l.to === s.id)).length;
-    html += `<button class="cl-lost" type="button" data-table="${escapeHTML(s.id)}">
-      <span class="cl-col"><b>${softBreak(s.id)}</b> · ${escapeHTML(s.sub || "")} · ${n} colonne${n > 1 ? "s" : ""}</span>
+    const n = s.columns;
+    html += `<button class="cl-lost" type="button" data-table="${escapeHTML(s.table)}" data-col="${escapeHTML(s.column)}">
+      <span class="cl-col"><b>${softBreak(s.recipe)}</b> · ${escapeHTML(s.label || "")} · ${n} colonne${n > 1 ? "s" : ""}</span>
       <span class="cl-why">${escapeHTML(s.reason || "")}</span></button>`;
   }
   for (const { table, col, end } of ends) {
@@ -1925,8 +1925,13 @@ function showColCard(info) {
     html += `</div>`;
   }
   if (ins.length > 4) html += `<div class="cc-note">et ${ins.length - 4} autres sources</div>`;
+  const stops = state.colLineage?.data.stops || [];
   for (const e of ends) {
-    html += `<div class="cc-stop${e.origin ? " is-origin" : ""}">${e.side === "up" ? "En amont" : "En aval"}, ${escapeHTML(e.recipe || "")} : ${escapeHTML(e.reason)}</div>`;
+    // A recipe that could not be read has no box to name it: the card says
+    // what kind of recipe it is.
+    const label = e.stop ? stops.find((s) => s.recipe === e.recipe)?.label : "";
+    const recipe = escapeHTML(e.recipe || "") + (label ? ` (${escapeHTML(label)})` : "");
+    html += `<div class="cc-stop${e.origin ? " is-origin" : ""}">${e.side === "up" ? "En amont" : "En aval"}, ${recipe} : ${escapeHTML(e.reason)}</div>`;
   }
   if (source && !ends.some((e) => e.side === "up")) {
     html += `<div class="cc-note">Aucune recipe du projet ne l'écrit : c'est une source.</div>`;

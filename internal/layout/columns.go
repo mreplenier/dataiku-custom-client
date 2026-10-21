@@ -31,7 +31,6 @@ const (
 	colLayerGap = 170.0 // between layers, where the links bend
 	colNameFont = 12.0
 	colTypeFont = 11.0
-	colStopH    = 58.0 // a recipe that could not be read: a name and why
 
 	// Lanes, as the flow draws them: a band above the tables for the headers,
 	// and a wider gap where one lane's columns give way to the next's — the
@@ -40,7 +39,7 @@ const (
 	colLaneGap  = 240.0
 )
 
-// ColBox is a table to lay out, or a recipe the lineage stopped at.
+// ColBox is a table to lay out.
 type ColBox struct {
 	ID      string
 	Title   string
@@ -49,7 +48,6 @@ type ColBox struct {
 	// Others is how many columns the box does not show; a line says so.
 	Others int
 	Focus  bool
-	Stop   bool
 	// Lane is the place, from 1, of the flow lane the box's zone stands in;
 	// 0 for a box in none — another project's table, a project without lanes.
 	Lane int
@@ -61,7 +59,7 @@ type ColCell struct {
 	Type string
 }
 
-// ColWire is a link to lay out. A wire to or from a stop has no column there.
+// ColWire is a link to lay out.
 type ColWire struct {
 	From, FromCol string
 	To, ToCol     string
@@ -372,10 +370,6 @@ func (n *colNode) index() {
 // and the widest row — a name, then its type.
 func colSize(b ColBox, charScale float64) (w, h float64) {
 	w = colWidthMin
-	if b.Stop {
-		w = math.Max(w, 46+math.Max(MonoWidth(b.Title, colNameFont), LabelWidth(b.Sub, charScale))+16)
-		return math.Min(w, colWidthMax), colStopH
-	}
 	w = math.Max(w, 46+MonoWidth(b.Title, colNameFont)+16)
 	for _, c := range b.Columns {
 		w = math.Max(w, 16+MonoWidth(c.Name, colNameFont)+16+MonoWidth(c.Type, colTypeFont)+14)
