@@ -163,9 +163,11 @@ type Config struct {
 	// or empty to leave them as written.
 	SQLKeywords string `json:"sqlKeywords,omitempty"`
 
-	// SQLNames is the case the completion writes the columns and tables it
-	// offers in, with the same values as SQLKeywords; empty keeps them as the
-	// dataset's schema spells them.
+	// SQLNames is the case column names are shown in throughout the app, and
+	// the case the completion writes the columns and tables it offers in, with
+	// the same values as SQLKeywords; empty keeps them as the dataset's schema
+	// spells them. The JSON key predates the wider reach and is kept so that a
+	// saved choice survives.
 	SQLNames string `json:"sqlNames,omitempty"`
 
 	// SQLLintOff and SQLFormatOff are the linter's rules and the formatter's

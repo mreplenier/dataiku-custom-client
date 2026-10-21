@@ -309,15 +309,18 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	// script can apply it before the first paint: asked for over the API, it
 	// would arrive after the page had already flashed the other one.
 	s.mu.Lock()
-	theme := s.cfg.Theme
+	theme, names := s.cfg.Theme, s.cfg.SQLNames
 	s.mu.Unlock()
+	// The case columns are read in is stamped the same way, so that the first
+	// schema drawn is already in it rather than redrawn once a request answers.
 	page := struct {
 		Token   string
 		Modules []string
 		Theme   string
+		Names   string
 		Prefs   map[string]string
 		Hold    bool
-	}{Token: s.token, Modules: s.modules, Theme: theme, Prefs: s.prefs.snapshot(), Hold: s.presence.holding()}
+	}{Token: s.token, Modules: s.modules, Theme: theme, Names: names, Prefs: s.prefs.snapshot(), Hold: s.presence.holding()}
 	if err := s.tmpl.Execute(w, page); err != nil {
 		log.Printf("ui: rendering index: %v", err)
 	}

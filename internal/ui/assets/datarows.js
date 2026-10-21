@@ -11,7 +11,7 @@
 // arrangements of what is already here, and say so; a comparison with another
 // instance takes the table's place until it is left.
 
-import { api, escapeHTML } from "./api.js";
+import { api, colName, escapeHTML } from "./api.js";
 import { copy, rowsAsTSV, sampleHTML, wireSample } from "./sample.js";
 import { skeleton } from "./skeleton.js";
 
@@ -51,6 +51,11 @@ export function initRows(options) {
   box.addEventListener("change", onChange);
   box.addEventListener("submit", onSubmit);
   box.addEventListener("keydown", onKeydown);
+  // The table redraws its own headings; the chips and the form name columns too.
+  document.addEventListener("dku:names", () => {
+    if (diff) renderDiff();
+    else if (read && !read.loading && !read.error) renderBar();
+  });
 }
 
 // resetRows forgets everything about the dataset: the panel moved to another.
@@ -170,7 +175,7 @@ function loadingText() {
   const name = target.name;
   if (spec.random) return `Tirage de lignes de ${name} au hasard…`;
   if (spec.filter.length) return `Lecture des premières lignes de ${name} qui passent le filtre…`;
-  if (spec.sort) return `Lecture de ${name} trié par ${spec.sort.column}…`;
+  if (spec.sort) return `Lecture de ${name} trié par ${colName(spec.sort.column)}…`;
   return `Lecture des premières lignes de ${name}…`;
 }
 
@@ -231,7 +236,7 @@ function opsFor(column) {
 function termLabel(t) {
   if (t.op === "search") return `« ${t.value} » dans le texte`;
   const op = opsFor(t.column).find((o) => o.op === t.op);
-  return `${t.column} ${op ? op.label : t.op}${op && op.noValue ? "" : ` ${t.value ?? ""}`}`;
+  return `${colName(t.column)} ${op ? op.label : t.op}${op && op.noValue ? "" : ` ${t.value ?? ""}`}`;
 }
 
 function chip(label, act, title = "") {
@@ -242,7 +247,7 @@ function chip(label, act, title = "") {
 function barHTML() {
   if (!shape) return `<div class="smp-filter"></div>`;
   const chips = spec.filter.map((t, i) => chip(termLabel(t), "filter:" + i));
-  if (spec.sort) chips.push(chip(`trié par ${spec.sort.column} ${spec.sort.desc ? "↓" : "↑"}`, "sort", "Trié par la base, sur tout le dataset"));
+  if (spec.sort) chips.push(chip(`trié par ${colName(spec.sort.column)} ${spec.sort.desc ? "↓" : "↑"}`, "sort", "Trié par la base, sur tout le dataset"));
   if (spec.random) chips.push(chip("au hasard", "random"));
   if (spec.columns.length) {
     const hidden = shape.all.length - spec.columns.length;
@@ -274,7 +279,7 @@ function filterFormHTML() {
     .map((t) => `<option value="${escapeHTML(t.value)}"></option>`).join("");
   return `<form class="smp-compose" data-form="filter">` +
     `<select class="input smp-compose-col" data-filter-col aria-label="Colonne">` +
-    cols.map((c) => `<option value="${escapeHTML(c.name)}"${c.name === column ? " selected" : ""}>${escapeHTML(c.name)}</option>`).join("") +
+    cols.map((c) => `<option value="${escapeHTML(c.name)}"${c.name === column ? " selected" : ""}>${escapeHTML(colName(c.name))}</option>`).join("") +
     `</select>` +
     `<select class="input smp-compose-op" data-filter-op aria-label="Opérateur">` +
     ops.map((o) => `<option value="${escapeHTML(o.op)}" data-novalue="${o.noValue ? 1 : ""}">${escapeHTML(o.label)}</option>`).join("") +
@@ -290,7 +295,7 @@ function columnsFormHTML() {
   const shown = new Set(spec.columns.length ? spec.columns : shape.all.map((c) => c.name));
   const boxes = shape.all.map((c) =>
     `<label class="smp-pick"><input type="checkbox" value="${escapeHTML(c.name)}"${shown.has(c.name) ? " checked" : ""}>` +
-    `<span>${escapeHTML(c.name)}</span><span class="smp-type">${escapeHTML(c.type || "")}</span></label>`).join("");
+    `<span>${escapeHTML(colName(c.name))}</span><span class="smp-type">${escapeHTML(c.type || "")}</span></label>`).join("");
   return `<form class="smp-columns" data-form="columns">` +
     `<div class="smp-picks">${boxes}</div>` +
     `<div class="smp-form-actions">` +
@@ -496,7 +501,7 @@ function renderDiff() {
     return;
   }
   const keys = (shape?.all || []).map((c) =>
-    `<option value="${escapeHTML(c.name)}"${c.name === diff.key ? " selected" : ""}>${escapeHTML(c.name)}</option>`).join("");
+    `<option value="${escapeHTML(c.name)}"${c.name === diff.key ? " selected" : ""}>${escapeHTML(colName(c.name))}</option>`).join("");
   const keyPick = `<label class="dd-key">clé <select class="input" data-diff-key>${diff.key ? "" : "<option value=''>—</option>"}${keys}</select></label>`;
   if (diff.error) {
     box.innerHTML = `<div class="smp-head"><span class="smp-count">Comparaison à ${escapeHTML(diff.instance)}</span><span class="smp-tools">${keyPick}${back}</span></div>` +
@@ -520,8 +525,8 @@ function renderDiff() {
     return `<tr class="dd-${r.kind}"><td class="dd-mark" title="${escapeHTML(label)}">${escapeHTML(mark)}</td>${cells}</tr>`;
   }).join("");
   const notes = [...(d.notes || [])];
-  if ((d.onlyHere || []).length) notes.push(`Colonnes seulement sur ${d.here}, non comparées : ${d.onlyHere.join(", ")}.`);
-  if ((d.onlyThere || []).length) notes.push(`Colonnes seulement sur ${d.there}, non comparées : ${d.onlyThere.join(", ")}.`);
+  if ((d.onlyHere || []).length) notes.push(`Colonnes seulement sur ${d.here}, non comparées : ${d.onlyHere.map(colName).join(", ")}.`);
+  if ((d.onlyThere || []).length) notes.push(`Colonnes seulement sur ${d.there}, non comparées : ${d.onlyThere.map(colName).join(", ")}.`);
   for (const [who, src] of [[d.here, d.sources[0]], [d.there, d.sources[1]]]) {
     if (src && src.fallback) notes.push(`${who} : lu par DSS — ${src.fallback}.`);
   }
@@ -530,7 +535,7 @@ function renderDiff() {
     `<span class="smp-tools">${keyPick}${back}</span></div>` +
     (rows
       ? `<div class="smp-scroll"><table class="smp dd"><thead><tr><th class="dd-mark"></th>` +
-        cols.map((c) => `<th${c === d.key ? ` class="dd-k"` : ""}>${escapeHTML(c)}</th>`).join("") +
+        cols.map((c) => `<th${c === d.key ? ` class="dd-k"` : ""}>${escapeHTML(colName(c))}</th>`).join("") +
         `</tr></thead><tbody>${rows}</tbody></table></div>`
       : `<div class="ed-note">Les lignes lues sont identiques des deux côtés.</div>`) +
     `<div class="dd-legend"><span class="dd-a">${escapeHTML(d.here)}</span><span class="dd-b">${escapeHTML(d.there)}</span>` +

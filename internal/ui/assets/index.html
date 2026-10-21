@@ -33,8 +33,9 @@
 <!-- The session token is injected here rather than fetched, so the very first
      API call is already authenticated and the page never renders an empty
      state it would immediately have to replace. DKU_HOLD says whether the
-     process lives only as long as a page holds it: see holdSession in api.js. -->
-<script>window.DKU_TOKEN = "{{.Token}}"; window.DKU_HOLD = {{.Hold}};</script>
+     process lives only as long as a page holds it: see holdSession in api.js.
+     DKU_NAMES is the case column names are drawn in: see colName in api.js. -->
+<script>window.DKU_TOKEN = "{{.Token}}"; window.DKU_HOLD = {{.Hold}}; window.DKU_NAMES = "{{.Names}}";</script>
 
 <header class="topbar">
   <div class="topbar-group topbar-left">
@@ -1456,6 +1457,21 @@
           Le bouton de la barre (ou <kbd>T</kbd>) change le thème de la fenêtre
           ouverte ; ce réglage dit lequel elle prend en s'ouvrant.
         </p>
+        <label class="field field-inline">
+          <span class="field-label">Noms de colonnes</span>
+          <span class="select-wrap">
+            <select id="set-sql-names" class="select">
+              <option value="">Tels que le schéma les écrit</option>
+              <option value="upper">En MAJUSCULES</option>
+              <option value="lower">En minuscules</option>
+            </select>
+          </span>
+        </label>
+        <p class="sheet-note">
+          Partout où une colonne s'affiche : schémas, lignes, lineage, console SQL.
+          La complétion les écrit ainsi, et les tables avec. Un nom entre guillemets
+          garde sa casse, et ce qui est envoyé à DSS reste le nom exact.
+        </p>
       </section>
       </div>
 
@@ -1467,16 +1483,6 @@
           <span class="select-wrap select-matched">
             <select id="set-sql-keywords" class="select">
               <option value="">Tels qu'écrits</option>
-              <option value="upper">En MAJUSCULES</option>
-              <option value="lower">En minuscules</option>
-            </select>
-          </span>
-        </label>
-        <label class="field field-inline">
-          <span class="field-label">Colonnes et tables à la complétion</span>
-          <span class="select-wrap select-matched">
-            <select id="set-sql-names" class="select">
-              <option value="">Telles que le schéma les écrit</option>
               <option value="upper">En MAJUSCULES</option>
               <option value="lower">En minuscules</option>
             </select>

@@ -30,7 +30,7 @@
 
 import { addressOf } from "./flow.js";
 import { getPref, setPref } from "./prefs.js";
-import { api, apiPost, apiPut, escapeHTML, softBreak } from "./api.js";
+import { api, apiPost, apiPut, colName, escapeHTML, softBreak } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
 import { wireCodeKeys } from "./codekeys.js";
 import { wireCompletion } from "./complete.js";
@@ -1003,11 +1003,18 @@ function showSchemaAsk(recipe, updates) {
 // drops three, and only one of those is worth hesitating over.
 function renderUpdate(u) {
   const chips = [
-    ...(u.added || []).map((c) => `<span class="schema-col add">+ ${escapeHTML(c)}</span>`),
-    ...(u.removed || []).map((c) => `<span class="schema-col del">− ${escapeHTML(c)}</span>`),
-    ...(u.changed || []).map((c) => `<span class="schema-col chg">${escapeHTML(c)}</span>`),
+    ...(u.added || []).map((c) => `<span class="schema-col add">+ ${escapeHTML(colName(c))}</span>`),
+    ...(u.removed || []).map((c) => `<span class="schema-col del">− ${escapeHTML(colName(c))}</span>`),
+    ...(u.changed || []).map((c) => `<span class="schema-col chg">${escapeHTML(changedName(c))}</span>`),
   ].join("");
   return `<div class="schema-obj"><span class="schema-obj-name">${escapeHTML(u.object)}</span>${chips}</div>`;
+}
+
+// changedName recases the column of a changed one, `name (old → new)`, and
+// leaves the types as DSS spells them: the types are the last parentheses.
+function changedName(c) {
+  const at = c.lastIndexOf(" (");
+  return at < 0 ? colName(c) : colName(c.slice(0, at)) + c.slice(at);
 }
 
 async function applySchema(dropAndRecreate) {

@@ -2,7 +2,7 @@
 // handling and the inspector. The canvas itself lives in flow.js.
 
 import { FlowView, JOB_MARKS, addressOf, canvasFonts, measureEm } from "./flow.js";
-import { api, apiPost, escapeHTML, softBreak, holdSession } from "./api.js";
+import { api, apiPost, colName, escapeHTML, softBreak, holdSession } from "./api.js";
 import { morph, morphPop, islandOf } from "./motion.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
@@ -876,7 +876,7 @@ async function renderColumnList(node) {
         .map((c) => {
           const name = c.name || "";
           return `<li class="${q && name.toLowerCase() === q ? "match" : ""}">` +
-            `<span class="col-name">${softBreak(name)}</span>` +
+            `<span class="col-name">${softBreak(colName(name))}</span>` +
             `<span class="col-type">${escapeHTML(c.type || "")}</span></li>`;
         })
         .join("")
@@ -1084,7 +1084,7 @@ function renderPill() {
       ? `${state.scenarioLit.name} · ${objets}`
       : `Scénario ${state.scenarioLit.name} · ${objets}`;
   } else if (state.columnSearch) {
-    text = `Colonne ${state.columnSearch.column} · ${state.columnSearch.count} datasets`;
+    text = `Colonne ${colName(state.columnSearch.column)} · ${state.columnSearch.count} datasets`;
   } else if (state.filter) {
     text = `« ${state.filter.query} » · ${state.filter.count} objets`;
   }
@@ -1857,7 +1857,7 @@ function renderColumnsLost() {
   }
   for (const { table, col, end } of ends) {
     html += `<button class="cl-lost" type="button" data-table="${escapeHTML(table)}" data-col="${escapeHTML(col)}">
-      <span class="cl-col">${softBreak(table)}.<b>${softBreak(col)}</b> · ${escapeHTML(end.recipe || "")}</span>
+      <span class="cl-col">${softBreak(table)}.<b>${softBreak(colName(col))}</b> · ${escapeHTML(end.recipe || "")}</span>
       <span class="cl-why">${escapeHTML(end.reason)}</span></button>`;
   }
   colEl.body.innerHTML = html;
@@ -1912,11 +1912,11 @@ function showColCard(info) {
   }
   const { row, ins, outs, ends, source } = info;
   const word = ins.length ? hopWord(ins.find((l) => l.derived) || ins[0]) : "";
-  let html = `<div class="cc-head"><span class="cc-name">${softBreak(row.name)}</span>`;
+  let html = `<div class="cc-head"><span class="cc-name">${softBreak(colName(row.name))}</span>`;
   if (word) html += `<span class="cc-kind ${ins.some((l) => l.derived) ? "cc-derived" : "cc-copied"}">${word}</span>`;
   html += `</div>`;
   for (const l of ins.slice(0, 4)) {
-    html += `<div class="cc-hop"><div class="cc-from">de ${softBreak(l.from)}.<b>${softBreak(l.fromCol)}</b>
+    html += `<div class="cc-hop"><div class="cc-from">de ${softBreak(l.from)}.<b>${softBreak(colName(l.fromCol))}</b>
       <span class="cc-via">· ${escapeHTML(l.recipe)}${ins.length > 1 ? " · " + hopWord(l) : ""}</span></div>`;
     if (l.expr) html += `<pre class="cc-expr">${escapeHTML(l.expr)}</pre>`;
     if (l.note) html += `<div class="cc-note">${escapeHTML(l.note)}</div>`;
@@ -3616,7 +3616,7 @@ function paletteEntries({ kind, q }) {
     for (const c of datasets.values()) {
       out.push({
         kind: "column",
-        label: c.name,
+        label: colName(c.name),
         sub: c.in.length === 1 ? c.in[0] : `${c.in.length} datasets`,
         weight: 1,
         run: () => showColumnSearch(c.name),
@@ -4570,6 +4570,14 @@ if (/Mac|iPhone|iPad/.test(navigator.platform)) el.searchKbd.textContent = "⌘K
 
 // The settings sheet owns the keyboard while it is up, so its own inputs keep
 // working and the flow shortcuts cannot fire behind it.
+// A new case for column names, saved in the settings: what the shell draws
+// itself is redrawn here, the panels and the canvases listen on their own.
+document.addEventListener("dku:names", () => {
+  renderPill();
+  if (view.selected && !el.inspector.hidden) renderColumnList(view.selected);
+  if (state.colLineage) renderColumnsLost();
+});
+
 const settings = initSettings({
   onSaved: async (saved) => {
     setStartTheme(saved?.theme || "");

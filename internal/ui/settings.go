@@ -114,7 +114,8 @@ type SettingsResponse struct {
 	// SQLKeywords is how the formatter writes SQL's words.
 	SQLKeywords string `json:"sqlKeywords"`
 
-	// SQLNames is the case the completion writes columns and tables in.
+	// SQLNames is the case columns are shown in, and the completion writes
+	// columns and tables in.
 	SQLNames string `json:"sqlNames"`
 
 	// SQLFormat and SQLLint are the formatter's steps and the linter's rules,

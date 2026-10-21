@@ -17,7 +17,7 @@
 //   that on blur would be a text field that reorganises a project.
 
 import { addressOf } from "./flow.js";
-import { api, apiPost, apiPut, escapeHTML, softBreak } from "./api.js";
+import { api, apiPost, apiPut, colName, escapeHTML, softBreak } from "./api.js";
 import { morph } from "./motion.js";
 import { initRows, resetRows, showRows } from "./datarows.js";
 import { showHistory } from "./history.js";
@@ -87,6 +87,12 @@ export function initDatasetPanel(options = {}) {
   // The rows have their own module: what this panel knows is which dataset,
   // and where the room is.
   initRows({ box: el.data, openMenu: openInstanceMenu, instancesToCompare, setNote });
+  // Only the names are redrawn: refilling the form would drop what is being typed.
+  document.addEventListener("dku:names", () => {
+    if (!current) return;
+    renderColumns();
+    if (compare && !el.diff.hidden) renderDiff();
+  });
 }
 
 export function setDatasetContext({ instance, project }) {
@@ -181,16 +187,7 @@ function fill(res) {
   renderCompareControl();
 
   const columns = s.columns || [];
-  el.colCount.textContent = columns.length ? String(columns.length) : "";
-  el.columns.innerHTML = columns.length
-    ? columns
-        .map(
-          (c) =>
-            `<li><span>${escapeHTML(c.name)}</span>` +
-            `<span class="ds-col-type">${escapeHTML(c.type || "")}</span></li>`,
-        )
-        .join("")
-    : `<li class="ds-empty">Aucune colonne déclarée.</li>`;
+  renderColumns();
   // A table someone else fills has no recipe to declare its columns; a managed
   // dataset's table may not exist yet, so only the first can be asked.
   el.infer.hidden = columns.length > 0 || !res.editable || !!s.managed;
@@ -215,6 +212,20 @@ function fill(res) {
 // field with no value still appears — it is part of this dataset's address and
 // leaving it out would hide that it is empty — but one the dataset does not have
 // at all never does.
+function renderColumns() {
+  const columns = current?.columns || [];
+  el.colCount.textContent = columns.length ? String(columns.length) : "";
+  el.columns.innerHTML = columns.length
+    ? columns
+        .map(
+          (c) =>
+            `<li><span>${escapeHTML(colName(c.name))}</span>` +
+            `<span class="ds-col-type">${escapeHTML(c.type || "")}</span></li>`,
+        )
+        .join("")
+    : `<li class="ds-empty">Aucune colonne déclarée.</li>`;
+}
+
 function renderStorage(fields) {
   el.storage.innerHTML = fields
     .map((f) => {
@@ -494,7 +505,7 @@ function renderDiff() {
         `<span class="ed-num ed-num-here">${c.herePos || ""}</span>` +
         `<span class="ed-num ed-num-there">${c.therePos || ""}</span>` +
         `<span class="ed-mark">${escapeHTML(mark)}</span></span>` +
-        `<span class="ds-diff-name">${escapeHTML(c.name)}</span>${moved}${type}</div>`
+        `<span class="ds-diff-name">${escapeHTML(colName(c.name))}</span>${moved}${type}</div>`
       );
     })
     .join("");

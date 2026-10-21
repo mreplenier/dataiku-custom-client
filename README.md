@@ -54,6 +54,11 @@ GitLab, Snowflake, Apparence, Éditeur SQL, Stockage. Les flèches haut/bas
 changent d'onglet ; un seul enregistrement couvre tous les onglets, et la
 fenêtre rouvre sur le dernier consulté.
 
+**Casse des colonnes.** `Apparence` · `Noms de colonnes` affiche toutes les
+colonnes de l'application — schémas, lignes, lineage, console SQL, complétion —
+en majuscules, en minuscules ou telles que le schéma les écrit. Ce qui part vers
+DSS garde le nom exact, et un nom entre guillemets garde sa casse.
+
 ---
 
 ## Ce que ça sait faire
@@ -255,9 +260,8 @@ liste. `Ctrl`+`Espace` ouvre la liste sans rien taper ; `:` ouvre les colonnes,
 `::` les tables, après un espace, une `(` ou une `,` — un cast `col::int` n'y
 touche pas. Aucune liste n'est plafonnée. Le filtre est **flou** — celui de la palette : une
 faute de frappe (`souscirpteur`) ou des lettres éparses (`cse` pour
-`compute_sinistres_export`) retrouvent le nom, les préfixes passant devant. Dans les
-réglages (`Éditeur SQL`), `Colonnes et tables à la complétion` les écrit en
-majuscules ou en minuscules ; un nom entre guillemets garde sa casse.
+`compute_sinistres_export`) retrouvent le nom, les préfixes passant devant. Elle
+écrit colonnes et tables dans la casse choisie pour les noms de colonnes.
 
 **Snowflake direct.** Dans les réglages, un compte Snowflake, un jeton (PAT) et
 les connexions DSS concernées : leurs datasets se lisent alors directement dans

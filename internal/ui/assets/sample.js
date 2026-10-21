@@ -8,12 +8,28 @@
 // each column sorts in, the cells whose value was cut; this draws them and
 // rearranges rows by the indices it was given.
 
-import { escapeHTML } from "./api.js";
+import { colName, escapeHTML } from "./api.js";
 
 // The state of each mounted table, by its box: the rows it shows, the sort on
 // them and what its owner wants to hear about. A box is re-rendered by
 // innerHTML, so its listeners are attached once and read the state here.
 const mounted = new WeakMap();
+// The same boxes, to walk when the case of column names changes: few, and
+// dropped once they leave the page.
+const wired = new Set();
+
+document.addEventListener("dku:names", () => {
+  for (const box of wired) {
+    const st = mounted.get(box);
+    if (!box.isConnected || !st) { wired.delete(box); continue; }
+    const cols = st.s.columns || [];
+    box.querySelectorAll(".smp thead th[data-col]").forEach((th, j) => {
+      if (cols[j]) th.outerHTML = headHTML(st.s, cols[j], j, st.sort, st.pinned);
+    });
+    const card = box.querySelector(".smp-card");
+    if (card && st.card !== null) card.innerHTML = cardHTML(st, st.card);
+  }
+});
 
 // sampleHTML is the table and what it covers.
 //
@@ -48,7 +64,7 @@ function headHTML(s, c, j, sort, pinned) {
   const cls = [c.numeric ? "num" : "", on ? "sorted" : "", c.name === pinned ? "pin" : ""].filter(Boolean).join(" ");
   return `<th class="${cls}" data-col="${j}" aria-sort="${on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}">` +
     `<button class="smp-colbtn" type="button" data-col="${j}" title="${escapeHTML(profileTitle(s, c, p))}">` +
-    `<span class="smp-col">${escapeHTML(c.name)}${arrow}</span>` +
+    `<span class="smp-col">${escapeHTML(colName(c.name))}${arrow}</span>` +
     `${c.type ? `<span class="smp-type">${escapeHTML(c.type)}</span>` : ""}` +
     (p ? profileHTML(s, c, p) : "") +
     `</button></th>`;
@@ -81,7 +97,7 @@ function profileHTML(s, c, p) {
 }
 
 function profileTitle(s, c, p) {
-  if (!p) return c.name;
+  if (!p) return colName(c.name);
   const n = (s.rows || []).length;
   const lines = [`Sur ${n} ligne${n > 1 ? "s" : ""} lue${n > 1 ? "s" : ""}, pas sur le dataset :`];
   lines.push(`${p.distinct} valeur${p.distinct > 1 ? "s" : ""} distincte${p.distinct > 1 ? "s" : ""}, ${p.empty} vide${p.empty > 1 ? "s" : ""}`);
@@ -137,6 +153,7 @@ export function wireSample(box, s, opts = {}) {
   mounted.set(box, st);
   pinOffset(box);
   if (!first) return;
+  wired.add(box);
   box.addEventListener("click", (e) => {
     const st = mounted.get(box);
     if (!st || !(e.target instanceof Element)) return;
@@ -204,7 +221,7 @@ function columnItems(box, st, j) {
   const on = st.sort && st.sort.col === j ? st.sort.dir : null;
   const up = c.numeric ? "du plus petit au plus grand" : "de A à Z";
   const down = c.numeric ? "du plus grand au plus petit" : "de Z à A";
-  const items = [{ head: c.name + (c.type ? ` · ${c.type}` : "") }];
+  const items = [{ head: colName(c.name) + (c.type ? ` · ${c.type}` : "") }];
   if (st.onServerSort) {
     // Sorted by the database, over the whole dataset: the first rows of that
     // order, not the rows already read rearranged.
@@ -253,7 +270,7 @@ function columnItems(box, st, j) {
 function cellItems(box, st, row, j, cut) {
   const c = st.s.columns[j];
   const v = (st.s.rows[row] || [])[j] ?? "";
-  const items = [{ head: `${c.name} · ligne ${row + 1}` }];
+  const items = [{ head: `${colName(c.name)} · ligne ${row + 1}` }];
   const f = st.onFilter;
   if (f) {
     if (v === "") {
@@ -328,7 +345,7 @@ function cardHTML(st, row) {
       ? `<span class="smp-card-empty">vide</span>`
       : `<span class="smp-card-val${c.numeric ? " num" : ""}">${escapeHTML(v)}` +
         (cut.has(j) ? `<span class="smp-card-cut">valeur coupée à l'affichage</span>` : "") + `</span>`;
-    return `<div class="smp-card-row"><span class="smp-card-key">${escapeHTML(c.name)}` +
+    return `<div class="smp-card-row"><span class="smp-card-key">${escapeHTML(colName(c.name))}` +
       `<span class="smp-type">${escapeHTML(c.type || "")}</span></span>${value}</div>`;
   }).join("");
   return `<div class="smp-card-head">` +

@@ -17,6 +17,7 @@ import {
   readColors, easeInOut, clamp, MOTION, fontStack,
   castLift, strokeLiftLip, paintLaneHeader, laneHeaderFont, LANE,
 } from "./flow.js";
+import { colName } from "./api.js";
 
 // The measures layout/columns.go lays out with. The header is a flow card's
 // height: a card opening into a table keeps its name where it was.
@@ -61,6 +62,9 @@ export class ColumnView {
     this.hoverHeader = null;
     this.listeners = { refocus: [], hover: [], closed: [], viewport: [] };
     this._bindEvents();
+    // A row is measured in a monospace font, so the case of its name changes
+    // what is written and never the width the layout gave it: no new layout.
+    document.addEventListener("dku:names", () => this.refreshColors());
     if (typeof ResizeObserver === "function") {
       new ResizeObserver(() => this._resize()).observe(canvas);
     }
@@ -232,7 +236,7 @@ export class ColumnView {
         const typeW = r._type ? ctx.measureText(r._type).width + 10 : 0;
         ctx.font = nameFont(12);
         const tagW = r._tag ? 16 : 0;
-        r._label = truncateMiddle(ctx, r.name, b.w - BOX.ROW_X - BOX.TYPE_PAD - typeW - tagW);
+        r._label = truncateMiddle(ctx, colName(r.name), b.w - BOX.ROW_X - BOX.TYPE_PAD - typeW - tagW);
         r._ends = (b.ends || {})[r.name] || [];
       }
     }

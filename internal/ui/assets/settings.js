@@ -10,7 +10,7 @@
 // the field, because a key overridden by an environment variable looks exactly
 // like a key that saved correctly until you try to use it.
 
-import { api, apiPost, escapeHTML, softBreak } from "./api.js";
+import { api, apiPost, escapeHTML, setNameCase, softBreak } from "./api.js";
 import { morphPop } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
@@ -464,6 +464,7 @@ async function save() {
     setStatus("Enregistré.", "ok");
     // The marks in an editor that is still open were read with the old rules.
     document.dispatchEvent(new Event("dku:sql-prefs"));
+    setNameCase(current.sqlNames);
     onSaved(current);
   } catch (err) {
     setStatus(err.hint ? `${err.message} — ${err.hint}` : err.message, "error");
