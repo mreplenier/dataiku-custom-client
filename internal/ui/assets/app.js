@@ -3482,7 +3482,7 @@ function paletteEntries({ kind, q }) {
   add("Chercher dans le code…", "$", () => openPalette("$"),
       "dans les recipes de toute l'instance");
   add("Thème clair / sombre", "T", () => toggleTheme());
-  add("Raccourcis clavier", "Ctrl+?", () => openShortcuts());
+  add("Raccourcis clavier", "Ctrl+Maj+?", () => openShortcuts());
   add("Réglages", "Ctrl+,", () => settings.open());
   add("Accueil", "Échap", () => goHome());
 

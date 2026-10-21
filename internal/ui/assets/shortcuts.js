@@ -16,7 +16,7 @@ const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 // "Ctrl" is the key a Mac does not have: ⌘ stands in for it there, and Alt is
 // the Option key.
-const KEYS = MAC ? { Ctrl: "⌘", Alt: "⌥", Maj: "⇧" } : { Ctrl: "Ctrl", Alt: "Alt", Maj: "Maj" };
+const KEYS = MAC ? { Ctrl: "⌘", Alt: "⌥", Maj: "⇧", Retour: "⌫" } : { Ctrl: "Ctrl", Alt: "Alt", Maj: "Maj" };
 
 // A chord is written with "+", and a choice between two with " / ".
 const GROUPS = [
@@ -29,20 +29,36 @@ const GROUPS = [
     ["Échap", "Fermer le dernier panneau ouvert, un par appui, jusqu'à l'accueil"],
     ["Alt+← / Alt+→", "Revenir à la place précédente / suivante : un projet, un objet (aussi les boutons de la souris)"],
   ] },
+  { title: "L'accueil", rows: [
+    ["↑ / ↓", "Parcourir les projets"],
+    ["Entrée", "Ouvrir le projet choisi"],
+    ["Échap", "Vider la recherche"],
+  ] },
   { title: "Le flow", rows: [
     ["F", "Ajuster à l'écran"],
     ["C", "Centrer sur l'objet sélectionné"],
-    ["← / →", "Sélectionner l'étape en amont / en aval"],
-    ["↑ / ↓", "Sélectionner l'objet au-dessus / au-dessous"],
+    ["← / →", "Sélectionner l'étape en amont / en aval ; sur une zone, la zone qui l'alimente / qu'elle alimente"],
+    ["↑ / ↓", "Sélectionner l'objet, ou la zone, au-dessus / au-dessous"],
     ["R", "Recharger depuis DSS"],
     ["L", "Cadrer le lineage de l'objet"],
-    ["I", "Isoler le lineage"],
+    ["I", "Isoler le lineage, ou en sortir"],
     ["Maj+L", "Lineage des colonnes du dataset sélectionné, ou le refermer"],
-    ["Maj+clic", "Ajouter ou enlever un objet de la sélection"],
     ["H", "Changements récents"],
     ["A", "Scénarios du projet"],
     ["V", "Variables du projet"],
     ["Q / Ctrl+J", "Console SQL : écrire une requête et l'envoyer à Snowflake"],
+  ] },
+  { title: "À la souris, sur le flow", rows: [
+    ["Molette", "Zoomer autour du pointeur"],
+    ["Maj+clic", "Ajouter ou enlever un objet, ou une zone, de la sélection"],
+    ["Maj+glisser", "Sélectionner tout ce que le cadre touche"],
+    ["Double-clic", "Centrer sur l'objet, ouvrir la zone sur la carte, ou ajuster si c'est le fond"],
+    ["Double-clic", "Sur le nom d'une bande de couleur : le renommer"],
+    ["Clic droit", "Le menu de l'objet ou de la zone"],
+  ] },
+  { title: "Le lineage des colonnes", rows: [
+    ["F", "Ajuster les tables à l'écran"],
+    ["Maj+L / Échap", "Revenir au flow"],
   ] },
   { title: "L'objet sélectionné", rows: [
     ["E", "Éditer le code de la recipe"],
@@ -53,42 +69,61 @@ const GROUPS = [
     ["B", "Construire cet objet"],
     ["Maj+B", "Construire ce qui manque en amont"],
     ["Alt+B", "Tout reconstruire en amont (à confirmer)"],
-    ["Suppr", "Supprimer (à confirmer)"],
+    ["Suppr / Retour", "Supprimer l'objet ou la sélection (à confirmer)"],
   ] },
-  { title: "L'éditeur de code", rows: [
+  { title: "Les lignes d'un dataset", rows: [
+    ["Clic", "Sur le numéro d'une ligne : la voir en fiche"],
+    ["↑ / ↓", "Ligne précédente / suivante dans la fiche (aussi K / J)"],
+    ["Échap", "Fermer la fiche, le filtre ou la comparaison, puis le panneau"],
+  ] },
+  { title: "Les champs de code", rows: [
+    ["Tab / Maj+Tab", "Indenter / désindenter les lignes touchées"],
+    ["Entrée", "Garder l'indentation ; entre deux parenthèses, ouvrir un bloc"],
+    ["Ctrl+Maj+U", "Sélection en majuscules (aussi Alt+U)"],
+    ["Ctrl+Maj+L", "Sélection en minuscules (aussi Alt+L)"],
+    ["( [ { ' \"", "Fermer la paire, ou entourer la sélection"],
+    ["Retour", "Entre une paire vide, effacer les deux"],
+    ["Ctrl+Z", "Annuler, une paire de parenthèses d'un coup"],
+  ] },
+  { title: "L'éditeur de recipe", rows: [
     ["Ctrl+S", "Enregistrer (l'éditeur ne le fait pas tout seul)"],
     ["Ctrl+Entrée", "Exécuter la requête"],
     ["Ctrl+Maj+F", "Formater le SQL"],
     ["Ctrl+Espace", "Proposer une complétion"],
     ["↑ / ↓", "Parcourir les propositions"],
-    ["Entrée / Tab", "Prendre la proposition"],
-    ["Tab / Maj+Tab", "Indenter / désindenter les lignes touchées"],
-    ["Ctrl+Maj+U / L, ou Alt+U / L", "Sélection en majuscules / minuscules"],
-    ["Ctrl+Z", "Annuler, une paire de parenthèses d'un coup"],
-    ["Échap", "Fermer la complétion, puis l'éditeur"],
+    ["Entrée", "Prendre la proposition"],
+    ["Échap", "Fermer la complétion, la carte du linter, puis l'éditeur"],
   ] },
   { title: "La console SQL", rows: [
     ["Ctrl+Entrée", "Exécuter — la sélection seule s'il y en a une"],
     ["Ctrl+Maj+F", "Formater le SQL"],
     ["Ctrl+Espace", "Proposer une complétion : les tables du projet sur la connexion"],
-    ["Échap", "Fermer la complétion, puis quitter le champ"],
+    ["Échap", "Fermer la complétion, l'historique, le résultat, puis la console"],
     ["Ctrl+J", "Ouvrir ou fermer la console, de n'importe où"],
+  ] },
+  { title: "Scénarios et variables", rows: [
+    ["Ctrl+S", "Enregistrer le code d'une étape, ou les variables"],
+    ["Tab", "Indenter"],
   ] },
   { title: "La palette", rows: [
     ["> @ ! : # * $", "Commandes, datasets, recipes, colonnes, projets, scénarios, code"],
+    ["Tab / Maj+Tab", "Passer au type de résultat suivant / précédent"],
     ["↑ / ↓", "Parcourir les résultats"],
     ["Entrée", "Ouvrir le résultat choisi"],
     ["Maj+Entrée", "Allumer sur le flow tout ce qui répond"],
   ] },
-  { title: "Le composeur", rows: [
-    ["Ctrl+Entrée", "Créer, depuis n'importe où dans le composeur"],
+  { title: "Les panneaux de travail", rows: [
+    ["Ctrl+Entrée", "Créer depuis le composeur, appliquer le stockage, enregistrer les réglages"],
+    ["Entrée", "Dans le champ d'une nouvelle zone : la créer"],
+    ["Double-clic", "Sur le bord d'un panneau : lui rendre sa taille"],
   ] },
 ];
 
 const kbd = (chord) => chord.split("+").map((k) => `<kbd>${escapeHTML(KEYS[k] || k)}</kbd>`).join("");
 
-// A cell may offer two chords; a lone "/" is the key itself, not a choice.
-const cell = (keys) => keys.split(" / ").map((c) => (/^[>@!:#*$ ]+$/.test(c)
+// A cell may offer two chords; a lone "/" is the key itself, not a choice. A
+// run of single characters separated by spaces is a set of keys, each its own.
+const cell = (keys) => keys.split(" / ").map((c) => (/^\S( \S)+$/.test(c)
   ? c.split(" ").map((s) => `<kbd>${escapeHTML(s)}</kbd>`).join("")
   : kbd(c))).join('<span class="sep">/</span>');
 
