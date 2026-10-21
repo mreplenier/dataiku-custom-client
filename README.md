@@ -606,7 +606,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `Q` / `Ctrl`+`J` | Console SQL : ouvrir ou fermer |
 | `Maj`+`Q` | Console SQL remplie avec la table Snowflake sélectionnée |
 | `Ctrl`+`Entrée` (console) | Exécuter la sélection, sinon la requête (entre `;`) sous le curseur |
-| `Ctrl`+`Maj`+`U` / `L` ou `Alt`+`U` / `L` (éditeur) | Sélection en majuscules / minuscules |
+| `Alt`+`U` / `Alt`+`L` (éditeur) | Sélection en majuscules / minuscules (aussi `Ctrl`+`Maj`+`U` / `L`, hors Linux) |
 | `Ctrl`+`Maj`+`F` (éditeur) | Formater le SQL |
 | `Tab` / `Maj`+`Tab` (éditeur) | Indenter / désindenter les lignes touchées |
 | `S` | Réglages du dataset, ou stockage de la sélection |

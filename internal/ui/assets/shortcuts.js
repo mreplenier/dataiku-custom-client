@@ -79,8 +79,8 @@ const GROUPS = [
   { title: "Les champs de code", rows: [
     ["Tab / Maj+Tab", "Indenter / désindenter les lignes touchées"],
     ["Entrée", "Garder l'indentation ; entre deux parenthèses, ouvrir un bloc"],
-    ["Ctrl+Maj+U", "Sélection en majuscules (aussi Alt+U)"],
-    ["Ctrl+Maj+L", "Sélection en minuscules (aussi Alt+L)"],
+    ["Alt+U", "Sélection en majuscules (aussi Ctrl+Maj+U, hors Linux)"],
+    ["Alt+L", "Sélection en minuscules (aussi Ctrl+Maj+L, hors Linux)"],
     ["( [ { ' \"", "Fermer la paire, ou entourer la sélection"],
     ["Retour", "Entre une paire vide, effacer les deux"],
     ["Ctrl+Z", "Annuler, une paire de parenthèses d'un coup"],
