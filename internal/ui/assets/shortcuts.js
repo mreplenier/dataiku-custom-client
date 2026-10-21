@@ -37,6 +37,7 @@ const GROUPS = [
     ["R", "Recharger depuis DSS"],
     ["L", "Cadrer le lineage de l'objet"],
     ["I", "Isoler le lineage"],
+    ["Maj+L", "Lineage des colonnes du dataset sélectionné, ou le refermer"],
     ["Maj+clic", "Ajouter ou enlever un objet de la sélection"],
     ["H", "Changements récents"],
     ["A", "Scénarios du projet"],

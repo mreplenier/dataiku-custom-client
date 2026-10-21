@@ -247,6 +247,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/diff/dataset", s.guard(http.HandlerFunc(s.handleDatasetDiff)))
 	mux.Handle("/api/diff/scenario", s.guard(http.HandlerFunc(s.handleScenarioDiff)))
 	mux.Handle("/api/timing", s.guard(http.HandlerFunc(s.handleTiming)))
+	mux.Handle("/api/column-lineage", s.guard(http.HandlerFunc(s.handleColumnLineage)))
 	mux.Handle("/api/subflow", s.guard(http.HandlerFunc(s.handleSubflow)))
 	mux.Handle("/api/build", s.guard(http.HandlerFunc(s.handleBuild)))
 	mux.Handle("/api/job", s.guard(http.HandlerFunc(s.handleJob)))

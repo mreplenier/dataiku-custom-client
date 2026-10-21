@@ -64,6 +64,7 @@ import {
   initConsole, setConsoleContext, consoleInset, toggleConsole, isConsoleOpen, isConsoleResultOpen, closeConsoleResult, queryTable,
 } from "./sqlconsole.js";
 import { initLoading, startLoading, trackLoading } from "./loading.js";
+import { ColumnView } from "./columns.js";
 import { initStale, watchStale } from "./stale.js";
 import { initPlaces, arrive, placeOf } from "./places.js";
 import {
@@ -182,6 +183,8 @@ const state = {
   // The project's column index, as {byDataset, datasets, ...}, loaded on first
   // use and kept for the project it was loaded for. null until then.
   columns: null,
+  // The column lineage on screen, { dataset, data }, or null; see openColumns.
+  colLineage: null,
   columnsFor: null,
 
   // The objects currently shown on their own, or null. Isolating replaces the
@@ -244,6 +247,17 @@ const state = {
 };
 
 const view = new FlowView(el.canvas);
+// The column lineage of a dataset, on its own canvas over this one; see
+// "the column lineage" below.
+const columns = new ColumnView($("columns"), view);
+const colEl = {
+  pill: $("columns-pill"),
+  lost: $("columns-lost"),
+  panel: $("columns-lost-panel"),
+  body: $("columns-lost-body"),
+  close: $("columns-lost-close"),
+  card: $("col-card"),
+};
 // A click on the canvas reshapes the right-hand panel: see motion.js.
 view.transition = morph;
 // A lane's name sets its width, which the server computes: see layout/lanes.go.
@@ -487,6 +501,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
   // Loading a whole flow ends any view that was a cut of one — or, for the
   // instance view, a flow made of several.
   setPanelContexts(projectKey);
+  dropColumns();
   state.isolated = null;
   state.jobView = null;
   view.setJobStates(null);
@@ -1032,14 +1047,21 @@ function lineageSubject(inSentence = false) {
 function renderPill() {
   // Offered whenever isolating has something to work on, which since a lineage
   // is walked on demand means: any selection at all, or anything lit.
-  el.isolate.hidden = state.isolated !== null ||
+  el.isolate.hidden = state.isolated !== null || !!state.colLineage ||
     (!view.selected && (!view.matches || view.matches.size < 2));
+  // One dataset is what opens into its columns; the view open already is
+  // named by the pill, which is also its way out.
+  colEl.pill.hidden = !!state.colLineage || view.selected?.kind !== "dataset" || !!view.selected?.foreign;
+  renderColumnsLost();
 
   let text = "";
   // A lineage is the selection's answer, so it is read here and not dismissed
   // from here: the selection is what ends it.
   let fixed = false;
-  if (state.jobView) {
+  if (state.colLineage) {
+    const node = state.nodeById.get(state.colLineage.dataset);
+    text = `Colonnes · ${node ? node.name : state.colLineage.dataset} · ${state.colLineage.data.summary}`;
+  } else if (state.jobView) {
     const job = state.jobs.find((j) => j.id === state.jobView);
     text = `Build · ${job ? job.targets.map((ref) => objectLabel(job, ref)).join(", ") : state.jobView}`;
   } else if (state.isolated) {
@@ -1093,7 +1115,8 @@ function paintedView() {
 // syncLens hides the box on the canvas once none of its parts has anything to
 // say, so an empty frame never sits over the flow.
 function syncLens() {
-  el.lens.hidden = el.viewPill.hidden && el.pill.hidden && el.isolate.hidden;
+  el.lens.hidden = el.viewPill.hidden && el.pill.hidden && el.isolate.hidden &&
+    colEl.pill.hidden && colEl.lost.hidden;
 }
 
 // How many characters of the end are kept when a name has to be cut. Enough for
@@ -1139,7 +1162,8 @@ function clearHighlight() {
 el.viewPill.addEventListener("click", () => paintedView()?.clear());
 
 el.pill.addEventListener("click", () => {
-  if (state.isolated) leaveIsolation();
+  if (state.colLineage) leaveColumns();
+  else if (state.isolated) leaveIsolation();
   else clearHighlight();
 });
 
@@ -1728,6 +1752,194 @@ function leaveIsolation() {
   state.jobView = null;
   view.setJobStates(null);
   loadFlow(state.project);
+}
+
+// ---- the column lineage ----
+//
+// A dataset opened into its columns, each wired to the columns it is made of
+// and to those made of it (columns.js). A view of its own rather than a channel
+// of the flow's — it draws rows, not cards — which takes the canvas's place
+// while it is open. The flow under it is left exactly as it was, selection
+// included, so that leaving is a return and not a reload.
+
+async function openColumns(dataset) {
+  const id = dataset || view.selected?.id;
+  const node = id ? state.nodeById.get(id) : null;
+  if (!node || node.kind !== "dataset") {
+    toast("Sélectionnez un dataset pour en voir les colonnes.");
+    return;
+  }
+  if (node.foreign) {
+    toast(`${node.name} appartient au projet ${node.foreign} : ses colonnes se lisent depuis ce projet-là.`);
+    return;
+  }
+  const project = state.project;
+  const reading = api("/api/column-lineage", {
+    instance: state.instance,
+    project,
+    dataset: id,
+    em: String(measureEm()),
+  });
+  trackLoading("column-lineage", `Colonnes de ${node.name}`, reading);
+  let data;
+  try {
+    data = await reading;
+  } catch (err) {
+    toast(err.message);
+    return;
+  }
+  if (state.project !== project) return;
+  // Nothing to start from — no declared schema — is an answer, and it is said
+  // rather than drawn as a table with no rows.
+  if (data.reason && !(data.links || []).length) {
+    toast(data.reason);
+    return;
+  }
+  const first = !state.colLineage;
+  state.colLineage = { dataset: id, data };
+  closeColumnsLost();
+  if (first) columns.open(data);
+  else columns.update(data);
+  if (data.partial) toast(data.partial);
+  renderPill();
+}
+
+function leaveColumns() {
+  if (!state.colLineage) return;
+  state.colLineage = null;
+  closeColumnsLost();
+  showColCard(null);
+  columns.close();
+  renderPill();
+}
+
+// dropColumns ends the view at once, for a flow that is being replaced under
+// it: there is no card left to shrink back into.
+function dropColumns() {
+  if (!state.colLineage) return;
+  state.colLineage = null;
+  closeColumnsLost();
+  showColCard(null);
+  columns.dismiss();
+}
+
+// The impasses, as the pill counts them: the recipes that could not be read
+// once each, then every column stopped for a reason of its own. A column born
+// in its recipe is where it starts, not where the reading failed.
+function columnsLost() {
+  const data = state.colLineage?.data;
+  if (!data) return { stops: [], ends: [], count: 0 };
+  const stops = (data.boxes || []).filter((b) => b.kind === "stop");
+  const ends = [];
+  for (const b of data.boxes || []) {
+    for (const [col, list] of Object.entries(b.ends || {})) {
+      for (const e of list) if (!e.origin && !e.stop) ends.push({ table: b.id, col, end: e });
+    }
+  }
+  return { stops, ends, count: stops.length + ends.length };
+}
+
+function renderColumnsLost() {
+  const { stops, ends, count } = columnsLost();
+  colEl.lost.hidden = !state.colLineage || (!count && !state.colLineage.data.partial);
+  colEl.lost.textContent = state.colLineage?.data.partial && !count
+    ? "Lineage coupé"
+    : `${count} impasse${count > 1 ? "s" : ""}`;
+  if (colEl.panel.hidden) return;
+  const data = state.colLineage.data;
+  let html = "";
+  if (data.partial) html += `<div class="cl-lost" role="note"><span class="cl-why">${escapeHTML(data.partial)}</span></div>`;
+  for (const s of stops) {
+    const n = (data.links || []).filter((l) => l.stop && (l.from === s.id || l.to === s.id)).length;
+    html += `<button class="cl-lost" type="button" data-table="${escapeHTML(s.id)}">
+      <span class="cl-col"><b>${softBreak(s.id)}</b> · ${escapeHTML(s.sub || "")} · ${n} colonne${n > 1 ? "s" : ""}</span>
+      <span class="cl-why">${escapeHTML(s.reason || "")}</span></button>`;
+  }
+  for (const { table, col, end } of ends) {
+    html += `<button class="cl-lost" type="button" data-table="${escapeHTML(table)}" data-col="${escapeHTML(col)}">
+      <span class="cl-col">${softBreak(table)}.<b>${softBreak(col)}</b> · ${escapeHTML(end.recipe || "")}</span>
+      <span class="cl-why">${escapeHTML(end.reason)}</span></button>`;
+  }
+  colEl.body.innerHTML = html;
+}
+
+function closeColumnsLost() {
+  colEl.panel.hidden = true;
+  colEl.lost.setAttribute("aria-expanded", "false");
+}
+
+colEl.pill.addEventListener("click", () => openColumns());
+colEl.lost.addEventListener("click", () => {
+  const open = colEl.panel.hidden;
+  colEl.panel.hidden = !open;
+  colEl.lost.setAttribute("aria-expanded", String(open));
+  renderColumnsLost();
+});
+colEl.close.addEventListener("click", closeColumnsLost);
+colEl.body.addEventListener("click", (e) => {
+  const item = e.target.closest(".cl-lost[data-table]");
+  if (!item) return;
+  columns.centerOn(item.dataset.table, item.dataset.col);
+});
+
+columns.on("refocus", (id) => openColumns(id));
+columns.on("hover", (info) => showColCard(info));
+columns.on("viewport", (scale) => {
+  if (state.colLineage) el.zoomLevel.textContent = Math.round(scale * 100) + "%";
+});
+// Back on the flow, the level is the flow's again.
+columns.on("closed", () => {
+  el.zoomLevel.textContent = Math.round(view.scale * 100) + "%";
+});
+
+// The words a hop is told apart by: copied, renamed, or computed — and for a
+// computed one, how.
+const DERIVED_WORDS = { agg: "agrégée", window: "fenêtre", case: "CASE", cast: "convertie", func: "calculée", expr: "calculée" };
+
+function hopWord(l) {
+  if (l.derived) return DERIVED_WORDS[l.kind] || "calculée";
+  return l.fromCol && l.fromCol.toLowerCase() !== (l.toCol || "").toLowerCase() ? "renommée" : "copiée";
+}
+
+// showColCard says, beside a row, where the column comes from and how. Kept
+// to the hops into it: what it feeds is on screen already, lit, and a list of
+// it here would be a second copy of the picture.
+function showColCard(info) {
+  const card = colEl.card;
+  if (!info || !info.row) {
+    card.hidden = true;
+    return;
+  }
+  const { row, ins, outs, ends, source } = info;
+  const word = ins.length ? hopWord(ins.find((l) => l.derived) || ins[0]) : "";
+  let html = `<div class="cc-head"><span class="cc-name">${softBreak(row.name)}</span>`;
+  if (word) html += `<span class="cc-kind ${ins.some((l) => l.derived) ? "cc-derived" : "cc-copied"}">${word}</span>`;
+  html += `</div>`;
+  for (const l of ins.slice(0, 4)) {
+    html += `<div class="cc-hop"><div class="cc-from">de ${softBreak(l.from)}.<b>${softBreak(l.fromCol)}</b>
+      <span class="cc-via">· ${escapeHTML(l.recipe)}${ins.length > 1 ? " · " + hopWord(l) : ""}</span></div>`;
+    if (l.expr) html += `<pre class="cc-expr">${escapeHTML(l.expr)}</pre>`;
+    if (l.note) html += `<div class="cc-note">${escapeHTML(l.note)}</div>`;
+    html += `</div>`;
+  }
+  if (ins.length > 4) html += `<div class="cc-note">et ${ins.length - 4} autres sources</div>`;
+  for (const e of ends) {
+    html += `<div class="cc-stop${e.origin ? " is-origin" : ""}">${e.side === "up" ? "En amont" : "En aval"}, ${escapeHTML(e.recipe || "")} : ${escapeHTML(e.reason)}</div>`;
+  }
+  if (source && !ends.some((e) => e.side === "up")) {
+    html += `<div class="cc-note">Aucune recipe du projet ne l'écrit : c'est une source.</div>`;
+  }
+  const hint = outs ? `Alimente ${outs} colonne${outs > 1 ? "s" : ""} en aval · ` : "";
+  html += `<div class="cc-hint">${hint}clic pour garder la trace allumée</div>`;
+  card.innerHTML = html;
+  card.hidden = false;
+  const pad = 14;
+  const w = card.offsetWidth, h = card.offsetHeight;
+  let x = info.x + pad, y = info.y + pad;
+  if (x + w > window.innerWidth - 12) x = info.x - w - pad;
+  if (y + h > window.innerHeight - 12) y = Math.max(12, window.innerHeight - h - 12);
+  card.style.left = `${Math.max(12, x)}px`;
+  card.style.top = `${y}px`;
 }
 
 // openProjectFlow loads another project and lands on one of its objects. It is
@@ -2552,6 +2764,9 @@ function menuItems({ node, zone }) {
           enterIsolation();
         }),
       },
+      ...(node.kind === "dataset" && !node.foreign
+        ? [{ label: "Lineage des colonnes", hint: "⇧L", run: on(() => openColumns(node.id)) }]
+        : []),
       { sep: true },
       {
         label: "Construire cet objet",
@@ -3230,6 +3445,7 @@ function paletteEntries({ kind, q }) {
     }
     add("Cadrer le lineage", "L", () => showLineage(), node.name);
     add("Isoler le lineage", "I", () => enterIsolation(), node.name);
+    if (node.kind === "dataset" && !node.foreign) add("Lineage des colonnes", "⇧L", () => openColumns(node.id), node.name);
     add("Ouvrir dans DSS", "", () => window.open(dssURL(node), "_blank", "noopener"), node.name);
   }
 
@@ -4331,12 +4547,17 @@ el.theme.addEventListener("click", toggleTheme);
 
 // No stylesheet rule reaches the canvas, so it does not follow a theme change on
 // its own: it has to be told to re-read the palette and repaint.
-onThemeChange(() => view.refreshColors());
+onThemeChange(() => {
+  view.refreshColors();
+  columns.refreshColors();
+});
 onWipe((w) => view.setWipe(w));
 
 el.inspClose.addEventListener("click", () => morph(() => view.select(null)));
-el.zoomIn.addEventListener("click", () => view.zoomBy(1.25));
-el.zoomOut.addEventListener("click", () => view.zoomBy(0.8));
+// While the columns are open the zoom is theirs.
+const zoomColumns = (f) => columns.zoomAt(f, view.usableW / 2, view.midY);
+el.zoomIn.addEventListener("click", () => (state.colLineage ? zoomColumns(1.25) : view.zoomBy(1.25)));
+el.zoomOut.addEventListener("click", () => (state.colLineage ? zoomColumns(0.8) : view.zoomBy(0.8)));
 
 view.on("viewport", (scale) => {
   el.zoomLevel.textContent = Math.round(scale * 100) + "%";
@@ -4546,6 +4767,8 @@ defineLayers([
   { isOpen: isScenariosPanelOpen, close: closeScenariosPanel },
   { isOpen: isScenarioOpen, close: () => morph(closeScenario) },
   { isOpen: isCoveragePainted, close: clearCoverage },
+  { isOpen: () => !colEl.panel.hidden, close: closeColumnsLost },
+  { isOpen: () => !!state.colLineage, close: leaveColumns },
   { isOpen: () => !!state.isolated, close: leaveIsolation },
   { isOpen: isZonePanelOpen, close: () => morph(closeInspector) },
   {
@@ -4671,6 +4894,24 @@ document.addEventListener("keydown", (e) => {
     if (e.altKey) forcedBuildSelected();
     else buildSelected(e.shiftKey ? "RECURSIVE_BUILD" : "NON_RECURSIVE_FORCED_BUILD");
     return;
+  }
+
+  // Maj+L is L's finer sibling: the lineage of the columns rather than of the
+  // object. Read from the character, as Maj+Q is.
+  if (e.key === "L" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    if (state.colLineage) leaveColumns();
+    else openColumns();
+    return;
+  }
+  // The flow is under the columns and out of sight: its keys would act on a
+  // picture no one is looking at. F frames what is on screen instead.
+  if (state.colLineage && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.key === "f" || e.key === "F") {
+      columns.fit();
+      return;
+    }
+    if (e.key in WALK_KEYS || "cClLiIeEsSdDbBnN".includes(e.key)) return;
   }
 
   // Walking the flow (FlowView.walk). Not from a panel being worked in, nor

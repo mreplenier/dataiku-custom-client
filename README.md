@@ -144,6 +144,16 @@ vue Durées, Comparer ou Changements, lineage, filtre, isolement, build — s'é
 gauche du flow, entre le zoom et la légende, avec `Isoler` à côté ; un clic sur le nom, ou
 `Échap`, l'éteint (sauf le lineage, qui suit la sélection), sans rouvrir la liste de la barre du haut.
 
+**Le lineage des colonnes.** Sélectionnez un dataset, puis `Colonnes` à côté
+d'`Isoler` (ou `Maj`+`L`, ou le menu de la carte) : sa carte s'ouvre en table de
+colonnes, celles des datasets d'où elles viennent et où elles vont font de même,
+et chaque colonne est reliée aux siennes, lues dans le SQL des recipes. Σ marque
+un agrégat, ƒ un calcul ; survoler une colonne allume sa trace et dit d'où elle
+vient, un clic la garde allumée, un clic sur l'en-tête d'une autre table recentre
+sur elle. Une recipe illisible (Python, visuelle…) est une boîte pointillée, une
+colonne arrêtée en route porte un point ambre, et `N impasses` en donne la liste.
+`Échap` ou un clic sur le nom referme.
+
 **L'inspecteur dit où la table est et ce qu'elle coûte.** Sélectionnez un
 dataset : son état de build — ou, sur les instances qui ne le rendent pas, **le
 fait qu'elles ne le rendent pas**, écrit plutôt que passé sous silence — sa
@@ -580,6 +590,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `Maj`+`Entrée` (palette) | Allumer sur le flow tout ce qui répond |
 | `C` | Centrer et zoomer sur l'objet sélectionné (une recherche choisie dans la palette y va d'elle-même) |
 | `L` | Cadrer le lineage (amont et aval) |
+| `Maj`+`L` | Ouvrir le dataset sélectionné en colonnes reliées à celles de son lineage, ou refermer |
 | `←` / `→` | Sélectionner l'étape en amont / en aval, y compris les objets d'une autre zone dessinés en pointillé près d'une recipe ; la flèche opposée revient d'où on vient ; la vue recentre chaque carte atteinte |
 | `↑` / `↓` | Sélectionner l'objet au-dessus / au-dessous ; sans sélection, la première flèche prend l'objet au milieu de l'écran |
 | flèches, zone sélectionnée | Passer à la zone qui alimente / qui est alimentée (`←` `→`) ou à celle du dessus / du dessous (`↑` `↓`) ; la vue recentre la zone atteinte. Depuis la carte, sans sélection, la première flèche prend la zone au milieu |

@@ -294,6 +294,10 @@
 
 <main class="workspace">
   <canvas id="canvas" tabindex="0" aria-label="Graphe du flow"></canvas>
+  <!-- Le lineage des colonnes d'un dataset (columns.js) : un canvas à lui, posé
+       sur celui du flow, où chaque carte s'ouvre en table. Sous les panneaux et
+       la barre du bas, comme le flow. -->
+  <canvas id="columns" class="columns-canvas" tabindex="-1" aria-label="Lineage des colonnes" hidden></canvas>
 
   <!-- Empty, loading and error states share one overlay so only one can ever
        be visible; three independently toggled panels drift out of sync. -->
@@ -386,6 +390,20 @@
         </button>
         <button id="isolate-pill" class="lens-seg" type="button" hidden
                 title="N'afficher que ces objets, disposés pour eux-mêmes (I)">Isoler</button>
+        <button id="columns-pill" class="lens-seg" type="button" hidden
+                title="Ouvrir ce dataset en colonnes, reliées à celles des datasets d'où elles viennent et où elles vont (Maj+L)">Colonnes</button>
+        <button id="columns-lost" class="lens-seg lens-warn" type="button" hidden
+                aria-haspopup="dialog" aria-expanded="false"></button>
+      </div>
+      <!-- Là où la lecture des colonnes s'est arrêtée, et pourquoi. Les points
+           sur les lignes disent où ; ici, on lit la raison de chacune. -->
+      <div id="columns-lost-panel" class="jobs-panel diff-panel lens-pop" hidden role="dialog"
+           aria-label="Où le lineage des colonnes s'arrête">
+        <div class="jobs-head">
+          <span class="jobs-title">Où la lecture s'arrête</span>
+          <button id="columns-lost-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
+        </div>
+        <div id="columns-lost-body"></div>
       </div>
     </div>
   </div>
@@ -1248,6 +1266,10 @@
     </footer>
   </aside>
 </main>
+
+<!-- Une colonne du lineage des colonnes, au survol : d'où elle vient, par quelle
+     recipe et quelle expression, et là où sa lecture s'est arrêtée. -->
+<div id="col-card" class="col-card" hidden role="tooltip"></div>
 
 <div id="palette" class="palette" hidden>
   <div class="palette-inner">

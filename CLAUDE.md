@@ -48,7 +48,8 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
   instance — c'est pour ça que ce paquet a le plus de tests.
 - `internal/model` — le graphe de flow, la structure que la mise en page consomme.
 - `internal/layout` — Sugiyama par couches (`layered.go`) et partition en bandes
-  par zone (`zoned.go`). Sort des **coordonnées finales**.
+  par zone (`zoned.go`), et le lineage des colonnes (`columns.go` : tables,
+  lignes, fils de ligne à ligne). Sort des **coordonnées finales**.
 - `internal/ui` — le serveur HTTP, `//go:embed assets`, un handler par route
   `/api/…`. C'est ici que le round-trip se joue : les handlers relisent avant
   d'écrire.
@@ -57,7 +58,9 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
 - `internal/config`, `internal/secret` — les instances et les clés d'API (DPAPI
   sous Windows, fichier ailleurs).
 - `internal/ui/assets` — des modules ES natifs. `app.js` est la coquille et tient
-  l'état ; `flow.js` possède le canvas ; ensuite **un module par panneau**
+  l'état ; `flow.js` possède le canvas ; `columns.js` le lineage des colonnes,
+  sur un canvas à lui posé par-dessus (ses cartes s'ouvrent en tables depuis
+  celles du flow) ; ensuite **un module par panneau**
   (`editor`, `dataset` et `datarows` (son volet Données), `sqlconsole` (la console SQL, un panneau du bas), `compose`, `remove`, `storage`, `multi`, `zone`, `diff`, `changes`, `timing`,
   `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus quinze transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
   pour le résultat d'une requête), `runresult` et `runner` (ce qu'une exécution répond, et le bouton qui s'arme

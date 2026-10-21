@@ -816,6 +816,77 @@ body {
 #canvas.panning { cursor: grabbing; }
 #canvas.over-node { cursor: pointer; }
 
+/* The column lineage takes the flow's place exactly: same box, same rise
+   under the top bar, so that a card's rectangle on one is its rectangle on
+   the other. */
+.columns-canvas {
+  position: absolute;
+  left: 0;
+  top: calc(-1 * var(--topbar-h));
+  display: block;
+  width: 100%;
+  height: calc(100% + var(--topbar-h));
+  cursor: grab;
+}
+.columns-canvas[hidden] { display: none; }
+.columns-canvas.panning { cursor: grabbing; }
+.columns-canvas.over-node { cursor: pointer; }
+
+/* ---------- one column of the column lineage, on hover ---------- */
+
+.col-card {
+  position: fixed;
+  z-index: 55;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 9px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+}
+.col-card[hidden] { display: none; }
+.cc-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cc-name { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text); font-weight: 550; }
+/* Copied, computed, or lost — the three things a hop can be, and the one word
+   that tells them apart. */
+.cc-kind { flex: 0 0 auto; font-size: var(--fs-2xs); letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-faint); }
+.cc-copied  { color: var(--accent); }
+.cc-derived { color: var(--warn); }
+.cc-hop { margin-top: 8px; }
+.cc-from { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-dim); }
+.cc-from b { color: var(--text); font-weight: 550; }
+.cc-via { color: var(--text-faint); font-family: var(--font); font-size: var(--fs-2xs); }
+.cc-expr {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* How a hop was read, when the query did not name the column. Not a warning:
+   the hop happened. */
+.cc-note, .cc-hint { margin-top: 6px; color: var(--text-faint); font-size: var(--fs-2xs); line-height: 1.45; }
+.cc-stop {
+  margin-top: 8px;
+  padding-left: 8px;
+  border-left: 2px solid var(--warn);
+  color: var(--text-faint);
+  font-size: var(--fs-2xs);
+  line-height: 1.45;
+}
+.cc-stop.is-origin { border-left-color: var(--border-strong); }
+
 /* ---------- overlay states ---------- */
 
 .overlay {
@@ -4792,6 +4863,31 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 /* The lineage of a selection: said, not offered. Nothing to click, so nothing
    that looks clickable. */
 .lens-static { cursor: default; pointer-events: none; }
+/* A reading that stopped is the amber of the background reads that could not
+   finish: the same warning, said the same way. */
+.lens-warn, .lens-warn:hover { color: var(--warn); }
+/* The dock is at the bottom: what hangs from it opens upward. */
+.lens-pop { top: auto; right: auto; bottom: calc(100% + 7px); left: 0; }
+.cl-lost {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 4px 7px 9px;
+  border: 0;
+  border-left: 2px solid var(--warn);
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cl-lost:last-child { border-bottom: 0; }
+.cl-lost:hover, .cl-lost:focus-visible { background: var(--bg-hover); outline: none; }
+.cl-col { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-dim); overflow-wrap: break-word; }
+.cl-col b { color: var(--text); font-weight: 550; }
+.cl-why { color: var(--text-faint); font-size: var(--fs-2xs); line-height: 1.45; }
 .lens-static > svg { display: none; }
 #lineage-pill-text { display: inline-flex; min-width: 0; }
 .pill-head { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

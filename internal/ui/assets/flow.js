@@ -217,7 +217,7 @@ const AMBIENT_MS = 1000 / 64;
 // a new layout takes to settle from the old one. Longer than the panels' morph:
 // the camera crosses a whole project, and a layout moves every card at once —
 // both need the time for the eye to follow one object through the change.
-const MOTION = { CAMERA_MS: 420, LAYOUT_MS: 560 };
+export const MOTION = { CAMERA_MS: 420, LAYOUT_MS: 560 };
 
 // How much of its strength a zone link keeps while nothing is asked of it, and
 // how that depends on how many there are. A project of five zones has a handful
@@ -2008,63 +2008,9 @@ export class FlowView {
     input.focus();
   }
 
-  // _paintGround lays the dot grid (GROUND) over the background. It is one
-  // pattern fill, not a dot per grid point: at the densest a 4K screen holds
-  // tens of thousands of them, and this is under every frame of a pan.
-  //
-  // The tile is two steps square and holds four dots — the one that stays as
-  // the grid doubles, and the three that fade — so that no dot is drawn twice
-  // over itself and comes out brighter than its neighbours.
   _paintGround(ctx) {
-    const { scale, dpr } = this;
-    let step = GROUND.STEP;
-    while (step * scale < GROUND.MIN_PX) step *= 2;
-    while (step * scale >= GROUND.MIN_PX * 2) step /= 2;
-    const px = step * scale;
-    // Quantised, so that a zoom does not draw a new tile for every frame of it
-    // where the only change is a fade no one could see.
-    const fade = Math.round(clamp((px - GROUND.MIN_PX) / (GROUND.MIN_PX / 2), 0, 1) * 16) / 16;
-    const period = px * 2 * dpr;
-    const size = Math.max(4, Math.round(period));
-    const colour = this.colors["--text-faint"];
-    const key = `${size}|${fade}|${colour}`;
     this._groundTiles ??= new Map();
-    let pattern = this._groundTiles.get(key);
-    if (!pattern) {
-      const tile = document.createElement("canvas");
-      tile.width = tile.height = size;
-      const t = tile.getContext("2d");
-      t.fillStyle = colour;
-      const dot = (x, y, alpha) => {
-        t.globalAlpha = GROUND.ALPHA * alpha;
-        t.beginPath();
-        t.arc(x, y, GROUND.RADIUS * dpr, 0, 2 * Math.PI);
-        t.fill();
-      };
-      const a = size / 4, b = (size * 3) / 4;
-      dot(a, a, 1);
-      if (fade > 0) {
-        dot(b, a, fade);
-        dot(a, b, fade);
-        dot(b, b, fade);
-      }
-      pattern = ctx.createPattern(tile, "repeat");
-      // A wipe between themes paints both palettes on every frame: room for
-      // both, and for the tiles a zoom is passing through.
-      if (this._groundTiles.size > 6) this._groundTiles.clear();
-      this._groundTiles.set(key, pattern);
-    }
-    // The tile is a whole number of pixels and the period is not: the
-    // pattern is scaled by the difference, which keeps the grid on the flow
-    // instead of drifting off it by a fraction of a pixel per period.
-    const f = period / size;
-    pattern.setTransform(new DOMMatrix([f, 0, 0, f,
-      this.offsetX * dpr - period / 4, this.offsetY * dpr - period / 4]));
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = pattern;
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    ctx.restore();
+    paintGround(ctx, this, this.colors["--text-faint"], this._groundTiles);
   }
 
   // setWipe follows a change of theme as it wipes across the window (theme.js),
@@ -4082,9 +4028,69 @@ export class FlowView {
 
 // ---- helpers ----
 
+// paintGround lays the dot grid (GROUND) over the background, under a
+// camera: the flow's, or the column lineage's, which keeps the same ground
+// so that a card is seen opening into a table rather than leaving for a page.
+// It is one
+// pattern fill, not a dot per grid point: at the densest a 4K screen holds
+// tens of thousands of them, and this is under every frame of a pan.
+//
+// The tile is two steps square and holds four dots — the one that stays as
+// the grid doubles, and the three that fade — so that no dot is drawn twice
+// over itself and comes out brighter than its neighbours.
+export function paintGround(ctx, view, colour, tiles) {
+  const { scale, dpr } = view;
+  let step = GROUND.STEP;
+  while (step * scale < GROUND.MIN_PX) step *= 2;
+  while (step * scale >= GROUND.MIN_PX * 2) step /= 2;
+  const px = step * scale;
+  // Quantised, so that a zoom does not draw a new tile for every frame of it
+  // where the only change is a fade no one could see.
+  const fade = Math.round(clamp((px - GROUND.MIN_PX) / (GROUND.MIN_PX / 2), 0, 1) * 16) / 16;
+  const period = px * 2 * dpr;
+  const size = Math.max(4, Math.round(period));
+  const key = `${size}|${fade}|${colour}`;
+  let pattern = tiles.get(key);
+  if (!pattern) {
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = size;
+    const t = tile.getContext("2d");
+    t.fillStyle = colour;
+    const dot = (x, y, alpha) => {
+      t.globalAlpha = GROUND.ALPHA * alpha;
+      t.beginPath();
+      t.arc(x, y, GROUND.RADIUS * dpr, 0, 2 * Math.PI);
+      t.fill();
+    };
+    const a = size / 4, b = (size * 3) / 4;
+    dot(a, a, 1);
+    if (fade > 0) {
+      dot(b, a, fade);
+      dot(a, b, fade);
+      dot(b, b, fade);
+    }
+    pattern = ctx.createPattern(tile, "repeat");
+    // A wipe between themes paints both palettes on every frame: room for
+    // both, and for the tiles a zoom is passing through.
+    if (tiles.size > 6) tiles.clear();
+    tiles.set(key, pattern);
+  }
+  // The tile is a whole number of pixels and the period is not: the
+  // pattern is scaled by the difference, which keeps the grid on the flow
+  // instead of drifting off it by a fraction of a pixel per period.
+  const f = period / size;
+  pattern.setTransform(new DOMMatrix([f, 0, 0, f,
+    view.offsetX * dpr - period / 4, view.offsetY * dpr - period / 4]));
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = pattern;
+  ctx.fillRect(0, 0, view.canvas.width, view.canvas.height);
+  ctx.restore();
+}
+
 // Reading the palette from CSS keeps one source of truth: changing a token in
 // app.css restyles the graph too, with no duplicated hex values to forget.
-function readColors() {
+export function readColors() {
   const s = getComputedStyle(document.documentElement);
   const names = [
     "--bg", "--bg-panel", "--bg-elevated", "--bg-hover", "--border", "--border-strong",
@@ -4153,7 +4159,7 @@ function mixHex(a, b, t) {
 
 
 // The names on the cards, in the mono; layout.labelFont is the same size.
-function nameFont(size = 12) {
+export function nameFont(size = 12) {
   return `500 ${size}px ${monoStack()}`;
 }
 
@@ -4491,7 +4497,7 @@ function beamsAlong(out, route, scale, offset, view) {
   }
 }
 
-function subFont() {
+export function subFont() {
   return `400 12px ${fontStack()}`;
 }
 
@@ -4518,7 +4524,7 @@ function recipeLabel(node) {
 // withAlpha turns a node's colour into a wash. The palette gives them as
 // #rrggbb, but a theme token can land here too, so both that and the rgb() form
 // have to work; anything else is passed through and the canvas decides.
-function withAlpha(color, alpha) {
+export function withAlpha(color, alpha) {
   const c = (color || "").trim();
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
   if (hex) {
@@ -4534,7 +4540,7 @@ function withAlpha(color, alpha) {
   }
   return c;
 }
-function monoStack() {
+export function monoStack() {
   return fontToken("--mono", "monospace");
 }
 
@@ -4556,7 +4562,7 @@ function fontToken(name, fallback) {
 // its name: a table, a folder, a model, an evaluation, a stream — and for a
 // proxy, the arrow into a zone that says it comes from another. Strokes of one
 // screen pixel and a bit, so the glyph keeps its weight at every zoom.
-function kindIcon(ctx, kind, cx, cy, colour, scale) {
+export function kindIcon(ctx, kind, cx, cy, colour, scale) {
   ctx.save();
   ctx.strokeStyle = colour;
   ctx.fillStyle = colour;
@@ -4621,11 +4627,11 @@ function kindIcon(ctx, kind, cx, cy, colour, scale) {
   ctx.restore();
 }
 
-function fontStack() {
+export function fontStack() {
   return fontToken("--font", "system-ui, sans-serif");
 }
 
-function truncate(ctx, text, maxWidth) {
+export function truncate(ctx, text, maxWidth) {
   if (!text) return "";
   if (ctx.measureText(text).width <= maxWidth) return text;
   // Binary search rather than trimming a character at a time: on a flow with
@@ -4680,7 +4686,7 @@ function zoneTitleCeiling(ctx, z) {
 // the width of a card is a column of int_r_core… — every one identical, and the
 // part that says which is which thrown away. Keeping a head and a tail keeps
 // both the family and the member.
-function truncateMiddle(ctx, text, maxWidth) {
+export function truncateMiddle(ctx, text, maxWidth) {
   if (!text) return "";
   if (ctx.measureText(text).width <= maxWidth) return text;
   // Grow the two ends together, tail first: the end of one of these names
@@ -4742,15 +4748,15 @@ function cubicBezier(x1, y1, x2, y2) {
   };
 }
 
-function easeInOut(t) {
+export function easeInOut(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
-function clamp(v, lo, hi) {
+export function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-function roundRect(ctx, x, y, w, h, r) {
+export function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   roundRectPath(ctx, x, y, w, h, r);
 }
