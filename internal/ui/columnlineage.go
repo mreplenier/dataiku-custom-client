@@ -26,6 +26,9 @@ type ColumnLineageResponse struct {
 
 	Boxes []LineageBox  `json:"boxes"`
 	Links []LineageLink `json:"links"`
+	// Lanes are the flow's zones the tables are in, one band each, when the
+	// project has zones; absent otherwise.
+	Lanes []LineageLane `json:"lanes,omitempty"`
 
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
@@ -56,6 +59,13 @@ type LineageBox struct {
 
 	// Ends are the places a row's lineage stopped, by row name.
 	Ends map[string][]dss.LineageEnd `json:"ends,omitempty"`
+}
+
+// LineageLane is a zone's band, named and coloured as the flow draws the zone.
+type LineageLane struct {
+	layout.ColLane
+	Name  string `json:"name"`
+	Color string `json:"color,omitempty"`
 }
 
 // LineageLink is a hop between two rows, or between a row and a stop.
@@ -125,6 +135,9 @@ func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64) *Co
 	var metas []LineageBox
 	for _, t := range l.Tables {
 		b := layout.ColBox{ID: t.Name, Title: t.Name, Others: t.Others, Focus: t.Name == l.Dataset}
+		if n, ok := graph.Node(t.Name); ok {
+			b.Zone = n.Zone
+		}
 		for _, c := range t.Columns {
 			b.Columns = append(b.Columns, layout.ColCell{Name: c.Name, Type: c.Type})
 		}
@@ -147,7 +160,11 @@ func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64) *Co
 			label = layout.RecipeLabel(n)
 		}
 		sub := label + " · non lu"
-		boxes = append(boxes, layout.ColBox{ID: s.Recipe, Title: s.Recipe, Sub: sub, Stop: true})
+		stop := layout.ColBox{ID: s.Recipe, Title: s.Recipe, Sub: sub, Stop: true}
+		if n, ok := graph.Node(s.Recipe); ok {
+			stop.Zone = n.Zone
+		}
+		boxes = append(boxes, stop)
 		metas = append(metas, LineageBox{Kind: "stop", SubType: s.Type, Title: s.Recipe, Sub: sub, Reason: s.Reason})
 	}
 
@@ -186,7 +203,31 @@ func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64) *Co
 		out.Links = append(out.Links, link)
 	}
 
-	placed := layout.LayoutColumns(boxes, wires, scale)
+	// One lane per zone the tables are in, in the order DSS lists the zones —
+	// the order the flow stacks its own. A project without zones has none.
+	var lanes []string
+	named := map[string]LineageLane{}
+	for _, z := range graph.Zones {
+		for _, b := range boxes {
+			if b.Zone != z.ID {
+				continue
+			}
+			name := z.Name
+			if name == "" {
+				name = "Zone par défaut"
+			}
+			lanes = append(lanes, z.ID)
+			named[z.ID] = LineageLane{Name: name, Color: z.Color}
+			break
+		}
+	}
+
+	placed := layout.LayoutColumnsIn(boxes, wires, scale, lanes)
+	for _, p := range placed.Lanes {
+		lane := named[p.ID]
+		lane.ColLane = p
+		out.Lanes = append(out.Lanes, lane)
+	}
 	for i, p := range placed.Boxes {
 		m := metas[i]
 		m.ColPlacedBox = p

@@ -199,8 +199,8 @@ const BEAM = { LENGTH: 72, GAP: 150, SPEED: 150, LIFT: 0.35, LEVELS: 8, TRACK: 0
 // a link that left the zone's edge before the line into it had reached it
 // read as the lineage skipping ahead. The link starts LEAD hops after the
 // inner edge that comes before it, and the pieces of a crossing are GAP apart.
-const WAVE = { HOP_MS: 160, MAP_HOP_MS: 220, DRAW_MS: 400, MAX_MS: 2600, LEAD: 1, GAP: 2 };
-const waveEase = cubicBezier(0.3, 0.7, 0.3, 1);
+export const WAVE = { HOP_MS: 160, MAP_HOP_MS: 220, DRAW_MS: 400, MAX_MS: 2600, LEAD: 1, GAP: 2 };
+export const waveEase = cubicBezier(0.3, 0.7, 0.3, 1);
 
 // A proxy — an object of another zone drawn beside the recipe that uses it — is
 // an outline with the zone's ground showing through, dotted where an object of
@@ -4788,6 +4788,146 @@ function normalCdf(x) {
   const t = 1 / (1 + 0.3275911 * z);
   const erf = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z);
   return x >= 0 ? (1 + erf) / 2 : (1 - erf) / 2;
+}
+
+// liftSlices lays the lift under each box as nine slices of one small picture
+// of it, drawn once: a lane is a box several screens wide, and blurring that
+// every frame cost Gecko tens of milliseconds, and Chrome five — where the
+// shadow of a box depends on nothing but its corner and its blur, and the
+// boxes here are few. The middle is left out: the box is drawn over it.
+// Boxes smaller than their own corners take the canvas's blur, which at that
+// size costs next to nothing.
+function liftSlices(view, ctx, lift, boxes, R, alpha) {
+  const dpr = view.dpr;
+  const rpx = Math.max(1, R * view.scale * dpr);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = alpha;
+  ctx.imageSmoothingEnabled = true;
+  for (const l of lift) {
+    if (l.inset) continue;
+    const blur = l.blur * dpr;
+    const pad = Math.ceil(blur * 1.5 + Math.max(Math.abs(l.x), Math.abs(l.y)) * dpr);
+    const corner = pad + Math.ceil(rpx) + 1;
+    const size = corner * 2 + 2;
+    const sprite = liftSprite(l, dpr, rpx, pad, size);
+    const W = view.canvas.width, H = view.canvas.height;
+    const piece = (sx, sy, sw, sh, dx, dy, dw, dh) => {
+      if (dx > W || dy > H || dx + dw < 0 || dy + dh < 0 || dw <= 0 || dh <= 0) return;
+      ctx.drawImage(sprite, sx, sy, sw, sh, dx, dy, dw, dh);
+    };
+    for (const b of boxes) {
+      const X = Math.round((b.x * view.scale + view.offsetX) * dpr) - pad;
+      const Y = Math.round((b.y * view.scale + view.offsetY) * dpr) - pad;
+      const w = Math.round(b.w * view.scale * dpr) + pad * 2;
+      const h = Math.round(b.h * view.scale * dpr) + pad * 2;
+      if (w < corner * 2 || h < corner * 2) {
+        ctx.save();
+        ctx.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, dpr * view.offsetX, dpr * view.offsetY);
+        ctx.shadowColor = l.colour;
+        ctx.shadowBlur = blur;
+        ctx.shadowOffsetX = l.x * dpr;
+        ctx.shadowOffsetY = l.y * dpr;
+        ctx.fillStyle = "#000";
+        roundRect(ctx, b.x, b.y, b.w, b.h, R);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
+      const mid = size - corner;
+      piece(0, 0, corner, corner, X, Y, corner, corner);
+      piece(corner, 0, mid - corner, corner, X + corner, Y, w - corner * 2, corner);
+      piece(mid, 0, corner, corner, X + w - corner, Y, corner, corner);
+      piece(0, corner, corner, mid - corner, X, Y + corner, corner, h - corner * 2);
+      piece(mid, corner, corner, mid - corner, X + w - corner, Y + corner, corner, h - corner * 2);
+      piece(0, mid, corner, corner, X, Y + h - corner, corner, corner);
+      piece(corner, mid, mid - corner, corner, X + corner, Y + h - corner, w - corner * 2, corner);
+      piece(mid, mid, corner, corner, X + w - corner, Y + h - corner, corner, corner);
+    }
+  }
+  ctx.restore();
+}
+
+// The pictures liftSlices cuts, by what shapes them: a few, and rebuilt as a
+// corner's radius moves with the zoom.
+const liftSprites = new Map();
+function liftSprite(l, dpr, rpx, pad, size) {
+  const key = `${l.colour}|${l.blur}|${l.x}|${l.y}|${dpr}|${Math.round(rpx * 2)}`;
+  let c = liftSprites.get(key);
+  if (c) return c;
+  if (liftSprites.size > 24) liftSprites.clear();
+  c = document.createElement("canvas");
+  c.width = c.height = size;
+  const s = c.getContext("2d");
+  // The box is drawn far enough to the left to be out of the picture and its
+  // shadow cast back in: only the shadow lands, as in FlowView._castShadow.
+  const away = size + Math.ceil(l.blur * dpr * 4) + 8;
+  s.shadowColor = l.colour;
+  s.shadowBlur = l.blur * dpr;
+  s.shadowOffsetX = away + l.x * dpr;
+  s.shadowOffsetY = l.y * dpr;
+  s.fillStyle = "#000";
+  s.beginPath();
+  s.roundRect(pad - away, pad, size - pad * 2, size - pad * 2, rpx);
+  s.fill();
+  liftSprites.set(key, c);
+  return c;
+}
+
+// paintLanes draws the zones of a column lineage as the flow draws its own:
+// a box lifted off the ground by the same shadow, a thin border, and the
+// zone's colour and name at its top left corner. `lanes` are in layout units
+// and the context is under `view`'s camera, which is the flow's in form —
+// scale, offsets, dpr, colours — so that the two cannot drift apart.
+export function paintLanes(view, ctx, lanes, alpha) {
+  if (!lanes.length || !(alpha > 0)) return;
+  const { scale, colors } = view;
+  const lift = colors.lift || [];
+  const R = Math.max(ZONE_RADIUS, ZONE_RADIUS_MIN_PX / scale);
+  const x0 = -view.offsetX / scale, y0 = -view.offsetY / scale;
+  const x1 = (view.viewW - view.offsetX) / scale, y1 = (view.viewH - view.offsetY) / scale;
+  const body = mixHex(colors["--bg"], colors["--text"], colors.zoneWash);
+
+  const shown = lanes.filter((l) => !(l.x > x1 || l.x + l.w < x0 || l.y > y1 || l.y + l.h < y0));
+  if (!shown.length) return;
+  ctx.save();
+  liftSlices(view, ctx, lift, shown, R, alpha * alpha * alpha);
+
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = body;
+  for (const l of shown) {
+    roundRect(ctx, l.x, l.y, l.w, l.h, R);
+    ctx.fill();
+  }
+  // The lit lip along the top edge, where the token has one.
+  for (const l of lift) {
+    if (!l.inset) continue;
+    const p = new Path2D();
+    for (const lane of shown) lipPath(p, lane.x, lane.y, lane.w, lane.h, R, l.y / scale);
+    ctx.strokeStyle = l.colour;
+    ctx.lineWidth = l.y / scale;
+    ctx.stroke(p);
+  }
+  const edge = new Path2D();
+  for (const lane of shown) roundRectPath(edge, lane.x, lane.y, lane.w, lane.h, R);
+  ctx.lineWidth = Math.max(0.8, 1 / scale);
+  ctx.strokeStyle = colors["--border"];
+  ctx.stroke(edge);
+
+  // The zone's colour is a swatch and its name beside it, as on a zone's box.
+  ctx.textBaseline = "alphabetic";
+  const size = 14;
+  ctx.font = `${ZONE_CARD.WEIGHT} ${size}px ${fontStack()}`;
+  for (const l of shown) {
+    const dot = size * 0.5;
+    const x = l.x + 16, base = l.y + 25;
+    ctx.fillStyle = l.color || colors["--text-faint"];
+    roundRect(ctx, x, base - dot - 1, dot, dot, dot / 3);
+    ctx.fill();
+    ctx.fillStyle = colors["--text"];
+    ctx.fillText(l.name || "", x + dot * 1.8, base);
+  }
+  ctx.restore();
 }
 
 // lipPath adds to p the line a lip of thickness d is stroked along: the top
