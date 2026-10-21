@@ -152,9 +152,7 @@ un agrégat, ƒ un calcul ; survoler une colonne allume sa trace et dit d'où el
 vient, un clic la garde allumée, un clic sur l'en-tête d'une autre table recentre
 sur elle. Une recipe illisible (Python, visuelle…) est une boîte pointillée, une
 colonne arrêtée en route porte un point ambre, et `N impasses` en donne la liste.
-`Échap` ou un clic sur le nom referme. Dans un projet à zones, les tables sont
-rangées en couloirs, un par zone, au même relief que sur le flow, et la trace
-se déroule du même pas.
+`Échap` ou un clic sur le nom referme.
 
 **L'inspecteur dit où la table est et ce qu'elle coûte.** Sélectionnez un
 dataset : son état de build — ou, sur les instances qui ne le rendent pas, **le

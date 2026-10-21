@@ -14,17 +14,16 @@
 
 import {
   paintGround, kindIcon, roundRect, withAlpha, truncateMiddle, nameFont, subFont,
-  readColors, easeInOut, clamp, MOTION, fontStack, paintLanes, WAVE, waveEase,
+  readColors, easeInOut, clamp, MOTION, fontStack,
 } from "./flow.js";
 
 // The measures layout/columns.go lays out with. The header is a flow card's
 // height: a card opening into a table keeps its name where it was.
 const BOX = { HEADER: 46, FOOT: 22, PAD_END: 6, RADIUS: 8, ICON: 26, ICON_X: 10, TEXT_X: 46, ROW_X: 16, TYPE_PAD: 14 };
 
-// The wave is the flow's own — WAVE.HOP_MS between one layer and the next,
-// WAVE.DRAW_MS to draw a wire, on its curve — so that the lineage of a column
-// arrives as the lineage of a card does: from the table asked about outwards,
-// one layer at a time, a long lineage stepping faster rather than dragging on.
+// How long one hop of the wave takes to draw, as on the flow's lineage: the
+// links arrive from the table asked about outwards, one layer at a time.
+const HOP_MS = 280;
 
 // The scale the view frames at: never past 1, where the tables are at their
 // own size, and not so far back that the names can no longer be read — at
@@ -54,7 +53,6 @@ export class ColumnView {
     this._tiles = new Map();
     this._morph = null;
     this._wave = null;
-    this._snap = null;
     this._frame = 0;
     this.hot = null;
     this.pinned = null;
@@ -148,7 +146,7 @@ export class ColumnView {
   dismiss() {
     if (this._frame) cancelAnimationFrame(this._frame);
     this._frame = 0;
-    this._morph = this._wave = this._snap = null;
+    this._morph = this._wave = null;
     this.data = null;
     this.boxes = new Map();
     this.canvas.hidden = true;
@@ -158,12 +156,6 @@ export class ColumnView {
     this.data = data;
     this.boxes = new Map(data.boxes.map((b) => [b.id, b]));
     this.focus = data.boxes.find((b) => b.focus) || data.boxes[0];
-    // How many layers the wave crosses, to pace it.
-    const at = this.focus?.layer ?? 0;
-    this._lastHop = data.links.reduce((m, l) => {
-      const a = this.boxes.get(l.from), b = this.boxes.get(l.to);
-      return a && b ? Math.max(m, a.layer >= at ? a.layer - at : at - b.layer) : m;
-    }, 0) + 1;
     this.pinned = this.hot = null;
     this.hoverHeader = null;
     this._lit = null;
@@ -172,10 +164,6 @@ export class ColumnView {
 
   _start({ from = null, to = null, leaving, snapshot, cam1, done = null }) {
     const motion = this.flow.motion;
-    // The flow is copied once, when the motion starts, and not read from its
-    // canvas on every frame: Gecko cannot draw one accelerated canvas onto
-    // another without reading it back, and it did so sixty times a second.
-    this._snap = snapshot && motion ? this._copyOfFlow() : null;
     this._morph = {
       t0: performance.now(), from, to, leaving, snapshot, done,
       cam0: { scale: this.scale, offsetX: this.offsetX, offsetY: this.offsetY }, cam1,
@@ -185,15 +173,6 @@ export class ColumnView {
     // there would be drawn to the wrong place.
     this._wave = to ? null : { t0: this._morph.t0 + this._morph.dur, still: !motion };
     this.schedule();
-  }
-
-  _copyOfFlow() {
-    const src = this.flow.canvas;
-    const copy = document.createElement("canvas");
-    copy.width = src.width;
-    copy.height = src.height;
-    copy.getContext("2d", { alpha: false }).drawImage(src, 0, 0);
-    return copy;
   }
 
   // _frameFor is where the camera goes for a lineage: all of it if it can be
@@ -483,19 +462,9 @@ export class ColumnView {
       const a = m.snapshot === "out" ? 1 - clamp(t / 0.45, 0, 1) : clamp((t - 0.55) / 0.45, 0, 1);
       if (a > 0) {
         ctx.globalAlpha = a;
-        ctx.drawImage(this._snap || this.flow.canvas, 0, 0);
+        ctx.drawImage(this.flow.canvas, 0, 0);
         ctx.globalAlpha = 1;
       }
-    }
-
-    // The zones, under everything else as on the flow: they come up as the
-    // flow goes, and go down as it comes back.
-    const lanes = this.data.lanes;
-    if (lanes?.length) {
-      const laneAlpha = !m ? 1 : m.to ? 1 - clamp(t / 0.4, 0, 1) : m.snapshot === "out" ? clamp(t * 1.6 - 0.5, 0, 1) : 1;
-      ctx.setTransform(this.dpr * this.scale, 0, 0, this.dpr * this.scale, this.dpr * this.offsetX, this.dpr * this.offsetY);
-      paintLanes(this, ctx, lanes, laneAlpha);
-      ctx.globalAlpha = 1;
     }
 
     // The links under the tables, so that a wire runs into a row's edge and
@@ -538,7 +507,6 @@ export class ColumnView {
 
     if (m && t >= 1) {
       this._morph = null;
-      this._snap = null;
       if (m.done) {
         m.done();
         return;
@@ -715,9 +683,6 @@ export class ColumnView {
     const lit = this._lit;
     const focusLayer = this.focus?.layer ?? 0;
     const w = this._wave;
-    // The wave's own step: the flow's, or less when the lineage is long
-    // enough to outlast WAVE.MAX_MS.
-    const hop = Math.min(WAVE.HOP_MS, (WAVE.MAX_MS - WAVE.DRAW_MS) / Math.max(1, this._lastHop));
     let going = false;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.lineCap = "round";
@@ -731,12 +696,11 @@ export class ColumnView {
         let p = 1;
         let back = false;
         if (w && !w.still) {
-          const n = a.layer >= focusLayer ? a.layer - focusLayer : focusLayer - b.layer;
+          const hop = a.layer >= focusLayer ? a.layer - focusLayer : focusLayer - b.layer;
           back = a.layer < focusLayer;
-          const raw = clamp((now - w.t0 - n * hop) / WAVE.DRAW_MS, 0, 1);
-          if (raw < 1) going = true;
-          if (raw <= 0) return;
-          p = waveEase(raw);
+          p = clamp((now - w.t0 - hop * HOP_MS) / HOP_MS, 0, 1);
+          if (p < 1) going = true;
+          if (p <= 0) return;
         }
         const x1 = l.x1 * this.scale + this.offsetX, y1 = l.y1 * this.scale + this.offsetY;
         const x2 = l.x2 * this.scale + this.offsetX, y2 = l.y2 * this.scale + this.offsetY;

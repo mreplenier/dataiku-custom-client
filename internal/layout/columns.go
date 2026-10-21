@@ -32,12 +32,6 @@ const (
 	colNameFont = 12.0
 	colTypeFont = 11.0
 	colStopH    = 58.0 // a recipe that could not be read: a name and why
-
-	// A zone's lane: the head holds its name, as a zone's box does on the flow.
-	colLaneHead = 38.0
-	colLaneFoot = 18.0
-	colLaneSide = 24.0
-	colLaneGap  = 28.0
 )
 
 // ColBox is a table to lay out, or a recipe the lineage stopped at.
@@ -50,9 +44,6 @@ type ColBox struct {
 	Others int
 	Focus  bool
 	Stop   bool
-	// Zone is the flow zone the table is in, which lane it goes in; "" for what
-	// has none — another project's table, a recipe the flow does not name.
-	Zone string
 }
 
 // ColCell is one row.
@@ -94,20 +85,10 @@ type ColPlacedWire struct {
 	Y2 float64 `json:"y2"`
 }
 
-// ColLane is a zone's band across the picture, behind its tables.
-type ColLane struct {
-	ID string  `json:"id"`
-	X  float64 `json:"x"`
-	Y  float64 `json:"y"`
-	W  float64 `json:"w"`
-	H  float64 `json:"h"`
-}
-
 // ColLayout is the whole picture.
 type ColLayout struct {
 	Boxes  []ColPlacedBox  `json:"boxes"`
 	Wires  []ColPlacedWire `json:"wires"`
-	Lanes  []ColLane       `json:"lanes,omitempty"`
 	Width  float64         `json:"width"`
 	Height float64         `json:"height"`
 }
@@ -116,7 +97,6 @@ type colNode struct {
 	box   ColBox
 	w, h  float64
 	layer int
-	lane  int // index in the lanes asked for; len(lanes) for a table in none
 	y     float64
 	rows  []ColCell // in the order drawn
 	rowAt map[string]int
@@ -128,27 +108,11 @@ type colNode struct {
 // LayoutColumns places a column lineage. Wires and boxes keep their indexes:
 // the n-th wire placed is the n-th wire given.
 func LayoutColumns(boxes []ColBox, wires []ColWire, charScale float64) *ColLayout {
-	return LayoutColumnsIn(boxes, wires, charScale, nil)
-}
-
-// LayoutColumnsIn is LayoutColumns with the zones laid out as lanes, one under
-// the other in the order given: each table goes in the lane of its zone, and a
-// lane is as tall as the tables in it need. Without lanes it is the plain
-// layout. A table in no lane listed goes under the last, in none.
-func LayoutColumnsIn(boxes []ColBox, wires []ColWire, charScale float64, lanes []string) *ColLayout {
-	laneIndex := map[string]int{}
-	for i, id := range lanes {
-		laneIndex[id] = i
-	}
 	nodes := make([]*colNode, len(boxes))
 	index := map[string]int{}
 	for i, b := range boxes {
 		n := &colNode{box: b, rows: append([]ColCell(nil), b.Columns...)}
 		n.w, n.h = colSize(b, charScale)
-		n.lane = len(lanes)
-		if li, ok := laneIndex[b.Zone]; ok && b.Zone != "" {
-			n.lane = li
-		}
 		nodes[i] = n
 		index[b.ID] = i
 	}
@@ -173,9 +137,6 @@ func LayoutColumnsIn(boxes []ColBox, wires []ColWire, charScale float64, lanes [
 	}
 	for _, layer := range layers {
 		sort.SliceStable(layer, func(i, j int) bool {
-			if layer[i].lane != layer[j].lane {
-				return layer[i].lane < layer[j].lane
-			}
 			if layer[i].box.Focus != layer[j].box.Focus {
 				return layer[i].box.Focus
 			}
@@ -275,61 +236,14 @@ func LayoutColumnsIn(boxes []ColBox, wires []ColWire, charScale float64, lanes [
 					desired[n] = n.y
 				}
 			}
-			// A lane's tables stay together: the order is by lane first, so that
-			// a lane can later be moved as a block without crossing its neighbour.
-			sort.SliceStable(layer, func(i, j int) bool {
-				if layer[i].lane != layer[j].lane {
-					return layer[i].lane < layer[j].lane
-				}
-				return desired[layer[i]] < desired[layer[j]]
-			})
+			sort.SliceStable(layer, func(i, j int) bool { return desired[layer[i]] < desired[layer[j]] })
 			stack(layer, desired)
 		}
-	}
-
-	// Lanes: each one moved down, whole, to below the one before. The layers
-	// were stacked one at a time, so a lane's tables sit at different heights
-	// in different layers, and two lanes' extents may overlap until this.
-	var laneBoxes []ColLane
-	laneTop := math.Inf(1)
-	if len(lanes) > 0 {
-		cursor := 0.0
-		for li := 0; li <= len(lanes); li++ {
-			top, bottom := math.Inf(1), math.Inf(-1)
-			for _, n := range nodes {
-				if n.lane == li {
-					top = math.Min(top, n.y)
-					bottom = math.Max(bottom, n.y+n.h)
-				}
-			}
-			if math.IsInf(top, 1) {
-				continue
-			}
-			// The last, tables in no zone, has no band: only the room.
-			head, foot := colLaneHead, colLaneFoot
-			if li == len(lanes) {
-				head, foot = 0, 0
-			}
-			shift := cursor + head - top
-			for _, n := range nodes {
-				if n.lane == li {
-					n.y += shift
-				}
-			}
-			if li < len(lanes) {
-				laneBoxes = append(laneBoxes, ColLane{ID: lanes[li], Y: cursor, H: head + (bottom - top) + foot})
-			}
-			cursor += head + (bottom - top) + foot + colLaneGap
-		}
-		laneTop = 0
 	}
 
 	// Positions: layers left to right, each as wide as its widest table, and
 	// everything moved so that the picture starts at the origin.
 	x := 0.0
-	if len(lanes) > 0 {
-		x = colLaneSide
-	}
 	minY := math.Inf(1)
 	for _, layer := range layers {
 		widest := 0.0
@@ -345,9 +259,6 @@ func LayoutColumnsIn(boxes []ColBox, wires []ColWire, charScale float64, lanes [
 	if math.IsInf(minY, 1) {
 		minY = 0
 	}
-	if !math.IsInf(laneTop, 1) {
-		minY = laneTop
-	}
 
 	out := &ColLayout{}
 	for _, n := range nodes {
@@ -358,15 +269,6 @@ func LayoutColumnsIn(boxes []ColBox, wires []ColWire, charScale float64, lanes [
 		out.Boxes = append(out.Boxes, p)
 		out.Width = math.Max(out.Width, p.X+p.W)
 		out.Height = math.Max(out.Height, p.Y+p.H)
-	}
-	for _, l := range laneBoxes {
-		l.Y -= minY
-		l.W = out.Width + colLaneSide
-		out.Lanes = append(out.Lanes, l)
-		out.Height = math.Max(out.Height, l.Y+l.H)
-	}
-	if len(out.Lanes) > 0 {
-		out.Width += colLaneSide
 	}
 	for _, w := range wires {
 		a, okA := index[w.From]
