@@ -288,8 +288,13 @@ toutes : un travail fini, vérifié par les commandes ci-dessous, se commite et 
 pousse dans la foulée. Un commit par changement qui se tient tout seul, plutôt
 qu'un gros commit de fin de session.
 
-**Dans un git worktree, c'est différent.** Claude ne touche pas à `main` : il
-commite et pousse uniquement sur la branche du worktree, la rebase
+**Un worktree ne se crée qu'à la demande de Mathieu.** Sans mention explicite,
+Claude travaille dans le dépôt principal et commite/pousse directement sur
+`main` — il n'ouvre pas de worktree de son propre chef, même pour un travail
+long ou lancé en tâche de fond.
+
+**Dans un git worktree** (créé à la demande), Claude ne touche pas à `main` : il
+commite et pousse sur la branche associée au worktree, la rebase
 régulièrement sur `main` pour qu'elle ne dérive pas, puis **attend** — le squash
 merge sur `main` n'a lieu que sur demande explicite. Ce merge produit un seul
 commit, au message conforme à la nomenclature ci-dessus (`feat:` / `fix:`, titre
