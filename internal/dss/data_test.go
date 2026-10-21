@@ -61,6 +61,29 @@ func TestAQueryIsBoundedInItsDialect(t *testing.T) {
 	}
 }
 
+func TestAnOrderedQueryIsBoundedInPlace(t *testing.T) {
+	// Wrapped in a derived table, the ORDER BY is the database's to drop.
+	sql := "SELECT s, count(*) FROM t GROUP BY ALL ORDER BY count(*) DESC"
+	cases := []struct{ db, want string }{
+		{"Snowflake", sql + "\nLIMIT 11"},
+		{"DB2", sql + "\nFETCH FIRST 11 ROWS ONLY"},
+	}
+	for _, c := range cases {
+		got, err := PrepareQuery(sql+";", c.db, 10)
+		if err != nil || !got.Bounded || got.SQL != c.want {
+			t.Errorf("%s: got %+v, %v", c.db, got, err)
+		}
+	}
+	// Its own limit stands; one inside a window does not count as top level.
+	if got, _ := PrepareQuery(sql+" LIMIT 5", "Snowflake", 10); got.SQL != sql+" LIMIT 5" {
+		t.Errorf("own limit: got %q", got.SQL)
+	}
+	windowed := "SELECT a, row_number() OVER (ORDER BY b) FROM t"
+	if got, _ := PrepareQuery(windowed, "Snowflake", 10); !strings.HasPrefix(got.SQL, "SELECT * FROM (") {
+		t.Errorf("window order: got %q", got.SQL)
+	}
+}
+
 func TestAQueryThatCannotBeBoundedSaysWhy(t *testing.T) {
 	got, err := PrepareQuery("WITH x AS (SELECT 1 a) SELECT a FROM x", "SQLServer", 10)
 	if err != nil || got.Bounded || got.Why == "" {

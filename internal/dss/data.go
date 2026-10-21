@@ -707,7 +707,22 @@ func PrepareQuery(sql, dbType string, limit int) (PreparedQuery, error) {
 	body := "SELECT * FROM (\n" + clean + "\n) dku_apercu"
 	orderBy := firstTopLevel(clean, "order by") >= 0
 	with := hasWordPrefix(clean, "with")
-	switch dialectOf(dbType) {
+	dialect := dialectOf(dbType)
+	// A derived table has no order: SQL lets the database drop an ORDER BY
+	// inside one, and Snowflake does, so the wrapped query came back in
+	// whatever order its partitions finished. An ordered query is bounded in
+	// place instead, the limit after its ORDER BY; one that already says how
+	// many rows it wants is sent as it is, its own limit standing.
+	if orderBy && (dialect == "limit" || dialect == "fetch") {
+		if lastTopLevel(clean, "limit") >= 0 || lastTopLevel(clean, "fetch") >= 0 || lastTopLevel(clean, "offset") >= 0 {
+			return PreparedQuery{SQL: clean, Bounded: true}, nil
+		}
+		if dialect == "fetch" {
+			return PreparedQuery{SQL: fmt.Sprintf("%s\nFETCH FIRST %d ROWS ONLY", clean, n), Bounded: true}, nil
+		}
+		return PreparedQuery{SQL: fmt.Sprintf("%s\nLIMIT %d", clean, n), Bounded: true}, nil
+	}
+	switch dialect {
 	case "limit":
 		return PreparedQuery{SQL: fmt.Sprintf("%s LIMIT %d", body, n), Bounded: true}, nil
 	case "fetch":
