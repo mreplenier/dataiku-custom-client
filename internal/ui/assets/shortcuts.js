@@ -47,6 +47,7 @@ const GROUPS = [
     ["E", "Éditer le code de la recipe"],
     ["S", "Réglages du dataset, ou stockage de la sélection"],
     ["D", "Premières lignes du dataset"],
+    ["Maj+Q", "Interroger la table Snowflake du dataset dans la console SQL"],
     ["N / Maj+N", "Nouvelle recipe / nouveau dataset"],
     ["B", "Construire cet objet"],
     ["Maj+B", "Construire ce qui manque en amont"],
