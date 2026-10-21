@@ -119,3 +119,40 @@ func TestAColumnLineageStandsInTheFlowsLanes(t *testing.T) {
 		t.Errorf("la table d'un autre projet devrait précéder les lanes: x=%v", at["other"].X)
 	}
 }
+
+// A link by name reaches the page as one, and the count says how many of the
+// links are only that.
+func TestAColumnLineageCountsItsLinksByName(t *testing.T) {
+	graph := model.NewGraph("P", []model.Node{
+		{ID: "a", Name: "a", Kind: model.KindDataset},
+		{ID: "b", Name: "b", Kind: model.KindDataset},
+		{ID: "compute_py", Name: "compute_py", Kind: model.KindRecipe, SubType: "python"},
+	}, nil)
+	l := &dss.DatasetLineage{
+		Project: "P", Dataset: "a",
+		Tables: []dss.LineageTable{
+			{Name: "a", Columns: []dss.DatasetColumn{{Name: "x"}, {Name: "y"}}},
+			{Name: "b", Columns: []dss.DatasetColumn{{Name: "x"}, {Name: "y"}}},
+		},
+		Links: []dss.TrailStep{
+			{Recipe: "compute_py", FromDataset: "b", FromColumn: "x", ToDataset: "a", ToColumn: "x", ByName: true, Note: "≈ relié par le nom"},
+			{Recipe: "compute_py", FromDataset: "b", FromColumn: "y", ToDataset: "a", ToColumn: "y"},
+		},
+	}
+	got := layoutLineage(l, graph, 1)
+	if !got.Links[0].ByName || got.Links[1].ByName {
+		t.Errorf("liens = %+v", got.Links)
+	}
+	if got.Summary != "2 tables · 2 liens dont ≈ 1 par le nom" {
+		t.Errorf("résumé = %q", got.Summary)
+	}
+}
+
+// A table with no lineage at all still sends a list of links, empty.
+func TestAColumnLineageWithoutLinksSendsAnEmptyList(t *testing.T) {
+	graph := model.NewGraph("P", []model.Node{{ID: "a", Name: "a", Kind: model.KindDataset}}, nil)
+	l := &dss.DatasetLineage{Project: "P", Dataset: "a", Tables: []dss.LineageTable{{Name: "a", Columns: []dss.DatasetColumn{{Name: "x"}}}}}
+	if got := layoutLineage(l, graph, 1); got.Links == nil {
+		t.Error("links = null : la page ne sait pas parcourir ça")
+	}
+}

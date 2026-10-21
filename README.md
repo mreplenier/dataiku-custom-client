@@ -157,8 +157,12 @@ tables se rangent dans les lanes du flow, sous les mêmes en-têtes, et chacune
 nomme sa zone sous son titre. Σ marque
 un agrégat, ƒ un calcul ; survoler une colonne allume sa trace, qui se dessine par
 vagues depuis la colonne, et dit d'où elle vient, un clic la garde allumée, un clic sur l'en-tête d'une autre table recentre
-sur elle. Une recipe illisible (Python, visuelle…) est une boîte pointillée, une
-colonne arrêtée en route porte un point ambre, et `N impasses` en donne la liste.
+sur elle. Quand une recipe ne se lit pas (Python, visuelle…) ou que son SQL ne
+dit pas d'où vient une colonne, la trace va chercher, jusqu'à quatre recipes plus
+loin, les datasets qui déclarent une colonne du même nom : ce lien-là est en
+pointillé fin, marqué ≈, et le survol dit ce qu'il saute. Sans homonyme, la recipe
+est une boîte pointillée, la colonne porte un point ambre, et `N impasses` en
+donne la liste.
 `Échap` ou un clic sur le nom referme.
 
 **L'inspecteur dit où la table est et ce qu'elle coûte.** Sélectionnez un

@@ -689,3 +689,79 @@ func TestAReloadMakesTheNextTrailReadAgain(t *testing.T) {
 		t.Error("un rechargement n'a pas oublié les recipes lues")
 	}
 }
+
+// A recipe that cannot be read is crossed by name when a column of the same
+// name is declared on the other side, and the hop says it was not read.
+func TestAnUnreadRecipeIsCrossedByName(t *testing.T) {
+	c, g := traceClientWith(t, lineageDatasets, map[string]string{
+		"compute_b": `SELECT COUNT(cid) AS nb_clients FROM "DKU"."A"`,
+	})
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "a", "nom")
+	if got := steps(tr); got != "clients.nom → a.nom\n" {
+		t.Fatalf("étapes:\n%s", got)
+	}
+	s := tr.Steps[0]
+	if !s.ByName || s.Recipe != "compute_a" || !strings.Contains(s.Note, "≈") || !strings.Contains(s.Note, "illisible") {
+		t.Errorf("le saut par le nom ne se dit pas comme tel : %+v", s)
+	}
+	if len(tr.Lost) != 0 {
+		t.Errorf("une impasse franchie par le nom est restée une impasse : %+v", tr.Lost)
+	}
+
+	// The other way: what the unread recipe makes of clients.nom.
+	tr, _ = c.TraceColumn(context.Background(), "P", g, "clients", "nom")
+	if got := steps(tr); got != "clients.nom → a.nom\n" || !tr.Steps[0].ByName {
+		t.Errorf("vers l'aval:\n%s", got)
+	}
+}
+
+// Nothing of that name on the other side: the impasse stays, and says that
+// the name was looked for too.
+func TestAnUnreadRecipeWithNoNameToMatchStaysAnImpasse(t *testing.T) {
+	c, g := traceClientWith(t, lineageDatasets, map[string]string{})
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "a", "cid")
+	if len(tr.Steps) != 0 {
+		t.Errorf("cid n'a pas d'homonyme et a été relié:\n%s", steps(tr))
+	}
+	if len(tr.Lost) != 2 {
+		t.Fatalf("attendait une impasse de chaque côté : %+v", tr.Lost)
+	}
+	for _, l := range tr.Lost {
+		if !strings.Contains(l.Reason, "aucun dataset à moins de quatre recipes") {
+			t.Errorf("l'impasse ne dit pas que le nom a été cherché : %q", l.Reason)
+		}
+	}
+}
+
+// A column that the tables right behind the unread recipe do not carry is
+// looked for further up, and the hop names what it jumps over.
+func TestANameIsLookedForPastTheTablesThatLackIt(t *testing.T) {
+	datasets := strings.Replace(lineageDatasets, `[{"name":"nb_clients","type":"bigint"}]`,
+		`[{"name":"nb_clients","type":"bigint"},{"name":"VILLE","type":"string"}]`, 1)
+	c, g := traceClientWith(t, datasets, map[string]string{
+		"compute_a": `SELECT client_id AS cid, nom, CURRENT_DATE AS charge_le FROM "DKU"."CLIENTS"`,
+	})
+
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "b", "VILLE")
+	if got := steps(tr); got != "clients.ville → b.VILLE\n" {
+		t.Fatalf("étapes:\n%s", got)
+	}
+	if s := tr.Steps[0]; !s.ByName || s.Recipe != "compute_b" || !strings.Contains(s.Note, "après compute_a") {
+		t.Errorf("le saut ne dit pas par où il passe : %+v", s)
+	}
+}
+
+// A query that types the project key out reads the table DSS stores as
+// `${projectKey}_…`: the key is known, so the two names are one.
+func TestATableNamedWithTheProjectKeyTypedOutIsTheDataset(t *testing.T) {
+	datasets := strings.ReplaceAll(traceDatasets, `"table":"CLIENTS"`, `"table":"${projectKey}_CLIENTS"`)
+	c, g := traceClientWith(t, datasets, map[string]string{
+		"compute_a": `SELECT c.client_id AS cid FROM DKU.P_clients c`,
+	})
+	tr, _ := c.TraceColumn(context.Background(), "P", g, "a", "cid")
+	if got := steps(tr); got != "clients.client_id → a.cid\n" {
+		t.Errorf("étapes:\n%s\nimpasses: %+v", got, tr.Lost)
+	}
+}

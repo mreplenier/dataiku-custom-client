@@ -87,6 +87,9 @@ type LineageLink struct {
 	// Stop: the far end is a recipe that was not read, so this is where the
 	// lineage was cut, drawn dashed.
 	Stop bool `json:"stop,omitempty"`
+	// ByName: the two rows are joined by their name across a recipe that was
+	// not read — a lead, drawn dotted.
+	ByName bool `json:"byName,omitempty"`
 }
 
 func (s *Server) handleColumnLineage(w http.ResponseWriter, r *http.Request) {
@@ -142,7 +145,9 @@ func (s *Server) handleColumnLineage(w http.ResponseWriter, r *http.Request) {
 // layoutLineage turns a lineage into boxes and wires. Apart from the handler
 // so that it can be tested on a lineage written by hand.
 func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64, lanes ...layout.Lane) *ColumnLineageResponse {
-	out := &ColumnLineageResponse{Project: l.Project, Dataset: l.Dataset, Reason: l.Reason, Partial: l.Partial}
+	// Links is a list even when empty: a table nothing reads or writes is
+	// drawn alone, and the page walks the list without asking first.
+	out := &ColumnLineageResponse{Project: l.Project, Dataset: l.Dataset, Reason: l.Reason, Partial: l.Partial, Links: []LineageLink{}}
 
 	// A lane is a colour: a box stands in the lane of its zone's colour, by
 	// its place, from 1, in the flow's lanes.
@@ -213,11 +218,16 @@ func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64, lan
 	}
 
 	var wires []layout.ColWire
+	byName := 0
 	for _, s := range l.Links {
+		if s.ByName {
+			byName++
+		}
 		wires = append(wires, layout.ColWire{From: s.FromDataset, FromCol: s.FromColumn, To: s.ToDataset, ToCol: s.ToColumn})
 		out.Links = append(out.Links, LineageLink{
 			From: s.FromDataset, FromCol: s.FromColumn, To: s.ToDataset, ToCol: s.ToColumn,
 			Recipe: s.Recipe, Derived: s.Derived, Kind: s.Kind, Expr: s.Expr, Inner: s.Inner, Note: s.Note,
+			ByName: s.ByName,
 		})
 	}
 	ends := map[string]map[string][]dss.LineageEnd{}
@@ -262,12 +272,15 @@ func layoutLineage(l *dss.DatasetLineage, graph *model.Graph, scale float64, lan
 		out.Lanes = append(out.Lanes, LineageLane{ColPlacedLane: p, Color: ln.Color, Name: ln.Name, Index: ln.Index})
 	}
 	out.Width, out.Height = placed.Width, placed.Height
-	out.Summary = columnsSummary(len(l.Tables), len(l.Links), impasses+len(l.Stops))
+	out.Summary = columnsSummary(len(l.Tables), len(l.Links), byName, impasses+len(l.Stops))
 	return out
 }
 
-func columnsSummary(tables, links, impasses int) string {
+func columnsSummary(tables, links, byName, impasses int) string {
 	s := plural(tables, "table", "tables") + " · " + plural(links, "lien", "liens")
+	if byName > 0 {
+		s += " dont ≈ " + strconv.Itoa(byName) + " par le nom"
+	}
 	if impasses > 0 {
 		s += " · " + plural(impasses, "impasse", "impasses")
 	}

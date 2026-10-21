@@ -230,7 +230,10 @@ export class ColumnView {
       for (const r of b.rows || []) {
         const ins = incoming.get(key(b.id, r.name)) || [];
         const derived = ins.find((l) => l.derived);
-        r._tag = derived ? (derived.kind === "agg" ? "Σ" : "ƒ") : "";
+        // A row reached only by name says so on itself: the link into it is
+        // a lead, and the row is where someone reads the table.
+        const guessed = ins.length && ins.every((l) => l.byName);
+        r._tag = derived ? (derived.kind === "agg" ? "Σ" : "ƒ") : guessed ? "≈" : "";
         ctx.font = nameFont(11);
         r._type = r.type ? truncateMiddle(ctx, r.type, 90) : "";
         const typeW = r._type ? ctx.measureText(r._type).width + 10 : 0;
@@ -792,10 +795,12 @@ export class ColumnView {
         // A pixel, or a hair over for what is lit: a wider stroke is one
         // Chrome triangulates on the CPU, and these are many.
         ctx.lineWidth = on ? 1.6 : 1;
-        if (l.stop) ctx.setLineDash([4, 3]);
+        // Dashed, an impasse; dotted, a link by name — neither was read.
+        const dash = l.stop ? [4, 3] : l.byName ? [1.5, 3] : null;
+        if (dash) ctx.setLineDash(dash);
         traceWire(ctx, x1, y1, x2, y2, p, back);
         ctx.stroke();
-        if (l.stop) ctx.setLineDash([]);
+        if (dash) ctx.setLineDash([]);
       });
     };
     pass(false);

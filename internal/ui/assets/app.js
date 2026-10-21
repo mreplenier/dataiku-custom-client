@@ -1897,6 +1897,7 @@ columns.on("closed", () => {
 const DERIVED_WORDS = { agg: "agrégée", window: "fenêtre", case: "CASE", cast: "convertie", func: "calculée", expr: "calculée" };
 
 function hopWord(l) {
+  if (l.byName) return "≈ par le nom";
   if (l.derived) return DERIVED_WORDS[l.kind] || "calculée";
   return l.fromCol && l.fromCol.toLowerCase() !== (l.toCol || "").toLowerCase() ? "renommée" : "copiée";
 }
@@ -1911,9 +1912,10 @@ function showColCard(info) {
     return;
   }
   const { row, ins, outs, ends, source } = info;
-  const word = ins.length ? hopWord(ins.find((l) => l.derived) || ins[0]) : "";
+  const word = ins.length ? hopWord(ins.find((l) => l.derived) || ins.find((l) => !l.byName) || ins[0]) : "";
   let html = `<div class="cc-head"><span class="cc-name">${softBreak(colName(row.name))}</span>`;
-  if (word) html += `<span class="cc-kind ${ins.some((l) => l.derived) ? "cc-derived" : "cc-copied"}">${word}</span>`;
+  const kind = ins.some((l) => l.derived) ? "cc-derived" : ins.every((l) => l.byName) ? "cc-byname" : "cc-copied";
+  if (word) html += `<span class="cc-kind ${kind}">${word}</span>`;
   html += `</div>`;
   for (const l of ins.slice(0, 4)) {
     html += `<div class="cc-hop"><div class="cc-from">de ${softBreak(l.from)}.<b>${softBreak(colName(l.fromCol))}</b>

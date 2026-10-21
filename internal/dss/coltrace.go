@@ -16,6 +16,7 @@ package dss
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -80,6 +81,12 @@ type TrailStep struct {
 	// the query. The hop is real either way; the note is how it was established,
 	// and it is shown rather than folded away.
 	Note string `json:"note,omitempty"`
+
+	// ByName says the hop was not read at all: the recipe in between could not
+	// be, and the two ends are joined because they carry a column of the same
+	// name. It is a lead, not a lineage, and is drawn as one; Note says why the
+	// reading failed and which recipes the hop jumps over.
+	ByName bool `json:"byName,omitempty"`
 }
 
 // LostEnd is a place the trail could not go further.
@@ -322,13 +329,13 @@ func (t *tracer) walkUp(ctx context.Context, trail *ColumnTrail, dataset, column
 		}
 		q := t.query(ctx, recipe)
 		if !q.Parsed {
-			trail.lose(LostEnd{Dataset: dataset, Column: column, Recipe: recipe, Reason: q.Reason})
+			t.crossUp(ctx, trail, recipe, dataset, column, column, t.datasetInputs(recipe), q.Reason, depth)
 			continue
 		}
 		inputs := t.datasetInputs(recipe)
 		origin := findOrigin(q, column)
 		if origin == nil {
-			if !q.Star {
+			if !q.StarCarries(column) {
 				trail.lose(LostEnd{
 					Dataset: dataset, Column: column, Recipe: recipe,
 					Reason: "cette requête ne produit pas de colonne de ce nom",
@@ -362,17 +369,13 @@ func (t *tracer) walkUp(ctx context.Context, trail *ColumnTrail, dataset, column
 		for _, src := range origin.Sources {
 			froms, note, why := t.resolve(q, inputs, src)
 			if len(froms) == 0 {
-				trail.lose(LostEnd{
-					Dataset: dataset, Column: column, Recipe: recipe, Reason: why,
-				})
+				t.crossUp(ctx, trail, recipe, dataset, column, src.Column, inputs, why, depth)
 				continue
 			}
 			for _, from := range froms {
 				if t.lacks(from, src.Column) {
-					trail.lose(LostEnd{
-						Dataset: dataset, Column: column, Recipe: recipe,
-						Reason: "la requête lit « " + src.Column + " » dans " + from + ", dont le schéma déclaré n'a pas cette colonne",
-					})
+					t.crossUp(ctx, trail, recipe, dataset, column, src.Column, []string{from},
+						"la requête lit « "+src.Column+" » dans "+from+", dont le schéma déclaré n'a pas cette colonne", depth)
 					continue
 				}
 				t.steps++
@@ -405,14 +408,12 @@ func (t *tracer) walkUp(ctx context.Context, trail *ColumnTrail, dataset, column
 func (t *tracer) walkUpStar(ctx context.Context, trail *ColumnTrail, q *QueryColumns, inputs []string, recipe, dataset, column string, depth int) {
 	covered, why := t.starCovers(q, inputs)
 	if len(covered) == 0 {
-		trail.lose(LostEnd{
-			Dataset: dataset, Column: column, Recipe: recipe, Reason: why,
-		})
+		t.crossUp(ctx, trail, recipe, dataset, column, column, inputs, why, depth)
 		return
 	}
 	from, note := t.narrowToSchema(covered, column)
 	if len(from) == 0 {
-		trail.lose(LostEnd{Dataset: dataset, Column: column, Recipe: recipe, Reason: note})
+		t.crossUp(ctx, trail, recipe, dataset, column, column, covered, note, depth)
 		return
 	}
 	for _, src := range from {
@@ -506,7 +507,7 @@ func (t *tracer) walkDown(ctx context.Context, trail *ColumnTrail, dataset, colu
 		}
 		q := t.query(ctx, recipe)
 		if !q.Parsed {
-			trail.lose(LostEnd{Dataset: dataset, Column: column, Recipe: recipe, Reason: q.Reason})
+			t.crossDown(ctx, trail, recipe, dataset, column, q.Reason, depth)
 			continue
 		}
 		inputs := t.datasetInputs(recipe)
@@ -545,7 +546,7 @@ func (t *tracer) walkDown(ctx context.Context, trail *ColumnTrail, dataset, colu
 		// settle: a `*` over what it reads emits this column, under this name.
 		// `a.*` is the one case that needs asking, because it carries a and not
 		// what is joined to it.
-		if q.Star {
+		if q.StarCarries(column) {
 			if covered, _ := t.starCovers(q, inputs); contains(covered, dataset) {
 				carried = append(carried, carry{col: ColumnOrigin{Name: column, Sources: []ColumnRef{{Column: column}}}, star: true})
 			}
@@ -594,6 +595,167 @@ func (t *tracer) walkDown(ctx context.Context, trail *ColumnTrail, dataset, colu
 				t.walkDown(ctx, trail, out, name, depth+1)
 			}
 		}
+	}
+}
+
+// maxByNameHops is how many recipes a hop by name may jump over. Past a few,
+// a column of the same name is a coincidence more often than it is the same
+// column — `dt_partition` is in every table of a project.
+const maxByNameHops = 4
+
+// nameMatch is a dataset found to declare a column of the name looked for,
+// and the recipes crossed to get there after the one the walk could not read.
+type nameMatch struct {
+	dataset, column string
+	through         []string
+}
+
+// sameName looks, from the datasets given, for the nearest that declare a
+// column of this name in their schema — upstream or down.
+//
+// Nearest: the search stops at the first ring where anything answers. A
+// dataset that declares the column is not looked past either, since what is
+// beyond it is that dataset's own lineage, which the walk then reads. Only
+// declared schemas answer: a table nobody has described is looked past, not
+// taken for one that has the column.
+func (t *tracer) sameName(start []string, column string, up bool) []nameMatch {
+	type at struct {
+		dataset string
+		through []string
+	}
+	seen := map[string]bool{}
+	var front []at
+	for _, name := range start {
+		if !seen[name] {
+			seen[name] = true
+			front = append(front, at{dataset: name})
+		}
+	}
+	for ring := 0; len(front) > 0 && ring < maxByNameHops; ring++ {
+		var found []nameMatch
+		var next []at
+		for _, a := range front {
+			if name, ok := t.declares(a.dataset, column); ok {
+				found = append(found, nameMatch{dataset: a.dataset, column: name, through: a.through})
+				continue
+			}
+			step := t.down
+			if up {
+				step = t.up
+			}
+			for _, recipe := range step[a.dataset] {
+				if t.kinds[recipe] != model.KindRecipe {
+					continue
+				}
+				for _, far := range step[recipe] {
+					if t.kinds[far] != model.KindDataset || seen[far] {
+						continue
+					}
+					seen[far] = true
+					through := append(append([]string{}, a.through...), recipe)
+					next = append(next, at{dataset: far, through: through})
+				}
+			}
+		}
+		if len(found) > 0 {
+			return found
+		}
+		front = next
+	}
+	return nil
+}
+
+// declares is the column of a dataset's declared schema that has this name,
+// as the schema spells it.
+func (t *tracer) declares(dataset, column string) (string, bool) {
+	s := t.tables[dataset]
+	if s == nil {
+		return "", false
+	}
+	for _, c := range s.Columns {
+		if strings.EqualFold(c.Name, column) {
+			return c.Name, true
+		}
+	}
+	return "", false
+}
+
+// byNameNote is what a hop by name says about itself: that it was not read,
+// why, and what it jumps over.
+func byNameNote(why string, m nameMatch, matches int) string {
+	note := "≈ relié par le nom, sans lecture : " + why
+	if len(m.through) > 0 {
+		note += " ; la colonne ne réapparaît qu'après " + strings.Join(m.through, ", ")
+	}
+	if matches > 1 {
+		note += " ; " + strconv.Itoa(matches) + " datasets ont une colonne de ce nom, tous montrés"
+	}
+	return note
+}
+
+// noNameNote is what an impasse adds when nothing near it has the name.
+const noNameNote = " — et aucun dataset à moins de quatre recipes n'a de colonne de ce nom"
+
+// crossUp is where the upstream walk goes when a recipe does not say where a
+// column comes from: to the nearest datasets above it that declare a column
+// named what was being looked for, as a hop marked as such. With nothing
+// there, the impasse is recorded as it was.
+//
+// lookFor is the name to look for, which is the column the query read when it
+// named one and the column itself when it did not. from is where to start.
+func (t *tracer) crossUp(ctx context.Context, trail *ColumnTrail, recipe, dataset, column, lookFor string, from []string, why string, depth int) {
+	matches := t.sameName(from, lookFor, true)
+	if len(matches) == 0 {
+		trail.lose(LostEnd{Dataset: dataset, Column: column, Recipe: recipe, Reason: why + noNameNote})
+		return
+	}
+	t.objects[recipe] = true
+	for _, m := range matches {
+		t.steps++
+		t.objects[m.dataset] = true
+		for _, r := range m.through {
+			t.objects[r] = true
+		}
+		trail.Steps = append(trail.Steps, TrailStep{
+			Recipe:      recipe,
+			FromDataset: m.dataset, FromColumn: m.column,
+			ToDataset: dataset, ToColumn: column,
+			Note:   byNameNote(why, m, len(matches)),
+			ByName: true,
+		})
+		t.walkUp(ctx, trail, m.dataset, m.column, depth+1)
+	}
+}
+
+// crossDown is crossUp's other half: a recipe that could not be read, and the
+// nearest datasets below it that declare a column of this name.
+func (t *tracer) crossDown(ctx context.Context, trail *ColumnTrail, recipe, dataset, column, why string, depth int) {
+	var outs []string
+	for _, out := range t.down[recipe] {
+		if t.kinds[out] == model.KindDataset {
+			outs = append(outs, out)
+		}
+	}
+	matches := t.sameName(outs, column, false)
+	if len(matches) == 0 {
+		trail.lose(LostEnd{Dataset: dataset, Column: column, Recipe: recipe, Reason: why + noNameNote})
+		return
+	}
+	t.objects[recipe] = true
+	for _, m := range matches {
+		t.steps++
+		t.objects[m.dataset] = true
+		for _, r := range m.through {
+			t.objects[r] = true
+		}
+		trail.Steps = append(trail.Steps, TrailStep{
+			Recipe:      recipe,
+			FromDataset: dataset, FromColumn: column,
+			ToDataset: m.dataset, ToColumn: m.column,
+			Note:   byNameNote(why, m, len(matches)),
+			ByName: true,
+		})
+		t.walkDown(ctx, trail, m.dataset, m.column, depth+1)
 	}
 }
 
@@ -720,17 +882,26 @@ func (t *tracer) datasetFor(q *QueryColumns, inputs []string, qualifier string) 
 			break
 		}
 	}
+	written := t.withProjectKey(table)
 	for _, name := range inputs {
 		if strings.EqualFold(name, table) {
 			return name, table
 		}
 		if s := t.tables[name]; s != nil {
-			if got := fieldValue(s.Storage, "table"); got != "" && strings.EqualFold(got, table) {
+			if got := fieldValue(s.Storage, "table"); got != "" && strings.EqualFold(t.withProjectKey(got), written) {
 				return name, table
 			}
 		}
 	}
 	return "", table
+}
+
+// withProjectKey writes out `${projectKey}` in a table name. DSS stores a
+// table as `${projectKey}_CLIENTS`, and a query may spell it either way —
+// `${projectKey}_clients` or `PROJET_clients`, typed out. The project key is
+// known, so the two are the same name; any other variable is left as it is.
+func (t *tracer) withProjectKey(table string) string {
+	return strings.ReplaceAll(table, "${projectKey}", t.project)
 }
 
 // lacks says a dataset declares a schema and the column is not in it. A table
