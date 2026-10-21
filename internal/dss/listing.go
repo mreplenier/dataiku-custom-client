@@ -79,11 +79,6 @@ func (c *Client) ListDatasets(ctx context.Context, projectKey string) ([]map[str
 func (c *Client) datasetListing(ctx context.Context, projectKey string) (json.RawMessage, error) {
 	c.listings.mu.Lock()
 	l := c.listings.byProj[projectKey]
-	if isFresh(ctx) {
-		// An explicit reload says the project changed behind this client's
-		// back, and that goes for the recipes a trail kept as much as for this.
-		c.recipes.forget(projectKey)
-	}
 	stale := l == nil || isFresh(ctx) ||
 		(!l.at.IsZero() && (l.err != nil || time.Since(l.at) > ListingTTL))
 	if stale {
@@ -137,5 +132,4 @@ func (c *Client) forgetListing(method, path string) {
 	c.listings.mu.Lock()
 	delete(c.listings.byProj, key)
 	c.listings.mu.Unlock()
-	c.recipes.forget(key)
 }

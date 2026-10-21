@@ -339,13 +339,66 @@ func splitQualified(expr string) []string {
 	}
 }
 
-// identifiers pulls out every name in an expression that reads like a column.
-// See scanExpression for what it leaves out and why.
+// identifiers pulls out every name in an expression that reads like a column:
+// not a keyword, not a number, not immediately followed by an opening bracket —
+// which is how a function is told from a column without a list of functions —
+// and not the word after AS or OVER.
+//
+// Those last two are one rule twice: **after AS comes an alias or a type, and
+// after OVER comes a window**, and neither is ever a column. Without it
+// `CAST(x AS BIGINT)` reports a column called BIGINT and `LAG(m) OVER w` reports
+// one called w, which is the kind of claim a trail would carry all the way to
+// someone's screen.
 func identifiers(expr string) []ColumnRef {
-	scan := scanExpression(expr)
-	out := make([]ColumnRef, 0, len(scan.refs))
-	for _, r := range scan.refs {
-		out = append(out, r.ColumnRef)
+	var out []ColumnRef
+	previous := ""
+	s := expr
+	for i := 0; i < len(s); {
+		switch {
+		case s[i] == '\'':
+			i++
+			for i < len(s) {
+				if s[i] == '\'' {
+					if i+1 < len(s) && s[i+1] == '\'' {
+						i += 2
+						continue
+					}
+					i++
+					break
+				}
+				i++
+			}
+		case s[i] == '"' || isIdentByte(s[i]) && !(s[i] >= '0' && s[i] <= '9'):
+			parts := splitQualifiedPrefix(s[i:])
+			if parts.length == 0 {
+				i++
+				continue
+			}
+			i += parts.length
+			// A name followed by ( is a call, and its own name is not a column.
+			rest := strings.TrimLeft(s[i:], " \t\n\r")
+			if strings.HasPrefix(rest, "(") {
+				previous = strings.ToLower(parts.parts[len(parts.parts)-1])
+				continue
+			}
+			names := parts.parts
+			last := names[len(names)-1]
+			after := previous
+			previous = strings.ToLower(last)
+			if isKeyword(last) {
+				continue
+			}
+			if after == "as" || after == "over" {
+				continue
+			}
+			ref := ColumnRef{Column: last}
+			if len(names) >= 2 {
+				ref.Qualifier = names[len(names)-2]
+			}
+			out = append(out, ref)
+		default:
+			i++
+		}
 	}
 	return dedupeRefs(out)
 }
@@ -409,11 +462,6 @@ var keywords = map[string]bool{
 	"last": true, "with": true, "exists": true, "any": true, "some": true,
 	"window": true, "limit": true, "offset": true, "qualify": true,
 }
-
-// LooksLikeKeyword is isKeyword, exported for the one caller outside this
-// package that has a reason to ask: the demo's test, which checks that no
-// generated query comes back claiming a column named AND.
-func LooksLikeKeyword(word string) bool { return isKeyword(word) }
 
 func isKeyword(word string) bool {
 	return keywords[strings.ToLower(strings.Trim(word, `"`))]
@@ -489,23 +537,19 @@ func dedupeRefs(in []ColumnRef) []ColumnRef {
 	return out
 }
 
-func dedupeFrom(in []FromRef) []FromRef {
-	seen := map[string]bool{}
-	var out []FromRef
-	for _, f := range in {
-		key := strings.ToLower(f.Table + "|" + f.Alias)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		out = append(out, f)
-	}
-	return out
-}
-
 func nonEmpty(a, b string) string {
 	if a != "" {
 		return a
 	}
 	return b
+}
+
+// shorten puts an expression on one line and cuts it where a card has no room
+// for more.
+func shorten(expr string) string {
+	expr = strings.Join(strings.Fields(expr), " ")
+	if len(expr) <= 90 {
+		return expr
+	}
+	return expr[:87] + "…"
 }

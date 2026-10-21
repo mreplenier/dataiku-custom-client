@@ -386,20 +386,6 @@
         </button>
         <button id="isolate-pill" class="lens-seg" type="button" hidden
                 title="N'afficher que ces objets, disposés pour eux-mêmes (I)">Isoler</button>
-        <button id="trail-pill" class="lens-seg lens-warn" type="button" hidden
-                aria-haspopup="dialog" aria-expanded="false"><span id="trail-pill-text"></span></button>
-      </div>
-      <!-- La colonne suivie, lue ailleurs que sur les cartes : ce qu'elle touche,
-           les étapes où elle change, et là où la lecture s'est arrêtée. Les
-           étapes elles-mêmes sont sur le flow, où elles veulent dire quelque chose ;
-           ici ne sont listées que celles qui changent le nom ou le calcul. -->
-      <div id="trail-panel" class="jobs-panel diff-panel lens-pop" hidden role="dialog" aria-label="La colonne suivie">
-        <div class="jobs-head">
-          <span id="trail-title" class="jobs-title">La colonne suivie</span>
-          <button id="trail-close" class="btn btn-quiet btn-tiny" type="button">Fermer</button>
-        </div>
-        <p id="trail-summary" class="trail-summary"></p>
-        <div id="trail-body"></div>
       </div>
     </div>
   </div>
@@ -807,10 +793,6 @@
          plutôt qu'une étiquette posée sur le code : elle appartient au cadre du
          panneau, pas au texte qui défile dessous. -->
     <div id="editor-diff-head" class="editor-diff-head" hidden></div>
-    <!-- La colonne qu'on suit sur le flow, et les lignes de cette recipe qui
-         l'écrivent. Une bande sous l'en-tête, comme celle de la comparaison :
-         elle parle du code, et ne doit pas défiler avec lui. -->
-    <div id="editor-trail" class="editor-trail" hidden></div>
 
     <!-- The code and its result share this surface: the result sits in its
          bottom-right corner and the code takes what it leaves, which is what
@@ -915,8 +897,6 @@
     <footer class="editor-foot">
       <span id="editor-note" class="editor-note"></span>
       <span class="editor-foot-actions">
-        <button id="editor-follow" class="btn btn-quiet" type="button" hidden
-                title="Suivre sur le flow la colonne de la sortie où se trouve le curseur (Alt+C)">Suivre la colonne</button>
         <button id="editor-format" class="btn btn-quiet" type="button" hidden
                 title="Casse des mots-clés et espaces en fin de ligne, selon les réglages (Ctrl+Maj+F)">Formater</button>
         <button id="editor-run" class="btn" type="button" hidden
@@ -1267,12 +1247,6 @@
       <button id="st-go" class="btn btn-primary" type="button" disabled>Appliquer</button>
     </footer>
   </aside>
-
-  <!-- Le détail d'une étape de la trace d'une colonne : ce qui l'a écrite ici,
-       à partir de quoi, et avec quelle expression. Au survol plutôt qu'en
-       permanence — une expression SQL ne tient pas sous une carte, et un panneau
-       toujours ouvert répéterait ce que les cartes disent déjà. -->
-  <div id="trail-card" class="trail-card" hidden role="tooltip"></div>
 </main>
 
 <div id="palette" class="palette" hidden>

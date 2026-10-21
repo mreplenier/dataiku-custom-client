@@ -17,7 +17,6 @@ import { skeleton } from "./skeleton.js";
 
 let box = null;
 let openMenu = null;
-let onFollow = null;
 let instancesToCompare = () => [];
 let setNote = () => {};
 
@@ -46,7 +45,6 @@ function emptySpec() {
 export function initRows(options) {
   box = options.box;
   openMenu = options.openMenu || openMenu;
-  onFollow = options.onFollow || onFollow;
   instancesToCompare = options.instancesToCompare || instancesToCompare;
   setNote = options.setNote || setNote;
   box.addEventListener("click", onClick);
@@ -158,7 +156,6 @@ function render() {
     onServerSort: shape && shape.queryable ? setServerSort : null,
     onHide: hideColumn,
     onPin: (column) => { pinned = column; render(); },
-    onFollow: onFollow && target ? (column) => onFollow(target, column) : null,
   });
   if (f && f.ignored) setNote("Filtre non appliqué par cette instance.", "warn");
   else setNote(res.source && res.source.kind === "sql"

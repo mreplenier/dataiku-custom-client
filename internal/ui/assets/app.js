@@ -3,15 +3,13 @@
 
 import { FlowView, JOB_MARKS, addressOf, canvasFonts, measureEm } from "./flow.js";
 import { api, apiPost, escapeHTML, softBreak, holdSession } from "./api.js";
-import { highlight as highlightCode } from "./highlight.js";
 import { morph, morphPop, islandOf } from "./motion.js";
 import { initSettings, isSettingsOpen } from "./settings.js";
 import { initHome, isHomeOpen } from "./home.js";
 import { initTheme, toggleTheme, onThemeChange, setStartTheme, onWipe } from "./theme.js";
 import {
-  initEditor, setEditorContext, openEditor, closeEditor, isEditorOpen, isEditorResultOpen, closeEditorResult, isLeaving, refreshVariables, refreshTrail,
+  initEditor, setEditorContext, openEditor, closeEditor, isEditorOpen, isEditorResultOpen, closeEditorResult, isLeaving, refreshVariables,
 } from "./editor.js";
-import { siteHTML } from "./trailmarks.js";
 import {
   initDatasetPanel, setDatasetContext, openDatasetPanel,
   closeDatasetPanel, isDatasetPanelOpen,
@@ -125,13 +123,6 @@ const el = {
   columns: $("insp-columns"),
   colCount: $("insp-col-count"),
   colList: $("insp-col-list"),
-  trailPill: $("trail-pill"),
-  trailPillText: $("trail-pill-text"),
-  trailCard: $("trail-card"),
-  trailPanel: $("trail-panel"),
-  trailTitle: $("trail-title"),
-  trailSummary: $("trail-summary"),
-  trailBody: $("trail-body"),
   inspClose: $("insp-close"),
   build: $("build"),
   buildNote: $("build-note"),
@@ -209,9 +200,6 @@ const state = {
   // minutes, and the whole point of starting one is to carry on doing something
   // else while it runs.
   jobs: [],
-
-  // The column lineage on screen, as {dataset, column}, or null.
-  columnLineage: null,
 
   // Le scénario dont la couverture est allumée sur le flow, ou null. Il partage
   // le canal des correspondances avec le lineage et les filtres, donc la
@@ -542,7 +530,6 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     loadDetails(projectKey, seq);
     preloadScenarios(seq);
     preloadColumns(projectKey, seq);
-    state.columnLineage = null;
     renderPill();
     // A comparison is an answer about one project on one pair of instances, and
     // it stops being true the moment any of the three changes. The durations are
@@ -774,7 +761,6 @@ function lightCodeHits(res) {
     else if (state.project === hit.project && state.nodeById.has(hit.name)) hits.add(hit.name);
   }
   state.lineage = null;
-  state.columnLineage = null;
   state.critical = null;
   state.columnSearch = null;
   state.scenarioLit = null;
@@ -795,7 +781,6 @@ function lightCodeHits(res) {
 function showColumnSearch(column) {
   const hits = datasetsWithColumn(column);
   state.lineage = null;
-  state.columnLineage = null;
   state.critical = null;
   state.filter = null;
   state.scenarioLit = null;
@@ -830,7 +815,6 @@ function filterNodes(q, kind) {
 function showFilter(q, kind) {
   const hits = filterNodes(q, kind);
   state.lineage = null;
-  state.columnLineage = null;
   state.critical = null;
   state.columnSearch = null;
   state.filter = { query: q, kind, count: hits.size };
@@ -872,542 +856,17 @@ async function renderColumnList(node) {
   el.colCount.textContent = String(columns.length);
 
   const q = state.columnSearch ? state.columnSearch.column.toLowerCase() : "";
-  const followed = state.columnLineage && state.columnLineage.dataset === node.id
-    ? state.columnLineage.column
-    : null;
   el.colList.innerHTML = columns.length
     ? columns
         .map((c) => {
           const name = c.name || "";
-          const classes = [];
-          if (q && name.toLowerCase() === q) classes.push("match");
-          if (name === followed) classes.push("followed");
-          return `<li class="${classes.join(" ")}" data-column="${escapeHTML(name)}"` +
-            ` title="Suivre ${escapeHTML(name)} dans le flow">` +
+          return `<li class="${q && name.toLowerCase() === q ? "match" : ""}">` +
             `<span class="col-name">${softBreak(name)}</span>` +
             `<span class="col-type">${escapeHTML(c.type || "")}</span></li>`;
         })
         .join("")
     : `<li><span class="col-name">Schéma inconnu</span></li>`;
 }
-
-// walkColumn follows one column through the flow, by name.
-//
-// A dataset is on the column's path when its schema holds a column of that name,
-// and a recipe is on it when it bridges two datasets that both do. What this
-// cannot see is a rename: a SQL recipe that selects `client_id AS id` ends the
-// trail here, because knowing otherwise would mean parsing every recipe's code
-// in every language DSS supports. The UI says so rather than letting the result
-// pass for more than it is.
-function walkColumn(datasetId, column) {
-  const wanted = column.toLowerCase();
-  const carries = (id) => {
-    const node = state.nodeById.get(id);
-    if (!node || node.kind !== "dataset") return false;
-    const columns = state.columns ? state.columns.byDataset.get(id) : null;
-    return !!columns && columns.some((c) => (c.name || "").toLowerCase() === wanted);
-  };
-
-  const hits = new Set([datasetId]);
-  for (const side of ["up", "down"]) {
-    const adj = state.adj[side];
-    const queue = [datasetId];
-    while (queue.length) {
-      const from = queue.pop();
-      for (const mid of adj.get(from) || []) {
-        const midNode = state.nodeById.get(mid);
-        if (!midNode) continue;
-
-        // Some flows join two data objects directly, with no recipe between.
-        if (midNode.kind === "dataset") {
-          if (carries(mid) && !hits.has(mid)) {
-            hits.add(mid);
-            queue.push(mid);
-          }
-          continue;
-        }
-
-        // A recipe is on the path only if the column comes out the other side.
-        let bridges = false;
-        for (const next of adj.get(mid) || []) {
-          if (!carries(next)) continue;
-          bridges = true;
-          if (!hits.has(next)) {
-            hits.add(next);
-            queue.push(next);
-          }
-        }
-        if (bridges) hits.add(mid);
-      }
-    }
-  }
-  return hits;
-}
-
-// ---- following a column ----
-//
-// This used to follow the column's *name*: a dataset was on the path if its
-// schema carried a column so called. It said so out loud, and it stopped at
-// every `client_id AS id` — which is the place someone opens a trail to
-// understand.
-//
-// The server now reads the recipes along the way and answers with the real hops,
-// the renames included. It is a request rather than a walk over what the page
-// already has, because what the page has is the flow and not the code: the
-// answer needs the queries, and only the handful the trail actually crosses.
-async function showColumnLineage(datasetId, column, { keep = false } = {}) {
-  const active = state.columnLineage;
-  if (active && active.dataset === datasetId && active.column === column) {
-    // Asking again for the column already followed is a toggle from the list.
-    // From the code it asks for the trail to be read again — the recipe may
-    // have been saved since — and not for it to be put out.
-    if (!keep) {
-      clearColumnLineage();
-      return;
-    }
-  }
-  state.lineage = null;
-  state.critical = null;
-  state.columnLineage = { dataset: datasetId, column, loading: true, steps: [], lost: [] };
-  renderColumnList(view.selected);
-  renderPill();
-
-  try {
-    const trail = await api("/api/column", {
-      instance: state.instance,
-      project: state.project,
-      dataset: datasetId,
-      column,
-    });
-    // A second column clicked while this was in flight wins.
-    const now = state.columnLineage;
-    if (!now || now.dataset !== datasetId || now.column !== column) return;
-
-    state.columnLineage = {
-      dataset: datasetId, column,
-      steps: trail.steps || [],
-      lost: trail.lost || [],
-      objects: trail.objects || [datasetId],
-    };
-    view.setMatches(new Set(trail.objects || [datasetId]), { origins: [datasetId] });
-    view.setTrail(trailNames(state.columnLineage), warmLinks(state.columnLineage));
-    renderColumnList(view.selected);
-    renderPill();
-    // The dead ends do not fit on a card, and they are the half of the answer
-    // that has to be read rather than glanced at. They go where the other
-    // read-me lists go: under the pill that says a trail is on.
-    renderTrailPanel();
-    // Framing the result is the difference between lighting a path and showing
-    // it: a column's trail crosses zones, and what it lit is usually off screen.
-    view.zoomToMatches();
-    // An editor open on one of the recipes crossed marks where it writes it.
-    if (isEditorOpen()) refreshTrail();
-  } catch (err) {
-    clearColumnLineage();
-    toast(err.message, true);
-  }
-}
-
-// trailSitesFor is what the editor draws of the followed column in a recipe:
-// every place its code writes the column on the way, once each, with the hops
-// that went through it.
-function trailSitesFor(recipeId) {
-  const trail = state.columnLineage;
-  if (!trail || trail.loading) return null;
-  const sites = new Map();
-  for (const s of trail.steps || []) {
-    if (s.recipe !== recipeId || !s.site) continue;
-    const key = s.site.from + "-" + s.site.to;
-    if (!sites.has(key)) sites.set(key, { site: s.site, hops: [] });
-    sites.get(key).hops.push(s);
-  }
-  if (!sites.size) return null;
-  return {
-    column: trail.column,
-    sites: [...sites.values()].sort((a, b) => a.site.from - b.site.from),
-  };
-}
-
-// followFromEditor follows the output column the caret is in. Which dataset
-// that is: the one the recipe writes, or — for a recipe with several outputs —
-// the one whose schema has the column.
-function followFromEditor({ node, column }) {
-  const outputs = (state.adj.down.get(node) || []).filter((id) => state.nodeById.get(id)?.kind === "dataset");
-  const has = (id) => (state.columns?.byDataset.get(id) || []).some((c) => (c.name || "").toLowerCase() === column.toLowerCase());
-  const target = outputs.find(has) || (outputs.length === 1 ? outputs[0] : null);
-  if (!target) {
-    toast(`« ${column} » n'est pas dans le schéma de la sortie de cette recipe : enregistrez, puis mettez le schéma à jour.`, true);
-    return;
-  }
-  showColumnLineage(target, column, { keep: true });
-}
-
-// trailNames is what the flow paints: for each object the column crosses, the
-// name it has there.
-//
-// On the cards rather than in a list beside them, and that is the whole point of
-// the change: a trail is a path through the graph, the renames happen *at* the
-// hops, and the inspector's column list is a column list — three hundred pixels
-// wide, about the dataset in front of you, and the wrong place to read a route
-// across a project.
-function trailNames(trail) {
-  const out = new Map();
-  // A set per object, not a name: one dataset can be on the trail under several
-  // names at once — a query reading both its date and its amount puts two of its
-  // columns on the same path — and showing whichever arrived last would be
-  // showing one of two true answers with no way to tell.
-  const at = (ref) => {
-    let entry = out.get(ref);
-    if (!entry) {
-      entry = { names: new Set(), kinds: new Set(), derived: false, lost: false, hops: [], reasons: [] };
-      out.set(ref, entry);
-    }
-    return entry;
-  };
-
-  at(trail.dataset).names.add(trail.column);
-  for (const s of trail.steps || []) {
-    at(s.fromDataset).names.add(s.fromColumn);
-    const to = at(s.toDataset);
-    to.names.add(s.toColumn);
-    // The mark travels with the column it was computed into.
-    to.derived = to.derived || !!s.derived;
-    if (s.kind) to.kinds.add(s.kind);
-    // And the hop itself is kept, because it is what the card shows: which
-    // recipe wrote this column here, out of what, and with what expression.
-    to.hops.push(s);
-    const via = at(s.recipe);
-    via.hops.push(s);
-    via.names.add(s.toColumn);
-    if (s.kind) via.kinds.add(s.kind);
-  }
-  for (const l of trail.lost || []) {
-    const stop = at(l.dataset);
-    stop.names.add(l.column);
-    stop.reasons.push(l.reason);
-    // A column born here — a literal, a COUNT(*) — is where the trail ends for
-    // a good reason, and nothing was missed: it is not marked as a reading that
-    // stopped.
-    if (l.origin) {
-      stop.born = true;
-      stop.derived = true;
-    } else {
-      stop.lost = true;
-    }
-  }
-
-  for (const entry of out.values()) {
-    entry.name = [...entry.names].join(", ");
-  }
-  return out;
-}
-
-// What to say of a column, by how it was computed. The recipe's own wording is a
-// verb ("l'agrège") because the verdict is about what it did; the dataset's is
-// a participle ("agrégé") because it is about what the column is.
-const KIND_WORDS = {
-  agg: ["agrégé", "l'agrège"],
-  window: ["calculé sur une fenêtre", "la calcule sur une fenêtre"],
-  case: ["conditionnel", "la calcule selon une condition"],
-  cast: ["converti", "la convertit"],
-  func: ["calculé", "la calcule"],
-  expr: ["calculé", "la calcule"],
-};
-
-// warmLinks are the links of the flow where the followed column is computed:
-// from the recipe to the dataset that gets the computed column. The one before
-// it, from the input, is the column being read, not made.
-function warmLinks(trail) {
-  const out = new Set();
-  for (const s of trail.steps || []) {
-    if (s.derived) out.add(s.recipe + "\u0000" + s.toDataset);
-  }
-  return out;
-}
-
-function clearColumnLineage() {
-  if (!state.columnLineage) return;
-  state.columnLineage = null;
-  view.setMatches(null);
-  view.setTrail(null);
-  el.trailCard.hidden = true;
-  renderColumnList(view.selected);
-  renderTrailPanel();
-  renderPill();
-  if (isEditorOpen()) refreshTrail();
-}
-
-// ---- the card that explains one hop ----
-//
-// The names on the cards say *what* the column is called at each step. They
-// cannot say *how* it got there — the expression is a line of SQL, and a line of
-// SQL does not go under a card ninety pixels wide.
-//
-// So it is a hover card. The detail is there for whoever wants it, one object at
-// a time, and the flow stays a flow: the alternative was either a permanently
-// open panel repeating what the cards already say, or cards carrying expressions
-// nobody asked for.
-function showTrailCard(node) {
-  const trail = state.columnLineage;
-  const here = trail && !trail.loading && view.trail ? view.trail.get(node?.id) : null;
-  if (!here) {
-    el.trailCard.hidden = true;
-    return;
-  }
-
-  // A recipe is not a column, so the verdict is not about it: it *computes* or it
-  // *copies*. Saying "recopié" of a recipe — which is what a shared word did —
-  // reads as a claim about the recipe rather than about what it did.
-  const isRecipe = node.kind === "recipe";
-  const derived = here.derived || here.hops.some((h) => h.derived);
-  const kind = here.lost ? "warn" : derived ? "derived" : "copied";
-  // One kind of computation names the card; several are just "computed", since
-  // a card that says "agrégé" over a column that was only recopied is wrong.
-  const kindWord = KIND_WORDS[here.kinds?.size === 1 ? [...here.kinds][0] : "func"] || KIND_WORDS.func;
-  const word = here.lost
-    ? "lecture interrompue"
-    : here.born
-    ? "née ici"
-    : isRecipe
-    ? derived ? kindWord[1] : "la recopie"
-    : derived ? kindWord[0] : "recopié";
-
-  const parts = [
-    `<div class="tc-head">
-       <span class="tc-name">${escapeHTML([...here.names].join(", "))}</span>
-       <span class="tc-kind tc-${kind}">${escapeHTML(word)}</span>
-     </div>`,
-  ];
-
-  // Grouped by the expression that produced the column, not by source. One
-  // output column has one expression and may read several columns through it —
-  // printing it once per source said the same line three times and made a join
-  // look like three different computations.
-  const blocks = new Map();
-  for (const hop of here.hops) {
-    // The note joins the key: a hop read through a star and one read from a
-    // named column are two different accounts of the same output column, and
-    // merging them would print one of the two explanations over both.
-    const key = hop.recipe + "|" + (hop.expr || "") + "|" + (hop.inner || "") + "|" + hop.toColumn + "|" + (hop.note || "");
-    let block = blocks.get(key);
-    if (!block) {
-      block = { recipe: hop.recipe, expr: hop.expr, inner: hop.inner, to: hop.toColumn, note: hop.note, site: hop.site, from: [] };
-      blocks.set(key, block);
-    }
-    const label = hop.fromDataset + "." + hop.fromColumn;
-    if (!block.from.includes(label)) block.from.push(label);
-  }
-  for (const block of blocks.values()) {
-    // The code as it is written, with the columns it reads marked, when the
-    // server could say where it is; the expression alone otherwise.
-    const code = block.site && block.expr
-      ? `<pre class="tc-expr"><code>${siteHTML(block.site, highlightSQL)}</code></pre>`
-      : block.expr ? `<pre class="tc-expr"><code>${highlightSQL(block.expr)}</code></pre>` : "";
-    parts.push(`<div class="tc-hop">
-      <div class="tc-from"><span class="tc-via">via ${escapeHTML(block.recipe)}</span>${block.site ? ` <span class="tc-line">· ligne ${block.site.line}</span>` : ""}</div>
-      ${code}
-      ${block.inner ? `<div class="tc-note">calculé plus bas dans la requête :</div><pre class="tc-expr"><code>${highlightSQL(block.inner)}</code></pre>` : ""}
-      <div class="tc-from">${block.from.map((f) => {
-        const at = f.lastIndexOf(".");
-        return `${escapeHTML(f.slice(0, at))}.<b>${escapeHTML(f.slice(at + 1))}</b>`;
-      }).join(" · ")}</div>
-      ${block.note ? `<div class="tc-note">${escapeHTML(block.note)}</div>` : ""}
-    </div>`);
-  }
-  if (isRecipe && view.selected?.id === node.id && here.hops.some((h) => h.site)) {
-    parts.push(`<div class="tc-hint">E · ouvre le code sur ces lignes</div>`);
-  }
-  if (!here.hops.length && !here.lost) {
-    parts.push(`<div class="tc-hop"><span class="tc-via">Colonne d'origine : rien en amont ne la produit.</span></div>`);
-  }
-  for (const reason of here.reasons) {
-    parts.push(`<div class="tc-hop ${here.born ? "tc-note" : "tc-stop"}">${escapeHTML(reason)}</div>`);
-  }
-
-  el.trailCard.innerHTML = parts.join("");
-  el.trailCard.hidden = false;
-
-  // Beside the card it is about, pulled back inside the window — the same rule
-  // the context menu follows, and for the same reason.
-  const rect = view.screenRect(node);
-  const box = el.trailCard.getBoundingClientRect();
-  const canvas = el.canvas.getBoundingClientRect();
-  let x = canvas.left + rect.x + rect.w + 12;
-  if (x + box.width > window.innerWidth - 8) x = canvas.left + rect.x - box.width - 12;
-  let y = canvas.top + rect.y - 6;
-  y = Math.min(Math.max(8, y), window.innerHeight - box.height - 8);
-  el.trailCard.style.left = `${Math.max(8, x)}px`;
-  el.trailCard.style.top = `${y}px`;
-}
-
-// highlightSQL colours an expression with the editor's own highlighter, so a
-// fragment of a recipe looks like the recipe it came from.
-function highlightSQL(expr) {
-  try {
-    return highlightCode(expr, "sql_query");
-  } catch {
-    return escapeHTML(expr);
-  }
-}
-
-// What a trail reaches, as the numbers the pill says and the paths the panel
-// lists. Worked out from the flow's own adjacency, restricted to the objects the
-// trail lit: a dataset is upstream of the followed one when it can be reached
-// going up through lit objects only. depth is how many datasets away.
-function trailReach(trail) {
-  const lit = new Set(trail.objects || []);
-  const reach = (side) => {
-    const depth = new Map([[trail.dataset, 0]]);
-    let queue = [trail.dataset];
-    while (queue.length) {
-      const next = [];
-      for (const id of queue) {
-        for (const to of state.adj[side].get(id) || []) {
-          if (!lit.has(to) || depth.has(to)) continue;
-          // A recipe is on the way and is no distance: the next dataset is one.
-          const isData = state.nodeById.get(to)?.kind === "dataset";
-          depth.set(to, depth.get(id) + (isData ? 1 : 0));
-          next.push(to);
-        }
-      }
-      queue = next;
-    }
-    return depth;
-  };
-  return { up: reach("up"), down: reach("down") };
-}
-
-const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
-
-// trailFacts is the summary of a trail: how far it goes either way, and in how
-// many places the column is made rather than recopied.
-function trailFacts(trail) {
-  const reach = trailReach(trail);
-  const datasets = (map) => [...map.keys()].filter((id) => id !== trail.dataset && state.nodeById.get(id)?.kind === "dataset").length;
-  const computing = new Set();
-  for (const s of trail.steps || []) if (s.derived) computing.add(s.recipe);
-  return {
-    reach,
-    up: datasets(reach.up),
-    down: datasets(reach.down),
-    computing: computing.size,
-    lost: (trail.lost || []).filter((l) => !l.origin),
-    born: (trail.lost || []).filter((l) => l.origin),
-  };
-}
-
-// The steps worth a line: the ones where the column changes name or is
-// computed. A hop that recopies a column under its own name is on the flow and
-// says nothing the flow does not, so it is counted and left out.
-function trailChanges(trail, reach) {
-  const seen = new Set();
-  const rows = [];
-  let same = 0;
-  for (const s of trail.steps || []) {
-    const key = [s.recipe, s.fromDataset, s.fromColumn, s.toDataset, s.toColumn].join("\u0000");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    if (!s.derived && s.fromColumn.toLowerCase() === s.toColumn.toLowerCase()) {
-      same++;
-      continue;
-    }
-    // Upstream hops are read from the farthest to the followed dataset, then the
-    // downstream ones outwards: the order the column lived them in.
-    const upstream = reach.up.has(s.toDataset);
-    rows.push({ s, order: upstream ? -(reach.up.get(s.toDataset) ?? 0) - 1000 : reach.down.get(s.fromDataset) ?? 0 });
-  }
-  rows.sort((a, b) => a.order - b.order);
-  return { rows: rows.map((r) => r.s), same };
-}
-
-// renderTrailPanel is the followed column read as a list: what it touches, the
-// steps where it changes, where it is born, and where the reading stopped. The
-// pill that opens it says so in a few words, amber when there is a dead end.
-function renderTrailPanel() {
-  const trail = state.columnLineage;
-  const ready = trail && !trail.loading;
-  el.trailPill.hidden = !ready;
-  syncLens();
-  if (!ready) {
-    el.trailPanel.hidden = true;
-    el.trailPill.setAttribute("aria-expanded", "false");
-    return;
-  }
-  const facts = trailFacts(trail);
-  const { rows, same } = trailChanges(trail, facts.reach);
-
-  const bits = [];
-  if (facts.up) bits.push(`${facts.up} en amont`);
-  if (facts.down) bits.push(`${facts.down} en aval`);
-  if (!bits.length) bits.push("aucun lien");
-  if (facts.lost.length) bits.push(plural(facts.lost.length, "impasse", "impasses"));
-  el.trailPillText.textContent = bits.join(" · ");
-  el.trailPill.classList.toggle("lens-warn", facts.lost.length > 0);
-  el.trailPill.title = "Ce que la colonne touche, où elle change, où la lecture s'arrête";
-
-  el.trailTitle.textContent = trail.column;
-  el.trailSummary.textContent =
-    `${plural(facts.up, "dataset en amont", "datasets en amont")}, ${plural(facts.down, "en aval", "en aval")}` +
-    (facts.computing ? ` · calculée dans ${plural(facts.computing, "recipe", "recipes")}` : " · jamais calculée, seulement recopiée");
-
-  const sections = [];
-  if (rows.length) {
-    const shown = rows.slice(0, 40);
-    sections.push(`<h4 class="trail-sec">Là où elle change</h4><ul class="diff-list">${shown.map((s) => {
-      const word = s.derived ? (KIND_WORDS[s.kind] || KIND_WORDS.func)[0] : "renommé";
-      return `<li class="trail-hop${s.derived ? " is-derived" : ""}" data-ref="${escapeHTML(s.recipe)}" tabindex="0">
-        <span class="trail-col">${escapeHTML(s.fromDataset)}.<b>${escapeHTML(s.fromColumn)}</b></span>
-        <span class="trail-col">→ ${escapeHTML(s.toDataset)}.<b>${escapeHTML(s.toColumn)}</b></span>
-        <span class="trail-why">${escapeHTML(word)} · via ${escapeHTML(s.recipe)}${s.expr ? " · " + escapeHTML(s.expr) : ""}</span>
-      </li>`;
-    }).join("")}</ul>` +
-      (rows.length > shown.length ? `<p class="trail-more">… et ${rows.length - shown.length} autres</p>` : ""));
-  }
-  if (same) {
-    sections.push(`<p class="trail-more">${plural(same, "étape recopie", "étapes recopient")} la colonne sous son nom, sans la changer.</p>`);
-  }
-  if (facts.born.length) {
-    sections.push(`<h4 class="trail-sec">Là où elle naît</h4><ul class="diff-list">${facts.born.map((l) => `
-      <li class="trail-hop" data-ref="${escapeHTML(l.recipe || l.dataset)}" tabindex="0">
-        <span class="trail-col">${escapeHTML(l.dataset)}.<b>${escapeHTML(l.column)}</b></span>
-        <span class="trail-why">${escapeHTML(l.reason)}</span>
-      </li>`).join("")}</ul>`);
-  }
-  if (facts.lost.length) {
-    sections.push(`<h4 class="trail-sec trail-sec-warn">Où la lecture s'arrête</h4><ul class="diff-list">${facts.lost.map((l) => `
-      <li class="trail-lost" data-ref="${escapeHTML(l.dataset)}" tabindex="0">
-        <span class="trail-col">${escapeHTML(l.dataset)}.<b>${escapeHTML(l.column)}</b></span>
-        <span class="trail-why">${escapeHTML(l.reason)}</span>
-      </li>`).join("")}</ul>`);
-  }
-  el.trailBody.innerHTML = sections.join("");
-}
-
-// A line of the panel goes to its object on the flow: selected, so that the
-// inspector and E are one key away, and brought into view. Selecting a card the
-// trail crosses keeps the trail.
-function goToTrailObject(ref) {
-  const node = state.nodeById.get(ref);
-  if (!node) return;
-  view.select(ref);
-  view.reveal(node);
-}
-el.trailBody.addEventListener("click", (e) => {
-  const row = e.target.closest("[data-ref]");
-  if (row) goToTrailObject(row.dataset.ref);
-});
-el.trailBody.addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" && e.key !== " ") return;
-  const row = e.target.closest("[data-ref]");
-  if (!row) return;
-  e.preventDefault();
-  goToTrailObject(row.dataset.ref);
-});
-
-el.colList.addEventListener("click", (e) => {
-  const row = e.target.closest("li[data-column]");
-  if (row && view.selected) showColumnLineage(view.selected.id, row.dataset.column);
-});
 
 // ---- lineage ----
 //
@@ -1498,7 +957,6 @@ function showLineage() {
     clearLineage();
     return;
   }
-  state.columnLineage = null;
   state.scenarioLit = null;
   state.lineage = { id: node.id };
   const count = view.setMatches(walkLineage(node.id), { origins: [node.id] });
@@ -1522,7 +980,6 @@ function lightSelectionLineage(ids, { announce = false } = {}) {
     clearLineage();
     return;
   }
-  state.columnLineage = null;
   state.critical = null;
   state.filter = null;
   state.columnSearch = null;
@@ -1544,7 +1001,7 @@ function clearLineage() {
 }
 
 // lightSelection gives the lineage back to whatever is selected. Something
-// else may have held the match set — a filter, a column trail — and once it is
+// else may have held the match set — a filter, say — and once it is
 // dismissed the selection is still there, and still owes its answer.
 function lightSelection() {
   if (state.jobView) return;
@@ -1573,8 +1030,6 @@ function lineageSubject(inSentence = false) {
 // renderPill keeps the canvas honest about what is lit. Both lineages and the
 // text filter share one match set, so one pill describes whichever owns it.
 function renderPill() {
-  // An editor open on a recipe the trail crossed follows what the flow lights.
-  if (isEditorOpen()) refreshTrail();
   // Offered whenever isolating has something to work on, which since a lineage
   // is walked on demand means: any selection at all, or anything lit.
   el.isolate.hidden = state.isolated !== null ||
@@ -1595,10 +1050,6 @@ function renderPill() {
     if (state.lineage) text += ` · lineage de ${lineageSubject(true)}`;
   } else if (state.critical) {
     text = `Chemin le plus long · ${state.critical.length} objets`;
-  } else if (state.columnLineage) {
-    text = state.columnLineage.loading
-      ? `Colonne ${state.columnLineage.column} · lecture des recipes…`
-      : `Colonne ${state.columnLineage.column}`;
   } else if (state.lineage) {
     text = `Lineage · ${lineageSubject()}`;
     fixed = true;
@@ -1642,7 +1093,7 @@ function paintedView() {
 // syncLens hides the box on the canvas once none of its parts has anything to
 // say, so an empty frame never sits over the flow.
 function syncLens() {
-  el.lens.hidden = el.viewPill.hidden && el.pill.hidden && el.isolate.hidden && el.trailPill.hidden;
+  el.lens.hidden = el.viewPill.hidden && el.pill.hidden && el.isolate.hidden;
 }
 
 // How many characters of the end are kept when a name has to be cut. Enough for
@@ -1675,7 +1126,6 @@ function setPillLabel(text, fixed) {
 
 function clearHighlight() {
   state.lineage = null;
-  state.columnLineage = null;
   state.critical = null;
   state.filter = null;
   state.columnSearch = null;
@@ -2210,8 +1660,8 @@ el.jobsList.addEventListener("click", (e) => {
 // path has two ends: what this object is built from, and what is built from
 // it. So one is walked from the selection when nothing is lit at all.
 //
-// What is never widened is a match set that is not a lineage: a column trail, a
-// code search, a filter, the critical path. Those were asked for in so many
+// What is never widened is a match set that is not a lineage: a code search, a
+// filter, the critical path. Those were asked for in so many
 // words, and isolating exactly them is the point.
 function isolationSet() {
   const node = view.selected;
@@ -2467,7 +1917,6 @@ initTiming({
   // lit and a key to turn it off.
   onCritical: (chain) => {
     state.lineage = null;
-    state.columnLineage = null;
     state.critical = chain;
     state.filter = null;
     state.columnSearch = null;
@@ -2573,7 +2022,6 @@ function adoptFlow(flow, opts) {
   state.adj = buildAdjacency(flow);
   state.nodeById = new Map((flow.nodes || []).map((n) => [n.id, n]));
   state.lineage = null;
-  state.columnLineage = null;
   view.setData(flow, opts);
   renderStats(flow.stats);
   renderLegend();
@@ -3336,18 +2784,9 @@ view.on("select", (node) => {
   // nothing in the toast: you clicked something you could see, and you should
   // still be looking at it — both of those belong to the explicit ask, not to
   // every click.
-  //
-  // Except on a card the column's trail crosses: reading a trail is clicking
-  // along it — a recipe to open its code, a dataset to see its columns — and a
-  // lineage that took the flow at the first click would end the reading at the
-  // first card.
-  const onTrail = state.columnLineage && !state.columnLineage.loading && view.trail?.has(node.id);
   if (state.jobView) {
     clearLineage();
-  } else if (onTrail) {
-    state.lineage = null;
   } else {
-    state.columnLineage = null;
     state.critical = null;
     state.lineage = { id: node.id };
     state.filter = null;
@@ -3574,7 +3013,6 @@ function closeInspector() {
   el.build.hidden = true;
   el.columns.hidden = true;
   clearLineage();
-  clearColumnLineage();
 }
 
 // dropObjectChrome hides what the inspector shows for flow objects outside the
@@ -3656,7 +3094,6 @@ function lightScenario(what) {
     if (state.nodeById.has(ref)) hits.add(ref);
   }
   state.lineage = null;
-  state.columnLineage = null;
   state.critical = null;
   state.columnSearch = null;
   state.filter = null;
@@ -3970,11 +3407,7 @@ function paletteEntries({ kind, q }) {
         label: c.name,
         sub: c.in.length === 1 ? c.in[0] : `${c.in.length} datasets`,
         weight: 1,
-        // A column in one dataset has one trail to follow; in several, what
-        // there is to show is where the name is.
-        run: c.in.length === 1
-          ? () => showColumnLineage(c.in[0], c.name, { keep: true })
-          : () => showColumnSearch(c.name),
+        run: () => showColumnSearch(c.name),
       });
     }
   }
@@ -4003,8 +3436,6 @@ initEditor({
   // the menu to pick from it, so both are handed to it.
   instancesToCompare: comparableInstances,
   openInstanceMenu: openMenu,
-  trailFor: trailSitesFor,
-  onFollowColumn: followFromEditor,
   // The band under the code names the variables it uses; the project's own
   // panel is one click from there, and closing it comes back to the recipe.
   onOpenVariables: () => {
@@ -4033,12 +3464,6 @@ initDatasetPanel({
   // object.
   instancesToCompare: comparableInstances,
   openInstanceMenu: openMenu,
-  // A column of the rows on screen can be followed from its heading.
-  onFollowColumn: (target, column) => {
-    if (target.project === state.project && state.nodeById.has(target.name)) {
-      showColumnLineage(target.name, column, { keep: true });
-    }
-  },
 });
 
 function editSelected(node = view.selected, { history = false } = {}) {
@@ -4198,11 +3623,7 @@ initComposer({
 // asking for a set — the composer's inputs, or what a deletion would take. When
 // neither is open it is an ordinary click, so the gesture costs nothing the rest
 // of the time.
-// The card follows the pointer from card to card while a trail is up, and
-// answers with nothing anywhere else: it is about one trail, and a tooltip that
-// appeared over an object with nothing to say would be a tooltip in the way.
 view.on("hover", (node) => {
-  showTrailCard(node);
   previewNodeLineage(node);
 });
 
@@ -4645,7 +4066,6 @@ function lightZoneLineage(zones, { announce = false } = {}) {
     clearLineage();
     return;
   }
-  state.columnLineage = null;
   state.critical = null;
   state.filter = null;
   state.columnSearch = null;
@@ -4841,7 +4261,6 @@ async function switchInstance() {
     // What is on screen was about the other instance. The comparison and the
     // durations are the two that would otherwise survive the change and go on
     // answering about a pair of instances that is no longer the one selected.
-    clearColumnLineage();
     clearDiff();
     clearTiming();
     clearChanges();
@@ -4910,17 +4329,6 @@ el.more.addEventListener("click", () => {
     items,
     from: el.more,
   });
-});
-
-el.trailPill.addEventListener("click", () => {
-  el.trailPanel.hidden = !el.trailPanel.hidden;
-  el.trailPill.setAttribute("aria-expanded", String(!el.trailPanel.hidden));
-});
-$("trail-close").addEventListener("click", () => { el.trailPanel.hidden = true; });
-closeOnOutside({
-  isOpen: () => !el.trailPanel.hidden,
-  inside: "#trail-panel, #trail-pill",
-  close: () => { el.trailPanel.hidden = true; },
 });
 
 el.theme.addEventListener("click", toggleTheme);
@@ -5095,7 +4503,6 @@ const WALK_KEYS = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1 };
 defineLayers([
   { isOpen: isMenuOpen, close: () => closeMenu() },
   { isOpen: () => !el.jobsPanel.hidden, close: () => setJobsPanel(false) },
-  { isOpen: () => !el.trailPanel.hidden, close: () => { el.trailPanel.hidden = true; } },
   // Before the editor: opened in the same instant, the result goes first.
   { isOpen: isEditorResultOpen, close: closeEditorResult },
   { isOpen: isEditorOpen, close: () => morph(() => closeEditor({ cancellable: true })) },
@@ -5155,7 +4562,7 @@ defineLayers([
   { isOpen: isMultiOpen, close: () => morph(() => setSelection([])) },
   {
     // Not the lineage: it is the selection's, and Escape ends it by ending that.
-    isOpen: () => !!(state.columnLineage || state.filter || state.columnSearch),
+    isOpen: () => !!(state.filter || state.columnSearch),
     close: clearHighlight,
   },
   // The selection, not the box: a working panel hides the inspector while it

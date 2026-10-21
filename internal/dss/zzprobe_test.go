@@ -16,13 +16,11 @@ import (
 	"net/url"
 	"os"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"dku/internal/config"
-	"dku/internal/model"
 	"dku/internal/secret"
 )
 
@@ -580,125 +578,4 @@ func TestZZProbeGit(t *testing.T) {
 		id := firstString(parsed.Entries[0], "commit", "commitId", "id", "sha")
 		try(base+"/actions/diff", url.Values{"commitFrom": {id}})
 	}
-}
-
-// TestZZProbeColumnTrail says where the column trail stops on a real project:
-// which recipe types it crosses and cannot read, and which impasses it reports,
-// counted by reason with the names taken out. It answers whether the next thing
-// worth reading is another kind of SQL or another kind of recipe — a visual
-// join or group, whose settings are structured and need no guessing at all.
-//
-// Read-only: lists the project's datasets and recipes and reads each recipe the
-// trails cross, once. PROBE_DATASETS caps how many datasets are traced (default
-// 40), taking the first three columns of each.
-func TestZZProbeColumnTrail(t *testing.T) {
-	c, project := probeClient(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-
-	graph, err := c.FlowGraph(ctx, project)
-	if err != nil {
-		t.Fatalf("FlowGraph: %v", err)
-	}
-	// What the flow says each recipe is, before any of them is read.
-	types := map[string]int{}
-	for _, n := range graph.Nodes {
-		if n.Kind == model.KindRecipe {
-			types[n.SubType]++
-		}
-	}
-	fmt.Printf("=== recettes du flow, par type\n")
-	for _, k := range probeKeys(types) {
-		fmt.Printf("  %-24s %d\n", k, types[k])
-	}
-
-	cap := 40
-	if v, err := strconv.Atoi(os.Getenv("PROBE_DATASETS")); err == nil && v > 0 {
-		cap = v
-	}
-	defs, err := c.ListDatasets(ctx, project)
-	if err != nil {
-		t.Fatalf("ListDatasets: %v", err)
-	}
-	traced, steps := 0, 0
-	lost, born := map[string]int{}, map[string]int{}
-	byKind := map[string]int{}
-	for _, def := range defs {
-		if traced >= cap {
-			break
-		}
-		name := firstString(def, "name")
-		cols := readDatasetSettings(name, def).Columns
-		if name == "" || len(cols) == 0 {
-			continue
-		}
-		traced++
-		for i, col := range cols {
-			if i == 3 {
-				break
-			}
-			tr, err := c.TraceColumn(ctx, project, graph, name, col.Name)
-			if err != nil {
-				t.Fatalf("TraceColumn %s.%s: %v", name, col.Name, err)
-			}
-			steps += len(tr.Steps)
-			for _, s := range tr.Steps {
-				if s.Derived {
-					byKind[s.Kind]++
-				}
-			}
-			for _, l := range tr.Lost {
-				reason := probeNormalise(l.Reason)
-				if l.Origin {
-					born[reason]++
-				} else {
-					lost[reason]++
-				}
-			}
-		}
-	}
-	fmt.Printf("=== %d datasets suivis, %d étapes\n", traced, steps)
-	fmt.Printf("=== colonnes calculées, par nature\n")
-	for _, k := range probeKeys(byKind) {
-		fmt.Printf("  %-8s %d\n", k, byKind[k])
-	}
-	fmt.Printf("=== colonnes nées en route\n")
-	for _, k := range probeKeys(born) {
-		fmt.Printf("  %4d  %s\n", born[k], k)
-	}
-	fmt.Printf("=== impasses, par raison\n")
-	for _, k := range probeKeys(lost) {
-		fmt.Printf("  %4d  %s\n", lost[k], k)
-	}
-}
-
-// probeNormalise takes the names out of a reason, so that the same impasse on a
-// hundred columns is counted once.
-func probeNormalise(reason string) string {
-	for _, pair := range [][2]string{{"«", "»"}, {"(", ")"}} {
-		for {
-			a := strings.Index(reason, pair[0])
-			if a < 0 {
-				break
-			}
-			b := strings.Index(reason[a:], pair[1])
-			if b < 0 {
-				break
-			}
-			reason = reason[:a] + "…" + reason[a+b+len(pair[1]):]
-		}
-	}
-	if len(reason) > 120 {
-		reason = reason[:120] + "…"
-	}
-	return reason
-}
-
-func probeKeys(m map[string]int) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

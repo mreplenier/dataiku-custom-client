@@ -40,8 +40,8 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
   dépendance externe du dépôt, et partout ailleurs `dku` ouvre le navigateur.
 - `cmd/dku-demo` — un DSS synthétique **et** l'application, dans un seul binaire.
   Voir « Vérifier sans instance DSS ».
-- `internal/dss` — le client DSS et **toute la lecture** : flow, schémas, trace de
-  colonne à travers le SQL, scénarios, comparaisons, durées, recherche de code,
+- `internal/dss` — le client DSS et **toute la lecture** : flow, schémas,
+  scénarios, comparaisons, durées, recherche de code,
   linter SQL (`sqllint.go`, sur les jetons et non sur le texte brut).
   Les fonctions qui interprètent sont séparées de celles qui vont chercher
   (`ReadScenario` à côté de `ScenarioDef`), pour qu'elles se testent sans

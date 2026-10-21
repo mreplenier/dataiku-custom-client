@@ -218,37 +218,6 @@ projet si besoin. L'index se construit en arrière-plan : tant qu'il n'est pas
 complet, la palette dit combien de recipes ont été lues plutôt que de faire
 croire à une réponse entière.
 
-### Suivre une colonne
-
-Cliquez une colonne dans l'inspecteur : `dku` la suit **à travers les recipes**,
-en lisant leur SQL — pas en cherchant son nom ailleurs. Il comprend les
-renommages (`client_id AS id`), les expressions, les CTE, les sous-requêtes, les
-`UNION` et les `SELECT *`. Une colonne qui est le **résultat d'une fonction** de
-plusieurs autres les suit toutes, et dit de quel calcul il s'agit : agrégé,
-fenêtre, conditionnel, converti, calculé. Une colonne sans préfixe dans une
-jointure est placée par les schémas des tables lues, quand un seul la déclare.
-Les recipes lues sont gardées deux minutes : suivre une autre colonne du même
-endroit est instantané, et une écriture ou un rechargement les oublie.
-
-Survolez une carte allumée pour voir l'étape en détail : quelle recipe, depuis
-quelle colonne, avec le code tel qu'il est écrit (sa ligne, les colonnes qu'il lit
-marquées). Cliquer une carte de la trace la sélectionne sans éteindre la trace :
-`E` ouvre alors l'éditeur sur ces lignes, marquées dans le code. Dans l'éditeur,
-`Alt`+`C` (ou `Suivre la colonne`) suit la colonne de la sortie sous le curseur,
-même écrite dans une CTE. On suit aussi depuis le titre d'une colonne dans les
-données d'un dataset, et depuis la palette (`:` puis une colonne qui n'est que
-dans un dataset).
-
-Le lien qui calcule la colonne est tracé en ambre. La pastille du bas résume ce
-que la colonne touche (« 3 en amont · 5 en aval · 1 impasse ») et ouvre la liste :
-les étapes où elle change de nom ou de calcul, celles où elle naît, celles où la
-lecture s'arrête — chaque ligne mène à son objet sur le flow.
-
-**Ce qu'il n'a pas pu lire est dit** : « colonne sans préfixe dans une jointure
-de deux tables : impossible de trancher » est une réponse utile ; une réponse
-inventée serait crue. Une colonne qui naît dans la recipe (un littéral,
-`COUNT(*)`) y est dite *née ici* : ce n'est pas une impasse.
-
 ### Éditer une recipe
 
 `E` ouvre le code, coloré, avec les **numéros de ligne** et la ligne du curseur
@@ -610,7 +579,6 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `←` / `→` | Sélectionner l'étape en amont / en aval, y compris les objets d'une autre zone dessinés en pointillé près d'une recipe ; la flèche opposée revient d'où on vient ; la vue recentre chaque carte atteinte |
 | `↑` / `↓` | Sélectionner l'objet au-dessus / au-dessous ; sans sélection, la première flèche prend l'objet au milieu de l'écran |
 | flèches, zone sélectionnée | Passer à la zone qui alimente / qui est alimentée (`←` `→`) ou à celle du dessus / du dessous (`↑` `↓`) ; la vue recentre la zone atteinte. Depuis la carte, sans sélection, la première flèche prend la zone au milieu |
-| clic sur une colonne | Suivre cette colonne à travers le flow |
 | `E` | Éditer le code de la recipe |
 | `Ctrl`+`S` (éditeur) | Enregistrer la recipe |
 | `Ctrl`+`Entrée` (éditeur) | Exécuter la requête de la recipe |
@@ -680,7 +648,7 @@ Un seul programme Go : il ouvre la fenêtre, sert sa propre page, parle à DSS.
 ```mermaid
 flowchart LR
     F["La page<br/>HTML · CSS · JavaScript<br/>elle dessine, elle ne calcule pas"]
-    G["Le programme Go<br/>lit DSS, calcule la mise en page,<br/>compare, suit les colonnes"]
+    G["Le programme Go<br/>lit DSS, calcule la mise en page,<br/>compare"]
     D["Votre instance DSS"]
     F -- "/api/… en JSON" --> G
     G -- "cartes déjà placées" --> F
