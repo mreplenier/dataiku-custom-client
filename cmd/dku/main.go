@@ -1,8 +1,8 @@
 // Command dku is a fast local client for Dataiku DSS.
 //
 // It runs a loopback HTTP server that talks to the DSS public API and serves an
-// embedded frontend, then opens that frontend in a native window where one is
-// available and in the default browser otherwise.
+// embedded frontend, then opens that frontend in the default browser — or, on
+// Windows and when asked, in a native WebView2 window.
 package main
 
 import (
@@ -43,8 +43,8 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		// A double-click passes no arguments, and a window is what the person
-		// clicking wanted. The usage text is for someone who typed a command,
+		// A double-click passes no arguments, and the interface is what the
+		// person clicking wanted. The usage text is for someone who typed a command,
 		// and `dku help` still reaches it.
 		return cmdFlow(nil)
 	}
@@ -79,7 +79,7 @@ func usage() {
 	fmt.Fprint(os.Stderr, `dku — client rapide pour Dataiku DSS
 
 Usage:
-  dku flow [projet[/objet]]  Ouvre le visualiseur de flow (fenêtre native)
+  dku flow [projet[/objet]]  Ouvre le visualiseur de flow (navigateur par défaut)
   dku settings          Ouvre les réglages (instances, clés d'API, GitLab)
   dku serve             Démarre seulement le serveur local
   dku init              Crée un fichier de configuration
@@ -90,7 +90,8 @@ Usage:
 Options communes:
   -instance <nom>       Instance à utiliser (défaut: defaultInstance)
   -port <n>             Port local (défaut: 0, choisi par l'OS)
-  -browser              Ouvrir dans le navigateur plutôt qu'en fenêtre native
+  -window               Ouvrir en fenêtre native plutôt que dans le navigateur
+                        (Windows, WebView2)
 
 Les clés d'API se saisissent dans les réglages ; elles sont conservées hors de
 config.json, chiffrées par DPAPI sous Windows. Les variables d'environnement
@@ -377,7 +378,10 @@ func cmdFlow(args []string) error {
 	fs := flag.NewFlagSet("flow", flag.ExitOnError)
 	port := fs.Int("port", 0, "port local")
 	instance := fs.String("instance", "", "instance à utiliser")
-	browser := fs.Bool("browser", false, "ouvrir dans le navigateur au lieu d'une fenêtre native")
+	window := fs.Bool("window", false, "ouvrir dans une fenêtre native (Windows, WebView2) au lieu du navigateur")
+	// The browser became the default on every platform; the old flag stays
+	// accepted so that shortcuts written with it keep starting.
+	fs.Bool("browser", true, "sans effet : le navigateur est le défaut")
 	settings := fs.Bool("settings", false, "ouvrir directement les réglages")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -417,7 +421,9 @@ func cmdFlow(args []string) error {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ctx, ln) }()
 
-	if *browser {
+	// The browser is the default everywhere: one interface, the person's own
+	// tabs, extensions and zoom, and the same path on all three platforms.
+	if !*window {
 		left := srv.Abandoned(firstPageWait, lastPageGrace)
 		if err := openBrowser(url); err != nil {
 			fmt.Fprintf(os.Stderr, "dku: impossible d'ouvrir le navigateur (%v)\n", err)
@@ -433,11 +439,7 @@ func cmdFlow(args []string) error {
 		// Falling back rather than failing: a missing WebView runtime should
 		// degrade to a browser tab, not stop the tool from working.
 		if errors.Is(err, errNoNativeWindow) {
-			// Said only where a window was expected: on the platforms that
-			// never have one, the browser is the normal path and not news.
-			if nativeWindowExpected {
-				log.Printf("dku: fenêtre native indisponible, ouverture dans le navigateur : %s", url)
-			}
+			log.Printf("dku: fenêtre native indisponible, ouverture dans le navigateur : %s", url)
 			left := srv.Abandoned(firstPageWait, lastPageGrace)
 			if err := openBrowser(url); err != nil {
 				return fmt.Errorf("ouverture du navigateur : %w (ouvrez %s manuellement)", err, url)

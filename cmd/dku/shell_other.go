@@ -12,9 +12,6 @@ import (
 // caller should fall back to the browser.
 var errNoNativeWindow = errors.New("native window unavailable")
 
-// nativeWindowExpected is false here: the browser is these platforms' window.
-const nativeWindowExpected = false
-
 // openWindow always reports that no native window is available on these
 // platforms.
 //

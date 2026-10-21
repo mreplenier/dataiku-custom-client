@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Build dku for every mainstream desktop platform into dist/.
+#
+#   ./build.sh              # all targets
+#   ./build.sh mac          # only the targets whose name matches "mac"
+#   ./build.sh linux amd64  # anything matching "linux" OR "amd64"
+#
+# CGO is disabled on purpose: the only native piece is the optional WebView2
+# window on Windows, which go-webview2 reaches through syscalls, so every target
+# cross-compiles from any host with nothing but Go installed.
+set -euo pipefail
+
+cd "$(dirname "$0")"
+out=dist
+
+# goos goarch output-name
+targets=(
+  "darwin  arm64 dku-macos-arm64"        # Apple Silicon Macs
+  "darwin  amd64 dku-macos-amd64"        # Intel Macs
+  "windows amd64 dku-windows-amd64.exe"  # standard PCs
+  "windows arm64 dku-windows-arm64.exe"  # Snapdragon / Surface ARM
+  "linux   amd64 dku-linux-amd64"        # most distros, WSL
+  "linux   arm64 dku-linux-arm64"        # Graviton, Raspberry Pi 4/5 64-bit
+)
+
+# With arguments, keep only the targets matching one of them.
+if [ $# -gt 0 ]; then
+  selected=()
+  for t in "${targets[@]}"; do
+    for want in "$@"; do
+      if [[ "$t" == *"$want"* ]]; then
+        selected+=("$t")
+        break
+      fi
+    done
+  done
+  if [ ${#selected[@]} -eq 0 ]; then
+    echo "no target matches: $*" >&2
+    printf '  %s\n' "${targets[@]}" >&2
+    exit 1
+  fi
+  targets=("${selected[@]}")
+fi
+
+echo "▸ checks"
+gofmt -l . | (! grep . ) || { echo "gofmt: files need formatting (see above)" >&2; exit 1; }
+go vet ./...
+go test ./...
+
+echo
+echo "▸ building ${#targets[@]} target(s) into $out/"
+rm -rf "$out"
+mkdir -p "$out"
+for t in "${targets[@]}"; do
+  read -r goos goarch name <<<"$t"
+  ldflags="-s -w"
+  # A GUI-subsystem binary, so that a double-click opens the browser and no
+  # console next to it; started from a terminal, dku reattaches to that console.
+  if [ "$goos" = windows ]; then
+    ldflags="$ldflags -H=windowsgui"
+  fi
+  printf '  %-14s ' "$goos/$goarch"
+  CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+    go build -trimpath -ldflags="$ldflags" -o "$out/$name" ./cmd/dku
+  printf 'ok  %-26s %s\n' "$name" "$(du -h "$out/$name" | cut -f1)"
+done
+
+# Checksums, so a binary copied to another machine can be verified.
+if command -v sha256sum >/dev/null 2>&1; then
+  (cd "$out" && sha256sum dku-* > SHA256SUMS.txt)
+elif command -v shasum >/dev/null 2>&1; then
+  (cd "$out" && shasum -a 256 dku-* > SHA256SUMS.txt)
+fi
+[ -f "$out/SHA256SUMS.txt" ] && echo "  checksums      ok  SHA256SUMS.txt"
+
+echo
+echo "Done. Binaries are in $out/."
+echo "On macOS and Linux the file needs 'chmod +x' after being copied over;"
+echo "on macOS, an unsigned download also needs: xattr -d com.apple.quarantine <file>"

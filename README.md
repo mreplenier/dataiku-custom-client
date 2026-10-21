@@ -21,27 +21,23 @@ Il faut **Go 1.27+**, et rien d'autre : pas de Node, pas de bundler, pas de
 compilateur C.
 
 ```sh
-# Windows (le cas normal)
-go build -ldflags="-s -w -H=windowsgui" -o dku.exe ./cmd/dku
+./build.sh          # macOS, Windows et Linux (amd64 + arm64) dans dist/
+./build.sh windows  # seulement les cibles qui contiennent « windows »
 
-# macOS / Linux
-go build -o dku ./cmd/dku
-
-# Depuis un Mac, pour Windows — la compilation croisée marche telle quelle
-GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H=windowsgui" -o dist/dku.exe ./cmd/dku
+go build -o dku ./cmd/dku   # pour la machine courante
 ```
 
 Puis :
 
 ```sh
-dku                 # ouvre la fenêtre
+dku                 # ouvre l'interface dans le navigateur
 dku flow SINISTRES  # ouvre directement ce projet
 ```
 
-Sous Windows la fenêtre est native (WebView2, déjà présent sur Windows 10 à jour
-et 11) ; ailleurs, `dku` ouvre votre navigateur par défaut sur la même interface.
-Dans le navigateur, `dku` s'arrête de lui-même quelques secondes après la
-fermeture du dernier onglet ouvert sur l'interface.
+Sur toutes les plateformes, `dku` ouvre votre navigateur par défaut ; sous
+Windows, `dku -window` ouvre plutôt une fenêtre native (WebView2). `dku`
+s'arrête de lui-même quelques secondes après la fermeture du dernier onglet
+ouvert sur l'interface.
 
 **Au premier lancement**, la fenêtre s'ouvre sur les réglages. Deux choses à
 renseigner : vos instances (un nom court, l'URL de base sans `/public/api`, et un
@@ -639,7 +635,8 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `dku instances` / `dku projects` | Liste les instances / les projets |
 | `dku check` | Vérifie l'accès API et les droits |
 
-Options communes : `-instance <nom>`, `-port <n>` (0 = port libre), `-browser`.
+Options communes : `-instance <nom>`, `-port <n>` (0 = port libre), `-window`
+(fenêtre native, Windows seulement).
 
 ---
 

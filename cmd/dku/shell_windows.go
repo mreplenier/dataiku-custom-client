@@ -14,10 +14,6 @@ import (
 // caller should fall back to the browser.
 var errNoNativeWindow = errors.New("native window unavailable")
 
-// nativeWindowExpected is true here: falling back to the browser means the
-// WebView2 runtime is missing, which is worth a line in the journal.
-const nativeWindowExpected = true
-
 // openWindow shows the UI in a WebView2 window.
 //
 // This path needs no C toolchain: go-webview2 reaches the Edge WebView2 runtime
