@@ -179,8 +179,8 @@ et reste en ambre si une partie n'a pas pu l'être, la raison dans le détail.
 étape : `Alt`+`←` / `Alt`+`→` (ou les boutons précédent et suivant de la souris)
 reviennent à l'étape précédente ou suivante, accueil compris ; une série de flèches
 dans le flow ne fait qu'une étape. L'adresse de l'étape suit dans la fenêtre,
-donc un rechargement revient au même objet. `Copier le lien dku`, dans le menu
-d'une carte, met dans le presse-papiers la commande qui ouvre cet objet :
+donc un rechargement revient au même objet. `Copier le lien dku`, dans la palette
+(`Ctrl`+`K`), met dans le presse-papiers la commande qui ouvre cet objet :
 `dku flow PROJET/objet` (avec `-instance` si ce n'est pas l'instance par défaut).
 
 **Le flow dit quand il n'est plus à jour.** Quand la fenêtre revient au premier plan,

@@ -2614,10 +2614,6 @@ function menuItems({ node, zone }) {
             run: () => openScenario(scenariosBuilding(node.id)[0]),
           }]
         : []),
-      { label: "Ouvrir dans DSS", run: () => window.open(dssURL(node), "_blank", "noopener") },
-      { label: "Copier le nom", run: () => copyText(node.name) },
-      // A line for a terminal or a message: `dku flow` opens on the object.
-      ...(node.foreign ? [] : [{ label: "Copier le lien dku", run: () => copyText(linkTo(node)) }]),
       // Last, and on its own: the one entry here that destroys something should
       // not sit between two it could be mistaken for. It opens the panel rather
       // than deleting — there is nowhere to arm in a menu. Another project's
