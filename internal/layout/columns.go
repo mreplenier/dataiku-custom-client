@@ -197,70 +197,105 @@ func LayoutColumns(boxes []ColBox, wires []ColWire, charScale float64) *ColLayou
 	for _, n := range nodes {
 		n.index()
 	}
-	for sweep := 0; sweep < 8; sweep++ {
-		order := make([]int, len(layers))
-		for i := range order {
-			order[i] = i
-		}
-		if sweep%2 == 1 {
-			for i, j := 0, len(order)-1; i < j; i, j = i+1, j-1 {
-				order[i], order[j] = order[j], order[i]
+	// face reorders a table's rows by what they are wired to, then says where
+	// the table would stand with its wires as level as they can be on average.
+	face := func(n *colNode) float64 {
+		// Rows first, then the table: a table placed on rows still in their
+		// old order would be placed for an order it no longer has.
+		if !n.box.Focus && len(n.rows) > 1 {
+			bary := map[string]float64{}
+			for _, wi := range append(append([]int{}, n.ins...), n.outs...) {
+				col := lower(ownCol(n, wi))
+				if y, ok := other(n, wi); ok {
+					bary[col] += y
+					bary[col+"\x00n"]++
+				}
 			}
-		}
-		for _, li := range order {
-			layer := layers[li]
-			desired := map[*colNode]float64{}
-			for _, n := range layer {
-				// Rows first, then the table: a table placed on rows still in
-				// their old order would be placed for an order it no longer has.
-				if !n.box.Focus && len(n.rows) > 1 {
-					bary := map[string]float64{}
-					for _, wi := range append(append([]int{}, n.ins...), n.outs...) {
-						col := lower(ownCol(n, wi))
-						if y, ok := other(n, wi); ok {
-							bary[col] += y
-							bary[col+"\x00n"]++
-						}
-					}
-					pos := make([]float64, len(n.rows))
-					for i, r := range n.rows {
-						k := lower(r.Name)
-						if c := bary[k+"\x00n"]; c > 0 {
-							pos[i] = bary[k] / c
-						} else {
-							pos[i] = math.Inf(1)
-						}
-					}
-					idx := make([]int, len(n.rows))
-					for i := range idx {
-						idx[i] = i
-					}
-					sort.SliceStable(idx, func(a, b int) bool { return pos[idx[a]] < pos[idx[b]] })
-					rows := make([]ColCell, len(n.rows))
-					for i, k := range idx {
-						rows[i] = n.rows[k]
-					}
-					n.rows = rows
-					n.index()
-				}
-				var sum, cnt float64
-				for _, wi := range append(append([]int{}, n.ins...), n.outs...) {
-					y, ok := other(n, wi)
-					if !ok {
-						continue
-					}
-					own, _ := rowY(n, ownCol(n, wi))
-					sum += y - (own - n.y)
-					cnt++
-				}
-				if cnt > 0 {
-					desired[n] = sum / cnt
+			pos := make([]float64, len(n.rows))
+			for i, r := range n.rows {
+				k := lower(r.Name)
+				if c := bary[k+"\x00n"]; c > 0 {
+					pos[i] = bary[k] / c
 				} else {
-					desired[n] = n.y
+					pos[i] = math.Inf(1)
 				}
 			}
-			sort.SliceStable(layer, func(i, j int) bool { return desired[layer[i]] < desired[layer[j]] })
-			stack(layer, desired)
+			idx := make([]int, len(n.rows))
+			for i := range idx {
+				idx[i] = i
+			}
+			sort.SliceStable(idx, func(a, b int) bool { return pos[idx[a]] < pos[idx[b]] })
+			rows := make([]ColCell, len(n.rows))
+			for i, k := range idx {
+				rows[i] = n.rows[k]
+			}
+			n.rows = rows
+			n.index()
+		}
+		var sum, cnt float64
+		for _, wi := range append(append([]int{}, n.ins...), n.outs...) {
+			y, ok := other(n, wi)
+			if !ok {
+				continue
+			}
+			own, _ := rowY(n, ownCol(n, wi))
+			sum += y - (own - n.y)
+			cnt++
+		}
+		if cnt == 0 {
+			return n.y
+		}
+		return sum / cnt
+	}
+	sweeps := func(count int, pinned map[*colNode]float64) {
+		for sweep := 0; sweep < count; sweep++ {
+			order := make([]int, len(layers))
+			for i := range order {
+				order[i] = i
+			}
+			if sweep%2 == 1 {
+				for i, j := 0, len(order)-1; i < j; i, j = i+1, j-1 {
+					order[i], order[j] = order[j], order[i]
+				}
+			}
+			for _, li := range order {
+				layer := layers[li]
+				desired := map[*colNode]float64{}
+				for _, n := range layer {
+					if y, ok := pinned[n]; ok {
+						desired[n] = y
+					} else {
+						desired[n] = face(n)
+					}
+				}
+				sort.SliceStable(layer, func(i, j int) bool { return desired[layer[i]] < desired[layer[j]] })
+				stack(layer, desired)
+			}
+		}
+	}
+	sweeps(8, nil)
+
+	// A barycentre over both sides puts a table halfway between its
+	// neighbours, so a chain of tables each read whole by the next settles on
+	// a straight ramp from what pulls its first end to what pulls its last: a
+	// step at every table, and every one of its wires slanted. The chains are
+	// lined up instead, each as one block, and what is not in a chain faces
+	// them again — the vertical alignment of Brandes and Köpf, without its
+	// four passes.
+	if blocks := colBlocks(nodes, wires, index, rowY); len(blocks) > 0 {
+		for round := 0; round < 4; round++ {
+			pinned := map[*colNode]float64{}
+			for _, b := range blocks {
+				var sum float64
+				for i, n := range b.nodes {
+					sum += n.y - b.rel[i]
+				}
+				top := sum / float64(len(b.nodes))
+				for i, n := range b.nodes {
+					pinned[n] = top + b.rel[i]
+				}
+			}
+			sweeps(2, pinned)
 		}
 	}
 
@@ -480,6 +515,91 @@ func colLanes(nodes []*colNode, placed []ColPlacedBox) []ColPlacedLane {
 		lanes[i] = *r
 	}
 	return lanes
+}
+
+// colBlock is a chain of tables lined up, left to right, with the offset of
+// each from the first that levels the wires between neighbours.
+type colBlock struct {
+	nodes []*colNode
+	rel   []float64
+}
+
+// colBlocks finds the chains. Two tables in neighbouring columns are linked
+// when each is the other's main side — the one it shares the most wires with
+// — so that a table chains to one table on each side at most, and a fork
+// keeps its main branch straight and lets the others bend.
+func colBlocks(nodes []*colNode, wires []ColWire, index map[string]int, rowY func(*colNode, string) (float64, bool)) []colBlock {
+	type pair struct{ a, b int }
+	count := map[pair]int{}
+	var pairs []pair
+	for _, w := range wires {
+		a, okA := index[w.From]
+		b, okB := index[w.To]
+		if !okA || !okB || nodes[b].col != nodes[a].col+1 {
+			continue
+		}
+		p := pair{a, b}
+		if count[p] == 0 {
+			pairs = append(pairs, p)
+		}
+		count[p]++
+	}
+	up := make([]int, len(nodes))
+	down := make([]int, len(nodes))
+	for i := range nodes {
+		up[i], down[i] = -1, -1
+	}
+	// The first pair met wins a tie, so that the same lineage lays out the
+	// same way every time.
+	for _, p := range pairs {
+		if down[p.a] < 0 || count[p] > count[pair{p.a, down[p.a]}] {
+			down[p.a] = p.b
+		}
+		if up[p.b] < 0 || count[p] > count[pair{up[p.b], p.b}] {
+			up[p.b] = p.a
+		}
+	}
+	// Each link's offset is the median of its wires': one wire that crosses
+	// to the far end of the next table must not tilt all the others.
+	offset := func(a, b int) float64 {
+		var ds []float64
+		for _, w := range wires {
+			if index[w.From] != a || index[w.To] != b {
+				continue
+			}
+			ya, okA := rowY(nodes[a], w.FromCol)
+			yb, okB := rowY(nodes[b], w.ToCol)
+			if okA && okB {
+				ds = append(ds, (ya-nodes[a].y)-(yb-nodes[b].y))
+			}
+		}
+		if len(ds) == 0 {
+			return 0
+		}
+		sort.Float64s(ds)
+		if len(ds)%2 == 1 {
+			return ds[len(ds)/2]
+		}
+		return (ds[len(ds)/2-1] + ds[len(ds)/2]) / 2
+	}
+	var blocks []colBlock
+	for i := range nodes {
+		// A chain is walked from its first table: one whose upstream side
+		// does not choose it back.
+		if j := up[i]; j >= 0 && down[j] == i {
+			continue
+		}
+		b := colBlock{nodes: []*colNode{nodes[i]}, rel: []float64{0}}
+		for at := i; down[at] >= 0 && up[down[at]] == at; at = down[at] {
+			next := down[at]
+			b.nodes = append(b.nodes, nodes[next])
+			b.rel = append(b.rel, b.rel[len(b.rel)-1]+offset(at, next))
+		}
+		if len(b.nodes) > 1 {
+			blocks = append(blocks, b)
+		}
+	}
+	return blocks
 }
 
 // stack puts a layer's boxes one under the other in their order, each as near
