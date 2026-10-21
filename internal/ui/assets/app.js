@@ -4687,7 +4687,8 @@ document.addEventListener("keydown", (e) => {
 
   // Maj+Q is Q's narrower sibling: the console, already filled with the
   // selected table. Anything it cannot name falls back to the plain toggle.
-  if (e.code === "KeyQ" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  // Read from the character, not e.code: on AZERTY the Q key is KeyA.
+  if (e.key === "Q" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const node = view.selected;
     if (node && node.kind === "dataset" && !node.foreign && node.subType === "Snowflake") {
       e.preventDefault();
