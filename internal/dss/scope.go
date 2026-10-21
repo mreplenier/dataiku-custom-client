@@ -856,7 +856,7 @@ func (r *resolver) relRefs(b branch) []relRef {
 				ref.unread = "une parenthèse du FROM qui n'est pas une sous-requête"
 			}
 		} else {
-			ref.table = tableName(text)
+			ref.table = lastSegment(text)
 			ref.written = lastWritten(text)
 			if ref.table == "" {
 				ref.unread = "un nom de table illisible"
@@ -880,14 +880,6 @@ func (r *resolver) relRefs(b branch) []relRef {
 		out = append(out, ref)
 	}
 	return out
-}
-
-// tableName is the table out of whatever was written, even with a `${…}` in it.
-func tableName(w string) string {
-	if parts := splitQualified(w); len(parts) > 0 {
-		return parts[len(parts)-1]
-	}
-	return unquoteIdent(lastWritten(w))
 }
 
 // lastWritten is the last dotted segment, as it was written. A dot inside

@@ -467,12 +467,16 @@ func unquoteIdent(s string) string {
 
 // lastSegment is the table out of `"ANALYTICS"."DKU"."CLIENTS"`, which is the
 // part a dataset's address can be matched against.
+//
+// A `${…}` is not an identifier, so splitQualified gives up on
+// `${DB}.${SCHEMA}.${projectKey}_clients`. Falling back to the whole name kept
+// the database and the schema in it, and the table matched no dataset: the
+// trail stopped at every recipe that spells out where its tables live.
 func lastSegment(name string) string {
-	parts := splitQualified(name)
-	if len(parts) == 0 {
-		return unquoteIdent(name)
+	if parts := splitQualified(name); len(parts) > 0 {
+		return parts[len(parts)-1]
 	}
-	return parts[len(parts)-1]
+	return unquoteIdent(lastWritten(name))
 }
 
 func dedupeRefs(in []ColumnRef) []ColumnRef {

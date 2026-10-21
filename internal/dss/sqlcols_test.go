@@ -121,6 +121,25 @@ func TestReadsQualifiedTableNames(t *testing.T) {
 	}
 }
 
+// A database and a schema written as variables are still a database and a
+// schema: what is left to match against the dataset's table is the last part,
+// variable and all, as DSS stores it.
+func TestReadsTableNamesWrittenWithVariables(t *testing.T) {
+	q := ReadQueryColumns(`
+		WITH aux AS (
+			SELECT * FROM ${DB}.${SCHEMA}.${projectKey}_stg_auxiliaires
+		)
+		SELECT aux.code, n.libelle
+		FROM aux
+		LEFT JOIN ${DB}.${SCHEMA}.${projectKey}_stg_natures n ON n.code = aux.code`)
+	if got := tables(q); got != "${projectKey}_stg_auxiliaires, ${projectKey}_stg_natures n" {
+		t.Errorf("tables = %q", got)
+	}
+	if got := origins(q); got != "code <- ${projectKey}_stg_auxiliaires.code\nlibelle <- n.libelle\n" {
+		t.Errorf("origines = %q", got)
+	}
+}
+
 // A query written with WITH names none of its real tables in the final SELECT.
 // Without following through, every trail would stop at a CTE nobody can find.
 func TestFollowsThroughCTEs(t *testing.T) {
