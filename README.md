@@ -107,9 +107,9 @@ d'une autre zone le voit **en relais à côté d'elle** : une carte en pointill�
 fins, sans fond, qui dit `dans <zone>`. Un clic sélectionne le vrai dataset, un
 double clic emmène jusqu'à lui.
 
-**L'accueil sert à choisir un projet.** Sous un flow de cartes qui se dessine puis
-qu'un build traverse de temps en temps (immobile si le système demande moins
-d'animations), il salue la personne derrière la clé et dit combien de projets l'instance montre et combien ont bougé en sept jours.
+**L'accueil sert à choisir un projet.** Sous un petit flow qui se dessine à
+l'ouverture — survoler une de ses cartes y dessine son lineage, comme sur le
+canvas —, il salue la personne derrière la clé et dit combien de projets l'instance montre et combien ont bougé en sept jours.
 Une recherche qui porte sur la clé, le nom et le propriétaire (`↑` `↓` pour
 parcourir, `Entrée` pour ouvrir). « Reprendre » montre les trois derniers projets
 ouverts ; la liste en dessous les donne tous, triables par nom ou par dernière

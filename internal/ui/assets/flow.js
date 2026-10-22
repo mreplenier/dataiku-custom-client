@@ -199,8 +199,10 @@ const BEAM = { LENGTH: 72, GAP: 150, SPEED: 150, LIFT: 0.35, LEVELS: 8, TRACK: 0
 // a link that left the zone's edge before the line into it had reached it
 // read as the lineage skipping ahead. The link starts LEAD hops after the
 // inner edge that comes before it, and the pieces of a crossing are GAP apart.
-const WAVE = { HOP_MS: 160, MAP_HOP_MS: 220, DRAW_MS: 400, MAX_MS: 2600, LEAD: 1, GAP: 2 };
-const waveEase = cubicBezier(0.3, 0.7, 0.3, 1);
+export const WAVE = { HOP_MS: 160, MAP_HOP_MS: 220, DRAW_MS: 400, MAX_MS: 2600, LEAD: 1, GAP: 2 };
+// The landing page's mark (home.js) eases its wave with the same curve, as CSS.
+export const WAVE_EASE = [0.3, 0.7, 0.3, 1];
+const waveEase = cubicBezier(...WAVE_EASE);
 
 // A proxy — an object of another zone drawn beside the recipe that uses it — is
 // an outline with the zone's ground showing through, dotted where an object of

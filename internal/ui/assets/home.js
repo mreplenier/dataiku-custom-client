@@ -16,6 +16,7 @@
 
 import { escapeHTML } from "./api.js";
 import { getPref, setPref } from "./prefs.js";
+import { WAVE, WAVE_EASE } from "./flow.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -146,14 +147,20 @@ function open(key) {
 
 // ---- the mark ----
 
-// The flow over the greeting, by layer. Generic on purpose: it is a picture of
-// what the tool is for, not of any project, so it never needs a read.
+// The flow over the greeting: blank cards, a dot of their kind's colour and a
+// bar where a name would be. It is a picture of the tool and not of a project,
+// so it never needs a read. Pointing at a card draws its lineage the way the
+// canvas does — the same hops, the same curve, the rest stepped back — so the
+// first thing the page shows is how the flow answers.
+//
+// Layers alternate datasets and recipes, as a flow does; each card is the
+// width of its pretend name.
 const MARK = [
-  ["Bases SQL", "API partenaires", "Fichiers"],
-  ["Données brutes", "Référentiels"],
-  ["Nettoyage", "Enrichissement", "Qualité"],
-  ["Indicateurs", "Alertes"],
-  ["Tableaux de bord"],
+  ["dataset", [0.7, 0.5, 0.62]],
+  ["recipe", [0.45, 0.55]],
+  ["dataset", [0.6, 0.72, 0.5]],
+  ["recipe", [0.5, 0.42]],
+  ["dataset", [0.66]],
 ];
 // Pairs of [from, to] row indexes between one layer and the next.
 const MARK_LINKS = [
@@ -162,40 +169,112 @@ const MARK_LINKS = [
   [[0, 0], [1, 0], [1, 1], [2, 1]],
   [[0, 0], [1, 0]],
 ];
-const CARD_W = 150, CARD_H = 40, COL = 200, ROW = 64;
+const CARD_W = 92, CARD_H = 26, COL = 140, ROW = 40;
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-// mark lays the flow out and writes it into the SVG. Every piece carries the
-// layer it belongs to as --h, which times both its drawing in and the build
-// wave (app.css). The rows of a layer are centred on the tallest layer.
 function mark(svg) {
-  const tall = Math.max(...MARK.map((l) => l.length));
+  const tall = Math.max(...MARK.map(([, rows]) => rows.length));
   const height = (tall - 1) * ROW + CARD_H;
   const width = (MARK.length - 1) * COL + CARD_W;
-  const y = (layer, row) => (height - (MARK[layer].length - 1) * ROW) / 2 + row * ROW;
+  const y = (layer, row) => (height - (MARK[layer][1].length - 1) * ROW) / 2 + row * ROW;
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.style.setProperty("--w", `${width}px`);
 
-  let lines = "", ports = "";
-  MARK_LINKS.forEach((links, i) => {
+  // Every piece carries its layer as --h, which times the drawing in (app.css).
+  let lines = "", cards = "";
+  const links = [];
+  MARK_LINKS.forEach((pairs, i) => {
     const x1 = i * COL + CARD_W, x2 = (i + 1) * COL, mx = (x1 + x2) / 2;
-    for (const [a, b] of links) {
+    for (const [a, b] of pairs) {
       const y1 = y(i, a) + CARD_H / 2, y2 = y(i + 1, b) + CARD_H / 2;
-      lines += `<path class="hm-edge" pathLength="1" style="--h:${i + 1}" d="M${x1} ${y1}C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}"/>`;
-      ports += `<circle class="hm-port" style="--h:${i + 1}" cx="${x1}" cy="${y1}" r="3"/>` +
-        `<circle class="hm-port" style="--h:${i + 1}" cx="${x2}" cy="${y2}" r="3"/>`;
+      const d = `M${x1} ${y1}C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`;
+      lines += `<path class="hm-edge" pathLength="1" style="--h:${i + 1}" d="${d}"/>` +
+        `<path class="hm-lit" pathLength="1" d="${d}"/>`;
+      links.push({ from: `${i}:${a}`, to: `${i + 1}:${b}` });
     }
   });
-  // The dashes are copies of the lines laid over them: one path cannot both
-  // stay drawn and carry a dash that leaves off its ends.
-  const runs = lines.replaceAll(`class="hm-edge"`, `class="hm-edge hm-run"`);
-
-  let cards = "";
-  MARK.forEach((layer, i) => layer.forEach((name, j) => {
-    const goal = i === MARK.length - 1 ? " hm-goal" : "";
-    cards += `<g class="hm-card${goal}" style="--h:${i}">
-      <rect x="${i * COL}" y="${y(i, j)}" width="${CARD_W}" height="${CARD_H}" rx="8"/>
-      <text x="${i * COL + 14}" y="${y(i, j) + CARD_H / 2}">${escapeHTML(name)}</text></g>`;
+  MARK.forEach(([kind, rows], i) => rows.forEach((name, j) => {
+    const x = i * COL, top = y(i, j);
+    cards += `<g class="hm-card hm-${kind}" data-id="${i}:${j}" style="--h:${i}">
+      <rect x="${x}" y="${top}" width="${CARD_W}" height="${CARD_H}" rx="6"/>
+      <circle cx="${x + 12}" cy="${top + CARD_H / 2}" r="3.5"/>
+      <rect class="hm-name" x="${x + 22}" y="${top + CARD_H / 2 - 2.5}" width="${Math.round(name * (CARD_W - 32))}" height="5" rx="2.5"/></g>`;
   }));
-  svg.innerHTML = lines + runs + cards + ports;
+  svg.innerHTML = lines + cards;
+
+  const lit = [...svg.querySelectorAll(".hm-lit")];
+  const edges = [...svg.querySelectorAll(".hm-edge")];
+  links.forEach((l, k) => { l.line = edges[k]; l.lit = lit[k]; });
+  const cardEls = new Map([...svg.querySelectorAll(".hm-card")].map((g) => [g.dataset.id, g]));
+
+  // A card's lineage as the canvas plans it (_planWave in flow.js): each
+  // route starts HOP_MS after the ones a hop nearer, downstream drawn from its
+  // source and upstream from its target, so both halves grow away from the
+  // card; a card lights as the first route to reach it gets there.
+  const show = (origin) => {
+    const motion = !reduceMotion.matches;
+    const hops = (forward) => {
+      const seen = new Map([[origin, 0]]);
+      for (let queue = [origin]; queue.length;) {
+        const id = queue.shift();
+        for (const l of links) {
+          const [at, next] = forward ? [l.from, l.to] : [l.to, l.from];
+          if (at === id && !seen.has(next)) { seen.set(next, seen.get(id) + 1); queue.push(next); }
+        }
+      }
+      return seen;
+    };
+    const down = hops(true), up = hops(false);
+    const arrive = new Map([[origin, 0]]);
+    const reach = (id, ms) => arrive.set(id, Math.min(arrive.get(id) ?? Infinity, ms));
+
+    for (const l of links) {
+      const onDown = down.has(l.from) && down.has(l.to);
+      const onUp = up.has(l.to) && up.has(l.from);
+      l.on = onDown || onUp;
+      for (const a of l.lit.getAnimations()) a.cancel();
+      l.line.classList.toggle("on", l.on);
+      l.lit.classList.toggle("on", l.on);
+      if (!l.on) continue;
+      const back = onUp;
+      const start = (back ? up.get(l.to) : down.get(l.from)) * WAVE.HOP_MS;
+      reach(back ? l.from : l.to, start + WAVE.DRAW_MS * 0.8);
+      if (motion) {
+        l.lit.animate([{ strokeDashoffset: back ? -1 : 1 }, { strokeDashoffset: 0 }], {
+          duration: WAVE.DRAW_MS, delay: start, fill: "backwards",
+          easing: `cubic-bezier(${WAVE_EASE.join(",")})`,
+        });
+      }
+    }
+    for (const [id, g] of cardEls) {
+      const ms = arrive.get(id);
+      g.classList.toggle("on", ms !== undefined);
+      g.classList.toggle("origin", id === origin);
+      g.style.setProperty("--d", `${motion ? ms ?? 0 : 0}ms`);
+    }
+    svg.classList.add("lineage");
+  };
+  const clear = () => {
+    svg.classList.remove("lineage");
+    for (const g of cardEls.values()) g.classList.remove("on", "origin");
+    for (const l of links) { l.line.classList.remove("on"); l.lit.classList.remove("on"); }
+  };
+
+  // Crossing the gap between two cards would otherwise drop the lineage and
+  // start it over, a flash between two answers.
+  let leaving = 0;
+  let current = null;
+  svg.addEventListener("pointerover", (e) => {
+    const g = e.target.closest(".hm-card");
+    if (!g) return;
+    clearTimeout(leaving);
+    if (g.dataset.id !== current) { current = g.dataset.id; show(current); }
+  });
+  svg.addEventListener("pointerout", (e) => {
+    if (!e.target.closest(".hm-card") || e.relatedTarget?.closest?.(".hm-card")) return;
+    clearTimeout(leaving);
+    leaving = setTimeout(() => { current = null; clear(); }, 160);
+  });
 }
 
 // ---- recents ----
