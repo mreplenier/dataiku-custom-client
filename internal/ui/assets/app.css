@@ -953,37 +953,35 @@ body {
   text-align: center;
 }
 
-/* The mark over the greeting: a flow in the canvas's own colours that draws
-   itself in, one hop every 70 ms, then has a build pass through it every few
-   seconds. The build is timed like the lineage wave, 280 ms a hop, so that it
-   reads as the same gesture the canvas makes. Edges are drawn twice — the
-   line, and over it the travelling dash — because the dash has to vanish off
-   both ends of the line, which a single stroke cannot do while staying drawn.
-   Everything rides on the hop number --h set in the markup. */
+/* The mark over the greeting: a flow of cards in the canvas's manner, as
+   wide as the column, that draws itself in one layer every 90 ms and then has
+   a build pass through it every few seconds. The build is timed like the
+   lineage wave, 280 ms a hop, so that it reads as the same gesture the canvas
+   makes. Edges are drawn twice — the line, and over it the travelling dash —
+   because the dash has to vanish off both ends of the line, which a single
+   stroke cannot do while staying drawn. Everything rides on the hop number
+   --h that mark() in home.js sets on each piece. */
 .home-mark {
-  --hm-in: 70ms;
+  --hm-in: 90ms;
   --hm-hop: 280ms;
-  --hm-start: 1100ms;
+  --hm-start: 1200ms;
   --hm-cycle: 7s;
-  width: 330px;
-  max-width: 100%;
+  width: 100%;
   height: auto;
-  margin-bottom: 18px;
+  margin-bottom: 26px;
   overflow: visible;
 }
-.hm-edges path {
+.hm-edge {
   fill: none;
   stroke: var(--border-strong);
   stroke-width: 1.25;
   stroke-dasharray: 1;
-  stroke-dashoffset: 0;
-  animation: hm-draw 260ms var(--ease) calc(var(--h) * var(--hm-in) + 40ms) backwards;
+  animation: hm-draw 300ms var(--ease) calc(var(--h) * var(--hm-in) - 40ms) backwards;
 }
 @keyframes hm-draw { from { stroke-dashoffset: 1; } }
-/* The travelling dash: a 0.3 segment in a 1.6 period, so only one is ever on
-   the line, and it starts and ends outside it. Each edge leaves when the hop
-   before its target is reached. */
-.hm-edges path.hm-run {
+/* A 0.3 segment in a 1.6 period: only one is ever on the line, and it starts
+   and ends outside it. Each edge leaves as the hop before its target lights. */
+.hm-edge.hm-run {
   stroke: var(--accent);
   stroke-width: 2;
   stroke-linecap: round;
@@ -996,35 +994,52 @@ body {
   4%   { stroke-dashoffset: -1; }
   100% { stroke-dashoffset: -1; }
 }
+.hm-port {
+  fill: var(--accent);
+  animation: hm-fade 260ms var(--ease) calc(var(--h) * var(--hm-in)) backwards;
+}
+@keyframes hm-fade { from { opacity: 0; } }
 
-.hm-nodes > g {
-  --c: var(--node-dataset);
+.hm-card {
   transform-box: fill-box;
   transform-origin: center;
-  animation: hm-pop 260ms var(--ease) calc(var(--h) * var(--hm-in)) backwards;
+  animation: hm-pop 300ms var(--ease) calc(var(--h) * var(--hm-in)) backwards;
 }
-.hm-nodes > .hm-rc { --c: var(--node-recipe); }
-.hm-nodes > .hm-md { --c: var(--node-model); }
-@keyframes hm-pop { from { opacity: 0; transform: scale(0.6); } }
-.hm-nodes :is(rect, circle) {
-  fill: color-mix(in srgb, var(--c) 16%, var(--bg));
-  stroke: var(--c);
-  stroke-width: 1.25;
+@keyframes hm-pop { from { opacity: 0; transform: translateY(6px) scale(0.96); } }
+.hm-card rect {
+  fill: var(--bg-panel);
+  stroke: var(--border-strong);
+  stroke-width: 1;
   animation: hm-lit var(--hm-cycle) var(--ease)
     calc(var(--hm-start) + var(--h) * var(--hm-hop) - 40ms) infinite backwards;
 }
-/* Lit as the dash arrives, and fading over about two hops, so that the wave
+.hm-card text {
+  fill: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 550;
+  dominant-baseline: central;
+}
+/* Lit as the dash arrives, fading over about two hops, so that the wave
    leaves a short tail behind it rather than a row of blinks. */
 @keyframes hm-lit {
-  0%   { fill: color-mix(in srgb, var(--c) 16%, var(--bg)); }
-  2%   { fill: color-mix(in srgb, var(--c) 70%, var(--bg)); }
-  12%  { fill: color-mix(in srgb, var(--c) 16%, var(--bg)); }
-  100% { fill: color-mix(in srgb, var(--c) 16%, var(--bg)); }
+  0%   { fill: var(--bg-panel); stroke: var(--border-strong); }
+  2%   { fill: color-mix(in srgb, var(--accent) 14%, var(--bg-panel)); stroke: var(--accent); }
+  14%  { fill: var(--bg-panel); stroke: var(--border-strong); }
+  100% { fill: var(--bg-panel); stroke: var(--border-strong); }
 }
+/* What the flow is for: the last card, in the accent, always lit. */
+.hm-card.hm-goal rect { fill: var(--accent); stroke: var(--accent); animation: none; }
+.hm-card.hm-goal text { fill: var(--accent-fg); }
 
 @media (prefers-reduced-motion: reduce) {
-  .home-mark *, .home-mark .hm-run { animation: none !important; }
-  .hm-edges path.hm-run { display: none; }
+  .home-mark * { animation: none !important; }
+  .hm-run { display: none; }
+}
+/* Scaled to a phone, the labels would be too small to read: a mark that cannot
+   be read is noise. */
+@media (max-width: 720px) {
+  .home-mark { display: none; }
 }
 
 .home-title {

@@ -37,6 +37,7 @@ const el = {
   count: $("home-count"),
   sort: $("home-sort"),
   homeBtn: $("home-btn"),
+  mark: $("home-mark"),
 };
 
 let hooks = { onOpen: () => {}, onShow: () => {} };
@@ -103,14 +104,7 @@ export function initHome(h = {}) {
 
   el.homeBtn.addEventListener("click", () => show());
 
-  // The mark's travelling dashes are copies of its lines, laid over them: one
-  // path cannot both stay drawn and carry a dash that leaves off its ends.
-  const edges = el.root.querySelector(".hm-edges");
-  for (const p of [...edges.children]) {
-    const run = p.cloneNode();
-    run.classList.add("hm-run");
-    edges.append(run);
-  }
+  mark(el.mark);
 
   return { show, hide, isOpen, setContext, remember };
 }
@@ -148,6 +142,60 @@ function open(key) {
   if (!key) return;
   hide();
   hooks.onOpen(key);
+}
+
+// ---- the mark ----
+
+// The flow over the greeting, by layer. Generic on purpose: it is a picture of
+// what the tool is for, not of any project, so it never needs a read.
+const MARK = [
+  ["Bases SQL", "API partenaires", "Fichiers"],
+  ["Données brutes", "Référentiels"],
+  ["Nettoyage", "Enrichissement", "Qualité"],
+  ["Indicateurs", "Alertes"],
+  ["Tableaux de bord"],
+];
+// Pairs of [from, to] row indexes between one layer and the next.
+const MARK_LINKS = [
+  [[0, 0], [0, 1], [1, 0], [2, 1]],
+  [[0, 0], [0, 1], [1, 1], [1, 2]],
+  [[0, 0], [1, 0], [1, 1], [2, 1]],
+  [[0, 0], [1, 0]],
+];
+const CARD_W = 150, CARD_H = 40, COL = 200, ROW = 64;
+
+// mark lays the flow out and writes it into the SVG. Every piece carries the
+// layer it belongs to as --h, which times both its drawing in and the build
+// wave (app.css). The rows of a layer are centred on the tallest layer.
+function mark(svg) {
+  const tall = Math.max(...MARK.map((l) => l.length));
+  const height = (tall - 1) * ROW + CARD_H;
+  const width = (MARK.length - 1) * COL + CARD_W;
+  const y = (layer, row) => (height - (MARK[layer].length - 1) * ROW) / 2 + row * ROW;
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+
+  let lines = "", ports = "";
+  MARK_LINKS.forEach((links, i) => {
+    const x1 = i * COL + CARD_W, x2 = (i + 1) * COL, mx = (x1 + x2) / 2;
+    for (const [a, b] of links) {
+      const y1 = y(i, a) + CARD_H / 2, y2 = y(i + 1, b) + CARD_H / 2;
+      lines += `<path class="hm-edge" pathLength="1" style="--h:${i + 1}" d="M${x1} ${y1}C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}"/>`;
+      ports += `<circle class="hm-port" style="--h:${i + 1}" cx="${x1}" cy="${y1}" r="3"/>` +
+        `<circle class="hm-port" style="--h:${i + 1}" cx="${x2}" cy="${y2}" r="3"/>`;
+    }
+  });
+  // The dashes are copies of the lines laid over them: one path cannot both
+  // stay drawn and carry a dash that leaves off its ends.
+  const runs = lines.replaceAll(`class="hm-edge"`, `class="hm-edge hm-run"`);
+
+  let cards = "";
+  MARK.forEach((layer, i) => layer.forEach((name, j) => {
+    const goal = i === MARK.length - 1 ? " hm-goal" : "";
+    cards += `<g class="hm-card${goal}" style="--h:${i}">
+      <rect x="${i * COL}" y="${y(i, j)}" width="${CARD_W}" height="${CARD_H}" rx="8"/>
+      <text x="${i * COL + 14}" y="${y(i, j) + CARD_H / 2}">${escapeHTML(name)}</text></g>`;
+  }));
+  svg.innerHTML = lines + runs + cards + ports;
 }
 
 // ---- recents ----
