@@ -47,10 +47,10 @@ const dwmCornerRound = 2
 // --text-dim for the title, which should sit back rather than compete with the
 // content.
 const (
-	darkCaptionColorRef = 0x000A0908 // --bg         #08090a
-	darkTitleColorRef   = 0x00988F8A // --text-dim   #8a8f98
+	darkCaptionColorRef = 0x00110F0E // --bg         #0e0f11
+	darkTitleColorRef   = 0x00A89F9B // --text-dim   #9b9fa8
 
-	lightCaptionColorRef = 0x00F8F6F5 // --bg         #f5f6f8
+	lightCaptionColorRef = 0x00FAFAFA // --bg         #fafafa
 	lightTitleColorRef   = 0x006B635F // --text-dim   #5f636b
 )
 

@@ -168,11 +168,22 @@ function apply(next) {
   for (const fn of listeners) fn(next);
 }
 
-// The title bar of the native window is painted by Windows, not by this page, so
-// the Go side exposes a binding that recolours it. The binding only exists in
-// the WebView2 window — in a browser tab there is no frame of ours to repaint,
-// and its absence is the normal case rather than a failure.
+// The title bar of a window is painted outside this page. A Chromium app
+// window takes its colour from the theme-color meta, read again whenever it
+// changes; the WebView2 window has a Go binding instead. In a browser tab
+// neither has a frame of ours to repaint, and that is the normal case rather
+// than a failure.
 function syncWindowChrome(next) {
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "theme-color";
+    document.head.append(meta);
+  }
+  // The colour comes from the token, so the frame follows the scale when it
+  // moves; reading it right after data-theme changed already sees the new one.
+  meta.content = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+
   const setChrome = window.dkuSetChromeTheme;
   if (typeof setChrome !== "function") return;
   // Bound Go functions return a promise, so a rejection has to be caught rather
