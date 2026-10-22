@@ -109,8 +109,8 @@ double clic emmène jusqu'à lui.
 
 **L'accueil sert à choisir un projet.** Il salue la personne derrière la clé
 et dit combien de projets l'instance montre et combien ont bougé en sept jours.
-Une recherche qui porte sur la clé, le nom, la description et le propriétaire
-(`↑` `↓` pour parcourir, `Entrée` pour ouvrir). « Reprendre » montre les trois derniers projets
+Une recherche qui porte sur la clé, le nom et le propriétaire (`↑` `↓` pour
+parcourir, `Entrée` pour ouvrir). « Reprendre » montre les trois derniers projets
 ouverts ; la liste en dessous les donne tous, triables par nom ou par dernière
 modification. La barre n'y garde que l'instance, le thème et les réglages : les
 vues, le zoom et les compteurs reviennent avec le flow.

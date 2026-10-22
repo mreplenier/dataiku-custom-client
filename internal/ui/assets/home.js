@@ -49,7 +49,10 @@ let me = null;
 // visible is the filtered list currently on screen, and cursor indexes into it.
 // Both are kept so that Enter and the arrow keys act on what the user can see.
 let visible = [];
-let cursor = 0;
+// -1 is no row: nothing is marked until there is a query to answer or an
+// arrow key is pressed, so the landing page does not open on a selection the
+// person never made.
+let cursor = -1;
 // "name" is DSS's own order; "modified" puts what was touched last first. The
 // choice is kept: someone who sorts by activity once does not want to say so on
 // every opening.
@@ -211,7 +214,9 @@ function renderRecents() {
 }
 
 function matches(p, q) {
-  return [p.projectKey, p.name, p.shortDesc, p.ownerLogin, p.ownerDisplayName]
+  // Only what the page shows: a row found by its hidden description would sit
+  // in the results with nothing on it saying why.
+  return [p.projectKey, p.name, p.ownerLogin, p.ownerDisplayName]
     .some((v) => (v || "").toLowerCase().includes(q));
 }
 
@@ -221,7 +226,8 @@ function renderProjects() {
   // Array.sort is stable, so projects without a date keep the alphabetical order
   // the server gave them, after every dated one.
   if (sortBy === "modified") visible.sort((a, b) => (b.modifiedOn || 0) - (a.modifiedOn || 0));
-  cursor = 0;
+  // With a query, the first result is what Enter opens, and says so.
+  cursor = q ? 0 : -1;
 
   el.count.textContent = projects.length
     ? (q ? `${visible.length} / ${projects.length}` : String(projects.length))
@@ -239,17 +245,7 @@ function renderProjects() {
   }
   // The cap is a rendering guard, not a filter: with several hundred projects the
   // list is no longer something you browse, it is something you search.
-  el.projects.innerHTML = visible.slice(0, 120).map((p, i) => row(p, q, i === 0)).join("");
-}
-
-// The project's name, and its key under it only when the two differ: a key
-// repeated under an identical name is a line per project that says nothing.
-function names(p, q, cls) {
-  const name = p.name || p.projectKey;
-  const key = name === p.projectKey
-    ? ""
-    : `<span class="${cls}-key">${highlight(p.projectKey, q)}</span>`;
-  return `<span class="${cls}-name">${highlight(name, q)}</span>${key}`;
+  el.projects.innerHTML = visible.slice(0, 120).map((p, i) => row(p, q, i === cursor)).join("");
 }
 
 // The name when DSS gives one, the login otherwise; the login stays in the
@@ -290,19 +286,12 @@ function when(p) {
     : `<span class="home-when"></span>`;
 }
 
-// The name on its own line, and under it what tells two projects apart: the
-// key when it differs from the name, then the description.
+// The name only. The key under it repeated the name on most instances, and
+// the descriptions DSS fills in on its own ("The project *X* was created by…")
+// were a second line per project that said nothing.
 function row(p, q, active = false) {
-  const name = p.name || p.projectKey;
-  const sub = [
-    name !== p.projectKey ? `<span class="home-row-key">${highlight(p.projectKey, q)}</span>` : "",
-    p.shortDesc ? `<span class="home-row-desc">${highlight(p.shortDesc, q)}</span>` : "",
-  ].filter(Boolean).join(`<span class="home-sep" aria-hidden="true">·</span>`);
   return `<li class="home-row${active ? " active" : ""}" data-key="${escapeHTML(p.projectKey)}" tabindex="-1">
-    <span class="home-row-main">
-      <span class="home-row-name">${highlight(name, q)}</span>
-      ${sub ? `<span class="home-row-sub">${sub}</span>` : ""}
-    </span>
+    <span class="home-row-name">${highlight(p.name || p.projectKey, q)}</span>
     ${owner(p, q)}
     ${when(p)}
   </li>`;
@@ -311,7 +300,7 @@ function row(p, q, active = false) {
 function tile(p) {
   return `<li class="home-tile" data-key="${escapeHTML(p.projectKey)}" tabindex="-1">
     <span class="home-tile-body">
-      <span class="home-tile-title">${names(p, "", "home-tile")}</span>
+      <span class="home-tile-name">${escapeHTML(p.name || p.projectKey)}</span>
       <span class="home-tile-foot">${owner(p, "")}${when(p)}</span>
     </span>
   </li>`;
@@ -343,13 +332,15 @@ function highlight(text, q) {
 function moveCursor(delta) {
   const rows = el.projects.querySelectorAll(".home-row");
   if (!rows.length) return;
-  cursor = (cursor + delta + rows.length) % rows.length;
+  cursor = cursor < 0
+    ? (delta > 0 ? 0 : rows.length - 1)
+    : (cursor + delta + rows.length) % rows.length;
   rows.forEach((c, i) => c.classList.toggle("active", i === cursor));
   rows[cursor].scrollIntoView({ block: "nearest" });
 }
 
 function openCursor() {
   const rows = el.projects.querySelectorAll(".home-row");
-  const target = rows[cursor] || rows[0];
+  const target = rows[cursor] || (el.search.value.trim() ? rows[0] : null);
   if (target) open(target.dataset.key);
 }

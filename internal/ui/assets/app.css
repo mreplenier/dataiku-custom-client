@@ -1099,18 +1099,9 @@ body {
   gap: 8px;
   padding: 14px 16px;
 }
-.home-tile-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .home-tile-name {
   font-size: var(--fs-md);
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.home-tile-key {
-  color: var(--text-faint);
-  font-family: var(--mono);
-  font-size: var(--fs-2xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1145,7 +1136,7 @@ body {
   grid-template-columns: minmax(0, 1fr) 200px 84px;
   align-items: center;
   gap: 20px;
-  min-height: 62px;
+  min-height: 52px;
   padding: 10px 20px;
   cursor: pointer;
   transition: background var(--dur) var(--ease);
@@ -1160,30 +1151,10 @@ body {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.home-row-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .home-row-name {
+  min-width: 0;
   font-size: var(--fs-md);
   font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.home-row-sub {
-  display: flex;
-  align-items: baseline;
-  min-width: 0;
-  color: var(--text-faint);
-  font-size: var(--fs-xs);
-}
-.home-row-sub .home-sep { margin: 0 6px; }
-.home-row-key {
-  flex: 0 0 auto;
-  font-family: var(--mono);
-  font-size: var(--fs-2xs);
-}
-.home-row-desc {
-  flex: 0 1 auto;
-  color: var(--text-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
