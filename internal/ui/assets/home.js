@@ -176,6 +176,11 @@ const MARK_LINKS = [
 ];
 const CARD_W = 92, CARD_H = 26, COL = 140, ROW = 40;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+// The canvas's wave, slowed down. There it answers a question and should be
+// over quickly; here it is the thing to watch, and at the canvas's pace it
+// read as a flicker. The shape — hops, overlap, curve — stays the canvas's.
+const PACE = 2.5;
+const HOP_MS = WAVE.HOP_MS * PACE, DRAW_MS = WAVE.DRAW_MS * PACE;
 
 function mark(svg) {
   const tall = Math.max(...MARK.map(([, rows]) => rows.length));
@@ -216,7 +221,10 @@ function mark(svg) {
   // route starts HOP_MS after the ones a hop nearer, downstream drawn from its
   // source and upstream from its target, so both halves grow away from the
   // card; a card lights as the first route to reach it gets there.
+  // shown is the card whose lineage is on screen, whoever asked for it.
+  let shown = null;
   const light = (origin) => {
+    shown = origin;
     const motion = !reduceMotion.matches;
     const hops = (forward) => {
       const seen = new Map([[origin, 0]]);
@@ -242,11 +250,11 @@ function mark(svg) {
       l.lit.classList.toggle("on", l.on);
       if (!l.on) continue;
       const back = onUp;
-      const start = (back ? up.get(l.to) : down.get(l.from)) * WAVE.HOP_MS;
-      reach(back ? l.from : l.to, start + WAVE.DRAW_MS * 0.8);
+      const start = (back ? up.get(l.to) : down.get(l.from)) * HOP_MS;
+      reach(back ? l.from : l.to, start + DRAW_MS * 0.6);
       if (motion) {
         l.lit.animate([{ strokeDashoffset: back ? -1 : 1 }, { strokeDashoffset: 0 }], {
-          duration: WAVE.DRAW_MS, delay: start, fill: "backwards",
+          duration: DRAW_MS, delay: start, fill: "backwards",
           easing: `cubic-bezier(${WAVE_EASE.join(",")})`,
         });
       }
@@ -260,6 +268,7 @@ function mark(svg) {
     svg.classList.add("lineage");
   };
   const clear = () => {
+    shown = null;
     svg.classList.remove("lineage");
     for (const g of cardEls.values()) g.classList.remove("on", "origin");
     for (const l of links) { l.line.classList.remove("on"); l.lit.classList.remove("on"); }
@@ -269,7 +278,9 @@ function mark(svg) {
   // that two lineages in a row never look alike. It holds each long enough to
   // be read, lets go, and gives way the moment the pointer is on a card.
   const TOUR = ["2:1", "0:0", "4:0", "1:1", "2:2", "3:0", "0:2", "2:0", "1:0", "3:1", "0:1"];
-  const HOLD_MS = 2800, REST_MS = 900, FIRST_MS = 1400;
+  // REST outlasts the fade out (--hm-fade), so one lineage is gone before the
+  // next starts.
+  const HOLD_MS = 4200, REST_MS = 1100, FIRST_MS = 1600;
   let step = 0, idle = 0, running = false;
   const tick = () => {
     light(TOUR[step++ % TOUR.length]);
@@ -294,21 +305,20 @@ function mark(svg) {
   };
 
   // Crossing the gap between two cards would otherwise drop the lineage and
-  // start it over, a flash between two answers.
+  // start it over, a flash between two answers. Pointing at the card the tour
+  // is already showing keeps its lineage rather than drawing it again.
   let leaving = 0;
-  let current = null;
   svg.addEventListener("pointerover", (e) => {
     const g = e.target.closest(".hm-card");
     if (!g) return;
     clearTimeout(leaving);
     clearTimeout(idle);
-    if (g.dataset.id !== current) { current = g.dataset.id; light(current); }
+    if (g.dataset.id !== shown) light(g.dataset.id);
   });
   svg.addEventListener("pointerout", (e) => {
     if (!e.target.closest(".hm-card") || e.relatedTarget?.closest?.(".hm-card")) return;
     clearTimeout(leaving);
     leaving = setTimeout(() => {
-      current = null;
       clear();
       if (running) loop.start(REST_MS);
     }, 160);

@@ -956,10 +956,14 @@ body {
 /* The mark over the greeting (mark() in home.js): blank cards that draw
    themselves in, one layer every 90 ms, and then hold still. Pointing at one
    draws its lineage as the canvas does: lit routes in the accent, the rest
-   stepped back to 0.22. The wave's timing is set from flow.js's own; only
-   the drawing in lives here. */
+   stepped back to 0.22. The wave is flow.js's own, slowed down (PACE in
+   home.js); what lives here is the drawing in and the fades. */
 .home-mark {
   --hm-in: 90ms;
+  /* How long a card or a line takes to light, step back or let go: long
+     enough that a lineage coming and going is a fade, not a switch. */
+  --hm-fade: 700ms;
+  --hm-ease: cubic-bezier(0.3, 0.7, 0.3, 1);
   width: var(--w);
   max-width: 100%;
   height: auto;
@@ -968,7 +972,7 @@ body {
 }
 .hm-edge, .hm-lit {
   fill: none;
-  transition: opacity var(--dur) var(--ease);
+  transition: opacity var(--hm-fade) var(--hm-ease);
 }
 .hm-edge {
   stroke: var(--border-strong);
@@ -992,7 +996,7 @@ body {
   --c: var(--node-dataset);
   transform-box: fill-box;
   transform-origin: center;
-  transition: opacity var(--dur) var(--ease);
+  transition: opacity var(--hm-fade) var(--hm-ease);
   animation: hm-pop 300ms var(--ease) calc(var(--h) * var(--hm-in)) backwards;
 }
 .hm-card.hm-recipe { --c: var(--node-recipe); }
@@ -1001,7 +1005,7 @@ body {
   fill: var(--bg-panel);
   stroke: var(--border-strong);
   stroke-width: 1;
-  transition: fill var(--dur) var(--ease), stroke var(--dur) var(--ease);
+  transition: fill var(--hm-fade) var(--hm-ease), stroke var(--hm-fade) var(--hm-ease);
 }
 .hm-card circle { fill: var(--c); }
 .hm-card .hm-name { fill: var(--bg-active); }
