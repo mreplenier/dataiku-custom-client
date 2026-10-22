@@ -159,22 +159,27 @@ function open(key) {
 // thing the page shows is how the flow answers.
 //
 // Layers alternate datasets and recipes, as a flow does; each card is the
-// width of its pretend name.
+// width of its pretend name. Seven layers, so that the mark spans the page
+// rather than sitting in the middle of it as a logo would.
 const MARK = [
   ["dataset", [0.7, 0.5, 0.62]],
   ["recipe", [0.45, 0.55]],
-  ["dataset", [0.6, 0.72, 0.5]],
-  ["recipe", [0.5, 0.42]],
-  ["dataset", [0.66]],
+  ["dataset", [0.6, 0.72, 0.5, 0.66]],
+  ["recipe", [0.5, 0.42, 0.56]],
+  ["dataset", [0.66, 0.54, 0.7]],
+  ["recipe", [0.48, 0.4]],
+  ["dataset", [0.62, 0.74]],
 ];
 // Pairs of [from, to] row indexes between one layer and the next.
 const MARK_LINKS = [
-  [[0, 0], [0, 1], [1, 0], [2, 1]],
-  [[0, 0], [0, 1], [1, 1], [1, 2]],
   [[0, 0], [1, 0], [1, 1], [2, 1]],
-  [[0, 0], [1, 0]],
+  [[0, 0], [0, 1], [1, 2], [1, 3]],
+  [[0, 0], [1, 0], [1, 1], [2, 1], [3, 2]],
+  [[0, 0], [1, 1], [2, 1], [2, 2]],
+  [[0, 0], [1, 0], [2, 1]],
+  [[0, 0], [1, 1]],
 ];
-const CARD_W = 92, CARD_H = 26, COL = 140, ROW = 40;
+const CARD_W = 108, CARD_H = 30, COL = 164, ROW = 46;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 // The canvas's wave, slowed down. There it answers a question and should be
 // over quickly; here it is the thing to watch, and at the canvas's pace it
@@ -206,9 +211,9 @@ function mark(svg) {
   MARK.forEach(([kind, rows], i) => rows.forEach((name, j) => {
     const x = i * COL, top = y(i, j);
     cards += `<g class="hm-card hm-${kind}" data-id="${i}:${j}" style="--h:${i}">
-      <rect x="${x}" y="${top}" width="${CARD_W}" height="${CARD_H}" rx="6"/>
-      <circle cx="${x + 12}" cy="${top + CARD_H / 2}" r="3.5"/>
-      <rect class="hm-name" x="${x + 22}" y="${top + CARD_H / 2 - 2.5}" width="${Math.round(name * (CARD_W - 32))}" height="5" rx="2.5"/></g>`;
+      <rect x="${x}" y="${top}" width="${CARD_W}" height="${CARD_H}" rx="7"/>
+      <circle cx="${x + 14}" cy="${top + CARD_H / 2}" r="4"/>
+      <rect class="hm-name" x="${x + 26}" y="${top + CARD_H / 2 - 3}" width="${Math.round(name * (CARD_W - 38))}" height="6" rx="3"/></g>`;
   }));
   svg.innerHTML = lines + cards;
 
@@ -277,7 +282,7 @@ function mark(svg) {
   // The loop goes round the cards in an order that jumps across the flow, so
   // that two lineages in a row never look alike. It holds each long enough to
   // be read, lets go, and gives way the moment the pointer is on a card.
-  const TOUR = ["2:1", "0:0", "4:0", "1:1", "2:2", "3:0", "0:2", "2:0", "1:0", "3:1", "0:1"];
+  const TOUR = ["2:1", "0:0", "6:1", "3:2", "1:0", "4:1", "2:3", "5:0", "0:2", "3:0", "4:2", "2:0", "6:0", "1:1"];
   // REST outlasts the fade out (--hm-fade), so one lineage is gone before the
   // next starts.
   const HOLD_MS = 4200, REST_MS = 1100, FIRST_MS = 1600;

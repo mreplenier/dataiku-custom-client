@@ -932,12 +932,14 @@ body {
 }
 
 .home-inner {
-  max-width: 960px;
+  --home-top: clamp(28px, 5vh, 80px);
+  max-width: 944px;
   margin: 0 auto;
-  padding: 64px 32px 48px;
+  /* The top follows the window's height, so that a tall screen does not leave
+     the hero pressed under the bar with the empty half of the page below. */
+  padding: var(--home-top) 32px 56px;
   display: flex;
   flex-direction: column;
-  gap: 30px;
   /* The footer sits at the bottom of a short page instead of floating under the
      content on a nearly empty instance. */
   min-height: 100%;
@@ -946,11 +948,36 @@ body {
 /* Centred, because nothing on the page sits beside it: the hero and the field
    are one column read top-down before the lists start. */
 .home-hero {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   text-align: center;
+}
+
+/* The canvas's ground under the mark, the same dots at the same step (GROUND
+   in flow.js), fading out towards the page: the mark is a flow on its canvas,
+   and the page around it is not. Twice the canvas's alpha, because the fade
+   takes half of it away before the dots are anywhere near the cards. Wider than the column it sits
+   in, kept inside the window so that it never scrolls it sideways. */
+.home-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: calc(-1 * var(--home-top));
+  bottom: -24px;
+  left: 50%;
+  width: min(1600px, 100vw - 32px);
+  transform: translateX(-50%);
+  background-image: radial-gradient(circle,
+    color-mix(in srgb, var(--text-faint) 52%, transparent) 1px, transparent 1.5px);
+  background-size: 24px 24px;
+  background-position: center;
+  -webkit-mask-image: radial-gradient(closest-side, #000 40%, transparent);
+  mask-image: radial-gradient(closest-side, #000 40%, transparent);
+  pointer-events: none;
 }
 
 /* The mark over the greeting (mark() in home.js): blank cards that draw
@@ -964,10 +991,12 @@ body {
      enough that a lineage coming and going is a fade, not a switch. */
   --hm-fade: 700ms;
   --hm-ease: cubic-bezier(0.3, 0.7, 0.3, 1);
-  width: var(--w);
-  max-width: 100%;
+  /* Wider than the column when the window allows: a flow spans its canvas.
+     No auto margins, which would pin an overflowing mark to the left; the
+     hero's centring spills it evenly on both sides instead. */
+  width: min(var(--w), 100vw - 96px);
   height: auto;
-  margin: 0 auto 26px;
+  margin: 0 0 30px;
   overflow: visible;
 }
 .hm-edge, .hm-lit {
@@ -1027,7 +1056,7 @@ body {
 /* A narrow window has no room for the flow at a size its cards can be
    pointed at. */
 @media (max-width: 720px) {
-  .home-mark { display: none; }
+  .home-mark, .home-hero::before { display: none; }
 }
 
 .home-title {
@@ -1064,8 +1093,8 @@ body {
   display: flex;
   align-items: center;
   width: 100%;
-  max-width: 640px;
-  margin: 0 auto;
+  max-width: 680px;
+  margin: 32px auto 0;
 }
 
 .home-search-wrap .search-icon {
@@ -1117,7 +1146,7 @@ body {
   font-size: var(--fs-2xs);
 }
 
-.home-section { display: flex; flex-direction: column; gap: 12px; }
+.home-section { display: flex; flex-direction: column; gap: 12px; margin-top: 44px; }
 
 .home-section-head {
   display: flex;

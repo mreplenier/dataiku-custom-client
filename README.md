@@ -108,7 +108,8 @@ d'une autre zone le voit **en relais à côté d'elle** : une carte en pointill�
 fins, sans fond, qui dit `dans <zone>`. Un clic sélectionne le vrai dataset, un
 double clic emmène jusqu'à lui.
 
-**L'accueil sert à choisir un projet.** Sous un petit flow qui dessine le
+**L'accueil sert à choisir un projet.** Sous un flow posé sur les points du
+canvas, qui dessine le
 lineage de ses cartes l'une après l'autre — et celui de la carte survolée, comme
 sur le canvas —, il salue la personne derrière la clé et dit combien de projets
 l'instance montre et combien ont bougé en sept jours.
