@@ -42,6 +42,8 @@ const el = {
 };
 
 let hooks = { onOpen: () => {}, onShow: () => {} };
+// The mark's idle loop, which runs only while the page is on screen.
+let markLoop = { start() {}, stop() {} };
 let projects = [];
 let instance = "";
 // me is who the API key acts as ({login, name}), or null when /auth/info would
@@ -105,7 +107,7 @@ export function initHome(h = {}) {
 
   el.homeBtn.addEventListener("click", () => show());
 
-  mark(el.mark);
+  markLoop = mark(el.mark);
 
   return { show, hide, isOpen, setContext, remember };
 }
@@ -130,6 +132,7 @@ function show() {
   el.root.hidden = false;
   document.body.classList.add("on-home");
   render();
+  markLoop.start();
   el.search.focus();
   el.search.select();
 }
@@ -137,6 +140,7 @@ function show() {
 function hide() {
   el.root.hidden = true;
   document.body.classList.remove("on-home");
+  markLoop.stop();
 }
 
 function open(key) {
@@ -149,9 +153,10 @@ function open(key) {
 
 // The flow over the greeting: blank cards, a dot of their kind's colour and a
 // bar where a name would be. It is a picture of the tool and not of a project,
-// so it never needs a read. Pointing at a card draws its lineage the way the
-// canvas does — the same hops, the same curve, the rest stepped back — so the
-// first thing the page shows is how the flow answers.
+// so it never needs a read. Left alone, it draws one card's lineage after
+// another; pointing at a card draws that card's instead, the way the canvas
+// does — the same hops, the same curve, the rest stepped back — so the first
+// thing the page shows is how the flow answers.
 //
 // Layers alternate datasets and recipes, as a flow does; each card is the
 // width of its pretend name.
@@ -211,7 +216,7 @@ function mark(svg) {
   // route starts HOP_MS after the ones a hop nearer, downstream drawn from its
   // source and upstream from its target, so both halves grow away from the
   // card; a card lights as the first route to reach it gets there.
-  const show = (origin) => {
+  const light = (origin) => {
     const motion = !reduceMotion.matches;
     const hops = (forward) => {
       const seen = new Map([[origin, 0]]);
@@ -260,6 +265,34 @@ function mark(svg) {
     for (const l of links) { l.line.classList.remove("on"); l.lit.classList.remove("on"); }
   };
 
+  // The loop goes round the cards in an order that jumps across the flow, so
+  // that two lineages in a row never look alike. It holds each long enough to
+  // be read, lets go, and gives way the moment the pointer is on a card.
+  const TOUR = ["2:1", "0:0", "4:0", "1:1", "2:2", "3:0", "0:2", "2:0", "1:0", "3:1", "0:1"];
+  const HOLD_MS = 2800, REST_MS = 900, FIRST_MS = 1400;
+  let step = 0, idle = 0, running = false;
+  const tick = () => {
+    light(TOUR[step++ % TOUR.length]);
+    idle = setTimeout(() => {
+      clear();
+      idle = setTimeout(tick, REST_MS);
+    }, HOLD_MS);
+  };
+  const loop = {
+    // Not under reduced motion: a lineage that comes and goes on its own is
+    // exactly the movement nobody asked for.
+    start(delay = FIRST_MS) {
+      clearTimeout(idle);
+      running = !reduceMotion.matches;
+      if (running) idle = setTimeout(tick, delay);
+    },
+    stop() {
+      clearTimeout(idle);
+      running = false;
+      clear();
+    },
+  };
+
   // Crossing the gap between two cards would otherwise drop the lineage and
   // start it over, a flash between two answers.
   let leaving = 0;
@@ -268,13 +301,19 @@ function mark(svg) {
     const g = e.target.closest(".hm-card");
     if (!g) return;
     clearTimeout(leaving);
-    if (g.dataset.id !== current) { current = g.dataset.id; show(current); }
+    clearTimeout(idle);
+    if (g.dataset.id !== current) { current = g.dataset.id; light(current); }
   });
   svg.addEventListener("pointerout", (e) => {
     if (!e.target.closest(".hm-card") || e.relatedTarget?.closest?.(".hm-card")) return;
     clearTimeout(leaving);
-    leaving = setTimeout(() => { current = null; clear(); }, 160);
+    leaving = setTimeout(() => {
+      current = null;
+      clear();
+      if (running) loop.start(REST_MS);
+    }, 160);
   });
+  return loop;
 }
 
 // ---- recents ----
