@@ -103,6 +103,15 @@ export function initHome(h = {}) {
 
   el.homeBtn.addEventListener("click", () => show());
 
+  // The mark's travelling dashes are copies of its lines, laid over them: one
+  // path cannot both stay drawn and carry a dash that leaves off its ends.
+  const edges = el.root.querySelector(".hm-edges");
+  for (const p of [...edges.children]) {
+    const run = p.cloneNode();
+    run.classList.add("hm-run");
+    edges.append(run);
+  }
+
   return { show, hide, isOpen, setContext, remember };
 }
 
