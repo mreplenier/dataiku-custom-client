@@ -77,9 +77,6 @@ type Server struct {
 	// who is whom each instance's API key acts as.
 	who whoamis
 
-	// thumbs are the landing page's flow thumbnails; see thumb.go.
-	thumbs thumbCache
-
 	// hist keeps each project's object histories, by the commit read at.
 	hist histories
 	// histDir is where they are kept between sessions; see historystore.go.
@@ -214,7 +211,6 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/flow", s.guard(http.HandlerFunc(s.handleFlow)))
 	mux.Handle("/api/flow/details", s.guard(http.HandlerFunc(s.handleFlowDetails)))
 	mux.Handle("/api/flow/loading", s.guard(http.HandlerFunc(s.handleFlowLoading)))
-	mux.Handle("/api/flow/thumb", s.guard(http.HandlerFunc(s.handleFlowThumb)))
 	mux.Handle("/api/search/code", s.guard(http.HandlerFunc(s.handleCodeSearch)))
 	mux.Handle("/api/scenarios", s.guard(http.HandlerFunc(s.handleScenarios)))
 	mux.Handle("/api/scenario", s.guard(http.HandlerFunc(s.handleScenario)))

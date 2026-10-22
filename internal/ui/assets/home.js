@@ -14,7 +14,7 @@
 // lost access to should quietly disappear from the list rather than wait to fail
 // when you click it.
 
-import { api, escapeHTML } from "./api.js";
+import { escapeHTML } from "./api.js";
 import { getPref, setPref } from "./prefs.js";
 
 const $ = (id) => document.getElementById(id);
@@ -23,9 +23,6 @@ const MAX_RECENT = 6;
 // Three tiles fill the row at the page's width. The other recents are still
 // kept, so that one project lost to a permission does not shorten the row.
 const RECENT_TILES = 3;
-// The quick filters under the search: "mine" and the most used tags. More would
-// be a second list to read, and any tag can still be typed.
-const MAX_TAG_CHIPS = 6;
 const WEEK = 7 * 24 * 3600 * 1000;
 
 const el = {
@@ -57,10 +54,9 @@ let cursor = 0;
 // choice is kept: someone who sorts by activity once does not want to say so on
 // every opening.
 let sortBy = getPref("dku.home.sort") === "modified" ? "modified" : "name";
-// The quick filters. Not kept across visits: a narrowed list found on return
+// The quick filter. Not kept across visits: a narrowed list found on return
 // reads as projects that went missing.
 let onlyMine = false;
-let tagFilter = "";
 
 export function initHome(h = {}) {
   hooks = {
@@ -100,8 +96,7 @@ export function initHome(h = {}) {
   el.chips.addEventListener("click", (e) => {
     const chip = e.target.closest("[data-chip]");
     if (!chip) return;
-    if (chip.dataset.chip === "mine") onlyMine = !onlyMine;
-    else tagFilter = tagFilter === chip.dataset.tag ? "" : chip.dataset.tag;
+    onlyMine = !onlyMine;
     renderChips();
     renderProjects();
     // Back to the field: the chips narrow what the arrow keys walk through.
@@ -132,9 +127,9 @@ const isOpen = isHomeOpen;
 function setContext({ instance: name, projects: list, me: who }) {
   if (name !== undefined && name !== instance) {
     instance = name;
-    // A tag of one instance's projects may name nothing on the next.
+    // Whose projects are "mine" is a question about the key, and the next
+    // instance has another one.
     onlyMine = false;
-    tagFilter = "";
   }
   if (list !== undefined) projects = list;
   if (who !== undefined) me = who;
@@ -231,16 +226,6 @@ function renderChips() {
   if (mine > 0 && mine < projects.length) {
     chips.push(`<button type="button" class="home-chip" data-chip="mine" aria-pressed="${onlyMine}">Les miens<span class="home-chip-n">${mine}</span></button>`);
   }
-  const uses = new Map();
-  for (const p of projects) for (const t of p.tags || []) uses.set(t, (uses.get(t) || 0) + 1);
-  const top = [...uses].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr")).slice(0, MAX_TAG_CHIPS);
-  // A tag picked and then pushed out of the top by nothing — the list does
-  // not change under it — stays on, but one from a vanished project would
-  // filter to nothing with no chip left to turn it off.
-  if (tagFilter && !uses.has(tagFilter)) tagFilter = "";
-  for (const [t, n] of top) {
-    chips.push(`<button type="button" class="home-chip" data-chip="tag" data-tag="${escapeHTML(t)}" aria-pressed="${t === tagFilter}">${escapeHTML(t)}<span class="home-chip-n">${n}</span></button>`);
-  }
   el.chips.hidden = chips.length === 0;
   el.chips.innerHTML = chips.join("");
 }
@@ -254,11 +239,10 @@ function renderRecents() {
     ? "Votre dernier projet ouvert"
     : `Vos ${recents.length} derniers projets ouverts`;
   el.recent.innerHTML = recents.map(tile).join("");
-  for (const p of recents) loadThumb(p);
 }
 
 function matches(p, q) {
-  return [p.projectKey, p.name, p.shortDesc, p.ownerLogin, p.ownerDisplayName, ...(p.tags || [])]
+  return [p.projectKey, p.name, p.shortDesc, p.ownerLogin, p.ownerDisplayName]
     .some((v) => (v || "").toLowerCase().includes(q));
 }
 
@@ -266,14 +250,13 @@ function renderProjects() {
   const q = el.search.value.trim().toLowerCase();
   visible = projects.filter((p) =>
     (!q || matches(p, q)) &&
-    (!onlyMine || isMine(p)) &&
-    (!tagFilter || (p.tags || []).includes(tagFilter)));
+    (!onlyMine || isMine(p)));
   // Array.sort is stable, so projects without a date keep the alphabetical order
   // the server gave them, after every dated one.
   if (sortBy === "modified") visible.sort((a, b) => (b.modifiedOn || 0) - (a.modifiedOn || 0));
   cursor = 0;
 
-  const narrowed = q || onlyMine || tagFilter;
+  const narrowed = q || onlyMine;
   el.count.textContent = projects.length
     ? (narrowed ? `${visible.length} / ${projects.length}` : String(projects.length))
     : "";
@@ -287,15 +270,13 @@ function renderProjects() {
   if (!visible.length) {
     el.projects.innerHTML = q
       ? `<li class="home-empty">Aucun projet ne correspond à « ${escapeHTML(el.search.value.trim())} »</li>`
-      : `<li class="home-empty">Aucun projet avec ces filtres.</li>`;
+      : `<li class="home-empty">Aucun de vos projets.</li>`;
     return;
   }
   // The cap is a rendering guard, not a filter: with several hundred projects the
   // list is no longer something you browse, it is something you search.
   el.projects.innerHTML = visible.slice(0, 120).map((p, i) => row(p, q, i === 0)).join("");
 }
-
-const MAX_TAGS = 3;
 
 // The project's name, and its key under it only when the two differ: a key
 // repeated under an identical name is a line per project that says nothing.
@@ -325,14 +306,6 @@ function when(p) {
     : `<span class="home-when"></span>`;
 }
 
-function tagList(p, q) {
-  const tags = p.tags || [];
-  const more = tags.length - MAX_TAGS;
-  return tags.slice(0, MAX_TAGS).map((t) =>
-    `<span class="home-tag${t === tagFilter ? " on" : ""}">${highlight(t, q)}</span>`).join("") +
-    (more > 0 ? `<span class="home-tag" title="${escapeHTML(tags.slice(MAX_TAGS).join(", "))}">+${more}</span>` : "");
-}
-
 function row(p, q, active = false) {
   const desc = p.shortDesc
     ? `<span class="home-row-desc">${highlight(p.shortDesc, q)}</span>`
@@ -342,7 +315,6 @@ function row(p, q, active = false) {
       <span class="home-row-title">${names(p, q, "home-row")}</span>
       ${desc}
     </span>
-    <span class="home-row-tags">${tagList(p, q)}</span>
     ${owner(p, q)}
     ${when(p)}
   </li>`;
@@ -350,61 +322,11 @@ function row(p, q, active = false) {
 
 function tile(p) {
   return `<li class="home-tile" data-key="${escapeHTML(p.projectKey)}" tabindex="-1">
-    <span class="home-thumb" data-thumb="${escapeHTML(p.projectKey)}" aria-hidden="true"></span>
     <span class="home-tile-body">
       <span class="home-tile-title">${names(p, "", "home-tile")}</span>
       <span class="home-tile-foot">${owner(p, "")}${when(p)}</span>
     </span>
   </li>`;
-}
-
-// ---- thumbnails ----
-//
-// The server sends the project's real layout, reduced (thumb.go); the page only
-// turns it into SVG. Kept here by instance, project and modification date, so
-// that typing in the search — which re-renders nothing of this — or coming back
-// to the landing page does not ask again for a flow that has not changed.
-
-const thumbs = new Map();
-
-function loadThumb(p) {
-  const id = `${instance}/${p.projectKey}/${p.modifiedOn || 0}`;
-  let pending = thumbs.get(id);
-  if (!pending) {
-    pending = api("/api/flow/thumb", { instance, project: p.projectKey, v: p.modifiedOn || 0 })
-      .then((t) => ({ t }), (err) => ({ err }));
-    thumbs.set(id, pending);
-    // A failure is not kept: the next visit asks again.
-    pending.then((r) => { if (r.err) thumbs.delete(id); });
-  }
-  pending.then(({ t, err }) => {
-    const slot = el.recent.querySelector(`[data-thumb="${CSS.escape(p.projectKey)}"]`);
-    if (!slot) return;
-    if (err) {
-      // Said where it stopped, not left blank: an empty tile reads as an
-      // empty flow, which is a different and false thing.
-      slot.innerHTML = `<span class="home-thumb-note" title="${escapeHTML(err.message || "")}">Flow illisible</span>`;
-      return;
-    }
-    slot.innerHTML = thumbSVG(t);
-  });
-}
-
-function thumbSVG(t) {
-  if (!t.count) return `<span class="home-thumb-note">Flow vide</span>`;
-  // A margin around the flow in its own units, so that the outermost cards do
-  // not touch the tile's edge whatever the flow's size.
-  const pad = Math.max(t.w, t.h) * 0.04 + 12;
-  const box = `${-pad} ${-pad} ${t.w + 2 * pad} ${t.h + 2 * pad}`;
-  const zones = (t.zones || []).map((z) =>
-    `<rect class="tz" x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="${t.byZone ? 0 : 12}"${
-      z.c ? ` style="--zc:${escapeHTML(z.c)}"` : ""}/>`).join("");
-  const lines = (t.lines || []).map((l) => `<polyline points="${l.join(" ")}"/>`).join("");
-  const nodes = (t.nodes || []).map((n) =>
-    `<rect class="tn tn-${escapeHTML(n.k || "unknown")}" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${Math.min(n.h / 2, 6)}"/>`).join("");
-  return `<svg viewBox="${box}" preserveAspectRatio="xMidYMid meet"${t.byZone ? ` class="by-zone"` : ""}>
-    <g class="tz-all">${zones}</g><g class="tl">${lines}</g><g>${nodes}</g></svg>
-    <span class="home-thumb-count">${t.count} objet${t.count > 1 ? "s" : ""}${t.byZone ? `, ${(t.zones || []).length} zones` : ""}</span>`;
 }
 
 function ago(ms) {

@@ -1121,78 +1121,19 @@ body {
 .home-tile {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: calc(var(--radius) + 3px);
   background: var(--bg-panel);
   cursor: pointer;
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
 }
-.home-tile:hover { border-color: var(--border-strong); }
-
-/* The canvas's own ground — its grey and its dots — so that the tile reads as
-   a window onto the flow it opens, and the flow's colours are the canvas's. */
-.home-thumb {
-  position: relative;
-  display: grid;
-  place-items: center;
-  height: 112px;
-  overflow: hidden;
-  border-bottom: 1px solid var(--border);
-  background-color: var(--bg);
-  background-image: radial-gradient(circle, var(--border-strong) 1px, transparent 1.2px);
-  background-size: 12px 12px;
-}
-/* Placed rather than sized by the grid: an SVG's height of 100% inside an
-   auto-height grid cell resolves against its own content, and a tall flow
-   spilled out of the tile. */
-.home-thumb svg { position: absolute; inset: 12px 16px 18px; width: calc(100% - 32px); height: calc(100% - 30px); }
-.home-thumb .tl polyline {
-  fill: none;
-  stroke: var(--text-faint);
-  stroke-opacity: 0.7;
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-/* Zones in their own colour, washed as on the canvas; a zone DSS gave no colour
-   takes the text's, which is the canvas's choice too. */
-.home-thumb .tz {
-  fill: color-mix(in srgb, var(--zc, var(--text)) 8%, transparent);
-  stroke: color-mix(in srgb, var(--zc, var(--text)) 45%, transparent);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-.home-thumb .by-zone .tz { fill: color-mix(in srgb, var(--zc, var(--text)) 38%, transparent); }
-.home-thumb .tn { fill: var(--node-unknown); }
-.home-thumb .tn-dataset { fill: var(--node-dataset); }
-.home-thumb .tn-recipe { fill: var(--node-recipe); }
-.home-thumb .tn-managed_folder { fill: var(--node-folder); }
-.home-thumb :is(.tn-saved_model, .tn-model_evaluation_store) { fill: var(--node-model); }
-.home-thumb .tn-streaming_endpoint { fill: var(--node-streaming); }
-
-/* On the ground's own colour, so that a flow running into the corner passes
-   under the count rather than through it. */
-.home-thumb-count {
-  position: absolute;
-  right: 6px;
-  bottom: 5px;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--bg);
-  color: var(--text-faint);
-  font-family: var(--mono);
-  font-size: var(--fs-2xs);
-}
-.home-thumb-note {
-  color: var(--text-faint);
-  font-size: var(--fs-xs);
-}
+.home-tile:hover { background: var(--bg-hover); border-color: var(--border-strong); }
 
 .home-tile-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 14px 13px;
+  padding: 14px 16px;
 }
 .home-tile-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .home-tile-name {
@@ -1236,7 +1177,7 @@ body {
 
 .home-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 200px) 150px 84px;
+  grid-template-columns: minmax(0, 1fr) 180px 84px;
   align-items: center;
   gap: 16px;
   min-height: 56px;
@@ -1281,24 +1222,6 @@ body {
   white-space: nowrap;
 }
 
-.home-row-tags {
-  display: flex;
-  justify-content: flex-end;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-}
-.home-tag {
-  flex: 0 0 auto;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--bg-active);
-  color: var(--text-dim);
-  font-size: var(--fs-2xs);
-  line-height: 18px;
-}
-.home-tag.on { background: var(--accent-soft); color: var(--text); }
-
 .home-owner, .home-when {
   color: var(--text-dim);
   font-size: var(--fs-xs);
@@ -1325,7 +1248,7 @@ body {
 @media (max-width: 720px) {
   .home-inner { padding: 40px 16px 32px; }
   .home-row { grid-template-columns: minmax(0, 1fr) 84px; }
-  .home-row-tags, .home-row .home-owner { display: none; }
+  .home-row .home-owner { display: none; }
 }
 
 /* No flow is on screen, so nothing that acts on one is either: the views, the
