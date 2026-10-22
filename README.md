@@ -109,9 +109,11 @@ double clic emmène jusqu'à lui.
 
 **L'accueil sert à choisir un projet.** Une recherche qui porte sur la clé, le
 nom, la description, les tags et le propriétaire (`↑` `↓` pour parcourir,
-`Entrée` pour ouvrir), les projets récents, puis tous les autres, triables par
-nom ou par dernière modification. Chaque carte montre description, tags et
-date de modification. La barre n'y garde que l'instance, le thème et les
+`Entrée` pour ouvrir) qui reste en haut quand la liste défile, les projets
+récents en tuiles sous « Reprendre », puis tous les autres, triables par nom ou
+par dernière modification. Chaque carte porte un monogramme dont la couleur
+suit le projet, sa description, ses tags, son propriétaire et la date de
+modification. La barre n'y garde que l'instance, le thème et les
 réglages : les vues, le zoom et les compteurs reviennent avec le flow.
 
 **Le projet ouvert se lit dans la barre.** À côté du sélecteur d'instance, une
