@@ -30,7 +30,6 @@ const el = {
   title: $("home-title"),
   sub: $("home-sub"),
   search: $("home-search"),
-  chips: $("home-chips"),
   recentSection: $("home-recent-section"),
   recentNote: $("home-recent-note"),
   recent: $("home-recent"),
@@ -44,7 +43,8 @@ let hooks = { onOpen: () => {}, onShow: () => {} };
 let projects = [];
 let instance = "";
 // me is who the API key acts as ({login, name}), or null when /auth/info would
-// not say. It is a greeting and a filter, never a requirement.
+// not say. It is a greeting and the "vous" of the owner column, never a
+// requirement.
 let me = null;
 // visible is the filtered list currently on screen, and cursor indexes into it.
 // Both are kept so that Enter and the arrow keys act on what the user can see.
@@ -54,9 +54,6 @@ let cursor = 0;
 // choice is kept: someone who sorts by activity once does not want to say so on
 // every opening.
 let sortBy = getPref("dku.home.sort") === "modified" ? "modified" : "name";
-// The quick filter. Not kept across visits: a narrowed list found on return
-// reads as projects that went missing.
-let onlyMine = false;
 
 export function initHome(h = {}) {
   hooks = {
@@ -93,16 +90,6 @@ export function initHome(h = {}) {
     });
   }
 
-  el.chips.addEventListener("click", (e) => {
-    const chip = e.target.closest("[data-chip]");
-    if (!chip) return;
-    onlyMine = !onlyMine;
-    renderChips();
-    renderProjects();
-    // Back to the field: the chips narrow what the arrow keys walk through.
-    el.search.focus();
-  });
-
   el.sort.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-sort]");
     if (!btn || btn.dataset.sort === sortBy) return;
@@ -125,12 +112,7 @@ const isOpen = isHomeOpen;
 // home screen holds no opinion of its own about either; the instance is only
 // the key its recents are filed under.
 function setContext({ instance: name, projects: list, me: who }) {
-  if (name !== undefined && name !== instance) {
-    instance = name;
-    // Whose projects are "mine" is a question about the key, and the next
-    // instance has another one.
-    onlyMine = false;
-  }
+  if (name !== undefined) instance = name;
   if (list !== undefined) projects = list;
   if (who !== undefined) me = who;
   if (isOpen()) render();
@@ -185,7 +167,6 @@ function remember(key) {
 
 function render() {
   renderHead();
-  renderChips();
   renderRecents();
   renderProjects();
 }
@@ -218,18 +199,6 @@ function renderHead() {
   el.sub.innerHTML = parts.join(`<span class="home-sep" aria-hidden="true">·</span>`);
 }
 
-function renderChips() {
-  const chips = [];
-  const mine = projects.filter(isMine).length;
-  // "Les miens" only when it narrows: owning all of them, or none, it would
-  // be a button that changes nothing.
-  if (mine > 0 && mine < projects.length) {
-    chips.push(`<button type="button" class="home-chip" data-chip="mine" aria-pressed="${onlyMine}">Les miens<span class="home-chip-n">${mine}</span></button>`);
-  }
-  el.chips.hidden = chips.length === 0;
-  el.chips.innerHTML = chips.join("");
-}
-
 function renderRecents() {
   const byKey = new Map(projects.map((p) => [p.projectKey, p]));
   const recents = readRecents().map((k) => byKey.get(k)).filter(Boolean).slice(0, RECENT_TILES);
@@ -248,17 +217,14 @@ function matches(p, q) {
 
 function renderProjects() {
   const q = el.search.value.trim().toLowerCase();
-  visible = projects.filter((p) =>
-    (!q || matches(p, q)) &&
-    (!onlyMine || isMine(p)));
+  visible = projects.filter((p) => !q || matches(p, q));
   // Array.sort is stable, so projects without a date keep the alphabetical order
   // the server gave them, after every dated one.
   if (sortBy === "modified") visible.sort((a, b) => (b.modifiedOn || 0) - (a.modifiedOn || 0));
   cursor = 0;
 
-  const narrowed = q || onlyMine;
   el.count.textContent = projects.length
-    ? (narrowed ? `${visible.length} / ${projects.length}` : String(projects.length))
+    ? (q ? `${visible.length} / ${projects.length}` : String(projects.length))
     : "";
   el.sort.querySelectorAll("[data-sort]").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.sort === sortBy)));
@@ -268,9 +234,7 @@ function renderProjects() {
     return;
   }
   if (!visible.length) {
-    el.projects.innerHTML = q
-      ? `<li class="home-empty">Aucun projet ne correspond à « ${escapeHTML(el.search.value.trim())} »</li>`
-      : `<li class="home-empty">Aucun de vos projets.</li>`;
+    el.projects.innerHTML = `<li class="home-empty">Aucun projet ne correspond à « ${escapeHTML(el.search.value.trim())} »</li>`;
     return;
   }
   // The cap is a rendering guard, not a filter: with several hundred projects the

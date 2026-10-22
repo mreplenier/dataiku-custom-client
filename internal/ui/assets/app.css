@@ -943,8 +943,8 @@ body {
   min-height: 100%;
 }
 
-/* Centred, because nothing on the page sits beside it: the hero, the field and
-   the filters are one column read top-down before the lists start. */
+/* Centred, because nothing on the page sits beside it: the hero and the field
+   are one column read top-down before the lists start. */
 .home-hero {
   display: flex;
   flex-direction: column;
@@ -981,9 +981,7 @@ body {
 }
 
 /* The search field is the primary action, so it is given the size that says so
-   rather than being tucked into the header like the flow filter. The filters
-   below it share its column, and the hero keeps them close: gap is the page's,
-   the negative margin is the pair's. */
+   rather than being tucked into the header like the flow filter. */
 .home-search-wrap {
   position: relative;
   display: flex;
@@ -1037,40 +1035,6 @@ body {
   border: 1px solid var(--border);
   border-radius: 3px;
   background: var(--bg-elevated);
-  color: var(--text-faint);
-  font-family: var(--mono);
-  font-size: var(--fs-2xs);
-}
-
-.home-chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  margin-top: -16px;
-}
-.home-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  background: var(--bg-panel);
-  color: var(--text-dim);
-  font-family: var(--font);
-  font-size: var(--fs-xs);
-  cursor: pointer;
-  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
-}
-.home-chip:hover { background: var(--bg-hover); border-color: var(--border-strong); color: var(--text); }
-.home-chip[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
-}
-.home-chip-n {
   color: var(--text-faint);
   font-family: var(--mono);
   font-size: var(--fs-2xs);
