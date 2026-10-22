@@ -1,8 +1,9 @@
 // Command dku is a fast local client for Dataiku DSS.
 //
 // It runs a loopback HTTP server that talks to the DSS public API and serves an
-// embedded frontend, then opens that frontend in the default browser — or, on
-// Windows and when asked, in a native WebView2 window.
+// embedded frontend, then opens that frontend in a window: a Chromium app
+// window when one is installed, a WebView2 window on Windows otherwise, and the
+// default browser last.
 package main
 
 import (
@@ -90,8 +91,8 @@ Usage:
 Options communes:
   -instance <nom>       Instance à utiliser (défaut: defaultInstance)
   -port <n>             Port local (défaut: 0, choisi par l'OS)
-  -window               Ouvrir en fenêtre native plutôt que dans le navigateur
-                        (Windows, WebView2)
+  -browser              Ouvrir dans le navigateur par défaut plutôt que dans
+                        une fenêtre (Chromium, puis WebView2 sous Windows)
 
 Les clés d'API se saisissent dans les réglages ; elles sont conservées hors de
 config.json, chiffrées par DPAPI sous Windows. Les variables d'environnement
@@ -378,10 +379,10 @@ func cmdFlow(args []string) error {
 	fs := flag.NewFlagSet("flow", flag.ExitOnError)
 	port := fs.Int("port", 0, "port local")
 	instance := fs.String("instance", "", "instance à utiliser")
-	window := fs.Bool("window", false, "ouvrir dans une fenêtre native (Windows, WebView2) au lieu du navigateur")
-	// The browser became the default on every platform; the old flag stays
-	// accepted so that shortcuts written with it keep starting.
-	fs.Bool("browser", true, "sans effet : le navigateur est le défaut")
+	browser := fs.Bool("browser", false, "ouvrir dans le navigateur par défaut plutôt que dans une fenêtre")
+	// The window became the default; the old flag stays accepted so that
+	// shortcuts written with it keep starting.
+	fs.Bool("window", true, "sans effet : la fenêtre est le défaut")
 	settings := fs.Bool("settings", false, "ouvrir directement les réglages")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -421,37 +422,38 @@ func cmdFlow(args []string) error {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ctx, ln) }()
 
-	// The browser is the default everywhere: one interface, the person's own
-	// tabs, extensions and zoom, and the same path on all three platforms.
-	if !*window {
-		left := srv.Abandoned(firstPageWait, lastPageGrace)
-		if err := openBrowser(url); err != nil {
-			fmt.Fprintf(os.Stderr, "dku: impossible d'ouvrir le navigateur (%v)\n", err)
-			fmt.Printf("Ouvrez manuellement : %s\n", url)
-			// Pasting an address by hand can take longer than the wait for a
-			// first page, and this was started from a terminal that has Ctrl+C.
-			left = nil
+	// A window first, in the order that gives the most of one: Chromium's app
+	// mode, then WebView2, and only then a tab in the default browser.
+	if !*browser {
+		closed, err := openChromium(url)
+		if err == nil {
+			return untilDone(ctx, serveErr, srv.Abandoned(firstPageWait, lastPageGrace), closed)
 		}
-		return untilDone(ctx, serveErr, left)
-	}
+		log.Printf("dku: pas de fenêtre Chromium (%v)", err)
 
-	if err := openWindow(url); err != nil {
+		err = openWindow(url)
+		if err == nil {
+			// The window has closed, so shut the server down with it.
+			cancel()
+			return nil
+		}
 		// Falling back rather than failing: a missing WebView runtime should
 		// degrade to a browser tab, not stop the tool from working.
-		if errors.Is(err, errNoNativeWindow) {
-			log.Printf("dku: fenêtre native indisponible, ouverture dans le navigateur : %s", url)
-			left := srv.Abandoned(firstPageWait, lastPageGrace)
-			if err := openBrowser(url); err != nil {
-				return fmt.Errorf("ouverture du navigateur : %w (ouvrez %s manuellement)", err, url)
-			}
-			return untilDone(ctx, serveErr, left)
+		if !errors.Is(err, errNoNativeWindow) {
+			return err
 		}
-		return err
+		log.Printf("dku: fenêtre native indisponible, ouverture dans le navigateur : %s", url)
 	}
 
-	// The window has closed, so shut the server down with it.
-	cancel()
-	return nil
+	left := srv.Abandoned(firstPageWait, lastPageGrace)
+	if err := openBrowser(url); err != nil {
+		fmt.Fprintf(os.Stderr, "dku: impossible d'ouvrir le navigateur (%v)\n", err)
+		fmt.Printf("Ouvrez manuellement : %s\n", url)
+		// Pasting an address by hand can take longer than the wait for a
+		// first page, and this was started from a terminal that has Ctrl+C.
+		left = nil
+	}
+	return untilDone(ctx, serveErr, left, nil)
 }
 
 // A browser tab, unlike a window, does not end the process when it closes, and
@@ -463,9 +465,9 @@ const (
 	lastPageGrace = 15 * time.Second
 )
 
-// untilDone serves until the server fails, Ctrl+C, or left closes — the last
-// page gone. A nil left never closes.
-func untilDone(ctx context.Context, serveErr <-chan error, left <-chan struct{}) error {
+// untilDone serves until the server fails, Ctrl+C, left closes — the last page
+// gone — or closed does — the window gone. A nil channel never closes.
+func untilDone(ctx context.Context, serveErr <-chan error, left, closed <-chan struct{}) error {
 	select {
 	case err := <-serveErr:
 		return err
@@ -473,6 +475,9 @@ func untilDone(ctx context.Context, serveErr <-chan error, left <-chan struct{})
 		return nil
 	case <-left:
 		log.Printf("dku: plus aucune page ouverte, arrêt du serveur local")
+		return nil
+	case <-closed:
+		log.Printf("dku: fenêtre fermée, arrêt du serveur local")
 		return nil
 	}
 }
