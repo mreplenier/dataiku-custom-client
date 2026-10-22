@@ -502,9 +502,11 @@
        coming back to it costs nothing. -->
   <section id="home" class="home" hidden>
     <div class="home-inner">
-      <header class="home-head">
-        <h1 class="home-title">Projets</h1>
-        <span id="home-count" class="home-count"></span>
+      <!-- Who the key is and what it sees, in a sentence: the instance is the
+           one fact a wrong guess about costs most, a write to prod. -->
+      <header class="home-hero">
+        <h1 id="home-title" class="home-title">Projets</h1>
+        <p id="home-sub" class="home-sub"></p>
       </header>
 
       <div class="home-search-wrap">
@@ -517,21 +519,26 @@
                placeholder="Chercher un projet, un tag, un propriétaire…">
         <span class="home-search-keys" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd><kbd>⏎</kbd></span>
       </div>
+      <div id="home-chips" class="home-chips" role="group" aria-label="Filtrer" hidden></div>
 
       <section id="home-recent-section" class="home-section" hidden>
-        <h2 class="home-section-title">Récents</h2>
-        <ul id="home-recent" class="home-grid"></ul>
+        <div class="home-section-head">
+          <h2 class="home-section-title">Reprendre</h2>
+          <span id="home-recent-note" class="home-section-note"></span>
+        </div>
+        <ul id="home-recent" class="home-tiles"></ul>
       </section>
 
       <section class="home-section">
         <div class="home-section-head">
-          <h2 id="home-all-title" class="home-section-title">Tous les projets</h2>
+          <h2 id="home-all-title" class="home-section-title">Tous les projets
+            <span id="home-count" class="home-count"></span></h2>
           <div id="home-sort" class="seg seg-compact" role="group" aria-label="Trier">
             <button class="seg-btn" type="button" data-sort="name" aria-pressed="true">Nom</button>
             <button class="seg-btn" type="button" data-sort="modified" aria-pressed="false">Modifié</button>
           </div>
         </div>
-        <ul id="home-projects" class="home-grid"></ul>
+        <ul id="home-projects" class="home-list"></ul>
       </section>
     </div>
   </section>

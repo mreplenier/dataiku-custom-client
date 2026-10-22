@@ -107,12 +107,15 @@ d'une autre zone le voit **en relais à côté d'elle** : une carte en pointill�
 fins, sans fond, qui dit `dans <zone>`. Un clic sélectionne le vrai dataset, un
 double clic emmène jusqu'à lui.
 
-**L'accueil sert à choisir un projet.** Une recherche qui porte sur la clé, le
-nom, la description, les tags et le propriétaire (`↑` `↓` pour parcourir,
-`Entrée` pour ouvrir), les projets récents, puis tous les autres, triables par
-nom ou par dernière modification. Chaque carte montre description, tags et
-date de modification. La barre n'y garde que l'instance, le thème et les
-réglages : les vues, le zoom et les compteurs reviennent avec le flow.
+**L'accueil sert à choisir un projet.** Il salue la personne derrière la clé
+et dit combien de projets l'instance montre et combien ont bougé en sept jours.
+Une recherche qui porte sur la clé, le nom, la description, les tags et le
+propriétaire (`↑` `↓` pour parcourir, `Entrée` pour ouvrir), et dessous des
+filtres d'un clic : « Les miens » et les tags les plus portés. « Reprendre »
+montre les trois derniers projets ouverts avec une vignette de leur vrai flow ;
+la liste en dessous les donne tous, triables par nom ou par dernière
+modification. La barre n'y garde que l'instance, le thème et les réglages : les
+vues, le zoom et les compteurs reviennent avec le flow.
 
 **Le projet ouvert se lit dans la barre.** À côté du sélecteur d'instance, une
 étiquette `/ PROJET` dit sur quoi on est — utile avec plusieurs fenêtres

@@ -440,7 +440,7 @@ async function afterSettingsSaved() {
 async function loadProjects() {
   const data = await api("/api/projects", { instance: state.instance });
   state.projects = data.projects || [];
-  home.setContext({ instance: state.instance, projects: state.projects });
+  home.setContext({ instance: state.instance, projects: state.projects, me: data.me || null });
 }
 
 // setPanelContexts tells every panel which instance and project it is looking

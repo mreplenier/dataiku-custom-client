@@ -165,6 +165,7 @@
   --fs-sm:   13px;
   --fs-md:   14px;
   --fs-xl:   24px;
+  --fs-2xl:  34px;
   --fs-code: 13px;
 
   /* Syntax colours for the recipe editor. Same hues as the node colours, so a
@@ -931,51 +932,80 @@ body {
 }
 
 .home-inner {
-  max-width: 880px;
+  max-width: 960px;
   margin: 0 auto;
-  padding: 56px 32px 40px;
+  padding: 64px 32px 48px;
   display: flex;
   flex-direction: column;
-  gap: 26px;
+  gap: 30px;
   /* The footer sits at the bottom of a short page instead of floating under the
      content on a nearly empty instance. */
   min-height: 100%;
 }
 
-.home-head {
+/* Centred, because nothing on the page sits beside it: the hero, the field and
+   the filters are one column read top-down before the lists start. */
+.home-hero {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
 }
 
 .home-title {
   margin: 0;
-  font-size: var(--fs-xl);
-  font-weight: 600;
-  letter-spacing: -0.022em;
+  font-size: var(--fs-2xl);
+  font-weight: 650;
+  letter-spacing: -0.028em;
+  line-height: 1.15;
+}
+
+.home-sub {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-md);
+}
+.home-sep { margin: 0 7px; color: var(--text-faint); }
+
+/* The instance is named in the same mono chip the settings use for a key, so
+   that "dev" reads as a name and not as a word of the sentence. */
+.home-instance {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
 }
 
 /* The search field is the primary action, so it is given the size that says so
-   rather than being tucked into the header like the flow filter. */
+   rather than being tucked into the header like the flow filter. The filters
+   below it share its column, and the hero keeps them close: gap is the page's,
+   the negative margin is the pair's. */
 .home-search-wrap {
   position: relative;
   display: flex;
   align-items: center;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
 }
 
 .home-search-wrap .search-icon {
   position: absolute;
-  left: 13px;
+  left: 15px;
   color: var(--text-faint);
   pointer-events: none;
 }
 
 .home-search {
   width: 100%;
-  height: 42px;
-  padding: 0 84px 0 38px;
+  height: 46px;
+  padding: 0 84px 0 40px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: calc(var(--radius) + 3px);
   background: var(--bg-panel);
   color: var(--text);
   font-family: var(--font);
@@ -993,7 +1023,7 @@ body {
    shortcuts was read by nobody and cost the page its last line. */
 .home-search-keys {
   position: absolute;
-  right: 11px;
+  right: 12px;
   display: flex;
   gap: 3px;
   pointer-events: none;
@@ -1012,13 +1042,48 @@ body {
   font-size: var(--fs-2xs);
 }
 
-.home-section { display: flex; flex-direction: column; gap: 11px; }
+.home-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: -16px;
+}
+.home-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  font-family: var(--font);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.home-chip:hover { background: var(--bg-hover); border-color: var(--border-strong); color: var(--text); }
+.home-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.home-chip-n {
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+}
+
+.home-section { display: flex; flex-direction: column; gap: 12px; }
 
 .home-section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 30px;
 }
 
 .home-section-title {
@@ -1026,116 +1091,241 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--text-dim);
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.home-section-note {
+  color: var(--text-faint);
   font-size: var(--fs-xs);
-  font-weight: 500;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 .home-count {
-  padding: 1px 6px;
-  border-radius: 20px;
-  background: var(--bg-elevated);
   color: var(--text-faint);
   font-family: var(--mono);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-xs);
+  font-weight: 400;
 }
 
-.home-grid {
+/* ---- the tiles of "Reprendre" ---- */
+
+.home-tiles {
   margin: 0;
   padding: 0;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 9px;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
 }
 
-.home-card {
+.home-tile {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 11px 13px 10px;
+  overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: calc(var(--radius) + 3px);
   background: var(--bg-panel);
   cursor: pointer;
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
 }
-.home-card:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+.home-tile:hover { border-color: var(--border-strong); }
 
-/* The keyboard cursor is a filled accent border rather than a focus ring: it has
-   to be legible while focus stays in the search field, where the typing is. */
-.home-card.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+/* The canvas's own ground — its grey and its dots — so that the tile reads as
+   a window onto the flow it opens, and the flow's colours are the canvas's. */
+.home-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 112px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--bg);
+  background-image: radial-gradient(circle, var(--border-strong) 1px, transparent 1.2px);
+  background-size: 12px 12px;
 }
+/* Placed rather than sized by the grid: an SVG's height of 100% inside an
+   auto-height grid cell resolves against its own content, and a tall flow
+   spilled out of the tile. */
+.home-thumb svg { position: absolute; inset: 12px 16px 18px; width: calc(100% - 32px); height: calc(100% - 30px); }
+.home-thumb .tl polyline {
+  fill: none;
+  stroke: var(--text-faint);
+  stroke-opacity: 0.7;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+/* Zones in their own colour, washed as on the canvas; a zone DSS gave no colour
+   takes the text's, which is the canvas's choice too. */
+.home-thumb .tz {
+  fill: color-mix(in srgb, var(--zc, var(--text)) 8%, transparent);
+  stroke: color-mix(in srgb, var(--zc, var(--text)) 45%, transparent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.home-thumb .by-zone .tz { fill: color-mix(in srgb, var(--zc, var(--text)) 38%, transparent); }
+.home-thumb .tn { fill: var(--node-unknown); }
+.home-thumb .tn-dataset { fill: var(--node-dataset); }
+.home-thumb .tn-recipe { fill: var(--node-recipe); }
+.home-thumb .tn-managed_folder { fill: var(--node-folder); }
+.home-thumb :is(.tn-saved_model, .tn-model_evaluation_store) { fill: var(--node-model); }
+.home-thumb .tn-streaming_endpoint { fill: var(--node-streaming); }
 
-.home-card-key {
+/* On the ground's own colour, so that a flow running into the corner passes
+   under the count rather than through it. */
+.home-thumb-count {
+  position: absolute;
+  right: 6px;
+  bottom: 5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--text-faint);
   font-family: var(--mono);
+  font-size: var(--fs-2xs);
+}
+.home-thumb-note {
+  color: var(--text-faint);
   font-size: var(--fs-xs);
-  color: var(--text-dim);
 }
 
-.home-card-name {
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  /* Long project names are truncated rather than allowed to reflow the grid into
-     rows of uneven height. */
+.home-tile-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 13px;
+}
+.home-tile-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.home-tile-name {
+  font-size: var(--fs-md);
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.home-card-desc {
-  margin: 1px 0 0;
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  line-height: 1.35;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.home-card-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 3px;
-}
-.home-tag {
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--bg-active);
-  color: var(--text-dim);
+.home-tile-key {
+  color: var(--text-faint);
+  font-family: var(--mono);
   font-size: var(--fs-2xs);
-  line-height: 17px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-
-/* margin-top:auto keeps the foot on the card's bottom edge, so cards of uneven
-   content still read as a row. */
-.home-card-foot {
-  margin-top: auto;
-  padding-top: 4px;
+.home-tile-foot {
   display: flex;
   justify-content: space-between;
   gap: 8px;
   color: var(--text-faint);
   font-size: var(--fs-xs);
 }
-.home-card-foot > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-tile-foot > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.home-card mark {
+/* ---- the list of every project ----
+   Rows rather than cards: past a dozen projects the list is scanned down one
+   column of names, and a grid made the eye zigzag. Each row is its own grid on
+   the same tracks, so the columns line up without being a table. */
+
+.home-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 3px);
+  background: var(--bg-panel);
+  overflow: hidden;
+}
+
+.home-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 200px) 150px 84px;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 9px 16px;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease);
+}
+.home-row + .home-row { border-top: 1px solid var(--border); }
+.home-row:hover { background: var(--bg-hover); }
+
+/* The keyboard cursor is an accent bar and wash rather than a focus ring: it
+   has to be legible while focus stays in the search field, where the typing is. */
+.home-row.active {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.home-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.home-row-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.home-row-name {
+  flex: 0 1 auto;
+  font-size: var(--fs-sm);
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-row-key {
+  flex: 0 1 auto;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-row-desc {
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-row-tags {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+.home-tag {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--bg-active);
+  color: var(--text-dim);
+  font-size: var(--fs-2xs);
+  line-height: 18px;
+}
+.home-tag.on { background: var(--accent-soft); color: var(--text); }
+
+.home-owner, .home-when {
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-owner.is-me { color: var(--text-faint); }
+.home-row .home-when { color: var(--text-faint); text-align: right; }
+
+.home-row mark, .home-tile mark {
   background: var(--accent-soft);
   color: var(--text);
   border-radius: 2px;
 }
 
 .home-empty {
-  padding: 18px 2px;
+  padding: 18px 16px;
   color: var(--text-faint);
   font-size: var(--fs-sm);
+}
+
+/* A narrow window keeps what a row is for: its name and how fresh it is. */
+@media (max-width: 720px) {
+  .home-inner { padding: 40px 16px 32px; }
+  .home-row { grid-template-columns: minmax(0, 1fr) 84px; }
+  .home-row-tags, .home-row .home-owner { display: none; }
 }
 
 /* No flow is on screen, so nothing that acts on one is either: the views, the

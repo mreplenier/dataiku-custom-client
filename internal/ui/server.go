@@ -77,6 +77,9 @@ type Server struct {
 	// who is whom each instance's API key acts as.
 	who whoamis
 
+	// thumbs are the landing page's flow thumbnails; see thumb.go.
+	thumbs thumbCache
+
 	// hist keeps each project's object histories, by the commit read at.
 	hist histories
 	// histDir is where they are kept between sessions; see historystore.go.
@@ -211,6 +214,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/flow", s.guard(http.HandlerFunc(s.handleFlow)))
 	mux.Handle("/api/flow/details", s.guard(http.HandlerFunc(s.handleFlowDetails)))
 	mux.Handle("/api/flow/loading", s.guard(http.HandlerFunc(s.handleFlowLoading)))
+	mux.Handle("/api/flow/thumb", s.guard(http.HandlerFunc(s.handleFlowThumb)))
 	mux.Handle("/api/search/code", s.guard(http.HandlerFunc(s.handleCodeSearch)))
 	mux.Handle("/api/scenarios", s.guard(http.HandlerFunc(s.handleScenarios)))
 	mux.Handle("/api/scenario", s.guard(http.HandlerFunc(s.handleScenario)))
@@ -423,12 +427,47 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
+	// Who the key acts as, read alongside the listing: the landing page greets
+	// them and can narrow to their projects. A key /auth/info will not name is
+	// still a key that lists projects, so a failure here only leaves it out.
+	meCh := make(chan string, 1)
+	go func() {
+		who, err := s.whoami(ctx, client)
+		if err != nil {
+			log.Printf("ui: auth/info de %s indisponible: %v", client.Instance().Name, err)
+		}
+		meCh <- who
+	}()
+
 	projects, err := client.ListProjects(ctx)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"projects": projects})
+	writeJSON(w, http.StatusOK, map[string]any{"projects": projects, "me": meOf(<-meCh, projects)})
+}
+
+// Me is the person behind the API key.
+type Me struct {
+	Login string `json:"login"`
+	// Name is the display name DSS gives the login as a project owner. DSS
+	// says it nowhere else to an API key, so someone who owns no project has
+	// none, and is greeted by login rather than by a name made up from it.
+	Name string `json:"name,omitempty"`
+}
+
+func meOf(login string, projects []dss.Project) *Me {
+	if login == "" {
+		return nil
+	}
+	me := &Me{Login: login}
+	for _, p := range projects {
+		if p.OwnerLogin == login && p.OwnerName != "" {
+			me.Name = p.OwnerName
+			break
+		}
+	}
+	return me
 }
 
 // FlowNode is a laid-out node plus the metadata the renderer needs for its

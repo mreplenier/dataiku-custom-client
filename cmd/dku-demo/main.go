@@ -1606,18 +1606,20 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 		case strings.HasSuffix(r.URL.Path, "/projects/"):
 			now := time.Now()
 			ago := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
+			// Owners are the timeline's logins, so the key's own projects can be
+			// told from its colleagues' on the landing page.
 			json.NewEncoder(w).Encode([]map[string]any{
-				{"projectKey": "SINISTRES", "name": "Sinistres", "ownerLogin": "meplenier", "ownerDisplayName": "Mathieu Eplenier",
+				{"projectKey": "SINISTRES", "name": "Sinistres", "ownerLogin": demoUser, "ownerDisplayName": displayNames[demoUser],
 					"shortDesc":  "Déclarations, expertises et provisions des sinistres",
 					"tags":       []string{"socle", "prod"},
 					"versionTag": map[string]any{"lastModifiedOn": ago(3 * time.Hour)}},
-				{"projectKey": "TARIFICATION", "name": "Tarification", "ownerLogin": "meplenier", "ownerDisplayName": "Mathieu Eplenier",
+				{"projectKey": "TARIFICATION", "name": "Tarification", "ownerLogin": "u02946", "ownerDisplayName": displayNames["u02946"],
 					"shortDesc":  "Modèles de prime et grilles tarifaires",
 					"tags":       []string{"ml", "pricing", "expérimental", "2026"},
 					"versionTag": map[string]any{"lastModifiedOn": ago(9 * 24 * time.Hour)}},
-				{"projectKey": "RISQUE", "name": "Risque", "ownerLogin": "meplenier", "ownerDisplayName": "Mathieu Eplenier",
+				{"projectKey": "RISQUE", "name": "Risque", "ownerLogin": "u03758", "ownerDisplayName": displayNames["u03758"],
 					"versionTag": map[string]any{"lastModifiedOn": ago(40 * 24 * time.Hour)}},
-				{"projectKey": "PATRIMOINE", "name": "Patrimoine", "ownerLogin": "meplenier", "ownerDisplayName": "Mathieu Eplenier",
+				{"projectKey": "PATRIMOINE", "name": "Patrimoine", "ownerLogin": demoUser, "ownerDisplayName": displayNames[demoUser],
 					"shortDesc":  "Entrepôt épargne et prévoyance, une zone par système et par entité",
 					"versionTag": map[string]any{"lastModifiedOn": ago(26 * time.Hour)}},
 			})
