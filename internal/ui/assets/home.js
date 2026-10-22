@@ -260,7 +260,27 @@ function owner(p, q) {
   const who = p.ownerDisplayName || p.ownerLogin;
   if (!who) return "<span></span>";
   const label = isMine(p) ? "vous" : highlight(who, q);
-  return `<span class="home-owner${isMine(p) ? " is-me" : ""}" title="${escapeHTML(p.ownerLogin || "")}">${label}</span>`;
+  return `<span class="home-owner${isMine(p) ? " is-me" : ""}" title="${escapeHTML(p.ownerLogin || "")}">${
+    avatar(p.ownerLogin || who, who)}<span class="home-owner-name">${label}</span></span>`;
+}
+
+// The initials of the name as DSS writes it, in the order it writes them:
+// "SILVA Jessica" is SJ, as it is on the instance's own screens.
+function initials(name) {
+  const words = name.split(/[\s._-]+/).filter(Boolean);
+  return words.slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+}
+
+// One hue per person, hashed from the login rather than the name, so that it
+// does not change when DSS starts giving a display name. The hues are the node
+// tokens, which already hold their contrast in both themes.
+const AVATAR_HUES = ["--node-dataset", "--node-folder", "--node-model", "--node-streaming", "--accent"];
+
+function avatar(login, name) {
+  let h = 0;
+  for (const c of login) h = (h * 31 + c.charCodeAt(0)) | 0;
+  const hue = AVATAR_HUES[Math.abs(h) % AVATAR_HUES.length];
+  return `<span class="home-avatar" style="--av: var(${hue})" aria-hidden="true">${escapeHTML(initials(name))}</span>`;
 }
 
 // No date when DSS did not give one: a blank is honest, "à l'instant" is not.
@@ -270,14 +290,18 @@ function when(p) {
     : `<span class="home-when"></span>`;
 }
 
+// The name on its own line, and under it what tells two projects apart: the
+// key when it differs from the name, then the description.
 function row(p, q, active = false) {
-  const desc = p.shortDesc
-    ? `<span class="home-row-desc">${highlight(p.shortDesc, q)}</span>`
-    : "";
+  const name = p.name || p.projectKey;
+  const sub = [
+    name !== p.projectKey ? `<span class="home-row-key">${highlight(p.projectKey, q)}</span>` : "",
+    p.shortDesc ? `<span class="home-row-desc">${highlight(p.shortDesc, q)}</span>` : "",
+  ].filter(Boolean).join(`<span class="home-sep" aria-hidden="true">·</span>`);
   return `<li class="home-row${active ? " active" : ""}" data-key="${escapeHTML(p.projectKey)}" tabindex="-1">
     <span class="home-row-main">
-      <span class="home-row-title">${names(p, q, "home-row")}</span>
-      ${desc}
+      <span class="home-row-name">${highlight(name, q)}</span>
+      ${sub ? `<span class="home-row-sub">${sub}</span>` : ""}
     </span>
     ${owner(p, q)}
     ${when(p)}

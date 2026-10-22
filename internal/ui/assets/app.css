@@ -1117,12 +1117,13 @@ body {
 }
 .home-tile-foot {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   color: var(--text-faint);
   font-size: var(--fs-xs);
 }
-.home-tile-foot > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-tile-foot > .home-when { flex: 0 0 auto; }
 
 /* ---- the list of every project ----
    Rows rather than cards: past a dozen projects the list is scanned down one
@@ -1141,11 +1142,11 @@ body {
 
 .home-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 180px 84px;
+  grid-template-columns: minmax(0, 1fr) 200px 84px;
   align-items: center;
-  gap: 16px;
-  min-height: 56px;
-  padding: 9px 16px;
+  gap: 20px;
+  min-height: 62px;
+  padding: 10px 20px;
   cursor: pointer;
   transition: background var(--dur) var(--ease);
 }
@@ -1159,42 +1160,70 @@ body {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.home-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.home-row-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.home-row-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .home-row-name {
-  flex: 0 1 auto;
-  font-size: var(--fs-sm);
-  font-weight: 550;
+  font-size: var(--fs-md);
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.home-row-key {
-  flex: 0 1 auto;
+.home-row-sub {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
   color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+.home-row-sub .home-sep { margin: 0 6px; }
+.home-row-key {
+  flex: 0 0 auto;
   font-family: var(--mono);
   font-size: var(--fs-2xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .home-row-desc {
+  flex: 0 1 auto;
   color: var(--text-dim);
-  font-size: var(--fs-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.home-owner, .home-when {
+.home-owner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.home-owner-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-owner.is-me .home-owner-name { color: var(--text-faint); }
+.home-tile .home-owner { font-size: var(--fs-xs); }
+
+/* A tint of the person's hue with the initials in it, not a solid disc: white
+   on the dark theme's light node colours falls under 3:1, and a tint holds in
+   both themes with the same rule. */
+.home-avatar {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--av) 20%, transparent);
+  color: var(--av);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+}
+.home-tile .home-avatar { width: 22px; height: 22px; }
+
+.home-when {
+  color: var(--text-faint);
   font-size: var(--fs-xs);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.home-owner.is-me { color: var(--text-faint); }
-.home-row .home-when { color: var(--text-faint); text-align: right; }
+.home-row .home-when { text-align: right; }
 
 .home-row mark, .home-tile mark {
   background: var(--accent-soft);
