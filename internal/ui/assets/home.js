@@ -28,7 +28,6 @@ const el = {
   recent: $("home-recent"),
   projects: $("home-projects"),
   count: $("home-count"),
-  sub: $("home-sub"),
   sort: $("home-sort"),
   allTitle: $("home-all-title"),
   homeBtn: $("home-btn"),
@@ -73,7 +72,7 @@ export function initHome(h = {}) {
     }
   });
 
-  // Delegated: both lists are rebuilt on every filter keystroke.
+  // Delegated: both grids are rebuilt on every filter keystroke.
   for (const list of [el.recent, el.projects]) {
     list.addEventListener("click", (e) => {
       const card = e.target.closest("[data-key]");
@@ -156,10 +155,6 @@ function remember(key) {
 // ---- render ----
 
 function render() {
-  const n = projects.length;
-  el.sub.innerHTML = n
-    ? `${n} projet${n > 1 ? "s" : ""} accessible${n > 1 ? "s" : ""} sur <strong>${escapeHTML(instance || "?")}</strong>`
-    : instance ? `Sur <strong>${escapeHTML(instance)}</strong>` : "";
   renderRecents();
   renderProjects();
 }
@@ -169,7 +164,7 @@ function renderRecents() {
   const recents = readRecents().map((k) => byKey.get(k)).filter(Boolean);
 
   el.recentSection.hidden = recents.length === 0;
-  el.recent.innerHTML = recents.map(tile).join("");
+  el.recent.innerHTML = recents.map((p) => card(p, "")).join("");
 }
 
 function matches(p, q) {
@@ -221,60 +216,19 @@ function card(p, q, active = false) {
   // tooltip, since it is what a colleague would search for.
   const who = p.ownerDisplayName || p.ownerLogin;
   const owner = who
-    ? `<span class="home-owner" title="${escapeHTML(p.ownerLogin || "")}"><span class="home-avatar" aria-hidden="true">${escapeHTML(initials(who))}</span><span class="home-owner-name">${highlight(who, q)}</span></span>`
+    ? `<span title="${escapeHTML(p.ownerLogin || "")}">${highlight(who, q)}</span>`
     : "<span></span>";
   // No date when DSS did not give one: a blank is honest, "à l'instant" is not.
   const when = p.modifiedOn
-    ? `<span class="home-when" title="${escapeHTML(new Date(p.modifiedOn).toLocaleString("fr-FR"))}">${ago(p.modifiedOn)}</span>`
+    ? `<span title="${escapeHTML(new Date(p.modifiedOn).toLocaleString("fr-FR"))}">modifié ${ago(p.modifiedOn)}</span>`
     : "";
   return `<li class="home-card${active ? " active" : ""}" data-key="${escapeHTML(p.projectKey)}" tabindex="-1">
-    <div class="home-card-head">
-      ${monogram(p)}
-      <div class="home-card-id">
-        <span class="home-card-name">${highlight(p.name || p.projectKey, q)}</span>
-        <span class="home-card-key">${highlight(p.projectKey, q)}</span>
-      </div>
-      ${ARROW}
-    </div>
+    <span class="home-card-key">${highlight(p.projectKey, q)}</span>
+    <span class="home-card-name">${highlight(p.name || p.projectKey, q)}</span>
     ${desc}
     ${tagRow}
     <span class="home-card-foot">${owner}${when}</span>
   </li>`;
-}
-
-// tile is the compact form of a recent project: it is there to be resumed, not
-// browsed, so it carries what tells two of them apart and nothing else.
-function tile(p) {
-  const when = p.modifiedOn ? ` · ${ago(p.modifiedOn)}` : "";
-  return `<li class="home-tile" data-key="${escapeHTML(p.projectKey)}" title="${escapeHTML(p.shortDesc || p.name || "")}">
-    ${monogram(p)}
-    <span class="home-tile-id">
-      <span class="home-tile-name">${escapeHTML(p.name || p.projectKey)}</span>
-      <span class="home-tile-meta"><span class="home-tile-key">${escapeHTML(p.projectKey)}</span>${when}</span>
-    </span>
-    ${ARROW}
-  </li>`;
-}
-
-const ARROW = `<svg class="home-go" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-
-// The monogram's hue is a hash of the key, so a project keeps its colour across
-// sessions and instances and the eye can find it again before reading it. The
-// hues are the node tokens, which already hold their contrast in both themes.
-const HUES = ["dataset", "recipe", "folder", "model", "streaming", "accent"];
-
-function monogram(p) {
-  const key = p.projectKey || "";
-  let h = 0;
-  for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return `<span class="home-mono" data-hue="${HUES[h % HUES.length]}" aria-hidden="true">${escapeHTML(initials(p.name || key))}</span>`;
-}
-
-function initials(name) {
-  const words = String(name).split(/[\s_\-.]+/).filter(Boolean);
-  if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase();
-  const w = words[0] || "?";
-  return w.slice(0, 2).toUpperCase();
 }
 
 function ago(ms) {
