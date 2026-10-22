@@ -313,14 +313,19 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	// The case columns are read in is stamped the same way, so that the first
 	// schema drawn is already in it rather than redrawn once a request answers.
+	//
+	// And so is the instance list: asked for over the API, it would be a round
+	// trip that only starts once every module has been evaluated, and the
+	// flow's own request waits behind it.
 	page := struct {
-		Token   string
-		Modules []string
-		Theme   string
-		Names   string
-		Prefs   map[string]string
-		Hold    bool
-	}{Token: s.token, Modules: s.modules, Theme: theme, Names: names, Prefs: s.prefs.snapshot(), Hold: s.presence.holding()}
+		Token     string
+		Modules   []string
+		Theme     string
+		Names     string
+		Prefs     map[string]string
+		Hold      bool
+		Instances InstanceListing
+	}{Token: s.token, Modules: s.modules, Theme: theme, Names: names, Prefs: s.prefs.snapshot(), Hold: s.presence.holding(), Instances: s.instanceListing()}
 	if err := s.tmpl.Execute(w, page); err != nil {
 		log.Printf("ui: rendering index: %v", err)
 	}
@@ -375,7 +380,18 @@ type InstanceInfo struct {
 	KeySource string `json:"keySource,omitempty"`
 }
 
+// InstanceListing is what /api/instances answers, and what the page is
+// stamped with at load.
+type InstanceListing struct {
+	Instances []InstanceInfo `json:"instances"`
+	Default   string         `json:"default"`
+}
+
 func (s *Server) handleInstances(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.instanceListing())
+}
+
+func (s *Server) instanceListing() InstanceListing {
 	s.mu.Lock()
 	cfg := s.cfg
 	secrets := s.secrets()
@@ -395,10 +411,7 @@ func (s *Server) handleInstances(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, info)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"instances": out,
-		"default":   cfg.DefaultInstance,
-	})
+	return InstanceListing{Instances: out, Default: cfg.DefaultInstance}
 }
 
 func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {

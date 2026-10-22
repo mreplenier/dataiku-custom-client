@@ -341,7 +341,10 @@ holdSession(() => {
 async function boot({ project = "", object = "", instance = "" } = {}) {
   showOverlay("Connexion aux instances…", "", { spinner: true });
   try {
-    const data = await api("/api/instances");
+    // The page came with the listing, but only the first boot may use it: a
+    // rerun follows a settings change, which is exactly what makes it stale.
+    const data = window.DKU_INSTANCES || await api("/api/instances");
+    window.DKU_INSTANCES = null;
     state.instances = data.instances || [];
     if (!state.instances.length) {
       showOverlay("Aucune instance configurée", "Ajoutez votre instance DSS dans les réglages.", {

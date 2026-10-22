@@ -34,8 +34,9 @@
      API call is already authenticated and the page never renders an empty
      state it would immediately have to replace. DKU_HOLD says whether the
      process lives only as long as a page holds it: see holdSession in api.js.
-     DKU_NAMES is the case column names are drawn in: see colName in api.js. -->
-<script>window.DKU_TOKEN = "{{.Token}}"; window.DKU_HOLD = {{.Hold}}; window.DKU_NAMES = "{{.Names}}";</script>
+     DKU_NAMES is the case column names are drawn in: see colName in api.js.
+     DKU_INSTANCES is what /api/instances would answer, for the first boot. -->
+<script>window.DKU_TOKEN = "{{.Token}}"; window.DKU_HOLD = {{.Hold}}; window.DKU_NAMES = "{{.Names}}"; window.DKU_INSTANCES = {{.Instances}};</script>
 
 <header class="topbar">
   <div class="topbar-group topbar-left">
