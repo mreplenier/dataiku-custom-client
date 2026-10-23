@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package window
 
 // The binary is linked with -H=windowsgui so that double-clicking it opens the
 // window and nothing else. Without that flag Windows hands the process a console
@@ -8,7 +8,7 @@ package main
 //
 // The flag costs the process its standard streams: they are bound at startup to
 // handles that do not exist, so everything `dku instances` prints would go
-// nowhere. attachParentConsole buys back both behaviours. Started from a
+// nowhere. AttachConsole buys back both behaviours. Started from a
 // terminal, the process borrows that terminal's console and rebinds its streams
 // onto it. Started by a double-click there is no parent console, the call fails,
 // and the GUI path takes over — which is exactly the distinction we want, drawn
@@ -31,7 +31,9 @@ var (
 // attachParentProcess is ATTACH_PARENT_PROCESS, (DWORD)-1.
 const attachParentProcess = ^uintptr(0)
 
-func attachParentConsole() bool {
+// AttachConsole rebinds the standard streams onto the terminal that started the
+// process, and reports whether there was one.
+func AttachConsole() bool {
 	if r, _, _ := procAttachConsole.Call(attachParentProcess); r == 0 {
 		return false
 	}
@@ -84,13 +86,13 @@ func openConsoleFile(std uint32) (*os.File, error) {
 	return os.NewFile(uintptr(h), "CONOUT$"), nil
 }
 
-// reportFatal puts an error somewhere the user can actually see it. With a
+// ReportFatal puts an error somewhere the user can actually see it. With a
 // console that is stderr as usual; without one, stderr goes nowhere and a dialog
 // is the only honest option — a GUI process that fails in silence looks broken
 // rather than misconfigured.
-func reportFatal(msg string, hasConsole bool) {
+func ReportFatal(prog, msg string, hasConsole bool) {
 	if hasConsole {
-		fmt.Fprintf(os.Stderr, "dku: %s\n", msg)
+		fmt.Fprintf(os.Stderr, "%s: %s\n", prog, msg)
 		return
 	}
 	const mbIconError = 0x10
@@ -98,7 +100,7 @@ func reportFatal(msg string, hasConsole bool) {
 	if err != nil {
 		return
 	}
-	title, err := windows.UTF16PtrFromString("dku")
+	title, err := windows.UTF16PtrFromString(prog)
 	if err != nil {
 		return
 	}

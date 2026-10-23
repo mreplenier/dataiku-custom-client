@@ -37,13 +37,13 @@ func main() {
 	// Both of these have to happen before anything can put a window on screen:
 	// DPI awareness is fixed at the process's first window, and until the console
 	// is attached there is nowhere for a message to go.
-	enableDPIAwareness()
-	hasConsole := attachParentConsole()
+	window.EnableDPIAwareness()
+	hasConsole := window.AttachConsole()
 
 	// Errors are reported here rather than by each subcommand so that exit
 	// codes and message formatting stay consistent.
 	if err := run(os.Args[1:]); err != nil {
-		reportFatal(err.Error(), hasConsole)
+		window.ReportFatal("dku", err.Error(), hasConsole)
 		os.Exit(1)
 	}
 }
