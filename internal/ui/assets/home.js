@@ -129,19 +129,62 @@ function setContext({ instance: name, projects: list, me: who, loading: busy }) 
   if (who !== undefined) me = who;
   const arrived = loading && busy === false;
   if (busy !== undefined) loading = busy;
+  if (arrived && list !== undefined) keepSeen();
   if (isOpen()) {
+    const title = el.title.textContent;
     render();
-    if (arrived) fadeIn();
+    if (arrived) fill(el.title.textContent !== title);
   }
 }
 
-// What the listing brings appears under the greeting rather than replacing a
-// blank: the sections fade in, since the page was already on screen.
-function fadeIn() {
-  el.root.classList.remove("arrive");
+// What the listing brings fills a page that is already laid out: the lines it
+// adds fade in where their room was kept, and what the last session already
+// knew stays put, since showing it again would be a blink and not news.
+function fill(titleChanged) {
+  el.root.classList.remove("filling");
+  el.title.classList.toggle("fills", titleChanged);
   void el.root.offsetWidth;
-  el.root.classList.add("arrive");
-  setTimeout(() => el.root.classList.remove("arrive"), 600);
+  el.root.classList.add("filling");
+  setTimeout(() => el.root.classList.remove("filling"), 600);
+}
+
+// ---- what the last listing said ----
+
+// The greeting and the names of the recent projects, as the last listing gave
+// them, so the page can show them before this one is back. Both are what DSS
+// said, and the listing corrects them when it arrives; the dates and owners,
+// which move, wait for it.
+function seenStorageKey() {
+  return `dku.home.seen.${instance || "?"}`;
+}
+
+function readSeen() {
+  try {
+    const raw = JSON.parse(getPref(seenStorageKey()));
+    return raw && typeof raw === "object" ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function keepSeen() {
+  const byKey = new Map(projects.map((p) => [p.projectKey, p]));
+  const names = {};
+  for (const k of readRecents()) {
+    const p = byKey.get(k);
+    if (p) names[k] = p.name || k;
+  }
+  const next = JSON.stringify({ greet: greeting(), names });
+  if (next !== getPref(seenStorageKey())) setPref(seenStorageKey(), next);
+}
+
+function greeting() {
+  // The name DSS shows for the key's owner, as DSS writes it. It is not cut
+  // down to a first name: on an instance that writes "SILVA Jessica", the
+  // first word is the surname, and a greeting that guesses wrong is worse
+  // than a formal one.
+  const who = me && (me.name || me.login);
+  return who ? `Bonjour, ${who}` : "";
 }
 
 function show() {
@@ -384,12 +427,7 @@ function render() {
 const isMine = (p) => !!me && p.ownerLogin === me.login;
 
 function renderHead() {
-  // The name DSS shows for the key's owner, as DSS writes it. It is not cut
-  // down to a first name: on an instance that writes "SILVA Jessica", the
-  // first word is the surname, and a greeting that guesses wrong is worse
-  // than a formal one.
-  const who = me && (me.name || me.login);
-  el.title.textContent = who ? `Bonjour, ${who}` : "Projets";
+  el.title.textContent = (loading ? readSeen().greet : greeting()) || "Projets";
 
   if (loading && !projects.length) {
     el.sub.innerHTML = "";
@@ -414,8 +452,16 @@ function renderHead() {
 }
 
 function renderRecents() {
-  const byKey = new Map(projects.map((p) => [p.projectKey, p]));
-  const recents = readRecents().map((k) => byKey.get(k)).filter(Boolean).slice(0, RECENT_TILES);
+  let recents;
+  if (loading) {
+    // The keys are this machine's own record, so the tiles are known before
+    // the listing; only their names come from the last one.
+    const names = readSeen().names || {};
+    recents = readRecents().slice(0, RECENT_TILES).map((k) => ({ projectKey: k, name: names[k] }));
+  } else {
+    const byKey = new Map(projects.map((p) => [p.projectKey, p]));
+    recents = readRecents().map((k) => byKey.get(k)).filter(Boolean).slice(0, RECENT_TILES);
+  }
 
   el.recentSection.hidden = recents.length === 0;
   el.recentNote.textContent = recents.length === 1

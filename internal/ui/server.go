@@ -88,6 +88,9 @@ type Server struct {
 	// presence is the pages holding the session open; see presence.go.
 	presence presence
 
+	// lists is the project listing read before the page asked; see listing.go.
+	lists listings
+
 	tmpl *template.Template
 
 	// modules is every ES module the page imports, announced in its head. The
@@ -420,27 +423,18 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
 		return
 	}
+	if body, ok := s.takeEarly(r, client.Instance().Name); ok {
+		writeJSON(w, http.StatusOK, body)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-
-	// Who the key acts as, read alongside the listing: the landing page greets
-	// them and can narrow to their projects. A key /auth/info will not name is
-	// still a key that lists projects, so a failure here only leaves it out.
-	meCh := make(chan string, 1)
-	go func() {
-		who, err := s.whoami(ctx, client)
-		if err != nil {
-			log.Printf("ui: auth/info de %s indisponible: %v", client.Instance().Name, err)
-		}
-		meCh <- who
-	}()
-
-	projects, err := client.ListProjects(ctx)
+	body, err := s.readListing(ctx, client.Instance().Name)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"projects": projects, "me": meOf(<-meCh, projects)})
+	writeJSON(w, http.StatusOK, body)
 }
 
 // Me is the person behind the API key.
@@ -1916,6 +1910,7 @@ func Listen(port int) (net.Listener, error) {
 
 // Serve runs the HTTP server until the context is cancelled.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	s.Warm()
 	srv := &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,

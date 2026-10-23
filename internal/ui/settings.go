@@ -443,6 +443,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	// Rebuilding costs one round trip and is obviously correct, which a
 	// targeted eviction would not be.
 	s.clients = map[string]*dss.Client{}
+	s.forgetEarly()
 	// A new key may hold the right the old one lacked.
 	s.sqlRefused.Clear()
 	s.cacheMu.Lock()

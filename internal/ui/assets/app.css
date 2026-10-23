@@ -949,9 +949,14 @@ body {
   to   { opacity: 1; transform: none; }
 }
 
-.home.arrive .home-title,
-.home.arrive .home-sub,
-.home.arrive .home-section:not([hidden]) { animation: home-in 360ms var(--ease) both; }
+/* The listing's arrival: only what it adds fades, in the room kept for it. */
+.home.filling :is(.home-sub, .home-count, .home-list, .home-tile-foot, .home-title.fills) {
+  animation: home-fill 360ms var(--ease) both;
+}
+
+@keyframes home-fill {
+  from { opacity: 0; }
+}
 
 .home-inner {
   --home-top: clamp(28px, 5vh, 80px);
@@ -1093,6 +1098,9 @@ body {
   margin: 0;
   color: var(--text-dim);
   font-size: var(--fs-md);
+  /* Kept while the listing is on its way, so its line does not push the
+     field down when it arrives. */
+  min-height: 1lh;
 }
 .home-sep { margin: 0 7px; color: var(--text-faint); }
 
@@ -1235,6 +1243,8 @@ body {
   white-space: nowrap;
 }
 .home-tile-foot {
+  /* The avatar's height, before the listing has said whose project it is. */
+  min-height: 22px;
   display: flex;
   align-items: center;
   justify-content: space-between;

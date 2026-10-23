@@ -1755,6 +1755,7 @@ func main() {
 	}
 	srv.KeepHistoriesIn(*histDir)
 	srv.KeepPrefsIn(filepath.Join(config.Dir(), "ui.json"))
+	srv.Warm()
 
 	mux := http.NewServeMux()
 	// /preset?theme=light&to=%23project%3DSINISTRES opens the app with a theme
