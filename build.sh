@@ -72,7 +72,8 @@ for t in "${targets[@]}"; do
   read -r goos goarch name <<<"$t"
   [ "$goos" = darwin ] || continue
   app="$out/dku-macos-$goarch.app"
-  mkdir -p "$app/Contents/MacOS"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  cp packaging/icon.icns "$app/Contents/Resources/dku.icns"
   cp "$out/$name" "$app/Contents/MacOS/dku"
   cat >"$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -83,6 +84,7 @@ for t in "${targets[@]}"; do
   <key>CFBundleDisplayName</key><string>dku</string>
   <key>CFBundleIdentifier</key><string>io.github.dku</string>
   <key>CFBundleExecutable</key><string>dku</string>
+  <key>CFBundleIconFile</key><string>dku</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
