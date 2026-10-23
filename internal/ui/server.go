@@ -261,6 +261,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/changes", s.guard(http.HandlerFunc(s.handleChanges)))
 	mux.Handle("/api/variables", s.guard(http.HandlerFunc(s.handleVariables)))
 	mux.Handle("/api/prefs", s.guard(http.HandlerFunc(s.handlePrefs)))
+	mux.Handle("/api/tour", s.guard(http.HandlerFunc(s.handleTour)))
 	mux.Handle("/api/settings", s.guard(http.HandlerFunc(s.handleSettings)))
 	mux.Handle("/api/settings/test", s.guard(http.HandlerFunc(s.handleTestConnection)))
 	mux.Handle("/api/settings/snowflake-test", s.guard(http.HandlerFunc(s.handleSnowflakeTest)))

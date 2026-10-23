@@ -21,9 +21,9 @@
 // closing on the wheel closes them while they are being read.
 
 // SAFE is what floats above everything else. A press in there is "elsewhere" to
-// nobody: the context menu acts on what it covers, and the palette and the
-// settings are modal.
-const SAFE = "#menu, #palette, #shortcuts, #settings";
+// nobody: the context menu acts on what it covers, the palette and the
+// settings are modal, and the tour's card is about what is open beside it.
+const SAFE = "#menu, #palette, #shortcuts, #settings, #tour";
 
 // closeOnOutside calls close() when a press lands outside `inside`.
 //

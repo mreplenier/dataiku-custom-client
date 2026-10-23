@@ -5958,14 +5958,21 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 /* ---------- shortcuts ---------- */
 
 .shortcuts-inner { width: min(760px, calc(100vw - 32px)); max-height: 76vh; }
+/* The padding gives back on the right what the button takes in height, so the
+   title stays where it was and the button sits in the corner. */
 .shortcuts-head {
   flex: 0 0 auto;
-  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px 9px 16px;
   border-bottom: 1px solid var(--border);
   color: var(--text);
   font-size: var(--fs-sm);
   font-weight: 500;
 }
+.shortcuts-head .btn { height: 23px; border-color: var(--border-strong); }
 .shortcuts-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -5993,7 +6000,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   gap: 3px;
 }
 .shortcuts-group dd { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--text-dim); font-size: var(--fs-sm); }
-.shortcuts-group kbd {
+.shortcuts-group kbd, .tour-keys kbd {
   display: inline-grid;
   place-items: center;
   min-width: 18px; height: 18px;
@@ -6216,3 +6223,167 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+
+/* ---------- the guided tour ---------- */
+
+/* The card, over everything the tour can point at — the palette and the
+   sheets included — and under the menus and the column card, which are
+   opened from it. Placed by tour.js through a transform, which it glides on
+   from one target to the next: the eye follows the card instead of finding it
+   again. */
+.tour {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 50;
+  width: min(330px, calc(100vw - 24px));
+  padding: 12px 14px 12px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+  transition: transform var(--dur-morph) var(--ease-morph);
+  animation: fade-in var(--dur) var(--ease);
+}
+.tour[hidden] { display: none; }
+
+.tour-head { display: flex; align-items: center; gap: 10px; margin-right: -6px; }
+.tour-count {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+}
+/* One segment per step: the steps done, the one on screen, and those a
+   project had nothing for, drawn hollow rather than left out. */
+.tour-bar {
+  flex: 1 1 auto;
+  display: flex;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tour-bar[hidden] { visibility: hidden; display: flex; }
+.tour-bar li {
+  flex: 1 1 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--bg-active);
+  transition: background var(--dur) var(--ease);
+}
+.tour-bar li.past { background: color-mix(in srgb, var(--accent) 55%, var(--bg-active)); }
+.tour-bar li.now { background: var(--accent); }
+.tour-bar li.missing { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); }
+.tour-bar li.missing.now { box-shadow: inset 0 0 0 1px var(--accent); }
+
+.tour-title {
+  margin: 10px 0 0;
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.tour-body {
+  margin: 5px 0 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+.tour-keys { display: inline-flex; gap: 2px; vertical-align: 1px; }
+.tour-name {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  overflow-wrap: break-word;
+}
+
+/* What the project could not show, in place of the gesture: its own box, never
+   folded away. */
+.tour-missing {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 10px 0 0;
+  padding: 7px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+.tour-missing[hidden] { display: none; }
+.tour-missing-label {
+  color: var(--text-faint);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.tour-foot { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+.tour-foot > * { flex: 0 0 auto; }
+.tour-wait {
+  flex: 1 1 auto;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  transition: color var(--dur) var(--ease);
+}
+.tour-wait.ok { color: var(--ok); }
+.tour-foot .btn[hidden] { display: none; }
+
+/* The ring around what the step is about. Pointer-transparent: it sits over
+   the very thing the step asks to click. Its halo is a pseudo-element that
+   only scales and fades, which the compositor does alone — three beats when
+   a step opens, then still, rather than a beacon pulsing over a canvas that
+   repaints under it. */
+.tour-ring {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 49;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-soft);
+  pointer-events: none;
+  transition: transform var(--dur-morph) var(--ease-morph),
+              width var(--dur-morph) var(--ease-morph), height var(--dur-morph) var(--ease-morph);
+}
+.tour-ring[hidden] { display: none; }
+.tour-ring::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px var(--accent);
+  opacity: 0;
+}
+.tour-ring.pulse::after { animation: tour-pulse 1.4s var(--ease) 3; }
+@keyframes tour-pulse {
+  from { opacity: 0.7; transform: scale(1); }
+  to   { opacity: 0; transform: scale(1.12); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour, .tour-ring { transition: none; }
+  .tour-ring.pulse::after { animation: none; }
+}
+
+/* The landing page's offer: the box of a tile of "Reprendre", one row. */
+.home-tour {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 28px;
+  padding: 14px 14px 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 3px);
+  background: var(--bg-panel);
+}
+.home-tour[hidden] { display: none; }
+.home-tour > .btn { flex: 0 0 auto; }
+.home-tour-text { flex: 1 1 auto; min-width: 0; margin-right: 8px; }
+.home-tour-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.home-tour-sub { margin: 3px 0 0; color: var(--text-dim); font-size: var(--fs-sm); }

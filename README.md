@@ -59,6 +59,12 @@ rôle `design` ou `automation`) et **une clé d'API par instance** — de préf�
 personnelle, elle hérite de vos droits et apparaît sous votre nom dans les logs.
 Le bouton `Tester` valide sans quitter l'écran.
 
+**La visite guidée** fait le tour de la fenêtre en deux minutes, sur un de vos
+projets : le flow, l'inspecteur, le lineage, les colonnes, le code, la palette.
+La plupart des étapes demandent le geste lui-même (`F`, un clic, `L`, `E`,
+`Ctrl`+`K`) et passent à la suite quand il est fait. Proposée sur l'accueil la
+première fois, puis dans la liste des raccourcis (`?`) et la palette.
+
 **Les réglages sont rangés en onglets**, dans une colonne à gauche : Instances,
 GitLab, Snowflake, Apparence, Éditeur SQL, Stockage. Les flèches haut/bas
 changent d'onglet ; un seul enregistrement couvre tous les onglets, et la

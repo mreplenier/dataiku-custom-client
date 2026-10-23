@@ -50,7 +50,8 @@ import {
   initPalette, openPalette, closePalette, isPaletteOpen, togglePalette, refreshPalette,
 } from "./palette.js";
 import { match as matchText } from "./fuzzy.js";
-import { openShortcuts, toggleShortcuts, isShortcutsOpen } from "./shortcuts.js";
+import { openShortcuts, toggleShortcuts, isShortcutsOpen, closeShortcuts } from "./shortcuts.js";
+import { initTour, startTour, signal as tourSignal } from "./tour.js";
 import {
   initScenarios, setScenariosContext, openScenariosPanel, closeScenariosPanel,
   isScenariosPanelOpen, clearCoverage, isCoveragePainted, loadScenarios, scenariosLoaded,
@@ -605,6 +606,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     if (wasSelected && state.nodeById.has(wasSelected)) view.select(wasSelected);
     const kept = wasMulti.filter((id) => state.nodeById.has(id));
     if (kept.length > 1) setSelection(kept);
+    tourSignal("flow");
   } catch (err) {
     if (seq !== state.requestSeq) return;
     // The flow on screen is still the project's last reading, and a better
@@ -980,12 +982,14 @@ function walkLineages(ids) {
 function showLineage() {
   if (isMultiOpen()) {
     lightSelectionLineage(multiIds(), { announce: true });
+    tourSignal("lineage");
     return;
   }
   if (isZonePanelOpen()) {
     const boxes = state.flow?.zones || [];
     lightZoneLineage(openedZones().map((id) => boxes.find((z) => (z.id || "") === id)).filter(Boolean),
       { announce: true });
+    tourSignal("lineage");
     return;
   }
   const node = view.selected;
@@ -1004,6 +1008,7 @@ function showLineage() {
   state.columnSearch = null;
   renderPill();
   toast(`${count - 1} objet(s) en amont et en aval de ${node.name}`);
+  tourSignal("lineage");
 }
 
 // lightSelectionLineage does for a selection of several what a click does for
@@ -3521,6 +3526,7 @@ function paletteEntries({ kind, q }) {
       "dans les recipes de toute l'instance");
   add("Thème clair / sombre", "T", () => toggleTheme());
   add("Raccourcis clavier", "Ctrl+Maj+?", () => openShortcuts());
+  add("Visite guidée", "", () => beginTour(), "le flow, le lineage, le code et la recherche, sur ce projet");
   add("Réglages", "Ctrl+,", () => settings.open());
   add("Accueil", "Échap", () => goHome());
 
@@ -4542,7 +4548,10 @@ async function switchInstance() {
 // project button opens the palette — which is the project chooser now that it
 // mixes projects, objects and commands — and the two on the right do what F and
 // R do, for whoever reaches for the button rather than the key.
-el.fit.addEventListener("click", () => view.fit());
+el.fit.addEventListener("click", () => {
+  view.fit();
+  tourSignal("fit");
+});
 el.refresh.addEventListener("click", () => {
   if (state.project) loadFlow(state.project, { refresh: true });
 });
@@ -4602,6 +4611,22 @@ el.inspClose.addEventListener("click", () => morph(() => view.select(null)));
 // While the columns are open the zoom is theirs.
 const zoomColumns = (f) => columns.zoomAt(f, view.usableW / 2, view.midY);
 $("shortcuts-btn").addEventListener("click", () => toggleShortcuts());
+
+// The tour is a pointer over the window, so it is told what the window does
+// rather than asked to find out: see tour.js.
+initTour({
+  view,
+  project: () => state.project,
+  instance: () => state.instance,
+  isHome: isHomeOpen,
+  onFlow: () => !state.colLineage,
+});
+
+function beginTour() {
+  if (isShortcutsOpen()) closeShortcuts();
+  startTour().catch((err) => toast(err.message, true));
+}
+$("shortcuts-tour").addEventListener("click", beginTour);
 el.zoomIn.addEventListener("click", () => (state.colLineage ? zoomColumns(1.25) : view.zoomBy(1.25)));
 el.zoomOut.addEventListener("click", () => (state.colLineage ? zoomColumns(0.8) : view.zoomBy(0.8)));
 
@@ -4714,6 +4739,7 @@ const home = initHome({
   onShow: () => {
     el.projectLabel.hidden = true;
     arrive({ home: true });
+    tourSignal("home");
   },
 });
 
@@ -5001,6 +5027,7 @@ document.addEventListener("keydown", (e) => {
       break;
     case "f": case "F":
       view.fit();
+      tourSignal("fit");
       break;
     case "c": case "C":
       focusNode(view.selected);

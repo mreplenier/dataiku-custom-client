@@ -119,7 +119,7 @@ const GROUPS = [
   ] },
 ];
 
-const kbd = (chord) => chord.split("+").map((k) => `<kbd>${escapeHTML(KEYS[k] || k)}</kbd>`).join("");
+export const kbd = (chord) => chord.split("+").map((k) => `<kbd>${escapeHTML(KEYS[k] || k)}</kbd>`).join("");
 
 // A cell may offer two chords; a lone "/" is the key itself, not a choice. A
 // run of single characters separated by spaces is a set of keys, each its own.

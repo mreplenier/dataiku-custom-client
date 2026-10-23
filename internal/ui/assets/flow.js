@@ -422,7 +422,7 @@ export class FlowView {
     // coordinates: what the loop's next frames repaint, and nothing else.
     this._moving = [];
     this._ambientAt = 0;
-    this.listeners = { select: [], hover: [], viewport: [], menu: [], pick: [], marquee: [], zoneselect: [], zonepick: [], zonemarquee: [], zonehover: [] };
+    this.listeners = { select: [], hover: [], viewport: [], menu: [], pick: [], marquee: [], zoneselect: [], zonepick: [], zonemarquee: [], zonehover: [], painted: [] };
 
     this.colors = readColors();
     this.dpr = window.devicePixelRatio || 1;
@@ -2050,6 +2050,10 @@ export class FlowView {
     } else {
       this._paintMoving();
     }
+    // A whole paint is the one that can follow the camera — a pan only
+    // schedules one, without a viewport event — so it is what a DOM element
+    // pinned to a card listens for.
+    if (whole) this._emit("painted");
 
     // Something is moving, so ask for the next frame. Nothing else drives a
     // repaint once the pointer stops, and the loop ends by itself the moment

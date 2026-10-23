@@ -67,7 +67,7 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
   sur un canvas à lui posé par-dessus (ses cartes s'ouvrent en tables depuis
   celles du flow) ; ensuite **un module par panneau**
   (`editor`, `dataset` et `datarows` (son volet Données), `sqlconsole` (la console SQL, un panneau du bas), `compose`, `remove`, `storage`, `multi`, `zone`, `diff`, `changes`, `timing`,
-  `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus seize transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
+  `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus dix-sept transverses : `tour` (la visite guidée : une carte et un anneau posés sur ce dont parle l'étape ; les étapes et leurs exemples viennent de `ui/tour.go`), `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
   pour le résultat d'une requête), `runresult` et `runner` (ce qu'une exécution répond, et le bouton qui s'arme
   avant d'envoyer — l'éditeur et la console les partagent), `sheet` (une feuille dont on tire la hauteur), `codefield`
   (le champ de code coloré, numéroté), `fuzzy` (le classement flou, partagé par la palette et la complétion), `lint` (les marques du linter SQL

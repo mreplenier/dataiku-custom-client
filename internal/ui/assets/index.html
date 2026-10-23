@@ -550,6 +550,18 @@
         <span class="home-search-keys" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd><kbd>⏎</kbd></span>
       </div>
 
+      <!-- L'offre de la visite guidée, tant qu'elle n'a été ni faite ni
+           déclinée : la seule porte que voit quelqu'un qui ne connaît pas
+           encore le ? ni la palette. -->
+      <section id="home-tour" class="home-tour" hidden>
+        <div class="home-tour-text">
+          <h2 class="home-tour-title">Première fois ici ?</h2>
+          <p class="home-tour-sub">Une visite de deux minutes, sur un de vos projets : le flow, le lineage, le code, la recherche.</p>
+        </div>
+        <button id="home-tour-later" class="btn btn-quiet" type="button">Plus tard</button>
+        <button id="home-tour-go" class="btn btn-primary" type="button">Faire la visite</button>
+      </section>
+
       <section id="home-recent-section" class="home-section" hidden>
         <div class="home-section-head">
           <h2 class="home-section-title">Reprendre</h2>
@@ -1321,9 +1333,39 @@
   </div>
 </div>
 
+<!-- La visite guidée (tour.js) : un anneau sur ce dont parle l'étape, et la
+     carte qui le dit. Ni voile ni modale : la fenêtre reste à portée de main,
+     puisque la plupart des étapes demandent d'y faire le geste. -->
+<div id="tour-ring" class="tour-ring" hidden aria-hidden="true"></div>
+<section id="tour" class="tour" role="dialog" aria-labelledby="tour-title" aria-live="polite" hidden>
+  <header class="tour-head">
+    <span id="tour-count" class="tour-count"></span>
+    <ol id="tour-bar" class="tour-bar" aria-hidden="true"></ol>
+    <button id="tour-quit" class="btn-icon" type="button" aria-label="Quitter la visite" title="Quitter la visite">
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+        <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+    </button>
+  </header>
+  <h2 id="tour-title" class="tour-title"></h2>
+  <p id="tour-body" class="tour-body"></p>
+  <p id="tour-missing" class="tour-missing" hidden>
+    <span class="tour-missing-label">Pas sur ce projet</span>
+    <span id="tour-missing-text"></span>
+  </p>
+  <footer class="tour-foot">
+    <span id="tour-wait" class="tour-wait"></span>
+    <button id="tour-skip" class="btn btn-quiet" type="button">Passer</button>
+    <button id="tour-next" class="btn btn-primary" type="button">Suivant</button>
+  </footer>
+</section>
+
 <div id="shortcuts" class="palette" tabindex="-1" role="dialog" aria-label="Raccourcis clavier" hidden>
   <div class="palette-inner shortcuts-inner">
-    <header class="shortcuts-head">Raccourcis clavier</header>
+    <header class="shortcuts-head">
+      <span>Raccourcis clavier</span>
+      <button id="shortcuts-tour" class="btn btn-tiny" type="button">Visite guidée</button>
+    </header>
     <div id="shortcuts-body" class="shortcuts-body"></div>
   </div>
 </div>
