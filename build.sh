@@ -5,6 +5,9 @@
 #   ./build.sh mac          # only the targets whose name matches "mac"
 #   ./build.sh linux amd64  # anything matching "linux" OR "amd64"
 #
+# The Windows icon is a .syso resource committed in cmd/dku, which the linker
+# picks up by its name; packaging/make-icons.sh regenerates it.
+#
 # CGO is disabled on purpose: the only native piece is the optional WebView2
 # window on Windows, which go-webview2 reaches through syscalls, so every target
 # cross-compiles from any host with nothing but Go installed.
@@ -98,6 +101,18 @@ PLIST
   printf '  %-14s ok  %-26s %s\n' "app bundle" "dku-macos-$goarch.app.zip" "$(du -h "$out/dku-macos-$goarch.app.zip" | cut -f1)"
 done
 
+# A Linux binary carries no icon; the launcher reads it from a .desktop entry.
+for t in "${targets[@]}"; do
+  read -r goos goarch name <<<"$t"
+  [ "$goos" = linux ] || continue
+  stage=$(mktemp -d)
+  cp "$out/$name" packaging/dku.desktop packaging/install-linux.sh "$stage/"
+  cp packaging/icon.png "$stage/dku.png"
+  tar -C "$stage" -czf "$out/$name.tar.gz" .
+  rm -rf "$stage"
+  printf '  %-14s ok  %-26s %s\n' "linux bundle" "$name.tar.gz" "$(du -h "$out/$name.tar.gz" | cut -f1)"
+done
+
 # Checksums, so a binary copied to another machine can be verified.
 if command -v sha256sum >/dev/null 2>&1; then
   (cd "$out" && sha256sum dku-* > SHA256SUMS.txt)
@@ -108,6 +123,7 @@ fi
 
 echo
 echo "Done. Binaries are in $out/."
+echo "On Linux, unpack the .tar.gz and run install-linux.sh to get the icon in the launcher."
 echo "On macOS and Linux the file needs 'chmod +x' after being copied over;"
 echo "On macOS, open the .app.zip's app; unsigned, the first launch is right-click > Open,"
 echo "or: xattr -dr com.apple.quarantine dku-macos-*.app"
