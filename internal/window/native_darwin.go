@@ -15,8 +15,9 @@ import (
 // Objective-C runtime with purego: no cgo, and the frameworks are the system's.
 //
 // Its content runs under a transparent title bar whose three buttons are
-// hidden: the page draws its own at the left end of its top bar (window.js),
-// so that the window is one surface, as on the other platforms.
+// hidden: the page draws its own at the right end of its top bar (window.js),
+// where they are on the other platforms, so that the window is one surface and
+// the same one everywhere.
 
 type nsPoint struct{ X, Y float64 }
 type nsRect struct{ X, Y, W, H float64 }

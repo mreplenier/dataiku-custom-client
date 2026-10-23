@@ -35,8 +35,8 @@ dku flow SINISTRES  # ouvre directement ce projet
 ```
 
 `dku` s'ouvre dans une fenêtre native sans barre de titre : WebKitGTK sous
-Linux, WebView2 sous Windows, WebKit sous macOS. Réduire, agrandir et fermer
-sont un îlot de la barre du haut ; on déplace la fenêtre par les espaces entre
+Linux, WebView2 sous Windows, WebKit sous macOS, avec le même rendu sur les
+trois. Réduire, agrandir et fermer sont un îlot à droite de la barre du haut ; on déplace la fenêtre par les espaces entre
 les îlots (double-clic : agrandir, clic droit : menu de la fenêtre), et
 « Ouvrir dans DSS » part dans votre navigateur. Sans WebView, c'est Chrome,
 Chromium, Edge ou Brave en mode application (`dku -chromium` pour le choisir),

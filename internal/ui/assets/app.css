@@ -420,8 +420,6 @@ body {
 .island-window { gap: 0; }
 .island-window .btn { width: 30px; padding: 0; justify-content: center; }
 .island-window .window-close:hover { background: var(--danger); color: var(--accent-fg); }
-/* macOS puts closing first, at the left end of the bar. */
-:root[data-frame="darwin"] .island-window .window-close { order: -1; }
 /* Windows loses its top border with the title bar: the page keeps a strip of
    the window's top edge to resize from, and says so with the cursor. */
 :root[data-frame-edges~="top"]:not([data-maximized]) body::before {

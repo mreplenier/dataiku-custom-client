@@ -190,8 +190,9 @@ export function initWindow({ guards = [], notify = () => {} } = {}) {
 
   const controls = document.getElementById("window-controls");
   const maxBtn = controls.querySelector('[data-window="max"]');
-  // macOS keeps its window controls at the left end of the bar.
-  if (host.platform === "darwin") document.querySelector(".topbar-left")?.prepend(controls);
+  // The controls stay at the right end of the bar, in the same order, on every
+  // platform, macOS included: the window is the app's, not the system's, and
+  // reads the same wherever it runs.
   controls.hidden = false;
   host.closing = closeWith({ guards, notify, button: controls.querySelector('[data-window="close"]') });
   controls.addEventListener("click", (e) => {

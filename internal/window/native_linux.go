@@ -291,8 +291,12 @@ func (w *gtkWindow) build(url string) {
 	bar := l.gtkBoxNew(0, 0)
 	l.gtkWidgetAddCSSClass(bar, "dku-no-titlebar")
 	l.gtkWindowSetTitlebar(w.win, bar)
+	// GTK only rounds a window's top corners, the title bar's. Windows 11 and
+	// macOS round all four, and the window should look the same on all three.
+	l.gtkWidgetAddCSSClass(w.win, "dku-window")
 	css := l.gtkCSSProviderNew()
-	l.gtkCSSProviderLoadFromData(css, ".dku-no-titlebar { min-height: 0; padding: 0; margin: 0; border: none; background: none; box-shadow: none; }", -1)
+	l.gtkCSSProviderLoadFromData(css, ".dku-no-titlebar { min-height: 0; padding: 0; margin: 0; border: none; background: none; box-shadow: none; }"+
+		" window.dku-window.csd:not(.maximized):not(.tiled):not(.tiled-top):not(.tiled-bottom):not(.tiled-left):not(.tiled-right):not(.fullscreen) { border-radius: 10px; }", -1)
 	l.gtkStyleContextAddForDisplay(l.gdkDisplayGetDefault(), css, gtkStyleProviderPriority)
 
 	w.view = l.webkitWebViewNew()
