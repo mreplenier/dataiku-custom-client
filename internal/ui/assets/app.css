@@ -284,6 +284,8 @@
    theme instead reads as a status light and invites the wrong click. */
 :root[data-theme="dark"] .icon-moon,
 :root[data-theme="light"] .icon-sun { display: none; }
+:root[data-maximized] .icon-maximize,
+:root:not([data-maximized]) .icon-restore { display: none; }
 
 *, *::before, *::after { box-sizing: border-box; }
 /* A form control takes the browser's own font (Arial at 13.33 px) unless told
@@ -412,6 +414,24 @@ body {
 }
 /* The identity island holds the mark and then reads as one line of text. */
 .island-where { padding-left: 4px; }
+/* The window's own buttons, in a native window with no title bar (window.js):
+   squarer than the bar's other buttons, which carry a word or sit in a row of
+   their kind, so that the three read as one control. */
+.island-window { gap: 0; }
+.island-window .btn { width: 30px; padding: 0; justify-content: center; }
+.island-window .window-close:hover { background: var(--danger); color: var(--accent-fg); }
+/* macOS puts closing first, at the left end of the bar. */
+:root[data-frame="darwin"] .island-window .window-close { order: -1; }
+/* Windows loses its top border with the title bar: the page keeps a strip of
+   the window's top edge to resize from, and says so with the cursor. */
+:root[data-frame-edges~="top"]:not([data-maximized]) body::before {
+  content: "";
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: 5px;
+  z-index: 100;
+  cursor: ns-resize;
+}
 /* A hairline between the view's controls and the window's, in the one island
    that holds both. */
 .island-sep {

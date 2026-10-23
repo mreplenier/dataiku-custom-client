@@ -291,6 +291,29 @@
       </svg>
     </button>
     </div>
+    <!-- The window's own controls, in a native window that has no title bar of
+         its own: window.js shows them when the host says so. -->
+    <div id="window-controls" class="island island-window" hidden>
+      <button class="btn btn-quiet" type="button" data-window="min" title="Réduire" aria-label="Réduire">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+          <path d="M2.5 6h7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button class="btn btn-quiet" type="button" data-window="max" title="Agrandir" aria-label="Agrandir">
+        <svg class="icon-maximize" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+          <rect x="2.5" y="2.5" width="7" height="7" rx="1.2" stroke="currentColor" stroke-width="1.2"/>
+        </svg>
+        <svg class="icon-restore" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+          <rect x="2.5" y="4" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.2"/>
+          <path d="M4.5 2.5h4a1 1 0 0 1 1 1v4" stroke="currentColor" stroke-width="1.2"/>
+        </svg>
+      </button>
+      <button class="btn btn-quiet window-close" type="button" data-window="close" title="Fermer" aria-label="Fermer">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
   </div>
 </header>
 

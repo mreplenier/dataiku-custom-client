@@ -37,9 +37,12 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
 
 - `cmd/dku` — la ligne de commande. Le reste du paquet est du spécifique Windows
   (DPI, console).
-- `internal/window` — ce qui met l'interface à l'écran : la fenêtre native, la
-  fenêtre Chromium, l'onglet du navigateur. `go-webview2` y est la seule
-  dépendance externe du dépôt.
+- `internal/window` — ce qui met l'interface à l'écran : la fenêtre native sans
+  barre de titre (GTK 4 + WebKitGTK 6, WebView2, NSWindow + WKWebView), la
+  fenêtre Chromium, l'onglet du navigateur. `frame.go` est le seul contrat
+  entre la page et les trois hôtes : le script injecté (`window.dkuHost`), les
+  messages, la règle de fermeture. Les deux seules dépendances externes du
+  dépôt y vivent : `go-webview2`, et `purego`, qui ouvre GTK et AppKit sans cgo.
 - `cmd/dku-demo` — un DSS synthétique **et** l'application, dans un seul binaire.
   Voir « Vérifier sans instance DSS ».
 - `internal/dss` — le client DSS et **toute la lecture** : flow, schémas,
@@ -64,7 +67,7 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
   sur un canvas à lui posé par-dessus (ses cartes s'ouvrent en tables depuis
   celles du flow) ; ensuite **un module par panneau**
   (`editor`, `dataset` et `datarows` (son volet Données), `sqlconsole` (la console SQL, un panneau du bas), `compose`, `remove`, `storage`, `multi`, `zone`, `diff`, `changes`, `timing`,
-  `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus quinze transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
+  `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus seize transverses : `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
   pour le résultat d'une requête), `runresult` et `runner` (ce qu'une exécution répond, et le bouton qui s'arme
   avant d'envoyer — l'éditeur et la console les partagent), `sheet` (une feuille dont on tire la hauteur), `codefield`
   (le champ de code coloré, numéroté), `fuzzy` (le classement flou, partagé par la palette et la complétion), `lint` (les marques du linter SQL
@@ -75,7 +78,9 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
   `motion` (l'emplacement de droite est un seul panneau qui change de forme :
   tout geste qui change ce qu'il montre passe par `morph()`), `loading` (la
   pastille des lectures en fond, à côté du zoom), `stale` (la pastille qui dit que d'autres
-  ont travaillé dans le projet depuis la lecture du flow), `places` (le retour arrière :
+  ont travaillé dans le projet depuis la lecture du flow), `window` (les
+  boutons de la fenêtre native, son déplacement depuis la barre, les liens
+  envoyés au navigateur — rien du tout dans un onglet), `places` (le retour arrière :
   l'historique du navigateur porte les étapes — un projet, un objet, l'accueil) et `api` (le jeton de session et la
   forme des erreurs, en un seul endroit).
 
@@ -130,7 +135,15 @@ go build -o /tmp/demo ./cmd/dku-demo && /tmp/demo -port 7799
 /tmp/demo -port 7799 -filters=false  # une instance qui ignore filter et sampling des lignes
 /tmp/demo -port 7799 -scale 40 -latency 100ms   # un gros projet, à la vitesse d'une vraie
 /tmp/demo -port 7799 -snowflake      # snowflake_prod lu par une API SQL Snowflake synthétique
+/tmp/demo -port 7799 -window '#project=SINISTRES'   # dans la fenêtre native du client
 ```
+
+La fenêtre native se regarde sans toucher au bureau dans un mutter isolé
+(`mutter --headless --wayland --virtual-monitor`) : sa session D-Bus expose
+ScreenCast, pour les captures, et RemoteDesktop, pour la souris et le clavier.
+Mutter ignore les mouvements absolus tant qu'aucun consommateur n'a ouvert le
+flux une première fois. Côté Windows et macOS, la moitié page du contrat se
+vérifie dans Chrome headless avec un faux `dkuHost` injecté par CDP.
 
 Le démo garde sa configuration dans un répertoire temporaire (`DKU_CONFIG_DIR`) :
 enregistrer les réglages y est sans risque pour la vraie configuration. Pour

@@ -168,11 +168,11 @@ function apply(next) {
   for (const fn of listeners) fn(next);
 }
 
-// The title bar of a window is painted outside this page. A Chromium app
-// window takes its colour from the theme-color meta, read again whenever it
-// changes; the WebView2 window has a Go binding instead. In a browser tab
-// neither has a frame of ours to repaint, and that is the normal case rather
-// than a failure.
+// What frames the page is painted outside it. A Chromium app window takes its
+// title bar's colour from the theme-color meta, read again whenever it
+// changes; a native window (window.js) is told, for its border, its shadow and
+// what it shows before the page has painted. In a browser tab there is no frame
+// of ours to repaint, and that is the normal case rather than a failure.
 function syncWindowChrome(next) {
   let meta = document.querySelector('meta[name="theme-color"]');
   if (!meta) {
@@ -184,10 +184,5 @@ function syncWindowChrome(next) {
   // moves; reading it right after data-theme changed already sees the new one.
   meta.content = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
 
-  const setChrome = window.dkuSetChromeTheme;
-  if (typeof setChrome !== "function") return;
-  // Bound Go functions return a promise, so a rejection has to be caught rather
-  // than wrapped in try/catch. A frame that keeps its old colours is a cosmetic
-  // problem and must never take the page down with it.
-  Promise.resolve(setChrome(next)).catch(() => {});
+  window.dkuHost?.send("theme:" + next);
 }

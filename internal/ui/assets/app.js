@@ -73,6 +73,7 @@ import {
 } from "./variables.js";
 import { closeOnOutside, closeOnCanvas } from "./dismiss.js";
 import { defineLayers, closeTopLayer } from "./layers.js";
+import { initWindow } from "./window.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -5029,9 +5030,20 @@ function parseStartFragment(hash) {
   return { settings: false, project: "", node: "", instance: "" };
 }
 
+// Before the theme, which tells the native window its colours once it listens.
+// The recipe editor settles its own unsaved code before the window goes, with
+// the same sheet as when the panel is left.
+initWindow({
+  notify: toast,
+  guards: [async () => {
+    await closeEditor({ cancellable: true });
+    return !isEditorOpen();
+  }],
+});
+
 // The theme is already on screen — index.html stamps it before the first paint.
 // initTheme hands it to the two places a stylesheet rule cannot reach: the
-// native window's title bar, and the canvas.
+// window's frame, and the canvas.
 initTheme();
 
 boot({ project: start.project, object: start.node, instance: start.instance });

@@ -1,9 +1,9 @@
 // Command dku is a fast local client for Dataiku DSS.
 //
 // It runs a loopback HTTP server that talks to the DSS public API and serves an
-// embedded frontend, then opens that frontend in a window: a Chromium app
-// window when one is installed, a WebView2 window on Windows otherwise, and the
-// default browser last.
+// embedded frontend, then opens that frontend in a window: the platform's own
+// WebView in a window with no title bar, a Chromium app window when that is not
+// available, and the default browser last.
 package main
 
 import (
@@ -98,7 +98,8 @@ Options communes:
   -instance <nom>       Instance à utiliser (défaut: defaultInstance)
   -port <n>             Port local (défaut: 0, choisi par l'OS)
   -browser              Ouvrir dans le navigateur par défaut plutôt que dans
-                        une fenêtre (Chromium, puis WebView2 sous Windows)
+                        une fenêtre (native, puis Chromium)
+  -chromium             Ouvrir dans une fenêtre Chromium plutôt que native
 
 Les clés d'API se saisissent dans les réglages ; elles sont conservées hors de
 config.json, chiffrées par DPAPI sous Windows. Les variables d'environnement
@@ -386,6 +387,7 @@ func cmdFlow(args []string) error {
 	port := fs.Int("port", 0, "port local")
 	instance := fs.String("instance", "", "instance à utiliser")
 	browser := fs.Bool("browser", false, "ouvrir dans le navigateur par défaut plutôt que dans une fenêtre")
+	chromium := fs.Bool("chromium", false, "ouvrir dans une fenêtre Chromium plutôt que dans la fenêtre native")
 	// The window became the default; the old flag stays accepted so that
 	// shortcuts written with it keep starting.
 	fs.Bool("window", true, "sans effet : la fenêtre est le défaut")
@@ -428,27 +430,29 @@ func cmdFlow(args []string) error {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ctx, ln) }()
 
-	// A window first, in the order that gives the most of one: Chromium's app
-	// mode, then WebView2, and only then a tab in the default browser.
+	// A window first, in the order that gives the most of one: the platform's
+	// own, whose title bar is the page's top bar, then Chromium's app mode, and
+	// only then a tab in the default browser.
 	if !*browser {
+		if !*chromium {
+			err := window.Open(url)
+			if err == nil {
+				// The window has closed, so shut the server down with it.
+				cancel()
+				return nil
+			}
+			// Falling back rather than failing: a machine without the WebView
+			// runtime still gets a window, or at worst a tab.
+			if !errors.Is(err, window.ErrNoNativeWindow) {
+				return err
+			}
+			log.Printf("dku: pas de fenêtre native (%v)", err)
+		}
 		closed, err := window.OpenChromium(url)
 		if err == nil {
 			return untilDone(ctx, serveErr, srv.Abandoned(firstPageWait, lastPageGrace), closed)
 		}
-		log.Printf("dku: pas de fenêtre Chromium (%v)", err)
-
-		err = window.Open(url)
-		if err == nil {
-			// The window has closed, so shut the server down with it.
-			cancel()
-			return nil
-		}
-		// Falling back rather than failing: a missing WebView runtime should
-		// degrade to a browser tab, not stop the tool from working.
-		if !errors.Is(err, window.ErrNoNativeWindow) {
-			return err
-		}
-		log.Printf("dku: fenêtre native indisponible, ouverture dans le navigateur : %s", url)
+		log.Printf("dku: pas de fenêtre Chromium (%v), ouverture dans le navigateur : %s", err, url)
 	}
 
 	left := srv.Abandoned(firstPageWait, lastPageGrace)

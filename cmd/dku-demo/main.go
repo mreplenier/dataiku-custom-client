@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 
 	"dku/internal/config"
 	"dku/internal/ui"
+	"dku/internal/window"
 )
 
 type node struct {
@@ -1629,6 +1631,10 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 	}))
 }
 
+// The native window, when asked for, is driven from the main goroutine, which
+// GTK, AppKit and Win32 want on the process's first thread.
+func init() { runtime.LockOSThread() }
+
 func main() {
 	port := flag.Int("port", 7777, "port local")
 	scale := flag.Int("scale", 1, "répétitions des chaînes de SINISTRES, pour le voir à la taille d'un vrai projet")
@@ -1648,6 +1654,7 @@ func main() {
 	// first reading, which is the one worth looking at.
 	histDir := flag.String("history", "", "répertoire où garder l'historique Git d'une session à l'autre, comme le client")
 	withSnowflake := flag.Bool("snowflake", false, "lire snowflake_prod directement, par une API SQL Snowflake synthétique, plutôt qu'à travers DSS")
+	inWindow := flag.String("window", "", "ouvrir ce fragment (#project=SINISTRES) dans la fenêtre native du client, et s'arrêter avec elle")
 	flag.Parse()
 
 	// The settings sheet saves where the client's configuration lives, and
@@ -1839,5 +1846,14 @@ setTimeout(tick, 2500);
 	fmt.Printf("  PATRIMOINE   58 zones         : %s#project=PATRIMOINE\n", url)
 	fmt.Printf("  NOUVEAU      projet vide      : %s#project=NOUVEAU\n", url)
 	fmt.Println("Ctrl+C pour arrêter.")
-	log.Fatal(http.Serve(ln, mux))
+	if *inWindow == "" {
+		log.Fatal(http.Serve(ln, mux))
+	}
+	// The same window as the client's, so that what it does with the page —
+	// its buttons, the move from the bar, the links sent to the browser — is
+	// seen against an instance that answers.
+	go func() { log.Fatal(http.Serve(ln, mux)) }()
+	if err := window.Open(url + strings.TrimPrefix(*inWindow, "/")); err != nil {
+		log.Fatal(err)
+	}
 }

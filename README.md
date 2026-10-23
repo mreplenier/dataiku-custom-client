@@ -34,12 +34,15 @@ dku                 # ouvre l'interface dans sa fenêtre
 dku flow SINISTRES  # ouvre directement ce projet
 ```
 
-`dku` s'ouvre dans une fenêtre à lui : Chrome, Chromium, Edge ou Brave en mode
-application s'il en trouve un, sinon une fenêtre WebView2 sous Windows, sinon
-votre navigateur par défaut (`dku -browser` pour y aller directement). Fermer
-la fenêtre arrête `dku` ; dans le navigateur, il s'arrête quelques secondes
-après la fermeture du dernier onglet. Sous Linux, la fenêtre prend la barre de
-titre du bureau (GNOME, KDE…) et non celle que dessine Chromium.
+`dku` s'ouvre dans une fenêtre native sans barre de titre : WebKitGTK sous
+Linux, WebView2 sous Windows, WebKit sous macOS. Réduire, agrandir et fermer
+sont un îlot de la barre du haut ; on déplace la fenêtre par les espaces entre
+les îlots (double-clic : agrandir, clic droit : menu de la fenêtre), et
+« Ouvrir dans DSS » part dans votre navigateur. Sans WebView, c'est Chrome,
+Chromium, Edge ou Brave en mode application (`dku -chromium` pour le choisir),
+puis votre navigateur par défaut (`dku -browser`). Fermer la fenêtre arrête
+`dku`, après avoir demandé quoi faire du code non enregistré ; dans le
+navigateur, il s'arrête quelques secondes après la fermeture du dernier onglet.
 
 **Au premier lancement**, la fenêtre s'ouvre sur les réglages. Deux choses à
 renseigner : vos instances (un nom court, l'URL de base sans `/public/api`, et un
@@ -642,7 +645,8 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `dku check` | Vérifie l'accès API et les droits |
 
 Options communes : `-instance <nom>`, `-port <n>` (0 = port libre), `-browser`
-(le navigateur par défaut plutôt qu'une fenêtre).
+(le navigateur par défaut plutôt qu'une fenêtre), `-chromium` (une fenêtre
+Chromium plutôt que la fenêtre native).
 
 ---
 
@@ -685,7 +689,8 @@ flowchart LR
 ```
 
 ```
-cmd/dku/          la CLI et la fenêtre
+cmd/dku/          la CLI
+internal/window/  la fenêtre : native, Chromium, navigateur
 internal/dss/     tout ce qui parle à DSS
 internal/layout/  la mise en page (Sugiyama)
 internal/model/   le graphe interne
@@ -700,6 +705,8 @@ recipes SQL réelles, un historique de builds et deux instances qui divergent.
 ```sh
 go build -o /tmp/demo ./cmd/dku-demo && /tmp/demo -port 7777
 ```
+
+`-window '#project=SINISTRES'` l'ouvre dans la fenêtre native du client.
 
 **Vérifier** :
 

@@ -2,21 +2,14 @@
 
 package window
 
-// The default Windows caption is light grey with a hard line under it. Over a
-// #08090a interface that reads as a mis-sized browser window rather than as an
-// application, and it is the first thing the eye lands on. Painting the caption,
-// its border and its title text in the app's own colours makes the frame stop
-// announcing itself, while leaving it a real Windows frame.
+// The window has no caption (native_windows.go), but DWM still draws its
+// border, its rounded corners and the colours of the system menu, and the
+// default ones are light grey around whatever the page shows. Painting them in
+// the app's own colours makes the frame stop announcing itself.
 //
-// The colours follow the page's theme, which is why this is called again from
-// the frontend rather than only at startup: a light interface under a near-black
-// title bar looks like two applications stacked on top of each other.
-//
-// The alternative is a borderless window with the title bar drawn in HTML, and it
-// is deliberately not taken. WebView2 has no -webkit-app-region — that is an
-// Electron feature — so dragging, snapping, double-click-to-maximise and edge
-// resizing would all have to be rebuilt on top of WM_NCHITTEST. The usual result
-// looks bespoke and behaves worse than the thing it replaced.
+// The colours follow the page's theme, which is why this is called again when
+// the page says it changed: a light interface inside a near-black border looks
+// like two applications stacked on top of each other.
 
 import (
 	"unsafe"
