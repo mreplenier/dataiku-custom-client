@@ -1802,8 +1802,13 @@ async function openColumns(dataset) {
   const first = !state.colLineage;
   state.colLineage = { dataset: id, data };
   closeColumnsLost();
-  if (first) columns.open(data);
-  else columns.update(data);
+  if (first) {
+    // The inspector describes the flow object, which is out of sight now; left
+    // open it would sit over the columns' right edge. The selection stays, so
+    // leaving is still a return to the same dataset.
+    closeInspector();
+    columns.open(data);
+  } else columns.update(data);
   if (data.partial) toast(data.partial);
   renderPill();
 }
