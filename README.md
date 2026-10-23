@@ -27,6 +27,10 @@ compilateur C.
 go build -o dku ./cmd/dku   # pour la machine courante
 ```
 
+Sous macOS, `build.sh` livre aussi `dku-macos-*.app.zip` : un bundle `.app` qui
+s'ouvre d'un double-clic, sans Terminal. Non signé, il se lance la première fois
+par clic droit › Ouvrir (ou `xattr -dr com.apple.quarantine dku-macos-*.app`).
+
 Puis :
 
 ```sh

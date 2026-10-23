@@ -65,6 +65,37 @@ for t in "${targets[@]}"; do
   printf 'ok  %-26s %s\n' "$name" "$(du -h "$out/$name" | cut -f1)"
 done
 
+# A bare Mach-O file double-clicked in Finder opens in Terminal; a .app bundle
+# is what makes it a windowed application. The zip keeps the executable bit,
+# which a plain copy off a non-Mac host would lose.
+for t in "${targets[@]}"; do
+  read -r goos goarch name <<<"$t"
+  [ "$goos" = darwin ] || continue
+  app="$out/dku-macos-$goarch.app"
+  mkdir -p "$app/Contents/MacOS"
+  cp "$out/$name" "$app/Contents/MacOS/dku"
+  cat >"$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>dku</string>
+  <key>CFBundleDisplayName</key><string>dku</string>
+  <key>CFBundleIdentifier</key><string>io.github.dku</string>
+  <key>CFBundleExecutable</key><string>dku</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+PLIST
+  chmod +x "$app/Contents/MacOS/dku"
+  (cd "$out" && zip -qry -X "dku-macos-$goarch.app.zip" "dku-macos-$goarch.app")
+  rm -rf "$app"
+  printf '  %-14s ok  %-26s %s\n' "app bundle" "dku-macos-$goarch.app.zip" "$(du -h "$out/dku-macos-$goarch.app.zip" | cut -f1)"
+done
+
 # Checksums, so a binary copied to another machine can be verified.
 if command -v sha256sum >/dev/null 2>&1; then
   (cd "$out" && sha256sum dku-* > SHA256SUMS.txt)
@@ -76,4 +107,5 @@ fi
 echo
 echo "Done. Binaries are in $out/."
 echo "On macOS and Linux the file needs 'chmod +x' after being copied over;"
-echo "on macOS, an unsigned download also needs: xattr -d com.apple.quarantine <file>"
+echo "On macOS, open the .app.zip's app; unsigned, the first launch is right-click > Open,"
+echo "or: xattr -dr com.apple.quarantine dku-macos-*.app"
