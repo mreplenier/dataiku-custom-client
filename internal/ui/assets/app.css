@@ -949,6 +949,10 @@ body {
   to   { opacity: 1; transform: none; }
 }
 
+.home.arrive .home-title,
+.home.arrive .home-sub,
+.home.arrive .home-section:not([hidden]) { animation: home-in 360ms var(--ease) both; }
+
 .home-inner {
   --home-top: clamp(28px, 5vh, 80px);
   max-width: 944px;

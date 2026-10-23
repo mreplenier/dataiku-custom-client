@@ -45,6 +45,9 @@ let hooks = { onOpen: () => {}, onShow: () => {} };
 // The mark's idle loop, which runs only while the page is on screen.
 let markLoop = { start() {}, stop() {} };
 let projects = [];
+// True from the landing page's first paint until the listing has come back:
+// "aucun projet" said in that gap would be a claim the instance never made.
+let loading = false;
 let instance = "";
 // me is who the API key acts as ({login, name}), or null when /auth/info would
 // not say. It is a greeting and the "vous" of the owner column, never a
@@ -120,11 +123,25 @@ const isOpen = isHomeOpen;
 // setContext is called whenever the instance or its project list changes. The
 // home screen holds no opinion of its own about either; the instance is only
 // the key its recents are filed under.
-function setContext({ instance: name, projects: list, me: who }) {
+function setContext({ instance: name, projects: list, me: who, loading: busy }) {
   if (name !== undefined) instance = name;
   if (list !== undefined) projects = list;
   if (who !== undefined) me = who;
-  if (isOpen()) render();
+  const arrived = loading && busy === false;
+  if (busy !== undefined) loading = busy;
+  if (isOpen()) {
+    render();
+    if (arrived) fadeIn();
+  }
+}
+
+// What the listing brings appears under the greeting rather than replacing a
+// blank: the sections fade in, since the page was already on screen.
+function fadeIn() {
+  el.root.classList.remove("arrive");
+  void el.root.offsetWidth;
+  el.root.classList.add("arrive");
+  setTimeout(() => el.root.classList.remove("arrive"), 600);
 }
 
 function show() {
@@ -374,6 +391,10 @@ function renderHead() {
   const who = me && (me.name || me.login);
   el.title.textContent = who ? `Bonjour, ${who}` : "Projets";
 
+  if (loading && !projects.length) {
+    el.sub.innerHTML = "";
+    return;
+  }
   if (!projects.length) {
     el.sub.innerHTML = instance
       ? `Aucun projet sur <span class="home-instance">${escapeHTML(instance)}</span>`
@@ -425,6 +446,10 @@ function renderProjects() {
   el.sort.querySelectorAll("[data-sort]").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.sort === sortBy)));
 
+  if (loading && !projects.length) {
+    el.projects.innerHTML = "";
+    return;
+  }
   if (!projects.length) {
     el.projects.innerHTML = `<li class="home-empty">Aucun projet accessible avec cette clé.</li>`;
     return;

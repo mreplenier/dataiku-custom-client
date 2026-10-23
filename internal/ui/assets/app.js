@@ -340,7 +340,9 @@ holdSession(() => {
 // land on the landing page rather than reopening a project the user has moved on
 // from.
 async function boot({ project = "", object = "", instance = "" } = {}) {
-  showOverlay("Connexion aux instances…", "", { spinner: true });
+  // Without a project to open, the landing page is the first thing on screen
+  // and the listing fades in under it; the overlay's wheel is for a flow.
+  if (project) showOverlay("Connexion aux instances…", "", { spinner: true });
   try {
     // The page came with the listing, but only the first boot may use it: a
     // rerun follows a settings change, which is exactly what makes it stale.
@@ -378,6 +380,10 @@ async function boot({ project = "", object = "", instance = "" } = {}) {
     // and every panel it can open writes somewhere.
     setPanelContexts(null);
 
+    if (!project) {
+      home.setContext({ instance: state.instance, projects: [], me: null, loading: true });
+      goHome();
+    }
     const listing = loadProjects();
     // A key already spelled the way DSS spells them is opened alongside the
     // listing rather than after it: the listing is a round trip to the
@@ -400,8 +406,9 @@ async function boot({ project = "", object = "", instance = "" } = {}) {
     }
     // The landing page replaces what used to be an overlay telling the user to go
     // and open the project picker — an empty state standing in for a home screen.
-    goHome();
+    if (!isHomeOpen()) goHome();
   } catch (err) {
+    home.setContext({ loading: false });
     showOverlay("Connexion impossible", err.message, { hint: err.hint, error: true });
   }
 }
@@ -441,7 +448,7 @@ async function afterSettingsSaved() {
 async function loadProjects() {
   const data = await api("/api/projects", { instance: state.instance });
   state.projects = data.projects || [];
-  home.setContext({ instance: state.instance, projects: state.projects, me: data.me || null });
+  home.setContext({ instance: state.instance, projects: state.projects, me: data.me || null, loading: false });
 }
 
 // setPanelContexts tells every panel which instance and project it is looking
