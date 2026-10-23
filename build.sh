@@ -96,6 +96,15 @@ for t in "${targets[@]}"; do
 </plist>
 PLIST
   chmod +x "$app/Contents/MacOS/dku"
+  # An unsigned bundle is reported as "damaged" once downloaded, with no way to
+  # allow it in Privacy & Security; an ad-hoc signature turns that back into
+  # the usual "Open Anyway". rcodesign signs from any host (cargo install
+  # apple-codesign).
+  if command -v rcodesign >/dev/null 2>&1; then
+    rcodesign sign "$app" >/dev/null
+  else
+    echo "  (rcodesign not found: $app left unsigned, macOS will call it damaged)" >&2
+  fi
   (cd "$out" && zip -qry -X "dku-macos-$goarch.app.zip" "dku-macos-$goarch.app")
   rm -rf "$app"
   printf '  %-14s ok  %-26s %s\n' "app bundle" "dku-macos-$goarch.app.zip" "$(du -h "$out/dku-macos-$goarch.app.zip" | cut -f1)"
