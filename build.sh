@@ -113,6 +113,13 @@ for t in "${targets[@]}"; do
   printf '  %-14s ok  %-26s %s\n' "linux bundle" "$name.tar.gz" "$(du -h "$out/$name.tar.gz" | cut -f1)"
 done
 
+# The bundles replace the bare Mach-O and ELF binaries; only the Windows
+# executables stay as they are.
+for t in "${targets[@]}"; do
+  read -r goos goarch name <<<"$t"
+  case "$goos" in darwin | linux) rm -f "$out/$name" ;; esac
+done
+
 # Checksums, so a binary copied to another machine can be verified.
 if command -v sha256sum >/dev/null 2>&1; then
   (cd "$out" && sha256sum dku-* > SHA256SUMS.txt)
@@ -124,6 +131,5 @@ fi
 echo
 echo "Done. Binaries are in $out/."
 echo "On Linux, unpack the .tar.gz and run install-linux.sh to get the icon in the launcher."
-echo "On macOS and Linux the file needs 'chmod +x' after being copied over;"
 echo "On macOS, open the .app.zip's app; unsigned, the first launch is right-click > Open,"
 echo "or: xattr -dr com.apple.quarantine dku-macos-*.app"
