@@ -3893,12 +3893,10 @@ view.on("hover", (node) => {
 // Pointing at a card draws its lineage in waves, as pointing at a zone does,
 // but only as far as its zone and the shortcuts on its border: the click is
 // what follows it out.
-// The walk is kept per object for as long as the flow it was walked on.
+// The walk is kept per card for as long as the flow it was walked on.
 const nodeReach = { adj: null, byId: new Map() };
 function previewNodeLineage(node) {
-  // A proxy stands in a zone that is not its object's: previewing its lineage
-  // would light the other zone, which is what this preview keeps out of.
-  if (!node || node.proxy || state.jobView) {
+  if (!node || state.jobView) {
     view.setNodePreview(null);
     return;
   }
@@ -3906,10 +3904,15 @@ function previewNodeLineage(node) {
     nodeReach.adj = state.adj;
     nodeReach.byId.clear();
   }
-  let ids = nodeReach.byId.get(node.id);
+  // A proxy is walked in the zone it is drawn in, not its object's: that is
+  // the zone the pointer is in, and a source alone in a zone of sources has
+  // nothing else to show — its readers are all elsewhere, beside its proxies.
+  const zone = node.proxy ? node.host : node.zone || "";
+  const key = node.proxy ? "\u0000" + node.proxy : node.id;
+  let ids = nodeReach.byId.get(key);
   if (!ids) {
-    ids = walkLineage(node.id, node.zone || "");
-    nodeReach.byId.set(node.id, ids);
+    ids = walkLineage(node.id, zone);
+    nodeReach.byId.set(key, ids);
   }
   view.setNodePreview(node, ids);
 }

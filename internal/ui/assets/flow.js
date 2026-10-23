@@ -521,7 +521,8 @@ export class FlowView {
       const real = this.byId.get(p.of);
       if (!real) continue;
       const n = Object.create(real);
-      Object.assign(n, { x: p.x, y: p.y, w: p.w, h: p.h, proxy: p.id, real });
+      // host is the zone it is drawn in; zone, inherited, is its object's.
+      Object.assign(n, { x: p.x, y: p.y, w: p.w, h: p.h, proxy: p.id, real, host: p.zone || "" });
       this.proxies.push(n);
       for (const e of p.edges || []) this.proxyEdges.push({ ...e, proxy: p.id });
     }
@@ -1264,14 +1265,21 @@ export class FlowView {
     const q = this._nodeLit() ? this.nodePreview : null;
     const p = q || this.zonePreview;
     if (!p || this.matches || (!q && this._zoneLit() !== p.ids)) return null;
-    p.wave ??= this._planWave(p.ids, p.origins, this.motion ? performance.now() : -Infinity);
+    p.wave ??= this._planWave(p.ids, p.origins, this.motion ? performance.now() : -Infinity, !!q?.node.proxy);
     return p.wave;
   }
 
-  _planWave(set, wanted, t0) {
+  // fromProxy says the wave leaves from a proxy rather than its object: the
+  // crossings out of the origins are then only their proxy's edge, which
+  // starts at once like any other edge of the card asked about.
+  _planWave(set, wanted, t0, fromProxy = false) {
     const origins = new Set([...wanted].filter((id) => set.has(id)));
     const map = this.zoneMode;
-    const weight = (e) => (e.cross ? (map ? 1 : WAVE.LEAD + WAVE.GAP + 1) : map ? 0 : 1);
+    const weight = (e) => {
+      if (!e.cross) return map ? 0 : 1;
+      if (fromProxy && (origins.has(e.from) || origins.has(e.to))) return 1;
+      return map ? 1 : WAVE.LEAD + WAVE.GAP + 1;
+    };
     const down = new Map(), up = new Map();
     const lit = [];
     for (const e of this.edges) {
