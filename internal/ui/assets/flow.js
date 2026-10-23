@@ -221,6 +221,12 @@ const AMBIENT_MS = 1000 / 64;
 // both need the time for the eye to follow one object through the change.
 export const MOTION = { CAMERA_MS: 420, LAYOUT_MS: 560 };
 
+// How long a zone takes to step back, or to come forward again, when the
+// lineage on the map changes under the pointer. Short: it follows the mouse
+// across a row of zones, and must never lag behind it — but long enough that
+// sweeping over the map reads as one light moving, not as boxes blinking.
+const ZONE_FADE_MS = 200;
+
 // How much of its strength a zone link keeps while nothing is asked of it, and
 // how that depends on how many there are. A project of five zones has a handful
 // of links and they are its whole structure, worth drawing firmly; one of thirty
@@ -425,6 +431,9 @@ export class FlowView {
     // is what keeps the render loop running, and what stops it. Whatever sets
     // it also says where it moves (_moves), for the frames that follow.
     this.flowing = false;
+    // Each zone's way to its receded look and back: id -> { from, to, at }.
+    this.zoneFade = new Map();
+    this._zoneFading = false;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     this.motion = !still.matches;
     still.addEventListener("change", (e) => {
@@ -2047,8 +2056,38 @@ export class FlowView {
     // the last lit edge goes. The view travelling repaints whole; a light on
     // a still view repaints only where it runs.
     settle?.();
-    if (travelling || this.wipe) this.schedule();
+    // A zone on its way back or forward repaints whole: the ground under every
+    // card in it changes, which no clip of what moves would hold.
+    const fading = this._zoneFading;
+    this._zoneFading = false;
+    if (travelling || this.wipe || fading) this.schedule();
     else if (this.flowing) this._frame();
+  }
+
+  // _zoneRecede is how far a zone has stepped back, from 0 to 1, easing toward
+  // target from wherever it was when the target last changed — a zone left
+  // half-way by a pointer that came back turns round from there.
+  _zoneRecede(id, target, now) {
+    if (!this.motion) return target;
+    let f = this.zoneFade.get(id);
+    if (!f) {
+      if (!target) return 0;
+      f = { from: 0, to: 0, at: now };
+      this.zoneFade.set(id, f);
+    }
+    const at = (f) => {
+      const t = clamp((now - f.at) / ZONE_FADE_MS, 0, 1);
+      return f.from + (f.to - f.from) * (1 - (1 - t) ** 3);
+    };
+    if (f.to !== target) {
+      f.from = at(f);
+      f.to = target;
+      f.at = now;
+    }
+    const v = at(f);
+    if (v !== f.to) this._zoneFading = true;
+    else if (!target) this.zoneFade.delete(id);
+    return v;
   }
 
   // Whether a lineage is still drawing itself, with a few frames' margin so
@@ -2236,6 +2275,7 @@ export class FlowView {
   // holds: the shade is what a box is told from its contents by, and there are
   // no contents left to tell.
   _drawZones(ctx, view, scale, labelAmount) {
+    const now = performance.now();
     const R = Math.max(ZONE_RADIUS, ZONE_RADIUS_MIN_PX / scale);
     // One size for every zone, taken from the card least able to hold it: sizing
     // each label to its own box would set every title at a different size, which
@@ -2288,7 +2328,8 @@ export class FlowView {
     const macro = 1 - labelAmount;
     const groundOf = (zone) => {
       const build = macro > 0 && this.jobZones ? this.jobZones.get(zone.id || "") : null;
-      const recede = reached && !reached.has(zone.id || "") ? lerp(1, 0.3, macro) : 1;
+      const back = this._zoneRecede(zone.id || "", reached && !reached.has(zone.id || "") ? 1 : 0, now);
+      const recede = lerp(1, lerp(1, 0.3, macro), back);
       return (build?.state === "waiting" ? lerp(1, JOB_ANIM.GHOST, macro) : 1) * recede;
     };
     // Opaque: a see-through body would show the shadow under it as a stain.
