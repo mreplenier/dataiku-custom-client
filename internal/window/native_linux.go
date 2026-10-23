@@ -227,7 +227,7 @@ func Open(url string) error {
 	}
 	// The program name is the window's Wayland app id, which is how the desktop
 	// matches a window to a launcher; the Chromium window goes by the same one.
-	lib.gSetPrgname("dku")
+	lib.gSetPrgname(AppName)
 	if !lib.gtkInitCheck() {
 		return fmt.Errorf("%w : pas d'affichage", ErrNoNativeWindow)
 	}
@@ -282,7 +282,7 @@ func (w *gtkWindow) build(url string) {
 	l := w.lib
 	w.loop = l.gMainLoopNew(0, false)
 	w.win = l.gtkWindowNew()
-	l.gtkWindowSetTitle(w.win, "Dataiku")
+	l.gtkWindowSetTitle(w.win, Title)
 	l.gtkWindowSetDefaultSize(w.win, 1440, 900)
 
 	// An empty title bar widget rather than an undecorated window: undecorated,

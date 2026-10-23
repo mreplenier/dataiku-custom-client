@@ -197,7 +197,7 @@ func (w *cocoaWindow) build(url string, delegate objc.ID) {
 		frame,
 		uint(nsWindowStyleTitled|nsWindowStyleClosable|nsWindowStyleMiniaturizable|nsWindowStyleResizable|nsWindowStyleFullSizeView),
 		uint(nsBackingStoreBuffered), false)
-	w.win.Send(sel("setTitle:"), nsString("Dataiku"))
+	w.win.Send(sel("setTitle:"), nsString(Title))
 	w.win.Send(sel("setTitlebarAppearsTransparent:"), true)
 	w.win.Send(sel("setTitleVisibility:"), nsWindowTitleHidden)
 	for i := 0; i < 3; i++ { // close, miniaturize, zoom
@@ -206,7 +206,7 @@ func (w *cocoaWindow) build(url string, delegate objc.ID) {
 	w.win.Send(sel("center"))
 	// The window comes back where it was left, which the system remembers
 	// under this name.
-	w.win.Send(sel("setFrameAutosaveName:"), nsString("dku"))
+	w.win.Send(sel("setFrameAutosaveName:"), nsString(AppName))
 	w.win.Send(sel("setDelegate:"), delegate)
 
 	config := class("WKWebViewConfiguration").Send(sel("new"))
@@ -250,9 +250,9 @@ func mainMenu() objc.ID {
 		bar.Send(sel("addItem:"), item)
 		return menu
 	}
-	app := sub("dku")
-	add(app, "Masquer dku", "hide:", "h")
-	add(app, "Quitter dku", "performClose:", "q")
+	app := sub(AppName)
+	add(app, "Masquer "+AppName, "hide:", "h")
+	add(app, "Quitter "+AppName, "performClose:", "q")
 	edit := sub("Édition")
 	add(edit, "Annuler", "undo:", "z")
 	add(edit, "Rétablir", "redo:", "Z")

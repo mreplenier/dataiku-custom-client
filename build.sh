@@ -150,6 +150,7 @@ for t in "${targets[@]}"; do
   # The launcher entry carries the app's name, so that the demo installs
   # beside dku rather than over it.
   sed -e "s|^Name=.*|Name=$app|" -e "s|^Exec=.*|Exec=$app|" -e "s|^Icon=.*|Icon=$app|" \
+    -e "s|^StartupWMClass=.*|StartupWMClass=$app|" \
     packaging/dku.desktop >"$stage/$app.desktop"
   tar -C "$stage" -czf "$out/$name.tar.gz" .
   rm -rf "$stage"

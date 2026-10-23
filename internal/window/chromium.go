@@ -108,7 +108,7 @@ func chromiumProfile() string {
 	if err != nil {
 		dir = os.TempDir()
 	}
-	return filepath.Join(dir, "dku", "chromium")
+	return filepath.Join(dir, AppName, "chromium")
 }
 
 // useSystemFrame turns off Chromium's own window frame in the profile, so that

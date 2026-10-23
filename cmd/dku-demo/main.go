@@ -1646,6 +1646,7 @@ func main() {
 	// Before anything can put a window on screen, as in the client: DPI
 	// awareness is fixed at the first window, and a GUI-subsystem binary has
 	// nowhere to print until it is attached to its parent's console.
+	window.AppName, window.Title = "dku-demo", "Dataiku — démo"
 	window.EnableDPIAwareness()
 	hasConsole := window.AttachConsole()
 

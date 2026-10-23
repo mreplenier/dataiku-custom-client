@@ -29,7 +29,7 @@ func Open(url string) error {
 		// shell: every shortcut in the app is a keydown on the page.
 		AutoFocus: true,
 		WindowOptions: webview2.WindowOptions{
-			Title:  "Dataiku",
+			Title:  Title,
 			Width:  width,
 			Height: height,
 			// Center the window rather than letting Windows place it at a
