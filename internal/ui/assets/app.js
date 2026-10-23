@@ -4601,6 +4601,7 @@ onWipe((w) => view.setWipe(w));
 el.inspClose.addEventListener("click", () => morph(() => view.select(null)));
 // While the columns are open the zoom is theirs.
 const zoomColumns = (f) => columns.zoomAt(f, view.usableW / 2, view.midY);
+$("shortcuts-btn").addEventListener("click", () => toggleShortcuts());
 el.zoomIn.addEventListener("click", () => (state.colLineage ? zoomColumns(1.25) : view.zoomBy(1.25)));
 el.zoomOut.addEventListener("click", () => (state.colLineage ? zoomColumns(0.8) : view.zoomBy(0.8)));
 

@@ -610,7 +610,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | Touche | Action |
 | --- | --- |
 | `Ctrl`+`K` / `/` | Palette : datasets, recipes, colonnes, projets, scénarios, code, commandes |
-| `Ctrl`+`Maj`+`?` | La liste de tous les raccourcis (aussi dans la palette : « Raccourcis clavier ») |
+| `Ctrl`+`Maj`+`?` | La liste de tous les raccourcis (aussi dans la palette, et par le bouton `?` à côté du zoom) |
 | `Maj`+`Entrée` (palette) | Allumer sur le flow tout ce qui répond |
 | `C` | Centrer et zoomer sur l'objet sélectionné (une recherche choisie dans la palette y va d'elle-même) |
 | `L` | Cadrer le lineage (amont et aval) |
