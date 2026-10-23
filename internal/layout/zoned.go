@@ -414,7 +414,6 @@ func gridLayout(nodes []model.Node, rows int, opts Options) Result {
 	if len(nodes) == 0 {
 		return Result{}
 	}
-	cellW := opts.NodeWidth + opts.LayerGap
 	cellH := opts.NodeHeight + opts.RowGap
 
 	if rows > len(nodes) {
@@ -424,21 +423,38 @@ func gridLayout(nodes []model.Node, rows int, opts Options) Result {
 		rows = 1
 	}
 
+	// A column is as wide as its most demanding name, like a layer of the
+	// zone's own flow: the sources of a zone are the cards whose names are
+	// longest and least abbreviated, and at a fixed width they were the only
+	// ones in the project to come out middle-ellipsed.
+	columns := (len(nodes) + rows - 1) / rows
+	colW := make([]float64, columns)
+	for c := range colW {
+		colW[c] = opts.NodeWidth
+	}
+	for i, n := range nodes {
+		w, _ := sizeOf(n, opts)
+		colW[i/rows] = math.Max(colW[i/rows], w)
+	}
+	colX := make([]float64, columns)
+	for c := 1; c < columns; c++ {
+		colX[c] = colX[c-1] + colW[c-1] + opts.LayerGap
+	}
+
 	out := Result{Nodes: make([]Node, 0, len(nodes))}
 	for i, n := range nodes {
 		col, row := i/rows, i%rows
 		out.Nodes = append(out.Nodes, Node{
 			ID:    n.ID,
-			X:     float64(col) * cellW,
+			X:     colX[col],
 			Y:     float64(row) * cellH,
-			W:     opts.NodeWidth,
+			W:     colW[col],
 			H:     opts.NodeHeight,
 			Layer: col,
 			Order: row,
 		})
 	}
-	columns := (len(nodes) + rows - 1) / rows
-	out.Width = float64(columns)*cellW - opts.LayerGap
+	out.Width = colX[columns-1] + colW[columns-1]
 	out.Height = float64(rows)*cellH - opts.RowGap
 	return out
 }

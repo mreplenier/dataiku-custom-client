@@ -842,6 +842,12 @@ export class FlowView {
       ctx.font = subFont();
       n._sub = n.subType ? truncate(ctx, n.subType, room) : "";
     }
+    for (const p of this.proxies) {
+      // Its own truncation, not the object's: the label inherited from it was
+      // cut for the width of a card elsewhere, which is not this one's.
+      ctx.font = nameFont();
+      p._label = truncateMiddle(ctx, p.name || p.id, p.w - CARD.TEXT_X - (p._mark ? 28 : 14));
+    }
     // Everything else a proxy shows is its object's, inherited; what it says
     // under the name is where that object actually is. The type of a table is
     // a detail, and on a card that is not the table, where to find it is not.
