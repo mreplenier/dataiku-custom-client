@@ -5877,8 +5877,11 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    laisse à droite la place de l'inspecteur, où un clic sur une boîte ouvre le
    scénario. */
 /* Fixed to the window rather than hung from its button: hung there, a panel as
-   wide as this one ran under the inspector it is meant to sit beside. */
-.diff-panel.scen-map-mode {
+   wide as this one ran under the inspector it is meant to sit beside. Spelled
+   with the bar's own selectors: `.topbar .pill-wrap .jobs-panel` hangs a list
+   from its island with a `top` in percent, which on a fixed box is a percent of
+   the window and sent the map below its bottom edge. */
+.topbar .pill-wrap .diff-panel.scen-map-mode {
   position: fixed;
   top: 52px;
   left: 10px;
