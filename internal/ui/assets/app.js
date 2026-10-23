@@ -192,6 +192,9 @@ const state = {
   // flow on screen with a layout of just these, so it has to be remembered in
   // order to be undone.
   isolated: null,
+  // The project's whole flow as last read, kept while a cut of it is on
+  // screen so that leaving the cut needs no reading.
+  wholeFlow: null,
 
   // The build whose DAG is currently the flow on screen, by id, or null. Set
   // alongside isolated, and what tells the poll to redraw the marks.
@@ -523,7 +526,10 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
   el.projectLabel.textContent = projectKey;
   el.projectLabel.title = projectKey;
   el.projectLabel.hidden = false;
-  showOverlay(`Chargement de ${projectKey}…`, "", { spinner: true });
+  // A flow of this project already on screen is a picture to keep, not one to
+  // cover: the new one morphs over it when it comes back. A wheel over the
+  // canvas for leaving an isolation or a refresh cut the work in two.
+  if (!wasAt) showOverlay(`Chargement de ${projectKey}…`, "", { spinner: true });
 
   try {
     // Les polices d'abord : la largeur des cartes est calculée à partir de la
@@ -543,6 +549,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     if (seq !== state.requestSeq) return;
 
     state.flow = flow;
+    state.wholeFlow = flow;
     arrive({ instance: state.instance, project: projectKey });
     // Est-ce que cette instance rend l'état de build ? C'est un fait sur le
     // flow entier et pas sur un objet : ou bien DSS le renvoie, ou bien il ne
@@ -600,7 +607,10 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     if (kept.length > 1) setSelection(kept);
   } catch (err) {
     if (seq !== state.requestSeq) return;
-    showOverlay("Chargement impossible", err.message, { hint: err.hint, error: true });
+    // The flow on screen is still the project's last reading, and a better
+    // thing to leave there than an error page.
+    if (wasAt) toast(`Flow non rechargé : ${err.message}`, true);
+    else showOverlay("Chargement impossible", err.message, { hint: err.hint, error: true });
   }
 }
 
@@ -1762,6 +1772,18 @@ function leaveIsolation() {
   state.isolated = null;
   state.jobView = null;
   view.setJobStates(null);
+  // The whole flow comes back at once from the last reading, the cut's cards
+  // travelling to their places in it; the reading behind it only morphs again
+  // if the project moved meanwhile — a build that ended while isolated is not
+  // reloaded for.
+  const whole = state.wholeFlow;
+  if (whole && whole.projectKey === state.project) {
+    const at = view.anchor();
+    const keep = view.selected?.id;
+    adoptFlow(whole, { morph: true });
+    view.restoreAnchor(at);
+    if (keep && state.nodeById.has(keep)) view.select(keep);
+  }
   loadFlow(state.project);
 }
 
