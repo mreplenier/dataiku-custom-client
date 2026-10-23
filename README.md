@@ -106,8 +106,8 @@ restent, les autres se grisent, comme au clic, et ses liens se dessinent par vag
 Survoler une carte dans le flow dessine de la même façon son lineage, par vagues
 à partir d'elle, sans rien griser, mais sans sortir de sa zone — aucun lien entre zones
 ne s'allume (le clic, lui, suit le lineage partout) ; elle s'arrête aux raccourcis des tables d'autres zones, qui s'allument avec leur
-trait vers la recipe. Survoler un raccourci dessine de même le lineage de sa table, à partir
-du raccourci et dans la zone où il est posé. Un lineage déjà allumé garde la main.
+trait vers la recipe. Un raccourci se comporte comme les autres cartes de sa zone : au survol comme au clic,
+la vague part de lui. Un lineage déjà allumé garde la main.
 
 **Couloirs par couleur.** Quand plusieurs zones partagent une couleur, chaque
 couleur a ses colonnes, sous un en-tête en petites capitales suivi du nombre de

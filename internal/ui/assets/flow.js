@@ -1227,8 +1227,11 @@ export class FlowView {
   _setOrigins(origins) {
     this.origins = origins ? new Set(origins) : null;
     this._wave = null;
+    // The proxy the selection was made on is where its wave leaves from, so
+    // the same object asked about from another of its cards starts afresh.
     const sig = origins
-      ? [...this.origins].sort().join("\u0000") + "|" + this.matches.size + "|" + this.keepMap
+      ? [...this.origins].sort().join("\u0000") + "|" + this.matches.size + "|" + this.keepMap +
+        "|" + (this._stand?.proxy || "")
       : null;
     this._waveFresh = sig !== null && sig !== this._waveSig;
     this._waveSig = sig;
@@ -1260,24 +1263,30 @@ export class FlowView {
       const t0 = this._waveFresh && this.motion ? performance.now() : this._waveCarry ?? -Infinity;
       this._waveFresh = false;
       this._waveCarry = null;
-      return (this._wave = this._planWave(this.matches, this.origins, t0));
+      const host = this._stand && this.origins.size === 1 && this.origins.has(this._stand.id)
+        ? this._stand.host : null;
+      return (this._wave = this._planWave(this.matches, this.origins, t0, host));
     }
     const q = this._nodeLit() ? this.nodePreview : null;
     const p = q || this.zonePreview;
     if (!p || this.matches || (!q && this._zoneLit() !== p.ids)) return null;
-    p.wave ??= this._planWave(p.ids, p.origins, this.motion ? performance.now() : -Infinity, !!q?.node.proxy);
+    p.wave ??= this._planWave(p.ids, p.origins, this.motion ? performance.now() : -Infinity, q?.node.proxy ? q.node.host : null);
     return p.wave;
   }
 
-  // fromProxy says the wave leaves from a proxy rather than its object: the
-  // crossings out of the origins are then only their proxy's edge, which
-  // starts at once like any other edge of the card asked about.
-  _planWave(set, wanted, t0, fromProxy = false) {
+  // host is the zone of the proxy the wave leaves from, when it leaves from one
+  // rather than its object: a crossing between the origin and that zone is
+  // then only the proxy's edge, which starts at once like the edges of any
+  // other card. The object's other crossings leave from the object, as ever.
+  _planWave(set, wanted, t0, host = null) {
     const origins = new Set([...wanted].filter((id) => set.has(id)));
     const map = this.zoneMode;
     const weight = (e) => {
       if (!e.cross) return map ? 0 : 1;
-      if (fromProxy && (origins.has(e.from) || origins.has(e.to))) return 1;
+      if (host !== null) {
+        const far = origins.has(e.from) ? e.to : origins.has(e.to) ? e.from : null;
+        if (far !== null && (this.byId.get(far)?.zone || "") === host) return 1;
+      }
       return map ? 1 : WAVE.LEAD + WAVE.GAP + 1;
     };
     const down = new Map(), up = new Map();
