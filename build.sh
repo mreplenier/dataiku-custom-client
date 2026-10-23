@@ -68,6 +68,12 @@ for t in "${targets[@]}"; do
   printf 'ok  %-26s %s\n' "$name" "$(du -h "$out/$name" | cut -f1)"
 done
 
+# rcodesign logs every step on stderr; only a failure is worth showing.
+quiet() {
+  local log
+  log=$("$@" 2>&1) || { echo "$log" >&2; return 1; }
+}
+
 # A bare Mach-O file double-clicked in Finder opens in Terminal; a .app bundle
 # is what makes it a windowed application. The zip keeps the executable bit,
 # which a plain copy off a non-Mac host would lose.
@@ -96,14 +102,31 @@ for t in "${targets[@]}"; do
 </plist>
 PLIST
   chmod +x "$app/Contents/MacOS/dku"
-  # An unsigned bundle is reported as "damaged" once downloaded, with no way to
-  # allow it in Privacy & Security; an ad-hoc signature turns that back into
-  # the usual "Open Anyway". rcodesign signs from any host (cargo install
-  # apple-codesign).
-  if command -v rcodesign >/dev/null 2>&1; then
-    rcodesign sign "$app" >/dev/null
-  else
+  # Whatever carries the zip (a browser, Teams, Mail) sets the quarantine flag,
+  # and Gatekeeper then judges the signature:
+  #   - none at all, or only the linker's on the executable: "damaged", and
+  #     nothing in Privacy & Security lets it through;
+  #   - ad-hoc: "Apple could not verify", then Privacy & Security > Open Anyway;
+  #   - Developer ID, notarized and stapled: opens on a double-click, offline.
+  # Only the last one needs an Apple Developer account. rcodesign signs and
+  # notarizes from any host; see packaging/macos-signing.md.
+  if ! command -v rcodesign >/dev/null 2>&1; then
     echo "  (rcodesign not found: $app left unsigned, macOS will call it damaged)" >&2
+  elif [ -n "${DKU_MACOS_P12:-}" ]; then
+    quiet rcodesign sign --for-notarization \
+      --p12-file "$DKU_MACOS_P12" --p12-password-file "${DKU_MACOS_P12_PASSWORD_FILE:?with DKU_MACOS_P12}" \
+      "$app"
+    if [ -n "${DKU_NOTARY_KEY:-}" ]; then
+      printf '  %-14s ' "notarization"
+      # --staple puts the ticket inside the bundle, so the first launch needs
+      # no network to check it.
+      quiet rcodesign notary-submit --api-key-file "$DKU_NOTARY_KEY" --staple "$app"
+      echo "ok  dku-macos-$goarch.app"
+    else
+      echo "  (DKU_NOTARY_KEY not set: $app signed but not notarized, macOS will still ask)" >&2
+    fi
+  else
+    quiet rcodesign sign "$app"
   fi
   (cd "$out" && zip -qry -X "dku-macos-$goarch.app.zip" "dku-macos-$goarch.app")
   rm -rf "$app"
@@ -140,5 +163,7 @@ fi
 echo
 echo "Done. Binaries are in $out/."
 echo "On Linux, unpack the .tar.gz and run install-linux.sh to get the icon in the launcher."
-echo "On macOS, open the .app.zip's app; unsigned, the first launch is right-click > Open,"
-echo "or: xattr -dr com.apple.quarantine dku-macos-*.app"
+if [ -z "${DKU_NOTARY_KEY:-}" ] && compgen -G "$out/dku-macos-*.app.zip" >/dev/null; then
+  echo "On macOS, the app is not notarized: the first launch goes through"
+  echo "System Settings > Privacy & Security > Open Anyway (see packaging/macos-signing.md)."
+fi

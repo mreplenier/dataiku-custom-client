@@ -28,9 +28,11 @@ go build -o dku ./cmd/dku   # pour la machine courante
 ```
 
 Sous macOS, `build.sh` livre aussi `dku-macos-*.app.zip` : un bundle `.app` qui
-s'ouvre d'un double-clic, sans Terminal, avec son icône (`packaging/icon.svg`, `packaging/make-icons.sh` pour les refaire). Non signé, il se lance la première fois
-par clic droit › Ouvrir (ou `xattr -dr com.apple.quarantine dku-macos-*.app`).
-Sous Windows l'icône est dans l'exécutable. Sous Linux, `dku-linux-*.tar.gz`
+s'ouvre d'un double-clic, sans Terminal, avec son icône (`packaging/icon.svg`, `packaging/make-icons.sh` pour les refaire).
+Signé et notarisé avec un compte Apple Developer, il s'ouvre directement
+([`packaging/macos-signing.md`](packaging/macos-signing.md)) ; sinon, la
+première fois : Réglages Système › Confidentialité et sécurité › **Ouvrir quand
+même**. Sous Windows l'icône est dans l'exécutable. Sous Linux, `dku-linux-*.tar.gz`
 contient `install-linux.sh`, qui range le binaire, l'icône et l'entrée de lanceur
 dans `~/.local`.
 
