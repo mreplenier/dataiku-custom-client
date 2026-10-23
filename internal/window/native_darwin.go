@@ -146,6 +146,24 @@ func delegateClass() (objc.Class, error) {
 	})
 }
 
+// windowClass is an NSWindow that stays silent. A key the page does not use
+// (I, F… on the canvas) travels up the responder chain to the window, whose
+// default is to beep; the page has already had its chance by then, so there is
+// nothing left to say.
+func windowClass() objc.Class {
+	if c := objc.GetClass("DKUWindow"); c != 0 {
+		return c
+	}
+	c, err := objc.RegisterClass("DKUWindow", objc.GetClass("NSWindow"), nil, nil, []objc.MethodDef{
+		{Cmd: sel("noResponderFor:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.SEL) {}},
+		{Cmd: sel("keyDown:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) {}},
+	})
+	if err != nil {
+		return objc.GetClass("NSWindow")
+	}
+	return c
+}
+
 // callBlock runs an Objective-C block handed in by the system. purego's own
 // Block.Invoke only knows blocks made in Go; a block is a structure whose third
 // word, after isa and flags, is the function it stands for.
@@ -175,7 +193,7 @@ func (w *cocoaWindow) build(url string, delegate objc.ID) {
 	w.app.Send(sel("setMainMenu:"), mainMenu())
 
 	frame := nsRect{0, 0, 1440, 900}
-	w.win = class("NSWindow").Send(sel("alloc")).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+	w.win = objc.ID(windowClass()).Send(sel("alloc")).Send(sel("initWithContentRect:styleMask:backing:defer:"),
 		frame,
 		uint(nsWindowStyleTitled|nsWindowStyleClosable|nsWindowStyleMiniaturizable|nsWindowStyleResizable|nsWindowStyleFullSizeView),
 		uint(nsBackingStoreBuffered), false)
