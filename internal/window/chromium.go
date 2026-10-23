@@ -1,8 +1,7 @@
-package main
+package window
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -84,8 +83,6 @@ func fileExists(p string) bool {
 	return err == nil && !st.IsDir()
 }
 
-var errNoChromium = errors.New("no Chromium-family browser found")
-
 // chromiumArgs is the command line for an app window on url, in its own profile.
 func chromiumArgs(url, profile string) []string {
 	return []string{
@@ -165,13 +162,13 @@ func useSystemFrame(profile string) error {
 // later than this says that the window itself has closed.
 const handoffWindow = 3 * time.Second
 
-// openChromium starts an app window on url. The returned channel closes when
+// OpenChromium starts an app window on url. The returned channel closes when
 // the window is known to be closed; it stays open when the process handed the
 // window to another one, whose pages the server's presence count then follows.
-func openChromium(url string) (<-chan struct{}, error) {
+func OpenChromium(url string) (<-chan struct{}, error) {
 	bin := findChromium(runtime.GOOS, os.Getenv, exec.LookPath, fileExists)
 	if bin == "" {
-		return nil, errNoChromium
+		return nil, ErrNoChromium
 	}
 	profile := chromiumProfile()
 	if runtime.GOOS == "linux" {

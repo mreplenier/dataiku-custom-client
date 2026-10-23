@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -25,7 +26,12 @@ import (
 	"dku/internal/dss"
 	"dku/internal/secret"
 	"dku/internal/ui"
+	"dku/internal/window"
 )
+
+// The window is driven from the main goroutine, and GTK, AppKit and Win32 all
+// want it on the thread that started the process.
+func init() { runtime.LockOSThread() }
 
 func main() {
 	// Both of these have to happen before anything can put a window on screen:
@@ -425,13 +431,13 @@ func cmdFlow(args []string) error {
 	// A window first, in the order that gives the most of one: Chromium's app
 	// mode, then WebView2, and only then a tab in the default browser.
 	if !*browser {
-		closed, err := openChromium(url)
+		closed, err := window.OpenChromium(url)
 		if err == nil {
 			return untilDone(ctx, serveErr, srv.Abandoned(firstPageWait, lastPageGrace), closed)
 		}
 		log.Printf("dku: pas de fenêtre Chromium (%v)", err)
 
-		err = openWindow(url)
+		err = window.Open(url)
 		if err == nil {
 			// The window has closed, so shut the server down with it.
 			cancel()
@@ -439,14 +445,14 @@ func cmdFlow(args []string) error {
 		}
 		// Falling back rather than failing: a missing WebView runtime should
 		// degrade to a browser tab, not stop the tool from working.
-		if !errors.Is(err, errNoNativeWindow) {
+		if !errors.Is(err, window.ErrNoNativeWindow) {
 			return err
 		}
 		log.Printf("dku: fenêtre native indisponible, ouverture dans le navigateur : %s", url)
 	}
 
 	left := srv.Abandoned(firstPageWait, lastPageGrace)
-	if err := openBrowser(url); err != nil {
+	if err := window.OpenBrowser(url); err != nil {
 		fmt.Fprintf(os.Stderr, "dku: impossible d'ouvrir le navigateur (%v)\n", err)
 		fmt.Printf("Ouvrez manuellement : %s\n", url)
 		// Pasting an address by hand can take longer than the wait for a

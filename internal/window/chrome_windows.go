@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package window
 
 // The default Windows caption is light grey with a hard line under it. Over a
 // #08090a interface that reads as a mis-sized browser window rather than as an
