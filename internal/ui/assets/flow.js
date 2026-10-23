@@ -2056,6 +2056,12 @@ export class FlowView {
     } else {
       this._paintMoving();
     }
+    // A lineage is still to draw, and nothing in the frame just painted is
+    // moving yet: a source's first piece is the link between two boxes, which
+    // starts a hop after the click, and the edge crossing the zone is never
+    // drawn at all. Left to the edges alone the loop stopped here, and the
+    // routes appeared complete at the next repaint — the pointer moving.
+    if (!this.flowing && this._waving(performance.now())) this.flowing = true;
     // A whole paint is the one that can follow the camera — a pan only
     // schedules one, without a viewport event — so it is what a DOM element
     // pinned to a card listens for.
