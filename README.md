@@ -38,7 +38,8 @@ dku flow SINISTRES  # ouvre directement ce projet
 application s'il en trouve un, sinon une fenêtre WebView2 sous Windows, sinon
 votre navigateur par défaut (`dku -browser` pour y aller directement). Fermer
 la fenêtre arrête `dku` ; dans le navigateur, il s'arrête quelques secondes
-après la fermeture du dernier onglet.
+après la fermeture du dernier onglet. Sous Linux, la fenêtre prend la barre de
+titre du bureau (GNOME, KDE…) et non celle que dessine Chromium.
 
 **Au premier lancement**, la fenêtre s'ouvre sur les réglages. Deux choses à
 renseigner : vos instances (un nom court, l'URL de base sans `/public/api`, et un
