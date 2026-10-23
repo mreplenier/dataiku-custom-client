@@ -723,6 +723,11 @@ go build -o /tmp/demo ./cmd/dku-demo && /tmp/demo -port 7777
 
 `-window '#project=SINISTRES'` l'ouvre dans la fenêtre native du client.
 
+`./build-demo.sh` fabrique le démo à donner à quelqu'un qui n'a pas d'instance,
+dans `dist-demo/` et sous les mêmes formes que `build.sh` (`.app.zip`, `.tar.gz`
+avec son installeur, `.exe`) : d'un double-clic, il ouvre la fenêtre native sur un
+port libre.
+
 **Vérifier** :
 
 ```sh

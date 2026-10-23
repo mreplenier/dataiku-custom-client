@@ -10,6 +10,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -1635,8 +1636,26 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 // GTK, AppKit and Win32 want on the process's first thread.
 func init() { runtime.LockOSThread() }
 
+// standalone is set by build-demo.sh (-X main.standalone=1) for the executables
+// handed to someone else. Opened by a double-click, they receive no arguments
+// and must still show a window; a demo built for development keeps serving
+// headless, which is what the probes and screenshots drive.
+var standalone string
+
 func main() {
-	port := flag.Int("port", 7777, "port local")
+	// Before anything can put a window on screen, as in the client: DPI
+	// awareness is fixed at the first window, and a GUI-subsystem binary has
+	// nowhere to print until it is attached to its parent's console.
+	window.EnableDPIAwareness()
+	hasConsole := window.AttachConsole()
+
+	defaultPort, defaultWindow := 7777, ""
+	if standalone != "" {
+		// Any free port: someone's second copy, or their own dku, must not
+		// make the first launch fail.
+		defaultPort, defaultWindow = 0, "#"
+	}
+	port := flag.Int("port", defaultPort, "port local")
 	scale := flag.Int("scale", 1, "répétitions des chaînes de SINISTRES, pour le voir à la taille d'un vrai projet")
 	withZones := flag.Bool("zones", true, "servir des zones de flow")
 	locked := flag.String("locked", "", "un projet listé mais refusé en lecture, pour voir ce que la vue instance dit de ce qui lui manque")
@@ -1654,7 +1673,7 @@ func main() {
 	// first reading, which is the one worth looking at.
 	histDir := flag.String("history", "", "répertoire où garder l'historique Git d'une session à l'autre, comme le client")
 	withSnowflake := flag.Bool("snowflake", false, "lire snowflake_prod directement, par une API SQL Snowflake synthétique, plutôt qu'à travers DSS")
-	inWindow := flag.String("window", "", "ouvrir ce fragment (#project=SINISTRES) dans la fenêtre native du client, et s'arrêter avec elle")
+	inWindow := flag.String("window", defaultWindow, "ouvrir ce fragment (#project=SINISTRES) dans la fenêtre native du client, et s'arrêter avec elle")
 	flag.Parse()
 
 	// The settings sheet saves where the client's configuration lives, and
@@ -1854,7 +1873,25 @@ setTimeout(tick, 2500);
 	// its buttons, the move from the bar, the links sent to the browser — is
 	// seen against an instance that answers.
 	go func() { log.Fatal(http.Serve(ln, mux)) }()
-	if err := window.Open(url + strings.TrimPrefix(*inWindow, "/")); err != nil {
-		log.Fatal(err)
+	page := url + strings.TrimPrefix(*inWindow, "/")
+	err = window.Open(page)
+	if err == nil {
+		return
 	}
+	// The same fallbacks as the client's: a machine without the WebView still
+	// gets a window, or at worst a tab, and the demo then stops with Ctrl+C.
+	if !errors.Is(err, window.ErrNoNativeWindow) {
+		window.ReportFatal("dku-demo", err.Error(), hasConsole)
+		os.Exit(1)
+	}
+	closed, err := window.OpenChromium(page)
+	if err == nil {
+		<-closed
+		return
+	}
+	if err := window.OpenBrowser(page); err != nil {
+		window.ReportFatal("dku-demo", "impossible d'ouvrir une fenêtre ni le navigateur : "+err.Error(), hasConsole)
+		os.Exit(1)
+	}
+	select {}
 }

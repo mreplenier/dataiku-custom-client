@@ -6,6 +6,7 @@
 /dku_*
 /dku-*
 /dist/
+/dist-demo/
 *.exe
 *.test
 

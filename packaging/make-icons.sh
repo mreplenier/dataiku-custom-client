@@ -6,7 +6,7 @@
 #   icon.icns  macOS bundle; a header plus one PNG chunk per size
 #   icon.png   Linux, for the .desktop entry
 #   icon.ico   Windows, PNG entries (Vista and later)
-#   ../cmd/dku/rsrc_windows_*.syso  the .ico as a resource the Go linker picks up
+#   ../cmd/dku{,-demo}/rsrc_windows_*.syso  the .ico as a resource the Go linker picks up
 set -euo pipefail
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
@@ -40,4 +40,5 @@ open("icon.ico", "wb").write(head + entries + blobs)
 PY
 for arch in amd64 arm64; do
   go run github.com/akavel/rsrc@v0.10.2 -ico icon.ico -arch "$arch" -o "../cmd/dku/rsrc_windows_$arch.syso"
+  cp "../cmd/dku/rsrc_windows_$arch.syso" "../cmd/dku-demo/"
 done
