@@ -2,8 +2,9 @@
 // brackets and quotes closed as they are opened, typed over when the closing
 // one is already there, removed in pairs; a selection wrapped rather than
 // replaced; the line's indentation carried to the next; and the case of a
-// selection changed in place, and Tab / Maj+Tab indenting and dedenting the
-// lines it covers.
+// selection changed in place, Tab / Maj+Tab indenting and dedenting the
+// lines it covers, and Ctrl and an arrow stepping over words as a code editor
+// does.
 //
 // Every change goes through insertText, which is what keeps the text area's
 // own undo stack: Ctrl+Z undoes a pair as one keystroke, as it was typed.
@@ -37,6 +38,81 @@ function insert(field, text, selectStart, selectEnd) {
 }
 
 const INDENT = "    ";
+
+// openAt is where the bracket still open at `pos` is, or -1. Brackets in a
+// string or a comment are not counted; the comments are SQL's, and Python's #
+// is left out because #temp is a table name in some engines.
+function openAt(value, pos) {
+  const stack = [];
+  for (let i = 0; i < pos; i++) {
+    const c = value[i];
+    if (c === "'" || c === '"' || c === "`") {
+      const close = value.indexOf(c, i + 1);
+      if (close < 0 || close >= pos) return stack.length ? stack[stack.length - 1] : -1;
+      i = close;
+    } else if (c === "-" && value[i + 1] === "-") {
+      const nl = value.indexOf("\n", i);
+      if (nl < 0 || nl >= pos) break;
+      i = nl;
+    } else if (c === "/" && value[i + 1] === "*") {
+      const close = value.indexOf("*/", i + 2);
+      if (close < 0 || close >= pos) break;
+      i = close + 1;
+    } else if (OPENERS.has(c)) {
+      stack.push(i);
+    } else if (CLOSERS.has(c) && stack.length && PAIRS[value[stack[stack.length - 1]]] === c) {
+      stack.pop();
+    }
+  }
+  return stack.length ? stack[stack.length - 1] : -1;
+}
+
+// indentOf is how far in the line holding `at` starts. A leading comma and its
+// space count, as they do to the formatter: the line is still its argument's,
+// and what it opens is indented from where the argument stands.
+function indentOf(value, at) {
+  const start = value.lastIndexOf("\n", at - 1) + 1;
+  return /^[ \t]*(?:, *)?/.exec(value.slice(start, at))[0].replace(/\t/g, INDENT).replace(/,/, " ");
+}
+
+// What a word is to Ctrl and an arrow: a name's letters, digits and
+// underscores, so that a.col_name is three stops — the engine's own word
+// breaking reads it as one word, and skips the column it is meant to land on.
+// A run of punctuation is a stop of its own.
+const WORD = /[\p{L}\p{N}_]/u;
+const kind = (c) => (c === " " || c === "\t" ? " " : c === "\n" ? "\n" : WORD.test(c) ? "w" : "p");
+
+// wordEdge is where Ctrl and an arrow land from `at`: past the blanks and the
+// line ends, then past one run of the same kind. `lines` false stops at a line
+// end, for the deletions: Ctrl+Retour arrière at the start of a line takes the
+// line end alone, and in the indentation only the indentation.
+function wordEdge(value, at, dir, lines = true) {
+  const next = dir > 0 ? (i) => value[i] : (i) => value[i - 1];
+  const step = dir > 0 ? 1 : -1;
+  const inside = (i) => (dir > 0 ? i < value.length : i > 0);
+  let i = at;
+  if (!lines && inside(i) && next(i) === "\n") return i + step;
+  while (inside(i) && (kind(next(i)) === " " || (lines && next(i) === "\n"))) i += step;
+  if (!inside(i) || next(i) === "\n") return i;
+  const k = kind(next(i));
+  while (inside(i) && kind(next(i)) === k) i += step;
+  return i;
+}
+
+// moveWord is Ctrl and an arrow, Maj extending the selection from where it
+// was anchored.
+function moveWord(field, dir, extend) {
+  const { selectionStart: s, selectionEnd: e, selectionDirection: d, value } = field;
+  const backward = d === "backward";
+  const anchor = backward ? e : s;
+  const head = s === e ? s : backward ? s : e;
+  const to = wordEdge(value, head, dir);
+  if (!extend) {
+    field.setSelectionRange(to, to);
+    return;
+  }
+  field.setSelectionRange(Math.min(anchor, to), Math.max(anchor, to), to < anchor ? "backward" : "forward");
+}
 
 // shiftIndent is Tab (dir 1) and Maj+Tab (dir -1). A caret alone gets four
 // spaces, or loses up to four before it; a selection over several lines moves
@@ -90,6 +166,23 @@ export function wireCodeKeys(field) {
       insert(field, e.code === "KeyU" ? text.toUpperCase() : text.toLowerCase(), s, end);
       return;
     }
+    // Ctrl only: on a Mac, Cmd and an arrow go to the end of the line, and the
+    // system's own word moves are Option's.
+    const ctrl = e.ctrlKey && !e.metaKey && !alt && !altGr;
+    if (ctrl && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      moveWord(field, e.key === "ArrowRight" ? 1 : -1, e.shiftKey);
+      return;
+    }
+    if (ctrl && !e.shiftKey && (e.key === "Backspace" || e.key === "Delete") && s === end) {
+      const to = wordEdge(value, s, e.key === "Delete" ? 1 : -1, false);
+      if (to === s) return;
+      e.preventDefault();
+      field.selectionStart = Math.min(s, to);
+      field.selectionEnd = Math.max(s, to);
+      insert(field, "");
+      return;
+    }
     if (mod || alt) return;
 
     if (e.key === "Tab") {
@@ -122,6 +215,24 @@ export function wireCodeKeys(field) {
       return;
     }
 
+    // A closing bracket typed alone on its line goes back to the line that
+    // opened it.
+    if (")]}".includes(e.key) && s === end) {
+      const lineStart = value.lastIndexOf("\n", s - 1) + 1;
+      const open = openAt(value, s);
+      if (open >= 0 && open < lineStart && PAIRS[value[open]] === e.key && /^[ \t]*$/.test(value.slice(lineStart, s))) {
+        const indent = indentOf(value, open);
+        if (value.slice(lineStart, s) !== indent) {
+          e.preventDefault();
+          const over = value[s] === e.key;
+          field.selectionStart = lineStart;
+          field.selectionEnd = over ? s + 1 : s;
+          insert(field, indent + e.key);
+          return;
+        }
+      }
+    }
+
     // A closing bracket typed where the same one already is steps over it.
     if (CLOSERS.has(e.key) && s === end && value[s] === e.key) {
       e.preventDefault();
@@ -138,17 +249,32 @@ export function wireCodeKeys(field) {
       return;
     }
 
-    // Enter keeps the line's indentation, and opens a block between brackets.
+    // Enter keeps the line's indentation, and the brackets' depth: after an
+    // opening bracket the next line is one step in, and a closing bracket that
+    // ends up at the start of a line goes back to the line that opened it.
     if (e.key === "Enter" && !e.shiftKey) {
-      const lineStart = value.lastIndexOf("\n", s - 1) + 1;
-      const indent = /^[ \t]*/.exec(value.slice(lineStart, s))[0];
-      const between = s === end && OPENERS.has(value[s - 1]) && PAIRS[value[s - 1]] === value[s];
       e.preventDefault();
-      if (between) {
-        const inner = indent + "    ";
-        insert(field, "\n" + inner + "\n" + indent, s + 1 + inner.length);
+      const lineStart = value.lastIndexOf("\n", s - 1) + 1;
+      const own = /^[ \t]*/.exec(value.slice(lineStart, s))[0];
+      // The blanks on either side of the caret would end one line and start
+      // the other.
+      let from = s;
+      while (from > lineStart && (value[from - 1] === " " || value[from - 1] === "\t")) from--;
+      let to = end;
+      while (value[to] === " " || value[to] === "\t") to++;
+      const open = openAt(value, from);
+      const base = open >= 0 ? indentOf(value, open) : own;
+      const closes = open >= 0 && value[to] === PAIRS[value[open]];
+      field.selectionStart = from === lineStart ? s : from;
+      field.selectionEnd = to;
+      if (open >= 0 && open === from - 1) {
+        const inner = base + INDENT;
+        if (closes) insert(field, "\n" + inner + "\n" + base, field.selectionStart + 1 + inner.length);
+        else insert(field, "\n" + inner);
+      } else if (closes) {
+        insert(field, "\n" + base);
       } else {
-        insert(field, "\n" + indent);
+        insert(field, "\n" + own);
       }
     }
   });

@@ -74,6 +74,8 @@ var FormatSteps = []FormatStep{
 		Detail: "Hors guillemets, chemins JSON (col:Cle) et chemins de stage, où la casse compte."},
 	{ID: "wrap-args", Title: "Un argument par ligne dans un appel de fonction",
 		Detail: "Dès deux arguments, la parenthèse fermante sur sa ligne ; IN, VALUES, OVER et les types ne sont pas touchés."},
+	{ID: "indent", Title: "Indenter le contenu des parenthèses",
+		Detail: "Ce qu'une parenthèse ouvre en fin de ligne passe quatre espaces sous sa ligne, et la parenthèse fermante revient à son niveau ; le reste garde son indentation."},
 	{ID: "leading-commas", Title: "Virgules en début de ligne",
 		Detail: "Une virgule en fin de ligne passe devant la ligne suivante, sans rien changer d'autre."},
 }

@@ -1,7 +1,7 @@
 package dss
 
-// The formatter's layout steps: one argument per line in a call, and commas at
-// the start of a line.
+// The formatter's layout steps: one argument per line in a call, commas at the
+// start of a line, and the indentation of what parentheses hold.
 //
 // Both only add or remove blanks around the tokens, and a comma moves across
 // blanks and comments; no other token is moved, so the query reads the same.
@@ -18,8 +18,8 @@ const wrapIndent = 4
 
 // layoutSQL runs the layout steps that are on, and counts what they changed.
 func layoutSQL(s string, opts FormatOptions) (string, int) {
-	wrap, commas := opts.on("wrap-args"), opts.on("leading-commas")
-	if !wrap && !commas {
+	wrap, commas, indent := opts.on("wrap-args"), opts.on("leading-commas"), opts.on("indent")
+	if !wrap && !commas && !indent {
 		return s, 0
 	}
 	toks := lexSQL(s)
@@ -36,6 +36,11 @@ func layoutSQL(s string, opts FormatOptions) (string, int) {
 	}
 	if commas {
 		toks, _ = leadingCommas(toks)
+	}
+	if indent {
+		var n int
+		toks, n = reindent(toks)
+		changes += n
 	}
 	out := joinTokens(toks)
 	if out == s {
@@ -428,4 +433,117 @@ func leadingCommas(toks []sqlToken) ([]sqlToken, int) {
 		out = append(out, t)
 	}
 	return out, len(moves)
+}
+
+// openParen is a parenthesis still open while the lines are re-indented.
+type openParen struct {
+	// indent is the new indentation of the line it is on, delta how far that
+	// line moved.
+	indent, delta int
+	// block: nothing but blanks and comments follow it on its line, so what it
+	// holds starts on the next one, and sits one step in from its line.
+	block bool
+	// shift is how far the lines of a block move, set by its first line.
+	shift   int
+	shifted bool
+}
+
+// reindent puts what a parenthesis holds at the right depth: the lines of a
+// block that a parenthesis opens at the end of a line sit one step in from
+// that line, and a line that starts with the closing parenthesis goes back to
+// it. A block moves as a whole, from its first line, so the indentation inside
+// it — a WHERE under its SELECT, the comma of a leading-comma list — stays as
+// it was written. Lines outside any parenthesis are not touched: how far a
+// clause sits under another is the author's style, not a depth. A parenthesis
+// opened in the middle of a line, its arguments lined up under it, carries its
+// lines along with its own line and nothing more. What counts is the "other"
+// tokens, so a parenthesis in a string or a comment is not one, and a line
+// that starts inside a multi-line comment or string is not a line here.
+func reindent(toks []sqlToken) ([]sqlToken, int) {
+	out := make([]sqlToken, 0, len(toks)+8)
+	var stack []openParen
+	changes := 0
+	curDelta, curIndent := 0, 0
+	start := true
+	for i := 0; i < len(toks); i++ {
+		t := toks[i]
+		if start {
+			start = false
+			w, j := 0, i
+			if t.kind == "space" {
+				w, j = blankWidth(t.text), i+1
+			}
+			// A blank line keeps its blanks: they are the trailing-space step's.
+			if j < len(toks) && toks[j].kind != "newline" {
+				want := w
+				if len(stack) > 0 {
+					top := &stack[len(stack)-1]
+					first := toks[j]
+					switch {
+					case first.kind == "other" && isCloser(first.text):
+						want = top.indent
+					case top.block:
+						if !top.shifted {
+							top.shift, top.shifted = top.indent+wrapIndent-w, true
+						}
+						want = w + top.shift
+					default:
+						want = w + top.delta
+					}
+				}
+				want = max(want, 0)
+				// A leading comma and its space are indentation, as they are to
+				// the wrap (lineIndent): the line is still its argument's.
+				curDelta, curIndent = want-w, want
+				if first := toks[j]; first.kind == "other" && first.text == "," {
+					curIndent++
+					if j+1 < len(toks) && toks[j+1].kind == "space" {
+						curIndent += blankWidth(toks[j+1].text)
+					}
+				}
+				if want != w {
+					changes++
+					if want > 0 {
+						out = append(out, blanks(want))
+					}
+				} else if t.kind == "space" {
+					out = append(out, t)
+				}
+				if t.kind == "space" {
+					continue
+				}
+			}
+		}
+		out = append(out, t)
+		switch {
+		case t.kind == "newline":
+			start = true
+		case t.kind == "other" && (t.text == "(" || t.text == "[" || t.text == "{"):
+			stack = append(stack, openParen{indent: curIndent, delta: curDelta, block: endsLine(toks, i+1)})
+		case t.kind == "other" && isCloser(t.text) && len(stack) > 0:
+			stack = stack[:len(stack)-1]
+		}
+	}
+	return out, changes
+}
+
+func isCloser(s string) bool { return s == ")" || s == "]" || s == "}" }
+
+// endsLine says whether nothing but blanks and comments lie between toks[i]
+// and the end of its line.
+func endsLine(toks []sqlToken, i int) bool {
+	for ; i < len(toks); i++ {
+		switch toks[i].kind {
+		case "newline":
+			return true
+		case "space":
+		case "comment":
+			if !isLineComment(toks[i]) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return false
 }

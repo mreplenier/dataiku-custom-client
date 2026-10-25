@@ -266,7 +266,9 @@ croire à une réponse entière.
 allumée. Parenthèses et guillemets se ferment seuls, les crochets sont colorés
 par profondeur (la paire du curseur est encadrée, un crochet orphelin souligné
 en rouge), et `Ctrl`+`Maj`+`U` / `Ctrl`+`Maj`+`L` passent la sélection en
-majuscules / minuscules. En tapant, une liste propose **les tables des entrées et
+majuscules / minuscules. `Entrée` après une parenthèse ouvre un bloc, devant la
+fermante la ramène au niveau de son ouvrante ; `Ctrl`+`←`/`→` va de mot en mot
+(`a.col_name` : trois arrêts), avec `Maj` pour sélectionner. En tapant, une liste propose **les tables des entrées et
 leurs colonnes avec leur type** (`↑`/`↓` pour parcourir, `Entrée` pour choisir,
 `Ctrl`+`Espace` pour la rouvrir) ; après `alias.`, seulement les colonnes de
 cette table. Avec `::`, une table ou CTE déjà dans le `FROM` se lit sous son **alias**, le vrai nom entre parenthèses (`Entrée` écrit `alias.` et rouvre ses colonnes). La liste est rangée par groupes (les colonnes de chaque dataset, les
@@ -312,7 +314,8 @@ jamais perdu. `Échap` ferme d'abord l'historique, puis le résultat, puis la co
 dans la casse choisie dans les réglages (`Éditeur SQL`), écrit en minuscules les
 noms de colonnes et de tables (jamais ce qui est entre guillemets, un chemin JSON
 `col:Cle` ou un chemin de stage), met chaque argument d'un appel de fonction sur sa
-ligne dès deux arguments, passe les virgules en début de ligne, retire les espaces
+ligne dès deux arguments, passe les virgules en début de ligne, indente ce qu'une
+parenthèse ouvre en fin de ligne (quatre espaces sous elle, la fermante à son niveau), retire les espaces
 en fin de ligne, remplace les tabulations et termine par une seule fin de ligne —
 rien d'autre, les clauses ne sont jamais réorganisées, et chacune de ces étapes
 se décoche dans les réglages. Le linter souligne dans le code, pendant la frappe,

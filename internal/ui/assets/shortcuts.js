@@ -78,12 +78,15 @@ const GROUPS = [
   ] },
   { title: "Les champs de code", rows: [
     ["Tab / Maj+Tab", "Indenter / désindenter les lignes touchées"],
-    ["Entrée", "Garder l'indentation ; entre deux parenthèses, ouvrir un bloc"],
+    ["Entrée", "Garder l'indentation ; après une parenthèse, ouvrir un bloc ; devant la fermante, la ramener au niveau de son ouvrante"],
+    ["Ctrl+← / →", "Mot précédent / suivant (a.col_name : trois arrêts) ; avec Maj, étendre la sélection"],
+    ["Ctrl+Retour / Suppr", "Effacer jusqu'au début / à la fin du mot"],
     ["Alt+U", "Sélection en majuscules (aussi Ctrl+Maj+U, hors Linux)"],
     ["Alt+L", "Sélection en minuscules (aussi Ctrl+Maj+L, hors Linux)"],
     ["( [ { ' \"", "Fermer la paire, ou entourer la sélection"],
     ["Retour", "Entre une paire vide, effacer les deux"],
     ["Ctrl+Z", "Annuler, une paire de parenthèses d'un coup"],
+    ["Ctrl+Maj+Z / Ctrl+Y", "Rétablir"],
   ] },
   { title: "L'éditeur de recipe", rows: [
     ["Ctrl+S", "Enregistrer (l'éditeur ne le fait pas tout seul)"],

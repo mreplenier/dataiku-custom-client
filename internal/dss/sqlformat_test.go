@@ -150,3 +150,67 @@ func TestFormatSQLNeverChangesTheTokens(t *testing.T) {
 		}
 	}
 }
+
+// What a parenthesis opens at the end of a line sits one step in from that
+// line, as a block, and its closing parenthesis comes back to it; the lines
+// outside any parenthesis, and the indentation inside a block, stay as written.
+func TestFormatSQLIndentsWhatParenthesesHold(t *testing.T) {
+	in := "with a as (\n" +
+		"select x\n" +
+		"  from t -- (\n" +
+		"        where y = '('\n" +
+		"           )\n" +
+		"select *\n" +
+		"  from (\n" +
+		"            select z\n" +
+		"            from u\n" +
+		"                where exists (\n" +
+		"            select 1\n" +
+		"        )\n" +
+		"     ) b\n"
+	want := "with a as (\n" +
+		"    select x\n" +
+		"      from t -- (\n" +
+		"            where y = '('\n" +
+		")\n" +
+		"select *\n" +
+		"  from (\n" +
+		"      select z\n" +
+		"      from u\n" +
+		"          where exists (\n" +
+		"              select 1\n" +
+		"          )\n" +
+		"  ) b\n"
+	opts := FormatOptions{Off: map[string]bool{"lowercase-names": true, "wrap-args": true, "leading-commas": true}}
+	got, n := FormatSQL(in, opts)
+	if got != want {
+		t.Errorf("formaté :\n%s\nattendu :\n%s", got, want)
+	}
+	if n == 0 {
+		t.Error("aucun changement compté")
+	}
+	if again, n := FormatSQL(got, opts); again != got || n != 0 {
+		t.Errorf("le formatage n'est pas stable : %d changements\n%s", n, again)
+	}
+	opts.Off["indent"] = true
+	if kept, _ := FormatSQL(in, opts); kept != in {
+		t.Errorf("indentation coupée, et pourtant :\n%s", kept)
+	}
+}
+
+// Arguments lined up under a parenthesis opened mid-line move with their line,
+// and only with it.
+func TestFormatSQLIndentKeepsAlignedArguments(t *testing.T) {
+	in := "select (\n" +
+		"  coalesce(a,\n" +
+		"           b)\n" +
+		")\n"
+	want := "select (\n" +
+		"    coalesce(a,\n" +
+		"             b)\n" +
+		")\n"
+	got, _ := FormatSQL(in, FormatOptions{Off: map[string]bool{"wrap-args": true, "leading-commas": true}})
+	if got != want {
+		t.Errorf("formaté :\n%s\nattendu :\n%s", got, want)
+	}
+}
