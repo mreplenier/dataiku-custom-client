@@ -2181,8 +2181,11 @@ body.on-home .topbar-right { margin-left: auto; }
   flex-direction: column;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-panel) 96%, transparent);
-  backdrop-filter: blur(12px);
+  /* Opaque, and no backdrop-filter: WebKitGTK blurs the backdrop again on
+     every frame the panel's contents change, and scrolling code or rows
+     dropped one frame in six to three — for a blur 4 % of the panel let
+     through. The console is the same surface, for the same reason. */
+  background: var(--bg-panel);
   box-shadow: var(--shadow-md);
   animation: morph-open var(--dur-morph) var(--ease-morph);
   overflow: hidden;
@@ -6070,8 +6073,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   flex-direction: column;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-panel) 96%, transparent);
-  backdrop-filter: blur(12px);
+  background: var(--bg-panel);
   box-shadow: var(--shadow-md);
   animation: console-up var(--dur-morph) var(--ease-morph);
   transition: left var(--dur) var(--ease), right var(--dur) var(--ease);
