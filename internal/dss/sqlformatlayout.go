@@ -277,9 +277,10 @@ func splitArgs(toks []sqlToken, lo, hi int) ([]callArg, bool) {
 	return args, true
 }
 
-// lineIndent is how far in the line being written starts. A comma and its
-// space at the start of it count as indentation: they are where the leading
-// commas put the next argument, and the line is still the argument's.
+// lineIndent is how far in the line being written starts. A leading comma is
+// not indentation: the closing parenthesis of what the line opens goes back
+// under the comma, where the line starts, and the arguments one step in from
+// there.
 func lineIndent(out []sqlToken) int {
 	k := 0
 	for j := len(out) - 1; j >= 0; j-- {
@@ -288,18 +289,10 @@ func lineIndent(out []sqlToken) int {
 			break
 		}
 	}
-	w := 0
 	if k < len(out) && out[k].kind == "space" {
-		w = blankWidth(out[k].text)
-		k++
+		return blankWidth(out[k].text)
 	}
-	if k < len(out) && out[k].kind == "other" && out[k].text == "," {
-		w++
-		if k+1 < len(out) && out[k+1].kind == "space" {
-			w += blankWidth(out[k+1].text)
-		}
-	}
-	return w
+	return 0
 }
 
 // columnAt is the column toks[idx] starts at.
@@ -492,15 +485,7 @@ func reindent(toks []sqlToken) ([]sqlToken, int) {
 					}
 				}
 				want = max(want, 0)
-				// A leading comma and its space are indentation, as they are to
-				// the wrap (lineIndent): the line is still its argument's.
 				curDelta, curIndent = want-w, want
-				if first := toks[j]; first.kind == "other" && first.text == "," {
-					curIndent++
-					if j+1 < len(toks) && toks[j+1].kind == "space" {
-						curIndent += blankWidth(toks[j+1].text)
-					}
-				}
 				if want != w {
 					changes++
 					if want > 0 {

@@ -67,12 +67,13 @@ function openAt(value, pos) {
   return stack.length ? stack[stack.length - 1] : -1;
 }
 
-// indentOf is how far in the line holding `at` starts. A leading comma and its
-// space count, as they do to the formatter: the line is still its argument's,
-// and what it opens is indented from where the argument stands.
+// indentOf is the indentation of the line holding `at`. A leading comma is not
+// part of it, as it is not to the formatter: the closing bracket goes back
+// under the comma, where the line starts, and what it holds one step in from
+// there.
 function indentOf(value, at) {
   const start = value.lastIndexOf("\n", at - 1) + 1;
-  return /^[ \t]*(?:, *)?/.exec(value.slice(start, at))[0].replace(/\t/g, INDENT).replace(/,/, " ");
+  return /^[ \t]*/.exec(value.slice(start, at))[0].replace(/\t/g, INDENT);
 }
 
 // What a word is to Ctrl and an arrow: a name's letters, digits and

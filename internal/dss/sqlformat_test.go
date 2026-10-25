@@ -104,7 +104,7 @@ func TestFormatSQLWrapsCallsAndLeadsWithCommas(t *testing.T) {
 // swallows a comma.
 func TestFormatSQLKeepsCommentsWhereTheyAre(t *testing.T) {
 	in := "select a,\n  -- why\n  b, -- tail\n  f(x -- cx\n  , y)\nfrom t\n"
-	want := "select a\n  -- why\n, b -- tail\n, f(\n      x -- cx\n    , y\n  )\nfrom t\n"
+	want := "select a\n  -- why\n, b -- tail\n, f(\n    x -- cx\n  , y\n)\nfrom t\n"
 	opts := FormatOptions{Keywords: KeywordsLower}
 	got, _ := FormatSQL(in, opts)
 	if got != want {
@@ -212,5 +212,20 @@ func TestFormatSQLIndentKeepsAlignedArguments(t *testing.T) {
 	got, _ := FormatSQL(in, FormatOptions{Off: map[string]bool{"wrap-args": true, "leading-commas": true}})
 	if got != want {
 		t.Errorf("formaté :\n%s\nattendu :\n%s", got, want)
+	}
+}
+
+// Under a leading comma, what a parenthesis opens is indented from the comma,
+// and the closing parenthesis comes back under it, where its line starts.
+func TestFormatSQLIndentsFromTheLeadingComma(t *testing.T) {
+	in := "select a\n    , coalesce(\n            b\n          , c\n            )\n    , (\n  select 1\n      )\nfrom t\n"
+	want := "select a\n    , coalesce(\n        b\n      , c\n    )\n    , (\n        select 1\n    )\nfrom t\n"
+	opts := FormatOptions{Off: map[string]bool{"lowercase-names": true}}
+	got, _ := FormatSQL(in, opts)
+	if got != want {
+		t.Errorf("formaté :\n%s\nattendu :\n%s", got, want)
+	}
+	if again, n := FormatSQL(got, opts); again != got || n != 0 {
+		t.Errorf("le formatage n'est pas stable : %d changements\n%s", n, again)
 	}
 }
