@@ -73,9 +73,9 @@ func TestFormatSQLWrapsCallsAndLeadsWithCommas(t *testing.T) {
 		"select coalesce(\n" +
 		"    nullif(\n" +
 		"        x\n" +
-		"      , ''\n" +
+		"        , ''\n" +
 		"    )\n" +
-		"  , 'n/a'\n" +
+		"    , 'n/a'\n" +
 		") as n, cast(z as number(38, 0)) as z\n" +
 		", sum(a) over (partition by p, q) as s\n" +
 		"from c where k in (1, 2)\n"
@@ -104,7 +104,7 @@ func TestFormatSQLWrapsCallsAndLeadsWithCommas(t *testing.T) {
 // swallows a comma.
 func TestFormatSQLKeepsCommentsWhereTheyAre(t *testing.T) {
 	in := "select a,\n  -- why\n  b, -- tail\n  f(x -- cx\n  , y)\nfrom t\n"
-	want := "select a\n  -- why\n, b -- tail\n, f(\n    x -- cx\n  , y\n)\nfrom t\n"
+	want := "select a\n  -- why\n, b -- tail\n, f(\n    x -- cx\n    , y\n)\nfrom t\n"
 	opts := FormatOptions{Keywords: KeywordsLower}
 	got, _ := FormatSQL(in, opts)
 	if got != want {
@@ -219,7 +219,7 @@ func TestFormatSQLIndentKeepsAlignedArguments(t *testing.T) {
 // and the closing parenthesis comes back under it, where its line starts.
 func TestFormatSQLIndentsFromTheLeadingComma(t *testing.T) {
 	in := "select a\n    , coalesce(\n            b\n          , c\n            )\n    , (\n  select 1\n      )\nfrom t\n"
-	want := "select a\n    , coalesce(\n        b\n      , c\n    )\n    , (\n        select 1\n    )\nfrom t\n"
+	want := "select a\n    , coalesce(\n        b\n        , c\n    )\n    , (\n        select 1\n    )\nfrom t\n"
 	opts := FormatOptions{Off: map[string]bool{"lowercase-names": true}}
 	got, _ := FormatSQL(in, opts)
 	if got != want {

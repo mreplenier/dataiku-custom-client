@@ -116,12 +116,19 @@ func wrapCalls(toks []sqlToken, commasLead bool) ([]sqlToken, int) {
 		inner := base + wrapIndent
 		for n, a := range args {
 			out = append(out, newline, blanks(inner))
+			// Leading, a call's commas are written here, at the column its first
+			// argument starts at: moved by leadingCommas they would hang one
+			// column left of the arguments, and read as the list's rather than
+			// the call's.
+			if commasLead && n > 0 {
+				out = append(out, sqlToken{"other", ","}, blanks(1))
+			}
 			body := relativize(toks[a.lo:a.hi], columnAt(toks, a.lo))
 			body, c := wrapCalls(body, commasLead)
 			changes += c
 			out = append(out, indentLines(body, inner)...)
 			last := n == len(args)-1
-			if !last {
+			if !last && !commasLead {
 				if isLineComment(toks[a.hi-1]) {
 					out = append(out, newline, blanks(inner))
 				}
