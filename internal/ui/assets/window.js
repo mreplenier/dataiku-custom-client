@@ -179,6 +179,31 @@ function closeWith({ guards, notify, button }) {
   };
 }
 
+// WebKitGTK's GTK 4 port binds none of the editing keys that take Ctrl: in a
+// text field Ctrl+Z, Ctrl+Maj+Z, Ctrl+Y and Ctrl+A do nothing, while the
+// commands themselves work. They are given back here, on Linux only — WebView2
+// has them, and on macOS they are the Edit menu's, so a second binding there
+// would undo twice. Prevented, the key is not the engine's any more either,
+// which keeps it single the day the port binds them.
+const TEXT_INPUTS = new Set(["text", "search", "url", "email", "password", "number", "tel"]);
+
+function editingKeys() {
+  addEventListener("keydown", (e) => {
+    if (!e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+    const f = e.target;
+    const field = f instanceof HTMLTextAreaElement || (f instanceof HTMLInputElement && TEXT_INPUTS.has(f.type));
+    if (!field) return;
+    const k = e.key.toLowerCase();
+    const cmd = k === "z" ? (e.shiftKey ? "redo" : "undo")
+      : e.shiftKey ? null
+      : k === "y" ? "redo" : k === "a" ? "selectAll" : null;
+    if (!cmd || (f.readOnly && cmd !== "selectAll")) return;
+    e.preventDefault();
+    if (cmd === "selectAll") f.select();
+    else document.execCommand(cmd);
+  });
+}
+
 // initWindow wires the page to its native window. `guards` are asked in turn
 // before the window closes, and resolve to whether it may; `notify` says what
 // an armed close is about.
@@ -219,5 +244,6 @@ export function initWindow({ guards = [], notify = () => {} } = {}) {
     host.send("menu");
   }, true);
   openOutside();
+  if (host.platform === "linux") editingKeys();
   host.send("ready");
 }
