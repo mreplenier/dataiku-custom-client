@@ -186,7 +186,9 @@ export function wireCodeKeys(field) {
     }
     if (mod || alt) return;
 
-    if (e.key === "Tab") {
+    // By its code, not its key: WebKitGTK reports Maj+Tab as GTK's
+    // ISO_Left_Tab, whose key is "Unidentified", and the dedent never ran.
+    if (e.code === "Tab") {
       e.preventDefault();
       shiftIndent(field, e.shiftKey ? -1 : 1);
       return;

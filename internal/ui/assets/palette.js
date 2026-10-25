@@ -327,7 +327,8 @@ function choose(entry = rows[index]?.entry) {
 
 el.input.addEventListener("input", () => render(el.input.value));
 el.input.addEventListener("keydown", (e) => {
-  switch (e.key) {
+  // Tab by its code: WebKitGTK names Maj+Tab "Unidentified" (see codekeys.js).
+  switch (e.code === "Tab" ? "Tab" : e.key) {
     case "ArrowDown": e.preventDefault(); move(1); break;
     case "ArrowUp": e.preventDefault(); move(-1); break;
     case "Tab": e.preventDefault(); cycleKind(e.shiftKey ? -1 : 1); break;

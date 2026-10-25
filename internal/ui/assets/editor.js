@@ -515,7 +515,7 @@ function promptLeave(cancellable) {
     // is "stay", or nothing when staying would leave the panel under its
     // replacement.
     const onKey = (e) => {
-      if (e.key === "Tab" || e.key === "Enter" || e.key === " ") return;
+      if (e.code === "Tab" || e.key === "Enter" || e.key === " ") return;
       e.stopImmediatePropagation();
       if (e.key === "Escape") {
         e.preventDefault();

@@ -246,7 +246,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     // Only Enter picks, also in the list that opened by itself after a keyword;
     // Tab is left to the field's own indentation.
     else if (e.key === "Enter") { take(); accept(); }
-    else if (e.key === "Tab") close();
+    else if (e.code === "Tab") close();
   }, { capture: true });
 
   field.addEventListener("input", (e) => {
