@@ -449,7 +449,8 @@ le dernier, le panneau donne l'avancement étape par étape, et **le flow
 s'allume** au fur et à mesure que le build le traverse. `Voir sur le flow`
 repose le build sur le canvas, dans son ordre d'exécution. **Un build en échec
 dit pourquoi** : l'erreur de l'étape fautive et la fin de son log, dans le
-panneau du job.
+panneau du job. Un build qui réussit met à jour les états du flow sans rien
+fermer : l'éditeur, les panneaux et le filtre restent ouverts.
 
 ### Ce qui tourne tout seul
 

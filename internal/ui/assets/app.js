@@ -616,6 +616,64 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
   }
 }
 
+// refreshStates is the reload a build asks for when it ends, which nobody
+// asked for in the moment: loadFlow closes the editor, the panels and the
+// inspector and drops a filter or a comparison, and a build ending under a
+// recipe being edited asked to close it. A build changes how fresh the objects
+// are and nothing of the flow's shape, so when the new reading has the same
+// objects and links, their states are written into the flow on screen and
+// everything else stays as it is. A shape that did change is a new picture,
+// and goes through loadFlow.
+async function refreshStates(projectKey) {
+  const seq = state.requestSeq;
+  const shown = state.flow;
+  let flow;
+  try {
+    flow = await api("/api/flow", {
+      instance: state.instance,
+      project: projectKey,
+      refresh: "1",
+      em: String(measureEm()),
+    });
+  } catch (err) {
+    // The flow on screen is still a reading of the project; only its states
+    // are behind, and saying so is enough.
+    if (seq === state.requestSeq) toast(`États non relus : ${err.message}`, true);
+    return;
+  }
+  // Anything that replaced the flow meanwhile — another project, an
+  // isolation, a reload — read it after this build ended, or will.
+  if (seq !== state.requestSeq || state.flow !== shown || state.isolated) return;
+  if (!sameShape(shown, flow)) {
+    loadFlow(projectKey);
+    return;
+  }
+  const fresh = new Map(flow.nodes.map((n) => [n.id, n]));
+  for (const n of shown.nodes) {
+    const f = fresh.get(n.id);
+    n.state = f.state;
+    n.lastBuilt = f.lastBuilt;
+    n.details = f.details;
+  }
+  shown.stats = flow.stats;
+  state.flowHasStates = shown.nodes.some((n) => n.state);
+  view.statesChanged();
+  renderStats(flow.stats);
+  renderLegend();
+  // The activity the build left in the project's feed is not someone else's
+  // work: the stale pill counts from now.
+  watchStale(state.instance, projectKey);
+  loadDetails(projectKey, seq);
+}
+
+function sameShape(a, b) {
+  if (!a || !b || a.nodes.length !== b.nodes.length || a.edges.length !== b.edges.length) return false;
+  const ids = new Set(a.nodes.map((n) => n.id));
+  if (!b.nodes.every((n) => ids.has(n.id))) return false;
+  const edges = new Set(a.edges.map((e) => e.from + "\u0000" + e.to));
+  return b.edges.every((e) => edges.has(e.from + "\u0000" + e.to));
+}
+
 function renderStats(s) {
   if (!s) { el.stats.textContent = ""; return; }
   // Marked by how much each one is worth keeping when the bar runs out of room:
@@ -1468,6 +1526,9 @@ async function watchJob(job) {
       return;
     }
     toast(`Build terminé : ${job.targets.map((ref) => objectLabel(job, ref)).join(", ")}`);
+    // The inspector stays open across the refresh below, and « lancé » would
+    // outlive the build it was about.
+    if (view.selected && job.targets.includes(view.selected.id)) setBuildNote("Build terminé.", "");
     // The flow's states have just stopped being true; the server dropped its
     // cache when the job finished, so this is a real refetch.
     //
@@ -1475,7 +1536,7 @@ async function watchJob(job) {
     // with the whole project — throwing away a view the user asked for, to
     // refresh states they are not currently looking at. They get the fresh flow
     // when they leave, which is the moment it starts mattering again.
-    if (state.project === job.project && !state.isolated) loadFlow(job.project, { refresh: true });
+    if (state.project === job.project && !state.isolated) refreshStates(job.project);
   } catch (err) {
     if (!state.jobs.includes(job)) return;
     // Not a failure. The build is running on the instance whatever this window

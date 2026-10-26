@@ -746,6 +746,13 @@ export class FlowView {
   // setBuilding says which objects a build is writing. The labels are prepared
   // again rather than only redrawn: a card that has just gained a mark has to
   // give up the room it takes, and that is decided where the name is truncated.
+  // statesChanged redraws the freshness marks of nodes whose states were
+  // written in place, without the reset a new flow (setData) carries.
+  statesChanged() {
+    this._prepareLabels();
+    this.schedule();
+  }
+
   setBuilding(ids) {
     this.building = ids && ids.size ? ids : new Set();
     this._prepareLabels();
