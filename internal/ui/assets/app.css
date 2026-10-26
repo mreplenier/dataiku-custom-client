@@ -814,10 +814,13 @@ body {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  /* `clip` and not `hidden`, for the margin: the canvas rises into the top bar
-     (see #canvas) and must not be cut at the workspace's own edge. */
-  overflow: clip;
-  overflow-clip-margin: var(--topbar-h);
+  /* Clipped across only: the canvas rises into the top bar (see #canvas) and
+     must not be cut at the workspace's own top edge. `overflow-clip-margin`
+     would say that more exactly, but WebKitGTK ignores it and the native
+     window cut the canvas right under the islands. The bottom edge is the
+     window's, which body already clips. */
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 /* Up under the top bar, whose islands float over it: the bar is transparent
