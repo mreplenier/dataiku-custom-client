@@ -130,11 +130,6 @@
   --radius:    7px;
   --radius-lg: 10px;
 
-  /* The ground of the canvas dock, frosted rather than opaque, so that the
-     cards are felt passing under it: at 92 % the blur under it never showed.
-     Panels stay opaque, because they are read. */
-  --bg-float: color-mix(in srgb, var(--bg-panel) 74%, transparent);
-
   /* The islands of the top bar: 27 px controls, 3 px of padding and the edge. */
   --island-h: 35px;
   --topbar-h: 47px;
@@ -395,11 +390,11 @@ body {
    and have to paint over the panels and the canvas, which a context here would
    cap at the island's own level.
 
-   And it stays opaque, unlike the dock. Frosted, the islands blurred nothing:
-   a backdrop-filter anywhere inside the bar's box — on the island, or on a
-   pseudo-element over or behind its ground — left the cards under it sharp
-   in Chrome, while the same filter on the dock blurred them. A see-through
-   island over sharp cards is clutter, not glass. */
+   And it stays opaque, like every surface over the canvas. Frosted, the
+   islands blurred nothing: a backdrop-filter anywhere inside the bar's box —
+   on the island, or on a pseudo-element over or behind its ground — left the
+   cards under it sharp in Chrome, while the same filter on the dock blurred
+   them. A see-through island over sharp cards is clutter, not glass. */
 .island {
   display: flex;
   align-items: center;
@@ -1460,8 +1455,9 @@ body.on-home .topbar-right { margin-left: auto; }
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
-  backdrop-filter: blur(12px);
+  /* Opaque, like the editor and for the same reason (search `WebKitGTK
+     blurs`): a blur through 8 % of the panel, redone on every frame. */
+  background: var(--bg-panel);
   box-shadow: var(--shadow-md);
   animation: morph-open-left var(--dur-morph) var(--ease-morph);
   z-index: 22;
@@ -1621,8 +1617,9 @@ body.on-home .topbar-right { margin-left: auto; }
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
-  backdrop-filter: blur(12px);
+  /* Opaque, like the editor and for the same reason (search `WebKitGTK
+     blurs`). */
+  background: var(--bg-panel);
   /* The one floating surface that cast none, and the seat's resting form: the
      other panels it turns into float with this shadow, and the box that morphs
      between them carries it, so without one here it flashed on and off. */
@@ -5146,8 +5143,11 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   height: 30px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg-float);
-  backdrop-filter: blur(14px) saturate(1.4);
+  /* Opaque like the islands. Frosted, it cost every animated frame: WebKitGTK
+     blurs each backdrop again on every frame anything on the page moves, and
+     the dock is always on screen — a pan spent a third of the web process on
+     its few boxes, a build's spinner in the top bar doubled its cost. */
+  background: var(--bg-panel);
   /* The one family of floating surfaces that cast none: next to the islands
      and the panels the dock read as printed on the canvas. */
   box-shadow: var(--shadow-md);
