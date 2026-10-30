@@ -1021,8 +1021,16 @@ body {
      hero's centring spills it evenly on both sides instead. */
   width: min(var(--w), 100vw - 96px);
   height: auto;
-  margin: 0 0 30px;
-  overflow: visible;
+  /* Where the drawing has always sat, 15 px below the top of its box and 15
+     above the greeting, now that the box holds it: the padding home.js puts
+     around it is taken back on every side. */
+  margin: 9px -6px;
+  /* The tour animates for as long as the page is shown, and WebKitGTK paints
+     every frame of it: held in a layer of its own whose paint stops at its
+     edge, a frame repaints the mark and nothing else — the Linux window spent
+     a third of a core on the landing page, a quarter after. */
+  contain: layout paint style;
+  will-change: transform;
 }
 .hm-edge, .hm-lit {
   fill: none;

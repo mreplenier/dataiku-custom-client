@@ -240,6 +240,10 @@ const MARK_LINKS = [
   [[0, 0], [1, 1]],
 ];
 const CARD_W = 108, CARD_H = 30, COL = 164, ROW = 46;
+// The room left around the drawing inside the SVG's own box, which clips it
+// (contain: paint, app.css): a card's border and its pop-in from 5 px lower
+// reach a little past the cards' extent.
+const MARK_PAD = 6;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 // The canvas's wave, slowed down. There it answers a question and should be
 // over quickly; here it is the thing to watch, and at the canvas's pace it
@@ -251,9 +255,9 @@ function mark(svg) {
   const tall = Math.max(...MARK.map(([, rows]) => rows.length));
   const height = (tall - 1) * ROW + CARD_H;
   const width = (MARK.length - 1) * COL + CARD_W;
-  const y = (layer, row) => (height - (MARK[layer][1].length - 1) * ROW) / 2 + row * ROW;
-  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  svg.style.setProperty("--w", `${width}px`);
+  const y = (layer, row) => (height - (MARK[layer][1].length - 1) * ROW - CARD_H) / 2 + row * ROW;
+  svg.setAttribute("viewBox", `${-MARK_PAD} ${-MARK_PAD} ${width + 2 * MARK_PAD} ${height + 2 * MARK_PAD}`);
+  svg.style.setProperty("--w", `${width + 2 * MARK_PAD}px`);
 
   // Every piece carries its layer as --h, which times the drawing in (app.css).
   let lines = "", cards = "";
