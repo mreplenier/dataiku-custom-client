@@ -20,19 +20,43 @@ type Document struct {
 	Title string
 	// Key and Instance say which project this is and where it was read; ReadAt
 	// when, since a document outlives the flow it describes.
-	Key      string
-	Instance string
-	ReadAt   time.Time
-	Fields   []Field
-	Intro    []Block
+	Key         string
+	Instance    string
+	ReadAt      time.Time
+	Owner       string
+	Tags        []string
+	Description string
+	// Notes are what the reading could not get, said before anything else.
+	Notes    []string
+	Stats    []Stat
 	Sections []Section
+}
+
+// Stat is one figure of the project at a glance. A ratio — how much of the
+// project is described — carries its share, which a page draws as a bar.
+type Stat struct {
+	Value    string
+	Label    string
+	Sub      string
+	Ratio    float64
+	HasRatio bool
 }
 
 // Section is a chapter, or a part of one. ID is its anchor, unique in the
 // document.
+//
+// Kind says what the section is about, for a format that draws one thing
+// differently from another: a zone carries its colour (Swatch), a dataset its
+// storage (Badge) and the kind of object it is (Icon). Count is what the table
+// of contents says beside the title — how many objects a zone holds.
 type Section struct {
 	ID       string
 	Title    string
+	Kind     string
+	Swatch   string
+	Badge    string
+	Icon     string
+	Count    int
 	Blocks   []Block
 	Sections []Section
 }
@@ -43,8 +67,8 @@ type Block interface{ block() }
 // Para is a paragraph of prose.
 type Para []Inline
 
-// Fields is a short list of labelled values — where a dataset lives, who owns
-// the project.
+// Fields is a short list of labelled values — where a dataset lives, what
+// writes it.
 type Fields []Field
 
 // Field is one labelled value.
@@ -53,12 +77,29 @@ type Field struct {
 	Value []Inline
 }
 
-// Table is rows under a header. Mono marks the columns that hold identifiers,
-// set in the face names are copied from.
+// Table is rows under a header. Cols says what each column holds: "name" for
+// identifiers, set in the face names are copied from; "type" for a column's
+// type; "op" for a recipe's operation; "text" for prose.
 type Table struct {
 	Head []string
-	Mono []bool
+	Cols []string
 	Rows [][][]Inline
+}
+
+// Shares is how a count divides — the datasets by where they are stored.
+type Shares []Share
+
+// Share is one part of it.
+type Share struct {
+	Label string
+	Count int
+}
+
+// Meter is how much of something is done: the columns of a dataset that
+// carry a comment.
+type Meter struct {
+	Done  int
+	Total int
 }
 
 // Figure is a picture of the flow. Name is the file it is written to when the
@@ -89,18 +130,23 @@ type Quiet []Inline
 func (Para) block()   {}
 func (Fields) block() {}
 func (Table) block()  {}
+func (Shares) block() {}
+func (Meter) block()  {}
 func (Figure) block() {}
 func (Note) block()   {}
 func (Quiet) block()  {}
 
 // Inline is a run of text, a link to an anchor of the document when Ref is
 // set, the target of such links when Anchor is, and in the mono when it names
-// something.
+// something. Swatch makes it a zone: drawn with its colour, and with Count —
+// how many dependencies run to it — beside the name.
 type Inline struct {
 	Text   string
 	Ref    string
 	Anchor string
 	Mono   bool
+	Swatch string
+	Count  int
 }
 
 func text(s string) Inline                  { return Inline{Text: s} }
@@ -109,6 +155,19 @@ func link(s, ref string) Inline             { return Inline{Text: s, Ref: ref, M
 func plain(s string) []Inline               { return []Inline{text(s)} }
 func para(parts ...Inline) Para             { return Para(parts) }
 func field(label string, v ...Inline) Field { return Field{Label: label, Value: v} }
+
+// meterText says a Meter in words, for a format that has no bar to draw.
+func meterText(m Meter) string {
+	switch {
+	case m.Done == 0:
+		return "Aucune colonne n'a de commentaire."
+	case m.Done == m.Total:
+		return "Toutes les colonnes ont un commentaire."
+	case m.Done == 1:
+		return fmt.Sprintf("1 colonne sur %d a un commentaire.", m.Total)
+	}
+	return fmt.Sprintf("%d colonnes sur %d ont un commentaire.", m.Done, m.Total)
+}
 
 // Input is what a document is built from: everything the client read about
 // the project.
@@ -130,10 +189,14 @@ type Input struct {
 func Build(in Input) *Document {
 	g, res := in.Graph, in.Layout
 	d := &Document{
-		Title:    in.Project.Name,
-		Key:      in.Project.Key,
-		Instance: in.Instance,
-		ReadAt:   in.ReadAt,
+		Title:       in.Project.Name,
+		Key:         in.Project.Key,
+		Instance:    in.Instance,
+		ReadAt:      in.ReadAt,
+		Owner:       in.Project.OwnerName,
+		Tags:        in.Project.Tags,
+		Description: strings.TrimSpace(in.Project.Description),
+		Notes:       in.Notes,
 	}
 	if d.Key == "" {
 		d.Key = g.ProjectKey
@@ -141,29 +204,15 @@ func Build(in Input) *Document {
 	if d.Title == "" {
 		d.Title = d.Key
 	}
-	d.Fields = append(d.Fields, field("Projet", code(d.Key)), field("Instance", text(in.Instance)))
-	if owner := in.Project.OwnerName; owner != "" {
-		d.Fields = append(d.Fields, field("Propriétaire", text(owner)))
-	} else if in.Project.OwnerLogin != "" {
-		d.Fields = append(d.Fields, field("Propriétaire", code(in.Project.OwnerLogin)))
-	}
-	if len(in.Project.Tags) > 0 {
-		d.Fields = append(d.Fields, field("Tags", text(strings.Join(in.Project.Tags, ", "))))
-	}
-	d.Fields = append(d.Fields, field("Lu le", text(frenchDate(in.ReadAt))))
-	if desc := strings.TrimSpace(in.Project.Description); desc != "" {
-		d.Intro = append(d.Intro, para(text(desc)))
-	} else {
-		d.Intro = append(d.Intro, Quiet(plain("Le projet n'a pas de description dans DSS.")))
-	}
-	for _, n := range in.Notes {
-		d.Intro = append(d.Intro, Note(plain(n)))
+	if d.Owner == "" {
+		d.Owner = in.Project.OwnerLogin
 	}
 
 	b := builder{in: in, g: g, res: res, schemas: map[string]dss.DatasetSchema{}}
 	for _, s := range in.Schemas {
 		b.schemas[s.Name] = s
 	}
+	d.Stats = b.stats()
 	d.Sections = append(d.Sections, b.overview())
 	if zones := b.zones(); len(zones.Sections) > 0 {
 		d.Sections = append(d.Sections, zones)
@@ -179,43 +228,97 @@ type builder struct {
 	schemas map[string]dss.DatasetSchema
 }
 
-// overview is the project at a glance: what it holds and its picture — the map
-// for a project with zones, the flow itself for one without.
-func (b *builder) overview() Section {
-	s := Section{ID: "vue-d-ensemble", Title: "Vue d'ensemble"}
-	var datasets, recipes, others int
-	conns := map[string]int{}
+// stats is the project in four or five figures. Two of them are about the
+// documentation itself — how many datasets say what they are for, how many
+// columns say what they hold — because that is what a document like this one
+// is read to find out, and what it exists to make better.
+func (b *builder) stats() []Stat {
+	var datasets, recipes, described int
 	for _, n := range b.g.Nodes {
 		switch {
 		case n.Kind == model.KindRecipe:
 			recipes++
-		case n.Kind == model.KindDataset:
+		case n.Kind == model.KindDataset && !n.Foreign():
 			datasets++
-			if !n.Foreign() && n.SubType != "" {
-				conns[n.SubType]++
+			if description(n) != "" {
+				described++
 			}
-		default:
-			others++
 		}
 	}
-	counts := []string{plural(datasets, "dataset"), plural(recipes, "recipe")}
-	if others > 0 {
-		counts = append(counts, plural(others, "autre objet"))
+	out := []Stat{
+		{Value: fmt.Sprint(datasets), Label: noun(datasets, "dataset")},
+		{Value: fmt.Sprint(recipes), Label: noun(recipes, "recipe")},
 	}
 	if z := namedZones(b.res); z > 0 {
-		counts = append(counts, plural(z, "zone"))
+		out = append(out, Stat{Value: fmt.Sprint(z), Label: noun(z, "zone")})
 	}
-	fields := Fields{field("Contenu", text(strings.Join(counts, " · ")))}
+	if datasets > 0 {
+		out = append(out, ratioStat("Datasets décrits", described, datasets))
+	}
+	if b.in.Schemas != nil {
+		var cols, commented int
+		for _, n := range b.g.Nodes {
+			if n.Kind != model.KindDataset || n.Foreign() {
+				continue
+			}
+			for _, c := range b.schemas[n.Name].Columns {
+				cols++
+				if strings.TrimSpace(c.Comment) != "" {
+					commented++
+				}
+			}
+		}
+		if cols > 0 {
+			out = append(out, ratioStat("Colonnes commentées", commented, cols))
+		}
+	}
+	return out
+}
+
+func noun(n int, word string) string {
+	if n > 1 {
+		return word + "s"
+	}
+	return word
+}
+
+func ratioStat(label string, done, total int) Stat {
+	r := float64(done) / float64(total)
+	return Stat{
+		Value: fmt.Sprintf("%d %%", int(math.Round(r*100))), Label: label,
+		Sub: fmt.Sprintf("%d sur %d", done, total), Ratio: r, HasRatio: true,
+	}
+}
+
+// overview is the project's picture — the map for a project with zones, the
+// flow itself for one without — and where its data is stored.
+func (b *builder) overview() Section {
+	s := Section{ID: "vue-d-ensemble", Title: "Vue d'ensemble"}
+	conns := map[string]int{}
+	for _, n := range b.g.Nodes {
+		if n.Kind == model.KindDataset && !n.Foreign() && n.SubType != "" {
+			conns[n.SubType]++
+		}
+	}
 	if len(conns) > 0 {
-		fields = append(fields, field("Stockage", text(countedKeys(conns))))
+		var shares Shares
+		for k, v := range conns {
+			shares = append(shares, Share{Label: k, Count: v})
+		}
+		sort.Slice(shares, func(i, j int) bool {
+			if shares[i].Count != shares[j].Count {
+				return shares[i].Count > shares[j].Count
+			}
+			return shares[i].Label < shares[j].Label
+		})
+		s.Blocks = append(s.Blocks, shares)
 	}
-	s.Blocks = append(s.Blocks, fields)
 	if m := MapSVG(b.res); m != nil {
 		s.Blocks = append(s.Blocks,
-			Figure{Name: "carte.svg", SVG: m, Caption: "Les zones du projet et ce qui circule entre elles.", Natural: true},
-			Figure{Name: "flow.svg", SVG: FlowSVG(b.g, b.res), Caption: "Le flow complet.", Wide: true})
+			Figure{Name: "carte.svg", SVG: m, Caption: "Les zones et ce qui circule entre elles", Natural: true},
+			Figure{Name: "flow.svg", SVG: FlowSVG(b.g, b.res), Caption: "Le flow complet", Wide: true})
 	} else {
-		s.Blocks = append(s.Blocks, Figure{Name: "flow.svg", SVG: FlowSVG(b.g, b.res), Caption: "Le flow du projet."})
+		s.Blocks = append(s.Blocks, Figure{Name: "flow.svg", SVG: FlowSVG(b.g, b.res), Caption: "Le flow du projet"})
 	}
 	return s
 }
@@ -234,9 +337,9 @@ func (b *builder) zones() Section {
 		}
 		return boxes[i].Y < boxes[j].Y
 	})
-	names := map[string]string{}
+	byID := map[string]layout.ZoneBox{}
 	for _, z := range boxes {
-		names[z.ID] = zoneName(z)
+		byID[z.ID] = z
 	}
 	// Two zones may make one file name — "Ventes" and "ventes" — and the second
 	// picture must not overwrite the first.
@@ -250,14 +353,15 @@ func (b *builder) zones() Section {
 		return base + ".svg"
 	}
 	for _, z := range boxes {
-		sec := Section{ID: zoneAnchor(z.ID), Title: zoneName(z)}
+		sec := Section{ID: zoneAnchor(z.ID), Title: zoneName(z), Kind: "zone", Swatch: colour(z.Color),
+			Count: z.Datasets + z.Recipes + z.Others}
 		var from, to []Inline
 		for _, l := range b.res.ZoneLinks {
 			if l.To == z.ID {
-				from = appendList(from, Inline{Text: names[l.From], Ref: zoneAnchor(l.From)}, fmt.Sprintf(" (%d)", l.Count))
+				from = append(from, zoneChip(byID[l.From], l.Count))
 			}
 			if l.From == z.ID {
-				to = appendList(to, Inline{Text: names[l.To], Ref: zoneAnchor(l.To)}, fmt.Sprintf(" (%d)", l.Count))
+				to = append(to, zoneChip(byID[l.To], l.Count))
 			}
 		}
 		rel := Fields{field("Contenu", text(strings.Join(holdParts(z), " · ")))}
@@ -276,7 +380,7 @@ func (b *builder) zones() Section {
 		if svg := ZoneSVG(b.g, b.res, z.ID); svg != nil {
 			sec.Blocks = append(sec.Blocks, Figure{Name: fileFor(z), SVG: svg})
 		}
-		t := Table{Head: []string{"Objet", "Type", "Description"}, Mono: []bool{true, false, false}}
+		t := Table{Head: []string{"Objet", "Type", "Description"}, Cols: []string{"name", "text", "text"}}
 		for _, n := range b.sortedNodes(func(n model.Node) bool { return n.Zone == z.ID && n.Kind != model.KindRecipe }) {
 			t.Rows = append(t.Rows, [][]Inline{{b.ref(n)}, plain(b.kindLabel(n)), orDash(description(n))})
 		}
@@ -288,25 +392,43 @@ func (b *builder) zones() Section {
 	return s
 }
 
+func zoneChip(z layout.ZoneBox, count int) Inline {
+	return Inline{Text: zoneName(z), Ref: zoneAnchor(z.ID), Swatch: colour(z.Color), Count: count}
+}
+
+// colour is a zone's colour if it is one, and nothing otherwise: it is
+// whatever the zone's author typed, and it goes into a style.
+func colour(c string) string {
+	if a := attr(c); strings.HasPrefix(a, "#") {
+		return a
+	}
+	return ""
+}
+
 // recipes is every recipe with what it reads and what it writes: the flow's
 // edges, as a list that can be searched and printed.
 func (b *builder) recipes() Section {
 	s := Section{ID: "recipes", Title: "Recipes"}
 	head := []string{"Recipe", "Opération", "Lit", "Écrit"}
-	mono := []bool{true, false, true, true}
+	cols := []string{"name", "op", "name", "name"}
 	zoned := namedZones(b.res) > 0
 	if zoned {
 		head = append(head, "Zone")
-		mono = append(mono, false)
+		cols = append(cols, "text")
 	}
-	t := Table{Head: head, Mono: mono}
+	t := Table{Head: head, Cols: cols}
+	byID := map[string]layout.ZoneBox{}
+	for _, z := range b.res.Zones {
+		byID[z.ID] = z
+	}
 	for _, n := range b.sortedNodes(func(n model.Node) bool { return n.Kind == model.KindRecipe }) {
 		row := [][]Inline{{anchorText(n.Name, recipeAnchor(n.ID))}, plain(layout.RecipeLabel(n)), b.refs(b.inputs(n.ID)), b.refs(b.outputs(n.ID))}
 		if zoned {
-			row = append(row, []Inline{{Text: b.zoneLabel(n.Zone), Ref: zoneAnchor(n.Zone)}})
+			row = append(row, []Inline{zoneChip(byID[n.Zone], 0)})
 		}
 		t.Rows = append(t.Rows, row)
 	}
+	s.Count = len(t.Rows)
 	if len(t.Rows) == 0 {
 		s.Blocks = append(s.Blocks, Quiet(plain("Le projet n'a pas de recipe.")))
 		return s
@@ -322,12 +444,13 @@ func (b *builder) dictionary() Section {
 	if b.in.Schemas == nil {
 		s.Blocks = append(s.Blocks, Note(plain("La liste des datasets n'a pas pu être lue : les schémas manquent ci-dessous.")))
 	}
+	byID := map[string]layout.ZoneBox{}
+	for _, z := range b.res.Zones {
+		byID[z.ID] = z
+	}
 	for _, n := range b.sortedNodes(func(n model.Node) bool { return n.Kind == model.KindDataset && !n.Foreign() }) {
-		sec := Section{ID: datasetAnchor(n.ID), Title: n.Name}
+		sec := Section{ID: datasetAnchor(n.ID), Title: n.Name, Kind: "dataset", Badge: n.SubType, Icon: n.Kind.String()}
 		var fields Fields
-		if n.SubType != "" {
-			fields = append(fields, field("Type", text(n.SubType)))
-		}
 		desc := ""
 		for _, d := range n.Details {
 			if d.Kind == "prose" {
@@ -336,8 +459,8 @@ func (b *builder) dictionary() Section {
 			}
 			fields = append(fields, field(d.Label, code(d.Value)))
 		}
-		if b.zoneLabel(n.Zone) != "" && namedZones(b.res) > 0 {
-			fields = append(fields, field("Zone", Inline{Text: b.zoneLabel(n.Zone), Ref: zoneAnchor(n.Zone)}))
+		if z, ok := byID[n.Zone]; ok && namedZones(b.res) > 0 {
+			fields = append(fields, field("Zone", zoneChip(z, 0)))
 		}
 		if in := b.inputs(n.ID); len(in) > 0 {
 			fields = append(fields, Field{Label: "Écrit par", Value: b.refs(in)})
@@ -357,7 +480,7 @@ func (b *builder) dictionary() Section {
 		case !read || len(schema.Columns) == 0:
 			sec.Blocks = append(sec.Blocks, Note(plain("DSS ne connaît pas le schéma de ce dataset.")))
 		default:
-			t := Table{Head: []string{"Colonne", "Type", "Commentaire"}, Mono: []bool{true, true, false}}
+			t := Table{Head: []string{"Colonne", "Type", "Commentaire"}, Cols: []string{"name", "type", "text"}}
 			documented := 0
 			for _, c := range schema.Columns {
 				t.Rows = append(t.Rows, [][]Inline{{code(c.Name)}, {code(c.Type)}, orDash(c.Comment)})
@@ -365,20 +488,12 @@ func (b *builder) dictionary() Section {
 					documented++
 				}
 			}
-			sec.Blocks = append(sec.Blocks, t)
-			switch {
-			case documented == 0:
-				sec.Blocks = append(sec.Blocks, Quiet(plain("Aucune colonne n'a de commentaire.")))
-			case documented < len(schema.Columns):
-				verb := "ont"
-				if documented == 1 {
-					verb = "a"
-				}
-				sec.Blocks = append(sec.Blocks, Quiet(plain(fmt.Sprintf("%s sur %d %s un commentaire.", plural(documented, "colonne"), len(schema.Columns), verb))))
-			}
+			sec.Count = len(schema.Columns)
+			sec.Blocks = append(sec.Blocks, Meter{Done: documented, Total: len(schema.Columns)}, t)
 		}
 		s.Sections = append(s.Sections, sec)
 	}
+	s.Count = len(s.Sections)
 	if len(s.Sections) == 0 {
 		s.Blocks = append(s.Blocks, Quiet(plain("Le projet n'a pas de dataset.")))
 	}
@@ -523,24 +638,6 @@ func namedZones(res *layout.Result) int {
 		}
 	}
 	return n
-}
-
-func countedKeys(m map[string]int) string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		if m[keys[i]] != m[keys[j]] {
-			return m[keys[i]] > m[keys[j]]
-		}
-		return keys[i] < keys[j]
-	})
-	parts := make([]string, len(keys))
-	for i, k := range keys {
-		parts[i] = fmt.Sprintf("%s (%d)", k, m[k])
-	}
-	return strings.Join(parts, ", ")
 }
 
 // Anchors are prefixed by kind: a recipe and a dataset may share a name, and

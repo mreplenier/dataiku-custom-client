@@ -15,12 +15,40 @@ func (d *Document) Markdown() map[string][]byte {
 	files := map[string][]byte{}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n", mdText(d.Title))
-	for _, f := range d.Fields {
-		fmt.Fprintf(&b, "- **%s** : %s\n", mdText(f.Label), mdInlines(f.Value))
+	if d.Description != "" {
+		fmt.Fprintf(&b, "%s\n\n", mdText(d.Description))
+	} else {
+		b.WriteString("*Le projet n'a pas de description dans DSS.*\n\n")
 	}
-	b.WriteString("\n")
-	for _, blk := range d.Intro {
-		writeMDBlock(&b, blk, files)
+	fmt.Fprintf(&b, "- **Projet** : %s\n- **Instance** : %s\n", mdCode(d.Key), mdText(d.Instance))
+	if d.Owner != "" {
+		fmt.Fprintf(&b, "- **Propriétaire** : %s\n", mdText(d.Owner))
+	}
+	if len(d.Tags) > 0 {
+		fmt.Fprintf(&b, "- **Tags** : %s\n", mdText(strings.Join(d.Tags, ", ")))
+	}
+	fmt.Fprintf(&b, "- **Lu le** : %s\n\n", mdText(frenchDate(d.ReadAt)))
+	for _, n := range d.Notes {
+		fmt.Fprintf(&b, "> **À noter** : %s\n\n", mdText(n))
+	}
+	if len(d.Stats) > 0 {
+		b.WriteString("|")
+		for _, st := range d.Stats {
+			fmt.Fprintf(&b, " %s |", mdCell(mdText(st.Label)))
+		}
+		b.WriteString("\n|")
+		for range d.Stats {
+			b.WriteString(" ---: |")
+		}
+		b.WriteString("\n|")
+		for _, st := range d.Stats {
+			v := "**" + mdText(st.Value) + "**"
+			if st.Sub != "" {
+				v += " (" + mdText(st.Sub) + ")"
+			}
+			fmt.Fprintf(&b, " %s |", v)
+		}
+		b.WriteString("\n\n")
 	}
 	b.WriteString("## Sommaire\n\n")
 	for _, s := range d.Sections {
@@ -60,6 +88,14 @@ func writeMDBlock(b *strings.Builder, blk Block, files map[string][]byte) {
 		fmt.Fprintf(b, "*%s*\n\n", mdInlines(v))
 	case Note:
 		fmt.Fprintf(b, "> **À noter** : %s\n\n", mdInlines(v))
+	case Shares:
+		parts := make([]string, len(v))
+		for i, sh := range v {
+			parts[i] = fmt.Sprintf("%s (%d)", mdText(sh.Label), sh.Count)
+		}
+		fmt.Fprintf(b, "- **Stockage des datasets** : %s\n\n", strings.Join(parts, ", "))
+	case Meter:
+		fmt.Fprintf(b, "*%s*\n\n", mdText(meterText(v)))
 	case Fields:
 		for _, f := range v {
 			fmt.Fprintf(b, "- **%s** : %s\n", mdText(f.Label), mdInlines(f.Value))
@@ -77,7 +113,10 @@ func writeMDBlock(b *strings.Builder, blk Block, files map[string][]byte) {
 		b.WriteString("\n")
 		for _, row := range v.Rows {
 			b.WriteString("|")
-			for _, cell := range row {
+			for i, cell := range row {
+				if i < len(v.Cols) && v.Cols[i] == "type" && len(cell) > 0 {
+					cell = []Inline{code(cell[0].Text)}
+				}
 				fmt.Fprintf(b, " %s |", mdCell(mdInlines(cell)))
 			}
 			b.WriteString("\n")
@@ -96,7 +135,12 @@ func writeMDBlock(b *strings.Builder, blk Block, files map[string][]byte) {
 
 func mdInlines(in []Inline) string {
 	var b strings.Builder
-	for _, r := range in {
+	for i, r := range in {
+		// Zones come as chips with nothing between them, which a page spaces
+		// and plain text has to separate.
+		if i > 0 && r.Swatch != "" && in[i-1].Swatch != "" {
+			b.WriteString(", ")
+		}
 		t := mdText(r.Text)
 		if r.Mono {
 			t = mdCode(r.Text)
@@ -104,6 +148,8 @@ func mdInlines(in []Inline) string {
 		switch {
 		case r.Anchor != "":
 			fmt.Fprintf(&b, "<a id=\"%s\"></a>%s", r.Anchor, t)
+		case r.Ref != "" && r.Count > 0:
+			fmt.Fprintf(&b, "[%s](#%s) (%d)", t, r.Ref, r.Count)
 		case r.Ref != "":
 			fmt.Fprintf(&b, "[%s](#%s)", t, r.Ref)
 		default:

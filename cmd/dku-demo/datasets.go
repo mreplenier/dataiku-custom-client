@@ -74,7 +74,11 @@ func (p *project) datasetDef(name string) map[string]any {
 	}
 	cols := make([]map[string]any, 0, len(columns))
 	for _, c := range columns {
-		cols = append(cols, map[string]any{"name": c.Name, "type": c.Type})
+		col := map[string]any{"name": c.Name, "type": c.Type}
+		if note := p.columnNotes[name][c.Name]; note != "" {
+			col["comment"] = note
+		}
+		cols = append(cols, col)
 	}
 	// Managed is what the flow already says: a dataset a recipe writes is one
 	// DSS owns, a source read from a connection is not.

@@ -84,6 +84,9 @@ type project struct {
 	datasetParams map[string]map[string]any
 	datasetDesc   map[string]string
 	datasetTags   map[string][]string
+	// columnNotes are the comments on a dataset's columns, by dataset and
+	// column, which DSS keeps in the schema itself.
+	columnNotes map[string]map[string]string
 
 	// What a schema update has changed. A dataset's columns are derived from
 	// where it sits in the project, until someone accepts an update on it —
@@ -135,6 +138,7 @@ func newProject() *project {
 		datasetParams:  map[string]map[string]any{},
 		datasetDesc:    map[string]string{},
 		datasetTags:    map[string][]string{},
+		columnNotes:    map[string]map[string]string{},
 		scenarios:      map[string]*scenario{},
 		variables:      defaultVariables(),
 	}
@@ -146,6 +150,20 @@ func newProject() *project {
 func (p *project) describe(ref, desc string, tags ...string) {
 	p.datasetDesc[ref] = desc
 	p.datasetTags[ref] = tags
+}
+
+// comment donne leurs commentaires à des colonnes d'un dataset, par paires
+// nom, texte. Une colonne que le dataset n'a pas est ignorée, comme DSS le
+// ferait d'un commentaire sans colonne.
+func (p *project) comment(ref string, pairs ...string) {
+	notes := p.columnNotes[ref]
+	if notes == nil {
+		notes = map[string]string{}
+		p.columnNotes[ref] = notes
+	}
+	for i := 0; i+1 < len(pairs); i += 2 {
+		notes[pairs[i]] = pairs[i+1]
+	}
 }
 
 func (p *project) zone(id, name, color string) string {
@@ -362,6 +380,32 @@ func syntheticProject(scale int) *project {
 		p.derive(reporting, "kpi_segment"+s, "aggregate", portefeuilleTarife)
 		p.derive(reporting, "export_bi"+s, "report", portefeuilleTarife)
 	}
+
+	// Documented the way a real project is: some of it carefully, some of it
+	// half, most of it not at all — which is what the exported documentation
+	// has to show without flattering it.
+	p.describe("clients", "Un client par ligne, dédoublonné sur le numéro de personne", "socle")
+	p.describe("contrats_actifs", "Contrats en cours à la date d'arrêté, avec leur historique de prime")
+	p.describe("portefeuille", "Vue client : contrats et sinistres rapprochés", "reporting")
+	p.describe("kpi_agence", "Indicateurs mensuels par agence, lus par le tableau de bord")
+	p.comment("clients",
+		"client_id", "Identifiant unique du client",
+		"nom_client", "Nom de naissance, en majuscules",
+		"segment", "Particulier, professionnel ou entreprise")
+	p.comment("contrats_actifs",
+		"contrat_id", "Identifiant du contrat",
+		"date_effet", "Date de prise d'effet",
+		"montant_prime", "Prime annuelle TTC, en euros",
+		"rang_anteriorite", "Rang du contrat parmi ceux du client, du plus ancien au plus récent",
+		"montant_prime_precedent", "Prime du contrat précédent du même client",
+		"ecart_precedent", "Écart à la prime précédente",
+		"montant_prime_cumule", "Cumul des primes du client jusqu'à ce contrat",
+		"montant_prime_moyen_6", "Moyenne mobile sur six contrats",
+		"nb_lignes_contrat", "Nombre de lignes de garantie",
+		"premiere_date_effet", "Date d'effet du premier contrat du client")
+	p.comment("contrats_clients",
+		"contrat_id", "Identifiant du contrat",
+		"client_id", "Identifiant du client souscripteur")
 	return p
 }
 

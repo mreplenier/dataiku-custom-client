@@ -42,8 +42,8 @@ const (
 // image still honours prefers-color-scheme — and print is always the light one,
 // since paper is white whatever the screen was.
 const style = `
-.g{--bg:#fafafa;--zone:rgb(243,243,243);--panel:#ffffff;--card:#ffffff;--edge:rgba(0,0,0,.16);--card-edge:rgba(0,0,0,.10);--border:rgba(0,0,0,.09);--border-strong:rgba(0,0,0,.17);--text:#16181d;--text-dim:#5f636b;--text-faint:#70757e;--k-dataset:#2563c9;--k-recipe:#b3730f;--k-folder:#6f48c4;--k-model:#157560;--k-streaming:#c23a62;--k-unknown:#6b7078}
-@media screen and (prefers-color-scheme:dark){.g{--bg:#0e0f11;--zone:rgb(21,22,24);--panel:#1a1b1f;--card:#232429;--edge:rgba(255,255,255,.12);--card-edge:rgba(255,255,255,.12);--border:rgba(255,255,255,.09);--border-strong:rgba(255,255,255,.16);--text:#ececef;--text-dim:#9b9fa8;--text-faint:#71757e;--k-dataset:#5b9bff;--k-recipe:#ecb24f;--k-folder:#a48bf0;--k-model:#4cc9a6;--k-streaming:#ef7a9a;--k-unknown:#9b9fa8}}
+.g{` + svgLight + `}
+@media screen and (prefers-color-scheme:dark){.g{` + svgDark + `}}
 .g text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;dominant-baseline:middle}
 .g .ground{fill:var(--bg)}.g .zg{fill:var(--zone)}
 .g .zone{fill:var(--zone);stroke:var(--border);stroke-width:1}
@@ -71,6 +71,14 @@ const style = `
 .g .ib{fill:var(--k);fill-opacity:.13}.g .proxy .ib{fill-opacity:.1}
 .g .i{stroke:var(--k)}.g .dot{fill:var(--k)}
 `
+
+// svgLight and svgDark are the pictures' two palettes. Exported to the page
+// that embeds them, so that a theme chosen on the page — not only the one the
+// system prefers — reaches the pictures too.
+const (
+	svgLight = "--bg:#fafafa;--zone:rgb(243,243,243);--panel:#ffffff;--card:#ffffff;--edge:rgba(0,0,0,.16);--card-edge:rgba(0,0,0,.10);--border:rgba(0,0,0,.09);--border-strong:rgba(0,0,0,.17);--text:#16181d;--text-dim:#5f636b;--text-faint:#70757e;--k-dataset:#2563c9;--k-recipe:#b3730f;--k-folder:#6f48c4;--k-model:#157560;--k-streaming:#c23a62;--k-unknown:#6b7078"
+	svgDark  = "--bg:#0e0f11;--zone:rgb(21,22,24);--panel:#1a1b1f;--card:#232429;--edge:rgba(255,255,255,.12);--card-edge:rgba(255,255,255,.12);--border:rgba(255,255,255,.09);--border-strong:rgba(255,255,255,.16);--text:#ececef;--text-dim:#9b9fa8;--text-faint:#71757e;--k-dataset:#5b9bff;--k-recipe:#ecb24f;--k-folder:#a48bf0;--k-model:#4cc9a6;--k-streaming:#ef7a9a;--k-unknown:#9b9fa8"
+)
 
 // FlowSVG is the whole flow of a project as one picture: zones, the links
 // between them, every object and every dependency inside a zone, exactly where

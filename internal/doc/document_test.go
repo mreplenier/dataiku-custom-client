@@ -116,3 +116,24 @@ func TestATableCellStaysOnItsRow(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// The figures at the top say how much of the project is documented, counted
+// over what was read: one dataset of two described, one column of two
+// commented.
+func TestTheStatsSayHowMuchIsDocumented(t *testing.T) {
+	stats := map[string]Stat{}
+	for _, s := range sample(someSchemas).Stats {
+		stats[s.Label] = s
+	}
+	if s := stats["Datasets décrits"]; s.Sub != "1 sur 3" || !s.HasRatio {
+		t.Errorf("datasets described: %+v", s)
+	}
+	if s := stats["Colonnes commentées"]; s.Sub != "1 sur 2" || s.Value != "50 %" {
+		t.Errorf("columns commented: %+v", s)
+	}
+	for _, s := range sample(nil).Stats {
+		if s.Label == "Colonnes commentées" {
+			t.Error("columns are counted although no schema was read")
+		}
+	}
+}
