@@ -1122,6 +1122,54 @@
     </footer>
   </aside>
 
+  <!-- La documentation du projet, écrite sur le disque. Le serveur lit le
+       projet, compose le document et écrit les fichiers : aucune des trois
+       fenêtres natives n'accepte un téléchargement, et tout ce que le document
+       dit est calculé en Go de toute façon. Le panneau choisit le format et dit
+       où c'est écrit. -->
+  <aside id="docs" class="editor dsettings" hidden>
+    <div class="slot-grip" role="separator" aria-orientation="vertical"
+         title="Tirer pour élargir · double-clic pour revenir au défaut"></div>
+    <header class="editor-head">
+      <span class="badge">documentation</span>
+      <h3 id="docs-title" class="editor-name"></h3>
+      <span id="docs-status" class="save-state"></span>
+      <button id="docs-close" class="btn-icon" aria-label="Fermer la documentation">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </header>
+    <div class="ds-body">
+      <section class="ds-section">
+        <h4 class="ds-legend">Format</h4>
+        <div id="docs-formats" class="seg" role="group" aria-label="Format">
+          <button class="seg-btn" type="button" data-format="html" aria-pressed="true">Page HTML</button>
+          <button class="seg-btn" type="button" data-format="markdown" aria-pressed="false">Markdown</button>
+          <button class="seg-btn" type="button" data-format="svg" aria-pressed="false">Images SVG</button>
+        </div>
+        <p id="docs-format-hint" class="ds-hint docs-hint"></p>
+      </section>
+      <section class="ds-section">
+        <h4 class="ds-legend">Contenu</h4>
+        <ul id="docs-contents" class="docs-contents"></ul>
+      </section>
+      <section id="docs-result" class="ds-section" hidden>
+        <h4 class="ds-legend">Écrit dans</h4>
+        <p id="docs-where" class="docs-where"></p>
+        <ul id="docs-notes" class="docs-notes"></ul>
+        <div class="docs-actions">
+          <button id="docs-open" class="btn" type="button">Ouvrir</button>
+          <button id="docs-folder" class="btn btn-quiet" type="button">Ouvrir le dossier</button>
+        </div>
+      </section>
+    </div>
+    <footer class="editor-foot">
+      <span id="docs-note" class="editor-note"></span>
+      <button id="docs-export" class="btn btn-primary" type="button">Exporter</button>
+    </footer>
+  </aside>
+
   <!-- Le composeur : ce qui crée un dataset ou une recipe.
 
        Il occupe la même place que l'éditeur et que les réglages, parce que c'est

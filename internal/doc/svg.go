@@ -45,7 +45,7 @@ const style = `
 .g{--bg:#fafafa;--zone:rgb(243,243,243);--panel:#ffffff;--card:#ffffff;--edge:rgba(0,0,0,.16);--card-edge:rgba(0,0,0,.10);--border:rgba(0,0,0,.09);--border-strong:rgba(0,0,0,.17);--text:#16181d;--text-dim:#5f636b;--text-faint:#70757e;--k-dataset:#2563c9;--k-recipe:#b3730f;--k-folder:#6f48c4;--k-model:#157560;--k-streaming:#c23a62;--k-unknown:#6b7078}
 @media screen and (prefers-color-scheme:dark){.g{--bg:#0e0f11;--zone:rgb(21,22,24);--panel:#1a1b1f;--card:#232429;--edge:rgba(255,255,255,.12);--card-edge:rgba(255,255,255,.12);--border:rgba(255,255,255,.09);--border-strong:rgba(255,255,255,.16);--text:#ececef;--text-dim:#9b9fa8;--text-faint:#71757e;--k-dataset:#5b9bff;--k-recipe:#ecb24f;--k-folder:#a48bf0;--k-model:#4cc9a6;--k-streaming:#ef7a9a;--k-unknown:#9b9fa8}}
 .g text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;dominant-baseline:middle}
-.g .ground{fill:var(--bg)}
+.g .ground{fill:var(--bg)}.g .zg{fill:var(--zone)}
 .g .zone{fill:var(--zone);stroke:var(--border);stroke-width:1}
 .g .zone.empty{stroke-dasharray:6 4}
 .g .zone.map{fill:var(--panel)}
@@ -82,7 +82,7 @@ func FlowSVG(g *model.Graph, res *layout.Result) []byte {
 	p.open(box, box.w)
 	p.lanes()
 	for _, z := range res.Zones {
-		p.zoneBox(z, true)
+		p.zoneBox(z)
 	}
 	for _, l := range res.ZoneLinks {
 		p.zoneLink(l)
@@ -115,8 +115,11 @@ func ZoneSVG(g *model.Graph, res *layout.Result, zone string) []byte {
 		n, ok := g.Node(id)
 		return ok && n.Zone == z.ID
 	}
+	// The picture is the zone: its ground is the zone's own, with no box
+	// drawn on it. A box inside the frame a page puts round a figure was a
+	// second border saying the same thing.
+	p.ground = "zone"
 	p.open(rect{z.X, z.Y, z.W, z.H}.grow(pad), z.W+2*pad)
-	p.zoneBox(*z, false)
 	p.edges(func(e layout.Edge) bool { return !e.Cross && inside(e.From) && inside(e.To) }, z.ID)
 	p.cards(func(n layout.Node) bool { return inside(n.ID) }, z.ID)
 	return p.close()
@@ -157,11 +160,13 @@ func MapSVG(res *layout.Result) []byte {
 	box := p.bounds()
 	p.open(box, box.w*scale)
 	p.lanes()
-	for _, z := range res.Zones {
-		p.zoneCard(z, scale)
-	}
+	// The links go under the cards: a link crossing a card on its way to a
+	// zone further on would otherwise run through that card's name.
 	for _, l := range res.ZoneLinks {
 		p.zoneLink(l)
+	}
+	for _, z := range res.Zones {
+		p.zoneCard(z, scale)
 	}
 	return p.close()
 }
@@ -194,6 +199,8 @@ type picture struct {
 	unit float64
 	// above is the room the zones' names take over their boxes.
 	above float64
+	// ground is the token the picture's background is painted with.
+	ground string
 }
 
 func newPicture(g *model.Graph, res *layout.Result) *picture {
@@ -221,7 +228,11 @@ func (p *picture) open(box rect, width float64) {
 	p.b.WriteString("<style>")
 	p.b.WriteString(style)
 	p.b.WriteString("</style>")
-	fmt.Fprintf(&p.b, `<rect class="ground" x="%s" y="%s" width="%s" height="%s"/>`, num(box.x), num(box.y), num(box.w), num(box.h))
+	ground := "ground"
+	if p.ground == "zone" {
+		ground = "ground zg"
+	}
+	fmt.Fprintf(&p.b, `<rect class="%s" x="%s" y="%s" width="%s" height="%s"/>`, ground, num(box.x), num(box.y), num(box.w), num(box.h))
 }
 
 func (p *picture) close() []byte {
@@ -285,18 +296,14 @@ func (p *picture) lanes() {
 }
 
 // zoneBox is a zone as the flow shows it: a box holding its cards, its name
-// above it after a swatch of its colour — unless the picture is the zone alone,
-// whose name is the heading of the chapter it illustrates.
-func (p *picture) zoneBox(z layout.ZoneBox, titled bool) {
+// above it after a swatch of its colour.
+func (p *picture) zoneBox(z layout.ZoneBox) {
 	cls := "zone"
 	if z.Empty {
 		cls += " empty"
 	}
 	fmt.Fprintf(&p.b, `<rect class="%s" x="%s" y="%s" width="%s" height="%s" rx="%s"/>`,
 		cls, num(z.X), num(z.Y), num(z.W), num(z.H), num(zoneRadius))
-	if !titled {
-		return
-	}
 	name := zoneName(z)
 	dot := zoneTitle * 0.42
 	base := z.Y - zoneTitle*0.45

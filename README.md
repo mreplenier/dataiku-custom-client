@@ -559,6 +559,16 @@ Il donne le coût d'un run complet et surtout le **chemin critique** : la chaîn
 qui décide de l'heure de fin, la seule où accélérer quelque chose accélère le
 build.
 
+### Documenter un projet
+
+`Documentation du projet` (palette ou menu du canvas) écrit la documentation du
+projet dans `~/Documents/dku/<PROJET>/` : une **page HTML** autonome (à envoyer,
+archiver, imprimer), un **README.md** avec ses images pour un dépôt Git ou un
+wiki, ou les **images SVG** seules. On y trouve la carte des zones, le flow de
+chaque zone, les recipes avec leurs entrées et sorties, et le dictionnaire de
+données (stockage, description, colonnes et commentaires). Ce qui manque y est
+signalé à l'endroit concerné. `Ouvrir` montre le résultat.
+
 ### Créer, supprimer, ranger
 
 `N` crée une recipe à partir de l'objet sélectionné : `dku` propose un nom, une

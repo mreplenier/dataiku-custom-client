@@ -17,7 +17,7 @@ import { trackLoading } from "./loading.js";
 
 // SEAT lists every panel that can occupy the right-hand seat. Only the visible
 // ones are captured, and at most one is visible on either side of a change.
-const SEAT = "#inspector, #editor, #dsettings, #variables, #compose, #remove";
+const SEAT = "#inspector, #editor, #dsettings, #variables, #docs, #compose, #remove";
 
 // The inspector's bodies, one of which is showing, and the classes that change
 // its width. Together they tell a form from another inside the same aside.

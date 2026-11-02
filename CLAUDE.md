@@ -55,6 +55,11 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
 - `internal/layout` — Sugiyama par couches (`layered.go`) et partition en bandes
   par zone (`zoned.go`), et le lineage des colonnes (`columns.go` : tables,
   lignes, fils de ligne à ligne). Sort des **coordonnées finales**.
+- `internal/doc` — la documentation exportée : le flow en SVG, dessiné depuis
+  les coordonnées de la mise en page comme `flow.js` le peint (`svg.go`), un
+  `Document` construit une fois (`document.go`) et rendu en page HTML autonome
+  ou en Markdown. Le serveur écrit les fichiers (`ui/docexport.go`) : aucune
+  des trois fenêtres natives n'accepte un téléchargement.
 - `internal/ui` — le serveur HTTP, `//go:embed assets`, un handler par route
   `/api/…`. C'est ici que le round-trip se joue : les handlers relisent avant
   d'écrire.
@@ -67,7 +72,7 @@ un module qui ne parse pas n'exécute rien, et la sonde le dit tout de suite.
   sur un canvas à lui posé par-dessus (ses cartes s'ouvrent en tables depuis
   celles du flow) ; ensuite **un module par panneau**
   (`editor`, `dataset` et `datarows` (son volet Données), `sqlconsole` (la console SQL, un panneau du bas), `compose`, `remove`, `storage`, `multi`, `zone`, `diff`, `changes`, `timing`,
-  `scenarios` et `scenario`, `variables`, `palette`, `home`, `settings`) plus dix-sept transverses : `tour` (la visite guidée : une carte et un anneau posés sur ce dont parle l'étape ; les étapes et leurs exemples viennent de `ui/tour.go`), `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
+  `scenarios` et `scenario`, `variables`, `docs` (l'export de la documentation), `palette`, `home`, `settings`) plus dix-sept transverses : `tour` (la visite guidée : une carte et un anneau posés sur ce dont parle l'étape ; les étapes et leurs exemples viennent de `ui/tour.go`), `sample` (le tableau de lignes, pour l'aperçu d'un dataset comme
   pour le résultat d'une requête), `runresult` et `runner` (ce qu'une exécution répond, et le bouton qui s'arme
   avant d'envoyer — l'éditeur et la console les partagent), `sheet` (une feuille dont on tire la hauteur), `codefield`
   (le champ de code coloré, numéroté), `fuzzy` (le classement flou, partagé par la palette et la complétion), `lint` (les marques du linter SQL

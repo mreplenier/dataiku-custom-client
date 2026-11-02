@@ -72,6 +72,7 @@ import {
   initVariables, setVariablesContext, openVariablesPanel, closeVariablesPanel,
   dismissVariablesPanel, isVariablesOpen,
 } from "./variables.js";
+import { initDocs, setDocsContext, openDocsPanel, closeDocsPanel, dismissDocsPanel, isDocsOpen } from "./docs.js";
 import { closeOnOutside, closeOnCanvas } from "./dismiss.js";
 import { defineLayers, closeTopLayer } from "./layers.js";
 import { initWindow } from "./window.js";
@@ -475,6 +476,7 @@ function setPanelContexts(projectKey) {
   setConsoleContext(ctx);
   setDatasetContext(ctx);
   setVariablesContext(ctx);
+  setDocsContext(ctx);
   setComposerContext(ctx);
   setRemoveContext(ctx);
   setMultiContext(ctx);
@@ -590,6 +592,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     closeEditor();
     closeDatasetPanel();
     closeVariablesPanel();
+    closeDocsPanel();
     closeInspector();
     // Recorded on success only, so a project that failed to open never becomes a
     // suggestion on the landing page.
@@ -1408,6 +1411,7 @@ function forcedBuildSelected() {
     closeEditor();
     closeDatasetPanel();
     closeVariablesPanel();
+    closeDocsPanel();
     el.inspector.hidden = false;
   });
   const btn = el.build.querySelector('.build-btn[data-mode="RECURSIVE_FORCED_BUILD"]');
@@ -2977,6 +2981,7 @@ function menuItems({ node, zone }) {
     { label: "Ajuster la vue", hint: "F", run: () => view.fit() },
     { label: "Rafraîchir le flow", hint: "R", run: () => state.project && loadFlow(state.project, { refresh: true }) },
     { label: "Variables du projet", hint: "V", run: () => openProjectVariables() },
+    { label: "Documentation du projet", hint: "", run: () => openProjectDocs() },
   ];
 }
 
@@ -3399,6 +3404,7 @@ function openScenario(id, options = {}) {
     closeEditor();
     closeDatasetPanel();
     closeVariablesPanel();
+    closeDocsPanel();
     closeComposer();
     closeRemovePanel();
     closeStoragePanel();
@@ -3579,6 +3585,7 @@ function paletteEntries({ kind, q }) {
     add("Chercher un scénario…", "*", () => openPalette("*"));
     add("Scénarios du projet", "A", () => openScenariosPanel());
     add("Variables du projet", "V", () => openProjectVariables());
+    add("Documentation du projet", "", () => openProjectDocs(), "exporter en page HTML, en Markdown ou en SVG");
     add("Console SQL", "Q", () => toggleConsole(), "écrire une requête et l'envoyer à Snowflake");
   }
   // Not gated on a project: the code search covers the instance, and it is the
@@ -3796,6 +3803,7 @@ function editSelected(node = view.selected, { history = false } = {}) {
   morph(() => {
     closeDatasetPanel();
     closeVariablesPanel();
+    closeDocsPanel();
     closeComposer();
     el.inspector.hidden = true;
     openEditor(node, { history });
@@ -3815,10 +3823,31 @@ function openProjectVariables(back = null) {
     closeComposer();
     closeRemovePanel();
     closeStoragePanel();
+    closeDocsPanel();
     el.inspector.hidden = true;
     openVariablesPanel({ from: back });
   });
 }
+
+// openProjectDocs puts the export of the project's documentation in the seat.
+function openProjectDocs() {
+  if (!state.project) {
+    toast("Ouvrez un projet d'abord.");
+    return;
+  }
+  morph(() => {
+    closeEditor();
+    closeDatasetPanel();
+    closeVariablesPanel();
+    closeComposer();
+    closeRemovePanel();
+    closeStoragePanel();
+    el.inspector.hidden = true;
+    openDocsPanel();
+  });
+}
+
+initDocs({ onDismissed: returnToInspector });
 
 initVariables({
   onDismissed: returnToInspector,
@@ -3864,6 +3893,7 @@ async function compose(kind) {
     closeEditor();
     closeDatasetPanel();
     closeVariablesPanel();
+    closeDocsPanel();
     el.inspector.hidden = true;
     openComposer({ kind, from, existing: ownDatasets(), pending });
   });
@@ -4026,6 +4056,7 @@ function setSelection(ids) {
     closeEditor();
     closeDatasetPanel();
     closeVariablesPanel();
+    closeDocsPanel();
     closeScenario();
     closeZonePanel();
     view.setZoneSelection([]);
@@ -4069,6 +4100,7 @@ initMulti({
     closeEditor();
     closeDatasetPanel();
     closeVariablesPanel();
+    closeDocsPanel();
     closeComposer();
     el.inspector.hidden = true;
     openRemoveFor(nodes);
@@ -4077,6 +4109,7 @@ initMulti({
     closeEditor();
     closeDatasetPanel();
     closeVariablesPanel();
+    closeDocsPanel();
     closeComposer();
     closeRemovePanel();
     el.inspector.hidden = true;
@@ -4135,6 +4168,7 @@ function deleteSelected() {
     closeEditor();
     closeDatasetPanel();
     closeVariablesPanel();
+    closeDocsPanel();
     closeComposer();
     el.inspector.hidden = true;
     openRemovePanel(node);
@@ -4371,6 +4405,7 @@ function selectZones(ids) {
   closeEditor();
   closeDatasetPanel();
   closeVariablesPanel();
+  closeDocsPanel();
   closeComposer();
   closeRemovePanel();
   closeStoragePanel();
@@ -4506,6 +4541,7 @@ function focusZone() {
   closeEditor();
   closeDatasetPanel();
   closeVariablesPanel();
+  closeDocsPanel();
   closeComposer();
   closeRemovePanel();
   closeStoragePanel();
@@ -4594,6 +4630,7 @@ async function switchInstance() {
     closeEditor();
     closeDatasetPanel();
     closeVariablesPanel();
+    closeDocsPanel();
     closeComposer();
     closeRemovePanel();
     closeStoragePanel();
@@ -4789,10 +4826,12 @@ closeOnCanvas({
   close: () => morph(() => {
     closeDatasetPanel();
     closeVariablesPanel();
+    closeDocsPanel();
     returnToInspector();
   }),
 });
 closeOnCanvas({ isOpen: isVariablesOpen, close: () => morph(dismissVariablesPanel) });
+closeOnCanvas({ isOpen: isDocsOpen, close: () => morph(dismissDocsPanel) });
 closeOnCanvas({ isOpen: () => !el.jobPanel.hidden, close: closeJobPanel });
 
 const home = initHome({
@@ -4868,11 +4907,13 @@ defineLayers([
   { isOpen: isEditorResultOpen, close: closeEditorResult },
   { isOpen: isEditorOpen, close: () => morph(() => closeEditor({ cancellable: true })) },
   { isOpen: isVariablesOpen, close: () => morph(dismissVariablesPanel) },
+  { isOpen: isDocsOpen, close: () => morph(dismissDocsPanel) },
   {
     isOpen: isDatasetPanelOpen,
     close: () => morph(() => {
       closeDatasetPanel();
       closeVariablesPanel();
+      closeDocsPanel();
       returnToInspector();
     }),
   },

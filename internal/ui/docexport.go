@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"dku/internal/doc"
+	"dku/internal/dss"
 	"dku/internal/layout"
-	"dku/internal/model"
 )
 
 // ExportTo sets the directory documentation is written into, one folder per
@@ -74,7 +74,7 @@ func (s *Server) handleDocExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch body.Format {
-	case "svg":
+	case "html", "markdown", "svg":
 	default:
 		writeJSON(w, http.StatusBadRequest, errorResponse{Error: fmt.Sprintf("format %q inconnu", body.Format)})
 		return
@@ -88,32 +88,67 @@ func (s *Server) handleDocExport(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	// The flow the page is showing, when it is fresh: the document then says
-	// what the reader has just been looking at, and costs no reading.
-	graph := (*model.Graph)(nil)
-	if hit := s.cached(instanceName + "/" + body.Project); hit != nil {
-		graph = hit.graphRaw
+	// Read again rather than taken from the page's cache: the document needs
+	// the schemas, which the cached flow does not keep, and a document is
+	// worth the one reading it costs to say what the project is now.
+	readAt := time.Now()
+	type projectFetch struct {
+		p   dss.Project
+		err error
 	}
-	if graph == nil {
-		graph, _, err = readGraph(ctx, client, instanceName, body.Project)
-		if err != nil {
-			writeError(w, err)
-			return
+	projectCh := make(chan projectFetch, 1)
+	go func() {
+		list, err := client.ListProjects(ctx)
+		for _, p := range list {
+			if p.Key == body.Project {
+				projectCh <- projectFetch{p: p}
+				return
+			}
 		}
+		projectCh <- projectFetch{p: dss.Project{Key: body.Project}, err: err}
+	}()
+	graph, types, err := readGraph(ctx, client, instanceName, body.Project)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	in := doc.Input{Instance: instanceName, ReadAt: readAt, Graph: graph}
+	if pf := <-projectCh; pf.err != nil {
+		in.Notes = append(in.Notes, "La liste des projets n'a pas pu être lue : la description et le propriétaire manquent.")
+		in.Project = pf.p
+	} else {
+		in.Project = pf.p
+	}
+	if types != nil {
+		in.Schemas = types.Schemas
 	}
 	// Laid out at the table's own metrics: the picture is read wherever it is
 	// opened, not in the window that asked for it, and the table is the
 	// embedded face's.
 	res := layout.Compute(graph, layout.Options{CharScale: 1, LaneNames: s.laneNames(instanceName, body.Project)})
+	in.Layout = &res
 
-	files := map[string][]byte{"flow.svg": doc.FlowSVG(graph, &res)}
-	main := "flow.svg"
-	if m := doc.MapSVG(&res); m != nil {
-		files["carte.svg"] = m
-		main = "carte.svg"
+	var files map[string][]byte
+	main := ""
+	switch body.Format {
+	case "html":
+		name := safeName(body.Project) + ".html"
+		files = map[string][]byte{name: doc.Build(in).HTML(docFonts())}
+		main = name
+	case "markdown":
+		files = doc.Build(in).Markdown()
+		main = "README.md"
+	case "svg":
+		files = map[string][]byte{"flow.svg": doc.FlowSVG(graph, &res)}
+		main = "flow.svg"
+		if m := doc.MapSVG(&res); m != nil {
+			files["carte.svg"] = m
+			main = "carte.svg"
+		}
 	}
 
-	dir := filepath.Join(s.exportDir, safeName(body.Project))
+	// One folder per format, so that exporting one never removes another.
+	dir := filepath.Join(s.exportDir, safeName(body.Project), body.Format)
 	written, err := writeExport(dir, files)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "écriture impossible : " + err.Error()})
@@ -128,6 +163,7 @@ func (s *Server) handleDocExport(w http.ResponseWriter, r *http.Request) {
 		Files:   written,
 		Main:    filepath.Join(dir, main),
 		CanOpen: s.opener != nil,
+		Notes:   in.Notes,
 	})
 }
 
@@ -209,4 +245,22 @@ func (s *Server) handleDocOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, struct{}{})
+}
+
+// docFonts are the client's faces, for the HTML page to carry: the pictures'
+// cards were sized for them. The ranges are app.css's.
+func docFonts() []doc.Font {
+	var out []doc.Font
+	for _, f := range []struct{ family, weight, file, unicode string }{
+		{"Inter", "100 900", "assets/fonts/Inter.woff2", ""},
+		{"JetBrains Mono", "100 800", "assets/fonts/JetBrainsMono-latin.woff2",
+			"U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD"},
+		{"JetBrains Mono", "100 800", "assets/fonts/JetBrainsMono-latin-ext.woff2",
+			"U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF"},
+	} {
+		if b, err := assetsFS.ReadFile(f.file); err == nil {
+			out = append(out, doc.Font{Family: f.family, Weight: f.weight, Range: f.unicode, WOFF2: b})
+		}
+	}
+	return out
 }

@@ -20,7 +20,7 @@ func TestAnExportWritesTheFlowIntoTheProjectsFolder(t *testing.T) {
 	}
 	var resp ExportResponse
 	json.Unmarshal(rec.Body.Bytes(), &resp)
-	if resp.Dir != filepath.Join(dir, "SALES") {
+	if resp.Dir != filepath.Join(dir, "SALES", "svg") {
 		t.Errorf("written into %s", resp.Dir)
 	}
 	svg, err := os.ReadFile(resp.Main)
@@ -33,6 +33,35 @@ func TestAnExportWritesTheFlowIntoTheProjectsFolder(t *testing.T) {
 	}
 	if resp.CanOpen {
 		t.Error("a server given no way to open files says it can")
+	}
+}
+
+// Each format has its folder: a Markdown export does not remove the page an
+// HTML export wrote beside it.
+func TestTheFormatsDoNotRemoveEachOther(t *testing.T) {
+	s := newTestServer(t, fakeDSS(t, 9, nil).URL)
+	s.ExportTo(t.TempDir())
+	var mains []string
+	for _, f := range []string{"html", "markdown", "svg"} {
+		rec := post(t, s, "/api/doc/export", `{"project":"SALES","format":"`+f+`"}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", f, rec.Code, rec.Body)
+		}
+		var resp ExportResponse
+		json.Unmarshal(rec.Body.Bytes(), &resp)
+		mains = append(mains, resp.Main)
+	}
+	for _, m := range mains {
+		if _, err := os.Stat(m); err != nil {
+			t.Errorf("%s is gone after the other exports", m)
+		}
+	}
+	page, _ := os.ReadFile(mains[0])
+	if !strings.Contains(string(page), "@font-face") || !strings.Contains(string(page), "<svg") {
+		t.Error("the HTML page does not carry its faces and pictures")
+	}
+	if rec := post(t, s, "/api/doc/export", `{"project":"SALES","format":"pdf"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("an unknown format: %d", rec.Code)
 	}
 }
 

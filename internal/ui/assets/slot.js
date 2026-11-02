@@ -33,7 +33,7 @@ const EDGE = 10;
 // #job-panel is deliberately not among them: it is the one panel anchored on the
 // *left*, and counting it here would have shifted the framing to the right —
 // away from the side it actually covers.
-const PANELS = "#inspector, #editor, #dsettings, #variables, #compose, #remove, #storage";
+const PANELS = "#inspector, #editor, #dsettings, #variables, #docs, #compose, #remove, #storage";
 
 export function initSlot() {
   apply(stored());

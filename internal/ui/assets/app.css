@@ -2255,14 +2255,14 @@ body.on-home .topbar-right { margin-left: auto; }
    puts a box's ink overflow in its picture and has no object-view-box to crop
    it back to the border box: pinned top left, the picture of the new panel sat
    24 px right and 16 px low while the box moved, then jumped home at the end. */
-.morphing :is(#inspector, #editor, #dsettings, #variables, #compose, #remove, #storage):not([hidden]) {
+.morphing :is(#inspector, #editor, #dsettings, #variables, #docs, #compose, #remove, #storage):not([hidden]) {
   view-transition-name: seat;
   box-shadow: none;
 }
-.morphing :is(#insp-name, #editor-name, #ds-title, #vars-title, #cp-title, #rm-title, #st-title) {
+.morphing :is(#insp-name, #editor-name, #ds-title, #vars-title, #docs-title, #cp-title, #rm-title, #st-title) {
   view-transition-name: seat-title;
 }
-.morphing :is(#insp-kind, #editor-type, #ds-type, #vars-kind, #cp-badge, #remove .editor-head .badge, #storage .editor-head .badge) {
+.morphing :is(#insp-kind, #editor-type, #ds-type, #vars-kind, #docs .editor-head .badge, #cp-badge, #remove .editor-head .badge, #storage .editor-head .badge) {
   view-transition-name: seat-kind;
 }
 
@@ -2389,7 +2389,7 @@ body.on-home .topbar-right { margin-left: auto; }
    texts instead of one shrinking into the other. `margin-right: auto` keeps
    what follows a header's name where it was. */
 .morphing #insp-name { width: fit-content; }
-.morphing :is(#editor-name, #ds-title, #vars-title, #cp-title, #rm-title) {
+.morphing :is(#editor-name, #ds-title, #vars-title, #docs-title, #cp-title, #rm-title) {
   flex-grow: 0;
   margin-right: auto;
 }
@@ -3781,6 +3781,39 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 /* Two scopes in one panel: a short box each, not the composer's 42vh. */
 .cp-code-wrap.vars-code-wrap { min-height: 0; height: 130px; }
 .cp-code-wrap.vars-code-tall { height: 190px; }
+
+/* ---------- the project's documentation ---------- */
+
+/* The list of what the document holds copies the variables' rows: a name, and
+   in the faint what it says. */
+.docs-hint { min-height: calc(var(--fs-xs) * 1.45 * 2); }
+.docs-contents {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.docs-contents li {
+  display: flex;
+  flex-direction: column;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+.docs-contents li:last-child { border-bottom: 0; }
+.docs-contents span { color: var(--text-faint); font-size: var(--fs-xs); }
+.docs-where {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--text);
+  overflow-wrap: break-word;
+}
+.docs-notes { margin: 6px 0 0; padding: 0; list-style: none; }
+.docs-notes li { color: var(--warn); font-size: var(--fs-xs); line-height: 1.45; }
+.docs-actions { display: flex; gap: 8px; margin-top: 12px; }
+.docs-actions .btn { flex: 0 0 auto; }
 
 /* ---------- a dataset's settings ---------- */
 
