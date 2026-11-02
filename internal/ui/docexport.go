@@ -74,7 +74,7 @@ func (s *Server) handleDocExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch body.Format {
-	case "html", "markdown", "svg":
+	case "html", "markdown":
 	default:
 		writeJSON(w, http.StatusBadRequest, errorResponse{Error: fmt.Sprintf("format %q inconnu", body.Format)})
 		return
@@ -138,13 +138,6 @@ func (s *Server) handleDocExport(w http.ResponseWriter, r *http.Request) {
 	case "markdown":
 		files = doc.Build(in).Markdown()
 		main = "README.md"
-	case "svg":
-		files = map[string][]byte{"flow.svg": doc.FlowSVG(graph, &res)}
-		main = "flow.svg"
-		if m := doc.MapSVG(&res); m != nil {
-			files["carte.svg"] = m
-			main = "carte.svg"
-		}
 	}
 
 	// One folder per format, so that exporting one never removes another.

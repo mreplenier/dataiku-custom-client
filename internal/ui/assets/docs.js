@@ -44,13 +44,6 @@ const FORMATS = {
     hint: "Un README.md et ses images dans img/ : ce qu'un dépôt Git affiche tel quel, et qu'un wiki reprend.",
     contents: null, // the same document as the page
   },
-  svg: {
-    hint: "Les images seules : la carte des zones et le flow complet, aux couleurs de dku.",
-    contents: [
-      ["carte.svg", "les zones et ce qui circule entre elles"],
-      ["flow.svg", "tout le flow, à sa taille"],
-    ],
-  },
 };
 FORMATS.markdown.contents = FORMATS.html.contents;
 

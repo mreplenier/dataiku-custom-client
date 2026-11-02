@@ -14,22 +14,21 @@ func TestAnExportWritesTheFlowIntoTheProjectsFolder(t *testing.T) {
 	dir := t.TempDir()
 	s.ExportTo(dir)
 
-	rec := post(t, s, "/api/doc/export", `{"project":"SALES","format":"svg"}`)
+	rec := post(t, s, "/api/doc/export", `{"project":"SALES","format":"html"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("export: %d %s", rec.Code, rec.Body)
 	}
 	var resp ExportResponse
 	json.Unmarshal(rec.Body.Bytes(), &resp)
-	if resp.Dir != filepath.Join(dir, "SALES", "svg") {
+	if resp.Dir != filepath.Join(dir, "SALES", "html") {
 		t.Errorf("written into %s", resp.Dir)
 	}
-	svg, err := os.ReadFile(resp.Main)
-	if err != nil || !strings.Contains(string(svg), "obj0004") {
-		t.Errorf("the main file %s does not show the flow: %v", resp.Main, err)
+	page, err := os.ReadFile(resp.Main)
+	if err != nil || !strings.Contains(string(page), "obj0004") {
+		t.Errorf("the page %s does not show the flow: %v", resp.Main, err)
 	}
-	// No zones, so no map: the flow is what a reader starts from.
-	if filepath.Base(resp.Main) != "flow.svg" {
-		t.Errorf("a project without zones opens on %s", resp.Main)
+	if filepath.Base(resp.Main) != "SALES.html" {
+		t.Errorf("the page is %s", resp.Main)
 	}
 	if resp.CanOpen {
 		t.Error("a server given no way to open files says it can")
@@ -42,7 +41,7 @@ func TestTheFormatsDoNotRemoveEachOther(t *testing.T) {
 	s := newTestServer(t, fakeDSS(t, 9, nil).URL)
 	s.ExportTo(t.TempDir())
 	var mains []string
-	for _, f := range []string{"html", "markdown", "svg"} {
+	for _, f := range []string{"html", "markdown"} {
 		rec := post(t, s, "/api/doc/export", `{"project":"SALES","format":"`+f+`"}`)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", f, rec.Code, rec.Body)
@@ -60,8 +59,10 @@ func TestTheFormatsDoNotRemoveEachOther(t *testing.T) {
 	if !strings.Contains(string(page), "@font-face") || !strings.Contains(string(page), "<svg") {
 		t.Error("the HTML page does not carry its faces and pictures")
 	}
-	if rec := post(t, s, "/api/doc/export", `{"project":"SALES","format":"pdf"}`); rec.Code != http.StatusBadRequest {
-		t.Errorf("an unknown format: %d", rec.Code)
+	for _, f := range []string{"pdf", "svg"} {
+		if rec := post(t, s, "/api/doc/export", `{"project":"SALES","format":"`+f+`"}`); rec.Code != http.StatusBadRequest {
+			t.Errorf("format %s: %d", f, rec.Code)
+		}
 	}
 }
 
@@ -98,7 +99,7 @@ func TestOnlyExportedFilesAreOpened(t *testing.T) {
 	if rec := post(t, s, "/api/doc/open", `{"path":"/etc/passwd"}`); rec.Code != http.StatusForbidden {
 		t.Errorf("an arbitrary path: %d", rec.Code)
 	}
-	rec := post(t, s, "/api/doc/export", `{"project":"SALES","format":"svg"}`)
+	rec := post(t, s, "/api/doc/export", `{"project":"SALES","format":"html"}`)
 	var resp ExportResponse
 	json.Unmarshal(rec.Body.Bytes(), &resp)
 	body, _ := json.Marshal(openRequest{Path: resp.Main})
