@@ -91,6 +91,13 @@ type Server struct {
 	// lists is the project listing read before the page asked; see listing.go.
 	lists listings
 
+	// exportDir is where documentation is written, opener how a written file
+	// is shown, and exported the paths an export of this session wrote — the
+	// only ones the open endpoint hands to the desktop. See docexport.go.
+	exportDir string
+	opener    func(path string) error
+	exported  sync.Map
+
 	tmpl *template.Template
 
 	// modules is every ES module the page imports, announced in its head. The
@@ -262,6 +269,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/variables", s.guard(http.HandlerFunc(s.handleVariables)))
 	mux.Handle("/api/prefs", s.guard(http.HandlerFunc(s.handlePrefs)))
 	mux.Handle("/api/tour", s.guard(http.HandlerFunc(s.handleTour)))
+	mux.Handle("/api/doc/export", s.guard(http.HandlerFunc(s.handleDocExport)))
+	mux.Handle("/api/doc/open", s.guard(http.HandlerFunc(s.handleDocOpen)))
 	mux.Handle("/api/settings", s.guard(http.HandlerFunc(s.handleSettings)))
 	mux.Handle("/api/settings/test", s.guard(http.HandlerFunc(s.handleTestConnection)))
 	mux.Handle("/api/settings/snowflake-test", s.guard(http.HandlerFunc(s.handleSnowflakeTest)))
@@ -596,6 +605,37 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 
 	fetchStart := time.Now()
 
+	graph, types, err := readGraph(ctx, client, instanceName, projectKey)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	fetchMS := time.Since(fetchStart).Milliseconds()
+
+	resp := buildFlowResponse(graph, instanceName, fetchMS, scale, laneNames)
+
+	s.cacheMu.Lock()
+	s.cache[cacheKey] = &cachedFlow{payload: resp, fetched: time.Now(), graphRaw: graph, scale: scale, lanes: lanesSig}
+	s.cacheMu.Unlock()
+	// The listing the types came from carries every schema: the column index
+	// is kept now, so the page's request for it right after is a cache hit
+	// rather than a second reading of the same listing.
+	if types != nil && types.Schemas != nil {
+		s.storeColumns(cacheKey, projectKey, instanceName, types.Schemas, fetchMS)
+	}
+	// The inspector's reading starts now, while the page is still drawing the
+	// flow, so that it is done — or well on its way — by the first click.
+	s.startDetails(cacheKey, client, projectKey, graph, true)
+	// And the history of every object, for the same first click on its tab.
+	// Kept across fetches: it is checked against the newest commit, not aged.
+	s.fillHistory(cacheKey, client, projectKey, graph)
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// readGraph reads a project's flow graph with what everything drawn from it
+// needs on top: what each object is, and which zone it is in.
+func readGraph(ctx context.Context, client *dss.Client, instanceName, projectKey string) (*model.Graph, *dss.ObjectTypes, error) {
 	// The zones are fetched alongside the graph rather than after it: they are a
 	// second round trip to the same instance, and paying for it serially would
 	// show up directly in the number this page puts on screen.
@@ -624,8 +664,7 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 
 	graph, err := client.FlowGraph(ctx, projectKey)
 	if err != nil {
-		writeError(w, err)
-		return
+		return nil, nil, err
 	}
 	types := <-typeCh
 	types.AttachTypes(graph)
@@ -638,27 +677,7 @@ func (s *Server) handleFlow(w http.ResponseWriter, r *http.Request) {
 	} else {
 		graph.AttachZones(z.zones, z.byRef)
 	}
-	fetchMS := time.Since(fetchStart).Milliseconds()
-
-	resp := buildFlowResponse(graph, instanceName, fetchMS, scale, laneNames)
-
-	s.cacheMu.Lock()
-	s.cache[cacheKey] = &cachedFlow{payload: resp, fetched: time.Now(), graphRaw: graph, scale: scale, lanes: lanesSig}
-	s.cacheMu.Unlock()
-	// The listing the types came from carries every schema: the column index
-	// is kept now, so the page's request for it right after is a cache hit
-	// rather than a second reading of the same listing.
-	if types != nil && types.Schemas != nil {
-		s.storeColumns(cacheKey, projectKey, instanceName, types.Schemas, fetchMS)
-	}
-	// The inspector's reading starts now, while the page is still drawing the
-	// flow, so that it is done — or well on its way — by the first click.
-	s.startDetails(cacheKey, client, projectKey, graph, true)
-	// And the history of every object, for the same first click on its tab.
-	// Kept across fetches: it is checked against the newest commit, not aged.
-	s.fillHistory(cacheKey, client, projectKey, graph)
-
-	writeJSON(w, http.StatusOK, resp)
+	return graph, types, nil
 }
 
 // graphForNames is the cached graph, however old, for the one question age does

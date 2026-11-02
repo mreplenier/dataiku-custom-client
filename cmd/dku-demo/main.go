@@ -1775,6 +1775,12 @@ func main() {
 	}
 	srv.KeepHistoriesIn(*histDir)
 	srv.KeepPrefsIn(filepath.Join(config.Dir(), "ui.json"))
+	// Beside the configuration, in the demo's own temporary directory: an
+	// export from a demo session never lands among the user's documents.
+	srv.ExportTo(filepath.Join(config.Dir(), "exports"))
+	if *inWindow != "" {
+		srv.OpenWith(window.OpenBrowser)
+	}
 	srv.Warm()
 
 	mux := http.NewServeMux()

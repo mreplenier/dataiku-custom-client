@@ -504,6 +504,10 @@ func newServer(cfg *config.Config) (*ui.Server, error) {
 		srv.KeepHistoriesIn(filepath.Join(dir, "dku", "history"))
 	}
 	srv.KeepPrefsIn(filepath.Join(config.Dir(), "ui.json"))
+	if home, err := os.UserHomeDir(); err == nil {
+		srv.ExportTo(filepath.Join(home, "Documents", "dku"))
+	}
+	srv.OpenWith(window.OpenBrowser)
 	return srv, nil
 }
 
