@@ -570,6 +570,11 @@ flow de chaque zone, les recipes avec leurs entrées et sorties, et une fiche pa
 dataset (stockage, description, colonnes et commentaires). Ce qui manque y est
 signalé à l'endroit concerné. `Ouvrir` montre le résultat.
 
+Dans la page, `/` cherche un dataset, une recipe ou une colonne (par son nom ou
+son commentaire). Un clic sur un objet d'une image ouvre sa fiche, et `Plein
+écran` permet de zoomer et de se déplacer dans l'image. Les pourcentages du haut
+mènent aux fiches sans description ou avec des colonnes à commenter.
+
 ### Créer, supprimer, ranger
 
 `N` crée une recipe à partir de l'objet sélectionné : `dku` propose un nom, une

@@ -49,6 +49,16 @@ func TestEveryLinkLandsOnAnAnchor(t *testing.T) {
 			t.Errorf("HTML link to #%s, which nothing carries", m[1])
 		}
 	}
+	// A card in a picture leads to its entry the same way.
+	refs := regexp.MustCompile(`data-ref="([^"]+)"`).FindAllStringSubmatch(page, -1)
+	if len(refs) == 0 {
+		t.Error("no card in the pictures leads anywhere")
+	}
+	for _, m := range refs {
+		if !ids[m[1]] {
+			t.Errorf("a picture leads to #%s, which nothing carries", m[1])
+		}
+	}
 
 	md := string(d.Markdown()["README.md"])
 	mdIDs := map[string]bool{}
@@ -135,5 +145,35 @@ func TestTheStatsSayHowMuchIsDocumented(t *testing.T) {
 		if s.Label == "Colonnes commentées" {
 			t.Error("columns are counted although no schema was read")
 		}
+	}
+}
+
+// A dataset's entry says what it lacks, so that the page can show the entries
+// still to write; and a stat about coverage leads to them.
+func TestTheEntriesSayWhatTheyLack(t *testing.T) {
+	d := sample(someSchemas)
+	gaps := map[string][]string{}
+	for _, s := range d.Sections {
+		for _, sub := range s.Sections {
+			if sub.Kind == "dataset" {
+				gaps[sub.Title] = sub.Gaps
+			}
+		}
+	}
+	if g := strings.Join(gaps["clients"], " "); g != GapDescription+" "+GapComments {
+		t.Errorf("clients, undescribed with an uncommented column, lacks %q", g)
+	}
+	// kpi_mensuels is described, and its schema is unknown: nothing to comment.
+	if g := gaps["kpi_mensuels"]; len(g) != 0 {
+		t.Errorf("kpi_mensuels lacks %q", g)
+	}
+	for _, s := range d.Stats {
+		if s.Label == "Datasets décrits" && (s.Gap != GapDescription || s.Ref != dictionaryID) {
+			t.Errorf("the described stat does not lead to the undescribed: %+v", s)
+		}
+	}
+	page := string(d.HTML(nil))
+	if !strings.Contains(page, `data-gap="description"`) || !strings.Contains(page, `id="ds-clients--nom"`) {
+		t.Error("the page has no filter for the undescribed, or no anchor on a column")
 	}
 }

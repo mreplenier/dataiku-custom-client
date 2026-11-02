@@ -34,12 +34,18 @@ type Document struct {
 
 // Stat is one figure of the project at a glance. A ratio — how much of the
 // project is described — carries its share, which a page draws as a bar.
+//
+// Ref is the section the figure counts, for a format that can lead there.
+// Gap, on a ratio, is the gap its remainder counts (see Section.Gaps): a page
+// leads from "14 % des datasets décrits" to the datasets that are not.
 type Stat struct {
 	Value    string
 	Label    string
 	Sub      string
 	Ratio    float64
 	HasRatio bool
+	Ref      string
+	Gap      string
 }
 
 // Section is a chapter, or a part of one. ID is its anchor, unique in the
@@ -49,6 +55,9 @@ type Stat struct {
 // differently from another: a zone carries its colour (Swatch), a dataset its
 // storage (Badge) and the kind of object it is (Icon). Count is what the table
 // of contents says beside the title — how many objects a zone holds.
+//
+// Gaps is what a dataset's entry lacks to be documented — GapDescription,
+// GapComments — for a format that can show the entries still to write.
 type Section struct {
 	ID       string
 	Title    string
@@ -57,9 +66,16 @@ type Section struct {
 	Badge    string
 	Icon     string
 	Count    int
+	Gaps     []string
 	Blocks   []Block
 	Sections []Section
 }
+
+// The gaps a dataset's entry can have.
+const (
+	GapDescription = "description"
+	GapComments    = "comments"
+)
 
 // Block is one piece of a section's body.
 type Block interface{ block() }
@@ -79,11 +95,13 @@ type Field struct {
 
 // Table is rows under a header. Cols says what each column holds: "name" for
 // identifiers, set in the face names are copied from; "type" for a column's
-// type; "op" for a recipe's operation; "text" for prose.
+// type; "op" for a recipe's operation; "text" for prose. IDs, when set, is
+// each row's anchor: a column of the dictionary is a place a search leads to.
 type Table struct {
 	Head []string
 	Cols []string
 	Rows [][][]Inline
+	IDs  []string
 }
 
 // Shares is how a count divides — the datasets by where they are stored.
@@ -246,14 +264,14 @@ func (b *builder) stats() []Stat {
 		}
 	}
 	out := []Stat{
-		{Value: fmt.Sprint(datasets), Label: noun(datasets, "dataset")},
-		{Value: fmt.Sprint(recipes), Label: noun(recipes, "recipe")},
+		{Value: fmt.Sprint(datasets), Label: noun(datasets, "dataset"), Ref: dictionaryID},
+		{Value: fmt.Sprint(recipes), Label: noun(recipes, "recipe"), Ref: recipesID},
 	}
 	if z := namedZones(b.res); z > 0 {
-		out = append(out, Stat{Value: fmt.Sprint(z), Label: noun(z, "zone")})
+		out = append(out, Stat{Value: fmt.Sprint(z), Label: noun(z, "zone"), Ref: zonesID})
 	}
 	if datasets > 0 {
-		out = append(out, ratioStat("Datasets décrits", described, datasets))
+		out = append(out, ratioStat("Datasets décrits", described, datasets, GapDescription))
 	}
 	if b.in.Schemas != nil {
 		var cols, commented int
@@ -269,7 +287,7 @@ func (b *builder) stats() []Stat {
 			}
 		}
 		if cols > 0 {
-			out = append(out, ratioStat("Colonnes commentées", commented, cols))
+			out = append(out, ratioStat("Colonnes commentées", commented, cols, GapComments))
 		}
 	}
 	return out
@@ -282,13 +300,24 @@ func noun(n int, word string) string {
 	return word
 }
 
-func ratioStat(label string, done, total int) Stat {
+func ratioStat(label string, done, total int, gap string) Stat {
 	r := float64(done) / float64(total)
-	return Stat{
+	s := Stat{
 		Value: fmt.Sprintf("%d %%", int(math.Round(r*100))), Label: label,
-		Sub: fmt.Sprintf("%d sur %d", done, total), Ratio: r, HasRatio: true,
+		Sub: fmt.Sprintf("%d sur %d", done, total), Ratio: r, HasRatio: true, Ref: dictionaryID,
 	}
+	if done < total {
+		s.Gap = gap
+	}
+	return s
 }
+
+// The chapters' anchors, for what leads to a chapter from elsewhere.
+const (
+	zonesID      = "zones"
+	recipesID    = "recipes"
+	dictionaryID = "dictionnaire"
+)
 
 // overview is the project's picture — the map for a project with zones, the
 // flow itself for one without — and where its data is stored.
@@ -326,7 +355,7 @@ func (b *builder) overview() Section {
 // zones is one chapter per zone, in reading order: the lanes left to right,
 // each from the top down — the order the map is read in.
 func (b *builder) zones() Section {
-	s := Section{ID: "zones", Title: "Zones"}
+	s := Section{ID: zonesID, Title: "Zones"}
 	if namedZones(b.res) == 0 {
 		return s
 	}
@@ -408,7 +437,7 @@ func colour(c string) string {
 // recipes is every recipe with what it reads and what it writes: the flow's
 // edges, as a list that can be searched and printed.
 func (b *builder) recipes() Section {
-	s := Section{ID: "recipes", Title: "Recipes"}
+	s := Section{ID: recipesID, Title: "Recipes"}
 	head := []string{"Recipe", "Opération", "Lit", "Écrit"}
 	cols := []string{"name", "op", "name", "name"}
 	zoned := namedZones(b.res) > 0
@@ -440,7 +469,7 @@ func (b *builder) recipes() Section {
 // dictionary is every dataset of the project: where it lives, what it is for,
 // what writes it and reads it, and its columns.
 func (b *builder) dictionary() Section {
-	s := Section{ID: "dictionnaire", Title: "Dictionnaire de données"}
+	s := Section{ID: dictionaryID, Title: "Dictionnaire de données"}
 	if b.in.Schemas == nil {
 		s.Blocks = append(s.Blocks, Note(plain("La liste des datasets n'a pas pu être lue : les schémas manquent ci-dessous.")))
 	}
@@ -472,6 +501,7 @@ func (b *builder) dictionary() Section {
 			sec.Blocks = append(sec.Blocks, para(text(desc)))
 		} else {
 			sec.Blocks = append(sec.Blocks, Quiet(plain("Pas de description.")))
+			sec.Gaps = append(sec.Gaps, GapDescription)
 		}
 		sec.Blocks = append(sec.Blocks, fields)
 		schema, read := b.schemas[n.Name]
@@ -482,11 +512,20 @@ func (b *builder) dictionary() Section {
 		default:
 			t := Table{Head: []string{"Colonne", "Type", "Commentaire"}, Cols: []string{"name", "type", "text"}}
 			documented := 0
+			seen := map[string]int{}
 			for _, c := range schema.Columns {
 				t.Rows = append(t.Rows, [][]Inline{{code(c.Name)}, {code(c.Type)}, orDash(c.Comment)})
+				id := columnAnchor(n.ID, c.Name)
+				if seen[id]++; seen[id] > 1 {
+					id += fmt.Sprintf("-%d", seen[id])
+				}
+				t.IDs = append(t.IDs, id)
 				if strings.TrimSpace(c.Comment) != "" {
 					documented++
 				}
+			}
+			if documented < len(schema.Columns) {
+				sec.Gaps = append(sec.Gaps, GapComments)
 			}
 			sec.Count = len(schema.Columns)
 			sec.Blocks = append(sec.Blocks, Meter{Done: documented, Total: len(schema.Columns)}, t)
@@ -539,15 +578,28 @@ func (b *builder) outputs(id string) []model.Node {
 // it has none — an object of another project, a folder.
 func (b *builder) ref(n model.Node) Inline {
 	name := nameOf(n)
-	switch {
-	case n.Foreign():
+	if n.Foreign() {
 		return code(n.ForeignProject + "." + name)
-	case n.Kind == model.KindDataset:
-		return link(name, datasetAnchor(n.ID))
-	case n.Kind == model.KindRecipe:
-		return link(name, recipeAnchor(n.ID))
+	}
+	if r := nodeRef(n); r != "" {
+		return link(name, r)
 	}
 	return code(name)
+}
+
+// nodeRef is the anchor of an object's entry in the document: a dataset's in
+// the dictionary, a recipe's in the list of recipes. Empty for what has none —
+// an object of another project, a folder, a model.
+func nodeRef(n model.Node) string {
+	switch {
+	case n.Foreign():
+		return ""
+	case n.Kind == model.KindDataset:
+		return datasetAnchor(n.ID)
+	case n.Kind == model.KindRecipe:
+		return recipeAnchor(n.ID)
+	}
+	return ""
 }
 
 func (b *builder) refs(ns []model.Node) []Inline {
@@ -644,6 +696,12 @@ func namedZones(res *layout.Result) int {
 // a zone may be called like either.
 func datasetAnchor(id string) string { return "ds-" + anchorSlug(id) }
 func recipeAnchor(id string) string  { return "rc-" + anchorSlug(id) }
+
+// columnAnchor is a column's row under its dataset. Two columns may slug
+// alike — "Montant" and "montant" — and the dictionary numbers the second.
+func columnAnchor(dataset, column string) string {
+	return datasetAnchor(dataset) + "--" + anchorSlug(column)
+}
 func zoneAnchor(id string) string {
 	if id == "" {
 		return "zone-defaut"

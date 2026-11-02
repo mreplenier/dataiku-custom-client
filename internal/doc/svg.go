@@ -174,7 +174,10 @@ func MapSVG(res *layout.Result) []byte {
 		p.zoneLink(l)
 	}
 	for _, z := range res.Zones {
+		// A zone of the map leads to its chapter, on a page that follows it.
+		fmt.Fprintf(&p.b, `<g data-ref="%s"><title>%s</title>`, zoneAnchor(z.ID), esc(zoneName(z)))
 		p.zoneCard(z, scale)
+		p.b.WriteString("</g>")
 	}
 	return p.close()
 }
@@ -513,7 +516,7 @@ func (p *picture) card(x, y, w, h float64, n model.Node, proxy bool, sub string)
 	if !proxy {
 		sub = n.SubType
 	}
-	fmt.Fprintf(&p.b, `<g class="%s"><title>%s</title>`, kind, esc(title(n)))
+	fmt.Fprintf(&p.b, `<g class="%s"%s><title>%s</title>`, kind, refAttr(n), esc(title(n)))
 	cls := "c"
 	switch {
 	case proxy:
@@ -546,13 +549,23 @@ func (p *picture) card(x, y, w, h float64, n model.Node, proxy bool, sub string)
 // chip is a recipe: something done between two datasets, which says what is
 // done rather than repeating the name of what it writes.
 func (p *picture) chip(ln layout.Node, n model.Node) {
-	fmt.Fprintf(&p.b, `<g class="recipe"><title>%s</title>`, esc(title(n)))
+	fmt.Fprintf(&p.b, `<g class="recipe"%s><title>%s</title>`, refAttr(n), esc(title(n)))
 	fmt.Fprintf(&p.b, `<rect class="chip" x="%s" y="%s" width="%s" height="%s" rx="%s"/>`,
 		num(ln.X), num(ln.Y), num(ln.W), num(ln.H), num(ln.H/2))
 	fmt.Fprintf(&p.b, `<circle class="dot" cx="%s" cy="%s" r="3.2"/>`, num(ln.X+recipeDotX), num(ln.Y+ln.H/2))
 	label := truncateEnd(layout.RecipeLabel(n), ln.W-recipeTextX-12, func(s string) float64 { return textWidth(s, 12) })
 	fmt.Fprintf(&p.b, `<text class="op" x="%s" y="%s">%s</text>`, num(ln.X+recipeTextX), num(ln.Y+ln.H/2+0.5), esc(label))
 	p.b.WriteString("</g>")
+}
+
+// refAttr names the document entry a card stands for, so that a page showing
+// the picture can lead from the card to it. A standalone file has nothing to
+// follow and ignores it.
+func refAttr(n model.Node) string {
+	if r := nodeRef(n); r != "" {
+		return ` data-ref="` + r + `"`
+	}
+	return ""
 }
 
 // title is what a card says when hovered in a browser: its whole name, which
