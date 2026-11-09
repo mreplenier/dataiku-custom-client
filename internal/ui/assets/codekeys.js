@@ -1,10 +1,10 @@
 // What a code field does with the keys an editor is expected to handle:
 // brackets and quotes closed as they are opened, typed over when the closing
 // one is already there, removed in pairs; a selection wrapped rather than
-// replaced; the line's indentation carried to the next; and the case of a
-// selection changed in place, Tab / Maj+Tab indenting and dedenting the
-// lines it covers, and Ctrl and an arrow stepping over words as a code editor
-// does.
+// replaced; the line's indentation carried to the next; Tab / Maj+Tab
+// indenting and dedenting the lines it covers, and Ctrl and an arrow stepping
+// over words as a code editor does. Changing the case of a selection is not
+// only a code field's: wireCaseKeys gives it to every text field of the page.
 //
 // Every change goes through insertText, which is what keeps the text area's
 // own undo stack: Ctrl+Z undoes a pair as one keystroke, as it was typed.
@@ -141,6 +141,40 @@ function shiftIndent(field, dir) {
   insert(field, text, newStart, newEnd);
 }
 
+// The input types whose selection can be read: an email or number field
+// throws on selectionStart, and a password is not something to retype.
+const TEXTUAL = new Set(["text", "search", "url", "tel"]);
+
+// wireCaseKeys changes the case of the selection in place, in whatever field
+// has the focus — the settings' as much as a recipe's code. Ctrl+Maj+U and
+// Ctrl+Maj+L, as in the editors people come from; the selection stays
+// selected, so the two can be tried one after the other. Alt+U and Alt+L do
+// the same: on Linux, IBus and GTK take Ctrl+Maj+U for Unicode entry before
+// the page sees it. Installed once, in the capture phase, so it runs before a
+// field's own handlers and the panels' shortcuts read the key as taken.
+export function wireCaseKeys(root = window) {
+  root.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing) return;
+    if (e.code !== "KeyU" && e.code !== "KeyL") return;
+    const altGr = e.getModifierState?.("AltGraph");
+    const mod = (e.ctrlKey || e.metaKey) && !altGr;
+    const alt = e.altKey && !altGr;
+    const chord = mod && e.shiftKey && !e.altKey;
+    const altChord = alt && !mod && !e.shiftKey;
+    if (!chord && !altChord) return;
+    const field = e.target;
+    const editable = field instanceof HTMLTextAreaElement
+      || (field instanceof HTMLInputElement && TEXTUAL.has(field.type));
+    if (!editable || field.readOnly || field.disabled) return;
+    const { selectionStart: s, selectionEnd: end, value } = field;
+    if (s === end) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const text = value.slice(s, end);
+    insert(field, e.code === "KeyU" ? text.toUpperCase() : text.toLowerCase(), s, end);
+  }, { capture: true });
+}
+
 // wireCodeKeys adds the behaviours to a text area. It returns nothing and
 // takes nothing back: a field that is read-only is left alone by itself.
 export function wireCodeKeys(field) {
@@ -154,19 +188,6 @@ export function wireCodeKeys(field) {
     const mod = (e.ctrlKey || e.metaKey) && !altGr;
     const alt = e.altKey && !altGr;
 
-    // The case of the selection, in place. Ctrl+Maj+U and Ctrl+Maj+L, as in
-    // the editors people come from; the selection stays selected, so the two
-    // can be tried one after the other. Alt+U and Alt+L do the same: on Linux,
-    // IBus and GTK take Ctrl+Maj+U for Unicode entry before the page sees it.
-    const chord = mod && e.shiftKey && !e.altKey;
-    const altChord = alt && !mod && !e.shiftKey;
-    if ((chord || altChord) && (e.code === "KeyU" || e.code === "KeyL")) {
-      if (s === end) return;
-      e.preventDefault();
-      const text = value.slice(s, end);
-      insert(field, e.code === "KeyU" ? text.toUpperCase() : text.toLowerCase(), s, end);
-      return;
-    }
     // Ctrl only: on a Mac, Cmd and an arrow go to the end of the line, and the
     // system's own word moves are Option's.
     const ctrl = e.ctrlKey && !e.metaKey && !alt && !altGr;

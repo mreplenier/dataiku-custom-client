@@ -76,6 +76,7 @@ import { initDocs, setDocsContext, openDocsPanel, closeDocsPanel, dismissDocsPan
 import { closeOnOutside, closeOnCanvas } from "./dismiss.js";
 import { defineLayers, closeTopLayer } from "./layers.js";
 import { initWindow } from "./window.js";
+import { wireCaseKeys } from "./codekeys.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -4792,6 +4793,7 @@ initScenario({
 // width is handed over as a function, read at framing time; see setInsetSource.
 initSlot();
 initLoading();
+wireCaseKeys();
 // The flow is read once; this says when others have worked in the project since.
 initStale({
   current: () => (state.project && !isHomeOpen() ? { instance: state.instance, project: state.project } : null),

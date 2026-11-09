@@ -27,6 +27,7 @@ const GROUPS = [
     ["Ctrl+,", "Réglages"],
     ["T", "Thème clair / sombre"],
     ["Échap", "Fermer le dernier panneau ouvert, un par appui, jusqu'à l'accueil"],
+    ["Alt+U / Alt+L", "Dans tout champ où l'on écrit : la sélection en majuscules / minuscules (aussi Ctrl+Maj+U / L, hors Linux)"],
     ["Alt+← / Alt+→", "Revenir à la place précédente / suivante : un projet, un objet (aussi les boutons de la souris)"],
   ] },
   { title: "L'accueil", rows: [
@@ -81,8 +82,6 @@ const GROUPS = [
     ["Entrée", "Garder l'indentation ; après une parenthèse, ouvrir un bloc ; devant la fermante, la ramener au niveau de son ouvrante"],
     ["Ctrl+← / →", "Mot précédent / suivant (a.col_name : trois arrêts) ; avec Maj, étendre la sélection"],
     ["Ctrl+Retour / Suppr", "Effacer jusqu'au début / à la fin du mot"],
-    ["Alt+U", "Sélection en majuscules (aussi Ctrl+Maj+U, hors Linux)"],
-    ["Alt+L", "Sélection en minuscules (aussi Ctrl+Maj+L, hors Linux)"],
     ["( [ { ' \"", "Fermer la paire, ou entourer la sélection"],
     ["Retour", "Entre une paire vide, effacer les deux"],
     ["Ctrl+Z", "Annuler, une paire de parenthèses d'un coup"],
