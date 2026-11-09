@@ -244,10 +244,13 @@
     <!-- The view and the window, in one island: framing, the overflow, then
          what is true of the whole window. -->
     <div class="island island-tools">
+    <!-- A viewfinder rather than four corners: corners read as "fullscreen",
+         and the window's own maximize button sits a few pixels away. -->
     <button id="fit" class="btn btn-quiet" title="Ajuster à l'écran (F)" aria-label="Ajuster à l'écran">
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path d="M2 5.5V3a1 1 0 0 1 1-1h2.5M10.5 2H13a1 1 0 0 1 1 1v2.5M14 10.5V13a1 1 0 0 1-1 1h-2.5M5.5 14H3a1 1 0 0 1-1-1v-2.5"
-              stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="8" cy="8" r="4.75" stroke="currentColor" stroke-width="1.3"/>
+        <path d="M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+        <circle cx="8" cy="8" r="1.4" fill="currentColor"/>
       </svg>
     </button>
     <!-- Ce que la barre met dans un menu quand elle n'a plus la place de le
