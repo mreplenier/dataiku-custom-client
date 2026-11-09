@@ -126,7 +126,21 @@ func (s *Server) handleRecipeRun(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	s.runText(ctx, w, client, body.Project, body.Name, target, text, refs, body, false)
+	s.runText(ctx, w, client, body.Project, body.Name, target, typedText{recipe.Payload, vars.src, text}, refs, body, false)
+}
+
+// typedText is a run's text: as typed, and with its variables replaced.
+type typedText struct {
+	typed string
+	vars  dss.VarSources
+	text  string
+}
+
+// runError is a run the database refused, and where in the typed text its
+// message points, when it names a place.
+type runError struct {
+	Error string          `json:"error"`
+	Place *dss.ErrorPlace `json:"place,omitempty"`
 }
 
 // runText is the end of every run, a recipe's or the console's: the text with
@@ -140,7 +154,8 @@ func (s *Server) handleRecipeRun(w http.ResponseWriter, r *http.Request) {
 // "only a read runs here" would be the wrong thing to tell someone who typed a
 // CREATE and may have it armed.
 func (s *Server) runText(ctx context.Context, w http.ResponseWriter, client *dss.Client, project, label string,
-	target dss.QueryTarget, text string, refs []dss.VarRef, body runRequest, asScript bool) {
+	target dss.QueryTarget, tt typedText, refs []dss.VarRef, body runRequest, asScript bool) {
+	text := tt.text
 	// Several statements are one script, and a script runs in one session —
 	// but only where this client can send it as one: Snowflake's SQL API takes
 	// the whole text in a single request, while DSS's query API runs one query
@@ -153,10 +168,15 @@ func (s *Server) runText(ctx context.Context, w http.ResponseWriter, client *dss
 		err      error
 	)
 	stmts := dss.SplitStatements(text)
+	sent := []int{0}
 	direct := client.DirectName(target) != ""
 	if len(stmts) > 1 || (direct && len(stmts) == 1 && (asScript || !stmts[0].Read)) {
 		if direct {
 			steps = stmts
+			sent = make([]int, len(stmts))
+			for i := range sent {
+				sent[i] = i
+			}
 			var writes []dss.Statement
 			if prepared, writes, err = dss.PrepareScript(stmts, target.Type, dss.SampleLimit); err != nil {
 				writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: err.Error()})
@@ -183,6 +203,7 @@ func (s *Server) runText(ctx context.Context, w http.ResponseWriter, client *dss
 				return
 			}
 			text = stmts[body.Statement-1].SQL
+			sent = []int{body.Statement - 1}
 		}
 	}
 	if steps == nil {
@@ -203,7 +224,9 @@ func (s *Server) runText(ctx context.Context, w http.ResponseWriter, client *dss
 			writeError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusBadGateway, errorResponse{Error: "La requête a échoué : " + dssMessage(err)})
+		msg := dssMessage(err)
+		place := dss.LocateError(dss.RunText{Typed: tt.typed, Vars: tt.vars, Substituted: tt.text, SQL: prepared.SQL, Sent: sent}, msg)
+		writeJSON(w, http.StatusBadGateway, runError{Error: "La requête a échoué : " + msg, Place: place})
 		return
 	}
 	writeJSON(w, http.StatusOK, &RunResponse{QueryResult: res, Variables: refs, Steps: steps, Wrote: wrote})

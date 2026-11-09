@@ -18,9 +18,17 @@ import { sampleHTML, wireSample } from "./sample.js";
 //   onStatement  a statement of a list was chosen (its 1-based index)
 //   openMenu     the menu primitive, for the table's cells and headers
 //   notify       what the table says about its own gestures (a copy…)
-export function renderRun(box, result, { stale = "", onStatement, openMenu, notify } = {}) {
+//   onPlace      the place an error points to was asked for (its first mark)
+export function renderRun(box, result, { stale = "", onStatement, openMenu, notify, onPlace } = {}) {
   if (result.error) {
-    box.innerHTML = stale + `<div class="ed-note warn">${escapeHTML(result.error)}</div>`;
+    // Where it is, or why that could not be read — said under the message
+    // either way, since a database's "line 3" is about a text nobody typed.
+    const place = result.place;
+    const where = !place ? "" : place.marks?.length
+      ? `<div class="ed-note ed-where"><button class="btn btn-tiny" type="button" data-place>Voir dans le code</button> ${escapeHTML(place.note)}</div>`
+      : `<div class="ed-note ed-where">${escapeHTML(place.note)}</div>`;
+    box.innerHTML = stale + `<div class="ed-note warn">${escapeHTML(result.error)}</div>` + where;
+    box.querySelector("[data-place]")?.addEventListener("click", () => onPlace?.(place.marks[0]));
     return { text: "Exécution impossible.", kind: "warn" };
   }
   if (result.statements) {

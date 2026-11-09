@@ -2604,6 +2604,7 @@ textarea.editor-code {
    syntax colours for the line you are actually looking at. */
 .editor-gutter .lint-info { color: var(--text-dim); }
 .editor-gutter .lint-warn { color: var(--warn); }
+.editor-gutter .lint-error { color: var(--danger); }
 .editor-gutter .is-active { color: var(--text); }
 /* The code starts after the gutter — by *moving the box*, not by padding it.
    A scroll container's padding scrolls with its content: with the room made by
@@ -2646,6 +2647,13 @@ textarea.editor-code::selection { background: transparent; }
 }
 .editor-lint .lm-warn { text-decoration-style: wavy; text-decoration-color: var(--warn); }
 .editor-lint .lm-info { text-decoration-style: wavy; text-decoration-color: var(--text-dim); }
+/* Where a run the database refused points: the red of a failure, and a
+   thicker wave, since it is not advice. */
+.editor-lint .lm-error {
+  text-decoration-style: wavy;
+  text-decoration-color: var(--danger);
+  text-decoration-thickness: 1.5px;
+}
 .editor-lint .lm-ws {
   text-decoration: none;
   background: color-mix(in srgb, var(--text-dim) 22%, transparent);
@@ -2681,6 +2689,7 @@ textarea.editor-code::selection { background: transparent; }
   color: var(--text-faint);
 }
 .lt-warn .lt-rule { color: var(--warn); }
+.lt-error .lt-rule { color: var(--danger); }
 /* Behind the comparison, which takes the code's place, there is no selection. */
 .editor-code-wrap:has(> textarea.editor-code[hidden]) .editor-selection { display: none; }
 
@@ -2799,6 +2808,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   white-space: normal;
 }
 .ed-note.warn { color: var(--warn); }
+/* Where the error is, under it: one answer in two lines, not two notes. */
+.ed-note.ed-where { padding-top: 0; }
+.ed-where .btn { margin-right: 6px; vertical-align: baseline; }
 .ed-stmts { display: flex; flex-direction: column; gap: 6px; padding: 0 14px 12px; }
 .ed-stmts .btn { flex: 0 0 auto; justify-content: flex-start; text-align: left; gap: 8px; max-width: 100%; }
 .ed-stmts code { font-family: var(--mono); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

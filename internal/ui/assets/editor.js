@@ -1077,6 +1077,9 @@ const runner = createRunner({
   }),
   show: (r) => {
     result = r;
+    // A new run is a new answer: the last refusal's marks go when it starts.
+    if (r.loading) lint.setError();
+    else if (r.place?.marks) lint.setError(r.place.marks, r.error, r.of);
     if (r.loading) {
       showResult();
       el.result.innerHTML = `<div class="ed-note">Exécution de ${escapeHTML(current.name)}…</div>`;
@@ -1139,6 +1142,7 @@ function renderResult() {
   const note = renderRun(el.result, result, {
     stale,
     onStatement: (n) => runQuery(n),
+    onPlace: () => lint.revealError(),
     openMenu: openInstanceMenu,
     notify: setDiffNote,
   });

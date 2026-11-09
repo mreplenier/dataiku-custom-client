@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // demoRows is how many rows a demo table holds.
@@ -172,6 +173,9 @@ func (q *queryAPI) plan(projectKey, sql string) (*demoQuery, string) {
 	if strings.Contains(sql, "${") {
 		return nil, "SQL compilation error: syntax error unexpected '$'"
 	}
+	if msg := misspelt(sql); msg != "" {
+		return nil, msg
+	}
 	if dq, msg, ok := q.browse(p, projectKey, sql); ok {
 		return dq, msg
 	}
@@ -207,6 +211,25 @@ func (q *queryAPI) plan(projectKey, sql string) (*demoQuery, string) {
 		return nil, "SQL compilation error: les colonnes du résultat n'ont pas pu être déterminées"
 	}
 	return &demoQuery{cols: cols, rows: rows, seed: inner}, ""
+}
+
+// misspeltWord is a keyword typed wrong, the slip a real compiler is most
+// often asked about.
+var misspeltWord = regexp.MustCompile(`(?i)\b(?:FORM|SELCT|SLECT|WEHRE|WHRE|GROPU|ODER|JION)\b`)
+
+// misspelt answers a misspelt keyword as Snowflake does: the line and the
+// column of the word in the text it received — the wrapped one, comments out
+// and variables replaced — so that the client has to read the place back onto
+// what was typed.
+func misspelt(sql string) string {
+	loc := misspeltWord.FindStringIndex(sql)
+	if loc == nil {
+		return ""
+	}
+	before := sql[:loc[0]]
+	line := strings.Count(before, "\n") + 1
+	col := utf8.RuneCountInString(before[strings.LastIndex(before, "\n")+1:])
+	return fmt.Sprintf("SQL compilation error:\nsyntax error line %d at position %d unexpected '%s'.", line, col, sql[loc[0]:loc[1]])
 }
 
 // roleOf is a recipe's inputs or outputs as DSS groups them: one role, "main".

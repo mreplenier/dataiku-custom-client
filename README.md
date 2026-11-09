@@ -330,6 +330,11 @@ s'arrête sur les mots ou que le curseur y est (`Échap` la ferme). Même chose 
 la console SQL, sans les règles qui ne valent que pour une table de sortie. Chaque
 règle a sa case dans les réglages (`Remarques du linter SQL`, avec `Tout cocher` /
 `Tout décocher`) : une règle décochée ne souligne plus rien, éditeur ouvert compris.
+**L'erreur dans le code.** Quand la base refuse une exécution, l'endroit qu'elle désigne est
+souligné en rouge dans le code tapé — ramené à travers les variables, les commentaires et la
+limite de lignes — et `Voir dans le code` y met le curseur. Ce qui n'a pas pu être situé est dit
+sous le message : une place dans la valeur d'une variable marque la variable, une position qui
+ne correspond pas au mot cité n'est pas marquée.
 **Replier les bandes.** `Variables` et la question du schéma se replient d'un clic
 sur leur titre ; le choix est retenu d'une recipe à l'autre et d'un lancement à
 l'autre, et l'en-tête garde le compte (en orange s'il y a une variable inconnue

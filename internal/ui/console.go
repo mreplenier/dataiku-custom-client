@@ -229,7 +229,7 @@ func (s *Server) handleConsoleRun(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	s.runText(ctx, w, client, body.Project, "console", target, text, refs,
+	s.runText(ctx, w, client, body.Project, "console", target, typedText{body.SQL, vars.src, text}, refs,
 		runRequest{Unbounded: body.Unbounded, Writes: body.Writes}, true)
 }
 

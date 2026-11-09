@@ -34,18 +34,19 @@ export function syncGutter(gutter, code) {
 }
 
 // markGutter colours the numbers of the lines a remark is about: a Map of line
-// to "warn" or "info". Kept on the strip, because the numbers are rebuilt when
+// to "error", "warn" or "info". Kept on the strip, because the numbers are rebuilt when
 // the count of lines changes and the colours have to come with them.
 export function markGutter(gutter, levels) {
   const was = gutter._marks;
   gutter._marks = levels;
   const spans = gutter.firstElementChild.children;
-  for (const [line] of was || []) if (!levels.has(line)) spans[line - 1]?.classList.remove("lint-warn", "lint-info");
+  for (const [line] of was || []) if (!levels.has(line)) spans[line - 1]?.classList.remove("lint-error", "lint-warn", "lint-info");
   for (const [line, level] of levels) {
     const s = spans[line - 1];
     if (!s) continue;
+    s.classList.toggle("lint-error", level === "error");
     s.classList.toggle("lint-warn", level === "warn");
-    s.classList.toggle("lint-info", level !== "warn");
+    s.classList.toggle("lint-info", level === "info");
   }
 }
 

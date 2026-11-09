@@ -77,6 +77,9 @@ let ticket = 0;
 let result = null;
 let running = false;
 let pinned = ""; // the text the last press sent, and the one an armed press sends again
+// Where pinned was taken from: the field as it was, and the offset in it. A
+// refused run's marks are about pinned alone — a statement, or a selection.
+let pinnedIn = { value: "", from: 0 };
 let history = readHistory();
 let openSettings = () => {};
 let openMenu = null;
@@ -373,8 +376,9 @@ function moveMark() {
 // caret: running one query out of a page of drafts is what a console is for.
 function textToRun() {
   const { selectionStart: s, selectionEnd: e, value } = el.code;
-  if (s !== e && value.slice(s, e).trim()) return value.slice(s, e);
-  return statementAt(value, s);
+  if (s !== e && value.slice(s, e).trim()) return { text: value.slice(s, e), from: s };
+  const { from, to } = statementSpan(value, s);
+  return { text: value.slice(from, to), from };
 }
 
 el.code.addEventListener("input", markStatement);
@@ -465,7 +469,11 @@ function press() {
   }
   // A question was asked of one text and is answered for that text, whatever
   // was selected or typed since.
-  if (!runner.armed()) pinned = textToRun();
+  if (!runner.armed()) {
+    const { text, from } = textToRun();
+    pinned = text;
+    pinnedIn = { value: el.code.value, from };
+  }
   if (!pinned.trim()) {
     setNote("Rien à exécuter : le texte est vide.", "warn");
     return;
@@ -478,6 +486,9 @@ el.run.addEventListener("click", press);
 let tick = 0;
 function show(r) {
   result = r;
+  // A new run is a new answer: the last refusal's marks go when it starts.
+  if (r.loading) lint.setError();
+  else if (r.place?.marks) placeError(r);
   if (r.loading) {
     running = true;
     showSheet();
@@ -500,9 +511,18 @@ function show(r) {
   renderResult();
 }
 
+// placeError puts the marks of a refused run in the field: they are about the
+// text sent, which started `from` into the field as it was then.
+function placeError(r) {
+  const { value, from } = pinnedIn;
+  const lines = (value.slice(0, from).match(/\n/g) || []).length;
+  const marks = r.place.marks.map((m) => ({ line: m.line + lines, from: m.from + from, to: m.to + from }));
+  lint.setError(marks, r.error, value);
+}
+
 function renderResult() {
   if (!result || result.loading) return;
-  const note = renderRun(el.result, result, { openMenu, notify: setNote });
+  const note = renderRun(el.result, result, { openMenu, notify: setNote, onPlace: () => lint.revealError() });
   setNote(note.text, note.kind);
   markStale();
 }

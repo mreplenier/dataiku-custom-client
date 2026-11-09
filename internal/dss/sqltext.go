@@ -69,20 +69,35 @@ func (sc *scanner) atTop() bool {
 // stripComments removes -- to end of line and /* … */, leaving the text the same
 // length everywhere else so that nothing downstream has to care.
 func stripComments(sql string) string {
+	out, _ := stripCommentsAt(sql, false)
+	return out
+}
+
+// stripCommentsAt is stripComments, and with `track` the offset in sql of
+// every byte it keeps: what reads a database's error back onto the text typed
+// goes through the very same cut, rather than a copy of it that could drift.
+func stripCommentsAt(sql string, track bool) (string, []int) {
 	var b strings.Builder
 	b.Grow(len(sql))
+	var at []int
+	keep := func(i int) {
+		b.WriteByte(sql[i])
+		if track {
+			at = append(at, i)
+		}
+	}
 	for i := 0; i < len(sql); {
 		switch {
 		case sql[i] == '\'' || sql[i] == '"':
 			quote := sql[i]
-			b.WriteByte(sql[i])
+			keep(i)
 			i++
 			for i < len(sql) {
-				b.WriteByte(sql[i])
+				keep(i)
 				if sql[i] == quote {
 					if i+1 < len(sql) && sql[i+1] == quote {
 						i++
-						b.WriteByte(sql[i])
+						keep(i)
 					} else {
 						i++
 						break
@@ -95,6 +110,7 @@ func stripComments(sql string) string {
 				i++
 			}
 		case strings.HasPrefix(sql[i:], "/*"):
+			start := i
 			end := strings.Index(sql[i+2:], "*/")
 			if end < 0 {
 				i = len(sql)
@@ -102,12 +118,15 @@ func stripComments(sql string) string {
 				i += end + 4
 			}
 			b.WriteByte(' ')
+			if track {
+				at = append(at, start)
+			}
 		default:
-			b.WriteByte(sql[i])
+			keep(i)
 			i++
 		}
 	}
-	return b.String()
+	return b.String(), at
 }
 
 // firstTopLevel finds the first occurrence of a keyword at the top level, as a

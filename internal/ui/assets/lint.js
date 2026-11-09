@@ -8,6 +8,11 @@
 // differ in what they pass as `context`, which the server uses to decide which
 // rules apply.
 //
+// A run the database refused puts its marks on the same layer: where the
+// message points, read back onto the text in Go (dss/sqlerror.go). They are
+// kept apart from the remarks — a new reading does not replace them — and go
+// as the remarks do, when an edit touches their words or the next run starts.
+//
 // The underline is its own layer, laid out like the coloured copy — same text,
 // same metrics, a transparent ink — so that it lines up by construction. A
 // text area cannot underline a part of its text, and putting the marks inside
@@ -38,9 +43,11 @@ function tipElement() {
   return tip;
 }
 
-// wireLint returns { refresh, clear }: refresh reads the text now, to call
-// after it is set from code (typing is heard by itself); clear forgets the
-// marks, for when the field is about to show something else.
+// wireLint returns { refresh, clear, setError, revealError }: refresh reads
+// the text now, to call after it is set from code (typing is heard by itself);
+// clear forgets the marks, for when the field is about to show something else;
+// setError and revealError put a refused run's marks in the code and the
+// caret on them.
 export function wireLint({ code, hl, gutter, context, type = () => "", inputs = () => [], enabled = () => true }) {
   const layer = document.createElement("pre");
   layer.className = "editor-code editor-highlight editor-lint";
@@ -49,6 +56,10 @@ export function wireLint({ code, hl, gutter, context, type = () => "", inputs = 
   hl.after(layer);
 
   let notes = [];
+  // A refused run's marks, and what is painted: the two lists in one, in the
+  // order of the text, which is what the spans' indexes are about.
+  let errors = [];
+  let painted = [];
   // The text the ranges are about. Typing shifts them against it, so that a
   // mark stays on its words between the keystroke and the next reading.
   let text = "";
@@ -60,14 +71,15 @@ export function wireLint({ code, hl, gutter, context, type = () => "", inputs = 
   let shown = null; // the note indexes the card is about
 
   function paint() {
-    const html = marksHTML(text, notes);
+    painted = errors.length ? [...notes, ...errors].sort((a, b) => a.from - b.from) : notes;
+    const html = marksHTML(text, painted);
     if (layer.dataset.html !== html) {
       layer.dataset.html = html;
       layer.firstElementChild.innerHTML = html;
     }
     const levels = new Map();
-    for (const n of notes) {
-      if (levels.get(n.line) !== "warn") levels.set(n.line, n.level);
+    for (const n of painted) {
+      if (RANK[n.level] > RANK[levels.get(n.line)] || !levels.has(n.line)) levels.set(n.line, n.level);
     }
     markGutter(gutter, levels);
     sync();
@@ -105,17 +117,49 @@ export function wireLint({ code, hl, gutter, context, type = () => "", inputs = 
     ticket++;
     clearTimeout(timer);
     hideCard();
-    if (!notes.length && !layer.dataset.html) return;
+    if (!notes.length && !errors.length && !layer.dataset.html) return;
     notes = [];
+    errors = [];
     text = code.value;
     paint();
+  }
+
+  // setError marks where a refused run points: `marks` are ranges of `of`,
+  // the text as it was sent, moved onto the text as it is now. No marks
+  // takes the last ones away.
+  function setError(marks = [], message = "", of = code.value) {
+    let next = marks.map((m) => ({ ...m, level: "error", rule: "refusé par la base", message }));
+    if (of !== code.value) next = shift(next, of, code.value);
+    if (!next.length && !errors.length) return;
+    if (text !== code.value) {
+      notes = shift(notes, text, code.value);
+      text = code.value;
+    }
+    errors = next;
+    hideCard();
+    paint();
+  }
+
+  // revealError puts the caret on the first of a refused run's marks, the
+  // line in view: the card then opens as it does for a caret in any mark.
+  function revealError() {
+    const e = errors[0];
+    if (!e) return;
+    code.focus({ preventScroll: true });
+    code.setSelectionRange(e.from, e.from);
+    const lh = parseFloat(getComputedStyle(code).lineHeight) || 20;
+    const top = (e.line - 1) * lh;
+    if (top < code.scrollTop || top + lh > code.scrollTop + code.clientHeight) {
+      code.scrollTop = Math.max(0, top - code.clientHeight / 3);
+    }
   }
 
   code.addEventListener("input", () => {
     typedAt = performance.now();
     hideCard();
-    if (notes.length) {
+    if (notes.length || errors.length) {
       notes = shift(notes, text, code.value);
+      errors = shift(errors, text, code.value);
       text = code.value;
       paint();
     } else {
@@ -162,7 +206,8 @@ export function wireLint({ code, hl, gutter, context, type = () => "", inputs = 
     const t = tipElement();
     if (shown === key && !t.hidden) return;
     shown = key;
-    t.innerHTML = ids.map((i) => notes[i]).filter(Boolean).map((n) =>
+    // The strongest first: a refusal before the remarks that share its words.
+    t.innerHTML = ids.map((i) => painted[i]).filter(Boolean).sort((a, b) => RANK[b.level] - RANK[a.level]).map((n) =>
       `<div class="lt-item lt-${n.level}"><span class="lt-rule">${escapeHTML(n.rule)}</span>${escapeHTML(n.message)}</div>`).join("");
     t.style.left = "0px";
     t.style.top = "0px";
@@ -225,8 +270,18 @@ export function wireLint({ code, hl, gutter, context, type = () => "", inputs = 
     if (document.activeElement === code && code.selectionStart === code.selectionEnd
         && performance.now() - typedAt >= TYPING_MS) {
       const at = code.selectionStart;
-      const hit = notes.findIndex((n) => n.from <= at && at <= n.to);
-      const span = hit < 0 ? null : [...spans()].find((s) => s.dataset.n.split(" ").includes(String(hit)));
+      // The span that says the most about the caret: where a remark and a
+      // refused run's mark overlap, the stretch both cover, not the edge of
+      // one of them.
+      const under = new Set();
+      painted.forEach((n, i) => { if (n.from <= at && at <= n.to) under.add(String(i)); });
+      let span = null, best = 0;
+      if (under.size) {
+        for (const s of spans()) {
+          const k = s.dataset.n.split(" ").filter((i) => under.has(i)).length;
+          if (k > best) [span, best] = [s, k];
+        }
+      }
       if (span) {
         showCard(span);
         return;
@@ -244,8 +299,12 @@ export function wireLint({ code, hl, gutter, context, type = () => "", inputs = 
   // read again when they are saved.
   document.addEventListener("dku:sql-prefs", refresh);
 
-  return { refresh, clear };
+  return { refresh, clear, setError, revealError };
 }
+
+// How strong a level is, for the line's number and for a span two remarks
+// share.
+const RANK = { info: 0, warn: 1, error: 2 };
 
 // marksHTML is the text with a span around every stretch a remark covers. Two
 // remarks on the same words are one span that names both, and the stronger
@@ -256,7 +315,7 @@ export function marksHTML(text, notes) {
     // Blanks are a background, not an underline: an underline under spaces at
     // the end of a line is the one nobody sees.
     const blank = on.every((i) => notes[i].rule === "whitespace");
-    const level = on.some((i) => notes[i].level === "warn") ? "warn" : "info";
+    const level = on.map((i) => notes[i].level).reduce((a, b) => (RANK[b] > RANK[a] ? b : a), "info");
     return `<span class="lm lm-${level}${blank ? " lm-ws" : ""}" data-n="${on.join(" ")}">${body}</span>`;
   };
   // Ranges that do not meet — nearly always — are cut in one pass; the sweep

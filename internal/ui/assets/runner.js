@@ -22,7 +22,7 @@ const ARM_MS = 6000;
 //                                            result so a later edit can say the
 //                                            rows are about older text
 //
-// `show` receives one of { loading }, { error }, { statements, why, variables },
+// `show` receives one of { loading }, { error, place }, { statements, why, variables },
 // { willWrite, sql, variables }, { confirm } or { data }, each with `of`.
 export function createRunner({ button, request, show, snapshot = () => "" }) {
   let timer = null;
@@ -77,7 +77,8 @@ export function createRunner({ button, request, show, snapshot = () => "" }) {
       }
     } catch (err) {
       if (!alive()) return;
-      show({ error: err.hint ? `${err.message} — ${err.hint}` : err.message, of: snapshot() });
+      // place: where in the text the database's message points (dss/sqlerror.go).
+      show({ error: err.hint ? `${err.message} — ${err.hint}` : err.message, place: err.data?.place || null, of: snapshot() });
     }
   }
 

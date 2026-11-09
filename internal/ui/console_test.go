@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -178,5 +180,35 @@ func TestTheConsoleGivesADatasetsTableAndRefusesWhatItCannotName(t *testing.T) {
 	rec = request(t, s, "/api/console/table?project=P&name=src")
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "wh") {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+}
+
+// failingRunner refuses like Snowflake, at the place of a word in what it is
+// sent.
+type failingRunner struct{ word string }
+
+func (r failingRunner) Rows(_ context.Context, sql string, _ int) ([]string, [][]string, bool, []dss.Column, error) {
+	p := strings.Index(sql, r.word)
+	line := strings.Count(sql[:p], "\n") + 1
+	col := p - (strings.LastIndex(sql[:p], "\n") + 1)
+	return nil, nil, false, nil, fmt.Errorf("SQL compilation error:\nsyntax error line %d at position %d unexpected '%s'.", line, col, r.word)
+}
+func (failingRunner) Describe() string { return "Snowflake direct (test)" }
+
+func TestAFailedRunSaysWhereInTheTypedTextTheErrorIs(t *testing.T) {
+	var sent, via []string
+	s := consoleServer(t, "Snowflake", &sent, &via)
+	c, _ := s.client("dev")
+	c.SetDirect(func(dss.QueryTarget) dss.DirectRunner { return failingRunner{"FORM"} })
+	typed := "-- ventes\nSELECT n\nFORM src WHERE d <= '${d}'"
+	body, _ := json.Marshal(map[string]string{"project": "P", "connection": "wh", "sql": typed})
+	rec := post(t, s, "/api/console/run", string(body))
+	var resp runError
+	json.Unmarshal(rec.Body.Bytes(), &resp)
+	if rec.Code != http.StatusBadGateway || resp.Place == nil || len(resp.Place.Marks) != 1 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	if m := resp.Place.Marks[0]; typed[m.From:m.To] != "FORM" || m.Line != 3 {
+		t.Fatalf("mark %+v in %q", m, typed)
 	}
 }
