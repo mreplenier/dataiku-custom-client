@@ -269,7 +269,7 @@ en rouge), et `Ctrl`+`Maj`+`U` / `Ctrl`+`Maj`+`L` passent la sélection en
 majuscules / minuscules. `Entrée` après une parenthèse ouvre un bloc, devant la
 fermante la ramène au niveau de son ouvrante ; `Ctrl`+`←`/`→` va de mot en mot
 (`a.col_name` : trois arrêts), avec `Maj` pour sélectionner. En tapant, une liste propose **les tables des entrées et
-leurs colonnes avec leur type** (`↑`/`↓` pour parcourir, `Entrée` pour choisir,
+leurs colonnes avec leur type** (`↑`/`↓` pour parcourir, `Entrée` ou `Tab` pour choisir,
 `Ctrl`+`Espace` pour la rouvrir) ; après `alias.`, seulement les colonnes de
 cette table. Avec `::`, une table ou CTE déjà dans le `FROM` se lit sous son **alias**, le vrai nom entre parenthèses (`Entrée` écrit `alias.` et rouvre ses colonnes). La liste est rangée par groupes (les colonnes de chaque dataset, les
 tables), marque ce qui a été tapé, et une ligne en dessous décrit l'entrée
@@ -277,8 +277,8 @@ choisie (type, commentaire de la colonne). Les
 variables du projet (valeur et portée en dessous) sont reconnues avec ou sans
 `${` : `Entrée` sur `date_arr` écrit `${date_arrete}`. Après `SELECT`, `WHERE`,
 `AND`, `OR`, `ON`, `BY`, `HAVING` (colonnes) ou `FROM`, `JOIN` (tables), la liste
-s'ouvre d'elle-même à l'espace tapé ; `Entrée` seule choisit (`Tab` garde son
-rôle d'indentation), `Échap` ferme la liste. La liste suit la requête : elle ne propose que ce qui est à portée du curseur —
+s'ouvre d'elle-même à l'espace tapé ; `Entrée` ou `Tab` choisit (`Maj`+`Tab`
+désindente), `Échap` ferme la liste. La liste suit la requête : elle ne propose que ce qui est à portée du curseur —
 les colonnes des tables du `FROM` (préfixées de leur alias, ou du nom de la
 table ou de la CTE, dès que le `FROM` contient une jointure), celles d'une CTE ou d'une sous-requête telles que son `SELECT` les
 rend (les `*` sont suivis jusqu'aux entrées, avec le type), et, après `FROM` ou

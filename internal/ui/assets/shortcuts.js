@@ -94,7 +94,7 @@ const GROUPS = [
     ["Ctrl+Maj+F", "Formater le SQL"],
     ["Ctrl+Espace", "Proposer une complétion"],
     ["↑ / ↓", "Parcourir les propositions"],
-    ["Entrée", "Prendre la proposition"],
+    ["Entrée / Tab", "Prendre la proposition"],
     ["Échap", "Fermer la complétion, la carte du linter, puis l'éditeur"],
   ] },
   { title: "La console SQL", rows: [

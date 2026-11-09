@@ -237,15 +237,16 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     if (e.key === "Escape") return void (take(), close());
     // Nothing to pick from, or the list is about what was typed a moment ago:
     // the key does what it would have done without the list.
-    if (!items.length || (waiting && e.key === "Enter")) {
+    const pick = e.key === "Enter" || (e.code === "Tab" && !e.shiftKey && !e.altKey);
+    if (!items.length || (waiting && pick)) {
       if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) close();
       return;
     }
     if (e.key === "ArrowDown") { take(); cursor = (cursor + 1) % items.length; render(); }
     else if (e.key === "ArrowUp") { take(); cursor = (cursor - 1 + items.length) % items.length; render(); }
-    // Only Enter picks, also in the list that opened by itself after a keyword;
-    // Tab is left to the field's own indentation.
-    else if (e.key === "Enter") { take(); accept(); }
+    // Enter and Tab pick, also in the list that opened by itself after a keyword.
+    // Shift+Tab stays the field's dedent: the list goes and the key carries on.
+    else if (pick) { take(); accept(); }
     else if (e.code === "Tab") close();
   }, { capture: true });
 
