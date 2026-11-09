@@ -244,6 +244,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/dataset/schema", s.guard(http.HandlerFunc(s.handleDatasetSchema)))
 	mux.Handle("/api/dataset/rename", s.guard(http.HandlerFunc(s.handleDatasetRename)))
 	mux.Handle("/api/recipe/rename", s.guard(http.HandlerFunc(s.handleRecipeRename)))
+	mux.Handle("/api/recipe/settings", s.guard(http.HandlerFunc(s.handleRecipeSettings)))
 	mux.Handle("/api/create", s.guard(http.HandlerFunc(s.handleCreate)))
 	mux.Handle("/api/create/draft", s.guard(http.HandlerFunc(s.handleDraft)))
 	mux.Handle("/api/delete", s.guard(http.HandlerFunc(s.handleRemove)))
@@ -1640,6 +1641,75 @@ func (s *Server) handleRecipeRename(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"project": body.Project, "name": body.NewName})
 }
 
+// recipeSettings is the body of a save of a recipe's description and tags.
+type recipeSettings struct {
+	Instance  string   `json:"instance"`
+	Project   string   `json:"project"`
+	Name      string   `json:"name"`
+	ShortDesc string   `json:"shortDesc"`
+	Tags      []string `json:"tags"`
+}
+
+// handleRecipeSettings saves a recipe's description and tags on a fresh read,
+// with the code DSS holds and not the editor's: the buffer is saved by its own
+// gesture, and a settings save that carried it would commit keystrokes nobody
+// asked to send.
+func (s *Server) handleRecipeSettings(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+		return
+	}
+	var body recipeSettings
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible: " + err.Error()})
+		return
+	}
+	body.Project = strings.TrimSpace(body.Project)
+	body.Name = strings.TrimSpace(body.Name)
+	if body.Project == "" || body.Name == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project et name requis"})
+		return
+	}
+	client, err := s.client(body.Instance)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	if inst := client.Instance(); !inst.Writable() {
+		writeJSON(w, http.StatusForbidden, errorResponse{
+			Error: fmt.Sprintf("L'instance %s est en lecture seule (rôle %s).", inst.Name, inst.Role),
+		})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	current, err := client.Recipe(ctx, body.Project, body.Name)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	tags := []string{}
+	for _, t := range body.Tags {
+		if t = strings.TrimSpace(t); t != "" {
+			tags = append(tags, t)
+		}
+	}
+	saved := ""
+	if current.SetLabels(strings.TrimSpace(body.ShortDesc), tags) {
+		if err := client.SaveRecipe(ctx, body.Project, body.Name, current); err != nil {
+			writeError(w, err)
+			return
+		}
+		saved = time.Now().Format(time.RFC3339)
+	}
+	resp := &RecipeResponse{Project: body.Project, Name: body.Name, Type: current.Type(), SavedAt: saved, SettingsEditable: true}
+	resp.ShortDesc, resp.Tags = current.Labels()
+	writeJSON(w, http.StatusOK, resp)
+}
+
 // RecipeResponse is one recipe's code and what may be done with it.
 type RecipeResponse struct {
 	Project string `json:"project"`
@@ -1653,10 +1723,13 @@ type RecipeResponse struct {
 	Editable bool   `json:"editable"`
 	Reason   string `json:"reason,omitempty"`
 
-	// Renamable is apart from Editable: a visual recipe has no code to edit
-	// here but a name like any other, and only a read-only instance keeps it.
-	Renamable bool   `json:"renamable"`
-	SavedAt   string `json:"savedAt,omitempty"`
+	// SettingsEditable is apart from Editable: a visual recipe has no code to
+	// edit here but a name, a description and tags like any other, and only a
+	// read-only instance keeps them.
+	SettingsEditable bool     `json:"settingsEditable"`
+	ShortDesc        string   `json:"shortDesc,omitempty"`
+	Tags             []string `json:"tags,omitempty"`
+	SavedAt          string   `json:"savedAt,omitempty"`
 
 	// Schema is what DSS would change about the recipe's outputs now that its
 	// code has changed — the question its own interface asks after every save,
@@ -1736,7 +1809,8 @@ func (s *Server) readRecipe(w http.ResponseWriter, r *http.Request) {
 		Payload: recipe.Payload,
 	}
 	resp.Editable, resp.Reason = editability(client.Instance(), recipe.Type())
-	resp.Renamable = client.Instance().Writable()
+	resp.SettingsEditable = client.Instance().Writable()
+	resp.ShortDesc, resp.Tags = recipe.Labels()
 	resp.Variables = s.recipeVariables(ctx, client, project, recipe.Type(), recipe.Payload)
 	// What to complete. Read with the editor rather than per keystroke, and a
 	// failure here costs the completion, never the recipe.

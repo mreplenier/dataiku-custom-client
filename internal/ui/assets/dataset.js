@@ -21,6 +21,7 @@ import { api, apiPost, apiPut, colName, escapeHTML, softBreak } from "./api.js";
 import { morph } from "./motion.js";
 import { initRows, resetRows, showRows } from "./datarows.js";
 import { showHistory } from "./history.js";
+import { wireInlineRename } from "./rename.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -100,6 +101,11 @@ export function setDatasetContext({ instance, project }) {
   ctx.project = project;
 }
 
+// renameInDatasetPanel turns the title into its field, for F2 and the menu.
+export function renameInDatasetPanel() {
+  titleRename.start();
+}
+
 export function isDatasetPanelOpen() {
   return !el.panel.hidden;
 }
@@ -122,7 +128,7 @@ function resetData() {
 // openDatasetPanel shows one dataset's settings. Only a dataset this project
 // owns: a foreign one is another project's object, and the place to change it is
 // there — the same rule the build and the editor already follow.
-export async function openDatasetPanel(node, { data = false, history = false } = {}) {
+export async function openDatasetPanel(node, { data = false, history = false, rename = false } = {}) {
   if (!node || node.kind !== "dataset") return;
   if (node.foreign) {
     setNote(`${node.name} appartient au projet ${node.foreign} : à modifier depuis là.`, "warn");
@@ -136,6 +142,7 @@ export async function openDatasetPanel(node, { data = false, history = false } =
   el.title.innerHTML = softBreak(node.name);
   el.type.textContent = node.subType || "dataset";
   current = null;
+  titleRename.refresh();
   compare = null;
   resetData();
   historyOf = null;
@@ -155,6 +162,7 @@ export async function openDatasetPanel(node, { data = false, history = false } =
     fill(res);
     if (data) readSample();
     else if (history) showHistoryView();
+    if (rename) titleRename.start();
   } catch (err) {
     setStatus("error", "Échec");
     setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
@@ -169,6 +177,7 @@ function fill(res) {
 
   el.type.textContent = s.type || "dataset";
   el.title.innerHTML = softBreak(s.name || "");
+  titleRename.refresh();
   el.name.value = s.name || "";
   renderStorage(s.storage || []);
   el.desc.value = s.shortDesc || "";
@@ -360,9 +369,18 @@ el.infer.addEventListener("click", async () => {
   }
 });
 
-el.rename.addEventListener("click", async () => {
-  if (!current) return;
-  const newName = el.name.value.trim();
+// The title renames as the Nom field does — the same request, the same reload.
+const titleRename = wireInlineRename(el.title, {
+  allowed: () => !!current?.editable,
+  name: () => current?.savedName || "",
+  commit: (next) => renameDataset(next),
+  label: "Nouveau nom du dataset",
+});
+
+el.rename.addEventListener("click", () => renameDataset(el.name.value.trim()));
+
+async function renameDataset(newName) {
+  if (!current || !newName || newName === current.savedName) return;
   const oldName = current.savedName;
   el.rename.disabled = true;
   setStatus("saving", "Renommage…");
@@ -386,7 +404,7 @@ el.rename.addEventListener("click", async () => {
     setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
     el.rename.disabled = false;
   }
-});
+}
 
 // ---- the same schema, on another instance ----
 //

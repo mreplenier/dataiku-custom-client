@@ -231,6 +231,35 @@ func (r *RecipeAndPayload) Type() string {
 	return t
 }
 
+// Labels are what the recipe says about itself: its description and its tags,
+// the same two fields a dataset's settings carry.
+func (r *RecipeAndPayload) Labels() (string, []string) {
+	if r == nil || r.Recipe == nil {
+		return "", nil
+	}
+	// Read from DSS the tags are a JSON list; written by SetLabels, a Go one.
+	if tags, ok := r.Recipe["tags"].([]string); ok {
+		return firstString(r.Recipe, "shortDesc", "description"), tags
+	}
+	return firstString(r.Recipe, "shortDesc", "description"), stringsOf(r.Recipe["tags"])
+}
+
+// SetLabels writes a description and tags into the definition as read, and says
+// whether that changed anything: an unchanged save is a commit in the project's
+// history for nothing, and is not sent.
+func (r *RecipeAndPayload) SetLabels(desc string, tags []string) bool {
+	if tags == nil {
+		tags = []string{}
+	}
+	oldDesc, oldTags := r.Labels()
+	if oldDesc == desc && strings.Join(oldTags, "\x00") == strings.Join(tags, "\x00") {
+		return false
+	}
+	r.Recipe["shortDesc"] = desc
+	r.Recipe["tags"] = tags
+	return true
+}
+
 // Dataset reads a dataset's full definition, kept as a generic map for the same
 // round-tripping reason as Recipe.
 func (c *Client) Dataset(ctx context.Context, projectKey, name string) (map[string]any, error) {

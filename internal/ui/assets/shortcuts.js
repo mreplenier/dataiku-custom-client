@@ -63,8 +63,8 @@ const GROUPS = [
   ] },
   { title: "L'objet sélectionné", rows: [
     ["E", "Éditer le code de la recipe"],
-    ["F2", "Renommer la recipe (aussi un clic sur son nom dans l'éditeur)"],
-    ["S", "Réglages du dataset, ou stockage de la sélection"],
+    ["F2", "Renommer la recipe ou le dataset (aussi un clic sur son nom en haut du panneau)"],
+    ["S", "Réglages de la recipe ou du dataset, ou stockage de la sélection"],
     ["D", "Premières lignes du dataset"],
     ["Maj+Q", "Interroger la table Snowflake du dataset dans la console SQL"],
     ["N / Maj+N", "Nouvelle recipe / nouveau dataset"],

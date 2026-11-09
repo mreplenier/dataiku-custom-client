@@ -14,6 +14,7 @@ package main
 // fetch of the graph has them in it.
 
 import (
+	"encoding/json"
 	"sort"
 	"strings"
 )
@@ -143,13 +144,43 @@ func (p *project) renameRecipe(oldName, newName string) bool {
 			p.order[i] = newName
 		}
 	}
-	for _, m := range []map[string]string{p.zoneOf, p.recipeTypes, p.recipeKinds, p.edited} {
+	for _, m := range []map[string]string{p.zoneOf, p.recipeTypes, p.recipeKinds, p.edited, p.recipeDesc} {
 		if v, ok := m[oldName]; ok {
 			m[newName] = v
 			delete(m, oldName)
 		}
 	}
+	if v, ok := p.recipeTags[oldName]; ok {
+		p.recipeTags[newName] = v
+		delete(p.recipeTags, oldName)
+	}
 	return true
+}
+
+// recipeLabelsJSON is the part of a recipe's settings file its labels write,
+// for the commit a settings save makes.
+func (p *project) recipeLabelsJSON(name string) string {
+	b, _ := json.MarshalIndent(map[string]any{"shortDesc": p.recipeDesc[name], "tags": nonNil(p.recipeTags[name])}, "", "  ")
+	return string(b)
+}
+
+func nonNil(tags []string) []string {
+	if tags == nil {
+		return []string{}
+	}
+	return tags
+}
+
+// stringList reads a JSON list of strings, dropping what is not one.
+func stringList(v any) []string {
+	items, _ := v.([]any)
+	out := []string{}
+	for _, item := range items {
+		if s, ok := item.(string); ok && s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // defaultZone is where something lands when nothing says otherwise.

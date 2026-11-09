@@ -9,11 +9,13 @@ import { initHome, isHomeOpen } from "./home.js";
 import { initTheme, toggleTheme, onThemeChange, setStartTheme, onWipe } from "./theme.js";
 import {
   initEditor, setEditorContext, openEditor, closeEditor, isEditorOpen, isEditorResultOpen, closeEditorResult, isLeaving, refreshVariables,
+  renameInEditor,
 } from "./editor.js";
 import {
   initDatasetPanel, setDatasetContext, openDatasetPanel,
-  closeDatasetPanel, isDatasetPanelOpen,
+  closeDatasetPanel, isDatasetPanelOpen, renameInDatasetPanel,
 } from "./dataset.js";
+import { wireInlineRename } from "./rename.js";
 import {
   initComposer, setComposerContext, openComposer, closeComposer,
   isComposerOpen, composerPreview, toggleInput, draftFor,
@@ -2926,7 +2928,7 @@ function menuItems({ node, zone }) {
       ...(node.kind === "recipe"
         ? [
             { label: "Éditer le code", hint: "E", run: on(() => editSelected()) },
-            { label: "Renommer…", hint: "F2", run: on(() => editSelected(undefined, { rename: true })) },
+            { label: "Réglages de la recipe", hint: "S", run: on(() => settingsForSelected()) },
           ]
         : []),
       ...(node.kind === "dataset" && !node.foreign
@@ -2947,6 +2949,9 @@ function menuItems({ node, zone }) {
       // have to read — while the thing it was opened for is two entries above.
       // So the menu points at the control instead of reproducing it. An object
       // of another project is not in this flow's zones to move.
+      ...(node.foreign || (node.kind !== "recipe" && node.kind !== "dataset")
+        ? []
+        : [{ label: "Renommer…", hint: "F2", run: on(() => renameSelected()) }]),
       ...(node.foreign ? [] : [{ label: "Changer de zone…", run: on(() => focusZone()) }]),
       // One entry, not a list: when several scenarios build the object, it
       // opens the first and the panel shows the others.
@@ -3107,6 +3112,7 @@ view.on("select", (node) => {
   el.inspKind.style.setProperty("--badge-color", nodeColor(node.kind));
   // innerHTML plutôt que textContent : le nom porte ses points de coupure.
   el.inspName.innerHTML = softBreak(node.name);
+  inspRename.refresh();
 
   renderInspectorFields(node);
 
@@ -3562,13 +3568,16 @@ function paletteEntries({ kind, q }) {
     }
     if (node.kind === "recipe") {
       add("Éditer le code", "E", () => editSelected(), node.name);
-      add("Renommer la recipe", "F2", () => editSelected(node, { rename: true }), node.name);
+      add("Réglages de la recipe", "S", () => settingsForSelected(), node.name);
     }
     if (node.kind === "dataset" && !node.foreign) {
       add("Réglages du dataset", "S", () => settingsForSelected(), node.name);
       add("Premières lignes", "D", () => settingsForSelected({ data: true }), node.name);
       if (node.subType === "Snowflake") add("Interroger dans la console SQL", "", () => queryTable(node.name), node.name);
       add("Nouvelle recipe à partir d'ici", "N", () => compose("recipe"), node.name);
+    }
+    if (!node.foreign && (node.kind === "recipe" || node.kind === "dataset")) {
+      add("Renommer…", "F2", () => renameSelected(), node.name);
     }
     if (!node.foreign) {
       add("Copier le lien dku", "", () => copyText(linkTo(node)), "la commande qui ouvre cet objet");
@@ -3806,8 +3815,9 @@ initDatasetPanel({
   onRenamed: (oldName, newName) => {
     toast(`${oldName} renommé en ${newName}`);
     // The reload reads the definitions again with the flow: the inspector
-    // shows the new address under the new name, not the old one.
-    if (state.project) loadFlow(state.project, { refresh: true });
+    // shows the new address under the new name, not the old one — and the
+    // selection follows the dataset to its new id.
+    if (state.project) loadFlow(state.project, { refresh: true, keep: { select: newName } });
   },
   onSaved: () => {
     if (state.project) loadFlow(state.project, { refresh: true });
@@ -3819,7 +3829,7 @@ initDatasetPanel({
   openInstanceMenu: openMenu,
 });
 
-function editSelected(node = view.selected, { history = false, rename = false } = {}) {
+function editSelected(node = view.selected, { history = false, settings = false } = {}) {
   if (!node || node.kind !== "recipe") return;
   state.editorNode = node;
   morph(() => {
@@ -3828,7 +3838,7 @@ function editSelected(node = view.selected, { history = false, rename = false } 
     closeDocsPanel();
     closeComposer();
     el.inspector.hidden = true;
-    openEditor(node, { history, rename });
+    openEditor(node, { history, settings });
   });
 }
 
@@ -3884,6 +3894,58 @@ initVariables({
 // seat where Escape brought the inspector back.
 function returnToInspector() {
   if (view.selected || isMultiOpen()) el.inspector.hidden = false;
+}
+
+// ---- renaming ----
+//
+// The name at the top of whatever shows the object is where it is renamed
+// (rename.js): the inspector's, the editor's, a dataset's settings. F2 and the
+// menu go to the one on screen.
+
+function renamable(node) {
+  const inst = state.instances.find((i) => i.name === state.instance);
+  return !!node && !node.foreign && (node.kind === "recipe" || node.kind === "dataset") &&
+    !!inst?.writable && !state.isolated;
+}
+
+const inspRename = wireInlineRename(el.inspName, {
+  // The inspector's heading also names a scenario; only an object of the flow
+  // is renamed from it.
+  allowed: () => !$("insp-node").hidden && renamable(view.selected),
+  name: () => view.selected?.name || "",
+  commit: (next) => renameNode(view.selected, next),
+});
+
+function renameSelected() {
+  if (isEditorOpen()) return renameInEditor();
+  if (isDatasetPanelOpen()) return renameInDatasetPanel();
+  const node = view.selected;
+  if (!node) return;
+  if (!renamable(node)) {
+    toast(node.foreign ? `${node.name} appartient au projet ${node.foreign} : à renommer depuis là.`
+      : `${node.name} ne peut pas être renommé ici.`);
+    return;
+  }
+  el.inspector.hidden = false;
+  inspRename.start();
+}
+
+// renameNode is the inspector's rename: the same requests as the panels', and
+// the flow read again with the selection moved to the new id — every edge
+// named the old one.
+async function renameNode(node, newName) {
+  if (!node) return;
+  const { project, name } = addressOf(node, state.project);
+  const path = node.kind === "recipe" ? "/api/recipe/rename" : "/api/dataset/rename";
+  try {
+    await apiPost(path, { instance: state.instance, project, name, newName });
+  } catch (err) {
+    toast(`Renommage refusé : ${err.message}`, true);
+    return;
+  }
+  toast(`${name} renommé en ${newName}`);
+  const id = node.id.slice(0, node.id.length - name.length) + newName;
+  loadFlow(state.project, { refresh: true, keep: { select: id } });
 }
 
 // ---- creating ----
@@ -4611,8 +4673,12 @@ function settingsForSelected({ data = false, history = false } = {}) {
     toast("Sélectionnez un dataset.");
     return;
   }
+  if (node.kind === "recipe") {
+    editSelected(node, { settings: true });
+    return;
+  }
   if (node.kind !== "dataset") {
-    toast(`${node.name} n'est pas un dataset : ses réglages ne s'ouvrent pas ici.`);
+    toast(`${node.name} n'a pas de réglages qui s'ouvrent ici.`);
     return;
   }
   morph(() => {
@@ -5176,7 +5242,7 @@ document.addEventListener("keydown", (e) => {
       editSelected();
       break;
     case "F2":
-      editSelected(undefined, { rename: true });
+      renameSelected();
       break;
     case "s": case "S":
       settingsForSelected();

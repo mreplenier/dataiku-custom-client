@@ -841,10 +841,6 @@
     <header class="editor-head">
       <span id="editor-type" class="badge"></span>
       <h3 id="editor-name" class="editor-name"></h3>
-      <!-- Le nom se renomme là où il est écrit : un clic sur le titre (ou F2)
-           le change en champ, Entrée renomme, Échap revient. -->
-      <input id="editor-rename" class="input mono editor-rename" spellcheck="false"
-             autocomplete="off" aria-label="Nouveau nom de la recipe" hidden>
       <!-- Comparer ce code à une autre instance. Ici et pas dans le panneau de
            comparaison : la question se pose sur une recipe qu'on est en train de
            lire, elle coûte deux lectures, et elle n'a pas besoin qu'une
@@ -852,6 +848,8 @@
       <div id="editor-compare" class="seg seg-compact" role="group"
            aria-label="Comparer ce code à une autre instance" hidden>
         <button id="editor-mode-code" class="seg-btn" type="button" aria-pressed="true">Code</button>
+        <button id="editor-mode-settings" class="seg-btn" type="button" aria-pressed="false"
+                title="Nom, description et tags de la recipe (S)">Réglages</button>
         <button id="editor-mode-result" class="seg-btn" type="button" aria-pressed="false" hidden>Résultat</button>
         <button id="editor-mode-history" class="seg-btn" type="button" aria-pressed="false"
                 title="Les sauvegardes de cette recipe, qui les a faites, et ce que chacune a changé">Historique</button>
@@ -895,6 +893,35 @@
           <!-- L'historique de la recipe, lu dans le dépôt Git du projet : chaque
                sauvegarde, son auteur, les bundles, et ce que chacune a changé. -->
           <div id="editor-history" class="editor-history hist-view" hidden></div>
+          <!-- Ce que la recipe dit d'elle-même, sur le modèle des réglages d'un
+               dataset : son nom, sa description, ses tags. Le code n'en fait pas
+               partie — il a son propre enregistrement. -->
+          <div id="editor-settings" class="ds-body editor-settings" hidden>
+            <section class="ds-section">
+              <h4 class="ds-legend">Identité</h4>
+              <div class="field">
+                <label class="field-label" for="rs-name">Nom</label>
+                <div class="ds-row">
+                  <input id="rs-name" class="input mono" spellcheck="false" autocomplete="off">
+                  <button id="rs-rename" class="btn btn-tiny" type="button" disabled>Renommer</button>
+                </div>
+                <p class="ds-hint">Le code et l'historique suivent le nouveau nom ; un code pas encore enregistré l'est d'abord.</p>
+              </div>
+            </section>
+            <section class="ds-section">
+              <h4 class="ds-legend">Description</h4>
+              <div class="field">
+                <textarea id="rs-desc" class="input ds-textarea" rows="2" spellcheck="false"
+                          placeholder="À quoi sert cette recipe ?"></textarea>
+              </div>
+              <div class="field">
+                <label class="field-label" for="rs-tags">Tags</label>
+                <input id="rs-tags" class="input" spellcheck="false" autocomplete="off"
+                       placeholder="séparés par des virgules">
+                <div id="rs-tag-chips" class="ds-chips"></div>
+              </div>
+            </section>
+          </div>
         </div>
       </div>
       <!-- Under the result, not under the code: the rows are what is being read,
@@ -977,6 +1004,7 @@
         <button id="editor-run" class="btn" type="button" hidden
                 title="Exécuter la requête et voir ses premières lignes (Ctrl+Entrée)">Exécuter</button>
         <a id="editor-open" class="btn btn-quiet" target="_blank" rel="noopener">Ouvrir dans DSS</a>
+        <button id="rs-save" class="btn btn-primary" type="button" disabled>Enregistrer</button>
       </span>
     </footer>
   </aside>

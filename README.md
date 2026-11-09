@@ -612,10 +612,12 @@ part, décochée.
 Et le menu d'une carte permet de la changer de **zone**, ce qui déplace vraiment
 l'objet dans DSS.
 
-**Renommer une recipe** : `F2` (ou `Renommer…` dans son menu, ou un clic sur son
-nom dans l'éditeur) change le titre en champ ; `Entrée` renomme dans DSS, `Échap`
-renonce. Un code pas encore enregistré l'est d'abord, et l'historique suit le
-nouveau nom.
+**Renommer une recipe ou un dataset** : un clic sur son nom en haut de
+l'inspecteur, de l'éditeur ou des réglages (ou `F2`, ou `Renommer…` dans son
+menu) le change en champ ; `Entrée` renomme dans DSS, `Échap` renonce. Les
+**réglages d'une recipe** (`S`, ou l'onglet `Réglages` de l'éditeur) donnent
+aussi son nom, sa description et ses tags, comme ceux d'un dataset. Un code pas
+encore enregistré l'est avant un renommage, et l'historique suit le nouveau nom.
 
 **Les entrées d'une recipe** se changent dans l'inspecteur : `Ajouter un
 dataset` (puis `Entrée`) en ajoute une, `×` en retire une — le premier appui
@@ -660,7 +662,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `↑` / `↓` | Sélectionner l'objet au-dessus / au-dessous ; sans sélection, la première flèche prend l'objet au milieu de l'écran |
 | flèches, zone sélectionnée | Passer à la zone qui alimente / qui est alimentée (`←` `→`) ou à celle du dessus / du dessous (`↑` `↓`) ; la vue recentre la zone atteinte. Depuis la carte, sans sélection, la première flèche prend la zone au milieu |
 | `E` | Éditer le code de la recipe |
-| `F2` | Renommer la recipe |
+| `F2` | Renommer la recipe ou le dataset |
 | `Ctrl`+`S` (éditeur) | Enregistrer la recipe |
 | `Ctrl`+`Entrée` (éditeur) | Exécuter la requête de la recipe |
 | `Q` / `Ctrl`+`J` | Console SQL : ouvrir ou fermer |
@@ -670,7 +672,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `Ctrl`+`Maj`+`F` (éditeur) | Formater le SQL |
 | `Ctrl`+`F` / `Ctrl`+`H` (éditeur, console) | Rechercher / remplacer ; `Entrée` / `Maj`+`Entrée` (ou `F3`) passe au suivant / précédent, `Ctrl`+`Alt`+`Entrée` remplace tout |
 | `Tab` / `Maj`+`Tab` (éditeur) | Indenter / désindenter les lignes touchées |
-| `S` | Réglages du dataset, ou stockage de la sélection |
+| `S` | Réglages de la recipe ou du dataset, ou stockage de la sélection |
 | `D` | Premières lignes du dataset |
 | `V` | Variables du projet |
 | `N` / `Maj`+`N` | Nouvelle recipe / nouveau dataset |

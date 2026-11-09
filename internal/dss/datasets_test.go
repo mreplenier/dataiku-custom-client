@@ -238,3 +238,33 @@ func TestADatasetsLinesSayWhereItLives(t *testing.T) {
 		t.Errorf("a definition that says nothing has no lines, and an empty list: %+v", none)
 	}
 }
+
+// A recipe's labels are written into the definition as read: every other field,
+// the ones this client knows nothing of included, goes back as it came.
+func TestRecipeLabelsKeepTheRestOfTheDefinition(t *testing.T) {
+	rp := &RecipeAndPayload{Recipe: map[string]any{
+		"type": "sql_query", "shortDesc": "avant", "tags": []any{"a"},
+		"neverHeardOf": map[string]any{"x": 1.0},
+	}}
+	if desc, tags := rp.Labels(); desc != "avant" || len(tags) != 1 || tags[0] != "a" {
+		t.Fatalf("Labels = %q %v", desc, tags)
+	}
+	if rp.SetLabels("avant", []string{"a"}) {
+		t.Error("the same labels were reported as a change")
+	}
+	if !rp.SetLabels("avant", []string{"a", "b"}) {
+		t.Fatal("a new tag was not a change")
+	}
+	if _, tags := rp.Labels(); len(tags) != 2 {
+		t.Errorf("labels just set read back as %v", tags)
+	}
+	if !rp.SetLabels("après", nil) {
+		t.Fatal("a new description was not a change")
+	}
+	if rp.Recipe["shortDesc"] != "après" || rp.Recipe["neverHeardOf"] == nil || rp.Recipe["type"] != "sql_query" {
+		t.Errorf("definition = %v", rp.Recipe)
+	}
+	if tags, ok := rp.Recipe["tags"].([]string); !ok || len(tags) != 0 {
+		t.Errorf("no tags must be written as an empty list, not null: %#v", rp.Recipe["tags"])
+	}
+}

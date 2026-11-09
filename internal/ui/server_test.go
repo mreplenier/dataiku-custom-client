@@ -1021,3 +1021,40 @@ func TestRecipeRenameReachesDSSOnlyFromADesignNode(t *testing.T) {
 		t.Errorf("automation node: status %d, %d calls to DSS", rec.Code, calls)
 	}
 }
+
+// A settings save writes the description and tags into the definition DSS
+// returned, with DSS's own code: never the editor's buffer, never a struct.
+func TestRecipeSettingsSaveOnTheDefinitionAsRead(t *testing.T) {
+	var put map[string]any
+	stored := `{"recipe":{"type":"sql_query","name":"r","shortDesc":"","tags":[],"extra":{"k":1}},"payload":"SELECT 1"}`
+	dssSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			json.NewDecoder(r.Body).Decode(&put)
+			w.Write([]byte(`{}`))
+			return
+		}
+		w.Write([]byte(stored))
+	}))
+	t.Cleanup(dssSrv.Close)
+
+	s := newTestServer(t, dssSrv.URL)
+	rec := post(t, s, "/api/recipe/settings", `{"project":"P","name":"r","shortDesc":" Les tarifs ","tags":["prod"," ",""]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	recipe, _ := put["recipe"].(map[string]any)
+	if recipe["shortDesc"] != "Les tarifs" || recipe["extra"] == nil || put["payload"] != "SELECT 1" {
+		t.Errorf("DSS got %v", put)
+	}
+	if tags, _ := recipe["tags"].([]any); len(tags) != 1 || tags[0] != "prod" {
+		t.Errorf("tags = %v", recipe["tags"])
+	}
+
+	// The same labels again: nothing is written.
+	put = nil
+	stored = `{"recipe":{"type":"sql_query","shortDesc":"Les tarifs","tags":["prod"]},"payload":""}`
+	post(t, s, "/api/recipe/settings", `{"project":"P","name":"r","shortDesc":"Les tarifs","tags":["prod"]}`)
+	if put != nil {
+		t.Error("an unchanged save was written")
+	}
+}

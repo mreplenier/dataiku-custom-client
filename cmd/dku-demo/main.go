@@ -84,6 +84,9 @@ type project struct {
 	datasetParams map[string]map[string]any
 	datasetDesc   map[string]string
 	datasetTags   map[string][]string
+	// The same two labels on a recipe, saved from the editor's settings view.
+	recipeDesc map[string]string
+	recipeTags map[string][]string
 	// columnNotes are the comments on a dataset's columns, by dataset and
 	// column, which DSS keeps in the schema itself.
 	columnNotes map[string]map[string]string
@@ -138,6 +141,8 @@ func newProject() *project {
 		datasetParams:  map[string]map[string]any{},
 		datasetDesc:    map[string]string{},
 		datasetTags:    map[string][]string{},
+		recipeDesc:     map[string]string{},
+		recipeTags:     map[string][]string{},
 		columnNotes:    map[string]map[string]string{},
 		scenarios:      map[string]*scenario{},
 		variables:      defaultVariables(),
@@ -1300,6 +1305,18 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 						return
 					}
 				}
+				// The labels, when the definition carries them: a settings save
+				// sends DSS's own code back with them, and changes nothing else.
+				if in.Recipe != nil {
+					desc, _ := in.Recipe["shortDesc"].(string)
+					tags := stringList(in.Recipe["tags"])
+					if desc != proj.recipeDesc[name] || strings.Join(tags, ",") != strings.Join(proj.recipeTags[name], ",") {
+						was := proj.recipeLabelsJSON(name)
+						proj.recipeDesc[name], proj.recipeTags[name] = desc, tags
+						proj.record("RECIPE", name, "EDIT")
+						proj.commitFile(demoUser, time.Now(), "Saved recipe: "+key+"."+name, "recipes/"+name+".json", was, proj.recipeLabelsJSON(name))
+					}
+				}
 				if before == in.Payload {
 					fmt.Fprint(w, `{}`)
 					return
@@ -1323,6 +1340,7 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			json.NewEncoder(w).Encode(map[string]any{
 				"recipe": map[string]any{
 					"name": name, "type": recipeType, "projectKey": key,
+					"shortDesc": proj.recipeDesc[name], "tags": nonNil(proj.recipeTags[name]),
 					"inputs":  roleOf(n.Predecessors),
 					"outputs": roleOf(n.Successors),
 				},

@@ -45,6 +45,7 @@ import {
   pullHeight, pullWidth, wireLayout, dismissSheet, hideSheetNow, isSheetShown, revealSheet,
 } from "./sheet.js";
 import { showHistory } from "./history.js";
+import { wireInlineRename } from "./rename.js";
 
 const UNSAVED = "Non enregistré";
 const CONFLICT = "Modifiée ailleurs — Ctrl+S écrase";
@@ -55,7 +56,14 @@ const el = {
   panel: $("editor"),
   type: $("editor-type"),
   name: $("editor-name"),
-  rename: $("editor-rename"),
+  modeSettings: $("editor-mode-settings"),
+  settings: $("editor-settings"),
+  rsName: $("rs-name"),
+  rsRename: $("rs-rename"),
+  rsDesc: $("rs-desc"),
+  rsTags: $("rs-tags"),
+  rsChips: $("rs-tag-chips"),
+  rsSave: $("rs-save"),
   status: $("editor-status"),
   close: $("editor-close"),
   code: $("editor-code"),
@@ -158,7 +166,7 @@ export function closeEditorResult() {
   el.code.focus();
 }
 
-export async function openEditor(node, { history = false, rename = false } = {}) {
+export async function openEditor(node, { history = false, rename = false, settings = false } = {}) {
   if (!node || node.kind !== "recipe") return;
   // Opening another recipe replaces the buffer, which is leaving this one.
   if (!el.panel.hidden && dirty && !(await settleUnsaved(false))) return;
@@ -168,9 +176,8 @@ export async function openEditor(node, { history = false, rename = false } = {})
 
   el.panel.hidden = false;
   shownNode = node;
-  endRename();
-  el.name.classList.remove("renamable");
-  el.name.removeAttribute("title");
+  current = null;
+  titleRename.refresh();
   result = null;
   historyOf = null;
   conflict = null;
@@ -205,8 +212,8 @@ export async function openEditor(node, { history = false, rename = false } = {})
     if (el.panel.hidden || el.name.textContent !== (node.name || name)) return;
 
     current = { ...recipe, project, instance: ctx.instance };
-    el.name.classList.toggle("renamable", !!recipe.renamable);
-    if (recipe.renamable) el.name.title = "Renommer (F2)";
+    titleRename.refresh();
+    fillSettings();
     el.run.hidden = recipe.type !== "sql_query";
     el.format.hidden = !recipe.editable || !/sql|hive|impala/i.test(recipe.type || "");
     renderCompareControl();
@@ -241,7 +248,8 @@ export async function openEditor(node, { history = false, rename = false } = {})
       el.note.className = "editor-note warn";
       setStatus("", "Lecture seule");
     }
-    if (rename) startRename();
+    if (settings) showSettings();
+    if (rename) titleRename.start();
   } catch (err) {
     current = null;
     el.code.value = "";
@@ -268,7 +276,7 @@ export async function closeEditor({ cancellable = false } = {}) {
   // A second close that was waiting on the same answer finds it done.
   if (el.panel.hidden) return;
   el.panel.hidden = true;
-  endRename();
+  titleRename.end();
   current = null;
   shownNode = null;
   dirty = false;
@@ -282,6 +290,11 @@ export async function closeEditor({ cancellable = false } = {}) {
   onClosed();
 }
 
+// renameInEditor turns the title into its field, for F2 and the menu.
+export function renameInEditor() {
+  titleRename.start();
+}
+
 // currentRecipe is the recipe on screen, for whoever has to come back to it.
 export function currentRecipe() {
   return current ? { project: current.project, name: current.name } : null;
@@ -289,30 +302,23 @@ export function currentRecipe() {
 
 // ---- the name ----
 //
-// Renamed where it is written: the title turns into a field. DSS moves the
-// recipe, its files and its history under the new name, and the code on
-// screen goes with it — a buffer not yet saved is saved first, as before a
-// run, so that what DSS renames is what the panel shows.
+// Renamed where it is written — the title turns into a field (rename.js) — or
+// from the settings view, as a dataset is. DSS moves the recipe, its files and
+// its history under the new name, and the code on screen goes with it: a
+// buffer not yet saved is saved first, as before a run, so that what DSS
+// renames is what the panel shows.
 
-function startRename() {
-  if (!current?.renamable || !el.rename.hidden) return;
-  el.rename.value = current.name;
-  el.name.hidden = true;
-  el.rename.hidden = false;
-  el.rename.focus();
-  el.rename.select();
-}
-
-function endRename() {
-  if (el.rename.hidden) return;
-  el.rename.hidden = true;
-  el.name.hidden = false;
-}
+const titleRename = wireInlineRename(el.name, {
+  allowed: () => !!current?.settingsEditable,
+  name: () => current?.name || "",
+  commit: (next) => renameRecipe(next),
+  label: "Nouveau nom de la recipe",
+});
 
 async function renameRecipe(newName) {
   const recipe = current;
+  if (!recipe) return;
   const oldName = recipe.name;
-  endRename();
   if (!newName || newName === oldName) return;
   if (dirty && !(await save())) {
     el.note.textContent = `Renommage annulé : le code n'a pas pu être enregistré avant.`;
@@ -343,6 +349,8 @@ async function renameRecipe(newName) {
   const node = shownNode;
   shownNode = { ...node, id: node.id.slice(0, node.id.length - oldName.length) + newName, name: newName };
   el.name.innerHTML = softBreak(newName);
+  el.rsName.value = newName;
+  refreshSettings();
   el.open.href = ctx.dssURL(shownNode);
   // The history is read on the new file names next time; a comparison was
   // made by name, and the other instance still has the old one.
@@ -352,31 +360,112 @@ async function renameRecipe(newName) {
     showCode();
     renderCompareControl();
   }
-  unsavedStatus();
-  if (!dirty) setStatus("saved", "Renommée");
+  if (el.settings.hidden) unsavedStatus();
+  if (!dirty && !settingsChanged()) setStatus("saved", "Renommée");
   el.note.textContent = `${oldName} est désormais ${newName}.`;
   el.note.className = "editor-note";
   onRenamed(shownNode, node);
 }
 
-el.name.addEventListener("click", startRename);
+// ---- the settings view ----
+//
+// What the recipe says about itself, on the model of a dataset's settings: the
+// name has its own button, because a rename is not a save; the description
+// and tags are saved together, on the definition as DSS returns it.
 
-el.rename.addEventListener("keydown", (e) => {
-  // The shell's shortcuts and the code's keys are not this field's.
-  e.stopPropagation();
-  if (e.key === "Enter") {
+function readTags() {
+  return el.rsTags.value.split(",").map((t) => t.trim()).filter(Boolean);
+}
+
+function settingsChanged() {
+  if (!current) return false;
+  return el.rsDesc.value.trim() !== (current.shortDesc || "") ||
+    readTags().join(",") !== (current.tags || []).join(",");
+}
+
+function fillSettings() {
+  if (!current) return;
+  el.rsName.value = current.name;
+  el.rsDesc.value = current.shortDesc || "";
+  el.rsTags.value = (current.tags || []).join(", ");
+  for (const f of [el.rsName, el.rsDesc, el.rsTags]) f.disabled = !current.settingsEditable;
+  refreshSettings();
+}
+
+function refreshSettings() {
+  if (!current) return;
+  el.rsChips.innerHTML = readTags().map((t) => `<span class="ds-chip">${escapeHTML(t)}</span>`).join("");
+  const name = el.rsName.value.trim();
+  el.rsRename.disabled = !current.settingsEditable || !name || name === current.name;
+  el.rsSave.disabled = !current.settingsEditable || !settingsChanged();
+  if (el.settings.hidden) return;
+  // The pill speaks for the code first: a buffer not in DSS is the bigger news.
+  if (dirty) unsavedStatus();
+  else if (!el.rsSave.disabled || !el.rsRename.disabled) setStatus("dirty", "Modifié");
+  else setStatus(current.settingsEditable ? "saved" : "", current.settingsEditable ? "À jour" : "Lecture seule");
+}
+
+function showSettings() {
+  if (!current) return;
+  el.diff.hidden = true;
+  el.diffHead.hidden = true;
+  el.history.hidden = true;
+  el.code.hidden = true;
+  el.hl.hidden = true;
+  el.gutter.hidden = true;
+  el.settings.hidden = false;
+  el.panel.classList.add("settings-on");
+  setDiffNote(current.settingsEditable ? "Le nom se change par Renommer, le reste par Enregistrer." :
+    `L'instance ${ctx.instance} est en lecture seule.`, current.settingsEditable ? "" : "warn");
+  refreshSettings();
+  renderCompareControl();
+}
+
+function hideSettings() {
+  el.settings.hidden = true;
+  el.panel.classList.remove("settings-on");
+}
+
+for (const f of [el.rsName, el.rsDesc, el.rsTags]) f.addEventListener("input", refreshSettings);
+el.rsName.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !el.rsRename.disabled) {
     e.preventDefault();
-    renameRecipe(el.rename.value.trim());
-  } else if (e.key === "Escape") {
-    e.preventDefault();
-    endRename();
-    el.code.focus();
+    renameRecipe(el.rsName.value.trim());
+  }
+});
+el.rsRename.addEventListener("click", () => renameRecipe(el.rsName.value.trim()));
+
+el.rsSave.addEventListener("click", async () => {
+  const recipe = current;
+  if (!recipe || el.rsSave.disabled) return;
+  el.rsSave.disabled = true;
+  setStatus("saving", "Enregistrement…");
+  try {
+    const res = await apiPost("/api/recipe/settings", {
+      instance: recipe.instance,
+      project: recipe.project,
+      name: recipe.name,
+      shortDesc: el.rsDesc.value,
+      tags: readTags(),
+    });
+    if (current !== recipe) return;
+    recipe.shortDesc = res.shortDesc || "";
+    recipe.tags = res.tags || [];
+    // A settings save is a commit too.
+    historyOf = null;
+    refreshSettings();
+    if (!dirty && el.rsSave.disabled) {
+      setStatus("saved", res.savedAt ? `Enregistré à ${timeOf(res.savedAt)}` : "À jour");
+    }
+  } catch (err) {
+    if (current !== recipe) return;
+    setStatus("error", "Échec");
+    setDiffNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
+    el.rsSave.disabled = false;
   }
 });
 
-// Leaving the field gives up: a rename is a commit in the project's history,
-// and it is made by Enter, not by a click elsewhere.
-el.rename.addEventListener("blur", () => endRename());
+el.modeSettings.addEventListener("click", () => morph(showSettings, { inPlace: true }));
 
 // ---- bands that fold ----
 //
@@ -753,7 +842,7 @@ window.addEventListener("beforeunload", (e) => {
 el.code.addEventListener("keydown", (e) => {
   if (e.key === "F2" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
     e.preventDefault();
-    startRename();
+    titleRename.start();
     return;
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
@@ -813,8 +902,10 @@ function renderCompareControl() {
   const diffOn = !el.diff.hidden;
   const resultOn = false;
   const historyOn = !el.history.hidden;
+  const settingsOn = !el.settings.hidden;
   el.modeHistory.setAttribute("aria-pressed", String(historyOn));
-  el.modeCode.setAttribute("aria-pressed", String(!diffOn && !historyOn));
+  el.modeSettings.setAttribute("aria-pressed", String(settingsOn));
+  el.modeCode.setAttribute("aria-pressed", String(!diffOn && !historyOn && !settingsOn));
   el.modeDiff.setAttribute("aria-pressed", String(diffOn));
   el.modeResult.setAttribute("aria-pressed", String(resultOn));
   // The second segment names the instance once one is chosen, because from then
@@ -1010,6 +1101,7 @@ function setDiffNote(text, kind) {
 }
 
 function showDiff() {
+  hideSettings();
   el.history.hidden = true;
   el.diff.hidden = false;
   el.diffHead.hidden = !el.diffHead.innerHTML;
@@ -1021,6 +1113,7 @@ function showDiff() {
 }
 
 function showCode() {
+  hideSettings();
   el.diff.hidden = true;
   el.history.hidden = true;
   el.diffHead.hidden = true;
@@ -1275,6 +1368,7 @@ el.modeResult.addEventListener("click", () => {
 
 function showHistoryView() {
   if (!current) return;
+  hideSettings();
   el.diff.hidden = true;
   el.diffHead.hidden = true;
   el.code.hidden = true;
