@@ -1592,6 +1592,36 @@ func newDSS(projects map[string]*project, withZones bool, locked string, withSta
 			}
 			proj.record("DATASET", in.NewName, "RENAME")
 			fmt.Fprint(w, `{}`)
+		case strings.HasSuffix(r.URL.Path, "/actions/renameRecipe"):
+			var in struct {
+				OldName string `json:"oldName"`
+				NewName string `json:"newName"`
+			}
+			json.NewDecoder(r.Body).Decode(&in)
+			mu.Lock()
+			defer mu.Unlock()
+			code, ok := payloads[in.OldName]
+			if !ok {
+				code = proj.payload(in.OldName)
+			}
+			if !proj.renameRecipe(in.OldName, in.NewName) {
+				http.Error(w, `{"message":"renommage impossible"}`, http.StatusBadRequest)
+				return
+			}
+			delete(payloads, in.OldName)
+			payloads[in.NewName] = code
+			proj.record("RECIPE", in.NewName, "RENAME")
+			// One commit touching both files with the code unchanged: git's
+			// rename at full similarity, whose diff is empty, under the message
+			// DSS writes and the client follows.
+			ext := "sql"
+			if t := proj.recipeTypes[in.NewName]; t != "" && t != "sql_query" {
+				ext = "py"
+			}
+			c := proj.commitFile(demoUser, time.Now(), "Renamed recipe "+in.OldName+" to "+in.NewName,
+				"recipes/"+in.NewName+"."+ext, code, code)
+			c.files["recipes/"+in.OldName+"."+ext] = [2]string{code, code}
+			fmt.Fprint(w, `{}`)
 		// A dataset's rows, streamed: the preview reads the first ones and hangs up.
 		case strings.HasSuffix(r.URL.Path, "/data/") && strings.Contains(r.URL.Path, "/datasets/"):
 			name := path.Base(strings.TrimSuffix(r.URL.Path, "/data/"))

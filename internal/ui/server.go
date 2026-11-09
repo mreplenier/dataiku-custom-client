@@ -243,6 +243,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/recipe/scope", s.guard(http.HandlerFunc(s.handleScope)))
 	mux.Handle("/api/dataset/schema", s.guard(http.HandlerFunc(s.handleDatasetSchema)))
 	mux.Handle("/api/dataset/rename", s.guard(http.HandlerFunc(s.handleDatasetRename)))
+	mux.Handle("/api/recipe/rename", s.guard(http.HandlerFunc(s.handleRecipeRename)))
 	mux.Handle("/api/create", s.guard(http.HandlerFunc(s.handleCreate)))
 	mux.Handle("/api/create/draft", s.guard(http.HandlerFunc(s.handleDraft)))
 	mux.Handle("/api/delete", s.guard(http.HandlerFunc(s.handleRemove)))
@@ -1589,6 +1590,56 @@ func (s *Server) handleDatasetRename(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleRecipeRename renames a recipe. The answer is only the name DSS now
+// holds it under: the editor keeps its buffer — a rename does not touch the
+// code, and reading it again would throw away keystrokes not yet saved.
+func (s *Server) handleRecipeRename(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "méthode non autorisée"})
+		return
+	}
+	var body datasetRename
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible: " + err.Error()})
+		return
+	}
+	body.Project = strings.TrimSpace(body.Project)
+	body.Name = strings.TrimSpace(body.Name)
+	body.NewName = strings.TrimSpace(body.NewName)
+	if body.Project == "" || body.Name == "" || body.NewName == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "champs project, name et newName requis"})
+		return
+	}
+	if body.NewName == body.Name {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "le nouveau nom est le nom actuel"})
+		return
+	}
+	client, err := s.client(body.Instance)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	if inst := client.Instance(); !inst.Writable() {
+		writeJSON(w, http.StatusForbidden, errorResponse{
+			Error: fmt.Sprintf("L'instance %s est en lecture seule (rôle %s).", inst.Name, inst.Role),
+		})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	if err := client.RenameRecipe(ctx, body.Project, body.Name, body.NewName); err != nil {
+		writeError(w, err)
+		return
+	}
+	// The graph names the recipe by id; the column index does not, and stays.
+	s.forget(client.Instance().Name + "/" + body.Project)
+	log.Printf("ui: recipe %s/%s renommée en %s sur %s", body.Project, body.Name, body.NewName, client.Instance().Name)
+	writeJSON(w, http.StatusOK, map[string]string{"project": body.Project, "name": body.NewName})
+}
+
 // RecipeResponse is one recipe's code and what may be done with it.
 type RecipeResponse struct {
 	Project string `json:"project"`
@@ -1601,7 +1652,11 @@ type RecipeResponse struct {
 	// the instance it lives on is a design node.
 	Editable bool   `json:"editable"`
 	Reason   string `json:"reason,omitempty"`
-	SavedAt  string `json:"savedAt,omitempty"`
+
+	// Renamable is apart from Editable: a visual recipe has no code to edit
+	// here but a name like any other, and only a read-only instance keeps it.
+	Renamable bool   `json:"renamable"`
+	SavedAt   string `json:"savedAt,omitempty"`
 
 	// Schema is what DSS would change about the recipe's outputs now that its
 	// code has changed — the question its own interface asks after every save,
@@ -1681,6 +1736,7 @@ func (s *Server) readRecipe(w http.ResponseWriter, r *http.Request) {
 		Payload: recipe.Payload,
 	}
 	resp.Editable, resp.Reason = editability(client.Instance(), recipe.Type())
+	resp.Renamable = client.Instance().Writable()
 	resp.Variables = s.recipeVariables(ctx, client, project, recipe.Type(), recipe.Payload)
 	// What to complete. Read with the editor rather than per keystroke, and a
 	// failure here costs the completion, never the recipe.

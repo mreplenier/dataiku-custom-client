@@ -3,6 +3,7 @@ package dss
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -158,6 +159,26 @@ func (c *Client) Recipe(ctx context.Context, projectKey, name string) (*RecipeAn
 func (c *Client) SaveRecipe(ctx context.Context, projectKey, name string, rp *RecipeAndPayload) error {
 	path := "/projects/" + escape(projectKey) + "/recipes/" + escape(name)
 	return c.put(ctx, path, nil, rp, nil)
+}
+
+// RenameRecipe changes a recipe's name. A name written into the definition and
+// saved would not move the recipe: DSS keeps it under the name in the path, in
+// files named after it, and commits the move as "Renamed recipe old to new" —
+// the message FollowRenames reads to keep its history in one piece.
+//
+// Client-only endpoint, the twin of renameDataset: on the project, both names
+// in the body. Checked against dataikuapi 15.0.2 (DSSRecipe.rename).
+func (c *Client) RenameRecipe(ctx context.Context, projectKey, name, newName string) error {
+	newName = strings.TrimSpace(newName)
+	if newName == "" || newName == name {
+		return fmt.Errorf("nouveau nom vide ou identique")
+	}
+	if err := validName(newName); err != nil {
+		return err
+	}
+	body := map[string]any{"oldName": name, "newName": newName}
+	path := "/projects/" + escape(projectKey) + "/actions/renameRecipe"
+	return c.post(ctx, path, nil, body, nil)
 }
 
 // codeRecipeTypes are the recipe types whose payload is a script a person wrote

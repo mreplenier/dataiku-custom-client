@@ -612,6 +612,11 @@ part, décochée.
 Et le menu d'une carte permet de la changer de **zone**, ce qui déplace vraiment
 l'objet dans DSS.
 
+**Renommer une recipe** : `F2` (ou `Renommer…` dans son menu, ou un clic sur son
+nom dans l'éditeur) change le titre en champ ; `Entrée` renomme dans DSS, `Échap`
+renonce. Un code pas encore enregistré l'est d'abord, et l'historique suit le
+nouveau nom.
+
 **Les entrées d'une recipe** se changent dans l'inspecteur : `Ajouter un
 dataset` (puis `Entrée`) en ajoute une, `×` en retire une — le premier appui
 arme, le second retire. Le code n'est pas réécrit ; le panneau dit si le nom
@@ -655,6 +660,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `↑` / `↓` | Sélectionner l'objet au-dessus / au-dessous ; sans sélection, la première flèche prend l'objet au milieu de l'écran |
 | flèches, zone sélectionnée | Passer à la zone qui alimente / qui est alimentée (`←` `→`) ou à celle du dessus / du dessous (`↑` `↓`) ; la vue recentre la zone atteinte. Depuis la carte, sans sélection, la première flèche prend la zone au milieu |
 | `E` | Éditer le code de la recipe |
+| `F2` | Renommer la recipe |
 | `Ctrl`+`S` (éditeur) | Enregistrer la recipe |
 | `Ctrl`+`Entrée` (éditeur) | Exécuter la requête de la recipe |
 | `Q` / `Ctrl`+`J` | Console SQL : ouvrir ou fermer |

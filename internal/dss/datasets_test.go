@@ -142,6 +142,33 @@ func TestRenameDatasetGoesThroughItsOwnAction(t *testing.T) {
 	}
 }
 
+func TestRenameRecipeGoesThroughItsOwnAction(t *testing.T) {
+	var gotPath string
+	var body map[string]any
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		json.NewDecoder(r.Body).Decode(&body)
+		w.Write([]byte(`{}`))
+	}))
+
+	if err := c.RenameRecipe(context.Background(), "P", "compute_clients", " prepare_clients "); err != nil {
+		t.Fatalf("RenameRecipe: %v", err)
+	}
+	if !strings.HasSuffix(gotPath, "/projects/P/actions/renameRecipe") {
+		t.Errorf("path = %q", gotPath)
+	}
+	if body["oldName"] != "compute_clients" || body["newName"] != "prepare_clients" {
+		t.Errorf("body = %v", body)
+	}
+	if err := c.RenameRecipe(context.Background(), "P", "compute_clients", "compute_clients"); err == nil {
+		t.Error("renaming to the same name was accepted")
+	}
+	gotPath = ""
+	if err := c.RenameRecipe(context.Background(), "P", "compute_clients", "préparer clients"); err == nil || gotPath != "" {
+		t.Errorf("a name DSS refuses was sent: err=%v path=%q", err, gotPath)
+	}
+}
+
 // A Snowflake dataset is a catalog, a schema and a table, and the panel has to
 // show all three: the same form against PostgreSQL shows two, because that is
 // what a PostgreSQL dataset has.

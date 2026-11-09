@@ -841,6 +841,10 @@
     <header class="editor-head">
       <span id="editor-type" class="badge"></span>
       <h3 id="editor-name" class="editor-name"></h3>
+      <!-- Le nom se renomme là où il est écrit : un clic sur le titre (ou F2)
+           le change en champ, Entrée renomme, Échap revient. -->
+      <input id="editor-rename" class="input mono editor-rename" spellcheck="false"
+             autocomplete="off" aria-label="Nouveau nom de la recipe" hidden>
       <!-- Comparer ce code à une autre instance. Ici et pas dans le panneau de
            comparaison : la question se pose sur une recipe qu'on est en train de
            lire, elle coûte deux lectures, et elle n'a pas besoin qu'une

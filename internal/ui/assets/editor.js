@@ -55,6 +55,7 @@ const el = {
   panel: $("editor"),
   type: $("editor-type"),
   name: $("editor-name"),
+  rename: $("editor-rename"),
   status: $("editor-status"),
   close: $("editor-close"),
   code: $("editor-code"),
@@ -106,6 +107,10 @@ let saving = false;
 // until then the pill and the note say what is going on.
 let conflict = null;
 let onClosed = () => {};
+let onRenamed = () => {};
+// The flow's node the panel was opened on: what "Ouvrir dans DSS" and the
+// shell are told about, and what a rename gives a new id.
+let shownNode = null;
 let pendingSchema = null; // the outputs DSS says no longer match the code
 // The comparison, when one has been asked for on this recipe: which instance it
 // was read against and what came back. Dropped whenever the panel changes
@@ -127,6 +132,7 @@ let historyOf = null;
 export function initEditor(options = {}) {
   ctx = { ...ctx, ...options };
   onClosed = options.onClosed || onClosed;
+  onRenamed = options.onRenamed || onRenamed;
   onOpenVariables = options.onOpenVariables || onOpenVariables;
   instancesToCompare = options.instancesToCompare || instancesToCompare;
   openInstanceMenu = options.openInstanceMenu || openInstanceMenu;
@@ -152,7 +158,7 @@ export function closeEditorResult() {
   el.code.focus();
 }
 
-export async function openEditor(node, { history = false } = {}) {
+export async function openEditor(node, { history = false, rename = false } = {}) {
   if (!node || node.kind !== "recipe") return;
   // Opening another recipe replaces the buffer, which is leaving this one.
   if (!el.panel.hidden && dirty && !(await settleUnsaved(false))) return;
@@ -161,6 +167,10 @@ export async function openEditor(node, { history = false } = {}) {
   const { project, name } = addressOf(node, ctx.project);
 
   el.panel.hidden = false;
+  shownNode = node;
+  endRename();
+  el.name.classList.remove("renamable");
+  el.name.removeAttribute("title");
   result = null;
   historyOf = null;
   conflict = null;
@@ -195,6 +205,8 @@ export async function openEditor(node, { history = false } = {}) {
     if (el.panel.hidden || el.name.textContent !== (node.name || name)) return;
 
     current = { ...recipe, project, instance: ctx.instance };
+    el.name.classList.toggle("renamable", !!recipe.renamable);
+    if (recipe.renamable) el.name.title = "Renommer (F2)";
     el.run.hidden = recipe.type !== "sql_query";
     el.format.hidden = !recipe.editable || !/sql|hive|impala/i.test(recipe.type || "");
     renderCompareControl();
@@ -229,6 +241,7 @@ export async function openEditor(node, { history = false } = {}) {
       el.note.className = "editor-note warn";
       setStatus("", "Lecture seule");
     }
+    if (rename) startRename();
   } catch (err) {
     current = null;
     el.code.value = "";
@@ -255,7 +268,9 @@ export async function closeEditor({ cancellable = false } = {}) {
   // A second close that was waiting on the same answer finds it done.
   if (el.panel.hidden) return;
   el.panel.hidden = true;
+  endRename();
   current = null;
+  shownNode = null;
   dirty = false;
   compare = null;
   result = null;
@@ -271,6 +286,97 @@ export async function closeEditor({ cancellable = false } = {}) {
 export function currentRecipe() {
   return current ? { project: current.project, name: current.name } : null;
 }
+
+// ---- the name ----
+//
+// Renamed where it is written: the title turns into a field. DSS moves the
+// recipe, its files and its history under the new name, and the code on
+// screen goes with it — a buffer not yet saved is saved first, as before a
+// run, so that what DSS renames is what the panel shows.
+
+function startRename() {
+  if (!current?.renamable || !el.rename.hidden) return;
+  el.rename.value = current.name;
+  el.name.hidden = true;
+  el.rename.hidden = false;
+  el.rename.focus();
+  el.rename.select();
+}
+
+function endRename() {
+  if (el.rename.hidden) return;
+  el.rename.hidden = true;
+  el.name.hidden = false;
+}
+
+async function renameRecipe(newName) {
+  const recipe = current;
+  const oldName = recipe.name;
+  endRename();
+  if (!newName || newName === oldName) return;
+  if (dirty && !(await save())) {
+    el.note.textContent = `Renommage annulé : le code n'a pas pu être enregistré avant.`;
+    el.note.className = "editor-note warn";
+    return;
+  }
+  if (current !== recipe) return;
+  setStatus("saving", "Renommage…");
+  try {
+    await apiPost("/api/recipe/rename", {
+      instance: recipe.instance,
+      project: recipe.project,
+      name: oldName,
+      newName,
+    });
+  } catch (err) {
+    if (current !== recipe) return;
+    setStatus("error", "Échec");
+    el.note.textContent = err.hint ? `${err.message} — ${err.hint}` : err.message;
+    el.note.className = "editor-note warn";
+    return;
+  }
+  if (current !== recipe) return;
+  // Mutated rather than replaced: a save in flight holds this object, and
+  // must land under the name DSS now knows.
+  recipe.name = newName;
+  // The id ends with the name; a recipe of another project keeps its prefix.
+  const node = shownNode;
+  shownNode = { ...node, id: node.id.slice(0, node.id.length - oldName.length) + newName, name: newName };
+  el.name.innerHTML = softBreak(newName);
+  el.open.href = ctx.dssURL(shownNode);
+  // The history is read on the new file names next time; a comparison was
+  // made by name, and the other instance still has the old one.
+  historyOf = null;
+  if (compare) {
+    compare = null;
+    showCode();
+    renderCompareControl();
+  }
+  unsavedStatus();
+  if (!dirty) setStatus("saved", "Renommée");
+  el.note.textContent = `${oldName} est désormais ${newName}.`;
+  el.note.className = "editor-note";
+  onRenamed(shownNode, node);
+}
+
+el.name.addEventListener("click", startRename);
+
+el.rename.addEventListener("keydown", (e) => {
+  // The shell's shortcuts and the code's keys are not this field's.
+  e.stopPropagation();
+  if (e.key === "Enter") {
+    e.preventDefault();
+    renameRecipe(el.rename.value.trim());
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    endRename();
+    el.code.focus();
+  }
+});
+
+// Leaving the field gives up: a rename is a commit in the project's history,
+// and it is made by Enter, not by a click elsewhere.
+el.rename.addEventListener("blur", () => endRename());
 
 // ---- bands that fold ----
 //
@@ -645,6 +751,11 @@ window.addEventListener("beforeunload", (e) => {
 });
 
 el.code.addEventListener("keydown", (e) => {
+  if (e.key === "F2" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    startRename();
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
     save();

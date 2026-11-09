@@ -113,6 +113,45 @@ func (p *project) createRecipe(proto map[string]any) (string, bool) {
 	return name, true
 }
 
+// renameRecipe moves a recipe to a new name and keeps everything else: its
+// links, its zone, its kind. The code is the caller's to carry, since the
+// server holds it — and must carry it, because a recipe nobody saved has its
+// SQL written from its name.
+func (p *project) renameRecipe(oldName, newName string) bool {
+	n, ok := p.nodes[oldName]
+	if !ok || n.Type != "RUNNABLE_RECIPE" || newName == "" || newName == oldName {
+		return false
+	}
+	if _, taken := p.nodes[newName]; taken {
+		return false
+	}
+	n.Ref, n.Name = newName, newName
+	delete(p.nodes, oldName)
+	p.nodes[newName] = n
+	for ref, other := range p.nodes {
+		for _, refs := range [][]string{other.Predecessors, other.Successors} {
+			for i, r := range refs {
+				if r == oldName {
+					refs[i] = newName
+				}
+			}
+		}
+		p.nodes[ref] = other
+	}
+	for i, r := range p.order {
+		if r == oldName {
+			p.order[i] = newName
+		}
+	}
+	for _, m := range []map[string]string{p.zoneOf, p.recipeTypes, p.recipeKinds, p.edited} {
+		if v, ok := m[oldName]; ok {
+			m[newName] = v
+			delete(m, oldName)
+		}
+	}
+	return true
+}
+
 // defaultZone is where something lands when nothing says otherwise.
 func (p *project) defaultZone() string {
 	if len(p.zones) > 0 {

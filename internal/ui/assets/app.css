@@ -3919,6 +3919,12 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   overflow-wrap: break-word;
   line-height: 1.35;
 }
+/* A name that can be changed says so under the pointer, and nowhere else: the
+   title stays a title. The field takes its place in the same grid cell, at
+   the height of one line of it. */
+#editor #editor-name.renamable { cursor: text; border-radius: var(--radius-sm); }
+#editor #editor-name.renamable:hover { background: var(--bg-hover); }
+#editor .editor-rename { height: 24px; min-width: 0; }
 .ds-body {
   flex: 1 1 auto;
   min-height: 0;

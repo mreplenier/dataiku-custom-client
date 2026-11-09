@@ -975,3 +975,49 @@ func TestBuildBringsTheProducerSchemaUpToDateFirst(t *testing.T) {
 		t.Errorf("response does not say what was updated: %s", rec.Body.String())
 	}
 }
+
+// A rename goes to DSS's own action and drops the cached graph, which names
+// the recipe; an instance that is not a design node never sees the request.
+func TestRecipeRenameReachesDSSOnlyFromADesignNode(t *testing.T) {
+	var got map[string]any
+	var calls int
+	dssSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/actions/renameRecipe") {
+			calls++
+			json.NewDecoder(r.Body).Decode(&got)
+		}
+		w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(dssSrv.Close)
+
+	s := newTestServer(t, dssSrv.URL)
+	s.cache["dev/SALES"] = nil
+	rec := post(t, s, "/api/recipe/rename", `{"project":"SALES","name":"compute_a","newName":"prepare_a"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	if got["oldName"] != "compute_a" || got["newName"] != "prepare_a" {
+		t.Errorf("DSS got %v", got)
+	}
+	if _, ok := s.cache["dev/SALES"]; ok {
+		t.Error("the cached graph still names the old recipe")
+	}
+
+	cfg := &config.Config{
+		DefaultInstance: "prod",
+		Instances:       []config.Instance{{Name: "prod", URL: dssSrv.URL, Role: config.RoleAutomation}},
+	}
+	t.Setenv("DKU_PROD_API_KEY", "test-key")
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	prod, err := New(cfg, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	calls = 0
+	rec = post(t, prod, "/api/recipe/rename", `{"project":"SALES","name":"compute_a","newName":"prepare_a"}`)
+	if rec.Code != http.StatusForbidden || calls != 0 {
+		t.Errorf("automation node: status %d, %d calls to DSS", rec.Code, calls)
+	}
+}

@@ -497,13 +497,16 @@ function instanceURL() {
   return inst ? inst.url.replace(/\/$/, "") : "#";
 }
 
-async function loadFlow(projectKey, { refresh = false } = {}) {
+// `keep` is for a reload the editor asked for and stays open across — a
+// recipe renamed: its buffer is still the work, and `select` is the id the
+// selection had to move to.
+async function loadFlow(projectKey, { refresh = false, keep = null } = {}) {
   const seq = ++state.requestSeq;
   // Refreshing is how you find out what changed — losing your place in the
   // process is the opposite of what it was for. It matters most right after a
   // build, which refreshes on your behalf: the object whose state you were
   // watching would otherwise be the one thing you can no longer see.
-  const wasSelected = projectKey === state.project ? view.selected?.id : null;
+  const wasSelected = keep?.select ?? (projectKey === state.project ? view.selected?.id : null);
   // And the selection of several, which is what a batch zone move reloads the
   // flow in the middle of: the next action is usually on the same set.
   const wasMulti = projectKey === state.project ? multiIds() : [];
@@ -590,7 +593,7 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     if (wasAt) view.restoreAnchor(wasAt);
     renderStats(flow.stats);
     renderLegend();
-    closeEditor();
+    if (!keep) closeEditor();
     closeDatasetPanel();
     closeVariablesPanel();
     closeDocsPanel();
@@ -608,6 +611,11 @@ async function loadFlow(projectKey, { refresh = false } = {}) {
     state.columnSearch = null;
     view.setMatches(null);
     if (wasSelected && state.nodeById.has(wasSelected)) view.select(wasSelected);
+    // Selecting shows the inspector, which the editor sits in front of.
+    if (keep && isEditorOpen()) {
+      el.inspector.hidden = true;
+      state.editorNode = state.nodeById.get(keep.select) || state.editorNode;
+    }
     const kept = wasMulti.filter((id) => state.nodeById.has(id));
     if (kept.length > 1) setSelection(kept);
     tourSignal("flow");
@@ -2916,7 +2924,10 @@ function menuItems({ node, zone }) {
       // in it reads as three things the recipe cannot do yet. The palette
       // already offers per kind, and the two should agree.
       ...(node.kind === "recipe"
-        ? [{ label: "Éditer le code", hint: "E", run: on(() => editSelected()) }]
+        ? [
+            { label: "Éditer le code", hint: "E", run: on(() => editSelected()) },
+            { label: "Renommer…", hint: "F2", run: on(() => editSelected(undefined, { rename: true })) },
+          ]
         : []),
       ...(node.kind === "dataset" && !node.foreign
         ? [
@@ -3549,7 +3560,10 @@ function paletteEntries({ kind, q }) {
       add("Construire ce qui manque", "⇧B", () => runBuild("RECURSIVE_BUILD", node), node.name);
       add("Tout reconstruire en amont…", "⌥B", () => forcedBuildSelected(), node.name);
     }
-    if (node.kind === "recipe") add("Éditer le code", "E", () => editSelected(), node.name);
+    if (node.kind === "recipe") {
+      add("Éditer le code", "E", () => editSelected(), node.name);
+      add("Renommer la recipe", "F2", () => editSelected(node, { rename: true }), node.name);
+    }
     if (node.kind === "dataset" && !node.foreign) {
       add("Réglages du dataset", "S", () => settingsForSelected(), node.name);
       add("Premières lignes", "D", () => settingsForSelected({ data: true }), node.name);
@@ -3763,6 +3777,13 @@ function paletteEntries({ kind, q }) {
 initEditor({
   dssURL,
   onClosed: returnToInspector,
+  // Every link to the recipe changed id with it, so the flow is read again —
+  // with the editor left where it is, on the buffer it holds.
+  onRenamed: (node, was) => {
+    toast(`${was.name} renommée en ${node.name}`);
+    state.editorNode = node;
+    if (state.project && !state.isolated) loadFlow(state.project, { refresh: true, keep: { select: node.id } });
+  },
   // The editor compares one recipe to another instance on its own, without a
   // flow comparison having to run. What it does not own is the instance list or
   // the menu to pick from it, so both are handed to it.
@@ -3798,7 +3819,7 @@ initDatasetPanel({
   openInstanceMenu: openMenu,
 });
 
-function editSelected(node = view.selected, { history = false } = {}) {
+function editSelected(node = view.selected, { history = false, rename = false } = {}) {
   if (!node || node.kind !== "recipe") return;
   state.editorNode = node;
   morph(() => {
@@ -3807,7 +3828,7 @@ function editSelected(node = view.selected, { history = false } = {}) {
     closeDocsPanel();
     closeComposer();
     el.inspector.hidden = true;
-    openEditor(node, { history });
+    openEditor(node, { history, rename });
   });
 }
 
@@ -5153,6 +5174,9 @@ document.addEventListener("keydown", (e) => {
       break;
     case "e": case "E":
       editSelected();
+      break;
+    case "F2":
+      editSelected(undefined, { rename: true });
       break;
     case "s": case "S":
       settingsForSelected();
