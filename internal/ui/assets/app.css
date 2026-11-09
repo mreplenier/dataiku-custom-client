@@ -2690,8 +2690,70 @@ textarea.editor-code::selection { background: transparent; }
 }
 .lt-warn .lt-rule { color: var(--warn); }
 .lt-error .lt-rule { color: var(--danger); }
+/* Find and replace (find.js): a bar in the code's top right corner, over the
+   text as the lint card is, and the matches lit on a layer of their own behind
+   the glyphs, laid out like the selection. Amber, because the accent is the
+   selection's and the two are on screen together. */
+.editor-highlight.editor-find { color: transparent; pointer-events: none; }
+.editor-find .fm { background: color-mix(in srgb, var(--warn) 24%, transparent); border-radius: 2px; }
+.editor-find .fm-cur {
+  background: color-mix(in srgb, var(--warn) 50%, transparent);
+  box-shadow: 0 0 0 1px var(--warn);
+}
+.find-bar {
+  position: absolute;
+  z-index: 3;
+  top: 6px;
+  right: 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  max-width: calc(100% - 36px);
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font);
+  animation: lint-tip-in var(--dur) var(--ease);
+}
+.find-bar[hidden] { display: none; }
+.find-bar > .find-more { flex: 0 0 auto; height: 24px; }
+.find-more svg { transition: transform var(--dur) var(--ease); }
+.find-more[aria-expanded="true"] svg { transform: rotate(90deg); }
+.find-rows { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.find-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.find-row[hidden] { display: none; }
+.find-row > * { flex: 0 0 auto; }
+.find-row > .input { flex: 1 1 180px; width: 180px; min-width: 60px; height: 24px; padding: 0 7px; }
+.find-row > .btn-icon:disabled, .find-row > .btn:disabled { opacity: 0.4; cursor: default; background: transparent; }
+.find-opt {
+  height: 22px;
+  min-width: 22px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.find-opt:hover { background: var(--bg-hover); color: var(--text); }
+.find-opt[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.find-count {
+  min-width: 64px;
+  padding: 0 4px;
+  color: var(--text-faint);
+  font-size: var(--fs-2xs);
+  text-align: center;
+  white-space: nowrap;
+}
+.find-count.find-none { color: var(--warn); }
+
 /* Behind the comparison, which takes the code's place, there is no selection. */
-.editor-code-wrap:has(> textarea.editor-code[hidden]) .editor-selection { display: none; }
+.editor-code-wrap:has(> textarea.editor-code[hidden]) :is(.editor-selection, .editor-find, .find-bar) { display: none; }
 
 textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 

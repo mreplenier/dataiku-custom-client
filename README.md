@@ -330,6 +330,10 @@ s'arrête sur les mots ou que le curseur y est (`Échap` la ferme). Même chose 
 la console SQL, sans les règles qui ne valent que pour une table de sortie. Chaque
 règle a sa case dans les réglages (`Remarques du linter SQL`, avec `Tout cocher` /
 `Tout décocher`) : une règle décochée ne souligne plus rien, éditeur ouvert compris.
+**Rechercher, remplacer.** `Ctrl`+`F` dans le code de la recipe ou de la console ouvre
+la recherche (la sélection d'une ligne y est reprise), `Ctrl`+`H` le remplacement ; chaque
+occurrence est surlignée, `Aa`, `ab` et `.*` règlent casse, mot entier et expression régulière
+(`$1` dans le remplacement). `Tout` est une seule modification : un `Ctrl`+`Z` la défait.
 **L'erreur dans le code.** Quand la base refuse une exécution, l'endroit qu'elle désigne est
 souligné en rouge dans le code tapé — ramené à travers les variables, les commentaires et la
 limite de lignes — et `Voir dans le code` y met le curseur. Ce qui n'a pas pu être situé est dit
@@ -658,6 +662,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `Ctrl`+`Entrée` (console) | Exécuter la sélection, sinon la requête (entre `;`) sous le curseur |
 | `Alt`+`U` / `Alt`+`L` (tout champ, réglages compris) | Sélection en majuscules / minuscules (aussi `Ctrl`+`Maj`+`U` / `L`, hors Linux) |
 | `Ctrl`+`Maj`+`F` (éditeur) | Formater le SQL |
+| `Ctrl`+`F` / `Ctrl`+`H` (éditeur, console) | Rechercher / remplacer ; `Entrée` / `Maj`+`Entrée` (ou `F3`) passe au suivant / précédent, `Ctrl`+`Alt`+`Entrée` remplace tout |
 | `Tab` / `Maj`+`Tab` (éditeur) | Indenter / désindenter les lignes touchées |
 | `S` | Réglages du dataset, ou stockage de la sélection |
 | `D` | Premières lignes du dataset |

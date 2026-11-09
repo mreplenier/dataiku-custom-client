@@ -86,6 +86,10 @@ const GROUPS = [
     ["Retour", "Entre une paire vide, effacer les deux"],
     ["Ctrl+Z", "Annuler, une paire de parenthèses d'un coup"],
     ["Ctrl+Maj+Z / Ctrl+Y", "Rétablir"],
+    ["Ctrl+F / Ctrl+H", "Rechercher / remplacer (éditeur de recipe, console)"],
+    ["Entrée / Maj+Entrée", "Dans la recherche : résultat suivant / précédent (aussi F3 / Maj+F3)"],
+    ["Alt+C / Alt+W / Alt+R", "Dans la recherche : casse, mot entier, expression régulière"],
+    ["Ctrl+Alt+Entrée", "Dans la recherche : tout remplacer"],
   ] },
   { title: "L'éditeur de recipe", rows: [
     ["Ctrl+S", "Enregistrer (l'éditeur ne le fait pas tout seul)"],

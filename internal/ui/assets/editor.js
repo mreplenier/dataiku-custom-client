@@ -36,6 +36,7 @@ import { wireCodeKeys } from "./codekeys.js";
 import { wireCompletion } from "./complete.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { wireLint } from "./lint.js";
+import { wireFind } from "./find.js";
 import { morph, guardMorph } from "./motion.js";
 import { varRowHTML } from "./variables.js";
 import { renderRun } from "./runresult.js";
@@ -185,6 +186,7 @@ export async function openEditor(node, { history = false } = {}) {
   el.run.hidden = true;
   renderVariables(null);
   lint.clear();
+  find.close();
   setStatus("", "Chargement…");
 
   try {
@@ -374,6 +376,8 @@ const lint = wireLint({
   inputs: () => current?.inputs || [],
   enabled: () => !!current && SQL_TYPE.test(current.type || ""),
 });
+// Ctrl+F and Ctrl+H, in any recipe's code: finding is not only for SQL.
+const find = wireFind({ code: el.code, hl: el.hl });
 
 // replaceCode puts text in the field as typing would, so that Ctrl+Z gives the
 // old text back.

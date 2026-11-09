@@ -17,6 +17,7 @@ import { getPref, setPref } from "./prefs.js";
 import { wireCompletion } from "./complete.js";
 import { wireCodeField } from "./codefield.js";
 import { wireLint } from "./lint.js";
+import { wireFind } from "./find.js";
 import { createRunner } from "./runner.js";
 import { renderRun } from "./runresult.js";
 import {
@@ -150,6 +151,7 @@ function finishClose(hide) {
   if (hide) {
     el.panel.hidden = true;
     lint.clear();
+    find.close();
   }
 }
 
@@ -257,6 +259,7 @@ const lint = wireLint({
   inputs: () => info?.inputs || [],
   enabled: () => !el.panel.hidden && !closing,
 });
+const find = wireFind({ code: el.code, hl: el.hl });
 
 el.code.value = getPref(DRAFT_KEY) || "";
 field.paint();
