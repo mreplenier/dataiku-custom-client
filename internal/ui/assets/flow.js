@@ -3939,8 +3939,16 @@ export class FlowView {
     });
 
     c.addEventListener("pointerup", (e) => {
+      const pressed = dragging;
       dragging = false;
       c.classList.remove("panning");
+      // A release that began elsewhere is the end of someone else's gesture —
+      // a text selection dragged out of the editor lands here — and picking on
+      // it deselected, and closed, what was being worked on.
+      if (!pressed) {
+        this.marquee = null;
+        return;
+      }
       // Only the main button picks. The right one belongs to the context
       // menu, and selecting on its way up opened the inspector under it.
       if (e.button !== 0) {
