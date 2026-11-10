@@ -143,9 +143,12 @@ const ZONE_CARD = {
 // so the two read as nested rather than as two of the same thing. In flow units,
 // so the corner shrinks with the box — down to a floor in screen pixels, past
 // which a project map pulled back far enough was a grid of square tiles in an
-// interface where every other surface is rounded.
+// interface where every other surface is rounded. The floor itself gives way
+// to a share of the boxes' height: on a map where a box is fourteen pixels
+// tall, seven pixels of corner turned every card into a pill.
 const ZONE_RADIUS = 12;
 const ZONE_RADIUS_MIN_PX = 7;
+const ZONE_RADIUS_SHARE = 0.1;
 
 // The smallest a label is written at on screen where it is held at a floor size
 // rather than shrunk with its box: a recipe's operation, a proposed object's
@@ -2316,7 +2319,6 @@ export class FlowView {
   // no contents left to tell.
   _drawZones(ctx, view, scale, labelAmount) {
     const now = performance.now();
-    const R = Math.max(ZONE_RADIUS, ZONE_RADIUS_MIN_PX / scale);
     // One size for every zone, taken from the card least able to hold it: sizing
     // each label to its own box would set every title at a different size, which
     // reads as an accident rather than as a scale.
@@ -2325,6 +2327,8 @@ export class FlowView {
     // The slivers themselves shrink to what their own height allows, below.
     const heights = this.zones.map((z) => z.h * scale).sort((a, b) => a - b);
     const shortestPx = heights[Math.floor(heights.length * 0.2)] ?? Infinity;
+    const R = Math.max(ZONE_RADIUS,
+      Math.min(ZONE_RADIUS_MIN_PX, shortestPx * ZONE_RADIUS_SHARE) / scale);
     // The counts are written at every zoom, down to the whole project on one
     // screen: a card that only said its name sent you back in to learn what
     // it held, so the type shrinks with the boxes instead of dropping a line.
