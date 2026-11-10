@@ -18,6 +18,7 @@ import { wireCompletion } from "./complete.js";
 import { wireCodeField } from "./codefield.js";
 import { wireLint } from "./lint.js";
 import { wireFind } from "./find.js";
+import { wireMultiCaret } from "./multicaret.js";
 import { createRunner } from "./runner.js";
 import { renderRun } from "./runresult.js";
 import {
@@ -243,7 +244,10 @@ el.offSettings.addEventListener("click", () => openSettings());
 
 // ---- the text ----
 
+// Before the completion: with several carets the keys are theirs.
+const carets = wireMultiCaret({ code: el.code, hl: el.hl });
 wireCompletion(el.code, {
+  paused: carets.active,
   sources: () => info?.inputs || [],
   variables: () => info?.known || [],
   type: () => "sql_query",
@@ -259,7 +263,7 @@ const lint = wireLint({
   inputs: () => info?.inputs || [],
   enabled: () => !el.panel.hidden && !closing,
 });
-const find = wireFind({ code: el.code, hl: el.hl });
+const find = wireFind({ code: el.code, hl: el.hl, selectAll: carets.set });
 
 el.code.value = getPref(DRAFT_KEY) || "";
 field.paint();

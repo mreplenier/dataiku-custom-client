@@ -32,7 +32,7 @@ const SCOPES = {
   builtin: "fournie par DSS",
 };
 
-export function wireCompletion(field, { sources = () => [], variables = () => [], type = () => "", wrap = field.parentElement } = {}) {
+export function wireCompletion(field, { sources = () => [], variables = () => [], type = () => "", paused = () => false, wrap = field.parentElement } = {}) {
   const pop = document.createElement("div");
   pop.className = "cmp-pop";
   pop.hidden = true;
@@ -70,6 +70,8 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
   // `hint` is set when the list opens by itself after a keyword: with nothing
   // typed yet, only what that keyword takes is offered.
   function open(hint = null) {
+    // Several carets: a pick would land at one of them only.
+    if (paused()) return close();
     const caret = field.selectionStart;
     if (caret !== field.selectionEnd) return close();
     const before = field.value.slice(0, caret);

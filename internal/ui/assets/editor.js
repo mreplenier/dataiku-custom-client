@@ -37,6 +37,7 @@ import { wireCompletion } from "./complete.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { wireLint } from "./lint.js";
 import { wireFind } from "./find.js";
+import { wireMultiCaret } from "./multicaret.js";
 import { morph, guardMorph } from "./motion.js";
 import { varRowHTML } from "./variables.js";
 import { renderRun } from "./runresult.js";
@@ -572,7 +573,7 @@ const lint = wireLint({
   enabled: () => !!current && SQL_TYPE.test(current.type || ""),
 });
 // Ctrl+F and Ctrl+H, in any recipe's code: finding is not only for SQL.
-const find = wireFind({ code: el.code, hl: el.hl });
+const find = wireFind({ code: el.code, hl: el.hl, selectAll: (m) => carets.set(m) });
 
 // replaceCode puts text in the field as typing would, so that Ctrl+Z gives the
 // old text back.
@@ -872,8 +873,11 @@ document.addEventListener("selectionchange", () => {
   }
 });
 el.code.addEventListener("blur", repaintPairs);
-// Completion first: its keys are taken before the field's own.
+// The carets first, then the completion: when there are several carets the
+// keys are theirs, and the completion's before the field's own.
+const carets = wireMultiCaret({ code: el.code, hl: el.hl });
 const completion = wireCompletion(el.code, {
+  paused: carets.active,
   sources: () => current?.inputs || [],
   variables: () => current?.known || [],
   type: () => current?.type || "",

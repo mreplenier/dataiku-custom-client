@@ -11,12 +11,12 @@
 // The field's input event fires from there too, so its owner repaints and
 // saves exactly as it does for typing.
 
-const PAIRS = { "(": ")", "[": "]", "{": "}", "'": "'", '"': '"' };
-const CLOSERS = new Set([")", "]", "}", "'", '"']);
+export const PAIRS = { "(": ")", "[": "]", "{": "}", "'": "'", '"': '"' };
+export const CLOSERS = new Set([")", "]", "}", "'", '"']);
 
 // A quote is closed only where a string can start: not inside a word — the
 // apostrophe of "l'année" in a comment is not the start of a string.
-function opensString(before) {
+export function opensString(before) {
   return !/[\w'"]$/.test(before);
 }
 
@@ -37,7 +37,7 @@ function insert(field, text, selectStart, selectEnd) {
   }
 }
 
-const INDENT = "    ";
+export const INDENT = "    ";
 
 // openAt is where the bracket still open at `pos` is, or -1. Brackets in a
 // string or a comment are not counted; the comments are SQL's, and Python's #
@@ -87,7 +87,7 @@ const kind = (c) => (c === " " || c === "\t" ? " " : c === "\n" ? "\n" : WORD.te
 // line ends, then past one run of the same kind. `lines` false stops at a line
 // end, for the deletions: Ctrl+Retour arrière at the start of a line takes the
 // line end alone, and in the indentation only the indentation.
-function wordEdge(value, at, dir, lines = true) {
+export function wordEdge(value, at, dir, lines = true) {
   const next = dir > 0 ? (i) => value[i] : (i) => value[i - 1];
   const step = dir > 0 ? 1 : -1;
   const inside = (i) => (dir > 0 ? i < value.length : i > 0);

@@ -2752,8 +2752,29 @@ textarea.editor-code::selection { background: transparent; }
 }
 .find-count.find-none { color: var(--warn); }
 
+/* The carets other than the text area's (multicaret.js): a layer laid out like
+   the selection's, their selections in its colour and each caret a bar in the
+   accent, blinking as the native one does — the animation restarts with every
+   edit, since the layer is rebuilt. Positioned off a zero-width span, so two
+   carets on one line do not push each other's column. */
+.editor-highlight.editor-carets { color: transparent; pointer-events: none; }
+.editor-carets .sel { background: var(--code-selection); }
+.editor-carets .mc { position: relative; }
+.editor-carets .mc::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  animation: mc-blink 1.06s steps(1) infinite;
+}
+@keyframes mc-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .editor-carets .mc::after { animation: none; } }
+
 /* Behind the comparison, which takes the code's place, there is no selection. */
-.editor-code-wrap:has(> textarea.editor-code[hidden]) :is(.editor-selection, .editor-find, .find-bar) { display: none; }
+.editor-code-wrap:has(> textarea.editor-code[hidden]) :is(.editor-selection, .editor-find, .editor-carets, .find-bar) { display: none; }
 
 textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 

@@ -37,8 +37,9 @@ let lastQuery = "";
 
 // wireFind adds the bar to a code field. `hl` is its coloured copy, which the
 // matches' layer goes right in front of in the document — under it on screen.
-// Returns { close, refresh }.
-export function wireFind({ code, hl }) {
+// `selectAll`, when given, takes the matches as selections of their own:
+// Alt+Entrée in the bar. Returns { close, refresh }.
+export function wireFind({ code, hl, selectAll }) {
   const wrap = code.parentElement;
   const layer = document.createElement("pre");
   layer.className = "editor-code editor-highlight editor-find";
@@ -63,7 +64,7 @@ export function wireFind({ code, hl }) {
         <button class="btn-icon" type="button" data-go="-1" title="Précédent (Maj+Entrée)" aria-label="Précédent">
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 7.5 6 4l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <button class="btn-icon" type="button" data-go="1" title="Suivant (Entrée)" aria-label="Suivant">
+        <button class="btn-icon" type="button" data-go="1" title="Suivant (Entrée) — Alt+Entrée sélectionne tout" aria-label="Suivant">
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <button class="btn-icon" type="button" data-close title="Fermer (Échap)" aria-label="Fermer">×</button>
@@ -309,6 +310,12 @@ export function wireFind({ code, hl }) {
     } else if (e.key === "Enter" && mod && e.altKey) {
       e.preventDefault();
       replaceAll();
+    } else if (e.key === "Enter" && e.altKey && !mod) {
+      e.preventDefault();
+      if (!selectAll || !matches.length) return;
+      const picked = matches.slice(0, MAX_COUNTED);
+      close();
+      selectAll(picked);
     } else if (e.key === "Enter" && e.target === r) {
       e.preventDefault();
       replaceOne();
