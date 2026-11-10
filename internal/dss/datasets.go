@@ -47,8 +47,13 @@ type DatasetSettings struct {
 	Managed bool `json:"managed"`
 
 	// Columns is the declared schema, shown read-only. It is changed by the
-	// recipe that writes the dataset, not here.
+	// recipe that writes the dataset, or read again from its table.
 	Columns []DatasetColumn `json:"columns"`
+
+	// ReadsTable says the dataset is a table this client can query itself, so
+	// its schema can be read from the database. Said without the variables a
+	// table name may use: whether they resolve is answered when it is asked.
+	ReadsTable bool `json:"readsTable,omitempty"`
 }
 
 // DatasetField is one part of a dataset's address, ready to be put on screen.
@@ -114,6 +119,7 @@ func readDatasetSettings(name string, def map[string]any) *DatasetSettings {
 	s.Type = firstString(def, "type")
 	s.ShortDesc = firstString(def, "shortDesc", "description")
 	s.Managed, _ = def["managed"].(bool)
+	s.ReadsTable = readsTable(def)
 	for _, t := range stringsOf(def["tags"]) {
 		s.Tags = append(s.Tags, t)
 	}

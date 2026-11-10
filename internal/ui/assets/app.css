@@ -3993,7 +3993,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   font-size: var(--fs-xs);
   line-height: 1.45;
 }
-.ds-infer { margin-top: 8px; }
+.ds-schema-actions { display: flex; gap: 6px; margin-top: 8px; }
+.ds-schema-actions:not(:has(> :not([hidden]))) { display: none; }
 .ds-textarea {
   height: auto;
   min-height: 46px;
@@ -4039,6 +4040,15 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .ds-columns li:last-child { border-bottom: 0; }
 .ds-columns .ds-col-type { color: var(--text-faint); font-size: var(--fs-2xs); }
+/* The list read against the table: the rows of a schema comparison, inline,
+   with the tints and marks the instance comparison already uses. The padding
+   is what keeps a tint from touching the type. */
+.ds-columns.ds-refresh li { justify-content: flex-start; padding: 3px 6px; }
+.ds-columns.ds-refresh .ed-mark { flex: 0 0 1ch; }
+.ds-columns.ds-refresh .ds-col-name { flex: 0 1 auto; min-width: 0; overflow-wrap: break-word; }
+.ds-columns.ds-refresh .ds-col-type { margin-left: auto; padding-left: 10px; white-space: nowrap; }
+.ds-columns.ds-refresh .ed-del .ds-col-name { text-decoration: line-through; color: var(--text-dim); }
+.ds-columns .ds-diff-moved { padding-left: 0; }
 .ds-empty { color: var(--text-faint); font-size: var(--fs-xs); }
 
 /* ---------- the composer ---------- */

@@ -1095,8 +1095,14 @@
       <section class="ds-section">
         <h4 class="ds-legend">Colonnes <span id="ds-col-count" class="ds-count"></span></h4>
         <ul id="ds-columns" class="ds-columns"></ul>
-        <p class="ds-hint">Le schéma est écrit par la recipe qui produit ce dataset.</p>
-        <button id="ds-infer" class="btn btn-tiny ds-infer" type="button" hidden>Lire le schéma depuis la table</button>
+        <p id="ds-col-hint" class="ds-hint">Le schéma est écrit par la recipe qui produit ce dataset.</p>
+        <!-- Relire une table qui a changé remplace un schéma : le premier appui
+             montre ce qui changerait, dans la liste même, et seul le second
+             l'écrit. -->
+        <div class="ds-schema-actions">
+          <button id="ds-infer" class="btn btn-tiny" type="button" hidden>Lire le schéma depuis la table</button>
+          <button id="ds-infer-cancel" class="btn btn-tiny" type="button" hidden>Annuler</button>
+        </div>
       </section>
     </div>
 

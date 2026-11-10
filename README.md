@@ -608,8 +608,10 @@ projets de l'instance ; changer de connexion change les champs proposés. Les
 déclarées comme schéma du dataset, puisqu'aucune recipe ne le calculera ; si la
 table ne peut pas être lue, le dataset est créé sans schéma et la raison est dite.
 Un dataset non managé qui n'en a toujours pas se règle dans `Réglages et
-données` : **Lire le schéma depuis la table** (un schéma déjà déclaré n'est
-jamais remplacé).
+données` : **Lire le schéma depuis la table**. Quand la table a changé depuis,
+**Relire depuis la table** montre dans la liste des colonnes ce qui changerait
+(ajoutées, retirées, types, déplacées) ; **Remplacer le schéma** l'écrit, en
+gardant les commentaires des colonnes conservées.
 
 `Suppr` ouvre un plan lisible avant d'agir : ce qui part, ce qui casse, ce qui
 n'aura plus de producteur. Les données d'un dataset *managed* sont une case à

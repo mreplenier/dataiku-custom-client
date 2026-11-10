@@ -71,6 +71,18 @@ func SchemaOf(def map[string]any) []Column {
 	return out
 }
 
+// readsTable is the part of PlanTable that needs no variables.
+func readsTable(def map[string]any) bool {
+	if _, ok := sqlDialects[strings.ToLower(firstString(def, "type"))]; !ok {
+		return false
+	}
+	params, _ := def["params"].(map[string]any)
+	if mode := firstString(params, "mode"); mode != "" && mode != "table" {
+		return false
+	}
+	return firstString(params, "connection") != "" && firstString(params, "table") != ""
+}
+
 // PlanTable works out how to query a dataset's table directly, or why it
 // cannot be done. The reason is meant to be shown: it is why the read went
 // through DSS instead.

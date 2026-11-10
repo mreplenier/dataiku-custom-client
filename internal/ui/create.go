@@ -17,6 +17,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -279,16 +280,25 @@ func (s *Server) inferSchema(ctx context.Context, client *dss.Client, project, n
 // readTableSchema declares a dataset's columns from its table, with the
 // variables its address may use.
 func (s *Server) readTableSchema(ctx context.Context, client *dss.Client, project, name string) ([]dss.Column, error) {
+	return client.InferSchema(ctx, project, name, s.tableVars(ctx, client, project))
+}
+
+// tableVars are the variables a table's address may use.
+func (s *Server) tableVars(ctx context.Context, client *dss.Client, project string) dss.VarSources {
 	vars, err := s.variableSources(ctx, client, project, false)
 	if err != nil {
 		// A table name with ${…} in it says so, and one without still reads.
-		vars = cachedVars{src: dss.VarSources{Project: project}}
+		return dss.VarSources{Project: project}
 	}
-	return client.InferSchema(ctx, project, name, vars.src)
+	return vars.src
 }
 
-// handleDatasetSchema declares the columns of a dataset that has none, read from
-// its table: the same act as on creation, for a dataset created without them.
+// handleDatasetSchema reads a dataset's columns from its table. Three asks on
+// one route, because they are one act at three stages: with neither preview nor
+// token it declares the columns of a dataset that has none — the same act as on
+// creation; with preview it compares a declared schema with the table and
+// writes nothing; with the token that comparison answered, it replaces the
+// schema, provided the comparison still holds.
 func (s *Server) handleDatasetSchema(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
@@ -299,6 +309,8 @@ func (s *Server) handleDatasetSchema(w http.ResponseWriter, r *http.Request) {
 		Instance string `json:"instance"`
 		Project  string `json:"project"`
 		Name     string `json:"name"`
+		Preview  bool   `json:"preview"`
+		Token    string `json:"token"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "corps de requête illisible: " + err.Error()})
@@ -321,12 +333,36 @@ func (s *Server) handleDatasetSchema(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 
-	if _, err := s.readTableSchema(ctx, client, body.Project, body.Name); err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: dssMessage(err)})
+	switch {
+	case body.Preview:
+		refresh, err := client.PreviewSchema(ctx, body.Project, body.Name, s.tableVars(ctx, client, body.Project))
+		if err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: dssMessage(err)})
+			return
+		}
+		writeJSON(w, http.StatusOK, refresh)
 		return
+	case body.Token != "":
+		refresh, err := client.ReplaceSchema(ctx, body.Project, body.Name, s.tableVars(ctx, client, body.Project), body.Token)
+		if errors.Is(err, dss.ErrSchemaMoved) {
+			writeJSON(w, http.StatusConflict, errorResponse{Error: err.Error()})
+			return
+		}
+		if err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: dssMessage(err)})
+			return
+		}
+		if !refresh.Identical {
+			s.invalidate(client.Instance().Name + "/" + body.Project)
+		}
+	default:
+		if _, err := s.readTableSchema(ctx, client, body.Project, body.Name); err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: dssMessage(err)})
+			return
+		}
+		// The column index is built from declared schemas.
+		s.invalidate(client.Instance().Name + "/" + body.Project)
 	}
-	// The column index is built from declared schemas.
-	s.invalidate(client.Instance().Name + "/" + body.Project)
 
 	settings, err := client.DatasetSettings(ctx, body.Project, body.Name)
 	if err != nil {

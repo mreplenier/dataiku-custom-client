@@ -117,22 +117,39 @@ func diffSchemas(name string, a, b *DatasetSettings, there string) *DatasetDiff 
 		out.Note = "ce dataset ne déclare aucune colonne sur " + there + " : il n'y a pas encore été construit."
 	}
 
-	byName := make(map[string]int, len(b.Columns))
-	for i, col := range b.Columns {
+	out.Columns = lineUpColumns(plainColumns(a.Columns), plainColumns(b.Columns))
+
+	out.Identical = out.HereType == out.ThereType && out.HereAddress == out.ThereAddress
+	for _, col := range out.Columns {
+		if col.Kind != " " || col.Moved {
+			out.Identical = false
+			break
+		}
+	}
+	return out
+}
+
+// lineUpColumns lines two schemas up by name: here's columns in here's order,
+// then what only there has. Names match whatever their case, as DSS and the
+// databases under it disagree about case more often than about columns.
+func lineUpColumns(here, there []Column) []ColumnDiff {
+	byName := make(map[string]int, len(there))
+	for i, col := range there {
 		byName[strings.ToLower(col.Name)] = i
 	}
 
-	seen := make([]bool, len(b.Columns))
-	for i, col := range a.Columns {
+	var out []ColumnDiff
+	seen := make([]bool, len(there))
+	for i, col := range here {
 		row := ColumnDiff{Name: col.Name, HereType: col.Type, HerePos: i + 1}
 		j, ok := byName[strings.ToLower(col.Name)]
 		if !ok {
 			row.Kind = "+"
-			out.Columns = append(out.Columns, row)
+			out = append(out, row)
 			continue
 		}
 		seen[j] = true
-		row.ThereType = b.Columns[j].Type
+		row.ThereType = there[j].Type
 		row.TherePos = j + 1
 		row.Moved = row.HerePos != row.TherePos
 		switch {
@@ -141,25 +158,25 @@ func diffSchemas(name string, a, b *DatasetSettings, there string) *DatasetDiff 
 		default:
 			row.Kind = " "
 		}
-		out.Columns = append(out.Columns, row)
+		out = append(out, row)
 	}
 	// What only the other side has, in its own order, after the rest: they have
 	// no place in this schema, which is exactly what is being said about them.
-	for j, col := range b.Columns {
+	for j, col := range there {
 		if seen[j] {
 			continue
 		}
-		out.Columns = append(out.Columns, ColumnDiff{
+		out = append(out, ColumnDiff{
 			Kind: "-", Name: col.Name, ThereType: col.Type, TherePos: j + 1,
 		})
 	}
+	return out
+}
 
-	out.Identical = out.HereType == out.ThereType && out.HereAddress == out.ThereAddress
-	for _, col := range out.Columns {
-		if col.Kind != " " || col.Moved {
-			out.Identical = false
-			break
-		}
+func plainColumns(cols []DatasetColumn) []Column {
+	out := make([]Column, len(cols))
+	for i, c := range cols {
+		out[i] = Column{Name: c.Name, Type: c.Type}
 	}
 	return out
 }

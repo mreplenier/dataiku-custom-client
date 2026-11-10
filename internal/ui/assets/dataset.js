@@ -52,6 +52,8 @@ const el = {
   diffHead: $("ds-diff-head"),
   colCount: $("ds-col-count"),
   infer: $("ds-infer"),
+  inferCancel: $("ds-infer-cancel"),
+  colHint: $("ds-col-hint"),
   note: $("ds-note"),
   save: $("ds-save"),
 };
@@ -78,6 +80,10 @@ let instancesToCompare = () => [];
 let openInstanceMenu = null;
 // Which dataset the history view was read for; see the editor's.
 let historyOf = null;
+// The declared schema read against the table, while the panel waits for the
+// press that writes it: what the server compared, and the token that press
+// sends back.
+let refresh = null;
 
 export function initDatasetPanel(options = {}) {
   onRenamed = options.onRenamed || onRenamed;
@@ -114,6 +120,7 @@ export function closeDatasetPanel() {
   el.panel.hidden = true;
   current = null;
   compare = null;
+  refresh = null;
   resetData();
   showSettings();
 }
@@ -144,6 +151,7 @@ export async function openDatasetPanel(node, { data = false, history = false, re
   current = null;
   titleRename.refresh();
   compare = null;
+  refresh = null;
   resetData();
   historyOf = null;
   showSettings();
@@ -195,12 +203,9 @@ function fill(res) {
 
   renderCompareControl();
 
-  const columns = s.columns || [];
+  refresh = null;
   renderColumns();
-  // A table someone else fills has no recipe to declare its columns; a managed
-  // dataset's table may not exist yet, so only the first can be asked.
-  el.infer.hidden = columns.length > 0 || !res.editable || !!s.managed;
-  el.infer.disabled = false;
+  renderSchemaActions();
 
   for (const input of [el.name, el.desc, el.tags, ...storageInputs()]) {
     input.disabled = !res.editable;
@@ -224,6 +229,11 @@ function fill(res) {
 function renderColumns() {
   const columns = current?.columns || [];
   el.colCount.textContent = columns.length ? String(columns.length) : "";
+  el.columns.classList.toggle("ds-refresh", !!refresh);
+  if (refresh) {
+    el.columns.innerHTML = refresh.columns.map(refreshRow).join("");
+    return;
+  }
   el.columns.innerHTML = columns.length
     ? columns
         .map(
@@ -233,6 +243,55 @@ function renderColumns() {
         )
         .join("")
     : `<li class="ds-empty">Aucune colonne déclarée.</li>`;
+}
+
+const REFRESH_KIND = { "+": "ed-add", "-": "ed-del", "~": "ed-changed" };
+
+// refreshRow is one column of the comparison: here is the table, there the
+// schema as declared, so a changed type reads from there to here.
+function refreshRow(c) {
+  const type = c.kind === "~"
+    ? `${c.thereType || "?"} → ${c.hereType || "?"}`
+    : c.hereType || c.thereType || "";
+  const moved = c.moved ? `<span class="ds-diff-moved">déplacée</span>` : "";
+  return `<li class="${REFRESH_KIND[c.kind] || ""}">` +
+    `<span class="ed-mark">${escapeHTML(c.kind.trim())}</span>` +
+    `<span class="ds-col-name">${escapeHTML(colName(c.name))}</span>${moved}` +
+    `<span class="ds-col-type">${escapeHTML(type)}</span></li>`;
+}
+
+// renderSchemaActions sets the button under the columns for what the panel
+// knows of the dataset. A table someone else fills has no recipe to declare its
+// columns, so they are read from the table — once when there are none, and
+// again, in two presses, when the table has changed under them. A managed
+// dataset's schema is its recipe's, and is read on every build.
+function renderSchemaActions() {
+  const s = current || {};
+  const declared = (s.columns || []).length > 0;
+  const fromTable = !s.managed && (s.readsTable || !declared);
+  el.colHint.textContent = !s.managed && s.readsTable
+    ? refresh
+      ? "Remplacer écrit les colonnes de la table, dans son ordre ; celles que le schéma déclarait déjà gardent leur commentaire."
+      : "Ce dataset lit une table que rien dans le flow n'écrit : son schéma se relit depuis la table."
+    : "Le schéma est écrit par la recipe qui produit ce dataset.";
+  el.infer.hidden = !s.editable || !fromTable;
+  el.infer.disabled = false;
+  el.infer.classList.toggle("armed", !!refresh);
+  el.infer.textContent = refresh
+    ? "Remplacer le schéma"
+    : declared ? "Relire depuis la table" : "Lire le schéma depuis la table";
+  el.inferCancel.hidden = !refresh;
+}
+
+// takeColumns keeps the columns a schema write answered with, and nothing else
+// of the answer: refilling the form would drop what is being typed in it.
+function takeColumns(res) {
+  current = { ...current, columns: res.settings?.columns || [] };
+  refresh = null;
+  renderColumns();
+  renderSchemaActions();
+  if (compare) compare = { ...compare, stale: true };
+  onSaved(current.savedName);
 }
 
 function renderStorage(fields) {
@@ -347,8 +406,30 @@ el.save.addEventListener("click", async () => {
   }
 });
 
-el.infer.addEventListener("click", async () => {
+el.infer.addEventListener("click", () => {
   if (!current) return;
+  if (refresh) replaceSchema();
+  else if ((current.columns || []).length) previewSchema();
+  else declareSchema();
+});
+
+el.inferCancel.addEventListener("click", () => {
+  refresh = null;
+  renderColumns();
+  renderSchemaActions();
+  setNote("", "");
+  refreshButtons();
+});
+
+function schemaFailed(err) {
+  setStatus("error", "Échec");
+  setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
+  refresh = null;
+  renderColumns();
+  renderSchemaActions();
+}
+
+async function declareSchema() {
   el.infer.disabled = true;
   setStatus("saving", "Lecture de la table…");
   try {
@@ -357,17 +438,67 @@ el.infer.addEventListener("click", async () => {
       project: owner,
       name: current.savedName,
     });
-    fill(res);
-    if (compare) compare = { ...compare, stale: true };
+    takeColumns(res);
     setStatus("saved", "Schéma déclaré");
-    setNote(`${(res.settings.columns || []).length} colonnes lues dans la table.`, "");
-    onSaved(current.savedName);
+    setNote(`${current.columns.length} colonnes lues dans la table.`, "");
   } catch (err) {
-    setStatus("error", "Échec");
-    setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
-    el.infer.disabled = false;
+    schemaFailed(err);
   }
-});
+}
+
+// previewSchema is the first press: the table is read and compared, and
+// nothing is written.
+async function previewSchema() {
+  const name = current.savedName;
+  el.infer.disabled = true;
+  setStatus("saving", "Lecture de la table…");
+  try {
+    const res = await apiPost("/api/dataset/schema", {
+      instance: ctx.instance,
+      project: owner,
+      name,
+      preview: true,
+    });
+    if (!current || current.savedName !== name) return;
+    if (res.identical) {
+      renderSchemaActions();
+      refreshButtons();
+      setNote(`Le schéma déclaré est celui de la table ${res.table}.`, "");
+      return;
+    }
+    refresh = res;
+    renderColumns();
+    renderSchemaActions();
+    // The second press is under the list it is about, often below the fold.
+    el.inferCancel.scrollIntoView({ block: "nearest" });
+    setStatus("dirty", "À remplacer");
+    setNote(`${res.table} : ${res.summary}.`, "warn");
+  } catch (err) {
+    if (current?.savedName === name) schemaFailed(err);
+  }
+}
+
+// replaceSchema is the second: the comparison on screen is sent back by its
+// token, and the server writes only if it still holds.
+async function replaceSchema() {
+  const { token, summary } = refresh;
+  el.infer.disabled = true;
+  el.inferCancel.hidden = true;
+  setStatus("saving", "Remplacement…");
+  try {
+    const res = await apiPost("/api/dataset/schema", {
+      instance: ctx.instance,
+      project: owner,
+      name: current.savedName,
+      token,
+    });
+    takeColumns(res);
+    setStatus("saved", "Schéma remplacé");
+    setNote(`Schéma relu depuis la table : ${summary}.`, "");
+  } catch (err) {
+    schemaFailed(err);
+  }
+}
 
 // The title renames as the Nom field does — the same request, the same reload.
 const titleRename = wireInlineRename(el.title, {
@@ -563,6 +694,13 @@ function showSettings() {
   el.body.hidden = false;
   el.save.hidden = false;
   if (!current) return;
+  // A comparison waiting for its second press does not outlive a look
+  // elsewhere: coming back to it armed would be a write half-remembered.
+  if (refresh) {
+    refresh = null;
+    renderColumns();
+    renderSchemaActions();
+  }
   setNote("", "");
   setStatus("", current.editable ? "" : "Lecture seule");
   renderCompareControl();

@@ -384,6 +384,19 @@ func syntheticProject(scale int) *project {
 		p.derive(reporting, "kpi_agence"+s, "aggregate", portefeuilleTarife)
 		p.derive(reporting, "kpi_segment"+s, "aggregate", portefeuilleTarife)
 		p.derive(reporting, "export_bi"+s, "report", portefeuilleTarife)
+
+		// A referential that has moved on in its database since it was
+		// imported: a column added in the middle, one dropped, one retyped.
+		// Its declared schema still says what it used to be, which is what
+		// reading the schema again from the table is for.
+		if v == 0 {
+			p.tables["ref_agences"+s] = []column{
+				{"code_agence", "bigint"}, {"libelle_agence", "string"},
+				{"departement", "string"}, {"region", "string"},
+				{"date_ouverture", "date"},
+			}
+			p.comment("ref_agences"+s, "code_agence", "Code de l'agence dans le référentiel du réseau")
+		}
 	}
 
 	// Documented the way a real project is: some of it carefully, some of it

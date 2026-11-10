@@ -3,6 +3,7 @@ package dss
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -82,5 +83,92 @@ func TestInferSchemaDoesNotInventATypeTheDatabaseDidNotGive(t *testing.T) {
 	}
 	if *saved != nil {
 		t.Error("un schéma sans type a été écrit")
+	}
+}
+
+// The table gained a column, lost one and changed a type: each says so, and the
+// columns the two share are not reported as changes.
+func TestPreviewSchemaSaysWhatTheTableChanged(t *testing.T) {
+	c, saved := importedTable(t,
+		`[{"name":"id","type":"bigint"},{"name":"pays","type":"string"},{"name":"ancien","type":"string"}]`,
+		`[{"name":"id","type":"bigint"},{"name":"pays","type":"int"},{"name":"region","type":"string"}]`)
+	r, err := c.PreviewSchema(context.Background(), "P", "ref_pays", VarSources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]string{}
+	for _, col := range r.Columns {
+		kinds[col.Name] = col.Kind
+	}
+	if kinds["id"] != " " || kinds["pays"] != "~" || kinds["region"] != "+" || kinds["ancien"] != "-" {
+		t.Errorf("colonnes = %+v", r.Columns)
+	}
+	if r.Identical || r.Token == "" {
+		t.Errorf("identique = %v, jeton = %q", r.Identical, r.Token)
+	}
+	if r.Summary != "1 colonne ajoutée, 1 retirée, 1 type changé" {
+		t.Errorf("résumé = %q", r.Summary)
+	}
+	if *saved != nil {
+		t.Error("un aperçu a écrit")
+	}
+}
+
+// What the schema said of a column the table still has survives the replace:
+// only the type is the table's to give.
+func TestReplaceSchemaKeepsWhatTheSchemaSaidOfAKeptColumn(t *testing.T) {
+	c, saved := importedTable(t,
+		`[{"name":"id","type":"bigint","comment":"clé"},{"name":"pays","type":"string","maxLength":2,"comment":"ISO"}]`,
+		`[{"name":"region","type":"string"},{"name":"pays","type":"int"},{"name":"id","type":"bigint"}]`)
+	r, err := c.PreviewSchema(context.Background(), "P", "ref_pays", VarSources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ReplaceSchema(context.Background(), "P", "ref_pays", VarSources{}, r.Token); err != nil {
+		t.Fatal(err)
+	}
+	got := (*saved)["schema"].(map[string]any)["columns"].([]any)
+	if len(got) != 3 {
+		t.Fatalf("schéma écrit = %v", got)
+	}
+	region, pays, id := got[0].(map[string]any), got[1].(map[string]any), got[2].(map[string]any)
+	if region["name"] != "region" || pays["name"] != "pays" || id["name"] != "id" {
+		t.Errorf("l'ordre n'est pas celui de la table : %v", got)
+	}
+	if id["comment"] != "clé" || pays["comment"] != "ISO" {
+		t.Errorf("commentaires perdus : %v", got)
+	}
+	if pays["type"] != "int" || pays["maxLength"] != nil {
+		t.Errorf("pays = %v", pays)
+	}
+	if (*saved)["flowOptions"] == nil {
+		t.Error("ce que la lecture portait a disparu à l'écriture")
+	}
+}
+
+// A replace sent on a comparison that no longer holds writes nothing.
+func TestReplaceSchemaRefusesAComparisonThatNoLongerHolds(t *testing.T) {
+	c, saved := importedTable(t, `[{"name":"id","type":"bigint"}]`, `[{"name":"id","type":"bigint"},{"name":"pays","type":"string"}]`)
+	_, err := c.ReplaceSchema(context.Background(), "P", "ref_pays", VarSources{}, "ancien-jeton")
+	if !errors.Is(err, ErrSchemaMoved) {
+		t.Fatalf("err = %v", err)
+	}
+	if *saved != nil {
+		t.Error("écrit sur une comparaison périmée")
+	}
+}
+
+// A schema that already says what the table says is not written again.
+func TestReplaceSchemaLeavesAnIdenticalSchemaAlone(t *testing.T) {
+	c, saved := importedTable(t, `[{"name":"id","type":"bigint"}]`, `[{"name":"ID","type":"BIGINT"}]`)
+	r, err := c.PreviewSchema(context.Background(), "P", "ref_pays", VarSources{})
+	if err != nil || !r.Identical {
+		t.Fatalf("r = %+v, err = %v", r, err)
+	}
+	if _, err := c.ReplaceSchema(context.Background(), "P", "ref_pays", VarSources{}, r.Token); err != nil {
+		t.Fatal(err)
+	}
+	if *saved != nil {
+		t.Error("un schéma identique a été réécrit")
 	}
 }
