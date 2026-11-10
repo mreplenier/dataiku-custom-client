@@ -6132,7 +6132,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 
 /* ---------- shortcuts ---------- */
 
-.shortcuts-inner { width: min(760px, calc(100vw - 32px)); max-height: 76vh; }
+.shortcuts-inner { width: min(900px, calc(100vw - 32px)); max-height: 76vh; }
 /* The padding gives back on the right what the button takes in height, so the
    title stays where it was and the button sits in the corner. */
 .shortcuts-head {
@@ -6168,7 +6168,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .shortcuts-group dl { margin: 0; }
 .shortcuts-group dl > div { display: flex; align-items: baseline; gap: 12px; padding: 4px 0; }
 .shortcuts-group dt {
-  flex: 0 0 140px;
+  flex: 0 0 176px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
