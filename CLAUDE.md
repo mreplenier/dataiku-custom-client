@@ -284,10 +284,11 @@ Quatre règles d'interaction :
   changer — c'est `--slot-w`, tirée par `slot.js`. Le cadrage (`fit`, `centerOn`,
   `zoomToMatches`) travaille sur `usableW` et jamais sur `viewW`, sinon il pose
   l'objet derrière le panneau qu'on vient d'ouvrir pour le voir. Et fermer en
-  cliquant ailleurs passe par `dismiss.js`, où « ailleurs » veut dire deux
-  choses : une pression n'importe où pour ce qui se consulte, un clic **sur
-  le canvas** (pas un glisser) pour ce qui se travaille — le compositeur, la suppression et
-  le stockage d'une sélection étant exemptés, puisque leur geste *est* un clic sur le canvas.
+  cliquant ailleurs (`dismiss.js`) ne vaut que pour ce qui se consulte — les
+  listes de la barre du haut : une pression n'importe où. Aucun panneau de droite
+  ne se ferme sur un clic dans le canvas (éditeur, réglages d'un dataset,
+  variables, documentation, détail d'un build) : ce clic sert à chercher l'objet
+  qu'on compare, et seul l'inspecteur suit la sélection.
 
 ## Endpoints DSS
 

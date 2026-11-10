@@ -76,7 +76,7 @@ import {
   dismissVariablesPanel, isVariablesOpen,
 } from "./variables.js";
 import { initDocs, setDocsContext, openDocsPanel, closeDocsPanel, dismissDocsPanel, isDocsOpen } from "./docs.js";
-import { closeOnOutside, closeOnCanvas } from "./dismiss.js";
+import { closeOnOutside } from "./dismiss.js";
 import { defineLayers, closeTopLayer } from "./layers.js";
 import { initWindow } from "./window.js";
 import { wireCaseKeys } from "./codekeys.js";
@@ -3134,7 +3134,9 @@ view.on("select", (node) => {
   // avant de le remplir, sinon les champs de l'objet seraient écrits sous une
   // liste d'étapes restée à l'écran.
   closeScenario();
-  el.inspector.hidden = false;
+  // A panel holding the seat keeps it: the selection is read into the inspector
+  // all the same, for the moment the panel gives the seat back.
+  el.inspector.hidden = isEditorOpen() || isDatasetPanelOpen() || isVariablesOpen() || isDocsOpen();
   el.inspRun.hidden = true;
   el.inspKind.textContent = node.kind.replace(/_/g, " ");
   el.inspKind.style.setProperty("--badge-color", nodeColor(node.kind));
@@ -4986,32 +4988,13 @@ initConsole({
   openMenu,
 });
 
-// What is worked in closes only on the canvas: that is the one click meaning "I
-// am looking at the flow now". The editor flushes what it has not saved before
-// closing, so nothing is lost.
-//
-// Neither the composer nor the removal panel is in this: their gesture *is* a
-// click on the canvas, and closing them on it would break them. Nor is the
-// inspector — it already follows the selection, and an emptied selection
-// closes it. Nor is the SQL console: it is written in while looking at the
-// flow, to find the table a query needs, so a click there is part of using it.
-// Ctrl+J, Q and Escape close it.
-closeOnCanvas({ isOpen: isEditorOpen, close: () => morph(() => closeEditor()) });
-// Back to the inspector, as the editor goes: the same release usually selects,
-// and it then lands in the inspector already on its way instead of cutting the
-// morph short.
-closeOnCanvas({
-  isOpen: isDatasetPanelOpen,
-  close: () => morph(() => {
-    closeDatasetPanel();
-    closeVariablesPanel();
-    closeDocsPanel();
-    returnToInspector();
-  }),
-});
-closeOnCanvas({ isOpen: isVariablesOpen, close: () => morph(dismissVariablesPanel) });
-closeOnCanvas({ isOpen: isDocsOpen, close: () => morph(dismissDocsPanel) });
-closeOnCanvas({ isOpen: () => !el.jobPanel.hidden, close: closeJobPanel });
+// Nothing on the right closes on a click on the canvas. The inspector follows
+// the selection, and the panels that were opened to work in — the editor, a
+// dataset's settings, the variables, the documentation, a build's detail — stay
+// until their cross, Escape or another panel takes the seat: the flow is where
+// one looks for the next thing to compare or to point at, and a click there is
+// part of using them. The editor flushes what it has not saved before closing,
+// so nothing is lost.
 
 const home = initHome({
   onOpen: (projectKey) => loadFlow(projectKey),

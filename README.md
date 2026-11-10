@@ -201,9 +201,10 @@ ses objets : le panneau est complet dès la sélection. Un résumé, pas un
 formulaire : le détail du stockage et les étiquettes sont dans `Réglages`.
 
 **Les panneaux se ferment tout seuls.** Une liste déroulante de la barre se
-ferme dès qu'on presse ailleurs ; un panneau de droite se ferme quand on
-retourne au flow. Le compositeur et la suppression restent, parce que leur geste
-est justement un clic sur le flow.
+ferme dès qu'on presse ailleurs. Un panneau de droite — l'éditeur, les réglages
+d'un dataset, les variables — ne se ferme pas sur un clic dans le flow, qui sert
+à chercher l'objet à comparer : `Échap` ou la croix le ferment. Seul l'inspecteur
+suit la sélection.
 
 **La vue voyage, le flow se réarrange.** Le cadrage (l'icône à côté du rechargement, `F`), les boutons de zoom, un
 résultat de recherche ou un objet ouvert depuis un panneau : la vue s'y déplace
@@ -361,7 +362,7 @@ ou un schéma à trancher). **Rien ne s'enregistre tout seul** — chaque
 enregistrement est un commit dans l'historique Git de DSS : `Ctrl`+`S` ou un clic
 sur la pastille d'état. Le code part aussi avant une exécution et avant une
 comparaison. La pastille dit « Non enregistré » en orange ; fermer le panneau avec du
-code non envoyé — `Échap`, la croix, un clic ailleurs, un autre panneau — demande
+code non envoyé — `Échap`, la croix, un autre panneau — demande
 d'abord : `Enregistrer`, `Ne pas enregistrer`, ou `Continuer à éditer`
 (sauf au rechargement du flow ou au changement de projet). Quitter la page demande confirmation.
 
