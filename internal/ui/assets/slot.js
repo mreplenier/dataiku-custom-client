@@ -35,8 +35,16 @@ const EDGE = 10;
 // away from the side it actually covers.
 const PANELS = "#inspector, #editor, #dsettings, #variables, #docs, #compose, #remove, #storage";
 
+// The reference recipe (reference.js) is not an occupant of the seat: it sits
+// against the seat's left edge, so it is counted after it and never instead.
+const REFERENCE = "#reference";
+const REF_KEY = "dku.ref";
+// What it has to keep, and the floor under which a line of SQL is not readable.
+const REF_MIN = 280;
+
 export function initSlot() {
   apply(stored());
+  applyReference(storedReference());
 
   // One delegated listener rather than one per panel: the grip belongs to the
   // slot and not to each of its occupants, and a rule copied into four panels
@@ -53,6 +61,11 @@ export function initSlot() {
     // Going back to the default lives here, on the thing itself, rather than in
     // the settings: what is dragged by hand is put back by one gesture in the
     // same place.
+    if (e.target.closest(".slot-grip").dataset.slot === "ref") {
+      setPref(REF_KEY, null);
+      applyReference(null);
+      return;
+    }
     setPref(KEY, null);
     apply(null);
   });
@@ -64,6 +77,15 @@ export function initSlot() {
 //
 // Handed to the view as a function, not called and pushed: see setInsetSource.
 export function slotWidth() {
+  const seat = seatWidth();
+  const ref = document.querySelector(REFERENCE);
+  if (!ref || ref.hidden) return seat;
+  return Math.max(EDGE, seat) + ref.offsetWidth + EDGE;
+}
+
+// seatWidth is what the seat's occupant covers alone: where the reference
+// starts.
+function seatWidth() {
   let widest = 0;
   for (const panel of document.querySelectorAll(PANELS)) {
     if (panel.hidden) continue;
@@ -74,10 +96,11 @@ export function slotWidth() {
 
 // watchSlot tells `fn` how much of the right the panels cover, now and each time
 // that changes: a panel opens or closes, or is pulled wider. For what sits on
-// the canvas and has to stop at the panel's edge rather than go under it.
+// the canvas and has to stop at the panel's edge rather than go under it. The
+// second argument is the seat alone, for what sits against it.
 export function watchSlot(fn) {
-  const panels = document.querySelectorAll(PANELS);
-  const tell = () => fn(slotWidth());
+  const panels = document.querySelectorAll(`${PANELS}, ${REFERENCE}`);
+  const tell = () => fn(slotWidth(), seatWidth());
   const opened = new MutationObserver(tell);
   const sized = new ResizeObserver(tell);
   for (const panel of panels) {
@@ -92,6 +115,11 @@ function stored() {
   return Number.isFinite(n) && n >= MIN ? n : null;
 }
 
+function storedReference() {
+  const n = Number(getPref(REF_KEY));
+  return Number.isFinite(n) && n >= REF_MIN ? n : null;
+}
+
 // apply writes the width as a variable and never onto a panel: that is what
 // makes it shared, and what leaves the stylesheet the last word on the bounds —
 // `max-width: calc(100vw - KEEP)` handles a window that shrinks, with no
@@ -102,7 +130,18 @@ function apply(px) {
   else root.style.removeProperty("--slot-w");
 }
 
+// The reference has a width of its own: it holds one recipe to read, not the
+// code being worked in, and the two would not both fit at the editor's.
+function applyReference(px) {
+  const root = document.documentElement;
+  if (px) root.style.setProperty("--ref-w", `${Math.round(px)}px`);
+  else root.style.removeProperty("--ref-w");
+}
+
 function drag(grip, start) {
+  const ref = grip.dataset.slot === "ref";
+  // The reference's right edge is wherever the seat ends, not the window's.
+  const right = ref ? parseFloat(grip.parentElement.style.getPropertyValue("--ref-r")) || EDGE : EDGE;
   // Without this, dragging selects the code under the cursor, and the cursor
   // flips back to a text bar the moment it leaves the six-pixel grip.
   document.body.classList.add("slot-dragging");
@@ -113,8 +152,12 @@ function drag(grip, start) {
   try { grip.setPointerCapture(start.pointerId); } catch { /* without capture */ }
 
   const move = (e) => {
+    const want = window.innerWidth - e.clientX - right;
+    if (ref) {
+      applyReference(Math.max(REF_MIN, Math.min(window.innerWidth - right - KEEP, want)));
+      return;
+    }
     const max = window.innerWidth - KEEP;
-    const want = window.innerWidth - e.clientX - EDGE;
     apply(Math.max(MIN, Math.min(max, want)));
   };
   const stop = () => {
@@ -122,8 +165,8 @@ function drag(grip, start) {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", stop);
     window.removeEventListener("pointercancel", stop);
-    const px = parseInt(document.documentElement.style.getPropertyValue("--slot-w"), 10);
-    if (px) setPref(KEY, px);
+    const px = parseInt(document.documentElement.style.getPropertyValue(ref ? "--ref-w" : "--slot-w"), 10);
+    if (px) setPref(ref ? REF_KEY : KEY, px);
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", stop);

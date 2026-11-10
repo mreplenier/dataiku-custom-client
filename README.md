@@ -240,6 +240,13 @@ de plusieurs objets — et y revient, par la croix ou `Échap` : la boîte prend
 nouvelle taille et le nom de l'objet glisse jusqu'à sa nouvelle place. Passer
 d'un objet à un autre ne fait qu'un fondu rapide.
 
+**Une recipe à côté de l'éditeur.** `Maj`+`E` sur une recipe (ou `Ouvrir à côté` dans son
+menu, ou le bouton à deux colonnes de l'en-tête de l'éditeur, qui garde celle qu'on édite)
+la pose en lecture seule contre le bord gauche du panneau : colorée, numérotée,
+`Ctrl`+`F` et copie fonctionnent. Elle reste quand l'éditeur change de recipe ou se
+ferme, et se relit d'elle-même quand on enregistre la même ; `Éditer` l'ouvre dans
+l'éditeur et laisse à côté celle qui y était. Son bord se tire, `Échap` la ferme.
+
 ### Chercher
 
 `Ctrl`+`K` (ou `/`, ou le champ de la barre) ouvre la **palette** : datasets,
@@ -671,7 +678,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `←` / `→` | Sélectionner l'étape en amont / en aval, y compris les objets d'une autre zone dessinés en pointillé près d'une recipe ; la flèche opposée revient d'où on vient ; la vue recentre chaque carte atteinte |
 | `↑` / `↓` | Sélectionner l'objet au-dessus / au-dessous ; sans sélection, la première flèche prend l'objet au milieu de l'écran |
 | flèches, zone sélectionnée | Passer à la zone qui alimente / qui est alimentée (`←` `→`) ou à celle du dessus / du dessous (`↑` `↓`) ; la vue recentre la zone atteinte. Depuis la carte, sans sélection, la première flèche prend la zone au milieu |
-| `E` | Éditer le code de la recipe |
+| `E` / `Maj`+`E` | Éditer le code de la recipe / l'ouvrir à côté de l'éditeur, en lecture seule |
 | `F2` | Renommer la recipe ou le dataset |
 | `Ctrl`+`S` (éditeur) | Enregistrer la recipe |
 | `Ctrl`+`Entrée` (éditeur) | Exécuter la requête de la recipe |

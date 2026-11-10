@@ -57,6 +57,10 @@ export function closeOnCanvas({ isOpen, close }) {
   if (!canvas) return;
   const down = new Map();
   canvas.addEventListener("pointerdown", (e) => {
+    // The right button opens the card's menu: it is not "I am looking at the
+    // flow now", and closing the editor on it took away the recipe that the
+    // menu's « Ouvrir à côté » is meant to be compared with.
+    if (e.button !== 0) return;
     down.set(e.pointerId, { x: e.clientX, y: e.clientY, open: isOpen() });
   }, true);
   canvas.addEventListener("pointercancel", (e) => down.delete(e.pointerId), true);

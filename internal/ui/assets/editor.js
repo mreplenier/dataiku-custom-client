@@ -96,6 +96,7 @@ const el = {
   vars: $("editor-vars"),
   format: $("editor-format"),
   columns: $("editor-columns"),
+  aside: $("editor-aside"),
   varsList: $("editor-vars-list"),
   varsOpen: $("editor-vars-open"),
 };
@@ -132,6 +133,8 @@ let instancesToCompare = () => [];
 let openInstanceMenu = null;
 let onOpenVariables = () => {};
 let onOpenColumns = () => {};
+let onKeepBeside = () => {};
+let onSaved = () => {};
 // The last run of this recipe's query: what came back, or why nothing did, and
 // the text it was run on — so that a result about code that has since changed
 // says so. Dropped with the recipe.
@@ -146,6 +149,8 @@ export function initEditor(options = {}) {
   onRenamed = options.onRenamed || onRenamed;
   onOpenVariables = options.onOpenVariables || onOpenVariables;
   onOpenColumns = options.onOpenColumns || onOpenColumns;
+  onKeepBeside = options.onKeepBeside || onKeepBeside;
+  onSaved = options.onSaved || onSaved;
   instancesToCompare = options.instancesToCompare || instancesToCompare;
   openInstanceMenu = options.openInstanceMenu || openInstanceMenu;
 }
@@ -558,6 +563,7 @@ export async function refreshVariables() {
 
 el.varsOpen.addEventListener("click", () => onOpenVariables());
 el.columns.addEventListener("click", () => onOpenColumns());
+el.aside.addEventListener("click", () => onKeepBeside());
 
 // ---- remarks and formatting ----
 //
@@ -781,6 +787,8 @@ async function save() {
     // The other half of what a save changes: a comparison open on this recipe
     // is now about a text that no longer exists.
     refreshComparison();
+    // The same, for the recipe laid beside the editor when it is this one.
+    onSaved(recipe);
     // What DSS's own editor puts on screen at this point: the recipe now writes
     // something its output does not declare, and someone has to say what to do
     // about it. It waits for the typing to stop — a decision put under a caret
@@ -904,6 +912,7 @@ function renderCompareControl() {
   el.compare.hidden = !current;
   // Columns need a recipe the flow knows: what it writes is where they start.
   el.columns.hidden = !current;
+  el.aside.hidden = !current;
   el.modeDiff.hidden = !targets.length;
   // The result has its own sheet at the bottom; the button brings it back once
   // closed.

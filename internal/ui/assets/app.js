@@ -63,6 +63,7 @@ import {
   initScenario, setScenarioContext, openScenarioId, closeScenario, isScenarioOpen,
 } from "./scenario.js";
 import { initSlot, slotWidth, watchSlot } from "./slot.js";
+import { initReference, openReference, closeReference, isReferenceOpen, refreshReference, shownReference } from "./reference.js";
 import {
   initConsole, setConsoleContext, consoleInset, toggleConsole, isConsoleOpen, isConsoleResultOpen, closeConsoleResult, queryTable,
 } from "./sqlconsole.js";
@@ -299,6 +300,7 @@ function hideOverlay() {
 // and clearing the overlay have to happen together: "Flow vide" left behind the
 // home screen would come back the moment a project was chosen.
 function goHome() {
+  closeReference();
   hideOverlay();
   home.show();
 }
@@ -2951,6 +2953,9 @@ function menuItems({ node, zone }) {
       ...(node.kind === "recipe"
         ? [
             { label: "Éditer le code", hint: "E", run: on(() => editSelected()) },
+            // Not `on`: it reads the recipe and selects nothing, so that the
+            // editor open on another one stays where it is.
+            { label: "Ouvrir à côté", hint: "⇧E", run: () => openBeside(node) },
             { label: "Réglages de la recipe", hint: "S", run: on(() => settingsForSelected()) },
           ]
         : []),
@@ -3591,6 +3596,7 @@ function paletteEntries({ kind, q }) {
     }
     if (node.kind === "recipe") {
       add("Éditer le code", "E", () => editSelected(), node.name);
+      add("Ouvrir à côté de l'éditeur", "⇧E", () => openBeside(), node.name);
       add("Réglages de la recipe", "S", () => settingsForSelected(), node.name);
     }
     if (node.kind === "dataset" && !node.foreign) {
@@ -3823,6 +3829,13 @@ initEditor({
   openInstanceMenu: openMenu,
   // The band under the code names the variables it uses; the project's own
   // panel is one click from there, and closing it comes back to the recipe.
+  // The recipe on screen, kept beside the next one opened.
+  onKeepBeside: () => openBeside(state.editorNode),
+  // A saved recipe is not what the side read, when it is the same one.
+  onSaved: (recipe) => {
+    const ref = shownReference();
+    if (ref && ref.instance === recipe.instance && ref.project === recipe.project && ref.name === recipe.name) refreshReference();
+  },
   // The recipe's own output, open as columns beside the code.
   onOpenColumns: () => (state.colLineage ? leaveColumns() : openColumns()),
   onOpenVariables: () => {
@@ -3854,7 +3867,7 @@ initDatasetPanel({
   openInstanceMenu: openMenu,
 });
 
-function editSelected(node = view.selected, { history = false, settings = false } = {}) {
+function editSelected(node = view.selected, { history = false, settings = false, then = null } = {}) {
   if (!node || node.kind !== "recipe") return;
   state.editorNode = node;
   morph(() => {
@@ -3864,6 +3877,49 @@ function editSelected(node = view.selected, { history = false, settings = false 
     closeComposer();
     el.inspector.hidden = true;
     openEditor(node, { history, settings });
+    then?.();
+  });
+}
+
+// ---- a recipe beside the editor ----
+//
+// Read-only and kept when the editor changes recipe or closes, so that the one
+// to compare against can stay while the other is picked on the flow
+// (reference.js).
+
+initReference({
+  where: { instance: () => state.instance, project: () => state.project },
+  onSwap: editReference,
+});
+
+// openBeside shows a recipe next to the editor: the one asked for, the selected
+// one, or the one the editor holds.
+function openBeside(node = view.selected) {
+  if (node?.kind !== "recipe") node = isEditorOpen() ? state.editorNode : null;
+  if (!node) return;
+  openReference(node);
+}
+
+// editReference puts the recipe on the side in the editor, and what the editor
+// had on the side in its place: editing both is one at a time, and this is the
+// way from one to the other.
+function editReference() {
+  const ref = shownReference();
+  if (!ref) return;
+  const node = ref.instance === state.instance && ref.project === state.project
+    ? state.nodeById.get(ref.name) : null;
+  if (node?.kind !== "recipe") {
+    toast(`${ref.name} n'est pas dans le flow affiché : ouvrez son projet pour l'éditer.`);
+    return;
+  }
+  const was = isEditorOpen() ? state.editorNode : null;
+  // Inside the morph, which asks about unsaved code first: a "stay" there must
+  // leave the side as it was.
+  editSelected(node, {
+    then: () => {
+      if (!was) closeReference();
+      else if (was.id !== node.id) openReference(was);
+    },
   });
 }
 
@@ -5019,7 +5075,7 @@ function linkTo(node) {
 
 // The panels that take the right-hand seat for working in. Escape pressed in
 // one of their fields is for the layers, not for the field.
-const WORKING_PANELS = "#editor, #dsettings, #variables, #compose, #remove, #storage";
+const WORKING_PANELS = "#editor, #reference, #dsettings, #variables, #compose, #remove, #storage";
 const WALK_KEYS = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1 };
 
 // Declared in the order they used to close; see layers.js for what that now means.
@@ -5029,6 +5085,7 @@ defineLayers([
   // Before the editor: opened in the same instant, the result goes first.
   { isOpen: isEditorResultOpen, close: closeEditorResult },
   { isOpen: isEditorOpen, close: () => morph(() => closeEditor({ cancellable: true })) },
+  { isOpen: isReferenceOpen, close: closeReference },
   { isOpen: isVariablesOpen, close: () => morph(dismissVariablesPanel) },
   { isOpen: isDocsOpen, close: () => morph(dismissDocsPanel) },
   {
@@ -5273,7 +5330,8 @@ document.addEventListener("keydown", (e) => {
       if (view.selected) showLineage();
       break;
     case "e": case "E":
-      editSelected();
+      if (e.shiftKey) openBeside();
+      else editSelected();
       break;
     case "F2":
       renameSelected();

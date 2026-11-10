@@ -62,6 +62,7 @@ const GROUPS = [
   ] },
   { title: "L'objet sélectionné", rows: [
     ["E", "Éditer le code de la recipe"],
+    ["Maj+E", "Ouvrir la recipe à côté de l'éditeur, en lecture seule, pour la comparer ou en copier un bout ; elle y reste quand l'éditeur change de recipe"],
     ["F2", "Renommer la recipe ou le dataset (aussi un clic sur son nom en haut du panneau)"],
     ["S", "Réglages de la recipe ou du dataset, ou stockage de la sélection"],
     ["D", "Premières lignes du dataset"],
