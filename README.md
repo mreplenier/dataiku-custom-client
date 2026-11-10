@@ -335,7 +335,7 @@ la recherche (la sélection d'une ligne y est reprise), `Ctrl`+`H` le remplaceme
 occurrence est surlignée, `Aa`, `ab` et `.*` règlent casse, mot entier et expression régulière
 (`$1` dans le remplacement). `Tout` est une seule modification : un `Ctrl`+`Z` la défait.
 **Plusieurs curseurs.** Dans l'éditeur et la console, `Alt`+clic ajoute un curseur (ou retire
-celui qu'on touche), `Ctrl`+`Alt`+`↑` / `↓` en pose un sur la ligne au-dessus / au-dessous,
+celui qu'on touche), `Alt`+`Maj`+`↑` / `↓` (ou `Ctrl`+`Alt`) en pose un sur la ligne au-dessus / au-dessous,
 `Alt`+`Maj`+glisser trace une colonne, `Ctrl`+`D` sélectionne le mot puis chaque occurrence
 suivante, et `Alt`+`Entrée` dans la recherche sélectionne tous les résultats. La frappe,
 l'effacement, les flèches et le collage agissent partout (autant de lignes collées que de
@@ -678,7 +678,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `Ctrl`+`Maj`+`F` (éditeur) | Formater le SQL |
 | `Ctrl`+`F` / `Ctrl`+`H` (éditeur, console) | Rechercher / remplacer ; `Entrée` / `Maj`+`Entrée` (ou `F3`) passe au suivant / précédent, `Ctrl`+`Alt`+`Entrée` remplace tout |
 | `Tab` / `Maj`+`Tab` (éditeur) | Indenter / désindenter les lignes touchées |
-| `Alt`+clic / `Ctrl`+`Alt`+`↑` `↓` / `Ctrl`+`D` (éditeur, console) | Ajouter un curseur : au clic, sur la ligne voisine, à l'occurrence suivante ; `Alt`+`Maj`+glisser en trace une colonne, `Échap` revient à un seul |
+| `Alt`+clic / `Alt`+`Maj`+`↑` `↓` / `Ctrl`+`D` (éditeur, console) | Ajouter un curseur : au clic, sur la ligne voisine, à l'occurrence suivante ; `Alt`+`Maj`+glisser en trace une colonne, `Échap` revient à un seul |
 | `S` | Réglages de la recipe ou du dataset, ou stockage de la sélection |
 | `D` | Premières lignes du dataset |
 | `V` | Variables du projet |

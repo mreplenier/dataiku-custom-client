@@ -1,4 +1,4 @@
-// Several carets in one code field: Alt+clic adds one, Ctrl+Alt and an arrow
+// Several carets in one code field: Alt+clic adds one, Alt+Maj and an arrow
 // adds one on the line above or below, Alt+Maj and a drag draws a column of
 // them, Ctrl+D selects the word and then each next occurrence of it, and the
 // find bar's Alt+Entrée turns every match into a selection. Typing, deleting,
@@ -352,7 +352,7 @@ export function wireMultiCaret({ code, hl }) {
     set([...taken.map((r) => ({ ...r, p: false })), { a: i, h: i + needle.length, p: true }], { reveal: true });
   }
 
-  // addLine is Ctrl+Alt and an arrow: a caret on the line past the furthest
+  // addLine is Alt+Maj and an arrow: a caret on the line past the furthest
   // one that way, at the column the primary was going for.
   function addLine(dir) {
     const v = code.value;
@@ -467,7 +467,11 @@ export function wireMultiCaret({ code, hl }) {
       primaryGoal = undefined;
     }
 
-    if (mod && alt && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    // Alt+Maj and an arrow, as VS Code has it on Linux: GNOME keeps
+    // Ctrl+Alt and an arrow for the workspaces and the window never hears
+    // it. Ctrl+Alt still works where nothing takes it first.
+    const lineKey = (alt && e.shiftKey && !mod) || (mod && alt && !e.shiftKey);
+    if (lineKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
       take();
       addLine(e.key === "ArrowUp" ? -1 : 1);
       return;
