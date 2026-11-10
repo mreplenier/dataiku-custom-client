@@ -184,7 +184,9 @@ loin, les datasets qui déclarent une colonne du même nom : ce lien-là est
 orange, en pointillé fin, marqué ≈, et le survol dit ce qu'il saute. Sans
 homonyme, un court fil orange sort de la colonne et nomme la recipe non lue, et
 `N impasses` en donne la liste.
-`Échap` ou un clic sur le nom referme.
+`Échap` ou un clic sur le nom referme. **Depuis l'éditeur d'une recipe**, `Colonnes` (en
+bas du panneau) ou `Maj`+`L` hors du champ ouvre celles du dataset qu'elle écrit : le code
+reste ouvert à côté, et la recette se lit contre les tables qu'elle consomme.
 
 **L'inspecteur dit où la table est et ce qu'elle coûte.** Sélectionnez un
 dataset : son état de build — ou, sur les instances qui ne le rendent pas, **le
@@ -665,7 +667,7 @@ change et ce qui reste et pourquoi ; une connexion d'un autre type est refusée.
 | `Maj`+`Entrée` (palette) | Allumer sur le flow tout ce qui répond |
 | `C` | Centrer et zoomer sur l'objet sélectionné (une recherche choisie dans la palette y va d'elle-même) |
 | `L` | Cadrer le lineage (amont et aval) |
-| `Maj`+`L` | Ouvrir le dataset sélectionné en colonnes reliées à celles de son lineage, ou refermer |
+| `Maj`+`L` | Ouvrir le dataset sélectionné (d'une recipe : celui qu'elle écrit) en colonnes reliées à celles de son lineage, ou refermer |
 | `←` / `→` | Sélectionner l'étape en amont / en aval, y compris les objets d'une autre zone dessinés en pointillé près d'une recipe ; la flèche opposée revient d'où on vient ; la vue recentre chaque carte atteinte |
 | `↑` / `↓` | Sélectionner l'objet au-dessus / au-dessous ; sans sélection, la première flèche prend l'objet au milieu de l'écran |
 | flèches, zone sélectionnée | Passer à la zone qui alimente / qui est alimentée (`←` `→`) ou à celle du dessus / du dessous (`↑` `↓`) ; la vue recentre la zone atteinte. Depuis la carte, sans sélection, la première flèche prend la zone au milieu |

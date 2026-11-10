@@ -43,7 +43,7 @@ const GROUPS = [
     ["R", "Recharger depuis DSS"],
     ["L", "Cadrer le lineage de l'objet"],
     ["I", "Isoler le lineage, ou en sortir"],
-    ["Maj+L", "Lineage des colonnes du dataset sélectionné, ou le refermer"],
+    ["Maj+L", "Lineage des colonnes du dataset sélectionné — d'une recipe : celui qu'elle écrit —, ou le refermer"],
     ["H", "Changements récents"],
     ["A", "Scénarios du projet"],
     ["V", "Variables du projet"],

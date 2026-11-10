@@ -16,6 +16,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -1910,8 +1911,13 @@ func main() {
 		if project == "" {
 			project = "SINISTRES"
 		}
+		// object=<id> opens on that object, selected, as a pasted link would.
+		object := ""
+		if id := q.Get("object"); id != "" {
+			object = url.QueryEscape("&object=" + url.QueryEscape(id))
+		}
 		fmt.Fprintf(w, `<style>html,body{margin:0;height:100%%}iframe{border:0;width:100vw;height:100vh}</style>
-<iframe id="app" src="/preset?theme=%s&to=%%23project%%3D%s"></iframe>
+<iframe id="app" src="/preset?theme=%s&to=%%23project%%3D%s%s"></iframe>
 <script>
 const p = new URLSearchParams(location.search);
 const steps = [];
@@ -1962,7 +1968,7 @@ const tick = () => {
   if (i < steps.length) { steps[i++](w, w.document); setTimeout(tick, 600); }
 };
 setTimeout(tick, 2500);
-</script>`, q.Get("theme"), project)
+</script>`, q.Get("theme"), project, object)
 	})
 	mux.Handle("/", srv.Handler())
 

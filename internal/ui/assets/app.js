@@ -62,7 +62,7 @@ import {
 import {
   initScenario, setScenarioContext, openScenarioId, closeScenario, isScenarioOpen,
 } from "./scenario.js";
-import { initSlot, slotWidth } from "./slot.js";
+import { initSlot, slotWidth, watchSlot } from "./slot.js";
 import {
   initConsole, setConsoleContext, consoleInset, toggleConsole, isConsoleOpen, isConsoleResultOpen, closeConsoleResult, queryTable,
 } from "./sqlconsole.js";
@@ -1876,9 +1876,32 @@ function leaveIsolation() {
 // while it is open. The flow under it is left exactly as it was, selection
 // included, so that leaving is a return and not a reload.
 
+// columnsStart is the dataset whose columns open: the one asked for, the one
+// selected, or — from a recipe, selected or open in the editor — what it writes.
+// The lineage of an output reaches back through the recipe to its inputs, which
+// is the table a person reading its code wants beside it.
+function columnsStart(dataset) {
+  let node = state.nodeById.get(dataset || view.selected?.id);
+  if (!dataset && node?.kind !== "dataset" && isEditorOpen()) node = state.editorNode || node;
+  if (node?.kind !== "recipe") return node;
+  const outputs = (state.flow?.edges || [])
+    .filter((e) => e.from === node.id)
+    .map((e) => state.nodeById.get(e.to))
+    .filter((n) => n?.kind === "dataset");
+  if (!outputs.length) {
+    toast(`${node.name} n'écrit aucun dataset de ce projet : pas de colonnes à suivre.`);
+    return null;
+  }
+  // Several outputs are several lineages, and the window opens one at a time:
+  // it says which, and a click on another table's header recentres on it.
+  if (outputs.length > 1) toast(`${node.name} écrit ${outputs.length} datasets : colonnes de ${outputs[0].name}.`);
+  return outputs[0];
+}
+
 async function openColumns(dataset) {
-  const id = dataset || view.selected?.id;
-  const node = id ? state.nodeById.get(id) : null;
+  const node = columnsStart(dataset);
+  if (node === null) return;
+  const id = node?.id;
   if (!node || node.kind !== "dataset") {
     toast("Sélectionnez un dataset pour en voir les colonnes.");
     return;
@@ -3800,6 +3823,8 @@ initEditor({
   openInstanceMenu: openMenu,
   // The band under the code names the variables it uses; the project's own
   // panel is one click from there, and closing it comes back to the recipe.
+  // The recipe's own output, open as columns beside the code.
+  onOpenColumns: () => (state.colLineage ? leaveColumns() : openColumns()),
   onOpenVariables: () => {
     const node = state.editorNode;
     openProjectVariables(node ? () => editSelected(node) : null);
@@ -3893,6 +3918,9 @@ initVariables({
 // composer and the removal panel ends here — the cross used to leave an empty
 // seat where Escape brought the inspector back.
 function returnToInspector() {
+  // The inspector describes a flow object that is out of sight under the
+  // columns, and it would sit over their right edge; leaving them gives it back.
+  if (state.colLineage) return;
   if (view.selected || isMultiOpen()) el.inspector.hidden = false;
 }
 
@@ -4887,6 +4915,12 @@ initStale({
   reload: () => state.project && loadFlow(state.project, { refresh: true }),
 });
 view.setInsetSource(slotWidth);
+// The dock at the bottom left stops at the panel's edge instead of running under
+// it: a long name in the lens used to be cut by the editor, with `Isoler` behind.
+{
+  const dock = document.querySelector(".canvas-dock");
+  watchSlot((covered) => dock.style.setProperty("--dock-r", `${covered}px`));
+}
 // The console covers the bottom the way the panels cover the right, and is
 // handed over the same way: read when framing, not pushed when it opens.
 view.setInsetBottomSource(consoleInset);

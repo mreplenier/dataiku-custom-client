@@ -95,6 +95,7 @@ const el = {
   schemaDismiss: $("schema-dismiss"),
   vars: $("editor-vars"),
   format: $("editor-format"),
+  columns: $("editor-columns"),
   varsList: $("editor-vars-list"),
   varsOpen: $("editor-vars-open"),
 };
@@ -130,6 +131,7 @@ let compare = null;
 let instancesToCompare = () => [];
 let openInstanceMenu = null;
 let onOpenVariables = () => {};
+let onOpenColumns = () => {};
 // The last run of this recipe's query: what came back, or why nothing did, and
 // the text it was run on — so that a result about code that has since changed
 // says so. Dropped with the recipe.
@@ -143,6 +145,7 @@ export function initEditor(options = {}) {
   onClosed = options.onClosed || onClosed;
   onRenamed = options.onRenamed || onRenamed;
   onOpenVariables = options.onOpenVariables || onOpenVariables;
+  onOpenColumns = options.onOpenColumns || onOpenColumns;
   instancesToCompare = options.instancesToCompare || instancesToCompare;
   openInstanceMenu = options.openInstanceMenu || openInstanceMenu;
 }
@@ -554,6 +557,7 @@ export async function refreshVariables() {
 }
 
 el.varsOpen.addEventListener("click", () => onOpenVariables());
+el.columns.addEventListener("click", () => onOpenColumns());
 
 // ---- remarks and formatting ----
 //
@@ -898,6 +902,8 @@ function renderCompareControl() {
   // History is always there for a loaded recipe; the comparison only where
   // there is another instance.
   el.compare.hidden = !current;
+  // Columns need a recipe the flow knows: what it writes is where they start.
+  el.columns.hidden = !current;
   el.modeDiff.hidden = !targets.length;
   // The result has its own sheet at the bottom; the button brings it back once
   // closed.

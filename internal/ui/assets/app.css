@@ -3672,6 +3672,12 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 }
 .ds-data.smp-view { flex: 1 1 auto; }
 .editor-foot-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+/* The recipe's footer carries five buttons: at the narrowest width the panel
+   can be pulled to, they drop under the note rather than squeezing it to a
+   few characters a line. Scoped here: the other footers have one or two. */
+#editor > .editor-foot { flex-wrap: wrap; }
+#editor > .editor-foot > .editor-note { flex: 1 1 14em; min-width: 0; }
+#editor > .editor-foot > .editor-foot-actions { max-width: 100%; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
 
 /* ---------- an object's history (history.js) ----------
 
@@ -5303,7 +5309,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  max-width: calc(100% - 20px);
+  max-width: calc(100% - 20px - var(--dock-r, 0px));
 }
 .canvas-dock > :not(.canvas-lens), .lens-seg {
   height: 30px;
