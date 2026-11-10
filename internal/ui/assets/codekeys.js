@@ -20,12 +20,41 @@ export function opensString(before) {
   return !/[\w'"]$/.test(before);
 }
 
+// insertText puts text in place of the field's selection as typing would, and
+// says false where the browser has no execCommand: the caller then edits by
+// hand. execCommand is deprecated and still the only way to edit a text area
+// without wiping its undo history.
+//
+// WebKit answers one insertText that holds line breaks with an input event per
+// line — two hundred for a formatted query — and every owner of the field
+// colours the whole text again on each one: a keystroke at twenty carets took
+// a third of a second, a Format several. They are held back while the command
+// runs, and one goes out once the text is all in, which is what Chromium sends.
+let held = null;
+window.addEventListener("input", (e) => {
+  if (!held) return;
+  e.stopImmediatePropagation();
+  held.push(e.inputType);
+}, true);
+
+export function insertText(field, text) {
+  held = [];
+  let ok, types;
+  try {
+    ok = document.execCommand("insertText", false, text);
+  } finally {
+    types = held;
+    held = null;
+  }
+  if (types.length) field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: types[0], data: text }));
+  return ok;
+}
+
 function insert(field, text, selectStart, selectEnd) {
   field.focus();
-  // execCommand is deprecated and still the only way to edit a text area
-  // without wiping its undo history; where it is missing, the edit is made
-  // by hand and the history is the price.
-  if (!document.execCommand("insertText", false, text)) {
+  // Where execCommand is missing, the edit is made by hand and the history is
+  // the price.
+  if (!insertText(field, text)) {
     const { selectionStart: s, selectionEnd: e, value } = field;
     field.value = value.slice(0, s) + text + value.slice(e);
     field.selectionStart = field.selectionEnd = s + text.length;

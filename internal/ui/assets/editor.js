@@ -32,7 +32,7 @@ import { addressOf } from "./flow.js";
 import { getPref, setPref } from "./prefs.js";
 import { api, apiPost, apiPut, colName, escapeHTML, softBreak } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
-import { wireCodeKeys } from "./codekeys.js";
+import { wireCodeKeys, insertText } from "./codekeys.js";
 import { wireCompletion } from "./complete.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
 import { wireLint } from "./lint.js";
@@ -580,7 +580,7 @@ const find = wireFind({ code: el.code, hl: el.hl, selectAll: (m) => carets.set(m
 function replaceCode(text, caret) {
   el.code.focus();
   el.code.setSelectionRange(0, el.code.value.length);
-  if (!document.execCommand("insertText", false, text)) {
+  if (!insertText(el.code, text)) {
     el.code.value = text;
     el.code.dispatchEvent(new Event("input"));
   }

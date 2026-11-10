@@ -2754,8 +2754,8 @@ textarea.editor-code::selection { background: transparent; }
 
 /* The carets other than the text area's (multicaret.js): a layer laid out like
    the selection's, their selections in its colour and each caret a bar in the
-   accent, blinking as the native one does — the animation restarts with every
-   edit, since the layer is rebuilt. Positioned off a zero-width span, so two
+   accent, blinking at the rate the native one does on Windows — the animation
+   restarts with every edit, since the layer is rebuilt. Positioned off a zero-width span, so two
    carets on one line do not push each other's column. */
 .editor-highlight.editor-carets { color: transparent; pointer-events: none; }
 .editor-carets .sel { background: var(--code-selection); }
@@ -2772,6 +2772,11 @@ textarea.editor-code::selection { background: transparent; }
 }
 @keyframes mc-blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .editor-carets .mc::after { animation: none; } }
+/* The text area's own caret is one of the layer's while there are several,
+   so that they all blink together; none shows when the field is not focused,
+   as the native one does not. */
+textarea.editor-code.multi-caret { caret-color: transparent; }
+.editor-code-wrap:has(> textarea.multi-caret:not(:focus)) .editor-carets .mc::after { visibility: hidden; }
 
 /* Behind the comparison, which takes the code's place, there is no selection. */
 .editor-code-wrap:has(> textarea.editor-code[hidden]) :is(.editor-selection, .editor-find, .editor-carets, .find-bar) { display: none; }

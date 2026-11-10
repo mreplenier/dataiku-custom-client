@@ -15,6 +15,7 @@
 
 import { apiPost, escapeHTML } from "./api.js";
 import { match } from "./fuzzy.js";
+import { insertText } from "./codekeys.js";
 
 // The recipe types whose code is a query, as the editor colours them.
 const SQL = /sql|hive|impala/i;
@@ -206,7 +207,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
       }
     }
     inserting = true;
-    if (!document.execCommand("insertText", false, text)) {
+    if (!insertText(field, text)) {
       const v = field.value;
       field.value = v.slice(0, span[0]) + text + v.slice(span[1]);
       field.selectionStart = field.selectionEnd = span[0] + text.length;

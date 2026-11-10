@@ -17,7 +17,7 @@
 // change that is not one of these — an undo, a completion, a format, a new
 // recipe in the field — leaves the offsets pointing at nothing, and they go.
 
-import { wordEdge, PAIRS, CLOSERS, opensString, INDENT } from "./codekeys.js";
+import { wordEdge, PAIRS, CLOSERS, opensString, INDENT, insertText } from "./codekeys.js";
 
 const lo = (r) => Math.min(r.a, r.h);
 const hi = (r) => Math.max(r.a, r.h);
@@ -140,22 +140,41 @@ export function wireMultiCaret({ code, hl }) {
     paint();
   }
 
+  // Where the primary was when the layer was drawn: it is drawn there too.
+  let drawnAt = null;
+
   function paint() {
     const box = layer.firstElementChild;
-    if (!active()) {
+    const on = active();
+    // The text area's own caret is hidden while there are several: it blinks
+    // on the toolkit's clock (1.2 s in GTK, 1 s in Chromium) and these on the
+    // page's, and side by side the two drift apart within a few seconds. One
+    // layer draws them all, so they light and go out together.
+    code.classList.toggle("multi-caret", on);
+    if (!on) {
+      drawnAt = null;
       if (box.innerHTML) box.innerHTML = "";
       return;
     }
     const v = code.value;
-    let html = "", at = 0;
     const p = primary();
-    // The primary's place is marked too, invisibly: it is what a reveal
-    // measures, the text area saying nothing of where its caret is drawn.
+    drawnAt = { a: p.a, h: p.h };
+    // The primary's selection is gutter.js's to draw; only its caret is here.
     const marks = [...extra, { a: p.h, h: p.h, mark: true }].sort((x, y) => lo(x) - lo(y));
+    // Only from the first caret's line to the last caret: the lines above are
+    // written empty and the ones below not at all, as gutter.js draws the
+    // selection, so a keystroke costs the stretch the carets cover and not
+    // the whole recipe.
+    let at = v.lastIndexOf("\n", lo(marks[0]) - 1) + 1;
+    let rows = 0;
+    for (let i = 0; i < at; i++) if (v.charCodeAt(i) === 10) rows++;
+    let html = "\n".repeat(rows);
     for (const r of marks) {
       const s = lo(r), e = hi(r);
       if (s < at) continue;
-      const caret = r.mark ? `<span class="mc-p"></span>` : `<span class="mc"></span>`;
+      // The primary's mark is what a reveal measures: the text area says
+      // nothing of where its caret is drawn.
+      const caret = r.mark ? `<span class="mc mc-p"></span>` : `<span class="mc"></span>`;
       html += escapeHTML(v.slice(at, s));
       if (s === e) html += caret;
       else {
@@ -166,7 +185,7 @@ export function wireMultiCaret({ code, hl }) {
     }
     // Rebuilt rather than patched: a new caret starts its blink over, as the
     // text area's own does on every keystroke.
-    box.innerHTML = html + escapeHTML(v.slice(at)) + "\n";
+    box.innerHTML = html;
     move();
   }
 
@@ -207,7 +226,7 @@ export function wireMultiCaret({ code, hl }) {
         applying = true;
         code.focus({ preventScroll: true });
         code.setSelectionRange(first, last);
-        if (!document.execCommand("insertText", false, rep)) {
+        if (!insertText(code, rep)) {
           code.setRangeText(rep, first, last, "end");
           code.dispatchEvent(new Event("input"));
         }
@@ -465,6 +484,7 @@ export function wireMultiCaret({ code, hl }) {
     if (!active()) {
       extra = [];
       primaryGoal = undefined;
+      if (drawnAt) paint();
     }
 
     // Alt+Maj and an arrow, as VS Code has it on Linux: GNOME keeps
@@ -620,6 +640,15 @@ export function wireMultiCaret({ code, hl }) {
     clear();
   });
   code.addEventListener("scroll", move);
+  // The primary is drawn by the layer now, so a move of it that no handler
+  // here made — Alt and an arrow, a word jump the text area does itself —
+  // has to be drawn again, or the caret shows where it was.
+  document.addEventListener("selectionchange", () => {
+    if (!drawnAt || document.activeElement !== code) return;
+    const p = primary();
+    // A text set from code is noticed here too, and the native caret comes back.
+    if (!active() || p.a !== drawnAt.a || p.h !== drawnAt.h) paint();
+  });
 
   return {
     // set takes [from, to] pairs, the find bar's matches: the first after the

@@ -16,6 +16,7 @@
 // (codekeys.js): Ctrl+Z takes it back, and "Tout" is one edit, so one Ctrl+Z.
 
 import { escapeHTML } from "./api.js";
+import { insertText } from "./codekeys.js";
 
 // Past this, the count is said and the rest is not drawn: a layer of a
 // hundred thousand spans costs more than the search.
@@ -268,7 +269,7 @@ export function wireFind({ code, hl, selectAll }) {
     const back = document.activeElement;
     code.focus({ preventScroll: true });
     code.setSelectionRange(a, b);
-    if (!document.execCommand("insertText", false, text)) {
+    if (!insertText(code, text)) {
       code.setRangeText(text, a, b, "end");
       code.dispatchEvent(new Event("input"));
     }

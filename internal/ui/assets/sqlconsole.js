@@ -19,6 +19,7 @@ import { wireCodeField } from "./codefield.js";
 import { wireLint } from "./lint.js";
 import { wireFind } from "./find.js";
 import { wireMultiCaret } from "./multicaret.js";
+import { insertText } from "./codekeys.js";
 import { createRunner } from "./runner.js";
 import { renderRun } from "./runresult.js";
 import {
@@ -294,7 +295,7 @@ function setText(text, { keep = false } = {}) {
   if (keep && before.trim() && before !== text) remember(before, "", false);
   el.code.focus();
   el.code.setSelectionRange(0, before.length);
-  if (!document.execCommand("insertText", false, text)) {
+  if (!insertText(el.code, text)) {
     el.code.value = text;
     el.code.dispatchEvent(new Event("input"));
   }
