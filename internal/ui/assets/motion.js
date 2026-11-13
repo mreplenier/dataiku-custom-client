@@ -294,17 +294,24 @@ export function popSettled() {
 // panel's height travel from what it was to what it became, instead of jumping.
 // A box whose height is `auto` cannot be transitioned by CSS, so it is measured
 // before and after and animated between.
+//
+// A change that lands while the height is still travelling starts from where
+// the box is on screen. Left running, the older animation also held the box's
+// measured height, so the newer one saw no difference and did nothing: the box
+// went on towards the older size and jumped to the right one at the end.
+const growing = new WeakMap();
 export function growPanel(panel, change) {
   const from = panel.offsetHeight;
+  growing.get(panel)?.cancel();
   change();
   const to = panel.offsetHeight;
   if (!from || from === to || !panel.animate ||
       matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const css = getComputedStyle(document.documentElement);
-  panel.animate([{ height: `${from}px` }, { height: `${to}px` }], {
+  growing.set(panel, panel.animate([{ height: `${from}px` }, { height: `${to}px` }], {
     duration: parseFloat(css.getPropertyValue("--dur-morph")) || 260,
     easing: css.getPropertyValue("--ease-morph").trim() || "ease",
-  });
+  }));
 }
 
 // openOnAnswer opens a list that is filled by a read, as one motion.
@@ -313,16 +320,21 @@ export function growPanel(panel, change) {
 // to the placeholder's small box and then grew to the real one: two movements,
 // first sideways, then down. So a list that is not open yet stays shut while
 // the read runs — the button says it is working — and opens once, already
-// holding its answer, at the size it will keep. A list already open (another
-// period asked for) keeps its place and lets its height travel.
+// holding its answer, at the size it will keep.
+//
+// A list already open (another period asked for) keeps what it shows, dimmed
+// (`aria-busy` on the panel), and trades it for the answer in one movement of
+// its height. Swapped for the placeholder, it shrank to one line and grew back
+// a moment later — the whole list blinked out for the length of a read.
 //
 //   waiting()  writes the placeholder; fill(res) and fail(err) write the answer
 //   mine()     says whether the answer is still the one wanted
 //   open()     is the list's own open, which morphs
 export async function openOnAnswer({ mine, reading, label, btn, panel, waiting, open, fill, fail }) {
   const wasOpen = !panel.hidden;
-  if (wasOpen) growPanel(panel, waiting);
+  if (wasOpen) panel.setAttribute("aria-busy", "true");
   else {
+    panel.removeAttribute("aria-busy");
     waiting();
     btn.setAttribute("aria-busy", "true");
   }
@@ -347,7 +359,10 @@ export async function openOnAnswer({ mine, reading, label, btn, panel, waiting, 
   if (wasOpen) {
     await popSettled();
     if (!mine()) return;
-    growPanel(panel, write);
+    growPanel(panel, () => {
+      panel.removeAttribute("aria-busy");
+      write();
+    });
     return;
   }
   write();

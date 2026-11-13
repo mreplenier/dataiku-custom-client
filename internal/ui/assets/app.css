@@ -4197,6 +4197,17 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    a column of names, and a difference cut in half is a difference you have to
    go and look up somewhere else. */
 .diff-panel { width: min(46vw, 460px); max-height: 66vh; overflow-y: auto; }
+/* What the list showed stays while the next read runs (openOnAnswer), dimmed
+   and out of reach: it is the previous answer, not this one. The head and the
+   controls stay lit, since they already say what was asked for. */
+.diff-panel > :not(.jobs-head, .changes-controls) {
+  transition: opacity var(--dur) var(--ease);
+}
+.diff-panel[aria-busy="true"] > :not(.jobs-head, .changes-controls) {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.diff-panel[aria-busy="true"] { cursor: progress; }
 
 .diff-list {
   display: flex;

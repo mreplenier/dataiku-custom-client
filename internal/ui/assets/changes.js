@@ -144,6 +144,14 @@ export async function loadChanges() {
   onPainted();
 }
 
+// pressDays lights the period asked for, at once on a press: the list under it
+// keeps the previous answer, dimmed, until the read is in.
+function pressDays() {
+  for (const b of el.days.querySelectorAll(".seg-btn")) {
+    b.setAttribute("aria-pressed", String(Number(b.dataset.days) === days));
+  }
+}
+
 function period() {
   return days === 1 ? "24 h" : `${days} jours`;
 }
@@ -158,9 +166,7 @@ function render() {
   const objs = current.objects || [];
   el.title.title = `${objs.length} objet${objs.length > 1 ? "s" : ""}, dont ${objs.filter((o) => o.ref).length} sur le flow · ${current.read} actions lues`;
 
-  for (const b of el.days.querySelectorAll(".seg-btn")) {
-    b.setAttribute("aria-pressed", String(Number(b.dataset.days) === days));
-  }
+  pressDays();
   renderStrip();
   renderPeople();
 
@@ -303,6 +309,7 @@ el.days.addEventListener("click", (e) => {
   const b = e.target.closest(".seg-btn");
   if (!b || Number(b.dataset.days) === days) return;
   days = Number(b.dataset.days);
+  pressDays();
   loadChanges();
 });
 
