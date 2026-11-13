@@ -282,6 +282,38 @@ function start(trigger, panel, opening, update) {
   });
 }
 
+// ---- scrims ----
+//
+// The palette, the shortcuts and the sheets dim the page behind them, and the
+// dimming fades in with them. Hidden with its panel, it went in one frame
+// while the panel folded back into its button: the whole page lit up at once,
+// the largest change on screen and the only one without a transition — in
+// the dark theme, a flash. The scrim is hidden all the same, so that what is
+// closed is closed at once, and a copy of its colour, which catches nothing,
+// fades out in its place. Watched rather than called from each close, since
+// each of them has several ways out: Escape, a click outside, a choice made.
+const SCRIMS = ".palette, .sheet";
+new MutationObserver((records) => {
+  for (const r of records) {
+    const scrim = r.target;
+    if (r.oldValue === null && scrim.hidden && scrim.matches(SCRIMS)) fadeScrim(scrim);
+  }
+}).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden"], attributeOldValue: true });
+
+function fadeScrim(scrim) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const css = getComputedStyle(scrim);
+  const ghost = document.createElement("div");
+  ghost.style.cssText = `position: fixed; inset: 0; pointer-events: none; ` +
+    `background: ${css.backgroundColor}; z-index: ${css.zIndex}`;
+  document.body.append(ghost);
+  const root = getComputedStyle(document.documentElement);
+  ghost.animate({ opacity: [1, 0] }, {
+    duration: parseFloat(root.getPropertyValue("--dur")) || 130,
+    easing: root.getPropertyValue("--ease").trim() || "ease",
+  }).finished.finally(() => ghost.remove());
+}
+
 // popSettled resolves once the transition in flight, if any, has ended. A list
 // that opens on a placeholder and is filled when its read comes back must not be
 // filled before: the box the transition is heading to was measured with the
