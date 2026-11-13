@@ -34,9 +34,13 @@ use crate::config::Instance;
 
 mod flow;
 mod stub;
+pub mod completion;
 pub mod scope;
+pub mod sqllint;
 pub mod sqlcols;
 pub mod sqlexpr;
+pub mod sqlformat;
+pub mod sqlrules;
 pub mod sqltext;
 #[cfg(test)]
 mod golden;
