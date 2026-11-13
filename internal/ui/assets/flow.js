@@ -484,7 +484,7 @@ export class FlowView {
   // whole — and the cards travel from where they were to where the new layout
   // puts them; see _layoutTween.
   setData(flow, { frame = true, morph = false } = {}) {
-    const before = morph && this.motion && this.nodes.length ? this._layoutSnapshot() : null;
+    const before = morph && this.motion && this.nodes.length ? this._onScreen(() => this._layoutSnapshot()) : null;
     this._layout = null;
     this._cam = null;
     this.nodes = flow.nodes || [];
@@ -560,14 +560,35 @@ export class FlowView {
   // writes the in-between positions, draws, and writes the final ones back, so
   // that hit testing, framing and every caller only ever see the new layout.
 
+  // A new flow can land while the last one is still settling: leaving an
+  // isolation gives the whole flow back at once and reads it again behind it,
+  // and the reading comes back mid-way. Between two frames the flow holds its
+  // final places (see _stepLayout) while the camera is where the last frame
+  // left it, so a snapshot taken then started the next tween from where the
+  // cards were going, not from where they were: they jumped there, and the
+  // anchor, read from the same mix, moved the view too. So both read the
+  // layout as it is on screen, and the snapshot copies what it keeps — the
+  // running tween writes the final places back into the objects themselves.
+  _onScreen(fn) {
+    const restore = this._layout ? this._stepLayout(performance.now()) : null;
+    try {
+      return fn();
+    } finally {
+      restore?.();
+    }
+  }
+
   _layoutSnapshot() {
+    // A copy keeps a proxy's prototype, which is its object.
+    const copy = (o) => Object.assign(Object.create(Object.getPrototypeOf(o)), o);
+    const zones = this.zones.map(copy);
     return {
-      nodes: new Map(this.nodes.map((n) => [n.id, n])),
-      edges: new Map(this.edges.map((e) => [e.from + "\u0000" + e.to, e])),
-      proxies: new Map(this.proxies.map((p) => [p.proxy, p])),
-      proxyEdges: new Map(this.proxyEdges.map((e) => [proxyEdgeKey(e), e])),
-      zones: new Map(this.zones.map((z) => [z.id || "", { x: z.x, y: z.y, w: z.w, h: z.h }])),
-      zoneObjs: this.zones,
+      nodes: new Map(this.nodes.map((n) => [n.id, copy(n)])),
+      edges: new Map(this.edges.map((e) => [e.from + "\u0000" + e.to, copy(e)])),
+      proxies: new Map(this.proxies.map((p) => [p.proxy, copy(p)])),
+      proxyEdges: new Map(this.proxyEdges.map((e) => [proxyEdgeKey(e), copy(e)])),
+      zones: new Map(zones.map((z) => [z.id || "", { x: z.x, y: z.y, w: z.w, h: z.h, fade: z._fade ?? 1 }])),
+      zoneObjs: zones,
       links: new Map(this.zoneLinks.map((l) => [l.from + "\u0000" + l.to, l.points])),
       cam: { scale: this.scale, offsetX: this.offsetX, offsetY: this.offsetY },
     };
@@ -576,10 +597,17 @@ export class FlowView {
   _layoutTween(before) {
     const moves = [];
     const entering = [];
+    // A card caught half faded in by the tween this one replaces goes on
+    // from there, instead of showing at once.
+    const rising = [];
+    const keep = (n, o) => {
+      if ((o._fade ?? 1) < 1) rising.push([n, o._fade]);
+      if (o.x !== n.x || o.y !== n.y) moves.push([n, o.x, o.y, n.x, n.y]);
+    };
     for (const n of this.nodes) {
       const o = before.nodes.get(n.id);
       if (!o) entering.push(n);
-      else if (o.x !== n.x || o.y !== n.y) moves.push([n, o.x, o.y, n.x, n.y]);
+      else keep(n, o);
     }
     const leaving = [...before.nodes.values()].filter((o) => !this.byId.has(o.id));
     // A proxy travels as a card does, under its own id: it is a second card of
@@ -587,7 +615,7 @@ export class FlowView {
     for (const p of this.proxies) {
       const o = before.proxies.get(p.proxy);
       if (!o) entering.push(p);
-      else if (o.x !== p.x || o.y !== p.y) moves.push([p, o.x, o.y, p.x, p.y]);
+      else keep(p, o);
     }
     const shown = new Set(this.proxies.map((p) => p.proxy));
     const leavingProxies = [...before.proxies.values()].filter((o) => !shown.has(o.proxy));
@@ -620,14 +648,16 @@ export class FlowView {
       const o = before.zones.get(z.id || "");
       if (o) zones.push([z, o, { x: z.x, y: z.y, w: z.w, h: z.h }]);
       else newZones.add(z);
+      if (o && o.fade < 1) rising.push([z, o.fade]);
     }
     const ids = new Set(this.zones.map((z) => z.id || ""));
     const goneZones = before.zoneObjs.filter((z) => !ids.has(z.id || ""));
 
-    if (!moves.length && !entering.length && !leaving.length && !leavingProxies.length && !zones.length) return null;
+    if (!moves.length && !entering.length && !rising.length && !leaving.length &&
+        !leavingProxies.length && !zones.length) return null;
     return {
       t0: 0, cam0: before.cam, cam1: null,
-      moves, entering, leaving, edges, goneEdges, links, zones, newZones, goneZones,
+      moves, entering, rising, leaving, edges, goneEdges, links, zones, newZones, goneZones,
       leavingProxies, proxyEdges, goneProxyEdges,
     };
   }
@@ -671,8 +701,16 @@ export class FlowView {
     const out = 1 - clamp(t * 2, 0, 1);
     const inn = clamp(t * 2 - 1, 0, 1);
     for (const n of L.entering) n._fade = inn;
-    for (const n of L.leaving) n._fade = out;
-    for (const n of L.leavingProxies) n._fade = out;
+    for (const [n, f] of L.rising) n._fade = f + (1 - f) * inn;
+    // The zone boxes come and go with their cards rather than switching at
+    // the middle: a box is the largest thing on the canvas, and one appearing
+    // whole in one frame read as a blink.
+    for (const z of L.newZones) z._fade = inn;
+    for (const z of L.goneZones) z._fade = (z._fade0 ??= z._fade ?? 1) * out;
+    // A leaving card is a copy (see _layoutSnapshot), which may have been
+    // fading already.
+    for (const n of L.leaving) n._fade = (n._fade0 ??= n._fade ?? 1) * out;
+    for (const n of L.leavingProxies) n._fade = (n._fade0 ??= n._fade ?? 1) * out;
     const setPts = (list) => {
       for (const [it, a, b] of list) it.points = a.map((p, i) => ({ x: lerp(p.x, b[i].x), y: lerp(p.y, b[i].y) }));
     };
@@ -707,6 +745,8 @@ export class FlowView {
       this.proxyEdges = proxyEdges;
       for (const [n, , , x1, y1] of L.moves) { n.x = x1; n.y = y1; }
       for (const n of L.entering) delete n._fade;
+      for (const [n] of L.rising) delete n._fade;
+      for (const z of L.newZones) delete z._fade;
       for (const [it, , , pts] of L.edges.out) it.points = pts;
       for (const [it, , , pts] of L.links.out) it.points = pts;
       for (const [it, , , pts] of L.proxyEdges.out) it.points = pts;
@@ -719,6 +759,10 @@ export class FlowView {
   // of a selection of several — or, failing all of them, whatever is nearest
   // the middle of the view. Taken before the new flow replaces this one.
   anchor() {
+    return this._onScreen(() => this._anchor());
+  }
+
+  _anchor() {
     const centre = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
     const screen = (p) => ({ sx: p.x * this.scale + this.offsetX, sy: p.y * this.scale + this.offsetY });
     const zone = this.zones.find((z) => this.zoneSel.has(z.id || ""));
@@ -2413,7 +2457,7 @@ export class FlowView {
       const build = macro > 0 && this.jobZones ? this.jobZones.get(zone.id || "") : null;
       const back = this._zoneRecede(zone.id || "", reached && !reached.has(zone.id || "") ? 1 : 0, now);
       const recede = lerp(1, lerp(1, 0.3, macro), back);
-      return (build?.state === "waiting" ? lerp(1, JOB_ANIM.GHOST, macro) : 1) * recede;
+      return (build?.state === "waiting" ? lerp(1, JOB_ANIM.GHOST, macro) : 1) * recede * (zone._fade ?? 1);
     };
     // Opaque: a see-through body would show the shadow under it as a stain.
     // It turns white on the same half of the band the name slides in on, so
