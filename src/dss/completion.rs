@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::Column;
+use super::projects::Column;
 
 /// One input of a recipe: the dataset's name, the table it is read from as the
 /// query has to write it, and its declared columns with their types. Computed

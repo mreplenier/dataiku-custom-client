@@ -33,7 +33,6 @@ use tokio::sync::Semaphore;
 use crate::config::Instance;
 
 mod flow;
-mod stub;
 pub mod completion;
 pub mod scope;
 pub mod sqllint;
@@ -44,12 +43,24 @@ pub mod sqlrules;
 pub mod sqltext;
 #[cfg(test)]
 mod golden;
-pub use stub::{Column, QueryTarget};
 mod listing;
 mod recipememo;
 
+pub mod create;
+pub mod data;
+pub mod datasets;
+pub mod projects;
+pub mod rowfilter;
+pub mod sampleprofile;
+pub mod script;
+pub mod sqlerror;
+pub mod tablesql;
+pub mod variables;
+
+pub use data::QueryTarget;
 pub use flow::*;
 pub use listing::*;
+pub use projects::Column;
 
 /// A JSON object read from DSS and written back with only the changed fields
 /// replaced: see the round-trip rule. Keys keep the order DSS sent them in.
@@ -93,12 +104,12 @@ pub struct Inner {
     /// The instance URL plus /public/api, no trailing slash.
     base: String,
     http: reqwest::Client,
-    sem: Semaphore,
+    sem: Arc<Semaphore>,
     /// The part of `sem` that background reads may hold. It is smaller than
     /// `sem`, and that difference is what keeps a click answering in one round
     /// trip while a prefetch reads a thousand datasets: without it, the click
     /// queues behind every one of them.
-    bg: Semaphore,
+    bg: Arc<Semaphore>,
     listings: listing::Listings,
     recipes: recipememo::RecipeMemo,
     /// How many times a request is retried after a transport error or a 5xx.
@@ -297,8 +308,8 @@ impl Client {
             instance: inst,
             api_key: api_key.to_string(),
             http,
-            sem: Semaphore::new(n),
-            bg: Semaphore::new(background_share(n)),
+            sem: Arc::new(Semaphore::new(n)),
+            bg: Arc::new(Semaphore::new(background_share(n))),
             listings: Default::default(),
             recipes: Default::default(),
             max_retries: opts.max_retries,
@@ -377,6 +388,14 @@ impl Client {
         let bg = if is_background() { Some(self.bg.acquire().await.expect("semaphore closed")) } else { None };
         let main = self.sem.acquire().await.expect("semaphore closed");
         (bg, main)
+    }
+
+    /// The same slot as `slot`, owned, for a stream whose body outlives the
+    /// call that started it.
+    pub(crate) async fn owned_slot(&self) -> OwnedSlot {
+        let bg = if is_background() { Some(self.bg.clone().acquire_owned().await.expect("semaphore closed")) } else { None };
+        let main = self.sem.clone().acquire_owned().await.expect("semaphore closed");
+        OwnedSlot { _bg: bg, _main: main }
     }
 
     pub(crate) fn url(&self, path: &str, query: Query<'_>) -> String {
@@ -475,6 +494,11 @@ impl Client {
         }
         ForgetGuard { client: self.clone(), key }
     }
+}
+
+pub(crate) struct OwnedSlot {
+    _bg: Option<tokio::sync::OwnedSemaphorePermit>,
+    _main: tokio::sync::OwnedSemaphorePermit,
 }
 
 struct ForgetGuard {
@@ -635,4 +659,16 @@ where
 {
     use serde::Deserialize;
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
+/// The first of `keys` that holds a non-empty string.
+pub fn first_string<'a>(m: &'a Obj, keys: &[&str]) -> &'a str {
+    keys.iter().map(|k| str_of(m, k)).find(|s| !s.is_empty()).unwrap_or("")
+}
+
+/// Writes an empty list as `null`, as the Go client did for a list it never
+/// appended to: the page tells "nothing read" from "read, and empty" that way
+/// in a few places, and it is kept so that it never has to wonder.
+pub(crate) fn null_empty<S: serde::Serializer, T: Serialize>(v: &[T], s: S) -> std::result::Result<S::Ok, S::Error> {
+    if v.is_empty() { s.serialize_none() } else { v.serialize(s) }
 }

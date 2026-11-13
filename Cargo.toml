@@ -21,6 +21,7 @@ path = "src/bin/dku-demo/main.rs"
 anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 base64 = "0.22"
+csv-core = "0.1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 futures = "0.3"
 percent-encoding = "2"
@@ -47,3 +48,6 @@ lto = "thin"
 codegen-units = 1
 strip = true
 panic = "abort"
+
+[dev-dependencies]
+flate2 = "1"
