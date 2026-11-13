@@ -230,6 +230,11 @@ export const MOTION = { CAMERA_MS: 420, LAYOUT_MS: 560 };
 // sweeping over the map reads as one light moving, not as boxes blinking.
 const ZONE_FADE_MS = 200;
 
+// How long the canvas takes to go from the map to the flow, or back, when it
+// does so in one step rather than with the zoom: a lineage lit or put out at
+// a scale where the map would show (see _shownAmount).
+const LOD_STEP_MS = 240;
+
 // How much of its strength a zone link keeps while nothing is asked of it, and
 // how that depends on how many there are. A project of five zones has a handful
 // of links and they are its whole structure, worth drawing firmly; one of thirty
@@ -437,6 +442,9 @@ export class FlowView {
     // Each zone's way to its receded look and back: id -> { from, to, at }.
     this.zoneFade = new Map();
     this._zoneFading = false;
+    // Where the step between the map and the flow has got to (_shownAmount).
+    this._amount = null;
+    this._amountEasing = false;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     this.motion = !still.matches;
     still.addEventListener("change", (e) => {
@@ -1835,6 +1843,36 @@ export class FlowView {
     return clamp((this.scale - LOD.ZONE_MAP) / LOD.FADE, 0, 1);
   }
 
+  // _shownAmount is _flowAmount as it is painted. The zoom moves it a little
+  // at a time and is followed frame by frame. A lineage moves it all at once —
+  // a lit path is always drawn on the flow, and the map comes back when it
+  // goes out — and that step used to switch every box and card on screen in
+  // one frame: opening a column lineage from far out flashed the map for a
+  // few frames before the tables came. So a step is eased, from wherever the
+  // last one had got to, and a target that moves while one runs is aimed at
+  // where it is now.
+  _shownAmount(now) {
+    const target = this._flowAmount();
+    const f = this._amount;
+    if (!f || !this.motion) {
+      this._amount = { from: target, to: target, at: now };
+      return target;
+    }
+    let t = clamp((now - f.at) / LOD_STEP_MS, 0, 1);
+    if (t >= 1) {
+      if (Math.abs(target - f.to) < 0.3) {
+        f.from = f.to = target;
+        return target;
+      }
+      f.from = f.to;
+      f.at = now;
+      t = 0;
+    }
+    f.to = target;
+    this._amountEasing = true;
+    return f.from + (f.to - f.from) * (1 - (1 - t) ** 3);
+  }
+
   // Whether the pointer is over the zones rather than over the objects, which is
   // what decides if a click selects an object or a zone.
   get zoneMode() {
@@ -1851,7 +1889,7 @@ export class FlowView {
   // boxes: what a lane's header has to clear. Nothing on the map, where the
   // names have slid down into the boxes.
   _zoneLabelBand() {
-    const label = clamp(this._flowAmount() * 2, 0, 1);
+    const label = clamp(this._shownAmount(performance.now()) * 2, 0, 1);
     return label * this._zoneLabelSize() * 1.6 * this.scale;
   }
 
@@ -1872,7 +1910,7 @@ export class FlowView {
     ctx.translate(this.offsetX, this.offsetY);
     ctx.scale(scale, scale);
 
-    const progress = this._flowAmount();
+    const progress = this._shownAmount(performance.now());
     const label = clamp(progress * 2, 0, 1);
     const content = clamp(progress * 2 - 1, 0, 1);
 
@@ -2101,8 +2139,9 @@ export class FlowView {
     settle?.();
     // A zone on its way back or forward repaints whole: the ground under every
     // card in it changes, which no clip of what moves would hold.
-    const fading = this._zoneFading;
+    const fading = this._zoneFading || this._amountEasing;
     this._zoneFading = false;
+    this._amountEasing = false;
     if (travelling || this.wipe || fading) this.schedule();
     else if (this.flowing) this._frame();
   }
