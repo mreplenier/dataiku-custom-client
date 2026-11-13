@@ -64,6 +64,13 @@ function panelOf(f) {
   return f ? f.split(":")[0].startsWith("insp-") ? "inspector" : f : null;
 }
 
+// boxOf is the size of the panel a form is drawn in, as laid out: a panel
+// still opening is scaled by its entrance, and its drawn rectangle with it.
+function boxOf(f) {
+  const panel = f && document.getElementById(panelOf(f));
+  return panel ? { w: panel.offsetWidth, h: panel.offsetHeight } : null;
+}
+
 // morph runs update() — a synchronous DOM change — as a transition of the seat.
 //
 // Where the API is missing, or the user asked for less motion, it is a plain
@@ -130,6 +137,7 @@ export function morph(update, { inPlace = false } = {}) {
     update();
     return;
   }
+  const from = boxOf(before);
   const root = document.documentElement;
   root.classList.add("morphing");
   const vt = document.startViewTransition(() => {
@@ -155,7 +163,15 @@ export function morph(update, { inPlace = false } = {}) {
     target = form();
     // An emptied seat is a third case: nothing to travel to, and it leaves
     // the way it came — the slide-in, backwards.
-    root.dataset.morph = !target ? "close" : target === before ? "swap" : "shape";
+    //
+    // A change of shape that keeps the box — two bodies of the inspector at
+    // the same size, a card then a selection of several — is a swap too. The
+    // shape's staggered trade, the old contents gone before the new arrive, is
+    // hidden by a box on the move; in a box that stays put it left the panel
+    // blank for a few frames, a blink on every shift-click.
+    const box = boxOf(target);
+    const kept = box && from && box.w === from.w && box.h === from.h;
+    root.dataset.morph = !target ? "close" : target === before || kept ? "swap" : "shape";
     // A zone, a card and a selection are three bodies of the same inspector,
     // whose name sits at the same place in each: there is nowhere for it to
     // travel to, and a travelling snapshot is scaled by its width — a short
