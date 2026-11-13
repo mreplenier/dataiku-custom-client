@@ -464,7 +464,7 @@ pub(crate) struct QueryShape {
 
 impl QueryShape {
     /// The branch of a set operation the caret is in.
-    fn branch_at(&self, pos: usize) -> Branch {
+    pub(crate) fn branch_at(&self, pos: usize) -> Branch {
         let mut got = &self.branches[0];
         for b in &self.branches {
             if b.span.s <= pos as i64 {
@@ -491,7 +491,7 @@ impl<'a> Resolver<'a> {
 
     /// The statement the caret is in: a script's statements are cut on the
     /// semicolons at the top level.
-    fn statement_at(&self, pos: usize) -> Span {
+    pub(crate) fn statement_at(&self, pos: usize) -> Span {
         let m = self.mb();
         let mut st = sp(0, m.len());
         let mut depth = 0;
@@ -513,9 +513,28 @@ impl<'a> Resolver<'a> {
         st
     }
 
+    /// The text cut on the semicolons that are not inside brackets.
+    pub(crate) fn statements(&self) -> Vec<Span> {
+        let mut out = Vec::new();
+        let (mut depth, mut start) = (0, 0);
+        for (i, &c) in self.mb().iter().enumerate() {
+            match c {
+                b'(' => depth += 1,
+                b')' if depth > 0 => depth -= 1,
+                b';' if depth == 0 => {
+                    out.push(sp(start, i));
+                    start = i + 1;
+                }
+                _ => {}
+            }
+        }
+        out.push(sp(start, self.mask.len()));
+        out
+    }
+
     /// The queries the caret is inside, outermost first: the statement, then
     /// every bracket opening a SELECT or a WITH still open at the caret.
-    fn blocks_at(&self, stmt: Span, pos: usize) -> Vec<Span> {
+    pub(crate) fn blocks_at(&self, stmt: Span, pos: usize) -> Vec<Span> {
         let m = self.mb();
         let mut blocks = vec![stmt];
         let mut stack = Vec::new();
@@ -617,7 +636,7 @@ impl<'a> Resolver<'a> {
     }
 
     /// What is inside a bracket token.
-    fn inner(&self, t: &Tk) -> Span {
+    pub(crate) fn inner(&self, t: &Tk) -> Span {
         if t.closed { sp(t.s + 1, t.e - 1) } else { sp(t.s + 1, t.e) }
     }
 
@@ -683,7 +702,7 @@ impl<'a> Resolver<'a> {
         sh
     }
 
-    fn branch_of(&self, s: Span) -> Branch {
+    pub(crate) fn branch_of(&self, s: Span) -> Branch {
         let mut b = Branch { span: s, from: Span { s: -1, e: -1 }, ..Default::default() };
         let toks = self.tokens(s);
         let Some(si) = toks.iter().position(|t| self.is(t, "select")) else {
@@ -733,7 +752,7 @@ impl<'a> Resolver<'a> {
     /// What the caret is positioned to write in a SELECT: "pre" before the
     /// select list, "select" in it, "table" where a FROM or a JOIN wants a
     /// name, "after" where an alias or the next keyword goes, "cond" elsewhere.
-    fn clause_at(&self, b: &Branch, pos: usize) -> &'static str {
+    pub(crate) fn clause_at(&self, b: &Branch, pos: usize) -> &'static str {
         let pos = pos as i64;
         if !b.has_select || pos < b.list.s {
             return "pre";

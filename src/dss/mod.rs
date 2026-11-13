@@ -33,6 +33,8 @@ use tokio::sync::Semaphore;
 use crate::config::Instance;
 
 mod flow;
+pub mod coltrace;
+pub mod coltracesite;
 pub mod completion;
 pub mod scope;
 pub mod sqllint;
@@ -42,7 +44,7 @@ pub mod sqlformat;
 pub mod sqlrules;
 pub mod sqltext;
 #[cfg(test)]
-mod golden;
+pub(crate) mod golden;
 mod listing;
 mod recipememo;
 

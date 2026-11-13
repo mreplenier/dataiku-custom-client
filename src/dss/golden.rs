@@ -6,7 +6,7 @@
 use serde_json::Value;
 
 /// A recorded file, gzipped in testdata/golden.
-fn golden(name: &str) -> String {
+pub(crate) fn golden(name: &str) -> String {
     use std::io::Read;
     let path = format!("{}/testdata/golden/{name}.json.gz", env!("CARGO_MANIFEST_DIR"));
     let mut out = String::new();

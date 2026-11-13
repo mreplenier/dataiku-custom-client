@@ -12,3 +12,8 @@ pub fn valid_name(name: &str) -> Result<()> {
     }
     Ok(())
 }
+
+/// The value of one address field, trimmed.
+pub fn field_value<'a>(fields: &'a [super::datasets::DatasetField], key: &str) -> &'a str {
+    fields.iter().find(|f| f.key == key).map(|f| f.value.trim()).unwrap_or("")
+}

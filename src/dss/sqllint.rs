@@ -769,30 +769,11 @@ fn lint_columns(o: &mut LintOut, s: &str, inputs: &[InputSchema]) {
     }
     let (clean, mask) = mask_sql(s);
     let r = Resolver { clean: &clean, mask: &mask, inputs, caret: None };
-    for st in statements(&r) {
+    for st in r.statements() {
         if r.starts_query(st) {
             check_query(&r, o, st, None, &ScopeKnown::default(), 0);
         }
     }
-}
-
-/// The text cut on the semicolons that are not inside brackets.
-fn statements(r: &Resolver) -> Vec<Span> {
-    let mut out = Vec::new();
-    let (mut depth, mut start) = (0, 0);
-    for (i, &c) in r.mask.as_bytes().iter().enumerate() {
-        match c {
-            b'(' => depth += 1,
-            b')' if depth > 0 => depth -= 1,
-            b';' if depth == 0 => {
-                out.push(sp(start, i));
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    out.push(sp(start, r.mask.len()));
-    out
 }
 
 /// What a nested query may reach in the one around it, and whether that is all
