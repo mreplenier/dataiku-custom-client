@@ -34,7 +34,12 @@ use crate::config::Instance;
 
 mod flow;
 mod stub;
-pub mod sqlcols { pub use super::stub::QueryColumns; }
+pub mod scope;
+pub mod sqlcols;
+pub mod sqlexpr;
+pub mod sqltext;
+#[cfg(test)]
+mod golden;
 pub use stub::{Column, QueryTarget};
 mod listing;
 mod recipememo;
