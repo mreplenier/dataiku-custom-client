@@ -51,6 +51,8 @@ mod recipememo;
 pub mod create;
 pub mod data;
 pub mod datasets;
+pub mod delete;
+pub mod draft;
 pub mod projects;
 pub mod rowfilter;
 pub mod sampleprofile;
@@ -58,6 +60,7 @@ pub mod script;
 pub mod sqlerror;
 pub mod tablesql;
 pub mod variables;
+pub mod zones;
 
 pub use data::QueryTarget;
 pub use flow::*;
