@@ -180,7 +180,7 @@ fn state_of<'a>(v: &'a Value, key: &str) -> &'a str {
 /// a list. Breadth-first, so the shallowest wins, and bounded, because it runs
 /// on every poll of a payload whose shape is not known. The second return is
 /// the field names the payload did carry.
-fn find_activities(raw: &Value) -> (Vec<(String, Value)>, Vec<String>) {
+pub(crate) fn find_activities(raw: &Value) -> (Vec<(String, Value)>, Vec<String>) {
     let Some(top) = raw.as_object() else { return (Vec::new(), Vec::new()) };
     let mut fields: Vec<String> = top.keys().cloned().collect();
     fields.sort();
@@ -258,7 +258,7 @@ fn object_ref(v: Option<&Value>, project_key: &str) -> String {
 
 /// The one object a step writes, by its name in the flow: the first of them,
 /// since what this answers is "where is the build right now".
-fn activity_target(a: &Value, project_key: &str) -> String {
+pub(crate) fn activity_target(a: &Value, project_key: &str) -> String {
     let def = a.get("def").cloned().unwrap_or(Value::Null);
     let mut refs: Vec<Option<&Value>> = vec![
         a.get("targetDataset"),

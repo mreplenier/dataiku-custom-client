@@ -34,6 +34,7 @@ use crate::config::Instance;
 
 mod flow;
 pub mod build;
+pub mod codesearch;
 pub mod coltrace;
 pub mod coltracesite;
 pub mod completion;
@@ -67,6 +68,7 @@ pub mod schema;
 pub mod script;
 pub mod sqlerror;
 pub mod tablesql;
+pub mod timing;
 pub mod variables;
 pub mod zones;
 
