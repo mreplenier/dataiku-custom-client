@@ -1,0 +1,11 @@
+//! dku: a replacement client for the Dataiku DSS web interface.
+//!
+//! Everything that needs data or logic is computed here, in Rust, and reaches
+//! the page ready to paint: the flow layout arrives as final coordinates, and
+//! the front end is plain ES modules embedded in the binary.
+
+pub mod config;
+pub mod dss;
+pub mod model;
+pub mod secret;
+pub mod snowflake;

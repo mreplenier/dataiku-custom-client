@@ -1,25 +1,8 @@
-# Binaires compilés — ils se reconstruisent en une commande, cf. README.
-/dku
-/dku.exe
-/dku-demo
-# Les variantes par plateforme : dku_macOS, dku-linux-arm64…
-/dku_*
-/dku-*
+/target/
 /dist/
-/dist-demo/
-*.exe
-*.test
-
-# Sorties de couverture
-*.out
-
-# macOS
-.DS_Store
-
 # Au cas où DKU_CONFIG_DIR pointe sur le dépôt : ces fichiers contiennent
 # des clés d'API et ne doivent jamais être commités.
 config.json
 secrets.json
-
-# Les worktrees de Claude Code : des copies complètes du dépôt.
+.DS_Store
 /.claude/worktrees/
