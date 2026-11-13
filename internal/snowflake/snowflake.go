@@ -93,6 +93,11 @@ type statementResponse struct {
 			Type  string `json:"type"`
 			Scale int    `json:"scale"`
 		} `json:"rowType"`
+		// PartitionInfo lists the result's partitions; the response carries
+		// the first one's rows, the others are asked for by number.
+		PartitionInfo []struct {
+			RowCount int64 `json:"rowCount"`
+		} `json:"partitionInfo"`
 	} `json:"resultSetMetaData"`
 	Data [][]*string `json:"data"`
 }
@@ -115,7 +120,7 @@ func (c *Client) Query(ctx context.Context, sql string, limit int) (header []str
 	// is set by a first statement of the same request, which shares the
 	// session with the query that follows. MULTI_STATEMENT_COUNT 0 leaves the
 	// number of statements free, so a SQL text that holds several still runs.
-	body := map[string]any{"statement": ignoreCase + sql, "timeout": 110,
+	body := map[string]any{"statement": ignoreCase + sql, "timeout": statementTimeout(ctx),
 		"parameters": map[string]any{"MULTI_STATEMENT_COUNT": 0}}
 	for k, v := range map[string]string{"warehouse": c.cfg.Warehouse, "role": c.cfg.Role, "database": c.cfg.Database, "schema": c.cfg.Schema} {
 		if v != "" {
@@ -130,6 +135,9 @@ func (c *Client) Query(ctx context.Context, sql string, limit int) (header []str
 	for resp.ResultSetMetaData.RowType == nil && len(resp.StatementHandles) == 0 && resp.StatementHandle != "" {
 		select {
 		case <-ctx.Done():
+			// Left running, a statement keeps its warehouse busy until its
+			// own timeout, long after nobody waits for it.
+			c.cancel(resp.StatementHandle)
 			return nil, nil, false, nil, ctx.Err()
 		case <-time.After(c.poll):
 		}
@@ -138,8 +146,10 @@ func (c *Client) Query(ctx context.Context, sql string, limit int) (header []str
 		}
 	}
 	// The rows are the last statement's: the session setting comes first.
+	handle := resp.StatementHandle
 	if n := len(resp.StatementHandles); n > 0 {
-		if resp, err = c.do(ctx, http.MethodGet, "/api/v2/statements/"+resp.StatementHandles[n-1], nil); err != nil {
+		handle = resp.StatementHandles[n-1]
+		if resp, err = c.do(ctx, http.MethodGet, "/api/v2/statements/"+handle, nil); err != nil {
 			return nil, nil, false, nil, err
 		}
 	}
@@ -149,23 +159,58 @@ func (c *Client) Query(ctx context.Context, sql string, limit int) (header []str
 		header = append(header, rt.Name)
 		cols = append(cols, Column{Name: rt.Name, Type: dssType(rt.Type, rt.Scale)})
 	}
-	for _, raw := range resp.Data {
-		if limit >= 0 && len(rows) == limit {
-			more = true
+	data := resp.Data
+	for part := 1; ; part++ {
+		for _, raw := range data {
+			if limit >= 0 && len(rows) == limit {
+				more = true
+				break
+			}
+			row := make([]string, len(raw))
+			for i, v := range raw {
+				if v != nil && i < len(meta.RowType) {
+					row[i] = display(*v, meta.RowType[i].Type)
+				}
+			}
+			rows = append(rows, row)
+		}
+		// A large result comes in partitions, and only the first is in the
+		// answer: the others are read while rows are still wanted, so that a
+		// long answer is never taken for a short one.
+		if more || part >= len(meta.PartitionInfo) || handle == "" {
 			break
 		}
-		row := make([]string, len(raw))
-		for i, v := range raw {
-			if v != nil && i < len(meta.RowType) {
-				row[i] = display(*v, meta.RowType[i].Type)
-			}
+		next, err := c.do(ctx, http.MethodGet, "/api/v2/statements/"+handle+"?partition="+strconv.Itoa(part), nil)
+		if err != nil {
+			return nil, nil, false, nil, err
 		}
-		rows = append(rows, row)
+		data = next.Data
 	}
 	if meta.NumRows > int64(len(rows)) {
 		more = true
 	}
 	return header, rows, more, cols, nil
+}
+
+// statementTimeout is how long Snowflake may run a statement: as long as the
+// caller waits, when it says, and otherwise under the two minutes a preview is
+// given.
+func statementTimeout(ctx context.Context) int {
+	if deadline, ok := ctx.Deadline(); ok {
+		if secs := int(time.Until(deadline).Seconds()) - 5; secs > 0 {
+			return secs
+		}
+		return 1
+	}
+	return 110
+}
+
+// cancel asks Snowflake to stop a statement nobody is waiting for any more.
+// Best effort: the caller has already given up.
+func (c *Client) cancel(handle string) {
+	ctx, done := context.WithTimeout(context.Background(), 5*time.Second)
+	defer done()
+	_, _ = c.do(ctx, http.MethodPost, "/api/v2/statements/"+handle+"/cancel", map[string]any{})
 }
 
 // Error is what Snowflake said about a statement it refused or failed.

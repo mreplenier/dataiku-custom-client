@@ -84,3 +84,76 @@ func TestTheAccountBecomesAURL(t *testing.T) {
 		t.Errorf("base = %q", c.base)
 	}
 }
+
+// A result larger than its first partition is read partition after partition,
+// and a deadline on the caller becomes the statement's own timeout.
+func TestALongResultIsReadAcrossItsPartitions(t *testing.T) {
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost:
+			json.NewDecoder(r.Body).Decode(&sent)
+			w.Write([]byte(`{"statementHandle":"h0","statementHandles":["h0s","h1"]}`))
+		case r.URL.Path == "/api/v2/statements/h1" && r.URL.Query().Get("partition") == "":
+			w.Write([]byte(`{"resultSetMetaData":{"numRows":5,"rowType":[{"name":"N","type":"fixed"}],
+			  "partitionInfo":[{"rowCount":2},{"rowCount":2},{"rowCount":1}]},"data":[["1"],["2"]]}`))
+		case r.URL.Path == "/api/v2/statements/h1" && r.URL.Query().Get("partition") == "1":
+			w.Write([]byte(`{"data":[["3"],["4"]]}`))
+		case r.URL.Path == "/api/v2/statements/h1" && r.URL.Query().Get("partition") == "2":
+			w.Write([]byte(`{"data":[["5"]]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c, _ := New(Config{Account: srv.URL}, "pat")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	_, rows, more, _, err := c.Query(ctx, "SELECT n", -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 5 || rows[4][0] != "5" || more {
+		t.Fatalf("rows=%v more=%v", rows, more)
+	}
+	if to, _ := sent["timeout"].(float64); to < 500 || to > 600 {
+		t.Errorf("timeout = %v, want the caller's ten minutes", sent["timeout"])
+	}
+	_, rows, more, _, _ = c.Query(context.Background(), "SELECT n", 3)
+	if len(rows) != 3 || !more {
+		t.Fatalf("limited: rows=%v more=%v", rows, more)
+	}
+}
+
+// A caller who stops waiting stops the statement too.
+func TestAStatementNobodyWaitsForIsCancelled(t *testing.T) {
+	cancelled := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/cancel"):
+			cancelled <- r.URL.Path
+		case r.Method == http.MethodPost:
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte(`{"statementHandle":"h0"}`))
+		default:
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte(`{"statementHandle":"h0"}`))
+		}
+	}))
+	defer srv.Close()
+	c, _ := New(Config{Account: srv.URL}, "pat")
+	c.poll = 5 * time.Millisecond
+	ctx, stop := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer stop()
+	if _, _, _, _, err := c.Query(ctx, "SELECT 1", 1); err == nil {
+		t.Fatal("expected the deadline")
+	}
+	select {
+	case p := <-cancelled:
+		if p != "/api/v2/statements/h0/cancel" {
+			t.Fatalf("cancelled %s", p)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the statement was left running")
+	}
+}
