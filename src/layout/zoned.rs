@@ -438,7 +438,7 @@ fn take_proxies(out: &mut LayoutResult, groups: &[ZoneGroup]) {
 fn group_by_zone(g: &Graph) -> (Vec<ZoneGroup>, Vec<ZoneGroup>, HashMap<String, usize>) {
     let mut index: HashMap<String, usize> = HashMap::new();
     let mut groups: Vec<ZoneGroup> = Vec::new();
-    let mut add = |groups: &mut Vec<ZoneGroup>, index: &mut HashMap<String, usize>, id: &str, name: &str, color: &str| {
+    let add = |groups: &mut Vec<ZoneGroup>, index: &mut HashMap<String, usize>, id: &str, name: &str, color: &str| {
         groups.push(ZoneGroup { id: id.into(), name: name.into(), color: color.into(), ..Default::default() });
         index.insert(id.into(), groups.len() - 1);
         groups.len() - 1

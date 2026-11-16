@@ -5,6 +5,7 @@
 //! the front end is plain ES modules embedded in the binary.
 
 pub mod config;
+pub mod doc;
 pub mod dss;
 pub mod gojson;
 pub mod layout;

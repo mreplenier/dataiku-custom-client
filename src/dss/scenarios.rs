@@ -233,10 +233,6 @@ pub enum StepEffect {
     Unread,
 }
 
-fn is_false(b: &bool) -> bool {
-    !*b
-}
-
 /// One step, as much of it as could be read.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct StepView {

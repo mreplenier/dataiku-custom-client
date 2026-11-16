@@ -77,10 +77,6 @@ pub fn build_target_type(kind: NodeKind) -> Option<&'static str> {
     })
 }
 
-fn is_false(b: &bool) -> bool {
-    !*b
-}
-
 /// Where a build has got to.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Job {
