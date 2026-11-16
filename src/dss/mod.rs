@@ -68,6 +68,7 @@ pub mod schema;
 pub mod script;
 pub mod sqlerror;
 pub mod tablesql;
+pub mod timeline;
 pub mod timing;
 pub mod variables;
 pub mod zones;

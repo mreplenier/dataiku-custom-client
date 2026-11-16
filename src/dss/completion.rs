@@ -24,3 +24,31 @@ pub struct InputSchema {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
 }
+
+/// The inputs' definitions read into what can be completed. An input whose
+/// definition could not be read is still offered by name.
+pub fn input_schemas(
+    inputs: &[String],
+    defs: &std::collections::HashMap<String, super::Obj>,
+    src: &super::variables::VarSources,
+) -> Vec<InputSchema> {
+    inputs
+        .iter()
+        .map(|r| {
+            let mut input = InputSchema { dataset: r.clone(), ..Default::default() };
+            let Some(def) = defs.get(r) else {
+                input.note = "définition illisible".into();
+                return input;
+            };
+            input.columns = super::tablesql::schema_of(def);
+            if input.columns.is_empty() {
+                input.note = "aucun schéma déclaré".into();
+            }
+            input.written = super::obj_of(def, "params").map(|p| super::str_of(p, "table")).unwrap_or("").into();
+            if let Ok(plan) = super::tablesql::plan_table(def, src) {
+                input.table = plan.table;
+            }
+            input
+        })
+        .collect()
+}
