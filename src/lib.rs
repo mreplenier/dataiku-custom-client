@@ -7,6 +7,7 @@
 pub mod config;
 pub mod dss;
 pub mod gojson;
+pub mod layout;
 pub mod model;
 pub mod secret;
 pub mod snowflake;
