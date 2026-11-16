@@ -63,6 +63,7 @@ pub mod projects;
 pub mod rowfilter;
 pub mod sampleprofile;
 pub mod scenariodiff;
+pub mod scenariomap;
 pub mod scenarios;
 pub mod schema;
 pub mod script;

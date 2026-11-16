@@ -1,6 +1,7 @@
 //! Final coordinates for a flow: the layered pipeline, the zones' boxes, the
 //! lanes by colour, and the column lineage's tables.
 
+pub mod columns;
 pub mod gorand;
 pub mod lanes;
 pub mod layered;
@@ -118,5 +119,46 @@ mod golden {
             }
         }
         assert!(bad.is_empty(), "{} of {} differ\n{}", bad.len(), recs.len(), bad.join("\n\n"));
+    }
+}
+
+#[cfg(test)]
+mod golden_columns {
+    use serde_json::Value;
+
+    use super::columns::*;
+
+    #[test]
+    fn column_lineages_lay_out_as_the_go_client_lays_them() {
+        let recs: Vec<Value> = serde_json::from_str(&crate::dss::golden::golden_path("columns")).unwrap();
+        let s = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
+        let mut bad = Vec::new();
+        for (i, rec) in recs.iter().enumerate() {
+            let boxes: Vec<ColBox> = rec["boxes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|b| ColBox {
+                    id: s(b, "ID"),
+                    title: s(b, "Title"),
+                    sub: s(b, "Sub"),
+                    columns: b["Columns"].as_array().into_iter().flatten().map(|c| ColCell { name: s(c, "Name"), r#type: s(c, "Type") }).collect(),
+                    others: b["Others"].as_u64().unwrap_or(0) as usize,
+                    focus: b["Focus"].as_bool().unwrap_or(false),
+                    lane: b["Lane"].as_u64().unwrap_or(0) as usize,
+                })
+                .collect();
+            let wires: Vec<ColWire> = rec["wires"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|w| ColWire { from: s(w, "From"), from_col: s(w, "FromCol"), to: s(w, "To"), to_col: s(w, "ToCol") })
+                .collect();
+            let got = serde_json::to_value(layout_columns(&boxes, &wires, 0.0)).unwrap();
+            if let Some(d) = super::golden::first_diff(&got, &rec["out"], "") {
+                bad.push(format!("#{i}: {d}"));
+            }
+        }
+        assert!(bad.is_empty(), "{} of {} differ\n{}", bad.len(), recs.len(), bad.join("\n"));
     }
 }
