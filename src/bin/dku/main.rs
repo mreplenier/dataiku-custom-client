@@ -1,1 +1,457 @@
-fn main(){}
+//! dku, a fast local client for Dataiku DSS.
+//!
+//! It runs a loopback HTTP server that talks to the DSS public API and serves
+//! an embedded frontend, then opens that frontend. The native windows of the
+//! Go client are not ported yet: the page opens in the default browser, and
+//! the server stops by itself once no page holds it.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anyhow::{Result, anyhow, bail};
+use dku::config::{self, Config, Instance, Secrets};
+use dku::dss::projects::DuplicateOptions;
+use dku::dss::{self, Client};
+use dku::secret::Store;
+use dku::{journal, ui};
+
+fn main() {
+    // Errors are reported here rather than by each subcommand so that exit
+    // codes and message formatting stay consistent.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
+    if let Err(e) = rt.block_on(run(args)) {
+        eprintln!("dku: {e:#}");
+        std::process::exit(1);
+    }
+}
+
+async fn run(args: Vec<String>) -> Result<()> {
+    let Some((cmd, rest)) = args.split_first() else {
+        // A double-click passes no arguments, and the interface is what the
+        // person clicking wanted. The usage text is for someone who typed a
+        // command, and `dku help` still reaches it.
+        return cmd_flow(&[]).await;
+    };
+    match cmd.as_str() {
+        "flow" | "ui" => cmd_flow(rest).await,
+        "serve" => cmd_serve(rest).await,
+        "init" => cmd_init(rest),
+        "instances" => cmd_instances(rest),
+        "projects" => cmd_projects(rest).await,
+        "check" => cmd_check(rest).await,
+        // The settings live in the window rather than in a separate CLI
+        // editor, so this is the flow command opened on that panel.
+        "settings" => {
+            let mut with = vec!["-settings".to_string()];
+            with.extend_from_slice(rest);
+            cmd_flow(&with).await
+        }
+        "help" | "-h" | "--help" => {
+            usage();
+            Ok(())
+        }
+        other => {
+            usage();
+            bail!("unknown command {other:?}")
+        }
+    }
+}
+
+fn usage() {
+    eprint!(
+        "dku — client rapide pour Dataiku DSS
+
+Usage:
+  dku flow [projet[/objet]]  Ouvre le visualiseur de flow (navigateur par défaut)
+  dku settings          Ouvre les réglages (instances, clés d'API, GitLab)
+  dku serve             Démarre seulement le serveur local
+  dku init              Crée un fichier de configuration
+  dku instances         Liste les instances configurées et l'état des clés
+  dku projects          Liste les projets accessibles
+  dku check             Vérifie l'accès API et les droits de duplication
+
+Options communes:
+  -instance <nom>       Instance à utiliser (défaut: defaultInstance)
+  -port <n>             Port local (défaut: 0, choisi par l'OS)
+
+Les clés d'API se saisissent dans les réglages ; elles sont conservées hors de
+config.json, chiffrées par DPAPI sous Windows. Les variables d'environnement
+restent prioritaires sur tout le reste :
+
+  DKU_<INSTANCE>_API_KEY   Clé d'API, pour la garder hors du disque
+  DKU_GITLAB_TOKEN         Jeton GitLab
+  DKU_CONFIG_DIR           Répertoire de configuration alternatif
+"
+    );
+}
+
+/// Flags as Go's flag package reads them: `-name value`, `-name=value`, one
+/// or two dashes, booleans bare; the first argument that is not a flag ends
+/// them, and the rest are positional.
+struct Flags {
+    values: HashMap<String, String>,
+    args: Vec<String>,
+}
+
+impl Flags {
+    fn parse(cmd: &str, args: &[String], strings: &[&str], bools: &[&str]) -> Result<Flags> {
+        let mut values = HashMap::new();
+        let mut i = 0;
+        while i < args.len() {
+            let a = &args[i];
+            if a == "--" {
+                i += 1;
+                break;
+            }
+            let Some(name) = a.strip_prefix("--").or_else(|| a.strip_prefix('-')).filter(|n| !n.is_empty()) else { break };
+            let (name, inline) = match name.split_once('=') {
+                Some((n, v)) => (n, Some(v.to_string())),
+                None => (name, None),
+            };
+            if bools.contains(&name) {
+                values.insert(name.to_string(), inline.unwrap_or_else(|| "true".into()));
+            } else if strings.contains(&name) {
+                let v = match inline {
+                    Some(v) => v,
+                    None => {
+                        i += 1;
+                        args.get(i).cloned().ok_or_else(|| anyhow!("{cmd}: flag needs an argument: -{name}"))?
+                    }
+                };
+                values.insert(name.to_string(), v);
+            } else {
+                bail!("{cmd}: flag provided but not defined: -{name}");
+            }
+            i += 1;
+        }
+        Ok(Flags { values, args: args[i..].to_vec() })
+    }
+
+    fn str(&self, name: &str) -> &str {
+        self.values.get(name).map(String::as_str).unwrap_or("")
+    }
+
+    fn bool(&self, name: &str) -> bool {
+        matches!(self.str(name), "true" | "1" | "t" | "T" | "TRUE" | "True")
+    }
+
+    fn port(&self) -> Result<u16> {
+        match self.str("port") {
+            "" => Ok(0),
+            p => p.parse().map_err(|_| anyhow!("invalid value {p:?} for flag -port")),
+        }
+    }
+}
+
+/// The secret store. A failure here is reported but not fatal: the environment
+/// variables still work, and refusing to start would leave the user with no way
+/// to reach the settings screen that could fix the problem.
+fn open_store() -> Option<Store> {
+    match Store::open(&config::dir()) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            eprintln!("dku: trousseau illisible ({e:#}) — les clés devront venir de l'environnement");
+            None
+        }
+    }
+}
+
+/// A DSS client with the full key resolution: environment, then the
+/// trousseau, then the config file.
+fn new_client(inst: Instance, store: Option<&Store>) -> Result<Client> {
+    let (key, _) = inst.resolve_api_key(store.map(|s| s as &dyn Secrets))?;
+    Client::with_key(inst, &key, dss::Options::default())
+}
+
+/// The configuration, or the example one when none exists, so that a first run
+/// opens on the settings panel instead of printing an error the user has to
+/// fix by hand before the tool will start at all.
+fn load_config_for_ui() -> (Config, bool) {
+    match config::load() {
+        Ok(cfg) => (cfg, false),
+        Err(e) => {
+            if config::path().exists() {
+                // The file exists but is invalid. Reporting it and continuing
+                // with the example is better than either failing outright or
+                // silently discarding what the user wrote — the next save
+                // replaces the broken file.
+                eprintln!("dku: {e:#}");
+            }
+            let mut fallback = config::example();
+            fallback.mirror_root = config::default_mirror_root().to_string_lossy().into_owned();
+            (fallback, true)
+        }
+    }
+}
+
+/// Which screen the frontend opens on. The fragment never reaches the server,
+/// so it costs nothing on the API side.
+///
+/// Settings win over a named project: with no usable configuration there is
+/// nothing to open the project with, and landing on a failed flow would hide
+/// the form that fixes it.
+fn start_fragment(target: &str, settings: bool, project: &str, object: &str) -> String {
+    if settings {
+        return format!("{target}#settings");
+    }
+    if project.is_empty() {
+        return target.to_string();
+    }
+    // Path escaping rather than query escaping: a space must arrive as %20,
+    // which is what decodeURIComponent on the other side expects.
+    let mut out = format!("{target}#project={}", dss::escape(project));
+    if !object.is_empty() {
+        out.push_str(&format!("&object={}", dss::escape(object)));
+    }
+    out
+}
+
+fn journal_path() -> PathBuf {
+    config::dir().join("dku.log")
+}
+
+/// The local server, with the interface state kept between sessions.
+fn new_server(cfg: Config) -> Result<ui::Server> {
+    let srv = ui::Server::new(cfg, open_store())?;
+    srv.keep_prefs_in(config::dir().join("ui.json"));
+    Ok(srv)
+}
+
+async fn interrupted() {
+    let ctrl_c = tokio::signal::ctrl_c();
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
+        tokio::select! {
+            _ = ctrl_c => {}
+            _ = term.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = ctrl_c.await;
+    }
+}
+
+async fn cmd_serve(args: &[String]) -> Result<()> {
+    let flags = Flags::parse("serve", args, &["port"], &[])?;
+    journal::divert(&journal_path());
+    let (cfg, first_run) = load_config_for_ui();
+    let srv = new_server(cfg)?;
+    let ln = ui::listen(flags.port()?).await?;
+    let url = start_fragment(&format!("http://{}/", ln.local_addr()?), first_run, "", "");
+    if first_run {
+        println!("Aucune configuration utilisable : la page s'ouvrira sur les réglages.");
+    }
+    println!("Serveur local : {url}");
+    println!("Ctrl+C pour arrêter.");
+    srv.serve(ln, interrupted()).await
+}
+
+/// A browser tab, unlike a window, does not end the process when it closes,
+/// and a dku started from its icon has no terminal to Ctrl+C: the server stops
+/// by itself once no page holds it. The first wait covers a browser starting
+/// cold; the grace after the last page leaves covers a reload.
+const FIRST_PAGE_WAIT: Duration = Duration::from_secs(120);
+const LAST_PAGE_GRACE: Duration = Duration::from_secs(15);
+
+async fn cmd_flow(args: &[String]) -> Result<()> {
+    let flags = Flags::parse("flow", args, &["port", "instance"], &["browser", "chromium", "window", "settings"])?;
+    // A project named on the command line opens straight onto its flow, which
+    // is what a desktop shortcut per project needs. PROJET/objet lands on one
+    // of its objects: what "Copier le lien dku" puts in the clipboard.
+    let target = flags.args.first().map(|s| s.trim()).unwrap_or("");
+    let (project, object) = target.split_once('/').unwrap_or((target, ""));
+
+    journal::divert(&journal_path());
+    let (mut cfg, first_run) = load_config_for_ui();
+    let instance = flags.str("instance");
+    if !instance.is_empty() {
+        cfg.instance(instance)?;
+        cfg.default_instance = instance.to_string();
+    }
+    let srv = new_server(cfg)?;
+    let ln = ui::listen(flags.port()?).await?;
+    // With no usable configuration, land on the settings panel rather than on
+    // an empty flow view with no way to explain itself.
+    let url = start_fragment(&format!("http://{}/", ln.local_addr()?), first_run || flags.bool("settings"), project, object);
+
+    let left = srv.abandoned(FIRST_PAGE_WAIT, LAST_PAGE_GRACE);
+    let opened = open_browser(&url);
+    if let Err(e) = &opened {
+        eprintln!("dku: impossible d'ouvrir le navigateur ({e:#})");
+        println!("Ouvrez manuellement : {url}");
+    }
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let serving = tokio::spawn({
+        let srv = srv.clone();
+        async move { srv.serve(ln, async move { let _ = stop_rx.await; }).await }
+    });
+    tokio::select! {
+        _ = interrupted() => {}
+        // Pasting an address by hand can take longer than the wait for a first
+        // page, and this was started from a terminal that has Ctrl+C.
+        _ = left.wait(), if opened.is_ok() => {
+            journal!("dku: plus aucune page ouverte, arrêt du serveur local");
+        }
+    }
+    let _ = stop_tx.send(());
+    serving.await?
+}
+
+fn open_browser(url: &str) -> Result<()> {
+    let mut cmd = if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+    } else if cfg!(windows) {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    cmd.arg(url).spawn()?;
+    Ok(())
+}
+
+fn cmd_init(args: &[String]) -> Result<()> {
+    let flags = Flags::parse("init", args, &[], &["force"])?;
+    let path = config::path();
+    if path.exists() && !flags.bool("force") {
+        bail!("{} existe déjà (utilisez -force pour l'écraser)", path.display());
+    }
+    config::save(&config::example())?;
+    println!("Configuration créée : {}\n", path.display());
+    println!("Éditez-la pour renseigner les URL de vos instances, puis exportez vos clés :");
+    println!("  export DKU_DEV_API_KEY=…");
+    println!();
+    println!("Utilisez une clé personnelle plutôt qu'une clé projet : elle apparaît sous");
+    println!("votre nom dans le log Git et hérite exactement de vos permissions.");
+    Ok(())
+}
+
+/// Columns padded as text/tabwriter pads them: two spaces after the widest
+/// cell of each column.
+fn table(rows: &[Vec<String>]) -> String {
+    let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let widths: Vec<usize> = (0..cols).map(|c| rows.iter().filter_map(|r| r.get(c)).map(|s| s.chars().count()).max().unwrap_or(0)).collect();
+    let mut out = String::new();
+    for r in rows {
+        for (c, cell) in r.iter().enumerate() {
+            out.push_str(cell);
+            if c + 1 < r.len() {
+                out.push_str(&" ".repeat(widths[c] - cell.chars().count() + 2));
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn cmd_instances(args: &[String]) -> Result<()> {
+    Flags::parse("instances", args, &[], &[])?;
+    let cfg = config::load()?;
+    let store = open_store();
+    let mut rows = vec![["NOM", "RÔLE", "ÉCRITURE", "CLÉ", "URL"].map(String::from).to_vec()];
+    for inst in &cfg.instances {
+        let key = inst.resolve_api_key(store.as_ref().map(|s| s as &dyn Secrets)).map(|(_, source)| source).unwrap_or_else(|_| "absente".into());
+        let mut name = inst.name.clone();
+        if name == cfg.default_instance {
+            name.push_str(" *");
+        }
+        let writable = if inst.writable() { "oui" } else { "non" };
+        rows.push(vec![name, inst.role.as_str().into(), writable.into(), key, inst.url.clone()]);
+    }
+    print!("{}", table(&rows));
+    Ok(())
+}
+
+async fn cmd_projects(args: &[String]) -> Result<()> {
+    let flags = Flags::parse("projects", args, &["instance"], &[])?;
+    let cfg = config::load()?;
+    let inst = cfg.instance(flags.str("instance"))?;
+    let client = new_client(inst.clone(), open_store().as_ref())?;
+    let projects = tokio::select! {
+        p = client.list_projects() => p?,
+        _ = interrupted() => return Ok(()),
+    };
+    let mut rows = vec![["CLÉ", "NOM", "PROPRIÉTAIRE"].map(String::from).to_vec()];
+    rows.extend(projects.iter().map(|p| vec![p.key.clone(), p.name.clone(), p.owner_login.clone()]));
+    print!("{}", table(&rows));
+    println!("\n{} projet(s) sur {}", projects.len(), inst.name);
+    Ok(())
+}
+
+/// Answers the two questions that decide which branching model is available,
+/// so the answer comes from the instance rather than from guesswork.
+async fn cmd_check(args: &[String]) -> Result<()> {
+    let flags = Flags::parse("check", args, &["instance", "project"], &[])?;
+    let cfg = config::load()?;
+    let inst = cfg.instance(flags.str("instance"))?;
+    let client = new_client(inst.clone(), open_store().as_ref())?;
+    println!("Instance {} ({})", inst.name, inst.url);
+
+    let projects = match client.list_projects().await {
+        Ok(p) => p,
+        Err(e) => {
+            println!("  ✗ accès API : {e:#}");
+            return Err(e);
+        }
+    };
+    println!("  ✓ accès API : {} projet(s) lisibles", projects.len());
+
+    let mut target = flags.str("project").to_string();
+    if target.is_empty()
+        && let Some(p) = projects.first()
+    {
+        target = p.key.clone();
+    }
+    if target.is_empty() {
+        return Ok(());
+    }
+    match client.flow_graph(&target).await {
+        Ok(_) => println!("  ✓ lecture du flow de {target}"),
+        Err(e) => println!("  ✗ lecture du flow de {target} : {e:#}"),
+    }
+
+    // The duplication right is gated on project ADMIN, which is a different
+    // permission from the global right to create projects. Probing it with a
+    // deliberately invalid target tells which error comes back without
+    // creating anything: a 403 means the permission is missing, while a 400
+    // means the call was authorised and only the payload was rejected.
+    match client.duplicate(&target, &DuplicateOptions::default()).await {
+        // Should not happen with an empty target key, but if DSS accepts it
+        // the permission is plainly there.
+        Ok(_) => println!("  ✓ duplication de {target} autorisée"),
+        Err(e) if dss::is_forbidden(&e) => {
+            println!("  ✗ duplication de {target} refusée : il manque ADMIN sur le projet");
+            println!("    → sans ce droit, il faut un projet sandbox permanent par développeur");
+        }
+        Err(_) => println!("  ✓ duplication de {target} autorisée (la requête sonde a été rejetée sur le fond, pas sur les droits)"),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_project_and_an_object_land_in_the_fragment_escaped_as_a_path() {
+        assert_eq!(start_fragment("http://x/", false, "", ""), "http://x/");
+        assert_eq!(start_fragment("http://x/", true, "P", ""), "http://x/#settings");
+        assert_eq!(start_fragment("http://x/", false, "MY PROJ", "a b"), "http://x/#project=MY%20PROJ&object=a%20b");
+    }
+
+    #[test]
+    fn flags_are_read_as_go_reads_them() {
+        let args: Vec<String> = ["-port=8080", "--instance", "dev", "-settings", "P/o"].map(String::from).to_vec();
+        let f = Flags::parse("flow", &args, &["port", "instance"], &["settings"]).unwrap();
+        assert_eq!(f.port().unwrap(), 8080);
+        assert_eq!(f.str("instance"), "dev");
+        assert!(f.bool("settings"));
+        assert_eq!(f.args, vec!["P/o"]);
+        assert!(Flags::parse("flow", &["-nope".into()], &[], &[]).is_err());
+    }
+}

@@ -1,0 +1,184 @@
+//! What the project's background readings have got to, for the indicator
+//! beside the zoom.
+//!
+//! Opening a project starts readings nobody is waiting on yet — every
+//! dataset's metrics, every object's history — and they decide whether the
+//! first click answers at once or after a second. Without a word about them, a
+//! panel that opens half-filled reads as a bug; with one, it reads as "not
+//! there yet". The readings count themselves as they go, and this answers from
+//! those counters alone: asking costs no request to DSS, so the page can ask
+//! often.
+
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::{Duration, Instant};
+
+use axum::extract::State;
+use axum::http::Method;
+use axum::response::Response;
+use serde::Serialize;
+
+use super::{Params, Server, bad, not_allowed, ok, param, project_key};
+
+/// One background reading's counters. `total` is zero while what there is to
+/// read is not known yet.
+pub(crate) struct Progress {
+    total: AtomicI64,
+    done: AtomicI64,
+    failed: AtomicI64,
+    clock: Mutex<Clock>,
+}
+
+struct Clock {
+    started: Instant,
+    /// `None` while running.
+    finished: Option<Instant>,
+    /// Why part of it could not be read, said where it stopped.
+    note: String,
+    /// The readings share one lane and some take turns in it, so a reading's
+    /// clock counts only its own turn: started together, the history would
+    /// otherwise show four minutes of which most were the metrics'.
+    /// `waiting_for` names what it is queued behind, so the wait is said
+    /// rather than hidden.
+    waiting_for: String,
+    wait_from: Instant,
+    waited: Duration,
+}
+
+impl Progress {
+    pub fn new() -> Progress {
+        let now = Instant::now();
+        Progress {
+            total: AtomicI64::new(0),
+            done: AtomicI64::new(0),
+            failed: AtomicI64::new(0),
+            clock: Mutex::new(Clock {
+                started: now,
+                finished: None,
+                note: String::new(),
+                waiting_for: String::new(),
+                wait_from: now,
+                waited: Duration::ZERO,
+            }),
+        }
+    }
+
+    pub fn add_total(&self, n: i64) {
+        self.total.fetch_add(n, Ordering::Relaxed);
+    }
+
+    pub fn step(&self, ok: bool) {
+        self.done.fetch_add(1, Ordering::Relaxed);
+        if !ok {
+            self.failed.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn set_note(&self, note: String) {
+        let mut c = self.clock.lock().unwrap();
+        if c.note.is_empty() {
+            c.note = note;
+        }
+    }
+
+    /// Stops the clock until `resume`, while the reading is queued behind the
+    /// one named.
+    #[allow(dead_code)]
+    pub fn wait(&self, behind: &str) {
+        let mut c = self.clock.lock().unwrap();
+        if c.waiting_for.is_empty() {
+            c.waiting_for = behind.to_string();
+            c.wait_from = Instant::now();
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn resume(&self) {
+        let mut c = self.clock.lock().unwrap();
+        if !c.waiting_for.is_empty() {
+            let waited = c.wait_from.elapsed();
+            c.waited += waited;
+            c.waiting_for.clear();
+        }
+    }
+
+    pub fn finish(&self) {
+        self.clock.lock().unwrap().finished = Some(Instant::now());
+    }
+
+    pub fn task(&self, id: &str, label: &str) -> LoadTask {
+        let c = self.clock.lock().unwrap();
+        let end = c.finished.unwrap_or_else(Instant::now);
+        let mut idle = c.waited;
+        if !c.waiting_for.is_empty() {
+            idle += end.saturating_duration_since(c.wait_from);
+        }
+        LoadTask {
+            id: id.to_string(),
+            label: label.to_string(),
+            done: self.done.load(Ordering::Relaxed),
+            total: self.total.load(Ordering::Relaxed),
+            failed: self.failed.load(Ordering::Relaxed),
+            running: c.finished.is_none(),
+            note: c.note.clone(),
+            waiting: c.waiting_for.clone(),
+            elapsed_ms: end.saturating_duration_since(c.started).saturating_sub(idle).as_millis() as i64,
+        }
+    }
+}
+
+/// One reading as the indicator shows it.
+#[derive(Serialize, Debug)]
+pub(crate) struct LoadTask {
+    id: String,
+    label: String,
+    done: i64,
+    /// Zero while the reading does not know yet how much there is.
+    total: i64,
+    #[serde(skip_serializing_if = "is_zero")]
+    failed: i64,
+    running: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    note: String,
+    /// The reading this one is queued behind; its clock is stopped meanwhile.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    waiting: String,
+    /// The time spent reading, waits excluded.
+    #[serde(rename = "elapsedMs")]
+    elapsed_ms: i64,
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
+}
+
+/// Also what the history says it waits behind.
+pub(crate) const DETAILS_LABEL: &str = "Métriques et durées";
+
+/// Every background reading of one project.
+#[derive(Serialize)]
+struct LoadingResponse {
+    project: String,
+    tasks: Vec<LoadTask>,
+}
+
+pub(crate) async fn handle_flow_loading(State(s): State<Server>, method: Method, q: Params) -> Response {
+    if method != Method::GET {
+        return not_allowed("GET");
+    }
+    let project = param(&q, "project").trim();
+    if project.is_empty() {
+        return bad("paramètre project requis");
+    }
+    let client = match s.client(param(&q, "instance")) {
+        Ok(c) => c,
+        Err(e) => return bad(format!("{e:#}")),
+    };
+    // A reading that was never started is left out rather than shown as
+    // waiting: nothing is going to fill it.
+    let mut tasks = vec![];
+    if let Some(job) = s.details_job(&project_key(&client, project)) {
+        tasks.push(job.prog.task("details", DETAILS_LABEL));
+    }
+    ok(&LoadingResponse { project: project.to_string(), tasks })
+}

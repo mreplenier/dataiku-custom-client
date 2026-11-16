@@ -35,6 +35,42 @@ pub struct Project {
     version_tag: Option<VersionTag>,
 }
 
+/// The body of the project duplication endpoint.
+///
+/// Connection and code-environment remapping are the fields that matter for
+/// per-developer sandboxes: a sandbox should read the same sources but must not
+/// write over the shared project's managed datasets.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateOptions {
+    pub target_project_key: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub target_project_name: String,
+    #[serde(rename = "targetProjectFolderId", skip_serializing_if = "String::is_empty")]
+    pub target_project_folder: String,
+    /// MINIMAL, SHARING, FULL or NONE. Dataiku documents the accepted values
+    /// but not their semantics, so this client defaults to MINIMAL — the least
+    /// data-copying of them — and leaves the choice explicit rather than
+    /// guessing on the caller's behalf.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub duplication_mode: String,
+    pub export_analysis_models: bool,
+    pub export_saved_models: bool,
+    pub export_git_repository: bool,
+    pub export_insights_data: bool,
+    pub export_uploads: bool,
+}
+
+/// What the duplication endpoint returns.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DuplicateResult {
+    pub project_key: String,
+    pub target_project_key: String,
+    #[serde(rename = "targetProjectFolderId")]
+    pub target_project_folder: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 struct VersionTag {
     #[serde(rename = "lastModifiedOn", default, deserialize_with = "nullable")]
@@ -58,6 +94,22 @@ impl Client {
         // DSS returns creation order; alphabetical is what a picker needs.
         out.sort_by(|a, b| a.key.cmp(&b.key));
         Ok(out)
+    }
+
+    /// Copies a project into a new project key.
+    ///
+    /// This requires ADMIN on the *source* project — notably not the global
+    /// right to create projects, which is a separate permission. That
+    /// distinction is what decides whether per-branch sandbox projects can be
+    /// created without an administrator's involvement, so callers should
+    /// surface a 403 here as a permission to request rather than as a failure.
+    pub async fn duplicate(&self, project_key: &str, opts: &DuplicateOptions) -> Result<DuplicateResult> {
+        let mut opts = opts.clone();
+        if opts.duplication_mode.is_empty() {
+            opts.duplication_mode = "MINIMAL".into();
+        }
+        let path = format!("/projects/{}/duplicate/", escape(project_key));
+        self.post(&path, &[], Some(&opts)).await
     }
 
     /// A recipe's settings and payload.

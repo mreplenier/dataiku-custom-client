@@ -1,0 +1,473 @@
+//! The server against a fake DSS, over real sockets.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use axum::Router;
+use axum::extract::Request;
+use axum::http::{Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use super::*;
+use crate::config::{Config, Instance, Role};
+use crate::dss::build::Activity;
+use crate::dss::timeline::{CHANGE_CHANGED, CHANGE_DELETED, Changes, ObjectChange};
+use crate::model::{Graph, Node as GNode, NodeKind};
+
+type Fake = Arc<dyn Fn(&Method, &str, &str) -> Response + Send + Sync>;
+
+/// A DSS answering what `answer` says, on a port of its own.
+async fn fake_dss(answer: Fake) -> String {
+    let app = Router::new().fallback(move |req: Request| {
+        let answer = answer.clone();
+        async move {
+            let (parts, body) = req.into_parts();
+            let raw = axum::body::to_bytes(body, 1 << 20).await.unwrap_or_default();
+            answer(&parts.method, parts.uri.path(), &String::from_utf8_lossy(&raw))
+        }
+    });
+    let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", ln.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(ln, app).await.unwrap() });
+    url
+}
+
+/// A chain alternating datasets and recipes, which is the shape DSS produces.
+fn synthetic_flow(n: usize) -> String {
+    let name = |i: usize| format!("obj{i:04}");
+    let mut nodes = serde_json::Map::new();
+    for i in 0..n {
+        let mut nd = json!({
+            "ref": name(i),
+            "type": if i % 2 == 0 { "COMPUTABLE_DATASET" } else { "RUNNABLE_RECIPE" },
+            "predecessors": if i > 0 { vec![name(i - 1)] } else { vec![] },
+            "successors": if i + 1 < n { vec![name(i + 1)] } else { vec![] },
+        });
+        if i % 2 == 1 {
+            nd["recipeType"] = json!("python");
+        }
+        nodes.insert(name(i), nd);
+    }
+    json!({"nodes": nodes}).to_string()
+}
+
+fn body(s: &str) -> Response {
+    s.to_string().into_response()
+}
+
+/// The usual fake: a flow of `n` objects, no zones, two projects. `hits`
+/// counts graph reads only.
+fn flow_of(n: usize, hits: Arc<AtomicUsize>) -> Fake {
+    Arc::new(move |_, path, _| {
+        if path.ends_with("/flow/zones/") {
+            body("[]")
+        } else if path.ends_with("/flow/graph/") {
+            hits.fetch_add(1, Ordering::SeqCst);
+            body(&synthetic_flow(n))
+        } else if path.ends_with("/projects/") {
+            body(r#"[{"projectKey":"SALES","name":"Sales"},{"projectKey":"RISK","name":"Risk"}]"#)
+        } else {
+            StatusCode::NOT_FOUND.into_response()
+        }
+    })
+}
+
+fn config_for(url: &str) -> Config {
+    Config {
+        default_instance: "dev".into(),
+        instances: vec![Instance { name: "dev".into(), url: url.into(), role: Role::design(), api_key: "test-key".into(), ..Default::default() }],
+        ..Default::default()
+    }
+}
+
+/// The server under test, listening, and its address.
+async fn live(dss_url: &str) -> (Server, String) {
+    let s = Server::new(config_for(dss_url), None).unwrap();
+    let ln = listen(0).await.unwrap();
+    let url = format!("http://{}", ln.local_addr().unwrap());
+    let srv = s.clone();
+    tokio::spawn(async move { srv.serve(ln, std::future::pending()).await.unwrap() });
+    (s, url)
+}
+
+async fn call(s: &Server, url: &str, method: Method, path: &str, payload: Option<Value>) -> (StatusCode, String) {
+    let mut req = reqwest::Client::new().request(method, format!("{url}{path}")).header("X-DKU-Token", s.token());
+    if let Some(p) = payload {
+        req = req.json(&p);
+    }
+    let resp = req.send().await.unwrap();
+    let status = StatusCode::from_u16(resp.status().as_u16()).unwrap();
+    (status, resp.text().await.unwrap())
+}
+
+async fn get(s: &Server, url: &str, path: &str) -> (StatusCode, Value) {
+    let (status, text) = call(s, url, Method::GET, path, None).await;
+    (status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
+}
+
+// A local server is reachable from any page the user has open, so an
+// unauthenticated call must be refused outright.
+#[tokio::test]
+async fn the_api_requires_the_session_token_and_our_origin() {
+    let dss = fake_dss(flow_of(4, Default::default())).await;
+    let (s, url) = live(&dss).await;
+    let c = reqwest::Client::new();
+    let none = c.get(format!("{url}/api/instances")).send().await.unwrap();
+    assert_eq!(none.status(), 403);
+    let wrong = c.get(format!("{url}/api/instances")).header("X-DKU-Token", "nope").send().await.unwrap();
+    assert_eq!(wrong.status(), 403);
+    let foreign = c
+        .get(format!("{url}/api/instances"))
+        .header("X-DKU-Token", s.token())
+        .header("Origin", "https://evil.example.com")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(foreign.status(), 403);
+    let mine = c.get(format!("{url}/api/instances")).header("X-DKU-Token", s.token()).header("Origin", url.clone()).send().await.unwrap();
+    assert_eq!(mine.status(), 200);
+}
+
+#[tokio::test]
+async fn the_page_carries_its_token_and_announces_every_module() {
+    let (s, url) = live("http://unused").await;
+    let page = reqwest::get(format!("{url}/")).await.unwrap().text().await.unwrap();
+    assert!(page.contains(&format!("window.DKU_TOKEN = \"{}\"", s.token())));
+    assert!(!page.contains("{{"), "a template action was left in the page");
+    assert!(page.contains("window.DKU_HOLD = false"));
+    assert!(page.contains(r#"window.DKU_INSTANCES = {"instances":[{"name":"dev""#));
+    for m in ["app.js", "flow.js", "api.js"] {
+        assert!(page.contains(&format!(r#"<link rel="modulepreload" href="/static/{m}">"#)), "{m} not announced");
+    }
+    let js = reqwest::get(format!("{url}/static/app.js")).await.unwrap();
+    assert_eq!(js.headers()["content-type"], "text/javascript; charset=utf-8");
+    assert!(js.text().await.unwrap().contains("import"));
+    assert_eq!(reqwest::get(format!("{url}/static/nope.js")).await.unwrap().status(), 404);
+}
+
+#[tokio::test]
+async fn the_flow_arrives_laid_out_and_is_cached_until_a_refresh() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let dss = fake_dss(flow_of(12, hits.clone())).await;
+    let (s, url) = live(&dss).await;
+
+    let (status, resp) = get(&s, &url, "/api/flow?project=SALES").await;
+    assert_eq!(status, 200, "{resp}");
+    assert_eq!(resp["projectKey"], "SALES");
+    let nodes = resp["nodes"].as_array().unwrap();
+    assert_eq!(nodes.len(), 12);
+    assert_eq!(resp["stats"]["nodeCount"], 12);
+    assert_eq!(resp["stats"]["edgeCount"], 11);
+    // A chain gives one layer per node.
+    assert_eq!(resp["stats"]["layerCount"], 12);
+    for n in nodes {
+        assert!(n["kind"] == "dataset" || n["kind"] == "recipe", "{n}");
+        assert!(n["w"].as_f64().unwrap() > 0.0 && !n["name"].as_str().unwrap().is_empty());
+    }
+    let after_first = hits.load(Ordering::SeqCst);
+
+    let (_, cached) = get(&s, &url, "/api/flow?project=SALES").await;
+    assert_eq!(hits.load(Ordering::SeqCst), after_first, "the second call should be served from cache");
+    assert_eq!(cached["stats"]["cached"], true, "a cached response says so");
+
+    get(&s, &url, "/api/flow?project=SALES&refresh=1").await;
+    assert!(hits.load(Ordering::SeqCst) > after_first, "refresh=1 reads DSS again");
+
+    let (status, _) = get(&s, &url, "/api/flow").await;
+    assert_eq!(status, 400);
+}
+
+#[tokio::test]
+async fn a_refusal_from_dss_arrives_with_what_to_do() {
+    let forbidden = fake_dss(Arc::new(|_, _, _| (StatusCode::FORBIDDEN, r#"{"message":"not authorized"}"#).into_response())).await;
+    let (s, url) = live(&forbidden).await;
+    let (status, resp) = get(&s, &url, "/api/flow?project=SECRET").await;
+    assert_eq!(status, 403);
+    assert!(resp["hint"].as_str().unwrap().contains("READ_CONF"));
+
+    let missing = fake_dss(Arc::new(|_, _, _| (StatusCode::NOT_FOUND, r#"{"message":"no such project"}"#).into_response())).await;
+    let (s, url) = live(&missing).await;
+    let (status, resp) = get(&s, &url, "/api/flow?project=nope").await;
+    assert_eq!(status, 404);
+    assert!(!resp["hint"].as_str().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_listing_says_who_the_key_is() {
+    let dss = fake_dss(Arc::new(|_, path, _| {
+        if path.ends_with("/auth/info") {
+            body(r#"{"authIdentifier":"u01385"}"#)
+        } else if path.ends_with("/projects/") {
+            body(r#"[{"projectKey":"A","ownerLogin":"u01385","ownerDisplayName":"Ada Lovelace"},{"projectKey":"B","ownerLogin":"x"}]"#)
+        } else {
+            StatusCode::NOT_FOUND.into_response()
+        }
+    }))
+    .await;
+    let (s, url) = live(&dss).await;
+    let (status, resp) = get(&s, &url, "/api/projects").await;
+    assert_eq!(status, 200, "{resp}");
+    assert_eq!(resp["projects"].as_array().unwrap().len(), 2);
+    assert_eq!(resp["me"], json!({"login": "u01385", "name": "Ada Lovelace"}));
+}
+
+#[tokio::test]
+async fn a_build_of_several_objects_starts_one_job() {
+    let started = Arc::new(AtomicUsize::new(0));
+    let sent = Arc::new(std::sync::Mutex::new(Value::Null));
+    let (st, se) = (started.clone(), sent.clone());
+    let dss = fake_dss(Arc::new(move |method, path, raw| {
+        if path.ends_with("/jobs/") && method == Method::POST {
+            st.fetch_add(1, Ordering::SeqCst);
+            *se.lock().unwrap() = serde_json::from_str(raw).unwrap();
+            body(r#"{"id":"Build_1"}"#)
+        } else if path.ends_with("/flow/graph/") {
+            body(
+                r#"{"nodes":{
+                  "src":{"ref":"src","type":"COMPUTABLE_DATASET","successors":["clean"],"predecessors":[]},
+                  "clean":{"ref":"clean","type":"RUNNABLE_RECIPE","recipeType":"sql_query","successors":["out"],"predecessors":["src"]},
+                  "out":{"ref":"out","type":"COMPUTABLE_DATASET","successors":[],"predecessors":["clean"]}}}"#,
+            )
+        } else {
+            StatusCode::NOT_FOUND.into_response()
+        }
+    }))
+    .await;
+    let (s, url) = live(&dss).await;
+    // "out" twice over: once by name, once as what the recipe writes. One
+    // job, and one target in it.
+    let req = json!({"project": "SALES", "objects": ["src", "clean", "out"], "mode": "RECURSIVE_FORCED_BUILD"});
+    let (status, resp) = call(&s, &url, Method::POST, "/api/build", Some(req)).await;
+    assert_eq!(status, 200, "{resp}");
+    assert_eq!(started.load(Ordering::SeqCst), 1);
+    let sent = sent.lock().unwrap().clone();
+    assert_eq!(sent["outputs"].as_array().unwrap().len(), 2, "{sent}");
+    assert_eq!(sent["type"], "RECURSIVE_FORCED_BUILD");
+    let resp: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(resp["jobId"], "Build_1");
+    assert_eq!(resp["targets"], json!(["src", "out"]));
+}
+
+#[tokio::test]
+async fn nothing_is_built_on_an_automation_node() {
+    let mut cfg = config_for("http://unused");
+    cfg.instances[0].role = Role::automation();
+    let s = Server::new(cfg, None).unwrap();
+    let ln = listen(0).await.unwrap();
+    let url = format!("http://{}", ln.local_addr().unwrap());
+    let srv = s.clone();
+    tokio::spawn(async move { srv.serve(ln, std::future::pending()).await.unwrap() });
+    let (status, resp) = call(&s, &url, Method::POST, "/api/build", Some(json!({"project": "P", "object": "x", "mode": "RECURSIVE_BUILD"}))).await;
+    assert_eq!(status, 403);
+    assert!(resp.contains("lecture seule"), "{resp}");
+}
+
+// A build's steps and the flow do not have to spell an object the same way,
+// and on a real instance they do not: the job says SPIDER.clients where the
+// flow says clients.
+#[test]
+fn a_builds_steps_take_the_flows_own_names() {
+    let g = Graph::new(
+        "SPIDER",
+        vec![
+            GNode { id: "clients".into(), name: "clients".into(), kind: NodeKind::Dataset, ..Default::default() },
+            GNode { id: "AUTRE.tarifs".into(), name: "tarifs".into(), kind: NodeKind::Dataset, foreign_project: "AUTRE".into(), ..Default::default() },
+        ],
+        vec![],
+    );
+    let act = |id: &str, target: &str| Activity { id: id.into(), target: target.into(), ..Default::default() };
+    let mut acts = vec![act("a1", "SPIDER.clients"), act("a2", "AUTRE.tarifs"), act("a3", "ailleurs"), act("a4", "")];
+    assert_eq!(flow::align_targets(&g, "SPIDER", &mut acts), 2);
+    let targets: Vec<&str> = acts.iter().map(|a| a.target.as_str()).collect();
+    // Left as DSS spelled it: it may be an object this flow simply does not
+    // hold, and renaming it to something absent would only hide that.
+    assert_eq!(targets, ["clients", "AUTRE.tarifs", "ailleurs", ""]);
+}
+
+#[test]
+fn a_change_lights_the_card_of_its_own_kind_only() {
+    let g = Graph::new(
+        "P",
+        vec![
+            GNode { id: "x".into(), kind: NodeKind::Dataset, ..Default::default() },
+            GNode { id: "compute_x".into(), kind: NodeKind::Recipe, ..Default::default() },
+            GNode { id: "gone".into(), kind: NodeKind::Dataset, ..Default::default() },
+        ],
+        vec![],
+    );
+    let change = |t: &str, id: &str, kind: &str| ObjectChange { r#type: t.into(), id: id.into(), kind: kind.into(), ..Default::default() };
+    let mut c = Changes {
+        objects: vec![
+            change("DATASET", "x", CHANGE_CHANGED),
+            change("RECIPE", "x", CHANGE_CHANGED),
+            change("SCENARIO", "compute_x", CHANGE_CHANGED),
+            change("DATASET", "gone", CHANGE_DELETED),
+        ],
+        ..Default::default()
+    };
+    changes::place_on_flow(&mut c, Some(&g));
+    let refs: Vec<&str> = c.objects.iter().map(|o| o.r#ref.as_str()).collect();
+    assert_eq!(refs, ["x", "", "", ""]);
+}
+
+#[test]
+fn an_out_of_bounds_calibration_keeps_the_table_as_measured() {
+    let cal = crate::layout::calibration_width();
+    assert_eq!(flow::flow_scale(""), 1.0);
+    assert_eq!(flow::flow_scale("-3"), 1.0);
+    assert_eq!(flow::flow_scale(&(cal * 1000.0).to_string()), 1.0);
+    assert!((flow::flow_scale(&(cal * 1.1).to_string()) - 1.1).abs() < 1e-9);
+}
+
+#[tokio::test]
+async fn preferences_survive_a_new_server_and_name_the_lanes() {
+    let dir = std::env::temp_dir().join(format!("dku-prefs-{}", rand::random::<u64>()));
+    let path = dir.join("ui.json");
+    let (first, url) = live("http://unused").await;
+    first.keep_prefs_in(path.clone());
+    for p in [
+        json!({"key": "dku.slot", "value": "720"}),
+        json!({"key": "dku.recent.dev", "value": "[\"RISQUE\"]"}),
+        json!({"key": "dku.slot", "value": null}),
+        json!({"key": "lane:dev/RISQUE/#EECC00", "value": "Rolling history"}),
+        json!({"key": "lane:dev/OTHER/#eecc00", "value": "Not this one"}),
+        json!({"key": "lane:dev/RISQUE/#00aa00", "value": ""}),
+    ] {
+        let (status, _) = call(&first, &url, Method::PUT, "/api/prefs", Some(p)).await;
+        assert_eq!(status, 200);
+    }
+    let (status, _) = call(&first, &url, Method::PUT, "/api/prefs", Some(json!({"value": "x"}))).await;
+    assert_eq!(status, 400);
+
+    let second = Server::new(config_for("http://unused"), None).unwrap();
+    second.keep_prefs_in(path);
+    let got = second.prefs.snapshot();
+    assert!(!got.contains_key("dku.slot"), "a forgotten key came back: {got:?}");
+    assert_eq!(got["dku.recent.dev"], r#"["RISQUE"]"#);
+    let lanes = second.lane_names("dev", "RISQUE");
+    assert_eq!(lanes.len(), 1);
+    assert_eq!(lanes["#eecc00"], "Rolling history");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Opens the page's socket and returns it with the handshake's status line.
+async fn hold_session(url: &str, token: &str, origin: &str) -> (tokio::net::TcpStream, u16) {
+    let host = url.trim_start_matches("http://");
+    let mut conn = tokio::net::TcpStream::connect(host).await.unwrap();
+    let req = format!(
+        "GET /api/session?token={token} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: {origin}\r\n\r\n"
+    );
+    conn.write_all(req.as_bytes()).await.unwrap();
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        if conn.read(&mut byte).await.unwrap() == 0 {
+            break;
+        }
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8_lossy(&head).to_string();
+    let status: u16 = head.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    if status == 101 {
+        // The accept value for this key is the one RFC 6455 gives as its example.
+        assert!(head.contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="), "{head}");
+    }
+    (conn, status)
+}
+
+async fn fired_within(sig: &Signal, d: Duration) -> bool {
+    tokio::time::timeout(d, sig.wait()).await.is_ok()
+}
+
+// A browser tab says nothing when it closes; the socket is what tells the
+// server its page is gone.
+#[tokio::test]
+async fn the_last_page_leaving_ends_the_session() {
+    let (s, url) = live("http://unused").await;
+    let left = s.abandoned(Duration::from_secs(5), Duration::from_millis(100));
+    let (conn, status) = hold_session(&url, s.token(), &url).await;
+    assert_eq!(status, 101);
+    assert!(!fired_within(&left, Duration::from_millis(300)).await, "the session ended while a page still held it");
+    drop(conn);
+    assert!(fired_within(&left, Duration::from_secs(2)).await, "the session outlived its last page");
+}
+
+// A reload closes the old socket before the new page opens its own.
+#[tokio::test]
+async fn a_reload_keeps_the_session() {
+    let (s, url) = live("http://unused").await;
+    let left = s.abandoned(Duration::from_secs(5), Duration::from_millis(300));
+    let (first, _) = hold_session(&url, s.token(), &url).await;
+    drop(first);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let (_second, _) = hold_session(&url, s.token(), &url).await;
+    assert!(!fired_within(&left, Duration::from_millis(600)).await, "a page coming back within the grace ended the session");
+}
+
+// A browser that never shows the page must not leave the process behind.
+#[tokio::test]
+async fn a_session_no_page_reaches_ends() {
+    let (s, _) = live("http://unused").await;
+    let left = s.abandoned(Duration::from_millis(100), Duration::from_secs(3600));
+    assert!(fired_within(&left, Duration::from_secs(2)).await);
+}
+
+#[tokio::test]
+async fn the_session_refuses_strangers_and_is_held_only_when_asked() {
+    let (s, url) = live("http://unused").await;
+    // Only a server started for a browser tab asks its page to hold it: a
+    // window ends the process itself, and `dku serve` runs until stopped.
+    let (_, status) = hold_session(&url, s.token(), &url).await;
+    assert_eq!(status, 404);
+    s.abandoned(Duration::from_secs(3600), Duration::from_secs(3600));
+    let page = reqwest::get(format!("{url}/")).await.unwrap().text().await.unwrap();
+    assert!(page.contains("window.DKU_HOLD = true"));
+    assert_eq!(hold_session(&url, &"0".repeat(64), &url).await.1, 403);
+    // A WebSocket is not subject to CORS, so any page on the web could open
+    // one: the origin is checked here or nowhere.
+    assert_eq!(hold_session(&url, s.token(), "https://evil.example.com").await.1, 403);
+}
+
+#[tokio::test]
+async fn the_flow_leaves_its_details_and_column_index_behind() {
+    let dss = fake_dss(Arc::new(|_, path, _| {
+        if path.ends_with("/flow/graph/") {
+            body(
+                r#"{"nodes":{
+                  "a":{"ref":"a","type":"COMPUTABLE_DATASET","successors":["r"],"predecessors":[]},
+                  "r":{"ref":"r","type":"RUNNABLE_RECIPE","successors":["b"],"predecessors":["a"]},
+                  "b":{"ref":"b","type":"COMPUTABLE_DATASET","successors":[],"predecessors":["r"]}}}"#,
+            )
+        } else if path.ends_with("/datasets/") {
+            body(r#"[{"name":"a","type":"PostgreSQL","schema":{"columns":[{"name":"id","type":"int"}]}},{"name":"b","type":"PostgreSQL","schema":{"columns":[{"name":"id","type":"int"},{"name":"v","type":"string"}]}}]"#)
+        } else if path.ends_with("/recipes/") {
+            body(r#"[{"name":"r","type":"sql_query"}]"#)
+        } else if path.ends_with("/flow/zones/") {
+            body("[]")
+        } else {
+            StatusCode::NOT_FOUND.into_response()
+        }
+    }))
+    .await;
+    let (s, url) = live(&dss).await;
+    let (status, flow) = get(&s, &url, "/api/flow?project=P").await;
+    assert_eq!(status, 200, "{flow}");
+    let (_, cols) = get(&s, &url, "/api/columns?project=P").await;
+    assert_eq!(cols["cached"], true, "the flow's listing should have filled the index: {cols}");
+    assert_eq!(cols["columnCount"], 3);
+
+    let (_, loading) = get(&s, &url, "/api/flow/loading?project=P").await;
+    assert_eq!(loading["tasks"][0]["id"], "details");
+    let (status, details) = get(&s, &url, "/api/flow/details?project=P").await;
+    assert_eq!(status, 200, "{details}");
+    assert_eq!(details["project"], "P");
+    // Metrics that cannot be read are said, dataset by dataset.
+    assert!(details["nodes"]["a"]["metrics"].is_object(), "{details}");
+    let (_, loading) = get(&s, &url, "/api/flow/loading?project=P").await;
+    assert_eq!(loading["tasks"][0]["running"], false);
+    assert_eq!(loading["tasks"][0]["total"], 3);
+}

@@ -50,6 +50,15 @@ impl BuildMode {
     pub fn recursive(self) -> bool {
         self != BuildMode::Only
     }
+
+    /// DSS's word for the mode, which is also what the page sends.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BuildMode::Only => "NON_RECURSIVE_FORCED_BUILD",
+            BuildMode::Missing => "RECURSIVE_BUILD",
+            BuildMode::All => "RECURSIVE_FORCED_BUILD",
+        }
+    }
 }
 
 /// One object to build. DSS takes the project key on each entry, which is what

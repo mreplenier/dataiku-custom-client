@@ -336,6 +336,8 @@ dependencies = [
  "flate2",
  "futures",
  "hex",
+ "hyper",
+ "hyper-util",
  "libloading",
  "percent-encoding",
  "rand 0.9.5",
