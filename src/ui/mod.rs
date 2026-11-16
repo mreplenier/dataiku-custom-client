@@ -17,6 +17,8 @@ mod page;
 mod prefs;
 mod presence;
 mod recipes;
+mod rows;
+mod run;
 mod scenarios;
 mod search;
 mod snowflake;
@@ -76,6 +78,12 @@ pub struct Inner {
     /// repeat visit to the same project should be instant.
     cache: RwLock<Caches>,
 
+    /// The connections whose query API refused the key, by instance and
+    /// connection: a right that is missing now is missing on the next read
+    /// too, and asking again would add a round trip to every filtered read
+    /// before it falls back to DSS anyway.
+    sql_refused: Mutex<HashMap<String, String>>,
+
     who: changes::Whoamis,
     /// Each project's variables, for the recipe editor's lookups.
     vars: variables::VarCache,
@@ -116,6 +124,7 @@ impl Server {
             store: store.map(Arc::new),
             cfg: Mutex::new(Configured { cfg, clients: HashMap::new() }),
             cache: RwLock::new(Caches::default()),
+            sql_refused: Default::default(),
             who: Default::default(),
             vars: Default::default(),
             search: Default::default(),
@@ -179,6 +188,13 @@ impl Server {
             .route("/api/sql/lint", any(editor::handle_lint))
             .route("/api/search/code", get(search::handle_code_search))
             .route("/api/variables", any(variables::handle_variables))
+            .route("/api/dataset/data", get(rows::handle_dataset_data))
+            .route("/api/dataset/count", get(rows::handle_dataset_count))
+            .route("/api/diff/data", get(rows::handle_data_diff))
+            .route("/api/recipe/run", any(run::handle_recipe_run))
+            .route("/api/console", any(run::handle_console))
+            .route("/api/console/run", any(run::handle_console_run))
+            .route("/api/console/table", any(run::handle_console_table))
             .route("/api/scenarios", get(scenarios::handle_scenarios))
             .route("/api/scenario", any(scenarios::handle_scenario))
             .route("/api/scenario/run", any(scenarios::handle_scenario_run))
@@ -314,6 +330,12 @@ pub(crate) fn fail(err: &anyhow::Error) -> Response {
         resp.hint = "Check the project key: DSS keys are case-sensitive and usually uppercase.".into();
     }
     json(status, &resp)
+}
+
+/// DSS's own words for a failure, without the method and path this client
+/// puts in front of them for its log.
+pub(crate) fn dss_message(err: &anyhow::Error) -> String {
+    dss::api_error(err).map(|e| e.message.clone()).unwrap_or_else(|| format!("{err:#}"))
 }
 
 /// A request body, or the refusal to send for one that does not parse.

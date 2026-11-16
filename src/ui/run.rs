@@ -1,0 +1,519 @@
+//! Running SQL and looking at what comes back: a recipe's query, and the
+//! console's text, which take the same path — variables replaced, the last
+//! statement limited, what writes named and asked about before it is sent —
+//! and answer the same shape, so that the page draws both with the same code.
+//!
+//! The console is SQL typed by hand, sent to Snowflake directly. It is the
+//! recipe run without the recipe: there is no recipe whose inputs say which
+//! connection, so the connection is chosen among the ones the settings read
+//! directly. Snowflake only: a query through DSS runs one statement on a
+//! connection of its own choosing, with no session to speak of, and a console
+//! that behaved like that for some connections and like a session for others
+//! would be two tools under one name.
+
+use std::collections::HashMap;
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{Method, StatusCode};
+use axum::response::Response;
+use serde::{Deserialize, Serialize};
+
+use super::{Params, Server, bad, body, dss_message, fail, json, not_allowed, ok, param, refuse, within};
+use crate::config::Snowflake;
+use crate::dss::completion::{InputSchema, input_schemas};
+use crate::dss::data::{
+    PreparedQuery, QueryResult, QueryTarget, SAMPLE_LIMIT, Statement, prepare_query, query_target_of, recipe_inputs, recipe_outputs,
+    split_statements,
+};
+use crate::dss::script::prepare_script;
+use crate::dss::sqlerror::{ErrorPlace, RunText, locate_error};
+use crate::dss::tablesql::plan_table;
+use crate::dss::variables::{VarRef, VarRow, VarSources, resolved_rows, substitute};
+use crate::dss::{self, Client, Obj, str_of};
+
+/// A recipe's query to run. `unbounded` is the second press: the answer to
+/// "this query cannot be limited on the database side, run it whole anyway?".
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RunRequest {
+    instance: String,
+    project: String,
+    name: String,
+    unbounded: bool,
+    /// The statements that change more than the session were seen and are
+    /// wanted: the second press of a button that asked first.
+    writes: bool,
+    /// Picks one (1-based) when the recipe's text holds several.
+    statement: usize,
+}
+
+/// A query run, or the question asked before running it.
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct RunResponse {
+    #[serde(flatten)]
+    result: Option<QueryResult>,
+    /// Set, and nothing has run, when the query would run whole on the
+    /// database; `why` says why it cannot be limited.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    needs_confirm: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    why: String,
+    pending: PreparedQuery,
+    /// Set, and nothing has run, when the text holds several: which one is the
+    /// result is the caller's to say, not a guess.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    statements: Vec<Statement>,
+    /// Set, and nothing has run, when the script holds statements that can
+    /// change data beyond its session: they are named, and run only when asked
+    /// again with `writes`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    will_write: Vec<Statement>,
+    /// The script ran with statements that change more than its session,
+    /// which the caller had been told of and asked for.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    wrote: bool,
+    /// Set when a script ran: every statement, in the order they ran in one
+    /// session, the last being the one whose rows these are.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    steps: Vec<Statement>,
+    /// What was substituted into the text before it was sent.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    variables: Vec<VarRef>,
+}
+
+/// A run the database refused, and where in the typed text its message
+/// points, when it names a place.
+#[derive(Serialize)]
+struct RunError {
+    error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    place: Option<ErrorPlace>,
+}
+
+/// A run's text: as typed, and with its variables replaced.
+struct TypedText {
+    typed: String,
+    vars: VarSources,
+    text: String,
+}
+
+/// Which recipes have a query to run: a sql_query is one SELECT. A script is
+/// statements, and a Spark or Hive query does not run on a connection.
+fn unrunnable(recipe_type: &str) -> Option<String> {
+    (recipe_type != "sql_query").then(|| {
+        format!(
+            "Une recipe {recipe_type} ne s'exécute pas ici : seules les recipes sql_query, qui sont une seule lecture, ont un résultat à montrer."
+        )
+    })
+}
+
+fn missing_values(missing: &[String], what: &str) -> Response {
+    refuse(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        format!("Sans valeur pour ${{{}}}, {what} n'est pas celle que DSS exécuterait : elle n'est pas envoyée.", missing.join("}, ${")),
+    )
+}
+
+/// Runs a SQL recipe's query, as DSS holds it, on the connection its inputs
+/// share, and returns the first rows.
+pub(crate) async fn handle_recipe_run(State(s): State<Server>, method: Method, raw: Bytes) -> Response {
+    if method != Method::POST {
+        return not_allowed("POST");
+    }
+    let req: RunRequest = match body(&raw) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let (project, name) = (req.project.trim().to_string(), req.name.trim().to_string());
+    if project.is_empty() || name.is_empty() {
+        return bad("champs project et name requis");
+    }
+    let client = match s.client(&req.instance) {
+        Ok(c) => c,
+        Err(e) => return bad(format!("{e:#}")),
+    };
+    let ran = within(120, async {
+        let recipe = client.recipe(&project, &name).await?;
+        if let Some(reason) = unrunnable(recipe.r#type()) {
+            return Ok(refuse(StatusCode::UNPROCESSABLE_ENTITY, reason));
+        }
+        let (inputs, outputs) = (recipe_inputs(&recipe.recipe), recipe_outputs(&recipe.recipe));
+        let all: Vec<String> = inputs.iter().chain(&outputs).cloned().collect();
+        let defs = s.definitions_of(&client, &project, &all).await?;
+        let target = match query_target_of(&inputs, &outputs, &defs) {
+            Ok(t) => t,
+            Err(e) => return Ok(refuse(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}"))),
+        };
+        let vars = s.variable_sources(&client, &project, false).await?;
+        let (text, refs, missing) = substitute(&recipe.payload, &vars.src);
+        if !missing.is_empty() {
+            return Ok(missing_values(&missing, "la requête"));
+        }
+        let tt = TypedText { typed: recipe.payload.clone(), vars: vars.src, text };
+        Ok(run_text(&client, &project, &name, target, tt, refs, &req, false).await)
+    })
+    .await;
+    ran.unwrap_or_else(|e| fail(&e))
+}
+
+/// The end of every run, a recipe's or the console's: the text with its
+/// variables replaced, sent to a target, or the question asked in place of
+/// sending it.
+///
+/// `as_script` sends even a lone statement through the script path when the
+/// target is read directly. A recipe is a SELECT by contract, so its single
+/// statement keeps the plain path and its refusal of anything else; a console
+/// is not, and "only a read runs here" would be the wrong thing to tell
+/// someone who typed a CREATE and may have it armed.
+#[allow(clippy::too_many_arguments)]
+async fn run_text(
+    client: &Client,
+    project: &str,
+    label: &str,
+    target: QueryTarget,
+    tt: TypedText,
+    refs: Vec<VarRef>,
+    req: &RunRequest,
+    as_script: bool,
+) -> Response {
+    let mut text = tt.text.clone();
+    // Several statements are one script, and a script runs in one session —
+    // but only where this client can send it as one: Snowflake's SQL API takes
+    // the whole text in a single request, while DSS's query API runs one query
+    // on a connection of its own choosing and says nothing of which statement
+    // the rows are from. There the statements are listed and one is chosen.
+    let stmts = split_statements(&text);
+    let mut sent = vec![0];
+    let direct = !client.direct_name(&target).is_empty();
+    let (mut prepared, mut steps, mut wrote) = (None, vec![], false);
+    if stmts.len() > 1 || (direct && stmts.len() == 1 && (as_script || !stmts[0].read)) {
+        if direct {
+            sent = (0..stmts.len()).collect();
+            let (p, writes) = match prepare_script(&stmts, &target.r#type, SAMPLE_LIMIT) {
+                Ok(got) => got,
+                Err(e) => return refuse(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+            };
+            wrote = !writes.is_empty();
+            // An instance kept read-only is read-only for the warehouse too:
+            // the role says what this window may change from here, and the
+            // question "do you want to?" would offer what it must not do.
+            let inst = client.instance();
+            if wrote && !inst.writable() {
+                let names: Vec<String> = writes.iter().map(|st| format!("n° {}", st.index)).collect();
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    format!(
+                        "L'instance {} est en lecture seule (rôle {}) : ce texte contient des instructions qui modifient des données ({}), et n'est pas exécuté.",
+                        inst.name,
+                        inst.role.as_str(),
+                        names.join(", ")
+                    ),
+                );
+            }
+            if wrote && !req.writes {
+                return ok(&RunResponse { will_write: writes, pending: p, variables: refs, ..Default::default() });
+            }
+            prepared = Some(p);
+            steps = stmts;
+        } else {
+            if req.statement < 1 || req.statement > stmts.len() {
+                return ok(&RunResponse {
+                    statements: stmts,
+                    variables: refs,
+                    why: "Par DSS, une requête s'exécute seule, sur une connexion qu'on ne choisit pas : les instructions ne peuvent pas partager une session. La lecture directe de Snowflake (Réglages) les exécute à la suite, dans la même.".into(),
+                    ..Default::default()
+                });
+            }
+            text = stmts[req.statement - 1].sql.clone();
+            sent = vec![req.statement - 1];
+        }
+    }
+    let prepared = match prepared {
+        Some(p) => p,
+        None => match prepare_query(&text, &target.r#type, SAMPLE_LIMIT) {
+            Ok(p) => p,
+            Err(e) => return refuse(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+        },
+    };
+    if !prepared.bounded && !req.unbounded {
+        return ok(&RunResponse { needs_confirm: true, why: prepared.why.clone(), pending: prepared, variables: refs, ..Default::default() });
+    }
+    let sql = prepared.sql.clone();
+    match client.run_query(project, target.clone(), prepared, SAMPLE_LIMIT).await {
+        Ok(res) => ok(&RunResponse { result: Some(res), variables: refs, steps, wrote, ..Default::default() }),
+        Err(e) => {
+            crate::journal!("ui: requête de {project}/{label} refusée sur {}: {e:#}", target.connection);
+            if dss::is_forbidden(&e) {
+                return fail(&e);
+            }
+            let msg = dss_message(&e);
+            let place = locate_error(&RunText { typed: tt.typed, vars: tt.vars, substituted: tt.text, sql, sent }, &msg);
+            json(StatusCode::BAD_GATEWAY, &RunError { error: format!("La requête a échoué : {msg}"), place })
+        }
+    }
+}
+
+// ---- the console ----
+
+/// What the console can do, and with what to complete.
+#[derive(Serialize, Default)]
+struct ConsoleResponse {
+    /// There is a Snowflake to send to; `why` says what is missing when there
+    /// is not, in words the button's tooltip can carry.
+    ready: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    why: String,
+    /// Who the text runs as. The rows come with the token's rights and not the
+    /// connection's, which is worth having on screen next to a Run button.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    account: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    role: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    warehouse: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    database: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    schema: String,
+    /// The DSS connections read directly, and the one in use. It scopes the
+    /// completion — whose tables are offered — and nothing else: the account
+    /// is the same for all of them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    connections: Vec<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    connection: String,
+    /// What the completion offers, only when a project was asked for: the
+    /// tables of the project's datasets on the connection, with the columns
+    /// they declare, and the variables a `${` can name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    inputs: Vec<InputSchema>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    known: Vec<VarRow>,
+    /// What could not be read, beside what was.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    notes: Vec<String>,
+}
+
+impl Server {
+    /// The Snowflake the settings describe, and why the console cannot use it
+    /// when it cannot.
+    fn console_config(&self) -> (Snowflake, String) {
+        let cfg = self.config().snowflake;
+        let why = if cfg.account.trim().is_empty() {
+            "Aucun compte Snowflake : renseignez-le dans les réglages.".to_string()
+        } else if cfg.connections.is_empty() {
+            "Aucune connexion DSS n'est lue en direct dans Snowflake : nommez-en une dans les réglages.".to_string()
+        } else {
+            cfg.resolve_token(self.secrets()).err().map(|e| format!("{e:#}")).unwrap_or_default()
+        };
+        (cfg, why)
+    }
+}
+
+/// Whether the console can run, and with a project, what it can complete.
+/// Without one it reads nothing from DSS: the button asks it on every project
+/// and has to be cheap.
+pub(crate) async fn handle_console(State(s): State<Server>, method: Method, q: Params) -> Response {
+    if method != Method::GET {
+        return not_allowed("GET");
+    }
+    let (cfg, why) = s.console_config();
+    if !why.is_empty() {
+        return ok(&ConsoleResponse { why, ..Default::default() });
+    }
+    let connections: Vec<String> = cfg.connections.iter().map(|c| c.trim()).filter(|c| !c.is_empty()).map(String::from).collect();
+    let want = param(&q, "connection").trim();
+    let connection = connections.iter().find(|c| !want.is_empty() && c.eq_ignore_ascii_case(want)).unwrap_or(&connections[0]).clone();
+    let mut resp = ConsoleResponse {
+        ready: true,
+        account: cfg.account,
+        role: cfg.role,
+        warehouse: cfg.warehouse,
+        database: cfg.database,
+        schema: cfg.schema,
+        connections,
+        connection,
+        ..Default::default()
+    };
+    let project = param(&q, "project").trim();
+    if project.is_empty() {
+        return ok(&resp);
+    }
+    let client = match s.client(param(&q, "instance")) {
+        Ok(c) => c,
+        Err(e) => return bad(format!("{e:#}")),
+    };
+    // A failure here costs the completion, never the console: it is said, and
+    // the text can still be typed and run.
+    let vars = match within(30, s.variable_sources(&client, project, false)).await {
+        Ok(e) => {
+            resp.known = resolved_rows(&e.src);
+            e.src
+        }
+        Err(e) => {
+            resp.notes.push(format!("Les variables du projet n'ont pas pu être lues : {}", dss_message(&e)));
+            VarSources::default()
+        }
+    };
+    let listing = match within(30, client.list_datasets(project)).await {
+        Ok(l) => l,
+        Err(e) => {
+            resp.notes.push(format!(
+                "Les datasets du projet n'ont pas pu être lus : la complétion ne connaît pas leurs tables ({}).",
+                dss_message(&e)
+            ));
+            return ok(&resp);
+        }
+    };
+    resp.inputs = console_inputs(&listing, &resp.connection, &vars);
+    if resp.inputs.is_empty() {
+        resp.notes.push(format!("Aucun dataset de ce projet n'est une table de {} : la complétion n'offre que les mots du SQL.", resp.connection));
+    }
+    ok(&resp)
+}
+
+/// The datasets that are a table on the connection, as completion reads them.
+/// A dataset defined by a query has no table to name, and one whose table
+/// needs a variable this window cannot resolve has no name to offer — neither
+/// is listed rather than listed with a name that is not one.
+fn console_inputs(listing: &[Obj], connection: &str, src: &VarSources) -> Vec<InputSchema> {
+    let mut defs = HashMap::new();
+    for def in listing {
+        let name = str_of(def, "name");
+        if name.is_empty() {
+            continue;
+        }
+        if plan_table(def, src).is_ok_and(|p| p.target.connection.eq_ignore_ascii_case(connection)) {
+            defs.insert(name.to_string(), def.clone());
+        }
+    }
+    let mut names: Vec<String> = defs.keys().cloned().collect();
+    names.sort();
+    input_schemas(&names, &defs, src)
+}
+
+/// A text to run on one of the connections read directly.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ConsoleRunRequest {
+    instance: String,
+    project: String,
+    connection: String,
+    sql: String,
+    unbounded: bool,
+    writes: bool,
+}
+
+/// Runs what was typed. The answer is a recipe run's, including the two
+/// questions it can ask instead of running.
+pub(crate) async fn handle_console_run(State(s): State<Server>, method: Method, raw: Bytes) -> Response {
+    if method != Method::POST {
+        return not_allowed("POST");
+    }
+    if raw.len() > 8 << 20 {
+        return bad("corps de requête illisible: http: request body too large");
+    }
+    let req: ConsoleRunRequest = match body(&raw) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let (project, connection) = (req.project.trim().to_string(), req.connection.trim().to_string());
+    if project.is_empty() || connection.is_empty() {
+        return bad("champs project et connection requis");
+    }
+    if req.sql.trim().is_empty() {
+        return refuse(StatusCode::UNPROCESSABLE_ENTITY, "Rien à exécuter : le texte est vide.");
+    }
+    let client = match s.client(&req.instance) {
+        Ok(c) => c,
+        Err(e) => return bad(format!("{e:#}")),
+    };
+    let (_, why) = s.console_config();
+    if !why.is_empty() {
+        return refuse(StatusCode::UNPROCESSABLE_ENTITY, why);
+    }
+    // Asked of the client rather than of the settings: it is the client's
+    // routing that decides where a query goes, and a console that read the
+    // settings could name a connection the routing does not send to Snowflake.
+    let target = QueryTarget { connection: connection.clone(), r#type: "Snowflake".into(), ..Default::default() };
+    if client.direct_name(&target).is_empty() {
+        return refuse(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("La connexion {connection} n'est pas lue en direct dans Snowflake (réglages) : la console ne s'adresse qu'à celles-là."),
+        );
+    }
+    let ran = within(120, async {
+        let vars = s.variable_sources(&client, &project, false).await?;
+        let (text, refs, missing) = substitute(&req.sql, &vars.src);
+        if !missing.is_empty() {
+            return Ok(refuse(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("Sans valeur pour ${{{}}}, le texte n'est pas celui que DSS enverrait : il n'est pas envoyé.", missing.join("}, ${")),
+            ));
+        }
+        let run = RunRequest { unbounded: req.unbounded, writes: req.writes, ..Default::default() };
+        let tt = TypedText { typed: req.sql.clone(), vars: vars.src, text };
+        Ok(run_text(&client, &project, "console", target, tt, refs, &run, true).await)
+    })
+    .await;
+    ran.unwrap_or_else(|e| fail(&e))
+}
+
+/// A dataset's table, as a first line of SQL.
+#[derive(Serialize)]
+struct ConsoleTable {
+    connection: String,
+    sql: String,
+}
+
+/// What to type to look at a dataset: its table as the connection names it,
+/// variables replaced. It refuses, with the reason, rather than writing a name
+/// that is not one — a dataset defined by a query, a table that needs a
+/// variable this window cannot read, a connection that is not read directly.
+pub(crate) async fn handle_console_table(State(s): State<Server>, method: Method, q: Params) -> Response {
+    if method != Method::GET {
+        return not_allowed("GET");
+    }
+    let (project, name) = (param(&q, "project").trim(), param(&q, "name").trim());
+    if project.is_empty() || name.is_empty() {
+        return bad("paramètres project et name requis");
+    }
+    let client = match s.client(param(&q, "instance")) {
+        Ok(c) => c,
+        Err(e) => return bad(format!("{e:#}")),
+    };
+    let (cfg, why) = s.console_config();
+    if !why.is_empty() {
+        return refuse(StatusCode::UNPROCESSABLE_ENTITY, why);
+    }
+    let read = within(30, async {
+        let defs = s.definitions_of(&client, project, &[name.to_string()]).await?;
+        let vars = s.variable_sources(&client, project, false).await?;
+        Ok((defs, vars))
+    })
+    .await;
+    let (defs, vars) = match read {
+        Ok(got) => got,
+        Err(e) => return fail(&e),
+    };
+    let Some(def) = defs.get(name) else {
+        return refuse(StatusCode::UNPROCESSABLE_ENTITY, format!("La définition de {name} n'a pas pu être lue."));
+    };
+    let plan = match plan_table(def, &vars.src) {
+        Ok(p) => p,
+        Err(reason) => return refuse(StatusCode::UNPROCESSABLE_ENTITY, format!("{name} n'a pas de table à interroger : {reason}.")),
+    };
+    let named = cfg.connections.iter().any(|c| c.trim().eq_ignore_ascii_case(&plan.target.connection));
+    if !plan.target.r#type.eq_ignore_ascii_case("Snowflake") || !named {
+        return refuse(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!(
+                "{name} est sur la connexion {} ({}), qui n'est pas lue en direct dans Snowflake : la console ne s'y adresse pas.",
+                plan.target.connection, plan.target.r#type
+            ),
+        );
+    }
+    ok(&ConsoleTable { connection: plan.target.connection, sql: format!("SELECT *\nFROM {}", plan.table) })
+}
