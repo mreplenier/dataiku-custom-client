@@ -17,6 +17,7 @@ mod page;
 mod prefs;
 mod presence;
 mod recipes;
+mod scenarios;
 mod search;
 mod snowflake;
 mod variables;
@@ -178,6 +179,10 @@ impl Server {
             .route("/api/sql/lint", any(editor::handle_lint))
             .route("/api/search/code", get(search::handle_code_search))
             .route("/api/variables", any(variables::handle_variables))
+            .route("/api/scenarios", get(scenarios::handle_scenarios))
+            .route("/api/scenario", any(scenarios::handle_scenario))
+            .route("/api/scenario/run", any(scenarios::handle_scenario_run))
+            .route("/api/scenario/create", any(scenarios::handle_scenario_create))
             .route("/api/changes", get(changes::handle_changes))
             .route("/api/prefs", any(prefs::handle_prefs))
             .route_layer(middleware::from_fn_with_state(self.clone(), guard));
