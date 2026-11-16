@@ -133,7 +133,7 @@ fn timeline_kind(t: &str) -> Option<NodeKind> {
 
 /// How many actions of the feed are read: the newest ones are all that is
 /// needed, and a read that comes back full says so.
-const STALE_COUNT: usize = 100;
+pub(crate) const STALE_COUNT: usize = 100;
 
 /// What others did in a project since a point in its feed.
 #[derive(Serialize)]

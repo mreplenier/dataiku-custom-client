@@ -9,13 +9,17 @@
 mod changes;
 mod datasets;
 mod details;
+mod editor;
 mod flow;
 mod listing;
 mod loading;
 mod page;
 mod prefs;
 mod presence;
+mod recipes;
+mod search;
 mod snowflake;
+mod variables;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -72,6 +76,11 @@ pub struct Inner {
     cache: RwLock<Caches>,
 
     who: changes::Whoamis,
+    /// Each project's variables, for the recipe editor's lookups.
+    vars: variables::VarCache,
+    /// One code index per instance. Separate from the caches because it is
+    /// filled in the background and outlives the request that started it.
+    search: search::SearchStore,
     prefs: prefs::Prefs,
     presence: presence::Presence,
     lists: listing::Listings,
@@ -107,6 +116,8 @@ impl Server {
             cfg: Mutex::new(Configured { cfg, clients: HashMap::new() }),
             cache: RwLock::new(Caches::default()),
             who: Default::default(),
+            vars: Default::default(),
+            search: Default::default(),
             prefs: Default::default(),
             presence: Default::default(),
             lists: Default::default(),
@@ -157,7 +168,16 @@ impl Server {
             .route("/api/job", get(flow::handle_job))
             .route("/api/dataset", any(datasets::handle_dataset))
             .route("/api/dataset/rename", any(datasets::handle_dataset_rename))
+            .route("/api/recipe", any(recipes::handle_recipe))
             .route("/api/recipe/rename", any(datasets::handle_recipe_rename))
+            .route("/api/recipe/settings", any(recipes::handle_recipe_settings))
+            .route("/api/recipe/schema", any(recipes::handle_recipe_schema))
+            .route("/api/recipe/inputs", any(recipes::handle_recipe_inputs))
+            .route("/api/recipe/format", any(editor::handle_format))
+            .route("/api/recipe/scope", any(editor::handle_scope))
+            .route("/api/sql/lint", any(editor::handle_lint))
+            .route("/api/search/code", get(search::handle_code_search))
+            .route("/api/variables", any(variables::handle_variables))
             .route("/api/changes", get(changes::handle_changes))
             .route("/api/prefs", any(prefs::handle_prefs))
             .route_layer(middleware::from_fn_with_state(self.clone(), guard));

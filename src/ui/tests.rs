@@ -471,3 +471,106 @@ async fn the_flow_leaves_its_details_and_column_index_behind() {
     assert_eq!(loading["tasks"][0]["running"], false);
     assert_eq!(loading["tasks"][0]["total"], 3);
 }
+
+/// Two recipes — one code, one visual — with their writes counted.
+fn recipe_dss(writes: Arc<AtomicUsize>) -> Fake {
+    let payloads = Arc::new(std::sync::Mutex::new(std::collections::HashMap::from([
+        ("clean".to_string(), "print('hello')\n".to_string()),
+        ("joined".to_string(), r#"{"joins":[]}"#.to_string()),
+    ])));
+    Arc::new(move |method, path, raw| {
+        let name = path.rsplit('/').next().unwrap_or("").to_string();
+        let mut payloads = payloads.lock().unwrap();
+        if !payloads.contains_key(&name) {
+            return (StatusCode::NOT_FOUND, r#"{"message":"no such recipe"}"#).into_response();
+        }
+        if method == Method::PUT {
+            writes.fetch_add(1, Ordering::SeqCst);
+            let v: Value = serde_json::from_str(raw).unwrap();
+            payloads.insert(name, v["payload"].as_str().unwrap().to_string());
+            return body("{}");
+        }
+        let t = if name == "clean" { "python" } else { "join" };
+        body(&json!({"recipe": {"name": name, "type": t}, "payload": payloads[&name]}).to_string())
+    })
+}
+
+#[tokio::test]
+async fn a_code_recipe_opens_editable_and_a_visual_one_says_why_not() {
+    let dss = fake_dss(recipe_dss(Default::default())).await;
+    let (s, url) = live(&dss).await;
+    let (status, code) = get(&s, &url, "/api/recipe?project=SALES&name=clean").await;
+    assert_eq!(status, 200, "{code}");
+    assert_eq!(code["type"], "python");
+    assert_eq!(code["payload"], "print('hello')\n");
+    assert_eq!(code["editable"], true, "{code}");
+    // A visual recipe's payload is a settings blob. Handing it to a text
+    // editor is a way to corrupt a recipe with a stray comma.
+    let (_, visual) = get(&s, &url, "/api/recipe?project=SALES&name=joined").await;
+    assert_eq!(visual["editable"], false);
+    assert!(visual["reason"].as_str().unwrap().contains("join"));
+    let (status, _) = call(&s, &url, Method::POST, "/api/recipe", Some(json!({}))).await;
+    assert_eq!(status, 405);
+}
+
+#[tokio::test]
+async fn a_save_writes_the_code_back_once_and_only_when_it_changed() {
+    let writes = Arc::new(AtomicUsize::new(0));
+    let dss = fake_dss(recipe_dss(writes.clone())).await;
+    let (s, url) = live(&dss).await;
+    // Auto-save fires on a pause, not on a change, so it is asked to save
+    // text that is already in DSS.
+    let same = json!({"project": "SALES", "name": "clean", "payload": "print('hello')\n"});
+    assert_eq!(call(&s, &url, Method::PUT, "/api/recipe", Some(same)).await.0, 200);
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+
+    let new = json!({"project": "SALES", "name": "clean", "payload": "print('bonjour')\n", "base": "print('hello')\n"});
+    let (status, resp) = call(&s, &url, Method::PUT, "/api/recipe", Some(new)).await;
+    assert_eq!(status, 200, "{resp}");
+    assert!(resp.contains("savedAt"));
+    assert_eq!(writes.load(Ordering::SeqCst), 1);
+    let (_, again) = get(&s, &url, "/api/recipe?project=SALES&name=clean").await;
+    assert_eq!(again["payload"], "print('bonjour')\n");
+
+    // On top of a save the editor has not seen: refused, with the code found.
+    let stale = json!({"project": "SALES", "name": "clean", "payload": "x", "base": "print('hello')\n"});
+    let (status, resp) = call(&s, &url, Method::PUT, "/api/recipe", Some(stale)).await;
+    assert_eq!(status, 409);
+    let resp: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(resp["conflict"], true);
+    assert_eq!(resp["payload"], "print('bonjour')\n");
+    assert_eq!(writes.load(Ordering::SeqCst), 1);
+
+    let visual = json!({"project": "SALES", "name": "joined", "payload": "not json at all"});
+    assert_eq!(call(&s, &url, Method::PUT, "/api/recipe", Some(visual)).await.0, 403);
+    assert_eq!(writes.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn nothing_is_saved_on_an_automation_node() {
+    let writes = Arc::new(AtomicUsize::new(0));
+    let dss = fake_dss(recipe_dss(writes.clone())).await;
+    let mut cfg = config_for(&dss);
+    cfg.instances[0].role = Role::automation();
+    let s = Server::new(cfg, None).unwrap();
+    let ln = listen(0).await.unwrap();
+    let url = format!("http://{}", ln.local_addr().unwrap());
+    let srv = s.clone();
+    tokio::spawn(async move { srv.serve(ln, std::future::pending()).await.unwrap() });
+    let req = json!({"project": "SALES", "name": "clean", "payload": "print('nope')\n"});
+    assert_eq!(call(&s, &url, Method::PUT, "/api/recipe", Some(req)).await.0, 403);
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn only_sql_is_formatted_and_linted() {
+    let (s, url) = live("http://unused").await;
+    let (status, resp) = call(&s, &url, Method::POST, "/api/recipe/format", Some(json!({"type": "python", "code": "x=1"}))).await;
+    assert_eq!(status, 422, "{resp}");
+    let (status, resp) = call(&s, &url, Method::POST, "/api/recipe/format", Some(json!({"type": "sql_query", "code": "select a from t"}))).await;
+    assert_eq!(status, 200);
+    let resp: Value = serde_json::from_str(&resp).unwrap();
+    assert!(resp["code"].as_str().unwrap().contains("FROM") || resp["code"].as_str().unwrap().contains("from"));
+    let (_, resp) = call(&s, &url, Method::POST, "/api/sql/lint", Some(json!({"type": "python", "code": "x"}))).await;
+    assert_eq!(resp.trim(), r#"{"notes":[]}"#);
+}

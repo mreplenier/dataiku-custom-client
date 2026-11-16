@@ -291,7 +291,11 @@ pub fn parse_scope(text: &str) -> Result<Obj> {
     let mut de = serde_json::Deserializer::from_str(text);
     let v: Value = match serde::Deserialize::deserialize(&mut de) {
         Ok(v) => v,
-        Err(e) if e.line() > 0 => bail!("JSON illisible ligne {}, colonne {}", e.line(), e.column()),
+        // serde points at the byte it stopped on; the Go client counted that
+        // byte as read and said the column after it, and the panel has always
+        // shown its number.
+        Err(e) if e.is_eof() => bail!("JSON illisible : unexpected EOF"),
+        Err(e) if e.line() > 0 => bail!("JSON illisible ligne {}, colonne {}", e.line(), e.column() + 1),
         Err(e) => bail!("JSON illisible : {e}"),
     };
     if de.end().is_err() {
@@ -381,5 +385,11 @@ mod tests {
         assert!(parse_scope("[1]").is_err());
         assert!(parse_scope("{\"a\":1} x").unwrap_err().to_string().contains("après"));
         assert!(parse_scope("{\n  \"a\": }").unwrap_err().to_string().contains("ligne 2"));
+        // The positions the Go client gave for the same texts.
+        assert_eq!(parse_scope("{bad").unwrap_err().to_string(), "JSON illisible ligne 1, colonne 3");
+        assert_eq!(parse_scope("{\n  \"a\": 1,\n  \"b\": \n}").unwrap_err().to_string(), "JSON illisible ligne 4, colonne 2");
+        assert_eq!(parse_scope("{\"a\": tru}").unwrap_err().to_string(), "JSON illisible ligne 1, colonne 11");
+        assert_eq!(parse_scope("{\"é\": x}").unwrap_err().to_string(), "JSON illisible ligne 1, colonne 9");
+        assert_eq!(parse_scope("{").unwrap_err().to_string(), "JSON illisible : unexpected EOF");
     }
 }
