@@ -190,11 +190,13 @@ impl FlowView {
             self.labels = canvas::labels(ui.ctx(), f, p);
             self.labelled_dark = p.dark;
         }
+        // The flow's keys are the flow's only where nothing is being typed.
+        let typing = ui.memory(|m| m.focused().is_some());
         let (reload, esc, fit) = ui.input(|i| {
             (
                 i.modifiers.command && i.key_pressed(egui::Key::R) || i.key_pressed(egui::Key::F5),
-                i.key_pressed(egui::Key::Escape),
-                i.key_pressed(egui::Key::F) && !i.modifiers.any(),
+                !typing && i.key_pressed(egui::Key::Escape),
+                !typing && i.key_pressed(egui::Key::F) && !i.modifiers.any(),
             )
         });
         if reload {

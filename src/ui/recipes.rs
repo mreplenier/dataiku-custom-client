@@ -63,7 +63,7 @@ pub(crate) struct RecipeResponse {
     /// The variables a `${` can be completed with: every one the project and
     /// the instance define, each with the value that wins.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    known: Vec<VarRow>,
+    pub known: Vec<VarRow>,
 }
 
 /// The body of a save.

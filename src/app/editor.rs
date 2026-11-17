@@ -39,8 +39,12 @@ pub(crate) struct Editor {
     saving: Option<(String, Task<Result<Saved, String>>)>,
     status: (State, String),
     note: (String, bool),
-    /// The tables the query reads, for the lint's column checks.
+    /// The tables the query reads, for the lint's column checks and the
+    /// completion.
     inputs: Vec<crate::dss::completion::InputSchema>,
+    /// The variables a `${` completes with.
+    vars: Vec<crate::dss::variables::VarRow>,
+    completion: Option<super::complete::Completion>,
     /// The text the lint last read; it reads again once typing settles.
     linted: Option<String>,
     changed_at: f64,
@@ -74,6 +78,8 @@ impl Editor {
             status: (State::Plain, "Chargement…".into()),
             note: (HINT.into(), false),
             inputs: vec![],
+            vars: vec![],
+            completion: None,
             linted: None,
             changed_at: 0.0,
         }
@@ -100,6 +106,7 @@ impl Editor {
                     self.base = r.payload.clone();
                     self.field = Some(CodeField::new(r.payload.clone(), !r.editable));
                     self.inputs = r.inputs.clone();
+                    self.vars = r.known.clone();
                     self.status = if r.editable { (State::Saved, "À jour".into()) } else { (State::Plain, "Lecture seule".into()) };
                     if !r.editable {
                         self.note = (r.reason.clone(), true);
@@ -267,7 +274,73 @@ impl Editor {
                     ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(SETTLE_S));
                 }
             }
+            // The list's keys before the field's: the arrows move in it,
+            // Enter and Tab insert, Escape closes it.
+            let mut accept = None;
+            if let Some(c) = &mut self.completion {
+                let n = c.items.len().max(1);
+                ui.input_mut(|i| {
+                    if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
+                        c.cursor = (c.cursor + 1) % n;
+                    }
+                    if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+                        c.cursor = (c.cursor + n - 1) % n;
+                    }
+                    if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) || i.consume_key(egui::Modifiers::NONE, egui::Key::Tab) {
+                        accept = Some(c.cursor);
+                    }
+                });
+                if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                    self.completion = None;
+                }
+            }
+            let space = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Space));
             let out = field.ui(ui, p, area, &self.recipe_type);
+            let names = server.config().sql_names;
+            if let Some(i) = accept {
+                if let Some((range, text)) = self.completion.as_ref().and_then(|c| c.insertion(&field.text, i)) {
+                    let alias = self.completion.as_ref().is_some_and(|c| c.items[i].alias);
+                    field.replace(range, &text);
+                    self.completion = None;
+                    self.changed_at = now;
+                    self.status = (State::Dirty, UNSAVED.into());
+                    // An alias inserted with its dot asks for its columns.
+                    if alias {
+                        self.completion = super::complete::open(&field.text, field.caret(), None, &self.recipe_type, &self.inputs, &self.vars, &names);
+                    }
+                }
+            } else if space && out.focused && field.collapsed() {
+                self.completion = super::complete::open(&field.text, field.caret(), Some("all"), &self.recipe_type, &self.inputs, &self.vars, &names);
+            } else if out.typed.is_some() || out.erased {
+                // `KEYWORD`: a space after one of these opens what it wants.
+                let before = &field.text[..field.caret()];
+                let hint = (out.typed.as_deref() == Some(" ")).then(|| {
+                    let t = before.trim_end().to_lowercase();
+                    let word: String = t.chars().rev().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().chars().rev().collect();
+                    let starts = t.len() == word.len() || t[..t.len() - word.len()].ends_with([' ', '\t', '\n', '(', ',']);
+                    match word.as_str() {
+                        "from" | "join" if starts => Some("tables"),
+                        "select" | "where" | "and" | "or" | "on" | "by" | "having" if starts => Some("columns"),
+                        _ => None,
+                    }
+                });
+                self.completion = if field.read_only || !field.collapsed() {
+                    None
+                } else {
+                    super::complete::open(&field.text, field.caret(), hint.flatten(), &self.recipe_type, &self.inputs, &self.vars, &names)
+                };
+            } else if out.moved || (out.changed && out.typed.is_none()) {
+                self.completion = None;
+            }
+            if let Some(c) = &self.completion
+                && let Some(clicked) = c.ui(ui, p, field.screen_pos(c.span.0), area, 20.15)
+                && let Some((range, text)) = c.insertion(&field.text, clicked)
+            {
+                field.replace(range, &text);
+                self.completion = None;
+                self.changed_at = now;
+                self.status = (State::Dirty, UNSAVED.into());
+            }
             if out.changed {
                 self.changed_at = now;
                 self.status = if self.conflict.is_some() { (State::Error, CONFLICT.into()) } else if field.text != self.base { (State::Dirty, UNSAVED.into()) } else { (State::Saved, "À jour".into()) };

@@ -163,7 +163,7 @@ impl Palette {
 /// The weights app.css asks of Inter, each its own family: egui picks a face
 /// per family, and a variable font gives one per weight with its `wght` axis.
 const SANS_WEIGHTS: [u16; 7] = [400, 450, 500, 550, 600, 650, 700];
-const MONO_WEIGHTS: [u16; 3] = [400, 500, 600];
+const MONO_WEIGHTS: [u16; 4] = [400, 500, 600, 700];
 
 const INTER: &[u8] = include_bytes!("fonts/Inter.ttf");
 const MONO: &[u8] = include_bytes!("fonts/JetBrainsMono-latin.ttf");

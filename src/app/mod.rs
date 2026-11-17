@@ -8,6 +8,7 @@
 
 mod canvas;
 mod code;
+mod complete;
 mod editor;
 mod flow;
 mod fuzzy;

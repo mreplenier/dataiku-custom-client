@@ -4,7 +4,7 @@
 //!
 //! `DKU_SNAPSHOT_CLICKS="1.5:820,770;3:820,770"` clicks there, at those
 //! seconds, before the picture: what a screen does, and not only how it
-//! looks. `DKU_SNAPSHOT_TYPE="2.5:contr"` types, the same way, and
+//! looks. `DKU_SNAPSHOT_TYPE="2.5:contr;3:o"` types, the same way, and
 //! `DKU_SNAPSHOT_KEYS="3:Ctrl+S;4:Enter"` presses keys.
 
 use std::io::Write;
@@ -20,7 +20,7 @@ pub(crate) struct Snapshot {
     /// Clicks still to make, by second, and one being released.
     clicks: Vec<(f32, egui::Pos2)>,
     release: Option<egui::Pos2>,
-    typing: Option<(f32, String)>,
+    typing: Vec<(f32, String)>,
     keys: Vec<(f32, egui::Key, egui::Modifiers)>,
 }
 
@@ -37,10 +37,14 @@ impl Snapshot {
                 Some((t.trim().parse().ok()?, egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?)))
             })
             .collect();
-        let typing = std::env::var("DKU_SNAPSHOT_TYPE").ok().and_then(|t| {
-            let (at, text) = t.split_once(':')?;
-            Some((at.trim().parse().ok()?, text.to_string()))
-        });
+        let typing = std::env::var("DKU_SNAPSHOT_TYPE")
+            .unwrap_or_default()
+            .split(';')
+            .filter_map(|t| {
+                let (at, text) = t.split_once(':')?;
+                Some((at.trim().parse().ok()?, text.to_string()))
+            })
+            .collect();
         let keys = std::env::var("DKU_SNAPSHOT_KEYS")
             .unwrap_or_default()
             .split(';')
@@ -69,8 +73,8 @@ impl Snapshot {
             raw.events.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Default::default() });
         }
         let now = self.start.elapsed().as_secs_f32();
-        if self.typing.as_ref().is_some_and(|(t, _)| *t <= now) {
-            let (_, text) = self.typing.take().unwrap();
+        if let Some(i) = self.typing.iter().position(|(t, _)| *t <= now) {
+            let (_, text) = self.typing.remove(i);
             raw.events.push(Event::Text(text));
         }
         if let Some(i) = self.keys.iter().position(|(t, ..)| *t <= now) {
@@ -91,7 +95,7 @@ impl Snapshot {
         if self.asked {
             return;
         }
-        if Instant::now() < self.at || !self.clicks.is_empty() || self.release.is_some() || self.typing.is_some() || !self.keys.is_empty() {
+        if Instant::now() < self.at || !self.clicks.is_empty() || self.release.is_some() || !self.typing.is_empty() || !self.keys.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(50));
             return;
         }

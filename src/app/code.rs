@@ -36,6 +36,9 @@ pub struct CodeField {
     pub focus: bool,
     /// The lint's remarks on the text as it is.
     pub marks: Vec<Mark>,
+    /// Where the text was drawn last: the code's left edge, a column's
+    /// width, the field's top.
+    geo: (f32, f32, f32),
     /// Where the pointer has rested since when, for the lint's card.
     hover: Option<(Pos2, f64)>,
 }
@@ -70,11 +73,17 @@ pub fn byte_of_utf16(text: &str, units: usize) -> usize {
 pub struct Outcome {
     pub changed: bool,
     pub focused: bool,
+    /// What was typed, when typing is what changed the text.
+    pub typed: Option<String>,
+    /// A character was deleted backwards.
+    pub erased: bool,
+    /// The caret was put somewhere by the mouse, or moved by a key.
+    pub moved: bool,
 }
 
 impl CodeField {
     pub fn new(text: String, read_only: bool) -> CodeField {
-        CodeField { text, caret: 0, anchor: 0, want_col: None, scroll: egui::Vec2::ZERO, undo: vec![], redo: vec![], typed_at: 0.0, tokens: None, read_only, follow: false, focus: true, marks: vec![], hover: None }
+        CodeField { text, caret: 0, anchor: 0, want_col: None, scroll: egui::Vec2::ZERO, undo: vec![], redo: vec![], typed_at: 0.0, tokens: None, read_only, follow: false, focus: true, marks: vec![], hover: None, geo: (0.0, 1.0, 0.0) }
     }
 
     fn line_starts(&self) -> Vec<usize> {
@@ -152,6 +161,33 @@ impl CodeField {
         self.anchor = self.caret;
         self.want_col = None;
         self.follow = true;
+    }
+
+    pub fn caret(&self) -> usize {
+        self.caret
+    }
+
+    /// The caret is alone, with no selection.
+    pub fn collapsed(&self) -> bool {
+        self.caret == self.anchor
+    }
+
+    /// Replaces `range` with `text`, as one step undo takes back, the caret
+    /// after it.
+    pub fn replace(&mut self, range: (usize, usize), text: &str) {
+        self.anchor = range.0;
+        self.caret = range.1;
+        self.insert(text, 0.0, false);
+    }
+
+    /// Where byte `at` is drawn: the bottom-left of its line.
+    pub fn screen_pos(&self, at: usize) -> Pos2 {
+        let (left, cw, top) = self.geo;
+        let starts = self.line_starts();
+        let line = Self::line_of(&starts, at);
+        let end = self.line_end(&starts, line);
+        let col = Self::col_of(&self.text[starts[line]..end], at - starts[line]);
+        pos2(left + col as f32 * cw - self.scroll.x, top + PAD_TOP + (line + 1) as f32 * LINE - self.scroll.y)
     }
 
     /// Replaces the whole text, as one step undo takes back.
@@ -236,6 +272,7 @@ impl CodeField {
         let gut_w = digits as f32 * cw + 20.0;
         let code_left = rect.left() + digits as f32 * cw + 26.0;
         let now = ui.input(|i| i.time);
+        self.geo = (code_left, cw, rect.top());
         let mut out = Outcome { focused, ..Default::default() };
 
         // The mouse: a click puts the caret, a drag selects, a double click
@@ -254,6 +291,7 @@ impl CodeField {
                 self.caret = self.word_edge(at, true);
             } else if resp.drag_started() || resp.clicked() {
                 self.move_to(at, shift);
+                out.moved = true;
             } else if resp.dragged() {
                 self.caret = at;
                 self.follow = true;
@@ -268,7 +306,9 @@ impl CodeField {
         }
 
         if focused {
-            out.changed |= self.keys(ui, now);
+            let caret = self.caret;
+            self.keys(ui, now, &mut out);
+            out.moved |= !out.changed && self.caret != caret;
         }
 
         // Within the text's extent, and the caret in sight after a move.
@@ -457,13 +497,14 @@ impl CodeField {
     }
 
     /// The keys of a focused field. Answers whether the text changed.
-    fn keys(&mut self, ui: &mut egui::Ui, now: f64) -> bool {
+    fn keys(&mut self, ui: &mut egui::Ui, now: f64, out: &mut Outcome) {
         let events = ui.input(|i| i.events.clone());
         let mut changed = false;
         for e in events {
             match e {
                 Event::Text(t) if !t.is_empty() => {
                     self.insert(&t, now, true);
+                    out.typed = Some(t);
                     changed = true;
                 }
                 Event::Paste(t) => {
@@ -480,11 +521,18 @@ impl CodeField {
                         }
                     }
                 }
-                Event::Key { key, pressed: true, modifiers: m, .. } => changed |= self.key(key, m, now),
+                Event::Key { key, pressed: true, modifiers: m, .. } => {
+                    let c = self.key(key, m, now);
+                    if c {
+                        out.typed = None;
+                        out.erased = key == Key::Backspace;
+                    }
+                    changed |= c;
+                }
                 _ => {}
             }
         }
-        changed
+        out.changed |= changed;
     }
 
     fn key(&mut self, key: Key, m: egui::Modifiers, now: f64) -> bool {
