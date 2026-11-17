@@ -1710,3 +1710,16 @@ async fn switched_off_sql_rules_and_steps_are_kept_and_followed() {
         assert_eq!(save_settings(&s, &url, dev_only(bad)).await.0, StatusCode::BAD_REQUEST);
     }
 }
+
+// Without a project the tour is its first step, choosing one; a project never
+// read is refused rather than read behind the page's back.
+#[tokio::test]
+async fn the_tour_opens_on_choosing_a_project_and_needs_its_flow() {
+    let (s, url) = live("http://127.0.0.1:1").await;
+    let (status, got) = get(&s, &url, "/api/tour").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!((got["steps"].as_array().map(Vec::len), got["steps"][0]["id"].as_str(), got["steps"][0]["await"].as_str()), (Some(1), Some("open"), Some("flow")));
+    let (status, got) = get(&s, &url, "/api/tour?project=NOPE").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(got["error"].as_str().unwrap().contains("pas encore lu"));
+}

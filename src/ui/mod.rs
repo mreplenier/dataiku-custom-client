@@ -31,6 +31,7 @@ mod settings;
 mod snowflake;
 mod storage;
 mod timing;
+mod tour;
 mod variables;
 
 use std::collections::HashMap;
@@ -236,6 +237,7 @@ impl Server {
             .route("/api/settings", any(settings::handle_settings))
             .route("/api/settings/test", any(settings::handle_test_connection))
             .route("/api/settings/snowflake-test", any(settings::handle_snowflake_test))
+            .route("/api/tour", any(tour::handle_tour))
             .route("/api/timing", any(timing::handle_timing))
             .route("/api/prefs", any(prefs::handle_prefs))
             .route_layer(middleware::from_fn_with_state(self.clone(), guard));
