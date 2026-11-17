@@ -13,6 +13,7 @@ mod details;
 mod diff;
 mod editor;
 mod flow;
+mod lineage;
 mod listing;
 mod loading;
 mod page;
@@ -219,6 +220,7 @@ impl Server {
             .route("/api/diff/recipe", any(diff::handle_recipe_diff))
             .route("/api/diff/dataset", any(diff::handle_dataset_diff))
             .route("/api/diff/scenario", any(diff::handle_scenario_diff))
+            .route("/api/column-lineage", any(lineage::handle_column_lineage))
             .route("/api/timing", any(timing::handle_timing))
             .route("/api/prefs", any(prefs::handle_prefs))
             .route_layer(middleware::from_fn_with_state(self.clone(), guard));
