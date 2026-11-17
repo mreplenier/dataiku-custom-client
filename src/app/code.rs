@@ -175,9 +175,141 @@ impl CodeField {
     /// Replaces `range` with `text`, as one step undo takes back, the caret
     /// after it.
     pub fn replace(&mut self, range: (usize, usize), text: &str) {
-        self.anchor = range.0;
-        self.caret = range.1;
-        self.insert(text, 0.0, false);
+        self.put(range.0..range.1, text, 0.0, false, None);
+    }
+
+    /// Replaces `range` with `s`, then selects `select` if given.
+    fn put(&mut self, range: Range<usize>, s: &str, now: f64, typing: bool, select: Option<(usize, usize)>) {
+        (self.anchor, self.caret) = (range.start, range.end);
+        self.insert(s, now, typing);
+        if let Some(sel) = select {
+            (self.anchor, self.caret) = sel;
+        }
+    }
+
+    /// codekeys.js on one typed character: a bracket or a quote closed as it
+    /// is opened, a selection wrapped rather than replaced, a closer typed
+    /// over when it is already there, a closing bracket alone on its line put
+    /// back under the line that opened it. Answers whether the text changed,
+    /// or None when the character is typed as is.
+    fn type_char(&mut self, c: char, now: f64) -> Option<bool> {
+        let Range { start: s, end } = self.selection();
+        let at = self.text[s..].chars().next();
+        let quote = c == '\'' || c == '"';
+        if let Some(close) = pair(c) {
+            if s != end {
+                let wrapped = format!("{c}{}{close}", &self.text[s..end]);
+                self.put(s..end, &wrapped, now, true, Some((s + 1, end + 1)));
+                return Some(true);
+            }
+            if quote && at == Some(c) {
+                self.move_to(s + 1, false);
+                return Some(false);
+            }
+            // A quote is closed only where a string can start: the apostrophe
+            // of "l'année" in a comment is not one. In front of a word the
+            // pair would land around nothing the person meant.
+            if quote && self.text[..s].ends_with(|b: char| b.is_ascii_alphanumeric() || "_'\"".contains(b)) {
+                return None;
+            }
+            if at.is_some_and(|a| a.is_ascii_alphanumeric() || a == '_' || a == '$') {
+                return None;
+            }
+            self.put(s..s, &format!("{c}{close}"), now, true, Some((s + 1, s + 1)));
+            return Some(true);
+        }
+        if s != end || !")]}".contains(c) {
+            return None;
+        }
+        let line_start = self.text[..s].rfind('\n').map_or(0, |i| i + 1);
+        let lead = &self.text[line_start..s];
+        if let Some(open) = open_at(&self.text, s)
+            && open < line_start
+            && pair(self.text.as_bytes()[open] as char) == Some(c)
+            && lead.bytes().all(|b| b == b' ' || b == b'\t')
+        {
+            let indent = indent_of(&self.text, open);
+            if lead != indent {
+                let over = if at == Some(c) { s + 1 } else { s };
+                self.put(line_start..over, &format!("{indent}{c}"), now, true, None);
+                return Some(true);
+            }
+        }
+        if at == Some(c) {
+            self.move_to(s + 1, false);
+            return Some(false);
+        }
+        None
+    }
+
+    /// Enter keeps the line's indentation, and the brackets' depth: after an
+    /// opening bracket the next line is one step in, and a closing bracket
+    /// that ends up at the start of a line goes back to the line that opened
+    /// it. The blanks on either side of the caret would end one line and
+    /// start the other: they go.
+    fn enter(&mut self, now: f64) {
+        let Range { start: s, end } = self.selection();
+        let t = &self.text;
+        let blank = |b: u8| b == b' ' || b == b'\t';
+        let line_start = t[..s].rfind('\n').map_or(0, |i| i + 1);
+        let own = t[line_start..s].bytes().take_while(|&b| blank(b)).count();
+        let own = t[line_start..line_start + own].to_string();
+        let from = s - t[line_start..s].bytes().rev().take_while(|&b| blank(b)).count();
+        let to = end + t[end..].bytes().take_while(|&b| blank(b)).count();
+        let open = open_at(t, from);
+        let base = open.map_or_else(|| own.clone(), |o| indent_of(t, o));
+        let closes = open.is_some_and(|o| t[to..].chars().next() == pair(t.as_bytes()[o] as char));
+        let start = if from == line_start { s } else { from };
+        if open.is_some_and(|o| o + 1 == from) {
+            let inner = format!("{base}{INDENT}");
+            if closes {
+                let at = start + 1 + inner.len();
+                self.put(start..to, &format!("\n{inner}\n{base}"), now, false, Some((at, at)));
+            } else {
+                self.put(start..to, &format!("\n{inner}"), now, false, None);
+            }
+        } else {
+            self.put(start..to, &format!("\n{}", if closes { &base } else { &own }), now, false, None);
+        }
+    }
+
+    /// Tab (`dir` 1) and Maj+Tab (-1). A caret alone gets four spaces; a
+    /// selection moves every line it touches, and Maj+Tab the caret's line.
+    /// A selection that ends at the very start of a line does not touch that
+    /// line. Answers whether the text changed.
+    fn shift_indent(&mut self, dir: isize, now: f64) -> bool {
+        let Range { start: s, end } = self.selection();
+        if dir > 0 && s == end {
+            self.insert(INDENT, now, false);
+            return true;
+        }
+        let t = &self.text;
+        let from = t[..s].rfind('\n').map_or(0, |i| i + 1);
+        let to = if end > s && t[..end].ends_with('\n') { end - 1 } else { end };
+        let stop = t[to..].find('\n').map_or(t.len(), |i| to + i);
+        let lines: Vec<&str> = t[from..stop].split('\n').collect();
+        let moved: Vec<String> = lines
+            .iter()
+            .map(|l| match dir {
+                1 if !l.is_empty() => format!("{INDENT}{l}"),
+                1 => String::new(),
+                _ => {
+                    let spaces = l.bytes().take(4).take_while(|&b| b == b' ').count();
+                    l[if spaces > 0 { spaces } else { usize::from(l.starts_with('\t')) }..].to_string()
+                }
+            })
+            .collect();
+        let block = moved.join("\n");
+        if block == t[from..stop] {
+            return false;
+        }
+        // The selection goes back on the same text: its start moves with the
+        // first line, its end with the whole block.
+        let grow = |by: isize, at: usize| (at as isize + by) as usize;
+        let start = if s == from { from } else { from.max(grow(moved[0].len() as isize - lines[0].len() as isize, s)) };
+        let new_end = if s == end { start } else { grow(block.len() as isize - (stop - from) as isize, end) };
+        self.put(from..stop, &block, now, false, Some((start, new_end)));
+        true
     }
 
     /// Where byte `at` is drawn: the bottom-left of its line.
@@ -211,37 +343,37 @@ impl CodeField {
         self.text[at..].chars().next().map_or(at, |c| at + c.len_utf8())
     }
 
-    /// Where a word ends or starts, from `at`, as Ctrl+arrow moves.
-    fn word_edge(&self, at: usize, forward: bool) -> usize {
-        let is_word = |c: char| c.is_alphanumeric() || c == '_';
-        if forward {
-            let rest = &self.text[at..];
-            let mut it = rest.char_indices().peekable();
-            while let Some(&(_, c)) = it.peek() {
-                if is_word(c) {
-                    break;
-                }
-                it.next();
-            }
-            for (i, c) in it {
-                if !is_word(c) {
-                    return at + i;
-                }
-            }
-            self.text.len()
-        } else {
-            // Back over what is not a word, then over the word.
-            let head = &self.text[..at];
-            let mut chars = head.char_indices().rev().skip_while(|(_, c)| !is_word(*c)).peekable();
-            let mut start = chars.peek().map_or(0, |(i, _)| *i);
-            for (i, c) in chars {
-                if !is_word(c) {
-                    break;
-                }
-                start = i;
-            }
-            start
+    /// codekeys.js's `wordEdge`: where Ctrl and an arrow land from `at`, past
+    /// the blanks and the line ends, then past one run of the same kind, so
+    /// that a.col_name is three stops. `lines` false stops at a line end, for
+    /// the deletions: Ctrl+Retour arrière at the start of a line takes the
+    /// line end alone, and in the indentation only the indentation.
+    fn word_edge(&self, at: usize, forward: bool, lines: bool) -> usize {
+        let t = &self.text;
+        let next = |i: usize| if forward { t[i..].chars().next() } else { t[..i].chars().next_back() };
+        let step = |i: usize, c: char| if forward { i + c.len_utf8() } else { i - c.len_utf8() };
+        let mut i = at;
+        if !lines && next(i) == Some('\n') {
+            return step(i, '\n');
         }
+        while let Some(c) = next(i).filter(|&c| kind(c) == ' ' || (lines && c == '\n')) {
+            i = step(i, c);
+        }
+        let Some(k) = next(i).filter(|&c| c != '\n').map(kind) else { return i };
+        while let Some(c) = next(i).filter(|&c| kind(c) == k) {
+            i = step(i, c);
+        }
+        i
+    }
+
+    /// The run of one kind a double click takes: the word, the blanks or the
+    /// punctuation under the pointer.
+    fn word_at(&self, at: usize) -> Range<usize> {
+        let (t, a) = (&self.text, &self.text[at..]);
+        let Some(k) = a.chars().next().filter(|&c| c != '\n').or_else(|| t[..at].chars().next_back()).map(kind) else { return at..at };
+        let start = at - t[..at].chars().rev().take_while(|&c| kind(c) == k).map(char::len_utf8).sum::<usize>();
+        let end = at + a.chars().take_while(|&c| kind(c) == k).map(char::len_utf8).sum::<usize>();
+        start..end
     }
 
     fn move_to(&mut self, at: usize, extend: bool) {
@@ -287,8 +419,8 @@ impl CodeField {
             let shift = ui.input(|i| i.modifiers.shift);
             let at = to_byte(pos, self.scroll, &self.text, &starts);
             if resp.double_clicked() {
-                self.anchor = self.word_edge(self.next_char(at).min(self.text.len()), false).min(at);
-                self.caret = self.word_edge(at, true);
+                let w = self.word_at(at);
+                (self.anchor, self.caret) = (w.start, w.end);
             } else if resp.drag_started() || resp.clicked() {
                 self.move_to(at, shift);
                 out.moved = true;
@@ -500,12 +632,27 @@ impl CodeField {
     fn keys(&mut self, ui: &mut egui::Ui, now: f64, out: &mut Outcome) {
         let events = ui.input(|i| i.events.clone());
         let mut changed = false;
+        // Alt+U and Alt+L also type their letter on some systems.
+        let mut case_letter = None;
         for e in events {
             match e {
+                Event::Text(t) if case_letter.take().is_some_and(|l: &str| t.eq_ignore_ascii_case(l)) => {}
                 Event::Text(t) if !t.is_empty() => {
-                    self.insert(&t, now, true);
+                    let mut one = t.chars();
+                    match (one.next(), one.next()) {
+                        (Some(c), None) if !self.read_only => match self.type_char(c, now) {
+                            Some(c) => changed |= c,
+                            None => {
+                                self.insert(&t, now, true);
+                                changed = true;
+                            }
+                        },
+                        _ => {
+                            self.insert(&t, now, true);
+                            changed = true;
+                        }
+                    }
                     out.typed = Some(t);
-                    changed = true;
                 }
                 Event::Paste(t) => {
                     self.insert(&t.replace("\r\n", "\n"), now, false);
@@ -523,6 +670,9 @@ impl CodeField {
                 }
                 Event::Key { key, pressed: true, modifiers: m, .. } => {
                     let c = self.key(key, m, now);
+                    if c && m.alt && matches!(key, Key::U | Key::L) {
+                        case_letter = Some(if key == Key::U { "u" } else { "l" });
+                    }
                     if c {
                         out.typed = None;
                         out.erased = key == Key::Backspace;
@@ -551,10 +701,13 @@ impl CodeField {
         match key {
             Key::ArrowLeft => {
                 let sel = self.selection();
-                let at = if !shift && !sel.is_empty() {
+                // Ctrl only: on a Mac, Cmd and an arrow go to the line's start.
+                let at = if m.ctrl && !m.alt {
+                    self.word_edge(self.caret, false, true)
+                } else if m.mac_cmd {
+                    ls
+                } else if !shift && !sel.is_empty() {
                     sel.start
-                } else if m.command {
-                    self.word_edge(self.caret, false)
                 } else {
                     self.prev_char(self.caret)
                 };
@@ -563,10 +716,12 @@ impl CodeField {
             }
             Key::ArrowRight => {
                 let sel = self.selection();
-                let at = if !shift && !sel.is_empty() {
+                let at = if m.ctrl && !m.alt {
+                    self.word_edge(self.caret, true, true)
+                } else if m.mac_cmd {
+                    le
+                } else if !shift && !sel.is_empty() {
                     sel.end
-                } else if m.command {
-                    self.word_edge(self.caret, true)
                 } else {
                     self.next_char(self.caret)
                 };
@@ -612,34 +767,112 @@ impl CodeField {
                 }
             }
             _ if self.read_only => {}
-            Key::Backspace => {
+            Key::Backspace | Key::Delete => {
+                let forward = key == Key::Delete;
+                let c = self.caret;
                 if self.selection().is_empty() {
-                    self.anchor = if m.command { self.word_edge(self.caret, false) } else { self.prev_char(self.caret) };
+                    let (before, after) = (self.text[..c].chars().next_back(), self.text[c..].chars().next());
+                    self.anchor = if m.ctrl && !shift {
+                        self.word_edge(c, forward, false)
+                    } else if forward {
+                        self.next_char(c)
+                    } else if !m.command && !m.alt && before.and_then(pair).is_some_and(|p| Some(p) == after) {
+                        // Between an empty pair, both halves go.
+                        self.caret = self.next_char(c);
+                        self.prev_char(c)
+                    } else {
+                        self.prev_char(c)
+                    };
+                    if self.anchor == self.caret {
+                        return false;
+                    }
                 }
                 self.insert("", now, true);
                 return true;
             }
-            Key::Delete => {
-                if self.selection().is_empty() {
-                    self.anchor = if m.command { self.word_edge(self.caret, true) } else { self.next_char(self.caret) };
+            Key::Enter if !m.command && !m.alt => {
+                if shift {
+                    self.insert("\n", now, false);
+                } else {
+                    self.enter(now);
                 }
-                self.insert("", now, true);
                 return true;
             }
-            Key::Enter if !m.command => {
-                // The new line keeps the indentation of the one it leaves.
-                let indent: String = self.text[ls..le].chars().take_while(|c| *c == ' ' || *c == '\t').collect();
-                self.insert(&format!("\n{indent}"), now, false);
-                return true;
-            }
-            Key::Tab if !m.command => {
-                self.insert(&" ".repeat(TAB - Self::col_of(&self.text[ls..le], self.caret - ls) % TAB), now, false);
+            Key::Tab if !m.command && !m.alt => return self.shift_indent(if shift { -1 } else { 1 }, now),
+            // The selection's case, Ctrl+Maj+U / Ctrl+Maj+L as in the editors
+            // people come from, or Alt+U / Alt+L (IBus takes Ctrl+Maj+U for
+            // Unicode entry). It stays selected, so the two can be tried in turn.
+            Key::U | Key::L if ((m.command && shift && !m.alt) || (m.alt && !m.command && !shift)) && !self.selection().is_empty() => {
+                let r = self.selection();
+                let t = if key == Key::U { self.text[r.clone()].to_uppercase() } else { self.text[r.clone()].to_lowercase() };
+                self.put(r.clone(), &t, now, false, Some((r.start, r.start + t.len())));
                 return true;
             }
             _ => {}
         }
         false
     }
+}
+
+const INDENT: &str = "    ";
+
+fn pair(c: char) -> Option<char> {
+    match c {
+        '(' => Some(')'),
+        '[' => Some(']'),
+        '{' => Some('}'),
+        '\'' | '"' => Some(c),
+        _ => None,
+    }
+}
+
+/// What a character is to Ctrl and an arrow: a blank, a line end, a name's
+/// letters, digits and underscores, or punctuation.
+fn kind(c: char) -> char {
+    match c {
+        ' ' | '\t' => ' ',
+        '\n' => '\n',
+        _ if c.is_alphanumeric() || c == '_' => 'w',
+        _ => 'p',
+    }
+}
+
+/// Where the bracket still open at `pos` is. Brackets in a string or a
+/// comment are not counted; the comments are SQL's, and Python's # is left
+/// out because #temp is a table name in some engines.
+fn open_at(v: &str, pos: usize) -> Option<usize> {
+    let b = v.as_bytes();
+    let mut stack = vec![];
+    let mut i = 0;
+    while i < pos {
+        match b[i] {
+            q @ (b'\'' | b'"' | b'`') => match v[i + 1..].find(q as char) {
+                Some(k) if i + 1 + k < pos => i += 1 + k,
+                _ => return stack.last().copied(),
+            },
+            b'-' if b.get(i + 1) == Some(&b'-') => match v[i..].find('\n') {
+                Some(k) if i + k < pos => i += k,
+                _ => break,
+            },
+            b'/' if b.get(i + 1) == Some(&b'*') => match v[i + 2..].find("*/") {
+                Some(k) if i + 2 + k < pos => i += 2 + k + 1,
+                _ => break,
+            },
+            b'(' | b'[' | b'{' => stack.push(i),
+            c @ (b')' | b']' | b'}') if stack.last().is_some_and(|&o| pair(b[o] as char) == Some(c as char)) => {
+                stack.pop();
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    stack.last().copied()
+}
+
+/// The indentation of the line holding `at`, tabs as four spaces.
+fn indent_of(v: &str, at: usize) -> String {
+    let start = v[..at].rfind('\n').map_or(0, |i| i + 1);
+    v[start..at].chars().take_while(|&c| c == ' ' || c == '\t').map(|c| if c == '\t' { INDENT } else { " " }).collect()
 }
 
 /// A token's colour and weight, as `.tok-*` has them, the `${…}` in a SQL
@@ -675,4 +908,108 @@ fn append_token(job: &mut egui::text::LayoutJob, text: &str, class: Class, p: &P
         Class::Bracket(None) => egui::TextFormat { underline: Stroke::new(1.0, p.danger), ..fmt(p.danger, 400, false) },
     };
     job.append(text, 0.0, f);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A field on `text` whose selection is the `[` … `]` in it, or the caret
+    /// at the `|`.
+    fn field(text: &str) -> CodeField {
+        let mut f = CodeField::new(text.replace(['|', '[', ']'], ""), false);
+        let (a, c) = match (text.find('['), text.find(']'), text.find('|')) {
+            (Some(a), Some(b), _) => (a, b - 1),
+            (_, _, Some(c)) => (c, c),
+            _ => (0, 0),
+        };
+        (f.anchor, f.caret) = (a, c);
+        f
+    }
+
+    /// The text with the selection marked as `field` reads it.
+    fn shown(f: &CodeField) -> String {
+        let r = f.selection();
+        let mut t = f.text.clone();
+        if r.is_empty() {
+            t.insert(r.start, '|');
+        } else {
+            t.insert(r.end, ']');
+            t.insert(r.start, '[');
+        }
+        t
+    }
+
+    fn typed(text: &str, c: char) -> String {
+        let mut f = field(text);
+        if f.type_char(c, 0.0).is_none() {
+            f.insert(&c.to_string(), 0.0, true);
+        }
+        shown(&f)
+    }
+
+    fn key(text: &str, key: Key, m: egui::Modifiers) -> String {
+        let mut f = field(text);
+        f.key(key, m, 0.0);
+        shown(&f)
+    }
+
+    #[test]
+    fn brackets_and_quotes_are_closed_typed_over_and_wrapped() {
+        assert_eq!(typed("a |", '('), "a (|)");
+        assert_eq!(typed("f(|)", ')'), "f()|");
+        assert_eq!(typed("x = |", '\''), "x = '|'");
+        assert_eq!(typed("'a|'", '\''), "'a'|");
+        // Not inside a word, nor in front of one.
+        assert_eq!(typed("-- l|", '\''), "-- l'|");
+        assert_eq!(typed("|col", '('), "(|col");
+        assert_eq!(typed("[a.b]", '('), "([a.b])");
+        assert_eq!(key("f(|)", Key::Backspace, egui::Modifiers::NONE), "f|");
+    }
+
+    #[test]
+    fn a_closing_bracket_alone_goes_back_under_its_opener() {
+        assert_eq!(typed("  f(\n        |", ')'), "  f(\n  )|");
+        assert_eq!(typed("  f(\n        |)", ')'), "  f(\n  )|");
+        assert_eq!(typed("f(\n|", ')'), "f(\n)|");
+    }
+
+    #[test]
+    fn enter_keeps_the_indentation_and_the_brackets_depth() {
+        let m = egui::Modifiers::NONE;
+        assert_eq!(key("  a|", Key::Enter, m), "  a\n  |");
+        assert_eq!(key("  f(|)", Key::Enter, m), "  f(\n      |\n  )");
+        assert_eq!(key("  f(|", Key::Enter, m), "  f(\n      |");
+        assert_eq!(key("f(a, |  )", Key::Enter, m), "f(a,\n|)");
+        // A bracket in a string or a comment does not count.
+        assert_eq!(key("'(' -- (\nx|", Key::Enter, m), "'(' -- (\nx\n|");
+    }
+
+    #[test]
+    fn tab_indents_and_dedents_the_lines_it_covers() {
+        let (m, shift) = (egui::Modifiers::NONE, egui::Modifiers::SHIFT);
+        assert_eq!(key("a|b", Key::Tab, m), "a    |b");
+        assert_eq!(key("[a\n\nb]", Key::Tab, m), "[    a\n\n    b]");
+        assert_eq!(key("a[a\nb\n]c", Key::Tab, m), "    a[a\n    b\n]c");
+        assert_eq!(key("      a|", Key::Tab, shift), "  a|");
+        assert_eq!(key("\t[a\n  b]", Key::Tab, shift), "[a\nb]");
+    }
+
+    #[test]
+    fn ctrl_and_an_arrow_step_over_names_and_punctuation() {
+        let f = field("a.col_name  + 1\n  b");
+        let stops: Vec<usize> = std::iter::successors(Some(0), |&i| Some(f.word_edge(i, true, true)).filter(|&j| j != i)).collect();
+        assert_eq!(stops, vec![0, 1, 2, 10, 13, 15, 19]);
+        // Deleting from a line's start takes the line end alone.
+        let f = field("ab\n  cd");
+        assert_eq!(f.word_edge(5, false, false), 3);
+        assert_eq!(f.word_edge(3, false, false), 2);
+    }
+
+    #[test]
+    fn the_case_of_a_selection_changes_in_place() {
+        let m = egui::Modifiers { ctrl: true, command: true, shift: true, ..Default::default() };
+        assert_eq!(key("x [select] y", Key::U, m), "x [SELECT] y");
+        assert_eq!(key("x [SELECT] y", Key::L, egui::Modifiers::ALT), "x [select] y");
+    }
 }
