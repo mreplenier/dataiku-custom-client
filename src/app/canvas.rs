@@ -1,0 +1,763 @@
+//! The flow as flow.js paints it at rest: the ground, the links between
+//! zones, the zones (boxes that become cards as the view pulls back), the
+//! dependencies, the cards and recipe chips, and the name chips over what is
+//! selected or hovered. Constants and colours are flow.js's and app.css's;
+//! each function says which method it follows.
+
+use std::collections::HashMap;
+
+use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, Shadow, Shape, Stroke, epaint::CubicBezierShape, pos2, vec2};
+
+use super::View;
+use super::theme::{Palette, mono, sans};
+use crate::layout::{Point, ZoneBox};
+use crate::ui::flow::{FlowNode, FlowResponse};
+
+/// LOD.ZONE_MAP, LOD.FADE, LOD.SIMPLE.
+pub const ZONE_MAP: f32 = 0.26;
+const FADE: f32 = 0.08;
+pub const SIMPLE: f32 = 0.22;
+const ZONE_LABEL_SIZE: f32 = 15.0;
+const ZONE_LABEL_MIN_PX: f32 = 11.0;
+const ZONE_RADIUS: f32 = 12.0;
+const ZONE_RADIUS_MIN_PX: f32 = 7.0;
+const ZONE_RADIUS_SHARE: f32 = 0.1;
+/// ZONE_CARD.
+const TITLE_PX: f32 = 13.0;
+const HELD_SHARE: f32 = 0.22;
+const PACKED_SHARE: f32 = 0.38;
+const TITLE_FLOOR_SHARE: f32 = 0.62;
+const SUB_RATIO: f32 = 0.85;
+const TITLE_WEIGHT: u16 = 600;
+const TITLE_MIN_PX: f32 = 2.0;
+const TITLE_FLOOR_PX: f32 = 4.0;
+/// CARD, RECIPE.
+const CARD_RADIUS: f32 = 8.0;
+const CARD_ICON: f32 = 26.0;
+const CARD_ICON_X: f32 = 10.0;
+const CARD_TEXT_X: f32 = 46.0;
+const RECIPE_FONT: f32 = 12.0;
+const RECIPE_TEXT_X: f32 = 25.0;
+const RECIPE_DOT_X: f32 = 15.0;
+const PROXY_ALPHA: f32 = 0.72;
+const MAX_LABELS: usize = 900;
+/// GROUND.
+const GROUND_STEP: f32 = 24.0;
+const GROUND_MIN_PX: f32 = 14.0;
+const GROUND_ALPHA: f32 = 0.26;
+/// ZONE_LINK_REST.
+const LINK_MAX: f32 = 0.95;
+const LINK_MIN: f32 = 0.32;
+const LINK_DENSE: f32 = 10.0;
+const ZONE_WASH: f32 = 0.03;
+
+/// What a card writes, worked out once per flow: the names cut to their
+/// card, as `_prepareLabels` does.
+pub struct Labels {
+    pub label: String,
+    pub sub: String,
+    /// A state's dot: its colour and whether it is hollow.
+    pub mark: Option<(Color32, bool)>,
+}
+
+/// A card's labels, cut in the middle as `truncateMiddle` cuts them.
+pub fn labels(ctx: &egui::Context, f: &FlowResponse, p: &Palette) -> (Vec<Labels>, Vec<Labels>) {
+    let width = |s: &str, font: &FontId| ctx.fonts_mut(|fo| fo.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x);
+    let name_font = mono(12.0, 500);
+    let sub_font = sans(12.0, 400);
+    let nodes = f
+        .nodes
+        .iter()
+        .map(|n| {
+            if n.kind == "recipe" {
+                let font = sans(RECIPE_FONT, 500);
+                let label = truncate_middle(&recipe_label(n), n.w as f32 - RECIPE_TEXT_X - 12.0, |s| width(s, &font));
+                return Labels { label, sub: String::new(), mark: None };
+            }
+            let mark = state_mark(p, &n.state);
+            let room = n.w as f32 - CARD_TEXT_X - if mark.is_some() { 28.0 } else { 14.0 };
+            let name = if n.name.is_empty() { &n.id } else { &n.name };
+            Labels {
+                label: truncate_middle(name, room, |s| width(s, &name_font)),
+                sub: if n.sub_type.is_empty() { String::new() } else { truncate(&n.sub_type, room, |s| width(s, &sub_font)) },
+                mark,
+            }
+        })
+        .collect();
+    let by_id: HashMap<&str, &FlowNode> = f.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let proxies = f
+        .proxies
+        .iter()
+        .map(|x| {
+            let of = by_id.get(x.of.as_str());
+            let name = of.map_or(x.of.as_str(), |n| if n.name.is_empty() { &n.id } else { &n.name });
+            let home = of.and_then(|n| f.zones.iter().find(|z| z.id == n.zone));
+            let where_ = match home {
+                Some(z) if !z.name.is_empty() || !z.id.is_empty() => format!("dans {}", if z.name.is_empty() { &z.id } else { &z.name }),
+                _ => "dans la zone par défaut".to_string(),
+            };
+            Labels {
+                label: truncate_middle(name, x.w as f32 - CARD_TEXT_X - 14.0, |s| width(s, &name_font)),
+                sub: truncate(&where_, x.w as f32 - CARD_TEXT_X - 28.0, |s| width(s, &sub_font)),
+                mark: None,
+            }
+        })
+        .collect();
+    (nodes, proxies)
+}
+
+/// STATE_MARKS.
+fn state_mark(p: &Palette, state: &str) -> Option<(Color32, bool)> {
+    match state {
+        "out_of_date" => Some((p.warn, false)),
+        "failed" => Some((p.danger, false)),
+        "empty" => Some((p.text_faint, true)),
+        _ => None,
+    }
+}
+
+/// `recipeLabel`.
+fn recipe_label(n: &FlowNode) -> String {
+    if !n.operation.is_empty() {
+        return n.operation.clone();
+    }
+    if n.sub_type.is_empty() {
+        return if n.name.is_empty() { n.id.clone() } else { n.name.clone() };
+    }
+    n.sub_type.trim_end_matches("_query").replace('_', " ")
+}
+
+/// `truncate`: the end cut, with an ellipsis.
+pub fn truncate(s: &str, room: f32, width: impl Fn(&str) -> f32) -> String {
+    if s.is_empty() || width(s) <= room {
+        return s.to_string();
+    }
+    let chars: Vec<char> = s.chars().collect();
+    let (mut lo, mut hi) = (0, chars.len());
+    while lo < hi {
+        let mid = (lo + hi + 1) / 2;
+        let t: String = chars[..mid].iter().collect::<String>() + "…";
+        if width(&t) <= room { lo = mid } else { hi = mid - 1 }
+    }
+    chars[..lo].iter().collect::<String>() + "…"
+}
+
+/// `truncateMiddle`: both ends kept, the tail first, which tells apart names
+/// sharing their beginning.
+fn truncate_middle(s: &str, room: f32, width: impl Fn(&str) -> f32) -> String {
+    if s.is_empty() || width(s) <= room {
+        return s.to_string();
+    }
+    let chars: Vec<char> = s.chars().collect();
+    let (mut head, mut tail) = (0, 0);
+    loop {
+        let grow = if tail <= head { (head, tail + 1) } else { (head + 1, tail) };
+        if grow.0 + grow.1 >= chars.len() {
+            break;
+        }
+        let t: String = chars[..grow.0].iter().chain(['…'].iter()).chain(chars[chars.len() - grow.1..].iter()).collect();
+        if width(&t) > room {
+            break;
+        }
+        (head, tail) = grow;
+    }
+    if head + tail == 0 {
+        return truncate(s, room, width);
+    }
+    chars[..head].iter().chain(['…'].iter()).chain(chars[chars.len() - tail..].iter()).collect()
+}
+
+/// What is asked of a paint.
+pub struct Scene<'a> {
+    pub flow: &'a FlowResponse,
+    pub labels: &'a [Labels],
+    pub proxy_labels: &'a [Labels],
+    pub view: View,
+    pub rect: Rect,
+    pub selected: Option<usize>,
+    pub hover: Option<usize>,
+}
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
+
+/// Text placed by its baseline, as the canvas places it. Sizes are rounded
+/// to half a pixel: text follows the zoom, and each size is glyphs in the
+/// font atlas.
+fn text(painter: &egui::Painter, x: f32, baseline: f32, s: &str, font: FontId, color: Color32, spacing: f32) {
+    let font = FontId::new((font.size * 2.0).round() / 2.0, font.family);
+    if font.size < 0.5 || s.is_empty() {
+        return;
+    }
+    let mut job = egui::text::LayoutJob::default();
+    job.append(s, 0.0, egui::TextFormat { font_id: font, color, extra_letter_spacing: spacing, ..Default::default() });
+    let g = painter.layout_job(job);
+    let ascent = g.rows.first().and_then(|r| r.glyphs.first()).map_or(g.size().y * 0.8, |gl| gl.pos.y);
+    painter.galley(pos2(x, baseline - ascent), g, color);
+}
+
+/// Text centred on `mid` vertically, as `textBaseline = "middle"` does: the
+/// middle of the em box.
+fn text_mid(painter: &egui::Painter, x: f32, mid: f32, s: &str, font: FontId, color: Color32) {
+    let size = (font.size * 2.0).round() / 2.0;
+    if size < 0.5 || s.is_empty() {
+        return;
+    }
+    let g = painter.layout_no_wrap(s.to_string(), FontId::new(size, font.family), color);
+    let Some(gl) = g.rows.first().and_then(|r| r.glyphs.first()) else { return };
+    let descent = gl.font_height - gl.font_ascent;
+    let baseline = mid + (gl.font_ascent - descent) / 2.0;
+    painter.galley(pos2(x, baseline - gl.pos.y), g, color);
+}
+
+pub fn paint(painter: &egui::Painter, p: &Palette, s: &Scene) {
+    let f = s.flow;
+    painter.rect_filled(s.rect, 0.0, p.bg);
+    if f.nodes.is_empty() {
+        return;
+    }
+    ground(painter, p, s.view, s.rect);
+    // `_flowAmount`: how much of the flow is shown rather than the map.
+    let amount = if f.zones.len() < 2 { 1.0 } else { ((s.view.zoom - ZONE_MAP) / FADE).clamp(0.0, 1.0) };
+    let label = (amount * 2.0).clamp(0.0, 1.0);
+    let content = (amount * 2.0 - 1.0).clamp(0.0, 1.0);
+
+    zone_links(painter, p, s);
+    if !f.zones.is_empty() {
+        zones(painter, p, s, label);
+    }
+    let mut labelled = true;
+    if content > 0.0 {
+        edges(painter, p, s, content);
+        if s.view.zoom < SIMPLE {
+            nodes_simple(painter, p, s, content);
+            labelled = false;
+        } else {
+            labelled = nodes(painter, p, s, content);
+        }
+    }
+    if !labelled || content < 1.0 {
+        name_chips(painter, p, s);
+    }
+}
+
+/// `paintGround`: a grid of dots anchored to the flow, kept between 14 and 28
+/// pixels apart, every other dot fading in over the first half of the octave.
+fn ground(painter: &egui::Painter, p: &Palette, view: View, rect: Rect) {
+    let mut step = GROUND_STEP;
+    while step * view.zoom < GROUND_MIN_PX {
+        step *= 2.0;
+    }
+    while step * view.zoom >= GROUND_MIN_PX * 2.0 {
+        step /= 2.0;
+    }
+    let px = step * view.zoom;
+    let fade = (((px - GROUND_MIN_PX) / (GROUND_MIN_PX / 2.0)).clamp(0.0, 1.0) * 16.0).round() / 16.0;
+    let period = px * 2.0;
+    let strong = p.text_faint.gamma_multiply(GROUND_ALPHA);
+    let weak = p.text_faint.gamma_multiply(GROUND_ALPHA * fade);
+    // The tile's first dot sits a quarter period in from the offset.
+    let x0 = view.offset.x - period / 4.0 + period / 4.0;
+    let y0 = view.offset.y - period / 4.0 + period / 4.0;
+    let start = |o: f32, edge: f32| o - ((o - edge) / period).ceil() * period;
+    let (sx, sy) = (start(x0, rect.left()), start(y0, rect.top()));
+    let mut y = sy;
+    let mut dots = Vec::new();
+    while y < rect.bottom() + period {
+        let mut x = sx;
+        while x < rect.right() + period {
+            dots.push(Shape::circle_filled(pos2(x, y), 1.0, strong));
+            if fade > 0.0 {
+                for (dx, dy) in [(px, 0.0), (0.0, px), (px, px)] {
+                    dots.push(Shape::circle_filled(pos2(x + dx, y + dy), 1.0, weak));
+                }
+            }
+            x += period;
+        }
+        y += period;
+    }
+    painter.extend(dots);
+}
+
+/// `zoneLinkCurves`: every bend an S, horizontal between columns, vertical
+/// between two boxes of one column.
+fn zone_link_path(pts: &[Pos2]) -> Vec<[Pos2; 4]> {
+    let vertical = (pts[pts.len() - 1].x - pts[0].x).abs() < 1.0;
+    pts.windows(2)
+        .map(|w| {
+            let (a, b) = (w[0], w[1]);
+            if vertical {
+                let my = (a.y + b.y) / 2.0;
+                [a, pos2(a.x, my), pos2(b.x, my), b]
+            } else {
+                let mx = (a.x + b.x) / 2.0;
+                [a, pos2(mx, a.y), pos2(mx, b.y), b]
+            }
+        })
+        .collect()
+}
+
+fn to_screen(view: View, pts: &[Point]) -> Vec<Pos2> {
+    pts.iter().map(|q| view.to_screen(q.x, q.y)).collect()
+}
+
+fn visible(pts: &[Pos2], rect: Rect) -> bool {
+    Rect::from_points(pts).expand(2.0).intersects(rect)
+}
+
+fn curves(painter: &egui::Painter, segs: Vec<[Pos2; 4]>, stroke: Stroke) {
+    for c in segs {
+        painter.add(CubicBezierShape::from_points_stroke(c, false, Color32::TRANSPARENT, stroke));
+    }
+}
+
+/// `_drawZoneLinks`, at rest: firm while there are few, receding with the
+/// square root of their number past ten.
+fn zone_links(painter: &egui::Painter, p: &Palette, s: &Scene) {
+    let count = s.flow.zone_links.len() as f32;
+    if count == 0.0 {
+        return;
+    }
+    let rest = if count <= LINK_DENSE { LINK_MAX } else { (LINK_MAX * (LINK_DENSE / count).sqrt()).clamp(LINK_MIN, LINK_MAX) };
+    let width = if count <= LINK_DENSE { 1.5 } else { 1.0 };
+    let stroke = Stroke::new(width, p.edge.gamma_multiply(rest));
+    for l in &s.flow.zone_links {
+        if l.points.len() < 2 {
+            continue;
+        }
+        let pts = to_screen(s.view, &l.points);
+        if visible(&pts, s.rect) {
+            curves(painter, zone_link_path(&pts), stroke);
+        }
+    }
+}
+
+fn zone_name(z: &ZoneBox) -> &str {
+    if !z.name.is_empty() {
+        &z.name
+    } else if !z.id.is_empty() {
+        &z.id
+    } else {
+        "Zone par défaut"
+    }
+}
+
+/// `zoneHoldParts`.
+fn hold_parts(z: &ZoneBox, short: bool) -> Vec<String> {
+    if z.empty {
+        return vec!["zone vide".into()];
+    }
+    let mut out = vec![];
+    for (n, word, abbr) in [(z.datasets, "dataset", "ds"), (z.recipes, "recipe", "rec"), (z.others, "objet", "obj")] {
+        if n > 0 {
+            let w = if short { abbr.to_string() } else if n > 1 { format!("{word}s") } else { word.to_string() };
+            out.push(format!("{n} {w}"));
+        }
+    }
+    out
+}
+
+fn width_of(painter: &egui::Painter, s: &str, font: &FontId) -> f32 {
+    painter.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x
+}
+
+/// `_drawZones`: boxes on `--shadow-lg`, their body turning to the panel's
+/// colour as the cards fade, the name above the box sliding into it, and
+/// what the zone holds once its objects are gone.
+fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
+    let f = s.flow;
+    let z = s.view.zoom;
+    let mut heights: Vec<f32> = f.zones.iter().map(|b| b.h as f32 * z).collect();
+    heights.sort_by(f32::total_cmp);
+    let shortest = heights.get((heights.len() as f32 * 0.2) as usize).copied().unwrap_or(f32::INFINITY);
+    let radius = ZONE_RADIUS.max(ZONE_RADIUS_MIN_PX.min(shortest * ZONE_RADIUS_SHARE) / z);
+    let mut title_px = TITLE_PX.min(TITLE_FLOOR_PX.max(shortest * HELD_SHARE));
+    // `zoneTitleCeiling`: the largest size, in flow units, at which a name
+    // fits its box.
+    let em_font = sans(100.0, TITLE_WEIGHT);
+    let ceiling = f
+        .zones
+        .iter()
+        .filter_map(|b| {
+            let em = width_of(painter, zone_name(b), &em_font) / 100.0;
+            (em > 0.0).then(|| b.w as f32 * 0.8 / em)
+        })
+        .fold(f32::INFINITY, f32::min);
+    if ceiling.is_finite() {
+        title_px = (title_px * TITLE_FLOOR_SHARE).max(title_px.min(ceiling * z));
+    }
+    let macro_ = 1.0 - label_amount;
+    let body = mix(mix(p.bg, p.text, ZONE_WASH), p.bg_panel, macro_);
+    let r_px = radius * z;
+    let cr = CornerRadius::same(r_px.round().min(255.0) as u8);
+
+    let shown: Vec<(&ZoneBox, Rect)> = f
+        .zones
+        .iter()
+        .filter_map(|b| {
+            let r = Rect::from_min_size(s.view.to_screen(b.x, b.y), vec2(b.w as f32 * z, b.h as f32 * z));
+            r.expand(48.0).intersects(s.rect).then_some((b, r))
+        })
+        .collect();
+    // `--shadow-lg`, every shadow down before any box.
+    let lift: &[(i8, u8, f32)] = if p.dark { &[(1, 3, 0.30), (12, 32, 0.38)] } else { &[(1, 3, 0.05), (12, 32, 0.08)] };
+    let tint = if p.dark { Color32::BLACK } else { Color32::from_rgb(16, 18, 22) };
+    for (_, r) in &shown {
+        for &(y, blur, a) in lift {
+            painter.add(Shadow { offset: [0, y], blur, spread: 0, color: tint.gamma_multiply(a) }.as_shape(*r, cr));
+        }
+    }
+    let border_w = (0.8 * z).max(1.0);
+    for (b, r) in &shown {
+        painter.rect_filled(*r, cr, body);
+        if p.dark {
+            // The lit lip of `--shadow-lg`'s inset, along the top edge.
+            let lip = Rect::from_min_max(r.min + vec2(r_px, 0.5), pos2(r.right() - r_px, r.top() + 1.5));
+            painter.rect_filled(lip, 0.0, Color32::from_white_alpha(13));
+        }
+        if b.empty {
+            let pts = vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+            painter.extend(Shape::dashed_line(&pts, Stroke::new(border_w, p.border), 6.0, 4.0));
+        } else {
+            painter.rect_stroke(*r, cr, Stroke::new(border_w, p.border), egui::StrokeKind::Middle);
+        }
+    }
+
+    let label_size = ZONE_LABEL_SIZE.max(ZONE_LABEL_MIN_PX / z);
+    for (b, r) in &shown {
+        let (bw, bh) = (b.w as f32, b.h as f32);
+        let ratio = bh * z / title_px;
+        let held = ((ratio - 1.0 / PACKED_SHARE) / (1.0 / HELD_SHARE - 1.0 / PACKED_SHARE)).clamp(0.0, 1.0);
+        let roomy = held >= 1.0;
+        let own = title_px.min(bh * z * PACKED_SHARE);
+        if own < TITLE_MIN_PX && label_amount == 0.0 {
+            continue;
+        }
+        // In flow units from here, as the canvas is scaled.
+        let size = lerp(own / z, label_size, label_amount);
+        let pad = size.min(bw * 0.1).min(bh * 0.2);
+        let dot = size * lerp(0.5, 0.42, label_amount);
+        let (bx, by) = (b.x as f32, b.y as f32);
+        let inside = by + pad + size * 0.85;
+        let baseline = lerp(inside, by - size * 0.45, label_amount);
+        let title_font = sans(size * z, TITLE_WEIGHT);
+        let name = zone_name(b);
+        let mut dot_x = bx + pad;
+        if label_amount > 0.0 {
+            // Above a box wider than the window, the name stays in sight.
+            let left = (ZONE_LABEL_MIN_PX - (s.view.offset.x - s.rect.left())) / z;
+            let span = dot * 1.8 + width_of(painter, name, &title_font) / z;
+            let stuck = left.clamp(dot_x, dot_x.max(bx + bw - pad - span));
+            dot_x = lerp(dot_x, stuck, label_amount);
+        }
+        let text_x = dot_x + dot * 1.8;
+        let sx = |x: f32| x * z + s.view.offset.x;
+        let sy = |y: f32| y * z + s.view.offset.y;
+        let zc = if b.color.is_empty() { p.text_faint } else { hex(&b.color).unwrap_or(p.text_faint) };
+        let dot_rect = Rect::from_min_size(pos2(sx(dot_x), sy(baseline - dot)), vec2(dot * z, dot * z));
+        painter.rect_filled(dot_rect, dot * z / 3.0, zc);
+        let color = if label_amount > 0.5 { p.text_dim } else { p.text };
+        let room = (bx + bw - pad - text_x) * z;
+        let title = truncate(name, room, |t| width_of(painter, t, &title_font));
+        text(painter, sx(text_x), sy(baseline), &title, title_font, color, -size * z * 0.01);
+        let _ = r;
+
+        if label_amount >= 1.0 {
+            continue;
+        }
+        let sub = size * SUB_RATIO;
+        let sub_font = mono(sub * z, 400);
+        let faint = p.text_faint.gamma_multiply(1.0 - label_amount);
+        let first = lerp(baseline + sub * 1.2, (baseline + sub * 1.4).max((baseline + sub * 2.0).min(by + bh - pad.max(sub * 0.6))), held);
+        let mut lines = hold_lines(painter, &hold_parts(b, false), room, &sub_font);
+        let (mut top, mut step) = (first, 0.0);
+        if lines.len() > 1 {
+            top = baseline + sub * 1.7;
+            step = sub * 1.25;
+            if !roomy || top + step * (lines.len() - 1) as f32 + sub * 0.3 > by + bh {
+                lines = vec![hold_parts(b, true).join(" · ")];
+                top = first;
+            }
+        }
+        for (i, l) in lines.iter().enumerate() {
+            let l = truncate(l, room, |t| width_of(painter, t, &sub_font));
+            text(painter, sx(text_x), sy(top + step * i as f32), &l, sub_font.clone(), faint, 0.0);
+        }
+    }
+}
+
+/// `holdLines`: parts joined by " · " while they fit, a new line otherwise.
+fn hold_lines(painter: &egui::Painter, parts: &[String], room: f32, font: &FontId) -> Vec<String> {
+    let mut lines: Vec<String> = vec![];
+    for part in parts {
+        if let Some(last) = lines.last_mut() {
+            let joined = format!("{last} · {part}");
+            if width_of(painter, &joined, font) <= room {
+                *last = joined;
+                continue;
+            }
+        }
+        lines.push(part.clone());
+    }
+    lines
+}
+
+pub fn hex(c: &str) -> Option<Color32> {
+    let h = c.trim().trim_start_matches('#');
+    let v = u32::from_str_radix(h, 16).ok().filter(|_| h.len() == 6)?;
+    Some(Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
+}
+
+/// `tracePath`: one S per run above LOD.SIMPLE, straight segments below.
+fn trace(painter: &egui::Painter, pts: &[Pos2], zoom: f32, stroke: Stroke) {
+    if zoom < SIMPLE {
+        painter.add(Shape::line(pts.to_vec(), stroke));
+        return;
+    }
+    let segs = pts
+        .windows(2)
+        .map(|w| {
+            let mx = (w[0].x + w[1].x) / 2.0;
+            [w[0], pos2(mx, w[0].y), pos2(mx, w[1].y), w[1]]
+        })
+        .collect();
+    curves(painter, segs, stroke);
+}
+
+/// `_drawEdges`, at rest: what crosses between zones is drawn once, as the
+/// link between their boxes; the selection's edges in the accent.
+fn edges(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) {
+    let z = s.view.zoom;
+    let plain = Stroke::new(0.6f32.max(1.0 / z) * z, p.edge.gamma_multiply(alpha));
+    let lit = Stroke::new(1.1f32.max(1.7 / z) * z, p.accent.gamma_multiply(alpha));
+    let focus = s.selected.or(s.hover).map(|i| s.flow.nodes[i].id.as_str());
+    let proxy_edges = s.flow.proxies.iter().flat_map(|x| x.edges.iter());
+    let mut later = vec![];
+    for e in s.flow.edges.iter().chain(proxy_edges) {
+        if e.cross || e.points.len() < 2 {
+            continue;
+        }
+        let pts = to_screen(s.view, &e.points);
+        if !visible(&pts, s.rect) {
+            continue;
+        }
+        if focus.is_some_and(|id| id == e.from || id == e.to) {
+            later.push(pts);
+        } else {
+            trace(painter, &pts, z, plain);
+        }
+    }
+    for pts in later {
+        trace(painter, &pts, z, lit);
+    }
+}
+
+fn node_color(p: &Palette, kind: &str) -> Color32 {
+    p.kind(kind)
+}
+
+/// `_drawNodesSimple`: below LOD.SIMPLE, a card is a rectangle of its colour.
+fn nodes_simple(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) {
+    let z = s.view.zoom;
+    let rect = |x: f64, y: f64, w: f64, h: f64| Rect::from_min_size(s.view.to_screen(x, y), vec2(w as f32 * z, h as f32 * z));
+    let by_id: HashMap<&str, &FlowNode> = s.flow.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    for x in &s.flow.proxies {
+        let r = rect(x.x, x.y, x.w, x.h);
+        if r.intersects(s.rect) {
+            let c = by_id.get(x.of.as_str()).map_or(p.node_unknown, |n| node_color(p, &n.kind));
+            painter.rect_filled(r, 0.0, c.gamma_multiply(PROXY_ALPHA * 0.6 * alpha));
+        }
+    }
+    for n in &s.flow.nodes {
+        let r = rect(n.x, n.y, n.w, n.h);
+        if r.intersects(s.rect) {
+            painter.rect_filled(r, 0.0, node_color(p, &n.kind).gamma_multiply(0.9 * alpha));
+        }
+    }
+}
+
+/// `_drawNodes`, at rest: a dataset's card with its kind's icon in a tinted
+/// square, its name and type, and the dot of its state; a recipe's chip with
+/// its operation; a proxy's dashed outline, a step back.
+fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
+    let z = s.view.zoom;
+    let rect = |x: f64, y: f64, w: f64, h: f64| Rect::from_min_size(s.view.to_screen(x, y), vec2(w as f32 * z, h as f32 * z));
+    let by_id: HashMap<&str, &FlowNode> = s.flow.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let mut cards: Vec<(Rect, &FlowNode, &Labels, bool, bool, bool)> = vec![];
+    for (i, x) in s.flow.proxies.iter().enumerate() {
+        let r = rect(x.x, x.y, x.w, x.h);
+        if let Some(n) = by_id.get(x.of.as_str())
+            && r.intersects(s.rect)
+        {
+            cards.push((r, n, &s.proxy_labels[i], true, false, false));
+        }
+    }
+    for (i, n) in s.flow.nodes.iter().enumerate() {
+        let r = rect(n.x, n.y, n.w, n.h);
+        if r.intersects(s.rect) {
+            cards.push((r, n, &s.labels[i], false, s.selected == Some(i), s.hover == Some(i)));
+        }
+    }
+    let with_text = cards.len() <= MAX_LABELS;
+    for (r, n, l, proxy, selected, hovered) in cards {
+        let chip = n.kind == "recipe";
+        let a = alpha * if proxy && !selected && !hovered { PROXY_ALPHA } else { 1.0 };
+        let radius = if chip { r.height() / 2.0 } else { CARD_RADIUS * z };
+        if !proxy {
+            painter.rect_filled(r, radius, p.bg_elevated.gamma_multiply(a));
+        }
+        let color = node_color(p, &n.kind);
+        if !chip {
+            let c = if proxy { p.text_faint } else { color };
+            let icon = Rect::from_min_size(r.min + vec2(CARD_ICON_X, (n.h as f32 - CARD_ICON) / 2.0) * z, vec2(CARD_ICON, CARD_ICON) * z);
+            painter.rect_filled(icon, 6.0 * z, c.gamma_multiply((if proxy { 0.1 } else { 0.13 }) * a));
+            kind_icon(painter, if proxy { "proxy" } else { &n.kind }, icon.center(), c.gamma_multiply(a), z);
+        }
+        let edge = if selected {
+            p.accent
+        } else if hovered || proxy || chip {
+            p.border_strong
+        } else {
+            p.card_edge
+        };
+        let width = if selected { 1.8 } else { 1.0 };
+        let stroke = Stroke::new(width, edge.gamma_multiply(a));
+        if !n.foreign.is_empty() || (proxy && !selected) {
+            let (dash, gap) = if !n.foreign.is_empty() && !proxy { (4.0, 3.0) } else { (1.5, 3.0) };
+            painter.extend(Shape::dashed_line(&rounded_rect_points(r, radius), stroke, dash, gap));
+        } else {
+            painter.rect_stroke(r, radius, stroke, egui::StrokeKind::Middle);
+        }
+        if chip {
+            painter.circle_filled(pos2(r.left() + RECIPE_DOT_X * z, r.center().y), 3.2 * z, color.gamma_multiply(a));
+        }
+        if proxy && z > 0.5 {
+            // Where a proxy's object lives is somewhere else: the arrow says so.
+            let (ax, ay) = (r.right() - 13.0 * z, r.top() + 11.0 * z);
+            let st = Stroke::new(1.1, p.text_faint.gamma_multiply(a));
+            painter.line_segment([pos2(ax - 3.0 * z, ay + 3.0 * z), pos2(ax + 3.0 * z, ay - 3.0 * z)], st);
+            painter.line(vec![pos2(ax - 1.5 * z, ay - 3.0 * z), pos2(ax + 3.0 * z, ay - 3.0 * z), pos2(ax + 3.0 * z, ay + 1.5 * z)], st);
+        }
+        if let Some((c, hollow)) = l.mark {
+            let rr = (4.2f32).min(n.h as f32 * 0.1);
+            let center = pos2(r.right() - rr * 2.6 * z, r.center().y);
+            if hollow {
+                painter.circle_stroke(center, rr * z, Stroke::new(0.9f32.max(1.4 / z) * z, c.gamma_multiply(a)));
+            } else {
+                painter.circle_filled(center, rr * z, c.gamma_multiply(a));
+            }
+        }
+        if !with_text {
+            continue;
+        }
+        if chip {
+            text_mid(painter, r.left() + RECIPE_TEXT_X * z, r.center().y + 0.5 * z, &l.label, sans(RECIPE_FONT * z, 500), p.text_dim.gamma_multiply(a));
+            continue;
+        }
+        let tx = r.left() + CARD_TEXT_X * z;
+        let name_color = if proxy { p.text_dim } else { p.text }.gamma_multiply(a);
+        if l.sub.is_empty() {
+            text_mid(painter, tx, r.center().y, &l.label, mono(12.0 * z, 500), name_color);
+        } else {
+            text_mid(painter, tx, r.center().y - 7.0 * z, &l.label, mono(12.0 * z, 500), name_color);
+            text_mid(painter, tx, r.center().y + 8.0 * z, &l.sub, sans(12.0 * z, 400), p.text_faint.gamma_multiply(a));
+        }
+    }
+    with_text
+}
+
+/// A rounded rectangle's outline as points, for a dashed stroke.
+fn rounded_rect_points(r: Rect, radius: f32) -> Vec<Pos2> {
+    let radius = radius.min(r.width() / 2.0).min(r.height() / 2.0);
+    let mut pts = vec![];
+    let corners = [
+        (pos2(r.right() - radius, r.top() + radius), -90.0f32),
+        (pos2(r.right() - radius, r.bottom() - radius), 0.0),
+        (pos2(r.left() + radius, r.bottom() - radius), 90.0),
+        (pos2(r.left() + radius, r.top() + radius), 180.0),
+    ];
+    for (c, start) in corners {
+        for k in 0..=6 {
+            let a = (start + 15.0 * k as f32).to_radians();
+            pts.push(c + vec2(a.cos(), a.sin()) * radius);
+        }
+    }
+    pts.push(pts[0]);
+    pts
+}
+
+/// `kindIcon`: a glyph per kind of object, in flow units scaled with the card.
+fn kind_icon(painter: &egui::Painter, kind: &str, c: Pos2, color: Color32, z: f32) {
+    let st = Stroke::new(1.2f32.max(1.0 / z) * z, color);
+    let at = |x: f32, y: f32| c + vec2(x, y) * z;
+    match kind {
+        "dataset" => {
+            let r = Rect::from_min_max(at(-6.0, -5.0), at(6.0, 5.0));
+            painter.rect_stroke(r, 2.0 * z, st, egui::StrokeKind::Middle);
+            painter.line_segment([at(-6.0, -1.5), at(6.0, -1.5)], st);
+            painter.line_segment([at(-2.0, -1.5), at(-2.0, 5.0)], st);
+        }
+        "managed_folder" => {
+            painter.add(Shape::closed_line(vec![at(-6.0, 5.0), at(-6.0, -5.0), at(-1.5, -5.0), at(0.0, -3.0), at(6.0, -3.0), at(6.0, 5.0)], st));
+        }
+        "saved_model" => {
+            painter.add(Shape::closed_line(vec![at(0.0, -6.0), at(6.0, 0.0), at(0.0, 6.0), at(-6.0, 0.0)], st));
+        }
+        "model_evaluation_store" => {
+            painter.line_segment([at(-5.0, 5.0), at(-5.0, 1.0)], st);
+            painter.line_segment([at(0.0, 5.0), at(0.0, -5.0)], st);
+            painter.line_segment([at(5.0, 5.0), at(5.0, -2.0)], st);
+        }
+        "streaming_endpoint" => {
+            painter.add(CubicBezierShape::from_points_stroke([at(-6.0, 0.0), at(-3.0, -6.0), at(0.0, 6.0), at(3.0, 0.0)], false, Color32::TRANSPARENT, st));
+            painter.line_segment([at(3.0, 0.0), at(6.0, 0.0)], st);
+        }
+        "proxy" => {
+            painter.line_segment([at(-5.0, 0.0), at(2.0, 0.0)], st);
+            painter.line(vec![at(-1.0, -3.0), at(2.0, 0.0), at(-1.0, 3.0)], st);
+            painter.line_segment([at(5.0, -5.0), at(5.0, 5.0)], st);
+        }
+        _ => {
+            painter.circle_stroke(c, 5.0 * z, st);
+        }
+    }
+}
+
+/// `_drawNameChips`: what is hovered or selected says its name over its card
+/// when the cards cannot.
+fn name_chips(painter: &egui::Painter, p: &Palette, s: &Scene) {
+    let mut placed: Vec<Rect> = vec![];
+    let mut seen = vec![];
+    for i in [s.hover, s.selected].into_iter().flatten() {
+        if seen.contains(&i) {
+            continue;
+        }
+        seen.push(i);
+        let n = &s.flow.nodes[i];
+        let z = s.view.zoom;
+        let cx = s.view.to_screen(n.x + n.w / 2.0, 0.0).x;
+        let top = s.view.to_screen(0.0, n.y).y;
+        let bottom = top + n.h as f32 * z;
+        let label = if n.name.is_empty() { &n.id } else { &n.name };
+        let font = sans(11.0, 500);
+        let w = width_of(painter, label, &font) + 10.0;
+        let x = cx - w / 2.0;
+        let clear = |r: &Rect| placed.iter().all(|q| !q.expand(3.0).intersects(*r));
+        let mut r = Rect::from_min_size(pos2(x, top - 17.0 - 4.0), vec2(w, 17.0));
+        if !clear(&r) {
+            r = Rect::from_min_size(pos2(x, bottom + 4.0), vec2(w, 17.0));
+            if !clear(&r) {
+                continue;
+            }
+        }
+        placed.push(r);
+        painter.rect(r, 4.0, p.bg_elevated, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
+        text_mid(painter, r.left() + 5.0, r.center().y + 0.5, label, font, p.text);
+    }
+}

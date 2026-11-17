@@ -6,14 +6,17 @@
 //! result is picked up on the next frame; dropping the task — leaving the
 //! screen that wanted it — stops the work.
 
+mod canvas;
 mod flow;
 mod home;
+mod kit;
 mod snapshot;
 mod theme;
 
 use std::future::Future;
 
-use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
+use eframe::egui::{self, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
+use kit::Icon;
 use tokio::sync::oneshot;
 
 use crate::ui::Server;
@@ -72,13 +75,14 @@ struct App {
     palette: Palette,
     screen: Screen,
     snapshot: Option<snapshot::Snapshot>,
+    instance_menu: bool,
+    /// The instance picked in the menu, for the screen that opens next.
+    next_instance: Option<String>,
 }
 
 /// The key the web page remembers the last chosen theme under, shared so
 /// that both interfaces open the same way.
 const THEME_PREF: &str = "dku.theme";
-
-const TITLE_H: f32 = 38.0;
 
 /// Opens the window and returns when it is closed. Must be called on the main
 /// thread, inside the runtime's context.
@@ -98,6 +102,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
         opts,
         Box::new(move |cc| {
             theme::fonts(&cc.egui_ctx);
+            kit::install(&cc.egui_ctx);
             let palette = start_palette(&server, &cc.egui_ctx);
             palette.apply(&cc.egui_ctx);
             let screen = if start.project.is_empty() {
@@ -105,7 +110,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
             } else {
                 Screen::Flow(flow::FlowView::new(&server, &cc.egui_ctx, &start.instance, &start.project, &start.object))
             };
-            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env() }))
+            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None }))
         }),
     )
     .map_err(|e| anyhow::anyhow!("fenêtre : {e}"))
@@ -136,19 +141,20 @@ impl eframe::App for App {
         if let Some(s) = &mut self.snapshot {
             s.frame(&ctx);
         }
-        resize_edges(&ctx);
-        let crumb = match &self.screen {
-            Screen::Home(_) => None,
-            Screen::Flow(f) => Some(f.project.clone()),
-        };
-        let mut go = Go::Stay;
-        egui::Panel::top("title").exact_size(TITLE_H).frame(egui::Frame::NONE.fill(self.palette.bg_panel)).show(ui, |ui| {
-            if self.title_bar(ui, crumb.as_deref()) {
-                go = Go::Home;
-            }
-        });
         let p = self.palette;
+        let mut go = Go::Stay;
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(p.bg)).show(ui, |ui| {
+            let full = ui.max_rect();
+            // The band of the top bar moves the window from the gaps between
+            // its islands: made first, so that what is drawn over it wins.
+            let band = Rect::from_min_size(full.min, vec2(full.width(), kit::TOPBAR_H));
+            let bar = ui.interact(band, ui.scope_id().with("band"), Sense::click_and_drag());
+            let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+            if bar.double_clicked() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+            } else if bar.drag_started_by(egui::PointerButton::Primary) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
             let next = match &mut self.screen {
                 Screen::Home(h) => h.ui(ui, &self.server, &p),
                 Screen::Flow(f) => f.ui(ui, &self.server, &p),
@@ -156,14 +162,19 @@ impl eframe::App for App {
             if !matches!(next, Go::Stay) {
                 go = next;
             }
+            let next = self.topbar(ui, full, maximized);
+            if !matches!(next, Go::Stay) {
+                go = next;
+            }
         });
+        resize_edges(&ctx);
         match go {
             Go::Stay => {}
             Go::Home => {
-                let instance = match &self.screen {
+                let instance = self.next_instance.take().unwrap_or_else(|| match &self.screen {
                     Screen::Flow(f) => f.instance.clone(),
-                    Screen::Home(_) => return,
-                };
+                    Screen::Home(h) => h.instance.clone(),
+                });
                 self.screen = Screen::Home(home::Home::new(&self.server, &ctx, &instance));
             }
             Go::Flow { instance, project } => {
@@ -174,51 +185,137 @@ impl eframe::App for App {
 }
 
 impl App {
-    /// The bar the system's title bar would be: moves the window, double click
-    /// maximises, and carries the theme and window buttons. Answers whether
-    /// the way home was clicked.
-    fn title_bar(&mut self, ui: &mut egui::Ui, crumb: Option<&str>) -> bool {
+    /// `.topbar`: islands floating over the screen, 10 px from the window's
+    /// edges — where you are on the left, the views beside it, the search,
+    /// and the counts, the tools and the window's buttons on the right.
+    /// Dropped by width as app.css drops them.
+    fn topbar(&mut self, ui: &mut egui::Ui, full: Rect, maximized: bool) -> Go {
+        use kit::Item;
         let p = self.palette;
-        let rect = ui.max_rect();
-        let bar = ui.interact(rect, ui.scope_id().with("drag"), Sense::click_and_drag());
-        let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
-        if bar.double_clicked() {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
-        } else if bar.drag_started_by(egui::PointerButton::Primary) {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-        }
-        let painter = ui.painter();
-        painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, p.border));
+        let width = full.width();
+        let top = full.top() + 10.0;
+        let mut go = Go::Stay;
+        let (instance, project, stats) = match &self.screen {
+            Screen::Home(h) => (h.instance.clone(), None, vec![]),
+            Screen::Flow(f) => (f.instance.clone(), Some(f.project.clone()), f.flow().map(|fl| flow::stats(fl, width)).unwrap_or_default()),
+        };
 
-        let mut home = false;
-        ui.scope_builder(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(12.0, 0.0))), |ui| {
-            ui.horizontal_centered(|ui| {
-                let name = ui.add(egui::Label::new(egui::RichText::new("dku").strong().color(p.text)).sense(Sense::click()));
-                home = name.clicked();
-                if let Some(c) = crumb {
-                    ui.label(egui::RichText::new("/").color(p.text_faint));
-                    ui.label(egui::RichText::new(c).color(p.text_dim));
+        let widest = self
+            .server
+            .config()
+            .instances
+            .iter()
+            .map(|i| ui.painter().layout_no_wrap(i.name.clone(), theme::sans(13.0, 400), p.text).size().x)
+            .fold(0.0, f32::max);
+        let mut where_ = vec![Item::Brand, Item::Select(&instance, widest)];
+        if let Some(pr) = &project {
+            where_.push(Item::Project(pr));
+        }
+        let (r, clicked) = kit::island(ui, &p, pos2(full.left() + 10.0, top), &where_);
+        match clicked {
+            Some(0) => go = Go::Home,
+            Some(1) => self.instance_menu = !self.instance_menu,
+            _ => {}
+        }
+        let instance_at = r;
+        let mut left = r.right() + 8.0;
+        let narrow = width <= 1150.0;
+        if project.is_some() {
+            let mut views = vec![];
+            if !narrow {
+                views.extend([
+                    Item::Button(Some(Icon::Compare), Some("Comparer")),
+                    Item::Button(Some(Icon::Timing), Some("Durées")),
+                    Item::Button(Some(Icon::Changes), Some("Changements")),
+                ]);
+            }
+            views.push(Item::Button(Some(Icon::Scenarios), Some("Scénarios")));
+            let (r, _) = kit::island(ui, &p, pos2(left, top), &views);
+            left = r.right() + 12.0;
+        }
+
+        // The right group, from the window's edge inwards.
+        let window = [
+            Item::Window(Icon::Minimize),
+            Item::Window(if maximized { Icon::Restore } else { Icon::Maximize }),
+            Item::Window(Icon::Close),
+        ];
+        let mut right = full.right() - 10.0;
+        let w = kit::island_width(ui, &window);
+        let (_, clicked) = kit::island(ui, &p, pos2(right - w, top), &window);
+        match clicked {
+            Some(0) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+            Some(1) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized)),
+            Some(2) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+            _ => {}
+        }
+        right -= w + 7.0;
+
+        let theme_icon = if p.dark { Icon::Sun } else { Icon::Moon };
+        let mut tools = vec![];
+        let mut actions = vec![];
+        if project.is_some() {
+            tools.push(Item::Button(Some(Icon::Fit), None));
+            actions.push("fit");
+        }
+        if width > 1000.0 {
+            if project.is_some() {
+                tools.extend([Item::Sep, Item::Button(Some(Icon::Refresh), None)]);
+                actions.extend(["", "refresh"]);
+            }
+            tools.extend([Item::Button(Some(theme_icon), None), Item::Button(Some(Icon::Settings), None)]);
+            actions.extend(["theme", "settings"]);
+        }
+        if !tools.is_empty() {
+            let w = kit::island_width(ui, &tools);
+            let (_, clicked) = kit::island(ui, &p, pos2(right - w, top), &tools);
+            match clicked.map(|i| actions[i]) {
+                Some("fit") => {
+                    if let Screen::Flow(f) = &mut self.screen {
+                        f.fit();
+                    }
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    if icon_button(ui, &p, Icon::Close).clicked() {
-                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                Some("refresh") => {
+                    if let Screen::Flow(f) = &mut self.screen {
+                        f.reload(&self.server, ui.ctx());
                     }
-                    if icon_button(ui, &p, if maximized { Icon::Restore } else { Icon::Maximize }).clicked() {
-                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                }
+                Some("theme") => self.toggle_theme(ui.ctx()),
+                _ => {}
+            }
+            right -= w + 7.0;
+        }
+        if !stats.is_empty() {
+            let items = [Item::Stats(&stats)];
+            let w = kit::island_width(ui, &items);
+            kit::island(ui, &p, pos2(right - w, top), &items);
+            right -= w + 7.0;
+        }
+
+        // `.search-wrap`: as wide as the bar has spare, between 110 and 400.
+        if project.is_some() {
+            let w = (right - 12.0 + 7.0 - left).clamp(110.0, 400.0);
+            search(ui, &p, Rect::from_min_size(pos2(left, top), vec2(w, kit::ISLAND_H)));
+        }
+
+        if self.instance_menu {
+            let picked = instance_menu(ui, &p, &self.server, instance_at, &instance);
+            match picked {
+                Some(Some(name)) => {
+                    self.instance_menu = false;
+                    if name != instance {
+                        go = Go::Home;
+                        if let Screen::Home(h) = &mut self.screen {
+                            h.instance = name.clone();
+                        }
+                        self.next_instance = Some(name);
                     }
-                    if icon_button(ui, &p, Icon::Minimize).clicked() {
-                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                    }
-                    ui.add_space(8.0);
-                    let theme = icon_button(ui, &p, if p.dark { Icon::Sun } else { Icon::Moon }).on_hover_text("Thème clair / sombre");
-                    if theme.clicked() {
-                        self.toggle_theme(ui.ctx());
-                    }
-                });
-            });
-        });
-        home
+                }
+                Some(None) => self.instance_menu = false,
+                None => {}
+            }
+        }
+        go
     }
 
     /// Switches to the other theme, remembered as the last chosen.
@@ -232,59 +329,47 @@ impl App {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Icon {
-    Close,
-    Maximize,
-    Restore,
-    Minimize,
-    Sun,
-    Moon,
+/// `.topbar .search`: an island that looks like a field and opens the
+/// palette — the one search.
+fn search(ui: &mut egui::Ui, p: &Palette, r: Rect) {
+    let resp = ui.interact(r, ui.scope_id().with("search"), Sense::click());
+    ui.painter().extend(kit::surface(r, kit::RADIUS_LG, p));
+    if resp.hovered() {
+        ui.painter().rect_stroke(r, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    Icon::Search.paint(ui, pos2(r.left() + 13.0 + 6.5, r.center().y), p.text_faint);
+    let kbd = ui.painter().layout_no_wrap("Ctrl K".into(), theme::sans(11.0, 400), p.text_faint);
+    let kr = Rect::from_min_size(pos2(r.right() - 11.0 - kbd.size().x - 8.0, r.center().y - 8.0), vec2(kbd.size().x + 8.0, 16.0));
+    let room = kr.left() - 4.0 - (r.left() + 34.0);
+    let font = theme::sans(13.0, 400);
+    let label = canvas::truncate("Rechercher…", room, |s| ui.painter().layout_no_wrap(s.into(), font.clone(), p.text_faint).size().x);
+    ui.painter().text(pos2(r.left() + 34.0, r.center().y), egui::Align2::LEFT_CENTER, label, font, p.text_faint);
+    ui.painter().rect(kr, 3.0, p.bg_elevated, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+    ui.painter().galley(kr.center() - kbd.size() / 2.0, kbd, p.text_faint);
 }
 
-/// A square button with a drawn icon: the fonts have no glyphs for these,
-/// and lines look the same on every system.
-fn icon_button(ui: &mut egui::Ui, p: &Palette, icon: Icon) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(32.0, 28.0), Sense::click());
-    let painter = ui.painter();
-    if resp.hovered() {
-        let fill = if matches!(icon, Icon::Close) { p.danger } else { p.bg_hover };
-        painter.rect_filled(rect, 5.0, fill);
-    }
-    let c = rect.center();
-    let col = if resp.hovered() && matches!(icon, Icon::Close) { Color32::WHITE } else { p.text_dim };
-    let s = Stroke::new(1.2, col);
-    let d = 5.0;
-    match icon {
-        Icon::Close => {
-            painter.line_segment([c + vec2(-d, -d), c + vec2(d, d)], s);
-            painter.line_segment([c + vec2(-d, d), c + vec2(d, -d)], s);
-        }
-        Icon::Maximize => {
-            painter.rect_stroke(Rect::from_center_size(c, Vec2::splat(2.0 * d)), 1.0, s, egui::StrokeKind::Middle);
-        }
-        Icon::Restore => {
-            painter.rect_stroke(Rect::from_center_size(c + vec2(-1.5, 1.5), Vec2::splat(1.6 * d)), 1.0, s, egui::StrokeKind::Middle);
-            painter.line_segment([c + vec2(-d + 3.0, -d), c + vec2(d, -d)], s);
-            painter.line_segment([c + vec2(d, -d), c + vec2(d, d - 3.0)], s);
-        }
-        Icon::Minimize => {
-            painter.line_segment([c + vec2(-d, 0.0), c + vec2(d, 0.0)], s);
-        }
-        Icon::Sun => {
-            painter.circle_stroke(c, 3.5, s);
-            for i in 0..8 {
-                let a = i as f32 * std::f32::consts::FRAC_PI_4;
-                let u = vec2(a.cos(), a.sin());
-                painter.line_segment([c + u * 5.5, c + u * 7.0], s);
+/// The instances, under their select. `Some(None)` when the menu was left.
+fn instance_menu(ui: &mut egui::Ui, p: &Palette, server: &Server, under: Rect, current: &str) -> Option<Option<String>> {
+    let cfg = server.config();
+    let mut picked = None;
+    let area = egui::Area::new(ui.scope_id().with("instances")).fixed_pos(pos2(under.left() + 33.0, under.bottom() + 6.0)).order(egui::Order::Foreground);
+    let shown = area.show(ui.ctx(), |ui| {
+        egui::Frame::new().fill(p.bg_elevated).stroke(Stroke::new(1.0, p.border)).corner_radius(kit::RADIUS).inner_margin(4.0).show(ui, |ui| {
+            ui.set_min_width(160.0);
+            for inst in &cfg.instances {
+                let on = inst.name == current;
+                let text = egui::RichText::new(&inst.name).font(theme::sans(13.0, if on { 550 } else { 400 })).color(if on { p.text } else { p.text_dim });
+                if ui.add(egui::Button::selectable(on, text).min_size(vec2(152.0, 27.0))).clicked() {
+                    picked = Some(Some(inst.name.clone()));
+                }
             }
-        }
-        Icon::Moon => {
-            painter.circle_filled(c, 6.0, col);
-            painter.circle_filled(c + vec2(3.0, -2.5), 5.0, p.bg_panel);
-        }
+        });
+    });
+    if picked.is_none() && shown.response.clicked_elsewhere() {
+        picked = Some(None);
     }
-    resp
+    picked
 }
 
 /// Without the system's frame, the window's edges are ours to make resizable.

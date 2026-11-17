@@ -1,0 +1,377 @@
+//! The page's controls, drawn as app.css draws them: islands, quiet buttons,
+//! the select, the dock's boxes, and the page's own SVG icons. Sizes and
+//! colours are app.css's; a change there is a change here.
+
+use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Response, Sense, Shadow, Stroke, Ui, Vec2, pos2, vec2};
+
+use super::theme::{Palette, sans};
+
+/// `--island-h`, `--radius-lg`, `--radius-sm`, `--radius`.
+pub const ISLAND_H: f32 = 35.0;
+pub const RADIUS_LG: f32 = 10.0;
+pub const RADIUS_SM: f32 = 5.0;
+pub const RADIUS: f32 = 7.0;
+/// `--topbar-h`: the band the islands float in, and the window moves from.
+pub const TOPBAR_H: f32 = 47.0;
+
+/// The page's icons, as index.html writes them, `currentColor` made white so
+/// that a tint gives them their colour.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Icon {
+    Brand,
+    Compare,
+    Timing,
+    Changes,
+    Scenarios,
+    Search,
+    Fit,
+    Refresh,
+    Sun,
+    Moon,
+    Settings,
+    Minimize,
+    Maximize,
+    Restore,
+    Close,
+    Console,
+}
+
+impl Icon {
+    const ALL: [Icon; 16] = [
+        Icon::Brand,
+        Icon::Compare,
+        Icon::Timing,
+        Icon::Changes,
+        Icon::Scenarios,
+        Icon::Search,
+        Icon::Fit,
+        Icon::Refresh,
+        Icon::Sun,
+        Icon::Moon,
+        Icon::Settings,
+        Icon::Minimize,
+        Icon::Maximize,
+        Icon::Restore,
+        Icon::Close,
+        Icon::Console,
+    ];
+
+    /// The SVG and the size the page draws it at.
+    fn svg(self) -> (&'static str, f32) {
+        match self {
+            Icon::Brand => (
+                r#"<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="1.5" y="2.5" width="4" height="4" rx="1.2" fill="currentColor"/><rect x="1.5" y="9.5" width="4" height="4" rx="1.2" fill="currentColor" opacity=".7"/><rect x="10.5" y="6" width="4" height="4" rx="1.2" fill="currentColor" opacity=".85"/><path d="M5.5 4.5h2.2c.9 0 1.3.5 1.3 1.4v.6M5.5 11.5h2.2c.9 0 1.3-.5 1.3-1.4v-.6" stroke="currentColor" stroke-width="1.2" opacity=".7" stroke-linecap="round"/></svg>"#,
+                14.0,
+            ),
+            Icon::Compare => (
+                r#"<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 5.5h10M10 3l2.5 2.5L10 8M13.5 10.5h-10M6 8l-2.5 2.5L6 13" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,
+                14.0,
+            ),
+            Icon::Timing => (
+                r#"<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="9" r="5.2" stroke="currentColor" stroke-width="1.3"/><path d="M8 6.3V9l1.8 1.2M6.3 1.8h3.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,
+                14.0,
+            ),
+            Icon::Changes => (
+                r#"<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.2 8a5.8 5.8 0 1 0 1.7-4.1M2 1.8v2.6h2.6M8 5v3.2l2.2 1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,
+                14.0,
+            ),
+            Icon::Scenarios => (
+                r#"<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.3"/><path d="M6.6 5.6v4.8L10.4 8z" fill="currentColor"/></svg>"#,
+                14.0,
+            ),
+            Icon::Search => (
+                r#"<svg width="13" height="13" viewBox="0 0 14 14" xmlns="http://www.w3.org/2000/svg"><circle cx="6" cy="6" r="4.2" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M9.2 9.2L12.5 12.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>"#,
+                13.0,
+            ),
+            Icon::Fit => (
+                r#"<svg width="13" height="13" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="4.75" stroke="currentColor" stroke-width="1.3"/><path d="M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/></svg>"#,
+                13.0,
+            ),
+            Icon::Refresh => (
+                r#"<svg width="12" height="12" viewBox="0 0 14 14" xmlns="http://www.w3.org/2000/svg"><path d="M12 7a5 5 0 1 1-1.6-3.7M12 1.5V4.2H9.3" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,
+                12.0,
+            ),
+            Icon::Sun => (
+                r#"<svg width="13" height="13" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="3" stroke="currentColor" stroke-width="1.3"/><path d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15M3.05 3.05l1.15 1.15M11.8 11.8l1.15 1.15M12.95 3.05L11.8 4.2M4.2 11.8l-1.15 1.15" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>"#,
+                13.0,
+            ),
+            Icon::Moon => (
+                r#"<svg width="13" height="13" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M13.5 10.2A5.9 5.9 0 0 1 5.8 2.5a6.1 6.1 0 1 0 7.7 7.7Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>"#,
+                13.0,
+            ),
+            Icon::Settings => (
+                r#"<svg width="13" height="13" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2 4.5h5.6M13.4 4.5H14M2 11.5h0.6M8.4 11.5H14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="10.5" cy="4.5" r="1.9" stroke="currentColor" stroke-width="1.3"/><circle cx="5.5" cy="11.5" r="1.9" stroke="currentColor" stroke-width="1.3"/></svg>"#,
+                13.0,
+            ),
+            Icon::Minimize => (
+                r#"<svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 6h7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>"#,
+                12.0,
+            ),
+            Icon::Maximize => (
+                r#"<svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="2.5" y="2.5" width="7" height="7" rx="1.2" stroke="currentColor" stroke-width="1.2"/></svg>"#,
+                12.0,
+            ),
+            Icon::Restore => (
+                r#"<svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="2.5" y="4" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.2"/><path d="M4.5 2.5h4a1 1 0 0 1 1 1v4" stroke="currentColor" stroke-width="1.2"/></svg>"#,
+                12.0,
+            ),
+            Icon::Close => (
+                r#"<svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>"#,
+                12.0,
+            ),
+            Icon::Console => (
+                r#"<svg width="13" height="13" viewBox="0 0 14 14" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 4.5l3 2.5-3 2.5M7 10h4.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,
+                13.0,
+            ),
+        }
+    }
+
+    fn uri(self) -> String {
+        format!("bytes://icon{}.svg", Icon::ALL.iter().position(|&i| i == self).unwrap())
+    }
+
+    /// The page's size for the icon.
+    pub fn size(self) -> f32 {
+        self.svg().1
+    }
+
+    /// Paints the icon centred on `at`, in `color`.
+    pub fn paint(self, ui: &Ui, at: Pos2, color: Color32) {
+        let s = self.size();
+        let rect = Rect::from_center_size(at, Vec2::splat(s));
+        egui::Image::new(self.uri()).tint(color).fit_to_exact_size(Vec2::splat(s)).paint_at(ui, rect);
+    }
+}
+
+/// Makes the icons known to egui's loaders, once.
+pub fn install(ctx: &egui::Context) {
+    egui_extras::install_image_loaders(ctx);
+    for i in Icon::ALL {
+        let svg = i.svg().0.replace("currentColor", "#ffffff");
+        ctx.include_bytes(i.uri(), svg.into_bytes());
+    }
+}
+
+/// A floating surface as the page draws it: `--shadow-md` (a soft drop and a
+/// close one), its ground, its border, and on a dark theme the inset light on
+/// its top edge.
+pub fn surface(rect: Rect, radius: f32, p: &Palette) -> Vec<egui::Shape> {
+    let (near, far) = if p.dark { (0.28, 0.30) } else { (0.04, 0.05) };
+    let tint = if p.dark { Color32::BLACK } else { Color32::from_rgb(16, 18, 22) };
+    let cr = CornerRadius::same(radius as u8);
+    let mut out: Vec<egui::Shape> = [(6, 18, far), (1, 2, near)]
+        .into_iter()
+        .map(|(y, blur, a)| Shadow { offset: [0, y], blur, spread: 0, color: tint.gamma_multiply(a) }.as_shape(rect, cr).into())
+        .collect();
+    out.push(egui::Shape::rect_filled(rect, radius, p.bg_panel));
+    out.push(egui::Shape::rect_stroke(rect, radius, Stroke::new(1.0, p.border), egui::StrokeKind::Inside));
+    if p.dark {
+        let top = Rect::from_min_max(rect.min + vec2(radius, 1.0), pos2(rect.right() - radius, rect.top() + 2.0));
+        out.push(egui::Shape::rect_filled(top, 0.0, Color32::from_white_alpha(13)));
+    }
+    out
+}
+
+/// What an island holds, measured before it is drawn so that a group can be
+/// set against the right edge of the window.
+pub enum Item<'a> {
+    /// `.brand`, the way home.
+    Brand,
+    /// `.select`, with its value, as wide as its widest option — which is
+    /// how a `<select>` is sized.
+    Select(&'a str, f32),
+    /// `.topbar-project`: "/" then the project, at most 220 px.
+    Project(&'a str),
+    /// `.btn.btn-quiet`, glyph and word, either optional.
+    Button(Option<Icon>, Option<&'a str>),
+    /// `.island-window .btn`: 30 px wide, the close one red under the pointer.
+    Window(Icon),
+    /// `.island-sep`.
+    Sep,
+    /// `.stats`: counts in bold, then their word, dot between.
+    Stats(&'a [(String, &'static str)]),
+}
+
+impl Item<'_> {
+    fn width(&self, ui: &Ui) -> f32 {
+        let w = |t: &str, font: egui::FontId| ui.painter().layout_no_wrap(t.to_string(), font, Color32::WHITE).size().x;
+        match self {
+            Item::Brand => 29.0,
+            Item::Select(_, widest) => 1.0 + 9.0 + widest + 22.0 + 1.0,
+            Item::Project(t) => 4.0 + w("/", sans(13.0, 400)) + 8.0 + w(t, sans(13.0, 550)).min(220.0 - 4.0 - 9.0 - 16.0) + 9.0,
+            // A 1 px border, transparent, on each side of every `.btn`.
+            Item::Button(i, None) => 1.0 + 9.0 + i.map_or(0.0, |i| i.size()) + 9.0 + 1.0,
+            Item::Button(i, Some(t)) => 1.0 + 9.0 + i.map_or(0.0, |i| i.size() + 6.0 - 1.0) + w(t, sans(13.0, 450)) + 9.0 + 1.0,
+            Item::Window(_) => 30.0,
+            Item::Sep => 7.0,
+            Item::Stats(parts) => {
+                let mut x = 12.0;
+                for (i, (n, word)) in parts.iter().enumerate() {
+                    if i > 0 {
+                        x += 10.0 + w("·", sans(12.0, 400)) + 10.0;
+                    }
+                    if !n.is_empty() {
+                        x += w(n, sans(12.0, 500));
+                    }
+                    if !n.is_empty() && !word.is_empty() {
+                        x += 10.0;
+                    }
+                    if !word.is_empty() {
+                        x += w(word, sans(12.0, 400));
+                    }
+                }
+                x + 12.0 - 4.0
+            }
+        }
+    }
+}
+
+/// The width an island of `items` takes: 3 px of padding and a border on
+/// each side, 2 px between items (none in the window's).
+pub fn island_width(ui: &Ui, items: &[Item]) -> f32 {
+    let gap = if items.iter().all(|i| matches!(i, Item::Window(_))) { 0.0 } else { 2.0 };
+    8.0 + items.iter().map(|i| i.width(ui)).sum::<f32>() + gap * (items.len().max(1) - 1) as f32
+}
+
+/// Draws an island of `items` with its left edge at `left`, and answers the
+/// item clicked, by index.
+pub fn island(ui: &mut Ui, p: &Palette, left: Pos2, items: &[Item]) -> (Rect, Option<usize>) {
+    let rect = Rect::from_min_size(left, vec2(island_width(ui, items), ISLAND_H));
+    ui.painter().extend(surface(rect, RADIUS_LG, p));
+    let _ = ui.interact(rect, ui.scope_id().with(("island", left.x as i32)), Sense::hover());
+    let gap = if items.iter().all(|i| matches!(i, Item::Window(_))) { 0.0 } else { 2.0 };
+    let mut x = rect.left() + 4.0;
+    let mut clicked = None;
+    for (n, item) in items.iter().enumerate() {
+        let w = item.width(ui);
+        let r = Rect::from_min_size(pos2(x, rect.center().y - 27.0 / 2.0), vec2(w, 27.0));
+        if draw(ui, p, item, r, n).clicked() {
+            clicked = Some(n);
+        }
+        x += w + gap;
+    }
+    (rect, clicked)
+}
+
+fn draw(ui: &mut Ui, p: &Palette, item: &Item, r: Rect, n: usize) -> Response {
+    let id = ui.scope_id().with(("item", r.left() as i32, n));
+    match item {
+        Item::Brand => {
+            let resp = ui.interact(r, id, Sense::click());
+            let square = Rect::from_min_size(pos2(r.left(), r.center().y - 12.5), vec2(25.0, 25.0));
+            ui.painter().rect_filled(square, 7.0, if resp.hovered() { accent_hover(p) } else { p.accent });
+            Icon::Brand.paint(ui, square.center(), Color32::WHITE);
+            resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        }
+        Item::Select(t, _) => {
+            // In an island the select loses its box: `.island .select`.
+            let resp = ui.interact(r, id, Sense::click());
+            if resp.hovered() {
+                ui.painter().rect_filled(r, RADIUS_SM, p.bg_hover);
+            }
+            ui.painter().text(pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, *t, sans(13.0, 400), p.text);
+            // The caret: the right and bottom sides of a 7 px square turned
+            // 45°, 8 px from the right edge.
+            let c = pos2(r.right() - 1.0 - 8.0 - 3.5, r.center().y - 0.5);
+            let d = 3.5 * std::f32::consts::SQRT_2;
+            ui.painter().line(vec![c + vec2(-d, 0.0), c + vec2(0.0, d), c + vec2(d, 0.0)], Stroke::new(1.3, p.text_faint));
+            resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        }
+        Item::Project(t) => {
+            let slash = ui.painter().layout_no_wrap("/".into(), sans(13.0, 400), p.text_faint);
+            let x = r.left() + 4.0;
+            let room = r.right() - 9.0 - (x + slash.size().x + 8.0);
+            let font = sans(13.0, 550);
+            let name = super::canvas::truncate(t, room, |s| ui.painter().layout_no_wrap(s.into(), font.clone(), p.text).size().x);
+            let sw = slash.size().x;
+            ui.painter().galley(pos2(x, r.center().y - slash.size().y / 2.0), slash, p.text_faint);
+            ui.painter().text(pos2(x + sw + 8.0, r.center().y), egui::Align2::LEFT_CENTER, name, font, p.text);
+            ui.interact(r, id, Sense::hover())
+        }
+        Item::Button(icon, text) => quiet_button(ui, p, r, id, *icon, *text),
+        Item::Window(icon) => {
+            let resp = ui.interact(r, id, Sense::click());
+            let close = *icon == Icon::Close;
+            if resp.hovered() {
+                ui.painter().rect_filled(r, RADIUS_SM, if close { p.danger } else { p.bg_hover });
+            }
+            let c = match (resp.hovered(), close) {
+                (true, true) => Color32::WHITE,
+                (true, false) => p.text,
+                _ => p.text_dim,
+            };
+            icon.paint(ui, r.center(), c);
+            resp
+        }
+        Item::Sep => {
+            ui.painter().vline(r.center().x, (r.center().y - 8.0)..=(r.center().y + 8.0), Stroke::new(1.0, p.border));
+            ui.interact(r, id, Sense::hover())
+        }
+        Item::Stats(parts) => {
+            let mut x = r.left() + 12.0 - 4.0;
+            let y = r.center().y;
+            let text = |x: f32, t: &str, font: egui::FontId, c: Color32| {
+                let g = ui.painter().layout_no_wrap(t.to_string(), font, c);
+                let w = g.size().x;
+                ui.painter().galley(pos2(x, y - g.size().y / 2.0), g, c);
+                w
+            };
+            for (i, (n, word)) in parts.iter().enumerate() {
+                if i > 0 {
+                    x += 10.0;
+                    x += text(x, "·", sans(12.0, 400), p.text_faint.gamma_multiply(0.35));
+                    x += 10.0;
+                }
+                if !n.is_empty() {
+                    x += text(x, n, sans(12.0, 500), p.text_dim);
+                }
+                if !n.is_empty() && !word.is_empty() {
+                    x += 10.0;
+                }
+                if !word.is_empty() {
+                    let c = if *word == "cache" { p.ok } else { p.text_faint };
+                    x += text(x, word, sans(12.0, 400), c);
+                }
+            }
+            ui.interact(r, id, Sense::hover())
+        }
+    }
+}
+
+/// `.btn.btn-quiet`: 27 px high, 9 px of padding, an optional glyph a shade
+/// quieter than its word.
+fn quiet_button(ui: &mut Ui, p: &Palette, rect: Rect, id: egui::Id, icon: Option<Icon>, text: Option<&str>) -> Response {
+    let resp = ui.interact(rect, id, Sense::click());
+    let fill = if resp.is_pointer_button_down_on() {
+        p.bg_active
+    } else if resp.hovered() {
+        p.bg_hover
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter().rect_filled(rect, RADIUS_SM, fill);
+    let color = if resp.hovered() { p.text } else { p.text_dim };
+    match (icon, text) {
+        (Some(i), None) => i.paint(ui, rect.center(), color),
+        (icon, Some(t)) => {
+            let mut x = rect.left() + 10.0;
+            if let Some(i) = icon {
+                x -= 1.0;
+                i.paint(ui, pos2(x + i.size() / 2.0, rect.center().y), color.gamma_multiply(0.8));
+                x += i.size() + 6.0;
+            }
+            ui.painter().text(pos2(x, rect.center().y), egui::Align2::LEFT_CENTER, t, sans(13.0, 450), color);
+        }
+        (None, None) => {}
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+pub fn accent_hover(p: &Palette) -> Color32 {
+    if p.dark { Color32::from_rgb(0x84, 0x76, 0xee) } else { Color32::from_rgb(0x4e, 0x3c, 0xb4) }
+}
+
+/// A box of the canvas dock: 30 px high, `--radius`, opaque like the islands.
+pub fn dock_box(painter: &egui::Painter, rect: Rect, p: &Palette) {
+    painter.extend(surface(rect, RADIUS, p));
+}

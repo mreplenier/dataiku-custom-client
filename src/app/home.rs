@@ -9,7 +9,7 @@ use crate::ui::Server;
 use crate::ui::listing::ProjectsResponse;
 
 pub(crate) struct Home {
-    instance: String,
+    pub instance: String,
     list: Task<Result<ProjectsResponse, String>>,
     search: String,
 }

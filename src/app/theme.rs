@@ -1,7 +1,7 @@
 //! The two themes, with the colours of the web page's app.css, and the fonts
 //! it embeds.
 
-use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily};
+use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, FontId};
 
 /// The colours the interface paints with, named as app.css names them.
 #[derive(Clone, Copy)]
@@ -20,6 +20,9 @@ pub struct Palette {
     pub accent: Color32,
     pub accent_soft: Color32,
     pub danger: Color32,
+    pub warn: Color32,
+    pub ok: Color32,
+    pub edge: Color32,
     pub node_dataset: Color32,
     pub node_recipe: Color32,
     pub node_folder: Color32,
@@ -57,6 +60,9 @@ pub const DARK: Palette = Palette {
     accent: rgb(0x7262e6),
     accent_soft: Color32::from_rgba_premultiplied(18, 16, 37, 41),
     danger: rgb(0xe5484d),
+    warn: rgb(0xecb24f),
+    ok: rgb(0x4cc9a6),
+    edge: white(0.12),
     node_dataset: rgb(0x5b9bff),
     node_recipe: rgb(0xecb24f),
     node_folder: rgb(0xa48bf0),
@@ -81,6 +87,9 @@ pub const LIGHT: Palette = Palette {
     accent: rgb(0x5c49c9),
     accent_soft: Color32::from_rgba_premultiplied(9, 7, 20, 26),
     danger: rgb(0xc62b30),
+    warn: rgb(0x9a6a10),
+    ok: rgb(0x157560),
+    edge: black(0.16),
     node_dataset: rgb(0x2563c9),
     node_recipe: rgb(0xb3730f),
     node_folder: rgb(0x6f48c4),
@@ -91,14 +100,15 @@ pub const LIGHT: Palette = Palette {
 };
 
 impl Palette {
-    /// The colour of an object of the flow, by the kind the server names.
+    /// The colour of an object of the flow, by the kind the server names
+    /// (flow.js's NODE_COLORS).
     pub fn kind(&self, kind: &str) -> Color32 {
         match kind {
             "dataset" => self.node_dataset,
             "recipe" => self.node_recipe,
-            "folder" => self.node_folder,
-            "model" => self.node_model,
-            "streaming" => self.node_streaming,
+            "managed_folder" => self.node_folder,
+            "saved_model" | "model_evaluation_store" => self.node_model,
+            "streaming_endpoint" => self.node_streaming,
             _ => self.node_unknown,
         }
     }
@@ -132,23 +142,52 @@ impl Palette {
     }
 }
 
+/// The weights app.css asks of Inter, each its own family: egui picks a face
+/// per family, and a variable font gives one per weight with its `wght` axis.
+const SANS_WEIGHTS: [u16; 6] = [400, 450, 500, 550, 600, 700];
+const MONO_WEIGHTS: [u16; 3] = [400, 500, 600];
+
+const INTER: &[u8] = include_bytes!("fonts/Inter.ttf");
+const MONO: &[u8] = include_bytes!("fonts/JetBrainsMono-latin.ttf");
+const MONO_EXT: &[u8] = include_bytes!("fonts/JetBrainsMono-latin-ext.ttf");
+
+/// Inter at `weight` (the nearest of those registered), as `font-weight` says.
+pub fn sans(size: f32, weight: u16) -> FontId {
+    FontId::new(size, FontFamily::Name(format!("sans{}", nearest(&SANS_WEIGHTS, weight)).into()))
+}
+
+/// JetBrains Mono at `weight`.
+pub fn mono(size: f32, weight: u16) -> FontId {
+    FontId::new(size, FontFamily::Name(format!("mono{}", nearest(&MONO_WEIGHTS, weight)).into()))
+}
+
+fn nearest(of: &[u16], w: u16) -> u16 {
+    *of.iter().min_by_key(|&&x| x.abs_diff(w)).unwrap()
+}
+
 /// Inter for the interface and JetBrains Mono for names and code, as the page
 /// has them. Converted once from the page's woff2 files, which egui cannot
 /// read.
 pub fn fonts(ctx: &egui::Context) {
     let mut f = FontDefinitions::empty();
-    for (name, bytes) in [
-        ("Inter", &include_bytes!("fonts/Inter.ttf")[..]),
-        ("JetBrainsMono", &include_bytes!("fonts/JetBrainsMono-latin.ttf")[..]),
-        ("JetBrainsMono-ext", &include_bytes!("fonts/JetBrainsMono-latin-ext.ttf")[..]),
-    ] {
-        f.font_data.insert(name.into(), FontData::from_static(bytes).into());
+    let face = |bytes: &'static [u8], w: u16| {
+        let tweak = egui::epaint::text::FontTweak { coords: egui::epaint::text::VariationCoords::new([(b"wght", w as f32)]), ..Default::default() };
+        std::sync::Arc::new(FontData::from_static(bytes).tweak(tweak))
+    };
+    for w in SANS_WEIGHTS {
+        f.font_data.insert(format!("Inter{w}"), face(INTER, w));
+        f.families.insert(FontFamily::Name(format!("sans{w}").into()), vec![format!("Inter{w}"), "Mono400".into(), "MonoExt".into()]);
     }
-    f.families.insert(FontFamily::Proportional, vec!["Inter".into(), "JetBrainsMono".into(), "JetBrainsMono-ext".into()]);
-    f.families.insert(FontFamily::Monospace, vec!["JetBrainsMono".into(), "JetBrainsMono-ext".into(), "Inter".into()]);
+    for w in MONO_WEIGHTS {
+        f.font_data.insert(format!("Mono{w}"), face(MONO, w));
+        f.families.insert(FontFamily::Name(format!("mono{w}").into()), vec![format!("Mono{w}"), "MonoExt".into(), "Inter400".into()]);
+    }
+    f.font_data.insert("MonoExt".into(), face(MONO_EXT, 400));
+    f.families.insert(FontFamily::Proportional, vec!["Inter400".into(), "Mono400".into(), "MonoExt".into()]);
+    f.families.insert(FontFamily::Monospace, vec!["Mono400".into(), "MonoExt".into(), "Inter400".into()]);
     ctx.set_fonts(f);
     ctx.all_styles_mut(|s| {
-        use egui::{FontId, TextStyle};
+        use egui::TextStyle;
         s.text_styles = [
             (TextStyle::Small, FontId::proportional(12.0)),
             (TextStyle::Body, FontId::proportional(13.0)),
@@ -158,4 +197,39 @@ pub fn fonts(ctx: &egui::Context) {
         ]
         .into();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The same words, in the same faces and weights, measure what Chrome
+    /// measures them on the page (canvas measureText, recorded 2026-11-17):
+    /// a layout sized in the browser fits here, and the weights are applied.
+    /// Within a pixel and a quarter: egui does no OpenType shaping, so Inter's
+    /// contextual kerning, which Chrome applies, is missing — about a pixel
+    /// over a short phrase.
+    #[test]
+    fn text_measures_as_the_page_measures_it() {
+        let ctx = egui::Context::default();
+        fonts(&ctx);
+        ctx.begin_pass(egui::RawInput::default());
+        let cases = [
+            (sans(13.0, 400), "Comparer", 61.217),
+            (sans(13.0, 450), "Comparer", 61.568),
+            (sans(13.0, 600), "Comparer", 62.627),
+            (sans(13.0, 450), "Changements", 85.940),
+            (mono(12.0, 500), "contrats_enrichis", 122.401),
+            (sans(13.0, 550), "SINISTRES", 67.014),
+            (sans(13.0, 600), "Référentiels", 75.166),
+            (sans(12.0, 400), "Périmé", 39.2),
+            (sans(12.0, 400), "Build en échec", 82.7),
+            (sans(12.0, 400), "Jamais construit", 92.1),
+            (sans(12.0, 400), "En construction", 87.5),
+        ];
+        for (font, text, chrome) in cases {
+            let w = ctx.fonts_mut(|f| f.layout_no_wrap(text.into(), font.clone(), Color32::WHITE).size().x);
+            assert!((w - chrome).abs() < 1.25, "{text} at {font:?}: {w} here, {chrome} in Chrome");
+        }
+    }
 }
