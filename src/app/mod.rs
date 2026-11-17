@@ -7,8 +7,11 @@
 //! screen that wanted it — stops the work.
 
 mod canvas;
+mod code;
+mod editor;
 mod flow;
 mod fuzzy;
+mod highlight;
 mod home;
 mod inspector;
 mod jobs;

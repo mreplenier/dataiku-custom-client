@@ -4,7 +4,8 @@
 //!
 //! `DKU_SNAPSHOT_CLICKS="1.5:820,770;3:820,770"` clicks there, at those
 //! seconds, before the picture: what a screen does, and not only how it
-//! looks. `DKU_SNAPSHOT_TYPE="2.5:contr"` types, the same way.
+//! looks. `DKU_SNAPSHOT_TYPE="2.5:contr"` types, the same way, and
+//! `DKU_SNAPSHOT_KEYS="3:Ctrl+S;4:Enter"` presses keys.
 
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -20,6 +21,7 @@ pub(crate) struct Snapshot {
     clicks: Vec<(f32, egui::Pos2)>,
     release: Option<egui::Pos2>,
     typing: Option<(f32, String)>,
+    keys: Vec<(f32, egui::Key, egui::Modifiers)>,
 }
 
 impl Snapshot {
@@ -39,7 +41,25 @@ impl Snapshot {
             let (at, text) = t.split_once(':')?;
             Some((at.trim().parse().ok()?, text.to_string()))
         });
-        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None, typing })
+        let keys = std::env::var("DKU_SNAPSHOT_KEYS")
+            .unwrap_or_default()
+            .split(';')
+            .filter_map(|k| {
+                let (t, combo) = k.split_once(':')?;
+                let mut m = egui::Modifiers::NONE;
+                let mut key = None;
+                for part in combo.split('+') {
+                    match part.trim() {
+                        "Ctrl" => m.command = true,
+                        "Shift" => m.shift = true,
+                        "Alt" => m.alt = true,
+                        name => key = egui::Key::from_name(name),
+                    }
+                }
+                Some((t.trim().parse().ok()?, key?, m))
+            })
+            .collect();
+        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None, typing, keys })
     }
 
     /// Puts the due clicks into the window's input, as a press then a release.
@@ -52,6 +72,11 @@ impl Snapshot {
         if self.typing.as_ref().is_some_and(|(t, _)| *t <= now) {
             let (_, text) = self.typing.take().unwrap();
             raw.events.push(Event::Text(text));
+        }
+        if let Some(i) = self.keys.iter().position(|(t, ..)| *t <= now) {
+            let (_, key, modifiers) = self.keys.remove(i);
+            let modifiers = egui::Modifiers { ctrl: modifiers.command, ..modifiers };
+            raw.events.push(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
         }
         if let Some(i) = self.clicks.iter().position(|(t, _)| *t <= now) {
             let (_, pos) = self.clicks.remove(i);
@@ -66,7 +91,7 @@ impl Snapshot {
         if self.asked {
             return;
         }
-        if Instant::now() < self.at || !self.clicks.is_empty() || self.release.is_some() || self.typing.is_some() {
+        if Instant::now() < self.at || !self.clicks.is_empty() || self.release.is_some() || self.typing.is_some() || !self.keys.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(50));
             return;
         }

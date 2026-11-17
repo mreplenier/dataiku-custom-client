@@ -48,6 +48,8 @@ pub(crate) struct FlowView {
     pub toast: Option<String>,
     /// The removal panel, over the inspector while it is open.
     removal: Option<super::removal::RemovalPanel>,
+    /// The recipe editor, over the inspector while it is open.
+    editor: Option<super::editor::Editor>,
     /// What lights the flow when it is not the selection: the lens's words.
     filter: Option<String>,
     /// What framing has of the window: under the top bar, short of the panel.
@@ -111,6 +113,7 @@ impl FlowView {
             moving: None,
             toast: None,
             removal: None,
+            editor: None,
             filter: None,
             usable: Rect::NOTHING,
             full: Rect::NOTHING,
@@ -223,7 +226,9 @@ impl FlowView {
         let usable = Rect::from_min_max(pos2(full.left(), full.top() + TOPBAR_H), full.max);
         self.usable = usable;
         self.full = full;
-        if self.selected.is_some() || self.removal.is_some() {
+        if let Some(_ed) = &self.editor {
+            self.usable.set_right(full.right() - super::editor::Editor::width(full) - 20.0);
+        } else if self.selected.is_some() || self.removal.is_some() {
             self.usable.set_right(inspector::rect(full).left() - 10.0);
         }
         // Landing on an object selects it, lineage and all, in the framing
@@ -298,7 +303,9 @@ impl FlowView {
         };
         canvas::paint(&painter, p, &scene);
         // What a panel on the right covers of the dock's row.
-        let covered = if self.removal.is_some() {
+        let covered = if self.editor.is_some() {
+            super::editor::Editor::width(full) + 10.0
+        } else if self.removal.is_some() {
             500.0 + 10.0
         } else if self.selected.is_some() {
             inspector::WIDTH + 10.0
@@ -306,7 +313,28 @@ impl FlowView {
             0.0
         };
         self.dock(ui, p, &flow, full, covered);
-        if let Some(panel) = &mut self.removal {
+        if let Some(ed) = &mut self.editor {
+            match ed.ui(ui, server, p, &self.instance, &self.project, full) {
+                Some(super::editor::Ask::Close) => {
+                    // What was typed is kept: saved on the way out.
+                    ed.save(server, ui.ctx(), &self.instance, &self.project);
+                    if !ed.dirty() {
+                        self.editor = None;
+                    } else {
+                        self.toast = Some(format!("Le code de {} est en cours d'enregistrement.", ed.name));
+                    }
+                }
+                Some(super::editor::Ask::OpenInDss) => {
+                    if let (Some(n), Ok(c)) = (flow.nodes.iter().find(|n| n.id == ed.name || n.name == ed.name), server.client(&self.instance))
+                        && let Err(e) = crate::ui::open_in_browser(&dss_url(&c.instance().url, &self.project, n))
+                    {
+                        crate::journal!("app: navigateur injoignable : {e:#}");
+                    }
+                }
+                Some(super::editor::Ask::Toast(t)) => self.toast = Some(t),
+                None => {}
+            }
+        } else if let Some(panel) = &mut self.removal {
             match panel.ui(ui, server, p, &self.instance, &self.project, full) {
                 Some(super::removal::Ask::Close) => self.removal = None,
                 Some(super::removal::Ask::Removed(r)) => {
@@ -381,6 +409,9 @@ impl FlowView {
                 }
                 Some(inspector::Ask::Close) => self.select(None),
                 Some(inspector::Ask::Arm) => self.armed_at = Some(now),
+                Some(inspector::Ask::Edit) => {
+                    self.editor = Some(super::editor::Editor::open(server, ui.ctx(), &self.instance, &self.project, &flow.nodes[i].id));
+                }
                 Some(inspector::Ask::Remove) => {
                     self.removal = Some(super::removal::RemovalPanel::open(server, ui.ctx(), &self.instance, &self.project, vec![flow.nodes[i].id.clone()]));
                 }

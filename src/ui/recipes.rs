@@ -28,15 +28,15 @@ use crate::model::Graph;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RecipeResponse {
     project: String,
-    name: String,
-    r#type: String,
-    payload: String,
+    pub name: String,
+    pub r#type: String,
+    pub payload: String,
     /// The only field the editor needs to decide what to show; `reason`
     /// explains it. A recipe is editable when its payload is code and the
     /// instance it lives on is a design node.
-    editable: bool,
+    pub editable: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
-    reason: String,
+    pub reason: String,
     /// Apart from `editable`: a visual recipe has no code to edit here but a
     /// name, a description and tags like any other, and only a read-only
     /// instance keeps them.
@@ -46,7 +46,7 @@ pub(crate) struct RecipeResponse {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tags: Vec<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
-    saved_at: String,
+    pub saved_at: String,
     /// What DSS would change about the recipe's outputs now that its code has
     /// changed — the question its own interface asks after every save. Empty
     /// when nothing has to change, which is the ordinary case.
@@ -132,44 +132,53 @@ async fn read_recipe(s: Server, q: Params) -> Response {
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let read = within(30, async {
-        let recipe = client.recipe(project, name).await?;
-        let t = recipe.r#type().to_string();
-        let reason = uneditable(client.instance(), &t);
-        let (short_desc, tags) = recipe.labels();
-        let mut resp = RecipeResponse {
-            project: project.into(),
-            name: name.into(),
-            editable: reason.is_none(),
-            reason: reason.unwrap_or_default(),
-            settings_editable: client.instance().writable(),
-            short_desc,
-            tags,
-            variables: s.recipe_variables(&client, project, &t, &recipe.payload).await,
-            payload: recipe.payload.clone(),
-            r#type: t.clone(),
-            ..Default::default()
-        };
-        // What to complete. Read with the editor rather than per keystroke,
-        // and a failure here costs the completion, never the recipe.
-        let inputs = recipe_inputs(&recipe.recipe);
-        if !inputs.is_empty()
-            && let Ok(defs) = s.definitions_of(&client, project, &inputs).await
-        {
-            let src = s.variable_sources(&client, project, false).await.map(|e| e.src).unwrap_or_default();
-            resp.inputs = input_schemas(&inputs, &defs, &src);
-        }
-        if substitutes(&t)
-            && let Ok(e) = s.variable_sources(&client, project, false).await
-        {
-            resp.known = resolved_rows(&e.src);
-        }
-        Ok(resp)
-    })
-    .await;
-    match read {
+    match s.recipe(&client, project, name).await {
         Ok(resp) => ok(&resp),
         Err(e) => fail(&e),
+    }
+}
+
+impl Server {
+    /// A recipe as the editor opens it: its code, whether it may be edited,
+    /// its labels, and what to complete with.
+    pub(crate) async fn recipe(&self, client: &Client, project: &str, name: &str) -> anyhow::Result<RecipeResponse> {
+        let s = self;
+        within(30, async {
+            let recipe = client.recipe(project, name).await?;
+            let t = recipe.r#type().to_string();
+            let reason = uneditable(client.instance(), &t);
+            let (short_desc, tags) = recipe.labels();
+            let mut resp = RecipeResponse {
+                project: project.into(),
+                name: name.into(),
+                editable: reason.is_none(),
+                reason: reason.unwrap_or_default(),
+                settings_editable: client.instance().writable(),
+                short_desc,
+                tags,
+                variables: s.recipe_variables(client, project, &t, &recipe.payload).await,
+                payload: recipe.payload.clone(),
+                r#type: t.clone(),
+                ..Default::default()
+            };
+            // What to complete. Read with the editor rather than per
+            // keystroke, and a failure here costs the completion, never the
+            // recipe.
+            let inputs = recipe_inputs(&recipe.recipe);
+            if !inputs.is_empty()
+                && let Ok(defs) = s.definitions_of(client, project, &inputs).await
+            {
+                let src = s.variable_sources(client, project, false).await.map(|e| e.src).unwrap_or_default();
+                resp.inputs = input_schemas(&inputs, &defs, &src);
+            }
+            if substitutes(&t)
+                && let Ok(e) = s.variable_sources(client, project, false).await
+            {
+                resp.known = resolved_rows(&e.src);
+            }
+            Ok(resp)
+        })
+        .await
     }
 }
 
@@ -192,68 +201,91 @@ async fn write_recipe(s: Server, raw: Bytes) -> Response {
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let saved = within(30, async {
-        let mut current = client.recipe(project, name).await?;
-        let t = current.r#type().to_string();
-        // Checked here and not only in the editor: a request can arrive
-        // without one.
-        if let Some(reason) = uneditable(client.instance(), &t) {
-            return Ok(refuse(StatusCode::FORBIDDEN, reason));
-        }
-        if current.payload == req.payload {
-            // Nothing changed. Saying so beats writing a new version of the
-            // recipe into the project's history for a keystroke that was
-            // undone.
-            return Ok(ok(&RecipeResponse {
+    match s.save_code(&client, project, name, &req.payload, req.base.as_deref()).await {
+        Ok(Saved::Done(resp)) => ok(&resp),
+        Ok(Saved::Refused(reason)) => refuse(StatusCode::FORBIDDEN, reason),
+        Ok(Saved::Conflict(c)) => json(StatusCode::CONFLICT, &c),
+        Err(e) => fail(&e),
+    }
+}
+
+/// How a save of a recipe's code ended.
+pub(crate) enum Saved {
+    Done(RecipeResponse),
+    /// The recipe may not be edited here, and why.
+    Refused(String),
+    /// Someone saved other code since `base` was read.
+    Conflict(RecipeConflict),
+}
+
+impl Server {
+    /// Saves `payload` as a recipe's code, unless DSS holds other code than
+    /// `base`, the code the editor started from.
+    pub(crate) async fn save_code(&self, client: &Client, project: &str, name: &str, payload: &str, base: Option<&str>) -> anyhow::Result<Saved> {
+        let s = self;
+        within(30, async {
+            let mut current = client.recipe(project, name).await?;
+            let t = current.r#type().to_string();
+            // Checked here and not only in the editor: a request can arrive
+            // without one.
+            if let Some(reason) = uneditable(client.instance(), &t) {
+                return Ok(Saved::Refused(reason));
+            }
+            if current.payload == payload {
+                // Nothing changed. Saying so beats writing a new version of
+                // the recipe into the project's history for a keystroke that
+                // was undone.
+                return Ok(Saved::Done(RecipeResponse {
+                    project: project.into(),
+                    name: name.into(),
+                    variables: s.recipe_variables(client, project, &t, &current.payload).await,
+                    r#type: t,
+                    payload: current.payload,
+                    editable: true,
+                    ..Default::default()
+                }));
+            }
+            if let Some(base) = base
+                && current.payload != base
+            {
+                return Ok(Saved::Conflict(recipe_conflict(client, project, name, &current.payload).await));
+            }
+            current.payload = payload.to_string();
+            client.save_recipe(project, name, &current).await?;
+
+            // The code index is exactly what did change. Updated in place
+            // rather than dropped: a search run right after a save should
+            // find the query as the recipe now reads, and rebuilding the
+            // whole instance's index for one recipe would cost a thousand
+            // requests for one.
+            if let Some(ix) = s.search.known(&client.instance().name) {
+                ix.replace(&format!("{project}.{name}"), payload);
+            }
+            // The flow's shape does not change when a recipe's code does, so
+            // the layout cache is left alone deliberately: dropping it would
+            // make every save cost a full reload of the graph.
+            let mut resp = RecipeResponse {
                 project: project.into(),
                 name: name.into(),
-                variables: s.recipe_variables(&client, project, &t, &current.payload).await,
+                variables: s.recipe_variables(client, project, &t, payload).await,
                 r#type: t,
-                payload: current.payload,
+                payload: payload.to_string(),
                 editable: true,
+                saved_at: now_rfc3339(),
                 ..Default::default()
-            }));
-        }
-        if let Some(base) = &req.base
-            && current.payload != *base
-        {
-            return Ok(json(StatusCode::CONFLICT, &recipe_conflict(&client, project, name, &current.payload).await));
-        }
-        current.payload = req.payload.clone();
-        client.save_recipe(project, name, &current).await?;
-
-        // The code index is exactly what did change. Updated in place rather
-        // than dropped: a search run right after a save should find the query
-        // as the recipe now reads, and rebuilding the whole instance's index
-        // for one recipe would cost a thousand requests for one.
-        if let Some(ix) = s.search.known(&client.instance().name) {
-            ix.replace(&format!("{project}.{name}"), &req.payload);
-        }
-        // The flow's shape does not change when a recipe's code does, so the
-        // layout cache is left alone deliberately: dropping it would make
-        // every save cost a full reload of the graph.
-        let mut resp = RecipeResponse {
-            project: project.into(),
-            name: name.into(),
-            variables: s.recipe_variables(&client, project, &t, &req.payload).await,
-            r#type: t,
-            payload: req.payload.clone(),
-            editable: true,
-            saved_at: now_rfc3339(),
-            ..Default::default()
-        };
-        // And then the question DSS asks itself after a save: does what this
-        // recipe now writes still fit what its outputs declare? An instance
-        // that will not answer leaves the save exactly as successful as it
-        // was.
-        match client.output_schema_updates(project, name).await {
-            Ok(updates) => resp.schema = updates,
-            Err(e) => crate::journal!("ui: schéma de sortie de {project}/{name} illisible: {e:#}"),
-        }
-        Ok(ok(&resp))
-    })
-    .await;
-    saved.unwrap_or_else(|e| fail(&e))
+            };
+            // And then the question DSS asks itself after a save: does what
+            // this recipe now writes still fit what its outputs declare? An
+            // instance that will not answer leaves the save exactly as
+            // successful as it was.
+            match client.output_schema_updates(project, name).await {
+                Ok(updates) => resp.schema = updates,
+                Err(e) => crate::journal!("ui: schéma de sortie de {project}/{name} illisible: {e:#}"),
+            }
+            Ok(Saved::Done(resp))
+        })
+        .await
+    }
 }
 
 // ---- a save over someone else's ----
@@ -269,11 +301,11 @@ async fn write_recipe(s: Server, raw: Bytes) -> Response {
 
 /// The answer to a save that found the code changed.
 #[derive(Serialize)]
-struct RecipeConflict {
-    error: String,
+pub(crate) struct RecipeConflict {
+    pub error: String,
     conflict: bool,
     /// The code DSS holds now.
-    payload: String,
+    pub payload: String,
     /// The last action on the recipe in the project's feed, when it could be
     /// read. They say who touched it last, not that this action is the change:
     /// the feed names an object, not a field.

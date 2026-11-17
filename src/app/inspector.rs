@@ -48,6 +48,7 @@ pub enum Ask {
     Arm,
     OpenInDss,
     Remove,
+    Edit,
     /// Into this zone, or a new one by that name.
     MoveZone { zone: String, new_zone: String },
 }
@@ -490,8 +491,9 @@ fn actions(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, n: &FlowNode
     let top = bottom - (14.0 + 1.0 + 13.0 + height);
     painter.hline(x..=x + w, top + 14.0, Stroke::new(1.0, p.border));
     let mut y = top + 14.0 + 1.0 + 13.0;
+    let mut edit = false;
     if let Some(t) = primary {
-        button(ui, painter, p, Rect::from_min_size(pos2(x, y), vec2(w, 29.0)), t, ButtonLook::Primary, 13.0);
+        edit = button(ui, painter, p, Rect::from_min_size(pos2(x, y), vec2(w, 29.0)), t, ButtonLook::Primary, 13.0).clicked() && n.kind == "recipe";
         y += 29.0 + 6.0;
     }
     let half = (w - 6.0) / 2.0;
@@ -500,7 +502,14 @@ fn actions(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, n: &FlowNode
     if n.foreign.is_empty() {
         remove = button(ui, painter, p, Rect::from_min_size(pos2(x + half + 6.0, y), vec2(half, 29.0)), "Supprimer", ButtonLook::Danger, 13.0).clicked();
     }
-    (top, if remove { Some(Ask::Remove) } else { open.then_some(Ask::OpenInDss) })
+    let ask = if edit {
+        Some(Ask::Edit)
+    } else if remove {
+        Some(Ask::Remove)
+    } else {
+        open.then_some(Ask::OpenInDss)
+    };
+    (top, ask)
 }
 
 /// A section's hairline, its padding and its label.

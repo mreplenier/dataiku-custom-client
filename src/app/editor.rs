@@ -1,0 +1,326 @@
+//! The recipe editor, as editor.js and app.css's `.editor` have it: the
+//! recipe's type and name, its save state, the code, and the footer's
+//! actions. Ctrl+S saves, against the code read, so that someone else's save
+//! meanwhile is said rather than overwritten.
+
+use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
+
+use super::Task;
+use super::code::CodeField;
+use super::kit;
+use super::theme::{Palette, sans};
+use crate::ui::Server;
+use crate::ui::recipes::{RecipeResponse, Saved};
+
+/// `UNSAVED`, `CONFLICT`.
+const UNSAVED: &str = "Non enregistré";
+const CONFLICT: &str = "Modifiée ailleurs — Ctrl+S écrase";
+const HINT: &str = "Ctrl+S enregistre. : colonnes · :: tables.";
+
+/// `.save-state`'s classes.
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    Plain,
+    Saved,
+    Dirty,
+    Saving,
+    Error,
+}
+
+pub(crate) struct Editor {
+    pub name: String,
+    read: Task<Result<RecipeResponse, String>>,
+    field: Option<CodeField>,
+    recipe_type: String,
+    /// The code as DSS last gave it: what a save says it started from.
+    base: String,
+    /// The code DSS holds after someone else's save, once a save found it.
+    conflict: Option<String>,
+    saving: Option<(String, Task<Result<Saved, String>>)>,
+    status: (State, String),
+    note: (String, bool),
+}
+
+/// What the editor asks of the flow.
+pub(crate) enum Ask {
+    Close,
+    OpenInDss,
+    Toast(String),
+}
+
+impl Editor {
+    pub fn open(server: &Server, ctx: &egui::Context, instance: &str, project: &str, name: &str) -> Editor {
+        let (s, i, p, n) = (server.clone(), instance.to_string(), project.to_string(), name.to_string());
+        let read = Task::spawn(ctx, async move {
+            let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+            s.recipe(&client, &p, &n).await.map_err(|e| format!("{e:#}"))
+        });
+        Editor {
+            name: name.into(),
+            read,
+            field: None,
+            recipe_type: String::new(),
+            base: String::new(),
+            conflict: None,
+            saving: None,
+            status: (State::Plain, "Chargement…".into()),
+            note: (HINT.into(), false),
+        }
+    }
+
+    /// `.editor`: as wide as 52 % of the window, 660 at most, and never
+    /// leaving the flow less than 360.
+    pub fn width(full: Rect) -> f32 {
+        (full.width() * 0.52).min(660.0).min(full.width() - 360.0)
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.field.as_ref().is_some_and(|f| f.text != self.base)
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, instance: &str, project: &str, full: Rect) -> Option<Ask> {
+        let mut asked = None;
+        if self.field.is_none()
+            && let Some(got) = self.read.ready()
+        {
+            match got {
+                Ok(r) => {
+                    self.recipe_type = r.r#type.clone();
+                    self.base = r.payload.clone();
+                    self.field = Some(CodeField::new(r.payload.clone(), !r.editable));
+                    self.status = if r.editable { (State::Saved, "À jour".into()) } else { (State::Plain, "Lecture seule".into()) };
+                    if !r.editable {
+                        self.note = (r.reason.clone(), true);
+                    }
+                }
+                Err(e) => {
+                    self.status = (State::Error, "Échec".into());
+                    self.note = (e.clone(), true);
+                }
+            }
+        }
+        self.saved();
+
+        let w = Self::width(full);
+        let panel = Rect::from_min_max(pos2(full.right() - 10.0 - w, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0));
+        let painter = ui.painter_at(full);
+        painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
+        let _ = ui.interact(panel, ui.scope_id().with("editor"), Sense::click_and_drag());
+
+        // `.editor-head`: the type, the name, the state, the buttons; the
+        // views under them.
+        let head = Rect::from_min_size(panel.min + vec2(1.0, 1.0), vec2(panel.width() - 2.0, 80.0));
+        painter.hline(panel.x_range(), head.bottom(), Stroke::new(1.0, p.border));
+        let row = head.top() + 10.0 + 12.0;
+        let mut x = head.left() + 12.0;
+        if !self.recipe_type.is_empty() {
+            let g = painter.layout_no_wrap(self.recipe_type.clone(), sans(12.0, 500), p.text_dim);
+            let badge = Rect::from_min_size(pos2(x, row - 9.5), vec2(7.0 + 6.0 + 5.0 + g.size().x + 7.0, 19.0));
+            painter.rect_filled(badge, 4.0, p.bg_active);
+            painter.circle_filled(pos2(badge.left() + 10.0, row), 3.0, p.text_faint);
+            painter.galley(pos2(badge.left() + 18.0, row - g.size().y / 2.0), g, p.text_dim);
+            x = badge.right() + 9.0;
+        }
+        let close = Rect::from_min_size(pos2(head.right() - 10.0 - 24.0, row - 12.0), vec2(24.0, 24.0));
+        if icon_button(ui, &painter, p, close, "editor-close", |pt, c, k| {
+            pt.line_segment([k + vec2(-3.0, -3.0), k + vec2(3.0, 3.0)], Stroke::new(1.4, c));
+            pt.line_segment([k + vec2(3.0, -3.0), k + vec2(-3.0, 3.0)], Stroke::new(1.4, c));
+        }) {
+            asked = Some(Ask::Close);
+        }
+        let aside = close.translate(vec2(-24.0 - 9.0, 0.0));
+        if icon_button(ui, &painter, p, aside, "editor-aside", |pt, c, k| {
+            let s = Stroke::new(1.3, c);
+            pt.rect_stroke(Rect::from_min_size(k + vec2(-4.9, -4.3), vec2(4.2, 8.6)), 1.0, s, egui::StrokeKind::Middle);
+            pt.rect_stroke(Rect::from_min_size(k + vec2(0.7, -4.3), vec2(4.2, 8.6)), 1.0, s, egui::StrokeKind::Middle);
+        }) {
+            asked = Some(Ask::Toast("Garder à côté n'est pas encore dans la fenêtre native.".into()));
+        }
+        let (kind, text) = &self.status;
+        let color = match kind {
+            State::Saved => p.ok,
+            State::Dirty => p.warn,
+            State::Saving => p.text_dim,
+            State::Error => p.danger,
+            State::Plain => p.text_faint,
+        };
+        let sg = painter.layout_no_wrap(text.clone(), sans(12.0, 400), color);
+        let sx = aside.left() - 9.0 - sg.size().x;
+        painter.galley(pos2(sx, row - sg.size().y / 2.0), sg, color);
+        painter.circle_filled(pos2(sx - 5.0 - 2.5, row), 2.5, color);
+        let name_font = sans(13.0, 550);
+        let name = super::canvas::truncate(&self.name, sx - 5.0 - 5.0 - 9.0 - x, |t| painter.layout_no_wrap(t.into(), name_font.clone(), p.text).size().x);
+        painter.text(pos2(x, row), Align2::LEFT_CENTER, name, name_font, p.text);
+        // `#editor-compare`: the views of the recipe; the code is the one here.
+        let views = ["Code", "Réglages", "Historique", "Comparer"];
+        let font = sans(12.0, 500);
+        let widths: Vec<f32> = views.iter().map(|v| 9.0 + painter.layout_no_wrap(v.to_string(), font.clone(), p.text).size().x + 9.0).collect();
+        let seg = Rect::from_min_size(pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 9.0), vec2(6.0 + widths.iter().sum::<f32>() + 2.0 * 3.0, 28.0));
+        painter.rect(seg, kit::RADIUS, p.bg_elevated, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+        let mut bx = seg.left() + 3.0;
+        for (k, (v, bw)) in views.iter().zip(&widths).enumerate() {
+            let r = Rect::from_min_size(pos2(bx, seg.center().y - 11.0), vec2(*bw, 22.0));
+            let resp = ui.interact(r, ui.scope_id().with(("editor-view", k)), Sense::click());
+            let (fill, c) = if k == 0 {
+                (p.accent_soft, p.accent)
+            } else if resp.hovered() {
+                (p.bg_hover, p.text)
+            } else {
+                (Color32::TRANSPARENT, p.text_dim)
+            };
+            painter.rect_filled(r, kit::RADIUS - 3.0, fill);
+            painter.text(r.center(), Align2::CENTER_CENTER, *v, font.clone(), c);
+            if resp.clicked() && k > 0 {
+                asked = Some(Ask::Toast(format!("{v} n'est pas encore dans la fenêtre native.")));
+            }
+            bx += bw + 2.0;
+        }
+
+        // `.editor-foot`: the note, and the actions.
+        let foot = Rect::from_min_max(pos2(panel.left() + 1.0, panel.bottom() - 1.0 - 45.0), panel.max - vec2(1.0, 1.0));
+        painter.hline(panel.x_range(), foot.top() - 0.5, Stroke::new(1.0, p.border));
+        let sql = crate::ui::editor::is_sql_type(&self.recipe_type);
+        let mut actions: Vec<(&str, bool)> = vec![];
+        if sql {
+            actions.extend([("Formater", false), ("Colonnes", false), ("Exécuter", true)]);
+        }
+        actions.push(("Ouvrir dans DSS", false));
+        let mut ax = foot.right() - 10.0;
+        let mut rects = vec![];
+        for (label, bordered) in actions.iter().rev() {
+            let tw = painter.layout_no_wrap(label.to_string(), sans(13.0, 450), p.text).size().x;
+            let r = Rect::from_min_size(pos2(ax - (tw + 20.0), foot.center().y - 13.5), vec2(tw + 20.0, 27.0));
+            rects.push((*label, *bordered, r));
+            ax = r.left() - 6.0;
+        }
+        for (label, bordered, r) in rects {
+            let resp = ui.interact(r, ui.scope_id().with(("editor-act", label)), Sense::click());
+            if resp.hovered() {
+                painter.rect_filled(r, kit::RADIUS_SM, p.bg_hover);
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if bordered {
+                painter.rect_stroke(r, kit::RADIUS_SM, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+            }
+            let c = if resp.hovered() { p.text } else { p.text_dim };
+            let g = painter.layout_no_wrap(label.to_string(), sans(13.0, 450), c);
+            let gw = g.size().x;
+            painter.galley(r.center() - g.size() / 2.0, g, c);
+            if label == "Ouvrir dans DSS" {
+                // An `<a>`: underlined, as the page leaves it.
+                let y = r.center().y + 7.5;
+                painter.hline((r.center().x - gw / 2.0)..=(r.center().x + gw / 2.0), y, Stroke::new(1.0, c));
+            }
+            if resp.clicked() {
+                asked = match label {
+                    "Ouvrir dans DSS" => Some(Ask::OpenInDss),
+                    "Formater" => {
+                        self.format(server);
+                        None
+                    }
+                    other => Some(Ask::Toast(format!("{other} n'est pas encore dans la fenêtre native."))),
+                };
+            }
+        }
+        let note_color = if self.note.1 { p.warn } else { p.text_faint };
+        let room = ax - (foot.left() + 10.0);
+        let note = super::canvas::truncate(&self.note.0, room, |t| painter.layout_no_wrap(t.into(), sans(12.0, 400), note_color).size().x);
+        painter.text(pos2(foot.left() + 10.0, foot.center().y), Align2::LEFT_CENTER, note, sans(12.0, 400), note_color);
+
+        // The code, between the two.
+        let area = Rect::from_min_max(pos2(panel.left() + 1.0, head.bottom() + 1.0), pos2(panel.right() - 1.0, foot.top() - 1.0));
+        if let Some(field) = &mut self.field {
+            let out = field.ui(ui, p, area, &self.recipe_type);
+            if out.changed {
+                self.status = if self.conflict.is_some() { (State::Error, CONFLICT.into()) } else if field.text != self.base { (State::Dirty, UNSAVED.into()) } else { (State::Saved, "À jour".into()) };
+            }
+            if out.focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
+                self.save(server, ui.ctx(), instance, project);
+            }
+            if out.focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::F)) {
+                self.format(server);
+            }
+        }
+        asked
+    }
+
+    /// `save`: the code as it is, against what was read.
+    pub fn save(&mut self, server: &Server, ctx: &egui::Context, instance: &str, project: &str) {
+        let Some(field) = &self.field else { return };
+        if field.read_only || self.saving.is_some() || !self.dirty() {
+            return;
+        }
+        let sent = field.text.clone();
+        let base = self.conflict.clone().unwrap_or_else(|| self.base.clone());
+        let (s, i, p, n, payload) = (server.clone(), instance.to_string(), project.to_string(), self.name.clone(), sent.clone());
+        self.status = (State::Saving, "Enregistrement…".into());
+        self.saving = Some((
+            sent,
+            Task::spawn(ctx, async move {
+                let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+                s.save_code(&client, &p, &n, &payload, Some(&base)).await.map_err(|e| format!("{e:#}"))
+            }),
+        ));
+    }
+
+    /// What a save came back with.
+    fn saved(&mut self) {
+        let Some((sent, task)) = &mut self.saving else { return };
+        let Some(got) = task.ready() else { return };
+        let got = std::mem::replace(got, Err(String::new()));
+        let sent = sent.clone();
+        self.saving = None;
+        match got {
+            Ok(Saved::Done(r)) => {
+                self.base = sent;
+                self.conflict = None;
+                if self.dirty() {
+                    self.status = (State::Dirty, UNSAVED.into());
+                } else {
+                    let at = chrono::DateTime::parse_from_rfc3339(&r.saved_at).ok().map(|t| t.with_timezone(&chrono::Local).format("%H:%M:%S").to_string());
+                    self.status = (State::Saved, at.map_or("À jour".into(), |t| format!("Enregistré à {t}")));
+                }
+                if self.note.0.contains("a changé dans DSS") {
+                    self.note = (HINT.into(), false);
+                }
+            }
+            Ok(Saved::Conflict(c)) => {
+                self.conflict = Some(c.payload.clone());
+                self.status = (State::Error, CONFLICT.into());
+                self.note = (format!("{} Historique : ce qu'ils ont changé. Ctrl+S de nouveau écrase leur version.", c.error), true);
+            }
+            Ok(Saved::Refused(reason)) => {
+                self.status = (State::Error, "Échec — Ctrl+S pour réessayer".into());
+                self.note = (reason, true);
+            }
+            Err(e) => {
+                self.status = (State::Error, "Échec — Ctrl+S pour réessayer".into());
+                self.note = (e, true);
+            }
+        }
+    }
+
+    /// Formater: the SQL tidied as the settings say, as typing would change it.
+    fn format(&mut self, server: &Server) {
+        let Some(field) = &mut self.field else { return };
+        if field.read_only || !crate::ui::editor::is_sql_type(&self.recipe_type) {
+            return;
+        }
+        let (code, _) = crate::dss::sqlformat::format_sql(&field.text, &server.format_options());
+        if code != field.text {
+            field.replace_all(code);
+            self.status = (State::Dirty, UNSAVED.into());
+        }
+    }
+}
+
+/// `.btn-icon`: 24 px, its glyph drawn by `glyph`; answers a click.
+fn icon_button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: &str, glyph: impl Fn(&egui::Painter, Color32, egui::Pos2)) -> bool {
+    let resp = ui.interact(r, ui.scope_id().with(id), Sense::click());
+    if resp.hovered() {
+        painter.rect_filled(r, kit::RADIUS_SM, p.bg_hover);
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    glyph(painter, if resp.hovered() { p.text } else { p.text_dim }, r.center());
+    resp.clicked()
+}
