@@ -504,21 +504,28 @@ pub(crate) async fn handle_columns(State(s): State<Server>, q: Params) -> Respon
         Ok(c) => c,
         Err(r) => return r,
     };
-    let key = project_key(&client, project);
-    let refresh = param(&q, "refresh") == "1";
-    if !refresh && let Some(hit) = s.cached_columns(&key) {
-        let mut resp = (*hit).clone();
-        resp.cached = true;
-        return ok(&resp);
-    }
-    let start = Instant::now();
-    // A reload asked for by name reads the project again, down to the dataset
-    // listing the client would otherwise share.
-    let read = within(60, client.schemas(project));
-    let read = if refresh { dss::fresh(read).await } else { read.await };
-    match read {
-        Ok(schemas) => ok(&*s.store_columns(&key, project, &client.instance().name, schemas, elapsed_ms(start))),
+    match s.columns(&client, project, param(&q, "refresh") == "1").await {
+        Ok(resp) => ok(&*resp),
         Err(e) => fail(&e),
+    }
+}
+
+impl Server {
+    /// A project's column index: the one kept since the flow was read, or a
+    /// fresh reading.
+    pub(crate) async fn columns(&self, client: &Client, project: &str, refresh: bool) -> Result<Arc<ColumnsResponse>> {
+        let key = project_key(client, project);
+        if !refresh && let Some(hit) = self.cached_columns(&key) {
+            let mut resp = (*hit).clone();
+            resp.cached = true;
+            return Ok(Arc::new(resp));
+        }
+        let start = Instant::now();
+        // A reload asked for by name reads the project again, down to the
+        // dataset listing the client would otherwise share.
+        let read = within(60, client.schemas(project));
+        let schemas = if refresh { dss::fresh(read).await } else { read.await }?;
+        Ok(self.store_columns(&key, project, &client.instance().name, schemas, elapsed_ms(start)))
     }
 }
 

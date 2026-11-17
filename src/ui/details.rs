@@ -331,40 +331,47 @@ pub(crate) async fn handle_flow_details(State(s): State<Server>, method: Method,
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let key = project_key(&client, &project);
-    let mut job = match s.recent_details(&key) {
-        Some(job) => job,
-        None => match within(60, s.graph_for(&client, &project)).await {
-            Ok(graph) => s.start_details(&key, &client, &project, graph, false),
-            Err(e) => return fail(&e),
-        },
-    };
-
-    // One object, for the inspector open on it: not worth waiting for the
-    // whole project.
-    let id = param(&q, "object");
-    if !id.is_empty() {
-        let mut resp = DetailsResponse { project, ..Default::default() };
-        if let Some(d) = job.object(id).await {
-            resp.nodes.insert(id.to_string(), d);
-        }
-        return ok(&resp);
+    match s.details(&client, &project, param(&q, "object")).await {
+        Ok(Some(resp)) => ok(&*resp),
+        Ok(None) => ok(&serde_json::Value::Null),
+        Err(e) => fail(&e),
     }
+}
 
-    // A refresh in the meantime aborts this reading and starts another; what
-    // the aborted one managed is half an answer, so the wait moves on to the
-    // one that replaced it.
-    loop {
-        job.done.wait().await;
-        let next = s.details_job(&key);
-        match next {
-            Some(next) if !Arc::ptr_eq(&next, &job) => job = next,
-            _ => {
-                let resp = job.end.lock().unwrap().as_ref().map(|e| e.resp.clone());
-                return match resp {
-                    Some(resp) => ok(&*resp),
-                    None => ok(&serde_json::Value::Null),
-                };
+impl Server {
+    /// What the inspector says of a project's objects beyond the flow — the
+    /// metrics, the last builds — read once per project in the background.
+    /// With `object`, only that one, without waiting for the rest. `None`
+    /// when the reading ended without an answer.
+    pub(crate) async fn details(&self, client: &Client, project: &str, object: &str) -> anyhow::Result<Option<Arc<DetailsResponse>>> {
+        let s = self;
+        let key = project_key(client, project);
+        let mut job = match s.recent_details(&key) {
+            Some(job) => job,
+            None => {
+                let graph = within(60, s.graph_for(client, project)).await?;
+                s.start_details(&key, client, project, graph, false)
+            }
+        };
+
+        // One object, for the inspector open on it: not worth waiting for
+        // the whole project.
+        if !object.is_empty() {
+            let mut resp = DetailsResponse { project: project.to_string(), ..Default::default() };
+            if let Some(d) = job.object(object).await {
+                resp.nodes.insert(object.to_string(), d);
+            }
+            return Ok(Some(Arc::new(resp)));
+        }
+
+        // A refresh in the meantime aborts this reading and starts another;
+        // what the aborted one managed is half an answer, so the wait moves
+        // on to the one that replaced it.
+        loop {
+            job.done.wait().await;
+            match s.details_job(&key) {
+                Some(next) if !Arc::ptr_eq(&next, &job) => job = next,
+                _ => return Ok(job.end.lock().unwrap().as_ref().map(|e| e.resp.clone())),
             }
         }
     }

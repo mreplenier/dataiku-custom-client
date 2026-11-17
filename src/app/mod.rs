@@ -9,6 +9,7 @@
 mod canvas;
 mod flow;
 mod home;
+mod inspector;
 mod kit;
 mod snapshot;
 mod theme;

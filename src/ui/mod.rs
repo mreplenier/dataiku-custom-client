@@ -9,7 +9,7 @@
 mod changes;
 mod create;
 mod datasets;
-mod details;
+pub(crate) mod details;
 mod diff;
 mod docexport;
 mod editor;

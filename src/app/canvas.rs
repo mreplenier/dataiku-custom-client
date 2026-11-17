@@ -4,7 +4,7 @@
 //! selected or hovered. Constants and colours are flow.js's and app.css's;
 //! each function says which method it follows.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, Shadow, Shape, Stroke, epaint::CubicBezierShape, pos2, vec2};
 
@@ -176,6 +176,14 @@ pub struct Scene<'a> {
     pub rect: Rect,
     pub selected: Option<usize>,
     pub hover: Option<usize>,
+    /// What is lit: the selection's lineage. The rest steps back.
+    pub matches: Option<&'a HashSet<String>>,
+}
+
+impl Scene<'_> {
+    fn lit(&self, id: &str) -> bool {
+        self.matches.is_none_or(|m| m.contains(id))
+    }
 }
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
@@ -224,7 +232,8 @@ pub fn paint(painter: &egui::Painter, p: &Palette, s: &Scene) {
     }
     ground(painter, p, s.view, s.rect);
     // `_flowAmount`: how much of the flow is shown rather than the map.
-    let amount = if f.zones.len() < 2 { 1.0 } else { ((s.view.zoom - ZONE_MAP) / FADE).clamp(0.0, 1.0) };
+    // A lineage is a question about objects: answered on the flow, not the map.
+    let amount = if f.zones.len() < 2 || s.matches.is_some() { 1.0 } else { ((s.view.zoom - ZONE_MAP) / FADE).clamp(0.0, 1.0) };
     let label = (amount * 2.0).clamp(0.0, 1.0);
     let content = (amount * 2.0 - 1.0).clamp(0.0, 1.0);
 
@@ -326,15 +335,39 @@ fn zone_links(painter: &egui::Painter, p: &Palette, s: &Scene) {
     }
     let rest = if count <= LINK_DENSE { LINK_MAX } else { (LINK_MAX * (LINK_DENSE / count).sqrt()).clamp(LINK_MIN, LINK_MAX) };
     let width = if count <= LINK_DENSE { 1.5 } else { 1.0 };
-    let stroke = Stroke::new(width, p.edge.gamma_multiply(rest));
+    // `_litZonePairs`: the links a lineage passes through, by the
+    // dependencies that cross between zones.
+    let zone_of: HashMap<&str, &str> = s.flow.nodes.iter().map(|n| (n.id.as_str(), n.zone.as_str())).collect();
+    let focus = s.selected.map(|i| s.flow.nodes[i].id.as_str());
+    let pairs: Option<HashSet<(&str, &str)>> = (s.matches.is_some() || focus.is_some()).then(|| {
+        s.flow
+            .edges
+            .iter()
+            .filter(|e| e.cross)
+            .filter(|e| match s.matches {
+                Some(m) => m.contains(&e.from) && m.contains(&e.to),
+                None => focus.is_some_and(|f| f == e.from || f == e.to),
+            })
+            .filter_map(|e| Some((*zone_of.get(e.from.as_str())?, *zone_of.get(e.to.as_str())?)))
+            .collect()
+    });
+    let mut lit = vec![];
     for l in &s.flow.zone_links {
         if l.points.len() < 2 {
             continue;
         }
         let pts = to_screen(s.view, &l.points);
-        if visible(&pts, s.rect) {
-            curves(painter, zone_link_path(&pts), stroke);
+        if !visible(&pts, s.rect) {
+            continue;
         }
+        match &pairs {
+            Some(on) if on.contains(&(l.from.as_str(), l.to.as_str())) => lit.push(pts),
+            Some(_) => curves(painter, zone_link_path(&pts), Stroke::new(width, p.edge.gamma_multiply(0.22))),
+            None => curves(painter, zone_link_path(&pts), Stroke::new(width, p.edge.gamma_multiply(rest))),
+        }
+    }
+    for pts in lit {
+        curves(painter, zone_link_path(&pts), Stroke::new(2.0, p.accent));
     }
 }
 
@@ -531,14 +564,18 @@ fn trace(painter: &egui::Painter, pts: &[Pos2], zoom: f32, stroke: Stroke) {
 }
 
 /// `_drawEdges`, at rest: what crosses between zones is drawn once, as the
-/// link between their boxes; the selection's edges in the accent.
+/// link between their boxes; a lineage's edges in the accent, the selection's
+/// own a little heavier, over everything else receding.
 fn edges(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) {
     let z = s.view.zoom;
-    let plain = Stroke::new(0.6f32.max(1.0 / z) * z, p.edge.gamma_multiply(alpha));
-    let lit = Stroke::new(1.1f32.max(1.7 / z) * z, p.accent.gamma_multiply(alpha));
+    let base = if s.matches.is_some() { p.edge_dim } else { p.edge };
+    let plain = Stroke::new(0.6f32.max(1.0 / z) * z, base.gamma_multiply(alpha));
+    let inside = Stroke::new(1.0f32.max(1.5 / z) * z, p.accent.gamma_multiply(alpha));
+    let focused = Stroke::new(1.1f32.max(1.7 / z) * z, p.accent.gamma_multiply(alpha));
+    // `_edgeIsFocused`: the selection's edges, or the hovered object's.
     let focus = s.selected.or(s.hover).map(|i| s.flow.nodes[i].id.as_str());
     let proxy_edges = s.flow.proxies.iter().flat_map(|x| x.edges.iter());
-    let mut later = vec![];
+    let (mut lit, mut top) = (vec![], vec![]);
     for e in s.flow.edges.iter().chain(proxy_edges) {
         if e.cross || e.points.len() < 2 {
             continue;
@@ -548,13 +585,18 @@ fn edges(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) {
             continue;
         }
         if focus.is_some_and(|id| id == e.from || id == e.to) {
-            later.push(pts);
+            top.push(pts);
+        } else if s.matches.is_some_and(|m| m.contains(&e.from) && m.contains(&e.to)) {
+            lit.push(pts);
         } else {
             trace(painter, &pts, z, plain);
         }
     }
-    for pts in later {
-        trace(painter, &pts, z, lit);
+    for pts in lit {
+        trace(painter, &pts, z, inside);
+    }
+    for pts in top {
+        trace(painter, &pts, z, focused);
     }
 }
 
@@ -571,13 +613,15 @@ fn nodes_simple(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) {
         let r = rect(x.x, x.y, x.w, x.h);
         if r.intersects(s.rect) {
             let c = by_id.get(x.of.as_str()).map_or(p.node_unknown, |n| node_color(p, &n.kind));
-            painter.rect_filled(r, 0.0, c.gamma_multiply(PROXY_ALPHA * 0.6 * alpha));
+            let (c, a) = if s.lit(&x.of) { (c, PROXY_ALPHA * 0.6) } else { (p.text_faint, 0.22) };
+            painter.rect_filled(r, 0.0, c.gamma_multiply(a * alpha));
         }
     }
     for n in &s.flow.nodes {
         let r = rect(n.x, n.y, n.w, n.h);
         if r.intersects(s.rect) {
-            painter.rect_filled(r, 0.0, node_color(p, &n.kind).gamma_multiply(0.9 * alpha));
+            let (c, a) = if s.lit(&n.id) { (node_color(p, &n.kind), 0.9) } else { (p.text_faint, 0.22) };
+            painter.rect_filled(r, 0.0, c.gamma_multiply(a * alpha));
         }
     }
 }
@@ -607,7 +651,10 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
     let with_text = cards.len() <= MAX_LABELS;
     for (r, n, l, proxy, selected, hovered) in cards {
         let chip = n.kind == "recipe";
-        let a = alpha * if proxy && !selected && !hovered { PROXY_ALPHA } else { 1.0 };
+        let dimmed = !s.lit(&n.id);
+        // A proxy steps back unless it is part of what is asked about.
+        let quiet = proxy && !selected && !hovered && !(s.matches.is_some() && !dimmed);
+        let a = alpha * if dimmed { 0.16 } else { 1.0 } * if quiet { PROXY_ALPHA } else { 1.0 };
         let radius = if chip { r.height() / 2.0 } else { CARD_RADIUS * z };
         if !proxy {
             painter.rect_filled(r, radius, p.bg_elevated.gamma_multiply(a));

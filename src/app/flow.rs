@@ -1,16 +1,19 @@
 //! A project's flow: the canvas under the whole window, the islands of the
 //! top bar over it, and the dock along its bottom edge, as the page has them.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use eframe::egui::{self, Rect, RichText, Sense, Stroke, pos2, vec2};
 
 use super::canvas::{self, Labels};
+use super::inspector;
 use super::kit::{self, Icon, TOPBAR_H};
-use super::theme::{Palette, mono, sans};
+use super::theme::{Palette, sans};
 use super::{Go, Task, View};
 use crate::ui::Server;
-use crate::ui::flow::FlowResponse;
+use crate::ui::details::DetailsResponse;
+use crate::ui::flow::{ColumnsResponse, FlowResponse};
 
 pub(crate) struct FlowView {
     pub instance: String,
@@ -25,9 +28,13 @@ pub(crate) struct FlowView {
     land_on: String,
     /// The palette the labels were cut with: the marks carry its colours.
     labelled_dark: bool,
+    /// What the selection depends on and feeds: lit, the rest steps back.
+    lineage: Option<HashSet<String>>,
+    /// What the inspector says beyond the flow, read once the flow is in.
+    details: Option<Task<Result<Option<Arc<DetailsResponse>>, String>>>,
+    columns: Option<Task<Result<Arc<ColumnsResponse>, String>>>,
 }
 
-const INSPECTOR_W: f32 = 320.0;
 /// MIN_SCALE, MAX_SCALE.
 const MIN_ZOOM: f32 = 0.02;
 const MAX_ZOOM: f32 = 3.0;
@@ -46,6 +53,9 @@ impl FlowView {
             hover: None,
             land_on: object.to_string(),
             labelled_dark: false,
+            lineage: None,
+            details: None,
+            columns: None,
         }
     }
 
@@ -72,7 +82,10 @@ impl FlowView {
                         self.labels = canvas::labels(ui.ctx(), f, p);
                         self.labelled_dark = p.dark;
                         self.selected = None;
+                        self.lineage = None;
                         self.flow = Some(f.clone());
+                        self.details = Some(read_details(server, ui.ctx(), &self.instance, &self.project));
+                        self.columns = Some(read_columns(server, ui.ctx(), &self.instance, &self.project));
                     }
                 }
                 Err(e) if self.flow.is_none() => {
@@ -98,8 +111,11 @@ impl FlowView {
         if reload {
             self.reload(server, ui.ctx());
         }
-        if esc && self.selected.take().is_none() {
-            return Go::Home;
+        if esc {
+            if self.selected.is_none() {
+                return Go::Home;
+            }
+            self.select(None);
         }
         if fit {
             self.fit();
@@ -118,19 +134,25 @@ impl FlowView {
         };
 
         let usable = Rect::from_min_max(pos2(full.left(), full.top() + TOPBAR_H), full.max);
-        if self.view.is_none() {
-            self.view = Some(fit_view(&flow, full, usable));
-        }
-        if !self.land_on.is_empty()
-            && let Some(i) = flow.nodes.iter().position(|n| n.id == self.land_on)
-        {
+        // Landing on an object selects it, lineage and all, in the framing
+        // the whole project has: what it is part of is the point.
+        if !self.land_on.is_empty() {
+            let i = flow.nodes.iter().position(|n| n.id == self.land_on);
             self.land_on.clear();
-            let n = &flow.nodes[i];
-            self.selected = Some(i);
-            let mut room = usable;
-            room.set_right(room.right() - INSPECTOR_W);
-            let at = vec2((n.x + n.w / 2.0) as f32, (n.y + n.h / 2.0) as f32);
-            self.view = Some(View { offset: room.center().to_vec2() - at, zoom: 1.0 });
+            self.select(i);
+        }
+        if self.view.is_none() {
+            let mut view = fit_view(&flow, full, usable);
+            // An object landed on is brought to the middle of what the
+            // inspector leaves, at the scale the whole project was framed at.
+            if let Some(i) = self.selected {
+                let n = &flow.nodes[i];
+                let mut room = usable;
+                room.set_right(inspector::rect(full).left() - 10.0);
+                let at = view.to_screen(n.x + n.w / 2.0, n.y + n.h / 2.0);
+                view.offset += room.center() - at;
+            }
+            self.view = Some(view);
         }
 
         // The canvas runs under the islands; the band they float in moves the
@@ -158,18 +180,44 @@ impl FlowView {
         if resp.clicked()
             && let Some(pos) = resp.interact_pointer_pos()
         {
-            self.selected = at(pos).filter(|_| !zone_mode);
+            let hit = at(pos).filter(|_| !zone_mode);
+            self.select(hit);
         }
         if self.hover.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
 
         let painter = ui.painter_at(full);
-        let scene = canvas::Scene { flow: &flow, labels: &self.labels.0, proxy_labels: &self.labels.1, view, rect: full, selected: self.selected, hover: self.hover };
+        let scene = canvas::Scene {
+            flow: &flow,
+            labels: &self.labels.0,
+            proxy_labels: &self.labels.1,
+            view,
+            rect: full,
+            selected: self.selected,
+            hover: self.hover,
+            matches: self.lineage.as_ref(),
+        };
         canvas::paint(&painter, p, &scene);
         self.dock(ui, p, &flow, full);
         if let Some(i) = self.selected {
-            inspector(ui, p, &flow, i, full);
+            let details = self.details.as_mut().and_then(|t| t.ready());
+            let details_error = match &details {
+                Some(Err(e)) => Some(e.clone()),
+                _ => None,
+            };
+            let details = match details {
+                Some(Ok(Some(d))) => Some(d.clone()),
+                _ => None,
+            };
+            let columns = match self.columns.as_mut().and_then(|t| t.ready()) {
+                Some(Ok(c)) => Some(c.clone()),
+                _ => None,
+            };
+            let extra = inspector::Extra { details: details.as_deref(), columns: columns.as_deref(), details_error: details_error.as_deref() };
+            if let Some(inspector::Ask::Close) = inspector::ui(ui, p, &flow, &flow.nodes[i], &extra, full) {
+                self.select(None);
+            }
         }
         Go::Stay
     }
@@ -235,24 +283,56 @@ impl FlowView {
         .filter(|(s, ..)| flow.nodes.iter().any(|n| n.state == *s))
         .map(|(_, l, c, h)| (l, c, h))
         .collect();
-        if items.is_empty() {
-            return;
+        if !items.is_empty() {
+            items.push(("En construction", p.accent, false));
         }
-        items.push(("En construction", p.accent, false));
         let font = sans(12.0, 400);
-        let widths: Vec<f32> = items.iter().map(|(l, ..)| 7.0 + 5.0 + ui.painter().layout_no_wrap(l.to_string(), font.clone(), p.text_dim).size().x).collect();
-        let legend = boxed(11.0 * 2.0 + widths.iter().sum::<f32>() + 13.0 * (items.len() - 1) as f32);
-        let mut lx = legend.left() + 1.0 + 11.0;
-        for ((l, c, hollow), w) in items.iter().zip(widths) {
-            let dot = pos2(lx + 3.5, legend.center().y);
-            if *hollow {
-                painter.circle_stroke(dot, 2.8, Stroke::new(1.4, *c));
-            } else {
-                painter.circle_filled(dot, 3.5, *c);
+        if !items.is_empty() {
+            let widths: Vec<f32> = items.iter().map(|(l, ..)| 7.0 + 5.0 + ui.painter().layout_no_wrap(l.to_string(), font.clone(), p.text_dim).size().x).collect();
+            let legend = boxed(11.0 * 2.0 + widths.iter().sum::<f32>() + 13.0 * (items.len() - 1) as f32);
+            let mut lx = legend.left() + 1.0 + 11.0;
+            for ((l, c, hollow), w) in items.iter().zip(widths) {
+                let dot = pos2(lx + 3.5, legend.center().y);
+                if *hollow {
+                    painter.circle_stroke(dot, 2.8, Stroke::new(1.4, *c));
+                } else {
+                    painter.circle_filled(dot, 3.5, *c);
+                }
+                painter.text(pos2(lx + 12.0, legend.center().y), egui::Align2::LEFT_CENTER, *l, font.clone(), p.text_dim);
+                lx += w + 13.0;
             }
-            painter.text(pos2(lx + 12.0, legend.center().y), egui::Align2::LEFT_CENTER, *l, font.clone(), p.text_dim);
-            lx += w + 13.0;
         }
+
+        // The lens: what is lit and what can be done with it (`renderPill`).
+        // The selection's lineage is said, not offered: nothing to click.
+        let Some(i) = self.selected else { return };
+        let n = &flow.nodes[i];
+        let font = sans(12.0, 500);
+        let text = format!("Lineage · {}", if n.name.is_empty() { &n.id } else { &n.name });
+        let w = ui.painter().layout_no_wrap(text.clone(), font.clone(), p.accent).size().x;
+        let pill = boxed((10.0 + w + 10.0).max(124.0 - 2.0));
+        painter.text(pos2(pill.left() + 11.0, pill.center().y), egui::Align2::LEFT_CENTER, text, font.clone(), p.accent);
+        let mut segs = vec!["Isoler"];
+        if n.kind == "dataset" && n.foreign.is_empty() {
+            segs.push("Colonnes");
+        }
+        for t in segs {
+            let w = ui.painter().layout_no_wrap(t.into(), font.clone(), p.text_dim).size().x;
+            let r = boxed(10.0 + w + 10.0);
+            let resp = ui.interact(r, ui.scope_id().with(t), Sense::click());
+            dock_hover(ui, p, r, resp.hovered());
+            painter.text(pos2(r.left() + 11.0, r.center().y), egui::Align2::LEFT_CENTER, t, font.clone(), if resp.hovered() { p.text } else { p.text_dim });
+        }
+    }
+
+    /// Selecting an object asks what it depends on and what depends on it,
+    /// both ways, for as long as it stays selected.
+    fn select(&mut self, i: Option<usize>) {
+        self.selected = i;
+        self.lineage = match (i, &self.flow) {
+            (Some(i), Some(f)) => Some(lineage(f, &f.nodes[i].id)),
+            _ => None,
+        };
     }
 
     fn failed(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, e: &str) -> Go {
@@ -293,6 +373,24 @@ fn zoom_at(view: &mut View, factor: f32, at: egui::Pos2) {
     view.zoom = z;
 }
 
+/// What the inspector says beyond the flow: read with it, in the background.
+fn read_details(server: &Server, ctx: &egui::Context, instance: &str, project: &str) -> Task<Result<Option<Arc<DetailsResponse>>, String>> {
+    let (server, instance, project) = (server.clone(), instance.to_string(), project.to_string());
+    Task::spawn(ctx, async move {
+        let client = server.client(&instance).map_err(|e| format!("{e:#}"))?;
+        server.details(&client, &project, "").await.map_err(|e| format!("{e:#}"))
+    })
+}
+
+/// The project's columns, kept by the server since the flow was read.
+fn read_columns(server: &Server, ctx: &egui::Context, instance: &str, project: &str) -> Task<Result<Arc<ColumnsResponse>, String>> {
+    let (server, instance, project) = (server.clone(), instance.to_string(), project.to_string());
+    Task::spawn(ctx, async move {
+        let client = server.client(&instance).map_err(|e| format!("{e:#}"))?;
+        server.columns(&client, &project, false).await.map_err(|e| format!("{e:#}"))
+    })
+}
+
 fn read(server: &Server, ctx: &egui::Context, instance: &str, project: &str, refresh: bool) -> Task<Result<Arc<FlowResponse>, String>> {
     let (server, instance, project) = (server.clone(), instance.to_string(), project.to_string());
     Task::spawn(ctx, async move {
@@ -314,69 +412,6 @@ fn fit_view(f: &FlowResponse, full: Rect, usable: Rect) -> View {
     View { offset: vec2(x, y), zoom }
 }
 
-/// What the flow says of the selected object, at once.
-fn inspector(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, i: usize, full: Rect) {
-    let rect = Rect::from_min_max(pos2(full.right() - INSPECTOR_W, full.top() + TOPBAR_H), full.max);
-    ui.painter().rect(rect, 0.0, p.bg_panel, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
-    let _ = ui.interact(rect, ui.scope_id().with("inspector"), Sense::click_and_drag());
-    ui.scope_builder(egui::UiBuilder::new().max_rect(rect.shrink(16.0)), |ui| {
-        let n = &f.nodes[i];
-        ui.label(RichText::new(&n.name).font(mono(15.0, 600)));
-        let mut kind = n.kind.clone();
-        if !n.sub_type.is_empty() {
-            kind = format!("{kind} · {}", n.sub_type);
-        }
-        if !n.operation.is_empty() {
-            kind = format!("{kind} · {}", n.operation);
-        }
-        ui.label(RichText::new(kind).color(p.kind(&n.kind)));
-        if let Some(z) = f.zones.iter().find(|z| z.id == n.zone && !z.id.is_empty()) {
-            ui.label(RichText::new(format!("Zone {}", z.name)).color(p.text_dim));
-        }
-        if !n.foreign.is_empty() {
-            ui.label(RichText::new(format!("Partagé depuis {}", n.foreign)).color(p.text_dim));
-        }
-        // As the page words it; a state the instance did not give is not said.
-        let state = match n.state.as_str() {
-            "built" => "À jour",
-            "out_of_date" => "Périmé",
-            "empty" => "Jamais construit",
-            "failed" => "Dernier build en échec",
-            _ => "",
-        };
-        let built = (n.last_built > 0).then(|| format!("construit {}", since(chrono::Utc::now().timestamp_millis() - n.last_built)));
-        let line = [state.to_string(), built.unwrap_or_default()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-        if !line.is_empty() {
-            ui.label(RichText::new(line).color(p.text_dim));
-        }
-        ui.add_space(10.0);
-        egui::Grid::new("details").num_columns(2).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
-            for d in &n.details {
-                ui.label(RichText::new(&d.label).color(p.text_faint));
-                ui.add(egui::Label::new(RichText::new(&d.value).color(p.text)).wrap());
-                ui.end_row();
-            }
-        });
-    });
-}
-
-/// A build time in the terms anyone reads it in.
-fn since(ms: i64) -> String {
-    let min = ms.max(0) as f64 / 60000.0;
-    if min < 1.0 {
-        return "à l'instant".into();
-    }
-    if min < 60.0 {
-        return format!("il y a {} min", min.round());
-    }
-    let h = min / 60.0;
-    if h < 24.0 {
-        return format!("il y a {} h", h.round());
-    }
-    let d = (h / 24.0).round();
-    if d == 1.0 { "hier".into() } else { format!("il y a {d} jours") }
-}
-
 /// The counts the bar shows, as `renderStats` writes them, dropped by width
 /// as app.css drops them: the minor ones first, then the timing, then all.
 pub fn stats(f: &FlowResponse, width: f32) -> Vec<(String, &'static str)> {
@@ -395,4 +430,27 @@ pub fn stats(f: &FlowResponse, width: f32) -> Vec<(String, &'static str)> {
         out.push(if s.cached { (String::new(), "cache") } else { (format!("{} ms", s.fetch_ms + s.layout_ms), "") });
     }
     out
+}
+
+/// `walkLineage`: every object upstream and downstream of `start`, itself
+/// included, by every dependency, across zones too.
+fn lineage(f: &FlowResponse, start: &str) -> HashSet<String> {
+    let mut up: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut down: HashMap<&str, Vec<&str>> = HashMap::new();
+    for e in &f.edges {
+        down.entry(&e.from).or_default().push(&e.to);
+        up.entry(&e.to).or_default().push(&e.from);
+    }
+    let mut seen: HashSet<String> = HashSet::from([start.to_string()]);
+    for adj in [&up, &down] {
+        let mut queue = vec![start];
+        while let Some(at) = queue.pop() {
+            for &next in adj.get(at).into_iter().flatten() {
+                if seen.insert(next.to_string()) {
+                    queue.push(next);
+                }
+            }
+        }
+    }
+    seen
 }

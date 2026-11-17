@@ -1,0 +1,442 @@
+//! The inspector: the floating panel on the right that says what the flow
+//! knows of the selected object, as app.css's `.inspector` lays it out — the
+//! kind's badge, the name, the fields, the columns, the zone, the builds and
+//! the actions, these last three held to the bottom.
+
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
+
+use super::canvas::truncate;
+use super::kit;
+use super::theme::{Palette, mono, sans};
+use crate::ui::details::DetailsResponse;
+use crate::ui::flow::{ColumnsResponse, FlowNode, FlowResponse};
+
+/// `.inspector`: 310 px, 10 px from the window's right and bottom edges, under
+/// the top bar.
+pub const WIDTH: f32 = 310.0;
+const PAD: f32 = 13.0;
+/// `line-height: 1.45` at `--fs-xs`.
+const LINE: f32 = 12.0 * 1.45;
+
+/// What the inspector reads besides the flow, when it has been read.
+pub struct Extra<'a> {
+    pub details: Option<&'a DetailsResponse>,
+    pub columns: Option<&'a ColumnsResponse>,
+    pub details_error: Option<&'a str>,
+}
+
+/// What a click in the panel asks for.
+pub enum Ask {
+    Close,
+}
+
+pub fn rect(full: Rect) -> Rect {
+    Rect::from_min_max(pos2(full.right() - 10.0 - WIDTH, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0))
+}
+
+pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra: &Extra, full: Rect) -> Option<Ask> {
+    let panel = rect(full);
+    let painter = ui.painter_at(full);
+    painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
+    let _ = ui.interact(panel, ui.scope_id().with("inspector"), Sense::click_and_drag());
+    let inner = panel.shrink(PAD);
+    let x = inner.left();
+    let w = inner.width();
+    let mut asked = None;
+
+    // `.inspector-head`: the badge, and the close button.
+    let head = Rect::from_min_size(inner.min, vec2(w, 24.0));
+    badge(&painter, p, pos2(x, head.center().y), &n.kind.replace('_', " "), p.kind(&n.kind));
+    let close = Rect::from_min_size(pos2(head.right() - 24.0, head.top()), vec2(24.0, 24.0));
+    let c = ui.interact(close, ui.scope_id().with("insp-close"), Sense::click());
+    if c.hovered() {
+        painter.rect_filled(close, kit::RADIUS_SM, p.bg_hover);
+    }
+    let cc = if c.hovered() { p.text } else { p.text_dim };
+    let k = close.center();
+    painter.line_segment([k + vec2(-3.0, -3.0), k + vec2(3.0, 3.0)], Stroke::new(1.4, cc));
+    painter.line_segment([k + vec2(3.0, -3.0), k + vec2(-3.0, 3.0)], Stroke::new(1.4, cc));
+    if c.clicked() {
+        asked = Some(Ask::Close);
+    }
+
+    // `.inspector-name`: 14 px, 550, on as many lines as it takes.
+    let mut y = head.bottom() + 9.0;
+    let name_font = sans(14.0, 550);
+    for line in soft_wrap(&painter, &n.name, &name_font, w) {
+        painter.text(pos2(x, y + 10.0), Align2::LEFT_CENTER, line, name_font.clone(), p.text);
+        y += 20.0;
+    }
+    y += 12.0;
+
+    // `.fields`: a row per fact, a hairline over each.
+    for (label, value, kind) in fields(n, extra) {
+        painter.hline(x..=inner.right(), y, Stroke::new(1.0, p.border));
+        y += 1.0 + 5.0;
+        painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, label, sans(12.0, 400), p.text_faint);
+        let dd = x + 84.0 + 8.0;
+        let (font, color) = match kind {
+            Kind::Plain => (mono(12.0, 400), p.text),
+            Kind::Note => (sans(12.0, 400), p.text_faint),
+            Kind::Prose => (sans(12.0, 400), p.text_dim),
+        };
+        let lines = soft_wrap(&painter, &value, &font, inner.right() - dd);
+        for (i, l) in lines.iter().enumerate() {
+            painter.text(pos2(dd, y + LINE * (i as f32 + 0.5)), Align2::LEFT_CENTER, l, font.clone(), color);
+        }
+        y += LINE * lines.len().max(1) as f32 + 5.0;
+    }
+
+    // From the bottom up: the actions, the builds and the zone keep their
+    // place at the foot of the panel, and the columns take what is between.
+    let mut bottom = inner.bottom();
+    bottom = actions(ui, &painter, p, n, x, w, bottom);
+    bottom = build(ui, &painter, p, x, w, bottom);
+    if n.foreign.is_empty() {
+        bottom = zone(ui, &painter, p, f, n, x, w, bottom);
+    }
+    bottom -= 11.0;
+
+    if n.kind == "dataset" && n.foreign.is_empty() {
+        columns(&painter, p, n, extra.columns, x, w, y + 12.0, bottom);
+    }
+    asked
+}
+
+enum Kind {
+    Plain,
+    Note,
+    Prose,
+}
+
+/// `renderInspectorFields`.
+fn fields(n: &FlowNode, extra: &Extra) -> Vec<(String, String, Kind)> {
+    let mut out: Vec<(String, String, Kind)> = vec![];
+    let read = extra.details.and_then(|d| d.nodes.get(&n.id));
+    if n.id != n.name {
+        out.push(("Identifiant".into(), n.id.clone(), Kind::Plain));
+    }
+    if !n.sub_type.is_empty() {
+        out.push(("Type".into(), n.sub_type.clone(), Kind::Plain));
+    }
+    if !n.foreign.is_empty() {
+        out.push(("Projet".into(), n.foreign.clone(), Kind::Plain));
+    }
+    if n.kind == "dataset" {
+        match read {
+            Some(r) if !r.unread.is_empty() => out.push(("Définition".into(), r.unread.clone(), Kind::Note)),
+            _ => {
+                let lines = if n.details.is_empty() { read.and_then(|r| r.details.clone()).unwrap_or_default() } else { n.details.clone() };
+                for d in lines {
+                    let kind = match d.kind.as_str() {
+                        "prose" => Kind::Prose,
+                        "note" => Kind::Note,
+                        _ => Kind::Plain,
+                    };
+                    out.push((d.label.clone(), d.value.clone(), kind));
+                }
+            }
+        }
+    }
+    let metrics = read.and_then(|r| r.metrics.as_ref());
+    let timing = read.and_then(|r| r.timing.as_ref());
+    if !n.state.is_empty() {
+        let word = match n.state.as_str() {
+            "built" => "À jour",
+            "out_of_date" => "Périmé",
+            "empty" => "Jamais construit",
+            "failed" => "Dernier build en échec",
+            other => other,
+        };
+        out.push(("État".into(), word.to_string(), Kind::Plain));
+    }
+    let built_at = metrics.map(|m| m.built_at).filter(|&t| t > 0).or((n.last_built > 0).then_some(n.last_built)).or(timing.map(|t| t.last_at).filter(|&t| t > 0));
+    if let Some(at) = built_at {
+        let outcome = match metrics.map(|m| m.built.as_str()) {
+            Some("failed") => " · en échec",
+            Some("ok") => " · réussi",
+            _ => "",
+        };
+        out.push(("Dernier build".into(), format!("{} · {}{outcome}", stamp(at), since(at)), Kind::Plain));
+    }
+    if let Some(m) = metrics.filter(|m| m.build_ms > 0) {
+        out.push(("Durée".into(), human_ms(m.build_ms), Kind::Plain));
+    } else if let Some(t) = timing.filter(|t| t.last_ms > 0) {
+        let mean = if t.runs > 1 { format!(" · moy. {} sur {} builds", human_ms(t.mean_ms), t.runs) } else { String::new() };
+        out.push(("Durée".into(), human_ms(t.last_ms) + &mean, Kind::Plain));
+    }
+    if let Some(m) = metrics.filter(|m| m.records_present) {
+        out.push(("Lignes".into(), thousands(m.records), Kind::Plain));
+    }
+    if let Some(m) = metrics.filter(|m| m.warnings_present && m.warnings > 0) {
+        out.push(("Avertissements".into(), m.warnings.to_string(), Kind::Note));
+    }
+    if extra.details.is_none() && (n.kind == "dataset" || n.kind == "recipe") {
+        let text = match extra.details_error {
+            Some(e) => format!("illisibles : {e}"),
+            None => "lecture en cours…".to_string(),
+        };
+        out.push(("Mesures".into(), text, Kind::Note));
+    }
+    out
+}
+
+/// `.badge`: the kind, after a dot of its colour.
+fn badge(painter: &egui::Painter, p: &Palette, left_mid: Pos2, text: &str, dot: Color32) {
+    let font = sans(12.0, 500);
+    let g = painter.layout_no_wrap(text.to_string(), font, p.text_dim);
+    let r = Rect::from_min_size(pos2(left_mid.x, left_mid.y - 9.5), vec2(7.0 + 6.0 + 5.0 + g.size().x + 7.0, 19.0));
+    painter.rect_filled(r, 4.0, p.bg_active);
+    painter.circle_filled(pos2(r.left() + 7.0 + 3.0, r.center().y), 3.0, dot);
+    painter.galley(pos2(r.left() + 7.0 + 6.0 + 5.0, r.center().y - g.size().y / 2.0), g, p.text_dim);
+}
+
+/// Lines no wider than `room`, broken after `_ . - /` the way the page's
+/// `softBreak` allows, and at spaces; in the middle of a word only for a
+/// piece that would still not fit.
+fn soft_wrap(painter: &egui::Painter, s: &str, font: &FontId, room: f32) -> Vec<String> {
+    let width = |t: &str| painter.layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE).size().x;
+    let mut pieces = vec![];
+    let mut cur = String::new();
+    for ch in s.chars() {
+        cur.push(ch);
+        if matches!(ch, '_' | '.' | '-' | '/' | ' ') {
+            pieces.push(std::mem::take(&mut cur));
+        }
+    }
+    if !cur.is_empty() {
+        pieces.push(cur);
+    }
+    let mut lines: Vec<String> = vec![];
+    let mut line = String::new();
+    for piece in pieces {
+        let next = format!("{line}{piece}");
+        if line.is_empty() || width(next.trim_end()) <= room {
+            line = next;
+        } else {
+            lines.push(line.trim_end().to_string());
+            line = piece;
+        }
+        // A piece wider than the whole room is cut where the line ends.
+        while width(line.trim_end()) > room && line.chars().count() > 1 {
+            let chars: Vec<char> = line.chars().collect();
+            let mut k = chars.len() - 1;
+            while k > 1 && width(&chars[..k].iter().collect::<String>()) > room {
+                k -= 1;
+            }
+            lines.push(chars[..k].iter().collect());
+            line = chars[k..].iter().collect();
+        }
+    }
+    if !line.trim_end().is_empty() || lines.is_empty() {
+        lines.push(line.trim_end().to_string());
+    }
+    lines
+}
+
+/// `.columns`: "Colonnes n", then a row per column, its type on the right.
+#[allow(clippy::too_many_arguments)]
+fn columns(painter: &egui::Painter, p: &Palette, n: &FlowNode, index: Option<&ColumnsResponse>, x: f32, w: f32, top: f32, bottom: f32) {
+    let Some(index) = index else { return };
+    let cols = index.datasets.iter().find(|d| d.name == n.name).map(|d| d.columns.as_slice()).unwrap_or(&[]);
+    let font = sans(12.0, 400);
+    let head = painter.layout_no_wrap("Colonnes".into(), font.clone(), p.text_faint);
+    let hw = head.size().x;
+    painter.galley(pos2(x, top + LINE / 2.0 - head.size().y / 2.0), head, p.text_faint);
+    painter.text(pos2(x + hw + 6.0, top + LINE / 2.0), Align2::LEFT_CENTER, cols.len().to_string(), font, p.text_faint);
+    let mut y = top + LINE + 6.0;
+    let clip = painter.with_clip_rect(Rect::from_min_max(pos2(x, y), pos2(x + w, bottom)));
+    if cols.is_empty() {
+        clip.text(pos2(x + 6.0, y + 4.0 + LINE / 2.0), Align2::LEFT_CENTER, "Schéma inconnu", mono(12.0, 400), p.text);
+        return;
+    }
+    for c in cols {
+        if y > bottom {
+            break;
+        }
+        let ty = clip.layout_no_wrap(c.r#type.clone(), sans(11.0, 400), p.text_faint);
+        let room = w - 12.0 - ty.size().x - 8.0;
+        let lines = soft_wrap(painter, &c.name, &mono(12.0, 400), room);
+        for (i, l) in lines.iter().enumerate() {
+            clip.text(pos2(x + 6.0, y + 4.0 + LINE * (i as f32 + 0.5)), Align2::LEFT_CENTER, l, mono(12.0, 400), p.text);
+        }
+        let tw = ty.size().x;
+        // Baseline-aligned with the name: a step smaller, so a little lower.
+        clip.galley(pos2(x + w - 6.0 - tw, y + 4.0 + LINE / 2.0 - ty.size().y / 2.0 + 1.0), ty, p.text_faint);
+        y += 4.0 + LINE * lines.len() as f32 + 4.0;
+    }
+}
+
+/// `.zone-box`: the zone the object is in, and the way to change it.
+#[allow(clippy::too_many_arguments)]
+fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowResponse, n: &FlowNode, x: f32, w: f32, bottom: f32) -> f32 {
+    // margin 14, border, padding 13, then the row 25 under the label's top.
+    let top = bottom - (14.0 + 1.0 + 13.0 + 25.0 + 27.0);
+    section(painter, p, x, w, top + 14.0, "Zone");
+    let row = top + 14.0 + 1.0 + 13.0 + 25.0;
+    let current = f.zones.iter().find(|z| z.id == n.zone && !z.id.is_empty());
+    let label = current.map_or("Zone par défaut".to_string(), |z| if z.name.is_empty() { z.id.clone() } else { z.name.clone() });
+    let edit_w = if current.is_some() {
+        let tw = painter.layout_no_wrap("Modifier".into(), sans(12.0, 450), p.text_dim).size().x;
+        1.0 + 7.0 + tw + 7.0 + 1.0
+    } else {
+        0.0
+    };
+    let select = Rect::from_min_size(pos2(x, row), vec2(w - if edit_w > 0.0 { edit_w + 6.0 } else { 0.0 }, 27.0));
+    let s = ui.interact(select, ui.scope_id().with("zone-select"), Sense::click());
+    let (fill, edge) = if s.hovered() { (p.bg_hover, p.border_strong) } else { (p.bg_elevated, p.border) };
+    painter.rect(select, kit::RADIUS_SM, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+    painter.text(pos2(select.left() + 10.0, select.center().y), Align2::LEFT_CENTER, label, sans(13.0, 400), p.text);
+    let c = pos2(select.right() - 1.0 - 8.0 - 3.5, select.center().y - 0.5);
+    let d = 3.5 * std::f32::consts::SQRT_2;
+    painter.line(vec![c + vec2(-d, 0.0), c + vec2(0.0, d), c + vec2(d, 0.0)], Stroke::new(1.3, p.text_faint));
+    if edit_w > 0.0 {
+        let r = Rect::from_min_size(pos2(x + w - edit_w, select.center().y - 10.0), vec2(edit_w, 20.0));
+        button(ui, painter, p, r, "Modifier", ButtonLook::Quiet, 12.0);
+    }
+    top
+}
+
+/// `.build`: the three ways to build the object, `flex: 1` each, the widest
+/// word taking what it needs.
+fn build(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32, w: f32, bottom: f32) -> f32 {
+    // The label's margin and the column's gap, 6 each, before the row.
+    let top = bottom - (14.0 + 1.0 + 13.0 + LINE + 12.0 + 26.0);
+    section(painter, p, x, w, top + 14.0, "Construire");
+    let row = top + 14.0 + 1.0 + 13.0 + LINE + 12.0;
+    let words = ["Cet objet", "Ce qui manque", "Tout l'amont"];
+    let need: Vec<f32> = words.iter().map(|t| 1.0 + 6.0 + painter.layout_no_wrap(t.to_string(), sans(12.0, 450), p.text_dim).size().x + 6.0 + 1.0).collect();
+    let room = w - 4.0 * 2.0;
+    // flex: 1 1 0 with a floor at the content: what does not fit its share
+    // keeps its size, the others split the rest.
+    let mut widths = vec![room / 3.0; 3];
+    let fixed: Vec<bool> = need.iter().map(|&n| n > room / 3.0).collect();
+    let taken: f32 = need.iter().zip(&fixed).filter(|(_, f)| **f).map(|(n, _)| n).sum();
+    let free = fixed.iter().filter(|f| !**f).count().max(1) as f32;
+    for i in 0..3 {
+        widths[i] = if fixed[i] { need[i] } else { (room - taken) / free };
+    }
+    let mut bx = x;
+    for (t, bw) in words.iter().zip(widths) {
+        let r = Rect::from_min_size(pos2(bx, row), vec2(bw, 26.0));
+        button(ui, painter, p, r, t, ButtonLook::Bordered, 12.0);
+        bx += bw + 4.0;
+    }
+    top
+}
+
+/// `.inspector-actions`: the main action across, then two side by side.
+fn actions(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, n: &FlowNode, x: f32, w: f32, bottom: f32) -> f32 {
+    let primary = match n.kind.as_str() {
+        "recipe" => Some("Éditer le code"),
+        "dataset" if n.foreign.is_empty() => Some("Réglages et données"),
+        _ => None,
+    };
+    let rows = if primary.is_some() { 2.0 } else { 1.0 };
+    let height = 29.0 * rows + 6.0 * (rows - 1.0);
+    let top = bottom - (14.0 + 1.0 + 13.0 + height);
+    painter.hline(x..=x + w, top + 14.0, Stroke::new(1.0, p.border));
+    let mut y = top + 14.0 + 1.0 + 13.0;
+    if let Some(t) = primary {
+        button(ui, painter, p, Rect::from_min_size(pos2(x, y), vec2(w, 29.0)), t, ButtonLook::Primary, 13.0);
+        y += 29.0 + 6.0;
+    }
+    let half = (w - 6.0) / 2.0;
+    button(ui, painter, p, Rect::from_min_size(pos2(x, y), vec2(half, 29.0)), "Ouvrir dans DSS", ButtonLook::Bordered, 13.0);
+    if n.foreign.is_empty() {
+        button(ui, painter, p, Rect::from_min_size(pos2(x + half + 6.0, y), vec2(half, 29.0)), "Supprimer", ButtonLook::Danger, 13.0);
+    }
+    top
+}
+
+/// A section's hairline, its padding and its label.
+fn section(painter: &egui::Painter, p: &Palette, x: f32, w: f32, rule: f32, label: &str) {
+    painter.hline(x..=x + w, rule, Stroke::new(1.0, p.border));
+    painter.text(pos2(x, rule + 1.0 + 13.0 + LINE / 2.0), Align2::LEFT_CENTER, label, sans(12.0, 400), p.text_faint);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ButtonLook {
+    Quiet,
+    Bordered,
+    Primary,
+    Danger,
+}
+
+/// `.btn` in its inspector variants, its word centred.
+fn button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, text: &str, look: ButtonLook, size: f32) -> egui::Response {
+    let resp = ui.interact(r, ui.scope_id().with(("insp-btn", text)), Sense::click());
+    let hover = resp.hovered();
+    let (fill, edge, color) = match look {
+        ButtonLook::Primary => (if hover { kit::accent_hover(p) } else { p.accent }, Color32::TRANSPARENT, Color32::WHITE),
+        ButtonLook::Danger if hover => (p.danger.gamma_multiply(0.10), p.danger.gamma_multiply(0.45), p.danger),
+        ButtonLook::Quiet => (if hover { p.bg_hover } else { Color32::TRANSPARENT }, Color32::TRANSPARENT, if hover { p.text } else { p.text_dim }),
+        _ => (if hover { p.bg_hover } else { Color32::TRANSPARENT }, p.border, if hover { p.text } else { p.text_dim }),
+    };
+    painter.rect(r, kit::RADIUS_SM, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+    let weight = if look == ButtonLook::Primary { 500 } else { 450 };
+    let font = sans(size, weight);
+    let label = truncate(text, r.width() - 12.0, |t| painter.layout_no_wrap(t.to_string(), font.clone(), color).size().x);
+    painter.text(r.center(), Align2::CENTER_CENTER, label, font, color);
+    if hover {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// `stamp`: 17/11 08:46, the year only when it is not this one.
+fn stamp(ms: i64) -> String {
+    use chrono::Datelike;
+    let Some(t) = chrono::DateTime::from_timestamp_millis(ms) else { return String::new() };
+    let t = t.with_timezone(&chrono::Local);
+    let year = if t.year() == chrono::Local::now().year() { String::new() } else { format!("/{:02}", t.year() % 100) };
+    format!("{}{year} {}", t.format("%d/%m"), t.format("%H:%M"))
+}
+
+/// `since` (app.js): how long ago, in the terms anyone reads it in.
+pub fn since(ms: i64) -> String {
+    let minutes = (chrono::Utc::now().timestamp_millis() - ms).max(0) as f64 / 60000.0;
+    if minutes < 1.0 {
+        return "à l'instant".into();
+    }
+    if minutes < 60.0 {
+        return format!("il y a {} min", minutes.round());
+    }
+    let hours = minutes / 60.0;
+    if hours < 24.0 {
+        return format!("il y a {} h", hours.round());
+    }
+    let days = (hours / 24.0).round();
+    if days == 1.0 { "hier".into() } else { format!("il y a {days} jours") }
+}
+
+/// `humanMS` (app.js).
+fn human_ms(ms: i64) -> String {
+    if ms <= 0 {
+        return "—".into();
+    }
+    if ms < 1000 {
+        return format!("{ms} ms");
+    }
+    if ms < 60_000 {
+        return format!("{:.1} s", ms as f64 / 1000.0);
+    }
+    if ms < 3_600_000 {
+        return format!("{} min {:02} s", ms / 60_000, (ms % 60_000) / 1000);
+    }
+    format!("{} h {:02} min", ms / 3_600_000, (ms % 3_600_000) / 60_000)
+}
+
+/// `toLocaleString("fr-FR")`: groups of three, a narrow no-break space
+/// between.
+fn thousands(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push('\u{202f}');
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
+}
