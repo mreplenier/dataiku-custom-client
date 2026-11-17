@@ -34,12 +34,15 @@ pub fn divert(path: &Path) {
     } else {
         opts.append(true);
     }
+    let mut dir = std::fs::DirBuilder::new();
+    dir.recursive(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::OpenOptionsExt;
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
         opts.mode(0o600);
+        dir.mode(0o700);
     }
-    let opened = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| opts.open(path));
+    let opened = path.parent().map_or(Ok(()), |p| dir.create(p)).and_then(|()| opts.open(path));
     *SINK.lock().unwrap() = match opened {
         Ok(f) => Sink::File(f),
         Err(_) => Sink::Discard,

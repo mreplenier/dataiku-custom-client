@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, bail};
 use dku::config::{self, Config, Instance, Secrets};
 use dku::dss::projects::DuplicateOptions;
 use dku::dss::{self, Client};
@@ -23,9 +23,22 @@ fn main() {
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
     if let Err(e) = rt.block_on(run(args)) {
         eprintln!("dku: {e:#}");
-        std::process::exit(1);
+        // 2 for a command line that does not parse, as Go's flag package.
+        std::process::exit(if e.is::<BadFlag>() { 2 } else { 1 });
     }
 }
+
+/// A flag that is unknown or does not parse.
+#[derive(Debug)]
+struct BadFlag(String);
+
+impl std::fmt::Display for BadFlag {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for BadFlag {}
 
 async fn run(args: Vec<String>) -> Result<()> {
     let Some((cmd, rest)) = args.split_first() else {
@@ -117,12 +130,12 @@ impl Flags {
                     Some(v) => v,
                     None => {
                         i += 1;
-                        args.get(i).cloned().ok_or_else(|| anyhow!("{cmd}: flag needs an argument: -{name}"))?
+                        args.get(i).cloned().ok_or_else(|| BadFlag(format!("{cmd}: flag needs an argument: -{name}")))?
                     }
                 };
                 values.insert(name.to_string(), v);
             } else {
-                bail!("{cmd}: flag provided but not defined: -{name}");
+                return Err(BadFlag(format!("{cmd}: flag provided but not defined: -{name}")).into());
             }
             i += 1;
         }
@@ -140,7 +153,7 @@ impl Flags {
     fn port(&self) -> Result<u16> {
         match self.str("port") {
             "" => Ok(0),
-            p => p.parse().map_err(|_| anyhow!("invalid value {p:?} for flag -port")),
+            p => p.parse().map_err(|_| BadFlag(format!("invalid value {p:?} for flag -port")).into()),
         }
     }
 }
@@ -456,11 +469,42 @@ async fn cmd_check(args: &[String]) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// The fragment is the only channel between the command line and the
+    /// opening screen, so its precedence and escaping are worth pinning down.
     #[test]
     fn a_project_and_an_object_land_in_the_fragment_escaped_as_a_path() {
-        assert_eq!(start_fragment("http://x/", false, "", ""), "http://x/");
-        assert_eq!(start_fragment("http://x/", true, "P", ""), "http://x/#settings");
-        assert_eq!(start_fragment("http://x/", false, "MY PROJ", "a b"), "http://x/#project=MY%20PROJ&object=a%20b");
+        const BASE: &str = "http://127.0.0.1:5000/";
+        let cases = [
+            ("nothing named opens the landing page", false, "", "", BASE.to_string()),
+            ("a project opens its flow", false, "MYPROJ", "", format!("{BASE}#project=MYPROJ")),
+            ("an object lands on its card", false, "MYPROJ", "compute_x", format!("{BASE}#project=MYPROJ&object=compute_x")),
+            ("an object without a project is nothing", false, "", "compute_x", BASE.to_string()),
+            ("settings win over a project", true, "MYPROJ", "compute_x", format!("{BASE}#settings")),
+            ("settings alone", true, "", "", format!("{BASE}#settings")),
+            ("a space arrives percent-encoded", false, "MY PROJ", "my obj", format!("{BASE}#project=MY%20PROJ&object=my%20obj")),
+        ];
+        for (name, settings, project, object, want) in cases {
+            assert_eq!(start_fragment(BASE, settings, project, object), want, "{name}");
+        }
+    }
+
+    /// The window's log goes to the journal, not to the terminal it was
+    /// started from.
+    #[test]
+    fn the_log_goes_to_the_journal() {
+        let dir = std::env::temp_dir().join(format!("dku-journal-{}", std::process::id()));
+        let path = dir.join("private/dku.log");
+        journal::divert(&path);
+        journal!("ui: build lancé");
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("ui: build lancé"), "{raw}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
