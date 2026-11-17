@@ -19,14 +19,22 @@ use crate::model::{Graph, Node as GNode, NodeKind};
 
 type Fake = Arc<dyn Fn(&Method, &str, &str) -> Response + Send + Sync>;
 
+/// A fake that also reads the query: method, path, query, body.
+type FakeQ = Arc<dyn Fn(&Method, &str, &std::collections::HashMap<String, String>, &str) -> Response + Send + Sync>;
+
 /// A DSS answering what `answer` says, on a port of its own.
 async fn fake_dss(answer: Fake) -> String {
+    fake_dss_q(Arc::new(move |m, path, _, raw| answer(m, path, raw))).await
+}
+
+async fn fake_dss_q(answer: FakeQ) -> String {
     let app = Router::new().fallback(move |req: Request| {
         let answer = answer.clone();
         async move {
             let (parts, body) = req.into_parts();
             let raw = axum::body::to_bytes(body, 1 << 20).await.unwrap_or_default();
-            answer(&parts.method, parts.uri.path(), &String::from_utf8_lossy(&raw))
+            let q = url::form_urlencoded::parse(parts.uri.query().unwrap_or("").as_bytes()).into_owned().collect();
+            answer(&parts.method, parts.uri.path(), &q, &String::from_utf8_lossy(&raw))
         }
     });
     let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1306,4 +1314,148 @@ async fn only_exported_files_are_opened() {
     assert_eq!(status, StatusCode::OK, "{text}");
     assert_eq!(*OPENED.lock().unwrap(), [main]);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A repository whose newest commit is `head` and whose diff touched
+/// `touched`, counting the log reads of each path.
+#[derive(Default)]
+struct Repo {
+    head: String,
+    touched: String,
+    path_reads: std::collections::HashMap<String, usize>,
+}
+
+fn repo_dss(repo: Arc<std::sync::Mutex<Repo>>) -> FakeQ {
+    Arc::new(move |_, path, q, _| {
+        let mut r = repo.lock().unwrap();
+        if path.ends_with("/git/actions/log") {
+            if let Some(p) = q.get("path") {
+                *r.path_reads.entry(p.clone()).or_default() += 1;
+            }
+            body(&json!({"entries": [{"commit": r.head, "author": "me", "message": "Saved recipe: P.x", "timestamp": "2026-10-01T07:00:00.000Z"}]}).to_string())
+        } else if path.ends_with("/git/actions/diff") {
+            body(&json!({"entries": [{"changeType": "MODIFY", "oldPath": r.touched, "newPath": r.touched, "fileChange": {"patch": []}}]}).to_string())
+        } else {
+            StatusCode::NOT_FOUND.into_response()
+        }
+    })
+}
+
+fn reads(repo: &std::sync::Mutex<Repo>, name: &str) -> usize {
+    repo.lock().unwrap().path_reads.get(&format!("recipes/{name}.json")).copied().unwrap_or(0)
+}
+
+fn move_head(repo: &std::sync::Mutex<Repo>, head: &str, touched: &str) {
+    let mut r = repo.lock().unwrap();
+    (r.head, r.touched) = (head.into(), touched.into());
+}
+
+async fn open_history(s: &Server, url: &str, name: &str) {
+    let (status, resp) = get(s, url, &format!("/api/history?project=P&kind=recipe&type=python&name={name}")).await;
+    assert_eq!(status, StatusCode::OK, "history {name}: {resp}");
+}
+
+// The cache is kept by commit: the same newest commit answers from memory, a
+// newer one reads again only the objects whose files the commits in between
+// touched.
+#[tokio::test]
+async fn a_history_is_read_again_only_when_its_files_changed() {
+    let repo = Arc::new(std::sync::Mutex::new(Repo { head: "c1".into(), ..Default::default() }));
+    let (s, url) = live(&fake_dss_q(repo_dss(repo.clone())).await).await;
+    open_history(&s, &url, "a").await;
+    open_history(&s, &url, "a").await;
+    assert_eq!(reads(&repo, "a"), 1, "same commit");
+    move_head(&repo, "c2", "recipes/b.py");
+    open_history(&s, &url, "a").await;
+    assert_eq!(reads(&repo, "a"), 1, "a commit that touched b only");
+    move_head(&repo, "c3", "recipes/a.py");
+    open_history(&s, &url, "a").await;
+    assert_eq!(reads(&repo, "a"), 2, "a commit that touched a's code");
+}
+
+// What a session read is kept on disk by commit: the next session, at the
+// same newest commit, reads none of it again, and one where the project moved
+// reads again only what the commits in between touched. A cache kept for
+// another instance behind the same name is not used.
+#[tokio::test]
+async fn a_history_outlives_the_session() {
+    let repo = Arc::new(std::sync::Mutex::new(Repo { head: "c1".into(), ..Default::default() }));
+    let first = fake_dss_q(repo_dss(repo.clone())).await;
+    let dir = temp_dir("history");
+    let session = |dss: String| {
+        let dir = dir.clone();
+        async move {
+            let (s, url) = live(&dss).await;
+            s.keep_histories_in(dir);
+            for name in ["a", "b"] {
+                open_history(&s, &url, name).await;
+            }
+            // What the tab read on demand is kept when the background reading
+            // ends; there is no flow here, so the test says so itself.
+            s.save_history("dev/P", &dss);
+        }
+    };
+    session(first.clone()).await;
+    session(first.clone()).await;
+    assert_eq!((reads(&repo, "a"), reads(&repo, "b")), (1, 1), "same commit, next session");
+    move_head(&repo, "c2", "recipes/b.py");
+    session(first.clone()).await;
+    assert_eq!((reads(&repo, "a"), reads(&repo, "b")), (1, 2), "a commit that touched b");
+    // The same name, pointed at another DSS: nothing kept is vouched for.
+    session(fake_dss_q(repo_dss(repo.clone())).await).await;
+    assert_eq!(reads(&repo, "a"), 2, "another instance read a from the cache of the first");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// An earlier version of a recipe's code is the code on DSS with the patch
+// since that save undone — and is refused when the project has changes not
+// yet committed, or when the code on DSS is not the newest commit's.
+#[tokio::test]
+async fn a_recipe_code_is_restored_from_the_patch_since_its_save() {
+    let state = Arc::new(std::sync::Mutex::new((false, "print('b')\nprint(2)\n".to_string())));
+    let st = state.clone();
+    let dss: FakeQ = Arc::new(move |_, path, q, _| {
+        let (uncommitted, payload) = st.lock().unwrap().clone();
+        if path.ends_with("/git/status") {
+            body(&json!({"hasUncommittedChanges": uncommitted}).to_string())
+        } else if path.ends_with("/git/actions/log") {
+            body(r#"{"entries":[{"commit":"new","author":"me","message":"Saved recipe: P.clean","timestamp":"2026-10-01T07:00:00.000Z"}]}"#)
+        } else if path.ends_with("/git/actions/diff") {
+            if q.get("commitFrom").map(String::as_str) != Some("old") || q.get("commitTo").map(String::as_str) != Some("new") {
+                return (StatusCode::NOT_FOUND, r#"{"message":"commit inconnu"}"#).into_response();
+            }
+            body(
+                r#"{"entries":[
+                  {"changeType":"MODIFY","oldPath":"recipes/clean.py","newPath":"recipes/clean.py",
+                   "fileChange":{"patch":["@@ -1,2 +1,2 @@","-print('a')","+print('b')"," print(2)"]}},
+                  {"changeType":"MODIFY","oldPath":"recipes/clean.json","newPath":"recipes/clean.json",
+                   "fileChange":{"patch":["@@ -1,1 +1,1 @@","-x","+y"]}}]}"#,
+            )
+        } else if path.contains("/recipes/clean") {
+            body(&json!({"recipe": {"name": "clean", "type": "python"}, "payload": payload}).to_string())
+        } else {
+            StatusCode::NOT_FOUND.into_response()
+        }
+    });
+    let (s, url) = live(&fake_dss_q(dss).await).await;
+    let restore = |version: &'static str| {
+        let (s, path) = (&s, format!("{url}/api/history/restore?project=P&name=clean&type=python&version={version}"));
+        async move { get(s, "", &path).await }
+    };
+
+    let (status, got) = restore("old").await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    assert_eq!(got["code"], "print('a')\nprint(2)\n");
+    assert!(got["unchanged"].is_null() && got["settingsChanged"] == true, "{got}");
+    let (status, got) = restore("new").await;
+    assert_eq!((status, got["unchanged"].as_bool(), got["code"].as_str()), (StatusCode::OK, Some(true), Some("print('b')\nprint(2)\n")));
+
+    state.lock().unwrap().1 = "print('c')\nprint(2)\n".into();
+    let (status, got) = restore("old").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(got["error"].as_str().unwrap().contains("ne peut pas être reconstruite"), "{got}");
+    *state.lock().unwrap() = (true, "print('b')\nprint(2)\n".into());
+    let (status, got) = restore("old").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(got["error"].as_str().unwrap().contains("pas encore commitées"), "{got}");
 }

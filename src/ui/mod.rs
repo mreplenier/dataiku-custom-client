@@ -14,6 +14,7 @@ mod diff;
 mod docexport;
 mod editor;
 mod flow;
+mod history;
 mod lineage;
 mod listing;
 mod loading;
@@ -101,6 +102,7 @@ pub struct Inner {
     presence: presence::Presence,
     lists: listing::Listings,
     exports: docexport::Exports,
+    hist: history::Histories,
 }
 
 struct Configured {
@@ -140,6 +142,7 @@ impl Server {
             presence: Default::default(),
             lists: Default::default(),
             exports: Default::default(),
+            hist: Default::default(),
         })))
     }
 
@@ -226,6 +229,9 @@ impl Server {
             .route("/api/column-lineage", any(lineage::handle_column_lineage))
             .route("/api/doc/export", any(docexport::handle_doc_export))
             .route("/api/doc/open", any(docexport::handle_doc_open))
+            .route("/api/history", any(history::handle_history))
+            .route("/api/history/diff", any(history::handle_history_diff))
+            .route("/api/history/restore", any(history::handle_history_restore))
             .route("/api/timing", any(timing::handle_timing))
             .route("/api/prefs", any(prefs::handle_prefs))
             .route_layer(middleware::from_fn_with_state(self.clone(), guard));
@@ -482,6 +488,13 @@ impl Server {
 /// bundle is run.
 pub(crate) fn read_only(inst: &Instance) -> Option<String> {
     (!inst.writable()).then(|| format!("L'instance {} est en lecture seule (rôle {}).", inst.name, inst.role.as_str()))
+}
+
+/// A name usable as a path segment on every system: what is not plain ASCII
+/// becomes `_`, and leading or trailing dots go. Instance names come from the
+/// configuration and project keys from DSS; neither may climb out of a folder.
+pub(crate) fn safe_name(name: &str) -> String {
+    name.trim_matches('.').chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '_' }).collect()
 }
 
 /// The key every per-project cache is held under.

@@ -360,7 +360,10 @@ pub(crate) async fn handle_flow(State(s): State<Server>, q: Params) -> Response 
     }
     // The inspector's reading starts now, while the page is still drawing the
     // flow, so that it is done — or well on its way — by the first click.
-    s.start_details(&key, &client, &project, graph, true);
+    s.start_details(&key, &client, &project, graph.clone(), true);
+    // And the history of every object, for the same first click on its tab.
+    // Kept across fetches: it is checked against the newest commit, not aged.
+    s.fill_history(&key, &client, &project, graph);
     ok(&*resp)
 }
 

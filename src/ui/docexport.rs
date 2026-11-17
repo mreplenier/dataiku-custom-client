@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use super::flow::read_graph;
 use super::page::asset;
-use super::{Server, bad, body, fail, not_allowed, ok, refuse, within};
+use super::{Server, bad, body, fail, not_allowed, ok, refuse, safe_name, within};
 use crate::doc::{self, Font, Input};
 use crate::dss::projects::Project;
 use crate::layout;
@@ -154,12 +154,6 @@ pub(crate) async fn handle_doc_export(State(s): State<Server>, method: Method, r
     let can_open = kept.opener.is_some();
     drop(kept);
     ok(&ExportResponse { main: Path::new(&dir).join(main).to_string_lossy().into_owned(), dir, files: written, can_open, notes: input.notes })
-}
-
-/// A name as a file name: what is not plain ASCII becomes `_`, and leading or
-/// trailing dots go.
-pub(crate) fn safe_name(name: &str) -> String {
-    name.trim_matches('.').chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '_' }).collect()
 }
 
 /// Lists what the last export into a folder wrote, so that the next one

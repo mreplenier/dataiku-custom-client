@@ -21,8 +21,10 @@ use super::diff::DiffLine;
 use super::projects::is_code_recipe;
 use super::{Client, escape};
 
-/// One entry of the log.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+/// One entry of the log. Read back as well as written: the history cache keeps
+/// commits on disk.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Commit {
     pub id: String,
     pub author: String,
@@ -38,7 +40,8 @@ pub struct Commit {
 }
 
 /// A bundle as the log tags it.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct BundleTag {
     pub id: String,
     #[serde(skip_serializing_if = "is_zero")]

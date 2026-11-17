@@ -84,7 +84,7 @@ struct RecipeUpdate {
 
 /// Why a recipe may not be edited, in one place, so the refusal the editor
 /// shows and the refusal the save enforces can never disagree.
-fn uneditable(inst: &Instance, recipe_type: &str) -> Option<String> {
+pub(crate) fn uneditable(inst: &Instance, recipe_type: &str) -> Option<String> {
     if let Some(reason) = read_only(inst) {
         return Some(reason);
     }

@@ -215,12 +215,27 @@ fn journal_path() -> PathBuf {
 /// The local server, with the interface state kept between sessions.
 fn new_server(cfg: Config) -> Result<ui::Server> {
     let srv = ui::Server::new(cfg, open_store())?;
+    if let Some(dir) = cache_dir() {
+        srv.keep_histories_in(dir.join("dku").join("history"));
+    }
     srv.keep_prefs_in(config::dir().join("ui.json"));
     if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
         srv.export_to(PathBuf::from(home).join("Documents").join("dku"));
     }
     srv.open_with(open_browser);
     Ok(srv)
+}
+
+/// The user's cache directory, as Go's os.UserCacheDir finds it.
+fn cache_dir() -> Option<PathBuf> {
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if cfg!(windows) {
+        var("LocalAppData")
+    } else if cfg!(target_os = "macos") {
+        var("HOME").map(|h| h.join("Library").join("Caches"))
+    } else {
+        var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|h| h.join(".cache")))
+    }
 }
 
 async fn interrupted() {

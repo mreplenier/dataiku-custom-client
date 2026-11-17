@@ -83,7 +83,6 @@ impl Progress {
 
     /// Stops the clock until `resume`, while the reading is queued behind the
     /// one named.
-    #[allow(dead_code)]
     pub fn wait(&self, behind: &str) {
         let mut c = self.clock.lock().unwrap();
         if c.waiting_for.is_empty() {
@@ -92,7 +91,6 @@ impl Progress {
         }
     }
 
-    #[allow(dead_code)]
     pub fn resume(&self) {
         let mut c = self.clock.lock().unwrap();
         if !c.waiting_for.is_empty() {
@@ -176,9 +174,13 @@ pub(crate) async fn handle_flow_loading(State(s): State<Server>, method: Method,
     };
     // A reading that was never started is left out rather than shown as
     // waiting: nothing is going to fill it.
+    let key = project_key(&client, project);
     let mut tasks = vec![];
-    if let Some(job) = s.details_job(&project_key(&client, project)) {
+    if let Some(job) = s.details_job(&key) {
         tasks.push(job.prog.task("details", DETAILS_LABEL));
+    }
+    if let Some(prog) = s.history_progress(&key) {
+        tasks.push(prog.task("history", "Historique Git"));
     }
     ok(&LoadingResponse { project: project.to_string(), tasks })
 }
