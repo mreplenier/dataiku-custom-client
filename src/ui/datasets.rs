@@ -59,7 +59,7 @@ struct Rename {
 
 /// Why a dataset's settings may not be changed, in one place. Same rule as a
 /// build and a recipe save.
-fn dataset_read_only(inst: &Instance) -> Option<String> {
+pub(crate) fn dataset_read_only(inst: &Instance) -> Option<String> {
     (!inst.writable()).then(|| {
         format!(
             "L'instance {} est en lecture seule (rôle {}) : ses objets se modifient depuis le nœud de design.",

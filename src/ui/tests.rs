@@ -647,3 +647,108 @@ async fn timing_of_a_project_never_built() {
     assert_eq!((resp["jobs"].as_i64(), resp["total"].as_i64()), (Some(0), Some(0)));
     assert!(resp["objects"].as_array().is_none_or(Vec::is_empty));
 }
+
+/// Three PostgreSQL datasets — obj0000, obj0002, obj0004 of the synthetic flow
+/// — with every write recorded. Its connection listing is refused, as it is to
+/// some accounts on a real instance.
+fn storage_dss(writes: Arc<std::sync::Mutex<Vec<Value>>>) -> Fake {
+    let names = ["obj0000", "obj0002", "obj0004"];
+    let defs = Arc::new(std::sync::Mutex::new(
+        names
+            .iter()
+            .map(|n| {
+                // A field this client knows nothing of, which a write must carry back.
+                let def = json!({"name": n, "type": "PostgreSQL", "managed": false, "customFields": {"owner": "équipe"},
+                                 "params": {"connection": "pg_dev", "schema": "sandbox", "table": n}});
+                (n.to_string(), def)
+            })
+            .collect::<std::collections::HashMap<_, _>>(),
+    ));
+    Arc::new(move |method, path, raw| {
+        let mut defs = defs.lock().unwrap();
+        if path.starts_with("/public/api/connections/") {
+            (StatusCode::FORBIDDEN, r#"{"message":"forbidden"}"#).into_response()
+        } else if path.ends_with("/flow/graph/") {
+            body(&synthetic_flow(6))
+        } else if path.ends_with("/flow/zones/") {
+            body("[]")
+        } else if path.ends_with("/datasets/") {
+            body(&Value::Array(names.iter().map(|n| defs[*n].clone()).collect()).to_string())
+        } else if path.contains("/datasets/") {
+            let name = path.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_string();
+            if method == Method::PUT {
+                let v: Value = serde_json::from_str(raw).unwrap();
+                writes.lock().unwrap().push(v.clone());
+                defs.insert(name, v);
+                return body("{}");
+            }
+            body(&defs.get(&name).cloned().unwrap_or(Value::Null).to_string())
+        } else {
+            StatusCode::NOT_FOUND.into_response()
+        }
+    })
+}
+
+// The plan is a read: it names what changes, says what it could not check,
+// and writes nothing.
+#[tokio::test]
+async fn a_storage_plan_writes_nothing() {
+    let writes = Arc::new(std::sync::Mutex::new(vec![]));
+    let (s, url) = live(&fake_dss(storage_dss(writes.clone())).await).await;
+    let edits = percent_encoding::utf8_percent_encode(r#"[{"key":"connection","value":"pg_rec"}]"#, percent_encoding::NON_ALPHANUMERIC);
+    let (status, resp) = get(&s, &url, &format!("/api/storage/plan?project=SALES&objects=obj0000,obj0001,obj0002&edits={edits}")).await;
+    assert_eq!(status, StatusCode::OK, "{resp}");
+    assert!(writes.lock().unwrap().is_empty());
+    assert_eq!(resp["changing"].as_array().map(Vec::len), Some(2), "{resp}");
+    assert_eq!((resp["others"].as_i64(), resp["editable"].as_bool()), (Some(1), Some(true)));
+    // The instance refused its connection list, and pg_rec is used nowhere
+    // here: the plan goes ahead and says what it could not check.
+    assert_eq!(resp["instanceConnections"], false);
+    let notes = resp["notes"].as_array().unwrap();
+    assert!(notes.len() == 1 && notes[0].as_str().unwrap().contains("non vérifié"), "{notes:?}");
+}
+
+// The write changes the named fields on a fresh read and carries everything
+// else back, and a dataset changed since the plan is refused on its own.
+#[tokio::test]
+async fn a_storage_write_keeps_the_rest_and_refuses_what_moved() {
+    let writes = Arc::new(std::sync::Mutex::new(vec![]));
+    let (s, url) = live(&fake_dss(storage_dss(writes.clone())).await).await;
+    let req = json!({"project": "SALES", "writes": [
+        {"name": "obj0000", "fields": [{"key": "schema", "from": "sandbox", "to": "shared"}]},
+        {"name": "obj0002", "fields": [{"key": "schema", "from": "autre", "to": "shared"}]}]});
+    let (status, text) = call(&s, &url, Method::POST, "/api/storage", Some(req)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let resp: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(resp["done"], 1);
+    assert!(resp["results"][0]["error"].is_null());
+    assert!(resp["results"][1]["error"].as_str().unwrap().contains("modifié depuis le plan"), "{resp}");
+    let writes = writes.lock().unwrap();
+    assert_eq!(writes.len(), 1);
+    assert_eq!((writes[0]["params"]["schema"].as_str(), writes[0]["params"]["table"].as_str()), (Some("shared"), Some("obj0000")));
+    assert_eq!(writes[0]["customFields"]["owner"], "équipe");
+}
+
+// What is written is one of this project's datasets, whatever the body names,
+// and nothing is written on an automation node.
+#[tokio::test]
+async fn a_storage_write_refuses_what_is_not_a_dataset() {
+    let writes = Arc::new(std::sync::Mutex::new(vec![]));
+    let dss = fake_dss(storage_dss(writes.clone())).await;
+    let (s, url) = live(&dss).await;
+    let req = json!({"project": "SALES", "writes": [{"name": "obj0001", "fields": [{"key": "schema", "from": "a", "to": "b"}]}]});
+    let (status, _) = call(&s, &url, Method::POST, "/api/storage", Some(req)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let mut cfg = config_for(&dss);
+    cfg.instances[0].role = Role::automation();
+    let ro = Server::new(cfg, None).unwrap();
+    let ln = listen(0).await.unwrap();
+    let ro_url = format!("http://{}", ln.local_addr().unwrap());
+    let srv = ro.clone();
+    tokio::spawn(async move { srv.serve(ln, std::future::pending()).await.unwrap() });
+    let req = json!({"project": "SALES", "writes": [{"name": "obj0000", "fields": [{"key": "schema", "from": "sandbox", "to": "b"}]}]});
+    let (status, _) = call(&ro, &ro_url, Method::POST, "/api/storage", Some(req)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(writes.lock().unwrap().is_empty());
+}
