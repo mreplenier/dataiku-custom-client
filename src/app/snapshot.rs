@@ -4,7 +4,7 @@
 //!
 //! `DKU_SNAPSHOT_CLICKS="1.5:820,770;3:820,770"` clicks there, at those
 //! seconds, before the picture: what a screen does, and not only how it
-//! looks.
+//! looks. `DKU_SNAPSHOT_TYPE="2.5:contr"` types, the same way.
 
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -19,6 +19,7 @@ pub(crate) struct Snapshot {
     /// Clicks still to make, by second, and one being released.
     clicks: Vec<(f32, egui::Pos2)>,
     release: Option<egui::Pos2>,
+    typing: Option<(f32, String)>,
 }
 
 impl Snapshot {
@@ -34,7 +35,11 @@ impl Snapshot {
                 Some((t.trim().parse().ok()?, egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?)))
             })
             .collect();
-        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None })
+        let typing = std::env::var("DKU_SNAPSHOT_TYPE").ok().and_then(|t| {
+            let (at, text) = t.split_once(':')?;
+            Some((at.trim().parse().ok()?, text.to_string()))
+        });
+        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None, typing })
     }
 
     /// Puts the due clicks into the window's input, as a press then a release.
@@ -44,6 +49,10 @@ impl Snapshot {
             raw.events.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Default::default() });
         }
         let now = self.start.elapsed().as_secs_f32();
+        if self.typing.as_ref().is_some_and(|(t, _)| *t <= now) {
+            let (_, text) = self.typing.take().unwrap();
+            raw.events.push(Event::Text(text));
+        }
         if let Some(i) = self.clicks.iter().position(|(t, _)| *t <= now) {
             let (_, pos) = self.clicks.remove(i);
             raw.events.push(Event::PointerMoved(pos));
@@ -57,7 +66,7 @@ impl Snapshot {
         if self.asked {
             return;
         }
-        if Instant::now() < self.at || !self.clicks.is_empty() || self.release.is_some() {
+        if Instant::now() < self.at || !self.clicks.is_empty() || self.release.is_some() || self.typing.is_some() {
             ctx.request_repaint_after(Duration::from_millis(50));
             return;
         }

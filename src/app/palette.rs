@@ -1,0 +1,363 @@
+//! The palette (Ctrl+K), as palette.js and app.css's `.palette` have it: one
+//! field over every kind of thing — commands, datasets, recipes, columns,
+//! projects — narrowed by a sigil or the row of kinds, ranked by fuzzy.js,
+//! and a pinned last line that lights everything that answers.
+
+use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
+
+use super::fuzzy::{self, Tier};
+use super::kit;
+use super::theme::{Palette as Colors, mono, sans};
+
+/// `KINDS`: sigil, label, what to say when nothing answers.
+pub const KINDS: [(&str, &str, &str, &str); 7] = [
+    ("command", ">", "Commandes", "Aucune commande ne correspond"),
+    ("dataset", "@", "Datasets", "Aucun dataset ne correspond"),
+    ("recipe", "!", "Recipes", "Aucune recipe ne correspond"),
+    ("column", ":", "Colonnes", "Aucune colonne ne correspond"),
+    ("project", "#", "Projets", "Aucun projet ne correspond"),
+    ("scenario", "*", "Scénarios", "Aucun scénario ne correspond"),
+    ("code", "$", "Code", "Aucune recipe ne contient ça"),
+];
+
+/// One line the palette may offer, and what choosing it does.
+pub struct Entry<A> {
+    pub kind: &'static str,
+    pub label: String,
+    pub sub: String,
+    pub hint: &'static str,
+    pub weight: f32,
+    pub pinned: bool,
+    pub action: A,
+}
+
+/// What the entries say when there are none to list: a notice instead.
+pub enum Source<A> {
+    Entries(Vec<Entry<A>>),
+    Notice(String),
+}
+
+#[derive(Default)]
+pub struct PaletteState {
+    pub open: bool,
+    input: String,
+    index: usize,
+    /// The field is to be given the focus, its text selected from `select`.
+    focus: bool,
+}
+
+impl PaletteState {
+    pub fn open(&mut self, prefill: &str) {
+        self.open = true;
+        self.input = prefill.to_string();
+        self.index = 0;
+        self.focus = true;
+    }
+
+    /// The kind narrowed to, and the query, lower case (`parse`).
+    pub fn query(&self) -> (Option<&'static str>, String) {
+        let text = self.input.trim();
+        match KINDS.iter().find(|k| text.starts_with(k.1)) {
+            Some(k) => (Some(k.0), text[k.1.len()..].trim().to_lowercase()),
+            None => (None, text.to_lowercase()),
+        }
+    }
+
+    fn set_kind(&mut self, kind: Option<&'static str>) {
+        let (_, q) = self.query();
+        self.input = match KINDS.iter().find(|k| Some(k.0) == kind) {
+            Some(k) => format!("{}{q}", k.1),
+            None => q,
+        };
+        self.index = 0;
+        self.focus = true;
+    }
+
+    /// Draws the palette over `full`; answers the action chosen.
+    pub fn ui<A: Clone>(&mut self, ui: &mut egui::Ui, p: &Colors, full: Rect, source: Source<A>) -> Option<A> {
+        let (kind, q) = self.query();
+        // `render`: ranked, the best first, grouped by kind in the order the
+        // kinds first appear.
+        let (rows, pinned, notice) = match source {
+            Source::Notice(n) => (vec![], None, Some(n)),
+            Source::Entries(entries) => {
+                let mut pinned = None;
+                let mut rows: Vec<(Entry<A>, f32, Option<(usize, usize)>, Option<(usize, usize)>)> = vec![];
+                for e in entries {
+                    if e.pinned {
+                        pinned = Some(e);
+                        continue;
+                    }
+                    if kind.is_some_and(|k| k != e.kind) {
+                        continue;
+                    }
+                    let on_label = fuzzy::matches(&e.label, &q);
+                    let on_sub = if e.sub.is_empty() { fuzzy::NONE } else { fuzzy::matches(&e.sub, &q) };
+                    let rank = on_label.score.max(on_sub.score * 0.6) * e.weight;
+                    if rank > 0.0 {
+                        let ls = (on_label.score > 0.0).then_some(on_label.span).flatten();
+                        let ss = (on_sub.score > 0.0).then_some(on_sub.span).flatten();
+                        rows.push((e, rank, ls, ss));
+                    }
+                }
+                rows.sort_by(|a, b| b.1.total_cmp(&a.1));
+                rows.truncate(200);
+                let mut order: Vec<&str> = vec![];
+                for r in &rows {
+                    if !order.contains(&r.0.kind) {
+                        order.push(r.0.kind);
+                    }
+                }
+                rows.sort_by_key(|r| order.iter().position(|k| *k == r.0.kind));
+                let notice = rows.is_empty().then(|| KINDS.iter().find(|k| Some(k.0) == kind).map_or("Rien ne correspond", |k| k.3).to_string());
+                (rows, pinned, notice)
+            }
+        };
+        if self.index >= rows.len().max(1) {
+            self.index = 0;
+        }
+
+        // The keys, before the field takes them.
+        let (down, up, tab, back_tab, enter, shift_enter, esc) = ui.input_mut(|i| {
+            (
+                i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
+                i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+                i.consume_key(egui::Modifiers::NONE, egui::Key::Tab),
+                i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab),
+                i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
+                i.consume_key(egui::Modifiers::SHIFT, egui::Key::Enter),
+                i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
+            )
+        });
+        if esc {
+            self.open = false;
+            return None;
+        }
+        if !rows.is_empty() {
+            if down {
+                self.index = (self.index + 1) % rows.len();
+            }
+            if up {
+                self.index = (self.index + rows.len() - 1) % rows.len();
+            }
+        }
+        if tab || back_tab {
+            let all: Vec<Option<&'static str>> = std::iter::once(None).chain(KINDS.iter().map(|k| Some(k.0))).collect();
+            let at = all.iter().position(|k| *k == kind).unwrap_or(0);
+            let next = if tab { (at + 1) % all.len() } else { (at + all.len() - 1) % all.len() };
+            self.set_kind(all[next]);
+        }
+        if enter && let Some(r) = rows.get(self.index) {
+            self.open = false;
+            return Some(r.0.action.clone());
+        }
+        if shift_enter && let Some(e) = &pinned {
+            self.open = false;
+            return Some(e.action.clone());
+        }
+
+        let layer = egui::LayerId::new(egui::Order::Foreground, ui.scope_id().with("palette"));
+        let painter = ui.ctx().layer_painter(layer);
+        // `.palette`: the scrim, and the box 14 vh down.
+        let scrim = if p.dark { Color32::from_black_alpha(158) } else { Color32::from_rgba_unmultiplied(16, 18, 22, 82) };
+        painter.rect_filled(full, 0.0, scrim);
+
+        // `fitToKinds`: as wide as the row of kinds needs, 560 at least.
+        let seg_font = sans(12.0, 500);
+        let tw = |t: &str, f: &egui::FontId| painter.layout_no_wrap(t.to_string(), f.clone(), p.text).size().x;
+        // `.palette-sigil`: 14 px at least, border included, as Chrome lays it out.
+        let sigil_w = |s: &str| (3.0 + tw(s, &mono(11.0, 400)) + 3.0).max(14.5);
+        let mut seg_widths = vec![7.0 + tw("Tout", &seg_font) + 7.0];
+        seg_widths.extend(KINDS.iter().map(|k| 7.0 + sigil_w(k.1) + 4.0 + tw(k.2, &seg_font) + 7.0));
+        // The row's own width: its buttons, 2 apart, in 2 of padding and a border.
+        let kinds_w = 3.0 + seg_widths.iter().sum::<f32>() + 2.0 * (seg_widths.len() - 1) as f32 + 3.0;
+        let w = (kinds_w + 26.0 + seg_widths.len() as f32).max(560.0).min(full.width() - 32.0);
+        let top = full.top() + full.height() * 0.14;
+        let max_h = full.height() * 0.62;
+
+        let list_rows: f32 = {
+            let mut h = 0.0;
+            let mut group = "";
+            for (e, ..) in &rows {
+                if e.kind != group {
+                    h += if group.is_empty() { 27.0 } else { 32.0 };
+                    group = e.kind;
+                }
+                h += 33.0;
+            }
+            if rows.is_empty() { 18.0 * 2.0 + 18.9 } else { h }
+        };
+        let foot_h = if pinned.is_some() { 1.0 + 8.0 + 18.9 + 8.0 } else { 0.0 };
+        let head_h = 1.0 + 42.0 + 1.0 + 8.0 + 28.0 + 3.0;
+        let h = (head_h + 5.0 + list_rows + 5.0 + foot_h + 1.0).min(max_h);
+        let inner = Rect::from_min_size(pos2(full.center().x - w / 2.0, top), vec2(w, h));
+        let bg = ui.interact(full, ui.scope_id().with("palette-scrim"), Sense::click());
+        if bg.clicked() && !inner.contains(bg.interact_pointer_pos().unwrap_or_default()) {
+            self.open = false;
+        }
+        let _ = ui.interact(inner, ui.scope_id().with("palette-box"), Sense::click());
+        for (y, blur, a) in if p.dark { [(1i8, 3u8, 0.30f32), (12, 32, 0.38)] } else { [(1, 3, 0.05), (12, 32, 0.08)] } {
+            let tint = if p.dark { Color32::BLACK } else { Color32::from_rgb(16, 18, 22) };
+            painter.add(egui::Shadow { offset: [0, y], blur, spread: 0, color: tint.gamma_multiply(a) }.as_shape(inner, egui::CornerRadius::same(10)));
+        }
+        painter.rect(inner, kit::RADIUS_LG, p.bg_elevated, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
+
+        // `.palette-input`.
+        let field = Rect::from_min_size(inner.min + vec2(1.0, 1.0), vec2(w - 2.0, 42.0));
+        painter.hline(inner.x_range(), field.bottom(), Stroke::new(1.0, p.border));
+        let id = ui.make_persistent_id("palette-input");
+        let edit = egui::TextEdit::singleline(&mut self.input)
+            .id(id)
+            .frame(egui::Frame::NONE)
+            .font(sans(14.0, 400))
+            .text_color(p.text)
+            .hint_text(egui::RichText::new("Un dataset, une recipe, une colonne, un projet, un scénario, une commande…").font(sans(14.0, 400)).color(p.text_faint))
+            .align(egui::Align2::LEFT_CENTER)
+            .desired_width(field.width() - 28.0);
+        let mut child = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(field.shrink2(vec2(14.0, 0.0))));
+        let resp = child.put(field.shrink2(vec2(14.0, 0.0)), edit);
+        if resp.changed() {
+            self.index = 0;
+        }
+        if self.focus {
+            resp.request_focus();
+            self.focus = false;
+        }
+
+        // `.palette-kinds`: Tout, then each kind with its sigil.
+        // Stretched to the box, 12 px in from each side.
+        let seg = Rect::from_min_size(pos2(inner.left() + 12.0, field.bottom() + 1.0 + 8.0), vec2(w - 26.0, 28.0));
+        painter.rect(seg, kit::RADIUS, p.bg_elevated, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+        let mut x = seg.left() + 3.0;
+        for (k, bw) in seg_widths.iter().enumerate() {
+            let r = Rect::from_min_size(pos2(x, seg.center().y - 11.0), vec2(*bw, 22.0));
+            let this = if k == 0 { None } else { Some(KINDS[k - 1].0) };
+            let on = this == kind;
+            let b = child.interact(r, ui.scope_id().with(("palette-kind", k)), Sense::click());
+            let (fill, color) = if on {
+                (p.accent_soft, p.accent)
+            } else if b.hovered() {
+                (p.bg_hover, p.text)
+            } else {
+                (Color32::TRANSPARENT, p.text_dim)
+            };
+            painter.rect_filled(r, kit::RADIUS - 3.0, fill);
+            let mut tx = r.left() + 7.0;
+            if k > 0 {
+                let s = KINDS[k - 1].1;
+                let sw = sigil_w(s);
+                let sr = Rect::from_min_size(pos2(tx, r.center().y - 7.0), vec2(sw, 14.0));
+                painter.rect(sr, 3.0, p.bg_panel, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+                painter.text(sr.center(), Align2::CENTER_CENTER, s, mono(11.0, 400), p.text_faint);
+                tx += sw + 4.0;
+            }
+            painter.text(pos2(tx, r.center().y), Align2::LEFT_CENTER, if k == 0 { "Tout" } else { KINDS[k - 1].2 }, seg_font.clone(), color);
+            if b.clicked() {
+                self.set_kind(this);
+            }
+            x += bw + 2.0;
+        }
+
+        // `.palette-list`.
+        let list = Rect::from_min_max(pos2(inner.left() + 1.0, seg.bottom() + 3.0), pos2(inner.right() - 1.0, inner.bottom() - 1.0 - foot_h));
+        let clip = painter.with_clip_rect(list);
+        let mut chosen = None;
+        if let Some(n) = &notice {
+            clip.text(pos2(list.center().x, list.top() + 5.0 + 18.0 + 9.5), Align2::CENTER_CENTER, n, sans(13.0, 400), p.text_faint);
+        }
+        let mut y = list.top() + 5.0;
+        let mut group = "";
+        for (i, (e, _, ls, ss)) in rows.iter().enumerate() {
+            if y > list.bottom() {
+                break;
+            }
+            if e.kind != group {
+                let first = group.is_empty();
+                group = e.kind;
+                let label = KINDS.iter().find(|k| k.0 == e.kind).map_or("", |k| k.2).to_uppercase();
+                let gy = y + if first { 4.0 } else { 9.0 };
+                let mut job = egui::text::LayoutJob::default();
+                job.append(&label, 0.0, egui::TextFormat { font_id: sans(11.0, 550), color: p.text_faint, extra_letter_spacing: 0.33, ..Default::default() });
+                clip.galley(pos2(list.left() + 4.0 + 12.0, gy), clip.layout_job(job), p.text_faint);
+                y += if first { 27.0 } else { 32.0 };
+            }
+            let r = Rect::from_min_size(pos2(list.left() + 5.0, y), vec2(list.width() - 10.0, 33.0));
+            let resp = child.interact(r.intersect(list), ui.scope_id().with(("palette-row", i)), Sense::click());
+            if i == self.index {
+                clip.rect_filled(r, kit::RADIUS_SM, p.accent_soft);
+            } else if resp.hovered() {
+                clip.rect_filled(r, kit::RADIUS_SM, p.bg_hover);
+            }
+            let command = e.kind == "command";
+            let key_font = if command { (sans(13.0, 500), sans(13.0, 600)) } else { (mono(12.0, 500), mono(12.0, 600)) };
+            let key = marked(&clip, &e.label, *ls, key_font, p.text, p);
+            let kw = key.size().x;
+            clip.galley(pos2(r.left() + 9.0, r.center().y - key.size().y / 2.0), key, p.text);
+            let hint_w = if e.hint.is_empty() { 0.0 } else { kbd(&clip, p, pos2(r.right() - 9.0, r.center().y), e.hint) + 9.0 };
+            if !e.sub.is_empty() {
+                let room = r.width() - 18.0 - kw - 9.0 - hint_w;
+                let sub = super::canvas::truncate(&e.sub, room, |s| clip.layout_no_wrap(s.into(), sans(12.0, 400), p.text_dim).size().x);
+                let g = marked(&clip, &sub, if sub == e.sub { *ss } else { None }, (sans(12.0, 400), sans(12.0, 600)), p.text_dim, p);
+                clip.galley(pos2(r.left() + 9.0 + kw + 9.0, r.center().y - g.size().y / 2.0 + 0.5), g, p.text_dim);
+            }
+            if resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if resp.clicked() {
+                chosen = Some(e.action.clone());
+            }
+            y += 33.0;
+        }
+
+        // `.palette-foot`: the pinned line, ⇧ Entrée.
+        if let Some(e) = &pinned {
+            let fr = Rect::from_min_max(pos2(inner.left() + 1.0, inner.bottom() - 1.0 - foot_h + 1.0), inner.max - vec2(1.0, 1.0));
+            painter.hline(inner.x_range(), fr.top() - 1.0, Stroke::new(1.0, p.border));
+            let fresp = child.interact(fr, ui.scope_id().with("palette-foot"), Sense::click());
+            painter.rect_filled(fr, egui::CornerRadius { nw: 0, ne: 0, sw: 9, se: 9 }, if fresp.hovered() { p.bg_hover } else { p.bg_panel });
+            let lw = tw(&e.label, &sans(13.0, 400));
+            painter.text(pos2(fr.left() + 14.0, fr.center().y), Align2::LEFT_CENTER, &e.label, sans(13.0, 400), p.text);
+            painter.text(pos2(fr.left() + 14.0 + lw + 9.0, fr.center().y + 0.5), Align2::LEFT_CENTER, &e.sub, sans(12.0, 400), p.text_dim);
+            kbd(&painter, p, pos2(fr.right() - 14.0, fr.center().y), "⇧ Entrée");
+            if fresp.clicked() {
+                chosen = Some(e.action.clone());
+            }
+        }
+        if chosen.is_some() {
+            self.open = false;
+        }
+        chosen
+    }
+}
+
+/// Text with the matched part in the accent, at 600 (`mark`).
+fn marked(painter: &egui::Painter, text: &str, span: Option<(usize, usize)>, (font, bold): (egui::FontId, egui::FontId), color: Color32, p: &Colors) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::default();
+    let chars: Vec<char> = text.chars().collect();
+    let plain = egui::TextFormat { font_id: font.clone(), color, ..Default::default() };
+    match span.filter(|(a, b)| a < b && *b <= chars.len()) {
+        Some((a, b)) => {
+            job.append(&chars[..a].iter().collect::<String>(), 0.0, plain.clone());
+            job.append(&chars[a..b].iter().collect::<String>(), 0.0, egui::TextFormat { font_id: bold, color: p.accent, ..Default::default() });
+            job.append(&chars[b..].iter().collect::<String>(), 0.0, plain);
+        }
+        None => job.append(text, 0.0, plain),
+    }
+    painter.layout_job(job)
+}
+
+/// `.kbd-hint`, right-aligned on `right_mid`; answers its width.
+fn kbd(painter: &egui::Painter, p: &Colors, right_mid: egui::Pos2, text: &str) -> f32 {
+    let g = painter.layout_no_wrap(text.to_string(), sans(11.0, 400), p.text_faint);
+    let w = (g.size().x + 8.0 + 2.0).max(16.0);
+    let r = Rect::from_min_size(pos2(right_mid.x - w, right_mid.y - 8.0), vec2(w, 16.0));
+    painter.rect(r, 3.0, p.bg_panel, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+    painter.galley(r.center() - g.size() / 2.0, g, p.text_faint);
+    w
+}
+
+/// `filterNodes`'s test: a match that is not letters scattered about.
+pub fn answers(text: &str, q: &str) -> bool {
+    let m = fuzzy::matches(text, q);
+    m.score > 0.0 && m.tier != Some(Tier::Scattered)
+}

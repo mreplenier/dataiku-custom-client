@@ -8,10 +8,12 @@
 
 mod canvas;
 mod flow;
+mod fuzzy;
 mod home;
 mod inspector;
 mod jobs;
 mod kit;
+mod palette;
 mod removal;
 mod snapshot;
 mod theme;
@@ -82,6 +84,10 @@ struct App {
     jobs: jobs::Jobs,
     /// `toast`: one line at the bottom, for 3.6 s.
     toast: Option<(String, bool, f64)>,
+    /// The palette (Ctrl+K).
+    finder: palette::PaletteState,
+    /// The instance's projects, read when the palette opens on a flow.
+    palette_projects: Option<Task<Result<crate::ui::listing::ProjectsResponse, String>>>,
     /// The instance picked in the menu, for the screen that opens next.
     next_instance: Option<String>,
 }
@@ -118,7 +124,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
                 home::remember(&server, &view.instance, &start.project);
                 Screen::Flow(view)
             };
-            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, jobs: Default::default(), toast: None }))
+            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None }))
         }),
     )
     .map_err(|e| anyhow::anyhow!("fenêtre : {e}"))
@@ -191,6 +197,23 @@ impl eframe::App for App {
                 go = next;
             }
             self.draw_toast(ui, full);
+            // Ctrl+K anywhere, or / where nothing is being typed.
+            let typing = ctx.memory(|m| m.focused().is_some());
+            let (ctrl_k, slash) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::COMMAND, egui::Key::K), !typing && i.consume_key(egui::Modifiers::NONE, egui::Key::Slash)));
+            if ctrl_k || slash {
+                if self.finder.open {
+                    self.finder.open = false;
+                } else {
+                    self.open_palette(&ctx, "");
+                }
+            }
+            if self.finder.open {
+                let (kind, q) = self.finder.query();
+                let source = self.palette_source(kind, &q);
+                if let Some(act) = self.finder.ui(ui, &p, full, source) {
+                    go = self.palette_act(act, &ctx);
+                }
+            }
         });
         resize_edges(&ctx);
         match go {
@@ -210,7 +233,97 @@ impl eframe::App for App {
     }
 }
 
+/// What the palette can do, beyond the flow's own.
+#[derive(Clone)]
+enum PaletteAct {
+    Flow(flow::Act),
+    Project(String),
+    Theme,
+    Home,
+    Prefill(&'static str),
+}
+
 impl App {
+    fn open_palette(&mut self, ctx: &egui::Context, prefill: &str) {
+        self.finder.open(prefill);
+        let instance = match &self.screen {
+            Screen::Flow(f) => f.instance.clone(),
+            Screen::Home(h) => h.instance.clone(),
+        };
+        let s = self.server.clone();
+        self.palette_projects = Some(Task::spawn(ctx, async move { s.projects(&instance).await.map_err(|e| format!("{e:#}")) }));
+    }
+
+    /// `paletteEntries`: the flow's, the window's commands, the projects.
+    fn palette_source(&mut self, kind: Option<&'static str>, q: &str) -> palette::Source<PaletteAct> {
+        use palette::{Entry, Source};
+        match kind {
+            Some("scenario") => return Source::Notice("Les scénarios ne sont pas encore dans la fenêtre native.".into()),
+            Some("code") => return Source::Notice("La recherche dans le code n'est pas encore dans la fenêtre native.".into()),
+            Some("column") if !matches!(self.screen, Screen::Flow(_)) => return Source::Notice("Ouvrez un projet pour chercher une colonne.".into()),
+            _ => {}
+        }
+        let mut out: Vec<Entry<PaletteAct>> = vec![];
+        let current = match &mut self.screen {
+            Screen::Flow(f) => {
+                match f.palette_entries(&self.server, kind, q) {
+                    Source::Notice(n) => return Source::Notice(n),
+                    Source::Entries(es) => out.extend(es.into_iter().map(|e| Entry {
+                        kind: e.kind,
+                        label: e.label,
+                        sub: e.sub,
+                        hint: e.hint,
+                        weight: e.weight,
+                        pinned: e.pinned,
+                        action: PaletteAct::Flow(e.action),
+                    })),
+                }
+                let command = |label: &str, hint: &'static str, action| Entry { kind: "command", label: label.into(), sub: String::new(), hint, weight: 1.15, pinned: false, action };
+                out.push(command("Chercher une colonne…", ":", PaletteAct::Prefill(":")));
+                Some(f.project.clone())
+            }
+            Screen::Home(_) => None,
+        };
+        let command = |label: &str, hint: &'static str, action| Entry { kind: "command", label: label.into(), sub: String::new(), hint, weight: 1.15, pinned: false, action };
+        out.push(command("Thème clair / sombre", "T", PaletteAct::Theme));
+        out.push(command("Accueil", "Échap", PaletteAct::Home));
+        if let Some(Ok(list)) = self.palette_projects.as_mut().and_then(|t| t.ready()) {
+            for pr in &list.projects {
+                out.push(Entry {
+                    kind: "project",
+                    label: pr.key.clone(),
+                    sub: pr.name.clone(),
+                    hint: "",
+                    weight: if current.as_deref() == Some(pr.key.as_str()) { 0.5 } else { 0.9 },
+                    pinned: false,
+                    action: PaletteAct::Project(pr.key.clone()),
+                });
+            }
+        }
+        Source::Entries(out)
+    }
+
+    fn palette_act(&mut self, act: PaletteAct, ctx: &egui::Context) -> Go {
+        match act {
+            PaletteAct::Flow(a) => {
+                if let Screen::Flow(f) = &mut self.screen {
+                    f.act(a, &self.server, ctx);
+                }
+            }
+            PaletteAct::Project(key) => {
+                let instance = match &self.screen {
+                    Screen::Flow(f) => f.instance.clone(),
+                    Screen::Home(h) => h.instance.clone(),
+                };
+                return Go::Flow { instance, project: key };
+            }
+            PaletteAct::Theme => self.toggle_theme(ctx),
+            PaletteAct::Home => return Go::Home,
+            PaletteAct::Prefill(s) => self.open_palette(ctx, s),
+        }
+        Go::Stay
+    }
+
     /// The builds' news, passed on to whoever it concerns.
     fn follow_jobs(&mut self, ctx: &egui::Context) {
         let names = match &self.screen {
@@ -390,7 +503,10 @@ impl App {
         // `.search-wrap`: as wide as the bar has spare, between 110 and 400.
         if project.is_some() {
             let w = (right - 12.0 + 7.0 - left).clamp(110.0, 400.0);
-            search(ui, &p, Rect::from_min_size(pos2(left, top), vec2(w, kit::ISLAND_H)));
+            // Popped into the palette while it is open.
+            if !self.finder.open && search(ui, &p, Rect::from_min_size(pos2(left, top), vec2(w, kit::ISLAND_H))) {
+                self.open_palette(ui.ctx(), "");
+            }
         }
 
         if self.instance_menu {
@@ -426,7 +542,7 @@ impl App {
 
 /// `.topbar .search`: an island that looks like a field and opens the
 /// palette — the one search.
-fn search(ui: &mut egui::Ui, p: &Palette, r: Rect) {
+fn search(ui: &mut egui::Ui, p: &Palette, r: Rect) -> bool {
     let resp = ui.interact(r, ui.scope_id().with("search"), Sense::click());
     ui.painter().extend(kit::surface(r, kit::RADIUS_LG, p));
     if resp.hovered() {
@@ -442,6 +558,7 @@ fn search(ui: &mut egui::Ui, p: &Palette, r: Rect) {
     ui.painter().text(pos2(r.left() + 34.0, r.center().y), egui::Align2::LEFT_CENTER, label, font, p.text_faint);
     ui.painter().rect(kr, 3.0, p.bg_elevated, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
     ui.painter().galley(kr.center() - kbd.size() / 2.0, kbd, p.text_faint);
+    resp.clicked()
 }
 
 /// The instances, under their select. `Some(None)` when the menu was left.

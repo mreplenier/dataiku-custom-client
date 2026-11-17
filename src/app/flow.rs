@@ -48,6 +48,30 @@ pub(crate) struct FlowView {
     pub toast: Option<String>,
     /// The removal panel, over the inspector while it is open.
     removal: Option<super::removal::RemovalPanel>,
+    /// What lights the flow when it is not the selection: the lens's words.
+    filter: Option<String>,
+    /// What framing has of the window: under the top bar, short of the panel.
+    usable: Rect,
+    full: Rect,
+}
+
+/// What the palette can ask of the flow.
+#[derive(Clone)]
+pub(crate) enum Act {
+    /// Select an object and bring it to the middle, at full size at least.
+    Select(String),
+    Build(crate::dss::build::BuildMode),
+    Zone,
+    Remove,
+    OpenInDss,
+    /// Frame what the selection's lineage lights.
+    Lineage,
+    /// Light what answers a query, of a kind or all.
+    Filter(String, Option<&'static str>),
+    /// Light the datasets holding a column.
+    Column(String),
+    Fit,
+    Reload,
 }
 
 /// What the flow asks of the window.
@@ -87,6 +111,9 @@ impl FlowView {
             moving: None,
             toast: None,
             removal: None,
+            filter: None,
+            usable: Rect::NOTHING,
+            full: Rect::NOTHING,
         }
     }
 
@@ -171,10 +198,11 @@ impl FlowView {
             self.reload(server, ui.ctx());
         }
         if esc {
-            if self.selected.is_none() {
+            if self.selected.is_none() && self.filter.is_none() {
                 return Go::Home;
             }
             self.select(None);
+            self.lineage = None;
         }
         if fit {
             self.fit();
@@ -193,6 +221,11 @@ impl FlowView {
         };
 
         let usable = Rect::from_min_max(pos2(full.left(), full.top() + TOPBAR_H), full.max);
+        self.usable = usable;
+        self.full = full;
+        if self.selected.is_some() || self.removal.is_some() {
+            self.usable.set_right(inspector::rect(full).left() - 10.0);
+        }
         // Landing on an object selects it, lineage and all, in the framing
         // the whole project has: what it is part of is the point.
         if !self.land_on.is_empty() {
@@ -399,6 +432,15 @@ impl FlowView {
         let key_widths: Vec<f32> = items.iter().map(|(l, ..)| 7.0 + 5.0 + width(l, &key_font)).collect();
         // The lens: what is lit and what can be done with it (`renderPill`).
         let lens: Vec<(String, f32)> = match self.selected {
+            None if self.filter.is_some() => {
+                // A filter's lens may be cleared: its text, then a cross.
+                let text = self.filter.clone().unwrap_or_default();
+                let mut v = vec![(text.clone(), (10.0 + width(&text, &font) + 7.0 + 9.0 + 10.0).max(124.0 - 2.0))];
+                if self.lineage.as_ref().is_some_and(|l| l.len() >= 2) {
+                    v.push(("Isoler".into(), 10.0 + width("Isoler", &font) + 10.0));
+                }
+                v
+            }
             None => vec![],
             Some(i) => {
                 let n = &flow.nodes[i];
@@ -503,6 +545,25 @@ impl FlowView {
             let r = boxed(*w, at);
             at.x += w + 2.0 + 8.0;
             if k == 0 {
+                if self.selected.is_none() {
+                    // `.lens-lit`: clearing what the filter lit.
+                    let resp = ui.interact(r, ui.scope_id().with("lens"), Sense::click());
+                    if resp.hovered() {
+                        ui.painter().rect_filled(r.shrink(1.0), kit::RADIUS - 1.0, p.accent_soft);
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    let c = if resp.hovered() { kit::accent_hover(p) } else { p.accent };
+                    painter.text(pos2(r.left() + 11.0, r.center().y), egui::Align2::LEFT_CENTER, t, font.clone(), c);
+                    let k = pos2(r.right() - 11.0 - 4.5, r.center().y);
+                    let st = Stroke::new(1.6, c.gamma_multiply(0.7));
+                    painter.line_segment([k + vec2(-2.25, -2.25), k + vec2(2.25, 2.25)], st);
+                    painter.line_segment([k + vec2(2.25, -2.25), k + vec2(-2.25, 2.25)], st);
+                    if resp.clicked() {
+                        self.filter = None;
+                        self.lineage = None;
+                    }
+                    continue;
+                }
                 painter.text(pos2(r.left() + 11.0, r.center().y), egui::Align2::LEFT_CENTER, t, font.clone(), p.accent);
                 continue;
             }
@@ -512,10 +573,173 @@ impl FlowView {
         }
     }
 
+    /// What the palette offers about this flow (`paletteEntries`), as far as
+    /// the native window can do it.
+    pub fn palette_entries(&mut self, server: &Server, kind: Option<&str>, q: &str) -> super::palette::Source<Act> {
+        use super::palette::{Entry, Source};
+        use crate::dss::build::BuildMode;
+        let Some(flow) = self.flow.clone() else { return Source::Entries(vec![]) };
+        if kind == Some("column") && self.columns.as_mut().and_then(|t| t.ready()).is_none() {
+            return Source::Notice("Lecture des schémas…".into());
+        }
+        let mut out: Vec<Entry<Act>> = vec![];
+        let mut add = |label: &str, hint: &'static str, action: Act, sub: &str| {
+            out.push(Entry { kind: "command", label: label.into(), sub: sub.into(), hint, weight: 1.15, pinned: false, action });
+        };
+        if let Some(i) = self.selected {
+            let n = &flow.nodes[i];
+            if server.client(&self.instance).ok().and_then(|c| crate::ui::flow::unbuildable(c.instance())).is_none() {
+                add("Construire cet objet", "B", Act::Build(BuildMode::Only), &n.name);
+                add("Construire ce qui manque", "⇧B", Act::Build(BuildMode::Missing), &n.name);
+                add("Tout reconstruire en amont…", "⌥B", Act::Build(BuildMode::All), &n.name);
+            }
+            if n.foreign.is_empty() {
+                add("Changer de zone…", "", Act::Zone, &n.name);
+                add("Supprimer…", "Suppr", Act::Remove, &n.name);
+            }
+            add("Cadrer le lineage", "L", Act::Lineage, &n.name);
+            add("Ouvrir dans DSS", "", Act::OpenInDss, &n.name);
+        }
+        add("Rafraîchir le flow", "R", Act::Reload, "");
+        add("Ajuster à l'écran", "F", Act::Fit, "");
+        for n in &flow.nodes {
+            let what = if !n.operation.is_empty() { &n.operation } else if !n.sub_type.is_empty() { &n.sub_type } else { &n.kind };
+            out.push(Entry {
+                kind: if n.kind == "recipe" { "recipe" } else { "dataset" },
+                label: n.id.clone(),
+                sub: format!("{what}{}", if n.foreign.is_empty() { "" } else { " · d'un autre projet" }),
+                hint: "",
+                weight: 1.0,
+                pinned: false,
+                action: Act::Select(n.id.clone()),
+            });
+        }
+        if !q.is_empty() && matches!(kind, None | Some("dataset") | Some("recipe")) {
+            let count = filter_nodes(&flow, q, kind).len();
+            if count > 1 {
+                out.push(Entry {
+                    kind: "command",
+                    label: format!("Allumer tout ce qui répond à « {q} »"),
+                    sub: format!("{count} objets"),
+                    hint: "",
+                    weight: 1.0,
+                    pinned: true,
+                    action: Act::Filter(q.to_string(), kind.and_then(|k| super::palette::KINDS.iter().find(|x| x.0 == k).map(|x| x.0))),
+                });
+            }
+        }
+        if kind == Some("column")
+            && let Some(Ok(index)) = self.columns.as_mut().and_then(|t| t.ready())
+        {
+            let mut seen: Vec<(String, Vec<String>)> = vec![];
+            for d in &index.datasets {
+                for c in &d.columns {
+                    if c.name.is_empty() {
+                        continue;
+                    }
+                    match seen.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(&c.name)) {
+                        Some((_, ins)) => ins.push(d.name.clone()),
+                        None => seen.push((c.name.clone(), vec![d.name.clone()])),
+                    }
+                }
+            }
+            for (name, ins) in seen {
+                let sub = if ins.len() == 1 { ins[0].clone() } else { format!("{} datasets", ins.len()) };
+                out.push(Entry { kind: "column", label: name.clone(), sub, hint: "", weight: 1.0, pinned: false, action: Act::Column(name) });
+            }
+        }
+        Source::Entries(out)
+    }
+
+    /// Carries out what the palette chose.
+    pub fn act(&mut self, act: Act, server: &Server, ctx: &egui::Context) {
+        let Some(flow) = self.flow.clone() else { return };
+        match act {
+            Act::Select(id) => {
+                let i = flow.nodes.iter().position(|n| n.id == id);
+                self.select(i);
+                if let (Some(i), Some(v)) = (i, self.view.as_mut()) {
+                    // `centerOn`, at full size at least, in what the
+                    // inspector it opens leaves of the window.
+                    let n = &flow.nodes[i];
+                    let mut room = Rect::from_min_max(pos2(self.full.left(), self.full.top() + TOPBAR_H), self.full.max);
+                    room.set_right(inspector::rect(self.full).left() - 10.0);
+                    v.zoom = v.zoom.clamp(1.0, MAX_ZOOM);
+                    let at = vec2((n.x + n.w / 2.0) as f32, (n.y + n.h / 2.0) as f32) * v.zoom;
+                    v.offset = room.center().to_vec2() - at;
+                }
+            }
+            Act::Build(mode) => {
+                if let Some(i) = self.selected {
+                    self.asks.push(Ask::Build { object: flow.nodes[i].id.clone(), mode });
+                }
+            }
+            Act::Zone => self.zone_edit.menu = true,
+            Act::Remove => {
+                if let Some(i) = self.selected {
+                    self.removal = Some(super::removal::RemovalPanel::open(server, ctx, &self.instance, &self.project, vec![flow.nodes[i].id.clone()]));
+                }
+            }
+            Act::OpenInDss => {
+                if let (Some(i), Ok(c)) = (self.selected, server.client(&self.instance))
+                    && let Err(e) = crate::ui::open_in_browser(&dss_url(&c.instance().url, &self.project, &flow.nodes[i]))
+                {
+                    crate::journal!("app: navigateur injoignable : {e:#}");
+                }
+            }
+            Act::Lineage => self.frame_lit(&flow),
+            Act::Filter(q, kind) => {
+                let hits = filter_nodes(&flow, &q, kind);
+                self.select(None);
+                self.filter = Some(format!("« {q} » · {} objets", hits.len()));
+                self.lineage = Some(hits);
+                self.frame_lit(&flow);
+            }
+            Act::Column(name) => {
+                let hits: HashSet<String> = match self.columns.as_mut().and_then(|t| t.ready()) {
+                    Some(Ok(index)) => index
+                        .datasets
+                        .iter()
+                        .filter(|d| d.columns.iter().any(|c| c.name.eq_ignore_ascii_case(&name)))
+                        .filter_map(|d| flow.nodes.iter().find(|n| n.name == d.name).map(|n| n.id.clone()))
+                        .collect(),
+                    _ => HashSet::new(),
+                };
+                self.select(None);
+                self.filter = Some(format!("Colonne {name} · {} datasets", hits.len()));
+                self.lineage = Some(hits);
+                self.frame_lit(&flow);
+            }
+            Act::Fit => self.fit(),
+            Act::Reload => self.reload(server, ctx),
+        }
+    }
+
+    /// `zoomToMatches`: what is lit, framed with 80 px around it.
+    fn frame_lit(&mut self, flow: &FlowResponse) {
+        let Some(lit) = &self.lineage else { return };
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for n in flow.nodes.iter().filter(|n| lit.contains(&n.id)) {
+            x0 = x0.min(n.x);
+            y0 = y0.min(n.y);
+            x1 = x1.max(n.x + n.w);
+            y1 = y1.max(n.y + n.h);
+        }
+        let (w, h) = ((x1 - x0) as f32, (y1 - y0) as f32);
+        if !(w > 0.0 && h > 0.0) {
+            return;
+        }
+        let room = self.usable;
+        let zoom = ((room.width() - 160.0) / w).min((room.height() - 160.0) / h).clamp(MIN_ZOOM, MAX_ZOOM);
+        let center = vec2(x0 as f32 + w / 2.0, y0 as f32 + h / 2.0) * zoom;
+        self.view = Some(View { offset: room.center().to_vec2() - center, zoom });
+    }
+
     /// Selecting an object asks what it depends on and what depends on it,
     /// both ways, for as long as it stays selected.
     fn select(&mut self, i: Option<usize>) {
         self.selected = i;
+        self.filter = None;
         self.armed_at = None;
         self.note = None;
         self.zone_edit = Default::default();
@@ -657,4 +881,14 @@ fn dss_url(base: &str, project: &str, n: &crate::ui::flow::FlowNode) -> String {
         "saved_model" => format!("{base}/projects/{project}/savedmodels/{name}/"),
         _ => format!("{base}/projects/{project}/datasets/{name}/explore/"),
     }
+}
+
+/// `filterNodes`: the objects whose name, id or type answers `q`.
+fn filter_nodes(f: &FlowResponse, q: &str, kind: Option<&str>) -> HashSet<String> {
+    f.nodes
+        .iter()
+        .filter(|n| kind.is_none_or(|k| n.kind == k))
+        .filter(|n| [&n.name, &n.id, &n.sub_type].iter().any(|t| super::palette::answers(t, q)))
+        .map(|n| n.id.clone())
+        .collect()
 }
