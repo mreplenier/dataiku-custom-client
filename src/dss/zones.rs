@@ -12,7 +12,7 @@
 //! Client-only endpoints, like everything about zones: the Python client reaches
 //! them, the published REST reference does not describe them.
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -145,7 +145,7 @@ impl Client {
 
     /// Removes a zone. DSS puts what it held back in the default zone.
     pub async fn delete_zone(&self, project_key: &str, zone_id: &str) -> Result<()> {
-        self.del(&zone_path(project_key, zone_id), &[]).await.context("suppression de la zone")
+        self.del(&zone_path(project_key, zone_id), &[]).await
     }
 }
 

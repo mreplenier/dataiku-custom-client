@@ -85,7 +85,18 @@ fn config_for(url: &str) -> Config {
 
 /// The server under test, listening, and its address.
 async fn live(dss_url: &str) -> (Server, String) {
-    let s = Server::new(config_for(dss_url), None).unwrap();
+    live_with(config_for(dss_url)).await
+}
+
+/// The same, on an automation node.
+async fn live_read_only(dss_url: &str) -> (Server, String) {
+    let mut cfg = config_for(dss_url);
+    cfg.instances[0].role = Role::automation();
+    live_with(cfg).await
+}
+
+async fn live_with(cfg: Config) -> (Server, String) {
+    let s = Server::new(cfg, None).unwrap();
     let ln = listen(0).await.unwrap();
     let url = format!("http://{}", ln.local_addr().unwrap());
     let srv = s.clone();
@@ -740,15 +751,174 @@ async fn a_storage_write_refuses_what_is_not_a_dataset() {
     let (status, _) = call(&s, &url, Method::POST, "/api/storage", Some(req)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    let mut cfg = config_for(&dss);
-    cfg.instances[0].role = Role::automation();
-    let ro = Server::new(cfg, None).unwrap();
-    let ln = listen(0).await.unwrap();
-    let ro_url = format!("http://{}", ln.local_addr().unwrap());
-    let srv = ro.clone();
-    tokio::spawn(async move { srv.serve(ln, std::future::pending()).await.unwrap() });
+    let (ro, ro_url) = live_read_only(&dss).await;
     let req = json!({"project": "SALES", "writes": [{"name": "obj0000", "fields": [{"key": "schema", "from": "sandbox", "to": "b"}]}]});
     let (status, _) = call(&ro, &ro_url, Method::POST, "/api/storage", Some(req)).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(writes.lock().unwrap().is_empty());
+}
+
+/// Answers a deletion and a zone move, recording every write it was asked.
+fn removing_dss(calls: Arc<std::sync::Mutex<Vec<String>>>, graph_hits: Arc<AtomicUsize>) -> Fake {
+    Arc::new(move |method, path, raw| {
+        if method != Method::GET {
+            calls.lock().unwrap().push(format!("{method} {path}"));
+        }
+        if method == Method::DELETE || path.ends_with("/items") {
+            body("{}")
+        } else if path.ends_with("/flow/zones/") && method == Method::POST {
+            // A real instance refuses a zone without a colour, in these words.
+            let v: Value = serde_json::from_str(raw).unwrap_or_default();
+            if v["color"].as_str().unwrap_or("").is_empty() {
+                return (StatusCode::BAD_REQUEST, r#"{"message":"Required field 'color' is missing."}"#).into_response();
+            }
+            body(r#"{"id":"z-neuve","name":"Neuve"}"#)
+        } else if path.ends_with("/flow/zones/") {
+            body("[]")
+        } else if path.ends_with("/flow/graph/") {
+            graph_hits.fetch_add(1, Ordering::SeqCst);
+            body(&synthetic_flow(6))
+        } else if path.ends_with("/datasets/") {
+            body(r#"[{"name":"obj0000","type":"Snowflake","managed":true,"params":{"connection":"snow","schema":"DKU","table":"OBJ0000"}}]"#)
+        } else {
+            StatusCode::NOT_FOUND.into_response()
+        }
+    })
+}
+
+// The plan is a read. Nothing about it may reach DSS as a write, because it is
+// shown before anyone has agreed to anything.
+#[tokio::test]
+async fn a_removal_plan_writes_nothing() {
+    let calls = Arc::new(std::sync::Mutex::new(vec![]));
+    let (s, url) = live(&fake_dss(removing_dss(calls.clone(), Default::default())).await).await;
+    let (status, resp) = get(&s, &url, "/api/delete/plan?project=SALES&objects=obj0002").await;
+    assert_eq!(status, StatusCode::OK, "{resp}");
+    assert!(calls.lock().unwrap().is_empty());
+    assert_eq!(resp["editable"], true);
+    // obj0002 is written by obj0001, which has no other output: the recipe
+    // comes along, and the synthetic chain means obj0003 breaks.
+    assert_eq!(resp["plan"]["objects"].as_array().map(Vec::len), Some(2), "{resp}");
+    assert_eq!(resp["plan"]["breaks"].as_array().map(Vec::len), Some(1), "{resp}");
+}
+
+#[tokio::test]
+async fn a_deletion_drops_the_cached_flow() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let (s, url) = live(&fake_dss(removing_dss(Default::default(), hits.clone())).await).await;
+    get(&s, &url, "/api/flow?project=SALES").await;
+    get(&s, &url, "/api/flow?project=SALES").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    let req = json!({"project": "SALES", "dropData": true, "objects": [{"ref": "obj0002", "name": "obj0002", "kind": "dataset", "managed": true}]});
+    let (status, text) = call(&s, &url, Method::POST, "/api/delete", Some(req)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["deleted"], json!(["obj0002"]));
+    get(&s, &url, "/api/flow?project=SALES").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+}
+
+// The kind an object is decides what DSS is told it is, and it is read from
+// the flow rather than taken from the request.
+#[tokio::test]
+async fn a_zone_move_names_the_objects_kind_itself() {
+    let calls = Arc::new(std::sync::Mutex::new(vec![]));
+    let (s, url) = live(&fake_dss(removing_dss(calls.clone(), Default::default())).await).await;
+    let req = json!({"project": "SALES", "zone": "z-a", "objects": ["obj0000", "obj0001"]});
+    let (status, text) = call(&s, &url, Method::POST, "/api/zone/move", Some(req)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["moved"], json!(["obj0000", "obj0001"]));
+    for c in calls.lock().unwrap().iter() {
+        assert!(c.contains("/flow/zones/z-a/items"), "appel inattendu: {c}");
+    }
+}
+
+#[tokio::test]
+async fn a_zone_move_creates_the_zone_when_asked() {
+    let (s, url) = live(&fake_dss(removing_dss(Default::default(), Default::default())).await).await;
+    let req = json!({"project": "SALES", "newZone": "Neuve", "objects": ["obj0000"]});
+    let (status, text) = call(&s, &url, Method::POST, "/api/zone/move", Some(req)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let resp: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!((resp["zone"].as_str(), resp["name"].as_str()), (Some("z-neuve"), Some("Neuve")));
+
+    let req = json!({"project": "SALES", "zone": "z-a", "objects": ["inconnu"]});
+    let (status, _) = call(&s, &url, Method::POST, "/api/zone/move", Some(req)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn deleting_and_moving_are_refused_on_a_read_only_instance() {
+    let calls = Arc::new(std::sync::Mutex::new(vec![]));
+    let (s, url) = live_read_only(&fake_dss(removing_dss(calls.clone(), Default::default())).await).await;
+    for (path, req) in [
+        ("/api/delete", json!({"project": "SALES", "objects": [{"name": "obj0000", "kind": "dataset"}]})),
+        ("/api/zone/move", json!({"project": "SALES", "zone": "z-a", "objects": ["obj0000"]})),
+    ] {
+        assert_eq!(call(&s, &url, Method::POST, path, Some(req)).await.0, StatusCode::FORBIDDEN, "{path}");
+    }
+    assert!(calls.lock().unwrap().is_empty());
+}
+
+// The plan of a zone move writes nothing: it is worked out from where each
+// object is now.
+#[tokio::test]
+async fn a_zone_plan_moves_nothing() {
+    let calls = Arc::new(std::sync::Mutex::new(vec![]));
+    let (s, url) = live(&fake_dss(removing_dss(calls.clone(), Default::default())).await).await;
+    let (status, plan) = get(&s, &url, "/api/zone/plan?project=SALES&newZone=Neuve&objects=obj0000,obj0001").await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert_eq!((plan["create"].as_bool(), plan["moving"].as_array().map(Vec::len)), (Some(true), Some(2)), "{plan}");
+    assert!(calls.lock().unwrap().is_empty());
+    assert_eq!(get(&s, &url, "/api/zone/plan?project=SALES&objects=obj0000").await.0, StatusCode::BAD_REQUEST);
+}
+
+/// Zones that answer with their own id and record what was written to them.
+fn zones_dss(writes: Arc<std::sync::Mutex<Vec<(String, Value)>>>) -> Fake {
+    Arc::new(move |method, path, raw| {
+        let id = path.rsplit('/').next().unwrap_or("").to_string();
+        match *method {
+            Method::GET => body(&json!({"id": id, "name": "Contrats", "color": "#9b7fe8", "position": {"x": 1}}).to_string()),
+            Method::PUT => {
+                writes.lock().unwrap().push((id, serde_json::from_str(raw).unwrap()));
+                body("{}")
+            }
+            _ => {
+                writes.lock().unwrap().push((id, Value::Null));
+                body("{}")
+            }
+        }
+    })
+}
+
+// A zone is saved as it was read, with the name replaced; the default zone is
+// not deleted.
+#[tokio::test]
+async fn a_zone_is_saved_as_it_was_read() {
+    let writes = Arc::new(std::sync::Mutex::new(vec![]));
+    let (s, url) = live(&fake_dss(zones_dss(writes.clone())).await).await;
+    let (status, text) = call(&s, &url, Method::PUT, "/api/zone", Some(json!({"project": "P", "zone": "z1", "name": "Polices"}))).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let saved = writes.lock().unwrap()[0].1.clone();
+    assert_eq!((saved["name"].as_str(), saved["color"].as_str()), (Some("Polices"), Some("#9b7fe8")));
+    assert!(saved["position"].is_object());
+    let (status, _) = call(&s, &url, Method::DELETE, "/api/zone", Some(json!({"project": "P", "zone": "default"}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+// Several zones: a colour is applied to each as it was read, a name to none,
+// and a deletion goes through each, in order.
+#[tokio::test]
+async fn several_zones_are_edited_one_by_one() {
+    let writes = Arc::new(std::sync::Mutex::new(vec![]));
+    let (s, url) = live(&fake_dss(zones_dss(writes.clone())).await).await;
+    let (status, _) = call(&s, &url, Method::PUT, "/api/zone", Some(json!({"project": "P", "zones": ["a", "b"], "color": "#2ab1ac"}))).await;
+    assert_eq!(status, StatusCode::OK);
+    let puts: Vec<String> = writes.lock().unwrap().drain(..).map(|(id, v)| format!("{id}={}", v["color"].as_str().unwrap())).collect();
+    assert_eq!(puts, ["a=#2ab1ac", "b=#2ab1ac"]);
+    let (status, _) = call(&s, &url, Method::PUT, "/api/zone", Some(json!({"project": "P", "zones": ["a", "b"], "name": "X"}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(&s, &url, Method::DELETE, "/api/zone", Some(json!({"project": "P", "zones": ["a", "b"]}))).await;
+    assert_eq!(status, StatusCode::OK);
+    let dels: Vec<String> = writes.lock().unwrap().iter().map(|(id, _)| id.clone()).collect();
+    assert_eq!(dels, ["a", "b"]);
 }

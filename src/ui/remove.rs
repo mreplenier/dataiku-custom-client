@@ -1,0 +1,350 @@
+//! Deleting, and moving between zones.
+//!
+//! Deleting is split the way it is in dss, and for the same reason: the plan
+//! reads and writes nothing, so the panel can show the whole of what a
+//! deletion means — including the recipe it has to take with it and the
+//! recipes it will break — before anything irreversible is offered. The POST
+//! then deletes exactly what the plan named and nothing else.
+//!
+//! Moving is here because it is the other half of the same idea: both change
+//! the shape of the flow rather than the contents of one object, and both end
+//! in the same cache being dropped.
+//!
+//! No deadline is laid over a write here: each request has the client's own,
+//! and a write cut short could not say what had already gone through.
+
+use std::collections::HashMap;
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{Method, StatusCode};
+use axum::response::Response;
+use serde::{Deserialize, Serialize};
+
+use super::changes::split_list;
+use super::datasets::dataset_read_only;
+use super::flow::unique_non_empty;
+use super::{Params, Server, bad, body, fail, fail_as, not_allowed, ok, param, project_key, refuse, within};
+use crate::dss::delete::{Removal, RemovalItem};
+use crate::dss::zones::{self, ZoneRef};
+use crate::model::DEFAULT_ZONE_ID;
+
+/// What a deletion would do, with what the panel needs around it.
+#[derive(Serialize)]
+struct RemovalResponse {
+    project: String,
+    plan: Removal,
+    editable: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    reason: String,
+}
+
+/// A plan that has been looked at.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoveRequest {
+    #[serde(default)]
+    instance: String,
+    #[serde(default)]
+    project: String,
+    #[serde(default, deserialize_with = "crate::dss::nullable")]
+    objects: Vec<RemovalItem>,
+    #[serde(default)]
+    drop_data: bool,
+}
+
+/// What is gone.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoveResult {
+    project: String,
+    deleted: Vec<String>,
+    drop_data: bool,
+}
+
+/// What this would actually delete.
+pub(crate) async fn handle_removal_plan(State(s): State<Server>, method: Method, q: Params) -> Response {
+    if method != Method::GET {
+        return not_allowed("GET");
+    }
+    let project = param(&q, "project").trim();
+    if project.is_empty() {
+        return bad("paramètre project requis");
+    }
+    let client = match s.client(param(&q, "instance")) {
+        Ok(c) => c,
+        Err(e) => return bad(format!("{e:#}")),
+    };
+    match within(30, client.plan_removal(project, &split_list(param(&q, "objects")))).await {
+        Ok(plan) => {
+            let reason = dataset_read_only(client.instance()).unwrap_or_default();
+            ok(&RemovalResponse { project: project.into(), plan, editable: reason.is_empty(), reason })
+        }
+        Err(e) => fail(&e),
+    }
+}
+
+/// Carries a plan out.
+pub(crate) async fn handle_remove(State(s): State<Server>, method: Method, raw: Bytes) -> Response {
+    if method != Method::POST {
+        return not_allowed("POST");
+    }
+    let mut req: RemoveRequest = match body(&raw) {
+        Ok(r) => r,
+        Err(r) => return r,
+    };
+    req.project = req.project.trim().to_string();
+    if req.project.is_empty() || req.objects.is_empty() {
+        return bad("champs project et objects requis");
+    }
+    let client = match s.client(&req.instance) {
+        Ok(c) => c,
+        Err(e) => return bad(format!("{e:#}")),
+    };
+    if let Some(reason) = dataset_read_only(client.instance()) {
+        return refuse(StatusCode::FORBIDDEN, reason);
+    }
+    let (deleted, res) = client.remove(&req.project, &req.objects, req.drop_data).await;
+    // Whatever went is gone, failure or not, so the cached flow is wrong
+    // either way — dropped before the error is reported rather than after.
+    if !deleted.is_empty() {
+        let key = project_key(&client, &req.project);
+        s.forget(&key);
+        s.forget_columns(&key);
+        crate::journal!("ui: supprimé sur {}: {} (données: {})", key, deleted.join(", "), req.drop_data);
+    }
+    match res {
+        Ok(()) => ok(&RemoveResult { project: req.project, deleted, drop_data: req.drop_data }),
+        Err(e) => fail(&e),
+    }
+}
+
+// ---- zones ----
+
+/// Objects to move into a zone, named either by id or by a name to create.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ZoneMoveRequest {
+    #[serde(default)]
+    instance: String,
+    #[serde(default)]
+    project: String,
+    #[serde(default)]
+    zone: String,
+    #[serde(default)]
+    new_zone: String,
+    #[serde(default, deserialize_with = "crate::dss::nullable")]
+    objects: Vec<String>,
+}
+
+/// What moved, and where to.
+#[derive(Serialize)]
+struct ZoneMoveResult {
+    project: String,
+    zone: String,
+    name: String,
+    moved: Vec<String>,
+}
+
+/// Puts objects in a zone, creating it first when asked to.
+pub(crate) async fn handle_zone_move(State(s): State<Server>, method: Method, raw: Bytes) -> Response {
+    if method != Method::POST {
+        return not_allowed("POST");
+    }
+    let req: ZoneMoveRequest = match body(&raw) {
+        Ok(r) => r,
+        Err(r) => return r,
+    };
+    let (project, zone, new_zone) = (req.project.trim(), req.zone.trim(), req.new_zone.trim());
+    let objects = unique_non_empty(&req.objects);
+    if project.is_empty() || objects.is_empty() {
+        return bad("champs project et objects requis");
+    }
+    if zone.is_empty() && new_zone.is_empty() {
+        return bad("aucune zone cible");
+    }
+    let client = match s.client(&req.instance) {
+        Ok(c) => c,
+        Err(e) => return bad(format!("{e:#}")),
+    };
+    if let Some(reason) = dataset_read_only(client.instance()) {
+        return refuse(StatusCode::FORBIDDEN, reason);
+    }
+    // The kinds come from the graph rather than from the request: what an
+    // object is decides what DSS is told it is, and a caller should not be
+    // able to get that wrong from the other side of an HTTP boundary.
+    let graph = match within(60, s.graph_for(&client, project)).await {
+        Ok(g) => g,
+        Err(e) => return fail(&e),
+    };
+    let by_ref: HashMap<&str, _> = graph.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let mut refs: Vec<ZoneRef> = Vec::with_capacity(objects.len());
+    for id in &objects {
+        let Some(node) = by_ref.get(id.as_str()) else {
+            return bad(format!("{id} n'est pas dans le flow de ce projet"));
+        };
+        match zones::zone_ref_for(project, node) {
+            Ok(r) => refs.push(r),
+            Err(e) => return bad(format!("{e:#}")),
+        }
+    }
+
+    let mut result = ZoneMoveResult { project: project.into(), zone: zone.into(), name: String::new(), moved: vec![] };
+    if !new_zone.is_empty() {
+        match client.create_zone(project, new_zone, &zones::zone_color_for(&graph.zones)).await {
+            Ok(z) => (result.zone, result.name) = (z.id, z.name),
+            Err(e) => return fail(&e),
+        }
+    }
+    let (moved, res) = client.move_to_zone(project, &result.zone, &refs).await;
+    result.moved = moved;
+    // A zone change moves every object in it, so the layout on screen is not
+    // the project's shape any more — and a new zone changes it even when
+    // nothing moved into it yet.
+    let key = project_key(&client, project);
+    s.forget(&key);
+    if let Err(e) = res {
+        return fail(&e);
+    }
+    crate::journal!("ui: {} déplacé(s) vers la zone {} de {}", result.moved.join(", "), result.zone, key);
+    ok(&result)
+}
+
+/// What moving these objects into this zone would do, moving nothing. The
+/// move is then asked with exactly the objects the plan says will move.
+pub(crate) async fn handle_zone_plan(State(s): State<Server>, method: Method, q: Params) -> Response {
+    if method != Method::GET {
+        return not_allowed("GET");
+    }
+    let project = param(&q, "project").trim();
+    let objects = split_list(param(&q, "objects"));
+    if project.is_empty() || objects.is_empty() {
+        return bad("paramètres project et objects requis");
+    }
+    let client = match s.client(param(&q, "instance")) {
+        Ok(c) => c,
+        Err(e) => return bad(format!("{e:#}")),
+    };
+    let graph = match within(60, s.graph_for(&client, project)).await {
+        Ok(g) => g,
+        Err(e) => return fail(&e),
+    };
+    match zones::plan_zone_move(&graph, param(&q, "zone"), param(&q, "newZone"), &objects) {
+        Ok(plan) => ok(&plan),
+        Err(e) => bad(format!("{e:#}")),
+    }
+}
+
+/// Renames or recolours zones, or — on DELETE — removes them. `zone` names
+/// one; `zones` several, which is what a selection of zones on the map sends.
+/// A name is only ever given to one zone: two zones of the same name would be
+/// two boxes nobody can tell apart.
+#[derive(Deserialize)]
+struct ZoneEdit {
+    #[serde(default)]
+    instance: String,
+    #[serde(default)]
+    project: String,
+    #[serde(default)]
+    zone: String,
+    #[serde(default, deserialize_with = "crate::dss::nullable")]
+    zones: Vec<String>,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    color: String,
+}
+
+/// What was done, zone by zone, in the order asked.
+#[derive(Serialize)]
+struct ZoneEditResult {
+    zone: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    name: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    color: String,
+    changed: bool,
+    done: Vec<String>,
+}
+
+/// Edits zones. Each change is applied to what the instance returned for that
+/// zone, read again here, never to a body the page was holding: a zone saved
+/// from two fields would lose the rest.
+///
+/// Several zones are handled one after the other, and a failure stops there
+/// and says so: DSS has nothing transactional to offer, and reporting the whole
+/// batch as failed while half of it went through would be the wrong answer.
+pub(crate) async fn handle_zone(State(s): State<Server>, method: Method, raw: Bytes) -> Response {
+    if method != Method::PUT && method != Method::DELETE {
+        return not_allowed("PUT, DELETE");
+    }
+    let req: ZoneEdit = match body(&raw) {
+        Ok(r) => r,
+        Err(r) => return r,
+    };
+    let project = req.project.trim();
+    let ids = unique_non_empty(&[&[req.zone.trim().to_string()], req.zones.as_slice()].concat());
+    if project.is_empty() || ids.is_empty() {
+        return bad("champs project et zone requis");
+    }
+    if ids.len() > 1 && !req.name.trim().is_empty() {
+        return bad("un nom ne se donne qu'à une zone à la fois");
+    }
+    let client = match s.client(&req.instance) {
+        Ok(c) => c,
+        Err(e) => return bad(format!("{e:#}")),
+    };
+    if let Some(reason) = dataset_read_only(client.instance()) {
+        return refuse(StatusCode::FORBIDDEN, reason);
+    }
+    let key = project_key(&client, project);
+    let mut result = ZoneEditResult { zone: ids[0].clone(), name: String::new(), color: String::new(), changed: false, done: vec![] };
+
+    if method == Method::DELETE {
+        if ids.iter().any(|id| id == DEFAULT_ZONE_ID) {
+            return bad("la zone par défaut ne se supprime pas : ses objets n'auraient nulle part où aller");
+        }
+        for id in &ids {
+            if let Err(e) = within(60, client.delete_zone(project, id)).await {
+                s.forget(&key);
+                return fail_as(&e, format!("zone {id} : {e:#} ({} supprimée(s) avant)", result.done.len()));
+            }
+            result.done.push(id.clone());
+        }
+        s.forget(&key);
+        crate::journal!("ui: zone(s) {} supprimée(s) de {}", result.done.join(", "), key);
+        return ok(&result);
+    }
+
+    for id in &ids {
+        let res = async {
+            let mut settings = client.zone_settings(project, id).await?;
+            let changed = match zones::edit_zone(&mut settings, &req.name, &req.color) {
+                Ok(c) => c,
+                Err(e) => return Ok(Err(bad(format!("{e:#}")))),
+            };
+            if changed {
+                client.save_zone(project, id, &settings).await?;
+                result.changed = true;
+            }
+            if ids.len() == 1 {
+                let field = |k: &str| settings.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+                (result.name, result.color) = (field("name"), field("color"));
+            }
+            anyhow::Ok(Ok(()))
+        };
+        match within(60, res).await {
+            Ok(Ok(())) => result.done.push(id.clone()),
+            Ok(Err(refused)) => return refused,
+            Err(e) => {
+                s.forget(&key);
+                return fail_as(&e, format!("zone {id} : {e:#} ({} enregistrée(s) avant)", result.done.len()));
+            }
+        }
+    }
+    if result.changed {
+        s.forget(&key);
+        crate::journal!("ui: zone(s) {} de {} enregistrée(s)", result.done.join(", "), key);
+    }
+    ok(&result)
+}

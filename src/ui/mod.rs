@@ -17,6 +17,7 @@ mod page;
 mod prefs;
 mod presence;
 mod recipes;
+mod remove;
 mod rows;
 mod run;
 mod scenarios;
@@ -202,6 +203,11 @@ impl Server {
             .route("/api/scenario/run", any(scenarios::handle_scenario_run))
             .route("/api/scenario/create", any(scenarios::handle_scenario_create))
             .route("/api/changes", get(changes::handle_changes))
+            .route("/api/delete", any(remove::handle_remove))
+            .route("/api/delete/plan", any(remove::handle_removal_plan))
+            .route("/api/zone", any(remove::handle_zone))
+            .route("/api/zone/move", any(remove::handle_zone_move))
+            .route("/api/zone/plan", any(remove::handle_zone_plan))
             .route("/api/storage", any(storage::handle_storage))
             .route("/api/storage/plan", any(storage::handle_storage_plan))
             .route("/api/timing", any(timing::handle_timing))
@@ -325,8 +331,14 @@ pub(crate) fn not_allowed(allow: &'static str) -> Response {
 
 /// A failure reaching DSS, with the status and hint its kind calls for.
 pub(crate) fn fail(err: &anyhow::Error) -> Response {
+    fail_as(err, format!("{err:#}"))
+}
+
+/// A failure reaching DSS told in other words, keeping the status and hint of
+/// what it was.
+pub(crate) fn fail_as(err: &anyhow::Error, msg: String) -> Response {
     let mut status = StatusCode::BAD_GATEWAY;
-    let mut resp = ErrorResponse { error: format!("{err:#}"), hint: String::new() };
+    let mut resp = ErrorResponse { error: msg, hint: String::new() };
     if dss::is_forbidden(err) {
         status = StatusCode::FORBIDDEN;
         resp.hint = "The API key lacks permission. Reading a flow needs READ_CONF on the project.".into();
