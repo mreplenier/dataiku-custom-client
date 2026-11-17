@@ -7,6 +7,7 @@
 //! engine.
 
 mod changes;
+mod create;
 mod datasets;
 mod details;
 mod diff;
@@ -204,6 +205,9 @@ impl Server {
             .route("/api/scenario/run", any(scenarios::handle_scenario_run))
             .route("/api/scenario/create", any(scenarios::handle_scenario_create))
             .route("/api/changes", get(changes::handle_changes))
+            .route("/api/create", any(create::handle_create))
+            .route("/api/create/draft", any(create::handle_draft))
+            .route("/api/dataset/schema", any(create::handle_dataset_schema))
             .route("/api/delete", any(remove::handle_remove))
             .route("/api/delete/plan", any(remove::handle_removal_plan))
             .route("/api/zone", any(remove::handle_zone))

@@ -109,8 +109,7 @@ pub(crate) async fn handle_remove(State(s): State<Server>, method: Method, raw: 
     // either way — dropped before the error is reported rather than after.
     if !deleted.is_empty() {
         let key = project_key(&client, &req.project);
-        s.forget(&key);
-        s.forget_columns(&key);
+        s.invalidate(&key);
         crate::journal!("ui: supprimé sur {}: {} (données: {})", key, deleted.join(", "), req.drop_data);
     }
     match res {

@@ -1026,3 +1026,221 @@ async fn a_scenario_diff_says_when_the_scenario_is_not_there() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(resp["error"].as_str().unwrap().contains("introuvable sur prod"), "{resp}");
 }
+
+const CREATION_DATASETS: &str = r#"[
+ {"name":"clients","projectKey":"SALES","type":"Snowflake","managed":false,
+  "params":{"connection":"snow","catalog":"AN","schema":"DKU","table":"CLIENTS","mode":"table"},
+  "schema":{"columns":[{"name":"client_id","type":"bigint"}]}},
+ {"name":"kpi","projectKey":"SALES","type":"Snowflake","managed":true,
+  "params":{"connection":"snow","catalog":"AN","schema":"DKU","table":"KPI","mode":"table"},
+  "schema":{"columns":[{"name":"client_id","type":"bigint"},{"name":"ca","type":"double"}]}}
+]"#;
+
+/// Answers a creation the way a DSS instance would, recording every write and
+/// counting the graph reads. `dataset` is what reading one dataset answers.
+fn creating_dss(writes: Arc<std::sync::Mutex<Vec<String>>>, graph_hits: Arc<AtomicUsize>, dataset: &'static str) -> Fake {
+    Arc::new(move |method, path, _| {
+        if method != Method::GET {
+            writes.lock().unwrap().push(format!("{method} {path}"));
+        }
+        if path.ends_with("/flow/zones/") {
+            body("[]")
+        } else if path.ends_with("/flow/graph/") {
+            graph_hits.fetch_add(1, Ordering::SeqCst);
+            body(&synthetic_flow(4))
+        } else if method == Method::POST && path.ends_with("/recipes/") {
+            body(r#"{"name":"compute_clients_prepared"}"#)
+        } else if method == Method::POST && path.ends_with("/datasets/") || method == Method::PUT {
+            body("{}")
+        } else if path.contains("/recipes/") {
+            body(r#"{"recipe":{"name":"compute_clients_prepared","type":"sql_query"},"payload":""}"#)
+        } else if path.ends_with("/datasets/") {
+            body(CREATION_DATASETS)
+        } else {
+            body(dataset)
+        }
+    })
+}
+
+const PREPARED: &str = r#"{"name":"clients_prepared","type":"Snowflake","managed":true,
+  "params":{"connection":"snow","catalog":"AN","schema":"DKU","table":"CLIENTS_PREPARED"}}"#;
+
+// The draft answers every question the panel would otherwise have to ask: the
+// name, the address, the code, and what to suggest behind the connection field.
+#[tokio::test]
+async fn a_draft_answers_the_whole_panel() {
+    let (s, url) = live(&fake_dss(creating_dss(Default::default(), Default::default(), PREPARED)).await).await;
+    let (status, resp) = get(&s, &url, "/api/create/draft?project=SALES&kind=recipe&inputs=clients").await;
+    assert_eq!(status, StatusCode::OK, "{resp}");
+    assert_eq!(resp["editable"], true);
+    assert_eq!((resp["draft"]["name"].as_str(), resp["draft"]["recipeType"].as_str()), (Some("clients_prepared"), Some("sql_query")));
+    assert!(resp["draft"]["payload"].as_str().unwrap().contains(r#""AN"."DKU"."CLIENTS""#), "{resp}");
+    assert_eq!(resp["connections"][0], "snow");
+}
+
+// A creation is two writes, and the flow cached from before them describes a
+// project that no longer exists.
+#[tokio::test]
+async fn a_creation_drops_the_cached_flow() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let (s, url) = live(&fake_dss(creating_dss(Default::default(), hits.clone(), PREPARED)).await).await;
+    get(&s, &url, "/api/flow?project=SALES").await;
+    get(&s, &url, "/api/flow?project=SALES").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    let req = json!({"project": "SALES", "kind": "recipe", "name": "clients_prepared", "inputs": ["clients"], "recipeType": "sql_query",
+                     "payload": "SELECT 1", "storage": [{"key": "connection", "value": "snow"}, {"key": "table", "value": "CLIENTS_PREPARED"}]});
+    let (status, text) = call(&s, &url, Method::POST, "/api/create", Some(req)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let resp: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!((resp["name"].as_str(), resp["recipe"].as_str()), (Some("clients_prepared"), Some("compute_clients_prepared")));
+    get(&s, &url, "/api/flow?project=SALES").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+    let req = json!({"project": "SALES", "kind": "recipe", "name": "orphelin", "inputs": []});
+    assert_eq!(call(&s, &url, Method::POST, "/api/create", Some(req)).await.0, StatusCode::BAD_REQUEST);
+}
+
+// An automation node runs bundles; it is not where a project is designed.
+#[tokio::test]
+async fn nothing_is_created_on_a_read_only_instance() {
+    let writes = Arc::new(std::sync::Mutex::new(vec![]));
+    let (s, url) = live_read_only(&fake_dss(creating_dss(writes.clone(), Default::default(), PREPARED)).await).await;
+    let req = json!({"project": "SALES", "kind": "dataset", "name": "clients_bis",
+                     "storage": [{"key": "connection", "value": "snow"}, {"key": "table", "value": "CLIENTS_BIS"}]});
+    assert_eq!(call(&s, &url, Method::POST, "/api/create", Some(req)).await.0, StatusCode::FORBIDDEN);
+    assert!(writes.lock().unwrap().is_empty());
+}
+
+// Writing into a dataset that already exists: nothing about the output is
+// created or written — the panel sends back the address it read off the
+// dataset, and a save of that would be a re-pointing nobody asked for.
+#[tokio::test]
+async fn a_creation_can_write_into_an_existing_output() {
+    let writes = Arc::new(std::sync::Mutex::new(vec![]));
+    let kpi = r#"{"name":"kpi","type":"Snowflake","managed":true,"params":{"connection":"snow","catalog":"AN","schema":"DKU","table":"KPI"}}"#;
+    let (s, url) = live(&fake_dss(creating_dss(writes.clone(), Default::default(), kpi)).await).await;
+    let req = json!({"project": "SALES", "kind": "recipe", "name": "kpi", "reuseOutput": true, "inputs": ["clients"], "recipeType": "sql_query",
+                     "payload": "SELECT 1", "storage": [{"key": "connection", "value": "ailleurs"}, {"key": "table", "value": "AUTRE"}]});
+    let (status, text) = call(&s, &url, Method::POST, "/api/create", Some(req)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let resp: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(resp["reused"], true);
+    assert_eq!(resp["name"], "kpi");
+    for c in writes.lock().unwrap().iter() {
+        assert!(!c.ends_with("/datasets/") && !c.contains("PUT /public/api/projects/SALES/datasets/"), "le dataset existant a été touché: {c}");
+    }
+}
+
+/// A dataset on a table that already exists, declaring `declared`; the
+/// database knows the table when `readable`. The dataset written is kept.
+fn declaring_dss(readable: bool, declared: &'static str, saved: Arc<std::sync::Mutex<Option<Value>>>) -> Fake {
+    Arc::new(move |method, path, raw| {
+        if path.ends_with("/flow/zones/") {
+            body("[]")
+        } else if path.ends_with("/flow/graph/") {
+            body(&synthetic_flow(4))
+        } else if path == "/public/api/sql/queries/" && method == Method::POST {
+            if !readable {
+                return (StatusCode::BAD_REQUEST, r#"{"message":"Object does not exist or not authorized."}"#).into_response();
+            }
+            body(r#"{"queryId":"q","schema":[{"name":"pays_id","type":"bigint"},{"name":"libelle","type":"string"}]}"#)
+        } else if path == "/public/api/sql/queries/q/stream" {
+            body("pays_id\tlibelle\n1\tFrance\n")
+        } else if path == "/public/api/sql/queries/q/finish-streaming" || method == Method::POST && path.ends_with("/datasets/") {
+            body("{}")
+        } else if method == Method::PUT && path.contains("/datasets/") {
+            *saved.lock().unwrap() = serde_json::from_str(raw).ok();
+            body("{}")
+        } else if path.ends_with("/datasets/") {
+            body(CREATION_DATASETS)
+        } else if path.contains("/datasets/") {
+            body(&format!(
+                r#"{{"name":"ref_pays","type":"Snowflake","managed":false,
+                    "params":{{"connection":"snow","catalog":"AN","schema":"DKU","table":"REF_PAYS","mode":"table"}},
+                    "schema":{{"columns":{declared},"userModified":false}}}}"#
+            ))
+        } else {
+            StatusCode::NOT_FOUND.into_response()
+        }
+    })
+}
+
+fn import_request() -> Value {
+    json!({"project": "SALES", "kind": "dataset", "name": "ref_pays", "type": "Snowflake",
+           "storage": [{"key": "connection", "value": "snow"}, {"key": "catalog", "value": "AN"}, {"key": "schema", "value": "DKU"}, {"key": "table", "value": "REF_PAYS"}]})
+}
+
+// A table imported with no recipe upstream has no schema to find anywhere in
+// the project: the table itself is asked, and the dataset is born declaring
+// it. A table that cannot be read is a dataset created without a schema, and
+// the answer says so rather than failing a creation that worked.
+#[tokio::test]
+async fn creating_a_dataset_declares_the_columns_of_its_table() {
+    let saved = Arc::new(std::sync::Mutex::new(None));
+    let (s, url) = live(&fake_dss(declaring_dss(true, "[]", saved.clone())).await).await;
+    let (status, text) = call(&s, &url, Method::POST, "/api/create", Some(import_request())).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let resp: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(resp["columns"], 2, "{resp}");
+    assert!(resp["schemaNote"].is_null());
+    let saved = saved.lock().unwrap().clone().unwrap();
+    assert_eq!(saved["schema"]["columns"][0]["name"], "pays_id");
+
+    let saved = Arc::new(std::sync::Mutex::new(None));
+    let (s, url) = live(&fake_dss(declaring_dss(false, "[]", saved.clone())).await).await;
+    let (status, text) = call(&s, &url, Method::POST, "/api/create", Some(import_request())).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let resp: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(resp["name"], "ref_pays");
+    assert!(resp["columns"].is_null());
+    assert!(resp["schemaNote"].as_str().unwrap().contains("Object does not exist"), "{resp}");
+    assert!(saved.lock().unwrap().is_none(), "un schéma a été écrit sans avoir été lu");
+}
+
+// A dataset created without a schema can be given one later, from the panel;
+// a table that cannot be read is said, with nothing written.
+#[tokio::test]
+async fn a_dataset_without_schema_can_read_it_from_its_table_later() {
+    let req = || Some(json!({"project": "SALES", "name": "ref_pays"}));
+    let saved = Arc::new(std::sync::Mutex::new(None));
+    let (s, url) = live(&fake_dss(declaring_dss(true, "[]", saved.clone())).await).await;
+    let (status, text) = call(&s, &url, Method::POST, "/api/dataset/schema", req()).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(saved.lock().unwrap().as_ref().unwrap()["schema"]["columns"].as_array().map(Vec::len), Some(2));
+
+    let saved = Arc::new(std::sync::Mutex::new(None));
+    let (s, url) = live(&fake_dss(declaring_dss(false, "[]", saved.clone())).await).await;
+    let (status, text) = call(&s, &url, Method::POST, "/api/dataset/schema", req()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(text.contains("Object does not exist"), "{text}");
+    assert!(saved.lock().unwrap().is_none());
+}
+
+// A table that changed under its dataset: the panel is first told what would
+// change, with nothing written, then writes it with the token it was given.
+#[tokio::test]
+async fn a_declared_schema_is_replaced_only_after_its_comparison() {
+    let saved = Arc::new(std::sync::Mutex::new(None));
+    let declared = r#"[{"name":"pays_id","type":"bigint","comment":"clé"},{"name":"ancien","type":"string"}]"#;
+    let (s, url) = live(&fake_dss(declaring_dss(true, declared, saved.clone())).await).await;
+    let ask = |extra: Value| {
+        let mut req = json!({"project": "SALES", "name": "ref_pays"});
+        req.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        Some(req)
+    };
+    let (status, text) = call(&s, &url, Method::POST, "/api/dataset/schema", ask(json!({"preview": true}))).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let preview: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!((preview["identical"].as_bool(), preview["columns"].as_array().map(Vec::len)), (Some(false), Some(3)), "{preview}");
+    let token = preview["token"].as_str().unwrap().to_string();
+    assert!(!token.is_empty() && saved.lock().unwrap().is_none());
+
+    let (status, _) = call(&s, &url, Method::POST, "/api/dataset/schema", ask(json!({"token": "périmé"}))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(saved.lock().unwrap().is_none());
+
+    let (status, text) = call(&s, &url, Method::POST, "/api/dataset/schema", ask(json!({"token": token}))).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let cols = saved.lock().unwrap().as_ref().unwrap()["schema"]["columns"].clone();
+    assert_eq!((cols.as_array().map(Vec::len), cols[0]["comment"].as_str(), cols[1]["name"].as_str()), (Some(2), Some("clé"), Some("libelle")));
+}

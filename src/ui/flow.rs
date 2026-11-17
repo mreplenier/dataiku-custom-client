@@ -463,6 +463,14 @@ impl Server {
     pub(crate) fn forget_columns(&self, key: &str) {
         self.cache.write().unwrap().columns.remove(key);
     }
+
+    /// Drops everything remembered about a project's shape: a creation or a
+    /// deletion changes both the graph and the column index, and neither can
+    /// be patched from here.
+    pub(crate) fn invalidate(&self, key: &str) {
+        self.forget(key);
+        self.forget_columns(key);
+    }
 }
 
 /// The project's column index.
