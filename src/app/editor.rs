@@ -39,7 +39,15 @@ pub(crate) struct Editor {
     saving: Option<(String, Task<Result<Saved, String>>)>,
     status: (State, String),
     note: (String, bool),
+    /// The tables the query reads, for the lint's column checks.
+    inputs: Vec<crate::dss::completion::InputSchema>,
+    /// The text the lint last read; it reads again once typing settles.
+    linted: Option<String>,
+    changed_at: f64,
 }
+
+/// `SETTLE_MS`: how long typing pauses before the lint reads again.
+const SETTLE_S: f64 = 0.35;
 
 /// What the editor asks of the flow.
 pub(crate) enum Ask {
@@ -65,6 +73,9 @@ impl Editor {
             saving: None,
             status: (State::Plain, "Chargement…".into()),
             note: (HINT.into(), false),
+            inputs: vec![],
+            linted: None,
+            changed_at: 0.0,
         }
     }
 
@@ -88,6 +99,7 @@ impl Editor {
                     self.recipe_type = r.r#type.clone();
                     self.base = r.payload.clone();
                     self.field = Some(CodeField::new(r.payload.clone(), !r.editable));
+                    self.inputs = r.inputs.clone();
                     self.status = if r.editable { (State::Saved, "À jour".into()) } else { (State::Plain, "Lecture seule".into()) };
                     if !r.editable {
                         self.note = (r.reason.clone(), true);
@@ -230,8 +242,34 @@ impl Editor {
         // The code, between the two.
         let area = Rect::from_min_max(pos2(panel.left() + 1.0, head.bottom() + 1.0), pos2(panel.right() - 1.0, foot.top() - 1.0));
         if let Some(field) = &mut self.field {
+            let now = ui.input(|i| i.time);
+            // `wireLint`: SQL only, once typing settles.
+            if crate::ui::editor::is_sql_type(&self.recipe_type) && self.linted.as_deref() != Some(field.text.as_str()) {
+                if now - self.changed_at >= SETTLE_S {
+                    let notes = crate::dss::sqllint::lint_sql(&field.text, crate::dss::sqllint::LintContext::Recipe, &self.inputs, &server.lint_options());
+                    field.marks = notes
+                        .iter()
+                        .map(|n| super::code::Mark {
+                            from: super::code::byte_of_utf16(&field.text, n.from),
+                            to: super::code::byte_of_utf16(&field.text, n.to),
+                            level: match n.level.as_str() {
+                                "error" => 2,
+                                "warn" => 1,
+                                _ => 0,
+                            },
+                            blank: n.rule == "whitespace",
+                            rule: n.rule.clone(),
+                            message: n.message.clone(),
+                        })
+                        .collect();
+                    self.linted = Some(field.text.clone());
+                } else {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(SETTLE_S));
+                }
+            }
             let out = field.ui(ui, p, area, &self.recipe_type);
             if out.changed {
+                self.changed_at = now;
                 self.status = if self.conflict.is_some() { (State::Error, CONFLICT.into()) } else if field.text != self.base { (State::Dirty, UNSAVED.into()) } else { (State::Saved, "À jour".into()) };
             }
             if out.focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {

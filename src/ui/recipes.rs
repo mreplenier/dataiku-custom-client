@@ -59,7 +59,7 @@ pub(crate) struct RecipeResponse {
     variables: Vec<VarRef>,
     /// What the editor completes: each input's table and columns.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    inputs: Vec<InputSchema>,
+    pub inputs: Vec<InputSchema>,
     /// The variables a `${` can be completed with: every one the project and
     /// the instance define, each with the value that wins.
     #[serde(skip_serializing_if = "Vec::is_empty")]

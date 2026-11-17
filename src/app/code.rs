@@ -34,6 +34,35 @@ pub struct CodeField {
     follow: bool,
     /// Give the field the focus on its next frame, as the editor does on open.
     pub focus: bool,
+    /// The lint's remarks on the text as it is.
+    pub marks: Vec<Mark>,
+    /// Where the pointer has rested since when, for the lint's card.
+    hover: Option<(Pos2, f64)>,
+}
+
+/// A lint remark on some words: byte offsets, its level (0 info, 1 warn,
+/// 2 error) and what the card says of it.
+#[derive(Clone)]
+pub struct Mark {
+    pub from: usize,
+    pub to: usize,
+    pub level: u8,
+    /// Trailing blanks: shown as a ground, not underlined.
+    pub blank: bool,
+    pub rule: String,
+    pub message: String,
+}
+
+/// UTF-16 units of `text` to a byte offset, as the lint counts them.
+pub fn byte_of_utf16(text: &str, units: usize) -> usize {
+    let mut n = 0;
+    for (i, ch) in text.char_indices() {
+        if n >= units {
+            return i;
+        }
+        n += ch.len_utf16();
+    }
+    text.len()
 }
 
 /// What the field did this frame.
@@ -45,7 +74,7 @@ pub struct Outcome {
 
 impl CodeField {
     pub fn new(text: String, read_only: bool) -> CodeField {
-        CodeField { text, caret: 0, anchor: 0, want_col: None, scroll: egui::Vec2::ZERO, undo: vec![], redo: vec![], typed_at: 0.0, tokens: None, read_only, follow: false, focus: true }
+        CodeField { text, caret: 0, anchor: 0, want_col: None, scroll: egui::Vec2::ZERO, undo: vec![], redo: vec![], typed_at: 0.0, tokens: None, read_only, follow: false, focus: true, marks: vec![], hover: None }
     }
 
     fn line_starts(&self) -> Vec<usize> {
@@ -118,6 +147,7 @@ impl CodeField {
         self.typed_at = if typing { now } else { 0.0 };
         let r = self.selection();
         self.text.replace_range(r.clone(), s);
+        self.marks.clear();
         self.caret = r.start + s.len();
         self.anchor = self.caret;
         self.want_col = None;
@@ -128,6 +158,7 @@ impl CodeField {
     pub fn replace_all(&mut self, text: String) {
         self.snapshot();
         self.text = text;
+        self.marks.clear();
         self.caret = self.caret.min(self.text.len());
         while !self.text.is_char_boundary(self.caret) {
             self.caret -= 1;
@@ -276,7 +307,15 @@ impl CodeField {
             let (ls, le) = (starts[line], self.line_end(&starts, line));
             let y = rect.top() + PAD_TOP + line as f32 * LINE - self.scroll.y;
             // The gutter: numbers right-aligned 8 px from its edge.
-            let num_color = if line == caret_line && focused { p.text } else { p.text_faint };
+            // `.lint-*`: the line's worst remark colours its number.
+            let worst = self.marks.iter().filter(|m| m.from < le.max(ls + 1) && m.to >= ls).map(|m| m.level).max();
+            let num_color = match worst {
+                Some(2) => p.danger,
+                Some(1) => p.warn,
+                Some(_) => p.text_dim,
+                None if line == caret_line && focused => p.text,
+                None => p.text_faint,
+            };
             painter.text(pos2(rect.left() + gut_w - 8.0, y + LINE / 2.0), Align2::RIGHT_CENTER, (line + 1).to_string(), font.clone(), num_color);
             let text = &self.text[ls..le];
             // The selection on this line.
@@ -301,17 +340,120 @@ impl CodeField {
                 tk += 1;
             }
             let galley = painter.layout_job(job);
-            code_clip.galley(pos2(code_left - self.scroll.x, y + (LINE - galley.size().y) / 2.0), galley, p.text);
+            let base = y + (LINE - galley.size().y) / 2.0;
+            // `.editor-lint`: the remarks' words, wavy, 3 px under the text.
+            for m in self.marks.iter().filter(|m| m.from < le && m.to > ls) {
+                let a = code_left + Self::col_of(text, m.from.max(ls) - ls) as f32 * cw - self.scroll.x;
+                let b = code_left + Self::col_of(text, m.to.min(le) - ls) as f32 * cw - self.scroll.x;
+                if m.blank {
+                    code_clip.rect_filled(Rect::from_min_max(pos2(a, y + 1.0), pos2(b, y + LINE - 1.0)), 0.0, p.text_dim.gamma_multiply(0.22));
+                    continue;
+                }
+                let (color, width) = match m.level {
+                    2 => (p.danger, 1.5),
+                    1 => (p.warn, 1.0),
+                    _ => (p.text_dim, 1.0),
+                };
+                let uy = base + galley.size().y - 2.0 + 3.0;
+                let pts: Vec<Pos2> = (0..=((b - a) / 2.0).ceil() as usize).map(|k| pos2(a + k as f32 * 2.0, uy + if k % 2 == 0 { 0.0 } else { 1.5 })).collect();
+                code_clip.add(egui::Shape::line(pts, Stroke::new(width, color)));
+            }
+            code_clip.galley(pos2(code_left - self.scroll.x, base), galley, p.text);
             // The caret, accent, blinking while the field has the focus.
             if focused && line == caret_line && ((now * 1000.0) as u64 / 530) % 2 == 0 {
                 let x = code_left + Self::col_of(text, self.caret - ls) as f32 * cw - self.scroll.x;
                 code_clip.vline(x, (y + 2.0)..=(y + LINE - 2.0), Stroke::new(1.5, p.accent));
             }
         }
+        self.card(ui, p, rect, code_left, cw, &starts, focused, now);
         if focused {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(530));
         }
         out
+    }
+
+    /// `.lint-tip`: what the remarks under the pointer, resting 280 ms, or
+    /// under the caret after half a second without typing, say.
+    #[allow(clippy::too_many_arguments)]
+    fn card(&mut self, ui: &egui::Ui, p: &Palette, rect: Rect, code_left: f32, cw: f32, starts: &[usize], focused: bool, now: f64) {
+        if self.marks.is_empty() {
+            return;
+        }
+        let byte_at = |pos: Pos2| {
+            let line = ((pos.y - rect.top() - PAD_TOP + self.scroll.y) / LINE).floor();
+            if line < 0.0 || line as usize >= starts.len() {
+                return None;
+            }
+            let line = line as usize;
+            let end = starts.get(line + 1).map_or(self.text.len(), |s| s - 1);
+            let col = ((pos.x - code_left + self.scroll.x) / cw).floor().max(0.0) as usize;
+            Some(starts[line] + Self::byte_at(&self.text[starts[line]..end], col))
+        };
+        let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|p| rect.contains(*p));
+        self.hover = match (pointer, self.hover) {
+            (Some(at), Some((was, since))) if at.distance(was) < 2.0 => Some((was, since)),
+            (Some(at), _) => Some((at, now)),
+            (None, _) => None,
+        };
+        let under_pointer = self.hover.filter(|(_, since)| now - since >= 0.28).and_then(|(at, _)| byte_at(at));
+        let at = match under_pointer {
+            Some(b) if self.marks.iter().any(|m| m.from <= b && b < m.to) => b,
+            _ if focused && self.caret == self.anchor && now - self.typed_at >= 0.5 => self.caret,
+            _ => {
+                if self.hover.is_some() {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
+                }
+                return;
+            }
+        };
+        let mut on: Vec<&Mark> = self.marks.iter().filter(|m| m.from <= at && at <= m.to).collect();
+        if on.is_empty() {
+            return;
+        }
+        on.sort_by_key(|m| std::cmp::Reverse(m.level));
+        // Under the marked words, from where they start.
+        let from = on.iter().map(|m| m.from).min().unwrap_or(at);
+        let line = Self::line_of(starts, from);
+        let end = self.line_end(starts, line);
+        let x = code_left + Self::col_of(&self.text[starts[line]..end], from - starts[line]) as f32 * cw - self.scroll.x;
+        let anchor = pos2(x, rect.top() + PAD_TOP + line as f32 * LINE - self.scroll.y + LINE);
+        let layer = egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("lint-tip"));
+        let painter = ui.ctx().layer_painter(layer);
+        let max_w = 420.0f32.min(ui.ctx().content_rect().width() - 16.0) - 8.0 - 14.0;
+        let items: Vec<(std::sync::Arc<egui::Galley>, std::sync::Arc<egui::Galley>)> = on
+            .iter()
+            .map(|m| {
+                let rc = match m.level {
+                    2 => p.danger,
+                    1 => p.warn,
+                    _ => p.text_faint,
+                };
+                (painter.layout(m.rule.clone(), mono(11.0, 400), rc, max_w), painter.layout(m.message.clone(), super::theme::sans(12.0, 400), p.text_dim, max_w))
+            })
+            .collect();
+        let w = items.iter().map(|(r, m)| r.size().x.max(m.size().x)).fold(0.0, f32::max) + 14.0 + 8.0;
+        let h: f32 = items.iter().map(|(r, m)| 4.0 + r.size().y + 1.0 + m.size().y + 4.0).sum::<f32>() + 8.0 + (items.len() - 1) as f32;
+        let screen = ui.ctx().content_rect();
+        let left = anchor.x.clamp(8.0, screen.right() - w - 8.0);
+        let top = if anchor.y + 6.0 + h > screen.bottom() - 8.0 { anchor.y - LINE - h - 6.0 } else { anchor.y + 6.0 };
+        let card = Rect::from_min_size(pos2(left, top), egui::vec2(w, h));
+        painter.extend(super::kit::surface(card, super::kit::RADIUS, p));
+        painter.rect_filled(card.shrink(1.0), super::kit::RADIUS - 1.0, p.bg_elevated);
+        painter.rect_stroke(card, super::kit::RADIUS, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
+        let mut y = card.top() + 4.0;
+        for (k, (rule, msg)) in items.into_iter().enumerate() {
+            if k > 0 {
+                painter.hline(card.x_range(), y, Stroke::new(1.0, p.border));
+                y += 1.0;
+            }
+            y += 4.0;
+            let rh = rule.size().y;
+            painter.galley(pos2(card.left() + 4.0 + 7.0, y), rule, p.text_faint);
+            y += rh + 1.0;
+            let mh = msg.size().y;
+            painter.galley(pos2(card.left() + 4.0 + 7.0, y), msg, p.text_dim);
+            y += mh + 4.0;
+        }
     }
 
     /// The keys of a focused field. Answers whether the text changed.
@@ -406,6 +548,7 @@ impl CodeField {
             Key::Z if m.command && !shift => {
                 if let Some((t, c, a)) = self.undo.pop() {
                     self.redo.push((std::mem::replace(&mut self.text, t), self.caret, self.anchor));
+                    self.marks.clear();
                     (self.caret, self.anchor) = (c, a);
                     self.follow = true;
                     return true;
@@ -414,6 +557,7 @@ impl CodeField {
             Key::Y | Key::Z if m.command => {
                 if let Some((t, c, a)) = self.redo.pop() {
                     self.undo.push((std::mem::replace(&mut self.text, t), self.caret, self.anchor));
+                    self.marks.clear();
                     (self.caret, self.anchor) = (c, a);
                     self.follow = true;
                     return true;
