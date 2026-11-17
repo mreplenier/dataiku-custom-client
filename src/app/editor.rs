@@ -45,6 +45,7 @@ pub(crate) struct Editor {
     /// The variables a `${` completes with.
     vars: Vec<crate::dss::variables::VarRow>,
     completion: Option<super::complete::Completion>,
+    find: super::find::Find,
     /// The text the lint last read; it reads again once typing settles.
     linted: Option<String>,
     changed_at: f64,
@@ -97,6 +98,7 @@ impl Editor {
             inputs: vec![],
             vars: vec![],
             completion: None,
+            find: Default::default(),
             linted: None,
             changed_at: 0.0,
             leave: Leave::No,
@@ -350,7 +352,9 @@ impl Editor {
                 }
             }
             let space = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Space));
-            let out = field.ui(ui, p, area, &self.recipe_type);
+            let mut out = field.ui(ui, p, area, &self.recipe_type);
+            // Ctrl+F, Ctrl+H: in any recipe's code, finding is not only for SQL.
+            out.changed |= self.find.ui(ui, p, field, area, out.focused);
             let names = server.config().sql_names;
             if let Some(i) = accept {
                 if let Some((range, text)) = self.completion.as_ref().and_then(|c| c.insertion(&field.text, i)) {

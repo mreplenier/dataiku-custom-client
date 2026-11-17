@@ -26,6 +26,7 @@ pub struct CodeField {
     scroll: egui::Vec2,
     undo: Vec<(String, usize, usize)>,
     redo: Vec<(String, usize, usize)>,
+    steps: u64,
     /// When the last typing happened, to group it into one undo step.
     typed_at: f64,
     tokens: Option<(u64, Vec<Token>)>,
@@ -41,6 +42,11 @@ pub struct CodeField {
     geo: (f32, f32, f32),
     /// Where the pointer has rested since when, for the lint's card.
     hover: Option<(Pos2, f64)>,
+    /// What the find bar found, and which of it is current.
+    pub found: (Vec<Range<usize>>, Option<usize>),
+    /// Scroll the selection into sight as find.js does: a third down when it
+    /// is out of sight or within 24 px of an edge.
+    reveal: bool,
 }
 
 /// A lint remark on some words: byte offsets, its level (0 info, 1 warn,
@@ -83,7 +89,7 @@ pub struct Outcome {
 
 impl CodeField {
     pub fn new(text: String, read_only: bool) -> CodeField {
-        CodeField { text, caret: 0, anchor: 0, want_col: None, scroll: egui::Vec2::ZERO, undo: vec![], redo: vec![], typed_at: 0.0, tokens: None, read_only, follow: false, focus: true, marks: vec![], hover: None, geo: (0.0, 1.0, 0.0) }
+        CodeField { text, caret: 0, anchor: 0, want_col: None, scroll: egui::Vec2::ZERO, undo: vec![], redo: vec![], steps: 0, typed_at: 0.0, tokens: None, read_only, follow: false, focus: true, marks: vec![], hover: None, geo: (0.0, 1.0, 0.0), found: (vec![], None), reveal: false }
     }
 
     fn line_starts(&self) -> Vec<usize> {
@@ -92,6 +98,23 @@ impl CodeField {
 
     fn selection(&self) -> Range<usize> {
         self.caret.min(self.anchor)..self.caret.max(self.anchor)
+    }
+
+    /// How many undo steps were ever taken: it moves with every edit that is
+    /// not typing.
+    pub fn edits(&self) -> u64 {
+        self.steps
+    }
+
+    pub fn selected(&self) -> Range<usize> {
+        self.selection()
+    }
+
+    /// Selects `r` and brings it into sight, the focus left where it is.
+    pub fn reveal(&mut self, r: Range<usize>) {
+        (self.anchor, self.caret) = (r.start, r.end);
+        self.want_col = None;
+        self.reveal = true;
     }
 
     /// The line holding byte `at`, and its start.
@@ -138,6 +161,7 @@ impl CodeField {
 
     fn snapshot(&mut self) {
         self.undo.push((self.text.clone(), self.caret, self.anchor));
+        self.steps += 1;
         if self.undo.len() > 500 {
             self.undo.remove(0);
         }
@@ -465,13 +489,30 @@ impl CodeField {
             }
             self.follow = false;
         }
+        if std::mem::take(&mut self.reveal) {
+            let start = self.caret.min(self.anchor);
+            let line = Self::line_of(&starts, start);
+            let end = self.line_end(&starts, line);
+            let top = PAD_TOP + line as f32 * LINE;
+            let view_w = rect.right() - code_left;
+            if top < self.scroll.y + 24.0 || top + LINE > self.scroll.y + rect.height() - 24.0 {
+                self.scroll.y = (top - rect.height() / 3.0).max(0.0);
+            }
+            let left = Self::col_of(&self.text[starts[line]..end], start - starts[line]) as f32 * cw;
+            let width = (self.caret.max(self.anchor) - start).min(end - start) as f32 * cw;
+            if left < self.scroll.x + 24.0 || left + width > self.scroll.x + view_w - 24.0 {
+                self.scroll.x = (left - view_w / 3.0).max(0.0);
+            }
+        }
         self.scroll.y = self.scroll.y.clamp(0.0, max_y);
 
         // What is in sight, line by line.
         let first = (self.scroll.y / LINE).floor() as usize;
         let shown = (rect.height() / LINE).ceil() as usize + 1;
         let caret_line = Self::line_of(&starts, self.caret);
-        let sel = self.selection();
+        // The current match, once selected, is shown by its ring alone, as
+        // the page does while the find bar has the focus.
+        let sel = Some(self.selection()).filter(|r| self.found.1.is_none_or(|c| self.found.0.get(c) != Some(r))).unwrap_or(0..0);
         let tokens = self.token_list(recipe_type).to_vec();
         let code_clip = painter.with_clip_rect(Rect::from_min_max(pos2(code_left, rect.top()), rect.max));
         let mut tk = tokens.partition_point(|t| t.end <= starts.get(first).copied().unwrap_or(0));
@@ -513,6 +554,20 @@ impl CodeField {
             }
             let galley = painter.layout_job(job);
             let base = y + (LINE - galley.size().y) / 2.0;
+            // `.editor-find .fm`: the matches on this line, amber, the
+            // current one stronger and ringed, as tall as the glyphs.
+            let (found, current) = &self.found;
+            let first_found = found.partition_point(|m| m.end < ls);
+            for (k, m) in found.iter().enumerate().skip(first_found).take_while(|(_, m)| m.start <= le) {
+                let a = code_left + Self::col_of(text, m.start.max(ls) - ls) as f32 * cw - self.scroll.x;
+                let b = code_left + Self::col_of(text, m.end.min(le) - ls) as f32 * cw - self.scroll.x;
+                let r = Rect::from_min_max(pos2(a, base), pos2(b, base + galley.size().y));
+                if Some(k) == *current {
+                    code_clip.rect(r, 2.0, p.warn.gamma_multiply(0.5), Stroke::new(1.0, p.warn), egui::StrokeKind::Outside);
+                } else {
+                    code_clip.rect_filled(r, 2.0, p.warn.gamma_multiply(0.24));
+                }
+            }
             // `.editor-lint`: the remarks' words, wavy, 3 px under the text.
             for m in self.marks.iter().filter(|m| m.from < le && m.to > ls) {
                 let a = code_left + Self::col_of(text, m.from.max(ls) - ls) as f32 * cw - self.scroll.x;

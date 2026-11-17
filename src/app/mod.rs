@@ -10,6 +10,7 @@ mod canvas;
 mod code;
 mod complete;
 mod editor;
+mod find;
 mod flow;
 mod fuzzy;
 mod highlight;
