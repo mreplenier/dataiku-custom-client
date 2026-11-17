@@ -235,10 +235,14 @@ impl DetailsJob {
         self.got.lock().unwrap().nodes.get(id).cloned()
     }
 
+    /// Waits for the reading to end, however it ends.
+    pub(crate) async fn finished(&self) {
+        self.done.wait().await
+    }
+
     /// What a finished reading knows that the durations view would otherwise
     /// read again: the build history, as a copy the caller may write to, and
     /// every metric that could be read. `None` while it runs.
-    #[allow(dead_code)]
     pub(crate) fn history(&self) -> Option<(Timing, HashMap<String, DatasetMetrics>)> {
         let end = self.end.lock().unwrap();
         let end = end.as_ref()?;
@@ -304,7 +308,6 @@ impl Server {
 
     /// The reading of this project that is running or recent enough to answer
     /// from, without starting one.
-    #[allow(dead_code)]
     pub(crate) fn recent_details(&self, key: &str) -> Option<Arc<DetailsJob>> {
         self.cache.read().unwrap().details.get(key).filter(|job| job.usable()).cloned()
     }

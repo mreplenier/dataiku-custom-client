@@ -574,3 +574,76 @@ async fn only_sql_is_formatted_and_linted() {
     let (_, resp) = call(&s, &url, Method::POST, "/api/sql/lint", Some(json!({"type": "python", "code": "x"}))).await;
     assert_eq!(resp.trim(), r#"{"notes":[]}"#);
 }
+
+/// A chain of three objects in two zones, and two finished builds over it.
+fn timing_dss() -> Fake {
+    Arc::new(|_, path, _| {
+        if path.ends_with("/flow/zones/") {
+            body(
+                r#"[{"id":"amont","name":"Amont","items":[{"objectId":"a","objectType":"DATASET"}]},
+                    {"id":"aval","name":"Aval","items":[{"objectId":"b","objectType":"DATASET"},{"objectId":"r","objectType":"RECIPE"}]}]"#,
+            )
+        } else if path.ends_with("/flow/graph/") {
+            body(
+                r#"{"nodes":{
+                 "a":{"ref":"a","type":"COMPUTABLE_DATASET","predecessors":[],"successors":["r"]},
+                 "r":{"ref":"r","type":"RUNNABLE_RECIPE","recipeType":"sql_query","predecessors":["a"],"successors":["b"]},
+                 "b":{"ref":"b","type":"COMPUTABLE_DATASET","predecessors":["r"],"successors":[]}}}"#,
+            )
+        } else if path.ends_with("/jobs/") {
+            body(
+                r#"[{"id":"j2","stableState":"DONE","startTime":2000,"endTime":2900},
+                    {"id":"j1","stableState":"DONE","startTime":1000,"endTime":1900}]"#,
+            )
+        } else if path.contains("/jobs/j2/") {
+            body(
+                r#"{"activities":{"x":{"targetDataset":"a","state":"DONE","startTime":2000,"endTime":2100},
+                                  "y":{"targetDataset":"b","state":"DONE","startTime":2100,"endTime":2900}}}"#,
+            )
+        } else if path.contains("/jobs/j1/") {
+            body(
+                r#"{"activities":{"x":{"targetDataset":"a","state":"DONE","startTime":1000,"endTime":1300},
+                                  "y":{"targetDataset":"b","state":"DONE","startTime":1300,"endTime":1900}}}"#,
+            )
+        } else {
+            StatusCode::NOT_FOUND.into_response()
+        }
+    })
+}
+
+// The durations, the total, the slowest — and the chain the build waits on,
+// which is the one thing here that needs the flow as well as the history.
+#[tokio::test]
+async fn timing_adds_up_the_history_and_finds_the_chain() {
+    let (s, url) = live(&fake_dss(timing_dss()).await).await;
+    let (status, resp) = get(&s, &url, "/api/timing?project=SALES").await;
+    assert_eq!(status, StatusCode::OK, "{resp}");
+    assert_eq!(resp["jobs"], 2);
+    // b last took 800, a took 100: 900 in all, and b is the slowest.
+    assert_eq!((resp["total"].as_i64(), resp["slowest"].as_i64()), (Some(900), Some(800)));
+    assert_eq!((resp["objects"][0]["ref"].as_str(), resp["objects"][0]["meanMs"].as_i64()), (Some("b"), Some(700)));
+    assert_eq!(resp["critical"], json!(["a", "r", "b"]));
+    assert_eq!(resp["totalText"], "900 ms");
+    assert!(resp["criticalText"].as_str().is_some_and(|t| !t.is_empty()));
+
+    // Rolled up per zone: heaviest first, with each one's share and how much
+    // of the wait is inside it. The chain runs through both.
+    let zones = resp["zones"].as_array().unwrap();
+    assert_eq!(zones.len(), 2, "{zones:?}");
+    let aval = &zones[0];
+    assert_eq!((aval["id"].as_str(), aval["total"].as_i64()), (Some("aval"), Some(800)));
+    assert!((aval["share"].as_f64().unwrap() - 800.0 / 900.0).abs() < 1e-9);
+    assert_eq!((aval["critical"].as_i64(), zones[1]["critical"].as_i64()), (Some(800), Some(100)));
+    assert_eq!((aval["text"].as_str(), aval["criticalText"].as_str()), (Some("800 ms"), Some("800 ms")));
+}
+
+// A project DSS holds no finished build for is not a failure: there is simply
+// nothing to measure, and the answer says so by being empty.
+#[tokio::test]
+async fn timing_of_a_project_never_built() {
+    let (s, url) = live(&fake_dss(Arc::new(|_, _, _| body("[]"))).await).await;
+    let (status, resp) = get(&s, &url, "/api/timing?project=SALES").await;
+    assert_eq!(status, StatusCode::OK, "{resp}");
+    assert_eq!((resp["jobs"].as_i64(), resp["total"].as_i64()), (Some(0), Some(0)));
+    assert!(resp["objects"].as_array().is_none_or(Vec::is_empty));
+}

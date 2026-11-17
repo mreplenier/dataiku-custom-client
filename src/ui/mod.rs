@@ -22,6 +22,7 @@ mod run;
 mod scenarios;
 mod search;
 mod snowflake;
+mod timing;
 mod variables;
 
 use std::collections::HashMap;
@@ -200,6 +201,7 @@ impl Server {
             .route("/api/scenario/run", any(scenarios::handle_scenario_run))
             .route("/api/scenario/create", any(scenarios::handle_scenario_create))
             .route("/api/changes", get(changes::handle_changes))
+            .route("/api/timing", any(timing::handle_timing))
             .route("/api/prefs", any(prefs::handle_prefs))
             .route_layer(middleware::from_fn_with_state(self.clone(), guard));
         Router::new()
