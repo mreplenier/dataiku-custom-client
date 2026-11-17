@@ -557,17 +557,17 @@ struct BuildRequest {
 /// The job that was started and what it was pointed at.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct BuildResponse {
-    job_id: String,
-    mode: String,
-    targets: Vec<String>,
+pub(crate) struct BuildResponse {
+    pub job_id: String,
+    pub mode: String,
+    pub targets: Vec<String>,
     /// The outputs whose schema was brought up to date before the job started,
     /// and what could not be: the build went ahead either way, and a failure
     /// that follows has to be explainable.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    schema_updated: Vec<String>,
+    pub schema_updated: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    schema_notes: Vec<String>,
+    pub schema_notes: Vec<String>,
 }
 
 /// Where a build has got to, and what it is made of. A build with
@@ -575,22 +575,22 @@ struct BuildResponse {
 /// "running" said about the whole job answers nothing.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct JobResponse {
-    job_id: String,
-    state: String,
-    done: bool,
-    failed: bool,
-    finished: usize,
-    total: usize,
+pub(crate) struct JobResponse {
+    pub job_id: String,
+    pub state: String,
+    pub done: bool,
+    pub failed: bool,
+    pub finished: usize,
+    pub total: usize,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    activities: Vec<Activity>,
+    pub activities: Vec<Activity>,
     /// What the instance did not say about this build. Passed through and
     /// shown: an empty list of steps and a build that has not started look the
     /// same.
     #[serde(skip_serializing_if = "String::is_empty")]
-    note: String,
+    pub note: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    failure: Option<Failure>,
+    pub failure: Option<Failure>,
 }
 
 /// Why a build may not be started, in one place, so that the button the
@@ -716,42 +716,65 @@ pub(crate) async fn handle_build(State(s): State<Server>, method: Method, raw: B
         Ok(c) => c,
         Err(r) => return r,
     };
-    // Checked here and not only in the inspector: a request can arrive without
-    // one, and this one spends money.
-    if let Some(reason) = unbuildable(client.instance()) {
-        return refuse(StatusCode::FORBIDDEN, reason);
+    match s.build(&client, &project, &refs, mode).await {
+        Ok(resp) => ok(&resp),
+        Err(e) if e.is::<Refusal>() || e.is::<Forbidden>() => {
+            let status = if e.is::<Forbidden>() { StatusCode::FORBIDDEN } else { StatusCode::BAD_REQUEST };
+            refuse(status, format!("{e:#}"))
+        }
+        Err(e) => fail(&e),
     }
-    let started = within(60, async {
-        let graph = s.graph_for(&client, &project).await?;
-        let mut targets: Vec<BuildTarget> = vec![];
-        let mut producers = vec![];
-        let mut seen = HashSet::new();
-        for r in &refs {
-            producers.extend(producers_of(&graph, &project, r));
-            let found = build_targets(&graph, &project, r).map_err(Refusal)?;
-            for t in found {
-                if seen.insert(format!("{}/{}", t.project_key, t.id)) {
-                    targets.push(t);
+}
+
+impl Server {
+    /// Starts a build of `refs` in `mode`, the output schemas brought up to
+    /// date first. Refused, as a `Refusal` or a `Forbidden`, when the flow
+    /// cannot build what was named or the instance is not one to build on.
+    pub(crate) async fn build(&self, client: &Client, project: &str, refs: &[String], mode: BuildMode) -> Result<BuildResponse> {
+        // Checked here and not only in the inspector: a request can arrive
+        // without one, and this one spends money.
+        if let Some(reason) = unbuildable(client.instance()) {
+            return Err(Forbidden(reason).into());
+        }
+        let (job_id, targets, schema_updated, schema_notes) = within(60, async {
+            let graph = self.graph_for(client, project).await?;
+            let mut targets: Vec<BuildTarget> = vec![];
+            let mut producers = vec![];
+            let mut seen = HashSet::new();
+            for r in refs {
+                producers.extend(producers_of(&graph, project, r));
+                let found = build_targets(&graph, project, r).map_err(Refusal)?;
+                for t in found {
+                    if seen.insert(format!("{}/{}", t.project_key, t.id)) {
+                        targets.push(t);
+                    }
                 }
             }
-        }
-        let (updated, notes) = refresh_output_schemas(&client, &project, &unique_non_empty(&producers)).await;
-        if !updated.is_empty() {
-            crate::journal!("ui: schéma mis à jour avant build sur {}/{project}: {}", client.instance().name, updated.join(", "));
-        }
-        let job_id = client.start_build(&project, &targets, mode).await?;
-        Ok((job_id, targets, updated, notes))
-    })
-    .await;
-    let (job_id, targets, schema_updated, schema_notes) = match started {
-        Ok(got) => got,
-        Err(e) if e.is::<Refusal>() => return bad(format!("{e:#}")),
-        Err(e) => return fail(&e),
-    };
-    let names: Vec<String> = targets.into_iter().map(|t| t.id).collect();
-    crate::journal!("ui: build {} sur {}/{project}: {} (job {job_id})", mode.as_str(), client.instance().name, names.join(", "));
-    ok(&BuildResponse { job_id, mode: mode.as_str().to_string(), targets: names, schema_updated, schema_notes })
+            let (updated, notes) = refresh_output_schemas(client, project, &unique_non_empty(&producers)).await;
+            if !updated.is_empty() {
+                crate::journal!("ui: schéma mis à jour avant build sur {}/{project}: {}", client.instance().name, updated.join(", "));
+            }
+            let job_id = client.start_build(project, &targets, mode).await?;
+            Ok((job_id, targets, updated, notes))
+        })
+        .await?;
+        let names: Vec<String> = targets.into_iter().map(|t| t.id).collect();
+        crate::journal!("ui: build {} sur {}/{project}: {} (job {job_id})", mode.as_str(), client.instance().name, names.join(", "));
+        Ok(BuildResponse { job_id, mode: mode.as_str().to_string(), targets: names, schema_updated, schema_notes })
+    }
 }
+
+/// An instance that is not one to build on, said as it is.
+#[derive(Debug)]
+pub(crate) struct Forbidden(pub String);
+
+impl std::fmt::Display for Forbidden {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Forbidden {}
 
 /// A request that names something the flow cannot build: the caller's
 /// mistake, answered 400 rather than as DSS failing.
@@ -776,46 +799,53 @@ pub(crate) async fn handle_job(State(s): State<Server>, q: Params) -> Response {
         Ok(c) => c,
         Err(r) => return r,
     };
-    let mut job = match within(30, client.job(project, job_id)).await {
-        Ok(j) => j,
-        Err(e) => return fail(&e),
-    };
-    let key = project_key(&client, project);
-    // Each step put on the flow this window is showing.
-    //
-    // Read past the cache's age on purpose: what is asked of it here is what
-    // objects are *called*, and names do not go stale in a minute the way
-    // build states do. With the TTL enforced, a build longer than sixty
-    // seconds stopped being placed on the flow halfway through.
-    if let Some(g) = s.graph_for_names(&key) {
-        let placed = align_targets(&g, project, &mut job.activities);
-        if placed == 0 && !job.activities.is_empty() && job.note.is_empty() {
-            job.note = format!(
-                "Aucune des {} étapes de ce build ne porte le nom d'un objet de ce flow : il ne peut pas être posé dessus.",
-                job.activities.len()
-            );
+    match s.job(&client, project, job_id).await {
+        Ok(resp) => ok(&resp),
+        Err(e) => fail(&e),
+    }
+}
+
+impl Server {
+    /// Where a build stands, its steps named as the flow on screen names them.
+    pub(crate) async fn job(&self, client: &Client, project: &str, job_id: &str) -> Result<JobResponse> {
+        let mut job = within(30, client.job(project, job_id)).await?;
+        let key = project_key(client, project);
+        // Each step put on the flow this window is showing.
+        //
+        // Read past the cache's age on purpose: what is asked of it here is
+        // what objects are *called*, and names do not go stale in a minute
+        // the way build states do. With the TTL enforced, a build longer than
+        // sixty seconds stopped being placed on the flow halfway through.
+        if let Some(g) = self.graph_for_names(&key) {
+            let placed = align_targets(&g, project, &mut job.activities);
+            if placed == 0 && !job.activities.is_empty() && job.note.is_empty() {
+                job.note = format!(
+                    "Aucune des {} étapes de ce build ne porte le nom d'un objet de ce flow : il ne peut pas être posé dessus.",
+                    job.activities.len()
+                );
+            }
         }
+        if job.done {
+            // Whatever the flow's cache says about what is up to date, it was
+            // true before this job ran.
+            self.forget(&key);
+        }
+        // Read once, on the poll that finds the job failed — the window stops
+        // asking after that — and after the steps were put on the flow, so
+        // the failed step is named the way the flow names it.
+        let failure = within(30, async { Ok(client.explain_failure(project, &job).await) }).await.ok().flatten();
+        Ok(JobResponse {
+            job_id: job.id,
+            state: job.state,
+            done: job.done,
+            failed: job.failed,
+            finished: job.finished,
+            total: job.total,
+            activities: job.activities,
+            note: job.note,
+            failure,
+        })
     }
-    if job.done {
-        // Whatever the flow's cache says about what is up to date, it was true
-        // before this job ran.
-        s.forget(&key);
-    }
-    // Read once, on the poll that finds the job failed — the window stops
-    // asking after that — and after the steps were put on the flow, so the
-    // failed step is named the way the flow names it.
-    let failure = within(30, async { Ok(client.explain_failure(project, &job).await) }).await.ok().flatten();
-    ok(&JobResponse {
-        job_id: job.id,
-        state: job.state,
-        done: job.done,
-        failed: job.failed,
-        finished: job.finished,
-        total: job.total,
-        activities: job.activities,
-        note: job.note,
-        failure,
-    })
 }
 
 /// Renames what each step of a build says it writes to the name that object

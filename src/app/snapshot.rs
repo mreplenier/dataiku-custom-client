@@ -1,6 +1,10 @@
 //! `DKU_SNAPSHOT=out.png`: the window photographs itself once it has had a
 //! few seconds to load, writes the PNG and closes. For checking what a screen
 //! looks like where no screenshot tool may look at the desktop.
+//!
+//! `DKU_SNAPSHOT_CLICKS="1.5:820,770;3:820,770"` clicks there, at those
+//! seconds, before the picture: what a screen does, and not only how it
+//! looks.
 
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -11,13 +15,41 @@ pub(crate) struct Snapshot {
     path: std::path::PathBuf,
     at: Instant,
     asked: bool,
+    start: Instant,
+    /// Clicks still to make, by second, and one being released.
+    clicks: Vec<(f32, egui::Pos2)>,
+    release: Option<egui::Pos2>,
 }
 
 impl Snapshot {
     pub fn from_env() -> Option<Snapshot> {
         let path = std::env::var_os("DKU_SNAPSHOT")?;
         let wait = std::env::var("DKU_SNAPSHOT_AFTER").ok().and_then(|s| s.parse().ok()).unwrap_or(3);
-        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false })
+        let clicks = std::env::var("DKU_SNAPSHOT_CLICKS")
+            .unwrap_or_default()
+            .split(';')
+            .filter_map(|c| {
+                let (t, xy) = c.split_once(':')?;
+                let (x, y) = xy.split_once(',')?;
+                Some((t.trim().parse().ok()?, egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?)))
+            })
+            .collect();
+        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None })
+    }
+
+    /// Puts the due clicks into the window's input, as a press then a release.
+    pub fn input(&mut self, raw: &mut egui::RawInput) {
+        use egui::{Event, PointerButton};
+        if let Some(pos) = self.release.take() {
+            raw.events.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Default::default() });
+        }
+        let now = self.start.elapsed().as_secs_f32();
+        if let Some(i) = self.clicks.iter().position(|(t, _)| *t <= now) {
+            let (_, pos) = self.clicks.remove(i);
+            raw.events.push(Event::PointerMoved(pos));
+            raw.events.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Default::default() });
+            self.release = Some(pos);
+        }
     }
 
     /// Asks for the picture when it is time; it is written when it comes.
@@ -25,8 +57,8 @@ impl Snapshot {
         if self.asked {
             return;
         }
-        if Instant::now() < self.at {
-            ctx.request_repaint_after(Duration::from_millis(100));
+        if Instant::now() < self.at || !self.clicks.is_empty() || self.release.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(50));
             return;
         }
         self.asked = true;

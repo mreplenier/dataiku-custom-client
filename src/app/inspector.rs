@@ -8,6 +8,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, pos
 use super::canvas::truncate;
 use super::kit;
 use super::theme::{Palette, mono, sans};
+use crate::dss::build::BuildMode;
 use crate::ui::details::DetailsResponse;
 use crate::ui::flow::{ColumnsResponse, FlowNode, FlowResponse};
 
@@ -23,11 +24,28 @@ pub struct Extra<'a> {
     pub details: Option<&'a DetailsResponse>,
     pub columns: Option<&'a ColumnsResponse>,
     pub details_error: Option<&'a str>,
+    /// Why nothing may be built here, as the server would refuse it.
+    pub unbuildable: Option<&'a str>,
+    /// "Tout l'amont" pressed once, waiting for the confirmation.
+    pub armed: bool,
+    /// The note under the builds: what the last one did.
+    pub note: Option<(&'a str, Tone)>,
+}
+
+/// `.build-note`'s classes.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tone {
+    Running,
+    Failed,
+    Plain,
 }
 
 /// What a click in the panel asks for.
 pub enum Ask {
     Close,
+    Build(BuildMode),
+    /// The first press of "Tout l'amont", which arms it.
+    Arm,
 }
 
 pub fn rect(full: Rect) -> Rect {
@@ -91,7 +109,9 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
     // place at the foot of the panel, and the columns take what is between.
     let mut bottom = inner.bottom();
     bottom = actions(ui, &painter, p, n, x, w, bottom);
-    bottom = build(ui, &painter, p, x, w, bottom);
+    let (b, ask) = build(ui, &painter, p, x, w, bottom, n, extra);
+    bottom = b;
+    asked = asked.or(ask);
     if n.foreign.is_empty() {
         bottom = zone(ui, &painter, p, f, n, x, w, bottom);
     }
@@ -298,31 +318,64 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
 }
 
 /// `.build`: the three ways to build the object, `flex: 1` each, the widest
-/// word taking what it needs.
-fn build(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32, w: f32, bottom: f32) -> f32 {
+/// word taking what it needs; the widest build arms before it runs, and a
+/// note under them says what the last one did.
+#[allow(clippy::too_many_arguments)]
+fn build(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32, w: f32, bottom: f32, n: &FlowNode, extra: &Extra) -> (f32, Option<Ask>) {
+    // `renderBuild` and `armBuild`: the reason nothing may be built, or the
+    // warning of the armed button, or the last build's news.
+    let armed_text = format!("Reconstruira tout l'amont de {}, à jour ou non. Confirmez pour lancer.", n.name);
+    let note: Option<(String, Color32)> = if let Some(why) = extra.unbuildable {
+        Some((why.to_string(), p.text_dim))
+    } else if extra.armed {
+        Some((armed_text, p.danger))
+    } else {
+        extra.note.map(|(t, tone)| {
+            let color = match tone {
+                Tone::Running => p.accent,
+                Tone::Failed => p.danger,
+                Tone::Plain => p.text_dim,
+            };
+            (t.to_string(), color)
+        })
+    };
+    let note_lines = note.as_ref().map(|(t, _)| soft_wrap(painter, t, &sans(12.0, 400), w)).unwrap_or_default();
+    let note_h = if note_lines.is_empty() { 0.0 } else { 6.0 + LINE * note_lines.len() as f32 };
     // The label's margin and the column's gap, 6 each, before the row.
-    let top = bottom - (14.0 + 1.0 + 13.0 + LINE + 12.0 + 26.0);
+    let top = bottom - (14.0 + 1.0 + 13.0 + LINE + 12.0 + 26.0 + note_h);
     section(painter, p, x, w, top + 14.0, "Construire");
     let row = top + 14.0 + 1.0 + 13.0 + LINE + 12.0;
-    let words = ["Cet objet", "Ce qui manque", "Tout l'amont"];
-    let need: Vec<f32> = words.iter().map(|t| 1.0 + 6.0 + painter.layout_no_wrap(t.to_string(), sans(12.0, 450), p.text_dim).size().x + 6.0 + 1.0).collect();
+    let modes = [
+        ("Cet objet", BuildMode::Only),
+        ("Ce qui manque", BuildMode::Missing),
+        ("Tout l'amont", BuildMode::All),
+    ];
+    let label = |i: usize| if i == 2 && extra.armed { "Confirmer" } else { modes[i].0 };
+    let need: Vec<f32> = (0..3).map(|i| 1.0 + 6.0 + painter.layout_no_wrap(modes[i].0.to_string(), sans(12.0, 450), p.text_dim).size().x + 6.0 + 1.0).collect();
     let room = w - 4.0 * 2.0;
     // flex: 1 1 0 with a floor at the content: what does not fit its share
     // keeps its size, the others split the rest.
-    let mut widths = vec![room / 3.0; 3];
     let fixed: Vec<bool> = need.iter().map(|&n| n > room / 3.0).collect();
     let taken: f32 = need.iter().zip(&fixed).filter(|(_, f)| **f).map(|(n, _)| n).sum();
     let free = fixed.iter().filter(|f| !**f).count().max(1) as f32;
-    for i in 0..3 {
-        widths[i] = if fixed[i] { need[i] } else { (room - taken) / free };
-    }
     let mut bx = x;
-    for (t, bw) in words.iter().zip(widths) {
+    let mut asked = None;
+    for i in 0..3 {
+        let bw = if fixed[i] { need[i] } else { (room - taken) / free };
         let r = Rect::from_min_size(pos2(bx, row), vec2(bw, 26.0));
-        button(ui, painter, p, r, t, ButtonLook::Bordered, 12.0);
+        let look = if i == 2 && extra.armed { ButtonLook::Armed } else { ButtonLook::Bordered };
+        let enabled = extra.unbuildable.is_none();
+        if button(ui, painter, p, r, label(i), if enabled { look } else { ButtonLook::Disabled }, 12.0).clicked() && enabled {
+            asked = Some(if i == 2 && !extra.armed { Ask::Arm } else { Ask::Build(modes[i].1) });
+        }
         bx += bw + 4.0;
     }
-    top
+    if let Some((_, color)) = &note {
+        for (k, l) in note_lines.iter().enumerate() {
+            painter.text(pos2(x, row + 26.0 + 6.0 + LINE * (k as f32 + 0.5)), Align2::LEFT_CENTER, l, sans(12.0, 400), *color);
+        }
+    }
+    (top, asked)
 }
 
 /// `.inspector-actions`: the main action across, then two side by side.
@@ -361,6 +414,10 @@ enum ButtonLook {
     Bordered,
     Primary,
     Danger,
+    /// `.build-btn[data-armed]`: the danger's border and word.
+    Armed,
+    /// `:disabled`, at 0.45.
+    Disabled,
 }
 
 /// `.btn` in its inspector variants, its word centred.
@@ -371,6 +428,8 @@ fn button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, text
         ButtonLook::Primary => (if hover { kit::accent_hover(p) } else { p.accent }, Color32::TRANSPARENT, Color32::WHITE),
         ButtonLook::Danger if hover => (p.danger.gamma_multiply(0.10), p.danger.gamma_multiply(0.45), p.danger),
         ButtonLook::Quiet => (if hover { p.bg_hover } else { Color32::TRANSPARENT }, Color32::TRANSPARENT, if hover { p.text } else { p.text_dim }),
+        ButtonLook::Armed => (if hover { p.bg_hover } else { Color32::TRANSPARENT }, p.danger, p.danger),
+        ButtonLook::Disabled => (Color32::TRANSPARENT, p.border.gamma_multiply(0.45), p.text_dim.gamma_multiply(0.45)),
         _ => (if hover { p.bg_hover } else { Color32::TRANSPARENT }, p.border, if hover { p.text } else { p.text_dim }),
     };
     painter.rect(r, kit::RADIUS_SM, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
@@ -379,7 +438,7 @@ fn button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, text
     let label = truncate(text, r.width() - 12.0, |t| painter.layout_no_wrap(t.to_string(), font.clone(), color).size().x);
     painter.text(r.center(), Align2::CENTER_CENTER, label, font, color);
     if hover {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        ui.ctx().set_cursor_icon(if look == ButtonLook::Disabled { egui::CursorIcon::NotAllowed } else { egui::CursorIcon::PointingHand });
     }
     resp
 }

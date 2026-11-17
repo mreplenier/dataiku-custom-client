@@ -10,6 +10,7 @@ mod canvas;
 mod flow;
 mod home;
 mod inspector;
+mod jobs;
 mod kit;
 mod snapshot;
 mod theme;
@@ -77,6 +78,9 @@ struct App {
     screen: Screen,
     snapshot: Option<snapshot::Snapshot>,
     instance_menu: bool,
+    jobs: jobs::Jobs,
+    /// `toast`: one line at the bottom, for 3.6 s.
+    toast: Option<(String, bool, f64)>,
     /// The instance picked in the menu, for the screen that opens next.
     next_instance: Option<String>,
 }
@@ -113,7 +117,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
                 home::remember(&server, &view.instance, &start.project);
                 Screen::Flow(view)
             };
-            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None }))
+            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, jobs: Default::default(), toast: None }))
         }),
     )
     .map_err(|e| anyhow::anyhow!("fenêtre : {e}"))
@@ -139,6 +143,12 @@ pub(crate) enum Go {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if let Some(s) = &mut self.snapshot {
+            s.input(raw);
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         if let Some(s) = &mut self.snapshot {
@@ -146,6 +156,7 @@ impl eframe::App for App {
         }
         let p = self.palette;
         let mut go = Go::Stay;
+        self.follow_jobs(&ctx);
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(p.bg)).show(ui, |ui| {
             let full = ui.max_rect();
             // The band of the top bar moves the window from the gaps between
@@ -165,10 +176,17 @@ impl eframe::App for App {
             if !matches!(next, Go::Stay) {
                 go = next;
             }
+            if let Screen::Flow(f) = &mut self.screen {
+                for ask in f.take_asks() {
+                    let flow::Ask::Build { object, mode } = ask;
+                    self.jobs.start(&self.server, &ctx, &f.instance, &f.project, &object, mode);
+                }
+            }
             let next = self.topbar(ui, full, maximized);
             if !matches!(next, Go::Stay) {
                 go = next;
             }
+            self.draw_toast(ui, full);
         });
         resize_edges(&ctx);
         match go {
@@ -189,6 +207,58 @@ impl eframe::App for App {
 }
 
 impl App {
+    /// The builds' news, passed on to whoever it concerns.
+    fn follow_jobs(&mut self, ctx: &egui::Context) {
+        let names = match &self.screen {
+            Screen::Flow(f) => f.names(),
+            Screen::Home(_) => Default::default(),
+        };
+        let name = |_: &str, r: &str| names.get(r).cloned().unwrap_or_else(|| r.to_string());
+        for e in self.jobs.tick(&self.server, ctx, name) {
+            match e {
+                jobs::Event::Toast(text, error) => self.toast = Some((text, error, ctx.input(|i| i.time))),
+                jobs::Event::Note { object, text, tone } => {
+                    if let Screen::Flow(f) = &mut self.screen {
+                        f.build_note(&object, text, tone);
+                    }
+                }
+                jobs::Event::Finished { instance, project } => {
+                    if let Screen::Flow(f) = &mut self.screen
+                        && f.instance == instance
+                        && f.project == project
+                    {
+                        f.reload(&self.server, ctx);
+                    }
+                }
+            }
+        }
+        if let Screen::Flow(f) = &mut self.screen {
+            f.set_building(self.jobs.building(&f.project.clone()));
+        }
+    }
+
+    /// `.toast`: centred 22 px from the bottom, gone after 3.6 s.
+    fn draw_toast(&mut self, ui: &mut egui::Ui, full: Rect) {
+        let Some((text, error, at)) = &self.toast else { return };
+        let now = ui.input(|i| i.time);
+        if now - at > 3.6 {
+            self.toast = None;
+            return;
+        }
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+        let p = self.palette;
+        let font = theme::sans(13.0, 400);
+        let max = (full.width() - 32.0).min(460.0) - 26.0;
+        let g = ui.painter().layout(text.clone(), font, p.text, max);
+        let size = g.size() + vec2(26.0, 18.0);
+        let r = Rect::from_min_size(pos2(full.center().x - size.x / 2.0, full.bottom() - 22.0 - size.y), size);
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("toast")));
+        painter.extend(kit::surface(r, kit::RADIUS, &p));
+        let edge = if *error { p.danger.gamma_multiply(0.38) } else { p.border_strong };
+        painter.rect_stroke(r, kit::RADIUS, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+        painter.galley(r.min + vec2(13.0, 9.0), g, p.text);
+    }
+
     /// `.topbar`: islands floating over the screen, 10 px from the window's
     /// edges — where you are on the left, the views beside it, the search,
     /// and the counts, the tools and the window's buttons on the right.
@@ -296,6 +366,14 @@ impl App {
             right -= w + 7.0;
         }
 
+        if let Some(w) = self.jobs.pill_width(ui, &p) {
+            let names = match &self.screen {
+                Screen::Flow(f) => f.names(),
+                Screen::Home(_) => Default::default(),
+            };
+            self.jobs.draw_pill(ui, &p, right - w, top, |_, r| names.get(r).cloned().unwrap_or_else(|| r.to_string()));
+            right -= w + 7.0;
+        }
         // `.search-wrap`: as wide as the bar has spare, between 110 and 400.
         if project.is_some() {
             let w = (right - 12.0 + 7.0 - left).clamp(110.0, 400.0);

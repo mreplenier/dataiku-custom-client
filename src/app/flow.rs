@@ -33,7 +33,23 @@ pub(crate) struct FlowView {
     /// What the inspector says beyond the flow, read once the flow is in.
     details: Option<Task<Result<Option<Arc<DetailsResponse>>, String>>>,
     columns: Option<Task<Result<Arc<ColumnsResponse>, String>>>,
+    /// What the window is asked to do, taken each frame.
+    asks: Vec<Ask>,
+    /// When "Tout l'amont" was armed: it disarms after six seconds.
+    armed_at: Option<f64>,
+    /// The note under the selection's builds.
+    note: Option<(String, inspector::Tone)>,
+    /// The objects the window's builds are writing now.
+    building: HashSet<String>,
 }
+
+/// What the flow asks of the window.
+pub(crate) enum Ask {
+    Build { object: String, mode: crate::dss::build::BuildMode },
+}
+
+/// `ARM_TIMEOUT`.
+const ARM_S: f64 = 6.0;
 
 /// MIN_SCALE, MAX_SCALE.
 const MIN_ZOOM: f32 = 0.02;
@@ -56,6 +72,10 @@ impl FlowView {
             lineage: None,
             details: None,
             columns: None,
+            asks: vec![],
+            armed_at: None,
+            note: None,
+            building: HashSet::new(),
         }
     }
 
@@ -66,6 +86,26 @@ impl FlowView {
     /// Asks the flow again of DSS, keeping the one on screen until it comes.
     pub fn reload(&mut self, server: &Server, ctx: &egui::Context) {
         self.read = read(server, ctx, &self.instance, &self.project, true);
+    }
+
+    pub fn take_asks(&mut self) -> Vec<Ask> {
+        std::mem::take(&mut self.asks)
+    }
+
+    /// Every object's name by id, for what the builds say.
+    pub fn names(&self) -> HashMap<String, String> {
+        self.flow.as_ref().map(|f| f.nodes.iter().map(|n| (n.id.clone(), n.name.clone())).collect()).unwrap_or_default()
+    }
+
+    /// A build's news about `object`, shown while it is the one selected.
+    pub fn build_note(&mut self, object: &str, text: String, tone: inspector::Tone) {
+        if self.selected.and_then(|i| self.flow.as_ref().map(|f| f.nodes[i].id == object)).unwrap_or(false) {
+            self.note = Some((text, tone));
+        }
+    }
+
+    pub fn set_building(&mut self, ids: HashSet<String>) {
+        self.building = ids;
     }
 
     /// Frames the whole flow again.
@@ -81,9 +121,17 @@ impl FlowView {
                     if self.flow.as_ref().is_none_or(|old| !Arc::ptr_eq(old, f)) {
                         self.labels = canvas::labels(ui.ctx(), f, p);
                         self.labelled_dark = p.dark;
-                        self.selected = None;
-                        self.lineage = None;
+                        // A flow read again keeps what was selected, by id:
+                        // a finished build or a reload changes states, not
+                        // what one was looking at.
+                        let kept = self.selected.and_then(|i| self.flow.as_ref().map(|old| old.nodes[i].id.clone()));
+                        let note = self.note.take();
                         self.flow = Some(f.clone());
+                        let again = kept.and_then(|id| f.nodes.iter().position(|n| n.id == id));
+                        self.select(again);
+                        if again.is_some() {
+                            self.note = note;
+                        }
                         self.details = Some(read_details(server, ui.ctx(), &self.instance, &self.project));
                         self.columns = Some(read_columns(server, ui.ctx(), &self.instance, &self.project));
                     }
@@ -197,6 +245,7 @@ impl FlowView {
             selected: self.selected,
             hover: self.hover,
             matches: self.lineage.as_ref(),
+            building: &self.building,
         };
         canvas::paint(&painter, p, &scene);
         self.dock(ui, p, &flow, full);
@@ -214,9 +263,38 @@ impl FlowView {
                 Some(Ok(c)) => Some(c.clone()),
                 _ => None,
             };
-            let extra = inspector::Extra { details: details.as_deref(), columns: columns.as_deref(), details_error: details_error.as_deref() };
-            if let Some(inspector::Ask::Close) = inspector::ui(ui, p, &flow, &flow.nodes[i], &extra, full) {
-                self.select(None);
+            let now = ui.input(|t| t.time);
+            if self.armed_at.is_some_and(|at| now - at > ARM_S) {
+                self.armed_at = None;
+            }
+            if self.armed_at.is_some() {
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+            }
+            // `buildability`: as the server would refuse it.
+            let unbuildable = server.client(&self.instance).ok().and_then(|c| crate::ui::flow::unbuildable(c.instance()));
+            let extra = inspector::Extra {
+                details: details.as_deref(),
+                columns: columns.as_deref(),
+                details_error: details_error.as_deref(),
+                unbuildable: unbuildable.as_deref(),
+                armed: self.armed_at.is_some(),
+                note: self.note.as_ref().map(|(t, tone)| (t.as_str(), *tone)),
+            };
+            match inspector::ui(ui, p, &flow, &flow.nodes[i], &extra, full) {
+                Some(inspector::Ask::Close) => self.select(None),
+                Some(inspector::Ask::Arm) => self.armed_at = Some(now),
+                Some(inspector::Ask::Build(mode)) => {
+                    use crate::dss::build::BuildMode;
+                    self.armed_at = None;
+                    let words = match mode {
+                        BuildMode::Only => "cet objet",
+                        BuildMode::Missing => "ce qui manque en amont",
+                        BuildMode::All => "tout l'amont",
+                    };
+                    self.note = Some((format!("Démarrage du build de {words}…"), inspector::Tone::Running));
+                    self.asks.push(Ask::Build { object: flow.nodes[i].id.clone(), mode });
+                }
+                None => {}
             }
         }
         Go::Stay
@@ -329,6 +407,8 @@ impl FlowView {
     /// both ways, for as long as it stays selected.
     fn select(&mut self, i: Option<usize>) {
         self.selected = i;
+        self.armed_at = None;
+        self.note = None;
         self.lineage = match (i, &self.flow) {
             (Some(i), Some(f)) => Some(lineage(f, &f.nodes[i].id)),
             _ => None,

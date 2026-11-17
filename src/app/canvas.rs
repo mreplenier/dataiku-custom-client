@@ -178,6 +178,8 @@ pub struct Scene<'a> {
     pub hover: Option<usize>,
     /// What is lit: the selection's lineage. The rest steps back.
     pub matches: Option<&'a HashSet<String>>,
+    /// What the window's builds are writing now: BUILDING_MARK, the accent.
+    pub building: &'a HashSet<String>,
 }
 
 impl Scene<'_> {
@@ -768,7 +770,8 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
             painter.line_segment([pos2(ax - 3.0 * z, ay + 3.0 * z), pos2(ax + 3.0 * z, ay - 3.0 * z)], st);
             painter.line(vec![pos2(ax - 1.5 * z, ay - 3.0 * z), pos2(ax + 3.0 * z, ay - 3.0 * z), pos2(ax + 3.0 * z, ay + 1.5 * z)], st);
         }
-        if let Some((c, hollow)) = l.mark {
+        let mark = if !chip && s.building.contains(&n.id) { Some((p.accent, false)) } else { l.mark };
+        if let Some((c, hollow)) = mark {
             let rr = (4.2f32).min(n.h as f32 * 0.1);
             let center = pos2(r.right() - rr * 2.6 * z, r.center().y);
             if hollow {
