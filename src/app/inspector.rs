@@ -47,13 +47,15 @@ pub enum Ask {
     /// The first press of "Tout l'amont", which arms it.
     Arm,
     OpenInDss,
+    /// Into this zone, or a new one by that name.
+    MoveZone { zone: String, new_zone: String },
 }
 
 pub fn rect(full: Rect) -> Rect {
     Rect::from_min_max(pos2(full.right() - 10.0 - WIDTH, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0))
 }
 
-pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra: &Extra, full: Rect) -> Option<Ask> {
+pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra: &Extra, zone_edit: &mut ZoneEdit, full: Rect) -> Option<Ask> {
     let panel = rect(full);
     let painter = ui.painter_at(full);
     painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
@@ -116,7 +118,9 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
     bottom = b;
     asked = asked.or(ask);
     if n.foreign.is_empty() {
-        bottom = zone(ui, &painter, p, f, n, x, w, bottom);
+        let (b, ask) = zone(ui, &painter, p, f, n, x, w, bottom, zone_edit);
+        bottom = b;
+        asked = asked.or(ask);
     }
     bottom -= 11.0;
 
@@ -290,11 +294,27 @@ fn columns(painter: &egui::Painter, p: &Palette, n: &FlowNode, index: Option<&Co
     }
 }
 
-/// `.zone-box`: the zone the object is in, and the way to change it.
+/// The zone box's own state, kept by the flow while its object is selected.
+#[derive(Default)]
+pub struct ZoneEdit {
+    /// The select's list is open.
+    pub menu: bool,
+    /// "Nouvelle zone…" was picked: the row to name it is shown.
+    pub naming: bool,
+    pub name: String,
+    /// `#zone-note`: "Déplacement…", or why the move failed (`warn`).
+    pub note: Option<(String, bool)>,
+}
+
+/// `.zone-box`: the zone the object is in, and the way to change it — a
+/// zone of the project, or a new one named on the spot.
 #[allow(clippy::too_many_arguments)]
-fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowResponse, n: &FlowNode, x: f32, w: f32, bottom: f32) -> f32 {
+fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowResponse, n: &FlowNode, x: f32, w: f32, bottom: f32, edit: &mut ZoneEdit) -> (f32, Option<Ask>) {
+    let new_row = if edit.naming { 7.0 + 29.0 } else { 0.0 };
+    let note_lines = edit.note.as_ref().map(|(t, _)| soft_wrap(painter, t, &sans(12.0, 400), w)).unwrap_or_default();
+    let note_h = if note_lines.is_empty() { 0.0 } else { 6.0 + LINE * note_lines.len() as f32 };
     // margin 14, border, padding 13, then the row 25 under the label's top.
-    let top = bottom - (14.0 + 1.0 + 13.0 + 25.0 + 27.0);
+    let top = bottom - (14.0 + 1.0 + 13.0 + 25.0 + 27.0 + new_row + note_h);
     section(painter, p, x, w, top + 14.0, "Zone");
     let row = top + 14.0 + 1.0 + 13.0 + 25.0;
     let current = f.zones.iter().find(|z| z.id == n.zone && !z.id.is_empty());
@@ -309,15 +329,91 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
     let s = ui.interact(select, ui.scope_id().with("zone-select"), Sense::click());
     let (fill, edge) = if s.hovered() { (p.bg_hover, p.border_strong) } else { (p.bg_elevated, p.border) };
     painter.rect(select, kit::RADIUS_SM, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-    painter.text(pos2(select.left() + 10.0, select.center().y), Align2::LEFT_CENTER, label, sans(13.0, 400), p.text);
+    painter.text(pos2(select.left() + 10.0, select.center().y), Align2::LEFT_CENTER, &label, sans(13.0, 400), p.text);
     let c = pos2(select.right() - 1.0 - 8.0 - 3.5, select.center().y - 0.5);
     let d = 3.5 * std::f32::consts::SQRT_2;
     painter.line(vec![c + vec2(-d, 0.0), c + vec2(0.0, d), c + vec2(d, 0.0)], Stroke::new(1.3, p.text_faint));
+    if s.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if s.clicked() {
+        edit.menu = !edit.menu;
+    }
     if edit_w > 0.0 {
         let r = Rect::from_min_size(pos2(x + w - edit_w, select.center().y - 10.0), vec2(edit_w, 20.0));
         button(ui, painter, p, r, "Modifier", ButtonLook::Quiet, 12.0);
     }
-    top
+    let mut asked = None;
+
+    // `renderZoneBox`'s options, in the select's list.
+    if edit.menu {
+        let mut options: Vec<(String, String)> = vec![];
+        if current.is_none() {
+            options.push((String::new(), "Zone par défaut".into()));
+        }
+        options.extend(f.zones.iter().filter(|z| !z.id.is_empty()).map(|z| (z.id.clone(), if z.name.is_empty() { z.id.clone() } else { z.name.clone() })));
+        options.push(("__new__".into(), "Nouvelle zone…".into()));
+        let area = egui::Area::new(ui.scope_id().with("zone-menu")).fixed_pos(pos2(select.left(), select.bottom() + 4.0)).order(egui::Order::Foreground);
+        let shown = area.show(ui.ctx(), |ui| {
+            egui::Frame::new().fill(p.bg_elevated).stroke(Stroke::new(1.0, p.border_strong)).corner_radius(kit::RADIUS).inner_margin(4.0).show(ui, |ui| {
+                ui.set_width(select.width() - 8.0);
+                for (id, name) in &options {
+                    let on = *id == n.zone;
+                    let text = egui::RichText::new(name).font(sans(13.0, if on { 550 } else { 400 })).color(if on { p.text } else { p.text_dim });
+                    if ui.add(egui::Button::selectable(on, text).min_size(vec2(select.width() - 8.0, 27.0))).clicked() {
+                        edit.menu = false;
+                        if id == "__new__" {
+                            edit.naming = true;
+                            edit.name.clear();
+                        } else if *id != n.zone {
+                            edit.naming = false;
+                            asked = Some(Ask::MoveZone { zone: id.clone(), new_zone: String::new() });
+                        }
+                    }
+                }
+            });
+        });
+        if asked.is_none() && !edit.naming && shown.response.clicked_elsewhere() && !s.clicked() {
+            edit.menu = false;
+        }
+    }
+
+    // `#zone-new-row`: the new zone's name, and "Créer" (Enter too).
+    let mut y = row + 27.0;
+    if edit.naming {
+        y += 7.0;
+        let tw = painter.layout_no_wrap("Créer".into(), sans(12.0, 450), p.text_dim).size().x;
+        let create_w = 1.0 + 7.0 + tw + 7.0 + 1.0;
+        let input = Rect::from_min_size(pos2(x, y), vec2(w - create_w - 6.0, 29.0));
+        let id = ui.make_persistent_id("zone-new");
+        let focused = ui.memory(|m| m.has_focus(id));
+        painter.rect(input, kit::RADIUS_SM, p.bg_panel, Stroke::new(1.0, if focused { p.accent } else { p.border }), egui::StrokeKind::Inside);
+        let field = egui::TextEdit::singleline(&mut edit.name)
+            .id(id)
+            .frame(egui::Frame::NONE)
+            .font(sans(13.0, 400))
+            .text_color(p.text)
+            .hint_text(egui::RichText::new("Nom de la nouvelle zone").color(p.text_faint).font(sans(13.0, 400)))
+            .align(egui::Align2::LEFT_CENTER)
+            .desired_width(input.width() - 18.0);
+        let resp = ui.put(input.shrink2(vec2(9.0, 0.0)), field);
+        if !focused && edit.name.is_empty() {
+            resp.request_focus();
+        }
+        let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let r = Rect::from_min_size(pos2(x + w - create_w, input.center().y - 10.0), vec2(create_w, 20.0));
+        let create = button(ui, painter, p, r, "Créer", ButtonLook::Bordered, 12.0).clicked();
+        if (create || enter) && !edit.name.trim().is_empty() {
+            asked = Some(Ask::MoveZone { zone: String::new(), new_zone: edit.name.trim().to_string() });
+        }
+        y += 29.0;
+    }
+    if let Some((_, warn)) = &edit.note {
+        for (k, l) in note_lines.iter().enumerate() {
+            painter.text(pos2(x, y + 6.0 + LINE * (k as f32 + 0.5)), Align2::LEFT_CENTER, l, sans(12.0, 400), if *warn { p.warn } else { p.text_dim });
+        }
+    }
+    (top, asked)
 }
 
 /// `.build`: the three ways to build the object, `flex: 1` each, the widest

@@ -23,8 +23,9 @@ use serde::{Deserialize, Serialize};
 
 use super::changes::split_list;
 use super::datasets::dataset_read_only;
-use super::flow::unique_non_empty;
+use super::flow::{Forbidden, Refusal, unique_non_empty};
 use super::{Params, Server, bad, body, fail, fail_as, not_allowed, ok, param, project_key, refuse, within};
+use crate::dss::Client;
 use crate::dss::delete::{Removal, RemovalItem};
 use crate::dss::zones::{self, ZoneRef};
 use crate::model::DEFAULT_ZONE_ID;
@@ -138,11 +139,11 @@ struct ZoneMoveRequest {
 
 /// What moved, and where to.
 #[derive(Serialize)]
-struct ZoneMoveResult {
-    project: String,
-    zone: String,
-    name: String,
-    moved: Vec<String>,
+pub(crate) struct ZoneMoveResult {
+    pub project: String,
+    pub zone: String,
+    pub name: String,
+    pub moved: Vec<String>,
 }
 
 /// Puts objects in a zone, creating it first when asked to.
@@ -166,47 +167,50 @@ pub(crate) async fn handle_zone_move(State(s): State<Server>, method: Method, ra
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    if let Some(reason) = dataset_read_only(client.instance()) {
-        return refuse(StatusCode::FORBIDDEN, reason);
+    match s.move_to_zone(&client, project, zone, new_zone, &objects).await {
+        Ok(result) => ok(&result),
+        Err(e) if e.is::<Forbidden>() => refuse(StatusCode::FORBIDDEN, format!("{e:#}")),
+        Err(e) if e.is::<Refusal>() => bad(format!("{e:#}")),
+        Err(e) => fail(&e),
     }
-    // The kinds come from the graph rather than from the request: what an
-    // object is decides what DSS is told it is, and a caller should not be
-    // able to get that wrong from the other side of an HTTP boundary.
-    let graph = match within(60, s.graph_for(&client, project)).await {
-        Ok(g) => g,
-        Err(e) => return fail(&e),
-    };
-    let by_ref: HashMap<&str, _> = graph.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-    let mut refs: Vec<ZoneRef> = Vec::with_capacity(objects.len());
-    for id in &objects {
-        let Some(node) = by_ref.get(id.as_str()) else {
-            return bad(format!("{id} n'est pas dans le flow de ce projet"));
-        };
-        match zones::zone_ref_for(project, node) {
-            Ok(r) => refs.push(r),
-            Err(e) => return bad(format!("{e:#}")),
-        }
-    }
+}
 
-    let mut result = ZoneMoveResult { project: project.into(), zone: zone.into(), name: String::new(), moved: vec![] };
-    if !new_zone.is_empty() {
-        match client.create_zone(project, new_zone, &zones::zone_color_for(&graph.zones)).await {
-            Ok(z) => (result.zone, result.name) = (z.id, z.name),
-            Err(e) => return fail(&e),
+impl Server {
+    /// Puts `objects` in `zone`, or in a new zone called `new_zone` made for
+    /// them.
+    pub(crate) async fn move_to_zone(&self, client: &Client, project: &str, zone: &str, new_zone: &str, objects: &[String]) -> anyhow::Result<ZoneMoveResult> {
+        if let Some(reason) = dataset_read_only(client.instance()) {
+            return Err(Forbidden(reason).into());
         }
+        // The kinds come from the graph rather than from the request: what an
+        // object is decides what DSS is told it is, and a caller should not
+        // be able to get that wrong from the other side of an HTTP boundary.
+        let graph = within(60, self.graph_for(client, project)).await?;
+        let by_ref: HashMap<&str, _> = graph.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+        let mut refs: Vec<ZoneRef> = Vec::with_capacity(objects.len());
+        for id in objects {
+            let Some(node) = by_ref.get(id.as_str()) else {
+                return Err(Refusal(anyhow::anyhow!("{id} n'est pas dans le flow de ce projet")).into());
+            };
+            refs.push(zones::zone_ref_for(project, node).map_err(Refusal)?);
+        }
+
+        let mut result = ZoneMoveResult { project: project.into(), zone: zone.into(), name: String::new(), moved: vec![] };
+        if !new_zone.is_empty() {
+            let z = client.create_zone(project, new_zone, &zones::zone_color_for(&graph.zones)).await?;
+            (result.zone, result.name) = (z.id, z.name);
+        }
+        let (moved, res) = client.move_to_zone(project, &result.zone, &refs).await;
+        result.moved = moved;
+        // A zone change moves every object in it, so the layout on screen is
+        // not the project's shape any more — and a new zone changes it even
+        // when nothing moved into it yet.
+        let key = project_key(client, project);
+        self.forget(&key);
+        res?;
+        crate::journal!("ui: {} déplacé(s) vers la zone {} de {}", result.moved.join(", "), result.zone, key);
+        Ok(result)
     }
-    let (moved, res) = client.move_to_zone(project, &result.zone, &refs).await;
-    result.moved = moved;
-    // A zone change moves every object in it, so the layout on screen is not
-    // the project's shape any more — and a new zone changes it even when
-    // nothing moved into it yet.
-    let key = project_key(&client, project);
-    s.forget(&key);
-    if let Err(e) = res {
-        return fail(&e);
-    }
-    crate::journal!("ui: {} déplacé(s) vers la zone {} de {}", result.moved.join(", "), result.zone, key);
-    ok(&result)
 }
 
 /// What moving these objects into this zone would do, moving nothing. The

@@ -177,6 +177,9 @@ impl eframe::App for App {
                 go = next;
             }
             if let Screen::Flow(f) = &mut self.screen {
+                if let Some(t) = f.toast.take() {
+                    self.toast = Some((t, false, ctx.input(|i| i.time)));
+                }
                 for ask in f.take_asks() {
                     let flow::Ask::Build { object, mode } = ask;
                     self.jobs.start(&self.server, &ctx, &f.instance, &f.project, &object, mode);

@@ -41,6 +41,11 @@ pub(crate) struct FlowView {
     note: Option<(String, inspector::Tone)>,
     /// The objects the window's builds are writing now.
     building: HashSet<String>,
+    zone_edit: inspector::ZoneEdit,
+    /// A move into a zone on its way, for the object named.
+    moving: Option<(String, Task<Result<crate::ui::remove::ZoneMoveResult, String>>)>,
+    /// A line for the window to say, taken each frame.
+    pub toast: Option<String>,
 }
 
 /// What the flow asks of the window.
@@ -76,6 +81,9 @@ impl FlowView {
             armed_at: None,
             note: None,
             building: HashSet::new(),
+            zone_edit: Default::default(),
+            moving: None,
+            toast: None,
         }
     }
 
@@ -270,6 +278,25 @@ impl FlowView {
             if self.armed_at.is_some() {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
             }
+            // `moveToZone`'s answer: said, and the flow read again.
+            if let Some((name, task)) = &mut self.moving
+                && let Some(got) = task.ready()
+            {
+                match got {
+                    Ok(r) => {
+                        let zone = if !r.name.is_empty() {
+                            r.name.clone()
+                        } else {
+                            flow.zones.iter().find(|z| z.id == r.zone).map_or(r.zone.clone(), |z| z.name.clone())
+                        };
+                        self.toast = Some(format!("{name} déplacé vers {zone}"));
+                        self.zone_edit = Default::default();
+                    }
+                    Err(e) => self.zone_edit.note = Some((e.clone(), true)),
+                }
+                self.moving = None;
+                self.reload(server, ui.ctx());
+            }
             // `buildability`: as the server would refuse it.
             let unbuildable = server.client(&self.instance).ok().and_then(|c| crate::ui::flow::unbuildable(c.instance()));
             let extra = inspector::Extra {
@@ -280,7 +307,16 @@ impl FlowView {
                 armed: self.armed_at.is_some(),
                 note: self.note.as_ref().map(|(t, tone)| (t.as_str(), *tone)),
             };
-            match inspector::ui(ui, p, &flow, &flow.nodes[i], &extra, full) {
+            match inspector::ui(ui, p, &flow, &flow.nodes[i], &extra, &mut self.zone_edit, full) {
+                Some(inspector::Ask::MoveZone { zone, new_zone }) => {
+                    self.zone_edit.note = Some(("Déplacement…".into(), false));
+                    let (s, inst, proj, id) = (server.clone(), self.instance.clone(), self.project.clone(), flow.nodes[i].id.clone());
+                    let task = Task::spawn(ui.ctx(), async move {
+                        let client = s.client(&inst).map_err(|e| format!("{e:#}"))?;
+                        s.move_to_zone(&client, &proj, &zone, &new_zone, &[id]).await.map_err(|e| format!("{e:#}"))
+                    });
+                    self.moving = Some((flow.nodes[i].name.clone(), task));
+                }
                 Some(inspector::Ask::Close) => self.select(None),
                 Some(inspector::Ask::Arm) => self.armed_at = Some(now),
                 Some(inspector::Ask::OpenInDss) => {
@@ -416,6 +452,7 @@ impl FlowView {
         self.selected = i;
         self.armed_at = None;
         self.note = None;
+        self.zone_edit = Default::default();
         self.lineage = match (i, &self.flow) {
             (Some(i), Some(f)) => Some(lineage(f, &f.nodes[i].id)),
             _ => None,

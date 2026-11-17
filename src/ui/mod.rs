@@ -22,7 +22,7 @@ mod page;
 mod prefs;
 mod presence;
 mod recipes;
-mod remove;
+pub(crate) mod remove;
 mod rows;
 mod run;
 mod scenarios;
