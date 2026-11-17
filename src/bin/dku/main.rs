@@ -21,7 +21,15 @@ fn main() {
     // codes and message formatting stay consistent.
     let args: Vec<String> = std::env::args().skip(1).collect();
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
-    if let Err(e) = rt.block_on(run(args)) {
+    // The window wants the main thread, so it is not run inside block_on: the
+    // runtime is only entered, for the window's tasks to be spawned on it.
+    let done = if args.first().is_some_and(|c| c == "native") {
+        let _rt = rt.enter();
+        cmd_native(&args[1..])
+    } else {
+        rt.block_on(run(args))
+    };
+    if let Err(e) = done {
         eprintln!("dku: {e:#}");
         // 2 for a command line that does not parse, as Go's flag package.
         std::process::exit(if e.is::<BadFlag>() { 2 } else { 1 });
@@ -78,6 +86,7 @@ fn usage() {
 
 Usage:
   dku flow [projet[/objet]]  Ouvre le visualiseur de flow (navigateur par défaut)
+  dku native [projet[/objet]]  Ouvre l'interface native (en cours de portage)
   dku settings          Ouvre les réglages (instances, clés d'API, GitLab)
   dku serve             Démarre seulement le serveur local
   dku init              Crée un fichier de configuration
@@ -331,6 +340,25 @@ async fn cmd_flow(args: &[String]) -> Result<()> {
     }
     let _ = stop_tx.send(());
     serving.await?
+}
+
+/// The native window, opened on a project's flow or on the projects. It
+/// grows screen by screen until it replaces the page.
+fn cmd_native(args: &[String]) -> Result<()> {
+    let flags = Flags::parse("native", args, &["instance"], &[])?;
+    journal::divert(&journal_path());
+    let (mut cfg, _) = load_config_for_ui();
+    let instance = flags.str("instance");
+    if !instance.is_empty() {
+        cfg.instance(instance)?;
+        cfg.default_instance = instance.to_string();
+    }
+    let srv = new_server(cfg)?;
+    srv.warm();
+    // PROJET/objet lands on one of its objects, as `dku flow` does.
+    let target = flags.args.first().map(|s| s.trim()).unwrap_or("");
+    let (project, object) = target.split_once('/').unwrap_or((target, ""));
+    dku::app::run(srv, dku::app::Start { instance: instance.to_string(), project: project.into(), object: object.into() })
 }
 
 fn open_browser(url: &str) -> Result<()> {

@@ -52,7 +52,7 @@ impl Prefs {
     }
 
     /// Stores `value` under `key`, or forgets `key` when there is no value.
-    fn set(&self, key: &str, value: Option<String>) -> anyhow::Result<()> {
+    pub(crate) fn set(&self, key: &str, value: Option<String>) -> anyhow::Result<()> {
         let mut k = self.0.lock().unwrap();
         let m = k.load();
         match value {

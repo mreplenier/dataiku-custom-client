@@ -4,6 +4,7 @@
 //! the page ready to paint: the flow layout arrives as final coordinates, and
 //! the front end is plain ES modules embedded in the binary.
 
+pub mod app;
 pub mod config;
 pub mod doc;
 pub mod dss;

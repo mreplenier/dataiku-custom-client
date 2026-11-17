@@ -13,10 +13,10 @@ mod details;
 mod diff;
 mod docexport;
 mod editor;
-mod flow;
+pub(crate) mod flow;
 mod history;
 mod lineage;
-mod listing;
+pub(crate) mod listing;
 mod loading;
 mod page;
 mod prefs;
@@ -100,7 +100,7 @@ pub struct Inner {
     /// One code index per instance. Separate from the caches because it is
     /// filled in the background and outlives the request that started it.
     search: search::SearchStore,
-    prefs: prefs::Prefs,
+    pub(crate) prefs: prefs::Prefs,
     presence: presence::Presence,
     lists: listing::Listings,
     exports: docexport::Exports,

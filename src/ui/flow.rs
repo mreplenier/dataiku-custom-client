@@ -314,57 +314,68 @@ pub(crate) async fn handle_flow(State(s): State<Server>, q: Params) -> Response 
         Ok(c) => c,
         Err(r) => return r,
     };
-    let instance = client.instance().name.clone();
-
-    // The layout depends on the width of the names, so on the font the window
-    // really has. The cache key does not: what costs is reading the project,
-    // and that depends on no font. A window with other metrics lays out again
-    // on the graph already in hand.
     let scale = flow_scale(param(&q, "em"));
-    let lane_names = s.lane_names(&instance, &project);
-    let lanes_sig = lanes_signature(&lane_names);
-    let key = format!("{instance}/{project}");
-    let refresh = param(&q, "refresh") == "1";
-    if !refresh && let Some((payload, graph, hit_scale, hit_lanes, fetched)) = s.cached(&key) {
-        if hit_scale == scale && hit_lanes == lanes_sig {
-            let mut resp = (*payload).clone();
-            resp.stats.cached = true;
-            return ok(&resp);
-        }
-        let mut resp = build_flow_response(&graph, &instance, 0, scale, &lane_names, vec![]);
-        resp.stats.cached = true;
-        let resp = Arc::new(resp);
-        s.store_flow(&key, resp.clone(), fetched, graph, scale, lanes_sig);
-        return ok(&*resp);
+    match s.flow(&client, &project, scale, param(&q, "refresh") == "1").await {
+        Ok(resp) => ok(&*resp),
+        Err(e) => fail(&e),
     }
+}
 
-    // R, a finished build, a save: each is someone saying the project may have
-    // changed, possibly in DSS's own interface where this client saw no write.
-    // So the dataset listing is read again too rather than shared.
-    let start = Instant::now();
-    let read = within(60, read_graph(&client, &instance, &project));
-    let read = if refresh { dss::fresh(read).await } else { read.await };
-    let (graph, types) = match read {
-        Ok(got) => got,
-        Err(e) => return fail(&e),
-    };
-    let fetch_ms = elapsed_ms(start);
-    let graph = Arc::new(graph);
-    let resp = Arc::new(build_flow_response(&graph, &instance, fetch_ms, scale, &lane_names, vec![]));
-    s.store_flow(&key, resp.clone(), Instant::now(), graph.clone(), scale, lanes_sig);
-    // The listing the types came from carries every schema: the column index
-    // is kept now, so the page's request for it right after is a cache hit
-    // rather than a second reading of the same listing.
-    if let Some(schemas) = types.and_then(|t| t.schemas) {
-        s.store_columns(&key, &project, &instance, schemas, fetch_ms);
+impl Server {
+    /// A project's flow, laid out for names of width `scale`: from the cache
+    /// unless `refresh` says the project may have changed. What a fresh read
+    /// brings along — the column index, the inspector's details, the history —
+    /// is started here, so that every caller gets it.
+    pub(crate) async fn flow(&self, client: &Client, project: &str, scale: f64, refresh: bool) -> Result<Arc<FlowResponse>> {
+        let s = self;
+        let instance = client.instance().name.clone();
+
+        // The layout depends on the width of the names, so on the font the
+        // window really has. The cache key does not: what costs is reading
+        // the project, and that depends on no font. A window with other
+        // metrics lays out again on the graph already in hand.
+        let lane_names = s.lane_names(&instance, project);
+        let lanes_sig = lanes_signature(&lane_names);
+        let key = format!("{instance}/{project}");
+        if !refresh && let Some((payload, graph, hit_scale, hit_lanes, fetched)) = s.cached(&key) {
+            if hit_scale == scale && hit_lanes == lanes_sig {
+                let mut resp = (*payload).clone();
+                resp.stats.cached = true;
+                return Ok(Arc::new(resp));
+            }
+            let mut resp = build_flow_response(&graph, &instance, 0, scale, &lane_names, vec![]);
+            resp.stats.cached = true;
+            let resp = Arc::new(resp);
+            s.store_flow(&key, resp.clone(), fetched, graph, scale, lanes_sig);
+            return Ok(resp);
+        }
+
+        // R, a finished build, a save: each is someone saying the project may
+        // have changed, possibly in DSS's own interface where this client saw
+        // no write. So the dataset listing is read again too rather than
+        // shared.
+        let start = Instant::now();
+        let read = within(60, read_graph(client, &instance, project));
+        let (graph, types) = if refresh { dss::fresh(read).await } else { read.await }?;
+        let fetch_ms = elapsed_ms(start);
+        let graph = Arc::new(graph);
+        let resp = Arc::new(build_flow_response(&graph, &instance, fetch_ms, scale, &lane_names, vec![]));
+        s.store_flow(&key, resp.clone(), Instant::now(), graph.clone(), scale, lanes_sig);
+        // The listing the types came from carries every schema: the column
+        // index is kept now, so the request for it right after is a cache hit
+        // rather than a second reading of the same listing.
+        if let Some(schemas) = types.and_then(|t| t.schemas) {
+            s.store_columns(&key, project, &instance, schemas, fetch_ms);
+        }
+        // The inspector's reading starts now, while the flow is still being
+        // drawn, so that it is done — or well on its way — by the first click.
+        s.start_details(&key, client, project, graph.clone(), true);
+        // And the history of every object, for the same first click on its
+        // tab. Kept across fetches: it is checked against the newest commit,
+        // not aged.
+        s.fill_history(&key, client, project, graph);
+        Ok(resp)
     }
-    // The inspector's reading starts now, while the page is still drawing the
-    // flow, so that it is done — or well on its way — by the first click.
-    s.start_details(&key, &client, &project, graph.clone(), true);
-    // And the history of every object, for the same first click on its tab.
-    // Kept across fetches: it is checked against the newest commit, not aged.
-    s.fill_history(&key, &client, &project, graph);
-    ok(&*resp)
 }
 
 /// The objects to lay out on their own. A POST rather than a query: a lineage

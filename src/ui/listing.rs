@@ -111,12 +111,19 @@ pub(crate) async fn handle_projects(State(s): State<Server>, q: Params) -> Respo
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let name = client.instance().name.clone();
-    if let Some(body) = s.take_early(&name).await {
-        return ok(&body);
-    }
-    match within(30, s.read_listing(&name)).await {
+    match s.projects(&client.instance().name).await {
         Ok(body) => ok(&body),
         Err(e) => fail(&e),
+    }
+}
+
+impl Server {
+    /// The projects of `instance` and who the key acts as: the read made
+    /// ahead when there is one, a fresh one otherwise.
+    pub(crate) async fn projects(&self, instance: &str) -> anyhow::Result<ProjectsResponse> {
+        if let Some(body) = self.take_early(instance).await {
+            return Ok(body);
+        }
+        within(30, self.read_listing(instance)).await
     }
 }
