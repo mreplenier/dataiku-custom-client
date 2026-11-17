@@ -922,3 +922,107 @@ async fn several_zones_are_edited_one_by_one() {
     let dels: Vec<String> = writes.lock().unwrap().iter().map(|(id, _)| id.clone()).collect();
     assert_eq!(dels, ["a", "b"]);
 }
+
+/// A server whose "dev" and "prod" answer as given.
+async fn two_instances(dev: Fake, prod: Fake) -> (Server, String) {
+    let (dev, prod) = (fake_dss(dev).await, fake_dss(prod).await);
+    let mut cfg = config_for(&dev);
+    cfg.instances.push(Instance { name: "prod".into(), url: prod, role: Role::automation(), api_key: "test-key".into(), ..Default::default() });
+    live_with(cfg).await
+}
+
+/// One instance holding `flow` and `datasets`, every recipe the same query.
+fn diff_dss(flow: &'static str, datasets: &'static str) -> Fake {
+    Arc::new(move |_, path, _| {
+        if path.ends_with("/flow/zones/") {
+            body("[]")
+        } else if path.ends_with("/flow/graph/") {
+            body(flow)
+        } else if path.ends_with("/datasets/") {
+            body(datasets)
+        } else if path.contains("/recipes/") {
+            body(r#"{"recipe":{"name":"r","type":"sql_query"},"payload":"SELECT 1\nFROM a"}"#)
+        } else {
+            StatusCode::NOT_FOUND.into_response()
+        }
+    })
+}
+
+const TWO_NODE_FLOW: &str = r#"{"nodes":{
+ "a":{"ref":"a","type":"COMPUTABLE_DATASET","predecessors":[],"successors":["r"]},
+ "r":{"ref":"r","type":"RUNNABLE_RECIPE","recipeType":"sql_query","predecessors":["a"],"successors":["b"]},
+ "b":{"ref":"b","type":"COMPUTABLE_DATASET","predecessors":["r"],"successors":[]}}}"#;
+
+// The same project minus its last step: the ordinary shape of "not deployed
+// yet".
+const ONE_NODE_FLOW: &str = r#"{"nodes":{
+ "a":{"ref":"a","type":"COMPUTABLE_DATASET","predecessors":[],"successors":[]},
+ "z":{"ref":"z","type":"COMPUTABLE_DATASET","predecessors":[],"successors":[]}}}"#;
+
+#[tokio::test]
+async fn a_diff_compares_two_instances() {
+    let (s, url) = two_instances(
+        diff_dss(TWO_NODE_FLOW, r#"[{"name":"a","type":"Snowflake","params":{"connection":"snow","table":"A"}}]"#),
+        diff_dss(ONE_NODE_FLOW, r#"[{"name":"a","type":"Snowflake","params":{"connection":"snow_rec","table":"A"}}]"#),
+    )
+    .await;
+    let (status, resp) = get(&s, &url, "/api/diff?project=P&instance=dev&against=prod").await;
+    assert_eq!(status, StatusCode::OK, "{resp}");
+    assert_eq!((resp["here"].as_str(), resp["there"].as_str()), (Some("dev"), Some("prod")));
+    let got: std::collections::HashMap<&str, &str> =
+        resp["objects"].as_array().unwrap().iter().map(|o| (o["ref"].as_str().unwrap(), o["status"].as_str().unwrap())).collect();
+    // a is on both and re-pointed; r and b only exist on design; z was left
+    // behind on prod.
+    assert_eq!((got["a"], got["r"], got["b"], got["z"]), ("changed", "only_here", "only_here", "only_there"));
+    assert_eq!(resp["counts"], json!({"same": 0, "onlyHere": 2, "onlyThere": 1, "changed": 1}));
+
+    assert_eq!(get(&s, &url, "/api/diff?project=P&instance=dev&against=dev").await.0, StatusCode::BAD_REQUEST);
+    // The code pass is its own endpoint, asked for one recipe.
+    let (status, resp) = get(&s, &url, "/api/diff/recipe?project=P&instance=dev&against=prod&name=r").await;
+    assert_eq!(status, StatusCode::OK, "{resp}");
+    assert_eq!(resp["identical"], true, "{resp}");
+}
+
+// A project that is not on the other instance is an answer, not a failure of
+// the tool, and the answer names the instance.
+#[tokio::test]
+async fn a_diff_says_when_the_project_is_not_there() {
+    let absent: Fake = Arc::new(|_, _, _| (StatusCode::NOT_FOUND, r#"{"message":"no such project"}"#).into_response());
+    let (s, url) = two_instances(diff_dss(TWO_NODE_FLOW, "[]"), absent).await;
+    let (status, resp) = get(&s, &url, "/api/diff?project=P&instance=dev&against=prod").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{resp}");
+    assert!(resp["error"].as_str().unwrap().contains("prod"), "{resp}");
+}
+
+/// One scenario, NUIT, as given; an empty body is a scenario that does not
+/// exist there.
+fn scenario_dss(def: String) -> Fake {
+    Arc::new(move |_, path, _| {
+        if def.is_empty() || !path.ends_with("/scenarios/NUIT/") {
+            return (StatusCode::NOT_FOUND, r#"{"message":"not found"}"#).into_response();
+        }
+        body(&def)
+    })
+}
+
+#[tokio::test]
+async fn a_scenario_diff_compares_one_scenario() {
+    let on = r#"{"id":"NUIT","name":"Nuit","type":"step_based","active":true,"params":{"steps":[
+      {"id":"s1","type":"exec_sql","name":"Purge","params":{"sql":"DELETE 90"}}]}}"#;
+    let off = on.replacen(r#""active":true"#, r#""active":false"#, 1).replacen("DELETE 90", "DELETE 30", 1);
+    let (s, url) = two_instances(scenario_dss(on.into()), scenario_dss(off)).await;
+    let (status, resp) = get(&s, &url, "/api/diff/scenario?project=P&instance=dev&against=prod&id=NUIT").await;
+    assert_eq!(status, StatusCode::OK, "{resp}");
+    assert_eq!((resp["identical"].as_bool(), resp["hereActive"].as_bool(), resp["thereActive"].as_bool()), (Some(false), Some(true), Some(false)));
+    assert_eq!(resp["steps"].as_array().map(Vec::len), Some(1));
+    assert_eq!(resp["steps"][0]["kind"], "~");
+    assert_eq!(resp["summary"], "dev → prod · actif ici, désactivé là-bas, 1 étape modifiée");
+}
+
+#[tokio::test]
+async fn a_scenario_diff_says_when_the_scenario_is_not_there() {
+    let (s, url) = two_instances(scenario_dss(r#"{"id":"NUIT","type":"step_based","params":{}}"#.into()), scenario_dss(String::new())).await;
+    let (status, resp) = get(&s, &url, "/api/diff/scenario?project=P&instance=dev&against=prod&id=NUIT").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(resp["error"].as_str().unwrap().contains("introuvable sur prod"), "{resp}");
+}

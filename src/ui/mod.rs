@@ -9,6 +9,7 @@
 mod changes;
 mod datasets;
 mod details;
+mod diff;
 mod editor;
 mod flow;
 mod listing;
@@ -210,6 +211,10 @@ impl Server {
             .route("/api/zone/plan", any(remove::handle_zone_plan))
             .route("/api/storage", any(storage::handle_storage))
             .route("/api/storage/plan", any(storage::handle_storage_plan))
+            .route("/api/diff", any(diff::handle_diff))
+            .route("/api/diff/recipe", any(diff::handle_recipe_diff))
+            .route("/api/diff/dataset", any(diff::handle_dataset_diff))
+            .route("/api/diff/scenario", any(diff::handle_scenario_diff))
             .route("/api/timing", any(timing::handle_timing))
             .route("/api/prefs", any(prefs::handle_prefs))
             .route_layer(middleware::from_fn_with_state(self.clone(), guard));
