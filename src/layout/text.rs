@@ -15,7 +15,7 @@ use crate::model::Node;
 pub const CALIBRATION_STRING: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-. /";
 
 /// The width of one character of the label font, in flow units, measured at
-/// `500 12px Inter` (Inter 4.1, the face embedded in assets/fonts).
+/// `500 12px Inter` (Inter 4.1, the face embedded in src/ui/assets/fonts).
 fn advance(c: char) -> Option<f64> {
     Some(match c {
         'a' => 6.814, 'b' => 7.418, 'c' => 6.926, 'd' => 7.418, 'e' => 7.049, 'f' => 4.553,

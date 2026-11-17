@@ -565,6 +565,65 @@ async fn a_save_writes_the_code_back_once_and_only_when_it_changed() {
     assert_eq!(writes.load(Ordering::SeqCst), 1);
 }
 
+/// A colleague saved the recipe after the editor read it. The editor's save
+/// says what it read; DSS holds something else, so nothing is written until
+/// the save is asked again on the code it found.
+#[tokio::test]
+async fn a_save_over_a_colleagues_code_is_refused_until_forced() {
+    let writes = Arc::new(AtomicUsize::new(0));
+    let code = Arc::new(std::sync::Mutex::new("select 1\n".to_string()));
+    let (w, c) = (writes.clone(), code.clone());
+    let dss = fake_dss(Arc::new(move |method, path, raw| {
+        if path.ends_with("/timeline") {
+            return body(r#"{"items":[{"time":3000,"user":"bob","action":"EDIT","objectType":"RECIPE","objectId":"clean"}]}"#);
+        }
+        let mut code = c.lock().unwrap();
+        if method == Method::PUT {
+            w.fetch_add(1, Ordering::SeqCst);
+            let v: Value = serde_json::from_str(raw).unwrap();
+            *code = v["payload"].as_str().unwrap().to_string();
+            return body("{}");
+        }
+        body(&json!({"recipe": {"name": "clean", "type": "python"}, "payload": *code}).to_string())
+    }))
+    .await;
+    let (s, url) = live(&dss).await;
+    let save = |base: &str| json!({"project": "P", "name": "clean", "payload": "select 3\n", "base": base});
+    let writes = || writes.load(Ordering::SeqCst);
+
+    // What the editor read, before the colleague saved.
+    *code.lock().unwrap() = "select 2 -- bob\n".into();
+    let (status, resp) = call(&s, &url, Method::PUT, "/api/recipe", Some(save("select 1\n"))).await;
+    assert_eq!(status, 409, "{resp}");
+    let c: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(c["conflict"], true);
+    assert_eq!(c["by"], "bob");
+    assert!(c["error"].as_str().unwrap().contains("bob"), "{c}");
+    assert_eq!(c["payload"], "select 2 -- bob\n");
+    assert_eq!(writes(), 0, "a refused save wrote");
+
+    // Nothing was read as the editor's base: the old behaviour, no check.
+    let blind = json!({"project": "P", "name": "clean", "payload": "select 4\n"});
+    assert_eq!(call(&s, &url, Method::PUT, "/api/recipe", Some(blind)).await.0, 200);
+    assert_eq!(writes(), 1);
+
+    // Asked again on the code the refusal carried: that is the overwrite. A
+    // third save that landed since is not covered by it.
+    *code.lock().unwrap() = "select 5\n".into();
+    assert_eq!(call(&s, &url, Method::PUT, "/api/recipe", Some(save("select 4\n"))).await.0, 409);
+    assert_eq!(writes(), 1);
+    assert_eq!(call(&s, &url, Method::PUT, "/api/recipe", Some(save("select 5\n"))).await.0, 200);
+    assert_eq!(writes(), 2);
+    assert_eq!(*code.lock().unwrap(), "select 3\n");
+
+    // The editor's base is what DSS holds: no conflict.
+    assert_eq!(call(&s, &url, Method::PUT, "/api/recipe", Some(save("select 3\n"))).await.0, 200);
+    assert_eq!(writes(), 2, "same text as DSS holds is nothing to write");
+    *code.lock().unwrap() = "select 9\n".into();
+    assert_eq!(call(&s, &url, Method::PUT, "/api/recipe", Some(save("select 9\n"))).await.0, 200);
+    assert_eq!(writes(), 3, "base equal to DSS");
+}
+
 #[tokio::test]
 async fn nothing_is_saved_on_an_automation_node() {
     let writes = Arc::new(AtomicUsize::new(0));
