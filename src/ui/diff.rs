@@ -65,7 +65,7 @@ struct Verdict<T> {
 }
 
 impl Server {
-    fn diff_options(&self) -> DiffOptions {
+    pub(crate) fn diff_options(&self) -> DiffOptions {
         DiffOptions { ignore_run_as: self.config().compare.ignore_run_as }
     }
 

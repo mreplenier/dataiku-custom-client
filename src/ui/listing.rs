@@ -85,7 +85,6 @@ impl Server {
     }
 
     /// Drops a listing read with the settings that were replaced.
-    #[allow(dead_code)]
     pub(crate) fn forget_early(&self) {
         self.lists.0.lock().unwrap().clear();
     }

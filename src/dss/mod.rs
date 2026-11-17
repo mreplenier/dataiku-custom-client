@@ -243,6 +243,20 @@ pub fn is_forbidden(err: &anyhow::Error) -> bool {
     api_error(err).is_some_and(|e| e.forbidden())
 }
 
+/// A transport error with what is at the bottom of it: reqwest's own words are
+/// "error sending request", and the reason — a refused connection, a
+/// certificate — is only in its sources.
+pub(crate) fn with_cause(e: &dyn std::error::Error) -> String {
+    let mut root = e.source();
+    while let Some(next) = root.and_then(|r| r.source()) {
+        root = Some(next);
+    }
+    match root {
+        Some(r) => format!("{e}: {r}"),
+        None => e.to_string(),
+    }
+}
+
 /// Path segments keep what Go's url.PathEscape keeps, so that both clients
 /// send DSS byte-identical paths.
 const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
@@ -463,7 +477,7 @@ impl Client {
             let resp = match req.send().await {
                 Ok(r) => r,
                 Err(e) => {
-                    last_err = anyhow!("dss: {method} {path}: {e}");
+                    last_err = anyhow!("dss: {method} {path}: {}", with_cause(&e));
                     if idempotent {
                         continue;
                     }
@@ -474,7 +488,7 @@ impl Client {
             let payload = match read_capped(resp, 256 << 20).await {
                 Ok(p) => p,
                 Err(e) => {
-                    last_err = anyhow!("dss: reading {method} {path}: {e}");
+                    last_err = anyhow!("dss: reading {method} {path}: {e:#}");
                     if idempotent {
                         continue;
                     }

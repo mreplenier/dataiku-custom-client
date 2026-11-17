@@ -27,6 +27,7 @@ mod rows;
 mod run;
 mod scenarios;
 mod search;
+mod settings;
 mod snowflake;
 mod storage;
 mod timing;
@@ -232,6 +233,9 @@ impl Server {
             .route("/api/history", any(history::handle_history))
             .route("/api/history/diff", any(history::handle_history_diff))
             .route("/api/history/restore", any(history::handle_history_restore))
+            .route("/api/settings", any(settings::handle_settings))
+            .route("/api/settings/test", any(settings::handle_test_connection))
+            .route("/api/settings/snowflake-test", any(settings::handle_snowflake_test))
             .route("/api/timing", any(timing::handle_timing))
             .route("/api/prefs", any(prefs::handle_prefs))
             .route_layer(middleware::from_fn_with_state(self.clone(), guard));

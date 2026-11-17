@@ -61,7 +61,6 @@ impl SearchStore {
     /// Drops every index, which a settings change has to do: they are keyed by
     /// instance name and their contents depend on the URL and the key behind
     /// it.
-    #[allow(dead_code)]
     pub fn forget(&self) {
         for (_, cur) in self.0.lock().unwrap().drain() {
             cur.fill.abort();

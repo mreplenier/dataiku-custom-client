@@ -81,6 +81,12 @@ fn editability(inst: &Instance) -> (bool, bool, String) {
 #[derive(Default)]
 pub(crate) struct VarCache(Mutex<HashMap<String, CachedVars>>);
 
+impl VarCache {
+    pub(crate) fn forget(&self) {
+        self.0.lock().unwrap().clear();
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct CachedVars {
     pub src: VarSources,

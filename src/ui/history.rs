@@ -101,6 +101,12 @@ impl Server {
         *self.hist.dir.lock().unwrap() = Some(dir);
     }
 
+    /// Forgets every history read: what the configuration pointed at may not
+    /// be what it points at now.
+    pub(crate) fn forget_histories(&self) {
+        self.hist.by.lock().unwrap().clear();
+    }
+
     fn with_history<T>(&self, key: &str, f: impl FnOnce(&mut ProjectHistory) -> T) -> T {
         f(self.hist.by.lock().unwrap().entry(key.to_string()).or_default())
     }

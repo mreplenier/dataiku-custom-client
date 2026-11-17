@@ -294,7 +294,7 @@ impl Client {
         if let Some(b) = body {
             req = req.json(b);
         }
-        let res = req.send().await.map_err(|e| anyhow::anyhow!("Snowflake injoignable : {e}"))?;
+        let res = req.send().await.map_err(|e| anyhow::anyhow!("Snowflake injoignable : {}", crate::dss::with_cause(&e)))?;
         let status = res.status().as_u16();
         let raw = crate::dss::read_capped(res, 64 << 20).await?;
         let out: StatementResponse = serde_json::from_slice(&raw).unwrap_or_default();

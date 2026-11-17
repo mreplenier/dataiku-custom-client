@@ -1459,3 +1459,254 @@ async fn a_recipe_code_is_restored_from_the_patch_since_its_save() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(got["error"].as_str().unwrap().contains("pas encore commitées"), "{got}");
 }
+
+/// The settings tests write the configuration file and read keys from the
+/// environment, both of which belong to the whole process: they take turns.
+static SETTINGS_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// A server with a trousseau, writing its configuration into a directory of
+/// its own; `dev` answers from `dss_url`. Hold the guard for the whole test.
+async fn settings_server(dss_url: &str) -> (tokio::sync::MutexGuard<'static, ()>, Server, String, std::sync::Arc<crate::secret::Store>, std::path::PathBuf) {
+    let turn = SETTINGS_TURN.lock().await;
+    let dir = temp_dir("settings");
+    // SAFETY: every test that reads these variables or the configuration file
+    // holds SETTINGS_TURN, so nothing reads them while they change.
+    unsafe {
+        std::env::set_var("DKU_CONFIG_DIR", &dir);
+        // The environment would otherwise mask whether a key reached the
+        // trousseau, which is what these tests are about.
+        std::env::remove_var("DKU_DEV_API_KEY");
+        std::env::remove_var("DKU_GITLAB_TOKEN");
+    }
+    let cfg = Config {
+        default_instance: "dev".into(),
+        instances: vec![
+            Instance { name: "dev".into(), url: dss_url.into(), role: Role::design(), ..Default::default() },
+            Instance { name: "prod".into(), url: "https://dss-prod.invalid".into(), role: Role::automation(), ..Default::default() },
+        ],
+        gitlab: crate::config::GitLab { url: "https://gitlab.invalid".into(), group: "dataiku".into(), ..Default::default() },
+        ..Default::default()
+    };
+    let s = Server::new(cfg, Some(crate::secret::Store::open(&dir).unwrap())).unwrap();
+    let store = s.store.clone().unwrap();
+    let ln = listen(0).await.unwrap();
+    let url = format!("http://{}", ln.local_addr().unwrap());
+    let srv = s.clone();
+    tokio::spawn(async move { srv.serve(ln, std::future::pending()).await.unwrap() });
+    (turn, s, url, store, dir)
+}
+
+async fn save_settings(s: &Server, url: &str, body: Value) -> (StatusCode, Value) {
+    let (status, text) = call(s, url, Method::POST, "/api/settings", Some(body)).await;
+    (status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
+}
+
+fn dev_only(extra: Value) -> Value {
+    let mut b = json!({"instances": [{"name": "dev", "url": "https://dss-dev.invalid", "role": "design"}], "defaultInstance": "dev"});
+    b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    b
+}
+
+fn dev_with(fields: Value) -> Value {
+    let mut inst = json!({"name": "dev", "url": "https://dss-dev.invalid", "role": "design"});
+    inst.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+    json!({"instances": [inst], "defaultInstance": "dev"})
+}
+
+// The most important property of these settings: a key that went in never
+// comes back out, and goes to the trousseau rather than the shareable file.
+#[tokio::test]
+async fn a_saved_key_goes_to_the_trousseau_and_never_comes_back() {
+    let (_turn, s, url, store, dir) = settings_server(&fake_dss(flow_of(4, Default::default())).await).await;
+    const KEY: &str = "dkuapi-DO-NOT-LEAK-ME-9182";
+    let mut body = dev_with(json!({"apiKey": KEY}));
+    body["gitlab"] = json!({"url": "https://gitlab.invalid", "group": "g", "token": "glpat-secret-token"});
+    assert_eq!(save_settings(&s, &url, body).await.0, StatusCode::OK);
+    let (_, text) = call(&s, &url, Method::GET, "/api/settings", None).await;
+    assert!(!text.contains(KEY) && !text.contains("glpat-secret-token"), "a secret was echoed back");
+    let got: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!((got["instances"][0]["key"]["configured"].as_bool(), got["gitlab"]["token"]["configured"].as_bool()), (Some(true), Some(true)));
+    assert_eq!(store.get("instance:dev:apiKey").as_deref(), Some(KEY));
+    assert!(!std::fs::read_to_string(dir.join("config.json")).unwrap().contains(KEY), "the key was written into config.json");
+    assert!(crate::secret::path(&dir).exists());
+}
+
+// An untouched key in plaintext in config.json is moved to the trousseau by
+// the next save: what the panel's amber flag is for.
+#[tokio::test]
+async fn a_plaintext_key_is_migrated_out_of_the_config_file() {
+    let (_turn, s, url, store, _dir) = settings_server(&fake_dss(flow_of(4, Default::default())).await).await;
+    s.cfg.lock().unwrap().cfg.instances[0].api_key = "dkuapi-LEGACY-PLAINTEXT-42".into();
+    let (_, before) = get(&s, &url, "/api/settings").await;
+    assert_eq!(before["instances"][0]["key"]["inFile"], true);
+    let (status, after) = save_settings(&s, &url, dev_only(json!({}))).await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    assert_eq!(store.get("instance:dev:apiKey").as_deref(), Some("dkuapi-LEGACY-PLAINTEXT-42"));
+    assert_eq!((after["instances"][0]["key"]["inFile"].as_bool(), after["instances"][0]["key"]["configured"].as_bool()), (Some(false), Some(true)));
+}
+
+// An absent key leaves it alone, an emptied one deletes it, and a removed
+// instance does not leave its key behind.
+#[tokio::test]
+async fn a_key_field_is_kept_deleted_or_dropped_with_its_instance() {
+    let (_turn, s, url, store, _dir) = settings_server(&fake_dss(flow_of(4, Default::default())).await).await;
+    store.set("instance:dev:apiKey", "dkuapi-KEEP-ME");
+    store.set("instance:prod:apiKey", "dkuapi-prod");
+    let (_, got) = save_settings(&s, &url, dev_with(json!({"url": "https://dss-dev-renamed.invalid"}))).await;
+    assert_eq!(store.get("instance:dev:apiKey").as_deref(), Some("dkuapi-KEEP-ME"));
+    assert_eq!(got["instances"][0]["url"], "https://dss-dev-renamed.invalid");
+    assert!(store.get("instance:prod:apiKey").is_none(), "a removed instance kept its credential");
+
+    let (_, got) = save_settings(&s, &url, dev_with(json!({"apiKey": ""}))).await;
+    assert!(store.get("instance:dev:apiKey").is_none(), "an emptied field should delete the stored key");
+    assert_eq!(got["instances"][0]["key"]["configured"], false);
+}
+
+// The environment wins, and the panel says so: a field that silently has no
+// effect is a trap.
+#[tokio::test]
+async fn an_environment_override_is_reported_as_such() {
+    let (_turn, s, url, store, _dir) = settings_server(&fake_dss(flow_of(4, Default::default())).await).await;
+    store.set("instance:dev:apiKey", "dkuapi-from-store");
+    // SAFETY: SETTINGS_TURN is held.
+    unsafe { std::env::set_var("DKU_DEV_API_KEY", "dkuapi-from-env") };
+    let (_, got) = get(&s, &url, "/api/settings").await;
+    unsafe { std::env::remove_var("DKU_DEV_API_KEY") };
+    let key = &got["instances"][0]["key"];
+    assert_eq!((key["fromEnv"].as_bool(), key["envVar"].as_str()), (Some(true), Some("DKU_DEV_API_KEY")));
+    assert!(key["source"].as_str().unwrap().contains("DKU_DEV_API_KEY"));
+}
+
+// A refused form leaves the trousseau and the file as they were: the two move
+// together or not at all.
+#[tokio::test]
+async fn invalid_settings_are_refused_without_touching_the_store() {
+    let (_turn, s, url, store, dir) = settings_server(&fake_dss(flow_of(4, Default::default())).await).await;
+    store.set("instance:dev:apiKey", "dkuapi-original");
+    let body = json!({"instances": [{"name": "dev", "url": "not-a-url", "role": "design", "apiKey": "dkuapi-should-not-land"}]});
+    assert_eq!(save_settings(&s, &url, body).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(store.get("instance:dev:apiKey").as_deref(), Some("dkuapi-original"));
+    assert!(!dir.join("config.json").exists(), "a refused save wrote a config file");
+    // A field this side does not know is refused, not dropped.
+    assert_eq!(save_settings(&s, &url, dev_with(json!({"extra": 1}))).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_settings_save_drops_the_cached_flow() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let dss = fake_dss(flow_of(8, hits.clone())).await;
+    let (_turn, s, url, store, _dir) = settings_server(&dss).await;
+    store.set("instance:dev:apiKey", "test-key");
+    get(&s, &url, "/api/flow?project=SALES").await;
+    get(&s, &url, "/api/flow?project=SALES").await;
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    let (status, _) = save_settings(&s, &url, json!({"instances": [{"name": "dev", "url": dss, "role": "design"}], "defaultInstance": "dev"})).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = get(&s, &url, "/api/flow?project=SALES").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(hits.load(Ordering::SeqCst), 2, "a settings change must drop the cache");
+}
+
+#[tokio::test]
+async fn the_storage_line_is_truthful() {
+    let (_turn, s, url, _store, dir) = settings_server(&fake_dss(flow_of(4, Default::default())).await).await;
+    let (_, got) = get(&s, &url, "/api/settings").await;
+    let st = &got["storage"];
+    assert_eq!((st["encrypted"].as_bool(), st["scheme"].as_str()), (Some(crate::secret::encrypted()), Some(crate::secret::scheme())));
+    assert!(st["secretsPath"].as_str().unwrap().starts_with(dir.to_str().unwrap()));
+    assert!(!st["detail"].as_str().unwrap().is_empty());
+
+    // Without a trousseau there is nowhere to put a key, and the panel says so.
+    let (bare, bare_url) = live(&fake_dss(flow_of(4, Default::default())).await).await;
+    let (_, got) = get(&bare, &bare_url, "/api/settings").await;
+    assert!(got["storage"]["detail"].as_str().unwrap().contains("indisponible"));
+}
+
+// The probe uses what is in the form, not what is saved.
+#[tokio::test]
+async fn a_connection_test_uses_the_submitted_values() {
+    let dss = fake_dss(flow_of(4, Default::default())).await;
+    let (_turn, s, url, _store, _dir) = settings_server(&dss).await;
+    let probe = |body: Value| call(&s, &url, Method::POST, "/api/settings/test", Some(body));
+    let (status, text) = probe(json!({"name": "scratch", "url": dss, "role": "design", "apiKey": "typed-key"})).await;
+    assert_eq!(status, StatusCode::OK);
+    let res: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!((res["ok"].as_bool(), res["projects"].as_i64()), (Some(true), Some(2)), "{res}");
+
+    let (_, text) = probe(json!({"name": "nokey", "url": "https://dss.invalid", "role": "design"})).await;
+    let res: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(res["ok"], false);
+    assert!(res["hint"].as_str().unwrap().contains("DKU_NOKEY_API_KEY"), "{res}");
+}
+
+// A preference survives a save that does not mention it, and an unknown value
+// is refused; the start theme is stamped on the page.
+#[tokio::test]
+async fn preferences_are_saved_kept_when_absent_and_refused_when_unknown() {
+    let (_turn, s, url, _store, _dir) = settings_server(&fake_dss(flow_of(4, Default::default())).await).await;
+    let (_, got) = save_settings(&s, &url, dev_only(json!({"ignoreRunAs": true, "theme": "dark", "sqlKeywords": "upper", "sqlNames": "upper"}))).await;
+    assert_eq!((got["ignoreRunAs"].as_bool(), got["theme"].as_str()), (Some(true), Some("dark")));
+    assert!(s.diff_options().ignore_run_as);
+    let (_, got) = save_settings(&s, &url, dev_only(json!({}))).await;
+    assert_eq!((got["ignoreRunAs"].as_bool(), got["theme"].as_str(), got["sqlKeywords"].as_str()), (Some(true), Some("dark"), Some("upper")));
+    let (_, page) = call(&s, &url, Method::GET, "/", None).await;
+    assert!(page.contains(r#"data-start-theme="dark""#), "the page does not carry the start theme");
+    for bad in [json!({"theme": "purple"}), json!({"sqlKeywords": "Upper"}), json!({"sqlNames": "title"})] {
+        assert_eq!(save_settings(&s, &url, dev_only(bad.clone())).await.0, StatusCode::BAD_REQUEST, "{bad}");
+    }
+
+    // The formatter writes the words in the case saved.
+    let (_, text) = call(&s, &url, Method::POST, "/api/recipe/format", Some(json!({"type": "sql_query", "code": "select a from t  \n"}))).await;
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["code"], "SELECT a FROM t\n");
+}
+
+#[tokio::test]
+async fn declared_instance_variables_are_saved_kept_and_refused_when_malformed() {
+    let (_turn, s, url, _store, _dir) = settings_server(&fake_dss(flow_of(4, Default::default())).await).await;
+    let decl = "snowflake_env = DEV\n";
+    let (_, got) = save_settings(&s, &url, dev_with(json!({"variables": decl}))).await;
+    assert_eq!(got["instances"][0]["variables"], decl);
+    let (_, got) = save_settings(&s, &url, dev_with(json!({}))).await;
+    assert_eq!(got["instances"][0]["variables"], decl, "an untouched field must keep the declaration");
+    assert_eq!(save_settings(&s, &url, dev_with(json!({"variables": "snowflake_env"}))).await.0, StatusCode::BAD_REQUEST);
+}
+
+// What is switched off is kept, handed back as switches, refused when it names
+// nothing, left alone by a save that does not mention it, and in force for the
+// next reading and the next formatting.
+#[tokio::test]
+async fn switched_off_sql_rules_and_steps_are_kept_and_followed() {
+    let (_turn, s, url, _store, _dir) = settings_server(&fake_dss(flow_of(4, Default::default())).await).await;
+    let lint_of = |code: &'static str| {
+        let (s, url) = (&s, url.clone());
+        async move {
+            let (_, text) = call(s, &url, Method::POST, "/api/sql/lint", Some(json!({"type": "sql_query", "context": "recipe", "code": code}))).await;
+            let res: Value = serde_json::from_str(&text).unwrap();
+            res["notes"].as_array().unwrap().iter().map(|n| n["rule"].as_str().unwrap().to_string()).collect::<Vec<_>>().join(" ")
+        }
+    };
+    let off = |got: &Value| {
+        let mut out = vec![];
+        for list in ["sqlLint", "sqlFormat"] {
+            out.extend(got[list].as_array().unwrap().iter().filter(|r| r["on"] == false).map(|r| r["id"].as_str().unwrap().to_string()));
+        }
+        out.join(" ")
+    };
+    let code = "SELECT *\nFROM t\n\tWHERE a = NULL\n";
+    assert_eq!(lint_of(code).await, "select-star whitespace null-comparison");
+    let (_, got) = save_settings(&s, &url, dev_only(json!({"sqlLintOff": ["select-star", "select-star"], "sqlFormatOff": ["tabs"]}))).await;
+    assert_eq!(off(&got), "select-star tabs");
+    assert_eq!(got["sqlLint"].as_array().unwrap().len(), crate::dss::sqlrules::LINT_RULES.len());
+    // The tab is kept by the formatter, so it is no longer a remark either.
+    assert_eq!(lint_of(code).await, "null-comparison");
+    let (_, text) = call(&s, &url, Method::POST, "/api/recipe/format", Some(json!({"type": "sql_query", "code": "select a\n\tfrom t  \n"}))).await;
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["code"], "select a\n\tfrom t\n");
+
+    let (_, got) = save_settings(&s, &url, dev_only(json!({}))).await;
+    assert_eq!(off(&got), "select-star tabs", "a save that does not mention them changed the switches");
+    let (_, got) = save_settings(&s, &url, dev_only(json!({"sqlLintOff": [], "sqlFormatOff": []}))).await;
+    assert_eq!(off(&got), "");
+    for bad in [json!({"sqlLintOff": ["select-start"]}), json!({"sqlFormatOff": ["select-start"]})] {
+        assert_eq!(save_settings(&s, &url, dev_only(bad)).await.0, StatusCode::BAD_REQUEST);
+    }
+}

@@ -20,6 +20,12 @@ use crate::model::{Graph, NodeKind};
 #[derive(Default)]
 pub(crate) struct Whoamis(Mutex<HashMap<String, String>>);
 
+impl Whoamis {
+    pub(crate) fn forget(&self) {
+        self.0.lock().unwrap().clear();
+    }
+}
+
 impl Server {
     pub(crate) async fn whoami(&self, client: &Client) -> anyhow::Result<String> {
         let name = &client.instance().name;
