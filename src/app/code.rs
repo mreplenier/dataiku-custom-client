@@ -42,6 +42,9 @@ pub struct CodeField {
     geo: (f32, f32, f32),
     /// Where the pointer has rested since when, for the lint's card.
     hover: Option<(Pos2, f64)>,
+    /// Since when the lint's card has been up: it fades in as it appears,
+    /// not as it moves from one remark to the next.
+    tip_since: Option<f64>,
     /// What the find bar found, and which of it is current.
     pub found: (Vec<Range<usize>>, Option<usize>),
     /// Scroll the selection into sight as find.js does: a third down when it
@@ -89,7 +92,7 @@ pub struct Outcome {
 
 impl CodeField {
     pub fn new(text: String, read_only: bool) -> CodeField {
-        CodeField { text, caret: 0, anchor: 0, want_col: None, scroll: egui::Vec2::ZERO, undo: vec![], redo: vec![], steps: 0, typed_at: 0.0, tokens: None, read_only, follow: false, focus: true, marks: vec![], hover: None, geo: (0.0, 1.0, 0.0), found: (vec![], None), reveal: false }
+        CodeField { text, caret: 0, anchor: 0, want_col: None, scroll: egui::Vec2::ZERO, undo: vec![], redo: vec![], steps: 0, typed_at: 0.0, tokens: None, read_only, follow: false, focus: true, marks: vec![], hover: None, tip_since: None, geo: (0.0, 1.0, 0.0), found: (vec![], None), reveal: false }
     }
 
     fn line_starts(&self) -> Vec<usize> {
@@ -592,7 +595,9 @@ impl CodeField {
                 code_clip.vline(x, (y + 2.0)..=(y + LINE - 2.0), Stroke::new(1.5, p.accent));
             }
         }
-        self.card(ui, p, rect, code_left, cw, &starts, focused, now);
+        if !self.card(ui, p, rect, code_left, cw, &starts, focused, now) {
+            self.tip_since = None;
+        }
         if focused {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(530));
         }
@@ -601,10 +606,11 @@ impl CodeField {
 
     /// `.lint-tip`: what the remarks under the pointer, resting 280 ms, or
     /// under the caret after half a second without typing, say.
+    /// Answers whether it is up.
     #[allow(clippy::too_many_arguments)]
-    fn card(&mut self, ui: &egui::Ui, p: &Palette, rect: Rect, code_left: f32, cw: f32, starts: &[usize], focused: bool, now: f64) {
+    fn card(&mut self, ui: &egui::Ui, p: &Palette, rect: Rect, code_left: f32, cw: f32, starts: &[usize], focused: bool, now: f64) -> bool {
         if self.marks.is_empty() {
-            return;
+            return false;
         }
         let byte_at = |pos: Pos2| {
             let line = ((pos.y - rect.top() - PAD_TOP + self.scroll.y) / LINE).floor();
@@ -630,12 +636,12 @@ impl CodeField {
                 if self.hover.is_some() {
                     ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
                 }
-                return;
+                return false;
             }
         };
         let mut on: Vec<&Mark> = self.marks.iter().filter(|m| m.from <= at && at <= m.to).collect();
         if on.is_empty() {
-            return;
+            return false;
         }
         on.sort_by_key(|m| std::cmp::Reverse(m.level));
         // Under the marked words, from where they start.
@@ -645,7 +651,10 @@ impl CodeField {
         let x = code_left + Self::col_of(&self.text[starts[line]..end], from - starts[line]) as f32 * cw - self.scroll.x;
         let anchor = pos2(x, rect.top() + PAD_TOP + line as f32 * LINE - self.scroll.y + LINE);
         let layer = egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("lint-tip"));
-        let painter = ui.ctx().layer_painter(layer);
+        let mut painter = ui.ctx().layer_painter(layer);
+        // `lint-tip-in`.
+        let since = *self.tip_since.get_or_insert(now);
+        painter.multiply_opacity(super::kit::progress(ui, now, since, 0.0, super::kit::DUR, super::kit::ease));
         let max_w = 420.0f32.min(ui.ctx().content_rect().width() - 16.0) - 8.0 - 14.0;
         let items: Vec<(std::sync::Arc<egui::Galley>, std::sync::Arc<egui::Galley>)> = on
             .iter()
@@ -681,6 +690,7 @@ impl CodeField {
             painter.galley(pos2(card.left() + 4.0 + 7.0, y), msg, p.text_dim);
             y += mh + 4.0;
         }
+        true
     }
 
     /// The keys of a focused field. Answers whether the text changed.

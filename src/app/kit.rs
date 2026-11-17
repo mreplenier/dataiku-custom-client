@@ -14,6 +14,55 @@ pub const RADIUS: f32 = 7.0;
 /// `--topbar-h`: the band the islands float in, and the window moves from.
 pub const TOPBAR_H: f32 = 47.0;
 
+/// `--dur`: what the page's hovers, toggles and small entrances take.
+pub const DUR: f32 = 0.13;
+/// `--dur-morph`: what the seat takes to change shape.
+pub const DUR_MORPH: f32 = 0.42;
+
+/// `--ease`, cubic-bezier(0.4, 0, 0.2, 1): the curve's height where its x is
+/// `t`, the x found by halving.
+pub fn ease(t: f32) -> f32 {
+    let at = |s: f32, a: f32, b: f32| 3.0 * (1.0 - s).powi(2) * s * a + 3.0 * (1.0 - s) * s * s * b + s.powi(3);
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..20 {
+        let mid = (lo + hi) / 2.0;
+        if at(mid, 0.4, 0.2) < t.clamp(0.0, 1.0) { lo = mid } else { hi = mid }
+    }
+    at((lo + hi) / 2.0, 0.0, 1.0)
+}
+
+/// `--ease-morph`: the spring app.css writes as `linear()`, point for point.
+pub fn ease_morph(t: f32) -> f32 {
+    const PTS: [f32; 33] = [
+        0.0, 0.023, 0.079, 0.154, 0.237, 0.322, 0.404, 0.481, 0.552, 0.616, 0.672, 0.722, 0.765, 0.802, 0.834, 0.861, 0.884, 0.903, 0.92, 0.933, 0.945, 0.954, 0.962, 0.969, 0.975, 0.979,
+        0.983, 0.986, 0.988, 0.991, 0.992, 0.994, 1.0,
+    ];
+    let x = t.clamp(0.0, 1.0) * 32.0;
+    let i = (x as usize).min(31);
+    PTS[i] + (PTS[i + 1] - PTS[i]) * (x - i as f32)
+}
+
+/// A `transition: … var(--dur) var(--ease)` on one state of `id`: how far it
+/// has come towards `on`, from 0 to 1.
+pub fn fade(ui: &Ui, id: egui::Id, on: bool) -> f32 {
+    ui.ctx().animate_bool_with_time_and_easing(id, on, DUR, ease)
+}
+
+/// An `animation` that starts at `since` and lasts `dur`, `delay` after: how
+/// far it has come, eased; a repaint is asked for until it is done.
+pub fn progress(ui: &Ui, now: f64, since: f64, delay: f32, dur: f32, curve: fn(f32) -> f32) -> f32 {
+    let t = ((now - since) as f32 - delay) / dur;
+    if t < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    curve(t.clamp(0.0, 1.0))
+}
+
+/// A colour on its way from `a` to `b`, as a transition mixes them.
+pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    a.lerp_to_gamma(b, t)
+}
+
 /// The page's icons, as index.html writes them, `currentColor` made white so
 /// that a tint gives them their colour.
 #[derive(Clone, Copy, PartialEq)]

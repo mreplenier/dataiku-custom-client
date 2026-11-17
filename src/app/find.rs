@@ -46,6 +46,8 @@ pub struct Find {
     /// The input to give the focus to, its text selected: 0 the query, 1 the
     /// replacement.
     focus: Option<usize>,
+    /// When the bar last opened: `lint-tip-in` fades it in.
+    opened_at: f64,
 }
 
 fn shared(ctx: &egui::Context) -> Shared {
@@ -122,6 +124,9 @@ impl Find {
             self.query = sh.last.clone();
         }
         self.replacing = replace || (self.replacing && self.open);
+        if !self.open {
+            self.opened_at = ctx.input(|i| i.time);
+        }
         self.open = true;
         self.search(&field.text, sel.start, sh.opts);
         self.searched = self.key(&field.text, sh.opts);
@@ -260,8 +265,14 @@ impl Find {
             return field.edits() != undo;
         }
 
-        // `.find-bar`: 6 px under the field's top, 18 from its right.
-        let painter = ui.painter_at(area);
+        // `.find-bar`: 6 px under the field's top, 18 from its right, fading
+        // in as it opens.
+        let now = ui.input(|i| i.time);
+        let shown = kit::progress(ui, now, self.opened_at, 0.0, kit::DUR, kit::ease);
+        let mut painter = ui.painter_at(area);
+        painter.multiply_opacity(shown);
+        let opacity = ui.opacity();
+        ui.multiply_opacity(shown);
         let tw = |t: &str, f: egui::FontId| painter.layout_no_wrap(t.to_string(), f, Color32::WHITE).size().x;
         let n = self.matches.len();
         let count = if self.error {
@@ -294,34 +305,41 @@ impl Find {
         painter.rect_stroke(bar, kit::RADIUS, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
         let inner = bar.shrink(4.0);
         let none = n == 0;
+        // `.btn-icon`, `.btn-tiny`: the hover's ground and ink come in over
+        // --dur; disabled, they are at 0.4 and nothing happens.
         let clicked = |ui: &mut egui::Ui, r: Rect, id: &str, off: bool| {
-            let resp = ui.interact(r, ui.scope_id().with(("find", id)), Sense::click());
-            let hover = resp.hovered() && !off;
-            if hover {
-                painter.rect_filled(r, kit::RADIUS_SM, p.bg_hover);
+            let id = ui.scope_id().with(("find", id));
+            let resp = ui.interact(r, id, Sense::click());
+            let hover = kit::fade(ui, id, resp.hovered() && !off);
+            painter.rect_filled(r, kit::RADIUS_SM, p.bg_hover.gamma_multiply(hover));
+            if resp.hovered() && !off {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            let c = if off { p.text_dim.gamma_multiply(0.4) } else if hover { p.text } else { p.text_dim };
+            let c = if off { p.text_dim.gamma_multiply(0.4) } else { kit::mix(p.text_dim, p.text, hover) };
             (c, resp.clicked() && !off)
         };
-        let chevron = |c: Color32, at: egui::Pos2, pts: [(f32, f32); 3]| {
-            let pts = pts.iter().map(|(x, y)| at + vec2(x - 6.0, y - 6.0)).collect();
+        // The 12 px chevrons, turned by `turn` degrees about their middle.
+        let chevron = |c: Color32, at: egui::Pos2, pts: [(f32, f32); 3], turn: f32| {
+            let (sin, cos) = turn.to_radians().sin_cos();
+            let pts = pts.iter().map(|(x, y)| at + vec2((x - 6.0) * cos - (y - 6.0) * sin, (x - 6.0) * sin + (y - 6.0) * cos)).collect();
             painter.add(egui::Shape::line(pts, Stroke::new(1.4, c)));
         };
 
         // `.find-more`: the chevron turns down while the replace row shows.
         let more = Rect::from_min_size(inner.min, vec2(24.0, 24.0));
         let (c, more_clicked) = clicked(ui, more, "more", false);
-        chevron(c, more.center(), if self.replacing { [(9.5, 4.5), (6.0, 8.0), (2.5, 4.5)] } else { [(4.5, 2.5), (8.0, 6.0), (4.5, 9.5)] });
+        let turn = kit::fade(ui, ui.scope_id().with("find-more-turn"), self.replacing) * 90.0;
+        chevron(c, more.center(), [(4.5, 2.5), (8.0, 6.0), (4.5, 9.5)], turn);
 
         let x0 = more.right() + 2.0;
         let input_w = rows_w - row1_fixed;
         let mut x = x0;
         let row = |top: f32| top + 12.0;
         let input = |ui: &mut egui::Ui, r: Rect, k: usize, text: &mut String, hint: &str, focus: &mut Option<usize>| {
-            let focused = ui.memory(|m| m.has_focus(ids[k]));
-            let hovered = ui.rect_contains_pointer(r);
-            let edge = if focused { p.accent } else if hovered { p.border_strong } else { p.border };
+            // `.input`: its border goes to the hover's, then the focus's.
+            let hovered = kit::fade(ui, ids[k].with("hover"), ui.rect_contains_pointer(r));
+            let focused = kit::fade(ui, ids[k].with("focus"), ui.memory(|m| m.has_focus(ids[k])));
+            let edge = kit::mix(kit::mix(p.border, p.border_strong, hovered), p.accent, focused);
             painter.rect(r, kit::RADIUS_SM, p.bg_panel, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
             let edit = egui::TextEdit::singleline(text)
                 .id(ids[k])
@@ -348,14 +366,15 @@ impl Find {
         let mut toggled = false;
         for (k, (label, _)) in OPTIONS.iter().enumerate() {
             let r = Rect::from_min_size(pos2(x, row(top1) - 11.0), vec2(opt_w[k], 22.0));
-            let resp = ui.interact(r, ui.scope_id().with(("find-opt", k)), Sense::click());
-            let (fill, edge, c) = if sh.opts[k] {
-                (p.accent_soft, p.accent.gamma_multiply(0.4), p.accent)
-            } else if resp.hovered() {
-                (p.bg_hover, Color32::TRANSPARENT, p.text)
-            } else {
-                (Color32::TRANSPARENT, Color32::TRANSPARENT, p.text_faint)
-            };
+            let id = ui.scope_id().with(("find-opt", k));
+            let resp = ui.interact(r, id, Sense::click());
+            // Ground and ink move over --dur, to the hover's and to the
+            // pressed one's, which wins; the border does not.
+            let hover = kit::fade(ui, id.with("hover"), resp.hovered());
+            let pressed = kit::fade(ui, id.with("pressed"), sh.opts[k]);
+            let fill = kit::mix(p.bg_hover.gamma_multiply(hover), p.accent_soft, pressed);
+            let c = kit::mix(kit::mix(p.text_faint, p.text, hover), p.accent, pressed);
+            let edge = if sh.opts[k] { p.accent.gamma_multiply(0.4) } else { Color32::TRANSPARENT };
             if resp.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
@@ -373,10 +392,10 @@ impl Find {
         x += count_w + 2.0;
         let prev = Rect::from_min_size(pos2(x, top1), vec2(24.0, 24.0));
         let (c, go_prev) = clicked(ui, prev, "prev", none);
-        chevron(c, prev.center(), [(2.5, 7.5), (6.0, 4.0), (9.5, 7.5)]);
+        chevron(c, prev.center(), [(2.5, 7.5), (6.0, 4.0), (9.5, 7.5)], 0.0);
         let next = prev.translate(vec2(26.0, 0.0));
         let (c, go_next) = clicked(ui, next, "next", none);
-        chevron(c, next.center(), [(2.5, 4.5), (6.0, 8.0), (9.5, 4.5)]);
+        chevron(c, next.center(), [(2.5, 4.5), (6.0, 8.0), (9.5, 4.5)], 0.0);
         let shut = next.translate(vec2(26.0, 0.0));
         let (c, close) = clicked(ui, shut, "close", false);
         painter.text(shut.center(), Align2::CENTER_CENTER, "×", sans(14.0, 400), c);
@@ -395,6 +414,8 @@ impl Find {
                 bx = r.right() + 2.0;
             }
         }
+
+        ui.set_opacity(opacity);
 
         if typed {
             sh.last = self.query.clone();

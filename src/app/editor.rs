@@ -50,6 +50,8 @@ pub(crate) struct Editor {
     linted: Option<String>,
     changed_at: f64,
     leave: Leave,
+    /// When the question went up, for its entrance.
+    leave_since: f64,
 }
 
 /// `promptLeave` and `askLeave`: the question before unsaved code goes.
@@ -102,6 +104,7 @@ impl Editor {
             linted: None,
             changed_at: 0.0,
             leave: Leave::No,
+            leave_since: 0.0,
         }
     }
 
@@ -119,6 +122,7 @@ impl Editor {
     pub fn ask_leave(&mut self, ctx: &egui::Context, cancellable: bool) {
         if self.leave == Leave::No {
             self.leave = Leave::Asking { cancellable };
+            self.leave_since = ctx.input(|i| i.time);
             self.completion = None;
             ctx.request_repaint();
         }
@@ -236,14 +240,10 @@ impl Editor {
         let mut bx = seg.left() + 3.0;
         for (k, (v, bw)) in views.iter().zip(&widths).enumerate() {
             let r = Rect::from_min_size(pos2(bx, seg.center().y - 11.0), vec2(*bw, 22.0));
-            let resp = ui.interact(r, ui.scope_id().with(("editor-view", k)), Sense::click());
-            let (fill, c) = if k == 0 {
-                (p.accent_soft, p.accent)
-            } else if resp.hovered() {
-                (p.bg_hover, p.text)
-            } else {
-                (Color32::TRANSPARENT, p.text_dim)
-            };
+            let id = ui.scope_id().with(("editor-view", k));
+            let resp = ui.interact(r, id, Sense::click());
+            let hover = kit::fade(ui, id, resp.hovered());
+            let (fill, c) = if k == 0 { (p.accent_soft, p.accent) } else { (p.bg_hover.gamma_multiply(hover), kit::mix(p.text_dim, p.text, hover)) };
             painter.rect_filled(r, kit::RADIUS - 3.0, fill);
             painter.text(r.center(), Align2::CENTER_CENTER, *v, font.clone(), c);
             if resp.clicked() && k > 0 {
@@ -270,15 +270,17 @@ impl Editor {
             ax = r.left() - 6.0;
         }
         for (label, bordered, r) in rects {
-            let resp = ui.interact(r, ui.scope_id().with(("editor-act", label)), Sense::click());
+            let id = ui.scope_id().with(("editor-act", label));
+            let resp = ui.interact(r, id, Sense::click());
+            let hover = kit::fade(ui, id, resp.hovered());
+            painter.rect_filled(r, kit::RADIUS_SM, p.bg_hover.gamma_multiply(hover));
             if resp.hovered() {
-                painter.rect_filled(r, kit::RADIUS_SM, p.bg_hover);
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
             if bordered {
                 painter.rect_stroke(r, kit::RADIUS_SM, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
             }
-            let c = if resp.hovered() { p.text } else { p.text_dim };
+            let c = kit::mix(p.text_dim, p.text, hover);
             let g = painter.layout_no_wrap(label.to_string(), sans(13.0, 450), c);
             let gw = g.size().x;
             painter.galley(r.center() - g.size() / 2.0, g, c);
@@ -443,11 +445,22 @@ impl Editor {
         egui::Area::new(ui.scope_id().with("leave")).order(egui::Order::Foreground).fixed_pos(full.min).show(ui.ctx(), |ui| {
             // Sized to the window, so the area takes every click.
             let _ = ui.allocate_rect(full, Sense::click());
-            // Painted on a layer of its own: the area's painter shows
-            // nothing on the frames it fades in.
-            let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, ui.scope_id().with("leave-paint")));
+            // Painted on layers of their own: the area's painter shows
+            // nothing on the frames it fades in. `.sheet` fades in over
+            // --dur; `.sheet-card` rises over --dur-morph, from 10 px up and
+            // 98 %, its blur left out (egui has none).
+            let now = ui.input(|i| i.time);
+            let mut scrim = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, ui.scope_id().with("leave-scrim")));
+            scrim.multiply_opacity(kit::progress(ui, now, self.leave_since, 0.0, kit::DUR, kit::ease));
             let tint = if p.dark { Color32::from_black_alpha(158) } else { Color32::from_rgba_unmultiplied(16, 18, 22, 82) };
-            painter.rect_filled(full, 0.0, tint);
+            scrim.rect_filled(full, 0.0, tint);
+            let layer = egui::LayerId::new(egui::Order::Foreground, ui.scope_id().with("leave-paint"));
+            let rise = kit::progress(ui, now, self.leave_since, 0.0, kit::DUR_MORPH, kit::ease_morph);
+            let scale = 0.98 + 0.02 * rise;
+            let c = full.center().to_vec2();
+            ui.ctx().set_transform_layer(layer, egui::emath::TSTransform::new(c * (1.0 - scale) + vec2(0.0, -10.0 * (1.0 - rise)), scale));
+            let mut painter = ui.ctx().layer_painter(layer);
+            painter.multiply_opacity(rise);
             // `.leave-card`: 480 wide, a head, the note, the buttons.
             let w = 480.0f32.min(full.width() - 48.0);
             let note = format!("Le code de {} n'est pas enregistré dans DSS. Enregistrer crée une version dans l'historique du projet.", self.name);
@@ -480,10 +493,11 @@ impl Editor {
                 let bw = 1.0 + 13.0 + tw + 13.0 + 1.0;
                 let r = Rect::from_min_size(pos2(if right { x - bw } else { x }, foot.center().y - 14.5), vec2(bw, 29.0));
                 let resp = ui.interact(r, ui.scope_id().with(label), Sense::click());
-                let (bg, fg) = match (primary, resp.hovered()) {
-                    (true, h) => (if h { kit::accent_hover(p) } else { p.accent }, Color32::WHITE),
-                    (false, true) => (p.bg_hover, p.text),
-                    (false, false) => (Color32::TRANSPARENT, p.text_dim),
+                let h = kit::fade(ui, ui.scope_id().with((label, "hover")), resp.hovered());
+                let (bg, fg) = if primary {
+                    (kit::mix(p.accent, kit::accent_hover(p), h), Color32::WHITE)
+                } else {
+                    (p.bg_hover.gamma_multiply(h), kit::mix(p.text_dim, p.text, h))
                 };
                 if resp.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -580,11 +594,13 @@ impl Editor {
 
 /// `.btn-icon`: 24 px, its glyph drawn by `glyph`; answers a click.
 fn icon_button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: &str, glyph: impl Fn(&egui::Painter, Color32, egui::Pos2)) -> bool {
-    let resp = ui.interact(r, ui.scope_id().with(id), Sense::click());
+    let id = ui.scope_id().with(id);
+    let resp = ui.interact(r, id, Sense::click());
+    let hover = kit::fade(ui, id, resp.hovered());
+    painter.rect_filled(r, kit::RADIUS_SM, p.bg_hover.gamma_multiply(hover));
     if resp.hovered() {
-        painter.rect_filled(r, kit::RADIUS_SM, p.bg_hover);
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    glyph(painter, if resp.hovered() { p.text } else { p.text_dim }, r.center());
+    glyph(painter, kit::mix(p.text_dim, p.text, hover), r.center());
     resp.clicked()
 }
