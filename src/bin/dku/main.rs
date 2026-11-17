@@ -244,7 +244,7 @@ fn new_server(cfg: Config) -> Result<ui::Server> {
     if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
         srv.export_to(PathBuf::from(home).join("Documents").join("dku"));
     }
-    srv.open_with(open_browser);
+    srv.open_with(ui::open_in_browser);
     Ok(srv)
 }
 
@@ -320,7 +320,7 @@ async fn cmd_flow(args: &[String]) -> Result<()> {
     let url = start_fragment(&format!("http://{}/", ln.local_addr()?), first_run || flags.bool("settings"), project, object);
 
     let left = srv.abandoned(FIRST_PAGE_WAIT, LAST_PAGE_GRACE);
-    let opened = open_browser(&url);
+    let opened = ui::open_in_browser(&url);
     if let Err(e) = &opened {
         eprintln!("dku: impossible d'ouvrir le navigateur ({e:#})");
         println!("Ouvrez manuellement : {url}");
@@ -359,20 +359,6 @@ fn cmd_native(args: &[String]) -> Result<()> {
     let target = flags.args.first().map(|s| s.trim()).unwrap_or("");
     let (project, object) = target.split_once('/').unwrap_or((target, ""));
     dku::app::run(srv, dku::app::Start { instance: instance.to_string(), project: project.into(), object: object.into() })
-}
-
-fn open_browser(url: &str) -> Result<()> {
-    let mut cmd = if cfg!(target_os = "macos") {
-        std::process::Command::new("open")
-    } else if cfg!(windows) {
-        let mut c = std::process::Command::new("rundll32");
-        c.arg("url.dll,FileProtocolHandler");
-        c
-    } else {
-        std::process::Command::new("xdg-open")
-    };
-    cmd.arg(url).spawn()?;
-    Ok(())
 }
 
 fn cmd_init(args: &[String]) -> Result<()> {

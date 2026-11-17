@@ -283,6 +283,13 @@ impl FlowView {
             match inspector::ui(ui, p, &flow, &flow.nodes[i], &extra, full) {
                 Some(inspector::Ask::Close) => self.select(None),
                 Some(inspector::Ask::Arm) => self.armed_at = Some(now),
+                Some(inspector::Ask::OpenInDss) => {
+                    if let Ok(c) = server.client(&self.instance)
+                        && let Err(e) = crate::ui::open_in_browser(&dss_url(&c.instance().url, &self.project, &flow.nodes[i]))
+                    {
+                        crate::journal!("app: navigateur injoignable : {e:#}");
+                    }
+                }
                 Some(inspector::Ask::Build(mode)) => {
                     use crate::dss::build::BuildMode;
                     self.armed_at = None;
@@ -533,4 +540,18 @@ fn lineage(f: &FlowResponse, start: &str) -> HashSet<String> {
         }
     }
     seen
+}
+
+/// `dssURL`: where DSS shows an object, in the project it lives in.
+fn dss_url(base: &str, project: &str, n: &crate::ui::flow::FlowNode) -> String {
+    let project = if n.foreign.is_empty() { project } else { &n.foreign };
+    let prefix = format!("{project}.");
+    let name = crate::dss::escape(n.id.strip_prefix(&prefix).unwrap_or(&n.id));
+    let base = base.trim_end_matches('/');
+    match n.kind.as_str() {
+        "recipe" => format!("{base}/projects/{project}/recipes/{name}/"),
+        "managed_folder" => format!("{base}/projects/{project}/managedfolder/{name}/"),
+        "saved_model" => format!("{base}/projects/{project}/savedmodels/{name}/"),
+        _ => format!("{base}/projects/{project}/datasets/{name}/explore/"),
+    }
 }

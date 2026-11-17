@@ -230,10 +230,11 @@ impl Jobs {
         Some(4.0 + 1.0 + 9.0 + if spin { 9.0 + 6.0 } else { 0.0 } + w + 7.0 + 1.0 + 4.0)
     }
 
-    /// `#jobs-pill` in its island, and the list hanging from it when open.
-    pub fn draw_pill(&mut self, ui: &mut egui::Ui, p: &Palette, left: f32, top: f32, name: impl Fn(&str, &str) -> String) {
-        let Some((text, color, spin)) = self.pill(p) else { return };
-        let Some(w) = self.pill_width(ui, p) else { return };
+    /// `#jobs-pill` in its island, and the list hanging from it when open;
+    /// answers the job whose link was clicked, as instance, project and id.
+    pub fn draw_pill(&mut self, ui: &mut egui::Ui, p: &Palette, left: f32, top: f32, name: impl Fn(&str, &str) -> String) -> Option<(String, String, String)> {
+        let (text, color, spin) = self.pill(p)?;
+        let w = self.pill_width(ui, p)?;
         let island = Rect::from_min_size(pos2(left, top), vec2(w, kit::ISLAND_H));
         ui.painter().extend(kit::surface(island, kit::RADIUS_LG, p));
         let pill = Rect::from_min_size(pos2(island.left() + 4.0, island.center().y - 11.0), vec2(w - 8.0, 22.0));
@@ -256,13 +257,15 @@ impl Jobs {
             self.open = !self.open;
         }
         if self.open {
-            self.panel(ui, p, island.right(), island.bottom() + 7.0, &name);
+            return self.panel(ui, p, island.right(), island.bottom() + 7.0, &name);
         }
+        None
     }
 
     /// `#jobs-panel`: 310 px, under the pill, a row per build.
-    fn panel(&mut self, ui: &mut egui::Ui, p: &Palette, right: f32, top: f32, name: &impl Fn(&str, &str) -> String) {
+    fn panel(&mut self, ui: &mut egui::Ui, p: &Palette, right: f32, top: f32, name: &impl Fn(&str, &str) -> String) -> Option<(String, String, String)> {
         let mut clear = false;
+        let mut open: Option<(String, String, String)> = None;
         let area = egui::Area::new(ui.scope_id().with("jobs-panel")).fixed_pos(pos2(right - 310.0, top)).order(egui::Order::Foreground);
         let shown = area.show(ui.ctx(), |ui| {
             let painter = ui.painter().clone();
@@ -329,7 +332,14 @@ impl Jobs {
                 painter.rect_filled(bar, 2.0, p.border);
                 let pct = if j.total > 0 { j.finished as f32 / j.total as f32 } else if j.done { 1.0 } else { 0.0 };
                 painter.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * pct, 3.0)), 2.0, bar_color);
-                painter.text(pos2(x, bar.bottom() + 5.0 + 8.7), Align2::LEFT_CENTER, "Ouvrir dans DSS", font, p.text_dim);
+                // `.jobs-link`: the job in DSS.
+                let lw = painter.layout_no_wrap("Ouvrir dans DSS".into(), font.clone(), p.text_dim).size().x;
+                let link = Rect::from_min_size(pos2(x, bar.bottom() + 5.0), vec2(lw, 17.4));
+                let lr = ui.interact(link, ui.scope_id().with(("job-link", &j.id)), Sense::click());
+                painter.text(pos2(x, link.center().y), Align2::LEFT_CENTER, "Ouvrir dans DSS", font, if lr.hovered() { p.accent } else { p.text_dim });
+                if lr.clicked() {
+                    open = Some((j.instance.clone(), j.project.clone(), j.id.clone()));
+                }
                 y += row_h;
             }
             if self.list.is_empty() {
@@ -344,6 +354,7 @@ impl Jobs {
         } else if shown.response.clicked_elsewhere() {
             self.open = false;
         }
+        open
     }
 }
 

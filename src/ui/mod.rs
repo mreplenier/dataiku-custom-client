@@ -390,6 +390,21 @@ pub(crate) fn body<T: DeserializeOwned>(raw: &Bytes) -> std::result::Result<T, R
 
 /// `f`, given up on after `secs`: what a request context's deadline was to the
 /// Go client.
+/// Opens `url` with whatever the system opens links with.
+pub fn open_in_browser(url: &str) -> Result<()> {
+    let mut cmd = if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+    } else if cfg!(windows) {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    cmd.arg(url).spawn()?;
+    Ok(())
+}
+
 pub(crate) async fn within<T>(secs: u64, f: impl Future<Output = Result<T>>) -> Result<T> {
     tokio::time::timeout(Duration::from_secs(secs), f).await.unwrap_or_else(|_| Err(anyhow!("context deadline exceeded")))
 }

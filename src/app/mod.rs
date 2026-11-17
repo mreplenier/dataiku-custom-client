@@ -371,7 +371,16 @@ impl App {
                 Screen::Flow(f) => f.names(),
                 Screen::Home(_) => Default::default(),
             };
-            self.jobs.draw_pill(ui, &p, right - w, top, |_, r| names.get(r).cloned().unwrap_or_else(|| r.to_string()));
+            let opened = self.jobs.draw_pill(ui, &p, right - w, top, |_, r| names.get(r).cloned().unwrap_or_else(|| r.to_string()));
+            // `jobURL`: the job in DSS.
+            if let Some((instance, project, id)) = opened
+                && let Ok(c) = self.server.client(&instance)
+            {
+                let url = format!("{}/projects/{}/jobs/{}/", c.instance().url.trim_end_matches('/'), crate::dss::escape(&project), crate::dss::escape(&id));
+                if let Err(e) = crate::ui::open_in_browser(&url) {
+                    crate::journal!("app: navigateur injoignable : {e:#}");
+                }
+            }
             right -= w + 7.0;
         }
         // `.search-wrap`: as wide as the bar has spare, between 110 and 400.

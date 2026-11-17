@@ -46,6 +46,7 @@ pub enum Ask {
     Build(BuildMode),
     /// The first press of "Tout l'amont", which arms it.
     Arm,
+    OpenInDss,
 }
 
 pub fn rect(full: Rect) -> Rect {
@@ -108,7 +109,9 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
     // From the bottom up: the actions, the builds and the zone keep their
     // place at the foot of the panel, and the columns take what is between.
     let mut bottom = inner.bottom();
-    bottom = actions(ui, &painter, p, n, x, w, bottom);
+    let (b, ask) = actions(ui, &painter, p, n, x, w, bottom);
+    bottom = b;
+    asked = asked.or(ask);
     let (b, ask) = build(ui, &painter, p, x, w, bottom, n, extra);
     bottom = b;
     asked = asked.or(ask);
@@ -379,7 +382,7 @@ fn build(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32, w: f32
 }
 
 /// `.inspector-actions`: the main action across, then two side by side.
-fn actions(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, n: &FlowNode, x: f32, w: f32, bottom: f32) -> f32 {
+fn actions(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, n: &FlowNode, x: f32, w: f32, bottom: f32) -> (f32, Option<Ask>) {
     let primary = match n.kind.as_str() {
         "recipe" => Some("Éditer le code"),
         "dataset" if n.foreign.is_empty() => Some("Réglages et données"),
@@ -395,11 +398,11 @@ fn actions(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, n: &FlowNode
         y += 29.0 + 6.0;
     }
     let half = (w - 6.0) / 2.0;
-    button(ui, painter, p, Rect::from_min_size(pos2(x, y), vec2(half, 29.0)), "Ouvrir dans DSS", ButtonLook::Bordered, 13.0);
+    let open = button(ui, painter, p, Rect::from_min_size(pos2(x, y), vec2(half, 29.0)), "Ouvrir dans DSS", ButtonLook::Bordered, 13.0).clicked();
     if n.foreign.is_empty() {
         button(ui, painter, p, Rect::from_min_size(pos2(x + half + 6.0, y), vec2(half, 29.0)), "Supprimer", ButtonLook::Danger, 13.0);
     }
-    top
+    (top, open.then_some(Ask::OpenInDss))
 }
 
 /// A section's hairline, its padding and its label.
