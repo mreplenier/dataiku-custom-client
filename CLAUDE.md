@@ -1,0 +1,39 @@
+# Travailler sur ce dépôt
+
+`dku` est un client de remplacement pour l'interface web de Dataiku DSS, porté
+depuis le client Go (~/Code/dataiku-custom-client). Le but est une appli
+**full native Rust** : meilleure maîtrise de la mémoire, plus de performance,
+surtout côté front. Ce n'est pas une simple réécriture : chaque portage est
+l'occasion d'optimiser avec ce que Rust permet.
+
+## Code minimal
+
+- Le moins de code possible, lisible d'un coup d'œil.
+- Pas de boilerplate incompréhensible : pas de macros maison opaques, pas de
+  couches d'abstraction ni de génériques sans besoin réel, pas de trait à une
+  seule implémentation.
+- Un module doit se comprendre sans connaître le framework qui l'entoure.
+- Écrire comme le code voisin : même densité de commentaires, mêmes noms, mêmes
+  idiomes.
+- Éviter les copies inutiles (`&str`, `Cow`, `Arc`) et les allocations
+  intermédiaires, mais mesurer avant d'optimiser.
+
+## Règles du portage
+
+- Écritures en aller-retour : ne jamais perdre un champ que le code ne connaît pas.
+- « Ne jamais deviner » : si une donnée du DSS est absente ou ambiguë, le dire
+  plutôt que d'inventer.
+- Commentaires en anglais, texte d'interface en français.
+- Commits sur `main`, messages préfixés `feat:` / `fix:`. Pas de remote : rien
+  n'est poussé.
+- Logique pure vérifiée par golden files (`testdata/golden`, enregistrés depuis
+  Go) ; serveur HTTP vérifié par diff JSON Go/Rust sur le DSS de démo.
+- rustfmt et clippy ne sont pas installés.
+
+## Front
+
+Natif uniquement, pas de web (ni WebView ni HTML/JS embarqué) à terme. Toolkit :
+egui/eframe (wgpu), choisi sur prototypes contre iced (raisons et mesures dans le
+plan). L'interface appelle `dss`/`layout` en processus, sans HTTP ni JSON entre
+calcul et rendu ; l'éditeur de code est un widget maison sur le `Painter`. Le plan de migration
+est dans `PLAN-MIGRATION.md` (local, hors git).
