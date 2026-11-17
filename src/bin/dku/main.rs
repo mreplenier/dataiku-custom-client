@@ -216,6 +216,10 @@ fn journal_path() -> PathBuf {
 fn new_server(cfg: Config) -> Result<ui::Server> {
     let srv = ui::Server::new(cfg, open_store())?;
     srv.keep_prefs_in(config::dir().join("ui.json"));
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        srv.export_to(PathBuf::from(home).join("Documents").join("dku"));
+    }
+    srv.open_with(open_browser);
     Ok(srv)
 }
 

@@ -11,6 +11,7 @@ mod create;
 mod datasets;
 mod details;
 mod diff;
+mod docexport;
 mod editor;
 mod flow;
 mod lineage;
@@ -99,6 +100,7 @@ pub struct Inner {
     prefs: prefs::Prefs,
     presence: presence::Presence,
     lists: listing::Listings,
+    exports: docexport::Exports,
 }
 
 struct Configured {
@@ -137,6 +139,7 @@ impl Server {
             prefs: Default::default(),
             presence: Default::default(),
             lists: Default::default(),
+            exports: Default::default(),
         })))
     }
 
@@ -221,6 +224,8 @@ impl Server {
             .route("/api/diff/dataset", any(diff::handle_dataset_diff))
             .route("/api/diff/scenario", any(diff::handle_scenario_diff))
             .route("/api/column-lineage", any(lineage::handle_column_lineage))
+            .route("/api/doc/export", any(docexport::handle_doc_export))
+            .route("/api/doc/open", any(docexport::handle_doc_open))
             .route("/api/timing", any(timing::handle_timing))
             .route("/api/prefs", any(prefs::handle_prefs))
             .route_layer(middleware::from_fn_with_state(self.clone(), guard));

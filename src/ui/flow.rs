@@ -181,7 +181,7 @@ impl Server {
 
 /// A project's flow graph with what everything drawn from it needs on top:
 /// what each object is, and which zone it is in.
-async fn read_graph(client: &Client, instance: &str, project: &str) -> Result<(Graph, Option<ObjectTypes>)> {
+pub(crate) async fn read_graph(client: &Client, instance: &str, project: &str) -> Result<(Graph, Option<ObjectTypes>)> {
     // The zones and the types are fetched alongside the graph rather than
     // after it: they are more round trips to the same instance, and paying for
     // them serially would show up directly in the number this page puts on

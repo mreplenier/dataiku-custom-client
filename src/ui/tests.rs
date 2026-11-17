@@ -1244,3 +1244,66 @@ async fn a_declared_schema_is_replaced_only_after_its_comparison() {
     let cols = saved.lock().unwrap().as_ref().unwrap()["schema"]["columns"].clone();
     assert_eq!((cols.as_array().map(Vec::len), cols[0]["comment"].as_str(), cols[1]["name"].as_str()), (Some(2), Some("clé"), Some("libelle")));
 }
+
+/// A fresh directory under the system's temporary one.
+fn temp_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("dku-{name}-{}", rand::random::<u64>()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+// Each format has its folder: a Markdown export does not remove the page an
+// HTML export wrote beside it, and the page carries its faces and pictures.
+#[tokio::test]
+async fn an_export_writes_the_flow_into_the_projects_folder() {
+    let (s, url) = live(&fake_dss(flow_of(9, Default::default())).await).await;
+    let (status, _) = call(&s, &url, Method::POST, "/api/doc/export", Some(json!({"project": "SALES", "format": "html"}))).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "nowhere to write");
+    let dir = temp_dir("export");
+    s.export_to(dir.clone());
+    let mut mains = vec![];
+    for f in ["html", "markdown"] {
+        let (status, text) = call(&s, &url, Method::POST, "/api/doc/export", Some(json!({"project": "SALES", "format": f}))).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let resp: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(resp["dir"].as_str().unwrap(), dir.join("SALES").join(f).to_str().unwrap());
+        assert_eq!(resp["canOpen"], false, "a server given no way to open files says it can");
+        mains.push(resp["main"].as_str().unwrap().to_string());
+    }
+    assert!(mains[0].ends_with("/SALES.html"), "{}", mains[0]);
+    for m in &mains {
+        assert!(std::path::Path::new(m).exists(), "{m} is gone after the other exports");
+    }
+    let page = std::fs::read_to_string(&mains[0]).unwrap();
+    assert!(page.contains("obj0004") && page.contains("@font-face") && page.contains("<svg"));
+    for f in ["pdf", "svg"] {
+        let (status, _) = call(&s, &url, Method::POST, "/api/doc/export", Some(json!({"project": "SALES", "format": f}))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{f}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+static OPENED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(vec![]);
+
+fn record_open(path: &str) -> anyhow::Result<()> {
+    OPENED.lock().unwrap().push(path.to_string());
+    Ok(())
+}
+
+// The open endpoint hands a path to the desktop, so it takes only the paths an
+// export wrote.
+#[tokio::test]
+async fn only_exported_files_are_opened() {
+    let (s, url) = live(&fake_dss(flow_of(3, Default::default())).await).await;
+    let dir = temp_dir("open");
+    s.export_to(dir.clone());
+    s.open_with(record_open);
+    let (status, _) = call(&s, &url, Method::POST, "/api/doc/open", Some(json!({"path": "/etc/passwd"}))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, text) = call(&s, &url, Method::POST, "/api/doc/export", Some(json!({"project": "SALES", "format": "html"}))).await;
+    let main = serde_json::from_str::<Value>(&text).unwrap()["main"].as_str().unwrap().to_string();
+    let (status, text) = call(&s, &url, Method::POST, "/api/doc/open", Some(json!({"path": main}))).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(*OPENED.lock().unwrap(), [main]);
+    std::fs::remove_dir_all(dir).unwrap();
+}

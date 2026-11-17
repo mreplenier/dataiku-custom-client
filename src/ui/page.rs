@@ -145,6 +145,11 @@ fn content_type(path: &str) -> &'static str {
     }
 }
 
+/// An embedded file, for what is served other than as a static file.
+pub(crate) fn asset(path: &str) -> Option<Vec<u8>> {
+    Assets::get(path).map(|f| f.data.into_owned())
+}
+
 pub(crate) async fn handle_static(Path(path): Path<String>) -> Response {
     let Some(file) = Assets::get(&path) else {
         return super::plain(StatusCode::NOT_FOUND, "404 page not found");
