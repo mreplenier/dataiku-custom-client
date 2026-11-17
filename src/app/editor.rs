@@ -48,6 +48,19 @@ pub(crate) struct Editor {
     /// The text the lint last read; it reads again once typing settles.
     linted: Option<String>,
     changed_at: f64,
+    leave: Leave,
+}
+
+/// `promptLeave` and `askLeave`: the question before unsaved code goes.
+#[derive(Clone, Copy, PartialEq)]
+enum Leave {
+    No,
+    /// The sheet is up; "stay" is offered when the leaving can be called off.
+    Asking { cancellable: bool },
+    /// "Enregistrer" was chosen: the panel goes once DSS holds the code.
+    /// `again` when a save was already in flight: what was typed since goes
+    /// in a second one.
+    Saving { again: bool },
 }
 
 /// `SETTLE_MS`: how long typing pauses before the lint reads again.
@@ -58,6 +71,10 @@ pub(crate) enum Ask {
     Close,
     OpenInDss,
     Toast(String),
+    /// The unsaved code is settled, saved or given up on: the panel can go.
+    Left,
+    /// "Continuer à éditer", or a save that failed: the panel stays.
+    Stayed,
 }
 
 impl Editor {
@@ -82,6 +99,7 @@ impl Editor {
             completion: None,
             linted: None,
             changed_at: 0.0,
+            leave: Leave::No,
         }
     }
 
@@ -95,8 +113,32 @@ impl Editor {
         self.field.as_ref().is_some_and(|f| f.text != self.base)
     }
 
+    /// `settleUnsaved`: puts the question up, once.
+    pub fn ask_leave(&mut self, ctx: &egui::Context, cancellable: bool) {
+        if self.leave == Leave::No {
+            self.leave = Leave::Asking { cancellable };
+            self.completion = None;
+            ctx.request_repaint();
+        }
+    }
+
     pub fn ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, instance: &str, project: &str, full: Rect) -> Option<Ask> {
         let mut asked = None;
+        // The keys behind the sheet do nothing while it is up: Escape is
+        // "stay", Enter the focused "Enregistrer".
+        if let Leave::Asking { cancellable } = self.leave {
+            let (esc, enter) = ui.input_mut(|i| {
+                let keys = (i.key_pressed(egui::Key::Escape), i.key_pressed(egui::Key::Enter));
+                i.events.clear();
+                keys
+            });
+            if esc && cancellable {
+                self.leave = Leave::No;
+                asked = Some(Ask::Stayed);
+            } else if enter {
+                asked = self.leave_with(true, server, ui.ctx(), instance, project);
+            }
+        }
         if self.field.is_none()
             && let Some(got) = self.read.ready()
         {
@@ -119,6 +161,19 @@ impl Editor {
             }
         }
         self.saved();
+        if let Leave::Saving { again } = self.leave
+            && self.saving.is_none()
+        {
+            if again && self.dirty() {
+                self.save(server, ui.ctx(), instance, project);
+                self.leave = Leave::Saving { again: false };
+            } else {
+                // A save that fails leaves the panel open with the error on
+                // its pill.
+                self.leave = Leave::No;
+                asked = Some(if self.dirty() { Ask::Stayed } else { Ask::Left });
+            }
+        }
 
         let w = Self::width(full);
         let panel = Rect::from_min_max(pos2(full.right() - 10.0 - w, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0));
@@ -352,7 +407,101 @@ impl Editor {
                 self.format(server);
             }
         }
+        if let Leave::Asking { cancellable } = self.leave {
+            match self.leave_sheet(ui, p, full, cancellable) {
+                Some(None) => {
+                    self.leave = Leave::No;
+                    asked = Some(Ask::Stayed);
+                }
+                Some(Some(save)) => asked = self.leave_with(save, server, ui.ctx(), instance, project),
+                None => {}
+            }
+        }
         asked
+    }
+
+    /// `askLeave`, once answered: given up on, or saved first.
+    fn leave_with(&mut self, save: bool, server: &Server, ctx: &egui::Context, instance: &str, project: &str) -> Option<Ask> {
+        if !save {
+            self.leave = Leave::No;
+            return Some(Ask::Left);
+        }
+        let again = self.saving.is_some();
+        self.save(server, ctx, instance, project);
+        self.leave = Leave::Saving { again };
+        None
+    }
+
+    /// `#editor-leave`: answers `Some(None)` to stay, `Some(Some(save))` to
+    /// go, saving first or not.
+    fn leave_sheet(&self, ui: &egui::Ui, p: &Palette, full: Rect, cancellable: bool) -> Option<Option<bool>> {
+        let mut answer = None;
+        egui::Area::new(ui.scope_id().with("leave")).order(egui::Order::Foreground).fixed_pos(full.min).show(ui.ctx(), |ui| {
+            // Sized to the window, so the area takes every click.
+            let _ = ui.allocate_rect(full, Sense::click());
+            // Painted on a layer of its own: the area's painter shows
+            // nothing on the frames it fades in.
+            let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, ui.scope_id().with("leave-paint")));
+            let tint = if p.dark { Color32::from_black_alpha(158) } else { Color32::from_rgba_unmultiplied(16, 18, 22, 82) };
+            painter.rect_filled(full, 0.0, tint);
+            // `.leave-card`: 480 wide, a head, the note, the buttons.
+            let w = 480.0f32.min(full.width() - 48.0);
+            let note = format!("Le code de {} n'est pas enregistré dans DSS. Enregistrer crée une version dans l'historique du projet.", self.name);
+            let mut job = egui::text::LayoutJob::single_section(note, egui::TextFormat { font_id: sans(13.0, 400), color: p.text_dim, line_height: Some(13.0 * 1.55), ..Default::default() });
+            job.wrap.max_width = w - 2.0 - 32.0;
+            let note = painter.layout_job(job);
+            let head_h = 13.0 + 14.0 * 1.45 + 13.0;
+            let body_h = 16.0 + note.rows.len() as f32 * 13.0 * 1.55 + 16.0;
+            let foot_h = 11.0 + 29.0 + 11.0;
+            let h = 1.0 + head_h + 1.0 + body_h + 1.0 + foot_h + 1.0;
+            let card = Rect::from_center_size(full.center(), vec2(w, h));
+            let lift: &[(i8, u8, f32)] = if p.dark { &[(1, 3, 0.30), (12, 32, 0.38)] } else { &[(1, 3, 0.05), (12, 32, 0.08)] };
+            let shade = if p.dark { Color32::BLACK } else { Color32::from_rgb(16, 18, 22) };
+            for &(y, blur, a) in lift {
+                painter.add(egui::epaint::Shadow { offset: [0, y], blur, spread: 0, color: shade.gamma_multiply(a) }.as_shape(card, kit::RADIUS_LG));
+            }
+            painter.rect_filled(card, kit::RADIUS_LG, p.bg_elevated);
+            let head_b = card.top() + 1.0 + head_h;
+            painter.text(pos2(card.left() + 1.0 + 16.0, card.top() + 1.0 + head_h / 2.0), Align2::LEFT_CENTER, "Code non enregistré", sans(14.0, 550), p.text);
+            painter.hline(card.x_range(), head_b + 0.5, Stroke::new(1.0, p.border));
+            painter.galley(pos2(card.left() + 1.0 + 16.0, head_b + 1.0 + 16.0), note, p.text_dim);
+            // `.sheet-foot`, on the panel's ground.
+            let foot = Rect::from_min_max(pos2(card.left() + 1.0, card.bottom() - 1.0 - foot_h), card.max - vec2(1.0, 1.0));
+            painter.rect_filled(foot, egui::CornerRadius { nw: 0, ne: 0, sw: kit::RADIUS_LG as u8 - 1, se: kit::RADIUS_LG as u8 - 1 }, p.bg_panel);
+            painter.hline(card.x_range(), foot.top() - 0.5, Stroke::new(1.0, p.border));
+            painter.rect_stroke(card, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
+            let button = |x: f32, right: bool, label: &str, primary: bool| {
+                let font = sans(13.0, if primary { 500 } else { 450 });
+                let tw = painter.layout_no_wrap(label.into(), font.clone(), p.text).size().x;
+                let bw = 1.0 + 13.0 + tw + 13.0 + 1.0;
+                let r = Rect::from_min_size(pos2(if right { x - bw } else { x }, foot.center().y - 14.5), vec2(bw, 29.0));
+                let resp = ui.interact(r, ui.scope_id().with(label), Sense::click());
+                let (bg, fg) = match (primary, resp.hovered()) {
+                    (true, h) => (if h { kit::accent_hover(p) } else { p.accent }, Color32::WHITE),
+                    (false, true) => (p.bg_hover, p.text),
+                    (false, false) => (Color32::TRANSPARENT, p.text_dim),
+                };
+                if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                painter.rect_filled(r, kit::RADIUS_SM, bg);
+                painter.text(r.center(), Align2::CENTER_CENTER, label, font, fg);
+                (r, resp.clicked())
+            };
+            let (save_r, save) = button(foot.right() - 13.0, true, "Enregistrer", true);
+            let (_, discard) = button(save_r.left() - 8.0, true, "Ne pas enregistrer", false);
+            let stay = cancellable && button(foot.left() + 13.0, false, "Continuer à éditer", false).1;
+            answer = if stay {
+                Some(None)
+            } else if discard {
+                Some(Some(false))
+            } else if save {
+                Some(Some(true))
+            } else {
+                None
+            };
+        });
+        answer
     }
 
     /// `save`: the code as it is, against what was read.

@@ -50,6 +50,9 @@ pub(crate) struct FlowView {
     removal: Option<super::removal::RemovalPanel>,
     /// The recipe editor, over the inspector while it is open.
     editor: Option<super::editor::Editor>,
+    /// Where the window was going when the editor asked about its unsaved
+    /// code: it goes there once the code is settled.
+    after_leave: Option<Go>,
     /// What lights the flow when it is not the selection: the lens's words.
     filter: Option<String>,
     /// What framing has of the window: under the top bar, short of the panel.
@@ -114,6 +117,7 @@ impl FlowView {
             toast: None,
             removal: None,
             editor: None,
+            after_leave: None,
             filter: None,
             usable: Rect::NOTHING,
             full: Rect::NOTHING,
@@ -203,11 +207,18 @@ impl FlowView {
             self.reload(server, ui.ctx());
         }
         if esc {
-            if self.selected.is_none() && self.filter.is_none() {
+            if let Some(ed) = &mut self.editor {
+                if ed.dirty() {
+                    ed.ask_leave(ui.ctx(), true);
+                } else {
+                    self.editor = None;
+                }
+            } else if self.selected.is_none() && self.filter.is_none() {
                 return Go::Home;
+            } else {
+                self.select(None);
+                self.lineage = None;
             }
-            self.select(None);
-            self.lineage = None;
         }
         if fit {
             self.fit();
@@ -317,15 +328,16 @@ impl FlowView {
         self.dock(ui, p, &flow, full, covered);
         if let Some(ed) = &mut self.editor {
             match ed.ui(ui, server, p, &self.instance, &self.project, full) {
-                Some(super::editor::Ask::Close) => {
-                    // What was typed is kept: saved on the way out.
-                    ed.save(server, ui.ctx(), &self.instance, &self.project);
-                    if !ed.dirty() {
-                        self.editor = None;
-                    } else {
-                        self.toast = Some(format!("Le code de {} est en cours d'enregistrement.", ed.name));
+                // `closeEditor`: asks first while there is unsaved code.
+                Some(super::editor::Ask::Close) if ed.dirty() => ed.ask_leave(ui.ctx(), true),
+                Some(super::editor::Ask::Close) => self.editor = None,
+                Some(super::editor::Ask::Left) => {
+                    self.editor = None;
+                    if let Some(go) = self.after_leave.take() {
+                        return go;
                     }
                 }
+                Some(super::editor::Ask::Stayed) => self.after_leave = None,
                 Some(super::editor::Ask::OpenInDss) => {
                     if let (Some(n), Ok(c)) = (flow.nodes.iter().find(|n| n.id == ed.name || n.name == ed.name), server.client(&self.instance))
                         && let Err(e) = crate::ui::open_in_browser(&dss_url(&c.instance().url, &self.project, n))
@@ -608,6 +620,19 @@ impl FlowView {
 
     /// What the palette offers about this flow (`paletteEntries`), as far as
     /// the native window can do it.
+    /// `guardMorph`: leaving the flow waits on the editor's question while
+    /// it holds unsaved code. Answers where to go now.
+    pub fn hold(&mut self, ctx: &egui::Context, go: Go) -> Go {
+        match &mut self.editor {
+            Some(ed) if ed.dirty() => {
+                ed.ask_leave(ctx, true);
+                self.after_leave = Some(go);
+                Go::Stay
+            }
+            _ => go,
+        }
+    }
+
     pub fn palette_entries(&mut self, server: &Server, kind: Option<&str>, q: &str) -> super::palette::Source<Act> {
         use super::palette::{Entry, Source};
         use crate::dss::build::BuildMode;

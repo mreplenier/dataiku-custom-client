@@ -220,6 +220,11 @@ impl eframe::App for App {
             }
         });
         resize_edges(&ctx);
+        if let Screen::Flow(f) = &mut self.screen
+            && !matches!(go, Go::Stay)
+        {
+            go = f.hold(&ctx, go);
+        }
         match go {
             Go::Stay => {}
             Go::Home => {
