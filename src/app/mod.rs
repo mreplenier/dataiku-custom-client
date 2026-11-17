@@ -12,6 +12,7 @@ mod home;
 mod inspector;
 mod jobs;
 mod kit;
+mod removal;
 mod snapshot;
 mod theme;
 

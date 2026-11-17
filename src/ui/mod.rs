@@ -8,7 +8,7 @@
 
 mod changes;
 mod create;
-mod datasets;
+pub(crate) mod datasets;
 pub(crate) mod details;
 mod diff;
 mod docexport;

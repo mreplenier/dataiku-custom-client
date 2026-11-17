@@ -46,6 +46,8 @@ pub(crate) struct FlowView {
     moving: Option<(String, Task<Result<crate::ui::remove::ZoneMoveResult, String>>)>,
     /// A line for the window to say, taken each frame.
     pub toast: Option<String>,
+    /// The removal panel, over the inspector while it is open.
+    removal: Option<super::removal::RemovalPanel>,
 }
 
 /// What the flow asks of the window.
@@ -84,6 +86,7 @@ impl FlowView {
             zone_edit: Default::default(),
             moving: None,
             toast: None,
+            removal: None,
         }
     }
 
@@ -243,6 +246,9 @@ impl FlowView {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
 
+        let doomed = self.removal.as_mut().and_then(|r| r.doomed());
+        let going: HashSet<String> = doomed.as_ref().map(|d| d.going.iter().cloned().collect()).unwrap_or_default();
+        let breaking: HashSet<String> = doomed.as_ref().map(|d| d.breaking.iter().cloned().collect()).unwrap_or_default();
         let painter = ui.painter_at(full);
         let scene = canvas::Scene {
             flow: &flow,
@@ -254,10 +260,33 @@ impl FlowView {
             hover: self.hover,
             matches: self.lineage.as_ref(),
             building: &self.building,
+            going: &going,
+            breaking: &breaking,
         };
         canvas::paint(&painter, p, &scene);
-        self.dock(ui, p, &flow, full);
-        if let Some(i) = self.selected {
+        // What a panel on the right covers of the dock's row.
+        let covered = if self.removal.is_some() {
+            500.0 + 10.0
+        } else if self.selected.is_some() {
+            inspector::WIDTH + 10.0
+        } else {
+            0.0
+        };
+        self.dock(ui, p, &flow, full, covered);
+        if let Some(panel) = &mut self.removal {
+            match panel.ui(ui, server, p, &self.instance, &self.project, full) {
+                Some(super::removal::Ask::Close) => self.removal = None,
+                Some(super::removal::Ask::Removed(r)) => {
+                    let n = r.deleted.len();
+                    let s = if n > 1 { "s" } else { "" };
+                    self.toast = Some(format!("{n} objet{s} supprimé{s}{}", if r.drop_data { ", tables comprises" } else { "" }));
+                    self.removal = None;
+                    self.select(None);
+                    self.reload(server, ui.ctx());
+                }
+                None => {}
+            }
+        } else if let Some(i) = self.selected {
             let details = self.details.as_mut().and_then(|t| t.ready());
             let details_error = match &details {
                 Some(Err(e)) => Some(e.clone()),
@@ -319,6 +348,9 @@ impl FlowView {
                 }
                 Some(inspector::Ask::Close) => self.select(None),
                 Some(inspector::Ask::Arm) => self.armed_at = Some(now),
+                Some(inspector::Ask::Remove) => {
+                    self.removal = Some(super::removal::RemovalPanel::open(server, ui.ctx(), &self.instance, &self.project, vec![flow.nodes[i].id.clone()]));
+                }
                 Some(inspector::Ask::OpenInDss) => {
                     if let Ok(c) = server.client(&self.instance)
                         && let Err(e) = crate::ui::open_in_browser(&dss_url(&c.instance().url, &self.project, &flow.nodes[i]))
@@ -345,20 +377,75 @@ impl FlowView {
 
     /// `.canvas-dock`: the zoom, the shortcuts, the console, and the key to
     /// the cards' colours, in a row along the bottom.
-    fn dock(&mut self, ui: &mut egui::Ui, p: &Palette, flow: &FlowResponse, full: Rect) {
-        let mut x = full.left() + 10.0;
-        let y = full.bottom() - 10.0 - 30.0;
+    fn dock(&mut self, ui: &mut egui::Ui, p: &Palette, flow: &FlowResponse, full: Rect, covered: f32) {
         let painter = ui.painter_at(full);
-        // Every box has a 1 px border on each side around what it holds.
-        let mut boxed = |w: f32| {
-            let r = Rect::from_min_size(pos2(x, y), vec2(w + 2.0, 30.0));
-            kit::dock_box(&painter, r, p);
-            x += w + 2.0 + 8.0;
-            r
+        let font = sans(12.0, 500);
+        let width = |s: &str, f: &egui::FontId| ui.painter().layout_no_wrap(s.into(), f.clone(), p.text_dim).size().x;
+
+        // The key: the states the cards carry, and the one this window adds.
+        let mut items: Vec<(&str, egui::Color32, bool)> = [
+            ("out_of_date", "Périmé", p.warn, false),
+            ("failed", "Build en échec", p.danger, false),
+            ("empty", "Jamais construit", p.text_faint, true),
+        ]
+        .into_iter()
+        .filter(|(s, ..)| flow.nodes.iter().any(|n| n.state == *s))
+        .map(|(_, l, c, h)| (l, c, h))
+        .collect();
+        if !items.is_empty() {
+            items.push(("En construction", p.accent, false));
+        }
+        let key_font = sans(12.0, 400);
+        let key_widths: Vec<f32> = items.iter().map(|(l, ..)| 7.0 + 5.0 + width(l, &key_font)).collect();
+        // The lens: what is lit and what can be done with it (`renderPill`).
+        let lens: Vec<(String, f32)> = match self.selected {
+            None => vec![],
+            Some(i) => {
+                let n = &flow.nodes[i];
+                let text = format!("Lineage · {}", if n.name.is_empty() { &n.id } else { &n.name });
+                let mut v = vec![(text.clone(), (10.0 + width(&text, &font) + 10.0).max(124.0 - 2.0))];
+                v.push(("Isoler".into(), 10.0 + width("Isoler", &font) + 10.0));
+                if n.kind == "dataset" && n.foreign.is_empty() {
+                    v.push(("Colonnes".into(), 10.0 + width("Colonnes", &font) + 10.0));
+                }
+                v
+            }
         };
 
+        // `.canvas-dock`: a row that wraps, as far as the panel on the right,
+        // and grows upwards from the bottom edge. The lens is one item.
+        let mut widths = vec![2.0 + 24.0 + 1.0 + 42.0 + 1.0 + 24.0 + 2.0, 10.0 + width("?", &font) + 10.0, 10.0 + 13.0 + 6.0 + width("SQL", &font) + 10.0];
+        if !items.is_empty() {
+            widths.push(11.0 * 2.0 + key_widths.iter().sum::<f32>() + 13.0 * (items.len() - 1) as f32);
+        }
+        let lens_w: f32 = lens.iter().map(|(_, w)| w + 2.0).sum::<f32>() + 8.0 * (lens.len().max(1) - 1) as f32;
+        let max_right = full.right() - 10.0 - covered;
+        let mut rows: Vec<Vec<f32>> = vec![vec![]];
+        let mut x = full.left() + 10.0;
+        for w in widths.iter().map(|w| w + 2.0).chain((!lens.is_empty()).then_some(lens_w)) {
+            if x + w > max_right && !rows.last().unwrap().is_empty() {
+                rows.push(vec![]);
+                x = full.left() + 10.0;
+            }
+            rows.last_mut().unwrap().push(x);
+            x += w + 8.0;
+        }
+        let mut places = vec![];
+        for (k, row) in rows.iter().enumerate() {
+            let y = full.bottom() - 10.0 - 30.0 - (rows.len() - 1 - k) as f32 * (30.0 + 8.0);
+            places.extend(row.iter().map(|&x| pos2(x, y)));
+        }
+        let mut places = places.into_iter();
+        // Every box has a 1 px border on each side around what it holds.
+        let boxed = |w: f32, at: egui::Pos2| {
+            let r = Rect::from_min_size(at, vec2(w + 2.0, 30.0));
+            kit::dock_box(&painter, r, p);
+            r
+        };
+        let mut next = || places.next().unwrap_or(pos2(full.left() + 10.0, full.bottom() - 40.0));
+
         // `.zoom-ctl`: − 27% +.
-        let zoom = boxed(2.0 + 24.0 + 1.0 + 42.0 + 1.0 + 24.0 + 2.0);
+        let zoom = boxed(widths[0], next());
         let minus = Rect::from_min_size(pos2(zoom.left() + 1.0 + 2.0, zoom.center().y - 12.0), vec2(24.0, 24.0));
         let level = Rect::from_min_size(pos2(minus.right() + 1.0, zoom.top()), vec2(42.0, 30.0));
         let plus = Rect::from_min_size(pos2(level.right() + 1.0, minus.top()), vec2(24.0, 24.0));
@@ -381,10 +468,8 @@ impl FlowView {
         ui.painter().text(level.center(), egui::Align2::CENTER_CENTER, pct, sans(12.0, 400), p.text_dim);
 
         // `?` and `SQL`, `.dock-btn`s.
-        let font = sans(12.0, 500);
-        let width = |s: &str| ui.painter().layout_no_wrap(s.into(), font.clone(), p.text_dim).size().x;
-        let q = boxed(10.0 + width("?") + 10.0);
-        let sql = boxed(10.0 + 13.0 + 6.0 + width("SQL") + 10.0);
+        let q = boxed(widths[1], next());
+        let sql = boxed(widths[2], next());
         let qr = ui.interact(q, ui.scope_id().with("shortcuts"), Sense::click());
         dock_hover(ui, p, q, qr.hovered());
         ui.painter().text(q.center(), egui::Align2::CENTER_CENTER, "?", font.clone(), if qr.hovered() { p.text } else { p.text_dim });
@@ -392,54 +477,35 @@ impl FlowView {
         dock_hover(ui, p, sql, sr.hovered());
         let c = if sr.hovered() { p.text } else { p.text_dim };
         Icon::Console.paint(ui, pos2(sql.left() + 11.0 + 6.5, sql.center().y), c);
-        ui.painter().text(pos2(sql.left() + 11.0 + 13.0 + 6.0, sql.center().y), egui::Align2::LEFT_CENTER, "SQL", font, c);
+        ui.painter().text(pos2(sql.left() + 11.0 + 13.0 + 6.0, sql.center().y), egui::Align2::LEFT_CENTER, "SQL", font.clone(), c);
 
-        // The key: the states the cards carry, and the one this window adds.
-        let mut items: Vec<(&str, egui::Color32, bool)> = [
-            ("out_of_date", "Périmé", p.warn, false),
-            ("failed", "Build en échec", p.danger, false),
-            ("empty", "Jamais construit", p.text_faint, true),
-        ]
-        .into_iter()
-        .filter(|(s, ..)| flow.nodes.iter().any(|n| n.state == *s))
-        .map(|(_, l, c, h)| (l, c, h))
-        .collect();
         if !items.is_empty() {
-            items.push(("En construction", p.accent, false));
-        }
-        let font = sans(12.0, 400);
-        if !items.is_empty() {
-            let widths: Vec<f32> = items.iter().map(|(l, ..)| 7.0 + 5.0 + ui.painter().layout_no_wrap(l.to_string(), font.clone(), p.text_dim).size().x).collect();
-            let legend = boxed(11.0 * 2.0 + widths.iter().sum::<f32>() + 13.0 * (items.len() - 1) as f32);
+            let legend = boxed(widths[3], next());
             let mut lx = legend.left() + 1.0 + 11.0;
-            for ((l, c, hollow), w) in items.iter().zip(widths) {
+            for ((l, c, hollow), w) in items.iter().zip(key_widths) {
                 let dot = pos2(lx + 3.5, legend.center().y);
                 if *hollow {
                     painter.circle_stroke(dot, 2.8, Stroke::new(1.4, *c));
                 } else {
                     painter.circle_filled(dot, 3.5, *c);
                 }
-                painter.text(pos2(lx + 12.0, legend.center().y), egui::Align2::LEFT_CENTER, *l, font.clone(), p.text_dim);
+                painter.text(pos2(lx + 12.0, legend.center().y), egui::Align2::LEFT_CENTER, *l, key_font.clone(), p.text_dim);
                 lx += w + 13.0;
             }
         }
 
-        // The lens: what is lit and what can be done with it (`renderPill`).
         // The selection's lineage is said, not offered: nothing to click.
-        let Some(i) = self.selected else { return };
-        let n = &flow.nodes[i];
-        let font = sans(12.0, 500);
-        let text = format!("Lineage · {}", if n.name.is_empty() { &n.id } else { &n.name });
-        let w = ui.painter().layout_no_wrap(text.clone(), font.clone(), p.accent).size().x;
-        let pill = boxed((10.0 + w + 10.0).max(124.0 - 2.0));
-        painter.text(pos2(pill.left() + 11.0, pill.center().y), egui::Align2::LEFT_CENTER, text, font.clone(), p.accent);
-        let mut segs = vec!["Isoler"];
-        if n.kind == "dataset" && n.foreign.is_empty() {
-            segs.push("Colonnes");
+        if lens.is_empty() {
+            return;
         }
-        for t in segs {
-            let w = ui.painter().layout_no_wrap(t.into(), font.clone(), p.text_dim).size().x;
-            let r = boxed(10.0 + w + 10.0);
+        let mut at = next();
+        for (k, (t, w)) in lens.iter().enumerate() {
+            let r = boxed(*w, at);
+            at.x += w + 2.0 + 8.0;
+            if k == 0 {
+                painter.text(pos2(r.left() + 11.0, r.center().y), egui::Align2::LEFT_CENTER, t, font.clone(), p.accent);
+                continue;
+            }
             let resp = ui.interact(r, ui.scope_id().with(t), Sense::click());
             dock_hover(ui, p, r, resp.hovered());
             painter.text(pos2(r.left() + 11.0, r.center().y), egui::Align2::LEFT_CENTER, t, font.clone(), if resp.hovered() { p.text } else { p.text_dim });

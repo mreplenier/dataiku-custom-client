@@ -180,6 +180,9 @@ pub struct Scene<'a> {
     pub matches: Option<&'a HashSet<String>>,
     /// What the window's builds are writing now: BUILDING_MARK, the accent.
     pub building: &'a HashSet<String>,
+    /// What a removal would delete, and what would be left reading it.
+    pub going: &'a HashSet<String>,
+    pub breaking: &'a HashSet<String>,
 }
 
 impl Scene<'_> {
@@ -738,6 +741,18 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
         if !proxy {
             painter.rect_filled(r, radius, p.bg_elevated.gamma_multiply(a));
         }
+        // A pending deletion tints the card, and not only its border: the
+        // warn colour and a recipe's own are the same amber.
+        let doom = if s.going.contains(&n.id) {
+            Some(p.danger)
+        } else if s.breaking.contains(&n.id) {
+            Some(p.warn)
+        } else {
+            None
+        };
+        if let Some(c) = doom {
+            painter.rect_filled(r, radius, c.gamma_multiply(if c == p.warn { 0.34 } else { 0.2 } * a));
+        }
         let color = node_color(p, &n.kind);
         if !chip {
             let c = if proxy { p.text_faint } else { color };
@@ -745,17 +760,27 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
             painter.rect_filled(icon, 6.0 * z, c.gamma_multiply((if proxy { 0.1 } else { 0.13 }) * a));
             kind_icon(painter, if proxy { "proxy" } else { &n.kind }, icon.center(), c.gamma_multiply(a), z);
         }
-        let edge = if selected {
+        let edge = if let Some(c) = doom {
+            c
+        } else if selected {
             p.accent
         } else if hovered || proxy || chip {
             p.border_strong
         } else {
             p.card_edge
         };
-        let width = if selected { 1.8 } else { 1.0 };
+        let width = if selected || doom.is_some() { 1.8 } else { 1.0 };
         let stroke = Stroke::new(width, edge.gamma_multiply(a));
-        if !n.foreign.is_empty() || (proxy && !selected) {
-            let (dash, gap) = if !n.foreign.is_empty() && !proxy { (4.0, 3.0) } else { (1.5, 3.0) };
+        // Struck through, as a list is: what is going is drawn on its way out.
+        let going = doom == Some(p.danger);
+        if going || !n.foreign.is_empty() || (proxy && !selected) {
+            let (dash, gap) = if going {
+                (5.0, 3.0)
+            } else if !n.foreign.is_empty() && !proxy {
+                (4.0, 3.0)
+            } else {
+                (1.5, 3.0)
+            };
             painter.extend(Shape::dashed_line(&rounded_rect_points(r, radius), stroke, dash, gap));
         } else {
             painter.rect_stroke(r, radius, stroke, egui::StrokeKind::Middle);

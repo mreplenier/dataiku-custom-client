@@ -47,6 +47,7 @@ pub enum Ask {
     /// The first press of "Tout l'amont", which arms it.
     Arm,
     OpenInDss,
+    Remove,
     /// Into this zone, or a new one by that name.
     MoveZone { zone: String, new_zone: String },
 }
@@ -495,10 +496,11 @@ fn actions(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, n: &FlowNode
     }
     let half = (w - 6.0) / 2.0;
     let open = button(ui, painter, p, Rect::from_min_size(pos2(x, y), vec2(half, 29.0)), "Ouvrir dans DSS", ButtonLook::Bordered, 13.0).clicked();
+    let mut remove = false;
     if n.foreign.is_empty() {
-        button(ui, painter, p, Rect::from_min_size(pos2(x + half + 6.0, y), vec2(half, 29.0)), "Supprimer", ButtonLook::Danger, 13.0);
+        remove = button(ui, painter, p, Rect::from_min_size(pos2(x + half + 6.0, y), vec2(half, 29.0)), "Supprimer", ButtonLook::Danger, 13.0).clicked();
     }
-    (top, open.then_some(Ask::OpenInDss))
+    (top, if remove { Some(Ask::Remove) } else { open.then_some(Ask::OpenInDss) })
 }
 
 /// A section's hairline, its padding and its label.

@@ -57,10 +57,10 @@ struct RemoveRequest {
 /// What is gone.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct RemoveResult {
-    project: String,
-    deleted: Vec<String>,
-    drop_data: bool,
+pub(crate) struct RemoveResult {
+    pub project: String,
+    pub deleted: Vec<String>,
+    pub drop_data: bool,
 }
 
 /// What this would actually delete.
@@ -102,20 +102,30 @@ pub(crate) async fn handle_remove(State(s): State<Server>, method: Method, raw: 
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    if let Some(reason) = dataset_read_only(client.instance()) {
-        return refuse(StatusCode::FORBIDDEN, reason);
-    }
-    let (deleted, res) = client.remove(&req.project, &req.objects, req.drop_data).await;
-    // Whatever went is gone, failure or not, so the cached flow is wrong
-    // either way — dropped before the error is reported rather than after.
-    if !deleted.is_empty() {
-        let key = project_key(&client, &req.project);
-        s.invalidate(&key);
-        crate::journal!("ui: supprimé sur {}: {} (données: {})", key, deleted.join(", "), req.drop_data);
-    }
-    match res {
-        Ok(()) => ok(&RemoveResult { project: req.project, deleted, drop_data: req.drop_data }),
+    match s.remove(&client, &req.project, &req.objects, req.drop_data).await {
+        Ok(result) => ok(&result),
+        Err(e) if e.is::<Forbidden>() => refuse(StatusCode::FORBIDDEN, format!("{e:#}")),
         Err(e) => fail(&e),
+    }
+}
+
+impl Server {
+    /// Carries out a removal plan's `objects`, their tables too when
+    /// `drop_data` says so.
+    pub(crate) async fn remove(&self, client: &Client, project: &str, objects: &[RemovalItem], drop_data: bool) -> anyhow::Result<RemoveResult> {
+        if let Some(reason) = dataset_read_only(client.instance()) {
+            return Err(Forbidden(reason).into());
+        }
+        let (deleted, res) = client.remove(project, objects, drop_data).await;
+        // Whatever went is gone, failure or not, so the cached flow is wrong
+        // either way — dropped before the error is reported rather than after.
+        if !deleted.is_empty() {
+            let key = project_key(client, project);
+            self.invalidate(&key);
+            crate::journal!("ui: supprimé sur {}: {} (données: {})", key, deleted.join(", "), drop_data);
+        }
+        res?;
+        Ok(RemoveResult { project: project.into(), deleted, drop_data })
     }
 }
 
