@@ -147,16 +147,23 @@ impl Palette {
 
 /// The weights app.css asks of Inter, each its own family: egui picks a face
 /// per family, and a variable font gives one per weight with its `wght` axis.
-const SANS_WEIGHTS: [u16; 6] = [400, 450, 500, 550, 600, 700];
+const SANS_WEIGHTS: [u16; 7] = [400, 450, 500, 550, 600, 650, 700];
 const MONO_WEIGHTS: [u16; 3] = [400, 500, 600];
 
 const INTER: &[u8] = include_bytes!("fonts/Inter.ttf");
 const MONO: &[u8] = include_bytes!("fonts/JetBrainsMono-latin.ttf");
 const MONO_EXT: &[u8] = include_bytes!("fonts/JetBrainsMono-latin-ext.ttf");
 
-/// Inter at `weight` (the nearest of those registered), as `font-weight` says.
+/// Inter's optical sizes registered: Chrome sets the `opsz` axis to the size
+/// of the text (`font-optical-sizing: auto`), which draws a 34 px title
+/// tighter than the 14 px design scaled up.
+const SANS_OPSZ: [u16; 3] = [14, 24, 32];
+
+/// Inter at `weight` (the nearest of those registered), as `font-weight` says,
+/// in the optical size nearest to `size`.
 pub fn sans(size: f32, weight: u16) -> FontId {
-    FontId::new(size, FontFamily::Name(format!("sans{}", nearest(&SANS_WEIGHTS, weight)).into()))
+    let opsz = nearest(&SANS_OPSZ, size.clamp(14.0, 32.0).round() as u16);
+    FontId::new(size, FontFamily::Name(format!("sans{}@{opsz}", nearest(&SANS_WEIGHTS, weight)).into()))
 }
 
 /// JetBrains Mono at `weight`.
@@ -173,21 +180,23 @@ fn nearest(of: &[u16], w: u16) -> u16 {
 /// read.
 pub fn fonts(ctx: &egui::Context) {
     let mut f = FontDefinitions::empty();
-    let face = |bytes: &'static [u8], w: u16| {
-        let tweak = egui::epaint::text::FontTweak { coords: egui::epaint::text::VariationCoords::new([(b"wght", w as f32)]), ..Default::default() };
+    let face = |bytes: &'static [u8], axes: &[(&[u8; 4], f32)]| {
+        let tweak = egui::epaint::text::FontTweak { coords: egui::epaint::text::VariationCoords::new(axes.iter().copied()), ..Default::default() };
         std::sync::Arc::new(FontData::from_static(bytes).tweak(tweak))
     };
     for w in SANS_WEIGHTS {
-        f.font_data.insert(format!("Inter{w}"), face(INTER, w));
-        f.families.insert(FontFamily::Name(format!("sans{w}").into()), vec![format!("Inter{w}"), "Mono400".into(), "MonoExt".into()]);
+        for o in SANS_OPSZ {
+            f.font_data.insert(format!("Inter{w}@{o}"), face(INTER, &[(b"wght", w as f32), (b"opsz", o as f32)]));
+            f.families.insert(FontFamily::Name(format!("sans{w}@{o}").into()), vec![format!("Inter{w}@{o}"), "Mono400".into(), "MonoExt".into()]);
+        }
     }
     for w in MONO_WEIGHTS {
-        f.font_data.insert(format!("Mono{w}"), face(MONO, w));
-        f.families.insert(FontFamily::Name(format!("mono{w}").into()), vec![format!("Mono{w}"), "MonoExt".into(), "Inter400".into()]);
+        f.font_data.insert(format!("Mono{w}"), face(MONO, &[(b"wght", w as f32)]));
+        f.families.insert(FontFamily::Name(format!("mono{w}").into()), vec![format!("Mono{w}"), "MonoExt".into(), "Inter400@14".into()]);
     }
-    f.font_data.insert("MonoExt".into(), face(MONO_EXT, 400));
-    f.families.insert(FontFamily::Proportional, vec!["Inter400".into(), "Mono400".into(), "MonoExt".into()]);
-    f.families.insert(FontFamily::Monospace, vec!["Mono400".into(), "MonoExt".into(), "Inter400".into()]);
+    f.font_data.insert("MonoExt".into(), face(MONO_EXT, &[(b"wght", 400.0)]));
+    f.families.insert(FontFamily::Proportional, vec!["Inter400@14".into(), "Mono400".into(), "MonoExt".into()]);
+    f.families.insert(FontFamily::Monospace, vec!["Mono400".into(), "MonoExt".into(), "Inter400@14".into()]);
     ctx.set_fonts(f);
     ctx.all_styles_mut(|s| {
         use egui::TextStyle;
@@ -229,6 +238,7 @@ mod tests {
             (sans(12.0, 400), "Build en échec", 82.7),
             (sans(12.0, 400), "Jamais construit", 92.1),
             (sans(12.0, 400), "En construction", 87.5),
+            (sans(34.0, 650), "Bonjour, Mathieu Eplenier", 396.229),
         ];
         for (font, text, chrome) in cases {
             let w = ctx.fonts_mut(|f| f.layout_no_wrap(text.into(), font.clone(), Color32::WHITE).size().x);
@@ -236,3 +246,4 @@ mod tests {
         }
     }
 }
+

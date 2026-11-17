@@ -109,7 +109,9 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
             let screen = if start.project.is_empty() {
                 Screen::Home(home::Home::new(&server, &cc.egui_ctx, &start.instance))
             } else {
-                Screen::Flow(flow::FlowView::new(&server, &cc.egui_ctx, &start.instance, &start.project, &start.object))
+                let view = flow::FlowView::new(&server, &cc.egui_ctx, &start.instance, &start.project, &start.object);
+                home::remember(&server, &view.instance, &start.project);
+                Screen::Flow(view)
             };
             Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None }))
         }),
@@ -179,6 +181,7 @@ impl eframe::App for App {
                 self.screen = Screen::Home(home::Home::new(&self.server, &ctx, &instance));
             }
             Go::Flow { instance, project } => {
+                home::remember(&self.server, &instance, &project);
                 self.screen = Screen::Flow(flow::FlowView::new(&self.server, &ctx, &instance, &project, ""));
             }
         }
