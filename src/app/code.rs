@@ -8,6 +8,8 @@ use std::ops::Range;
 use eframe::egui::{self, Align2, Color32, Event, Key, Pos2, Rect, Sense, Stroke, pos2};
 
 use super::highlight::{self, Class, Token};
+
+mod multi;
 use super::theme::{Palette, mono};
 
 const SIZE: f32 = 13.0;
@@ -47,9 +49,18 @@ pub struct CodeField {
     tip_since: Option<f64>,
     /// What the find bar found, and which of it is current.
     pub found: (Vec<Range<usize>>, Option<usize>),
-    /// Scroll the selection into sight as find.js does: a third down when it
-    /// is out of sight or within 24 px of an edge.
-    reveal: bool,
+    /// Bring this byte into sight as find.js and multicaret.js do: a third
+    /// down when it is out of sight or within 24 px of an edge.
+    reveal_at: Option<usize>,
+    /// The carets besides the primary (multi.rs).
+    extra: Vec<multi::Sel>,
+    /// Where an Alt+Maj drag started, as a line and a column.
+    column_from: Option<(usize, usize)>,
+    /// When the carets last moved or the text changed: their blink starts
+    /// over from there, as a text area's does.
+    blink_since: f64,
+    /// This frame's time, for what edits outside of `ui`'s arguments.
+    now: f64,
 }
 
 /// A lint remark on some words: byte offsets, its level (0 info, 1 warn,
@@ -92,7 +103,7 @@ pub struct Outcome {
 
 impl CodeField {
     pub fn new(text: String, read_only: bool) -> CodeField {
-        CodeField { text, caret: 0, anchor: 0, want_col: None, scroll: egui::Vec2::ZERO, undo: vec![], redo: vec![], steps: 0, typed_at: 0.0, tokens: None, read_only, follow: false, focus: true, marks: vec![], hover: None, tip_since: None, geo: (0.0, 1.0, 0.0), found: (vec![], None), reveal: false }
+        CodeField { text, caret: 0, anchor: 0, want_col: None, scroll: egui::Vec2::ZERO, undo: vec![], redo: vec![], steps: 0, typed_at: 0.0, tokens: None, read_only, follow: false, focus: true, marks: vec![], hover: None, tip_since: None, geo: (0.0, 1.0, 0.0), found: (vec![], None), reveal_at: None, extra: vec![], column_from: None, blink_since: 0.0, now: 0.0 }
     }
 
     fn line_starts(&self) -> Vec<usize> {
@@ -117,7 +128,8 @@ impl CodeField {
     pub fn reveal(&mut self, r: Range<usize>) {
         (self.anchor, self.caret) = (r.start, r.end);
         self.want_col = None;
-        self.reveal = true;
+        self.extra.clear();
+        self.reveal_at = Some(r.start);
     }
 
     /// The line holding byte `at`, and its start.
@@ -184,6 +196,7 @@ impl CodeField {
         let r = self.selection();
         self.text.replace_range(r.clone(), s);
         self.marks.clear();
+        self.extra.clear();
         self.caret = r.start + s.len();
         self.anchor = self.caret;
         self.want_col = None;
@@ -354,6 +367,7 @@ impl CodeField {
         self.snapshot();
         self.text = text;
         self.marks.clear();
+        self.extra.clear();
         self.caret = self.caret.min(self.text.len());
         while !self.text.is_char_boundary(self.caret) {
             self.caret -= 1;
@@ -368,29 +382,6 @@ impl CodeField {
 
     fn next_char(&self, at: usize) -> usize {
         self.text[at..].chars().next().map_or(at, |c| at + c.len_utf8())
-    }
-
-    /// codekeys.js's `wordEdge`: where Ctrl and an arrow land from `at`, past
-    /// the blanks and the line ends, then past one run of the same kind, so
-    /// that a.col_name is three stops. `lines` false stops at a line end, for
-    /// the deletions: Ctrl+Retour arrière at the start of a line takes the
-    /// line end alone, and in the indentation only the indentation.
-    fn word_edge(&self, at: usize, forward: bool, lines: bool) -> usize {
-        let t = &self.text;
-        let next = |i: usize| if forward { t[i..].chars().next() } else { t[..i].chars().next_back() };
-        let step = |i: usize, c: char| if forward { i + c.len_utf8() } else { i - c.len_utf8() };
-        let mut i = at;
-        if !lines && next(i) == Some('\n') {
-            return step(i, '\n');
-        }
-        while let Some(c) = next(i).filter(|&c| kind(c) == ' ' || (lines && c == '\n')) {
-            i = step(i, c);
-        }
-        let Some(k) = next(i).filter(|&c| c != '\n').map(kind) else { return i };
-        while let Some(c) = next(i).filter(|&c| kind(c) == k) {
-            i = step(i, c);
-        }
-        i
     }
 
     /// The run of one kind a double click takes: the word, the blanks or the
@@ -431,7 +422,9 @@ impl CodeField {
         let gut_w = digits as f32 * cw + 20.0;
         let code_left = rect.left() + digits as f32 * cw + 26.0;
         let now = ui.input(|i| i.time);
+        self.now = now;
         self.geo = (code_left, cw, rect.top());
+        let was = (self.caret, self.anchor, self.steps, self.extra.len(), self.text.len());
         let mut out = Outcome { focused, ..Default::default() };
 
         // The mouse: a click puts the caret, a drag selects, a double click
@@ -442,13 +435,33 @@ impl CodeField {
             let end = starts.get(line + 1).map_or(text.len(), |s| s - 1);
             starts[line] + Self::byte_at(&text[starts[line]..end], col)
         };
+        // Alt+clic adds a caret, Alt+Maj and a drag a column of them.
+        let point = |pos: Pos2, scroll: egui::Vec2| {
+            let row = ((pos.y - rect.top() - PAD_TOP + scroll.y) / LINE).floor().max(0.0) as usize;
+            (row, ((pos.x - code_left + scroll.x) / cw).round().max(0.0) as usize)
+        };
+        if !resp.dragged() {
+            self.column_from = None;
+        }
         if let Some(pos) = resp.interact_pointer_pos() {
-            let shift = ui.input(|i| i.modifiers.shift);
+            let m = ui.input(|i| i.modifiers);
+            let shift = m.shift;
             let at = to_byte(pos, self.scroll, &self.text, &starts);
-            if resp.double_clicked() {
+            let alt = m.alt && !m.command;
+            if alt && shift && (resp.drag_started() || resp.clicked()) {
+                let from = point(ui.input(|i| i.pointer.press_origin()).unwrap_or(pos), self.scroll);
+                self.column_from = Some(from);
+                self.column(from, point(pos, self.scroll));
+            } else if let Some(from) = self.column_from.filter(|_| resp.dragged()) {
+                self.column(from, point(pos, self.scroll));
+            } else if alt && (resp.drag_started() || resp.clicked()) {
+                self.alt_click(at);
+                out.moved = true;
+            } else if resp.double_clicked() {
                 let w = self.word_at(at);
                 (self.anchor, self.caret) = (w.start, w.end);
             } else if resp.drag_started() || resp.clicked() {
+                self.extra.clear();
                 self.move_to(at, shift);
                 out.moved = true;
             } else if resp.dragged() {
@@ -469,6 +482,11 @@ impl CodeField {
             self.keys(ui, now, &mut out);
             out.moved |= !out.changed && self.caret != caret;
         }
+        if was != (self.caret, self.anchor, self.steps, self.extra.len(), self.text.len()) {
+            self.blink_since = now;
+        }
+        // `mc-blink`: lit for the first half of 1.06 s, from the last change.
+        let lit = ((now - self.blink_since) / 0.53) as u64 % 2 == 0;
 
         // Within the text's extent, and the caret in sight after a move.
         let starts = self.line_starts();
@@ -492,8 +510,8 @@ impl CodeField {
             }
             self.follow = false;
         }
-        if std::mem::take(&mut self.reveal) {
-            let start = self.caret.min(self.anchor);
+        if let Some(start) = self.reveal_at.take() {
+            let start = start.min(self.text.len());
             let line = Self::line_of(&starts, start);
             let end = self.line_end(&starts, line);
             let top = PAD_TOP + line as f32 * LINE;
@@ -502,12 +520,18 @@ impl CodeField {
                 self.scroll.y = (top - rect.height() / 3.0).max(0.0);
             }
             let left = Self::col_of(&self.text[starts[line]..end], start - starts[line]) as f32 * cw;
-            let width = (self.caret.max(self.anchor) - start).min(end - start) as f32 * cw;
+            // A match is kept whole in sight; a caret is a point.
+            let sel = self.selection();
+            let width = if sel.start == start { (sel.end.min(end) - start) as f32 * cw } else { 0.0 };
             if left < self.scroll.x + 24.0 || left + width > self.scroll.x + view_w - 24.0 {
                 self.scroll.x = (left - view_w / 3.0).max(0.0);
             }
         }
         self.scroll.y = self.scroll.y.clamp(0.0, max_y);
+        // Sideways no further than the widest line, as a text area's
+        // `scrollWidth` has it (its right padding left out).
+        let widest = (0..starts.len()).map(|l| Self::col_of(&self.text[starts[l]..self.line_end(&starts, l)], usize::MAX)).max().unwrap_or(0);
+        self.scroll.x = self.scroll.x.clamp(0.0, (widest as f32 * cw - (rect.right() - code_left)).max(0.0));
 
         // What is in sight, line by line.
         let first = (self.scroll.y / LINE).floor() as usize;
@@ -540,6 +564,17 @@ impl CodeField {
                 let b = Self::col_of(text, sel.end.min(le) - ls) as f32 + if sel.end > le { 0.6 } else { 0.0 };
                 let r = Rect::from_min_max(pos2(code_left + a * cw - self.scroll.x, y), pos2(code_left + b * cw - self.scroll.x, y + LINE));
                 code_clip.rect_filled(r, 0.0, p.accent.gamma_multiply(if p.dark { 0.34 } else { 0.24 }));
+            }
+            // `.editor-carets .sel`: the other carets' selections, a line end
+            // drawn as one space.
+            for r in &self.extra {
+                let (a, b) = (r.a.min(r.h), r.a.max(r.h));
+                if a < b && a <= le && b >= ls {
+                    let x0 = Self::col_of(text, a.max(ls) - ls) as f32;
+                    let x1 = Self::col_of(text, b.min(le) - ls) as f32 + if b > le { 1.0 } else { 0.0 };
+                    let r = Rect::from_min_max(pos2(code_left + x0 * cw - self.scroll.x, y), pos2(code_left + x1 * cw - self.scroll.x, y + LINE));
+                    code_clip.rect_filled(r, 0.0, p.accent.gamma_multiply(if p.dark { 0.34 } else { 0.24 }));
+                }
             }
             // The line's tokens, tabs expanded.
             let mut job = egui::text::LayoutJob::default();
@@ -588,18 +623,31 @@ impl CodeField {
                 let pts: Vec<Pos2> = (0..=((b - a) / 2.0).ceil() as usize).map(|k| pos2(a + k as f32 * 2.0, uy + if k % 2 == 0 { 0.0 } else { 1.5 })).collect();
                 code_clip.add(egui::Shape::line(pts, Stroke::new(width, color)));
             }
+            let glyph_h = galley.size().y;
             code_clip.galley(pos2(code_left - self.scroll.x, base), galley, p.text);
             // The caret, accent, blinking while the field has the focus.
-            if focused && line == caret_line && ((now * 1000.0) as u64 / 530) % 2 == 0 {
-                let x = code_left + Self::col_of(text, self.caret - ls) as f32 * cw - self.scroll.x;
-                code_clip.vline(x, (y + 2.0)..=(y + LINE - 2.0), Stroke::new(1.5, p.accent));
+            // With several, `.editor-carets .mc`: 2 px each, as tall as the
+            // glyphs, all on one clock.
+            if focused && lit {
+                if self.extra.is_empty() {
+                    if line == caret_line {
+                        let x = code_left + Self::col_of(text, self.caret - ls) as f32 * cw - self.scroll.x;
+                        code_clip.vline(x, (y + 2.0)..=(y + LINE - 2.0), Stroke::new(1.5, p.accent));
+                    }
+                } else {
+                    for h in std::iter::once(self.caret).chain(self.extra.iter().map(|r| r.h)).filter(|h| (ls..=le).contains(h)) {
+                        let x = code_left + Self::col_of(text, h - ls) as f32 * cw - self.scroll.x;
+                        code_clip.rect_filled(Rect::from_min_max(pos2(x - 1.0, base), pos2(x + 1.0, base + glyph_h)), 0.0, p.accent);
+                    }
+                }
             }
         }
         if !self.card(ui, p, rect, code_left, cw, &starts, focused, now) {
             self.tip_since = None;
         }
         if focused {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(530));
+            let left = 0.53 - (now - self.blink_since).rem_euclid(0.53);
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left));
         }
         out
     }
@@ -702,6 +750,35 @@ impl CodeField {
         for e in events {
             match e {
                 Event::Text(t) if case_letter.take().is_some_and(|l: &str| t.eq_ignore_ascii_case(l)) => {}
+                // With several carets, their keys are multi.rs's.
+                Event::Text(t) if !t.is_empty() && self.multi() => {
+                    if !self.read_only {
+                        self.type_text(&t);
+                        changed = true;
+                    }
+                }
+                Event::Paste(t) if self.multi() => {
+                    if !self.read_only {
+                        self.paste(&t.replace("\r\n", "\n"));
+                        changed = true;
+                    }
+                }
+                Event::Copy | Event::Cut if self.multi() => {
+                    if let Some(t) = self.copied() {
+                        ui.ctx().copy_text(t);
+                        if matches!(e, Event::Cut) && !self.read_only {
+                            self.cut();
+                            changed = true;
+                        }
+                    }
+                }
+                Event::Key { key, pressed: true, modifiers: m, .. } if let Some(c) = self.multi_key(key, m) => {
+                    changed |= c;
+                    // Échap goes back to one caret, and to nothing else.
+                    if key == Key::Escape {
+                        ui.input_mut(|i| i.events.retain(|e| !matches!(e, Event::Key { key: Key::Escape, .. })));
+                    }
+                }
                 Event::Text(t) if !t.is_empty() => {
                     let mut one = t.chars();
                     match (one.next(), one.next()) {
@@ -768,7 +845,7 @@ impl CodeField {
                 let sel = self.selection();
                 // Ctrl only: on a Mac, Cmd and an arrow go to the line's start.
                 let at = if m.ctrl && !m.alt {
-                    self.word_edge(self.caret, false, true)
+                    word_edge(&self.text, self.caret, false, true)
                 } else if m.mac_cmd {
                     ls
                 } else if !shift && !sel.is_empty() {
@@ -782,7 +859,7 @@ impl CodeField {
             Key::ArrowRight => {
                 let sel = self.selection();
                 let at = if m.ctrl && !m.alt {
-                    self.word_edge(self.caret, true, true)
+                    word_edge(&self.text, self.caret, true, true)
                 } else if m.mac_cmd {
                     le
                 } else if !shift && !sel.is_empty() {
@@ -817,6 +894,7 @@ impl CodeField {
                 if let Some((t, c, a)) = self.undo.pop() {
                     self.redo.push((std::mem::replace(&mut self.text, t), self.caret, self.anchor));
                     self.marks.clear();
+                    self.extra.clear();
                     (self.caret, self.anchor) = (c, a);
                     self.follow = true;
                     return true;
@@ -826,6 +904,7 @@ impl CodeField {
                 if let Some((t, c, a)) = self.redo.pop() {
                     self.undo.push((std::mem::replace(&mut self.text, t), self.caret, self.anchor));
                     self.marks.clear();
+                    self.extra.clear();
                     (self.caret, self.anchor) = (c, a);
                     self.follow = true;
                     return true;
@@ -838,7 +917,7 @@ impl CodeField {
                 if self.selection().is_empty() {
                     let (before, after) = (self.text[..c].chars().next_back(), self.text[c..].chars().next());
                     self.anchor = if m.ctrl && !shift {
-                        self.word_edge(c, forward, false)
+                        word_edge(&self.text, c, forward, false)
                     } else if forward {
                         self.next_char(c)
                     } else if !m.command && !m.alt && before.and_then(pair).is_some_and(|p| Some(p) == after) {
@@ -889,6 +968,28 @@ fn pair(c: char) -> Option<char> {
         '\'' | '"' => Some(c),
         _ => None,
     }
+}
+
+/// codekeys.js's `wordEdge`: where Ctrl and an arrow land from `at`, past
+/// the blanks and the line ends, then past one run of the same kind, so
+/// that a.col_name is three stops. `lines` false stops at a line end, for
+/// the deletions: Ctrl+Retour arrière at the start of a line takes the
+/// line end alone, and in the indentation only the indentation.
+fn word_edge(t: &str, at: usize, forward: bool, lines: bool) -> usize {
+    let next = |i: usize| if forward { t[i..].chars().next() } else { t[..i].chars().next_back() };
+    let step = |i: usize, c: char| if forward { i + c.len_utf8() } else { i - c.len_utf8() };
+    let mut i = at;
+    if !lines && next(i) == Some('\n') {
+        return step(i, '\n');
+    }
+    while let Some(c) = next(i).filter(|&c| kind(c) == ' ' || (lines && c == '\n')) {
+        i = step(i, c);
+    }
+    let Some(k) = next(i).filter(|&c| c != '\n').map(kind) else { return i };
+    while let Some(c) = next(i).filter(|&c| kind(c) == k) {
+        i = step(i, c);
+    }
+    i
 }
 
 /// What a character is to Ctrl and an arrow: a blank, a line end, a name's
@@ -1063,12 +1164,12 @@ mod tests {
     #[test]
     fn ctrl_and_an_arrow_step_over_names_and_punctuation() {
         let f = field("a.col_name  + 1\n  b");
-        let stops: Vec<usize> = std::iter::successors(Some(0), |&i| Some(f.word_edge(i, true, true)).filter(|&j| j != i)).collect();
+        let stops: Vec<usize> = std::iter::successors(Some(0), |&i| Some(word_edge(&f.text, i, true, true)).filter(|&j| j != i)).collect();
         assert_eq!(stops, vec![0, 1, 2, 10, 13, 15, 19]);
         // Deleting from a line's start takes the line end alone.
         let f = field("ab\n  cd");
-        assert_eq!(f.word_edge(5, false, false), 3);
-        assert_eq!(f.word_edge(3, false, false), 2);
+        assert_eq!(word_edge(&f.text, 5, false, false), 3);
+        assert_eq!(word_edge(&f.text, 3, false, false), 2);
     }
 
     #[test]

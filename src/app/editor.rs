@@ -377,6 +377,10 @@ impl Editor {
             let mut out = field.ui(ui, p, area, &self.recipe_type);
             // Ctrl+F, Ctrl+H: in any recipe's code, finding is not only for SQL.
             out.changed |= self.find.ui(ui, p, field, area, out.focused);
+            // Several carets pause the completion: the keys are theirs.
+            if field.multi() {
+                self.completion = None;
+            }
             let names = server.config().sql_names;
             if let Some(i) = accept {
                 if let Some((range, text)) = self.completion.as_ref().and_then(|c| c.insertion(&field.text, i)) {
@@ -390,7 +394,7 @@ impl Editor {
                         self.completion = super::complete::open(&field.text, field.caret(), None, &self.recipe_type, &self.inputs, &self.vars, &names);
                     }
                 }
-            } else if space && out.focused && field.collapsed() {
+            } else if space && out.focused && field.collapsed() && !field.multi() {
                 self.completion = super::complete::open(&field.text, field.caret(), Some("all"), &self.recipe_type, &self.inputs, &self.vars, &names);
             } else if out.typed.is_some() || out.erased {
                 // `KEYWORD`: a space after one of these opens what it wants.

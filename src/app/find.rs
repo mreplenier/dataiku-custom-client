@@ -242,8 +242,14 @@ impl Find {
             } else if ui.input_mut(|i| take(i, Key::Enter, |m| mod_(m) && m.alt)).is_some() {
                 self.replace_all(field, sh.opts);
             } else if ui.input_mut(|i| take(i, Key::Enter, |m| m.alt)).is_some() {
-                // Alt+Entrée takes the matches as carets of their own: the
-                // native field has but one yet.
+                // Alt+Entrée: the matches as selections of their own.
+                if !self.matches.is_empty() {
+                    let picked: Vec<Range<usize>> = self.matches.iter().take(MAX_COUNTED).cloned().collect();
+                    self.close(field);
+                    field.select_all(&picked);
+                    field.found = (vec![], None);
+                    return field.edits() != undo;
+                }
             } else if which == 1 && ui.input_mut(|i| take(i, Key::Enter, |_| true)).is_some() {
                 self.replace_one(field, sh.opts);
             } else if let Some(m) = ui.input_mut(|i| take(i, Key::Enter, |_| true).or_else(|| take(i, Key::F3, |_| true))) {
