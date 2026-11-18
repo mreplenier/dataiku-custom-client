@@ -342,20 +342,8 @@ impl Find {
         let mut x = x0;
         let row = |top: f32| top + 12.0;
         let input = |ui: &mut egui::Ui, r: Rect, k: usize, text: &mut String, hint: &str, focus: &mut Option<usize>| {
-            // `.input`: its border goes to the hover's, then the focus's.
-            let hovered = kit::fade(ui, ids[k].with("hover"), ui.rect_contains_pointer(r));
-            let focused = kit::fade(ui, ids[k].with("focus"), ui.memory(|m| m.has_focus(ids[k])));
-            let edge = kit::mix(kit::mix(p.border, p.border_strong, hovered), p.accent, focused);
-            painter.rect(r, kit::RADIUS_SM, p.bg_panel, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-            let edit = egui::TextEdit::singleline(text)
-                .id(ids[k])
-                .frame(egui::Frame::NONE)
-                .font(mono(12.0, 400))
-                .text_color(p.text)
-                .hint_text(egui::RichText::new(hint).color(p.text_faint).font(mono(12.0, 400)))
-                .align(Align2::LEFT_CENTER)
-                .desired_width(r.width() - 16.0);
-            let resp = ui.put(r.shrink2(vec2(8.0, 0.0)), edit);
+            // `.find-row > .input`: 7 px in.
+            let resp = kit::input(ui, &painter, p, r, ids[k], text, hint, mono(12.0, 400), vec2(8.0, 0.0), true, None);
             if *focus == Some(k) {
                 *focus = None;
                 resp.request_focus();

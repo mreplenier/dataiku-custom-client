@@ -27,6 +27,9 @@ pub(crate) struct FlowView {
     hover: Option<usize>,
     /// The object to land on once the flow is in, as `dku native P/o` says.
     land_on: String,
+    /// What the next flow read selects in place of what is selected: a
+    /// renamed object, under its new id.
+    select_after: Option<String>,
     /// The palette the labels were cut with: the marks carry its colours.
     labelled_dark: bool,
     /// What the selection depends on and feeds: lit, the rest steps back.
@@ -119,6 +122,7 @@ impl FlowView {
             selected: None,
             hover: None,
             land_on: object.to_string(),
+            select_after: None,
             labelled_dark: false,
             lineage: None,
             details: None,
@@ -187,7 +191,7 @@ impl FlowView {
                         // A flow read again keeps what was selected, by id:
                         // a finished build or a reload changes states, not
                         // what one was looking at.
-                        let kept = self.selected.and_then(|i| self.flow.as_ref().map(|old| old.nodes[i].id.clone()));
+                        let kept = self.select_after.take().or_else(|| self.selected.and_then(|i| self.flow.as_ref().map(|old| old.nodes[i].id.clone())));
                         let note = self.note.take();
                         self.flow = Some(f.clone());
                         let again = kept.and_then(|id| f.nodes.iter().position(|n| n.id == id));
@@ -455,6 +459,11 @@ impl FlowView {
                     }
                 }
                 Some(super::editor::Ask::Toast(t)) => self.toast = Some(t),
+                Some(super::editor::Ask::Renamed { was, now }) => {
+                    self.toast = Some(format!("{was} renommée en {now}"));
+                    self.select_after = Some(now);
+                    self.reload(server, ui.ctx());
+                }
                 None => {}
             }
         } else if let Some(panel) = &mut self.removal {

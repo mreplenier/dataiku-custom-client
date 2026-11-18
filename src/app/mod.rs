@@ -20,6 +20,7 @@ mod jobs;
 mod kit;
 mod motion;
 mod palette;
+mod recipe_settings;
 mod removal;
 mod snapshot;
 mod theme;

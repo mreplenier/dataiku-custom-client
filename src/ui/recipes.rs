@@ -40,11 +40,11 @@ pub(crate) struct RecipeResponse {
     /// Apart from `editable`: a visual recipe has no code to edit here but a
     /// name, a description and tags like any other, and only a read-only
     /// instance keeps them.
-    settings_editable: bool,
+    pub settings_editable: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
-    short_desc: String,
+    pub short_desc: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    tags: Vec<String>,
+    pub tags: Vec<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub saved_at: String,
     /// What DSS would change about the recipe's outputs now that its code has
@@ -219,6 +219,29 @@ pub(crate) enum Saved {
 }
 
 impl Server {
+    /// Saves a recipe's description and tags on its definition as DSS
+    /// returns it; nothing is written when they are what DSS holds.
+    pub(crate) async fn recipe_settings(&self, client: &Client, project: &str, name: &str, short_desc: &str, tags: &[String]) -> anyhow::Result<RecipeResponse> {
+        let mut current: RecipeAndPayload = client.recipe(project, name).await?;
+        let tags: Vec<String> = tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).map(String::from).collect();
+        let mut saved_at = String::new();
+        if current.set_labels(short_desc.trim(), &tags) {
+            client.save_recipe(project, name, &current).await?;
+            saved_at = now_rfc3339();
+        }
+        let (short_desc, tags) = current.labels();
+        Ok(RecipeResponse {
+            project: project.into(),
+            name: name.into(),
+            r#type: current.r#type().into(),
+            saved_at,
+            settings_editable: true,
+            short_desc,
+            tags,
+            ..Default::default()
+        })
+    }
+
     /// Saves `payload` as a recipe's code, unless DSS holds other code than
     /// `base`, the code the editor started from.
     pub(crate) async fn save_code(&self, client: &Client, project: &str, name: &str, payload: &str, base: Option<&str>) -> anyhow::Result<Saved> {
@@ -383,28 +406,7 @@ pub(crate) async fn handle_recipe_settings(State(s): State<Server>, method: Meth
     if let Some(reason) = read_only(client.instance()) {
         return refuse(StatusCode::FORBIDDEN, reason);
     }
-    let saved = within(30, async {
-        let mut current: RecipeAndPayload = client.recipe(project, name).await?;
-        let tags: Vec<String> = req.tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).map(String::from).collect();
-        let mut saved_at = String::new();
-        if current.set_labels(req.short_desc.trim(), &tags) {
-            client.save_recipe(project, name, &current).await?;
-            saved_at = now_rfc3339();
-        }
-        let (short_desc, tags) = current.labels();
-        Ok(RecipeResponse {
-            project: project.into(),
-            name: name.into(),
-            r#type: current.r#type().into(),
-            saved_at,
-            settings_editable: true,
-            short_desc,
-            tags,
-            ..Default::default()
-        })
-    })
-    .await;
-    match saved {
+    match within(30, s.recipe_settings(&client, project, name, &req.short_desc, &req.tags)).await {
         Ok(resp) => ok(&resp),
         Err(e) => fail(&e),
     }

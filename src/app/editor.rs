@@ -1,13 +1,16 @@
 //! The recipe editor, as editor.js and app.css's `.editor` have it: the
 //! recipe's type and name, its save state, the code, and the footer's
 //! actions. Ctrl+S saves, against the code read, so that someone else's save
-//! meanwhile is said rather than overwritten.
+//! meanwhile is said rather than overwritten. "Réglages" puts the recipe's
+//! name, description and tags in the code's place (recipe_settings.rs).
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
 
 use super::Task;
 use super::code::CodeField;
 use super::kit;
+use super::motion::{self, Look, STILL};
+use super::recipe_settings::Settings;
 use super::theme::{Palette, sans};
 use crate::ui::Server;
 use crate::ui::recipes::{RecipeResponse, Saved};
@@ -55,6 +58,25 @@ pub(crate) struct Editor {
     /// The badge and the name are travelling from or to another panel
     /// (motion.rs): drawn by the morph, not here.
     pub hide_head: bool,
+    /// Whether the code may be edited, and why not.
+    editable: bool,
+    reason: String,
+    /// The view on screen, and the one before it with when it changed: the
+    /// two crossfade, as a morph in place does.
+    view: View,
+    view_was: (View, f64),
+    settings: Option<Settings>,
+    settings_saving: Option<Task<Result<RecipeResponse, String>>>,
+    /// A rename asked for while code was unsaved: it waits on the save.
+    rename_to: Option<String>,
+    renaming: Option<(String, Task<Result<(), String>>)>,
+}
+
+/// `#editor-compare`'s views.
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Code,
+    Settings,
 }
 
 /// `promptLeave` and `askLeave`: the question before unsaved code goes.
@@ -81,6 +103,8 @@ pub(crate) enum Ask {
     Left,
     /// "Continuer à éditer", or a save that failed: the panel stays.
     Stayed,
+    /// DSS now knows the recipe by another name.
+    Renamed { was: String, now: String },
 }
 
 impl Editor {
@@ -109,6 +133,14 @@ impl Editor {
             leave: Leave::No,
             leave_since: 0.0,
             hide_head: false,
+            editable: false,
+            reason: String::new(),
+            view: View::Code,
+            view_was: (View::Code, 0.0),
+            settings: None,
+            settings_saving: None,
+            rename_to: None,
+            renaming: None,
         }
     }
 
@@ -184,6 +216,9 @@ impl Editor {
                     self.field = Some(CodeField::new(r.payload.clone(), !r.editable));
                     self.inputs = r.inputs.clone();
                     self.vars = r.known.clone();
+                    self.editable = r.editable;
+                    self.reason = r.reason.clone();
+                    self.settings = Some(Settings::new(r));
                     self.status = if r.editable { (State::Saved, "À jour".into()) } else { (State::Plain, "Lecture seule".into()) };
                     if !r.editable {
                         self.note = (r.reason.clone(), true);
@@ -196,6 +231,9 @@ impl Editor {
             }
         }
         self.saved();
+        if let Some(a) = self.settled(server, ui.ctx(), instance, project) {
+            asked = Some(a);
+        }
         if let Leave::Saving { again } = self.leave
             && self.saving.is_none()
         {
@@ -253,6 +291,11 @@ impl Editor {
         painter.circle_filled(pos2(sx - 5.0 - 2.5, row), 2.5, color);
         // `#editor-compare`: the views of the recipe; the code is the one here.
         let views = ["Code", "Réglages", "Historique", "Comparer"];
+        let pressed = match self.view {
+            View::Code => 0,
+            View::Settings => 1,
+        };
+        let loaded = self.settings.is_some();
         let font = sans(12.0, 500);
         let widths: Vec<f32> = views.iter().map(|v| 9.0 + painter.layout_no_wrap(v.to_string(), font.clone(), p.text).size().x + 9.0).collect();
         let seg = Rect::from_min_size(pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 9.0), vec2(6.0 + widths.iter().sum::<f32>() + 2.0 * 3.0, 28.0));
@@ -263,11 +306,15 @@ impl Editor {
             let id = ui.scope_id().with(("editor-view", k));
             let resp = ui.interact(r, id, Sense::click());
             let hover = kit::fade(ui, id, resp.hovered());
-            let (fill, c) = if k == 0 { (p.accent_soft, p.accent) } else { (p.bg_hover.gamma_multiply(hover), kit::mix(p.text_dim, p.text, hover)) };
+            let (fill, c) = if k == pressed { (p.accent_soft, p.accent) } else { (p.bg_hover.gamma_multiply(hover), kit::mix(p.text_dim, p.text, hover)) };
             painter.rect_filled(r, kit::RADIUS - 3.0, fill);
             painter.text(r.center(), Align2::CENTER_CENTER, *v, font.clone(), c);
-            if resp.clicked() && k > 0 {
-                asked = Some(Ask::Toast(format!("{v} n'est pas encore dans la fenêtre native.")));
+            if resp.clicked() && loaded {
+                match k {
+                    0 => self.show_code(ui.input(|i| i.time)),
+                    1 => self.show_settings(ui.input(|i| i.time), instance),
+                    _ => asked = Some(Ask::Toast(format!("{v} n'est pas encore dans la fenêtre native."))),
+                }
             }
             bx += bw + 2.0;
         }
@@ -275,33 +322,49 @@ impl Editor {
         // `.editor-foot`: the note, and the actions.
         let foot = Rect::from_min_max(pos2(panel.left() + 1.0, panel.bottom() - 1.0 - 45.0), panel.max - vec2(1.0, 1.0));
         painter.hline(panel.x_range(), foot.top() - 0.5, Stroke::new(1.0, p.border));
-        let sql = crate::ui::editor::is_sql_type(&self.recipe_type);
-        let mut actions: Vec<(&str, bool)> = vec![];
-        if sql {
-            actions.extend([("Formater", false), ("Colonnes", false), ("Exécuter", true)]);
+        // As editor.js shows them: Formater for code it can tidy, Exécuter
+        // for a query, Colonnes for any recipe; the settings have their own
+        // "Enregistrer" in place of the code's two.
+        let settings_on = self.view == View::Settings;
+        let tidy = ["sql", "hive", "impala"].iter().any(|k| self.recipe_type.to_lowercase().contains(k));
+        let mut actions: Vec<(&str, Look2)> = vec![];
+        if self.editable && tidy && !settings_on {
+            actions.push(("Formater", Look2::Quiet));
         }
-        actions.push(("Ouvrir dans DSS", false));
+        if loaded {
+            actions.push(("Colonnes", Look2::Quiet));
+        }
+        if self.recipe_type == "sql_query" && !settings_on {
+            actions.push(("Exécuter", Look2::Bordered));
+        }
+        actions.push(("Ouvrir dans DSS", Look2::Quiet));
+        if settings_on {
+            actions.push(("Enregistrer", Look2::Primary));
+        }
         let mut ax = foot.right() - 10.0;
         let mut rects = vec![];
-        for (label, bordered) in actions.iter().rev() {
-            let tw = painter.layout_no_wrap(label.to_string(), sans(13.0, 450), p.text).size().x;
+        for (label, look) in actions.iter().rev() {
+            let weight = if *look == Look2::Primary { 500 } else { 450 };
+            let tw = painter.layout_no_wrap(label.to_string(), sans(13.0, weight), p.text).size().x;
             let r = Rect::from_min_size(pos2(ax - (tw + 20.0), foot.center().y - 13.5), vec2(tw + 20.0, 27.0));
-            rects.push((*label, *bordered, r));
+            rects.push((*label, *look, r));
             ax = r.left() - 6.0;
         }
-        for (label, bordered, r) in rects {
+        for (label, look, r) in rects {
             let id = ui.scope_id().with(("editor-act", label));
             let resp = ui.interact(r, id, Sense::click());
             let hover = kit::fade(ui, id, resp.hovered());
-            painter.rect_filled(r, kit::RADIUS_SM, p.bg_hover.gamma_multiply(hover));
+            let primary = look == Look2::Primary;
+            let ground = if primary { kit::mix(p.accent, kit::accent_hover(p), hover) } else { p.bg_hover.gamma_multiply(hover) };
+            painter.rect_filled(r, kit::RADIUS_SM, ground);
             if resp.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            if bordered {
+            if look == Look2::Bordered {
                 painter.rect_stroke(r, kit::RADIUS_SM, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
             }
-            let c = kit::mix(p.text_dim, p.text, hover);
-            let g = painter.layout_no_wrap(label.to_string(), sans(13.0, 450), c);
+            let c = if primary { Color32::WHITE } else { kit::mix(p.text_dim, p.text, hover) };
+            let g = painter.layout_no_wrap(label.to_string(), sans(13.0, if primary { 500 } else { 450 }), c);
             let gw = g.size().x;
             painter.galley(r.center() - g.size() / 2.0, g, c);
             if label == "Ouvrir dans DSS" {
@@ -316,6 +379,10 @@ impl Editor {
                         self.format(server);
                         None
                     }
+                    "Enregistrer" => {
+                        self.save_settings(server, ui.ctx(), instance, project);
+                        None
+                    }
                     other => Some(Ask::Toast(format!("{other} n'est pas encore dans la fenêtre native."))),
                 };
             }
@@ -325,8 +392,52 @@ impl Editor {
         let note = super::canvas::truncate(&self.note.0, room, |t| painter.layout_no_wrap(t.into(), sans(12.0, 400), note_color).size().x);
         painter.text(pos2(foot.left() + 10.0, foot.center().y), Align2::LEFT_CENTER, note, sans(12.0, 400), note_color);
 
-        // The code, between the two.
+        // The view, between the two; the one left fades out under it for
+        // the 170 ms of a morph in place.
         let area = Rect::from_min_max(pos2(panel.left() + 1.0, head.bottom() + 1.0), pos2(panel.right() - 1.0, foot.top() - 1.0));
+        let now = ui.input(|i| i.time);
+        let t = ((now - self.view_was.1) / 0.17).clamp(0.0, 1.0) as f32;
+        if t < 1.0 && self.view_was.0 != self.view {
+            ui.ctx().request_repaint();
+            let was = self.view_was.0;
+            ui.push_id("view-was", |ui| {
+                let pic = motion::begin(ui, Look { opacity: 1.0 - t, ..STILL });
+                self.body(ui, server, p, area, was, instance, project);
+                motion::end(ui, pic);
+            });
+        }
+        let pic = motion::begin(ui, Look { opacity: if self.view_was.0 != self.view { t } else { 1.0 }, ..STILL });
+        self.body(ui, server, p, area, self.view, instance, project);
+        motion::end(ui, pic);
+        if let Leave::Asking { cancellable } = self.leave {
+            match self.leave_sheet(ui, p, full, cancellable) {
+                Some(None) => {
+                    self.leave = Leave::No;
+                    asked = Some(Ask::Stayed);
+                }
+                Some(Some(save)) => asked = self.leave_with(save, server, ui.ctx(), instance, project),
+                None => {}
+            }
+        }
+        asked
+    }
+
+    /// One view's body in `area`.
+    #[allow(clippy::too_many_arguments)]
+    fn body(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, area: Rect, view: View, instance: &str, project: &str) {
+        if view == View::Settings {
+            if let Some(st) = &mut self.settings {
+                let before = (st.name.clone(), st.desc.clone(), st.tags.clone());
+                let rename = st.ui(ui, p, area, &self.name);
+                if before != (st.name.clone(), st.desc.clone(), st.tags.clone()) {
+                    self.refresh_settings();
+                }
+                if let Some(to) = rename {
+                    self.rename(to, server, ui.ctx(), instance, project);
+                }
+            }
+            return;
+        }
         if let Some(field) = &mut self.field {
             let now = ui.input(|i| i.time);
             // `wireLint`: SQL only, once typing settles.
@@ -437,17 +548,161 @@ impl Editor {
                 self.format(server);
             }
         }
-        if let Leave::Asking { cancellable } = self.leave {
-            match self.leave_sheet(ui, p, full, cancellable) {
-                Some(None) => {
-                    self.leave = Leave::No;
-                    asked = Some(Ask::Stayed);
+    }
+
+    /// `unsavedStatus`.
+    fn unsaved_status(&mut self) {
+        self.status = if self.dirty() && self.conflict.is_some() {
+            (State::Error, CONFLICT.into())
+        } else if self.dirty() {
+            (State::Dirty, UNSAVED.into())
+        } else {
+            (State::Saved, "À jour".into())
+        };
+    }
+
+    /// `refreshSettings`: the pill speaks for the code first, a buffer not in
+    /// DSS being the bigger news.
+    fn refresh_settings(&mut self) {
+        let Some(st) = &self.settings else { return };
+        if self.view != View::Settings {
+            return;
+        }
+        let (changed, editable) = (st.changed() || st.can_rename(&self.name), st.editable);
+        if self.dirty() {
+            self.unsaved_status();
+        } else if editable && changed {
+            self.status = (State::Dirty, "Modifié".into());
+        } else if editable {
+            self.status = (State::Saved, "À jour".into());
+        } else {
+            self.status = (State::Plain, "Lecture seule".into());
+        }
+    }
+
+    /// `showSettings`.
+    fn show_settings(&mut self, now: f64, instance: &str) {
+        let Some(st) = &self.settings else { return };
+        if self.view != View::Settings {
+            self.view_was = (self.view, now);
+            self.view = View::Settings;
+        }
+        self.note = if st.editable { ("Le nom se change par Renommer, le reste par Enregistrer.".into(), false) } else { (format!("L'instance {instance} est en lecture seule."), true) };
+        self.refresh_settings();
+    }
+
+    /// `showCode`: the hint back, unless a refusal is still to be answered.
+    fn show_code(&mut self, now: f64) {
+        if self.view != View::Code {
+            self.view_was = (self.view, now);
+            self.view = View::Code;
+        }
+        if self.editable {
+            if !(self.dirty() && self.conflict.is_some()) {
+                self.note = (HINT.into(), false);
+            }
+            self.unsaved_status();
+            if let Some(f) = &mut self.field {
+                f.focus = true;
+            }
+        } else {
+            self.note = (if self.reason.is_empty() { "Lecture seule.".into() } else { self.reason.clone() }, true);
+            self.status = (State::Plain, "Lecture seule".into());
+        }
+    }
+
+    /// `rsSave`: the description and the tags, together.
+    fn save_settings(&mut self, server: &Server, ctx: &egui::Context, instance: &str, project: &str) {
+        let Some(st) = &self.settings else { return };
+        if !st.editable || !st.changed() || self.settings_saving.is_some() {
+            return;
+        }
+        let (s, i, p, n, desc, tags) = (server.clone(), instance.to_string(), project.to_string(), self.name.clone(), st.desc.clone(), st.tags());
+        self.status = (State::Saving, "Enregistrement…".into());
+        self.settings_saving = Some(Task::spawn(ctx, async move {
+            let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+            s.recipe_settings(&client, &p, &n, &desc, &tags).await.map_err(|e| format!("{e:#}"))
+        }));
+    }
+
+    /// `renameRecipe`: a buffer not yet saved is saved first, so that what
+    /// DSS renames is what the panel shows.
+    fn rename(&mut self, to: String, server: &Server, ctx: &egui::Context, instance: &str, project: &str) {
+        if to.is_empty() || to == self.name || self.renaming.is_some() {
+            return;
+        }
+        if self.dirty() {
+            self.save(server, ctx, instance, project);
+        }
+        self.rename_to = Some(to);
+    }
+
+    /// What the settings' save and the rename came back with; a rename
+    /// waiting on a save starts once it is in.
+    fn settled(&mut self, server: &Server, ctx: &egui::Context, instance: &str, project: &str) -> Option<Ask> {
+        if let Some(got) = self.settings_saving.as_mut().and_then(|t| t.ready()) {
+            let got = std::mem::replace(got, Err(String::new()));
+            self.settings_saving = None;
+            match got {
+                Ok(r) => {
+                    if let Some(st) = &mut self.settings {
+                        st.saved(&r);
+                    }
+                    let changed = self.settings.as_ref().is_some_and(|st| st.changed());
+                    if !self.dirty() && !changed {
+                        let at = chrono::DateTime::parse_from_rfc3339(&r.saved_at).ok().map(|t| t.with_timezone(&chrono::Local).format("%H:%M:%S").to_string());
+                        self.status = (State::Saved, at.map_or("À jour".into(), |t| format!("Enregistré à {t}")));
+                    }
                 }
-                Some(Some(save)) => asked = self.leave_with(save, server, ui.ctx(), instance, project),
-                None => {}
+                Err(e) => {
+                    self.status = (State::Error, "Échec".into());
+                    self.note = (e, true);
+                }
             }
         }
-        asked
+        if self.saving.is_none()
+            && let Some(to) = self.rename_to.take()
+        {
+            if self.dirty() {
+                self.note = ("Renommage annulé : le code n'a pas pu être enregistré avant.".into(), true);
+            } else {
+                let (s, i, p, n, t) = (server.clone(), instance.to_string(), project.to_string(), self.name.clone(), to.clone());
+                self.status = (State::Saving, "Renommage…".into());
+                self.renaming = Some((
+                    to,
+                    Task::spawn(ctx, async move {
+                        let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+                        s.rename_recipe(&client, &p, &n, &t).await.map_err(|e| format!("{e:#}"))
+                    }),
+                ));
+            }
+        }
+        let (to, task) = self.renaming.as_mut()?;
+        let got = std::mem::replace(task.ready()?, Err(String::new()));
+        let to = to.clone();
+        self.renaming = None;
+        match got {
+            Ok(()) => {
+                let was = std::mem::replace(&mut self.name, to.clone());
+                if let Some(st) = &mut self.settings {
+                    st.name = to.clone();
+                }
+                self.refresh_settings();
+                if self.view == View::Code {
+                    self.unsaved_status();
+                }
+                if !self.dirty() && !self.settings.as_ref().is_some_and(|st| st.changed()) {
+                    self.status = (State::Saved, "Renommée".into());
+                }
+                self.note = (format!("{was} est désormais {to}."), false);
+                Some(Ask::Renamed { was, now: to })
+            }
+            Err(e) => {
+                self.status = (State::Error, "Échec".into());
+                self.note = (e, true);
+                None
+            }
+        }
     }
 
     /// `askLeave`, once answered: given up on, or saved first.
@@ -614,6 +869,15 @@ impl Editor {
             self.status = (State::Dirty, UNSAVED.into());
         }
     }
+}
+
+/// The footer's buttons: `.btn-quiet`, `.btn` with its border, and
+/// `.btn-primary`.
+#[derive(Clone, Copy, PartialEq)]
+enum Look2 {
+    Quiet,
+    Bordered,
+    Primary,
 }
 
 /// `.btn-icon`: 24 px, its glyph drawn by `glyph`; answers a click.

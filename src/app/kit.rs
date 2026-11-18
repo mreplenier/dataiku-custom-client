@@ -71,6 +71,34 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     a.lerp_to_gamma(b, t)
 }
 
+/// `.input`: a field on the panel's ground, its border going to the
+/// hover's and then the focus's over --dur, its words `pad` in from its
+/// edges (the border included). Disabled,
+/// its words are faint and nothing changes under the pointer. Several lines
+/// are written `line` apart, as `line-height` has them.
+#[allow(clippy::too_many_arguments)]
+pub fn input(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui::Id, text: &mut String, hint: &str, font: egui::FontId, pad: Vec2, enabled: bool, line: Option<f32>) -> Response {
+    let hovered = fade(ui, id.with("hover"), enabled && ui.rect_contains_pointer(r));
+    let focused = fade(ui, id.with("focus"), ui.memory(|m| m.has_focus(id)));
+    let edge = mix(mix(p.border, p.border_strong, hovered), p.accent, focused);
+    painter.rect(r, RADIUS_SM, p.bg_panel, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+    let color = if enabled { p.text } else { p.text_faint };
+    let hint = egui::RichText::new(hint).color(p.text_faint).font(font.clone());
+    let inner = r.shrink2(pad);
+    let f = font.clone();
+    let mut layouter = move |ui: &Ui, t: &dyn egui::TextBuffer, wrap: f32| {
+        let mut job = egui::text::LayoutJob::single_section(t.as_str().to_string(), egui::TextFormat { font_id: f.clone(), color, line_height: line, ..Default::default() });
+        job.wrap.max_width = wrap;
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    };
+    let edit = match line {
+        None => egui::TextEdit::singleline(text).align(egui::Align2::LEFT_CENTER),
+        Some(_) => egui::TextEdit::multiline(text).layouter(&mut layouter),
+    };
+    let edit = edit.id(id).frame(egui::Frame::NONE).font(font).text_color(color).hint_text(hint).desired_width(inner.width()).interactive(enabled);
+    ui.put(inner, edit)
+}
+
 /// `.badge`: a 19 px pill, a 6 px dot, the word in 12 px 500.
 #[derive(Clone)]
 pub struct Badge {

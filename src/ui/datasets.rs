@@ -222,11 +222,19 @@ pub(crate) async fn handle_recipe_rename(State(s): State<Server>, method: Method
     if let Some(reason) = read_only(client.instance()) {
         return refuse(StatusCode::FORBIDDEN, reason);
     }
-    if let Err(e) = within(60, client.rename_recipe(&req.project, &req.name, &req.new_name)).await {
+    if let Err(e) = within(60, s.rename_recipe(&client, &req.project, &req.name, &req.new_name)).await {
         return fail(&e);
     }
-    // The graph names the recipe by id; the column index does not, and stays.
-    s.forget(&project_key(&client, &req.project));
-    crate::journal!("ui: recipe {}/{} renommée en {} sur {}", req.project, req.name, req.new_name, client.instance().name);
     ok(&serde_json::json!({"project": req.project, "name": req.new_name}))
+}
+
+impl Server {
+    /// Renames a recipe: DSS moves its code, files and history with it.
+    pub(crate) async fn rename_recipe(&self, client: &crate::dss::Client, project: &str, name: &str, new_name: &str) -> anyhow::Result<()> {
+        client.rename_recipe(project, name, new_name).await?;
+        // The graph names the recipe by id; the column index does not, and stays.
+        self.forget(&project_key(client, project));
+        crate::journal!("ui: recipe {project}/{name} renommée en {new_name} sur {}", client.instance().name);
+        Ok(())
+    }
 }
