@@ -19,16 +19,24 @@ pub const DUR: f32 = 0.13;
 /// `--dur-morph`: what the seat takes to change shape.
 pub const DUR_MORPH: f32 = 0.42;
 
-/// `--ease`, cubic-bezier(0.4, 0, 0.2, 1): the curve's height where its x is
-/// `t`, the x found by halving.
-pub fn ease(t: f32) -> f32 {
+/// A CSS `cubic-bezier()`: the curve's height where its x is `t`, the x
+/// found by halving.
+pub fn bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
+    if t <= 0.0 || t >= 1.0 {
+        return t.clamp(0.0, 1.0);
+    }
     let at = |s: f32, a: f32, b: f32| 3.0 * (1.0 - s).powi(2) * s * a + 3.0 * (1.0 - s) * s * s * b + s.powi(3);
     let (mut lo, mut hi) = (0.0, 1.0);
     for _ in 0..20 {
         let mid = (lo + hi) / 2.0;
-        if at(mid, 0.4, 0.2) < t.clamp(0.0, 1.0) { lo = mid } else { hi = mid }
+        if at(mid, x1, x2) < t.clamp(0.0, 1.0) { lo = mid } else { hi = mid }
     }
-    at((lo + hi) / 2.0, 0.0, 1.0)
+    at((lo + hi) / 2.0, y1, y2)
+}
+
+/// `--ease`.
+pub fn ease(t: f32) -> f32 {
+    bezier(0.4, 0.0, 0.2, 1.0, t)
 }
 
 /// `--ease-morph`: the spring app.css writes as `linear()`, point for point.
@@ -61,6 +69,64 @@ pub fn progress(ui: &Ui, now: f64, since: f64, delay: f32, dur: f32, curve: fn(f
 /// A colour on its way from `a` to `b`, as a transition mixes them.
 pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     a.lerp_to_gamma(b, t)
+}
+
+/// `.badge`: a 19 px pill, a 6 px dot, the word in 12 px 500.
+#[derive(Clone)]
+pub struct Badge {
+    pub text: String,
+    pub ground: Color32,
+    pub ink: Color32,
+    pub dot: Color32,
+}
+
+impl Badge {
+    pub fn width(&self, painter: &egui::Painter) -> f32 {
+        7.0 + 6.0 + 5.0 + painter.layout_no_wrap(self.text.clone(), sans(12.0, 500), self.ink).size().x + 7.0
+    }
+
+    /// Draws it from `left_mid`, `scale` times its size; answers its box.
+    pub fn paint(&self, painter: &egui::Painter, left_mid: Pos2, scale: f32) -> Rect {
+        let g = painter.layout_no_wrap(self.text.clone(), sans(12.0 * scale, 500), self.ink);
+        let r = Rect::from_min_size(pos2(left_mid.x, left_mid.y - 9.5 * scale), vec2((7.0 + 6.0 + 5.0 + 7.0) * scale + g.size().x, 19.0 * scale));
+        painter.rect_filled(r, 4.0 * scale, self.ground);
+        painter.circle_filled(pos2(r.left() + 10.0 * scale, r.center().y), 3.0 * scale, self.dot);
+        painter.galley(pos2(r.left() + 18.0 * scale, r.center().y - g.size().y / 2.0), g, self.ink);
+        r
+    }
+}
+
+/// A panel's head as it draws it: its badge and its name, which travel from
+/// one panel to the next when the seat changes shape (motion.rs).
+#[derive(Clone)]
+pub struct Head {
+    pub badge: Option<(Pos2, Badge)>,
+    /// The name's lines, the first one's left middle, the font, the colour,
+    /// and how far apart the lines are.
+    pub name: (Pos2, Vec<String>, f32, Color32, f32),
+}
+
+impl Head {
+    /// The name's width: its widest line.
+    pub fn name_width(&self, painter: &egui::Painter) -> f32 {
+        let (_, lines, size, color, _) = &self.name;
+        lines.iter().map(|l| painter.layout_no_wrap(l.clone(), sans(*size, 550), *color).size().x).fold(0.0, f32::max)
+    }
+
+    /// Draws the name from `left_mid`, `scale` times its size.
+    pub fn paint_name(&self, painter: &egui::Painter, left_mid: Pos2, scale: f32) {
+        let (_, lines, size, color, pitch) = &self.name;
+        for (k, l) in lines.iter().enumerate() {
+            painter.text(left_mid + vec2(0.0, k as f32 * pitch * scale), egui::Align2::LEFT_CENTER, l, sans(size * scale, 550), *color);
+        }
+    }
+
+    pub fn paint(&self, painter: &egui::Painter) {
+        if let Some((at, b)) = &self.badge {
+            b.paint(painter, *at, 1.0);
+        }
+        self.paint_name(painter, self.name.0, 1.0);
+    }
 }
 
 /// The page's icons, as index.html writes them, `currentColor` made white so
@@ -423,4 +489,20 @@ pub fn accent_hover(p: &Palette) -> Color32 {
 /// A box of the canvas dock: 30 px high, `--radius`, opaque like the islands.
 pub fn dock_box(painter: &egui::Painter, rect: Rect, p: &Palette) {
     painter.extend(surface(rect, RADIUS, p));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_curves_are_app_css_ones() {
+        // cubic-bezier(0.4, 0, 0.2, 1) at its middle, as a browser gives it.
+        assert!((ease(0.5) - 0.7756).abs() < 0.002, "{}", ease(0.5));
+        assert_eq!((ease(0.0), ease(1.0)), (0.0, 1.0));
+        // --ease-morph's points, and between two of them.
+        assert_eq!(ease_morph(1.0 / 32.0), 0.023);
+        assert!((ease_morph(0.06 / 0.42) - 0.285).abs() < 0.005);
+        assert_eq!(ease_morph(2.0), 1.0);
+    }
 }

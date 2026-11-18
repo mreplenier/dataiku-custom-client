@@ -18,6 +18,7 @@ mod home;
 mod inspector;
 mod jobs;
 mod kit;
+mod motion;
 mod palette;
 mod removal;
 mod snapshot;

@@ -6,6 +6,10 @@
 //! seconds, before the picture: what a screen does, and not only how it
 //! looks. `DKU_SNAPSHOT_TYPE="2.5:contr;3:o"` types, the same way, and
 //! `DKU_SNAPSHOT_KEYS="3:Ctrl+S;4:Enter"` presses keys.
+//!
+//! `DKU_SNAPSHOT_HOLD=0.15`: once the last of those is in, the clock egui
+//! reads steps 1/60 s a frame, and the picture is taken that long after it:
+//! an animation photographed at a set instant, however long frames take.
 
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -22,6 +26,9 @@ pub(crate) struct Snapshot {
     release: Option<egui::Pos2>,
     typing: Vec<(f32, String)>,
     keys: Vec<(f32, egui::Key, egui::Modifiers)>,
+    hold: Option<f64>,
+    /// The clock from the last event on: when it came, and the frames since.
+    held: Option<(f64, u32)>,
 }
 
 impl Snapshot {
@@ -63,12 +70,21 @@ impl Snapshot {
                 Some((t.trim().parse().ok()?, key?, m))
             })
             .collect();
-        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None, typing, keys })
+        let hold = std::env::var("DKU_SNAPSHOT_HOLD").ok().and_then(|s| s.parse().ok());
+        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None, typing, keys, hold, held: None })
+    }
+
+    fn pending(&self) -> bool {
+        !self.clicks.is_empty() || self.release.is_some() || !self.typing.is_empty() || !self.keys.is_empty()
     }
 
     /// Puts the due clicks into the window's input, as a press then a release.
     pub fn input(&mut self, raw: &mut egui::RawInput) {
         use egui::{Event, PointerButton};
+        if let Some((t0, n)) = &mut self.held {
+            *n += 1;
+            raw.time = Some(*t0 + *n as f64 / 60.0);
+        }
         if let Some(pos) = self.release.take() {
             raw.events.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Default::default() });
         }
@@ -88,6 +104,9 @@ impl Snapshot {
             raw.events.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Default::default() });
             self.release = Some(pos);
         }
+        if self.hold.is_some() && self.held.is_none() && !self.pending() {
+            self.held = Some((raw.time.unwrap_or(0.0), 0));
+        }
     }
 
     /// Asks for the picture when it is time; it is written when it comes.
@@ -95,7 +114,12 @@ impl Snapshot {
         if self.asked {
             return;
         }
-        if Instant::now() < self.at || !self.clicks.is_empty() || self.release.is_some() || !self.typing.is_empty() || !self.keys.is_empty() {
+        if let Some(hold) = self.hold {
+            if !self.held.is_some_and(|(_, n)| n as f64 / 60.0 >= hold) {
+                ctx.request_repaint_after(Duration::from_millis(if self.held.is_some() { 0 } else { 50 }));
+                return;
+            }
+        } else if Instant::now() < self.at || self.pending() {
             ctx.request_repaint_after(Duration::from_millis(50));
             return;
         }

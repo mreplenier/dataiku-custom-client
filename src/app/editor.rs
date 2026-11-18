@@ -52,6 +52,9 @@ pub(crate) struct Editor {
     leave: Leave,
     /// When the question went up, for its entrance.
     leave_since: f64,
+    /// The badge and the name are travelling from or to another panel
+    /// (motion.rs): drawn by the morph, not here.
+    pub hide_head: bool,
 }
 
 /// `promptLeave` and `askLeave`: the question before unsaved code goes.
@@ -105,6 +108,7 @@ impl Editor {
             changed_at: 0.0,
             leave: Leave::No,
             leave_since: 0.0,
+            hide_head: false,
         }
     }
 
@@ -112,6 +116,31 @@ impl Editor {
     /// leaving the flow less than 360.
     pub fn width(full: Rect) -> f32 {
         (full.width() * 0.52).min(660.0).min(full.width() - 360.0)
+    }
+
+    pub fn rect(full: Rect) -> Rect {
+        let w = Self::width(full);
+        Rect::from_min_max(pos2(full.right() - 10.0 - w, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0))
+    }
+
+    /// `.editor-head`'s badge and name: the recipe's type, then its name in
+    /// 13 px 550, cut short of the save state, which sits left of the two
+    /// buttons.
+    pub fn head(&self, painter: &egui::Painter, p: &Palette, full: Rect) -> kit::Head {
+        let panel = Self::rect(full);
+        let row = panel.top() + 1.0 + 10.0 + 12.0;
+        let mut x = panel.left() + 1.0 + 12.0;
+        let badge = (!self.recipe_type.is_empty()).then(|| {
+            let b = kit::Badge { text: self.recipe_type.clone(), ground: p.bg_active, ink: p.text_dim, dot: p.text_faint };
+            let at = pos2(x, row);
+            x += b.width(painter) + 9.0;
+            (at, b)
+        });
+        let state_w = painter.layout_no_wrap(self.status.1.clone(), sans(12.0, 400), p.text).size().x;
+        let sx = panel.right() - 1.0 - 10.0 - 24.0 - 9.0 - 24.0 - 9.0 - state_w;
+        let font = sans(13.0, 550);
+        let name = super::canvas::truncate(&self.name, sx - 5.0 - 5.0 - 9.0 - x, |t| painter.layout_no_wrap(t.into(), font.clone(), p.text).size().x);
+        kit::Head { badge, name: (pos2(x, row), vec![name], 13.0, p.text, 0.0) }
     }
 
     pub fn dirty(&self) -> bool {
@@ -181,8 +210,7 @@ impl Editor {
             }
         }
 
-        let w = Self::width(full);
-        let panel = Rect::from_min_max(pos2(full.right() - 10.0 - w, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0));
+        let panel = Self::rect(full);
         let painter = ui.painter_at(full);
         painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
         let _ = ui.interact(panel, ui.scope_id().with("editor"), Sense::click_and_drag());
@@ -192,14 +220,9 @@ impl Editor {
         let head = Rect::from_min_size(panel.min + vec2(1.0, 1.0), vec2(panel.width() - 2.0, 80.0));
         painter.hline(panel.x_range(), head.bottom(), Stroke::new(1.0, p.border));
         let row = head.top() + 10.0 + 12.0;
-        let mut x = head.left() + 12.0;
-        if !self.recipe_type.is_empty() {
-            let g = painter.layout_no_wrap(self.recipe_type.clone(), sans(12.0, 500), p.text_dim);
-            let badge = Rect::from_min_size(pos2(x, row - 9.5), vec2(7.0 + 6.0 + 5.0 + g.size().x + 7.0, 19.0));
-            painter.rect_filled(badge, 4.0, p.bg_active);
-            painter.circle_filled(pos2(badge.left() + 10.0, row), 3.0, p.text_faint);
-            painter.galley(pos2(badge.left() + 18.0, row - g.size().y / 2.0), g, p.text_dim);
-            x = badge.right() + 9.0;
+        let named = self.head(&painter, p, full);
+        if !self.hide_head {
+            named.paint(&painter);
         }
         let close = Rect::from_min_size(pos2(head.right() - 10.0 - 24.0, row - 12.0), vec2(24.0, 24.0));
         if icon_button(ui, &painter, p, close, "editor-close", |pt, c, k| {
@@ -228,9 +251,6 @@ impl Editor {
         let sx = aside.left() - 9.0 - sg.size().x;
         painter.galley(pos2(sx, row - sg.size().y / 2.0), sg, color);
         painter.circle_filled(pos2(sx - 5.0 - 2.5, row), 2.5, color);
-        let name_font = sans(13.0, 550);
-        let name = super::canvas::truncate(&self.name, sx - 5.0 - 5.0 - 9.0 - x, |t| painter.layout_no_wrap(t.into(), name_font.clone(), p.text).size().x);
-        painter.text(pos2(x, row), Align2::LEFT_CENTER, name, name_font, p.text);
         // `#editor-compare`: the views of the recipe; the code is the one here.
         let views = ["Code", "Réglages", "Historique", "Comparer"];
         let font = sans(12.0, 500);

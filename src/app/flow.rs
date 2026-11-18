@@ -9,6 +9,7 @@ use eframe::egui::{self, Rect, RichText, Sense, Stroke, pos2, vec2};
 use super::canvas::{self, Labels};
 use super::inspector;
 use super::kit::{self, Icon, TOPBAR_H};
+use super::motion::{self, Kind, Morph};
 use super::theme::{Palette, sans};
 use super::{Go, Task, View};
 use crate::ui::Server;
@@ -50,6 +51,12 @@ pub(crate) struct FlowView {
     removal: Option<super::removal::RemovalPanel>,
     /// The recipe editor, over the inspector while it is open.
     editor: Option<super::editor::Editor>,
+    /// The editor just closed, drawn while the seat morphs away from it.
+    gone: Option<super::editor::Editor>,
+    /// What held the seat last frame, and where: a change starts a morph.
+    seat: Option<(Form, Rect)>,
+    /// The morph under way, and what the seat held before it.
+    morph: Option<(Option<Form>, Morph)>,
     /// Where the window was going when the editor asked about its unsaved
     /// code: it goes there once the code is settled.
     after_leave: Option<Go>,
@@ -58,6 +65,14 @@ pub(crate) struct FlowView {
     /// What framing has of the window: under the top bar, short of the panel.
     usable: Rect,
     full: Rect,
+}
+
+/// What holds the right-hand seat.
+#[derive(Clone, Copy, PartialEq)]
+enum Form {
+    Inspector(usize),
+    Editor,
+    Removal,
 }
 
 /// What the palette can ask of the flow.
@@ -117,6 +132,9 @@ impl FlowView {
             toast: None,
             removal: None,
             editor: None,
+            gone: None,
+            seat: None,
+            morph: None,
             after_leave: None,
             filter: None,
             usable: Rect::NOTHING,
@@ -211,7 +229,7 @@ impl FlowView {
                 if ed.dirty() {
                     ed.ask_leave(ui.ctx(), true);
                 } else {
-                    self.editor = None;
+                    self.gone = self.editor.take();
                 }
             } else if self.selected.is_none() && self.filter.is_none() {
                 return Go::Home;
@@ -326,13 +344,104 @@ impl FlowView {
             0.0
         };
         self.dock(ui, p, &flow, full, covered);
+
+        // What the inspector says beyond the flow, for the panel and for its
+        // picture while the seat morphs.
+        let details = self.details.as_mut().and_then(|t| t.ready());
+        let details_error = match &details {
+            Some(Err(e)) => Some(e.clone()),
+            _ => None,
+        };
+        let details = match details {
+            Some(Ok(Some(d))) => Some(d.clone()),
+            _ => None,
+        };
+        let columns = match self.columns.as_mut().and_then(|t| t.ready()) {
+            Some(Ok(c)) => Some(c.clone()),
+            _ => None,
+        };
+        // `buildability`: as the server would refuse it.
+        let unbuildable = server.client(&self.instance).ok().and_then(|c| crate::ui::flow::unbuildable(c.instance()));
+        let note = self.note.clone();
+        let extra = |armed: bool, hide_head: bool| inspector::Extra {
+            details: details.as_deref(),
+            columns: columns.as_deref(),
+            details_error: details_error.as_deref(),
+            unbuildable: unbuildable.as_deref(),
+            armed,
+            note: note.as_ref().map(|(t, tone)| (t.as_str(), *tone)),
+            hide_head,
+        };
+
+        // The seat: what holds it now, and a morph when that changed. The
+        // removal panel paints on a layer of its own and comes and goes as
+        // it did.
+        let now = ui.input(|i| i.time);
+        let form = if self.editor.is_some() {
+            Some(Form::Editor)
+        } else if self.removal.is_some() {
+            Some(Form::Removal)
+        } else {
+            self.selected.map(Form::Inspector)
+        };
+        let to = match form {
+            Some(Form::Editor) => super::editor::Editor::rect(full),
+            Some(Form::Inspector(_)) => inspector::rect(full),
+            _ => self.seat.map_or(Rect::NOTHING, |s| s.1),
+        };
+        let was = self.seat.map(|s| s.0);
+        if form != was {
+            let kind = match (was, form) {
+                (Some(Form::Removal), _) | (_, Some(Form::Removal)) | (None, None) => None,
+                (None, Some(_)) => Some(Kind::Open),
+                (Some(_), None) => Some(Kind::Close),
+                (Some(Form::Inspector(_)), Some(Form::Inspector(_))) => Some(Kind::Swap),
+                _ => Some(Kind::Shape),
+            };
+            self.morph = kind.map(|k| (was, Morph::new(k, self.seat.map_or(to, |s| s.1), now)));
+        }
+        self.seat = form.map(|f| (f, to));
+        if self.morph.as_ref().is_some_and(|(_, m)| m.done(now)) {
+            self.morph = None;
+        }
+        if self.morph.is_none() {
+            self.gone = None;
+        }
+        let shape = self.morph.as_ref().is_some_and(|(_, m)| m.kind == Kind::Shape);
+        let look = self.morph.as_ref().map_or(motion::STILL, |(_, m)| m.new_look(ui, to));
+        if let Some((from, m)) = &self.morph {
+            if let Some(b) = m.boxed(ui, to) {
+                ui.painter_at(full).extend(kit::surface(b, kit::RADIUS_LG, p));
+            }
+            // The panel leaving, under the one arriving.
+            let old = m.old(ui, to);
+            ui.push_id("seat-old", |ui| {
+                let pic = motion::begin(ui, old);
+                match from {
+                    Some(Form::Inspector(i)) if *i < flow.nodes.len() => {
+                        inspector::ui(ui, p, &flow, &flow.nodes[*i], &extra(false, shape), &mut Default::default(), full);
+                    }
+                    Some(Form::Editor) => {
+                        if let Some(ed) = &mut self.gone {
+                            ed.hide_head = shape;
+                            ed.ui(ui, server, p, &self.instance, &self.project, full);
+                        }
+                    }
+                    _ => {}
+                }
+                motion::end(ui, pic);
+            });
+        }
+
+        let pic = motion::begin(ui, look);
         if let Some(ed) = &mut self.editor {
+            ed.hide_head = shape;
             match ed.ui(ui, server, p, &self.instance, &self.project, full) {
                 // `closeEditor`: asks first while there is unsaved code.
                 Some(super::editor::Ask::Close) if ed.dirty() => ed.ask_leave(ui.ctx(), true),
-                Some(super::editor::Ask::Close) => self.editor = None,
+                Some(super::editor::Ask::Close) => self.gone = self.editor.take(),
                 Some(super::editor::Ask::Left) => {
-                    self.editor = None;
+                    self.gone = self.editor.take();
                     if let Some(go) = self.after_leave.take() {
                         return go;
                     }
@@ -362,20 +471,6 @@ impl FlowView {
                 None => {}
             }
         } else if let Some(i) = self.selected {
-            let details = self.details.as_mut().and_then(|t| t.ready());
-            let details_error = match &details {
-                Some(Err(e)) => Some(e.clone()),
-                _ => None,
-            };
-            let details = match details {
-                Some(Ok(Some(d))) => Some(d.clone()),
-                _ => None,
-            };
-            let columns = match self.columns.as_mut().and_then(|t| t.ready()) {
-                Some(Ok(c)) => Some(c.clone()),
-                _ => None,
-            };
-            let now = ui.input(|t| t.time);
             if self.armed_at.is_some_and(|at| now - at > ARM_S) {
                 self.armed_at = None;
             }
@@ -401,17 +496,7 @@ impl FlowView {
                 self.moving = None;
                 self.reload(server, ui.ctx());
             }
-            // `buildability`: as the server would refuse it.
-            let unbuildable = server.client(&self.instance).ok().and_then(|c| crate::ui::flow::unbuildable(c.instance()));
-            let extra = inspector::Extra {
-                details: details.as_deref(),
-                columns: columns.as_deref(),
-                details_error: details_error.as_deref(),
-                unbuildable: unbuildable.as_deref(),
-                armed: self.armed_at.is_some(),
-                note: self.note.as_ref().map(|(t, tone)| (t.as_str(), *tone)),
-            };
-            match inspector::ui(ui, p, &flow, &flow.nodes[i], &extra, &mut self.zone_edit, full) {
+            match inspector::ui(ui, p, &flow, &flow.nodes[i], &extra(self.armed_at.is_some(), shape), &mut self.zone_edit, full) {
                 Some(inspector::Ask::MoveZone { zone, new_zone }) => {
                     self.zone_edit.note = Some(("Déplacement…".into(), false));
                     let (s, inst, proj, id) = (server.clone(), self.instance.clone(), self.project.clone(), flow.nodes[i].id.clone());
@@ -448,6 +533,21 @@ impl FlowView {
                     self.asks.push(Ask::Build { object: flow.nodes[i].id.clone(), mode });
                 }
                 None => {}
+            }
+        }
+        motion::end(ui, pic);
+        // The badge and the name, travelling over both.
+        if let Some((from, m)) = &self.morph
+            && shape
+        {
+            let painter = ui.painter_at(full);
+            let head = |f: Form, ed: Option<&super::editor::Editor>| match f {
+                Form::Inspector(i) => flow.nodes.get(i).map(|n| inspector::head(&painter, p, n, full)),
+                Form::Editor => ed.map(|e| e.head(&painter, p, full)),
+                Form::Removal => None,
+            };
+            if let (Some(a), Some(b)) = (from.and_then(|f| head(f, self.gone.as_ref())), form.and_then(|f| head(f, self.editor.as_ref()))) {
+                m.heads(ui, &a, &b);
             }
         }
         Go::Stay

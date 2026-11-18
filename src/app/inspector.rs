@@ -3,7 +3,7 @@
 //! kind's badge, the name, the fields, the columns, the zone, the builds and
 //! the actions, these last three held to the bottom.
 
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Stroke, pos2, vec2};
 
 use super::canvas::truncate;
 use super::kit;
@@ -30,6 +30,8 @@ pub struct Extra<'a> {
     pub armed: bool,
     /// The note under the builds: what the last one did.
     pub note: Option<(&'a str, Tone)>,
+    /// The badge and the name are travelling to another panel (motion.rs).
+    pub hide_head: bool,
 }
 
 /// `.build-note`'s classes.
@@ -57,6 +59,16 @@ pub fn rect(full: Rect) -> Rect {
     Rect::from_min_max(pos2(full.right() - 10.0 - WIDTH, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0))
 }
 
+/// `.inspector-head` and `.inspector-name`: the badge, then the name, 14 px
+/// 550, on as many lines as it takes.
+pub fn head(painter: &egui::Painter, p: &Palette, n: &FlowNode, full: Rect) -> kit::Head {
+    let inner = rect(full).shrink(PAD);
+    let mid = inner.top() + 12.0;
+    let lines = soft_wrap(painter, &n.name, &sans(14.0, 550), inner.width());
+    let badge = kit::Badge { text: n.kind.replace('_', " "), ground: p.bg_active, ink: p.text_dim, dot: p.kind(&n.kind) };
+    kit::Head { badge: Some((pos2(inner.left(), mid), badge)), name: (pos2(inner.left(), mid + 12.0 + 9.0 + 10.0), lines, 14.0, p.text, 20.0) }
+}
+
 pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra: &Extra, zone_edit: &mut ZoneEdit, full: Rect) -> Option<Ask> {
     let panel = rect(full);
     let painter = ui.painter_at(full);
@@ -69,13 +81,16 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
 
     // `.inspector-head`: the badge, and the close button.
     let head = Rect::from_min_size(inner.min, vec2(w, 24.0));
-    badge(&painter, p, pos2(x, head.center().y), &n.kind.replace('_', " "), p.kind(&n.kind));
-    let close = Rect::from_min_size(pos2(head.right() - 24.0, head.top()), vec2(24.0, 24.0));
-    let c = ui.interact(close, ui.scope_id().with("insp-close"), Sense::click());
-    if c.hovered() {
-        painter.rect_filled(close, kit::RADIUS_SM, p.bg_hover);
+    let named = self::head(&painter, p, n, full);
+    if !extra.hide_head {
+        named.paint(&painter);
     }
-    let cc = if c.hovered() { p.text } else { p.text_dim };
+    let close = Rect::from_min_size(pos2(head.right() - 24.0, head.top()), vec2(24.0, 24.0));
+    let close_id = ui.scope_id().with("insp-close");
+    let c = ui.interact(close, close_id, Sense::click());
+    let hover = kit::fade(ui, close_id, c.hovered());
+    painter.rect_filled(close, kit::RADIUS_SM, p.bg_hover.gamma_multiply(hover));
+    let cc = kit::mix(p.text_dim, p.text, hover);
     let k = close.center();
     painter.line_segment([k + vec2(-3.0, -3.0), k + vec2(3.0, 3.0)], Stroke::new(1.4, cc));
     painter.line_segment([k + vec2(3.0, -3.0), k + vec2(-3.0, 3.0)], Stroke::new(1.4, cc));
@@ -83,14 +98,7 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
         asked = Some(Ask::Close);
     }
 
-    // `.inspector-name`: 14 px, 550, on as many lines as it takes.
-    let mut y = head.bottom() + 9.0;
-    let name_font = sans(14.0, 550);
-    for line in soft_wrap(&painter, &n.name, &name_font, w) {
-        painter.text(pos2(x, y + 10.0), Align2::LEFT_CENTER, line, name_font.clone(), p.text);
-        y += 20.0;
-    }
-    y += 12.0;
+    let mut y = head.bottom() + 9.0 + 20.0 * named.name.1.len() as f32 + 12.0;
 
     // `.fields`: a row per fact, a hairline over each.
     for (label, value, kind) in fields(n, extra) {
@@ -211,15 +219,6 @@ fn fields(n: &FlowNode, extra: &Extra) -> Vec<(String, String, Kind)> {
 }
 
 /// `.badge`: the kind, after a dot of its colour.
-fn badge(painter: &egui::Painter, p: &Palette, left_mid: Pos2, text: &str, dot: Color32) {
-    let font = sans(12.0, 500);
-    let g = painter.layout_no_wrap(text.to_string(), font, p.text_dim);
-    let r = Rect::from_min_size(pos2(left_mid.x, left_mid.y - 9.5), vec2(7.0 + 6.0 + 5.0 + g.size().x + 7.0, 19.0));
-    painter.rect_filled(r, 4.0, p.bg_active);
-    painter.circle_filled(pos2(r.left() + 7.0 + 3.0, r.center().y), 3.0, dot);
-    painter.galley(pos2(r.left() + 7.0 + 6.0 + 5.0, r.center().y - g.size().y / 2.0), g, p.text_dim);
-}
-
 /// Lines no wider than `room`, broken after `_ . - /` the way the page's
 /// `softBreak` allows, and at spaces; in the middle of a word only for a
 /// piece that would still not fit.
