@@ -89,11 +89,15 @@ pub(crate) struct Editor {
     run: Run,
     /// The sheet's height as pulled, remembered under `RUN_H`.
     run_h: Option<f32>,
+    /// Its width beside the code, under `RUN_W`.
+    run_w: Option<f32>,
     /// A refused run's marks, and the text they are about.
     run_marks: Option<(String, Vec<super::code::Mark>)>,
 }
 
 const RUN_H: &str = "dku.runDockH";
+const RUN_W: &str = "dku.runDockW";
+const RUN_LAYOUT: &str = "dku.runLayout";
 
 /// `#editor-compare`'s views.
 #[derive(Clone, Copy, PartialEq)]
@@ -171,20 +175,30 @@ impl Editor {
             targets: server.comparable(instance),
             compare: None,
             compare_menu: None,
-            run: Run::default(),
+            run: Run::beside(server.prefs.snapshot().get(RUN_LAYOUT).is_some_and(|v| v == "side")),
             run_h: server.prefs.snapshot().get(RUN_H).and_then(|v| v.parse().ok()),
+            run_w: server.prefs.snapshot().get(RUN_W).and_then(|v| v.parse().ok()),
             run_marks: None,
         }
     }
 
     /// `.editor`: as wide as 52 % of the window, 660 at most, and never
-    /// leaving the flow less than 360.
-    pub fn width(full: Rect) -> f32 {
-        (full.width() * 0.52).min(660.0).min(full.width() - 360.0)
+    /// leaving the flow less than 360; with its result beside the code
+    /// (`wide` 1), 86 % and 1180 at most, the same way.
+    pub fn width(full: Rect, wide: f32) -> f32 {
+        let narrow = (full.width() * 0.52).min(660.0);
+        let w = narrow + wide * ((full.width() * 0.86).min(1180.0) - narrow);
+        w.min(full.width() - 360.0)
     }
 
-    pub fn rect(full: Rect) -> Rect {
-        let w = Self::width(full);
+    /// How far the panel has opened out for its result beside the code.
+    pub fn wide(&self, now: f64) -> f32 {
+        let (side, open) = self.run.layout(now);
+        side * open
+    }
+
+    pub fn rect(full: Rect, wide: f32) -> Rect {
+        let w = Self::width(full, wide);
         Rect::from_min_max(pos2(full.right() - 10.0 - w, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0))
     }
 
@@ -192,7 +206,7 @@ impl Editor {
     /// 13 px 550, cut short of the save state, which sits left of the two
     /// buttons.
     pub fn head(&self, painter: &egui::Painter, p: &Palette, full: Rect) -> kit::Head {
-        let panel = Self::rect(full);
+        let panel = Self::rect(full, self.wide(painter.ctx().input(|i| i.time)));
         let row = panel.top() + 1.0 + 10.0 + 12.0;
         let mut x = panel.left() + 1.0 + 12.0;
         let badge = (!self.recipe_type.is_empty()).then(|| {
@@ -290,7 +304,7 @@ impl Editor {
             }
         }
 
-        let panel = Self::rect(full);
+        let panel = Self::rect(full, self.wide(ui.input(|i| i.time)));
         let painter = ui.painter_at(full);
         painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
         let _ = ui.interact(panel, ui.scope_id().with("editor"), Sense::click_and_drag());
@@ -471,13 +485,26 @@ impl Editor {
         // the 170 ms of a morph in place.
         let work = Rect::from_min_max(pos2(panel.left() + 1.0, head.bottom() + 1.0), pos2(panel.right() - 1.0, foot.top() - 1.0));
         let now = ui.input(|i| i.time);
-        // `.run-sheet` under the code: what was pulled, else 42 %, never
-        // leaving the code less than 160; it rises and sinks over --dur-morph.
-        let sheet_h = self.run_h.unwrap_or(0.42 * work.height()).min(work.height() - 160.0).max(0.0);
-        let rise = kit::progress(ui, now, self.run.since, 0.0, kit::DUR_MORPH, kit::ease_morph);
-        let open = if self.run.shown { rise } else { 1.0 - rise };
-        let sheet = (open > 0.0 && self.run.answer.is_some()).then(|| Rect::from_min_max(pos2(work.left(), work.bottom() - open * sheet_h), work.max));
-        let area = sheet.map_or(work, |s| work.with_max_y(s.top() - 1.0));
+        // `.sheet-work`: the result in the corner, under the code (what was
+        // pulled, else 42 %, never leaving the code less than 160) or
+        // beside it (half, 240 either side at least). Both shapes are one
+        // formula of how far it is beside and how far open, each moving
+        // over --dur-morph: going from one to the other is the layout moving.
+        let (side, open) = self.run.layout(now);
+        let (ww, wh) = (work.width(), work.height());
+        let sheet_h = self.run_h.unwrap_or(0.42 * wh).min(wh - 160.0).max(0.0);
+        let sheet_w = self.run_w.unwrap_or(0.5 * ww).min(ww - 240.0).max(240.0);
+        if (side > 0.0 && side < 1.0) || (open > 0.0 && open < 1.0) {
+            ui.ctx().request_repaint();
+        }
+        let sheet = (open > 0.0 && self.run.answer.is_some()).then(|| {
+            let (w, h) = ((1.0 - side) * ww + side * open * sheet_w, (1.0 - side) * open * sheet_h + side * wh);
+            Rect::from_min_max(work.max - vec2(w, h), work.max)
+        });
+        let area = match sheet {
+            Some(_) => Rect::from_min_max(work.min, work.max - vec2(side * open * sheet_w, (1.0 - side) * open * sheet_h)),
+            None => work,
+        };
         let t = ((now - self.view_was.1) / 0.17).clamp(0.0, 1.0) as f32;
         if t < 1.0 && self.view_was.0 != self.view {
             ui.ctx().request_repaint();
@@ -835,9 +862,14 @@ impl Editor {
         let text = self.field.as_ref().map_or(String::new(), |f| f.text.clone());
         let case = server.config().sql_names;
         let now = ui.input(|i| i.time);
-        match self.run.sheet_ui(ui, p, sheet, &self.name, &text, &case) {
+        match self.run.sheet_ui(ui, p, work, sheet, &self.name, &text, &case) {
             Some(run::Act::Close) => self.run.hide(now),
             Some(run::Act::Note(said)) => self.note = (said, false),
+            Some(run::Act::Layout) => {
+                self.run.side = !self.run.side;
+                self.run.side_since = now;
+                let _ = server.prefs.set(RUN_LAYOUT, self.run.side.then(|| "side".into()));
+            }
             Some(run::Act::Statement(n)) => self.run_query(n, server, ui.ctx(), instance, project),
             Some(run::Act::Place) => {
                 if let (Some(f), Some((_, marks))) = (&mut self.field, &self.run_marks)
@@ -850,27 +882,31 @@ impl Editor {
             }
             None => {}
         }
-        // `.run-grip`: the edge pulls, a double click puts the default back.
-        let grip = Rect::from_min_size(sheet.min, vec2(sheet.width(), 10.0));
-        let id = ui.make_persistent_id("run-grip");
+        // `.run-grip`: the edge pulls, a double click puts the default back;
+        // beside the code, its left edge.
+        let side = self.run.side;
+        let grip = if side { Rect::from_min_size(sheet.min, vec2(10.0, sheet.height())) } else { Rect::from_min_size(sheet.min, vec2(sheet.width(), 10.0)) };
+        let id = ui.make_persistent_id(("run-grip", side));
         let resp = ui.interact(grip, id, Sense::click_and_drag());
         let hot = kit::fade(ui, id, resp.hovered() || resp.dragged());
-        ui.painter().rect_filled(Rect::from_center_size(pos2(sheet.center().x, sheet.top() + 4.5), vec2(32.0, 3.0)), 2.0, kit::mix(p.border_strong, p.accent, hot));
+        let pill = if side { Rect::from_min_size(pos2(sheet.left() + 3.0, sheet.center().y - 16.0), vec2(3.0, 32.0)) } else { Rect::from_center_size(pos2(sheet.center().x, sheet.top() + 4.5), vec2(32.0, 3.0)) };
+        ui.painter().rect_filled(pill, 2.0, kit::mix(p.border_strong, p.accent, hot));
         if resp.hovered() || resp.dragged() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+            ui.ctx().set_cursor_icon(if side { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical });
         }
+        let (size, key) = if side { (&mut self.run_w, RUN_W) } else { (&mut self.run_h, RUN_H) };
         if resp.double_clicked() {
-            self.run_h = None;
-            let _ = server.prefs.set(RUN_H, None);
+            *size = None;
+            let _ = server.prefs.set(key, None);
         } else if resp.dragged()
             && let Some(at) = resp.interact_pointer_pos()
         {
-            self.run_h = Some((work.bottom() - at.y).clamp(120.0, (work.height() - 160.0).max(120.0)));
+            *size = Some(if side { (work.right() - at.x).clamp(240.0, (work.width() - 240.0).max(240.0)) } else { (work.bottom() - at.y).clamp(120.0, (work.height() - 160.0).max(120.0)) });
         }
         if resp.drag_stopped()
-            && let Some(h) = self.run_h
+            && let Some(v) = *size
         {
-            let _ = server.prefs.set(RUN_H, Some(format!("{}", h.round())));
+            let _ = server.prefs.set(key, Some(format!("{}", v.round())));
         }
     }
 

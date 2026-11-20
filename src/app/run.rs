@@ -40,6 +40,8 @@ pub enum Act {
     Place,
     /// What the table says of its own gestures: a copy.
     Note(String),
+    /// The result beside the code, or back under it.
+    Layout,
 }
 
 #[derive(Default)]
@@ -55,12 +57,20 @@ pub struct Run {
     /// The sheet is up, and since when it is up or going.
     pub shown: bool,
     pub since: f64,
+    /// Beside the code rather than under it, and since when.
+    pub side: bool,
+    pub side_since: f64,
     sample: Sample,
     sent_open: bool,
     scroll: f32,
 }
 
 impl Run {
+    /// Laid beside the code from the start, as the pref remembers.
+    pub fn beside(side: bool) -> Run {
+        Run { side, side_since: f64::NEG_INFINITY, ..Run::default() }
+    }
+
     /// The button's word: what the next press does.
     pub fn label(&self) -> &'static str {
         match self.armed {
@@ -143,6 +153,15 @@ impl Run {
         shown
     }
 
+    /// `--sheet-side` and `--sheet-open` as they move: how far beside, how
+    /// far open.
+    pub fn layout(&self, now: f64) -> (f32, f32) {
+        let t = |since: f64| kit::ease_morph(((now - since) as f32 / kit::DUR_MORPH).clamp(0.0, 1.0));
+        let (side, open) = (t(self.side_since), t(self.since));
+        let open = if self.answer.is_none() { 0.0 } else if self.shown { open } else { 1.0 - open };
+        (if self.side { side } else { 1.0 - side }, open)
+    }
+
     pub fn show(&mut self, now: f64) {
         if !self.shown {
             self.shown = true;
@@ -183,10 +202,16 @@ impl Run {
 
     /// `.run-sheet` in `sheet`: its head, then the answer. `text` is the
     /// code as it is now.
-    pub fn sheet_ui(&mut self, ui: &mut egui::Ui, p: &Palette, sheet: Rect, name: &str, text: &str, case: &str) -> Option<Act> {
+    /// `work` is the surface it shares with the code, which clips its edge.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sheet_ui(&mut self, ui: &mut egui::Ui, p: &Palette, work: Rect, sheet: Rect, name: &str, text: &str, case: &str) -> Option<Act> {
+        // Its edge with the code, top or left or, on the way, both: drawn
+        // outside it, so that the side against the panel's border is cut.
+        let edge = ui.painter_at(work);
+        edge.hline(sheet.x_range(), sheet.top() - 0.5, Stroke::new(1.0, p.border_strong));
+        edge.vline(sheet.left() - 0.5, (sheet.top() - 1.0)..=sheet.bottom(), Stroke::new(1.0, p.border_strong));
         let painter = ui.painter_at(sheet);
         painter.rect_filled(sheet, 0.0, p.bg_elevated);
-        painter.hline(sheet.x_range(), sheet.top() - 0.5, Stroke::new(1.0, p.border_strong));
         let mut act = None;
 
         // `.run-head`: 12 px, the label and the two buttons, 4 px.
@@ -204,11 +229,17 @@ impl Run {
         }) {
             act = Some(Act::Close);
         }
-        // The layout's toggle: drawn, not yet wired (the result beside the code).
+        // `#editor-layout`: "Code à gauche, résultat à droite", in accent
+        // while it is so.
         let layout = close.translate(vec2(-26.0, 0.0));
-        let s = Stroke::new(1.3, p.text_dim);
-        painter.rect_stroke(Rect::from_center_size(layout.center(), vec2(11.0, 9.0)), 1.5, s, egui::StrokeKind::Middle);
-        painter.vline(layout.center().x, (layout.center().y - 4.5)..=(layout.center().y + 4.5), s);
+        let side = self.side;
+        if super::editor::icon_button(ui, &painter, p, layout, "run-layout", |pt, c, k| {
+            let s = Stroke::new(1.3, if side { p.accent } else { c });
+            pt.rect_stroke(Rect::from_center_size(k, vec2(11.0, 9.0)), 1.5, s, egui::StrokeKind::Middle);
+            pt.vline(k.x, (k.y - 4.5)..=(k.y + 4.5), s);
+        }) {
+            act = Some(Act::Layout);
+        }
 
         let body = Rect::from_min_max(pos2(sheet.left(), sheet.top() + 40.0), sheet.max);
         let Some((answer, of)) = &self.answer else { return act };

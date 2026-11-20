@@ -264,8 +264,10 @@ impl FlowView {
         let usable = Rect::from_min_max(pos2(full.left(), full.top() + TOPBAR_H), full.max);
         self.usable = usable;
         self.full = full;
-        if let Some(_ed) = &self.editor {
-            self.usable.set_right(full.right() - super::editor::Editor::width(full) - 20.0);
+        let now = ui.input(|i| i.time);
+        let wide = self.editor.as_ref().map_or(0.0, |e| e.wide(now));
+        if self.editor.is_some() {
+            self.usable.set_right(full.right() - super::editor::Editor::width(full, wide) - 20.0);
         } else if self.selected.is_some() || self.removal.is_some() {
             self.usable.set_right(inspector::rect(full).left() - 10.0);
         }
@@ -342,7 +344,7 @@ impl FlowView {
         canvas::paint(&painter, p, &scene);
         // What a panel on the right covers of the dock's row.
         let covered = if self.editor.is_some() {
-            super::editor::Editor::width(full) + 10.0
+            super::editor::Editor::width(full, wide) + 10.0
         } else if self.removal.is_some() {
             500.0 + 10.0
         } else if self.selected.is_some() {
@@ -392,7 +394,7 @@ impl FlowView {
             self.selected.map(Form::Inspector)
         };
         let to = match form {
-            Some(Form::Editor) => super::editor::Editor::rect(full),
+            Some(Form::Editor) => super::editor::Editor::rect(full, wide),
             Some(Form::Inspector(_)) => inspector::rect(full),
             _ => self.seat.map_or(Rect::NOTHING, |s| s.1),
         };
