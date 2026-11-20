@@ -9,6 +9,7 @@ use super::Task;
 use super::highlight;
 use super::kit::{self, Skeleton};
 use super::theme::{Palette, mono, sans};
+use crate::dss::diff::DiffLine;
 use crate::dss::history::FilePatch;
 use crate::ui::Server;
 use crate::ui::history::{BundlePoint, HistoryDiffResponse, HistoryResponse, history_diff};
@@ -467,10 +468,19 @@ fn file_ui(painter: &egui::Painter, p: &Palette, region: Rect, mut y: f32, f: &F
     } else {
         ""
     };
+    lines_ui(painter, p, region, y, &f.lines, gut, cw, sx, 8, |_| lang, widest)
+}
+
+/// The comparison's rows from `y`, each line's code coloured in the language
+/// `lang` gives it, under the two numbers and the mark that stay at the left
+/// while `sx` scrolls it; answers where they end and widens `widest`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn lines_ui<'a>(painter: &egui::Painter, p: &Palette, region: Rect, mut y: f32, lines: &'a [DiffLine], gut: f32, cw: f32, sx: f32, tab: usize, lang: impl Fn(&'a DiffLine) -> &'a str, widest: &mut f32) -> f32 {
+    let left = region.left();
     let code_x = left + 52.0 + 2.0 * gut;
     let code = painter.with_clip_rect(painter.clip_rect().intersect(Rect::from_min_max(pos2(code_x, region.top()), region.max)));
-    for l in &f.lines {
-        let text = expand_tabs(&l.text);
+    for l in lines {
+        let text = expand_tabs(&l.text, tab);
         *widest = widest.max(text.chars().count() as f32 * cw);
         let row = Rect::from_min_size(pos2(left, y), vec2(region.width(), row_h(l)));
         y += row.height();
@@ -504,6 +514,7 @@ fn file_ui(painter: &egui::Painter, p: &Palette, region: Rect, mut y: f32, f: &F
         }
         painter.text(pos2(x0 + 2.0 * gut + 16.0, mid), Align2::LEFT_CENTER, l.kind.trim(), mono(13.0, 400), mark);
         let mut job = egui::text::LayoutJob::default();
+        let lang = lang(l);
         if lang.is_empty() {
             job.append(&text, 0.0, egui::TextFormat { font_id: mono(13.0, 400), color: p.text, ..Default::default() });
         } else {
@@ -519,19 +530,19 @@ fn file_ui(painter: &egui::Painter, p: &Palette, region: Rect, mut y: f32, f: &F
     y
 }
 
-fn row_h(l: &crate::dss::diff::DiffLine) -> f32 {
+pub(crate) fn row_h(l: &DiffLine) -> f32 {
     if l.kind == "@" { FOLD } else { LINE }
 }
 
-/// A tab to the next multiple of eight columns, as `pre` sets it.
-fn expand_tabs(t: &str) -> String {
+/// A tab to the next multiple of `tab` columns, as `pre` sets it.
+fn expand_tabs(t: &str, tab: usize) -> String {
     if !t.contains('\t') {
         return t.to_string();
     }
     let mut out = String::new();
     for c in t.chars() {
         if c == '\t' {
-            let n = 8 - out.chars().count() % 8;
+            let n = tab - out.chars().count() % tab;
             out.extend(std::iter::repeat_n(' ', n));
         } else {
             out.push(c);
@@ -608,8 +619,8 @@ mod tests {
 
     #[test]
     fn tabs_stop_every_eight_columns() {
-        assert_eq!(expand_tabs("a\tb"), "a       b");
-        assert_eq!(expand_tabs("\t\tx"), " ".repeat(16) + "x");
-        assert_eq!(expand_tabs("plain"), "plain");
+        assert_eq!(expand_tabs("a\tb", 8), "a       b");
+        assert_eq!(expand_tabs("\t\tx", 8), " ".repeat(16) + "x");
+        assert_eq!(expand_tabs("plain", 8), "plain");
     }
 }

@@ -515,6 +515,11 @@ impl Server {
             .collect();
         InstanceListing { instances, default: cfg.default_instance }
     }
+
+    /// `comparableInstances`: the others, those with a key that works.
+    pub(crate) fn comparable(&self, current: &str) -> Vec<String> {
+        self.instance_listing().instances.into_iter().filter(|i| i.name != current && i.has_key).map(|i| i.name).collect()
+    }
 }
 
 /// Why an instance may not be written to from here, or `None` when it may: a

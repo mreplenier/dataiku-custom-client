@@ -3,12 +3,14 @@
 //! actions. Ctrl+S saves, against the code read, so that someone else's save
 //! meanwhile is said rather than overwritten. "Réglages" puts the recipe's
 //! name, description and tags in the code's place (recipe_settings.rs),
-//! "Historique" the saves that touched it (history.rs).
+//! "Historique" the saves that touched it (history.rs), "Comparer" the same
+//! recipe on another instance (compare.rs).
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
 
 use super::Task;
 use super::code::CodeField;
+use super::compare::{self, Compare};
 use super::history::History;
 use super::kit;
 use super::motion::{self, Look, STILL};
@@ -77,6 +79,11 @@ pub(crate) struct Editor {
     history: Option<History>,
     /// A version being read back, and how the note names it.
     restoring: Option<(String, Task<Result<RestoreResponse, String>>)>,
+    /// The other instances with a key, and the comparison asked of one.
+    targets: Vec<String>,
+    compare: Option<Compare>,
+    /// "Comparer ce code à", open under the button.
+    compare_menu: Option<Rect>,
 }
 
 /// `#editor-compare`'s views.
@@ -85,6 +92,7 @@ enum View {
     Code,
     Settings,
     History,
+    Compare,
 }
 
 /// `promptLeave` and `askLeave`: the question before unsaved code goes.
@@ -151,6 +159,9 @@ impl Editor {
             renaming: None,
             history: None,
             restoring: None,
+            targets: server.comparable(instance),
+            compare: None,
+            compare_menu: None,
         }
     }
 
@@ -240,8 +251,9 @@ impl Editor {
                 }
             }
         }
-        self.saved();
+        let saved = self.saved();
         self.restored(ui.input(|i| i.time));
+        self.compared(saved, server, ui.ctx(), instance, project);
         if let Some(a) = self.settled(server, ui.ctx(), instance, project) {
             asked = Some(a);
         }
@@ -303,21 +315,36 @@ impl Editor {
             painter.circle_filled(pos2(sx - 5.0 - 2.5, row), 2.5, color);
         }
         // `#editor-compare`: the views of the recipe; the code is the one here.
-        let views = ["Code", "Réglages", "Historique", "Comparer"];
+        // The comparison's, only where there is another instance, names it
+        // once chosen.
+        let mut views = vec!["Code", "Réglages", "Historique"];
+        if !self.targets.is_empty() {
+            views.push(self.compare.as_ref().map_or("Comparer", |c| c.instance.as_str()));
+        }
         let pressed = match self.view {
             View::Code => 0,
             View::Settings => 1,
             View::History => 2,
+            View::Compare => 3,
         };
         let loaded = self.settings.is_some();
-        let (_, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 9.0), ui.scope_id().with("editor-view"), &views, Some(pressed));
+        let (seg, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 9.0), ui.scope_id().with("editor-view"), &views, Some(pressed));
+        let last = Rect::from_min_max(pos2(seg.right() - 3.0 - 18.0 - painter.layout_no_wrap(views[views.len() - 1].into(), sans(12.0, 500), p.text).size().x, seg.top()), seg.max);
         if let Some(k) = view.filter(|_| loaded) {
             let now = ui.input(|i| i.time);
             match k {
                 0 => self.show_code(now),
                 1 => self.show_settings(now, instance),
                 2 => self.show_history(now, server, ui.ctx(), instance, project),
-                _ => asked = Some(Ask::Toast(format!("{} n'est pas encore dans la fenêtre native.", views[k]))),
+                _ => self.ask_comparison(now, last, server, ui.ctx(), instance, project),
+            }
+        }
+        if let Some(under) = self.compare_menu
+            && let Some(picked) = compare::menu(ui, p, under, &self.targets)
+        {
+            self.compare_menu = None;
+            if let Some(t) = picked {
+                self.compare_against(&t, ui.input(|i| i.time), server, ui.ctx(), instance, project);
             }
         }
 
@@ -432,6 +459,12 @@ impl Editor {
     /// One view's body in `area`.
     #[allow(clippy::too_many_arguments)]
     fn body(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, area: Rect, view: View, instance: &str, project: &str) {
+        if view == View::Compare {
+            if let Some(c) = &mut self.compare {
+                c.ui(ui, p, area, instance, &self.name, &self.recipe_type);
+            }
+            return;
+        }
         if view == View::History {
             let dirty = self.editable.then(|| self.dirty());
             if let Some(h) = &mut self.history
@@ -648,6 +681,64 @@ impl Editor {
         }
     }
 
+    /// The comparison's button: shown again when the answer is about the code
+    /// still there, else read, against the one other instance or the one
+    /// the menu under `button` picks.
+    fn ask_comparison(&mut self, now: f64, button: Rect, server: &Server, ctx: &egui::Context, instance: &str, project: &str) {
+        let text = self.field.as_ref().map(|f| f.text.as_str());
+        if self.targets.len() == 1 && self.compare.as_ref().is_some_and(|c| !c.loading() && Some(c.of.as_str()) == text) {
+            self.show_compare(now, instance);
+        } else if let [one] = &self.targets[..] {
+            let one = one.clone();
+            self.compare_against(&one, now, server, ctx, instance, project);
+        } else {
+            self.compare_menu = Some(button);
+        }
+    }
+
+    /// `compareAgainst`: against what DSS holds, so unsaved code is saved
+    /// first and read once it is in (`compared`).
+    fn compare_against(&mut self, other: &str, now: f64, server: &Server, ctx: &egui::Context, instance: &str, project: &str) {
+        if self.dirty() {
+            self.save(server, ctx, instance, project);
+        }
+        self.compare = Some(Compare::new(other));
+        self.show_compare(now, instance);
+    }
+
+    /// `showDiff`, and `renderDiff`'s note when there is an answer.
+    fn show_compare(&mut self, now: f64, instance: &str) {
+        if self.view != View::Compare {
+            self.view_was = (self.view, now);
+            self.view = View::Compare;
+        }
+        self.status = (State::Plain, "Comparaison".into());
+        if let Some(note) = self.compare.as_ref().and_then(|c| c.note(instance)) {
+            self.note = note;
+        }
+    }
+
+    /// The comparison's reads: the first once no save is in flight, another,
+    /// quiet, after each save (`refreshComparison`), and what they answer.
+    fn compared(&mut self, saved: bool, server: &Server, ctx: &egui::Context, instance: &str, project: &str) {
+        let Some(c) = &mut self.compare else { return };
+        let text = self.field.as_ref().map_or("", |f| f.text.as_str());
+        if c.loading() && !c.reading() && self.saving.is_none() {
+            c.read(server, ctx, instance, project, &self.name, text, false);
+            if self.view == View::Compare {
+                self.status = (State::Plain, "Comparaison".into());
+            }
+        } else if saved && !c.loading() {
+            c.read(server, ctx, instance, project, &self.name, text, true);
+        }
+        if c.poll()
+            && self.view == View::Compare
+            && let Some(note) = c.note(instance)
+        {
+            self.note = note;
+        }
+    }
+
     /// `restoreVersion`, once DSS answered: the code goes into the field,
     /// unsaved, and the note says what Ctrl+S and Ctrl+Z do with it, and
     /// that the settings, if they changed since, are not part of it.
@@ -756,6 +847,10 @@ impl Editor {
         match got {
             Ok(()) => {
                 let was = std::mem::replace(&mut self.name, to.clone());
+                // Compared by name, and the other instance has the old one.
+                if self.compare.take().is_some() && self.view == View::Compare {
+                    self.show_code(ctx.input(|i| i.time));
+                }
                 if let Some(st) = &mut self.settings {
                     st.name = to.clone();
                 }
@@ -892,13 +987,14 @@ impl Editor {
         ));
     }
 
-    /// What a save came back with.
-    fn saved(&mut self) {
-        let Some((sent, task)) = &mut self.saving else { return };
-        let Some(got) = task.ready() else { return };
+    /// What a save came back with; true when DSS took it.
+    fn saved(&mut self) -> bool {
+        let Some((sent, task)) = &mut self.saving else { return false };
+        let Some(got) = task.ready() else { return false };
         let got = std::mem::replace(got, Err(String::new()));
         let sent = sent.clone();
         self.saving = None;
+        let done = matches!(got, Ok(Saved::Done(_)));
         match got {
             Ok(Saved::Done(r)) => {
                 self.base = sent;
@@ -929,6 +1025,7 @@ impl Editor {
                 self.note = (e, true);
             }
         }
+        done
     }
 
     /// Formater: the SQL tidied as the settings say, as typing would change it.
