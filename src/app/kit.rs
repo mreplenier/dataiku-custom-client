@@ -683,3 +683,95 @@ fn shimmer(painter: &egui::Painter, r: Rect, base: Color32, hi: Color32, t: f32)
     }
     painter.add(mesh);
 }
+
+/// One line of `openMenu`'s list.
+pub enum Entry {
+    Head(String),
+    Item { label: String, hint: String, disabled: bool },
+}
+
+impl Entry {
+    pub fn item(label: impl Into<String>) -> Entry {
+        Entry::Item { label: label.into(), hint: String::new(), disabled: false }
+    }
+}
+
+/// `.menu` at `at`, pulled back inside the window: as wide as its longest
+/// entry, 194 to 340. Answers the item chosen, by its index in `entries`,
+/// or `Some(None)` once a press elsewhere or the wheel closed it; Escape is
+/// the owner's, which hears it first.
+pub fn menu(ui: &Ui, p: &Palette, id: egui::Id, at: Pos2, entries: &[Entry]) -> Option<Option<usize>> {
+    let ctx = ui.ctx();
+    let measure = |t: &str, f: egui::FontId| ctx.fonts_mut(|fo| fo.layout_no_wrap(t.into(), f, p.text).size().x);
+    let hint_w = |h: &str| if h.is_empty() { 0.0 } else { 14.0 + (measure(h, sans(11.0, 400)) + 10.0).max(16.0) };
+    let inner = entries
+        .iter()
+        .map(|e| match e {
+            Entry::Head(t) => 16.0 + measure(t, sans(12.0, 500)),
+            Entry::Item { label, hint, .. } => 16.0 + measure(label, sans(13.0, 400)) + hint_w(hint),
+        })
+        .fold(0.0, f32::max);
+    let screen = ctx.content_rect();
+    let w = (inner + 12.0).clamp(194.0, 340.0f32.min(screen.width() - 16.0));
+    let height = |e: &Entry| match e {
+        Entry::Head(_) => 5.0 + 12.0 * 1.45 + 7.0,
+        Entry::Item { .. } => 27.0,
+    };
+    let h = 12.0 + entries.iter().map(height).sum::<f32>();
+    let x = at.x.min(screen.right() - w - 8.0).max(8.0);
+    let y = at.y.min(screen.bottom() - h - 8.0).max(8.0);
+    let mut picked = None;
+    let shown = egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(pos2(x, y)).show(ctx, |ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+        let painter = ui.painter();
+        let lift: &[(i8, u8, f32)] = if p.dark { &[(1, 2, 0.28), (6, 18, 0.3)] } else { &[(1, 2, 0.04), (4, 14, 0.05)] };
+        let shade = if p.dark { Color32::BLACK } else { Color32::from_rgb(16, 18, 22) };
+        for &(dy, blur, a) in lift {
+            painter.add(egui::epaint::Shadow { offset: [0, dy], blur, spread: 0, color: shade.gamma_multiply(a) }.as_shape(r, RADIUS_LG));
+        }
+        painter.rect(r, RADIUS_LG, p.bg_panel, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
+        let mut top = r.top() + 6.0;
+        for (i, e) in entries.iter().enumerate() {
+            let row = Rect::from_min_size(pos2(r.left() + 6.0, top), vec2(w - 12.0, height(e)));
+            top += row.height();
+            match e {
+                Entry::Head(t) => {
+                    let font = sans(12.0, 500);
+                    let t = super::canvas::truncate(t, row.width() - 16.0, |s| measure(s, font.clone()));
+                    painter.text(pos2(row.left() + 8.0, row.top() + 5.0 + 12.0 * 1.45 / 2.0), egui::Align2::LEFT_CENTER, t, font, p.text_dim);
+                }
+                Entry::Item { label, hint, disabled } => {
+                    let resp = ui.interact(row, id.with(i), Sense::click());
+                    if resp.hovered() && !disabled {
+                        painter.rect_filled(row, RADIUS_SM, p.bg_hover);
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    let font = sans(13.0, 400);
+                    let room = row.width() - 16.0 - hint_w(hint);
+                    let label = super::canvas::truncate(label, room, |s| measure(s, font.clone()));
+                    painter.text(pos2(row.left() + 8.0, row.center().y), egui::Align2::LEFT_CENTER, label, font, if *disabled { p.text_faint } else { p.text });
+                    if !hint.is_empty() {
+                        // `.kbd-hint`, back in the flow at the item's end.
+                        let g = painter.layout_no_wrap(hint.clone(), sans(11.0, 400), p.text_faint);
+                        let kr = Rect::from_min_max(pos2(row.right() - 8.0 - (g.size().x + 10.0).max(16.0), row.center().y - 8.0), pos2(row.right() - 8.0, row.center().y + 8.0));
+                        painter.rect(kr, 3.0, p.bg_panel, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+                        painter.galley(kr.center() - g.size() / 2.0, g, p.text_faint);
+                    }
+                    if resp.clicked() && !disabled {
+                        picked = Some(Some(i));
+                    }
+                }
+            }
+        }
+    });
+    // A press outside, as `pointerdown` is: the click that opened the menu
+    // is over by then.
+    let menu_rect = shown.response.rect;
+    let left = ui.input(|i| {
+        (i.pointer.any_pressed() && i.pointer.press_origin().is_some_and(|o| !menu_rect.contains(o))) || i.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. }))
+    });
+    if picked.is_none() && left {
+        picked = Some(None);
+    }
+    picked
+}

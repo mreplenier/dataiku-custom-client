@@ -1,9 +1,13 @@
 //! Rows on screen, as sample.js draws them: what they are and how many, a
 //! table whose header and row numbers stay put while it scrolls both ways,
-//! each column's shape on the rows read under its name, then the notes.
+//! each column's shape on the rows read under its name, then the notes. A
+//! column's name opens its menu (the rows read sorted), a cell its own (its
+//! value copied, its row as a card read down), a row's number the card.
 //! One table for a query's result and, later, a dataset's first lines.
 
-use eframe::egui::{self, Align2, Color32, Rect, Stroke, Vec2, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
+
+use super::kit::{self, Entry};
 
 use super::theme::{Palette, mono, sans};
 use crate::dss::data::DataSample;
@@ -19,6 +23,28 @@ const CELL_MAX: f32 = 360.0;
 #[derive(Default)]
 pub struct Sample {
     scroll: Vec2,
+    /// The column the rows read are sorted on, ascending or not.
+    sort: Option<(usize, bool)>,
+    /// The row read down in place of the table.
+    card: Option<usize>,
+    card_scroll: f32,
+    menu: Option<(Pos2, Vec<Entry>, Vec<Pick>)>,
+}
+
+/// What a menu's entry does.
+#[derive(Clone)]
+enum Pick {
+    None,
+    Sort(Option<(usize, bool)>),
+    Copy(String),
+    Card(usize),
+}
+
+/// Where a press on the table landed.
+enum Hit {
+    Head(usize),
+    Cell(usize, usize),
+    Number(usize),
 }
 
 /// `colName`: a name in the case the settings ask, unless it is quoted.
@@ -34,8 +60,21 @@ pub fn col_name(name: &str, case: &str) -> String {
 }
 
 impl Sample {
+    /// Escape: the menu, then the card; true when one of them went.
+    pub fn escape(&mut self) -> bool {
+        self.menu.take().is_some() || self.card.take().is_some()
+    }
+
+    /// `displayOrder`: the rows as read, or in the column's order.
+    fn order(&self, s: &DataSample) -> Vec<usize> {
+        let sorted = self.sort.and_then(|(j, asc)| s.orders.get(j).map(|o| if asc { o.asc.clone() } else { o.desc.clone() }));
+        sorted.unwrap_or_else(|| (0..s.rows.len()).collect())
+    }
+
     /// `sampleHTML` over `area`: `head` is where the rows came from.
-    pub fn ui(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, area: Rect, s: &DataSample, head: &str, case: &str) {
+    /// Answers what a copy says, for the owner's note.
+    #[allow(clippy::too_many_arguments)]
+    pub fn ui(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, area: Rect, s: &DataSample, head: &str, case: &str) -> Option<String> {
         let (left, w) = (area.left(), area.width());
         let n = s.rows.len();
         let count = match n {
@@ -66,16 +105,157 @@ impl Sample {
             }
         }
         if s.columns.is_empty() {
-            return;
+            return None;
         }
         let table = Rect::from_min_max(pos2(left, y), pos2(area.right(), area.bottom() - notes_h));
-        self.table(ui, painter, p, table, s, case);
+        let mut said = None;
+        let hit = match self.card {
+            Some(row) => {
+                said = self.card_ui(ui, painter, p, table, s, row, case);
+                None
+            }
+            None => self.table(ui, painter, p, table, s, case),
+        };
+        let at = ui.input(|i| i.pointer.interact_pos()).unwrap_or(table.center());
+        match hit {
+            Some(Hit::Head(j)) => self.menu = Some(column_menu(s, j, self.sort, case, at)),
+            Some(Hit::Cell(i, j)) => self.menu = Some(cell_menu(s, i, j, case, at)),
+            Some(Hit::Number(i)) => self.open_card(i),
+            None => {}
+        }
+        if let Some((at, entries, picks)) = &self.menu
+            && let Some(picked) = kit::menu(ui, p, ui.make_persistent_id("smp-menu"), *at, entries)
+        {
+            let pick = picked.map_or(Pick::None, |i| picks[i].clone());
+            self.menu = None;
+            match pick {
+                Pick::Sort(sort) => self.sort = sort,
+                Pick::Copy(text) => said = Some(copy(ui, &text, None)),
+                Pick::Card(i) => self.open_card(i),
+                Pick::None => {}
+            }
+        }
+        said
     }
 
-    fn table(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, view: Rect, s: &DataSample, case: &str) {
+    fn open_card(&mut self, row: usize) {
+        self.card = Some(row);
+        self.card_scroll = 0.0;
+    }
+
+    /// `cardHTML`: one row read down, its place among those shown, and the
+    /// way back to the table.
+    #[allow(clippy::too_many_arguments)]
+    fn card_ui(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, view: Rect, s: &DataSample, row: usize, case: &str) -> Option<String> {
+        let order = self.order(s);
+        let at = order.iter().position(|&i| i == row).unwrap_or(0);
+        let mut said = None;
+        let mut step = None;
+        // `.smp-card-head`: 6 px around 20 px buttons, then its border.
+        let mut x = view.left() + 14.0;
+        let by = view.top() + 6.0;
+        let button = |ui: &mut egui::Ui, x: &mut f32, label: &str, enabled: bool| {
+            let r = Rect::from_min_size(pos2(*x, by), vec2(kit::tiny_width(painter, p, label), 20.0));
+            *x = r.right() + 6.0;
+            if enabled {
+                kit::tiny(ui, painter, p, r, ui.make_persistent_id(("smp-card", label)), label, false)
+            } else {
+                painter.text(r.center(), Align2::CENTER_CENTER, label, sans(12.0, 450), p.text_faint);
+                false
+            }
+        };
+        if button(ui, &mut x, "← Tableau", true) {
+            self.card = None;
+        }
+        let right_w = ["↑", "↓", "Copier en JSON"].iter().map(|l| kit::tiny_width(painter, p, l) + 6.0).sum::<f32>() - 6.0;
+        let pos_x = x;
+        let mut rx = view.right() - 14.0 - right_w;
+        if button(ui, &mut rx, "↑", at > 0) {
+            step = Some(-1);
+        }
+        if button(ui, &mut rx, "↓", at + 1 < order.len()) {
+            step = Some(1);
+        }
+        if button(ui, &mut rx, "Copier en JSON", true) {
+            said = Some(copy(ui, &row_json(s, row), Some("Ligne copiée en JSON.")));
+        }
+        painter.text(pos2(pos_x, by + 10.0), Align2::LEFT_CENTER, format!("Ligne {} · {} sur {}", row + 1, at + 1, order.len()), sans(12.0, 400), p.text_dim);
+        let head_b = by + 20.0 + 6.0;
+        painter.hline(view.x_range(), head_b + 0.5, Stroke::new(1.0, p.border));
+        if ui.rect_contains_pointer(view) {
+            let (down, up) = ui.input(|i| (i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::J), i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::K)));
+            if down && at + 1 < order.len() {
+                step = Some(1);
+            } else if up && at > 0 {
+                step = Some(-1);
+            }
+        }
+
+        // `.smp-card-body`: a field a row, the name and type in a column of
+        // 34 % (at least 120), the value beside it.
+        let body = Rect::from_min_max(pos2(view.left(), head_b + 1.0), view.max);
+        let bp = painter.with_clip_rect(body.intersect(painter.clip_rect()));
+        let key_w = (0.34 * (view.width() - 28.0)).max(120.0);
+        let val_x = view.left() + 14.0 + key_w + 12.0;
+        let val_w = view.right() - 14.0 - val_x;
+        let cut: Vec<usize> = s.cut.iter().filter(|[r, _]| *r == row).map(|[_, j]| *j).collect();
+        let mut y = body.top() + 4.0 - self.card_scroll;
+        for (j, c) in s.columns.iter().enumerate() {
+            let key = wrapped(&bp, col_name(&c.name, case), sans(12.0, 400), p.text_dim, key_w, LINE);
+            let mut key_h = key.size().y;
+            bp.galley(pos2(view.left() + 14.0, y + 5.0), key, p.text_dim);
+            if !c.r#type.is_empty() {
+                bp.text(pos2(view.left() + 14.0, y + 5.0 + key_h + SMALL / 2.0), Align2::LEFT_CENTER, &c.r#type, sans(11.0, 400), p.text_faint);
+                key_h += SMALL;
+            }
+            let v = s.rows[row].get(j).map_or("", String::as_str);
+            let mut val_h = if v.is_empty() {
+                let mut job = egui::text::LayoutJob::single_section("vide".into(), egui::TextFormat { font_id: sans(12.0, 400), color: p.text_faint, italics: true, line_height: Some(LINE), ..Default::default() });
+                job.wrap.max_width = val_w;
+                let g = bp.layout_job(job);
+                let h = g.size().y;
+                bp.galley(pos2(val_x, y + 5.0), g, p.text_faint);
+                h
+            } else {
+                let g = wrapped(&bp, v.into(), mono(12.0, 400), p.text, val_w, LINE);
+                let h = g.size().y;
+                bp.galley(pos2(val_x, y + 5.0), g, p.text);
+                h
+            };
+            if cut.contains(&j) {
+                bp.text(pos2(val_x, y + 5.0 + val_h + 2.0 + SMALL / 2.0), Align2::LEFT_CENTER, "valeur coupée à l'affichage", sans(11.0, 400), p.text_faint);
+                val_h += 2.0 + SMALL;
+            }
+            y += 5.0 + key_h.max(val_h) + 5.0 + 1.0;
+            bp.hline(view.x_range(), y - 0.5, Stroke::new(1.0, p.border));
+        }
+        let content = y + self.card_scroll + 4.0 - body.top();
+        if ui.rect_contains_pointer(body) {
+            self.card_scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+        }
+        self.card_scroll = self.card_scroll.clamp(0.0, (content - body.height()).max(0.0));
+        if let Some(by) = step {
+            let next = order[(at as i32 + by) as usize];
+            self.open_card(next);
+        }
+        said
+    }
+
+    fn table(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, view: Rect, s: &DataSample, case: &str) -> Option<Hit> {
         let n = s.rows.len();
         let cw = painter.layout_no_wrap("0".into(), mono(12.0, 400), p.text).size().x;
-        let names: Vec<String> = s.columns.iter().map(|c| col_name(&c.name, case)).collect();
+        let names: Vec<String> = s
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(j, c)| {
+                let arrow = match self.sort {
+                    Some((k, asc)) if k == j => if asc { " ↑" } else { " ↓" },
+                    _ => "",
+                };
+                col_name(&c.name, case) + arrow
+            })
+            .collect();
         let figs: Vec<Option<String>> = (0..s.columns.len()).map(|j| s.profiles.get(j).filter(|_| n > 0).map(|pr| figure(pr, n))).collect();
         let lines_of = |v: &str| v.split('\n').count().max(1);
 
@@ -110,7 +290,14 @@ impl Sample {
         self.scroll.x = self.scroll.x.clamp(0.0, (content.x - view.width()).max(0.0));
         self.scroll.y = self.scroll.y.clamp(0.0, (content.y - view.height()).max(0.0));
         let (sx, sy) = (self.scroll.x, self.scroll.y);
-        let hover = ui.input(|i| i.pointer.hover_pos()).filter(|at| view.contains(*at));
+        // Under a menu the table is not hovered: the menu's layer is above.
+        let press = ui.interact(view, ui.make_persistent_id("smp-table"), Sense::click());
+        let hover = ui.input(|i| i.pointer.hover_pos()).filter(|_| press.hovered());
+        let pressed = press.clicked().then(|| press.interact_pointer_pos()).flatten();
+        let mut hit = None;
+        if hover.is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
 
         let body = Rect::from_min_max(pos2(view.left() + num_w, view.top() + header_h), view.max);
         let cells = painter.with_clip_rect(body.intersect(painter.clip_rect()));
@@ -122,7 +309,8 @@ impl Sample {
         // their top: each stays while the rest passes under it.
         nums.rect_filled(nums.clip_rect(), 0.0, p.bg_panel);
         let mut y = body.top() - sy;
-        for (i, (r, h)) in s.rows.iter().zip(&heights).enumerate() {
+        for i in self.order(s) {
+            let (r, h) = (&s.rows[i], &heights[i]);
             let row = Rect::from_min_size(pos2(view.left(), y), vec2(content.x.max(view.width()), *h));
             y += h;
             if row.bottom() < body.top() || row.top() > body.bottom() {
@@ -136,6 +324,9 @@ impl Sample {
                     continue;
                 }
                 let v = r.get(j).map_or("", String::as_str);
+                if pressed.is_some_and(|at| cell.contains(at) && body.contains(at)) {
+                    hit = Some(Hit::Cell(i, j));
+                }
                 if hover.is_some_and(|at| cell.contains(at) && body.contains(at)) {
                     cells.rect_filled(cell, 0.0, p.bg_hover);
                 } else if v.is_empty() {
@@ -155,7 +346,11 @@ impl Sample {
             }
             let nr = Rect::from_min_size(row.min, vec2(num_w, *h));
             nums.hline(nr.x_range(), nr.bottom() - 0.5, Stroke::new(1.0, p.border));
-            nums.text(pos2(nr.right() - 10.0, nr.top() + 4.0 + SMALL / 2.0), Align2::RIGHT_CENTER, (i + 1).to_string(), sans(11.0, 400), p.text_faint);
+            let on = hover.is_some_and(|at| nr.contains(at) && at.y >= body.top());
+            if pressed.is_some_and(|at| nr.contains(at) && at.y >= body.top()) {
+                hit = Some(Hit::Number(i));
+            }
+            nums.text(pos2(nr.right() - 10.0, nr.top() + 4.0 + SMALL / 2.0), Align2::RIGHT_CENTER, (i + 1).to_string(), sans(11.0, 400), if on { kit::accent_hover(p) } else { p.text_faint });
         }
 
         let header = Rect::from_min_size(view.min, vec2(view.width(), header_h));
@@ -170,10 +365,14 @@ impl Sample {
             if hover.is_some_and(|at| th.contains(at) && at.x >= body.left()) {
                 heads.rect_filled(th, 0.0, p.bg_hover);
             }
+            if pressed.is_some_and(|at| th.contains(at) && at.x >= body.left()) {
+                hit = Some(Hit::Head(j));
+            }
             heads.hline(th.x_range(), th.bottom() - 0.5, Stroke::new(1.0, p.border));
             let (ax, align) = if c.numeric { (th.right() - 10.0, Align2::RIGHT_CENTER) } else { (th.left() + 10.0, Align2::LEFT_CENTER) };
             let mut ty = th.top() + 4.0;
-            heads.text(pos2(ax, ty + LINE / 2.0), align, &names[j], sans(12.0, 550), p.text);
+            let sorted = self.sort.is_some_and(|(k, _)| k == j);
+            heads.text(pos2(ax, ty + LINE / 2.0), align, &names[j], sans(12.0, 550), if sorted { kit::accent_hover(p) } else { p.text });
             ty += LINE;
             if !c.r#type.is_empty() {
                 heads.text(pos2(ax, ty + SMALL / 2.0), align, &c.r#type, sans(11.0, 450), p.text_faint);
@@ -192,7 +391,70 @@ impl Sample {
         let corner = Rect::from_min_size(view.min, vec2(num_w, header_h));
         painter.rect_filled(corner, 0.0, p.bg_elevated);
         painter.hline(corner.x_range(), corner.bottom() - 0.5, Stroke::new(1.0, p.border));
+        hit
     }
+}
+
+/// `columnItems` for rows that are read again by running, not filtered.
+fn column_menu(s: &DataSample, j: usize, sort: Option<(usize, bool)>, case: &str, at: Pos2) -> (Pos2, Vec<Entry>, Vec<Pick>) {
+    let c = &s.columns[j];
+    let on = sort.filter(|(k, _)| *k == j).map(|(_, asc)| asc);
+    let (up, down) = if c.numeric { ("du plus petit au plus grand", "du plus grand au plus petit") } else { ("de A à Z", "de Z à A") };
+    let check = |b: bool| if b { "✓".to_string() } else { String::new() };
+    let head = col_name(&c.name, case) + &if c.r#type.is_empty() { String::new() } else { format!(" · {}", c.r#type) };
+    let mut entries = vec![
+        Entry::Head(head),
+        Entry::Item { label: format!("Trier les lignes lues {up}"), hint: check(on == Some(true)), disabled: false },
+        Entry::Item { label: format!("Trier les lignes lues {down}"), hint: check(on == Some(false)), disabled: false },
+    ];
+    let mut picks = vec![Pick::None, Pick::Sort(Some((j, true))), Pick::Sort(Some((j, false)))];
+    if sort.is_some() {
+        entries.push(Entry::item("Ordre de lecture"));
+        picks.push(Pick::Sort(None));
+    }
+    (at, entries, picks)
+}
+
+/// `cellItems`, the same way: the value copied, its row as a card.
+fn cell_menu(s: &DataSample, i: usize, j: usize, case: &str, at: Pos2) -> (Pos2, Vec<Entry>, Vec<Pick>) {
+    let v = s.rows[i].get(j).map_or("", String::as_str);
+    let cut = s.cut.contains(&[i, j]);
+    let entries = vec![
+        Entry::Head(format!("{} · ligne {}", col_name(&s.columns[j].name, case), i + 1)),
+        Entry::Item { label: if cut { "Copier le début affiché" } else { "Copier la valeur" }.into(), hint: String::new(), disabled: v.is_empty() },
+        Entry::item("Voir la ligne en fiche"),
+    ];
+    let value = if cut { v.strip_suffix('…').unwrap_or(v) } else { v };
+    (at, entries, vec![Pick::None, Pick::Copy(value.into()), Pick::Card(i)])
+}
+
+/// The row as `JSON.stringify(obj, null, 2)` writes it: a name met twice
+/// keeps its first place and its last value.
+fn row_json(s: &DataSample, row: usize) -> String {
+    let mut fields: Vec<(&str, &str)> = vec![];
+    for (j, c) in s.columns.iter().enumerate() {
+        let v = s.rows[row].get(j).map_or("", String::as_str);
+        match fields.iter_mut().find(|(k, _)| *k == c.name) {
+            Some(f) => f.1 = v,
+            None => fields.push((&c.name, v)),
+        }
+    }
+    if fields.is_empty() {
+        return "{}".into();
+    }
+    let q = |t: &str| serde_json::to_string(t).unwrap_or_default();
+    let body: Vec<String> = fields.iter().map(|(k, v)| format!("  {}: {}", q(k), q(v))).collect();
+    format!("{{\n{}\n}}", body.join(",\n"))
+}
+
+/// `copy`: to the clipboard, and what is said of it.
+fn copy(ui: &egui::Ui, text: &str, said: Option<&str>) -> String {
+    ui.ctx().copy_text(text.into());
+    said.map_or_else(|| format!("Copié : {}", short(text)), str::to_string)
+}
+
+fn short(v: &str) -> String {
+    if v.chars().count() > 40 { v.chars().take(39).chain(['…']).collect() } else { v.into() }
 }
 
 /// `profileHTML`'s figure: the one that matters most about the column.
@@ -274,6 +536,14 @@ pub fn wrapped(painter: &egui::Painter, text: String, font: egui::FontId, color:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_copies_as_json_stringify_writes_it() {
+        use crate::dss::data::SampleColumn;
+        let col = |n: &str| SampleColumn { name: n.into(), ..Default::default() };
+        let s = DataSample { columns: vec![col("a"), col("b"), col("a")], rows: vec![vec!["1".into(), "x\"y".into(), "3".into()]], ..Default::default() };
+        assert_eq!(row_json(&s, 0), "{\n  \"a\": \"3\",\n  \"b\": \"x\\\"y\"\n}");
+    }
 
     #[test]
     fn names_take_the_case_unless_quoted() {

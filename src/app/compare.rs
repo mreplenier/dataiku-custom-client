@@ -4,7 +4,7 @@
 //! The answer keeps the text it is about, so a code changed since is read
 //! again rather than shown an older comparison.
 
-use eframe::egui::{self, Align2, Rect, Vec2, pos2, vec2};
+use eframe::egui::{self, Rect, Vec2, pos2};
 
 use super::Task;
 use super::history::{lines_ui, row_h};
@@ -136,22 +136,8 @@ impl Compare {
 /// `openInstanceMenu`, for "Comparer ce code à": the instances under `under`,
 /// `Some(None)` when the menu was left.
 pub fn menu(ui: &egui::Ui, p: &Palette, under: Rect, targets: &[String]) -> Option<Option<String>> {
-    let mut picked = None;
-    let area = egui::Area::new(ui.scope_id().with("compare-menu")).fixed_pos(pos2(under.left(), under.bottom() + 6.0)).order(egui::Order::Foreground);
-    let shown = area.show(ui.ctx(), |ui| {
-        egui::Frame::new().fill(p.bg_elevated).stroke(egui::Stroke::new(1.0, p.border)).corner_radius(kit::RADIUS).inner_margin(4.0).show(ui, |ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(152.0, 5.0 + 12.0 * 1.45 + 7.0), egui::Sense::hover());
-            ui.painter().text(pos2(r.left() + 8.0, r.top() + 5.0 + 12.0 * 1.45 / 2.0), Align2::LEFT_CENTER, "Comparer ce code à", sans(12.0, 500), p.text_dim);
-            for t in targets {
-                let text = egui::RichText::new(t).font(sans(13.0, 400)).color(p.text);
-                if ui.add(egui::Button::selectable(false, text).min_size(vec2(152.0, 27.0))).clicked() {
-                    picked = Some(Some(t.clone()));
-                }
-            }
-        });
-    });
-    if picked.is_none() && shown.response.clicked_elsewhere() {
-        picked = Some(None);
-    }
-    picked
+    let mut entries = vec![kit::Entry::Head("Comparer ce code à".into())];
+    entries.extend(targets.iter().map(kit::Entry::item));
+    let picked = kit::menu(ui, p, ui.make_persistent_id("compare-menu"), pos2(under.left(), under.bottom() + 6.0), &entries)?;
+    Some(picked.map(|i| targets[i - 1].clone()))
 }

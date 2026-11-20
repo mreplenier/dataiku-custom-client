@@ -38,6 +38,8 @@ pub enum Act {
     Statement(usize),
     /// "Voir dans le code": the caret on the first mark.
     Place,
+    /// What the table says of its own gestures: a copy.
+    Note(String),
 }
 
 #[derive(Default)]
@@ -129,6 +131,16 @@ impl Run {
         self.sample = Sample::default();
         self.scroll = 0.0;
         self.note()
+    }
+
+    /// Escape: the table's menu or card first, then the sheet.
+    pub fn escape(&mut self, now: f64) -> bool {
+        if self.sample.escape() {
+            return true;
+        }
+        let shown = self.shown;
+        self.hide(now);
+        shown
     }
 
     pub fn show(&mut self, now: f64) {
@@ -277,7 +289,9 @@ impl Run {
                 }
                 let sent_h = sent_height(self.sent_open, &res.sent, &r.steps);
                 let rows = Rect::from_min_max(pos2(left, y), pos2(body.right(), (body.bottom() - sent_h).max(y)));
-                self.sample.ui(ui, &bp, p, rows, &shown, &head, case);
+                if let Some(said) = self.sample.ui(ui, &bp, p, rows, &shown, &head, case) {
+                    act = Some(Act::Note(said));
+                }
                 sent(ui, &bp, p, &mut self.sent_open, left, rows.bottom(), w, &res.sent, &r.variables, &r.steps);
                 return act;
             }

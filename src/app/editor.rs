@@ -222,11 +222,10 @@ impl Editor {
         }
     }
 
-    /// Escape: the result's sheet goes first; true when it did.
+    /// Escape: a menu, then the result's sheet, go before the panel; true
+    /// when one did.
     pub fn escape(&mut self, now: f64) -> bool {
-        let shown = self.run.shown;
-        self.run.hide(now);
-        shown
+        self.compare_menu.take().is_some() || self.run.escape(now)
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, instance: &str, project: &str, full: Rect) -> Option<Ask> {
@@ -838,6 +837,7 @@ impl Editor {
         let now = ui.input(|i| i.time);
         match self.run.sheet_ui(ui, p, sheet, &self.name, &text, &case) {
             Some(run::Act::Close) => self.run.hide(now),
+            Some(run::Act::Note(said)) => self.note = (said, false),
             Some(run::Act::Statement(n)) => self.run_query(n, server, ui.ctx(), instance, project),
             Some(run::Act::Place) => {
                 if let (Some(f), Some((_, marks))) = (&mut self.field, &self.run_marks)
