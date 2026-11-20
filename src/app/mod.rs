@@ -24,6 +24,8 @@ mod motion;
 mod palette;
 mod recipe_settings;
 mod removal;
+mod run;
+mod sample;
 mod snapshot;
 mod theme;
 

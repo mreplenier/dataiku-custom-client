@@ -19,7 +19,7 @@ use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
-use super::{Params, Server, bad, body, dss_message, fail, json, not_allowed, ok, param, refuse, within};
+use super::{Params, Server, bad, body, dss_message, fail, failure, json, not_allowed, ok, param, refuse, within};
 use crate::config::Snowflake;
 use crate::dss::completion::{InputSchema, input_schemas};
 use crate::dss::data::{
@@ -51,45 +51,67 @@ struct RunRequest {
 /// A query run, or the question asked before running it.
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
-struct RunResponse {
+pub(crate) struct RunResponse {
     #[serde(flatten)]
-    result: Option<QueryResult>,
+    pub(crate) result: Option<QueryResult>,
     /// Set, and nothing has run, when the query would run whole on the
     /// database; `why` says why it cannot be limited.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    needs_confirm: bool,
+    pub(crate) needs_confirm: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
-    why: String,
-    pending: PreparedQuery,
+    pub(crate) why: String,
+    pub(crate) pending: PreparedQuery,
     /// Set, and nothing has run, when the text holds several: which one is the
     /// result is the caller's to say, not a guess.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    statements: Vec<Statement>,
+    pub(crate) statements: Vec<Statement>,
     /// Set, and nothing has run, when the script holds statements that can
     /// change data beyond its session: they are named, and run only when asked
     /// again with `writes`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    will_write: Vec<Statement>,
+    pub(crate) will_write: Vec<Statement>,
     /// The script ran with statements that change more than its session,
     /// which the caller had been told of and asked for.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    wrote: bool,
+    pub(crate) wrote: bool,
     /// Set when a script ran: every statement, in the order they ran in one
     /// session, the last being the one whose rows these are.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    steps: Vec<Statement>,
+    pub(crate) steps: Vec<Statement>,
     /// What was substituted into the text before it was sent.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    variables: Vec<VarRef>,
+    pub(crate) variables: Vec<VarRef>,
 }
 
 /// A run the database refused, and where in the typed text its message
 /// points, when it names a place.
 #[derive(Serialize)]
-struct RunError {
-    error: String,
+pub(crate) struct RunError {
+    pub(crate) error: String,
+    /// What to do about it, when a refusal of DSS's says.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(crate) hint: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    place: Option<ErrorPlace>,
+    pub(crate) place: Option<ErrorPlace>,
+}
+
+/// A run's answer, or why there is none, with the status a route sends.
+pub(crate) type Ran = Result<RunResponse, (StatusCode, RunError)>;
+
+fn no(status: StatusCode, msg: impl Into<String>) -> (StatusCode, RunError) {
+    (status, RunError { error: msg.into(), hint: String::new(), place: None })
+}
+
+fn failed(e: &anyhow::Error) -> (StatusCode, RunError) {
+    let (status, r) = failure(e, format!("{e:#}"));
+    (status, RunError { error: r.error, hint: r.hint, place: None })
+}
+
+fn answer(ran: Ran) -> Response {
+    match ran {
+        Ok(r) => ok(&r),
+        Err((status, e)) => json(status, &e),
+    }
 }
 
 /// A run's text: as typed, and with its variables replaced.
@@ -109,15 +131,14 @@ fn unrunnable(recipe_type: &str) -> Option<String> {
     })
 }
 
-fn missing_values(missing: &[String], what: &str) -> Response {
-    refuse(
+fn missing_values(missing: &[String], what: &str) -> (StatusCode, RunError) {
+    no(
         StatusCode::UNPROCESSABLE_ENTITY,
         format!("Sans valeur pour ${{{}}}, {what} n'est pas celle que DSS exécuterait : elle n'est pas envoyée.", missing.join("}, ${")),
     )
 }
 
-/// Runs a SQL recipe's query, as DSS holds it, on the connection its inputs
-/// share, and returns the first rows.
+/// `run_recipe`, for the page.
 pub(crate) async fn handle_recipe_run(State(s): State<Server>, method: Method, raw: Bytes) -> Response {
     if method != Method::POST {
         return not_allowed("POST");
@@ -134,28 +155,38 @@ pub(crate) async fn handle_recipe_run(State(s): State<Server>, method: Method, r
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let ran = within(120, async {
-        let recipe = client.recipe(&project, &name).await?;
-        if let Some(reason) = unrunnable(recipe.r#type()) {
-            return Ok(refuse(StatusCode::UNPROCESSABLE_ENTITY, reason));
-        }
-        let (inputs, outputs) = (recipe_inputs(&recipe.recipe), recipe_outputs(&recipe.recipe));
-        let all: Vec<String> = inputs.iter().chain(&outputs).cloned().collect();
-        let defs = s.definitions_of(&client, &project, &all).await?;
-        let target = match query_target_of(&inputs, &outputs, &defs) {
-            Ok(t) => t,
-            Err(e) => return Ok(refuse(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}"))),
-        };
-        let vars = s.variable_sources(&client, &project, false).await?;
-        let (text, refs, missing) = substitute(&recipe.payload, &vars.src);
-        if !missing.is_empty() {
-            return Ok(missing_values(&missing, "la requête"));
-        }
-        let tt = TypedText { typed: recipe.payload.clone(), vars: vars.src, text };
-        Ok(run_text(&client, &project, &name, target, tt, refs, &req, false).await)
-    })
-    .await;
-    ran.unwrap_or_else(|e| fail(&e))
+    answer(s.run_recipe(&client, &project, &name, req.unbounded, req.writes, req.statement).await)
+}
+
+impl Server {
+    /// Runs a SQL recipe's query, as DSS holds it, on the connection its
+    /// inputs share, and returns the first rows; `statement` picks one of
+    /// several (1-based).
+    pub(crate) async fn run_recipe(&self, client: &Client, project: &str, name: &str, unbounded: bool, writes: bool, statement: usize) -> Ran {
+        let req = RunRequest { unbounded, writes, statement, ..Default::default() };
+        let ran = within(120, async {
+            let recipe = client.recipe(project, name).await?;
+            if let Some(reason) = unrunnable(recipe.r#type()) {
+                return Ok(Err(no(StatusCode::UNPROCESSABLE_ENTITY, reason)));
+            }
+            let (inputs, outputs) = (recipe_inputs(&recipe.recipe), recipe_outputs(&recipe.recipe));
+            let all: Vec<String> = inputs.iter().chain(&outputs).cloned().collect();
+            let defs = self.definitions_of(client, project, &all).await?;
+            let target = match query_target_of(&inputs, &outputs, &defs) {
+                Ok(t) => t,
+                Err(e) => return Ok(Err(no(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")))),
+            };
+            let vars = self.variable_sources(client, project, false).await?;
+            let (text, refs, missing) = substitute(&recipe.payload, &vars.src);
+            if !missing.is_empty() {
+                return Ok(Err(missing_values(&missing, "la requête")));
+            }
+            let tt = TypedText { typed: recipe.payload.clone(), vars: vars.src, text };
+            Ok(run_text(client, project, name, target, tt, refs, &req, false).await)
+        })
+        .await;
+        ran.unwrap_or_else(|e| Err(failed(&e)))
+    }
 }
 
 /// The end of every run, a recipe's or the console's: the text with its
@@ -177,7 +208,7 @@ async fn run_text(
     refs: Vec<VarRef>,
     req: &RunRequest,
     as_script: bool,
-) -> Response {
+) -> Ran {
     let mut text = tt.text.clone();
     // Several statements are one script, and a script runs in one session —
     // but only where this client can send it as one: Snowflake's SQL API takes
@@ -193,7 +224,7 @@ async fn run_text(
             sent = (0..stmts.len()).collect();
             let (p, writes) = match prepare_script(&stmts, &target.r#type, SAMPLE_LIMIT) {
                 Ok(got) => got,
-                Err(e) => return refuse(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+                Err(e) => return Err(no(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}"))),
             };
             wrote = !writes.is_empty();
             // An instance kept read-only is read-only for the warehouse too:
@@ -202,7 +233,7 @@ async fn run_text(
             let inst = client.instance();
             if wrote && !inst.writable() {
                 let names: Vec<String> = writes.iter().map(|st| format!("n° {}", st.index)).collect();
-                return refuse(
+                return Err(no(
                     StatusCode::FORBIDDEN,
                     format!(
                         "L'instance {} est en lecture seule (rôle {}) : ce texte contient des instructions qui modifient des données ({}), et n'est pas exécuté.",
@@ -210,16 +241,16 @@ async fn run_text(
                         inst.role.as_str(),
                         names.join(", ")
                     ),
-                );
+                ));
             }
             if wrote && !req.writes {
-                return ok(&RunResponse { will_write: writes, pending: p, variables: refs, ..Default::default() });
+                return Ok(RunResponse { will_write: writes, pending: p, variables: refs, ..Default::default() });
             }
             prepared = Some(p);
             steps = stmts;
         } else {
             if req.statement < 1 || req.statement > stmts.len() {
-                return ok(&RunResponse {
+                return Ok(RunResponse {
                     statements: stmts,
                     variables: refs,
                     why: "Par DSS, une requête s'exécute seule, sur une connexion qu'on ne choisit pas : les instructions ne peuvent pas partager une session. La lecture directe de Snowflake (Réglages) les exécute à la suite, dans la même.".into(),
@@ -234,23 +265,23 @@ async fn run_text(
         Some(p) => p,
         None => match prepare_query(&text, &target.r#type, SAMPLE_LIMIT) {
             Ok(p) => p,
-            Err(e) => return refuse(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+            Err(e) => return Err(no(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}"))),
         },
     };
     if !prepared.bounded && !req.unbounded {
-        return ok(&RunResponse { needs_confirm: true, why: prepared.why.clone(), pending: prepared, variables: refs, ..Default::default() });
+        return Ok(RunResponse { needs_confirm: true, why: prepared.why.clone(), pending: prepared, variables: refs, ..Default::default() });
     }
     let sql = prepared.sql.clone();
     match client.run_query(project, target.clone(), prepared, SAMPLE_LIMIT).await {
-        Ok(res) => ok(&RunResponse { result: Some(res), variables: refs, steps, wrote, ..Default::default() }),
+        Ok(res) => Ok(RunResponse { result: Some(res), variables: refs, steps, wrote, ..Default::default() }),
         Err(e) => {
             crate::journal!("ui: requête de {project}/{label} refusée sur {}: {e:#}", target.connection);
             if dss::is_forbidden(&e) {
-                return fail(&e);
+                return Err(failed(&e));
             }
             let msg = dss_message(&e);
             let place = locate_error(&RunText { typed: tt.typed, vars: tt.vars, substituted: tt.text, sql, sent }, &msg);
-            json(StatusCode::BAD_GATEWAY, &RunError { error: format!("La requête a échoué : {msg}"), place })
+            Err((StatusCode::BAD_GATEWAY, RunError { error: format!("La requête a échoué : {msg}"), hint: String::new(), place }))
         }
     }
 }
@@ -448,17 +479,17 @@ pub(crate) async fn handle_console_run(State(s): State<Server>, method: Method, 
         let vars = s.variable_sources(&client, &project, false).await?;
         let (text, refs, missing) = substitute(&req.sql, &vars.src);
         if !missing.is_empty() {
-            return Ok(refuse(
+            return Ok(Err(no(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 format!("Sans valeur pour ${{{}}}, le texte n'est pas celui que DSS enverrait : il n'est pas envoyé.", missing.join("}, ${")),
-            ));
+            )));
         }
         let run = RunRequest { unbounded: req.unbounded, writes: req.writes, ..Default::default() };
         let tt = TypedText { typed: req.sql.clone(), vars: vars.src, text };
         Ok(run_text(&client, &project, "console", target, tt, refs, &run, true).await)
     })
     .await;
-    ran.unwrap_or_else(|e| fail(&e))
+    answer(ran.unwrap_or_else(|e| Err(failed(&e))))
 }
 
 /// A dataset's table, as a first line of SQL.

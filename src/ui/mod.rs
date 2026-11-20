@@ -24,7 +24,7 @@ mod presence;
 pub(crate) mod recipes;
 pub(crate) mod remove;
 mod rows;
-mod run;
+pub(crate) mod run;
 mod scenarios;
 mod search;
 mod settings;

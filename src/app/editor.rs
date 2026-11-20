@@ -4,7 +4,8 @@
 //! meanwhile is said rather than overwritten. "Réglages" puts the recipe's
 //! name, description and tags in the code's place (recipe_settings.rs),
 //! "Historique" the saves that touched it (history.rs), "Comparer" the same
-//! recipe on another instance (compare.rs).
+//! recipe on another instance (compare.rs). Exécuter raises the query's
+//! result under the code (run.rs).
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
 
@@ -15,6 +16,7 @@ use super::history::History;
 use super::kit;
 use super::motion::{self, Look, STILL};
 use super::recipe_settings::Settings;
+use super::run::{self, Answer, Run};
 use super::theme::{Palette, sans};
 use crate::ui::Server;
 use crate::ui::history::{RestoreResponse, restore_version};
@@ -84,7 +86,14 @@ pub(crate) struct Editor {
     compare: Option<Compare>,
     /// "Comparer ce code à", open under the button.
     compare_menu: Option<Rect>,
+    run: Run,
+    /// The sheet's height as pulled, remembered under `RUN_H`.
+    run_h: Option<f32>,
+    /// A refused run's marks, and the text they are about.
+    run_marks: Option<(String, Vec<super::code::Mark>)>,
 }
+
+const RUN_H: &str = "dku.runDockH";
 
 /// `#editor-compare`'s views.
 #[derive(Clone, Copy, PartialEq)]
@@ -162,6 +171,9 @@ impl Editor {
             targets: server.comparable(instance),
             compare: None,
             compare_menu: None,
+            run: Run::default(),
+            run_h: server.prefs.snapshot().get(RUN_H).and_then(|v| v.parse().ok()),
+            run_marks: None,
         }
     }
 
@@ -210,6 +222,13 @@ impl Editor {
         }
     }
 
+    /// Escape: the result's sheet goes first; true when it did.
+    pub fn escape(&mut self, now: f64) -> bool {
+        let shown = self.run.shown;
+        self.run.hide(now);
+        shown
+    }
+
     pub fn ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, instance: &str, project: &str, full: Rect) -> Option<Ask> {
         let mut asked = None;
         // The keys behind the sheet do nothing while it is up: Escape is
@@ -254,6 +273,7 @@ impl Editor {
         let saved = self.saved();
         self.restored(ui.input(|i| i.time));
         self.compared(saved, server, ui.ctx(), instance, project);
+        self.ran(server, ui.ctx(), instance, project);
         if let Some(a) = self.settled(server, ui.ctx(), instance, project) {
             asked = Some(a);
         }
@@ -321,6 +341,11 @@ impl Editor {
         if !self.targets.is_empty() {
             views.push(self.compare.as_ref().map_or("Comparer", |c| c.instance.as_str()));
         }
+        // The result has its own sheet; the button brings it back once closed.
+        let result_at = (self.run.answer.is_some() && !self.run.shown).then(|| {
+            views.push("Résultat");
+            views.len() - 1
+        });
         let pressed = match self.view {
             View::Code => 0,
             View::Settings => 1,
@@ -329,10 +354,18 @@ impl Editor {
         };
         let loaded = self.settings.is_some();
         let (seg, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 9.0), ui.scope_id().with("editor-view"), &views, Some(pressed));
-        let last = Rect::from_min_max(pos2(seg.right() - 3.0 - 18.0 - painter.layout_no_wrap(views[views.len() - 1].into(), sans(12.0, 500), p.text).size().x, seg.top()), seg.max);
+        let compare_k = if result_at.is_some() { views.len() - 2 } else { views.len() - 1 };
+        let right = if result_at.is_some() { seg.right() - 3.0 - 18.0 - painter.layout_no_wrap("Résultat".into(), sans(12.0, 500), p.text).size().x - 2.0 + 3.0 } else { seg.right() };
+        let last = Rect::from_min_max(pos2(right - 3.0 - 18.0 - painter.layout_no_wrap(views[compare_k].into(), sans(12.0, 500), p.text).size().x, seg.top()), pos2(right, seg.bottom()));
         if let Some(k) = view.filter(|_| loaded) {
             let now = ui.input(|i| i.time);
             match k {
+                _ if Some(k) == result_at => {
+                    self.run.show(now);
+                    if let Some(note) = self.run.note() {
+                        self.note = note;
+                    }
+                }
                 0 => self.show_code(now),
                 1 => self.show_settings(now, instance),
                 2 => self.show_history(now, server, ui.ctx(), instance, project),
@@ -362,7 +395,7 @@ impl Editor {
             actions.push(("Colonnes", Look2::Quiet));
         }
         if self.recipe_type == "sql_query" && !settings_on {
-            actions.push(("Exécuter", Look2::Quiet));
+            actions.push((self.run.label(), Look2::Quiet));
         }
         actions.push(("Ouvrir dans DSS", Look2::Quiet));
         if settings_on {
@@ -395,13 +428,18 @@ impl Editor {
             let id = ui.scope_id().with(("editor-act", label));
             let resp = ui.interact(r, id, Sense::click());
             let hover = kit::fade(ui, id, resp.hovered());
+            // `.btn.armed`: the second press is a choice.
+            let armed = kit::fade(ui, id.with("armed"), label.starts_with("Exécuter") && self.run.armed());
             let primary = look == Look2::Primary;
             let ground = if primary { kit::mix(p.accent, kit::accent_hover(p), hover) } else { p.bg_hover.gamma_multiply(hover) };
             painter.rect_filled(r, kit::RADIUS_SM, ground);
             if resp.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            let c = if primary { Color32::WHITE } else { kit::mix(p.text_dim, p.text, hover) };
+            if armed > 0.0 {
+                painter.rect_stroke(r, kit::RADIUS_SM, Stroke::new(1.0, p.warn.gamma_multiply(armed)), egui::StrokeKind::Inside);
+            }
+            let c = if primary { Color32::WHITE } else { kit::mix(kit::mix(p.text_dim, p.text, hover), p.warn, armed) };
             let g = painter.layout_no_wrap(label.to_string(), sans(13.0, if primary { 500 } else { 450 }), c);
             let gw = g.size().x;
             painter.galley(r.center() - g.size() / 2.0, g, c);
@@ -421,6 +459,10 @@ impl Editor {
                         self.save_settings(server, ui.ctx(), instance, project);
                         None
                     }
+                    l if l.starts_with("Exécuter") => {
+                        self.run_query(0, server, ui.ctx(), instance, project);
+                        None
+                    }
                     other => Some(Ask::Toast(format!("{other} n'est pas encore dans la fenêtre native."))),
                 };
             }
@@ -428,8 +470,15 @@ impl Editor {
 
         // The view, between the two; the one left fades out under it for
         // the 170 ms of a morph in place.
-        let area = Rect::from_min_max(pos2(panel.left() + 1.0, head.bottom() + 1.0), pos2(panel.right() - 1.0, foot.top() - 1.0));
+        let work = Rect::from_min_max(pos2(panel.left() + 1.0, head.bottom() + 1.0), pos2(panel.right() - 1.0, foot.top() - 1.0));
         let now = ui.input(|i| i.time);
+        // `.run-sheet` under the code: what was pulled, else 42 %, never
+        // leaving the code less than 160; it rises and sinks over --dur-morph.
+        let sheet_h = self.run_h.unwrap_or(0.42 * work.height()).min(work.height() - 160.0).max(0.0);
+        let rise = kit::progress(ui, now, self.run.since, 0.0, kit::DUR_MORPH, kit::ease_morph);
+        let open = if self.run.shown { rise } else { 1.0 - rise };
+        let sheet = (open > 0.0 && self.run.answer.is_some()).then(|| Rect::from_min_max(pos2(work.left(), work.bottom() - open * sheet_h), work.max));
+        let area = sheet.map_or(work, |s| work.with_max_y(s.top() - 1.0));
         let t = ((now - self.view_was.1) / 0.17).clamp(0.0, 1.0) as f32;
         if t < 1.0 && self.view_was.0 != self.view {
             ui.ctx().request_repaint();
@@ -443,6 +492,9 @@ impl Editor {
         let pic = motion::begin(ui, Look { opacity: if self.view_was.0 != self.view { t } else { 1.0 }, ..STILL });
         self.body(ui, server, p, area, self.view, instance, project);
         motion::end(ui, pic);
+        if let Some(sheet) = sheet {
+            self.sheet(ui, server, p, work, sheet, instance, project);
+        }
         if let Leave::Asking { cancellable } = self.leave {
             match self.leave_sheet(ui, p, full, cancellable) {
                 Some(None) => {
@@ -515,6 +567,13 @@ impl Editor {
                             message: n.message.clone(),
                         })
                         .collect();
+                    // A refused run's marks stay while the text is the one
+                    // they are about.
+                    if let Some((of, marks)) = &self.run_marks
+                        && *of == field.text
+                    {
+                        field.marks.extend(marks.iter().cloned());
+                    }
                     self.linted = Some(field.text.clone());
                 } else {
                     ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(SETTLE_S));
@@ -541,6 +600,8 @@ impl Editor {
                 }
             }
             let space = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Space));
+            // Ctrl+Entrée: Exécuter, before the field takes it for a line.
+            let run_key = self.recipe_type == "sql_query" && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
             let mut out = field.ui(ui, p, area, &self.recipe_type);
             // Ctrl+F, Ctrl+H: in any recipe's code, finding is not only for SQL.
             out.changed |= self.find.ui(ui, p, field, area, out.focused);
@@ -599,6 +660,9 @@ impl Editor {
             }
             if out.focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
                 self.save(server, ui.ctx(), instance, project);
+            }
+            if out.focused && run_key {
+                self.run_query(0, server, ui.ctx(), instance, project);
             }
             if out.focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::F)) {
                 self.format(server);
@@ -736,6 +800,77 @@ impl Editor {
             && let Some(note) = c.note(instance)
         {
             self.note = note;
+        }
+    }
+
+    /// `runQuery`: what DSS holds is what runs, so a pending keystroke is
+    /// saved first.
+    fn run_query(&mut self, statement: usize, server: &Server, ctx: &egui::Context, instance: &str, project: &str) {
+        if self.recipe_type != "sql_query" {
+            return;
+        }
+        if self.dirty() {
+            self.save(server, ctx, instance, project);
+        }
+        self.run.press(statement, ctx.input(|i| i.time));
+    }
+
+    /// The run's answer in: the footer says it, and a refusal that points
+    /// into the code marks it there.
+    fn ran(&mut self, server: &Server, ctx: &egui::Context, instance: &str, project: &str) {
+        let text = self.field.as_ref().map_or("", |f| f.text.as_str());
+        let Some(note) = self.run.tick(server, ctx, instance, project, &self.name, self.saving.is_some(), self.dirty(), text) else { return };
+        self.note = note;
+        self.run_marks = None;
+        if let Some((Answer::Failed { error, place: Some(place) }, of)) = &self.run.answer {
+            let marks = place.marks.iter().map(|m| super::code::Mark { from: super::code::byte_of_utf16(of, m.from), to: super::code::byte_of_utf16(of, m.to), level: 2, blank: false, rule: "refusé par la base".into(), message: error.clone() }).collect();
+            self.run_marks = Some((of.clone(), marks));
+        }
+        // Read again with them, or without the last ones.
+        self.linted = None;
+    }
+
+    /// The sheet in `sheet`, its grip pulling it within `work`.
+    #[allow(clippy::too_many_arguments)]
+    fn sheet(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, work: Rect, sheet: Rect, instance: &str, project: &str) {
+        let text = self.field.as_ref().map_or(String::new(), |f| f.text.clone());
+        let case = server.config().sql_names;
+        let now = ui.input(|i| i.time);
+        match self.run.sheet_ui(ui, p, sheet, &self.name, &text, &case) {
+            Some(run::Act::Close) => self.run.hide(now),
+            Some(run::Act::Statement(n)) => self.run_query(n, server, ui.ctx(), instance, project),
+            Some(run::Act::Place) => {
+                if let (Some(f), Some((_, marks))) = (&mut self.field, &self.run_marks)
+                    && let Some(m) = marks.first()
+                {
+                    f.reveal(m.from..m.from);
+                    f.focus = true;
+                    self.show_code(now);
+                }
+            }
+            None => {}
+        }
+        // `.run-grip`: the edge pulls, a double click puts the default back.
+        let grip = Rect::from_min_size(sheet.min, vec2(sheet.width(), 10.0));
+        let id = ui.make_persistent_id("run-grip");
+        let resp = ui.interact(grip, id, Sense::click_and_drag());
+        let hot = kit::fade(ui, id, resp.hovered() || resp.dragged());
+        ui.painter().rect_filled(Rect::from_center_size(pos2(sheet.center().x, sheet.top() + 4.5), vec2(32.0, 3.0)), 2.0, kit::mix(p.border_strong, p.accent, hot));
+        if resp.hovered() || resp.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+        }
+        if resp.double_clicked() {
+            self.run_h = None;
+            let _ = server.prefs.set(RUN_H, None);
+        } else if resp.dragged()
+            && let Some(at) = resp.interact_pointer_pos()
+        {
+            self.run_h = Some((work.bottom() - at.y).clamp(120.0, (work.height() - 160.0).max(120.0)));
+        }
+        if resp.drag_stopped()
+            && let Some(h) = self.run_h
+        {
+            let _ = server.prefs.set(RUN_H, Some(format!("{}", h.round())));
         }
     }
 
@@ -1050,7 +1185,7 @@ enum Look2 {
 }
 
 /// `.btn-icon`: 24 px, its glyph drawn by `glyph`; answers a click.
-fn icon_button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: &str, glyph: impl Fn(&egui::Painter, Color32, egui::Pos2)) -> bool {
+pub(crate) fn icon_button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: &str, glyph: impl Fn(&egui::Painter, Color32, egui::Pos2)) -> bool {
     let id = ui.scope_id().with(id);
     let resp = ui.interact(r, id, Sense::click());
     let hover = kit::fade(ui, id, resp.hovered());

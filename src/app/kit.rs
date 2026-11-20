@@ -591,7 +591,9 @@ pub fn tiny(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui
 /// `w`. Answers where it ends.
 pub fn note(painter: &egui::Painter, p: &Palette, left: f32, top: f32, w: f32, text: &str, warn: bool) -> f32 {
     let color = if warn { p.warn } else { p.text_faint };
-    let mut job = egui::text::LayoutJob::single_section(text.into(), egui::TextFormat { font_id: sans(12.0, 400), color, line_height: Some(18.0), ..Default::default() });
+    // `white-space: normal`: a database's line breaks are spaces here.
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut job = egui::text::LayoutJob::single_section(text, egui::TextFormat { font_id: sans(12.0, 400), color, line_height: Some(18.0), ..Default::default() });
     job.wrap.max_width = w - 28.0;
     let g = painter.layout_job(job);
     let h = g.size().y;

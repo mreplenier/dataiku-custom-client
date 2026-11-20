@@ -230,7 +230,10 @@ impl FlowView {
         }
         if esc {
             if let Some(ed) = &mut self.editor {
-                if ed.dirty() {
+                // The result's sheet is a layer of its own: Escape takes it
+                // before the panel.
+                if ed.escape(ui.input(|i| i.time)) {
+                } else if ed.dirty() {
                     ed.ask_leave(ui.ctx(), true);
                 } else {
                     self.gone = self.editor.take();
