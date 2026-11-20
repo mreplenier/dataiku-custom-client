@@ -2,17 +2,20 @@
 //! recipe's type and name, its save state, the code, and the footer's
 //! actions. Ctrl+S saves, against the code read, so that someone else's save
 //! meanwhile is said rather than overwritten. "Réglages" puts the recipe's
-//! name, description and tags in the code's place (recipe_settings.rs).
+//! name, description and tags in the code's place (recipe_settings.rs),
+//! "Historique" the saves that touched it (history.rs).
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
 
 use super::Task;
 use super::code::CodeField;
+use super::history::History;
 use super::kit;
 use super::motion::{self, Look, STILL};
 use super::recipe_settings::Settings;
 use super::theme::{Palette, sans};
 use crate::ui::Server;
+use crate::ui::history::{RestoreResponse, restore_version};
 use crate::ui::recipes::{RecipeResponse, Saved};
 
 /// `UNSAVED`, `CONFLICT`.
@@ -70,6 +73,10 @@ pub(crate) struct Editor {
     /// A rename asked for while code was unsaved: it waits on the save.
     rename_to: Option<String>,
     renaming: Option<(String, Task<Result<(), String>>)>,
+    /// Read once per recipe, and again after a save or a rename.
+    history: Option<History>,
+    /// A version being read back, and how the note names it.
+    restoring: Option<(String, Task<Result<RestoreResponse, String>>)>,
 }
 
 /// `#editor-compare`'s views.
@@ -77,6 +84,7 @@ pub(crate) struct Editor {
 enum View {
     Code,
     Settings,
+    History,
 }
 
 /// `promptLeave` and `askLeave`: the question before unsaved code goes.
@@ -141,6 +149,8 @@ impl Editor {
             settings_saving: None,
             rename_to: None,
             renaming: None,
+            history: None,
+            restoring: None,
         }
     }
 
@@ -231,6 +241,7 @@ impl Editor {
             }
         }
         self.saved();
+        self.restored(ui.input(|i| i.time));
         if let Some(a) = self.settled(server, ui.ctx(), instance, project) {
             asked = Some(a);
         }
@@ -288,40 +299,29 @@ impl Editor {
         let sg = painter.layout_no_wrap(text.clone(), sans(12.0, 400), color);
         let sx = aside.left() - 9.0 - sg.size().x;
         painter.galley(pos2(sx, row - sg.size().y / 2.0), sg, color);
-        painter.circle_filled(pos2(sx - 5.0 - 2.5, row), 2.5, color);
+        if !text.is_empty() {
+            painter.circle_filled(pos2(sx - 5.0 - 2.5, row), 2.5, color);
+        }
         // `#editor-compare`: the views of the recipe; the code is the one here.
         let views = ["Code", "Réglages", "Historique", "Comparer"];
         let pressed = match self.view {
             View::Code => 0,
             View::Settings => 1,
+            View::History => 2,
         };
         let loaded = self.settings.is_some();
-        let font = sans(12.0, 500);
-        let widths: Vec<f32> = views.iter().map(|v| 9.0 + painter.layout_no_wrap(v.to_string(), font.clone(), p.text).size().x + 9.0).collect();
-        let seg = Rect::from_min_size(pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 9.0), vec2(6.0 + widths.iter().sum::<f32>() + 2.0 * 3.0, 28.0));
-        painter.rect(seg, kit::RADIUS, p.bg_elevated, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
-        let mut bx = seg.left() + 3.0;
-        for (k, (v, bw)) in views.iter().zip(&widths).enumerate() {
-            let r = Rect::from_min_size(pos2(bx, seg.center().y - 11.0), vec2(*bw, 22.0));
-            let id = ui.scope_id().with(("editor-view", k));
-            let resp = ui.interact(r, id, Sense::click());
-            let hover = kit::fade(ui, id, resp.hovered());
-            let (fill, c) = if k == pressed { (p.accent_soft, p.accent) } else { (p.bg_hover.gamma_multiply(hover), kit::mix(p.text_dim, p.text, hover)) };
-            painter.rect_filled(r, kit::RADIUS - 3.0, fill);
-            painter.text(r.center(), Align2::CENTER_CENTER, *v, font.clone(), c);
-            if resp.clicked() && loaded {
-                match k {
-                    0 => self.show_code(ui.input(|i| i.time)),
-                    1 => self.show_settings(ui.input(|i| i.time), instance),
-                    _ => asked = Some(Ask::Toast(format!("{v} n'est pas encore dans la fenêtre native."))),
-                }
+        let (_, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 9.0), ui.scope_id().with("editor-view"), &views, Some(pressed));
+        if let Some(k) = view.filter(|_| loaded) {
+            let now = ui.input(|i| i.time);
+            match k {
+                0 => self.show_code(now),
+                1 => self.show_settings(now, instance),
+                2 => self.show_history(now, server, ui.ctx(), instance, project),
+                _ => asked = Some(Ask::Toast(format!("{} n'est pas encore dans la fenêtre native.", views[k]))),
             }
-            bx += bw + 2.0;
         }
 
         // `.editor-foot`: the note, and the actions.
-        let foot = Rect::from_min_max(pos2(panel.left() + 1.0, panel.bottom() - 1.0 - 45.0), panel.max - vec2(1.0, 1.0));
-        painter.hline(panel.x_range(), foot.top() - 0.5, Stroke::new(1.0, p.border));
         // As editor.js shows them: Formater for code it can tidy, Exécuter
         // for a query, Colonnes for any recipe; the settings have their own
         // "Enregistrer" in place of the code's two.
@@ -335,18 +335,32 @@ impl Editor {
             actions.push(("Colonnes", Look2::Quiet));
         }
         if self.recipe_type == "sql_query" && !settings_on {
-            actions.push(("Exécuter", Look2::Bordered));
+            actions.push(("Exécuter", Look2::Quiet));
         }
         actions.push(("Ouvrir dans DSS", Look2::Quiet));
         if settings_on {
             actions.push(("Enregistrer", Look2::Primary));
         }
+        let widths: Vec<f32> = actions.iter().map(|(label, look)| painter.layout_no_wrap(label.to_string(), sans(13.0, if *look == Look2::Primary { 500 } else { 450 }), p.text).size().x + 20.0).collect();
+        let acts_w = widths.iter().sum::<f32>() + 6.0 * (widths.len() as f32 - 1.0);
+        // The note wraps beside the buttons, which drop under it when that
+        // would leave it less than its 14em.
+        let inner = panel.width() - 2.0 - 20.0;
+        let under = inner - acts_w - 10.0 < 14.0 * 12.0;
+        let note_color = if self.note.1 { p.warn } else { p.text_faint };
+        let mut job = egui::text::LayoutJob::single_section(self.note.0.clone(), egui::TextFormat { font_id: sans(12.0, 400), color: note_color, line_height: Some(12.0 * 1.4), ..Default::default() });
+        job.wrap.max_width = if under { inner } else { inner - acts_w - 10.0 };
+        let note = painter.layout_job(job);
+        let note_h = note.size().y;
+        let content = if under { note_h + 10.0 + 27.0 } else { note_h.max(27.0) };
+        let foot = Rect::from_min_max(pos2(panel.left() + 1.0, panel.bottom() - 1.0 - 9.0 - content - 9.0), panel.max - vec2(1.0, 1.0));
+        painter.hline(panel.x_range(), foot.top() - 0.5, Stroke::new(1.0, p.border));
+        let (note_y, acts_y) = if under { (foot.top() + 9.0, foot.bottom() - 9.0 - 27.0) } else { (foot.center().y - note_h / 2.0, foot.center().y - 13.5) };
+        painter.galley(pos2(foot.left() + 10.0, note_y), note, note_color);
         let mut ax = foot.right() - 10.0;
         let mut rects = vec![];
-        for (label, look) in actions.iter().rev() {
-            let weight = if *look == Look2::Primary { 500 } else { 450 };
-            let tw = painter.layout_no_wrap(label.to_string(), sans(13.0, weight), p.text).size().x;
-            let r = Rect::from_min_size(pos2(ax - (tw + 20.0), foot.center().y - 13.5), vec2(tw + 20.0, 27.0));
+        for ((label, look), w) in actions.iter().zip(&widths).rev() {
+            let r = Rect::from_min_size(pos2(ax - w, acts_y), vec2(*w, 27.0));
             rects.push((*label, *look, r));
             ax = r.left() - 6.0;
         }
@@ -359,9 +373,6 @@ impl Editor {
             painter.rect_filled(r, kit::RADIUS_SM, ground);
             if resp.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            if look == Look2::Bordered {
-                painter.rect_stroke(r, kit::RADIUS_SM, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
             }
             let c = if primary { Color32::WHITE } else { kit::mix(p.text_dim, p.text, hover) };
             let g = painter.layout_no_wrap(label.to_string(), sans(13.0, if primary { 500 } else { 450 }), c);
@@ -387,10 +398,6 @@ impl Editor {
                 };
             }
         }
-        let note_color = if self.note.1 { p.warn } else { p.text_faint };
-        let room = ax - (foot.left() + 10.0);
-        let note = super::canvas::truncate(&self.note.0, room, |t| painter.layout_no_wrap(t.into(), sans(12.0, 400), note_color).size().x);
-        painter.text(pos2(foot.left() + 10.0, foot.center().y), Align2::LEFT_CENTER, note, sans(12.0, 400), note_color);
 
         // The view, between the two; the one left fades out under it for
         // the 170 ms of a morph in place.
@@ -425,6 +432,22 @@ impl Editor {
     /// One view's body in `area`.
     #[allow(clippy::too_many_arguments)]
     fn body(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, area: Rect, view: View, instance: &str, project: &str) {
+        if view == View::History {
+            let dirty = self.editable.then(|| self.dirty());
+            if let Some(h) = &mut self.history
+                && let Some((version, label)) = h.ui(ui, server, p, area, dirty)
+            {
+                let (s, i, pr, n, t) = (server.clone(), instance.to_string(), project.to_string(), self.name.clone(), self.recipe_type.clone());
+                self.restoring = Some((
+                    label,
+                    Task::spawn(ui.ctx(), async move {
+                        let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+                        restore_version(&client, &pr, &n, &t, &version).await.map_err(|(_, e)| e.said())
+                    }),
+                ));
+            }
+            return;
+        }
         if view == View::Settings {
             if let Some(st) = &mut self.settings {
                 let before = (st.name.clone(), st.desc.clone(), st.tags.clone());
@@ -609,6 +632,55 @@ impl Editor {
             self.note = (if self.reason.is_empty() { "Lecture seule.".into() } else { self.reason.clone() }, true);
             self.status = (State::Plain, "Lecture seule".into());
         }
+    }
+
+    /// `showHistoryView`: read once per recipe; the code goes back into the
+    /// field from there and nowhere else.
+    fn show_history(&mut self, now: f64, server: &Server, ctx: &egui::Context, instance: &str, project: &str) {
+        if self.view != View::History {
+            self.view_was = (self.view, now);
+            self.view = View::History;
+        }
+        self.status = (State::Plain, String::new());
+        self.note = ("Lu dans l'historique Git du projet · lecture seule.".into(), false);
+        if self.history.as_ref().is_none_or(|h| h.name != self.name) {
+            self.history = Some(History::open(server, ctx, instance, project, "recipe", &self.name, &self.recipe_type));
+        }
+    }
+
+    /// `restoreVersion`, once DSS answered: the code goes into the field,
+    /// unsaved, and the note says what Ctrl+S and Ctrl+Z do with it, and
+    /// that the settings, if they changed since, are not part of it.
+    fn restored(&mut self, now: f64) {
+        let Some((label, task)) = &mut self.restoring else { return };
+        let Some(got) = task.ready() else { return };
+        let (label, got) = (label.clone(), std::mem::replace(got, Err(String::new())));
+        self.restoring = None;
+        if let Some(h) = &mut self.history {
+            h.restoring = false;
+        }
+        let r = match got {
+            Ok(r) => r,
+            Err(e) => {
+                self.note = (e, true);
+                return;
+            }
+        };
+        // Unchanged is about what DSS holds: the field may have been edited
+        // since, and then the version is still worth putting back.
+        if r.unchanged && self.field.as_ref().is_some_and(|f| f.text == r.code) {
+            self.note = ("Le code de cette recipe est déjà celui de cette version : rien à restaurer.".into(), false);
+            return;
+        }
+        self.show_code(now);
+        if let Some(f) = &mut self.field {
+            f.replace_all(r.code);
+            f.reveal(0..0);
+        }
+        self.unsaved_status();
+        let then = if self.dirty() { "pas encore enregistrée : Ctrl+S l'enregistre, Ctrl+Z revient." } else { "c'est le code enregistré dans DSS." };
+        let settings = if r.settings_changed { " Les réglages de la recipe (entrées, sorties, paramètres) ont aussi changé depuis : ils ne sont pas restaurés." } else { "" };
+        self.note = (format!("Version du {label} remise dans l'éditeur, {then}{settings}"), r.settings_changed);
     }
 
     /// `rsSave`: the description and the tags, together.
@@ -831,6 +903,8 @@ impl Editor {
             Ok(Saved::Done(r)) => {
                 self.base = sent;
                 self.conflict = None;
+                // A new commit: the history read before it is one short.
+                self.history = None;
                 if self.dirty() {
                     self.status = (State::Dirty, UNSAVED.into());
                 } else {
@@ -871,12 +945,10 @@ impl Editor {
     }
 }
 
-/// The footer's buttons: `.btn-quiet`, `.btn` with its border, and
-/// `.btn-primary`.
+/// The footer's buttons: `.btn` (its border transparent) and `.btn-primary`.
 #[derive(Clone, Copy, PartialEq)]
 enum Look2 {
     Quiet,
-    Bordered,
     Primary,
 }
 

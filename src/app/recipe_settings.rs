@@ -73,13 +73,13 @@ impl Settings {
         y += LINE + 9.0;
         label(y, "Nom");
         y += LINE + 5.0;
-        let tiny = painter.layout_no_wrap("Renommer".into(), sans(12.0, 450), p.text).size().x + 16.0;
+        let tiny = kit::tiny_width(&painter, p, "Renommer");
         let field = Rect::from_min_size(pos2(x, y), vec2(w - 6.0 - tiny, 29.0));
         let id = ui.make_persistent_id("rs-name");
         let resp = kit::input(ui, &painter, p, field, id, &mut self.name, "", mono(12.0, 400), pad, self.editable, None);
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let rename = Rect::from_min_size(pos2(field.right() + 6.0, field.center().y - 10.0), vec2(tiny, 20.0));
-        if (button(ui, &painter, p, rename, "Renommer") || enter) && self.can_rename(current) {
+        if (kit::tiny(ui, &painter, p, rename, ui.make_persistent_id("rs-rename"), "Renommer", false) || enter) && self.can_rename(current) {
             asked = Some(self.name.trim().to_string());
         }
         y = field.bottom() + 5.0 + 6.0;
@@ -145,17 +145,4 @@ impl Settings {
         }
         asked
     }
-}
-
-/// `.btn.btn-tiny`: a quiet button whose hover comes in over --dur.
-fn button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, text: &str) -> bool {
-    let id = ui.make_persistent_id(("rs-btn", text));
-    let resp = ui.interact(r, id, Sense::click());
-    let hover = kit::fade(ui, id, resp.hovered());
-    painter.rect_filled(r, kit::RADIUS_SM, p.bg_hover.gamma_multiply(hover));
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    painter.text(r.center(), Align2::CENTER_CENTER, text, sans(12.0, 450), kit::mix(p.text_dim, p.text, hover));
-    resp.clicked()
 }

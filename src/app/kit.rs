@@ -534,3 +534,150 @@ mod tests {
         assert_eq!(ease_morph(2.0), 1.0);
     }
 }
+
+/// `.seg.seg-compact` with its top-left at `at`: 28 px, its buttons 22 px
+/// with 9 px either side of their word, the pressed one in the accent, the
+/// others' hover coming in over --dur. Answers its box and the button clicked.
+pub fn seg(ui: &mut Ui, painter: &egui::Painter, p: &Palette, at: Pos2, id: egui::Id, labels: &[&str], pressed: Option<usize>) -> (Rect, Option<usize>) {
+    let font = sans(12.0, 500);
+    let widths: Vec<f32> = labels.iter().map(|v| 9.0 + painter.layout_no_wrap(v.to_string(), font.clone(), p.text).size().x + 9.0).collect();
+    let gaps = 2.0 * (labels.len() as f32 - 1.0);
+    let seg = Rect::from_min_size(at, vec2(3.0 + widths.iter().sum::<f32>() + gaps + 3.0, 28.0));
+    painter.rect(seg, RADIUS, p.bg_elevated, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+    let mut clicked = None;
+    let mut x = seg.left() + 3.0;
+    for (k, (v, w)) in labels.iter().zip(&widths).enumerate() {
+        let r = Rect::from_min_size(pos2(x, seg.center().y - 11.0), vec2(*w, 22.0));
+        let bid = id.with(k);
+        let resp = ui.interact(r, bid, Sense::click());
+        let hover = fade(ui, bid, resp.hovered());
+        let (fill, c) = if pressed == Some(k) { (p.accent_soft, p.accent) } else { (p.bg_hover.gamma_multiply(hover), mix(p.text_dim, p.text, hover)) };
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        painter.rect_filled(r, RADIUS - 3.0, fill);
+        painter.text(r.center(), egui::Align2::CENTER_CENTER, *v, font.clone(), c);
+        if resp.clicked() {
+            clicked = Some(k);
+        }
+        x += w + 2.0;
+    }
+    (seg, clicked)
+}
+
+/// `.btn-tiny`'s width for `text`.
+pub fn tiny_width(painter: &egui::Painter, p: &Palette, text: &str) -> f32 {
+    painter.layout_no_wrap(text.into(), sans(12.0, 450), p.text).size().x + 16.0
+}
+
+/// `.btn.btn-tiny` in `r`: quiet, its hover coming in over --dur; `.armed`
+/// puts its border and word in the warning's colour. Answers a click.
+pub fn tiny(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui::Id, text: &str, armed: bool) -> bool {
+    let resp = ui.interact(r, id, Sense::click());
+    let hover = fade(ui, id, resp.hovered());
+    let warn = fade(ui, id.with("armed"), armed);
+    painter.rect_filled(r, RADIUS_SM, p.bg_hover.gamma_multiply(hover));
+    if warn > 0.0 {
+        painter.rect_stroke(r, RADIUS_SM, Stroke::new(1.0, p.warn.gamma_multiply(warn)), egui::StrokeKind::Inside);
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    painter.text(r.center(), egui::Align2::CENTER_CENTER, text, sans(12.0, 450), mix(mix(p.text_dim, p.text, hover), p.warn, warn));
+    resp.clicked()
+}
+
+/// `.ed-note` from `top`: 12 px, 1.5 apart, 12 then 14 px in, wrapping in
+/// `w`. Answers where it ends.
+pub fn note(painter: &egui::Painter, p: &Palette, left: f32, top: f32, w: f32, text: &str, warn: bool) -> f32 {
+    let color = if warn { p.warn } else { p.text_faint };
+    let mut job = egui::text::LayoutJob::single_section(text.into(), egui::TextFormat { font_id: sans(12.0, 400), color, line_height: Some(18.0), ..Default::default() });
+    job.wrap.max_width = w - 28.0;
+    let g = painter.layout_job(job);
+    let h = g.size().y;
+    painter.galley(pos2(left + 14.0, top + 12.0), g, color);
+    top + 12.0 + h + 12.0
+}
+
+/// skeleton.js's shapes.
+#[derive(Clone, Copy)]
+pub enum Skeleton {
+    /// A list of saves: a dot, a line and a shorter one under it.
+    List,
+    /// Lines of code, indented in threes.
+    Code,
+}
+
+impl Skeleton {
+    /// `.skel`'s height.
+    pub fn height(self) -> f32 {
+        match self {
+            Skeleton::List => 2.0 + 4.0 * 22.0 + 3.0 * 9.0 + 14.0,
+            Skeleton::Code => 2.0 + 9.0 * 9.0 + 8.0 * 8.0 + 14.0,
+        }
+    }
+
+    /// The bars from `top`, `w` wide, put up at `since`: they come in after
+    /// 180 ms over --dur (`skel-in`) and shimmer every 1.5 s (`skel-sweep`).
+    pub fn paint(self, ui: &Ui, painter: &egui::Painter, p: &Palette, left: f32, top: f32, w: f32, since: f64) {
+        const WIDTHS: [f32; 8] = [62.0, 38.0, 78.0, 50.0, 70.0, 44.0, 84.0, 56.0];
+        let width = |i: usize| WIDTHS[i % WIDTHS.len()] / 100.0;
+        let now = ui.input(|i| i.time);
+        let shown = progress(ui, now, since, 0.18, DUR, ease);
+        ui.ctx().request_repaint();
+        let sweep = (((now - since) / 1.5).fract()) as f32;
+        let hi = mix(p.bg_hover, p.text, 0.09);
+        let bar = |r: Rect| shimmer(painter, r, p.bg_hover.gamma_multiply(shown), hi.gamma_multiply(shown), sweep);
+        let (x, inner) = (left + 14.0, w - 28.0);
+        let mut y = top + 2.0;
+        match self {
+            Skeleton::List => {
+                for r in 0..4 {
+                    bar(Rect::from_min_size(pos2(x, y), vec2(18.0, 18.0)));
+                    let (bx, bw) = (x + 28.0, inner - 28.0);
+                    bar(Rect::from_min_size(pos2(bx, y), vec2(bw * width(r), 9.0)));
+                    bar(Rect::from_min_size(pos2(bx, y + 15.0), vec2(bw * width(r + 3) / 2.0, 7.0)));
+                    y += 22.0 + 9.0;
+                }
+            }
+            Skeleton::Code => {
+                for r in 0..9 {
+                    bar(Rect::from_min_size(pos2(x + (r % 3) as f32 * 14.0, y), vec2(inner * width(r * 3), 9.0)));
+                    y += 9.0 + 8.0;
+                }
+            }
+        }
+    }
+}
+
+/// A `.skel-bar`: a pill in `base` with its gradient's light band, 1.2 bars
+/// wide, `t` of the way across from -0.5 to 1.5 bars, drawn column by column.
+fn shimmer(painter: &egui::Painter, r: Rect, base: Color32, hi: Color32, t: f32) {
+    let radius = (r.height() / 2.0).min(if r.width() == r.height() { r.width() / 2.0 } else { 5.0 });
+    painter.rect_filled(r, radius, base);
+    let w = r.width();
+    let centre = r.left() - 0.5 * w + 2.0 * w * t;
+    let (from, to) = ((centre - 0.6 * w).max(r.left()), (centre + 0.6 * w).min(r.right()));
+    if from >= to {
+        return;
+    }
+    let lit = |x: f32| mix(base, hi, (1.0 - (x - centre).abs() / (0.6 * w)).clamp(0.0, 1.0));
+    // Inside the rounded ends: how far in from the top a column starts.
+    let inset = |x: f32| {
+        let d = (x - r.left()).min(r.right() - x);
+        if d >= radius { 0.0 } else { radius - (radius * radius - (radius - d).powi(2)).max(0.0).sqrt() }
+    };
+    let mut mesh = egui::Mesh::default();
+    let mut x = from;
+    while x < to {
+        let nx = (x + 1.0).min(to);
+        let at = mesh.vertices.len() as u32;
+        for (vx, vy) in [(x, r.top() + inset(x)), (nx, r.top() + inset(nx)), (nx, r.bottom() - inset(nx)), (x, r.bottom() - inset(x))] {
+            mesh.colored_vertex(pos2(vx, vy), lit(vx));
+        }
+        mesh.add_triangle(at, at + 1, at + 2);
+        mesh.add_triangle(at, at + 2, at + 3);
+        x = nx;
+    }
+    painter.add(mesh);
+}

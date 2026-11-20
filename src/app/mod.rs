@@ -14,6 +14,7 @@ mod find;
 mod flow;
 mod fuzzy;
 mod highlight;
+mod history;
 mod home;
 mod inspector;
 mod jobs;

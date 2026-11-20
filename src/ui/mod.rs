@@ -14,7 +14,7 @@ mod diff;
 mod docexport;
 pub(crate) mod editor;
 pub(crate) mod flow;
-mod history;
+pub(crate) mod history;
 mod lineage;
 pub(crate) mod listing;
 mod loading;
@@ -365,6 +365,12 @@ pub(crate) fn fail(err: &anyhow::Error) -> Response {
 /// A failure reaching DSS told in other words, keeping the status and hint of
 /// what it was.
 pub(crate) fn fail_as(err: &anyhow::Error, msg: String) -> Response {
+    let (status, resp) = failure(err, msg);
+    json(status, &resp)
+}
+
+/// What `fail_as` answers, for a caller that is not a route.
+pub(crate) fn failure(err: &anyhow::Error, msg: String) -> (StatusCode, ErrorResponse) {
     let mut status = StatusCode::BAD_GATEWAY;
     let mut resp = ErrorResponse { error: msg, hint: String::new() };
     if dss::is_forbidden(err) {
@@ -374,7 +380,14 @@ pub(crate) fn fail_as(err: &anyhow::Error, msg: String) -> Response {
         status = StatusCode::NOT_FOUND;
         resp.hint = "Check the project key: DSS keys are case-sensitive and usually uppercase.".into();
     }
-    json(status, &resp)
+    (status, resp)
+}
+
+impl ErrorResponse {
+    /// The failure as the page says it: the message, then the hint.
+    pub(crate) fn said(&self) -> String {
+        if self.hint.is_empty() { self.error.clone() } else { format!("{} — {}", self.error, self.hint) }
+    }
 }
 
 /// DSS's own words for a failure, without the method and path this client

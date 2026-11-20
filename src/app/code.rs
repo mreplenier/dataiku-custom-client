@@ -1043,7 +1043,7 @@ fn indent_of(v: &str, at: usize) -> String {
 
 /// A token's colour and weight, as `.tok-*` has them, the `${…}` in a SQL
 /// string or name in the accent.
-fn append_token(job: &mut egui::text::LayoutJob, text: &str, class: Class, p: &Palette) {
+pub(crate) fn append_token(job: &mut egui::text::LayoutJob, text: &str, class: Class, p: &Palette) {
     let fmt = |color: Color32, weight: u16, italics: bool| egui::TextFormat { font_id: mono(SIZE, weight), color, italics, ..Default::default() };
     let f = match class {
         Class::Plain => fmt(p.text, 400, false),

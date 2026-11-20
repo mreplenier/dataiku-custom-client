@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 
 use super::loading::{DETAILS_LABEL, Progress};
 use super::recipes::uneditable;
-use super::{ErrorResponse, Params, Server, bad, fail, json, ok, param, project_key, refuse, safe_name, within};
+use super::{ErrorResponse, Params, Server, bad, failure, json, ok, param, project_key, safe_name, within};
 use crate::dss::history::{Commit, FilePatch, GitPatch, object_files, reverse_file};
 use crate::dss::timeline::timeline_people;
 use crate::dss::{self, Client};
@@ -381,42 +381,42 @@ fn write_stored(path: &Path, stored: &StoredHistory) -> anyhow::Result<()> {
 /// One object's commits, newest first.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct HistoryResponse {
-    files: Vec<String>,
+pub(crate) struct HistoryResponse {
+    pub(crate) files: Vec<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
-    note: String,
-    commits: Vec<Commit>,
+    pub(crate) note: String,
+    pub(crate) commits: Vec<Commit>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    more: bool,
+    pub(crate) more: bool,
     /// The names behind the authors' logins.
     #[serde(skip_serializing_if = "Option::is_none")]
-    people: Option<Arc<BTreeMap<String, String>>>,
+    pub(crate) people: Option<Arc<BTreeMap<String, String>>>,
     /// The project's most recent bundle — found in the project's log, not the
     /// object's: a bundle is a tag on whatever commit was last.
     #[serde(skip_serializing_if = "Option::is_none")]
-    last_bundle: Option<BundlePoint>,
+    pub(crate) last_bundle: Option<BundlePoint>,
     /// Every bundle of the scanned log, newest first, each placed among this
     /// object's commits.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    bundles: Vec<BundlePoint>,
+    pub(crate) bundles: Vec<BundlePoint>,
     /// Why there is no last bundle when one was looked for.
     #[serde(skip_serializing_if = "String::is_empty")]
-    bundle_note: String,
+    pub(crate) bundle_note: String,
     /// The project has changes not yet in its repository, so the newest commit
     /// is not quite what is on screen.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    uncommitted: bool,
+    pub(crate) uncommitted: bool,
 }
 
 /// A bundle and the commit it was built from.
 #[derive(Serialize, Clone, Debug, PartialEq)]
-struct BundlePoint {
-    id: String,
-    time: i64,
-    commit: String,
+pub(crate) struct BundlePoint {
+    pub(crate) id: String,
+    pub(crate) time: i64,
+    pub(crate) commit: String,
     /// How many of this object's commits are newer than the bundle: where its
     /// separator sits in the object's timeline.
-    since: usize,
+    pub(crate) since: usize,
 }
 
 /// The object a history request is about, or the refusal to send.
@@ -433,57 +433,80 @@ pub(crate) async fn handle_history(State(s): State<Server>, q: Params) -> Respon
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let (files, note) = object_files(kind, name, recipe_type);
-    if files.is_empty() {
-        return refuse(StatusCode::UNPROCESSABLE_ENTITY, note);
-    }
-    let key = project_key(&client, project);
-    let okey = object_key(kind, name);
-    s.load_history(&key, &client.instance().url);
+    answer(s.object_history(&client, project, kind, name, recipe_type).await)
+}
 
-    let work = async {
-        // Whether everything is committed is asked every time: it changes
-        // without a commit, so the cache cannot vouch for it.
-        let (status, snap) = tokio::join!(client.git_status(project), s.sync_history(&key, &client, project, &okey));
-        let snap = snap?;
-        let people = s.people(&key, &client, project, snap.people.clone()).await;
-        let obj = match snap.object.clone() {
-            Some(o) => o,
-            None => {
-                let o = Arc::new(read_object_history(&client, project, kind, name, recipe_type).await?);
-                s.keep_object(&key, &snap.head, okey.clone(), o.clone());
-                o
-            }
+/// A route's answer, or its refusal.
+fn answer<T: Serialize>(got: Answer<T>) -> Response {
+    match got {
+        Ok(r) => ok(&r),
+        Err((status, e)) => json(status, &e),
+    }
+}
+
+/// What a history question answers, or the status and words of its refusal.
+pub(crate) type Answer<T> = Result<T, (StatusCode, ErrorResponse)>;
+
+fn unprocessable<T>(msg: impl Into<String>) -> Answer<T> {
+    Err((StatusCode::UNPROCESSABLE_ENTITY, ErrorResponse { error: msg.into(), hint: String::new() }))
+}
+
+fn failed(e: anyhow::Error) -> (StatusCode, ErrorResponse) {
+    failure(&e, format!("{e:#}"))
+}
+
+impl Server {
+    /// One object's commits, newest first, its bundles placed among them.
+    pub(crate) async fn object_history(&self, client: &Client, project: &str, kind: &str, name: &str, recipe_type: &str) -> Answer<HistoryResponse> {
+        let (files, note) = object_files(kind, name, recipe_type);
+        if files.is_empty() {
+            return unprocessable(note);
+        }
+        let key = project_key(client, project);
+        let okey = object_key(kind, name);
+        self.load_history(&key, &client.instance().url);
+
+        let work = async {
+            // Whether everything is committed is asked every time: it changes
+            // without a commit, so the cache cannot vouch for it.
+            let (status, snap) = tokio::join!(client.git_status(project), self.sync_history(&key, client, project, &okey));
+            let snap = snap?;
+            let people = self.people(&key, client, project, snap.people.clone()).await;
+            let obj = match snap.object.clone() {
+                Some(o) => o,
+                None => {
+                    let o = Arc::new(read_object_history(client, project, kind, name, recipe_type).await?);
+                    self.keep_object(&key, &snap.head, okey.clone(), o.clone());
+                    o
+                }
+            };
+            anyhow::Ok((status.ok(), snap, people, obj))
         };
-        anyhow::Ok((status.ok(), snap, people, obj))
-    };
-    let (status, snap, people, obj) = match within(30, work).await {
-        Ok(r) => r,
-        Err(e) => return fail(&e),
-    };
-    let mut resp = HistoryResponse {
-        files: obj.files.clone(),
-        note,
-        commits: obj.commits.clone(),
-        more: obj.more,
-        people,
-        last_bundle: None,
-        bundles: vec![],
-        bundle_note: String::new(),
-        uncommitted: status.is_some_and(|st| st.has_uncommitted_changes),
-    };
-    match &snap.log {
-        _ if !snap.log_err.is_empty() => resp.bundle_note = format!("le journal du projet n'a pas pu être lu : {}", snap.log_err),
-        log => {
-            let log = log.as_deref().map(Vec::as_slice).unwrap_or_default();
-            resp.bundles = bundle_points(log, &obj.commits);
-            match resp.bundles.first() {
-                Some(b) => resp.last_bundle = Some(b.clone()),
-                None => resp.bundle_note = format!("aucun bundle dans les {} derniers commits du projet", log.len()),
+        let (status, snap, people, obj) = within(30, work).await.map_err(failed)?;
+        let mut resp = HistoryResponse {
+            files: obj.files.clone(),
+            note,
+            commits: obj.commits.clone(),
+            more: obj.more,
+            people,
+            last_bundle: None,
+            bundles: vec![],
+            bundle_note: String::new(),
+            uncommitted: status.is_some_and(|st| st.has_uncommitted_changes),
+        };
+        match &snap.log {
+            _ if !snap.log_err.is_empty() => resp.bundle_note = format!("le journal du projet n'a pas pu être lu : {}", snap.log_err),
+            log => {
+                let log = log.as_deref().map(Vec::as_slice).unwrap_or_default();
+                resp.bundles = bundle_points(log, &obj.commits);
+                match resp.bundles.first() {
+                    Some(b) => resp.last_bundle = Some(b.clone()),
+                    None => resp.bundle_note = format!("aucun bundle dans les {} derniers commits du projet", log.len()),
+                }
             }
         }
+        Ok(resp)
     }
-    ok(&resp)
 }
 
 /// The bundles in the project's log, newest first, each with the object's
@@ -505,14 +528,14 @@ fn bundle_points(project_log: &[Commit], object: &[Commit]) -> Vec<BundlePoint> 
 
 /// What changed in an object between two commits, or in one.
 #[derive(Serialize)]
-struct HistoryDiffResponse {
+pub(crate) struct HistoryDiffResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
-    from: Option<Commit>,
+    pub(crate) from: Option<Commit>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    to: Option<Commit>,
-    files: Vec<FilePatch>,
+    pub(crate) to: Option<Commit>,
+    pub(crate) files: Vec<FilePatch>,
     /// How many other files the same commits changed.
-    others: usize,
+    pub(crate) others: usize,
 }
 
 pub(crate) async fn handle_history_diff(State(s): State<Server>, q: Params) -> Response {
@@ -524,36 +547,36 @@ pub(crate) async fn handle_history_diff(State(s): State<Server>, q: Params) -> R
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
+    let more: Vec<String> = param(&q, "files").split(',').filter(|f| !f.is_empty()).map(String::from).collect();
+    answer(history_diff(&client, project, kind, name, recipe_type, from, param(&q, "to").trim(), &more).await)
+}
+
+/// What changed in an object from `from` to `to`, or in `from` alone when
+/// `to` is empty. `more` are the files the history was read on, renames
+/// included — only ever narrowed to the project's object folders.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn history_diff(client: &Client, project: &str, kind: &str, name: &str, recipe_type: &str, from: &str, to: &str, more: &[String]) -> Answer<HistoryDiffResponse> {
     let (mut files, _) = object_files(kind, name, recipe_type);
-    // The files the history was read on, renames included, when the page
-    // hands them back — only ever narrowed to the project's object folders.
-    let more = param(&q, "files");
-    if !more.is_empty() {
-        let object_folder = |f: &&str| ["recipes/", "datasets/", "scenarios/"].iter().any(|p| f.starts_with(p));
-        files.extend(more.split(',').filter(object_folder).map(String::from));
-    }
-    match within(30, client.git_diff(project, from, param(&q, "to").trim())).await {
-        Ok(patch) => {
-            let (kept, others) = patch.only_files(&files);
-            ok(&HistoryDiffResponse { from: patch.from, to: patch.to, files: kept, others })
-        }
-        Err(e) => fail(&e),
-    }
+    let object_folder = |f: &&String| ["recipes/", "datasets/", "scenarios/"].iter().any(|p| f.starts_with(p));
+    files.extend(more.iter().filter(object_folder).cloned());
+    let patch = within(30, client.git_diff(project, from, to)).await.map_err(failed)?;
+    let (kept, others) = patch.only_files(&files);
+    Ok(HistoryDiffResponse { from: patch.from, to: patch.to, files: kept, others })
 }
 
 /// A recipe's code as an earlier save left it. The page puts it in the
 /// editor; nothing is written to DSS here.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct RestoreResponse {
-    code: String,
+pub(crate) struct RestoreResponse {
+    pub(crate) code: String,
     /// The code on DSS already is what that save left.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    unchanged: bool,
+    pub(crate) unchanged: bool,
     /// The recipe's settings differ from that save too: only the code is put
     /// back, and the page says so.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    settings_changed: bool,
+    pub(crate) settings_changed: bool,
 }
 
 /// Reads a recipe's code as it stood after a save.
@@ -573,8 +596,11 @@ pub(crate) async fn handle_history_restore(State(s): State<Server>, q: Params) -
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let recipe_type = param(&q, "type");
-    let unprocessable = |msg: String| refuse(StatusCode::UNPROCESSABLE_ENTITY, msg);
+    answer(restore_version(&client, project, name, param(&q, "type"), version).await)
+}
+
+/// A recipe's code as the save `version` left it; nothing is written.
+pub(crate) async fn restore_version(client: &Client, project: &str, name: &str, recipe_type: &str, version: &str) -> Answer<RestoreResponse> {
     if let Some(reason) = uneditable(client.instance(), recipe_type) {
         return unprocessable(reason);
     }
@@ -585,35 +611,22 @@ pub(crate) async fn handle_history_restore(State(s): State<Server>, q: Params) -
         ));
     };
     match within(30, client.git_status(project)).await {
-        Err(_) => {
-            return unprocessable(
-                "L'état Git du projet n'a pas pu être lu : rien ne garantit que le dépôt est ce qui est à l'écran.".into(),
-            );
-        }
+        Err(_) => return unprocessable("L'état Git du projet n'a pas pu être lu : rien ne garantit que le dépôt est ce qui est à l'écran."),
         Ok(st) if st.has_uncommitted_changes => {
-            return unprocessable("Le projet a des modifications pas encore commitées : une version lue dans l'historique ne se reconstruit pas à partir d'un état qui n'y est pas.".into());
+            return unprocessable("Le projet a des modifications pas encore commitées : une version lue dans l'historique ne se reconstruit pas à partir d'un état qui n'y est pas.");
         }
         Ok(_) => {}
     }
-    let newest = match within(30, client.git_log(project, "", "", 1)).await {
-        Ok((log, _)) => log,
-        Err(e) => return fail(&e),
-    };
+    let (newest, _) = within(30, client.git_log(project, "", "", 1)).await.map_err(failed)?;
     let Some(newest) = newest.first() else {
-        return unprocessable("Le dépôt du projet est vide.".into());
+        return unprocessable("Le dépôt du projet est vide.");
     };
-    let recipe = match within(30, client.recipe(project, name)).await {
-        Ok(r) => r,
-        Err(e) => return fail(&e),
-    };
+    let recipe = within(30, client.recipe(project, name)).await.map_err(failed)?;
     let mut resp = RestoreResponse { code: recipe.payload.clone(), unchanged: true, settings_changed: false };
     if newest.id == version {
-        return ok(&resp);
+        return Ok(resp);
     }
-    let patch = match within(30, client.git_diff(project, version, &newest.id)).await {
-        Ok(p) => p,
-        Err(e) => return fail(&e),
-    };
+    let patch = within(30, client.git_diff(project, version, &newest.id)).await.map_err(failed)?;
     for f in &patch.files {
         if f.path == *settings_file {
             resp.settings_changed = !f.lines.is_empty();
@@ -621,18 +634,18 @@ pub(crate) async fn handle_history_restore(State(s): State<Server>, q: Params) -
             match reverse_file(&recipe.payload, f) {
                 Ok(code) => (resp.unchanged, resp.code) = (code == recipe.payload, code),
                 Err(e) => {
-                    return json(
+                    return Err((
                         StatusCode::UNPROCESSABLE_ENTITY,
-                        &ErrorResponse {
+                        ErrorResponse {
                             error: format!("Cette version ne peut pas être reconstruite : {e:#}."),
                             hint: "Le code lu dans DSS n'est pas celui du dépôt Git à la dernière sauvegarde.".into(),
                         },
-                    );
+                    ));
                 }
             }
         }
     }
-    ok(&resp)
+    Ok(resp)
 }
 
 impl Server {
