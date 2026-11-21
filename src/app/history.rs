@@ -554,7 +554,7 @@ fn expand_tabs(t: &str, tab: usize) -> String {
 /// `.hist-note`: 6 px then 14 in, 12 px 1.45 apart, wrapping.
 fn hist_note(painter: &egui::Painter, p: &Palette, left: f32, top: f32, w: f32, text: &str, warn: bool) -> f32 {
     let color = if warn { p.warn } else { p.text_faint };
-    let mut job = egui::text::LayoutJob::single_section(text.into(), egui::TextFormat { font_id: sans(12.0, 400), color, line_height: Some(12.0 * 1.45), ..Default::default() });
+    let mut job = egui::text::LayoutJob::single_section(kit::unbreakable(text), egui::TextFormat { font_id: sans(12.0, 400), color, line_height: Some(12.0 * 1.45), extra_letter_spacing: kit::TRACK, ..Default::default() });
     job.wrap.max_width = w - 28.0;
     let g = painter.layout_job(job);
     let h = g.size().y;

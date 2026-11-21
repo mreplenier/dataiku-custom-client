@@ -528,7 +528,7 @@ fn clip_chars(t: &str, max: usize) -> String {
 }
 
 pub fn wrapped(painter: &egui::Painter, text: String, font: egui::FontId, color: Color32, w: f32, line: f32) -> std::sync::Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::single_section(text, egui::TextFormat { font_id: font, color, line_height: Some(line), ..Default::default() });
+    let mut job = egui::text::LayoutJob::single_section(kit::unbreakable(&text), egui::TextFormat { font_id: font, color, line_height: Some(line), extra_letter_spacing: kit::TRACK, ..Default::default() });
     job.wrap.max_width = w;
     painter.layout_job(job)
 }

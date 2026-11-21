@@ -421,7 +421,7 @@ impl Editor {
         let inner = panel.width() - 2.0 - 20.0;
         let under = inner - acts_w - 10.0 < 14.0 * 12.0;
         let note_color = if self.note.1 { p.warn } else { p.text_faint };
-        let mut job = egui::text::LayoutJob::single_section(self.note.0.clone(), egui::TextFormat { font_id: sans(12.0, 400), color: note_color, line_height: Some(12.0 * 1.4), ..Default::default() });
+        let mut job = egui::text::LayoutJob::single_section(kit::unbreakable(&self.note.0), egui::TextFormat { font_id: sans(12.0, 400), color: note_color, line_height: Some(12.0 * 1.4), extra_letter_spacing: kit::TRACK, ..Default::default() });
         job.wrap.max_width = if under { inner } else { inner - acts_w - 10.0 };
         let note = painter.layout_job(job);
         let note_h = note.size().y;

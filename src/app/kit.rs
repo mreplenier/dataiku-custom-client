@@ -16,6 +16,9 @@ pub const TOPBAR_H: f32 = 47.0;
 
 /// `--dur`: what the page's hovers, toggles and small entrances take.
 pub const DUR: f32 = 0.13;
+/// The body's `letter-spacing: -0.006em`, inherited by all its text as the
+/// length it is at 13 px: what decides where a long line wraps.
+pub const TRACK: f32 = -0.006 * 13.0;
 /// `--dur-morph`: what the seat takes to change shape.
 pub const DUR_MORPH: f32 = 0.42;
 
@@ -524,6 +527,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn french_punctuation_keeps_to_its_word() {
+        assert_eq!(unbreakable("pas : les « mots » ?"), "pas\u{a0}: les «\u{a0}mots\u{a0}»\u{a0}?");
+    }
+
+    #[test]
     fn the_curves_are_app_css_ones() {
         // cubic-bezier(0.4, 0, 0.2, 1) at its middle, as a browser gives it.
         assert!((ease(0.5) - 0.7756).abs() < 0.002, "{}", ease(0.5));
@@ -592,13 +600,22 @@ pub fn tiny(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui
 pub fn note(painter: &egui::Painter, p: &Palette, left: f32, top: f32, w: f32, text: &str, warn: bool) -> f32 {
     let color = if warn { p.warn } else { p.text_faint };
     // `white-space: normal`: a database's line breaks are spaces here.
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut job = egui::text::LayoutJob::single_section(text, egui::TextFormat { font_id: sans(12.0, 400), color, line_height: Some(18.0), ..Default::default() });
+    let text = unbreakable(&text.split_whitespace().collect::<Vec<_>>().join(" "));
+    let mut job = egui::text::LayoutJob::single_section(text, egui::TextFormat { font_id: sans(12.0, 400), color, line_height: Some(18.0), extra_letter_spacing: TRACK, ..Default::default() });
     job.wrap.max_width = w - 28.0;
     let g = painter.layout_job(job);
     let h = g.size().y;
     painter.galley(pos2(left + 14.0, top + 12.0), g, color);
     top + 12.0 + h + 12.0
+}
+
+/// French punctuation held to its word, as a browser's line breaking does:
+/// no line starts with « : », « ; », « ! », « ? » or a closing guillemet,
+/// nor ends on an opening one.
+pub fn unbreakable(text: &str) -> String {
+    [(" :", "\u{a0}:"), (" ;", "\u{a0};"), (" !", "\u{a0}!"), (" ?", "\u{a0}?"), (" »", "\u{a0}»"), ("« ", "«\u{a0}")]
+        .iter()
+        .fold(text.to_string(), |t, (from, to)| t.replace(from, to))
 }
 
 /// skeleton.js's shapes.
