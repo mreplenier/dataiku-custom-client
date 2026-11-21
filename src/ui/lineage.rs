@@ -14,6 +14,7 @@ use serde::Serialize;
 
 use super::flow::flow_scale;
 use super::{Params, Server, bad, fail, not_allowed, ok, param, project_key, refuse, within};
+use crate::dss::Client;
 use crate::dss::coltrace::{DatasetLineage, LineageEnd};
 use crate::layout::columns::{ColBox, ColCell, ColPlacedBox, ColPlacedLane, ColPlacedWire, ColWire, layout_columns};
 use crate::layout::{self, Lane};
@@ -21,81 +22,81 @@ use crate::model::{Graph, NodeKind};
 
 /// A dataset's column lineage, laid out.
 #[derive(Serialize, Default)]
-struct ColumnLineageResponse {
-    project: String,
-    dataset: String,
-    boxes: Vec<LineageBox>,
-    links: Vec<LineageLink>,
+pub(crate) struct ColumnLineageResponse {
+    pub(crate) project: String,
+    pub(crate) dataset: String,
+    pub(crate) boxes: Vec<LineageBox>,
+    pub(crate) links: Vec<LineageLink>,
     /// The flow's lanes the tables stand in, with the header the flow writes
     /// over each.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    lanes: Vec<LineageLane>,
+    pub(crate) lanes: Vec<LineageLane>,
     /// The recipes the lineage could not read, once each: what the page's
     /// impasses name them in.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    stops: Vec<LineageStopInfo>,
-    width: f64,
-    height: f64,
+    pub(crate) stops: Vec<LineageStopInfo>,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
     /// The counts the page writes in its pill and its list of impasses.
-    summary: String,
+    pub(crate) summary: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    reason: String,
+    pub(crate) reason: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    partial: String,
+    pub(crate) partial: String,
 }
 
 /// A table.
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-struct LineageBox {
+pub(crate) struct LineageBox {
     #[serde(flatten)]
-    placed: ColPlacedBox,
+    pub(crate) placed: ColPlacedBox,
     /// "dataset"; `sub_type` is the connection the card's icon is drawn from.
-    kind: &'static str,
+    pub(crate) kind: &'static str,
     #[serde(skip_serializing_if = "String::is_empty")]
-    sub_type: String,
-    title: String,
+    pub(crate) sub_type: String,
+    pub(crate) title: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    sub: String,
+    pub(crate) sub: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    focus: bool,
+    pub(crate) focus: bool,
     #[serde(skip_serializing_if = "is_zero")]
-    others: usize,
+    pub(crate) others: usize,
     /// The table has no schema: its rows are only what links named.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    undeclared: bool,
+    pub(crate) undeclared: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    foreign: bool,
+    pub(crate) foreign: bool,
     /// The places a row's lineage stopped, by row name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    ends: BTreeMap<String, Vec<LineageEnd>>,
+    pub(crate) ends: BTreeMap<String, Vec<LineageEnd>>,
 }
 
 /// A run of columns under the header of a flow lane, named as the flow names
 /// it.
 #[derive(Serialize)]
-struct LineageLane {
+pub(crate) struct LineageLane {
     #[serde(flatten)]
-    placed: ColPlacedLane,
+    pub(crate) placed: ColPlacedLane,
     #[serde(skip_serializing_if = "String::is_empty")]
-    color: String,
+    pub(crate) color: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    name: String,
-    index: usize,
+    pub(crate) name: String,
+    pub(crate) index: usize,
 }
 
 /// A recipe that could not be read: what it is as the flow says it, why, how
 /// many columns run into it, and the first of them — where the page takes
 /// someone who asks to see it.
 #[derive(Serialize)]
-struct LineageStopInfo {
-    recipe: String,
-    label: String,
+pub(crate) struct LineageStopInfo {
+    pub(crate) recipe: String,
+    pub(crate) label: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    reason: String,
-    columns: usize,
-    table: String,
-    column: String,
+    pub(crate) reason: String,
+    pub(crate) columns: usize,
+    pub(crate) table: String,
+    pub(crate) column: String,
 }
 
 /// How far a link into a recipe that could not be read runs out of its row:
@@ -106,37 +107,37 @@ const STUB_LEN: f64 = 44.0;
 /// not be read.
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
-struct LineageLink {
+pub(crate) struct LineageLink {
     #[serde(flatten)]
-    placed: ColPlacedWire,
-    from: String,
+    pub(crate) placed: ColPlacedWire,
+    pub(crate) from: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    from_col: String,
-    to: String,
+    pub(crate) from_col: String,
+    pub(crate) to: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    to_col: String,
-    recipe: String,
+    pub(crate) to_col: String,
+    pub(crate) recipe: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    derived: bool,
+    pub(crate) derived: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
-    kind: String,
+    pub(crate) kind: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    expr: String,
+    pub(crate) expr: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    inner: String,
+    pub(crate) inner: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    note: String,
+    pub(crate) note: String,
     /// The far end is a recipe that was not read, and nothing past it was
     /// found by name either: a stub out of its row, labelled with what the
     /// recipe is.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    stop: bool,
+    pub(crate) stop: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
-    label: String,
+    pub(crate) label: String,
     /// The two rows are joined by their name across a recipe that was not
     /// read — a guess, drawn dotted.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    by_name: bool,
+    pub(crate) by_name: bool,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -155,32 +156,43 @@ pub(crate) async fn handle_column_lineage(State(s): State<Server>, method: Metho
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    // One read per recipe crossed, against an instance that may be slow, and
-    // asked once per click rather than polled.
-    let work = async {
-        let graph = s.graph_for(&client, project).await?;
-        if graph.node(dataset).is_none_or(|n| n.kind != NodeKind::Dataset) {
-            return Ok((graph, None));
-        }
-        let lineage = client.trace_dataset(project, Some(&graph), dataset).await?;
-        Ok((graph, Some(lineage)))
-    };
-    let (graph, lineage) = match within(90, work).await {
-        Ok((g, Some(l))) => (g, l),
-        Ok((_, None)) => return refuse(StatusCode::NOT_FOUND, format!("« {dataset} » n'est pas un dataset de ce flow")),
-        Err(e) => return fail(&e),
-    };
-    let scale = flow_scale(param(&q, "em"));
-    // The flow's lanes, off its cached layout when it is warm, as a subflow
-    // does: the tables stand in the lanes the flow shows them in.
-    let lanes = match s.cached(&project_key(&client, project)) {
-        Some((payload, ..)) => payload.lanes.clone(),
-        None => {
-            let lane_names = s.lane_names(&client.instance().name, project);
-            layout::compute(&graph, &layout::Options { char_scale: scale, lane_names, ..Default::default() }).lanes
-        }
-    };
-    ok(&layout_lineage(&lineage, &graph, scale, &lanes))
+    match s.column_lineage(&client, project, dataset, param(&q, "em")).await {
+        Ok(Ok(l)) => ok(&l),
+        Ok(Err(why)) => refuse(StatusCode::NOT_FOUND, why),
+        Err(e) => fail(&e),
+    }
+}
+
+impl Server {
+    /// A dataset's column lineage, laid out at the flow's scale for `em`;
+    /// the inner error when it is not a dataset of this flow.
+    pub(crate) async fn column_lineage(&self, client: &Client, project: &str, dataset: &str, em: &str) -> anyhow::Result<Result<ColumnLineageResponse, String>> {
+        // One read per recipe crossed, against an instance that may be slow,
+        // and asked once per click rather than polled.
+        let work = async {
+            let graph = self.graph_for(client, project).await?;
+            if graph.node(dataset).is_none_or(|n| n.kind != NodeKind::Dataset) {
+                return Ok((graph, None));
+            }
+            let lineage = client.trace_dataset(project, Some(&graph), dataset).await?;
+            Ok((graph, Some(lineage)))
+        };
+        let (graph, lineage) = match within(90, work).await? {
+            (g, Some(l)) => (g, l),
+            (_, None) => return Ok(Err(format!("« {dataset} » n'est pas un dataset de ce flow"))),
+        };
+        let scale = flow_scale(em);
+        // The flow's lanes, off its cached layout when it is warm, as a
+        // subflow does: the tables stand in the lanes the flow shows them in.
+        let lanes = match self.cached(&project_key(client, project)) {
+            Some((payload, ..)) => payload.lanes.clone(),
+            None => {
+                let lane_names = self.lane_names(&client.instance().name, project);
+                layout::compute(&graph, &layout::Options { char_scale: scale, lane_names, ..Default::default() }).lanes
+            }
+        };
+        Ok(Ok(layout_lineage(&lineage, &graph, scale, &lanes)))
+    }
 }
 
 /// A lineage turned into boxes and wires; apart from the handler so that it

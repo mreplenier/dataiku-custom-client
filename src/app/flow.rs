@@ -60,6 +60,12 @@ pub(crate) struct FlowView {
     reference: Option<super::reference::Reference>,
     /// "Éditer" on it waits on the editor's question about unsaved code.
     swap_after_leave: bool,
+    /// A dataset's column lineage in the canvas's place (columns.rs), and
+    /// one being read.
+    col_lineage: Option<super::columns::Columns>,
+    col_read: Option<(String, LineageRead)>,
+    /// What the dock asked: the columns of the selection, or the flow back.
+    dock_ask: Option<bool>,
     /// What held the seat last frame, and where: a change starts a morph.
     seat: Option<(Form, Rect)>,
     /// The morph under way, and what the seat held before it.
@@ -143,6 +149,9 @@ impl FlowView {
             gone: None,
             reference: None,
             swap_after_leave: false,
+            col_lineage: None,
+            col_read: None,
+            dock_ask: None,
             seat: None,
             morph: None,
             after_leave: None,
@@ -224,14 +233,21 @@ impl FlowView {
         }
         // The flow's keys are the flow's only where nothing is being typed.
         let typing = ui.memory(|m| m.focused().is_some());
-        let (reload, esc, fit, beside) = ui.input(|i| {
+        let (reload, esc, fit, beside, cols) = ui.input(|i| {
             (
                 i.modifiers.command && i.key_pressed(egui::Key::R) || i.key_pressed(egui::Key::F5),
                 !typing && i.key_pressed(egui::Key::Escape),
                 !typing && i.key_pressed(egui::Key::F) && !i.modifiers.any(),
                 !typing && i.key_pressed(egui::Key::E) && i.modifiers.shift_only(),
+                !typing && i.key_pressed(egui::Key::L) && i.modifiers.shift_only(),
             )
         });
+        // Maj+L, the lineage of the columns rather than of the object.
+        if cols && self.col_lineage.is_some() {
+            self.leave_columns(ui.ctx());
+        } else if cols {
+            self.open_columns(server, ui.ctx(), None);
+        }
         // Maj+E, `openBeside`: the selected recipe, else the editor's.
         if beside {
             let node = self.selected.and_then(|i| self.flow.as_ref().map(|f| f.nodes[i].clone())).filter(|n| n.kind == "recipe");
@@ -252,11 +268,15 @@ impl FlowView {
                 // The result's sheet is a layer of its own: Escape takes it
                 // before the panel.
                 if ed.escape(ui.input(|i| i.time)) {
+                } else if self.col_lineage.is_some() {
+                    self.leave_columns(ui.ctx());
                 } else if ed.dirty() {
                     ed.ask_leave(ui.ctx(), true);
                 } else {
                     self.gone = self.editor.take();
                 }
+            } else if self.col_lineage.is_some() {
+                self.leave_columns(ui.ctx());
             } else if self.selected.is_none() && self.filter.is_none() {
                 return Go::Home;
             } else {
@@ -264,7 +284,10 @@ impl FlowView {
                 self.lineage = None;
             }
         }
-        if fit {
+        // Under the columns, F frames what is on screen.
+        if fit && let Some(c) = &mut self.col_lineage {
+            c.fit(self.usable);
+        } else if fit {
             self.fit();
         }
         let Some(flow) = self.flow.clone() else {
@@ -290,7 +313,7 @@ impl FlowView {
             super::editor::Editor::width(full, wide) + 20.0
         } else if self.removal.is_some() {
             500.0 + 20.0
-        } else if self.selected.is_some() {
+        } else if self.selected.is_some() && self.col_lineage.is_none() {
             inspector::WIDTH + 20.0
         } else {
             0.0
@@ -354,6 +377,7 @@ impl FlowView {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
 
+        self.poll_columns(server, ui.ctx(), self.usable);
         let doomed = self.removal.as_mut().and_then(|r| r.doomed());
         let going: HashSet<String> = doomed.as_ref().map(|d| d.going.iter().cloned().collect()).unwrap_or_default();
         let breaking: HashSet<String> = doomed.as_ref().map(|d| d.breaking.iter().cloned().collect()).unwrap_or_default();
@@ -371,9 +395,29 @@ impl FlowView {
             going: &going,
             breaking: &breaking,
         };
-        canvas::paint(&painter, p, &scene);
+        let mut col_ask = None;
+        match &mut self.col_lineage {
+            Some(c) => {
+                col_ask = c.ui(ui, p, full, self.usable, |pt, a| {
+                    let mut pt = pt.clone();
+                    pt.multiply_opacity(a);
+                    canvas::paint(&pt, p, &scene);
+                });
+            }
+            None => canvas::paint(&painter, p, &scene),
+        }
+        match col_ask {
+            Some(super::columns::Ask::Refocus(id)) => self.open_columns(server, ui.ctx(), Some(id)),
+            Some(super::columns::Ask::Closed) => self.col_lineage = None,
+            None => {}
+        }
         // What a panel on the right covers of the dock's row.
         self.dock(ui, p, &flow, full, (covered - 10.0).max(0.0));
+        match self.dock_ask.take() {
+            Some(true) => self.open_columns(server, ui.ctx(), None),
+            Some(false) => self.leave_columns(ui.ctx()),
+            None => {}
+        }
 
         // What the inspector says beyond the flow, for the panel and for its
         // picture while the seat morphs.
@@ -412,7 +456,9 @@ impl FlowView {
         } else if self.removal.is_some() {
             Some(Form::Removal)
         } else {
-            self.selected.map(Form::Inspector)
+            // The inspector describes a flow object out of sight under the
+            // columns; the selection stays, so leaving is a return.
+            self.selected.filter(|_| self.col_lineage.is_none()).map(Form::Inspector)
         };
         let to = match form {
             Some(Form::Editor) => super::editor::Editor::rect(full, wide),
@@ -484,6 +530,8 @@ impl FlowView {
                     self.after_leave = None;
                     self.swap_after_leave = false;
                 }
+                Some(super::editor::Ask::Columns) if self.col_lineage.is_some() => self.leave_columns(ui.ctx()),
+                Some(super::editor::Ask::Columns) => self.open_columns(server, ui.ctx(), None),
                 Some(super::editor::Ask::KeepBeside) => {
                     let (name, kind) = (ed.name.clone(), ed.recipe_type().to_string());
                     self.open_beside(server, ui.ctx(), &name, &kind, "");
@@ -516,7 +564,7 @@ impl FlowView {
                 }
                 None => {}
             }
-        } else if let Some(i) = self.selected {
+        } else if let Some(i) = self.selected.filter(|_| self.col_lineage.is_none()) {
             if self.armed_at.is_some_and(|at| now - at > ARM_S) {
                 self.armed_at = None;
             }
@@ -631,6 +679,13 @@ impl FlowView {
         let key_widths: Vec<f32> = items.iter().map(|(l, ..)| 7.0 + 5.0 + width(l, &key_font)).collect();
         // The lens: what is lit and what can be done with it (`renderPill`).
         let lens: Vec<(String, f32)> = match self.selected {
+            _ if self.col_lineage.is_some() => {
+                // The columns' lens, which takes the flow back.
+                let c = self.col_lineage.as_ref().unwrap();
+                let name = flow.nodes.iter().find(|n| n.id == c.dataset).map_or(c.dataset.as_str(), |n| n.name.as_str());
+                let text = format!("Colonnes · {name} · {}", c.data.summary);
+                vec![(text.clone(), (10.0 + width(&text, &font) + 7.0 + 9.0 + 10.0).max(124.0 - 2.0))]
+            }
             None if self.filter.is_some() => {
                 // A filter's lens may be cleared: its text, then a cross.
                 let text = self.filter.clone().unwrap_or_default();
@@ -699,13 +754,19 @@ impl FlowView {
             }
             let c = if b.hovered() { p.text } else { p.text_dim };
             ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, glyph, sans(14.0, 400), c);
+            // Under the columns, their camera: the flow is out of sight.
+            let v = match &mut self.col_lineage {
+                Some(c) => Some(&mut c.view),
+                None => self.view.as_mut(),
+            };
             if b.clicked()
-                && let Some(v) = self.view.as_mut()
+                && let Some(v) = v
             {
                 zoom_at(v, factor, center);
             }
         }
-        let pct = format!("{}%", (self.view.map_or(1.0, |v| v.zoom) * 100.0).round());
+        let zoom = self.col_lineage.as_ref().map(|c| c.view.zoom).or(self.view.map(|v| v.zoom));
+        let pct = format!("{}%", (zoom.unwrap_or(1.0) * 100.0).round());
         ui.painter().text(level.center(), egui::Align2::CENTER_CENTER, pct, sans(12.0, 400), p.text_dim);
 
         // `?` and `SQL`, `.dock-btn`s.
@@ -744,7 +805,7 @@ impl FlowView {
             let r = boxed(*w, at);
             at.x += w + 2.0 + 8.0;
             if k == 0 {
-                if self.selected.is_none() {
+                if self.selected.is_none() || self.col_lineage.is_some() {
                     // `.lens-lit`: clearing what the filter lit.
                     let resp = ui.interact(r, ui.scope_id().with("lens"), Sense::click());
                     if resp.hovered() {
@@ -757,7 +818,9 @@ impl FlowView {
                     let st = Stroke::new(1.6, c.gamma_multiply(0.7));
                     painter.line_segment([k + vec2(-2.25, -2.25), k + vec2(2.25, 2.25)], st);
                     painter.line_segment([k + vec2(2.25, -2.25), k + vec2(-2.25, 2.25)], st);
-                    if resp.clicked() {
+                    if resp.clicked() && self.col_lineage.is_some() {
+                        self.dock_ask = Some(false);
+                    } else if resp.clicked() {
                         self.filter = None;
                         self.lineage = None;
                     }
@@ -768,6 +831,9 @@ impl FlowView {
             }
             let resp = ui.interact(r, ui.scope_id().with(t), Sense::click());
             dock_hover(ui, p, r, resp.hovered());
+            if resp.clicked() && t == "Colonnes" {
+                self.dock_ask = Some(true);
+            }
             painter.text(pos2(r.left() + 11.0, r.center().y), egui::Align2::LEFT_CENTER, t, font.clone(), if resp.hovered() { p.text } else { p.text_dim });
         }
     }
@@ -949,6 +1015,91 @@ impl FlowView {
 
     /// Selecting an object asks what it depends on and what depends on it,
     /// both ways, for as long as it stays selected.
+    /// `columnsStart` and `openColumns`: the dataset asked for, the one
+    /// selected, or — from a recipe, selected or in the editor — what it
+    /// writes, whose lineage reaches back through it to its inputs.
+    fn open_columns(&mut self, server: &Server, ctx: &egui::Context, dataset: Option<String>) {
+        let Some(flow) = self.flow.clone() else { return };
+        let by_id = |id: &str| flow.nodes.iter().find(|n| n.id == id);
+        let mut node = match &dataset {
+            Some(id) => by_id(id),
+            None => self.selected.map(|i| &flow.nodes[i]),
+        };
+        if dataset.is_none()
+            && node.is_none_or(|n| n.kind != "dataset")
+            && let Some(ed) = &self.editor
+        {
+            node = by_id(&ed.name).or(node);
+        }
+        if let Some(n) = node.filter(|n| n.kind == "recipe") {
+            let outputs: Vec<_> = flow.edges.iter().filter(|e| e.from == n.id).filter_map(|e| by_id(&e.to)).filter(|o| o.kind == "dataset").collect();
+            match outputs.len() {
+                0 => {
+                    self.toast = Some(format!("{} n'écrit aucun dataset de ce projet : pas de colonnes à suivre.", n.name));
+                    return;
+                }
+                1 => {}
+                k => self.toast = Some(format!("{} écrit {k} datasets : colonnes de {}.", n.name, outputs[0].name)),
+            }
+            node = Some(outputs[0]);
+        }
+        let Some(n) = node.filter(|n| n.kind == "dataset") else {
+            self.toast = Some("Sélectionnez un dataset pour en voir les colonnes.".into());
+            return;
+        };
+        if !n.foreign.is_empty() {
+            self.toast = Some(format!("{} appartient au projet {} : ses colonnes se lisent depuis ce projet-là.", n.name, n.foreign));
+            return;
+        }
+        let (s, i, p, d) = (server.clone(), self.instance.clone(), self.project.clone(), n.id.clone());
+        let task = Task::spawn(ctx, async move {
+            let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+            s.column_lineage(&client, &p, &d, "").await.map_err(|e| format!("{e:#}"))
+        });
+        self.col_read = Some((n.id.clone(), task));
+    }
+
+    /// The lineage read: said when there is nothing to draw, drawn otherwise
+    /// — from the flow the first time, from the lineage before after that.
+    fn poll_columns(&mut self, server: &Server, ctx: &egui::Context, usable: Rect) {
+        let Some((dataset, task)) = &mut self.col_read else { return };
+        let Some(got) = task.ready() else { return };
+        let (dataset, got) = (dataset.clone(), std::mem::replace(got, Err(String::new())));
+        self.col_read = None;
+        let data = match got {
+            Ok(Ok(d)) => d,
+            Ok(Err(why)) | Err(why) => {
+                self.toast = Some(why);
+                return;
+            }
+        };
+        // Nothing to start from — no declared schema — is said, not drawn as
+        // a table with no rows.
+        if !data.reason.is_empty() && data.links.is_empty() {
+            self.toast = Some(data.reason.clone());
+            return;
+        }
+        if !data.partial.is_empty() {
+            self.toast = Some(data.partial.clone());
+        }
+        let case = server.config().sql_names;
+        match &mut self.col_lineage {
+            Some(c) if !c.closing() => c.update(ctx, data, &dataset, usable),
+            _ => {
+                let (Some(view), Some(flow)) = (self.view, &self.flow) else { return };
+                self.col_lineage = Some(super::columns::Columns::open(ctx, data, &dataset, view, cards(flow, view), usable, &case));
+            }
+        }
+    }
+
+    /// `leaveColumns`: every table back into its card.
+    fn leave_columns(&mut self, ctx: &egui::Context) {
+        let (Some(c), Some(view), Some(flow)) = (&mut self.col_lineage, self.view, &self.flow) else { return };
+        if !c.closing() {
+            c.close(ctx, view, cards(flow, view));
+        }
+    }
+
     /// `openReference`: a recipe of this flow, or of the project it is from.
     fn open_beside(&mut self, server: &Server, ctx: &egui::Context, id: &str, kind: &str, foreign: &str) {
         let project = if foreign.is_empty() { self.project.clone() } else { foreign.to_string() };
@@ -1119,6 +1270,13 @@ fn lineage(f: &FlowResponse, start: &str) -> HashSet<String> {
     }
     seen
 }
+
+/// Where each card of the flow is on screen, by id.
+fn cards(flow: &FlowResponse, view: View) -> HashMap<String, Rect> {
+    flow.nodes.iter().map(|n| (n.id.clone(), Rect::from_min_size(view.to_screen(n.x, n.y), vec2(n.w as f32, n.h as f32) * view.zoom))).collect()
+}
+
+type LineageRead = Task<Result<Result<crate::ui::lineage::ColumnLineageResponse, String>, String>>;
 
 /// `dssURL`: where DSS shows an object, in the project it lives in.
 fn dss_url(base: &str, project: &str, n: &crate::ui::flow::FlowNode) -> String {

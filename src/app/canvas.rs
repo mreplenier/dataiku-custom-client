@@ -144,7 +144,7 @@ pub fn truncate(s: &str, room: f32, width: impl Fn(&str) -> f32) -> String {
 
 /// `truncateMiddle`: both ends kept, the tail first, which tells apart names
 /// sharing their beginning.
-fn truncate_middle(s: &str, room: f32, width: impl Fn(&str) -> f32) -> String {
+pub(crate) fn truncate_middle(s: &str, room: f32, width: impl Fn(&str) -> f32) -> String {
     if s.is_empty() || width(s) <= room {
         return s.to_string();
     }
@@ -263,15 +263,15 @@ pub fn paint(painter: &egui::Painter, p: &Palette, s: &Scene) {
 }
 
 /// LANE.
-const LANE_FONT: f32 = 11.0;
+pub(crate) const LANE_FONT: f32 = 11.0;
 const LANE_TRACK: f32 = 0.06;
 const LANE_COUNT_GAP: f32 = 12.0;
-const LANE_ABOVE: f32 = 26.0;
-const LANE_STICK: f32 = 12.0;
-const LANE_MIN_W: f32 = 180.0;
-const LANE_GAP: f32 = 16.0;
+pub(crate) const LANE_ABOVE: f32 = 26.0;
+pub(crate) const LANE_STICK: f32 = 12.0;
+pub(crate) const LANE_MIN_W: f32 = 180.0;
+pub(crate) const LANE_GAP: f32 = 16.0;
 /// `--topbar-h`: where the canvas's own top is in sight.
-const TOP_INSET: f32 = 47.0;
+pub(crate) const TOP_INSET: f32 = 47.0;
 
 /// `_drawLanes`: a header per lane, in screen pixels — its colour, its name
 /// in small capitals and how many zones it holds — kept at the top of the
@@ -288,13 +288,6 @@ fn lanes(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
     // `_zoneLabelBand`: the names above the boxes, which a header clears.
     let band = label_amount * ZONE_LABEL_SIZE.max(ZONE_LABEL_MIN_PX / z) * 1.6 * z;
     let top = s.rect.top() + TOP_INSET + LANE_STICK;
-    let font = mono(LANE_FONT, 500);
-    let spacing = LANE_FONT * LANE_TRACK;
-    let measure = |t: &str| {
-        let mut job = egui::text::LayoutJob::default();
-        job.append(t, 0.0, egui::TextFormat { font_id: font.clone(), extra_letter_spacing: spacing, ..Default::default() });
-        painter.layout_job(job).size().x
-    };
     for (i, lane) in f.lanes.iter().enumerate() {
         let x = lane.x as f32 * z + ox;
         let w = match f.lanes.get(i + 1) {
@@ -308,37 +301,52 @@ fn lanes(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
             continue;
         }
         let held = ((y - natural) / 8.0).clamp(0.0, 1.0);
-        let mid = y - LANE_FONT * 0.36;
-        let dot = 6.0;
-        let tx = x + dot + 8.0;
-        let room = w - (tx - x);
-        let upper = if lane.name.is_empty() { format!("Étape {}", lane.index + 1) } else { lane.name.clone() }.to_uppercase();
-        let count = lane.zones.to_string();
-        let count_w = measure(&count);
-        let mut name = truncate(&upper, room - count_w - LANE_COUNT_GAP, &measure);
-        let counted = name == upper;
-        if !counted {
-            name = truncate(&upper, room, &measure);
-        }
-        let name_w = measure(&name);
-        if held > 0.0 {
-            let end = tx + name_w + if counted { LANE_COUNT_GAP + count_w } else { 0.0 } + 10.0;
-            let h = LANE_FONT + 16.0;
-            let r = Rect::from_min_max(pos2(x - 10.0, mid - h / 2.0), pos2(end, mid + h / 2.0));
-            painter.rect(r, 7.0, p.bg_elevated.gamma_multiply(held), Stroke::new(1.0, p.border.gamma_multiply(held)), egui::StrokeKind::Middle);
-        }
-        let c = hex(&lane.color).unwrap_or(p.text_faint);
-        painter.rect_filled(Rect::from_min_size(pos2(x, mid - dot / 2.0), vec2(dot, dot)), 1.5, c);
-        text(painter, tx, y, &name, font.clone(), p.text_dim, spacing);
-        if counted {
-            text(painter, tx + name_w + LANE_COUNT_GAP, y, &count, font.clone(), p.text_faint, spacing);
-        }
+        let label = if lane.name.is_empty() { format!("Étape {}", lane.index + 1) } else { lane.name.clone() };
+        lane_header(painter, p, x, y, w, held, &label, lane.zones, &lane.color);
+    }
+}
+
+/// `paintLaneHeader`: a lane's dot, name and count on `y`, standing on a
+/// pill as far as it is `held` under the top bar.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn lane_header(painter: &egui::Painter, p: &Palette, x: f32, y: f32, w: f32, held: f32, label: &str, count: usize, color: &str) {
+    let font = mono(LANE_FONT, 500);
+    let spacing = LANE_FONT * LANE_TRACK;
+    let measure = |t: &str| {
+        let mut job = egui::text::LayoutJob::default();
+        job.append(t, 0.0, egui::TextFormat { font_id: font.clone(), extra_letter_spacing: spacing, ..Default::default() });
+        painter.layout_job(job).size().x
+    };
+    let mid = y - LANE_FONT * 0.36;
+    let dot = 6.0;
+    let tx = x + dot + 8.0;
+    let room = w - (tx - x);
+    let upper = label.to_uppercase();
+    let count = count.to_string();
+    let count_w = measure(&count);
+    let mut name = truncate(&upper, room - count_w - LANE_COUNT_GAP, &measure);
+    let counted = name == upper;
+    if !counted {
+        name = truncate(&upper, room, &measure);
+    }
+    let name_w = measure(&name);
+    if held > 0.0 {
+        let end = tx + name_w + if counted { LANE_COUNT_GAP + count_w } else { 0.0 } + 10.0;
+        let h = LANE_FONT + 16.0;
+        let r = Rect::from_min_max(pos2(x - 10.0, mid - h / 2.0), pos2(end, mid + h / 2.0));
+        painter.rect(r, 7.0, p.bg_elevated.gamma_multiply(held), Stroke::new(1.0, p.border.gamma_multiply(held)), egui::StrokeKind::Middle);
+    }
+    let c = hex(color).unwrap_or(p.text_faint);
+    painter.rect_filled(Rect::from_min_size(pos2(x, mid - dot / 2.0), vec2(dot, dot)), 1.5, c);
+    text(painter, tx, y, &name, font.clone(), p.text_dim, spacing);
+    if counted {
+        text(painter, tx + name_w + LANE_COUNT_GAP, y, &count, font, p.text_faint, spacing);
     }
 }
 
 /// `paintGround`: a grid of dots anchored to the flow, kept between 14 and 28
 /// pixels apart, every other dot fading in over the first half of the octave.
-fn ground(painter: &egui::Painter, p: &Palette, view: View, rect: Rect) {
+pub(crate) fn ground(painter: &egui::Painter, p: &Palette, view: View, rect: Rect) {
     let mut step = GROUND_STEP;
     while step * view.zoom < GROUND_MIN_PX {
         step *= 2.0;
@@ -682,7 +690,7 @@ fn edges(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) {
     }
 }
 
-fn node_color(p: &Palette, kind: &str) -> Color32 {
+pub(crate) fn node_color(p: &Palette, kind: &str) -> Color32 {
     p.kind(kind)
 }
 
@@ -825,7 +833,7 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
 }
 
 /// A rounded rectangle's outline as points, for a dashed stroke.
-fn rounded_rect_points(r: Rect, radius: f32) -> Vec<Pos2> {
+pub(crate) fn rounded_rect_points(r: Rect, radius: f32) -> Vec<Pos2> {
     let radius = radius.min(r.width() / 2.0).min(r.height() / 2.0);
     let mut pts = vec![];
     let corners = [
@@ -845,7 +853,7 @@ fn rounded_rect_points(r: Rect, radius: f32) -> Vec<Pos2> {
 }
 
 /// `kindIcon`: a glyph per kind of object, in flow units scaled with the card.
-fn kind_icon(painter: &egui::Painter, kind: &str, c: Pos2, color: Color32, z: f32) {
+pub(crate) fn kind_icon(painter: &egui::Painter, kind: &str, c: Pos2, color: Color32, z: f32) {
     let st = Stroke::new(1.2f32.max(1.0 / z) * z, color);
     let at = |x: f32, y: f32| c + vec2(x, y) * z;
     match kind {

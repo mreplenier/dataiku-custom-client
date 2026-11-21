@@ -8,6 +8,7 @@
 
 mod canvas;
 mod code;
+mod columns;
 mod compare;
 mod complete;
 mod editor;

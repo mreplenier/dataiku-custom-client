@@ -136,6 +136,8 @@ pub(crate) enum Ask {
     Renamed { was: String, now: String },
     /// "Garder à côté": this recipe, read-only, beside the next one.
     KeepBeside,
+    /// "Colonnes": the lineage of what it writes, or back to the flow.
+    Columns,
 }
 
 impl Editor {
@@ -478,6 +480,7 @@ impl Editor {
                         self.save_settings(server, ui.ctx(), instance, project);
                         None
                     }
+                    "Colonnes" => Some(Ask::Columns),
                     l if l.starts_with("Exécuter") => {
                         self.run_query(0, server, ui.ctx(), instance, project);
                         None

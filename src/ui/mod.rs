@@ -15,7 +15,7 @@ mod docexport;
 pub(crate) mod editor;
 pub(crate) mod flow;
 pub(crate) mod history;
-mod lineage;
+pub(crate) mod lineage;
 pub(crate) mod listing;
 mod loading;
 mod page;
