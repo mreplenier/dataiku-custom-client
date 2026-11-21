@@ -23,6 +23,7 @@ mod kit;
 mod motion;
 mod palette;
 mod recipe_settings;
+mod reference;
 mod removal;
 mod run;
 mod sample;

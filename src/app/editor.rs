@@ -134,6 +134,8 @@ pub(crate) enum Ask {
     Stayed,
     /// DSS now knows the recipe by another name.
     Renamed { was: String, now: String },
+    /// "Garder à côté": this recipe, read-only, beside the next one.
+    KeepBeside,
 }
 
 impl Editor {
@@ -220,6 +222,10 @@ impl Editor {
         let font = sans(13.0, 550);
         let name = super::canvas::truncate(&self.name, sx - 5.0 - 5.0 - 9.0 - x, |t| painter.layout_no_wrap(t.into(), font.clone(), p.text).size().x);
         kit::Head { badge, name: (pos2(x, row), vec![name], 13.0, p.text, 0.0) }
+    }
+
+    pub fn recipe_type(&self) -> &str {
+        &self.recipe_type
     }
 
     pub fn dirty(&self) -> bool {
@@ -331,7 +337,7 @@ impl Editor {
             pt.rect_stroke(Rect::from_min_size(k + vec2(-4.9, -4.3), vec2(4.2, 8.6)), 1.0, s, egui::StrokeKind::Middle);
             pt.rect_stroke(Rect::from_min_size(k + vec2(0.7, -4.3), vec2(4.2, 8.6)), 1.0, s, egui::StrokeKind::Middle);
         }) {
-            asked = Some(Ask::Toast("Garder à côté n'est pas encore dans la fenêtre native.".into()));
+            asked = Some(Ask::KeepBeside);
         }
         let (kind, text) = &self.status;
         let color = match kind {

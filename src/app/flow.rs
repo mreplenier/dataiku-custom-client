@@ -56,6 +56,10 @@ pub(crate) struct FlowView {
     editor: Option<super::editor::Editor>,
     /// The editor just closed, drawn while the seat morphs away from it.
     gone: Option<super::editor::Editor>,
+    /// A recipe read-only beside the seat (reference.rs).
+    reference: Option<super::reference::Reference>,
+    /// "Éditer" on it waits on the editor's question about unsaved code.
+    swap_after_leave: bool,
     /// What held the seat last frame, and where: a change starts a morph.
     seat: Option<(Form, Rect)>,
     /// The morph under way, and what the seat held before it.
@@ -137,6 +141,8 @@ impl FlowView {
             removal: None,
             editor: None,
             gone: None,
+            reference: None,
+            swap_after_leave: false,
             seat: None,
             morph: None,
             after_leave: None,
@@ -218,13 +224,26 @@ impl FlowView {
         }
         // The flow's keys are the flow's only where nothing is being typed.
         let typing = ui.memory(|m| m.focused().is_some());
-        let (reload, esc, fit) = ui.input(|i| {
+        let (reload, esc, fit, beside) = ui.input(|i| {
             (
                 i.modifiers.command && i.key_pressed(egui::Key::R) || i.key_pressed(egui::Key::F5),
                 !typing && i.key_pressed(egui::Key::Escape),
                 !typing && i.key_pressed(egui::Key::F) && !i.modifiers.any(),
+                !typing && i.key_pressed(egui::Key::E) && i.modifiers.shift_only(),
             )
         });
+        // Maj+E, `openBeside`: the selected recipe, else the editor's.
+        if beside {
+            let node = self.selected.and_then(|i| self.flow.as_ref().map(|f| f.nodes[i].clone())).filter(|n| n.kind == "recipe");
+            match (node, &self.editor) {
+                (Some(n), _) => self.open_beside(server, ui.ctx(), &n.id, &n.sub_type, &n.foreign),
+                (None, Some(ed)) => {
+                    let (name, kind) = (ed.name.clone(), ed.recipe_type().to_string());
+                    self.open_beside(server, ui.ctx(), &name, &kind, "");
+                }
+                _ => {}
+            }
+        }
         if reload {
             self.reload(server, ui.ctx());
         }
@@ -266,10 +285,21 @@ impl FlowView {
         self.full = full;
         let now = ui.input(|i| i.time);
         let wide = self.editor.as_ref().map_or(0.0, |e| e.wide(now));
-        if self.editor.is_some() {
-            self.usable.set_right(full.right() - super::editor::Editor::width(full, wide) - 20.0);
-        } else if self.selected.is_some() || self.removal.is_some() {
-            self.usable.set_right(inspector::rect(full).left() - 10.0);
+        // `seatWidth`: what the seat's occupant covers, its edges included.
+        let seat = if self.editor.is_some() {
+            super::editor::Editor::width(full, wide) + 20.0
+        } else if self.removal.is_some() {
+            500.0 + 20.0
+        } else if self.selected.is_some() {
+            inspector::WIDTH + 20.0
+        } else {
+            0.0
+        };
+        // `slotWidth`: the reference after it.
+        let beside = self.reference.as_mut().map_or(0.0, |r| r.rect(ui, full, seat, now).width() + 10.0);
+        let covered = if seat > 0.0 || beside > 0.0 { seat.max(10.0) + beside } else { 0.0 };
+        if covered > 0.0 {
+            self.usable.set_right(full.right() - covered - 10.0);
         }
         // Landing on an object selects it, lineage and all, in the framing
         // the whole project has: what it is part of is the point.
@@ -343,16 +373,7 @@ impl FlowView {
         };
         canvas::paint(&painter, p, &scene);
         // What a panel on the right covers of the dock's row.
-        let covered = if self.editor.is_some() {
-            super::editor::Editor::width(full, wide) + 10.0
-        } else if self.removal.is_some() {
-            500.0 + 10.0
-        } else if self.selected.is_some() {
-            inspector::WIDTH + 10.0
-        } else {
-            0.0
-        };
-        self.dock(ui, p, &flow, full, covered);
+        self.dock(ui, p, &flow, full, (covered - 10.0).max(0.0));
 
         // What the inspector says beyond the flow, for the panel and for its
         // picture while the seat morphs.
@@ -450,12 +471,23 @@ impl FlowView {
                 Some(super::editor::Ask::Close) if ed.dirty() => ed.ask_leave(ui.ctx(), true),
                 Some(super::editor::Ask::Close) => self.gone = self.editor.take(),
                 Some(super::editor::Ask::Left) => {
-                    self.gone = self.editor.take();
+                    if std::mem::take(&mut self.swap_after_leave) {
+                        self.swap(server, ui.ctx(), true);
+                    } else {
+                        self.gone = self.editor.take();
+                    }
                     if let Some(go) = self.after_leave.take() {
                         return go;
                     }
                 }
-                Some(super::editor::Ask::Stayed) => self.after_leave = None,
+                Some(super::editor::Ask::Stayed) => {
+                    self.after_leave = None;
+                    self.swap_after_leave = false;
+                }
+                Some(super::editor::Ask::KeepBeside) => {
+                    let (name, kind) = (ed.name.clone(), ed.recipe_type().to_string());
+                    self.open_beside(server, ui.ctx(), &name, &kind, "");
+                }
                 Some(super::editor::Ask::OpenInDss) => {
                     if let (Some(n), Ok(c)) = (flow.nodes.iter().find(|n| n.id == ed.name || n.name == ed.name), server.client(&self.instance))
                         && let Err(e) = crate::ui::open_in_browser(&dss_url(&c.instance().url, &self.project, n))
@@ -550,6 +582,14 @@ impl FlowView {
             }
         }
         motion::end(ui, pic);
+        // Above the seat, as it is laid after it.
+        if let Some(r) = &mut self.reference {
+            match r.ui(ui, server, p, full, seat, &self.project) {
+                Some(super::reference::Ask::Close) => self.reference = None,
+                Some(super::reference::Ask::Swap) => self.swap(server, ui.ctx(), false),
+                None => {}
+            }
+        }
         // The badge and the name, travelling over both.
         if let Some((from, m)) = &self.morph
             && shape
@@ -909,6 +949,45 @@ impl FlowView {
 
     /// Selecting an object asks what it depends on and what depends on it,
     /// both ways, for as long as it stays selected.
+    /// `openReference`: a recipe of this flow, or of the project it is from.
+    fn open_beside(&mut self, server: &Server, ctx: &egui::Context, id: &str, kind: &str, foreign: &str) {
+        let project = if foreign.is_empty() { self.project.clone() } else { foreign.to_string() };
+        let name = id.strip_prefix(&format!("{project}.")).unwrap_or(id);
+        let was = self.reference.take();
+        self.reference = Some(super::reference::Reference::open(server, ctx, &self.instance, &project, name, kind, was));
+    }
+
+    /// `editReference`: the recipe beside into the editor, and what the
+    /// editor had beside in its place; unsaved code is asked about first,
+    /// unless `asked` already.
+    fn swap(&mut self, server: &Server, ctx: &egui::Context, asked: bool) {
+        let Some(r) = &self.reference else { return };
+        let node = (r.instance == self.instance && r.project == self.project)
+            .then(|| self.flow.as_ref().and_then(|f| f.nodes.iter().find(|n| n.id == r.name && n.kind == "recipe").cloned()))
+            .flatten();
+        let Some(node) = node else {
+            self.toast = Some(format!("{} n'est pas dans le flow affiché : ouvrez son projet pour l'éditer.", r.name));
+            return;
+        };
+        if let Some(ed) = &mut self.editor
+            && ed.dirty()
+            && !asked
+        {
+            ed.ask_leave(ctx, true);
+            self.swap_after_leave = true;
+            return;
+        }
+        match self.editor.take() {
+            Some(ed) if ed.name != node.id => {
+                let kind = ed.recipe_type().to_string();
+                self.open_beside(server, ctx, &ed.name, &kind, "");
+            }
+            Some(_) => {}
+            None => self.reference = None,
+        }
+        self.editor = Some(super::editor::Editor::open(server, ctx, &self.instance, &self.project, &node.id));
+    }
+
     fn select(&mut self, i: Option<usize>) {
         self.selected = i;
         self.filter = None;

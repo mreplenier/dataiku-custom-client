@@ -70,6 +70,10 @@ pub fn progress(ui: &Ui, now: f64, since: f64, delay: f32, dur: f32, curve: fn(f
 }
 
 /// A colour on its way from `a` to `b`, as a transition mixes them.
+pub fn mix_f(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
 pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     a.lerp_to_gamma(b, t)
 }
