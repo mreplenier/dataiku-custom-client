@@ -574,6 +574,13 @@ impl Editor {
         }
         if let Some(field) = &mut self.field {
             let now = ui.input(|i| i.time);
+            // A refused run's marks follow the typing, as the lint's do.
+            if let Some((of, marks)) = &mut self.run_marks
+                && *of != field.text
+            {
+                *marks = super::code::shift(marks, of, &field.text);
+                *of = field.text.clone();
+            }
             // `wireLint`: SQL only, once typing settles.
             if crate::ui::editor::is_sql_type(&self.recipe_type) && self.linted.as_deref() != Some(field.text.as_str()) {
                 if now - self.changed_at >= SETTLE_S {

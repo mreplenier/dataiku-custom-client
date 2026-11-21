@@ -194,8 +194,9 @@ impl CodeField {
         }
         self.typed_at = if typing { now } else { 0.0 };
         let r = self.selection();
+        let before = self.text.clone();
         self.text.replace_range(r.clone(), s);
-        self.marks.clear();
+        self.marks = self::shift(&self.marks, &before, &self.text);
         self.extra.clear();
         self.caret = r.start + s.len();
         self.anchor = self.caret;
@@ -365,8 +366,8 @@ impl CodeField {
     /// Replaces the whole text, as one step undo takes back.
     pub fn replace_all(&mut self, text: String) {
         self.snapshot();
+        self.marks = shift(&self.marks, &self.text, &text);
         self.text = text;
-        self.marks.clear();
         self.extra.clear();
         self.caret = self.caret.min(self.text.len());
         while !self.text.is_char_boundary(self.caret) {
@@ -892,8 +893,9 @@ impl CodeField {
             }
             Key::Z if m.command && !shift => {
                 if let Some((t, c, a)) = self.undo.pop() {
-                    self.redo.push((std::mem::replace(&mut self.text, t), self.caret, self.anchor));
-                    self.marks.clear();
+                    let before = std::mem::replace(&mut self.text, t);
+                    self.marks = self::shift(&self.marks, &before, &self.text);
+                    self.redo.push((before, self.caret, self.anchor));
                     self.extra.clear();
                     (self.caret, self.anchor) = (c, a);
                     self.follow = true;
@@ -902,8 +904,9 @@ impl CodeField {
             }
             Key::Y | Key::Z if m.command => {
                 if let Some((t, c, a)) = self.redo.pop() {
-                    self.undo.push((std::mem::replace(&mut self.text, t), self.caret, self.anchor));
-                    self.marks.clear();
+                    let before = std::mem::replace(&mut self.text, t);
+                    self.marks = self::shift(&self.marks, &before, &self.text);
+                    self.undo.push((before, self.caret, self.anchor));
                     self.extra.clear();
                     (self.caret, self.anchor) = (c, a);
                     self.follow = true;
@@ -1076,9 +1079,40 @@ pub(crate) fn append_token(job: &mut egui::text::LayoutJob, text: &str, class: C
     job.append(text, 0.0, f);
 }
 
+/// lint.js's `shift`: marks on `before` moved onto `after`. The edit is the
+/// stretch between what the two share at their start and at their end; a
+/// mark before it stays, one after it moves by what the edit added, and one
+/// it touches goes — its words are not the ones that were read.
+pub fn shift(marks: &[Mark], before: &str, after: &str) -> Vec<Mark> {
+    let (b, a) = (before.as_bytes(), after.as_bytes());
+    let max = b.len().min(a.len());
+    let p = b.iter().zip(a).take_while(|(x, y)| x == y).count();
+    let s = b.iter().rev().zip(a.iter().rev()).take(max - p).take_while(|(x, y)| x == y).count();
+    let tail = b.len() - s;
+    let moved = |n: usize| n + a.len() - b.len();
+    marks
+        .iter()
+        .filter_map(|m| match () {
+            _ if m.to <= p => Some(m.clone()),
+            _ if m.from >= tail => Some(Mark { from: moved(m.from), to: moved(m.to), ..m.clone() }),
+            _ => None,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marks_follow_the_edit_or_go_with_it() {
+        let m = |from, to| Mark { from, to, level: 1, blank: false, rule: String::new(), message: String::new() };
+        let marks = [m(0, 3), m(8, 11), m(4, 7)];
+        // Typed inside "def": the first stays, the last moves, the one under
+        // the edit goes.
+        let got = shift(&marks, "abc def ghi", "abc dxxef ghi");
+        assert_eq!(got.iter().map(|m| (m.from, m.to)).collect::<Vec<_>>(), vec![(0, 3), (10, 13)]);
+    }
 
     /// A field on `text` whose selection is the `[` … `]` in it, or the caret
     /// at the `|`.
