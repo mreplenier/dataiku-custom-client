@@ -6,7 +6,8 @@ use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
-use super::{Params, Server, bad, body, fail, not_allowed, now_rfc3339, ok, param, project_key, read_only, refuse, within};
+use super::history::{Answer, answer, failed};
+use super::{ErrorResponse, Params, Server, bad, body, fail, not_allowed, now_rfc3339, ok, param, project_key, read_only, refuse, within};
 use crate::config::Instance;
 use crate::dss::build::DatasetMetrics;
 use crate::dss::datasets::DatasetSettings;
@@ -19,21 +20,21 @@ use crate::dss::datasets::DatasetSettings;
 /// already uses.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct DatasetResponse {
-    project: String,
-    settings: DatasetSettings,
+pub(crate) struct DatasetResponse {
+    pub(crate) project: String,
+    pub(crate) settings: DatasetSettings,
     /// What DSS last computed about the dataset: when it was built, how long
     /// that took, how many rows it holds. Fetched alongside the settings
     /// because the one panel that wants it already asks for these.
     #[serde(skip_serializing_if = "Option::is_none")]
-    metrics: Option<DatasetMetrics>,
+    pub(crate) metrics: Option<DatasetMetrics>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    connections: Vec<String>,
-    editable: bool,
+    pub(crate) connections: Vec<String>,
+    pub(crate) editable: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
-    reason: String,
+    pub(crate) reason: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    saved_at: String,
+    pub(crate) saved_at: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -87,34 +88,18 @@ async fn read_dataset(s: Server, q: Params) -> Response {
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    // Three independent reads, asked together: one after the other, the panel
-    // waited three round trips, the last of them a listing of every dataset.
-    // A project whose datasets cannot be listed is not a failure of this
-    // panel: the settings are on screen, and the suggestions are a
-    // convenience.
-    let (settings, metrics, connections) = tokio::join!(
-        within(30, client.dataset_settings(project, name)),
-        client.dataset_metrics(project, name),
-        within(30, client.project_connections(project)),
-    );
-    let settings = match settings {
-        Ok(s) => s,
-        Err(e) => return fail(&e),
-    };
-    let reason = dataset_read_only(client.instance());
-    ok(&DatasetResponse {
-        project: project.to_string(),
-        settings,
-        metrics: Some(metrics),
-        connections: connections.unwrap_or_default(),
-        editable: reason.is_none(),
-        reason: reason.unwrap_or_default(),
-        saved_at: String::new(),
-    })
+    match s.dataset(&client, project, name).await {
+        Ok(r) => ok(&r),
+        Err(e) => fail(&e),
+    }
 }
 
 pub(crate) fn saved(project: &str, settings: DatasetSettings) -> Response {
-    ok(&DatasetResponse {
+    ok(&saved_response(project, settings))
+}
+
+fn saved_response(project: &str, settings: DatasetSettings) -> DatasetResponse {
+    DatasetResponse {
         project: project.to_string(),
         settings,
         metrics: None,
@@ -122,7 +107,7 @@ pub(crate) fn saved(project: &str, settings: DatasetSettings) -> Response {
         editable: true,
         reason: String::new(),
         saved_at: now_rfc3339(),
-    })
+    }
 }
 
 async fn write_dataset(s: Server, raw: Bytes) -> Response {
@@ -138,23 +123,7 @@ async fn write_dataset(s: Server, raw: Bytes) -> Response {
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    if let Some(reason) = dataset_read_only(client.instance()) {
-        return refuse(StatusCode::FORBIDDEN, reason);
-    }
-    if let Err(e) = within(30, client.save_dataset_settings(project, name, &req.settings)).await {
-        return fail(&e);
-    }
-    // A connection change shows in the flow — it is what a dataset's card is
-    // coloured and labelled by — so the cached graph no longer describes the
-    // project it came from.
-    s.forget(&project_key(&client, project));
-    match within(30, client.dataset_settings(project, name)).await {
-        Ok(settings) => {
-            crate::journal!("ui: réglages de {project}/{name} enregistrés sur {}", client.instance().name);
-            saved(project, settings)
-        }
-        Err(e) => fail(&e),
-    }
+    answer(s.save_dataset(&client, project, name, &req.settings).await)
 }
 
 fn rename_request(raw: &Bytes) -> Result<Rename, Response> {
@@ -184,24 +153,7 @@ pub(crate) async fn handle_dataset_rename(State(s): State<Server>, method: Metho
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    if let Some(reason) = dataset_read_only(client.instance()) {
-        return refuse(StatusCode::FORBIDDEN, reason);
-    }
-    if let Err(e) = within(60, client.rename_dataset(&req.project, &req.name, &req.new_name)).await {
-        return fail(&e);
-    }
-    // Every recipe around it has just been rewritten, so nothing cached about
-    // this project is true any more — neither the graph nor the column index.
-    let key = project_key(&client, &req.project);
-    s.forget(&key);
-    s.forget_columns(&key);
-    match within(30, client.dataset_settings(&req.project, &req.new_name)).await {
-        Ok(settings) => {
-            crate::journal!("ui: {}/{} renommé en {} sur {}", req.project, req.name, req.new_name, client.instance().name);
-            saved(&req.project, settings)
-        }
-        Err(e) => fail(&e),
-    }
+    answer(s.rename_dataset(&client, &req.project, &req.name, &req.new_name).await)
 }
 
 /// Renames a recipe. The answer is only the name DSS now holds it under: the
@@ -229,6 +181,62 @@ pub(crate) async fn handle_recipe_rename(State(s): State<Server>, method: Method
 }
 
 impl Server {
+    /// A dataset's settings, its metrics and the project's connections.
+    pub(crate) async fn dataset(&self, client: &crate::dss::Client, project: &str, name: &str) -> anyhow::Result<DatasetResponse> {
+        // Three independent reads, asked together: one after the other, the
+        // panel waited three round trips, the last of them a listing of every
+        // dataset. A project whose datasets cannot be listed is not a failure
+        // of this panel: the settings are on screen, and the suggestions are
+        // a convenience.
+        let (settings, metrics, connections) = tokio::join!(
+            within(30, client.dataset_settings(project, name)),
+            client.dataset_metrics(project, name),
+            within(30, client.project_connections(project)),
+        );
+        let reason = dataset_read_only(client.instance());
+        Ok(DatasetResponse {
+            project: project.to_string(),
+            settings: settings?,
+            metrics: Some(metrics),
+            connections: connections.unwrap_or_default(),
+            editable: reason.is_none(),
+            reason: reason.unwrap_or_default(),
+            saved_at: String::new(),
+        })
+    }
+
+    /// Writes a dataset's settings and answers them as DSS then holds them.
+    pub(crate) async fn save_dataset(&self, client: &crate::dss::Client, project: &str, name: &str, settings: &DatasetSettings) -> Answer<DatasetResponse> {
+        if let Some(reason) = dataset_read_only(client.instance()) {
+            return Err((StatusCode::FORBIDDEN, ErrorResponse { error: reason, hint: String::new() }));
+        }
+        within(30, client.save_dataset_settings(project, name, settings)).await.map_err(failed)?;
+        // A connection change shows in the flow — it is what a dataset's card
+        // is coloured and labelled by — so the cached graph no longer
+        // describes the project it came from.
+        self.forget(&project_key(client, project));
+        let settings = within(30, client.dataset_settings(project, name)).await.map_err(failed)?;
+        crate::journal!("ui: réglages de {project}/{name} enregistrés sur {}", client.instance().name);
+        Ok(saved_response(project, settings))
+    }
+
+    /// Renames a dataset and everything that points at it.
+    pub(crate) async fn rename_dataset(&self, client: &crate::dss::Client, project: &str, name: &str, new_name: &str) -> Answer<DatasetResponse> {
+        if let Some(reason) = dataset_read_only(client.instance()) {
+            return Err((StatusCode::FORBIDDEN, ErrorResponse { error: reason, hint: String::new() }));
+        }
+        within(60, client.rename_dataset(project, name, new_name)).await.map_err(failed)?;
+        // Every recipe around it has just been rewritten, so nothing cached
+        // about this project is true any more — neither the graph nor the
+        // column index.
+        let key = project_key(client, project);
+        self.forget(&key);
+        self.forget_columns(&key);
+        let settings = within(30, client.dataset_settings(project, new_name)).await.map_err(failed)?;
+        crate::journal!("ui: {project}/{name} renommé en {new_name} sur {}", client.instance().name);
+        Ok(saved_response(project, settings))
+    }
+
     /// Renames a recipe: DSS moves its code, files and history with it.
     pub(crate) async fn rename_recipe(&self, client: &crate::dss::Client, project: &str, name: &str, new_name: &str) -> anyhow::Result<()> {
         client.rename_recipe(project, name, new_name).await?;

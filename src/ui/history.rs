@@ -437,7 +437,7 @@ pub(crate) async fn handle_history(State(s): State<Server>, q: Params) -> Respon
 }
 
 /// A route's answer, or its refusal.
-fn answer<T: Serialize>(got: Answer<T>) -> Response {
+pub(crate) fn answer<T: Serialize>(got: Answer<T>) -> Response {
     match got {
         Ok(r) => ok(&r),
         Err((status, e)) => json(status, &e),
@@ -451,7 +451,7 @@ fn unprocessable<T>(msg: impl Into<String>) -> Answer<T> {
     Err((StatusCode::UNPROCESSABLE_ENTITY, ErrorResponse { error: msg.into(), hint: String::new() }))
 }
 
-fn failed(e: anyhow::Error) -> (StatusCode, ErrorResponse) {
+pub(crate) fn failed(e: anyhow::Error) -> (StatusCode, ErrorResponse) {
     failure(&e, format!("{e:#}"))
 }
 

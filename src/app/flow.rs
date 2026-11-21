@@ -56,6 +56,9 @@ pub(crate) struct FlowView {
     editor: Option<super::editor::Editor>,
     /// The editor just closed, drawn while the seat morphs away from it.
     gone: Option<super::editor::Editor>,
+    /// A dataset's settings in the seat (dataset.rs), and the one leaving.
+    dataset: Option<super::dataset::Dataset>,
+    gone_ds: Option<super::dataset::Dataset>,
     /// A recipe read-only beside the seat (reference.rs).
     reference: Option<super::reference::Reference>,
     /// "Éditer" on it waits on the editor's question about unsaved code.
@@ -89,6 +92,7 @@ pub(crate) struct FlowView {
 enum Form {
     Inspector(usize),
     Editor,
+    Dataset,
     Removal,
 }
 
@@ -151,6 +155,8 @@ impl FlowView {
             removal: None,
             editor: None,
             gone: None,
+            dataset: None,
+            gone_ds: None,
             reference: None,
             swap_after_leave: false,
             col_lineage: None,
@@ -285,6 +291,8 @@ impl FlowView {
             } else if std::mem::take(&mut self.col_lost) {
             } else if self.col_lineage.is_some() {
                 self.leave_columns(ui.ctx());
+            } else if self.dataset.is_some() {
+                self.gone_ds = self.dataset.take();
             } else if self.selected.is_none() && self.filter.is_none() {
                 return Go::Home;
             } else {
@@ -319,6 +327,8 @@ impl FlowView {
         // `seatWidth`: what the seat's occupant covers, its edges included.
         let seat = if self.editor.is_some() {
             super::editor::Editor::width(full, wide) + 20.0
+        } else if self.dataset.is_some() {
+            super::dataset::Dataset::rect(full).width() + 20.0
         } else if self.removal.is_some() {
             500.0 + 20.0
         } else if self.selected.is_some() && self.col_lineage.is_none() {
@@ -470,6 +480,8 @@ impl FlowView {
         let now = ui.input(|i| i.time);
         let form = if self.editor.is_some() {
             Some(Form::Editor)
+        } else if self.dataset.is_some() {
+            Some(Form::Dataset)
         } else if self.removal.is_some() {
             Some(Form::Removal)
         } else {
@@ -480,6 +492,7 @@ impl FlowView {
         let to = match form {
             Some(Form::Editor) => super::editor::Editor::rect(full, wide),
             Some(Form::Inspector(_)) => inspector::rect(full),
+            Some(Form::Dataset) => super::dataset::Dataset::rect(full),
             _ => self.seat.map_or(Rect::NOTHING, |s| s.1),
         };
         let was = self.seat.map(|s| s.0);
@@ -499,6 +512,7 @@ impl FlowView {
         }
         if self.morph.is_none() {
             self.gone = None;
+            self.gone_ds = None;
         }
         let shape = self.morph.as_ref().is_some_and(|(_, m)| m.kind == Kind::Shape);
         let look = self.morph.as_ref().map_or(motion::STILL, |(_, m)| m.new_look(ui, to));
@@ -518,6 +532,12 @@ impl FlowView {
                         if let Some(ed) = &mut self.gone {
                             ed.hide_head = shape;
                             ed.ui(ui, server, p, &self.instance, &self.project, full);
+                        }
+                    }
+                    Some(Form::Dataset) => {
+                        if let Some(ds) = &mut self.gone_ds {
+                            ds.hide_head = shape;
+                            ds.ui(ui, server, p, &self.instance, full);
                         }
                     }
                     _ => {}
@@ -563,6 +583,20 @@ impl FlowView {
                 Some(super::editor::Ask::Toast(t)) => self.toast = Some(t),
                 Some(super::editor::Ask::Renamed { was, now }) => {
                     self.toast = Some(format!("{was} renommée en {now}"));
+                    self.select_after = Some(now);
+                    self.reload(server, ui.ctx());
+                }
+                None => {}
+            }
+        } else if let Some(ds) = &mut self.dataset {
+            ds.hide_head = shape;
+            match ds.ui(ui, server, p, &self.instance, full) {
+                Some(super::dataset::Ask::Close) => self.gone_ds = self.dataset.take(),
+                Some(super::dataset::Ask::Toast(t)) => self.toast = Some(t),
+                // The connection is what a card is drawn from.
+                Some(super::dataset::Ask::Saved) => self.reload(server, ui.ctx()),
+                Some(super::dataset::Ask::Renamed { was, now }) => {
+                    self.toast = Some(format!("{was} renommé en {now}"));
                     self.select_after = Some(now);
                     self.reload(server, ui.ctx());
                 }
@@ -619,6 +653,12 @@ impl FlowView {
                 }
                 Some(inspector::Ask::Close) => self.select(None),
                 Some(inspector::Ask::Arm) => self.armed_at = Some(now),
+                Some(inspector::Ask::Settings) => {
+                    let n = &flow.nodes[i];
+                    let project = if n.foreign.is_empty() { self.project.clone() } else { n.foreign.clone() };
+                    let name = n.id.strip_prefix(&format!("{project}.")).unwrap_or(&n.id).to_string();
+                    self.dataset = Some(super::dataset::Dataset::open(server, ui.ctx(), &self.instance, &project, &name, &n.sub_type));
+                }
                 Some(inspector::Ask::Edit) => {
                     self.editor = Some(super::editor::Editor::open(server, ui.ctx(), &self.instance, &self.project, &flow.nodes[i].id));
                 }
@@ -660,12 +700,13 @@ impl FlowView {
             && shape
         {
             let painter = ui.painter_at(full);
-            let head = |f: Form, ed: Option<&super::editor::Editor>| match f {
+            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>| match f {
                 Form::Inspector(i) => flow.nodes.get(i).map(|n| inspector::head(&painter, p, n, full)),
                 Form::Editor => ed.map(|e| e.head(&painter, p, full)),
+                Form::Dataset => ds.map(|d| d.head(&painter, p, full)),
                 Form::Removal => None,
             };
-            if let (Some(a), Some(b)) = (from.and_then(|f| head(f, self.gone.as_ref())), form.and_then(|f| head(f, self.editor.as_ref()))) {
+            if let (Some(a), Some(b)) = (from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref())), form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref()))) {
                 m.heads(ui, &a, &b);
             }
         }

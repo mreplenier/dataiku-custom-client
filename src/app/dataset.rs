@@ -1,0 +1,433 @@
+//! A dataset's settings, as dataset.js has them in the seat: which
+//! connection it lives on, which table it writes, what it is called. It
+//! saves on demand — half a connection name is a dataset pointing at
+//! nothing — and renaming is its own button, since DSS rewrites every recipe
+//! that reads or writes the dataset when its name changes.
+
+use eframe::egui::{self, Align2, Rect, Sense, Stroke, pos2, vec2};
+
+use super::Task;
+use super::form::{self, LINE};
+use super::kit;
+use super::theme::{Palette, mono, sans};
+use crate::dss::datasets::{DatasetField, DatasetSettings};
+use crate::ui::Server;
+use crate::ui::datasets::DatasetResponse;
+
+/// `.save-state`'s classes.
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    Plain,
+    Saved,
+    Dirty,
+    Saving,
+    Error,
+}
+
+type Read = Task<Result<DatasetResponse, String>>;
+
+pub(crate) struct Dataset {
+    /// The name the panel was opened on, and DSS's once read.
+    pub name: String,
+    project: String,
+    kind: String,
+    read: Option<Read>,
+    /// The settings as the server last confirmed them.
+    held: Option<DatasetResponse>,
+    field_name: String,
+    storage: Vec<String>,
+    desc: String,
+    tags: String,
+    desc_h: f32,
+    status: (State, String),
+    note: (String, bool),
+    saving: Option<Read>,
+    renaming: Option<(String, Read)>,
+    scroll: f32,
+    cols_scroll: f32,
+    /// The badge and the name are travelling from or to another panel.
+    pub hide_head: bool,
+    /// The case column names are read in (`sqlNames`).
+    case: String,
+}
+
+/// What the panel asks of the flow.
+pub(crate) enum Ask {
+    Close,
+    Toast(String),
+    /// Saved: the flow draws a dataset's card from its connection.
+    Saved,
+    Renamed { was: String, now: String },
+}
+
+impl Dataset {
+    pub fn open(server: &Server, ctx: &egui::Context, instance: &str, project: &str, name: &str, kind: &str) -> Dataset {
+        let (s, i, p, n) = (server.clone(), instance.to_string(), project.to_string(), name.to_string());
+        let read = Task::spawn(ctx, async move {
+            let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+            s.dataset(&client, &p, &n).await.map_err(|e| format!("{e:#}"))
+        });
+        Dataset {
+            name: name.into(),
+            project: project.into(),
+            kind: if kind.is_empty() { "dataset".into() } else { kind.into() },
+            read: Some(read),
+            held: None,
+            field_name: name.into(),
+            storage: vec![],
+            desc: String::new(),
+            tags: String::new(),
+            desc_h: 46.0,
+            status: (State::Plain, "Chargement…".into()),
+            note: (String::new(), false),
+            saving: None,
+            renaming: None,
+            scroll: 0.0,
+            cols_scroll: 0.0,
+            hide_head: false,
+            case: server.config().sql_names,
+        }
+    }
+
+    /// `.dsettings`: 42 % of the window, 470 at most, never leaving the flow
+    /// less than 360.
+    pub fn rect(full: Rect) -> Rect {
+        let w = (full.width() * 0.42).min(470.0).min(full.width() - 360.0);
+        Rect::from_min_max(pos2(full.right() - 10.0 - w, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0))
+    }
+
+    /// The badge and the name, cut short of the state and the cross.
+    pub fn head(&self, painter: &egui::Painter, p: &Palette, full: Rect) -> kit::Head {
+        let panel = Self::rect(full);
+        let row = panel.top() + 1.0 + 10.0 + 12.0;
+        let x = panel.left() + 1.0 + 12.0;
+        let b = kit::Badge { text: self.kind.clone(), ground: p.bg_active, ink: p.text_dim, dot: p.text_faint };
+        let nx = x + b.width(painter) + 9.0;
+        let state_w = painter.layout_no_wrap(self.status.1.clone(), sans(12.0, 400), p.text).size().x;
+        let sx = panel.right() - 1.0 - 10.0 - 24.0 - 9.0 - state_w;
+        let font = sans(13.0, 550);
+        let name = super::canvas::truncate(&self.name, sx - 5.0 - 5.0 - 9.0 - nx, |t| painter.layout_no_wrap(t.into(), font.clone(), p.text).size().x);
+        kit::Head { badge: Some((pos2(x, row), b)), name: (pos2(nx, row), vec![name], 13.0, p.text, 0.0) }
+    }
+
+    /// `fill`: the form as the server answered.
+    fn fill(&mut self, r: DatasetResponse) {
+        let s = &r.settings;
+        self.name = s.name.clone();
+        self.kind = if s.r#type.is_empty() { "dataset".into() } else { s.r#type.clone() };
+        self.field_name = s.name.clone();
+        self.storage = s.storage.iter().map(|f| f.value.clone()).collect();
+        self.desc = s.short_desc.clone();
+        self.tags = s.tags.join(", ");
+        if r.editable {
+            self.status = (State::Saved, "À jour".into());
+            self.note = (String::new(), false);
+        } else {
+            self.status = (State::Plain, "Lecture seule".into());
+            self.note = (if r.reason.is_empty() { "Lecture seule.".into() } else { r.reason.clone() }, true);
+        }
+        self.held = Some(r);
+    }
+
+    /// `refreshButtons`: the name is the rename's, everything else the save's.
+    fn changes(&self) -> (bool, bool) {
+        let Some(h) = &self.held else { return (false, false) };
+        let s = &h.settings;
+        let renamed = !self.field_name.trim().is_empty() && self.field_name.trim() != s.name;
+        let storage = s.storage.iter().zip(&self.storage).any(|(f, v)| v.trim() != f.value);
+        let saved = storage || self.desc != s.short_desc || form::split_tags(&self.tags) != s.tags;
+        (h.editable && renamed, h.editable && saved)
+    }
+
+    fn refresh_status(&mut self) {
+        if self.saving.is_some() || self.renaming.is_some() || !self.held.as_ref().is_some_and(|h| h.editable) {
+            return;
+        }
+        // What a save or a rename said stays until something is typed.
+        let (r, s) = self.changes();
+        if r || s {
+            self.status = (State::Dirty, "Modifié".into());
+        } else if self.status.0 == State::Dirty {
+            self.status = (State::Saved, "À jour".into());
+        }
+    }
+
+    /// The answers in: a read, a save, a rename.
+    fn settle(&mut self) -> Option<Ask> {
+        if let Some(got) = self.read.as_mut().and_then(|t| t.ready()) {
+            let got = std::mem::replace(got, Err(String::new()));
+            self.read = None;
+            match got {
+                Ok(r) => self.fill(r),
+                Err(e) => {
+                    self.status = (State::Error, "Échec".into());
+                    self.note = (e, true);
+                }
+            }
+        }
+        if let Some(got) = self.saving.as_mut().and_then(|t| t.ready()) {
+            let got = std::mem::replace(got, Err(String::new()));
+            self.saving = None;
+            match got {
+                Ok(r) => {
+                    self.fill(r);
+                    self.status = (State::Saved, "Enregistré".into());
+                    return Some(Ask::Saved);
+                }
+                Err(e) => {
+                    self.status = (State::Error, "Échec".into());
+                    self.note = (e, true);
+                }
+            }
+        }
+        let (was, task) = self.renaming.as_mut()?;
+        let got = std::mem::replace(task.ready()?, Err(String::new()));
+        let was = was.clone();
+        self.renaming = None;
+        match got {
+            Ok(r) => {
+                self.fill(r);
+                self.status = (State::Saved, "Renommé".into());
+                self.note = (format!("{was} est désormais {}.", self.name), false);
+                Some(Ask::Renamed { was, now: self.name.clone() })
+            }
+            Err(e) => {
+                self.status = (State::Error, "Échec".into());
+                self.note = (e, true);
+                None
+            }
+        }
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, instance: &str, full: Rect) -> Option<Ask> {
+        let mut asked = self.settle();
+        let panel = Self::rect(full);
+        let painter = ui.painter_at(full);
+        painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
+        let _ = ui.interact(panel, ui.make_persistent_id("dsettings"), Sense::click_and_drag());
+
+        // `.editor-head`: the type, the name, the state, the cross; the views
+        // under them.
+        let head = Rect::from_min_size(panel.min + vec2(1.0, 1.0), vec2(panel.width() - 2.0, 80.0));
+        painter.hline(panel.x_range(), head.bottom(), Stroke::new(1.0, p.border));
+        let row = head.top() + 10.0 + 12.0;
+        if !self.hide_head {
+            self.head(&painter, p, full).paint(&painter);
+        }
+        let close = Rect::from_min_size(pos2(head.right() - 10.0 - 24.0, row - 12.0), vec2(24.0, 24.0));
+        if super::editor::icon_button(ui, &painter, p, close, "ds-close", |pt, c, k| {
+            pt.line_segment([k + vec2(-3.0, -3.0), k + vec2(3.0, 3.0)], Stroke::new(1.4, c));
+            pt.line_segment([k + vec2(3.0, -3.0), k + vec2(-3.0, 3.0)], Stroke::new(1.4, c));
+        }) {
+            asked = Some(Ask::Close);
+        }
+        let (kind, text) = &self.status;
+        let color = match kind {
+            State::Saved => p.ok,
+            State::Dirty => p.warn,
+            State::Saving => p.text_dim,
+            State::Error => p.danger,
+            State::Plain => p.text_faint,
+        };
+        let sg = painter.layout_no_wrap(text.clone(), sans(12.0, 400), color);
+        let sx = close.left() - 9.0 - sg.size().x;
+        painter.galley(pos2(sx, row - sg.size().y / 2.0), sg, color);
+        if !text.is_empty() {
+            painter.circle_filled(pos2(sx - 5.0 - 2.5, row), 2.5, color);
+        }
+        let views = ["Réglages", "Données", "Historique", "Comparer"];
+        let (_, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 9.0), ui.make_persistent_id("ds-view"), &views, Some(0));
+        if let Some(k) = view.filter(|&k| k > 0) {
+            asked = Some(Ask::Toast(format!("{} n'est pas encore dans la fenêtre native.", views[k])));
+        }
+
+        // `.editor-foot`: the note, and the one button.
+        let (renamed, changed) = self.changes();
+        let label = "Enregistrer";
+        let bw = painter.layout_no_wrap(label.into(), sans(13.0, 500), p.text).size().x + 20.0;
+        let inner = panel.width() - 2.0 - 20.0;
+        let note_color = if self.note.1 { p.warn } else { p.text_faint };
+        let mut job = egui::text::LayoutJob::single_section(kit::unbreakable(&self.note.0), egui::TextFormat { font_id: sans(12.0, 400), color: note_color, line_height: Some(12.0 * 1.4), extra_letter_spacing: kit::TRACK, ..Default::default() });
+        job.wrap.max_width = inner - bw - 10.0;
+        let note = painter.layout_job(job);
+        let content = note.size().y.max(27.0);
+        let foot = Rect::from_min_max(pos2(panel.left() + 1.0, panel.bottom() - 1.0 - 9.0 - content - 9.0), panel.max - vec2(1.0, 1.0));
+        painter.hline(panel.x_range(), foot.top() - 0.5, Stroke::new(1.0, p.border));
+        let note_h = note.size().y;
+        painter.galley(pos2(foot.left() + 10.0, foot.center().y - note_h / 2.0), note, note_color);
+        let save = Rect::from_min_size(pos2(foot.right() - 10.0 - bw, foot.center().y - 13.5), vec2(bw, 27.0));
+        let id = ui.make_persistent_id("ds-save");
+        let resp = ui.interact(save, id, Sense::click());
+        let hover = kit::fade(ui, id, resp.hovered());
+        painter.rect_filled(save, kit::RADIUS_SM, kit::mix(p.accent, kit::accent_hover(p), hover));
+        painter.text(save.center(), Align2::CENTER_CENTER, label, sans(13.0, 500), egui::Color32::WHITE);
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if resp.clicked() && changed && self.saving.is_none() {
+            self.save(server, ui.ctx(), instance);
+        }
+
+        let body = Rect::from_min_max(pos2(panel.left() + 1.0, head.bottom() + 1.0), pos2(panel.right() - 1.0, foot.top() - 1.0));
+        if self.settings_ui(ui, p, body) && renamed && self.renaming.is_none() {
+            self.rename(server, ui.ctx(), instance);
+        }
+        self.refresh_status();
+        asked
+    }
+
+    /// `.ds-body`, scrolling: Identité, Stockage, Description, Colonnes.
+    /// Answers whether a rename was asked.
+    fn settings_ui(&mut self, ui: &mut egui::Ui, p: &Palette, body: Rect) -> bool {
+        let painter = ui.painter_at(body);
+        let Some(held) = self.held.take() else {
+            return false;
+        };
+        let rename = self.form(ui, &painter, p, body, &held);
+        self.held = Some(held);
+        rename
+    }
+
+    fn form(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, body: Rect, held: &DatasetResponse) -> bool {
+        let s = &held.settings;
+        let editable = held.editable && self.saving.is_none() && self.renaming.is_none();
+        let x = body.left() + 14.0;
+        let w = body.width() - 28.0;
+        let mut y = body.top() + 4.0 - self.scroll;
+        let rule = |y: f32| painter.hline(x..=x + w, y, Stroke::new(1.0, p.border));
+
+        // `Identité`.
+        y += 13.0;
+        form::legend(painter, p, x, y, "Identité", "");
+        y += LINE + 9.0;
+        form::label(painter, p, x, y, "Nom");
+        y += LINE + 5.0;
+        let (bottom, rename) = form::name_row(ui, painter, p, x, y, w, &mut self.field_name, editable, "ds-name");
+        y = bottom + 5.0 + 6.0;
+        y += form::hint(painter, p, x, y, w, "Renommer réécrit aussi les recipes qui lisent ou écrivent ce dataset.", false) + 13.0;
+        rule(y);
+        y += 1.0;
+
+        // `Stockage`: the fields the dataset has, in the server's order, two
+        // to a row unless one is wide; the grid's 11 px margin is the
+        // legend's 9 collapsed into it.
+        y += 13.0;
+        form::legend(painter, p, x, y, "Stockage", "");
+        y += LINE + 11.0;
+        let half = (w - 11.0) / 2.0;
+        let mut col = 0;
+        for (k, f) in s.storage.iter().enumerate() {
+            if f.wide && col == 1 {
+                col = 0;
+                y += LINE + 5.0 + 29.0 + 11.0;
+            }
+            let (fx, fw) = if f.wide { (x, w) } else { (x + col as f32 * (half + 11.0), half) };
+            form::label(painter, p, fx, y, &f.label);
+            let r = Rect::from_min_size(pos2(fx, y + LINE + 5.0), vec2(fw, 29.0));
+            if let Some(v) = self.storage.get_mut(k) {
+                kit::input(ui, painter, p, r, ui.make_persistent_id(("ds-p", &f.key)), v, "", mono(12.0, 400), vec2(10.0, 0.0), editable, None);
+            }
+            if f.wide || col == 1 {
+                col = 0;
+                y += LINE + 5.0 + 29.0 + 11.0;
+            } else {
+                col = 1;
+            }
+        }
+        if col == 1 {
+            y += LINE + 5.0 + 29.0 + 11.0;
+        }
+        y -= 11.0;
+        if s.managed {
+            y += 6.0;
+            y += form::hint(painter, p, x, y, w, "Dataset managé : DSS possède les données autant que la définition. Changer sa connexion ne déplace pas ce qui est déjà écrit.", false);
+        }
+        y += 13.0;
+        rule(y);
+        y += 1.0;
+
+        // `Description`.
+        y += 13.0;
+        form::legend(painter, p, x, y, "Description", "");
+        y += LINE + 9.0;
+        y = form::describe(ui, painter, p, x, y, w, &mut self.desc, &mut self.desc_h, &mut self.tags, editable, "À quoi sert ce dataset ?", "ds");
+        y += 13.0;
+        rule(y);
+        y += 1.0;
+
+        // `Colonnes`: the declared schema, read-only — the recipe upstream
+        // writes it — at most 210 px of it, scrolling on its own.
+        y += 13.0;
+        let count = if s.columns.is_empty() { String::new() } else { s.columns.len().to_string() };
+        form::legend(painter, p, x, y, "Colonnes", &count);
+        y += LINE + 9.0;
+        let row_h = 3.0 + LINE + 3.0 + 1.0;
+        let all = if s.columns.is_empty() { LINE } else { s.columns.len() as f32 * row_h - 1.0 };
+        let list = Rect::from_min_size(pos2(x, y), vec2(w, all.min(210.0)));
+        if ui.rect_contains_pointer(list.intersect(body)) && all > 210.0 {
+            self.cols_scroll = (self.cols_scroll - ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta.y))).clamp(0.0, all - 210.0);
+        }
+        let lp = painter.with_clip_rect(list.intersect(body));
+        if s.columns.is_empty() {
+            lp.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, "Aucune colonne déclarée.", sans(12.0, 400), p.text_faint);
+        }
+        for (k, c) in s.columns.iter().enumerate() {
+            let top = y + k as f32 * row_h - self.cols_scroll;
+            let mid = top + 3.0 + LINE / 2.0;
+            lp.text(pos2(x, mid), Align2::LEFT_CENTER, super::sample::col_name(&c.name, &self.case), mono(12.0, 400), p.text);
+            lp.text(pos2(x + w, mid + 0.5), Align2::RIGHT_CENTER, &c.r#type, mono(11.0, 400), p.text_faint);
+            if k + 1 < s.columns.len() {
+                lp.hline(x..=x + w, top + row_h - 0.5, Stroke::new(1.0, p.border));
+            }
+        }
+        y = list.bottom() + 6.0;
+        let hint = if !s.managed && s.reads_table {
+            "Ce dataset lit une table que rien dans le flow n'écrit : son schéma se relit depuis la table."
+        } else {
+            "Le schéma est écrit par la recipe qui produit ce dataset."
+        };
+        y += form::hint(painter, p, x, y, w, hint, false);
+        y += 13.0 + 14.0;
+
+        // The body scrolls as one, what is under the pointer first.
+        let content = y + self.scroll - body.top();
+        if ui.rect_contains_pointer(body) {
+            self.scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+        }
+        self.scroll = self.scroll.clamp(0.0, (content - body.height()).max(0.0));
+        rename
+    }
+
+    /// The save: the storage, the description and the tags, together.
+    fn save(&mut self, server: &Server, ctx: &egui::Context, instance: &str) {
+        let Some(h) = &self.held else { return };
+        let settings = DatasetSettings {
+            name: h.settings.name.clone(),
+            storage: h.settings.storage.iter().zip(&self.storage).map(|(f, v)| DatasetField { key: f.key.clone(), label: String::new(), value: v.trim().to_string(), ..Default::default() }).collect(),
+            short_desc: self.desc.clone(),
+            tags: form::split_tags(&self.tags),
+            ..Default::default()
+        };
+        let (s, i, p, n) = (server.clone(), instance.to_string(), self.project.clone(), h.settings.name.clone());
+        self.status = (State::Saving, "Enregistrement…".into());
+        self.saving = Some(Task::spawn(ctx, async move {
+            let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+            s.save_dataset(&client, &p, &n, &settings).await.map_err(|(_, e)| e.said())
+        }));
+    }
+
+    /// `renameDataset`: every recipe around it rewritten by DSS.
+    fn rename(&mut self, server: &Server, ctx: &egui::Context, instance: &str) {
+        let Some(h) = &self.held else { return };
+        let (was, to) = (h.settings.name.clone(), self.field_name.trim().to_string());
+        let (s, i, p, n, t) = (server.clone(), instance.to_string(), self.project.clone(), was.clone(), to.clone());
+        self.status = (State::Saving, "Renommage…".into());
+        self.renaming = Some((
+            was,
+            Task::spawn(ctx, async move {
+                let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+                s.rename_dataset(&client, &p, &n, &t).await.map_err(|(_, e)| e.said())
+            }),
+        ));
+    }
+}
