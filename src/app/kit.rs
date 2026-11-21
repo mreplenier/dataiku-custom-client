@@ -705,6 +705,15 @@ fn shimmer(painter: &egui::Painter, r: Rect, base: Color32, hi: Color32, t: f32)
     painter.add(mesh);
 }
 
+/// `--shadow-md` under `r`.
+pub fn lift_md(painter: &egui::Painter, p: &Palette, r: Rect, radius: f32) {
+    let lift: &[(i8, u8, f32)] = if p.dark { &[(1, 2, 0.28), (6, 18, 0.3)] } else { &[(1, 2, 0.04), (4, 14, 0.05)] };
+    let shade = if p.dark { Color32::BLACK } else { Color32::from_rgb(16, 18, 22) };
+    for &(dy, blur, a) in lift {
+        painter.add(egui::epaint::Shadow { offset: [0, dy], blur, spread: 0, color: shade.gamma_multiply(a) }.as_shape(r, radius));
+    }
+}
+
 /// One line of `openMenu`'s list.
 pub enum Entry {
     Head(String),
@@ -745,11 +754,7 @@ pub fn menu(ui: &Ui, p: &Palette, id: egui::Id, at: Pos2, entries: &[Entry]) -> 
     let shown = egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(pos2(x, y)).show(ctx, |ui| {
         let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::click());
         let painter = ui.painter();
-        let lift: &[(i8, u8, f32)] = if p.dark { &[(1, 2, 0.28), (6, 18, 0.3)] } else { &[(1, 2, 0.04), (4, 14, 0.05)] };
-        let shade = if p.dark { Color32::BLACK } else { Color32::from_rgb(16, 18, 22) };
-        for &(dy, blur, a) in lift {
-            painter.add(egui::epaint::Shadow { offset: [0, dy], blur, spread: 0, color: shade.gamma_multiply(a) }.as_shape(r, RADIUS_LG));
-        }
+        lift_md(painter, p, r, RADIUS_LG);
         painter.rect(r, RADIUS_LG, p.bg_panel, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
         let mut top = r.top() + 6.0;
         for (i, e) in entries.iter().enumerate() {

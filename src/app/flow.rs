@@ -66,6 +66,10 @@ pub(crate) struct FlowView {
     col_read: Option<(String, LineageRead)>,
     /// What the dock asked: the columns of the selection, or the flow back.
     dock_ask: Option<bool>,
+    /// The list of where the column lineage stops, open over the dock, and
+    /// where the dock's lens starts.
+    col_lost: bool,
+    lens_at: Option<egui::Pos2>,
     /// What held the seat last frame, and where: a change starts a morph.
     seat: Option<(Form, Rect)>,
     /// The morph under way, and what the seat held before it.
@@ -152,6 +156,8 @@ impl FlowView {
             col_lineage: None,
             col_read: None,
             dock_ask: None,
+            col_lost: false,
+            lens_at: None,
             seat: None,
             morph: None,
             after_leave: None,
@@ -268,6 +274,7 @@ impl FlowView {
                 // The result's sheet is a layer of its own: Escape takes it
                 // before the panel.
                 if ed.escape(ui.input(|i| i.time)) {
+                } else if std::mem::take(&mut self.col_lost) {
                 } else if self.col_lineage.is_some() {
                     self.leave_columns(ui.ctx());
                 } else if ed.dirty() {
@@ -275,6 +282,7 @@ impl FlowView {
                 } else {
                     self.gone = self.editor.take();
                 }
+            } else if std::mem::take(&mut self.col_lost) {
             } else if self.col_lineage.is_some() {
                 self.leave_columns(ui.ctx());
             } else if self.selected.is_none() && self.filter.is_none() {
@@ -413,6 +421,15 @@ impl FlowView {
         }
         // What a panel on the right covers of the dock's row.
         self.dock(ui, p, &flow, full, (covered - 10.0).max(0.0));
+        if self.col_lost
+            && let (Some(c), Some(at)) = (&mut self.col_lineage, self.lens_at)
+            && c.lost_ui(ui, p, at, full, self.usable)
+        {
+            self.col_lost = false;
+        }
+        if self.col_lineage.is_none() {
+            self.col_lost = false;
+        }
         match self.dock_ask.take() {
             Some(true) => self.open_columns(server, ui.ctx(), None),
             Some(false) => self.leave_columns(ui.ctx()),
@@ -684,7 +701,11 @@ impl FlowView {
                 let c = self.col_lineage.as_ref().unwrap();
                 let name = flow.nodes.iter().find(|n| n.id == c.dataset).map_or(c.dataset.as_str(), |n| n.name.as_str());
                 let text = format!("Colonnes · {name} · {}", c.data.summary);
-                vec![(text.clone(), (10.0 + width(&text, &font) + 7.0 + 9.0 + 10.0).max(124.0 - 2.0))]
+                let mut v = vec![(text.clone(), (10.0 + width(&text, &font) + 7.0 + 9.0 + 10.0).max(124.0 - 2.0))];
+                if let Some(lost) = c.lost_label() {
+                    v.push((lost.clone(), 10.0 + width(&lost, &font) + 10.0));
+                }
+                v
             }
             None if self.filter.is_some() => {
                 // A filter's lens may be cleared: its text, then a cross.
@@ -801,6 +822,7 @@ impl FlowView {
             return;
         }
         let mut at = next();
+        self.lens_at = Some(at);
         for (k, (t, w)) in lens.iter().enumerate() {
             let r = boxed(*w, at);
             at.x += w + 2.0 + 8.0;
@@ -833,6 +855,14 @@ impl FlowView {
             dock_hover(ui, p, r, resp.hovered());
             if resp.clicked() && t == "Colonnes" {
                 self.dock_ask = Some(true);
+            }
+            // `#columns-lost`, in the amber of a reading that stopped.
+            if self.col_lineage.is_some() {
+                painter.text(pos2(r.left() + 11.0, r.center().y), egui::Align2::LEFT_CENTER, t, font.clone(), p.warn);
+                if resp.clicked() {
+                    self.col_lost = !self.col_lost;
+                }
+                continue;
             }
             painter.text(pos2(r.left() + 11.0, r.center().y), egui::Align2::LEFT_CENTER, t, font.clone(), if resp.hovered() { p.text } else { p.text_dim });
         }

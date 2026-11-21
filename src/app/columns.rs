@@ -4,7 +4,8 @@
 //! each card of the lineage grows into its table while the flow fades, and
 //! the links then arrive from the table asked about, one layer at a time.
 //! Leaving is the same motion reversed. A row under the pointer lights its
-//! trail, up and down; a click holds it; a table's header recentres on it.
+//! trail, up and down, and a card beside it says where it comes from and
+//! how; a click holds the trail; a table's header recentres on it.
 
 use std::collections::{HashMap, HashSet};
 
@@ -12,6 +13,7 @@ use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, pos2, vec2}
 
 use super::View;
 use super::canvas;
+use super::kit;
 use super::theme::{Palette, mono, sans};
 use crate::ui::lineage::{ColumnLineageResponse, LineageBox, LineageLink};
 
@@ -171,6 +173,130 @@ impl Columns {
         self.hot = None;
         self.lit = None;
         self.start(now, None, Some(cards), vec![], Some(false), flow);
+    }
+
+    /// `columnsLost`: the recipes that could not be read once each, then
+    /// every row stopped for a reason of its own — a column born in its
+    /// recipe is where it starts, not where the reading failed.
+    fn lost(&self) -> Vec<(String, String, String, String)> {
+        let mut out: Vec<_> = self.data.stops.iter().map(|s| {
+            let n = s.columns;
+            (s.table.clone(), s.column.clone(), format!("\u{1}{}\u{1} · {} · {n} colonne{}", s.recipe, s.label, if n > 1 { "s" } else { "" }), s.reason.clone())
+        }).collect();
+        for b in &self.data.boxes {
+            for (col, list) in &b.ends {
+                for e in list.iter().filter(|e| !e.end.origin && !e.stop) {
+                    out.push((b.placed.id.clone(), col.clone(), format!("{}.\u{1}{}\u{1} · {}", b.placed.id, super::sample::col_name(col, &self.case), e.end.recipe), e.end.reason.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// The dock's button: how many impasses, or that the lineage was cut;
+    /// none when there is nothing to say.
+    pub fn lost_label(&self) -> Option<String> {
+        let n = self.lost().len();
+        match (n, self.data.partial.is_empty()) {
+            (0, true) => None,
+            (0, false) => Some("Lineage coupé".into()),
+            _ => Some(format!("{n} impasse{}", if n > 1 { "s" } else { "" })),
+        }
+    }
+
+    /// `#columns-lost-panel`, hanging up from `at`: where the reading
+    /// stopped, and why. An entry brings its row to the middle, lit.
+    /// Answers true when "Fermer" was pressed.
+    pub fn lost_ui(&mut self, ui: &mut egui::Ui, p: &Palette, at: Pos2, screen: Rect, usable: Rect) -> bool {
+        use egui::text::{LayoutJob, TextFormat};
+        let w = (screen.width() * 0.46).min(460.0);
+        let inner = w - 2.0 - 16.0;
+        let ctx = ui.ctx().clone();
+        let item = |col: &str, why: &str| {
+            let mut j = LayoutJob::default();
+            for (k, part) in col.split('\u{1}').enumerate() {
+                let bold = k % 2 == 1;
+                j.append(part, 0.0, TextFormat { font_id: mono(12.0, if bold { 550 } else { 400 }), color: if bold { p.text } else { p.text_dim }, line_height: Some(12.0 * 1.45), extra_letter_spacing: kit::TRACK, ..Default::default() });
+            }
+            // Inside its amber edge, its 9 px and its 4.
+            j.wrap.max_width = inner - 15.0;
+            j.wrap.break_anywhere = false;
+            let mut wj = LayoutJob::single_section(kit::unbreakable(why), TextFormat { font_id: sans(11.0, 400), color: p.text_faint, line_height: Some(11.0 * 1.45), extra_letter_spacing: kit::TRACK, ..Default::default() });
+            wj.wrap.max_width = inner - 15.0;
+            ctx.fonts_mut(|f| (f.layout_job(j), f.layout_job(wj)))
+        };
+        let mut rows = vec![];
+        if !self.data.partial.is_empty() {
+            rows.push((None, item("", &self.data.partial)));
+        }
+        for (table, col, text, why) in self.lost() {
+            rows.push((Some((table, col)), item(&text, &why)));
+        }
+        let head_h = 2.0 + 20.0 + 7.0;
+        let heights: Vec<f32> = rows.iter().map(|(_, (a, b))| 7.0 + if a.size().y > 0.0 { a.size().y + 2.0 } else { 0.0 } + b.size().y + 7.0 + 1.0).collect();
+        let h = (1.0 + 8.0 + head_h + heights.iter().sum::<f32>() - 1.0 + 8.0 + 1.0).min(screen.height() * 0.66);
+        let panel = Rect::from_min_size(pos2(at.x, at.y - 7.0 - h), vec2(w, h));
+        let mut closed = false;
+        let mut center = None;
+        egui::Area::new(ui.make_persistent_id("col-lost")).order(egui::Order::Foreground).fixed_pos(panel.min).show(&ctx, |ui| {
+            let _ = ui.allocate_rect(panel, Sense::click());
+            let painter = ui.painter().clone();
+            kit::lift_md(&painter, p, panel, kit::RADIUS_LG);
+            painter.rect(panel, kit::RADIUS_LG, p.bg_panel, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
+            let (left, right) = (panel.left() + 1.0 + 8.0, panel.right() - 1.0 - 8.0);
+            let mid = panel.top() + 1.0 + 8.0 + 2.0 + 10.0;
+            painter.text(pos2(left + 4.0, mid), Align2::LEFT_CENTER, "Où la lecture s'arrête", sans(12.0, 500), p.text_dim);
+            let fw = kit::tiny_width(&painter, p, "Fermer");
+            if kit::tiny(ui, &painter, p, Rect::from_min_size(pos2(right - 4.0 - fw, mid - 10.0), vec2(fw, 20.0)), ui.make_persistent_id("col-lost-close"), "Fermer", false) {
+                closed = true;
+            }
+            let body = Rect::from_min_max(pos2(left, panel.top() + 1.0 + 8.0 + head_h), pos2(right, panel.bottom() - 1.0 - 8.0));
+            let clip = painter.with_clip_rect(body);
+            let mut y = body.top();
+            let n = rows.len();
+            for (k, ((target, (col, why)), rh)) in rows.into_iter().zip(heights).enumerate() {
+                let r = Rect::from_min_size(pos2(body.left(), y), vec2(body.width(), rh - 1.0));
+                y += rh;
+                if target.is_some() {
+                    let resp = ui.interact(r.intersect(body), ui.make_persistent_id(("col-lost", k)), Sense::click());
+                    if resp.hovered() {
+                        clip.rect_filled(r, 0.0, p.bg_hover);
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if resp.clicked() {
+                        center = target.clone();
+                    }
+                }
+                clip.rect_filled(Rect::from_min_size(r.min, vec2(2.0, r.height())), 0.0, p.warn);
+                let mut ty = r.top() + 7.0;
+                if col.size().y > 0.0 {
+                    let ch = col.size().y;
+                    clip.galley(pos2(r.left() + 2.0 + 9.0, ty), col, p.text_dim);
+                    ty += ch + 2.0;
+                }
+                clip.galley(pos2(r.left() + 2.0 + 9.0, ty), why, p.text_faint);
+                if k + 1 < n {
+                    clip.hline(r.x_range(), r.bottom() + 0.5, Stroke::new(1.0, p.border));
+                }
+            }
+        });
+        if let Some((table, col)) = center {
+            self.center_on(&table, &col, usable, ctx.input(|i| i.time));
+        }
+        closed
+    }
+
+    /// `centerOn`: a row to the middle of what is in sight, its trail lit.
+    fn center_on(&mut self, table: &str, col: &str, usable: Rect, now: f64) {
+        let Some(b) = self.data.boxes.iter().find(|b| b.placed.id == table) else { return };
+        let row = b.placed.rows.iter().find(|r| r.name == col);
+        let y = row.map_or(b.placed.y + b.placed.h / 2.0, |r| r.y) as f32;
+        let z = self.view.zoom;
+        self.view.offset = vec2(usable.center().x - (b.placed.x + b.placed.w / 2.0) as f32 * z, usable.center().y - y * z);
+        if row.is_some() {
+            self.pinned = Some(key(table, col));
+            self.light(now);
+        }
     }
 
     /// `fit`, at rest only.
@@ -447,6 +573,12 @@ impl Columns {
             self.lanes(&painter.with_clip_rect(full), p, full, lane_alpha);
         }
 
+        if let Some(at) = resp.hover_pos().filter(|_| self.morph.is_none() && !resp.dragged())
+            && let Some(hot) = &self.hot
+        {
+            self.card(ui, p, hot, at, full);
+        }
+
         if t >= 1.0
             && let Some(m) = self.morph.take()
             && m.to.is_some()
@@ -454,6 +586,118 @@ impl Columns {
             asked = Some(Ask::Closed);
         }
         asked
+    }
+
+    /// `showColCard`: beside the pointer, where the row comes from and how,
+    /// where its reading stopped, and what it feeds — kept to the hops into
+    /// it, since what it feeds is lit on screen already.
+    fn card(&self, ui: &egui::Ui, p: &Palette, at: &At, pointer: Pos2, screen: Rect) {
+        use egui::text::{LayoutJob, TextFormat};
+        let Some(b) = self.data.boxes.iter().find(|b| b.placed.id == at.0) else { return };
+        let Some(row) = b.placed.rows.iter().find(|r| r.name.to_lowercase() == at.1) else { return };
+        let ins: Vec<&LineageLink> = self.incoming.get(at).map_or(vec![], |v| v.iter().map(|&i| &self.data.links[i]).collect());
+        let outs = self.data.links.iter().filter(|l| !l.stop && l.from == b.placed.id && l.from_col.to_lowercase() == at.1).count();
+        let source = !self.data.links.iter().any(|l| l.to == b.placed.id);
+        let ends = b.ends.get(&row.name).map_or(&[][..], Vec::as_slice);
+        let fmt = |font: egui::FontId, color: Color32| TextFormat { line_height: Some(font.size * 1.45), font_id: font, color, ..Default::default() };
+        let name = |n: &str| super::sample::col_name(n, &self.case);
+
+        // Each part with the room above it; laid out once at its natural
+        // width to size the card, then again wrapped to it.
+        let mut parts: Vec<(f32, LayoutJob, Option<Color32>)> = vec![];
+        let word = ins.iter().find(|l| l.derived).or(ins.iter().find(|l| !l.by_name)).or(ins.first()).map(|l| hop_word(l)).unwrap_or("");
+        let kind_color = if ins.iter().any(|l| l.derived) || (!ins.is_empty() && ins.iter().all(|l| l.by_name)) { p.warn } else { p.accent };
+        for l in ins.iter().take(4) {
+            let mut j = LayoutJob::default();
+            j.append(&format!("de {}.", l.from), 0.0, fmt(mono(12.0, 400), p.text_dim));
+            j.append(&name(&l.from_col), 0.0, fmt(mono(12.0, 550), p.text));
+            // The space between is the markup's, in the line's own face.
+            j.append(" ", 0.0, fmt(mono(12.0, 400), p.text_dim));
+            let via = if ins.len() > 1 { format!("· {} · {}", l.recipe, hop_word(l)) } else { format!("· {}", l.recipe) };
+            j.append(&via, 0.0, fmt(sans(11.0, 400), p.text_faint));
+            parts.push((8.0, j, None));
+            if !l.expr.is_empty() {
+                let mut j = LayoutJob::single_section(l.expr.clone(), TextFormat { line_height: Some(11.0 * 1.5), ..fmt(mono(11.0, 400), p.text) });
+                j.wrap.break_anywhere = true;
+                parts.push((4.0, j, Some(p.bg_elevated)));
+            }
+            if !l.note.is_empty() {
+                parts.push((6.0, LayoutJob::single_section(l.note.clone(), fmt(sans(11.0, 400), p.text_faint)), None));
+            }
+        }
+        if ins.len() > 4 {
+            parts.push((6.0, LayoutJob::single_section(format!("et {} autres sources", ins.len() - 4), fmt(sans(11.0, 400), p.text_faint)), None));
+        }
+        let mut stops = vec![];
+        for e in ends {
+            // A recipe that could not be read has no box to name it.
+            let label = if e.stop { self.data.stops.iter().find(|s| s.recipe == e.end.recipe).map_or("", |s| s.label.as_str()) } else { "" };
+            let recipe = if label.is_empty() { e.end.recipe.clone() } else { format!("{} ({label})", e.end.recipe) };
+            let side = if e.side == "up" { "En amont" } else { "En aval" };
+            stops.push((parts.len(), e.end.origin));
+            parts.push((8.0, LayoutJob::single_section(format!("{side}, {recipe} : {}", e.end.reason), fmt(sans(11.0, 400), p.text_faint)), None));
+        }
+        if source && !ends.iter().any(|e| e.side == "up") {
+            parts.push((6.0, LayoutJob::single_section("Aucune recipe du projet ne l'écrit : c'est une source.".into(), fmt(sans(11.0, 400), p.text_faint)), None));
+        }
+        let hint = if outs > 0 { format!("Alimente {outs} colonne{} en aval · ", if outs > 1 { "s" } else { "" }) } else { String::new() };
+        parts.push((6.0, LayoutJob::single_section(format!("{hint}clic pour garder la trace allumée"), fmt(sans(11.0, 400), p.text_faint)), None));
+
+        let ctx = ui.ctx();
+        let lay = |mut j: LayoutJob, w: f32| {
+            j.wrap.max_width = w;
+            ctx.fonts_mut(|f| f.layout_job(j))
+        };
+        let head_name = lay(LayoutJob::single_section(name(&row.name), fmt(mono(12.0, 550), p.text)), f32::INFINITY);
+        let head_word = (!word.is_empty()).then(|| {
+            let mut j = LayoutJob::single_section(word.to_uppercase(), fmt(sans(11.0, 400), kind_color));
+            j.sections[0].format.extra_letter_spacing = 0.22;
+            lay(j, f32::INFINITY)
+        });
+        let pad_of = |i: usize, bg: Option<Color32>| if bg.is_some() { 16.0 } else if stops.iter().any(|(k, _)| *k == i) { 8.0 } else { 0.0 };
+        let natural = parts.iter().enumerate().map(|(i, (_, j, bg))| lay(j.clone(), f32::INFINITY).size().x + pad_of(i, *bg)).fold(head_name.size().x + head_word.as_ref().map_or(0.0, |g| 12.0 + g.size().x), f32::max);
+        let inner = natural.min(420.0f32.min(screen.width() - 24.0) - 24.0);
+        let galleys: Vec<_> = parts.into_iter().enumerate().map(|(i, (gap, j, bg))| (gap, lay(j, inner - pad_of(i, bg)), bg, stops.iter().find(|(k, _)| *k == i).map(|(_, o)| *o))).collect();
+        let h = 1.0 + 9.0 + head_name.size().y + galleys.iter().map(|(gap, g, bg, _)| gap + g.size().y + if bg.is_some() { 12.0 } else { 0.0 }).sum::<f32>() + 9.0 + 1.0;
+        let w = inner + 24.0;
+        let mut x = pointer.x + 14.0;
+        if x + w > screen.right() - 12.0 {
+            x = pointer.x - w - 14.0;
+        }
+        let mut y = pointer.y + 14.0;
+        if y + h > screen.bottom() - 12.0 {
+            y = (screen.bottom() - h - 12.0).max(screen.top() + 12.0);
+        }
+        let card = Rect::from_min_size(pos2(x.max(screen.left() + 12.0), y), vec2(w, h));
+
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, ui.make_persistent_id("col-card")));
+        kit::lift_md(&painter, p, card, kit::RADIUS_LG);
+        painter.rect(card, kit::RADIUS_LG, p.bg_panel, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
+        let left = card.left() + 1.0 + 11.0;
+        let mut ty = card.top() + 1.0 + 9.0;
+        let name_h = head_name.size().y;
+        if let Some(g) = head_word {
+            painter.galley(pos2(card.right() - 1.0 - 11.0 - g.size().x, ty + name_h - g.size().y), g, kind_color);
+        }
+        painter.galley(pos2(left, ty), head_name, p.text);
+        ty += name_h;
+        for (gap, g, bg, stop) in galleys {
+            ty += gap;
+            let gh = g.size().y;
+            if let Some(bg) = bg {
+                painter.rect_filled(Rect::from_min_size(pos2(left, ty), vec2(inner, gh + 12.0)), kit::RADIUS_SM, bg);
+                painter.galley(pos2(left + 8.0, ty + 6.0), g, p.text);
+                ty += gh + 12.0;
+                continue;
+            }
+            if let Some(origin) = stop {
+                painter.rect_filled(Rect::from_min_size(pos2(left, ty), vec2(2.0, gh)), 0.0, if origin { p.border_strong } else { p.warn });
+                painter.galley(pos2(left + 8.0, ty), g, p.text_faint);
+            } else {
+                painter.galley(pos2(left, ty), g, p.text_faint);
+            }
+            ty += gh;
+        }
     }
 
     /// `_drawLanes`: each lane's header over its run of tables, held under
@@ -704,6 +948,23 @@ impl Columns {
         }
         if l.label.is_empty() { "non lu".into() } else { l.label.clone() }
     }
+}
+
+/// `hopWord`: copied, renamed, or computed — and for a computed one, how.
+fn hop_word(l: &LineageLink) -> &'static str {
+    if l.by_name {
+        return "≈ par le nom";
+    }
+    if l.derived {
+        return match l.kind.as_str() {
+            "agg" => "agrégée",
+            "window" => "fenêtre",
+            "case" => "CASE",
+            "cast" => "convertie",
+            _ => "calculée",
+        };
+    }
+    if !l.from_col.is_empty() && l.from_col.to_lowercase() != l.to_col.to_lowercase() { "renommée" } else { "copiée" }
 }
 
 /// `traceStub`: a stub whole or up to a fraction of its length, from its
