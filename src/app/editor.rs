@@ -374,7 +374,7 @@ impl Editor {
             View::Compare => 3,
         };
         let loaded = self.settings.is_some();
-        let (seg, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 9.0), ui.scope_id().with("editor-view"), &views, Some(pressed));
+        let (seg, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 8.0), ui.scope_id().with("editor-view"), &views, Some(pressed));
         let compare_k = if result_at.is_some() { views.len() - 2 } else { views.len() - 1 };
         let right = if result_at.is_some() { seg.right() - 3.0 - 18.0 - painter.layout_no_wrap("Résultat".into(), sans(12.0, 500), p.text).size().x - 2.0 + 3.0 } else { seg.right() };
         let last = Rect::from_min_max(pos2(right - 3.0 - 18.0 - painter.layout_no_wrap(views[compare_k].into(), sans(12.0, 500), p.text).size().x, seg.top()), pos2(right, seg.bottom()));

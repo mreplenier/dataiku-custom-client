@@ -32,6 +32,16 @@ impl From<anyhow::Error> for RowsError {
     }
 }
 
+impl RowsError {
+    /// The words a panel says of it, with DSS's hint when it has one.
+    pub(crate) fn said(&self) -> String {
+        match self {
+            RowsError::Refused(_, msg) => msg.clone(),
+            RowsError::Dss(e) => super::failure(e, format!("{e:#}")).1.said(),
+        }
+    }
+}
+
 fn answer(e: RowsError) -> Response {
     match e {
         RowsError::Refused(status, msg) => json(status, &ErrorResponse { error: msg, hint: String::new() }),
@@ -73,6 +83,16 @@ fn reorder(from: &[String], rows: Vec<Vec<String>>, to: &[String]) -> Vec<Vec<St
 }
 
 impl Server {
+    /// A dataset's rows as `spec` asks for them, wherever they are best read.
+    pub(crate) async fn dataset_rows(&self, client: &Client, project: &str, name: &str, spec: &ReadSpec) -> Result<DatasetRead, RowsError> {
+        tokio::time::timeout(std::time::Duration::from_secs(90), async {
+            let src = self.dataset_source(client, project, name).await?;
+            self.read_from(client, project, name, &src, spec).await
+        })
+        .await
+        .unwrap_or_else(|_| Err(RowsError::Dss(anyhow::anyhow!("context deadline exceeded"))))
+    }
+
     pub(crate) async fn dataset_source(&self, client: &Client, project: &str, name: &str) -> anyhow::Result<DatasetSource> {
         let def = client.dataset(project, name).await?;
         // Without the variables a table name with ${…} in it cannot be
@@ -235,13 +255,7 @@ pub(crate) async fn handle_dataset_data(State(s): State<Server>, q: Params) -> R
         Ok(s) => s,
         Err(e) => return answer(e),
     };
-    let read = tokio::time::timeout(std::time::Duration::from_secs(90), async {
-        let src = s.dataset_source(&client, project, name).await?;
-        s.read_from(&client, project, name, &src, &spec).await
-    })
-    .await
-    .unwrap_or_else(|_| Err(RowsError::Dss(anyhow::anyhow!("context deadline exceeded"))));
-    match read {
+    match s.dataset_rows(&client, project, name, &spec).await {
         Ok(res) => ok(&res),
         Err(e) => answer(e),
     }

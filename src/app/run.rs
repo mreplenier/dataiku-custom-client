@@ -320,7 +320,7 @@ impl Run {
                 }
                 let sent_h = sent_height(self.sent_open, &res.sent, &r.steps);
                 let rows = Rect::from_min_max(pos2(left, y), pos2(body.right(), (body.bottom() - sent_h).max(y)));
-                if let Some(said) = self.sample.ui(ui, &bp, p, rows, &shown, &head, case) {
+                if let Some(super::sample::Said::Note(said)) = self.sample.ui(ui, &bp, p, rows, &shown, &head, case) {
                     act = Some(Act::Note(said));
                 }
                 sent(ui, &bp, p, &mut self.sent_open, left, rows.bottom(), w, &res.sent, &r.variables, &r.steps);
@@ -338,7 +338,12 @@ impl Run {
 }
 
 fn sent_height(open: bool, sent: &PreparedQuery, steps: &[Statement]) -> f32 {
-    if sent.sql.is_empty() {
+    details_height(open, &sent.sql, steps)
+}
+
+/// `.smp-sent`'s height, folded or open.
+pub(crate) fn details_height(open: bool, pre: &str, steps: &[Statement]) -> f32 {
+    if pre.is_empty() {
         return 0.0;
     }
     let mut h = 6.0 + LINE + 6.0 + 10.0;
@@ -346,7 +351,7 @@ fn sent_height(open: bool, sent: &PreparedQuery, steps: &[Statement]) -> f32 {
         if steps.len() > 1 {
             h += steps.len() as f32 * (LINE + 3.0) - 3.0 + 8.0;
         }
-        h += pre_height(&sent.sql);
+        h += pre_height(pre);
     }
     h
 }
@@ -359,11 +364,21 @@ fn sent(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, open: &mut bool
         return top;
     }
     let known: Vec<String> = vars.iter().filter(|v| !v.unknown).map(|v| format!("${{{}}} = {}", v.name, v.value)).collect();
-    let script = steps.len() > 1;
-    let mut summary = if script { format!("Session de {} instructions, exécutées dans l'ordre", steps.len()) } else { "Requête envoyée".into() };
+    let mut summary = if steps.len() > 1 { format!("Session de {} instructions, exécutées dans l'ordre", steps.len()) } else { "Requête envoyée".into() };
     if !known.is_empty() {
         summary += &format!(" · {}", known.join(" · "));
     }
+    details(ui, painter, p, open, left, top, w, &summary, &sent.sql, steps)
+}
+
+/// A `<details>` folded under the rows: its summary, and once open the
+/// steps and the text in its box; answers where it ends.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn details(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, open: &mut bool, left: f32, top: f32, w: f32, summary: &str, pre: &str, steps: &[Statement]) -> f32 {
+    if pre.is_empty() {
+        return top;
+    }
+    let script = steps.len() > 1;
     let x = left + 14.0;
     let row = Rect::from_min_size(pos2(x, top), vec2(w - 28.0, 6.0 + LINE + 6.0));
     let resp = ui.interact(row, ui.make_persistent_id("run-sent"), Sense::click());
@@ -378,21 +393,21 @@ fn sent(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, open: &mut bool
     let tri = if *open { vec![c + vec2(-4.0, -2.5), c + vec2(4.0, -2.5), c + vec2(0.0, 3.5)] } else { vec![c + vec2(-2.5, -4.0), c + vec2(3.5, 0.0), c + vec2(-2.5, 4.0)] };
     painter.add(egui::Shape::convex_polygon(tri, p.text_faint, Stroke::NONE));
     let font = sans(12.0, 400);
-    let text = super::canvas::truncate(&summary, w - 28.0 - 13.0, |t| painter.layout_no_wrap(t.into(), font.clone(), p.text_faint).size().x);
+    let text = super::canvas::truncate(summary, w - 28.0 - 13.0, |t| painter.layout_no_wrap(t.into(), font.clone(), p.text_faint).size().x);
     painter.text(pos2(x + 13.0, row.center().y), Align2::LEFT_CENTER, text, font, p.text_faint);
     let mut y = row.bottom();
     if *open {
         if script {
             y = steps_list(painter, p, x, y, w - 28.0, steps) + 8.0;
         }
-        let h = pre_height(&sent.sql);
-        let pre = Rect::from_min_size(pos2(x, y), vec2(w - 28.0, h));
-        painter.rect_stroke(pre, kit::RADIUS, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
-        let inner = painter.with_clip_rect(pre.shrink(1.0).intersect(painter.clip_rect()));
-        for (k, line) in sent.sql.split('\n').enumerate() {
-            inner.text(pos2(pre.left() + 11.0, pre.top() + 9.0 + k as f32 * LINE + LINE / 2.0), Align2::LEFT_CENTER, line, mono(12.0, 400), p.text_dim);
+        let h = pre_height(pre);
+        let frame = Rect::from_min_size(pos2(x, y), vec2(w - 28.0, h));
+        painter.rect_stroke(frame, kit::RADIUS, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+        let inner = painter.with_clip_rect(frame.shrink(1.0).intersect(painter.clip_rect()));
+        for (k, line) in pre.split('\n').enumerate() {
+            inner.text(pos2(frame.left() + 11.0, frame.top() + 9.0 + k as f32 * LINE + LINE / 2.0), Align2::LEFT_CENTER, line, mono(12.0, 400), p.text_dim);
         }
-        y = pre.bottom();
+        y = frame.bottom();
     }
     y + 10.0
 }

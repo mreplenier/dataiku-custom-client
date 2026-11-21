@@ -8,6 +8,7 @@
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 
 use super::kit::{self, Entry};
+use crate::dss::rowfilter::FilterTerm;
 
 use super::theme::{Palette, mono, sans};
 use crate::dss::data::DataSample;
@@ -29,6 +30,31 @@ pub struct Sample {
     card: Option<usize>,
     card_scroll: f32,
     menu: Option<(Pos2, Vec<Entry>, Vec<Pick>)>,
+    /// What the owner offers beyond arranging the rows read.
+    pub offer: Offer,
+    /// The order the database applied, column and ascending: the rows
+    /// arrive in it and are not rearranged.
+    pub server_sort: Option<(usize, bool)>,
+}
+
+/// `wireSample`'s options: a dataset's rows can be filtered, sorted and
+/// thinned by the source; a query's result is read again by running it.
+#[derive(Default, Clone, Copy)]
+pub struct Offer {
+    pub filter: bool,
+    pub server_sort: bool,
+    pub hide: bool,
+}
+
+/// What the table asks of its owner.
+pub enum Said {
+    /// What a gesture says of itself: a copy.
+    Note(String),
+    Filter(FilterTerm),
+    /// The whole dataset sorted by the database, by name and descending, or
+    /// back to the reading order.
+    ServerSort(Option<(String, bool)>),
+    Hide(String),
 }
 
 /// What a menu's entry does.
@@ -38,6 +64,18 @@ enum Pick {
     Sort(Option<(usize, bool)>),
     Copy(String),
     Card(usize),
+    Ask(Said),
+}
+
+impl Clone for Said {
+    fn clone(&self) -> Said {
+        match self {
+            Said::Note(t) => Said::Note(t.clone()),
+            Said::Filter(t) => Said::Filter(t.clone()),
+            Said::ServerSort(s) => Said::ServerSort(s.clone()),
+            Said::Hide(c) => Said::Hide(c.clone()),
+        }
+    }
 }
 
 /// Where a press on the table landed.
@@ -65,16 +103,22 @@ impl Sample {
         self.menu.take().is_some() || self.card.take().is_some()
     }
 
-    /// `displayOrder`: the rows as read, or in the column's order.
+    /// The order shown: the database's, else the rows read sorted here.
+    fn shown_sort(&self) -> Option<(usize, bool)> {
+        self.server_sort.or(self.sort)
+    }
+
+    /// `displayOrder`: the rows as read, or in the column's order — a sort
+    /// the database applied is already the order of the rows.
     fn order(&self, s: &DataSample) -> Vec<usize> {
-        let sorted = self.sort.and_then(|(j, asc)| s.orders.get(j).map(|o| if asc { o.asc.clone() } else { o.desc.clone() }));
+        let sorted = self.sort.filter(|_| self.server_sort.is_none()).and_then(|(j, asc)| s.orders.get(j).map(|o| if asc { o.asc.clone() } else { o.desc.clone() }));
         sorted.unwrap_or_else(|| (0..s.rows.len()).collect())
     }
 
     /// `sampleHTML` over `area`: `head` is where the rows came from.
     /// Answers what a copy says, for the owner's note.
     #[allow(clippy::too_many_arguments)]
-    pub fn ui(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, area: Rect, s: &DataSample, head: &str, case: &str) -> Option<String> {
+    pub fn ui(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, area: Rect, s: &DataSample, head: &str, case: &str) -> Option<Said> {
         let (left, w) = (area.left(), area.width());
         let n = s.rows.len();
         let count = match n {
@@ -111,15 +155,15 @@ impl Sample {
         let mut said = None;
         let hit = match self.card {
             Some(row) => {
-                said = self.card_ui(ui, painter, p, table, s, row, case);
+                said = self.card_ui(ui, painter, p, table, s, row, case).map(Said::Note);
                 None
             }
             None => self.table(ui, painter, p, table, s, case),
         };
         let at = ui.input(|i| i.pointer.interact_pos()).unwrap_or(table.center());
         match hit {
-            Some(Hit::Head(j)) => self.menu = Some(column_menu(s, j, self.sort, case, at)),
-            Some(Hit::Cell(i, j)) => self.menu = Some(cell_menu(s, i, j, case, at)),
+            Some(Hit::Head(j)) => self.menu = Some(column_menu(s, j, self.shown_sort(), self.offer, case, at)),
+            Some(Hit::Cell(i, j)) => self.menu = Some(cell_menu(s, i, j, self.offer, case, at)),
             Some(Hit::Number(i)) => self.open_card(i),
             None => {}
         }
@@ -130,7 +174,8 @@ impl Sample {
             self.menu = None;
             match pick {
                 Pick::Sort(sort) => self.sort = sort,
-                Pick::Copy(text) => said = Some(copy(ui, &text, None)),
+                Pick::Copy(text) => said = Some(Said::Note(copy(ui, &text, None))),
+                Pick::Ask(a) => said = Some(a),
                 Pick::Card(i) => self.open_card(i),
                 Pick::None => {}
             }
@@ -249,7 +294,7 @@ impl Sample {
             .iter()
             .enumerate()
             .map(|(j, c)| {
-                let arrow = match self.sort {
+                let arrow = match self.shown_sort() {
                     Some((k, asc)) if k == j => if asc { " ↑" } else { " ↓" },
                     _ => "",
                 };
@@ -371,7 +416,7 @@ impl Sample {
             heads.hline(th.x_range(), th.bottom() - 0.5, Stroke::new(1.0, p.border));
             let (ax, align) = if c.numeric { (th.right() - 10.0, Align2::RIGHT_CENTER) } else { (th.left() + 10.0, Align2::LEFT_CENTER) };
             let mut ty = th.top() + 4.0;
-            let sorted = self.sort.is_some_and(|(k, _)| k == j);
+            let sorted = self.shown_sort().is_some_and(|(k, _)| k == j);
             heads.text(pos2(ax, ty + LINE / 2.0), align, &names[j], sans(12.0, 550), if sorted { kit::accent_hover(p) } else { p.text });
             ty += LINE;
             if !c.r#type.is_empty() {
@@ -396,36 +441,92 @@ impl Sample {
 }
 
 /// `columnItems` for rows that are read again by running, not filtered.
-fn column_menu(s: &DataSample, j: usize, sort: Option<(usize, bool)>, case: &str, at: Pos2) -> (Pos2, Vec<Entry>, Vec<Pick>) {
+fn column_menu(s: &DataSample, j: usize, sort: Option<(usize, bool)>, offer: Offer, case: &str, at: Pos2) -> (Pos2, Vec<Entry>, Vec<Pick>) {
     let c = &s.columns[j];
     let on = sort.filter(|(k, _)| *k == j).map(|(_, asc)| asc);
     let (up, down) = if c.numeric { ("du plus petit au plus grand", "du plus grand au plus petit") } else { ("de A à Z", "de Z à A") };
     let check = |b: bool| if b { "✓".to_string() } else { String::new() };
     let head = col_name(&c.name, case) + &if c.r#type.is_empty() { String::new() } else { format!(" · {}", c.r#type) };
-    let mut entries = vec![
-        Entry::Head(head),
-        Entry::Item { label: format!("Trier les lignes lues {up}"), hint: check(on == Some(true)), disabled: false },
-        Entry::Item { label: format!("Trier les lignes lues {down}"), hint: check(on == Some(false)), disabled: false },
-    ];
-    let mut picks = vec![Pick::None, Pick::Sort(Some((j, true))), Pick::Sort(Some((j, false)))];
-    if sort.is_some() {
-        entries.push(Entry::item("Ordre de lecture"));
-        picks.push(Pick::Sort(None));
+    let mut entries = vec![Entry::Head(head)];
+    let mut picks = vec![Pick::None];
+    let mut add = |e: Entry, p: Pick| {
+        entries.push(e);
+        picks.push(p);
+    };
+    if offer.server_sort {
+        // Sorted by the database, over the whole dataset: the first rows of
+        // that order, not the rows already read rearranged.
+        add(Entry::Item { label: format!("Trier tout le dataset {up}"), hint: check(on == Some(true)), disabled: false }, Pick::Ask(Said::ServerSort(Some((c.name.clone(), false)))));
+        add(Entry::Item { label: format!("Trier tout le dataset {down}"), hint: check(on == Some(false)), disabled: false }, Pick::Ask(Said::ServerSort(Some((c.name.clone(), true)))));
+        if sort.is_some() {
+            add(Entry::item("Ordre de lecture"), Pick::Ask(Said::ServerSort(None)));
+        }
+    } else {
+        add(Entry::Item { label: format!("Trier les lignes lues {up}"), hint: check(on == Some(true)), disabled: false }, Pick::Sort(Some((j, true))));
+        add(Entry::Item { label: format!("Trier les lignes lues {down}"), hint: check(on == Some(false)), disabled: false }, Pick::Sort(Some((j, false))));
+        if sort.is_some() {
+            add(Entry::item("Ordre de lecture"), Pick::Sort(None));
+        }
+    }
+    if offer.hide {
+        add(Entry::Sep, Pick::None);
+        add(Entry::Item { label: "Masquer cette colonne".into(), hint: String::new(), disabled: s.columns.len() < 2 }, Pick::Ask(Said::Hide(c.name.clone())));
+    }
+    if offer.filter {
+        // The most frequent values are at most three, so the menu stays
+        // short; their counts are about the rows read, and the heading says so.
+        let p = s.profiles.get(j);
+        add(Entry::Sep, Pick::None);
+        add(Entry::Head(format!("Filtrer · fréquences sur {} lignes lues", s.rows.len())), Pick::None);
+        for t in p.map_or(&[][..], |p| p.top.as_slice()) {
+            add(Entry::Item { label: format!("= {}", short(&t.value)), hint: t.count.to_string(), disabled: false }, Pick::Ask(Said::Filter(term(&c.name, "eq", &t.value))));
+        }
+        if let Some(p) = p.filter(|p| p.empty > 0) {
+            add(Entry::Item { label: "est vide".into(), hint: p.empty.to_string(), disabled: false }, Pick::Ask(Said::Filter(term(&c.name, "empty", ""))));
+        }
     }
     (at, entries, picks)
 }
 
+fn term(column: &str, op: &str, value: &str) -> FilterTerm {
+    FilterTerm { column: column.into(), op: op.into(), value: value.into(), ..Default::default() }
+}
+
 /// `cellItems`, the same way: the value copied, its row as a card.
-fn cell_menu(s: &DataSample, i: usize, j: usize, case: &str, at: Pos2) -> (Pos2, Vec<Entry>, Vec<Pick>) {
+fn cell_menu(s: &DataSample, i: usize, j: usize, offer: Offer, case: &str, at: Pos2) -> (Pos2, Vec<Entry>, Vec<Pick>) {
+    let c = &s.columns[j];
     let v = s.rows[i].get(j).map_or("", String::as_str);
     let cut = s.cut.contains(&[i, j]);
-    let entries = vec![
-        Entry::Head(format!("{} · ligne {}", col_name(&s.columns[j].name, case), i + 1)),
-        Entry::Item { label: if cut { "Copier le début affiché" } else { "Copier la valeur" }.into(), hint: String::new(), disabled: v.is_empty() },
-        Entry::item("Voir la ligne en fiche"),
-    ];
-    let value = if cut { v.strip_suffix('…').unwrap_or(v) } else { v };
-    (at, entries, vec![Pick::None, Pick::Copy(value.into()), Pick::Card(i)])
+    let start = v.strip_suffix('…').unwrap_or(v);
+    let mut entries = vec![Entry::Head(format!("{} · ligne {}", col_name(&c.name, case), i + 1))];
+    let mut picks = vec![Pick::None];
+    let mut add = |e: Entry, p: Pick| {
+        entries.push(e);
+        picks.push(p);
+    };
+    if offer.filter {
+        let f = |op: &str, value: &str| Pick::Ask(Said::Filter(term(&c.name, op, value)));
+        if v.is_empty() {
+            add(Entry::item("Filtrer : est vide"), f("empty", ""));
+            add(Entry::item("Exclure : n'est pas vide"), f("nonempty", ""));
+        } else if cut {
+            // What is on screen is not the value: = would look for another
+            // one. The beginning shown is exact, and « commence par » says
+            // only that.
+            add(Entry::item(format!("Commence par « {} »", short(start))), f("starts", start));
+        } else {
+            add(Entry::item(format!("= {}", short(v))), f("eq", v));
+            add(Entry::item(format!("≠ {}", short(v))), f("ne", v));
+            if c.numeric {
+                add(Entry::item(format!("≥ {}", short(v))), f("ge", v));
+                add(Entry::item(format!("≤ {}", short(v))), f("le", v));
+            }
+        }
+        add(Entry::Sep, Pick::None);
+    }
+    add(Entry::Item { label: if cut { "Copier le début affiché" } else { "Copier la valeur" }.into(), hint: String::new(), disabled: v.is_empty() }, Pick::Copy(if cut { start } else { v }.into()));
+    add(Entry::item("Voir la ligne en fiche"), Pick::Card(i));
+    (at, entries, picks)
 }
 
 /// The row as `JSON.stringify(obj, null, 2)` writes it: a name met twice

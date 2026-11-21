@@ -12,6 +12,7 @@ mod columns;
 mod compare;
 mod complete;
 mod dataset;
+mod datarows;
 mod editor;
 mod find;
 mod form;

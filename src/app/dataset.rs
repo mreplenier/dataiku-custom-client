@@ -32,6 +32,7 @@ type Read = Task<Result<DatasetResponse, String>>;
 #[derive(Clone, Copy, PartialEq)]
 enum View {
     Settings,
+    Data,
     History,
 }
 
@@ -64,6 +65,9 @@ pub(crate) struct Dataset {
     view_was: (View, f64),
     /// Read once per dataset name.
     history: Option<History>,
+    /// The rows, read only when asked for and kept while the panel stays
+    /// on this dataset.
+    rows: Option<super::datarows::Rows>,
 }
 
 /// What the panel asks of the flow.
@@ -104,6 +108,7 @@ impl Dataset {
             view: View::Settings,
             view_was: (View::Settings, 0.0),
             history: None,
+            rows: None,
         }
     }
 
@@ -256,12 +261,22 @@ impl Dataset {
         let views = ["Réglages", "Données", "Historique", "Comparer"];
         let pressed = match self.view {
             View::Settings => 0,
+            View::Data => 1,
             View::History => 2,
         };
-        let (_, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 9.0), ui.make_persistent_id("ds-view"), &views, Some(pressed));
+        let (_, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 8.0), ui.make_persistent_id("ds-view"), &views, Some(pressed));
         let now = ui.input(|i| i.time);
         match view.filter(|_| self.held.is_some()) {
             Some(0) => self.show(View::Settings, now),
+            Some(1) => {
+                self.show(View::Data, now);
+                if self.rows.as_ref().is_none_or(|r| r.name != self.name) {
+                    self.rows = Some(super::datarows::Rows::new(instance, &self.project, &self.name));
+                }
+                if let Some(r) = &mut self.rows {
+                    r.show(server, ui.ctx());
+                }
+            }
             Some(2) => {
                 self.show(View::History, now);
                 if self.history.as_ref().is_none_or(|h| h.name != self.name) {
@@ -274,6 +289,11 @@ impl Dataset {
 
         // `.editor-foot`: the note, and the one button, the settings' alone.
         let (renamed, changed) = self.changes();
+        if self.view == View::Data
+            && let Some(r) = &self.rows
+        {
+            self.note = r.note.clone();
+        }
         let label = "Enregistrer";
         let with_save = self.view == View::Settings;
         let bw = if with_save { painter.layout_no_wrap(label.into(), sans(13.0, 500), p.text).size().x + 20.0 } else { -10.0 };
@@ -332,6 +352,11 @@ impl Dataset {
                     self.rename(server, ui.ctx(), instance);
                 }
             }
+            View::Data => {
+                if let Some(r) = &mut self.rows {
+                    r.ui(ui, server, p, body, &self.case);
+                }
+            }
             View::History => {
                 if let Some(h) = &mut self.history {
                     h.ui(ui, server, p, body, None);
@@ -353,6 +378,9 @@ impl Dataset {
                 self.note = (String::new(), false);
                 self.status = (State::Plain, if editable { String::new() } else { "Lecture seule".into() });
             }
+            // The pressed segment already says which view this is; the room
+            // goes to the name.
+            View::Data => self.status = (State::Plain, String::new()),
             View::History => {
                 self.status = (State::Plain, String::new());
                 self.note = ("Lu dans l'historique Git du projet · lecture seule.".into(), false);

@@ -629,6 +629,8 @@ pub enum Skeleton {
     List,
     /// Lines of code, indented in threes.
     Code,
+    /// A table: a row of headings, then seven of cells, five across.
+    Table,
 }
 
 impl Skeleton {
@@ -637,6 +639,7 @@ impl Skeleton {
         match self {
             Skeleton::List => 2.0 + 4.0 * 22.0 + 3.0 * 9.0 + 14.0,
             Skeleton::Code => 2.0 + 9.0 * 9.0 + 8.0 * 8.0 + 14.0,
+            Skeleton::Table => 2.0 + 7.0 + 7.0 * 9.0 + 7.0 * 12.0 + 14.0,
         }
     }
 
@@ -667,6 +670,23 @@ impl Skeleton {
                 for r in 0..9 {
                     bar(Rect::from_min_size(pos2(x + (r % 3) as f32 * 14.0, y), vec2(inner * width(r * 3), 9.0)));
                     y += 9.0 + 8.0;
+                }
+            }
+            Skeleton::Table => {
+                let cell = (inner - 4.0 * 14.0) / 5.0;
+                for r in 0..8 {
+                    let h = if r == 0 { 7.0 } else { 9.0 };
+                    for c in 0..5 {
+                        let share = if r == 0 { 0.55 } else { width(r * 2 + c * 3) };
+                        let at = Rect::from_min_size(pos2(x + c as f32 * (cell + 14.0), y), vec2(cell * share, h));
+                        if r == 0 {
+                            // `.skel-row.head`: thinner, at 70 %.
+                            shimmer(painter, at, p.bg_hover.gamma_multiply(shown * 0.7), hi.gamma_multiply(shown * 0.7), sweep);
+                        } else {
+                            bar(at);
+                        }
+                    }
+                    y += h + 12.0;
                 }
             }
         }
@@ -717,6 +737,7 @@ pub fn lift_md(painter: &egui::Painter, p: &Palette, r: Rect, radius: f32) {
 /// One line of `openMenu`'s list.
 pub enum Entry {
     Head(String),
+    Sep,
     Item { label: String, hint: String, disabled: bool },
 }
 
@@ -738,6 +759,7 @@ pub fn menu(ui: &Ui, p: &Palette, id: egui::Id, at: Pos2, entries: &[Entry]) -> 
         .iter()
         .map(|e| match e {
             Entry::Head(t) => 16.0 + measure(t, sans(12.0, 500)),
+            Entry::Sep => 0.0,
             Entry::Item { label, hint, .. } => 16.0 + measure(label, sans(13.0, 400)) + hint_w(hint),
         })
         .fold(0.0, f32::max);
@@ -745,6 +767,7 @@ pub fn menu(ui: &Ui, p: &Palette, id: egui::Id, at: Pos2, entries: &[Entry]) -> 
     let w = (inner + 12.0).clamp(194.0, 340.0f32.min(screen.width() - 16.0));
     let height = |e: &Entry| match e {
         Entry::Head(_) => 5.0 + 12.0 * 1.45 + 7.0,
+        Entry::Sep => 11.0,
         Entry::Item { .. } => 27.0,
     };
     let h = 12.0 + entries.iter().map(height).sum::<f32>();
@@ -765,6 +788,9 @@ pub fn menu(ui: &Ui, p: &Palette, id: egui::Id, at: Pos2, entries: &[Entry]) -> 
                     let font = sans(12.0, 500);
                     let t = super::canvas::truncate(t, row.width() - 16.0, |s| measure(s, font.clone()));
                     painter.text(pos2(row.left() + 8.0, row.top() + 5.0 + 12.0 * 1.45 / 2.0), egui::Align2::LEFT_CENTER, t, font, p.text_dim);
+                }
+                Entry::Sep => {
+                    painter.hline((row.left() + 4.0)..=(row.right() - 4.0), row.center().y, Stroke::new(1.0, p.border));
                 }
                 Entry::Item { label, hint, disabled } => {
                     let resp = ui.interact(row, id.with(i), Sense::click());

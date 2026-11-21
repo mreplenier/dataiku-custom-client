@@ -23,7 +23,7 @@ mod prefs;
 mod presence;
 pub(crate) mod recipes;
 pub(crate) mod remove;
-mod rows;
+pub(crate) mod rows;
 pub(crate) mod run;
 mod scenarios;
 mod search;
