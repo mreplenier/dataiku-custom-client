@@ -8,7 +8,9 @@ use eframe::egui::{self, Align2, Rect, Sense, Stroke, pos2, vec2};
 
 use super::Task;
 use super::form::{self, LINE};
+use super::history::History;
 use super::kit;
+use super::motion::{self, Look, STILL};
 use super::theme::{Palette, mono, sans};
 use crate::dss::datasets::{DatasetField, DatasetSettings};
 use crate::ui::Server;
@@ -25,6 +27,13 @@ enum State {
 }
 
 type Read = Task<Result<DatasetResponse, String>>;
+
+/// `#ds-compare`'s views.
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Settings,
+    History,
+}
 
 pub(crate) struct Dataset {
     /// The name the panel was opened on, and DSS's once read.
@@ -49,6 +58,12 @@ pub(crate) struct Dataset {
     pub hide_head: bool,
     /// The case column names are read in (`sqlNames`).
     case: String,
+    /// The view on screen, and the one before it with when it changed: the
+    /// two crossfade, as a swap in the seat does.
+    view: View,
+    view_was: (View, f64),
+    /// Read once per dataset name.
+    history: Option<History>,
 }
 
 /// What the panel asks of the flow.
@@ -86,6 +101,9 @@ impl Dataset {
             cols_scroll: 0.0,
             hide_head: false,
             case: server.config().sql_names,
+            view: View::Settings,
+            view_was: (View::Settings, 0.0),
+            history: None,
         }
     }
 
@@ -236,44 +254,110 @@ impl Dataset {
             painter.circle_filled(pos2(sx - 5.0 - 2.5, row), 2.5, color);
         }
         let views = ["Réglages", "Données", "Historique", "Comparer"];
-        let (_, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 9.0), ui.make_persistent_id("ds-view"), &views, Some(0));
-        if let Some(k) = view.filter(|&k| k > 0) {
-            asked = Some(Ask::Toast(format!("{} n'est pas encore dans la fenêtre native.", views[k])));
+        let pressed = match self.view {
+            View::Settings => 0,
+            View::History => 2,
+        };
+        let (_, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 9.0), ui.make_persistent_id("ds-view"), &views, Some(pressed));
+        let now = ui.input(|i| i.time);
+        match view.filter(|_| self.held.is_some()) {
+            Some(0) => self.show(View::Settings, now),
+            Some(2) => {
+                self.show(View::History, now);
+                if self.history.as_ref().is_none_or(|h| h.name != self.name) {
+                    self.history = Some(History::open(server, ui.ctx(), instance, &self.project, "dataset", &self.name, ""));
+                }
+            }
+            Some(k) => asked = Some(Ask::Toast(format!("{} n'est pas encore dans la fenêtre native.", views[k]))),
+            None => {}
         }
 
-        // `.editor-foot`: the note, and the one button.
+        // `.editor-foot`: the note, and the one button, the settings' alone.
         let (renamed, changed) = self.changes();
         let label = "Enregistrer";
-        let bw = painter.layout_no_wrap(label.into(), sans(13.0, 500), p.text).size().x + 20.0;
+        let with_save = self.view == View::Settings;
+        let bw = if with_save { painter.layout_no_wrap(label.into(), sans(13.0, 500), p.text).size().x + 20.0 } else { -10.0 };
         let inner = panel.width() - 2.0 - 20.0;
         let note_color = if self.note.1 { p.warn } else { p.text_faint };
         let mut job = egui::text::LayoutJob::single_section(kit::unbreakable(&self.note.0), egui::TextFormat { font_id: sans(12.0, 400), color: note_color, line_height: Some(12.0 * 1.4), extra_letter_spacing: kit::TRACK, ..Default::default() });
         job.wrap.max_width = inner - bw - 10.0;
         let note = painter.layout_job(job);
-        let content = note.size().y.max(27.0);
+        let content = if with_save { note.size().y.max(27.0) } else { note.size().y };
         let foot = Rect::from_min_max(pos2(panel.left() + 1.0, panel.bottom() - 1.0 - 9.0 - content - 9.0), panel.max - vec2(1.0, 1.0));
         painter.hline(panel.x_range(), foot.top() - 0.5, Stroke::new(1.0, p.border));
         let note_h = note.size().y;
         painter.galley(pos2(foot.left() + 10.0, foot.center().y - note_h / 2.0), note, note_color);
-        let save = Rect::from_min_size(pos2(foot.right() - 10.0 - bw, foot.center().y - 13.5), vec2(bw, 27.0));
-        let id = ui.make_persistent_id("ds-save");
-        let resp = ui.interact(save, id, Sense::click());
-        let hover = kit::fade(ui, id, resp.hovered());
-        painter.rect_filled(save, kit::RADIUS_SM, kit::mix(p.accent, kit::accent_hover(p), hover));
-        painter.text(save.center(), Align2::CENTER_CENTER, label, sans(13.0, 500), egui::Color32::WHITE);
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        if resp.clicked() && changed && self.saving.is_none() {
-            self.save(server, ui.ctx(), instance);
+        if with_save {
+            let save = Rect::from_min_size(pos2(foot.right() - 10.0 - bw, foot.center().y - 13.5), vec2(bw, 27.0));
+            let id = ui.make_persistent_id("ds-save");
+            let resp = ui.interact(save, id, Sense::click());
+            let hover = kit::fade(ui, id, resp.hovered());
+            painter.rect_filled(save, kit::RADIUS_SM, kit::mix(p.accent, kit::accent_hover(p), hover));
+            painter.text(save.center(), Align2::CENTER_CENTER, label, sans(13.0, 500), egui::Color32::WHITE);
+            if resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if resp.clicked() && changed && self.saving.is_none() {
+                self.save(server, ui.ctx(), instance);
+            }
         }
 
+        // The view, the one left fading out under it for 170 ms.
         let body = Rect::from_min_max(pos2(panel.left() + 1.0, head.bottom() + 1.0), pos2(panel.right() - 1.0, foot.top() - 1.0));
-        if self.settings_ui(ui, p, body) && renamed && self.renaming.is_none() {
-            self.rename(server, ui.ctx(), instance);
+        let t = ((now - self.view_was.1) / 0.17).clamp(0.0, 1.0) as f32;
+        if t < 1.0 && self.view_was.0 != self.view {
+            ui.ctx().request_repaint();
+            let was = self.view_was.0;
+            ui.push_id("ds-view-was", |ui| {
+                let pic = motion::begin(ui, Look { opacity: 1.0 - t, ..STILL });
+                self.body(ui, server, p, body, was, instance, renamed);
+                motion::end(ui, pic);
+            });
         }
-        self.refresh_status();
+        let pic = motion::begin(ui, Look { opacity: if self.view_was.0 != self.view { t } else { 1.0 }, ..STILL });
+        self.body(ui, server, p, body, self.view, instance, renamed);
+        motion::end(ui, pic);
+        if self.view == View::Settings {
+            self.refresh_status();
+        }
         asked
+    }
+
+    /// One view's body in `body`.
+    #[allow(clippy::too_many_arguments)]
+    fn body(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, body: Rect, view: View, instance: &str, renamed: bool) {
+        match view {
+            View::Settings => {
+                if self.settings_ui(ui, p, body) && renamed && self.renaming.is_none() {
+                    self.rename(server, ui.ctx(), instance);
+                }
+            }
+            View::History => {
+                if let Some(h) = &mut self.history {
+                    h.ui(ui, server, p, body, None);
+                }
+            }
+        }
+    }
+
+    /// `showSettings`, `showHistoryView`: the state and the note each view
+    /// says, the save only under the settings.
+    fn show(&mut self, view: View, now: f64) {
+        if self.view != view {
+            self.view_was = (self.view, now);
+            self.view = view;
+        }
+        let editable = self.held.as_ref().is_some_and(|h| h.editable);
+        match view {
+            View::Settings => {
+                self.note = (String::new(), false);
+                self.status = (State::Plain, if editable { String::new() } else { "Lecture seule".into() });
+            }
+            View::History => {
+                self.status = (State::Plain, String::new());
+                self.note = ("Lu dans l'historique Git du projet · lecture seule.".into(), false);
+            }
+        }
     }
 
     /// `.ds-body`, scrolling: Identité, Stockage, Description, Colonnes.

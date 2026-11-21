@@ -335,7 +335,8 @@ impl History {
         // `.hist-bar`: the two questions, which numbers are which, the button.
         let bar = Rect::from_min_size(pos2(left, y), vec2(w, BAR));
         painter.hline(area.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, p.border));
-        let pressed = self.selected.is_some().then_some(self.since_mode as usize);
+        // Nothing pressed only while a bundle is the question.
+        let pressed = (self.selected.is_some() || self.bundle.is_none()).then_some(self.since_mode as usize);
         let (seg, mode) = kit::seg(ui, &painter, p, pos2(left + 14.0, bar.top() + 7.0), ui.make_persistent_id("hist-mode"), &["Cette sauvegarde", "Depuis cette version"], pressed);
         if let (Some(m), Some(id)) = (mode, &self.selected) {
             clicked = Some(Click::Mode(id.clone(), m == 1));
