@@ -183,6 +183,9 @@ pub struct Scene<'a> {
     /// What a removal would delete, and what would be left reading it.
     pub going: &'a HashSet<String>,
     pub breaking: &'a HashSet<String>,
+    /// `setCoverage`: built by an active scenario (`true`), or by none while
+    /// a recipe writes it.
+    pub coverage: Option<&'a HashMap<String, bool>>,
 }
 
 impl Scene<'_> {
@@ -756,7 +759,9 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
         } else if s.breaking.contains(&n.id) {
             Some(p.warn)
         } else {
-            None
+            // The coverage has the same two channels, the quiet green for
+            // what runs on its own, the amber for what nothing runs.
+            s.coverage.and_then(|c| c.get(&n.id)).map(|&built| if built { p.ok } else { p.warn })
         };
         if let Some(c) = doom {
             painter.rect_filled(r, radius, c.gamma_multiply(if c == p.warn { 0.34 } else { 0.2 } * a));

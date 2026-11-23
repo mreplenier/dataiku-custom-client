@@ -553,8 +553,7 @@ mod tests {
 pub fn seg(ui: &mut Ui, painter: &egui::Painter, p: &Palette, at: Pos2, id: egui::Id, labels: &[&str], pressed: Option<usize>) -> (Rect, Option<usize>) {
     let font = sans(12.0, 500);
     let widths: Vec<f32> = labels.iter().map(|v| 9.0 + painter.layout_no_wrap(v.to_string(), font.clone(), p.text).size().x + 9.0).collect();
-    let gaps = 2.0 * (labels.len() as f32 - 1.0);
-    let seg = Rect::from_min_size(at, vec2(3.0 + widths.iter().sum::<f32>() + gaps + 3.0, 28.0));
+    let seg = Rect::from_min_size(at, vec2(seg_width(painter, p, labels), 28.0));
     painter.rect(seg, RADIUS, p.bg_elevated, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
     let mut clicked = None;
     let mut x = seg.left() + 3.0;
@@ -575,6 +574,12 @@ pub fn seg(ui: &mut Ui, painter: &egui::Painter, p: &Palette, at: Pos2, id: egui
         x += w + 2.0;
     }
     (seg, clicked)
+}
+
+/// What `seg` takes across for `labels`.
+pub fn seg_width(painter: &egui::Painter, p: &Palette, labels: &[&str]) -> f32 {
+    let words: f32 = labels.iter().map(|v| 9.0 + painter.layout_no_wrap(v.to_string(), sans(12.0, 500), p.text).size().x + 9.0).sum();
+    3.0 + words + 2.0 * (labels.len() as f32 - 1.0) + 3.0
 }
 
 /// `.btn-tiny`'s width for `text`.

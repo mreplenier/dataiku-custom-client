@@ -87,16 +87,7 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
     if !extra.hide_head {
         named.paint(&painter);
     }
-    let close = Rect::from_min_size(pos2(head.right() - 24.0, head.top()), vec2(24.0, 24.0));
-    let close_id = ui.scope_id().with("insp-close");
-    let c = ui.interact(close, close_id, Sense::click());
-    let hover = kit::fade(ui, close_id, c.hovered());
-    painter.rect_filled(close, kit::RADIUS_SM, p.bg_hover.gamma_multiply(hover));
-    let cc = kit::mix(p.text_dim, p.text, hover);
-    let k = close.center();
-    painter.line_segment([k + vec2(-3.0, -3.0), k + vec2(3.0, 3.0)], Stroke::new(1.4, cc));
-    painter.line_segment([k + vec2(3.0, -3.0), k + vec2(-3.0, 3.0)], Stroke::new(1.4, cc));
-    if c.clicked() {
+    if close_button(ui, &painter, p, pos2(head.right() - 24.0, head.top())) {
         asked = Some(Ask::Close);
     }
 
@@ -140,6 +131,20 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
         columns(&painter, p, n, extra.columns, x, w, y + 12.0, bottom);
     }
     asked
+}
+
+/// `#insp-close`: a 24 px cross from `at`, its hover coming in over --dur.
+pub fn close_button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, at: egui::Pos2) -> bool {
+    let close = Rect::from_min_size(at, vec2(24.0, 24.0));
+    let close_id = ui.scope_id().with("insp-close");
+    let c = ui.interact(close, close_id, Sense::click());
+    let hover = kit::fade(ui, close_id, c.hovered());
+    painter.rect_filled(close, kit::RADIUS_SM, p.bg_hover.gamma_multiply(hover));
+    let cc = kit::mix(p.text_dim, p.text, hover);
+    let k = close.center();
+    painter.line_segment([k + vec2(-3.0, -3.0), k + vec2(3.0, 3.0)], Stroke::new(1.4, cc));
+    painter.line_segment([k + vec2(3.0, -3.0), k + vec2(-3.0, 3.0)], Stroke::new(1.4, cc));
+    c.clicked()
 }
 
 enum Kind {
@@ -224,7 +229,7 @@ fn fields(n: &FlowNode, extra: &Extra) -> Vec<(String, String, Kind)> {
 /// Lines no wider than `room`, broken after `_ . - /` the way the page's
 /// `softBreak` allows, and at spaces; in the middle of a word only for a
 /// piece that would still not fit.
-fn soft_wrap(painter: &egui::Painter, s: &str, font: &FontId, room: f32) -> Vec<String> {
+pub fn soft_wrap(painter: &egui::Painter, s: &str, font: &FontId, room: f32) -> Vec<String> {
     let width = |t: &str| painter.layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE).size().x;
     let mut pieces = vec![];
     let mut cur = String::new();
@@ -522,10 +527,12 @@ fn section(painter: &egui::Painter, p: &Palette, x: f32, w: f32, rule: f32, labe
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum ButtonLook {
+pub enum ButtonLook {
     Quiet,
     Bordered,
     Primary,
+    /// `.btn-primary:disabled`, at 0.45.
+    PrimaryOff,
     Danger,
     /// `.build-btn[data-armed]`: the danger's border and word.
     Armed,
@@ -534,11 +541,12 @@ enum ButtonLook {
 }
 
 /// `.btn` in its inspector variants, its word centred.
-fn button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, text: &str, look: ButtonLook, size: f32) -> egui::Response {
+pub fn button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, text: &str, look: ButtonLook, size: f32) -> egui::Response {
     let resp = ui.interact(r, ui.scope_id().with(("insp-btn", text)), Sense::click());
-    let hover = resp.hovered();
+    let hover = resp.hovered() && look != ButtonLook::PrimaryOff;
     let (fill, edge, color) = match look {
         ButtonLook::Primary => (if hover { kit::accent_hover(p) } else { p.accent }, Color32::TRANSPARENT, Color32::WHITE),
+        ButtonLook::PrimaryOff => (p.accent.gamma_multiply(0.45), Color32::TRANSPARENT, Color32::WHITE.gamma_multiply(0.45)),
         ButtonLook::Danger if hover => (p.danger.gamma_multiply(0.10), p.danger.gamma_multiply(0.45), p.danger),
         ButtonLook::Quiet => (if hover { p.bg_hover } else { Color32::TRANSPARENT }, Color32::TRANSPARENT, if hover { p.text } else { p.text_dim }),
         ButtonLook::Armed => (if hover { p.bg_hover } else { Color32::TRANSPARENT }, p.danger, p.danger),
@@ -546,12 +554,13 @@ fn button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, text
         _ => (if hover { p.bg_hover } else { Color32::TRANSPARENT }, p.border, if hover { p.text } else { p.text_dim }),
     };
     painter.rect(r, kit::RADIUS_SM, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-    let weight = if look == ButtonLook::Primary { 500 } else { 450 };
+    let weight = if matches!(look, ButtonLook::Primary | ButtonLook::PrimaryOff) { 500 } else { 450 };
     let font = sans(size, weight);
     let label = truncate(text, r.width() - 12.0, |t| painter.layout_no_wrap(t.to_string(), font.clone(), color).size().x);
     painter.text(r.center(), Align2::CENTER_CENTER, label, font, color);
-    if hover {
-        ui.ctx().set_cursor_icon(if look == ButtonLook::Disabled { egui::CursorIcon::NotAllowed } else { egui::CursorIcon::PointingHand });
+    if resp.hovered() {
+        let off = matches!(look, ButtonLook::Disabled | ButtonLook::PrimaryOff);
+        ui.ctx().set_cursor_icon(if off { egui::CursorIcon::NotAllowed } else { egui::CursorIcon::PointingHand });
     }
     resp
 }
