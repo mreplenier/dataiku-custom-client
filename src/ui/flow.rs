@@ -414,24 +414,31 @@ pub(crate) async fn handle_subflow(State(s): State<Server>, method: Method, raw:
         Ok(c) => c,
         Err(r) => return r,
     };
-    let graph = match within(60, s.graph_for(&client, project)).await {
-        Ok(g) => g,
-        Err(e) => return fail(&e),
-    };
-    let keep: HashSet<String> = req.only.iter().cloned().collect();
-    let scale = flow_scale(&req.em);
-    let names = s.lane_names(&client.instance().name, project);
-    // The subset is laid out under the project's own lanes: what a path or a
-    // zone is part of does not change because the rest was put away. Read off
-    // the flow's cached layout when it is warm, and laid out otherwise.
-    let frame = match s.cached(&project_key(&client, project)) {
-        Some((payload, ..)) => payload.lanes.clone(),
-        None => {
-            let opts = layout::Options { char_scale: scale, lane_names: names.clone(), ..Default::default() };
-            layout::compute(&graph, &opts).lanes
-        }
-    };
-    ok(&build_flow_response(&graph.subset(&keep), &client.instance().name, 0, scale, &names, frame))
+    let keep: HashSet<String> = req.only.into_iter().collect();
+    match s.subflow(&client, project, &keep, flow_scale(&req.em)).await {
+        Ok(resp) => ok(&resp),
+        Err(e) => fail(&e),
+    }
+}
+
+impl Server {
+    /// The objects of `keep`, laid out as a flow of their own.
+    pub(crate) async fn subflow(&self, client: &Client, project: &str, keep: &HashSet<String>, scale: f64) -> Result<FlowResponse> {
+        let graph = within(60, self.graph_for(client, project)).await?;
+        let names = self.lane_names(&client.instance().name, project);
+        // The subset is laid out under the project's own lanes: what a path or
+        // a zone is part of does not change because the rest was put away.
+        // Read off the flow's cached layout when it is warm, and laid out
+        // otherwise.
+        let frame = match self.cached(&project_key(client, project)) {
+            Some((payload, ..)) => payload.lanes.clone(),
+            None => {
+                let opts = layout::Options { char_scale: scale, lane_names: names.clone(), ..Default::default() };
+                layout::compute(&graph, &opts).lanes
+            }
+        };
+        Ok(build_flow_response(&graph.subset(keep), &client.instance().name, 0, scale, &names, frame))
+    }
 }
 
 // ---- columns ----

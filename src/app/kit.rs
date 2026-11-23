@@ -42,6 +42,11 @@ pub fn ease(t: f32) -> f32 {
     bezier(0.4, 0.0, 0.2, 1.0, t)
 }
 
+/// flow.js's `easeInOut`: slow at both ends, for the camera and the cards.
+pub fn ease_in_out(t: f32) -> f32 {
+    if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
+}
+
 /// `--ease-morph`: the spring app.css writes as `linear()`, point for point.
 pub fn ease_morph(t: f32) -> f32 {
     const PTS: [f32; 33] = [

@@ -67,8 +67,9 @@ pub(crate) struct FlowView {
     /// one being read.
     col_lineage: Option<super::columns::Columns>,
     col_read: Option<(String, LineageRead)>,
-    /// What the dock asked: the columns of the selection, or the flow back.
-    dock_ask: Option<bool>,
+    /// What the dock's lens, I or the palette asked, done once the dock is
+    /// drawn.
+    dock_ask: Option<DockAsk>,
     /// The SQL console (console.rs), and a press of the dock's SQL.
     console: super::console::Console,
     console_click: bool,
@@ -102,6 +103,32 @@ pub(crate) struct FlowView {
     /// What framing has of the window: under the top bar, short of the panel.
     usable: Rect,
     full: Rect,
+    /// A new layout settling from the one before (settle.rs), and the camera
+    /// the last frame was painted with.
+    settle: Option<super::settle::Settle>,
+    painted: Option<View>,
+    /// How many objects are shown on their own (`state.isolated`), the whole
+    /// flow's last reading to give back, and an isolation on its way.
+    isolated: Option<usize>,
+    whole: Option<Arc<FlowResponse>>,
+    isolating: Option<(Isolating, Task<Result<FlowResponse, String>>)>,
+}
+
+/// What an isolation lands on: the object selected, at the scale it was
+/// read at.
+struct Isolating {
+    count: usize,
+    keep: Option<String>,
+    zoom: f32,
+}
+
+/// What the lens asked.
+#[derive(Clone, Copy)]
+enum DockAsk {
+    Columns,
+    LeaveColumns,
+    Isolate,
+    LeaveIsolation,
 }
 
 /// What holds the right-hand seat.
@@ -125,6 +152,8 @@ pub(crate) enum Act {
     OpenInDss,
     /// Frame what the selection's lineage lights.
     Lineage,
+    /// Show what is lit on its own, or the whole flow back.
+    Isolate,
     /// Light what answers a query, of a kind or all.
     Filter(String, Option<&'static str>),
     /// Light the datasets holding a column.
@@ -203,7 +232,18 @@ impl FlowView {
             frame_next: false,
             usable: Rect::NOTHING,
             full: Rect::NOTHING,
+            settle: None,
+            painted: None,
+            isolated: None,
+            whole: None,
+            isolating: None,
         }
+    }
+
+    /// Whether a part of the flow is shown on its own: a build ending does
+    /// not read the whole flow over it.
+    pub fn isolated(&self) -> bool {
+        self.isolated.is_some()
     }
 
     pub fn flow(&self) -> Option<&FlowResponse> {
@@ -245,17 +285,23 @@ impl FlowView {
         if let Some(got) = self.read.ready() {
             match got {
                 Ok(f) => {
-                    if self.flow.as_ref().is_none_or(|old| !Arc::ptr_eq(old, f)) {
-                        self.labels = canvas::labels(ui.ctx(), f, p);
-                        self.labelled_dark = p.dark;
+                    if self.whole.as_ref().is_none_or(|old| !Arc::ptr_eq(old, f)) {
+                        let f = f.clone();
                         // A flow read again keeps what was selected, by id:
                         // a finished build or a reload changes states, not
-                        // what one was looking at.
+                        // what one was looking at, which stays where it was
+                        // on screen. A whole reading ends an isolation.
                         let kept = self.select_after.take().or_else(|| self.selected.and_then(|i| self.flow.as_ref().map(|old| old.nodes[i].id.clone())));
                         let note = self.note.take();
-                        self.flow = Some(f.clone());
+                        let at = self.anchor();
+                        self.isolated = None;
+                        self.whole = Some(f.clone());
+                        self.adopt(ui.ctx(), p, f.clone());
                         let again = kept.and_then(|id| f.nodes.iter().position(|n| n.id == id));
                         self.select(again);
+                        if let Some(at) = at {
+                            self.restore_anchor(at);
+                        }
                         if again.is_some() {
                             self.note = note;
                         }
@@ -272,6 +318,16 @@ impl FlowView {
                 Err(_) => {}
             }
         }
+        if let Some((_, task)) = &mut self.isolating
+            && let Some(got) = task.ready()
+        {
+            let got = std::mem::replace(got, Err(String::new()));
+            let how = self.isolating.take().unwrap().0;
+            match got {
+                Ok(f) => self.isolate(ui.ctx(), p, how, Arc::new(f)),
+                Err(e) => self.toast = Some(e),
+            }
+        }
         if let Some(f) = &self.flow
             && self.labelled_dark != p.dark
         {
@@ -281,7 +337,7 @@ impl FlowView {
         // The flow's keys are the flow's only where nothing is being typed.
         let typing = ui.memory(|m| m.focused().is_some());
         let suggesting = kit::suggesting(ui.ctx());
-        let (reload, esc, fit, beside, cols, list) = ui.input(|i| {
+        let (reload, esc, fit, beside, cols, list, iso) = ui.input(|i| {
             (
                 i.modifiers.command && i.key_pressed(egui::Key::R) || i.key_pressed(egui::Key::F5),
                 !typing && !suggesting && i.key_pressed(egui::Key::Escape),
@@ -289,8 +345,13 @@ impl FlowView {
                 !typing && i.key_pressed(egui::Key::E) && i.modifiers.shift_only(),
                 !typing && i.key_pressed(egui::Key::L) && i.modifiers.shift_only(),
                 !typing && i.key_pressed(egui::Key::A) && !i.modifiers.any(),
+                !typing && i.key_pressed(egui::Key::I) && !i.modifiers.any(),
             )
         });
+        // I, isolating or the way out of it.
+        if iso {
+            self.act(Act::Isolate, server, ui.ctx());
+        }
         // F2, `renameSelected`: the dataset panel's title when it is open;
         // the inspector's and the editor's are not ported yet.
         if !typing
@@ -363,6 +424,8 @@ impl FlowView {
                 self.close_scenario();
             } else if self.coverage.is_some() {
                 self.paint_coverage(false);
+            } else if self.isolated.is_some() {
+                self.leave_isolation(server, ui.ctx(), p);
             } else if self.selected.is_none() && self.filter.is_none() {
                 return Go::Home;
             } else {
@@ -478,11 +541,29 @@ impl FlowView {
         let going: HashSet<String> = doomed.as_ref().map(|d| d.going.iter().cloned().collect()).unwrap_or_default();
         let breaking: HashSet<String> = doomed.as_ref().map(|d| d.breaking.iter().cloned().collect()).unwrap_or_default();
         let painter = ui.painter_at(full);
+        // While a new layout settles, its frame is what is painted, through
+        // the camera on its way to the window's.
+        let shown = match self.settle.as_mut().map(|s| s.step(now, view)) {
+            Some(Some(v)) => {
+                ui.ctx().request_repaint();
+                v
+            }
+            Some(None) => {
+                self.settle = None;
+                view
+            }
+            None => view,
+        };
+        self.painted = Some(shown);
+        let (frame, labels, fades) = match &self.settle {
+            Some(s) => (&s.flow, &s.labels, Some(&s.fades)),
+            None => (&*flow, &self.labels, None),
+        };
         let scene = canvas::Scene {
-            flow: &flow,
-            labels: &self.labels.0,
-            proxy_labels: &self.labels.1,
-            view,
+            flow: frame,
+            labels: &labels.0,
+            proxy_labels: &labels.1,
+            view: shown,
             rect: full,
             selected: self.selected,
             hover: self.hover,
@@ -491,6 +572,7 @@ impl FlowView {
             going: &going,
             breaking: &breaking,
             coverage: self.coverage.as_ref(),
+            fades,
         };
         let mut col_ask = None;
         match &mut self.col_lineage {
@@ -520,8 +602,10 @@ impl FlowView {
             self.col_lost = false;
         }
         match self.dock_ask.take() {
-            Some(true) => self.open_columns(server, ui.ctx(), None),
-            Some(false) => self.leave_columns(ui.ctx()),
+            Some(DockAsk::Columns) => self.open_columns(server, ui.ctx(), None),
+            Some(DockAsk::LeaveColumns) => self.leave_columns(ui.ctx()),
+            Some(DockAsk::Isolate) => self.enter_isolation(server, ui.ctx()),
+            Some(DockAsk::LeaveIsolation) => self.leave_isolation(server, ui.ctx(), p),
             None => {}
         }
 
@@ -858,6 +942,20 @@ impl FlowView {
                 }
                 v
             }
+            _ if self.isolated.is_some() => {
+                // The isolated set is the frame, and a lineage lit inside it
+                // what dims part of that frame: the lens names both.
+                let mut text = format!("Isolé · {} objets", self.isolated.unwrap_or(0));
+                let node = self.selected.map(|i| &flow.nodes[i]);
+                if let Some(n) = node {
+                    text += &format!(" · lineage de {}", if n.name.is_empty() { &n.id } else { &n.name });
+                }
+                let mut v = vec![(text.clone(), (10.0 + width(&text, &font) + 7.0 + 9.0 + 10.0).max(124.0 - 2.0))];
+                if node.is_some_and(|n| n.kind == "dataset" && n.foreign.is_empty()) {
+                    v.push(("Colonnes".into(), 10.0 + width("Colonnes", &font) + 10.0));
+                }
+                v
+            }
             None if self.filter.is_some() => {
                 // A filter's lens may be cleared: its text, then a cross.
                 let text = self.filter.clone().unwrap_or_default();
@@ -990,7 +1088,7 @@ impl FlowView {
             let r = boxed(*w, at);
             at.x += w + 2.0 + 8.0;
             if k == 0 {
-                if self.selected.is_none() || self.col_lineage.is_some() {
+                if self.selected.is_none() || self.col_lineage.is_some() || self.isolated.is_some() {
                     // `.lens-lit`: clearing what the filter lit.
                     let resp = ui.interact(r, ui.scope_id().with("lens"), Sense::click());
                     if resp.hovered() {
@@ -1004,7 +1102,9 @@ impl FlowView {
                     painter.line_segment([k + vec2(-2.25, -2.25), k + vec2(2.25, 2.25)], st);
                     painter.line_segment([k + vec2(2.25, -2.25), k + vec2(-2.25, 2.25)], st);
                     if resp.clicked() && self.col_lineage.is_some() {
-                        self.dock_ask = Some(false);
+                        self.dock_ask = Some(DockAsk::LeaveColumns);
+                    } else if resp.clicked() && self.isolated.is_some() {
+                        self.dock_ask = Some(DockAsk::LeaveIsolation);
                     } else if resp.clicked() {
                         self.filter = None;
                         self.lineage = None;
@@ -1018,7 +1118,10 @@ impl FlowView {
             let resp = ui.interact(r, ui.scope_id().with(t), Sense::click());
             dock_hover(ui, p, r, resp.hovered());
             if resp.clicked() && t == "Colonnes" {
-                self.dock_ask = Some(true);
+                self.dock_ask = Some(DockAsk::Columns);
+            }
+            if resp.clicked() && t == "Isoler" {
+                self.dock_ask = Some(DockAsk::Isolate);
             }
             // `#columns-lost`, in the amber of a reading that stopped.
             if self.col_lineage.is_some() {
@@ -1083,6 +1186,7 @@ impl FlowView {
                 add("Supprimer…", "Suppr", Act::Remove, &n.name);
             }
             add("Cadrer le lineage", "L", Act::Lineage, &n.name);
+            add("Isoler le lineage", "I", Act::Isolate, &n.name);
             add("Ouvrir dans DSS", "", Act::OpenInDss, &n.name);
         }
         add("Rafraîchir le flow", "R", Act::Reload, "");
@@ -1166,15 +1270,9 @@ impl FlowView {
             Act::Select(id) => {
                 let i = flow.nodes.iter().position(|n| n.id == id);
                 self.select(i);
-                if let (Some(i), Some(v)) = (i, self.view.as_mut()) {
-                    // `centerOn`, at full size at least, in what the
-                    // inspector it opens leaves of the window.
-                    let n = &flow.nodes[i];
-                    let mut room = Rect::from_min_max(pos2(self.full.left(), self.full.top() + TOPBAR_H), self.full.max);
-                    room.set_right(inspector::rect(self.full).left() - 10.0);
-                    v.zoom = v.zoom.clamp(1.0, MAX_ZOOM);
-                    let at = vec2((n.x + n.w / 2.0) as f32, (n.y + n.h / 2.0) as f32) * v.zoom;
-                    v.offset = room.center().to_vec2() - at;
+                // At full size at least.
+                if let (Some(i), Some(v)) = (i, self.view) {
+                    self.center_on(i, v.zoom.clamp(1.0, MAX_ZOOM));
                 }
             }
             Act::Build(mode) => {
@@ -1196,6 +1294,8 @@ impl FlowView {
                 }
             }
             Act::Lineage => self.frame_lit(&flow),
+            // Done where the palette is at hand, once the dock is drawn.
+            Act::Isolate => self.dock_ask = Some(if self.isolated.is_some() { DockAsk::LeaveIsolation } else { DockAsk::Isolate }),
             Act::Filter(q, kind) => {
                 let hits = filter_nodes(&flow, &q, kind);
                 self.select(None);
@@ -1493,6 +1593,112 @@ impl FlowView {
             None => self.reference = None,
         }
         self.editor = Some(super::editor::Editor::open(server, ctx, &self.instance, &self.project, &node.id));
+    }
+
+    /// `centerOn`: object `i` in the middle of what the inspector it opens
+    /// leaves of the window, at `zoom`.
+    fn center_on(&mut self, i: usize, zoom: f32) {
+        let (Some(flow), Some(v)) = (&self.flow, self.view.as_mut()) else { return };
+        let n = &flow.nodes[i];
+        let mut room = Rect::from_min_max(pos2(self.full.left(), self.full.top() + TOPBAR_H), self.full.max);
+        room.set_right(inspector::rect(self.full).left() - 10.0);
+        v.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        let at = vec2((n.x + n.w / 2.0) as f32, (n.y + n.h / 2.0) as f32) * v.zoom;
+        v.offset = room.center().to_vec2() - at;
+    }
+
+    /// `setData` with `morph`: `f` in place of the flow on screen, settling
+    /// from it — from where its cards are, mid-way through a settle too.
+    fn adopt(&mut self, ctx: &egui::Context, p: &Palette, f: Arc<FlowResponse>) {
+        if let (Some(old), Some(cam)) = (&self.flow, self.painted) {
+            let (before, fades) = match &self.settle {
+                Some(s) => (&s.flow, Some(&s.fades)),
+                None => (&**old, None),
+            };
+            let now = ctx.input(|i| i.time);
+            self.settle = super::settle::Settle::new(ctx, p, before, fades, cam, &f, now);
+            ctx.request_repaint();
+        }
+        self.labels = canvas::labels(ctx, &f, p);
+        self.labelled_dark = p.dark;
+        self.flow = Some(f);
+    }
+
+    /// `anchor`: the object being looked at — the selection, or whatever is
+    /// nearest the middle — where it is on screen, at the scale it is read at.
+    fn anchor(&self) -> Option<(String, egui::Pos2, f32)> {
+        let flow = self.settle.as_ref().map(|s| &s.flow).or(self.flow.as_deref())?;
+        let view = self.painted?;
+        let centre = |n: &crate::ui::flow::FlowNode| view.to_screen(n.x + n.w / 2.0, n.y + n.h / 2.0);
+        let mid = self.usable.center();
+        let n = match self.selected {
+            Some(i) => flow.nodes.get(i)?,
+            None => flow.nodes.iter().min_by(|a, b| centre(a).distance_sq(mid).total_cmp(&centre(b).distance_sq(mid)))?,
+        };
+        Some((n.id.clone(), centre(n), view.zoom))
+    }
+
+    /// `restoreAnchor`: that object back where it was on screen, wherever
+    /// the new layout put it.
+    fn restore_anchor(&mut self, (id, at, zoom): (String, egui::Pos2, f32)) {
+        let Some(n) = self.flow.as_ref().and_then(|f| f.nodes.iter().find(|n| n.id == id)) else { return };
+        let centre = vec2((n.x + n.w / 2.0) as f32, (n.y + n.h / 2.0) as f32);
+        self.view = Some(View { offset: at.to_vec2() - centre * zoom, zoom });
+    }
+
+    /// `enterIsolation`: what is lit, laid out on its own — the selection's
+    /// lineage, both ways, or what a filter lit.
+    fn enter_isolation(&mut self, server: &Server, ctx: &egui::Context) {
+        let Some(flow) = &self.flow else { return };
+        let ids = self.lineage.clone().unwrap_or_default();
+        if ids.len() < 2 {
+            self.toast = Some("Rien à isoler : sélectionnez un objet, ou allumez un lineage ou une recherche.".into());
+            return;
+        }
+        // The scale one was reading at: isolating is not a request to be
+        // shown the path from far away.
+        let how = Isolating { count: ids.len(), keep: self.selected.map(|i| flow.nodes[i].id.clone()), zoom: self.view.map_or(1.0, |v| v.zoom) };
+        let (s, i, p) = (server.clone(), self.instance.clone(), self.project.clone());
+        let task = Task::spawn(ctx, async move {
+            let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+            s.subflow(&client, &p, &ids, 1.0).await.map_err(|e| format!("{e:#}"))
+        });
+        self.isolating = Some((how, task));
+    }
+
+    /// The isolated flow in: the selection kept, in the middle, at the scale
+    /// it was read at, its lineage lit again; framed whole otherwise.
+    fn isolate(&mut self, ctx: &egui::Context, p: &Palette, how: Isolating, f: Arc<FlowResponse>) {
+        self.isolated = Some(how.count);
+        let landing = how.keep.and_then(|id| f.nodes.iter().position(|n| n.id == id));
+        self.adopt(ctx, p, f.clone());
+        self.select(landing);
+        match landing {
+            Some(i) => self.center_on(i, how.zoom),
+            None => {
+                let usable = Rect::from_min_max(pos2(self.full.left(), self.full.top() + TOPBAR_H), self.full.max);
+                self.view = Some(fit_view(&f, self.full, usable));
+            }
+        }
+        self.toast = Some(format!("{} objets isolés", how.count));
+    }
+
+    /// `leaveIsolation`: the whole flow back at once from its last reading,
+    /// the object looked at staying where it is, and read again behind it.
+    fn leave_isolation(&mut self, server: &Server, ctx: &egui::Context, p: &Palette) {
+        if self.isolated.take().is_none() {
+            return;
+        }
+        if let Some(whole) = self.whole.clone() {
+            let at = self.anchor();
+            let keep = self.selected.and_then(|i| self.flow.as_ref().map(|f| f.nodes[i].id.clone()));
+            self.adopt(ctx, p, whole.clone());
+            self.select(keep.and_then(|id| whole.nodes.iter().position(|n| n.id == id)));
+            if let Some(at) = at {
+                self.restore_anchor(at);
+            }
+        }
+        self.read = read(server, ctx, &self.instance, &self.project, false);
     }
 
     fn select(&mut self, i: Option<usize>) {

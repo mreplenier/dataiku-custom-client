@@ -105,10 +105,6 @@ fn key(b: &str, c: &str) -> At {
     (b.to_string(), c.to_lowercase())
 }
 
-fn ease_in_out(t: f32) -> f32 {
-    if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
-}
-
 fn lerp_rect(a: Rect, b: Rect, e: f32) -> Rect {
     Rect::from_min_max(a.min + (b.min - a.min) * e, a.max + (b.max - a.max) * e)
 }
@@ -445,7 +441,7 @@ impl Columns {
         let mut t = 1.0;
         if let Some(m) = &self.morph {
             t = (((now - m.t0) / MORPH_S) as f32).clamp(0.0, 1.0);
-            let e = ease_in_out(t);
+            let e = kit::ease_in_out(t);
             self.view = View { zoom: m.cam0.zoom * (m.cam1.zoom / m.cam0.zoom).powf(e), offset: m.cam0.offset + (m.cam1.offset - m.cam0.offset) * e };
             ui.ctx().request_repaint();
         }
@@ -516,7 +512,7 @@ impl Columns {
             ui.ctx().request_repaint();
         }
 
-        let e = ease_in_out(t);
+        let e = kit::ease_in_out(t);
         let mut drawn: Vec<(&LineageBox, Rect, f32, f32)> = vec![];
         for b in &self.data.boxes {
             let end = self.screen_of(b, self.view);

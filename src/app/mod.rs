@@ -35,6 +35,7 @@ mod run;
 mod sample;
 mod scenarios;
 mod schemadiff;
+mod settle;
 mod snapshot;
 mod theme;
 
@@ -369,6 +370,7 @@ impl App {
                     if let Screen::Flow(f) = &mut self.screen
                         && f.instance == instance
                         && f.project == project
+                        && !f.isolated()
                     {
                         f.reload(&self.server, ctx);
                     }

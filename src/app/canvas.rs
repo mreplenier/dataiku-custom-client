@@ -186,11 +186,18 @@ pub struct Scene<'a> {
     /// `setCoverage`: built by an active scenario (`true`), or by none while
     /// a recipe writes it.
     pub coverage: Option<&'a HashMap<String, bool>>,
+    /// While a new layout settles (settle.rs): how much of each thing shows.
+    pub fades: Option<&'a super::settle::Fades>,
 }
 
 impl Scene<'_> {
     fn lit(&self, id: &str) -> bool {
         self.matches.is_none_or(|m| m.contains(id))
+    }
+
+    /// `_fade`: of a card, a proxy or a zone, by index.
+    fn fade(&self, of: impl Fn(&super::settle::Fades) -> &Vec<f32>, i: usize) -> f32 {
+        self.fades.and_then(|f| of(f).get(i)).copied().unwrap_or(1.0)
     }
 }
 
@@ -523,40 +530,43 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
     let r_px = radius * z;
     let cr = CornerRadius::same(r_px.round().min(255.0) as u8);
 
-    let shown: Vec<(&ZoneBox, Rect)> = f
+    let shown: Vec<(&ZoneBox, Rect, f32)> = f
         .zones
         .iter()
-        .filter_map(|b| {
+        .enumerate()
+        .filter_map(|(i, b)| {
             let r = Rect::from_min_size(s.view.to_screen(b.x, b.y), vec2(b.w as f32 * z, b.h as f32 * z));
-            r.expand(48.0).intersects(s.rect).then_some((b, r))
+            let fade = s.fade(|f| &f.zones, i);
+            (fade > 0.0 && r.expand(48.0).intersects(s.rect)).then_some((b, r, fade))
         })
         .collect();
     // `--shadow-lg`, every shadow down before any box.
     let lift: &[(i8, u8, f32)] = if p.dark { &[(1, 3, 0.30), (12, 32, 0.38)] } else { &[(1, 3, 0.05), (12, 32, 0.08)] };
     let tint = if p.dark { Color32::BLACK } else { Color32::from_rgb(16, 18, 22) };
-    for (_, r) in &shown {
+    for (_, r, fade) in &shown {
         for &(y, blur, a) in lift {
-            painter.add(Shadow { offset: [0, y], blur, spread: 0, color: tint.gamma_multiply(a) }.as_shape(*r, cr));
+            painter.add(Shadow { offset: [0, y], blur, spread: 0, color: tint.gamma_multiply(a * fade) }.as_shape(*r, cr));
         }
     }
     let border_w = (0.8 * z).max(1.0);
-    for (b, r) in &shown {
-        painter.rect_filled(*r, cr, body);
+    for (b, r, fade) in &shown {
+        painter.rect_filled(*r, cr, body.gamma_multiply(*fade));
         if p.dark {
             // The lit lip of `--shadow-lg`'s inset, along the top edge.
             let lip = Rect::from_min_max(r.min + vec2(r_px, 0.5), pos2(r.right() - r_px, r.top() + 1.5));
-            painter.rect_filled(lip, 0.0, Color32::from_white_alpha(13));
+            painter.rect_filled(lip, 0.0, Color32::from_white_alpha(13).gamma_multiply(*fade));
         }
+        let border = Stroke::new(border_w, p.border.gamma_multiply(*fade));
         if b.empty {
             let pts = vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-            painter.extend(Shape::dashed_line(&pts, Stroke::new(border_w, p.border), 6.0, 4.0));
+            painter.extend(Shape::dashed_line(&pts, border, 6.0, 4.0));
         } else {
-            painter.rect_stroke(*r, cr, Stroke::new(border_w, p.border), egui::StrokeKind::Middle);
+            painter.rect_stroke(*r, cr, border, egui::StrokeKind::Middle);
         }
     }
 
     let label_size = ZONE_LABEL_SIZE.max(ZONE_LABEL_MIN_PX / z);
-    for (b, r) in &shown {
+    for (b, r, fade) in &shown {
         let (bw, bh) = (b.w as f32, b.h as f32);
         let ratio = bh * z / title_px;
         let held = ((ratio - 1.0 / PACKED_SHARE) / (1.0 / HELD_SHARE - 1.0 / PACKED_SHARE)).clamp(0.0, 1.0);
@@ -587,8 +597,8 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
         let sy = |y: f32| y * z + s.view.offset.y;
         let zc = if b.color.is_empty() { p.text_faint } else { hex(&b.color).unwrap_or(p.text_faint) };
         let dot_rect = Rect::from_min_size(pos2(sx(dot_x), sy(baseline - dot)), vec2(dot * z, dot * z));
-        painter.rect_filled(dot_rect, dot * z / 3.0, zc);
-        let color = if label_amount > 0.5 { p.text_dim } else { p.text };
+        painter.rect_filled(dot_rect, dot * z / 3.0, zc.gamma_multiply(*fade));
+        let color = if label_amount > 0.5 { p.text_dim } else { p.text }.gamma_multiply(*fade);
         let room = (bx + bw - pad - text_x) * z;
         let title = truncate(name, room, |t| width_of(painter, t, &title_font));
         text(painter, sx(text_x), sy(baseline), &title, title_font, color, -size * z * 0.01);
@@ -599,7 +609,7 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
         }
         let sub = size * SUB_RATIO;
         let sub_font = mono(sub * z, 400);
-        let faint = p.text_faint.gamma_multiply(1.0 - label_amount);
+        let faint = p.text_faint.gamma_multiply((1.0 - label_amount) * fade);
         let first = lerp(baseline + sub * 1.2, (baseline + sub * 1.4).max((baseline + sub * 2.0).min(by + bh - pad.max(sub * 0.6))), held);
         let mut lines = hold_lines(painter, &hold_parts(b, false), room, &sub_font);
         let (mut top, mut step) = (first, 0.0);
@@ -702,17 +712,19 @@ fn nodes_simple(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) {
     let z = s.view.zoom;
     let rect = |x: f64, y: f64, w: f64, h: f64| Rect::from_min_size(s.view.to_screen(x, y), vec2(w as f32 * z, h as f32 * z));
     let by_id: HashMap<&str, &FlowNode> = s.flow.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-    for x in &s.flow.proxies {
+    // One alpha per batch on the page, so what comes or goes is either
+    // there or not.
+    for (i, x) in s.flow.proxies.iter().enumerate() {
         let r = rect(x.x, x.y, x.w, x.h);
-        if r.intersects(s.rect) {
+        if r.intersects(s.rect) && s.fade(|f| &f.proxies, i) >= 0.5 {
             let c = by_id.get(x.of.as_str()).map_or(p.node_unknown, |n| node_color(p, &n.kind));
             let (c, a) = if s.lit(&x.of) { (c, PROXY_ALPHA * 0.6) } else { (p.text_faint, 0.22) };
             painter.rect_filled(r, 0.0, c.gamma_multiply(a * alpha));
         }
     }
-    for n in &s.flow.nodes {
+    for (i, n) in s.flow.nodes.iter().enumerate() {
         let r = rect(n.x, n.y, n.w, n.h);
-        if r.intersects(s.rect) {
+        if r.intersects(s.rect) && s.fade(|f| &f.nodes, i) >= 0.5 {
             let (c, a) = if s.lit(&n.id) { (node_color(p, &n.kind), 0.9) } else { (p.text_faint, 0.22) };
             painter.rect_filled(r, 0.0, c.gamma_multiply(a * alpha));
         }
@@ -726,28 +738,31 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
     let z = s.view.zoom;
     let rect = |x: f64, y: f64, w: f64, h: f64| Rect::from_min_size(s.view.to_screen(x, y), vec2(w as f32 * z, h as f32 * z));
     let by_id: HashMap<&str, &FlowNode> = s.flow.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-    let mut cards: Vec<(Rect, &FlowNode, &Labels, bool, bool, bool)> = vec![];
+    let mut cards: Vec<(Rect, &FlowNode, &Labels, bool, bool, bool, f32)> = vec![];
     for (i, x) in s.flow.proxies.iter().enumerate() {
         let r = rect(x.x, x.y, x.w, x.h);
         if let Some(n) = by_id.get(x.of.as_str())
             && r.intersects(s.rect)
         {
-            cards.push((r, n, &s.proxy_labels[i], true, false, false));
+            cards.push((r, n, &s.proxy_labels[i], true, false, false, s.fade(|f| &f.proxies, i)));
         }
     }
     for (i, n) in s.flow.nodes.iter().enumerate() {
         let r = rect(n.x, n.y, n.w, n.h);
         if r.intersects(s.rect) {
-            cards.push((r, n, &s.labels[i], false, s.selected == Some(i), s.hover == Some(i)));
+            cards.push((r, n, &s.labels[i], false, s.selected == Some(i), s.hover == Some(i), s.fade(|f| &f.nodes, i)));
         }
     }
     let with_text = cards.len() <= MAX_LABELS;
-    for (r, n, l, proxy, selected, hovered) in cards {
+    for (r, n, l, proxy, selected, hovered, fade) in cards {
+        if fade <= 0.0 {
+            continue;
+        }
         let chip = n.kind == "recipe";
         let dimmed = !s.lit(&n.id);
         // A proxy steps back unless it is part of what is asked about.
         let quiet = proxy && !selected && !hovered && !(s.matches.is_some() && !dimmed);
-        let a = alpha * if dimmed { 0.16 } else { 1.0 } * if quiet { PROXY_ALPHA } else { 1.0 };
+        let a = alpha * fade * if dimmed { 0.16 } else { 1.0 } * if quiet { PROXY_ALPHA } else { 1.0 };
         let radius = if chip { r.height() / 2.0 } else { CARD_RADIUS * z };
         if !proxy {
             painter.rect_filled(r, radius, p.bg_elevated.gamma_multiply(a));
