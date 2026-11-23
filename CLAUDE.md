@@ -1,9 +1,9 @@
 # Travailler sur ce dépôt
 
 `dku` est un client de remplacement pour l'interface web de Dataiku DSS, porté
-depuis le client Go (~/Code/dataiku-custom-client). Le but est une appli
-**full native Rust** : meilleure maîtrise de la mémoire, plus de performance,
-surtout côté front. Ce n'est pas une simple réécriture : chaque portage est
+depuis le client Go (branche `main` de ce dépôt ; ce portage est la branche
+`rust`). Le but est une appli **full native Rust** : meilleure maîtrise de la
+mémoire, plus de performance, surtout côté front. Ce n'est pas une simple réécriture : chaque portage est
 l'occasion d'optimiser avec ce que Rust permet.
 
 ## Code minimal
@@ -36,4 +36,12 @@ Natif uniquement, pas de web (ni WebView ni HTML/JS embarqué) à terme. Toolkit
 egui/eframe (wgpu), choisi sur prototypes contre iced (raisons et mesures dans le
 plan). L'interface appelle `dss`/`layout` en processus, sans HTTP ni JSON entre
 calcul et rendu ; l'éditeur de code est un widget maison sur le `Painter`. Le plan de migration
-est dans `PLAN-MIGRATION.md` (local, hors git).
+est dans `PLAN-MIGRATION.md` : ce qui est fait, ce qui reste, la prochaine étape.
+
+- Aucune régression visuelle : un écran natif n'est fini qu'une fois sa
+  capture comparée à celle de la page sur la démo (`tools/compare/README.md`).
+  Tailles et couleurs viennent de `src/ui/assets` (app.css, *.js), jamais
+  inventées ; un écart qui reste est dit et noté dans le plan.
+- Les animations se portent aussi : `transition`/`animation` d'app.css sur les
+  sélecteurs de l'écran, morphs de motion.js (`--dur` 130 ms, `--dur-morph`
+  420 ms) ; aides communes dans `src/app/kit.rs`.
