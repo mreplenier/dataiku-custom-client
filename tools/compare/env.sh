@@ -5,3 +5,7 @@ R=$(cd "$T/../.." && pwd)
 W=${W:-$R/target/compare}
 export W
 mkdir -p "$W"
+# A non-login sh does not read the profile that puts cargo on the PATH.
+PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH"
+# macOS has no timeout(1): an alarm, then the command in its place.
+command -v timeout > /dev/null || timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }

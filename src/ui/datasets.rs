@@ -94,11 +94,7 @@ async fn read_dataset(s: Server, q: Params) -> Response {
     }
 }
 
-pub(crate) fn saved(project: &str, settings: DatasetSettings) -> Response {
-    ok(&saved_response(project, settings))
-}
-
-fn saved_response(project: &str, settings: DatasetSettings) -> DatasetResponse {
+pub(crate) fn saved_response(project: &str, settings: DatasetSettings) -> DatasetResponse {
     DatasetResponse {
         project: project.to_string(),
         settings,

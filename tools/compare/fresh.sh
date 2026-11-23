@@ -8,8 +8,8 @@ pkill -x demo; pkill -x dku; sleep 0.5
 cd "$W"
 ./demo -port 7799 ${SF:+-snowflake} $DEMO_FLAGS > demo.log 2>&1 &
 sleep 1.5
-DEV=$(grep "^DSS dev=" demo.log | sed -E 's/DSS dev=(\S+) prod=(\S+)/\1/')
-PROD=$(grep "^DSS dev=" demo.log | sed -E 's/DSS dev=(\S+) prod=(\S+)/\2/')
+DEV=$(grep "^DSS dev=" demo.log | sed -E 's/DSS dev=([^ ]+) prod=([^ ]+)/\1/')
+PROD=$(grep "^DSS dev=" demo.log | sed -E 's/DSS dev=([^ ]+) prod=([^ ]+)/\2/')
 mkdir -p rscfg
 if [ -n "$SF" ]; then
   ACCOUNT=$(grep '^SNOWFLAKE ' demo.log | cut -d' ' -f2)

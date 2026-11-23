@@ -7,6 +7,9 @@ its result printed. The shot is taken last.
 """
 import base64, json, os, socket, struct, subprocess, sys, time, urllib.request
 
+# google-chrome on Linux, the application bundle on macOS.
+CHROME = os.environ.get("CHROME") or ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" if sys.platform == "darwin" else "google-chrome")
+
 S = os.environ.get("W") or os.path.dirname(os.path.abspath(__file__))
 PORT = 9333
 
@@ -68,7 +71,7 @@ class WS:
 
 def main():
     url, out, scripts = sys.argv[1], sys.argv[2], sys.argv[3:]
-    chrome = subprocess.Popen(["google-chrome", "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
+    chrome = subprocess.Popen([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
                                f"--user-data-dir={S}/chrome-cdp", f"--remote-debugging-port={PORT}", "--window-size=1400,900", "about:blank"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:

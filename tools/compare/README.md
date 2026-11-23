@@ -15,8 +15,12 @@ Tout ce que les scripts produisent va dans `$W` (par défaut
 
 ## Une fois par machine
 
-Il faut Rust (cargo), Go, Python 3, `google-chrome` et une session graphique
-(la fenêtre native s'ouvre vraiment pour se photographier).
+Il faut Rust (cargo), Go, Python 3, Chrome et une session graphique
+(la fenêtre native s'ouvre vraiment pour se photographier). Linux ou macOS :
+`cdp.py` prend `google-chrome`, ou l'application sur macOS (`CHROME=` pour un
+autre chemin) ; les scripts n'utilisent ni `sed -i` ni `timeout` de GNU. Sur un
+écran Retina la capture native fait 2800×1800 : la ramener à 1400×900 avant de
+la comparer.
 
     sh tools/compare/setup.sh
 
@@ -60,8 +64,10 @@ Pour les différences au pixel, recadrer et assembler les deux PNG avec Pillow
 
 ### La fenêtre native pilotée (src/app/snapshot.rs)
 
-- `DKU_SNAPSHOT=out.png` : capture, `DKU_SNAPSHOT_AFTER` secondes (entières
-  seulement : « 16.2 » retombe sur 3 s) après le dernier événement injecté.
+- `DKU_SNAPSHOT=out.png` : capture `DKU_SNAPSHOT_AFTER` secondes (entières
+  seulement : « 16.2 » retombe sur 3 s) après le lancement, et jamais avant
+  le dernier événement injecté : pour voir la réponse à un clic à 11 s,
+  donner 13 ou plus.
 - `DKU_SNAPSHOT_CLICKS="5:1235,828;7:1042,115"` : clics, `secondes:x,y`.
 - `DKU_SNAPSHOT_TYPE="2.5:contr"` : frappe (`;` est le séparateur, il ne peut
   pas être tapé : enregistrer un tel texte par la page d'abord).

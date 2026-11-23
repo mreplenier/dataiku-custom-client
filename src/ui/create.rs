@@ -19,13 +19,14 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
 use super::changes::split_list;
-use super::datasets::{dataset_read_only, saved};
+use super::datasets::{DatasetResponse, dataset_read_only, saved_response};
+use super::history::{Answer, answer, failed};
 use super::flow::unique_non_empty;
-use super::{Params, Server, bad, body, dss_message, fail, not_allowed, ok, param, project_key, refuse, within};
+use super::{ErrorResponse, Params, Server, bad, body, dss_message, fail, not_allowed, ok, param, project_key, refuse, within};
 use crate::dss::create::{NewDataset, NewDerivation};
 use crate::dss::datasets::DatasetField;
 use crate::dss::draft::Draft;
-use crate::dss::schema::SCHEMA_MOVED;
+use crate::dss::schema::{SCHEMA_MOVED, SchemaRefresh};
 use crate::dss::variables::VarSources;
 use crate::dss::zones::ZoneRef;
 use crate::dss::{Client, Column};
@@ -303,38 +304,50 @@ pub(crate) async fn handle_dataset_schema(State(s): State<Server>, method: Metho
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    if let Some(reason) = dataset_read_only(client.instance()) {
-        return refuse(StatusCode::FORBIDDEN, reason);
-    }
-    let unreadable = |e: anyhow::Error| refuse(StatusCode::UNPROCESSABLE_ENTITY, dss_message(&e));
-    let key = project_key(&client, project);
     if req.preview {
-        let vars = s.table_vars(&client, project).await;
-        return match within(60, client.preview_schema(project, name, &vars)).await {
-            Ok(r) => ok(&r),
-            Err(e) => unreadable(e),
-        };
+        return answer(s.preview_dataset_schema(&client, project, name).await);
     }
-    if !req.token.is_empty() {
-        let vars = s.table_vars(&client, project).await;
-        match within(60, client.replace_schema(project, name, &vars, &req.token)).await {
-            Ok(r) if !r.identical => s.invalidate(&key),
-            Ok(_) => {}
-            Err(e) if e.to_string() == SCHEMA_MOVED => return refuse(StatusCode::CONFLICT, SCHEMA_MOVED),
-            Err(e) => return unreadable(e),
+    answer(s.write_dataset_schema(&client, project, name, &req.token).await)
+}
+
+impl Server {
+    /// A dataset's declared schema read against its table, nothing written.
+    pub(crate) async fn preview_dataset_schema(&self, client: &Client, project: &str, name: &str) -> Answer<SchemaRefresh> {
+        if let Some(reason) = dataset_read_only(client.instance()) {
+            return Err((StatusCode::FORBIDDEN, ErrorResponse { error: reason, hint: String::new() }));
         }
-    } else {
-        if let Err(e) = within(60, s.read_table_schema(&client, project, name)).await {
-            return unreadable(e);
-        }
-        // The column index is built from declared schemas.
-        s.invalidate(&key);
+        let vars = self.table_vars(client, project).await;
+        within(60, client.preview_schema(project, name, &vars)).await.map_err(unreadable)
     }
-    match within(60, client.dataset_settings(project, name)).await {
-        Ok(settings) => {
-            crate::journal!("ui: schéma de {project}/{name} lu depuis sa table sur {}", client.instance().name);
-            saved(project, settings)
+
+    /// The table's columns written as the dataset's schema: declared when it
+    /// has none (`token` empty), replaced when the comparison `token` names
+    /// still holds. Answers the settings as DSS then holds them.
+    pub(crate) async fn write_dataset_schema(&self, client: &Client, project: &str, name: &str, token: &str) -> Answer<DatasetResponse> {
+        if let Some(reason) = dataset_read_only(client.instance()) {
+            return Err((StatusCode::FORBIDDEN, ErrorResponse { error: reason, hint: String::new() }));
         }
-        Err(e) => fail(&e),
+        let key = project_key(client, project);
+        if !token.is_empty() {
+            let vars = self.table_vars(client, project).await;
+            match within(60, client.replace_schema(project, name, &vars, token)).await {
+                Ok(r) if !r.identical => self.invalidate(&key),
+                Ok(_) => {}
+                Err(e) if e.to_string() == SCHEMA_MOVED => return Err((StatusCode::CONFLICT, ErrorResponse { error: SCHEMA_MOVED.into(), hint: String::new() })),
+                Err(e) => return Err(unreadable(e)),
+            }
+        } else {
+            within(60, self.read_table_schema(client, project, name)).await.map_err(unreadable)?;
+            // The column index is built from declared schemas.
+            self.invalidate(&key);
+        }
+        let settings = within(60, client.dataset_settings(project, name)).await.map_err(failed)?;
+        crate::journal!("ui: schéma de {project}/{name} lu depuis sa table sur {}", client.instance().name);
+        Ok(saved_response(project, settings))
     }
+}
+
+/// A table that could not be read, in DSS's words.
+fn unreadable(e: anyhow::Error) -> (StatusCode, ErrorResponse) {
+    (StatusCode::UNPROCESSABLE_ENTITY, ErrorResponse { error: dss_message(&e), hint: String::new() })
 }

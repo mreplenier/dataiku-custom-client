@@ -14,6 +14,7 @@ use super::kit;
 use super::motion::{self, Look, STILL};
 use super::theme::{Palette, mono, sans};
 use crate::dss::datasets::{DatasetField, DatasetSettings};
+use crate::dss::schema::SchemaRefresh;
 use crate::ui::Server;
 use crate::ui::datasets::DatasetResponse;
 
@@ -28,6 +29,16 @@ enum State {
 }
 
 type Read = Task<Result<DatasetResponse, String>>;
+
+/// A schema read from the table, and what it is on its way to.
+enum Schema {
+    /// The first press on a declared schema: compared, nothing written;
+    /// for the dataset named.
+    Preview(String, Task<Result<SchemaRefresh, String>>),
+    /// Declared where there were no columns (no summary), or replaced by
+    /// the comparison's token (its summary).
+    Write(Option<String>, Read),
+}
 
 /// `#ds-compare`'s views.
 #[derive(Clone, Copy, PartialEq)]
@@ -75,6 +86,12 @@ pub(crate) struct Dataset {
     targets: Vec<String>,
     compare: Option<SchemaDiff>,
     compare_menu: Option<egui::Pos2>,
+    /// `refresh`: the declared schema read against the table, waiting for
+    /// the press that writes it; the read or the write under way; and the
+    /// second press to bring into view once the comparison is in.
+    refresh: Option<SchemaRefresh>,
+    schema: Option<Schema>,
+    reveal: bool,
 }
 
 /// What the panel asks of the flow.
@@ -118,6 +135,9 @@ impl Dataset {
             targets: server.comparable(instance),
             compare: None,
             compare_menu: None,
+            refresh: None,
+            schema: None,
+            reveal: false,
         }
     }
 
@@ -171,6 +191,7 @@ impl Dataset {
         if let Some(c) = &mut self.compare {
             c.stale = true;
         }
+        self.refresh = None;
         self.held = Some(r);
     }
 
@@ -185,14 +206,14 @@ impl Dataset {
     }
 
     fn refresh_status(&mut self) {
-        if self.saving.is_some() || self.renaming.is_some() || !self.held.as_ref().is_some_and(|h| h.editable) {
+        if self.saving.is_some() || self.renaming.is_some() || self.schema.is_some() || !self.held.as_ref().is_some_and(|h| h.editable) {
             return;
         }
         // What a save or a rename said stays until something is typed.
         let (r, s) = self.changes();
         if r || s {
             self.status = (State::Dirty, "Modifié".into());
-        } else if self.status.0 == State::Dirty {
+        } else if self.status.0 == State::Dirty && self.refresh.is_none() {
             self.status = (State::Saved, "À jour".into());
         }
     }
@@ -225,6 +246,9 @@ impl Dataset {
                 }
             }
         }
+        if let Some(ask) = self.settle_schema() {
+            return Some(ask);
+        }
         let (was, task) = self.renaming.as_mut()?;
         let got = std::mem::replace(task.ready()?, Err(String::new()));
         let was = was.clone();
@@ -241,6 +265,101 @@ impl Dataset {
                 self.note = (e, true);
                 None
             }
+        }
+    }
+
+    /// The schema's answers: a comparison to show, or the columns written.
+    fn settle_schema(&mut self) -> Option<Ask> {
+        match self.schema.as_mut()? {
+            Schema::Preview(name, task) => {
+                let got = std::mem::replace(task.ready()?, Err(String::new()));
+                let same = *name == self.name;
+                self.schema = None;
+                match got {
+                    // The panel has since moved to another name: an answer
+                    // about the one it left.
+                    _ if !same => {}
+                    Ok(r) if r.identical => {
+                        self.status = (State::Saved, "À jour".into());
+                        self.note = (format!("Le schéma déclaré est celui de la table {}.", r.table), false);
+                    }
+                    Ok(r) => {
+                        self.status = (State::Dirty, "À remplacer".into());
+                        self.note = (format!("{} : {}.", r.table, r.summary), true);
+                        self.refresh = Some(r);
+                        self.reveal = true;
+                    }
+                    Err(e) => self.schema_failed(e),
+                }
+                None
+            }
+            Schema::Write(summary, task) => {
+                let got = std::mem::replace(task.ready()?, Err(String::new()));
+                let summary = summary.take();
+                self.schema = None;
+                match got {
+                    // `takeColumns`: the columns, and nothing else of the
+                    // answer — refilling the form would drop what is typed.
+                    Ok(r) => {
+                        let h = self.held.as_mut()?;
+                        h.settings.columns = r.settings.columns;
+                        self.refresh = None;
+                        if let Some(c) = &mut self.compare {
+                            c.stale = true;
+                        }
+                        self.note = match summary {
+                            Some(s) => {
+                                self.status = (State::Saved, "Schéma remplacé".into());
+                                (format!("Schéma relu depuis la table : {s}."), false)
+                            }
+                            None => {
+                                self.status = (State::Saved, "Schéma déclaré".into());
+                                (format!("{} colonnes lues dans la table.", h.settings.columns.len()), false)
+                            }
+                        };
+                        Some(Ask::Saved)
+                    }
+                    Err(e) => {
+                        self.schema_failed(e);
+                        None
+                    }
+                }
+            }
+        }
+    }
+
+    fn schema_failed(&mut self, e: String) {
+        self.status = (State::Error, "Échec".into());
+        self.note = (e, true);
+        self.refresh = None;
+    }
+
+    /// `#ds-infer`'s press: replace what is compared, compare a declared
+    /// schema, or declare one where there is none.
+    fn read_schema(&mut self, server: &Server, ctx: &egui::Context, instance: &str) {
+        let Some(h) = &self.held else { return };
+        let (s, i, p, n) = (server.clone(), instance.to_string(), self.project.clone(), h.settings.name.clone());
+        if let Some(r) = self.refresh.as_ref() {
+            let (token, summary) = (r.token.clone(), r.summary.clone());
+            self.status = (State::Saving, "Remplacement…".into());
+            self.schema = Some(Schema::Write(Some(summary), Task::spawn(ctx, async move {
+                let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+                s.write_dataset_schema(&client, &p, &n, &token).await.map_err(|(_, e)| e.said())
+            })));
+            return;
+        }
+        self.status = (State::Saving, "Lecture de la table…".into());
+        if h.settings.columns.is_empty() {
+            self.schema = Some(Schema::Write(None, Task::spawn(ctx, async move {
+                let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+                s.write_dataset_schema(&client, &p, &n, "").await.map_err(|(_, e)| e.said())
+            })));
+        } else {
+            let name = n.clone();
+            self.schema = Some(Schema::Preview(name, Task::spawn(ctx, async move {
+                let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+                s.preview_dataset_schema(&client, &p, &n).await.map_err(|(_, e)| e.said())
+            })));
         }
     }
 
@@ -400,8 +519,12 @@ impl Dataset {
     fn body(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, body: Rect, view: View, instance: &str, renamed: bool) {
         match view {
             View::Settings => {
-                if self.settings_ui(ui, p, body) && renamed && self.renaming.is_none() {
+                let (rename, infer) = self.settings_ui(ui, p, body);
+                if rename && renamed && self.renaming.is_none() {
                     self.rename(server, ui.ctx(), instance);
+                }
+                if infer {
+                    self.read_schema(server, ui.ctx(), instance);
                 }
             }
             View::Data => {
@@ -456,18 +579,18 @@ impl Dataset {
     }
 
     /// `.ds-body`, scrolling: Identité, Stockage, Description, Colonnes.
-    /// Answers whether a rename was asked.
-    fn settings_ui(&mut self, ui: &mut egui::Ui, p: &Palette, body: Rect) -> bool {
+    /// Answers whether a rename was asked, and a read of the table.
+    fn settings_ui(&mut self, ui: &mut egui::Ui, p: &Palette, body: Rect) -> (bool, bool) {
         let painter = ui.painter_at(body);
         let Some(held) = self.held.take() else {
-            return false;
+            return (false, false);
         };
-        let rename = self.form(ui, &painter, p, body, &held);
+        let asked = self.form(ui, &painter, p, body, &held);
         self.held = Some(held);
-        rename
+        asked
     }
 
-    fn form(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, body: Rect, held: &DatasetResponse) -> bool {
+    fn form(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, body: Rect, held: &DatasetResponse) -> (bool, bool) {
         let s = &held.settings;
         let editable = held.editable && self.saving.is_none() && self.renaming.is_none();
         let x = body.left() + 14.0;
@@ -535,37 +658,81 @@ impl Dataset {
         y += 1.0;
 
         // `Colonnes`: the declared schema, read-only — the recipe upstream
-        // writes it — at most 210 px of it, scrolling on its own.
+        // writes it — at most 210 px of it, scrolling on its own; while a
+        // read of the table waits to be written, the comparison in its place.
         y += 13.0;
         let count = if s.columns.is_empty() { String::new() } else { s.columns.len().to_string() };
         form::legend(painter, p, x, y, "Colonnes", &count);
         y += LINE + 9.0;
         let row_h = 3.0 + LINE + 3.0 + 1.0;
-        let all = if s.columns.is_empty() { LINE } else { s.columns.len() as f32 * row_h - 1.0 };
+        let n = self.refresh.as_ref().map_or(s.columns.len(), |r| r.columns.len());
+        let all = if n == 0 { LINE } else { n as f32 * row_h - 1.0 };
         let list = Rect::from_min_size(pos2(x, y), vec2(w, all.min(210.0)));
         if ui.rect_contains_pointer(list.intersect(body)) && all > 210.0 {
             self.cols_scroll = (self.cols_scroll - ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta.y))).clamp(0.0, all - 210.0);
         }
+        self.cols_scroll = self.cols_scroll.min((all - 210.0).max(0.0));
         let lp = painter.with_clip_rect(list.intersect(body));
-        if s.columns.is_empty() {
+        if n == 0 {
             lp.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, "Aucune colonne déclarée.", sans(12.0, 400), p.text_faint);
         }
-        for (k, c) in s.columns.iter().enumerate() {
+        for k in 0..n {
             let top = y + k as f32 * row_h - self.cols_scroll;
             let mid = top + 3.0 + LINE / 2.0;
-            lp.text(pos2(x, mid), Align2::LEFT_CENTER, super::sample::col_name(&c.name, &self.case), mono(12.0, 400), p.text);
-            lp.text(pos2(x + w, mid + 0.5), Align2::RIGHT_CENTER, &c.r#type, mono(11.0, 400), p.text_faint);
-            if k + 1 < s.columns.len() {
+            if let Some(r) = &self.refresh {
+                refresh_row(&lp, p, Rect::from_min_size(pos2(x, top), vec2(w, row_h)), &r.columns[k], &self.case);
+            } else {
+                let c = &s.columns[k];
+                lp.text(pos2(x, mid), Align2::LEFT_CENTER, super::sample::col_name(&c.name, &self.case), mono(12.0, 400), p.text);
+                lp.text(pos2(x + w, mid + 0.5), Align2::RIGHT_CENTER, &c.r#type, mono(11.0, 400), p.text_faint);
+            }
+            if k + 1 < n {
                 lp.hline(x..=x + w, top + row_h - 0.5, Stroke::new(1.0, p.border));
             }
         }
         y = list.bottom() + 6.0;
-        let hint = if !s.managed && s.reads_table {
-            "Ce dataset lit une table que rien dans le flow n'écrit : son schéma se relit depuis la table."
-        } else {
-            "Le schéma est écrit par la recipe qui produit ce dataset."
+        // `renderSchemaActions`: a table no recipe fills declares its
+        // columns from the table — once when there are none, again in two
+        // presses when it has changed; a managed dataset's are its recipe's.
+        let declared = !s.columns.is_empty();
+        let hint = match (!s.managed && s.reads_table, self.refresh.is_some()) {
+            (true, true) => "Remplacer écrit les colonnes de la table, dans son ordre ; celles que le schéma déclarait déjà gardent leur commentaire.",
+            (true, false) => "Ce dataset lit une table que rien dans le flow n'écrit : son schéma se relit depuis la table.",
+            _ => "Le schéma est écrit par la recipe qui produit ce dataset.",
         };
         y += form::hint(painter, p, x, y, w, hint, false);
+        let mut infer = false;
+        if held.editable && !s.managed && (s.reads_table || !declared) {
+            let label = if self.refresh.is_some() {
+                "Remplacer le schéma"
+            } else if declared {
+                "Relire depuis la table"
+            } else {
+                "Lire le schéma depuis la table"
+            };
+            y += 8.0;
+            let bw = kit::tiny_width(painter, p, label);
+            let busy = self.schema.is_some();
+            infer = kit::tiny(ui, painter, p, Rect::from_min_size(pos2(x, y), vec2(bw, 20.0)), ui.make_persistent_id("ds-infer"), label, self.refresh.is_some()) && !busy;
+            // Hidden while the replace is under way, as the page does.
+            let replacing = matches!(self.schema, Some(Schema::Write(Some(_), _)));
+            if self.refresh.is_some() && !replacing {
+                let cw = kit::tiny_width(painter, p, "Annuler");
+                if kit::tiny(ui, painter, p, Rect::from_min_size(pos2(x + bw + 6.0, y), vec2(cw, 20.0)), ui.make_persistent_id("ds-infer-cancel"), "Annuler", false) {
+                    self.refresh = None;
+                    self.note = (String::new(), false);
+                    self.status = (State::Saved, "À jour".into());
+                }
+            }
+            y += 20.0;
+            // `scrollIntoView({ block: "nearest" })`: the second press is
+            // under the list it is about, often below the fold.
+            // Painted where it was this frame: the next one shows it moved.
+            if std::mem::take(&mut self.reveal) && y > body.bottom() {
+                self.scroll += y - body.bottom();
+                ui.ctx().request_repaint();
+            }
+        }
         y += 13.0 + 14.0;
 
         // The body scrolls as one, what is under the pointer first.
@@ -574,7 +741,7 @@ impl Dataset {
             self.scroll -= ui.input(|i| i.smooth_scroll_delta.y);
         }
         self.scroll = self.scroll.clamp(0.0, (content - body.height()).max(0.0));
-        rename
+        (rename, infer)
     }
 
     /// The save: the storage, the description and the tags, together.
@@ -608,5 +775,47 @@ impl Dataset {
                 s.rename_dataset(&client, &p, &n, &t).await.map_err(|(_, e)| e.said())
             }),
         ));
+    }
+}
+
+/// `refreshRow`: one column of the table read against the declared schema,
+/// with the marks and tints of the instance comparison — here the table,
+/// there the schema, so a changed type reads from there to here.
+fn refresh_row(lp: &egui::Painter, p: &Palette, row: Rect, c: &crate::dss::schema::ColumnDiff, case: &str) {
+    let (tint, mark) = match c.kind.as_str() {
+        "+" => (Some(p.ok.gamma_multiply(if p.dark { 0.22 } else { 0.13 })), p.ok),
+        "-" => (Some(p.danger.gamma_multiply(if p.dark { 0.22 } else { 0.13 })), p.danger),
+        "~" => (Some(p.warn.gamma_multiply(0.14)), p.warn),
+        _ => (None, p.text_faint),
+    };
+    if let Some(t) = tint {
+        lp.rect_filled(row, 0.0, t);
+    }
+    let mid = row.top() + 3.0 + LINE / 2.0;
+    // `padding: 3px 6px`, the mark 1ch wide, the li's 10 px gap.
+    let x = row.left() + 6.0;
+    let font = mono(12.0, 400);
+    let ch = lp.layout_no_wrap("0".into(), font.clone(), p.text).size().x;
+    lp.text(pos2(x, mid), Align2::LEFT_CENTER, c.kind.trim(), font.clone(), mark);
+    let or_q = |t: &str| if t.is_empty() { "?".to_string() } else { t.to_string() };
+    let ty = if c.kind == "~" { format!("{} → {}", or_q(&c.there_type), or_q(&c.here_type)) } else if c.here_type.is_empty() { c.there_type.clone() } else { c.here_type.clone() };
+    let tg = lp.layout_no_wrap(ty, mono(11.0, 400), p.text_faint);
+    let end = row.right() - 6.0;
+    let tw = tg.size().x;
+    lp.galley(pos2(end - tw, mid + 0.5 - tg.size().y / 2.0), tg, p.text_faint);
+    let moved = c.moved.then(|| lp.layout_no_wrap("déplacée".into(), sans(11.0, 400), p.warn));
+    let name_x = x + ch + 10.0;
+    let room = end - tw - 10.0 - name_x - moved.as_ref().map_or(0.0, |g| 10.0 + g.size().x);
+    let gone = c.kind == "-";
+    let color = if gone { p.text_dim } else { p.text };
+    let shown = super::canvas::truncate(&super::sample::col_name(&c.name, case), room, |t| lp.layout_no_wrap(t.into(), font.clone(), color).size().x);
+    let ng = lp.layout_no_wrap(shown, font, color);
+    let nw = ng.size().x;
+    lp.galley(pos2(name_x, mid - ng.size().y / 2.0), ng, color);
+    if gone {
+        lp.hline(name_x..=name_x + nw, mid + 0.5, Stroke::new(1.0, color));
+    }
+    if let Some(g) = moved {
+        lp.galley(pos2(name_x + nw + 10.0, mid + 0.5 - g.size().y / 2.0), g, p.warn);
     }
 }
