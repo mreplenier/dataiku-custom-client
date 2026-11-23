@@ -25,7 +25,7 @@ pub(crate) mod recipes;
 pub(crate) mod remove;
 pub(crate) mod rows;
 pub(crate) mod run;
-mod scenarios;
+pub(crate) mod scenarios;
 mod search;
 mod settings;
 mod snowflake;

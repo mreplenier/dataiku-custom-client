@@ -32,6 +32,7 @@ mod reference;
 mod removal;
 mod run;
 mod sample;
+mod scenarios;
 mod schemadiff;
 mod snapshot;
 mod theme;
@@ -281,7 +282,7 @@ impl App {
     fn palette_source(&mut self, kind: Option<&'static str>, q: &str) -> palette::Source<PaletteAct> {
         use palette::{Entry, Source};
         match kind {
-            Some("scenario") => return Source::Notice("Les scénarios ne sont pas encore dans la fenêtre native.".into()),
+            Some("scenario") if !matches!(self.screen, Screen::Flow(_)) => return Source::Notice("Ouvrez un projet pour chercher un scénario.".into()),
             Some("code") => return Source::Notice("La recherche dans le code n'est pas encore dans la fenêtre native.".into()),
             Some("column") if !matches!(self.screen, Screen::Flow(_)) => return Source::Notice("Ouvrez un projet pour chercher une colonne.".into()),
             _ => {}
@@ -303,6 +304,7 @@ impl App {
                 }
                 let command = |label: &str, hint: &'static str, action| Entry { kind: "command", label: label.into(), sub: String::new(), hint, weight: 1.15, pinned: false, action };
                 out.push(command("Chercher une colonne…", ":", PaletteAct::Prefill(":")));
+                out.push(command("Chercher un scénario…", "*", PaletteAct::Prefill("*")));
                 Some(f.project.clone())
             }
             Screen::Home(_) => None,
@@ -434,8 +436,9 @@ impl App {
         let instance_at = r;
         let mut left = r.right() + 8.0;
         let narrow = width <= 1150.0;
-        if project.is_some() {
-            let mut views = vec![];
+        let mut views = vec![];
+        let mut views_at = Rect::NOTHING;
+        if let Screen::Flow(f) = &mut self.screen {
             if !narrow {
                 views.extend([
                     Item::Button(Some(Icon::Compare), Some("Comparer")),
@@ -444,8 +447,16 @@ impl App {
                 ]);
             }
             views.push(Item::Button(Some(Icon::Scenarios), Some("Scénarios")));
-            let (r, _) = kit::island(ui, &p, pos2(left, top), &views);
-            left = r.right() + 12.0;
+            // While it is the scenarios' list, the island leaves its place
+            // to it, as wide as the list (`.pop-open`).
+            views_at = Rect::from_min_size(pos2(left, top), vec2(kit::island_width(ui, &views), kit::ISLAND_H));
+            if f.scenarios.island_shown() {
+                let (_, clicked) = kit::island(ui, &p, views_at.min, &views);
+                if clicked == Some(views.len() - 1) {
+                    f.scenarios.set_open(true, ui.input(|i| i.time));
+                }
+            }
+            left = views_at.left() + f.scenarios.slot(views_at.width(), width) + 12.0;
         }
 
         // The right group, from the window's edge inwards.
@@ -530,6 +541,10 @@ impl App {
             if !self.finder.open && search(ui, &p, Rect::from_min_size(pos2(left, top), vec2(w, kit::ISLAND_H))) {
                 self.open_palette(ui.ctx(), "");
             }
+        }
+
+        if let Screen::Flow(f) = &mut self.screen {
+            f.scenarios_ui(ui, &self.server, &p, views_at, &views, full);
         }
 
         if self.instance_menu {

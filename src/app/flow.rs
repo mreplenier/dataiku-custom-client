@@ -82,6 +82,20 @@ pub(crate) struct FlowView {
     after_leave: Option<Go>,
     /// What lights the flow when it is not the selection: the lens's words.
     filter: Option<String>,
+    /// The project's scenarios under the top bar (scenarios.rs).
+    pub scenarios: super::scenarios::Panel,
+    /// A scenario in the seat, the one leaving it, and how many were opened:
+    /// another one is a crossfade.
+    scenario: Option<super::scenarios::Scenario>,
+    gone_scen: Option<super::scenarios::Scenario>,
+    opened: u32,
+    /// What lights the flow was asked from a scenario: closing it puts the
+    /// flow back.
+    scen_lit: bool,
+    /// What builds what, painted (`paintCoverage`).
+    coverage: Option<HashMap<String, bool>>,
+    /// What is lit is framed once the seat has its new width.
+    frame_next: bool,
     /// What framing has of the window: under the top bar, short of the panel.
     usable: Rect,
     full: Rect,
@@ -94,6 +108,7 @@ enum Form {
     Editor,
     Dataset,
     Removal,
+    Scenario(u32),
 }
 
 /// What the palette can ask of the flow.
@@ -113,6 +128,9 @@ pub(crate) enum Act {
     Column(String),
     Fit,
     Reload,
+    /// A scenario into the seat, and the list under the bar.
+    Scenario(String),
+    Scenarios,
 }
 
 /// What the flow asks of the window.
@@ -168,6 +186,13 @@ impl FlowView {
             morph: None,
             after_leave: None,
             filter: None,
+            scenarios: Default::default(),
+            scenario: None,
+            gone_scen: None,
+            opened: 0,
+            scen_lit: false,
+            coverage: None,
+            frame_next: false,
             usable: Rect::NOTHING,
             full: Rect::NOTHING,
         }
@@ -228,6 +253,8 @@ impl FlowView {
                         }
                         self.details = Some(read_details(server, ui.ctx(), &self.instance, &self.project));
                         self.columns = Some(read_columns(server, ui.ctx(), &self.instance, &self.project));
+                        // `preloadScenarios`: once, a reload keeps them.
+                        self.scenarios.load(server, ui.ctx(), &self.instance, &self.project);
                     }
                 }
                 Err(e) if self.flow.is_none() => {
@@ -245,15 +272,20 @@ impl FlowView {
         }
         // The flow's keys are the flow's only where nothing is being typed.
         let typing = ui.memory(|m| m.focused().is_some());
-        let (reload, esc, fit, beside, cols) = ui.input(|i| {
+        let (reload, esc, fit, beside, cols, list) = ui.input(|i| {
             (
                 i.modifiers.command && i.key_pressed(egui::Key::R) || i.key_pressed(egui::Key::F5),
                 !typing && i.key_pressed(egui::Key::Escape),
                 !typing && i.key_pressed(egui::Key::F) && !i.modifiers.any(),
                 !typing && i.key_pressed(egui::Key::E) && i.modifiers.shift_only(),
                 !typing && i.key_pressed(egui::Key::L) && i.modifiers.shift_only(),
+                !typing && i.key_pressed(egui::Key::A) && !i.modifiers.any(),
             )
         });
+        // A, `openScenariosPanel`.
+        if list {
+            self.scenarios.set_open(true, ui.input(|i| i.time));
+        }
         // Maj+L, the lineage of the columns rather than of the object.
         if cols && self.col_lineage.is_some() {
             self.leave_columns(ui.ctx());
@@ -295,6 +327,12 @@ impl FlowView {
                 if !ds.escape() {
                     self.gone_ds = self.dataset.take();
                 }
+            } else if self.scenarios.open {
+                self.scenarios.set_open(false, ui.input(|i| i.time));
+            } else if self.scenario.is_some() {
+                self.close_scenario();
+            } else if self.coverage.is_some() {
+                self.paint_coverage(false);
             } else if self.selected.is_none() && self.filter.is_none() {
                 return Go::Home;
             } else {
@@ -333,6 +371,8 @@ impl FlowView {
             super::dataset::Dataset::rect(full).width() + 20.0
         } else if self.removal.is_some() {
             500.0 + 20.0
+        } else if self.scenario.is_some() {
+            super::scenarios::rect(full).width() + 20.0
         } else if self.selected.is_some() && self.col_lineage.is_none() {
             inspector::WIDTH + 20.0
         } else {
@@ -343,6 +383,9 @@ impl FlowView {
         let covered = if seat > 0.0 || beside > 0.0 { seat.max(10.0) + beside } else { 0.0 };
         if covered > 0.0 {
             self.usable.set_right(full.right() - covered - 10.0);
+        }
+        if std::mem::take(&mut self.frame_next) {
+            self.frame_lit(&flow);
         }
         // Landing on an object selects it, lineage and all, in the framing
         // the whole project has: what it is part of is the point.
@@ -414,6 +457,7 @@ impl FlowView {
             building: &self.building,
             going: &going,
             breaking: &breaking,
+            coverage: self.coverage.as_ref(),
         };
         let mut col_ask = None;
         match &mut self.col_lineage {
@@ -486,6 +530,8 @@ impl FlowView {
             Some(Form::Dataset)
         } else if self.removal.is_some() {
             Some(Form::Removal)
+        } else if self.scenario.is_some() {
+            Some(Form::Scenario(self.opened))
         } else {
             // The inspector describes a flow object out of sight under the
             // columns; the selection stays, so leaving is a return.
@@ -495,6 +541,7 @@ impl FlowView {
             Some(Form::Editor) => super::editor::Editor::rect(full, wide),
             Some(Form::Inspector(_)) => inspector::rect(full),
             Some(Form::Dataset) => super::dataset::Dataset::rect(full),
+            Some(Form::Scenario(_)) => super::scenarios::rect(full),
             _ => self.seat.map_or(Rect::NOTHING, |s| s.1),
         };
         let was = self.seat.map(|s| s.0);
@@ -503,7 +550,7 @@ impl FlowView {
                 (Some(Form::Removal), _) | (_, Some(Form::Removal)) | (None, None) => None,
                 (None, Some(_)) => Some(Kind::Open),
                 (Some(_), None) => Some(Kind::Close),
-                (Some(Form::Inspector(_)), Some(Form::Inspector(_))) => Some(Kind::Swap),
+                (Some(Form::Inspector(_)), Some(Form::Inspector(_))) | (Some(Form::Scenario(_)), Some(Form::Scenario(_))) => Some(Kind::Swap),
                 _ => Some(Kind::Shape),
             };
             self.morph = kind.map(|k| (was, Morph::new(k, self.seat.map_or(to, |s| s.1), now)));
@@ -515,7 +562,9 @@ impl FlowView {
         if self.morph.is_none() {
             self.gone = None;
             self.gone_ds = None;
+            self.gone_scen = None;
         }
+        let scenarios = self.scenarios.list().cloned();
         let shape = self.morph.as_ref().is_some_and(|(_, m)| m.kind == Kind::Shape);
         let look = self.morph.as_ref().map_or(motion::STILL, |(_, m)| m.new_look(ui, to));
         if let Some((from, m)) = &self.morph {
@@ -540,6 +589,12 @@ impl FlowView {
                         if let Some(ds) = &mut self.gone_ds {
                             ds.hide_head = shape;
                             ds.ui(ui, server, p, &self.instance, full);
+                        }
+                    }
+                    Some(Form::Scenario(_)) => {
+                        if let Some(sc) = &mut self.gone_scen {
+                            sc.hide_head = shape;
+                            sc.ui(ui, server, p, full, scenarios.as_ref(), &self.instance);
                         }
                     }
                     _ => {}
@@ -615,6 +670,12 @@ impl FlowView {
                     self.reload(server, ui.ctx());
                 }
                 None => {}
+            }
+        } else if let Some(sc) = &mut self.scenario {
+            sc.hide_head = shape;
+            let asked = sc.ui(ui, server, p, full, scenarios.as_ref(), &self.instance);
+            if let Some(a) = asked {
+                self.scenario_ask(server, ui.ctx(), a);
             }
         } else if let Some(i) = self.selected.filter(|_| self.col_lineage.is_none()) {
             if self.armed_at.is_some_and(|at| now - at > ARM_S) {
@@ -701,13 +762,16 @@ impl FlowView {
             && shape
         {
             let painter = ui.painter_at(full);
-            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>| match f {
+            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, sc: Option<&mut super::scenarios::Scenario>| match f {
                 Form::Inspector(i) => flow.nodes.get(i).map(|n| inspector::head(&painter, p, n, full)),
                 Form::Editor => ed.map(|e| e.head(&painter, p, full)),
                 Form::Dataset => ds.map(|d| d.head(&painter, p, full)),
+                Form::Scenario(_) => sc.map(|s| s.head(&painter, p, full)),
                 Form::Removal => None,
             };
-            if let (Some(a), Some(b)) = (from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref())), form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref()))) {
+            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_scen.as_mut()));
+            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.scenario.as_mut()));
+            if let (Some(a), Some(b)) = (old, new) {
                 m.heads(ui, &a, &b);
             }
         }
@@ -733,6 +797,10 @@ impl FlowView {
         .collect();
         if !items.is_empty() {
             items.push(("En construction", p.accent, false));
+        }
+        // `COVERAGE_LEGEND`, in the states' place while the flow is painted.
+        if self.coverage.is_some() {
+            items = vec![("Construit par un scénario actif", p.ok, false), ("Construit par aucun", p.warn, false)];
         }
         let key_font = sans(12.0, 400);
         let key_widths: Vec<f32> = items.iter().map(|(l, ..)| 7.0 + 5.0 + width(l, &key_font)).collect();
@@ -887,6 +955,7 @@ impl FlowView {
                     } else if resp.clicked() {
                         self.filter = None;
                         self.lineage = None;
+                        self.scen_lit = false;
                     }
                     continue;
                 }
@@ -932,6 +1001,16 @@ impl FlowView {
         if kind == Some("column") && self.columns.as_mut().and_then(|t| t.ready()).is_none() {
             return Source::Notice("Lecture des schémas…".into());
         }
+        // Read right after the flow: this covers the seconds before it lands.
+        let scenarios = self.scenarios.list().cloned();
+        if kind == Some("scenario") {
+            match &scenarios {
+                None => return Source::Notice("Lecture des scénarios…".into()),
+                Some(Err(e)) => return Source::Notice(format!("Scénarios illisibles : {e}")),
+                Some(Ok(l)) if l.scenarios.is_empty() && l.lost.is_empty() => return Source::Notice("Ce projet n'a aucun scénario : rien n'y tourne tout seul.".into()),
+                _ => {}
+            }
+        }
         let mut out: Vec<Entry<Act>> = vec![];
         let mut add = |label: &str, hint: &'static str, action: Act, sub: &str| {
             out.push(Entry { kind: "command", label: label.into(), sub: sub.into(), hint, weight: 1.15, pinned: false, action });
@@ -952,6 +1031,28 @@ impl FlowView {
         }
         add("Rafraîchir le flow", "R", Act::Reload, "");
         add("Ajuster à l'écran", "F", Act::Fit, "");
+        add("Scénarios du projet", "A", Act::Scenarios, "");
+        // Their id in the sub-title, and their state: « inactif » is searched.
+        if let Some(Ok(l)) = &scenarios {
+            for s in &l.scenarios {
+                let mut bits = vec![];
+                if s.id != s.name {
+                    bits.push(s.id.clone());
+                }
+                if !s.active {
+                    bits.push("inactif".into());
+                }
+                bits.push(s.triggers.first().map_or("sans déclencheur".into(), |t| if t.summary.is_empty() { t.r#type.clone() } else { t.summary.clone() }));
+                if !s.builds.is_empty() {
+                    bits.push(format!("{} objet(s)", s.builds.len()));
+                }
+                let label = if s.name.is_empty() { s.id.clone() } else { s.name.clone() };
+                out.push(Entry { kind: "scenario", label, sub: bits.join(" · "), hint: "", weight: if s.active { 1.0 } else { 0.8 }, pinned: false, action: Act::Scenario(s.id.clone()) });
+            }
+            for lost in &l.lost {
+                out.push(Entry { kind: "scenario", label: lost.r#ref.clone(), sub: lost.reason.clone(), hint: "", weight: 0.7, pinned: false, action: Act::Scenario(lost.r#ref.clone()) });
+            }
+        }
         for n in &flow.nodes {
             let what = if !n.operation.is_empty() { &n.operation } else if !n.sub_type.is_empty() { &n.sub_type } else { &n.kind };
             out.push(Entry {
@@ -1062,6 +1163,130 @@ impl FlowView {
             }
             Act::Fit => self.fit(),
             Act::Reload => self.reload(server, ctx),
+            Act::Scenario(id) => self.open_scenario(server, ctx, &id, vec![], 0.0),
+            Act::Scenarios => self.scenarios.set_open(true, ctx.input(|i| i.time)),
+        }
+    }
+
+    /// The list under the bar, from the island at `island`: what a click in
+    /// it asks, and a press outside it, which puts it away.
+    pub fn scenarios_ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, island: Rect, items: &[kit::Item], full: Rect) {
+        let (asked, outside) = self.scenarios.ui(ui, p, island, items, full);
+        if outside {
+            self.scenarios.set_open(false, ui.input(|i| i.time));
+        }
+        if let Some(a) = asked {
+            self.scenario_ask(server, ui.ctx(), a);
+        }
+    }
+
+    fn scenario_ask(&mut self, server: &Server, ctx: &egui::Context, a: super::scenarios::Ask) {
+        use super::scenarios::{Ask, Lit};
+        match a {
+            // Open *then* light: lighting frames the flow, and framing before
+            // the seat is there put half of it behind the panel.
+            Ask::Open { id, light } => {
+                self.open_scenario(server, ctx, &id, vec![], 0.0);
+                let found = self.scenarios.list().and_then(|l| l.as_ref().ok()).and_then(|l| l.scenarios.iter().find(|s| s.id == id)).map(|s| (if s.name.is_empty() { id.clone() } else { s.name.clone() }, s.builds.clone()));
+                if light && let Some((name, refs)) = found {
+                    self.light(Lit::Scenario(name), refs);
+                }
+            }
+            Ask::Light(lit, refs) => self.light(lit, refs),
+            Ask::Coverage(on) => self.paint_coverage(on),
+            Ask::Close => self.close_scenario(),
+            Ask::Follow(id) => {
+                let trail = match &mut self.scenario {
+                    Some(sc) => {
+                        let mut t = std::mem::take(&mut sc.trail);
+                        t.push((sc.id.clone(), sc.name(), sc.scroll));
+                        t
+                    }
+                    None => vec![],
+                };
+                self.open_scenario(server, ctx, &id, trail, 0.0);
+            }
+            Ask::Back => {
+                let Some(sc) = &mut self.scenario else { return };
+                let mut trail = std::mem::take(&mut sc.trail);
+                if let Some((id, _, scroll)) = trail.pop() {
+                    self.open_scenario(server, ctx, &id, trail, scroll);
+                }
+            }
+            Ask::OpenInDss => {
+                if let (Some(sc), Ok(c)) = (&self.scenario, server.client(&self.instance))
+                    && let Err(e) = crate::ui::open_in_browser(&super::scenarios::dss_url(&c.instance().url, &self.project, &sc.id))
+                {
+                    crate::journal!("app: navigateur injoignable : {e:#}");
+                }
+            }
+            Ask::Toast(t) => self.toast = Some(t),
+        }
+    }
+
+    /// `openScenario`: the scenario in the seat, in the place of whatever
+    /// held it — the flow's selection included.
+    fn open_scenario(&mut self, server: &Server, ctx: &egui::Context, id: &str, trail: Vec<(String, String, f32)>, scroll: f32) {
+        if let Some(ed) = &mut self.editor {
+            if ed.dirty() {
+                ed.ask_leave(ctx, true);
+                return;
+            }
+            self.gone = self.editor.take();
+        }
+        self.gone_ds = self.dataset.take().or(self.gone_ds.take());
+        self.removal = None;
+        self.select(None);
+        self.gone_scen = self.scenario.take();
+        self.opened += 1;
+        self.scenario = Some(super::scenarios::Scenario::open(server, ctx, &self.instance, &self.project, id, trail, scroll));
+    }
+
+    /// `closeScenario`, and what it lit with it.
+    fn close_scenario(&mut self) {
+        self.gone_scen = self.scenario.take();
+        if std::mem::take(&mut self.scen_lit) {
+            self.filter = None;
+            self.lineage = None;
+        }
+    }
+
+    /// `lightScenario`: what a scenario, one of its steps or the coverage
+    /// names, lit like a lineage; what is in another project is said.
+    fn light(&mut self, lit: super::scenarios::Lit, refs: Vec<String>) {
+        use super::scenarios::Lit;
+        let Some(flow) = self.flow.clone() else { return };
+        let hits: HashSet<String> = refs.iter().filter(|r| flow.nodes.iter().any(|n| &n.id == *r)).cloned().collect();
+        let n = hits.len();
+        let objets = format!("{n} objet{}", if n > 1 { "s" } else { "" });
+        if n < refs.len() {
+            self.toast = Some(format!("{n} allumés ici sur {} : le reste est dans d'autres projets.", refs.len()));
+        }
+        // The selection steps aside: the lens says what is lit.
+        self.select(None);
+        self.filter = Some(match lit {
+            Lit::Orphans => format!("Aucun scénario · {objets}"),
+            Lit::Step(name) => format!("{name} · {objets}"),
+            Lit::Scenario(name) => format!("Scénario {name} · {objets}"),
+        });
+        // `setMatches`: nothing to light is no lens on the cards.
+        self.lineage = (!hits.is_empty()).then_some(hits);
+        self.scen_lit = true;
+        self.frame_next = true;
+    }
+
+    /// `paintCoverage`: green for what an active scenario builds, amber for
+    /// what nothing does while a recipe writes it.
+    fn paint_coverage(&mut self, on: bool) {
+        self.scenarios.painting = on;
+        self.coverage = None;
+        if !on {
+            return;
+        }
+        if let Some(Ok(l)) = self.scenarios.list() {
+            let mut states: HashMap<String, bool> = l.coverage.by_object.keys().map(|r| (r.clone(), true)).collect();
+            states.extend(l.coverage.orphans.iter().map(|r| (r.clone(), false)));
+            self.coverage = Some(states);
         }
     }
 
@@ -1212,8 +1437,13 @@ impl FlowView {
     }
 
     fn select(&mut self, i: Option<usize>) {
+        // An object of the flow takes the seat from a scenario.
+        if i.is_some() && self.scenario.is_some() {
+            self.gone_scen = self.scenario.take();
+        }
         self.selected = i;
         self.filter = None;
+        self.scen_lit = false;
         self.armed_at = None;
         self.note = None;
         self.zone_edit = Default::default();
