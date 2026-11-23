@@ -38,6 +38,7 @@ mod schemadiff;
 mod settle;
 mod snapshot;
 mod theme;
+mod variables;
 
 use std::future::Future;
 

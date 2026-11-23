@@ -16,7 +16,8 @@ use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
-use super::{CACHE_TTL, ErrorResponse, Params, Server, bad, body, fail, json, not_allowed, now_rfc3339, ok, param, project_key, refuse, within};
+use super::history::{Answer, answer, failed};
+use super::{CACHE_TTL, ErrorResponse, Params, Server, bad, body, fail, not_allowed, now_rfc3339, ok, param, project_key, within};
 use crate::config::{Instance, ROLE_AUTOMATION};
 use crate::dss::variables::{self as vars, SCOPE_LOCAL, SCOPE_STANDARD, VarRef, VarRow, VarSources};
 use crate::dss::{self, Client, Obj};
@@ -24,23 +25,23 @@ use crate::dss::{self, Client, Obj};
 /// A project's variables, as edited and as resolved.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct VariablesResponse {
-    project: String,
+pub(crate) struct VariablesResponse {
+    pub(crate) project: String,
     /// The two scopes as text, indented and sorted: what the panel edits, and
     /// what it sends back as the base a save is checked against.
-    standard: String,
-    local: String,
+    pub(crate) standard: String,
+    pub(crate) local: String,
     /// Every variable with the value a recipe sees.
-    rows: Vec<VarRow>,
+    pub(crate) rows: Vec<VarRow>,
     /// Why the instance's variables are not among the rows.
     #[serde(skip_serializing_if = "String::is_empty")]
-    instance_unread: String,
-    standard_editable: bool,
-    local_editable: bool,
+    pub(crate) instance_unread: String,
+    pub(crate) standard_editable: bool,
+    pub(crate) local_editable: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
-    reason: String,
+    pub(crate) reason: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    saved_at: String,
+    pub(crate) saved_at: String,
 }
 
 /// A save. `base` is the text each scope had when the panel read it; a scope
@@ -182,9 +183,8 @@ async fn read_variables(s: Server, q: Params) -> Response {
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    // Always fresh: the panel is where someone looks at what is there now.
-    match within(30, s.variable_sources(&client, project, true)).await {
-        Ok(e) => ok(&variables_response(client.instance(), project, &e)),
+    match s.variables(&client, project).await {
+        Ok(r) => ok(&r),
         Err(e) => fail(&e),
     }
 }
@@ -193,9 +193,6 @@ fn scope_word(scope: &str) -> &'static str {
     if scope == SCOPE_LOCAL { "variables locales" } else { "variables standard" }
 }
 
-/// Saves one scope or both, on a fresh read, and refuses a scope that changed
-/// in DSS since the panel read it: overwriting it would revert a change nobody
-/// on this side has seen.
 async fn write_variables(s: Server, raw: Bytes) -> Response {
     let req: VariablesUpdate = match body(&raw) {
         Ok(b) => b,
@@ -209,67 +206,79 @@ async fn write_variables(s: Server, raw: Bytes) -> Response {
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let (can_standard, can_local, reason) = editability(client.instance());
-    if (req.standard.is_some() && !can_standard) || (req.local.is_some() && !can_local) {
-        return refuse(StatusCode::FORBIDDEN, reason);
+    answer(s.save_variables(&client, project, req.standard, req.local, &req.base).await)
+}
+
+impl Server {
+    /// The project's variables, as edited and as resolved — always read
+    /// afresh: the panel is where someone looks at what is there now.
+    pub(crate) async fn variables(&self, client: &Client, project: &str) -> anyhow::Result<VariablesResponse> {
+        let e = within(30, self.variable_sources(client, project, true)).await?;
+        Ok(variables_response(client.instance(), project, &e))
     }
 
-    // Parsed before anything is read: a typo is the typist's to fix, and it
-    // costs DSS nothing to say so.
-    let mut edits: Vec<(&str, Obj)> = vec![];
-    for (scope, text) in [(SCOPE_STANDARD, &req.standard), (SCOPE_LOCAL, &req.local)] {
-        let Some(text) = text else { continue };
-        let parsed = match vars::parse_scope(text) {
-            Ok(p) => p,
-            Err(e) => return bad(format!("Variables {} : {e:#}", scope_word(scope).trim_start_matches("variables "))),
-        };
-        if !req.base.contains_key(scope) {
-            return bad(format!("portée {scope} envoyée sans la version lue"));
+    /// Saves one scope or both, on a fresh read, and refuses a scope that
+    /// changed in DSS since the panel read it: overwriting it would revert a
+    /// change nobody on this side has seen.
+    pub(crate) async fn save_variables(&self, client: &Client, project: &str, standard: Option<String>, local: Option<String>, base: &HashMap<String, String>) -> Answer<VariablesResponse> {
+        let said = |status, error: String| Err((status, ErrorResponse { error, hint: String::new() }));
+        let (can_standard, can_local, reason) = editability(client.instance());
+        if (standard.is_some() && !can_standard) || (local.is_some() && !can_local) {
+            return said(StatusCode::FORBIDDEN, reason);
         }
-        edits.push((scope, parsed));
-    }
-
-    let saved = within(30, async {
-        let mut raw = client.project_variables(project).await?;
-        for (scope, _) in &edits {
-            if !vars::same_scope(&vars::scope_text(&raw, scope), &req.base[*scope]) {
-                return Ok(Err(json(
-                    StatusCode::CONFLICT,
-                    &ErrorResponse {
+        // Parsed before anything is read: a typo is the typist's to fix, and
+        // it costs DSS nothing to say so.
+        let mut edits: Vec<(&str, Obj)> = vec![];
+        for (scope, text) in [(SCOPE_STANDARD, &standard), (SCOPE_LOCAL, &local)] {
+            let Some(text) = text else { continue };
+            let parsed = match vars::parse_scope(text) {
+                Ok(p) => p,
+                Err(e) => return said(StatusCode::BAD_REQUEST, format!("Variables {} : {e:#}", scope_word(scope).trim_start_matches("variables "))),
+            };
+            if !base.contains_key(scope) {
+                return said(StatusCode::BAD_REQUEST, format!("portée {scope} envoyée sans la version lue"));
+            }
+            edits.push((scope, parsed));
+        }
+        let saved = within(30, async {
+            let mut raw = client.project_variables(project).await?;
+            for (scope, _) in &edits {
+                if !vars::same_scope(&vars::scope_text(&raw, scope), &base[*scope]) {
+                    return Ok(Err(ErrorResponse {
                         error: format!("Les {} ont changé dans DSS depuis l'ouverture du panneau : rien n'a été écrit.", scope_word(scope)),
                         hint: "Rouvrez le panneau pour partir de la version actuelle.".into(),
-                    },
-                )));
+                    }));
+                }
             }
-        }
-        let mut changed = false;
-        for (scope, parsed) in edits {
-            let mut alone = Obj::new();
-            alone.insert(scope.to_string(), parsed.clone().into());
-            if vars::same_scope(&vars::scope_text(&raw, scope), &vars::scope_text(&alone, scope)) {
-                continue;
+            let mut changed = false;
+            for (scope, parsed) in edits {
+                let mut alone = Obj::new();
+                alone.insert(scope.to_string(), parsed.clone().into());
+                if vars::same_scope(&vars::scope_text(&raw, scope), &vars::scope_text(&alone, scope)) {
+                    continue;
+                }
+                raw.insert(scope.to_string(), parsed.into());
+                changed = true;
             }
-            raw.insert(scope.to_string(), parsed.into());
-            changed = true;
-        }
-        if changed {
-            client.save_project_variables(project, &raw).await?;
-            crate::journal!("ui: variables de {project} enregistrées sur {}", client.instance().name);
-        }
-        s.drop_vars(&project_key(&client, project));
-        let e = s.variable_sources(&client, project, true).await?;
-        Ok(Ok((e, changed)))
-    })
-    .await;
-    match saved {
-        Ok(Ok((e, changed))) => {
-            let mut resp = variables_response(client.instance(), project, &e);
             if changed {
-                resp.saved_at = now_rfc3339();
+                client.save_project_variables(project, &raw).await?;
+                crate::journal!("ui: variables de {project} enregistrées sur {}", client.instance().name);
             }
-            ok(&resp)
+            self.drop_vars(&project_key(client, project));
+            let e = self.variable_sources(client, project, true).await?;
+            Ok(Ok((e, changed)))
+        })
+        .await;
+        match saved {
+            Ok(Ok((e, changed))) => {
+                let mut resp = variables_response(client.instance(), project, &e);
+                if changed {
+                    resp.saved_at = now_rfc3339();
+                }
+                Ok(resp)
+            }
+            Ok(Err(conflict)) => Err((StatusCode::CONFLICT, conflict)),
+            Err(e) => Err(failed(e)),
         }
-        Ok(Err(conflict)) => conflict,
-        Err(e) => fail(&e),
     }
 }

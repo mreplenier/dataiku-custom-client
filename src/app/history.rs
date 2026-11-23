@@ -522,7 +522,7 @@ pub(crate) fn lines_ui<'a>(painter: &egui::Painter, p: &Palette, region: Rect, m
             // Without the brackets' pairs: a line alone has half of them.
             for t in highlight::tokens(&text, lang) {
                 let class = if matches!(t.class, highlight::Class::Bracket(_)) { highlight::Class::Plain } else { t.class };
-                super::code::append_token(&mut job, &text[t.start..t.end], class, p);
+                super::code::append_token(&mut job, &text[t.start..t.end], class, p, 13.0);
             }
         }
         let g = code.layout_job(job);

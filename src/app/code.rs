@@ -13,6 +13,8 @@ mod multi;
 use super::theme::{Palette, mono};
 
 const SIZE: f32 = 13.0;
+/// A line at `--fs-code`, the editor's; a field of another size has its
+/// own (`CodeField::size`).
 pub const LINE: f32 = SIZE * 1.55;
 const PAD_TOP: f32 = 12.0;
 const PAD_RIGHT: f32 = 14.0;
@@ -33,6 +35,8 @@ pub struct CodeField {
     typed_at: f64,
     tokens: Option<(u64, Vec<Token>)>,
     pub read_only: bool,
+    /// The font's size: `--fs-code`, or `--fs-xs` in a `.cp-code-wrap`.
+    pub size: f32,
     /// The caret moved or the text changed: scroll it into sight.
     follow: bool,
     /// Give the field the focus on its next frame, as the editor does on open.
@@ -103,7 +107,7 @@ pub struct Outcome {
 
 impl CodeField {
     pub fn new(text: String, read_only: bool) -> CodeField {
-        CodeField { text, caret: 0, anchor: 0, want_col: None, scroll: egui::Vec2::ZERO, undo: vec![], redo: vec![], steps: 0, typed_at: 0.0, tokens: None, read_only, follow: false, focus: true, marks: vec![], hover: None, tip_since: None, geo: (0.0, 1.0, 0.0), found: (vec![], None), reveal_at: None, extra: vec![], column_from: None, blink_since: 0.0, now: 0.0 }
+        CodeField { text, caret: 0, anchor: 0, want_col: None, scroll: egui::Vec2::ZERO, undo: vec![], redo: vec![], steps: 0, typed_at: 0.0, tokens: None, read_only, size: SIZE, follow: false, focus: true, marks: vec![], hover: None, tip_since: None, geo: (0.0, 1.0, 0.0), found: (vec![], None), reveal_at: None, extra: vec![], column_from: None, blink_since: 0.0, now: 0.0 }
     }
 
     fn line_starts(&self) -> Vec<usize> {
@@ -355,12 +359,13 @@ impl CodeField {
 
     /// Where byte `at` is drawn: the bottom-left of its line.
     pub fn screen_pos(&self, at: usize) -> Pos2 {
+        let lh = self.size * 1.55;
         let (left, cw, top) = self.geo;
         let starts = self.line_starts();
         let line = Self::line_of(&starts, at);
         let end = self.line_end(&starts, line);
         let col = Self::col_of(&self.text[starts[line]..end], at - starts[line]);
-        pos2(left + col as f32 * cw - self.scroll.x, top + PAD_TOP + (line + 1) as f32 * LINE - self.scroll.y)
+        pos2(left + col as f32 * cw - self.scroll.x, top + PAD_TOP + (line + 1) as f32 * lh - self.scroll.y)
     }
 
     /// Replaces the whole text, as one step undo takes back.
@@ -405,6 +410,7 @@ impl CodeField {
 
     /// Draws the field in `rect` and takes the keys while it has the focus.
     pub fn ui(&mut self, ui: &mut egui::Ui, p: &Palette, rect: Rect, recipe_type: &str) -> Outcome {
+        let lh = self.size * 1.55;
         let id = ui.make_persistent_id("code-field");
         let resp = ui.interact(rect, id, Sense::click_and_drag());
         let focused = ui.memory(|m| m.has_focus(id));
@@ -416,7 +422,7 @@ impl CodeField {
             ui.memory_mut(|m| m.set_focus_lock_filter(id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: false }));
         }
         let painter = ui.painter_at(rect);
-        let font = mono(SIZE, 400);
+        let font = mono(self.size, 400);
         let cw = painter.layout_no_wrap("0".into(), font.clone(), p.text).size().x;
         let starts = self.line_starts();
         let digits = starts.len().to_string().len();
@@ -431,14 +437,14 @@ impl CodeField {
         // The mouse: a click puts the caret, a drag selects, a double click
         // takes the word, Shift extends.
         let to_byte = |pos: Pos2, scroll: egui::Vec2, text: &str, starts: &[usize]| {
-            let line = (((pos.y - rect.top() - PAD_TOP + scroll.y) / LINE).floor().max(0.0) as usize).min(starts.len() - 1);
+            let line = (((pos.y - rect.top() - PAD_TOP + scroll.y) / lh).floor().max(0.0) as usize).min(starts.len() - 1);
             let col = ((pos.x - code_left + scroll.x) / cw).round().max(0.0) as usize;
             let end = starts.get(line + 1).map_or(text.len(), |s| s - 1);
             starts[line] + Self::byte_at(&text[starts[line]..end], col)
         };
         // Alt+clic adds a caret, Alt+Maj and a drag a column of them.
         let point = |pos: Pos2, scroll: egui::Vec2| {
-            let row = ((pos.y - rect.top() - PAD_TOP + scroll.y) / LINE).floor().max(0.0) as usize;
+            let row = ((pos.y - rect.top() - PAD_TOP + scroll.y) / lh).floor().max(0.0) as usize;
             (row, ((pos.x - code_left + scroll.x) / cw).round().max(0.0) as usize)
         };
         if !resp.dragged() {
@@ -492,14 +498,14 @@ impl CodeField {
         // Within the text's extent, and the caret in sight after a move.
         let starts = self.line_starts();
         let view_h = rect.height() - PAD_TOP;
-        let max_y = (starts.len() as f32 * LINE + PAD_TOP * 2.0 - rect.height()).max(0.0);
+        let max_y = (starts.len() as f32 * lh + PAD_TOP * 2.0 - rect.height()).max(0.0);
         if self.follow {
             let line = Self::line_of(&starts, self.caret);
-            let y = line as f32 * LINE;
+            let y = line as f32 * lh;
             if y < self.scroll.y {
                 self.scroll.y = y;
-            } else if y + LINE > self.scroll.y + view_h - PAD_TOP {
-                self.scroll.y = y + LINE - view_h + PAD_TOP;
+            } else if y + lh > self.scroll.y + view_h - PAD_TOP {
+                self.scroll.y = y + lh - view_h + PAD_TOP;
             }
             let end = self.line_end(&starts, line);
             let x = Self::col_of(&self.text[starts[line]..end], self.caret - starts[line]) as f32 * cw;
@@ -515,9 +521,9 @@ impl CodeField {
             let start = start.min(self.text.len());
             let line = Self::line_of(&starts, start);
             let end = self.line_end(&starts, line);
-            let top = PAD_TOP + line as f32 * LINE;
+            let top = PAD_TOP + line as f32 * lh;
             let view_w = rect.right() - code_left;
-            if top < self.scroll.y + 24.0 || top + LINE > self.scroll.y + rect.height() - 24.0 {
+            if top < self.scroll.y + 24.0 || top + lh > self.scroll.y + rect.height() - 24.0 {
                 self.scroll.y = (top - rect.height() / 3.0).max(0.0);
             }
             let left = Self::col_of(&self.text[starts[line]..end], start - starts[line]) as f32 * cw;
@@ -535,8 +541,8 @@ impl CodeField {
         self.scroll.x = self.scroll.x.clamp(0.0, (widest as f32 * cw - (rect.right() - code_left)).max(0.0));
 
         // What is in sight, line by line.
-        let first = (self.scroll.y / LINE).floor() as usize;
-        let shown = (rect.height() / LINE).ceil() as usize + 1;
+        let first = (self.scroll.y / lh).floor() as usize;
+        let shown = (rect.height() / lh).ceil() as usize + 1;
         let caret_line = Self::line_of(&starts, self.caret);
         // The current match, once selected, is shown by its ring alone, as
         // the page does while the find bar has the focus.
@@ -546,7 +552,7 @@ impl CodeField {
         let mut tk = tokens.partition_point(|t| t.end <= starts.get(first).copied().unwrap_or(0));
         for line in first..(first + shown).min(starts.len()) {
             let (ls, le) = (starts[line], self.line_end(&starts, line));
-            let y = rect.top() + PAD_TOP + line as f32 * LINE - self.scroll.y;
+            let y = rect.top() + PAD_TOP + line as f32 * lh - self.scroll.y;
             // The gutter: numbers right-aligned 8 px from its edge.
             // `.lint-*`: the line's worst remark colours its number.
             let worst = self.marks.iter().filter(|m| m.from < le.max(ls + 1) && m.to >= ls).map(|m| m.level).max();
@@ -557,13 +563,13 @@ impl CodeField {
                 None if line == caret_line && focused => p.text,
                 None => p.text_faint,
             };
-            painter.text(pos2(rect.left() + gut_w - 8.0, y + LINE / 2.0), Align2::RIGHT_CENTER, (line + 1).to_string(), font.clone(), num_color);
+            painter.text(pos2(rect.left() + gut_w - 8.0, y + lh / 2.0), Align2::RIGHT_CENTER, (line + 1).to_string(), font.clone(), num_color);
             let text = &self.text[ls..le];
             // The selection on this line.
             if sel.start < sel.end && sel.start <= le && sel.end >= ls {
                 let a = Self::col_of(text, sel.start.max(ls) - ls) as f32;
                 let b = Self::col_of(text, sel.end.min(le) - ls) as f32 + if sel.end > le { 0.6 } else { 0.0 };
-                let r = Rect::from_min_max(pos2(code_left + a * cw - self.scroll.x, y), pos2(code_left + b * cw - self.scroll.x, y + LINE));
+                let r = Rect::from_min_max(pos2(code_left + a * cw - self.scroll.x, y), pos2(code_left + b * cw - self.scroll.x, y + lh));
                 code_clip.rect_filled(r, 0.0, p.accent.gamma_multiply(if p.dark { 0.34 } else { 0.24 }));
             }
             // `.editor-carets .sel`: the other carets' selections, a line end
@@ -573,7 +579,7 @@ impl CodeField {
                 if a < b && a <= le && b >= ls {
                     let x0 = Self::col_of(text, a.max(ls) - ls) as f32;
                     let x1 = Self::col_of(text, b.min(le) - ls) as f32 + if b > le { 1.0 } else { 0.0 };
-                    let r = Rect::from_min_max(pos2(code_left + x0 * cw - self.scroll.x, y), pos2(code_left + x1 * cw - self.scroll.x, y + LINE));
+                    let r = Rect::from_min_max(pos2(code_left + x0 * cw - self.scroll.x, y), pos2(code_left + x1 * cw - self.scroll.x, y + lh));
                     code_clip.rect_filled(r, 0.0, p.accent.gamma_multiply(if p.dark { 0.34 } else { 0.24 }));
                 }
             }
@@ -584,7 +590,7 @@ impl CodeField {
                 let (a, b) = (t.start.max(ls), t.end.min(le));
                 if a < b {
                     let piece = self.text[a..b].replace('\t', &" ".repeat(TAB));
-                    append_token(&mut job, &piece, t.class, p);
+                    append_token(&mut job, &piece, t.class, p, self.size);
                 }
                 if t.end > le {
                     break;
@@ -592,7 +598,7 @@ impl CodeField {
                 tk += 1;
             }
             let galley = painter.layout_job(job);
-            let base = y + (LINE - galley.size().y) / 2.0;
+            let base = y + (lh - galley.size().y) / 2.0;
             // `.editor-find .fm`: the matches on this line, amber, the
             // current one stronger and ringed, as tall as the glyphs.
             let (found, current) = &self.found;
@@ -612,7 +618,7 @@ impl CodeField {
                 let a = code_left + Self::col_of(text, m.from.max(ls) - ls) as f32 * cw - self.scroll.x;
                 let b = code_left + Self::col_of(text, m.to.min(le) - ls) as f32 * cw - self.scroll.x;
                 if m.blank {
-                    code_clip.rect_filled(Rect::from_min_max(pos2(a, y + 1.0), pos2(b, y + LINE - 1.0)), 0.0, p.text_dim.gamma_multiply(0.22));
+                    code_clip.rect_filled(Rect::from_min_max(pos2(a, y + 1.0), pos2(b, y + lh - 1.0)), 0.0, p.text_dim.gamma_multiply(0.22));
                     continue;
                 }
                 let (color, width) = match m.level {
@@ -633,7 +639,7 @@ impl CodeField {
                 if self.extra.is_empty() {
                     if line == caret_line {
                         let x = code_left + Self::col_of(text, self.caret - ls) as f32 * cw - self.scroll.x;
-                        code_clip.vline(x, (y + 2.0)..=(y + LINE - 2.0), Stroke::new(1.5, p.accent));
+                        code_clip.vline(x, (y + 2.0)..=(y + lh - 2.0), Stroke::new(1.5, p.accent));
                     }
                 } else {
                     for h in std::iter::once(self.caret).chain(self.extra.iter().map(|r| r.h)).filter(|h| (ls..=le).contains(h)) {
@@ -658,11 +664,12 @@ impl CodeField {
     /// Answers whether it is up.
     #[allow(clippy::too_many_arguments)]
     fn card(&mut self, ui: &egui::Ui, p: &Palette, rect: Rect, code_left: f32, cw: f32, starts: &[usize], focused: bool, now: f64) -> bool {
+        let lh = self.size * 1.55;
         if self.marks.is_empty() {
             return false;
         }
         let byte_at = |pos: Pos2| {
-            let line = ((pos.y - rect.top() - PAD_TOP + self.scroll.y) / LINE).floor();
+            let line = ((pos.y - rect.top() - PAD_TOP + self.scroll.y) / lh).floor();
             if line < 0.0 || line as usize >= starts.len() {
                 return None;
             }
@@ -698,7 +705,7 @@ impl CodeField {
         let line = Self::line_of(starts, from);
         let end = self.line_end(starts, line);
         let x = code_left + Self::col_of(&self.text[starts[line]..end], from - starts[line]) as f32 * cw - self.scroll.x;
-        let anchor = pos2(x, rect.top() + PAD_TOP + line as f32 * LINE - self.scroll.y + LINE);
+        let anchor = pos2(x, rect.top() + PAD_TOP + line as f32 * lh - self.scroll.y + lh);
         let layer = egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("lint-tip"));
         let mut painter = ui.ctx().layer_painter(layer);
         // `lint-tip-in`.
@@ -720,7 +727,7 @@ impl CodeField {
         let h: f32 = items.iter().map(|(r, m)| 4.0 + r.size().y + 1.0 + m.size().y + 4.0).sum::<f32>() + 8.0 + (items.len() - 1) as f32;
         let screen = ui.ctx().content_rect();
         let left = anchor.x.clamp(8.0, screen.right() - w - 8.0);
-        let top = if anchor.y + 6.0 + h > screen.bottom() - 8.0 { anchor.y - LINE - h - 6.0 } else { anchor.y + 6.0 };
+        let top = if anchor.y + 6.0 + h > screen.bottom() - 8.0 { anchor.y - lh - h - 6.0 } else { anchor.y + 6.0 };
         let card = Rect::from_min_size(pos2(left, top), egui::vec2(w, h));
         painter.extend(super::kit::surface(card, super::kit::RADIUS, p));
         painter.rect_filled(card.shrink(1.0), super::kit::RADIUS - 1.0, p.bg_elevated);
@@ -1046,8 +1053,8 @@ fn indent_of(v: &str, at: usize) -> String {
 
 /// A token's colour and weight, as `.tok-*` has them, the `${…}` in a SQL
 /// string or name in the accent.
-pub(crate) fn append_token(job: &mut egui::text::LayoutJob, text: &str, class: Class, p: &Palette) {
-    let fmt = |color: Color32, weight: u16, italics: bool| egui::TextFormat { font_id: mono(SIZE, weight), color, italics, ..Default::default() };
+pub(crate) fn append_token(job: &mut egui::text::LayoutJob, text: &str, class: Class, p: &Palette, size: f32) {
+    let fmt = |color: Color32, weight: u16, italics: bool| egui::TextFormat { font_id: mono(size, weight), color, italics, ..Default::default() };
     let f = match class {
         Class::Plain => fmt(p.text, 400, false),
         Class::Comment => fmt(p.syn_comment, 400, true),

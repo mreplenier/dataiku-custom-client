@@ -65,6 +65,9 @@ pub(crate) struct FlowView {
     /// A dataset's settings in the seat (dataset.rs), and the one leaving.
     dataset: Option<super::dataset::Dataset>,
     gone_ds: Option<super::dataset::Dataset>,
+    /// The project's variables in the seat (variables.rs), and leaving it.
+    vars: Option<super::variables::Variables>,
+    gone_vars: Option<super::variables::Variables>,
     /// A recipe read-only beside the seat (reference.rs).
     reference: Option<super::reference::Reference>,
     /// "Éditer" on it waits on the editor's question about unsaved code.
@@ -143,6 +146,7 @@ enum Form {
     Inspector(usize),
     Editor,
     Dataset,
+    Variables,
     Removal,
     Scenario(u32),
 }
@@ -152,6 +156,8 @@ enum Form {
 pub(crate) enum Act {
     /// F2, `renameSelected`: the name on screen turned into its field.
     Rename,
+    /// V, `openProjectVariables`.
+    Variables,
     /// Select an object and bring it to the middle, at full size at least.
     Select(String),
     Build(crate::dss::build::BuildMode),
@@ -245,6 +251,8 @@ impl FlowView {
             gone: None,
             dataset: None,
             gone_ds: None,
+            vars: None,
+            gone_vars: None,
             reference: None,
             swap_after_leave: false,
             col_lineage: None,
@@ -383,6 +391,9 @@ impl FlowView {
                 !typing && i.key_pressed(egui::Key::I) && !i.modifiers.any(),
             )
         });
+        if !typing && ui.input(|i| i.key_pressed(egui::Key::V) && !i.modifiers.any()) {
+            self.open_variables(server, ui.ctx());
+        }
         // I, isolating or the way out of it.
         if iso {
             self.act(Act::Isolate, server, ui.ctx());
@@ -451,6 +462,8 @@ impl FlowView {
                 if !ds.escape() {
                     self.gone_ds = self.dataset.take();
                 }
+            } else if self.vars.is_some() {
+                self.gone_vars = self.vars.take();
             } else if self.scenarios.open {
                 self.scenarios.set_open(false, ui.input(|i| i.time));
             } else if self.scenario.is_some() {
@@ -696,6 +709,8 @@ impl FlowView {
             Some(Form::Editor)
         } else if self.dataset.is_some() {
             Some(Form::Dataset)
+        } else if self.vars.is_some() {
+            Some(Form::Variables)
         } else if self.removal.is_some() {
             Some(Form::Removal)
         } else if self.scenario.is_some() {
@@ -709,6 +724,7 @@ impl FlowView {
             Some(Form::Editor) => super::editor::Editor::rect(full, wide),
             Some(Form::Inspector(_)) => inspector::rect(full),
             Some(Form::Dataset) => super::dataset::Dataset::rect(full),
+            Some(Form::Variables) => super::variables::Variables::rect(full),
             Some(Form::Scenario(_)) => super::scenarios::rect(full),
             _ => self.seat.map_or(Rect::NOTHING, |s| s.1),
         };
@@ -730,6 +746,7 @@ impl FlowView {
         if self.morph.is_none() {
             self.gone = None;
             self.gone_ds = None;
+            self.gone_vars = None;
             self.gone_scen = None;
         }
         let scenarios = self.scenarios.list().cloned();
@@ -757,6 +774,12 @@ impl FlowView {
                         if let Some(ds) = &mut self.gone_ds {
                             ds.hide_head = shape;
                             ds.ui(ui, server, p, &self.instance, full);
+                        }
+                    }
+                    Some(Form::Variables) => {
+                        if let Some(v) = &mut self.gone_vars {
+                            v.hide_head = shape;
+                            v.ui(ui, server, p, &self.instance, full);
                         }
                     }
                     Some(Form::Scenario(_)) => {
@@ -824,6 +847,12 @@ impl FlowView {
                     self.select_after = Some(now);
                     self.reload(server, ui.ctx());
                 }
+                None => {}
+            }
+        } else if let Some(v) = &mut self.vars {
+            v.hide_head = shape;
+            match v.ui(ui, server, p, &self.instance, full) {
+                Some(super::variables::Ask::Close) => self.gone_vars = self.vars.take(),
                 None => {}
             }
         } else if let Some(panel) = &mut self.removal {
@@ -973,15 +1002,16 @@ impl FlowView {
             && shape
         {
             let painter = ui.painter_at(full);
-            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, sc: Option<&mut super::scenarios::Scenario>| match f {
+            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, va: Option<&super::variables::Variables>, sc: Option<&mut super::scenarios::Scenario>| match f {
                 Form::Inspector(i) => flow.nodes.get(i).map(|n| inspector::head(&painter, p, n, full)),
                 Form::Editor => ed.map(|e| e.head(&painter, p, full)),
                 Form::Dataset => ds.map(|d| d.head(&painter, p, full)),
+                Form::Variables => va.map(|v| v.head(&painter, p, full)),
                 Form::Scenario(_) => sc.map(|s| s.head(&painter, p, full)),
                 Form::Removal => None,
             };
-            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_scen.as_mut()));
-            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.scenario.as_mut()));
+            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_vars.as_ref(), self.gone_scen.as_mut()));
+            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.vars.as_ref(), self.scenario.as_mut()));
             if let (Some(a), Some(b)) = (old, new) {
                 m.heads(ui, &a, &b);
             }
@@ -1280,6 +1310,7 @@ impl FlowView {
         }
         add("Rafraîchir le flow", "R", Act::Reload, "");
         add("Ajuster à l'écran", "F", Act::Fit, "");
+        add("Variables du projet", "V", Act::Variables, "");
         add("Scénarios du projet", "A", Act::Scenarios, "");
         add("Console SQL", "Q", Act::Console, "écrire une requête et l'envoyer à Snowflake");
         // Their id in the sub-title, and their state: « inactif » is searched.
@@ -1384,6 +1415,7 @@ impl FlowView {
             }
             Act::Lineage => self.frame_lit(&flow),
             Act::Rename => self.rename_selected(server),
+            Act::Variables => self.open_variables(server, ctx),
             // Done where the palette is at hand, once the dock is drawn.
             Act::Isolate => self.dock_ask = Some(if self.isolated.is_some() { DockAsk::LeaveIsolation } else { DockAsk::Isolate }),
             Act::Filter(q, kind) => {
@@ -1573,6 +1605,7 @@ impl FlowView {
                 let mut ed = super::editor::Editor::open(server, &ctx, &self.instance, &self.project, &n.id);
                 ed.open_on = matches!(pick, Pick::RecipeSettings).then_some(1);
                 self.dataset = None;
+                self.vars = None;
                 self.editor = Some(ed);
             }
             Pick::DatasetSettings | Pick::Rows => {
@@ -1580,6 +1613,7 @@ impl FlowView {
                 let mut ds = super::dataset::Dataset::open(server, &ctx, &self.instance, &self.project, &name, &n.sub_type);
                 ds.open_on = matches!(pick, Pick::Rows).then_some(1);
                 self.editor = None;
+                self.vars = None;
                 self.dataset = Some(ds);
             }
             Pick::Beside => self.open_beside(server, &ctx, &n.id, &n.sub_type, &n.foreign),
@@ -1662,7 +1696,7 @@ impl FlowView {
             out.push((Entry::Sep, None));
             out.push((item("Ajuster la vue", "F"), Some((false, Pick::Act(Act::Fit)))));
             out.push((item("Rafraîchir le flow", "R"), Some((false, Pick::Act(Act::Reload)))));
-            out.push((item("Variables du projet", "V"), Some((false, Pick::NotYet("Le panneau des variables")))));
+            out.push((item("Variables du projet", "V"), Some((false, Pick::Act(Act::Variables)))));
             out.push((item("Documentation du projet", ""), Some((false, Pick::NotYet("La documentation du projet")))));
         }
         out
@@ -1675,6 +1709,21 @@ impl FlowView {
         let zoom = ((room.width() - 128.0) / z.w as f32).min((room.height() - 128.0) / z.h as f32).clamp(canvas::ZONE_MAP + canvas::FADE, MAX_ZOOM);
         let center = vec2((z.x + z.w / 2.0) as f32, (z.y + z.h / 2.0) as f32) * zoom;
         self.view = Some(View { offset: room.center().to_vec2() - center, zoom });
+    }
+
+    /// `openProjectVariables`: the variables in the seat, the panel there
+    /// closed — but not over code that is not saved yet.
+    fn open_variables(&mut self, server: &Server, ctx: &egui::Context) {
+        if self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
+            self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+            return;
+        }
+        self.editor = None;
+        self.dataset = None;
+        if self.scenario.is_some() {
+            self.close_scenario();
+        }
+        self.vars = Some(super::variables::Variables::open(server, ctx, &self.instance, &self.project));
     }
 
     /// `renamable`: an object of this project, a recipe or a dataset, on an
