@@ -6,3 +6,4 @@ config.json
 secrets.json
 .DS_Store
 /.claude/worktrees/
+__pycache__/
