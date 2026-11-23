@@ -32,6 +32,9 @@ pub(crate) struct Rows {
     /// What the menus offer, from the last read that came back — kept apart
     /// so that a read that failed still leaves a filter to undo.
     all: Vec<SampleColumn>,
+    /// Each column's frequent values in those rows, the filter's
+    /// suggestions: the value most likely to be typed is one already seen.
+    top: Vec<(String, Vec<String>)>,
     ops: Option<BTreeMap<&'static str, &'static [FilterOp]>>,
     queryable: bool,
     query_note: String,
@@ -74,6 +77,7 @@ impl Rows {
             reading: None,
             got: None,
             all: vec![],
+            top: vec![],
             ops: None,
             queryable: false,
             query_note: String::new(),
@@ -269,6 +273,7 @@ impl Rows {
             self.reading = None;
             if let Ok(r) = &got {
                 self.all = if r.all_columns.is_empty() { r.sample.columns.clone() } else { r.all_columns.clone() };
+                self.top = r.sample.columns.iter().zip(&r.sample.profiles).map(|(c, pr)| (c.name.clone(), pr.top.iter().map(|t| t.value.clone()).collect())).collect();
                 self.ops = r.sample.operators.clone();
                 self.queryable = r.queryable;
                 self.query_note = r.query_note.clone();
@@ -502,11 +507,13 @@ impl Rows {
                         ui.memory_mut(|m| m.request_focus(vid));
                     }
                     let resp = kit::input(ui, painter, p, r[2], vid, value, "valeur", mono(12.0, 400), vec2(10.0, 0.0), true, None);
+                    let top = self.top.iter().find(|(c, _)| c == column).map_or(&[][..], |(_, t)| t.as_slice());
+                    let listed = kit::suggest(ui, painter, p, &resp, r[2], value, top);
                     let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
-                    if resp.lost_focus() && esc {
+                    if resp.lost_focus() && esc && !listed {
                         fill = Some(Fill::Close);
                     }
-                    submit = resp.lost_focus() && enter;
+                    submit = resp.lost_focus() && enter && !listed;
                 }
                 let k = r.len() - 2;
                 submit |= kit::tiny_primary(ui, painter, p, r[k], id("filter"), "Filtrer");

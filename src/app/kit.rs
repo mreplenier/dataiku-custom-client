@@ -815,6 +815,8 @@ pub fn menu(ui: &Ui, p: &Palette, id: egui::Id, at: Pos2, entries: &[Entry]) -> 
     let x = at.x.min(screen.right() - w - 8.0).max(8.0);
     let y = at.y.min(screen.bottom() - h - 8.0).max(8.0);
     let mut picked = None;
+    // The row the keys are on, for a list walked from its field (`suggest`).
+    let hot = ui.data(|d| d.get_temp::<usize>(id.with("hot")));
     let shown = egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(pos2(x, y)).show(ctx, |ui| {
         let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::click());
         let painter = ui.painter();
@@ -835,7 +837,7 @@ pub fn menu(ui: &Ui, p: &Palette, id: egui::Id, at: Pos2, entries: &[Entry]) -> 
                 }
                 Entry::Item { label, hint, disabled } => {
                     let resp = ui.interact(row, id.with(i), Sense::click());
-                    if resp.hovered() && !disabled {
+                    if (resp.hovered() || hot == Some(i)) && !disabled {
                         painter.rect_filled(row, RADIUS_SM, p.bg_hover);
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
@@ -867,4 +869,95 @@ pub fn menu(ui: &Ui, p: &Palette, id: egui::Id, at: Pos2, entries: &[Entry]) -> 
         picked = Some(None);
     }
     picked
+}
+
+/// Whether a `suggest` list was on screen last frame: its Escape is
+/// Chrome's popup's, which closes it and nothing under it.
+pub fn suggesting(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<u64>(egui::Id::unique("suggest-open"))).is_some_and(|n| n + 1 >= ctx.cumulative_pass_nr())
+}
+
+/// `<input list>` and its `<datalist>`, after the field `resp` in `r`:
+/// Chrome's ▾ in the field while it is hovered or focused, and under it
+/// the options holding what is typed (case aside), opened by a press in
+/// the field, by typing or by ↓, walked by ↑/↓, taken by a click or by
+/// Enter, closed by Escape, a press elsewhere or the field left. The list
+/// is the app's `menu`, not the engine's popup. Answers whether Enter or
+/// Escape was the list's, not the field's: its owner then does nothing
+/// with them.
+pub fn suggest(ui: &Ui, painter: &egui::Painter, p: &Palette, resp: &Response, r: Rect, text: &mut String, options: &[String]) -> bool {
+    if options.is_empty() {
+        return false;
+    }
+    // Memory's word rather than the response's, which a field inside a
+    // disabled-looking parent reports unfocused while it is typed in.
+    let focused = ui.memory(|m| m.has_focus(resp.id));
+    if resp.hovered() || focused {
+        // `::-webkit-calendar-picker-indicator`, 7 px wide, in the text's
+        // colour, 18 px from the field's end and a little under its middle.
+        let (x, y) = (r.right() - 18.0, r.center().y);
+        painter.add(egui::Shape::convex_polygon(vec![pos2(x - 3.5, y - 1.7), pos2(x + 3.5, y - 1.7), pos2(x, y + 4.9)], p.text, Stroke::NONE));
+    }
+    let id = resp.id.with("suggest");
+    let list = id.with("list");
+    let (mut open, mut hot) = ui.data(|d| (d.get_temp::<bool>(id).unwrap_or(false), d.get_temp::<usize>(list.with("hot"))));
+    let needle = text.to_lowercase();
+    let shown: Vec<&String> = options.iter().filter(|o| o.to_lowercase().contains(&needle)).collect();
+    if resp.changed() {
+        (open, hot) = (true, None);
+    }
+    let (down, up, enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+    let visible = open && !shown.is_empty();
+    if visible {
+        let pass = ui.ctx().cumulative_pass_nr();
+        ui.data_mut(|d| d.insert_temp(egui::Id::unique("suggest-open"), pass));
+    }
+    if focused && down {
+        hot = if visible { Some(hot.map_or(0, |h| (h + 1).min(shown.len() - 1))) } else { None };
+        open = true;
+    }
+    if visible && up {
+        hot = hot.and_then(|h| h.checked_sub(1));
+    }
+    let mut took = None;
+    let mut keys = false;
+    if visible && resp.lost_focus() && esc {
+        (open, keys) = (false, true);
+    }
+    if visible && resp.lost_focus() && enter && let Some(h) = hot.filter(|h| *h < shown.len()) {
+        (took, keys) = (Some(h), true);
+    }
+    if visible && took.is_none() && open {
+        let entries: Vec<Entry> = shown.iter().map(|o| Entry::item(o.as_str())).collect();
+        match menu(ui, p, list, r.left_bottom() + vec2(0.0, 4.0), &entries) {
+            Some(Some(i)) => took = Some(i),
+            Some(None) => open = false,
+            None => {}
+        }
+    }
+    if let Some(i) = took {
+        *text = shown[i].clone();
+        (open, hot) = (false, None);
+        ui.memory_mut(|m| m.request_focus(resp.id));
+        // The caret after what was taken, as Chrome leaves it.
+        let mut st = egui::TextEdit::load_state(ui.ctx(), resp.id).unwrap_or_default();
+        st.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(text.chars().count()))));
+        st.store(ui.ctx(), resp.id);
+    } else if keys {
+        ui.memory_mut(|m| m.request_focus(resp.id));
+    } else if ui.input(|i| i.pointer.any_pressed() && i.pointer.press_origin().is_some_and(|o| r.contains(o))) {
+        open = true;
+    } else if !focused && !ui.input(|i| i.pointer.any_down()) {
+        (open, hot) = (false, None);
+    }
+    ui.data_mut(|d| {
+        d.insert_temp(id, open);
+        match hot {
+            Some(h) => {
+                d.insert_temp(list.with("hot"), h);
+            }
+            None => d.remove::<usize>(list.with("hot")),
+        }
+    });
+    keys
 }

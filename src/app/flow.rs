@@ -272,16 +272,25 @@ impl FlowView {
         }
         // The flow's keys are the flow's only where nothing is being typed.
         let typing = ui.memory(|m| m.focused().is_some());
+        let suggesting = kit::suggesting(ui.ctx());
         let (reload, esc, fit, beside, cols, list) = ui.input(|i| {
             (
                 i.modifiers.command && i.key_pressed(egui::Key::R) || i.key_pressed(egui::Key::F5),
-                !typing && i.key_pressed(egui::Key::Escape),
+                !typing && !suggesting && i.key_pressed(egui::Key::Escape),
                 !typing && i.key_pressed(egui::Key::F) && !i.modifiers.any(),
                 !typing && i.key_pressed(egui::Key::E) && i.modifiers.shift_only(),
                 !typing && i.key_pressed(egui::Key::L) && i.modifiers.shift_only(),
                 !typing && i.key_pressed(egui::Key::A) && !i.modifiers.any(),
             )
         });
+        // F2, `renameSelected`: the dataset panel's title when it is open;
+        // the inspector's and the editor's are not ported yet.
+        if !typing
+            && ui.input(|i| i.key_pressed(egui::Key::F2))
+            && let Some(ds) = &mut self.dataset
+        {
+            ds.start_rename();
+        }
         // A, `openScenariosPanel`.
         if list {
             self.scenarios.set_open(true, ui.input(|i| i.time));

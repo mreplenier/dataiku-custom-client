@@ -92,6 +92,9 @@ pub(crate) struct Dataset {
     refresh: Option<SchemaRefresh>,
     schema: Option<Schema>,
     reveal: bool,
+    /// The title turned into its field (`wireInlineRename`), with what is
+    /// typed in it; true the first frame, to focus and select it.
+    title_edit: Option<(String, bool)>,
 }
 
 /// What the panel asks of the flow.
@@ -138,13 +141,16 @@ impl Dataset {
             refresh: None,
             schema: None,
             reveal: false,
+            title_edit: None,
         }
     }
 
     /// Escape, for what is open in the view on screen; true when
     /// something went and the panel stays.
     pub fn escape(&mut self) -> bool {
-        if self.compare_menu.take().is_some() {
+        // The title's field keeps its Escape (`stopPropagation`): egui has
+        // already taken the focus from it by the time the flow asks.
+        if self.title_edit.take().is_some() || self.compare_menu.take().is_some() {
             return true;
         }
         self.view == View::Data && self.rows.as_mut().is_some_and(|r| r.escape())
@@ -169,6 +175,68 @@ impl Dataset {
         let font = sans(13.0, 550);
         let name = super::canvas::truncate(&self.name, sx - 5.0 - 5.0 - 9.0 - nx, |t| painter.layout_no_wrap(t.into(), font.clone(), p.text).size().x);
         kit::Head { badge: Some((pos2(x, row), b)), name: (pos2(nx, row), vec![name], 13.0, p.text, 0.0) }
+    }
+
+    /// `renamable`: a name DSS will take now.
+    fn renamable(&self) -> bool {
+        self.held.as_ref().is_some_and(|h| h.editable) && self.saving.is_none() && self.renaming.is_none() && self.view == View::Settings
+    }
+
+    /// F2: the title turned into its field.
+    pub fn start_rename(&mut self) {
+        if self.renamable() && self.title_edit.is_none() {
+            self.title_edit = Some((self.name.clone(), true));
+        }
+    }
+
+    /// The title as rename.js has it: `.renamable` under the pointer, a
+    /// click for its field (`.input.mono.inline-rename`, 24 px) in the
+    /// name's cell, Enter to rename, Escape or a click away to give up.
+    /// Answers a rename asked; the name is not painted while it is typed.
+    fn title_box(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, full: Rect, h: &mut kit::Head) -> bool {
+        if !self.renamable() {
+            self.title_edit = None;
+            return false;
+        }
+        let panel = Self::rect(full);
+        let row = h.name.0.y;
+        let state_w = painter.layout_no_wrap(self.status.1.clone(), sans(12.0, 400), p.text).size().x;
+        let right = panel.right() - 1.0 - 10.0 - 24.0 - 9.0 - state_w - 5.0 - 5.0 - 9.0;
+        let id = ui.make_persistent_id("ds-title");
+        if let Some((text, first)) = &mut self.title_edit {
+            h.name.1.clear();
+            let r = Rect::from_min_max(pos2(h.name.0.x, row - 12.0), pos2(right, row + 12.0));
+            let fid = id.with("field");
+            if std::mem::take(first) {
+                ui.memory_mut(|m| m.request_focus(fid));
+                let mut st = egui::TextEdit::load_state(ui.ctx(), fid).unwrap_or_default();
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()))));
+                st.store(ui.ctx(), fid);
+            }
+            let resp = kit::input(ui, painter, p, r, fid, text, "", mono(12.0, 400), vec2(9.0, 0.0), true, None);
+            if resp.lost_focus() {
+                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let next = text.trim();
+                let asked = enter && !next.is_empty() && next != self.name;
+                if !asked {
+                    self.title_edit = None;
+                }
+                return asked;
+            }
+            return false;
+        }
+        let w = h.name.1.first().map_or(0.0, |_| right - h.name.0.x);
+        let r = Rect::from_min_size(pos2(h.name.0.x, row - 13.0 * 1.35 / 2.0), vec2(w, 13.0 * 1.35));
+        let resp = ui.interact(r, id, Sense::click());
+        // `.renamable:hover` has no transition.
+        if resp.hovered() {
+            painter.rect_filled(r, kit::RADIUS_SM, p.bg_hover);
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+        }
+        if resp.clicked() {
+            self.title_edit = Some((self.name.clone(), true));
+        }
+        false
     }
 
     /// `fill`: the form as the server answered.
@@ -257,7 +325,7 @@ impl Dataset {
             Ok(r) => {
                 self.fill(r);
                 self.status = (State::Saved, "Renommé".into());
-                self.note = (format!("{was} est désormais {}.", self.name), false);
+                self.note = (format!("{was} est désormais {}. Les recipes qui le lisent ont suivi.", self.name), false);
                 Some(Ask::Renamed { was, now: self.name.clone() })
             }
             Err(e) => {
@@ -376,7 +444,12 @@ impl Dataset {
         painter.hline(panel.x_range(), head.bottom(), Stroke::new(1.0, p.border));
         let row = head.top() + 10.0 + 12.0;
         if !self.hide_head {
-            self.head(&painter, p, full).paint(&painter);
+            let mut h = self.head(&painter, p, full);
+            if self.title_box(ui, &painter, p, full, &mut h) {
+                let to = self.title_edit.take().map(|(t, _)| t).unwrap_or_default();
+                self.rename(server, ui.ctx(), instance, to.trim());
+            }
+            h.paint(&painter);
         }
         let close = Rect::from_min_size(pos2(head.right() - 10.0 - 24.0, row - 12.0), vec2(24.0, 24.0));
         if super::editor::icon_button(ui, &painter, p, close, "ds-close", |pt, c, k| {
@@ -521,7 +594,8 @@ impl Dataset {
             View::Settings => {
                 let (rename, infer) = self.settings_ui(ui, p, body);
                 if rename && renamed && self.renaming.is_none() {
-                    self.rename(server, ui.ctx(), instance);
+                    let to = self.field_name.trim().to_string();
+                    self.rename(server, ui.ctx(), instance, &to);
                 }
                 if infer {
                     self.read_schema(server, ui.ctx(), instance);
@@ -627,7 +701,12 @@ impl Dataset {
             form::label(painter, p, fx, y, &f.label);
             let r = Rect::from_min_size(pos2(fx, y + LINE + 5.0), vec2(fw, 29.0));
             if let Some(v) = self.storage.get_mut(k) {
-                kit::input(ui, painter, p, r, ui.make_persistent_id(("ds-p", &f.key)), v, "", mono(12.0, 400), vec2(10.0, 0.0), editable, None);
+                let resp = kit::input(ui, painter, p, r, ui.make_persistent_id(("ds-p", &f.key)), v, "", mono(12.0, 400), vec2(10.0, 0.0), editable, None);
+                // The connection is the only field with suggestions: the
+                // connections this project's own datasets already sit on.
+                if f.key == "connection" && editable {
+                    kit::suggest(ui, painter, p, &resp, r, v, &held.connections);
+                }
             }
             if f.wide || col == 1 {
                 col = 0;
@@ -763,9 +842,9 @@ impl Dataset {
     }
 
     /// `renameDataset`: every recipe around it rewritten by DSS.
-    fn rename(&mut self, server: &Server, ctx: &egui::Context, instance: &str) {
+    fn rename(&mut self, server: &Server, ctx: &egui::Context, instance: &str, to: &str) {
         let Some(h) = &self.held else { return };
-        let (was, to) = (h.settings.name.clone(), self.field_name.trim().to_string());
+        let (was, to) = (h.settings.name.clone(), to.to_string());
         let (s, i, p, n, t) = (server.clone(), instance.to_string(), self.project.clone(), was.clone(), to.clone());
         self.status = (State::Saving, "Renommage…".into());
         self.renaming = Some((
