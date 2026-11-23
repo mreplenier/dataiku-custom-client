@@ -320,7 +320,7 @@ impl Run {
                 }
                 let sent_h = sent_height(self.sent_open, &res.sent, &r.steps);
                 let rows = Rect::from_min_max(pos2(left, y), pos2(body.right(), (body.bottom() - sent_h).max(y)));
-                if let Some(super::sample::Said::Note(said)) = self.sample.ui(ui, &bp, p, rows, &shown, &head, case) {
+                if let Some(super::sample::Said::Note(said)) = self.sample.ui(ui, &bp, p, rows, &shown, &head, "", 0.0, case) {
                     act = Some(Act::Note(said));
                 }
                 sent(ui, &bp, p, &mut self.sent_open, left, rows.bottom(), w, &res.sent, &r.variables, &r.steps);

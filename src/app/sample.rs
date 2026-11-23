@@ -21,7 +21,6 @@ const SMALL: f32 = 11.0 * 1.45;
 /// `max-width` of a cell's content.
 const CELL_MAX: f32 = 360.0;
 
-#[derive(Default)]
 pub struct Sample {
     scroll: Vec2,
     /// The column the rows read are sorted on, ascending or not.
@@ -35,6 +34,9 @@ pub struct Sample {
     /// The order the database applied, column and ascending: the rows
     /// arrive in it and are not rearranged.
     pub server_sort: Option<(usize, bool)>,
+    /// Where the owner's tools go at the end of the head line, as wide as
+    /// it asked: the last frame's.
+    pub tools_at: Rect,
 }
 
 /// `wireSample`'s options: a dataset's rows can be filtered, sorted and
@@ -55,6 +57,8 @@ pub enum Said {
     /// back to the reading order.
     ServerSort(Option<(String, bool)>),
     Hide(String),
+    /// The filter form, on a column.
+    Compose(String),
 }
 
 /// What a menu's entry does.
@@ -74,6 +78,7 @@ impl Clone for Said {
             Said::Filter(t) => Said::Filter(t.clone()),
             Said::ServerSort(s) => Said::ServerSort(s.clone()),
             Said::Hide(c) => Said::Hide(c.clone()),
+            Said::Compose(c) => Said::Compose(c.clone()),
         }
     }
 }
@@ -97,6 +102,12 @@ pub fn col_name(name: &str, case: &str) -> String {
     }
 }
 
+impl Default for Sample {
+    fn default() -> Sample {
+        Sample { scroll: Vec2::ZERO, sort: None, card: None, card_scroll: 0.0, menu: None, offer: Offer::default(), server_sort: None, tools_at: Rect::NOTHING }
+    }
+}
+
 impl Sample {
     /// Escape: the menu, then the card; true when one of them went.
     pub fn escape(&mut self) -> bool {
@@ -115,22 +126,37 @@ impl Sample {
         sorted.unwrap_or_else(|| (0..s.rows.len()).collect())
     }
 
-    /// `sampleHTML` over `area`: `head` is where the rows came from.
-    /// Answers what a copy says, for the owner's note.
+    /// `rowsAsTSV`: what is on screen, in the order shown, the way a
+    /// spreadsheet pastes it — a value holding a tab, a line break or a
+    /// quote quoted as Excel quotes it.
+    pub fn tsv(&self, s: &DataSample) -> String {
+        let quote = |v: &str| if v.contains(['\t', '\n', '\r', '"']) { format!("\"{}\"", v.replace('"', "\"\"")) } else { v.to_string() };
+        let mut lines = vec![s.columns.iter().map(|c| quote(&c.name)).collect::<Vec<_>>().join("\t")];
+        for i in self.order(s) {
+            lines.push((0..s.columns.len()).map(|j| quote(s.rows[i].get(j).map_or("", String::as_str))).collect::<Vec<_>>().join("\t"));
+        }
+        lines.join("\n")
+    }
+
+    /// `sampleHTML` over `area`: `head` is where the rows came from, `tail`
+    /// what follows their count, `tools` the room the owner's tools take at
+    /// the line's end. Answers what a gesture asks of the owner.
     #[allow(clippy::too_many_arguments)]
-    pub fn ui(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, area: Rect, s: &DataSample, head: &str, case: &str) -> Option<Said> {
+    pub fn ui(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, area: Rect, s: &DataSample, head: &str, tail: &str, tools: f32, case: &str) -> Option<Said> {
         let (left, w) = (area.left(), area.width());
         let n = s.rows.len();
         let count = match n {
             0 => "Aucune ligne".to_string(),
             _ => format!("{n} ligne{}{}", if n > 1 { "s" } else { "" }, if s.more { ", et d'autres après" } else { "" }),
         };
-        let top = [head, &count].iter().filter(|t| !t.is_empty()).copied().collect::<Vec<_>>().join(" · ");
+        let top = [head, &count, tail].iter().filter(|t| !t.is_empty()).copied().collect::<Vec<_>>().join(" · ");
 
-        // `.smp-head`: at least 34 px, its words wrapping.
-        let g = wrapped(painter, top, sans(12.0, 400), p.text_dim, w - 28.0, LINE);
-        let head_h = (8.0 + g.size().y).max(34.0);
+        // `.smp-head`: at least 34 px, its words wrapping before the tools.
+        let room = if tools > 0.0 { w - 28.0 - 8.0 - tools } else { w - 28.0 };
+        let g = wrapped(painter, top, sans(12.0, 400), p.text_dim, room, LINE);
+        let head_h = (8.0 + g.size().y.max(if tools > 0.0 { 22.0 } else { 0.0 })).max(33.0);
         painter.galley(pos2(left + 14.0, area.top() + (head_h - g.size().y) / 2.0), g, p.text_dim);
+        self.tools_at = Rect::from_center_size(pos2(area.right() - 14.0 - tools / 2.0, area.top() + head_h / 2.0), vec2(tools, 22.0));
         painter.hline(area.x_range(), area.top() + head_h + 0.5, Stroke::new(1.0, p.border));
         let y = area.top() + head_h + 1.0;
 
@@ -484,6 +510,7 @@ fn column_menu(s: &DataSample, j: usize, sort: Option<(usize, bool)>, offer: Off
         if let Some(p) = p.filter(|p| p.empty > 0) {
             add(Entry::Item { label: "est vide".into(), hint: p.empty.to_string(), disabled: false }, Pick::Ask(Said::Filter(term(&c.name, "empty", ""))));
         }
+        add(Entry::item("Autre filtre sur cette colonne…"), Pick::Ask(Said::Compose(c.name.clone())));
     }
     (at, entries, picks)
 }

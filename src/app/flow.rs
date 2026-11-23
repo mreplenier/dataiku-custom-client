@@ -291,8 +291,10 @@ impl FlowView {
             } else if std::mem::take(&mut self.col_lost) {
             } else if self.col_lineage.is_some() {
                 self.leave_columns(ui.ctx());
-            } else if self.dataset.is_some() {
-                self.gone_ds = self.dataset.take();
+            } else if let Some(ds) = &mut self.dataset {
+                if !ds.escape() {
+                    self.gone_ds = self.dataset.take();
+                }
             } else if self.selected.is_none() && self.filter.is_none() {
                 return Go::Home;
             } else {

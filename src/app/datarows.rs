@@ -5,14 +5,16 @@
 //! decides where it goes and says which — and this keeps the spec, draws
 //! the answer, and offers what can be asked next.
 
-use eframe::egui::{self, Align2, Rect, Sense, Stroke, pos2, vec2};
+use std::collections::BTreeMap;
+
+use eframe::egui::{self, Align2, Pos2, Rect, Sense, Stroke, pos2, vec2};
 
 use super::Task;
-use super::kit::{self, Skeleton};
+use super::kit::{self, Entry, Skeleton};
 use super::sample::{Offer, Sample, Said, col_name};
-use super::theme::{Palette, mono};
+use super::theme::{Palette, mono, sans};
 use crate::dss::data::{DatasetRead, SampleColumn};
-use crate::dss::rowfilter::FilterTerm;
+use crate::dss::rowfilter::{FilterOp, FilterTerm};
 use crate::dss::tablesql::{ReadSpec, SortKey};
 use crate::ui::Server;
 
@@ -29,7 +31,22 @@ pub(crate) struct Rows {
     /// What the menus offer, from the last read that came back — kept apart
     /// so that a read that failed still leaves a filter to undo.
     all: Vec<SampleColumn>,
+    ops: Option<BTreeMap<&'static str, &'static [FilterOp]>>,
+    queryable: bool,
+    query_note: String,
     sample: Sample,
+    /// The form open in the bar, and whether its field is to take the
+    /// keys: once, as it opens.
+    form: Option<Form>,
+    focus: bool,
+    /// The list a form's select opens, under it.
+    list: Option<(List, Pos2)>,
+    /// The ⋯ menu, where it opens.
+    more: Option<Pos2>,
+    search: String,
+    /// The count asked for, and the filter it was asked with: a statement
+    /// about the whole dataset, and only about that filter.
+    count: Option<(String, Count)>,
     sent_open: bool,
     /// What the footer says, and whether it warns.
     pub note: (String, bool),
@@ -49,7 +66,16 @@ impl Rows {
             reading: None,
             got: None,
             all: vec![],
+            ops: None,
+            queryable: false,
+            query_note: String::new(),
             sample: Sample::default(),
+            form: None,
+            focus: false,
+            list: None,
+            more: None,
+            search: String::new(),
+            count: None,
             sent_open: false,
             note: (String::new(), false),
         }
@@ -75,17 +101,68 @@ impl Rows {
         self.note = (String::new(), false);
     }
 
+    /// Escape: a list, the ⋯ menu, the table's own, then the form; true
+    /// when one of them went.
+    pub fn escape(&mut self) -> bool {
+        self.list.take().is_some() || self.more.take().is_some() || self.sample.escape() || self.form.take().is_some()
+    }
+
+    fn open_form(&mut self, form: Form) {
+        self.form = Some(form);
+        self.focus = true;
+    }
+
+    /// `addTerm`: a term not already asked, read at once.
+    fn add_term(&mut self, server: &Server, ctx: &egui::Context, t: FilterTerm) {
+        let same = |x: &FilterTerm| x.column == t.column && x.op == t.op && x.value == t.value;
+        if !self.spec.filter.iter().any(same) {
+            self.spec.filter.push(t);
+        }
+        self.form = None;
+        self.load(server, ctx);
+    }
+
+    /// `setColumns`: every column is no column list at all, the read the
+    /// server knows best.
+    fn set_columns(&mut self, server: &Server, ctx: &egui::Context, names: Vec<String>) {
+        self.spec.columns = if names.len() == self.all.len() { vec![] } else { names };
+        self.form = None;
+        self.load(server, ctx);
+    }
+
+    /// `opsFor`: the operators the read offered for a column's kind.
+    fn ops_for(&self, column: &str) -> &'static [FilterOp] {
+        let numeric = self.all.iter().find(|c| c.name == column).is_some_and(|c| c.numeric);
+        self.ops.as_ref().and_then(|o| o.get(if numeric { "num" } else { "text" })).copied().unwrap_or(&[])
+    }
+
+    /// `runCount`: COUNT(*) in the database, with the filter.
+    fn run_count(&mut self, server: &Server, ctx: &egui::Context) {
+        let (s, i, p, n, filter) = (server.clone(), self.instance.clone(), self.project.clone(), self.name.clone(), self.spec.filter.clone());
+        let task = Task::spawn(ctx, async move {
+            let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+            s.dataset_count(&client, &p, &n, &filter).await.map(|r| r.count).map_err(|(_, e)| e.error)
+        });
+        self.count = Some((key(&ReadSpec { filter: self.spec.filter.clone(), ..Default::default() }), Count::Reading(task)));
+    }
+
+    /// `countText`.
+    fn count_text(&self) -> String {
+        let asked = key(&ReadSpec { filter: self.spec.filter.clone(), ..Default::default() });
+        let Some((_, c)) = self.count.as_ref().filter(|(k, _)| *k == asked) else { return String::new() };
+        match c {
+            Count::Reading(_) => "comptage…".into(),
+            Count::Failed => "comptage impossible".into(),
+            Count::Got(n) => format!("{} {}", thousands(*n), if self.spec.filter.is_empty() { "au total" } else { "passent le filtre" }),
+        }
+    }
+
     /// A change to what is read, read at once.
     fn ask(&mut self, server: &Server, ctx: &egui::Context, said: Said) {
         match said {
             Said::Note(t) => self.note = (t, false),
-            Said::Filter(t) => {
-                let same = |x: &FilterTerm| x.column == t.column && x.op == t.op && x.value == t.value;
-                if !self.spec.filter.iter().any(same) {
-                    self.spec.filter.push(t);
-                }
-                self.load(server, ctx);
-            }
+            Said::Filter(t) => self.add_term(server, ctx, t),
+            Said::Compose(column) => self.open_form(Form::Filter { column, op: 0, value: String::new() }),
             Said::ServerSort(sort) => {
                 self.spec.sort = sort.map(|(column, desc)| SortKey { column, desc });
                 self.spec.random = false;
@@ -95,9 +172,7 @@ impl Rows {
                 let shown: Vec<String> = if self.spec.columns.is_empty() { self.all.iter().map(|x| x.name.clone()).collect() } else { self.spec.columns.clone() };
                 let next: Vec<String> = shown.into_iter().filter(|x| *x != c).collect();
                 if !next.is_empty() {
-                    // Every column is no column list at all.
-                    self.spec.columns = if next.len() == self.all.len() { vec![] } else { next };
-                    self.load(server, ctx);
+                    self.set_columns(server, ctx, next);
                 }
             }
         }
@@ -142,12 +217,11 @@ impl Rows {
     }
 
     /// `termLabel`: a term as the operators the read offered name it.
-    fn term_label(&self, t: &FilterTerm, ops: &DatasetRead, case: &str) -> String {
+    fn term_label(&self, t: &FilterTerm, case: &str) -> String {
         if t.op == "search" {
             return format!("« {} » dans le texte", t.value);
         }
-        let numeric = self.all.iter().find(|c| c.name == t.column).is_some_and(|c| c.numeric);
-        let op = ops.sample.operators.as_ref().and_then(|o| o.get(if numeric { "num" } else { "text" })).and_then(|list| list.iter().find(|o| o.op == t.op));
+        let op = self.ops_for(&t.column).iter().find(|o| o.op == t.op);
         let value = if op.is_some_and(|o| o.no_value) { String::new() } else { format!(" {}", t.value) };
         format!("{} {}{value}", col_name(&t.column, case), op.map_or(t.op.as_str(), |o| o.label))
     }
@@ -162,10 +236,25 @@ impl Rows {
             self.reading = None;
             if let Ok(r) = &got {
                 self.all = if r.all_columns.is_empty() { r.sample.columns.clone() } else { r.all_columns.clone() };
+                self.ops = r.sample.operators.clone();
+                self.queryable = r.queryable;
+                self.query_note = r.query_note.clone();
                 self.sample = Sample::default();
             }
             self.got = Some((k, got));
             self.say();
+        }
+        if let Some((_, Count::Reading(task))) = &mut self.count
+            && let Some(got) = task.ready()
+        {
+            let got = std::mem::replace(got, Err(String::new()));
+            self.count.as_mut().unwrap().1 = match got {
+                Ok(n) => Count::Got(n),
+                Err(e) => {
+                    self.note = (format!("Comptage impossible : {e}"), true);
+                    Count::Failed
+                }
+            };
         }
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, p.bg_panel);
@@ -174,8 +263,8 @@ impl Rows {
 
         // `.smp-filter`: the chips of what was asked, each with its cross.
         let mut chips: Vec<(String, Unset)> = vec![];
-        if let Some((_, Ok(r))) = &self.got {
-            chips.extend(self.spec.filter.iter().enumerate().map(|(i, t)| (self.term_label(t, r, case), Unset::Filter(i))));
+        if !self.all.is_empty() {
+            chips.extend(self.spec.filter.iter().enumerate().map(|(i, t)| (self.term_label(t, case), Unset::Filter(i))));
         }
         if let Some(s) = &self.spec.sort {
             chips.push((format!("trié par {} {}", col_name(&s.column, case), if s.desc { "↓" } else { "↑" }), Unset::Sort));
@@ -189,10 +278,22 @@ impl Rows {
             chips.push((format!("{hidden} colonne{s} masquée{s}"), Unset::Columns));
         }
         let mut unset = None;
-        if !chips.is_empty() {
-            let (bar, u) = chip_bar(ui, &painter, p, left, y, w, &chips);
-            y = bar;
-            unset = u;
+        let mut fill = None;
+        if !chips.is_empty() || self.form.is_some() {
+            let mut by = y + 8.0;
+            if !chips.is_empty() {
+                (by, unset) = chip_bar(ui, &painter, p, left + 14.0, by, w - 28.0, &chips);
+            }
+            if let Some(mut form) = self.form.take() {
+                if !chips.is_empty() {
+                    by += 6.0;
+                }
+                (by, fill) = self.form_ui(ui, &painter, p, &mut form, left + 14.0, by, w - 28.0, case);
+                self.form = Some(form);
+            }
+            by += 8.0;
+            painter.hline(left..=(left + w), by + 0.5, Stroke::new(1.0, p.border));
+            y = by + 1.0;
         }
 
         let reading = self.reading.as_ref().map(|r| r.2);
@@ -251,12 +352,51 @@ impl Rows {
                     self.sample.offer = Offer { filter: true, server_sort: r.queryable, hide: true };
                     self.sample.server_sort = r.sorted.as_ref().and_then(|s| r.sample.columns.iter().position(|c| c.name == s.column).map(|j| (j, !s.desc)));
                     let rows = Rect::from_min_max(pos2(left, y), pos2(area.right(), (area.bottom() - sent_h).max(y)));
-                    let said = self.sample.ui(ui, &painter, p, rows, &shown, head, case);
+                    // `.smp-more`: ⋯ is not in the fonts here; the page's fallback draws
+                    // it 11 px wide, three dots 3.75 apart, its 1 px spacing after.
+                    let (fw, mw) = (kit::tiny_width(&painter, p, "+ Filtre"), 27.0);
+                    let tail = self.count_text();
+                    let mut said = self.sample.ui(ui, &painter, p, rows, &shown, head, &tail, 130.0 + 4.0 + fw + 4.0 + mw, case);
+                    // `toolsHTML`: the search, a filter, the rest under ⋯.
+                    let t = self.sample.tools_at;
+                    let field = Rect::from_min_size(t.min, vec2(130.0, 22.0));
+                    let resp = kit::input(ui, &painter, p, field, ui.make_persistent_id("smp-search"), &mut self.search, "Chercher…", sans(12.0, 400), vec2(8.0, 0.0), true, None);
+                    if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        let v = std::mem::take(&mut self.search).trim().to_string();
+                        if !v.is_empty() {
+                            said = Some(Said::Filter(FilterTerm { op: "search".into(), value: v, ..Default::default() }));
+                        }
+                    }
+                    let add = Rect::from_min_size(pos2(field.right() + 4.0, t.center().y - 10.0), vec2(fw, 20.0));
+                    if kit::tiny(ui, &painter, p, add, ui.make_persistent_id("smp-add"), "+ Filtre", false) {
+                        self.open_form(Form::Filter { column: String::new(), op: 0, value: String::new() });
+                    }
+                    let more = Rect::from_min_size(pos2(add.right() + 4.0, add.top()), vec2(mw, 20.0));
+                    if kit::tiny(ui, &painter, p, more, ui.make_persistent_id("smp-more"), "", false) {
+                        self.more = Some(pos2(more.left(), more.bottom() + 6.0));
+                    }
+                    for k in [-1.0, 0.0, 1.0] {
+                        painter.circle_filled(pos2(more.left() + 12.8 + 3.75 * k, more.center().y + 1.0), 0.85, p.text_dim);
+                    }
                     super::run::details(ui, &painter, p, &mut self.sent_open, left, rows.bottom(), w, &summary, &pre, &[]);
                     if let Some(said) = said {
                         self.ask(server, &ctx, said);
                     }
                 }
+            }
+        }
+        self.more_ui(ui, server, p);
+        if let Some(f) = fill {
+            match f {
+                Fill::Term(t) => self.add_term(server, &ctx, t),
+                Fill::Columns(names) => self.set_columns(server, &ctx, names),
+                Fill::Draw => {
+                    self.spec.random = true;
+                    self.spec.sort = None;
+                    self.form = None;
+                    self.load(server, &ctx);
+                }
+                Fill::Close => self.form = None,
             }
         }
         if let Some(u) = unset {
@@ -272,6 +412,222 @@ impl Rows {
             self.load(server, &ctx);
         }
     }
+
+    /// The form in the bar from `top`, `w` wide: answers where it ends and
+    /// what it asks.
+    #[allow(clippy::too_many_arguments)]
+    fn form_ui(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, form: &mut Form, x: f32, top: f32, w: f32, case: &str) -> (f32, Option<Fill>) {
+        let base = ui.make_persistent_id("smp-form");
+        let id = |k: &str| base.with(k);
+        let primary_w = |t: &str| painter.layout_no_wrap(t.into(), sans(12.0, 500), p.text).size().x + 16.0;
+        let mut fill = None;
+        let bottom = match form {
+            // `filterFormHTML`: the column, its operators, the value — gone
+            // for an operator that takes none.
+            Form::Filter { column, op, value } => {
+                if column.is_empty() {
+                    *column = self.all.first().map(|c| c.name.clone()).unwrap_or_default();
+                }
+                let ops = self.ops_for(column);
+                let labels: Vec<&str> = ops.iter().map(|o| o.label).collect();
+                let no_value = ops.get(*op).is_some_and(|o| o.no_value);
+                let mut items = vec![(140.0, 1.0, 26.0), (kit::select_width(painter, p, &labels), 0.0, 26.0)];
+                if !no_value {
+                    items.push((140.0, 2.0, 26.0));
+                }
+                items.extend([(primary_w("Filtrer"), 0.0, 20.0), (kit::tiny_width(painter, p, "Annuler"), 0.0, 20.0)]);
+                let (r, bottom) = flex(x, top, w, &items);
+                if kit::select(ui, painter, p, r[0], id("col"), &col_name(column, case)).clicked() {
+                    self.list = Some((List::Column, r[0].left_bottom() + vec2(0.0, 4.0)));
+                }
+                if kit::select(ui, painter, p, r[1], id("op"), labels.get(*op).copied().unwrap_or("")).clicked() {
+                    self.list = Some((List::Op, r[1].left_bottom() + vec2(0.0, 4.0)));
+                }
+                let mut submit = false;
+                if !no_value {
+                    let vid = id("val");
+                    if std::mem::take(&mut self.focus) {
+                        ui.memory_mut(|m| m.request_focus(vid));
+                    }
+                    let resp = kit::input(ui, painter, p, r[2], vid, value, "valeur", mono(12.0, 400), vec2(10.0, 0.0), true, None);
+                    let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+                    if resp.lost_focus() && esc {
+                        fill = Some(Fill::Close);
+                    }
+                    submit = resp.lost_focus() && enter;
+                }
+                let k = r.len() - 2;
+                submit |= kit::tiny_primary(ui, painter, p, r[k], id("filter"), "Filtrer");
+                if kit::tiny(ui, painter, p, r[k + 1], id("cancel"), "Annuler", false) {
+                    fill = Some(Fill::Close);
+                }
+                if submit && !no_value && value.is_empty() {
+                    // Nothing to look for: the value is asked again.
+                    ui.memory_mut(|m| m.request_focus(id("val")));
+                } else if submit && let Some(o) = ops.get(*op) {
+                    fill = Some(Fill::Term(FilterTerm { column: column.clone(), op: o.op.into(), value: if no_value { String::new() } else { value.clone() }, ..Default::default() }));
+                }
+                // The select's list, under it.
+                if let Some((which, at)) = self.list {
+                    let (entries, chosen): (Vec<Entry>, Vec<usize>) = match which {
+                        List::Column => self.all.iter().enumerate().map(|(i, c)| (Entry::Item { label: col_name(&c.name, case), hint: if c.name == *column { "✓".into() } else { String::new() }, disabled: false }, i)).unzip(),
+                        List::Op => ops.iter().enumerate().map(|(i, o)| (Entry::Item { label: o.label.into(), hint: if i == *op { "✓".into() } else { String::new() }, disabled: false }, i)).unzip(),
+                    };
+                    if let Some(picked) = kit::menu(ui, p, id("list"), at, &entries) {
+                        self.list = None;
+                        match (which, picked.map(|i| chosen[i])) {
+                            // Another column is another form: its operators,
+                            // and the value to type again.
+                            (List::Column, Some(i)) if self.all[i].name != *column => {
+                                *column = self.all[i].name.clone();
+                                *op = 0;
+                                value.clear();
+                                self.focus = true;
+                            }
+                            (List::Op, Some(i)) => {
+                                *op = i;
+                                self.focus = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                bottom
+            }
+            // `columnsFormHTML`: a box per column, in a grid that scrolls on
+            // its own past 180 px.
+            Form::Columns { ticked, scroll } => {
+                let cols = ((w + 10.0) / 170.0).floor().max(1.0);
+                let cw = (w - 10.0 * (cols - 1.0)) / cols;
+                let cols = cols as usize;
+                let rows = self.all.len().div_ceil(cols);
+                let full = rows as f32 * 22.4 + rows.saturating_sub(1) as f32 * 2.0;
+                let view = Rect::from_min_size(pos2(x, top), vec2(w, full.min(180.0)));
+                if ui.rect_contains_pointer(view) {
+                    *scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+                }
+                *scroll = scroll.clamp(0.0, (full - view.height()).max(0.0));
+                let clip = painter.with_clip_rect(view.intersect(painter.clip_rect()));
+                for (i, c) in self.all.iter().enumerate() {
+                    let at = pos2(x + (i % cols) as f32 * (cw + 10.0), top - *scroll + (i / cols) as f32 * 24.4);
+                    let pick = Rect::from_min_size(at, vec2(cw, 22.4));
+                    let resp = ui.interact(pick.intersect(view), id("pick").with(i), Sense::click());
+                    if resp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if resp.clicked() {
+                        ticked[i] = !ticked[i];
+                    }
+                    check(&clip, p, Rect::from_min_size(at + vec2(0.0, 2.0), vec2(13.0, 13.0)), ticked[i]);
+                    let tw = if c.r#type.is_empty() { 0.0 } else { painter.layout_no_wrap(c.r#type.clone(), sans(11.0, 400), p.text_faint).size().x + 6.0 };
+                    let font = mono(12.0, 400);
+                    let name = super::canvas::truncate(&col_name(&c.name, case), cw - 19.0 - tw, |t| painter.layout_no_wrap(t.into(), font.clone(), p.text).size().x);
+                    clip.text(at + vec2(19.0, 3.0 + 12.0 * 1.45 / 2.0), Align2::LEFT_CENTER, name, font, p.text);
+                    clip.text(pos2(pick.right(), at.y + 4.0 + 11.0 * 1.45 / 2.0), Align2::RIGHT_CENTER, &c.r#type, sans(11.0, 400), p.text_faint);
+                }
+                let note = "Seules les colonnes cochées sont lues : la lecture est plus légère.";
+                let g = super::sample::wrapped(painter, kit::unbreakable(note), sans(11.0, 400), p.text_faint, w, 11.0 * 1.45);
+                let items = [(primary_w("Lire ces colonnes"), 0.0, 20.0), (kit::tiny_width(painter, p, "Toutes"), 0.0, 20.0), (kit::tiny_width(painter, p, "Annuler"), 0.0, 20.0), (g.size().x, 0.0, g.size().y)];
+                let (r, bottom) = flex(x, view.bottom() + 6.0, w, &items);
+                if kit::tiny_primary(ui, painter, p, r[0], id("read"), "Lire ces colonnes") {
+                    let names: Vec<String> = self.all.iter().zip(ticked.iter()).filter(|(_, t)| **t).map(|(c, _)| c.name.clone()).collect();
+                    if names.is_empty() {
+                        self.note = ("Au moins une colonne.".into(), true);
+                    } else {
+                        fill = Some(Fill::Columns(names));
+                    }
+                }
+                if kit::tiny(ui, painter, p, r[1], id("all"), "Toutes", false) {
+                    fill = Some(Fill::Columns(self.all.iter().map(|c| c.name.clone()).collect()));
+                }
+                if kit::tiny(ui, painter, p, r[2], id("cancel"), "Annuler", false) {
+                    fill = Some(Fill::Close);
+                }
+                painter.galley(r[3].min, g, p.text_faint);
+                bottom
+            }
+            // `randomFormHTML`: the draw armed, not sent — at random, the
+            // source reads the whole dataset, or the whole filtered table,
+            // to pick a hundred rows.
+            Form::Random => {
+                let filtered = !self.spec.filter.is_empty();
+                let (text, warn) = if !self.queryable && filtered {
+                    let why = if self.query_note.is_empty() { "la base ne peut pas être interrogée directement" } else { &self.query_note };
+                    (format!("Tirage au hasard impossible avec un filtre ici : {why}, et DSS ne dit pas s'il tire avant ou après avoir filtré."), true)
+                } else if self.queryable {
+                    (format!("La base va trier {} au hasard pour en garder cent. Sur une grosse table, c'est long.", if filtered { "toutes les lignes qui passent le filtre" } else { "toute la table" }), false)
+                } else {
+                    ("DSS va lire tout le dataset pour en tirer cent lignes. Sur une grosse table, c'est long.".into(), false)
+                };
+                let color = if warn { p.warn } else { p.text_dim };
+                let mut job = egui::text::LayoutJob::single_section(kit::unbreakable(&text), egui::TextFormat { font_id: sans(12.0, 400), color, line_height: Some(18.0), extra_letter_spacing: kit::TRACK, ..Default::default() });
+                job.wrap.max_width = w;
+                let g = painter.layout_job(job);
+                let mut items = vec![(g.size().x, 0.0, g.size().y)];
+                if warn {
+                    items.push((kit::tiny_width(painter, p, "Fermer"), 0.0, 20.0));
+                } else {
+                    items.extend([(primary_w("Tirer au hasard"), 0.0, 20.0), (kit::tiny_width(painter, p, "Annuler"), 0.0, 20.0)]);
+                }
+                let (r, bottom) = flex(x, top, w, &items);
+                painter.galley(r[0].min, g, color);
+                if warn {
+                    if kit::tiny(ui, painter, p, r[1], id("cancel"), "Fermer", false) {
+                        fill = Some(Fill::Close);
+                    }
+                } else {
+                    if kit::tiny_primary(ui, painter, p, r[1], id("draw"), "Tirer au hasard") {
+                        fill = Some(Fill::Draw);
+                    }
+                    if kit::tiny(ui, painter, p, r[2], id("cancel"), "Annuler", false) {
+                        fill = Some(Fill::Close);
+                    }
+                }
+                bottom
+            }
+        };
+        (bottom, fill)
+    }
+
+    /// `moreItems`: the ⋯ menu, while it is open.
+    fn more_ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette) {
+        let Some(at) = self.more else { return };
+        let rows = self.got.as_ref().and_then(|g| g.1.as_ref().ok());
+        let all = self.all.len();
+        let shown = if self.spec.columns.is_empty() { all } else { self.spec.columns.len() };
+        let entries = [
+            Entry::Head("Lignes de ce dataset".into()),
+            Entry::Item { label: "Colonnes affichées…".into(), hint: format!("{shown}/{all}"), disabled: false },
+            Entry::item(if self.spec.random { "Nouveau tirage au hasard" } else { "Tirer au hasard…" }),
+            Entry::Item { label: "Compter les lignes".into(), hint: String::new(), disabled: !self.queryable },
+            Entry::Item { label: "Copier les lignes (TSV)".into(), hint: String::new(), disabled: rows.is_none_or(|r| r.sample.rows.is_empty()) },
+        ];
+        let Some(picked) = kit::menu(ui, p, ui.make_persistent_id("smp-more-menu"), at, &entries) else { return };
+        self.more = None;
+        let ctx = ui.ctx().clone();
+        match picked {
+            Some(1) => {
+                let on: Vec<bool> = self.all.iter().map(|c| self.spec.columns.is_empty() || self.spec.columns.contains(&c.name)).collect();
+                self.open_form(Form::Columns { ticked: on, scroll: 0.0 });
+            }
+            Some(2) if self.spec.random => self.load(server, &ctx),
+            Some(2) => self.open_form(Form::Random),
+            Some(3) => self.run_count(server, &ctx),
+            Some(4) => {
+                let Some(r) = rows else { return };
+                let (n, cut) = (r.sample.rows.len(), r.sample.cut.len());
+                let s = |k: usize| if k > 1 { "s" } else { "" };
+                let mut said = format!("{n} ligne{} copiée{}", s(n), s(n));
+                if cut > 0 {
+                    let c = s(cut);
+                    said += &format!(" — {cut} valeur{c} coupée{c} à l'affichage, copiée{c} telle{c} quelle{c}");
+                }
+                ctx.copy_text(self.sample.tsv(&r.sample));
+                self.note = (said + ".", false);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// What a chip's cross takes back.
@@ -284,11 +640,11 @@ enum Unset {
     Columns,
 }
 
-/// `.smp-filter`'s chips, wrapping, "Tout retirer" after more than one;
-/// answers where the bar ends and which cross was pressed.
+/// `.smp-chips`, wrapping, "Tout retirer" after more than one; answers
+/// where they end and which cross was pressed.
 fn chip_bar(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, left: f32, top: f32, w: f32, chips: &[(String, Unset)]) -> (f32, Option<Unset>) {
-    let (x0, right) = (left + 14.0, left + w - 14.0);
-    let (mut x, mut y) = (x0, top + 8.0);
+    let (x0, right) = (left, left + w);
+    let (mut x, mut y) = (x0, top);
     let mut pressed = None;
     let font = mono(12.0, 400);
     let mut place = |cw: f32| {
@@ -327,7 +683,108 @@ fn chip_bar(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, left: f32, 
             pressed = Some(Unset::All);
         }
     }
-    let bottom = y + 20.0 + 8.0;
-    painter.hline((left)..=(left + w), bottom + 0.5, Stroke::new(1.0, p.border));
-    (bottom + 1.0, pressed)
+    (y + 20.0, pressed)
+}
+
+/// A form in the bar.
+enum Form {
+    /// The column, the operator's place among the column's, the value.
+    Filter { column: String, op: usize, value: String },
+    /// Each column of the dataset, ticked or not, and the grid's scroll.
+    Columns { ticked: Vec<bool>, scroll: f32 },
+    Random,
+}
+
+/// The filter form's two selects.
+#[derive(Clone, Copy)]
+enum List {
+    Column,
+    Op,
+}
+
+/// What a form asks of the read.
+enum Fill {
+    Term(FilterTerm),
+    Columns(Vec<String>),
+    Draw,
+    Close,
+}
+
+enum Count {
+    Reading(Task<Result<i64, String>>),
+    Got(i64),
+    Failed,
+}
+
+/// `flex-wrap: wrap` from (`x`, `top`) in `w`, 6 px apart either way:
+/// items are (basis, grow, height), each line's room left shared by grow
+/// and its items centred on it. Answers their places and where it ends.
+fn flex(x: f32, top: f32, w: f32, items: &[(f32, f32, f32)]) -> (Vec<Rect>, f32) {
+    let mut out = Vec::with_capacity(items.len());
+    let (mut start, mut y) = (0, top);
+    while start < items.len() {
+        let (mut end, mut used) = (start + 1, items[start].0.min(w));
+        while end < items.len() && used + 6.0 + items[end].0 <= w {
+            used += 6.0 + items[end].0;
+            end += 1;
+        }
+        let line = &items[start..end];
+        let grow: f32 = line.iter().map(|i| i.1).sum();
+        let h = line.iter().map(|i| i.2).fold(0.0, f32::max);
+        let mut ix = x;
+        for &(basis, g, ih) in line {
+            let iw = basis.min(w) + if grow > 0.0 { (w - used) * g / grow } else { 0.0 };
+            out.push(Rect::from_min_size(pos2(ix, y + (h - ih) / 2.0), vec2(iw, ih)));
+            ix += iw + 6.0;
+        }
+        (start, y) = (end, y + h + 6.0);
+    }
+    (out, y - 6.0)
+}
+
+/// A checkbox as Chrome draws one with `accent-color`: 13 px, its corners
+/// 2 px, ticked white on the accent.
+fn check(painter: &egui::Painter, p: &Palette, r: Rect, on: bool) {
+    if on {
+        painter.rect_filled(r, 2.0, p.accent);
+        let at = |dx: f32, dy: f32| r.min + vec2(dx, dy);
+        painter.line(vec![at(2.5, 6.5), at(5.5, 9.5), at(10.5, 3.0)], Stroke::new(1.8, egui::Color32::WHITE));
+    } else {
+        painter.rect(r, 2.0, p.bg_panel, Stroke::new(1.0, p.text_faint), egui::StrokeKind::Inside);
+    }
+}
+
+/// `toLocaleString("fr-FR")`: thousands set apart by a narrow no-break
+/// space.
+fn thousands(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push('\u{202f}');
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_read_as_french_writes_them() {
+        assert_eq!(thousands(0), "0");
+        assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(1000), "1\u{202f}000");
+        assert_eq!(thousands(-1234567), "-1\u{202f}234\u{202f}567");
+    }
+
+    #[test]
+    fn a_line_shares_its_room_and_the_rest_wraps() {
+        // The filter form at 440: the buttons go under, 30 px shared 1:2.
+        let (r, bottom) = flex(0.0, 0.0, 440.0, &[(140.0, 1.0, 26.0), (118.0, 0.0, 26.0), (140.0, 2.0, 26.0), (49.0, 0.0, 20.0), (60.0, 0.0, 20.0)]);
+        assert_eq!((r[0].width(), r[2].left(), r[2].width()), (150.0, 280.0, 160.0));
+        assert_eq!((r[3].top(), r[4].left(), bottom), (32.0, 55.0, 52.0));
+    }
 }

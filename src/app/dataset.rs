@@ -114,6 +114,12 @@ impl Dataset {
 
     /// `.dsettings`: 42 % of the window, 470 at most, never leaving the flow
     /// less than 360.
+    /// Escape, for what is open in the view on screen; true when
+    /// something went and the panel stays.
+    pub fn escape(&mut self) -> bool {
+        self.view == View::Data && self.rows.as_mut().is_some_and(|r| r.escape())
+    }
+
     pub fn rect(full: Rect) -> Rect {
         let w = (full.width() * 0.42).min(470.0).min(full.width() - 360.0);
         Rect::from_min_max(pos2(full.right() - 10.0 - w, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0))

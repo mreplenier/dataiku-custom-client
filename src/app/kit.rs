@@ -599,6 +599,39 @@ pub fn tiny(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui
     resp.clicked()
 }
 
+/// `.btn.btn-tiny.btn-primary` in `r`. Answers a click.
+pub fn tiny_primary(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui::Id, text: &str) -> bool {
+    let resp = ui.interact(r, id, Sense::click());
+    let hover = fade(ui, id, resp.hovered());
+    painter.rect_filled(r, RADIUS_SM, mix(p.accent, accent_hover(p), hover));
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    painter.text(r.center(), egui::Align2::CENTER_CENTER, text, sans(12.0, 500), Color32::WHITE);
+    resp.clicked()
+}
+
+/// `select.input` in `r`, showing `text`: the field's box with the
+/// engine's chevron, 14 px in and 26 px of it at the end — the list it
+/// opens is the owner's, a `menu` under it.
+pub fn select(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui::Id, text: &str) -> Response {
+    let resp = ui.interact(r, id, Sense::click());
+    let hovered = fade(ui, id.with("hover"), resp.hovered());
+    painter.rect(r, RADIUS_SM, p.bg_panel, Stroke::new(1.0, mix(p.border, p.border_strong, hovered)), egui::StrokeKind::Inside);
+    let font = sans(12.0, 400);
+    let text = super::canvas::truncate(text, r.width() - 40.0, |t| painter.layout_no_wrap(t.into(), font.clone(), p.text).size().x);
+    painter.text(pos2(r.left() + 14.0, r.center().y), egui::Align2::LEFT_CENTER, text, font, p.text);
+    let (x, y) = (r.right() - 9.5, r.center().y);
+    painter.line(vec![pos2(x - 4.5, y - 2.5), pos2(x, y + 2.0), pos2(x + 4.5, y - 2.5)], Stroke::new(1.75, p.text));
+    resp
+}
+
+/// What `select` takes for its words: Chrome sizes it on its widest
+/// option, and 40 px of box, padding and chevron around it.
+pub fn select_width(painter: &egui::Painter, p: &Palette, options: &[&str]) -> f32 {
+    options.iter().map(|t| painter.layout_no_wrap(t.to_string(), sans(12.0, 400), p.text).size().x).fold(0.0, f32::max) + 40.0
+}
+
 /// `.ed-note` from `top`: 12 px, 1.5 apart, 12 then 14 px in, wrapping in
 /// `w`. Answers where it ends.
 pub fn note(painter: &egui::Painter, p: &Palette, left: f32, top: f32, w: f32, text: &str, warn: bool) -> f32 {

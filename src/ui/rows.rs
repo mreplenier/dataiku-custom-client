@@ -12,6 +12,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Serialize;
 
+use super::history::{Answer, failed};
 use super::{ErrorResponse, Params, Server, bad, dss_message, fail, json, ok, param, within};
 use crate::dss::data::{DataSample, DatasetRead, ReadSource, SAMPLE_LIMIT};
 use crate::dss::datadiff::{DataDiff, compare_rows, key_candidates, missing_keys};
@@ -263,8 +264,8 @@ pub(crate) async fn handle_dataset_data(State(s): State<Server>, q: Params) -> R
 
 /// How many rows pass a filter, counted by the database.
 #[derive(Serialize)]
-struct CountResponse {
-    count: i64,
+pub(crate) struct CountResponse {
+    pub count: i64,
     sql: String,
 }
 
@@ -282,21 +283,26 @@ pub(crate) async fn handle_dataset_count(State(s): State<Server>, q: Params) -> 
         Ok(s) => s,
         Err(e) => return answer(e),
     };
-    let src = match within(120, s.dataset_source(&client, project, name)).await {
-        Ok(src) => src,
-        Err(e) => return fail(&e),
-    };
-    let Some(plan) = &src.plan else {
-        return super::refuse(StatusCode::UNPROCESSABLE_ENTITY, format!("Comptage impossible : {}.", src.why));
-    };
-    if let Err(e) = filter_formula(&spec.filter, &src.schema) {
-        return bad(format!("{e:#}"));
-    }
-    let (n, sql) = client.table_count(project, plan, &spec.filter).await;
-    match n {
-        Ok(count) => ok(&CountResponse { count, sql }),
-        Err(e) if dss::is_forbidden(&e) => fail(&e),
-        Err(e) => json(StatusCode::BAD_GATEWAY, &ErrorResponse { error: format!("Le comptage a échoué : {}", dss_message(&e)), hint: sql }),
+    super::history::answer(s.dataset_count(&client, project, name, &spec.filter).await)
+}
+
+impl Server {
+    /// How many rows of a dataset pass `filter`, counted in its database.
+    pub(crate) async fn dataset_count(&self, client: &Client, project: &str, name: &str, filter: &[FilterTerm]) -> Answer<CountResponse> {
+        let src = within(120, self.dataset_source(client, project, name)).await.map_err(failed)?;
+        let refuse = |status, error| Err((status, ErrorResponse { error, hint: String::new() }));
+        let Some(plan) = &src.plan else {
+            return refuse(StatusCode::UNPROCESSABLE_ENTITY, format!("Comptage impossible : {}.", src.why));
+        };
+        if let Err(e) = filter_formula(filter, &src.schema) {
+            return refuse(StatusCode::BAD_REQUEST, format!("{e:#}"));
+        }
+        let (n, sql) = client.table_count(project, plan, filter).await;
+        match n {
+            Ok(count) => Ok(CountResponse { count, sql }),
+            Err(e) if dss::is_forbidden(&e) => Err(failed(e)),
+            Err(e) => Err((StatusCode::BAD_GATEWAY, ErrorResponse { error: format!("Le comptage a échoué : {}", dss_message(&e)), hint: sql })),
+        }
     }
 }
 
