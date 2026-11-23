@@ -193,50 +193,22 @@ impl Dataset {
     /// click for its field (`.input.mono.inline-rename`, 24 px) in the
     /// name's cell, Enter to rename, Escape or a click away to give up.
     /// Answers a rename asked; the name is not painted while it is typed.
-    fn title_box(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, full: Rect, h: &mut kit::Head) -> bool {
+    fn title_box(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, full: Rect, h: &mut kit::Head) -> Option<String> {
         if !self.renamable() {
             self.title_edit = None;
-            return false;
+            return None;
         }
         let panel = Self::rect(full);
-        let row = h.name.0.y;
+        let (x, row) = (h.name.0.x, h.name.0.y);
         let state_w = painter.layout_no_wrap(self.status.1.clone(), sans(12.0, 400), p.text).size().x;
         let right = panel.right() - 1.0 - 10.0 - 24.0 - 9.0 - state_w - 5.0 - 5.0 - 9.0;
-        let id = ui.make_persistent_id("ds-title");
-        if let Some((text, first)) = &mut self.title_edit {
+        let title = Rect::from_min_max(pos2(x, row - 13.0 * 1.35 / 2.0), pos2(right, row + 13.0 * 1.35 / 2.0));
+        let field = Rect::from_min_max(pos2(x, row - 12.0), pos2(right, row + 12.0));
+        let asked = kit::inline_rename(ui, painter, p, ui.make_persistent_id("ds-title"), title, field, &self.name, &mut self.title_edit);
+        if self.title_edit.is_some() {
             h.name.1.clear();
-            let r = Rect::from_min_max(pos2(h.name.0.x, row - 12.0), pos2(right, row + 12.0));
-            let fid = id.with("field");
-            if std::mem::take(first) {
-                ui.memory_mut(|m| m.request_focus(fid));
-                let mut st = egui::TextEdit::load_state(ui.ctx(), fid).unwrap_or_default();
-                st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()))));
-                st.store(ui.ctx(), fid);
-            }
-            let resp = kit::input(ui, painter, p, r, fid, text, "", mono(12.0, 400), vec2(9.0, 0.0), true, None);
-            if resp.lost_focus() {
-                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let next = text.trim();
-                let asked = enter && !next.is_empty() && next != self.name;
-                if !asked {
-                    self.title_edit = None;
-                }
-                return asked;
-            }
-            return false;
         }
-        let w = h.name.1.first().map_or(0.0, |_| right - h.name.0.x);
-        let r = Rect::from_min_size(pos2(h.name.0.x, row - 13.0 * 1.35 / 2.0), vec2(w, 13.0 * 1.35));
-        let resp = ui.interact(r, id, Sense::click());
-        // `.renamable:hover` has no transition.
-        if resp.hovered() {
-            painter.rect_filled(r, kit::RADIUS_SM, p.bg_hover);
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
-        }
-        if resp.clicked() {
-            self.title_edit = Some((self.name.clone(), true));
-        }
-        false
+        asked
     }
 
     /// `fill`: the form as the server answered.
@@ -445,9 +417,8 @@ impl Dataset {
         let row = head.top() + 10.0 + 12.0;
         if !self.hide_head {
             let mut h = self.head(&painter, p, full);
-            if self.title_box(ui, &painter, p, full, &mut h) {
-                let to = self.title_edit.take().map(|(t, _)| t).unwrap_or_default();
-                self.rename(server, ui.ctx(), instance, to.trim());
+            if let Some(to) = self.title_box(ui, &painter, p, full, &mut h) {
+                self.rename(server, ui.ctx(), instance, &to);
             }
             h.paint(&painter);
         }

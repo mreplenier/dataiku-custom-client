@@ -65,6 +65,8 @@ pub(crate) struct Editor {
     view: View,
     view_was: (View, f64),
     settings: Option<Settings>,
+    /// The title turned into its field (`titleRename`).
+    title_edit: Option<(String, bool)>,
     settings_saving: Option<Task<Result<RecipeResponse, String>>>,
     /// A rename asked for while code was unsaved: it waits on the save.
     rename_to: Option<String>,
@@ -171,6 +173,7 @@ impl Editor {
             leave_since: 0.0,
             hide_head: false,
             editable: false,
+            title_edit: None,
             reason: String::new(),
             view: View::Code,
             view_was: (View::Code, 0.0),
@@ -250,7 +253,20 @@ impl Editor {
     /// Escape: a menu, then the result's sheet, go before the panel; true
     /// when one did.
     pub fn escape(&mut self, now: f64) -> bool {
-        self.compare_menu.take().is_some() || self.run.escape(now)
+        self.title_edit.take().is_some() || self.compare_menu.take().is_some() || self.run.escape(now)
+    }
+
+    /// `allowed`: the recipe's settings may be written, and no rename is
+    /// already under way.
+    fn renamable(&self) -> bool {
+        self.settings.as_ref().is_some_and(|st| st.editable) && self.renaming.is_none() && self.rename_to.is_none()
+    }
+
+    /// F2, `renameInEditor`.
+    pub fn start_rename(&mut self) {
+        if self.renamable() && self.title_edit.is_none() {
+            self.title_edit = Some((self.name.clone(), true));
+        }
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, instance: &str, project: &str, full: Rect) -> Option<Ask> {
@@ -325,8 +341,24 @@ impl Editor {
         let head = Rect::from_min_size(panel.min + vec2(1.0, 1.0), vec2(panel.width() - 2.0, 80.0));
         painter.hline(panel.x_range(), head.bottom(), Stroke::new(1.0, p.border));
         let row = head.top() + 10.0 + 12.0;
-        let named = self.head(&painter, p, full);
+        let mut named = self.head(&painter, p, full);
         if !self.hide_head {
+            if self.renamable() {
+                // The name's cell, short of the state and its dot.
+                let state_w = painter.layout_no_wrap(self.status.1.clone(), sans(12.0, 400), p.text).size().x;
+                let right = head.right() - 10.0 - 24.0 - 9.0 - 24.0 - 9.0 - state_w - 5.0 - 5.0 - 9.0;
+                let (x, y) = (named.name.0.x, named.name.0.y);
+                let title = Rect::from_min_max(pos2(x, y - 13.0 * 1.35 / 2.0), pos2(right, y + 13.0 * 1.35 / 2.0));
+                let field = Rect::from_min_max(pos2(x, y - 12.0), pos2(right, y + 12.0));
+                if let Some(to) = kit::inline_rename(ui, &painter, p, ui.make_persistent_id("editor-title"), title, field, &self.name.clone(), &mut self.title_edit) {
+                    self.rename(to, server, ui.ctx(), instance, project);
+                }
+                if self.title_edit.is_some() {
+                    named.name.1.clear();
+                }
+            } else {
+                self.title_edit = None;
+            }
             named.paint(&painter);
         }
         let close = Rect::from_min_size(pos2(head.right() - 10.0 - 24.0, row - 12.0), vec2(24.0, 24.0));

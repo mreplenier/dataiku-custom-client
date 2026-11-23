@@ -30,6 +30,10 @@ pub(crate) struct FlowView {
     /// What the next flow read selects in place of what is selected: a
     /// renamed object, under its new id.
     select_after: Option<String>,
+    /// The inspector's heading turned into its field, and the rename it
+    /// asked, under way: the old name, the new one.
+    insp_rename: Option<(String, bool)>,
+    renaming: Option<(String, String, Task<Result<(), String>>)>,
     /// The palette the labels were cut with: the marks carry its colours.
     labelled_dark: bool,
     /// What the selection depends on and feeds: lit, the rest steps back.
@@ -144,6 +148,8 @@ enum Form {
 /// What the palette can ask of the flow.
 #[derive(Clone)]
 pub(crate) enum Act {
+    /// F2, `renameSelected`: the name on screen turned into its field.
+    Rename,
     /// Select an object and bring it to the middle, at full size at least.
     Select(String),
     Build(crate::dss::build::BuildMode),
@@ -194,6 +200,8 @@ impl FlowView {
             hover: None,
             land_on: object.to_string(),
             select_after: None,
+            insp_rename: None,
+            renaming: None,
             labelled_dark: false,
             lineage: None,
             details: None,
@@ -352,13 +360,8 @@ impl FlowView {
         if iso {
             self.act(Act::Isolate, server, ui.ctx());
         }
-        // F2, `renameSelected`: the dataset panel's title when it is open;
-        // the inspector's and the editor's are not ported yet.
-        if !typing
-            && ui.input(|i| i.key_pressed(egui::Key::F2))
-            && let Some(ds) = &mut self.dataset
-        {
-            ds.start_rename();
+        if !typing && ui.input(|i| i.key_pressed(egui::Key::F2)) {
+            self.rename_selected(server);
         }
         // A, `openScenariosPanel`.
         if list {
@@ -399,6 +402,8 @@ impl FlowView {
         }
         if esc {
             if self.console.escape(server, ui.input(|i| i.time)) {
+            // The heading's field keeps its Escape (`stopPropagation`).
+            } else if self.insp_rename.take().is_some() {
             } else if let Some(ed) = &mut self.editor {
                 // The result's sheet is a layer of its own: Escape takes it
                 // before the panel.
@@ -694,7 +699,7 @@ impl FlowView {
                 let pic = motion::begin(ui, old);
                 match from {
                     Some(Form::Inspector(i)) if *i < flow.nodes.len() => {
-                        inspector::ui(ui, p, &flow, &flow.nodes[*i], &extra(false, shape), &mut Default::default(), full);
+                        inspector::ui(ui, p, &flow, &flow.nodes[*i], &extra(false, shape), &mut Default::default(), None, full);
                     }
                     Some(Form::Editor) => {
                         if let Some(ed) = &mut self.gone {
@@ -820,7 +825,42 @@ impl FlowView {
                 self.moving = None;
                 self.reload(server, ui.ctx());
             }
-            match inspector::ui(ui, p, &flow, &flow.nodes[i], &extra(self.armed_at.is_some(), shape), &mut self.zone_edit, full) {
+            // `renameNode`'s answer: said, and the flow read again with the
+            // selection on the new id — every link named the old one.
+            if let Some((was, now, task)) = &mut self.renaming
+                && let Some(got) = task.ready()
+            {
+                self.toast = Some(match got {
+                    Ok(()) => format!("{was} renommé en {now}"),
+                    Err(e) => format!("Renommage refusé : {e}"),
+                });
+                if got.is_ok() {
+                    self.select_after = Some(now.clone());
+                    self.renaming = None;
+                    self.reload(server, ui.ctx());
+                } else {
+                    self.renaming = None;
+                }
+            }
+            let renamable = self.renamable(server, &flow.nodes[i]) && self.renaming.is_none();
+            if !renamable {
+                self.insp_rename = None;
+            }
+            let rename = renamable.then_some(&mut self.insp_rename);
+            match inspector::ui(ui, p, &flow, &flow.nodes[i], &extra(self.armed_at.is_some(), shape), &mut self.zone_edit, rename, full) {
+                Some(inspector::Ask::Rename(to)) => {
+                    let n = &flow.nodes[i];
+                    let (s, inst, proj, name, kind, t) = (server.clone(), self.instance.clone(), self.project.clone(), n.name.clone(), n.kind.clone(), to.clone());
+                    let task = Task::spawn(ui.ctx(), async move {
+                        let client = s.client(&inst).map_err(|e| format!("{e:#}"))?;
+                        if kind == "recipe" {
+                            s.rename_recipe(&client, &proj, &name, &t).await.map_err(|e| crate::ui::dss_message(&e))
+                        } else {
+                            s.rename_dataset(&client, &proj, &name, &t).await.map(|_| ()).map_err(|(_, e)| e.error)
+                        }
+                    });
+                    self.renaming = Some((n.name.clone(), to, task));
+                }
                 Some(inspector::Ask::MoveZone { zone, new_zone }) => {
                     self.zone_edit.note = Some(("Déplacement…".into(), false));
                     let (s, inst, proj, id) = (server.clone(), self.instance.clone(), self.project.clone(), flow.nodes[i].id.clone());
@@ -1185,6 +1225,9 @@ impl FlowView {
                 add("Changer de zone…", "", Act::Zone, &n.name);
                 add("Supprimer…", "Suppr", Act::Remove, &n.name);
             }
+            if n.foreign.is_empty() && (n.kind == "recipe" || n.kind == "dataset") {
+                add("Renommer…", "F2", Act::Rename, &n.name);
+            }
             add("Cadrer le lineage", "L", Act::Lineage, &n.name);
             add("Isoler le lineage", "I", Act::Isolate, &n.name);
             add("Ouvrir dans DSS", "", Act::OpenInDss, &n.name);
@@ -1294,6 +1337,7 @@ impl FlowView {
                 }
             }
             Act::Lineage => self.frame_lit(&flow),
+            Act::Rename => self.rename_selected(server),
             // Done where the palette is at hand, once the dock is drawn.
             Act::Isolate => self.dock_ask = Some(if self.isolated.is_some() { DockAsk::LeaveIsolation } else { DockAsk::Isolate }),
             Act::Filter(q, kind) => {
@@ -1446,6 +1490,31 @@ impl FlowView {
             let mut states: HashMap<String, bool> = l.coverage.by_object.keys().map(|r| (r.clone(), true)).collect();
             states.extend(l.coverage.orphans.iter().map(|r| (r.clone(), false)));
             self.coverage = Some(states);
+        }
+    }
+
+    /// `renamable`: an object of this project, a recipe or a dataset, on an
+    /// instance that may be written, outside an isolation.
+    fn renamable(&self, server: &Server, n: &crate::ui::flow::FlowNode) -> bool {
+        n.foreign.is_empty() && (n.kind == "recipe" || n.kind == "dataset") && self.isolated.is_none() && server.client(&self.instance).is_ok_and(|c| c.instance().writable())
+    }
+
+    /// `renameSelected`: the editor's title, the dataset panel's, else the
+    /// inspector's — or why it cannot be.
+    fn rename_selected(&mut self, server: &Server) {
+        if let Some(ed) = &mut self.editor {
+            return ed.start_rename();
+        }
+        if let Some(ds) = &mut self.dataset {
+            return ds.start_rename();
+        }
+        let Some(n) = self.selected.and_then(|i| self.flow.as_ref().map(|f| f.nodes[i].clone())) else { return };
+        if !self.renamable(server, &n) {
+            self.toast = Some(if n.foreign.is_empty() { format!("{} ne peut pas être renommé ici.", n.name) } else { format!("{} appartient au projet {} : à renommer depuis là.", n.name, n.foreign) });
+            return;
+        }
+        if self.insp_rename.is_none() {
+            self.insp_rename = Some((n.name.clone(), true));
         }
     }
 

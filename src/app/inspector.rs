@@ -55,6 +55,8 @@ pub enum Ask {
     Settings,
     /// Into this zone, or a new one by that name.
     MoveZone { zone: String, new_zone: String },
+    /// The name typed in the heading's field (`inspRename`).
+    Rename(String),
 }
 
 pub fn rect(full: Rect) -> Rect {
@@ -71,7 +73,9 @@ pub fn head(painter: &egui::Painter, p: &Palette, n: &FlowNode, full: Rect) -> k
     kit::Head { badge: Some((pos2(inner.left(), mid), badge)), name: (pos2(inner.left(), mid + 12.0 + 9.0 + 10.0), lines, 14.0, p.text, 20.0) }
 }
 
-pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra: &Extra, zone_edit: &mut ZoneEdit, full: Rect) -> Option<Ask> {
+/// `rename` is the heading's field when the object may be renamed here.
+#[allow(clippy::too_many_arguments)]
+pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra: &Extra, zone_edit: &mut ZoneEdit, rename: Option<&mut Option<(String, bool)>>, full: Rect) -> Option<Ask> {
     let panel = rect(full);
     let painter = ui.painter_at(full);
     painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
@@ -83,15 +87,29 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
 
     // `.inspector-head`: the badge, and the close button.
     let head = Rect::from_min_size(inner.min, vec2(w, 24.0));
-    let named = self::head(&painter, p, n, full);
+    let mut named = self::head(&painter, p, n, full);
+    let mut name_h = 20.0 * named.name.1.len() as f32;
     if !extra.hide_head {
+        // `.inspector-name + .inline-rename`: 29 px where the name was.
+        if let Some(edit) = rename {
+            let top = named.name.0.y - 10.0;
+            let title = Rect::from_min_size(pos2(x, top), vec2(w, name_h));
+            let field = Rect::from_min_size(pos2(x, top), vec2(w, 29.0));
+            if let Some(to) = kit::inline_rename(ui, &painter, p, ui.scope_id().with("insp-name"), title, field, &n.name, edit) {
+                asked = Some(Ask::Rename(to));
+            }
+            if edit.is_some() {
+                named.name.1.clear();
+                name_h = 29.0;
+            }
+        }
         named.paint(&painter);
     }
     if close_button(ui, &painter, p, pos2(head.right() - 24.0, head.top())) {
         asked = Some(Ask::Close);
     }
 
-    let mut y = head.bottom() + 9.0 + 20.0 * named.name.1.len() as f32 + 12.0;
+    let mut y = head.bottom() + 9.0 + name_h + 12.0;
 
     // `.fields`: a row per fact, a hairline over each.
     for (label, value, kind) in fields(n, extra) {

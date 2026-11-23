@@ -4,7 +4,7 @@
 
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Response, Sense, Shadow, Stroke, Ui, Vec2, pos2, vec2};
 
-use super::theme::{Palette, sans};
+use super::theme::{Palette, mono, sans};
 
 /// `--island-h`, `--radius-lg`, `--radius-sm`, `--radius`.
 pub const ISLAND_H: f32 = 35.0;
@@ -874,6 +874,43 @@ pub fn menu(ui: &Ui, p: &Palette, id: egui::Id, at: Pos2, entries: &[Entry]) -> 
         picked = Some(None);
     }
     picked
+}
+
+/// rename.js's `wireInlineRename`: the heading in `title` takes
+/// `.renamable`'s ground under the pointer (it has no transition) and a
+/// text cursor; a click turns it into its field (`.input.mono.inline-rename`)
+/// in `field`, all of it selected. Enter answers the new name when it is
+/// one; Escape or a click away give up. `edit` holds what is typed and
+/// whether it opened this frame — the owner starts it for F2, leaves the
+/// name unpainted while it is Some, and drops it on its own Escape.
+#[allow(clippy::too_many_arguments)]
+pub fn inline_rename(ui: &mut Ui, painter: &egui::Painter, p: &Palette, id: egui::Id, title: Rect, field: Rect, name: &str, edit: &mut Option<(String, bool)>) -> Option<String> {
+    let fid = id.with("field");
+    let Some((text, first)) = edit else {
+        let resp = ui.interact(title, id, Sense::click());
+        if resp.hovered() {
+            painter.rect_filled(title, RADIUS_SM, p.bg_hover);
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+        }
+        if resp.clicked() {
+            *edit = Some((name.to_string(), true));
+        }
+        return None;
+    };
+    if std::mem::take(first) {
+        ui.memory_mut(|m| m.request_focus(fid));
+        let mut st = egui::TextEdit::load_state(ui.ctx(), fid).unwrap_or_default();
+        st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()))));
+        st.store(ui.ctx(), fid);
+    }
+    let resp = input(ui, painter, p, field, fid, text, "", mono(12.0, 400), vec2(9.0, 0.0), true, None);
+    if !resp.lost_focus() {
+        return None;
+    }
+    let next = text.trim().to_string();
+    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+    *edit = None;
+    (enter && !next.is_empty() && next != name).then_some(next)
 }
 
 /// Whether a `suggest` list was on screen last frame: its Escape is
