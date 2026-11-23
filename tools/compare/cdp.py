@@ -11,7 +11,7 @@ import base64, json, os, socket, struct, subprocess, sys, time, urllib.request
 CHROME = os.environ.get("CHROME") or ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" if sys.platform == "darwin" else "google-chrome")
 
 S = os.environ.get("W") or os.path.dirname(os.path.abspath(__file__))
-PORT = 9333
+PORT = int(os.environ.get("CDP_PORT") or 9333)
 
 
 class WS:

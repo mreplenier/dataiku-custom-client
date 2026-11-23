@@ -31,6 +31,10 @@ après un changement de la démo sur `main`.
 
 ## À chaque comparaison
 
+Plusieurs worktrees peuvent comparer en même temps : chacun a son `$W`, et
+ses ports (`GO_PORT`, `RS_PORT`, `CDP_PORT`, par défaut 7799, 7800, 9333) ;
+`fresh.sh` n'arrête que les processus de son `$W`.
+
     sh tools/compare/fresh.sh          # démo neuve + dku serve + $W/rscfg
     SF=1 sh tools/compare/fresh.sh     # avec le Snowflake synthétique
     DEMO_FLAGS=-latency\ 1500ms sh tools/compare/fresh.sh   # états de chargement

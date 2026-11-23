@@ -1,9 +1,10 @@
 """Asks the Go server and the Rust server the same questions and reports where
 their JSON answers differ. Timing fields are ignored; null and [] are equal;
 numbers compare as numbers."""
-import json, re, sys, urllib.request
+import json, os, re, sys, urllib.request
 
-GO, RS = "http://127.0.0.1:7799", "http://127.0.0.1:7800"
+GO = "http://127.0.0.1:" + (os.environ.get("GO_PORT") or "7799")
+RS = "http://127.0.0.1:" + (os.environ.get("RS_PORT") or "7800")
 IGNORED = {"fetchMs", "layoutMs", "fetchedAt", "readMs", "elapsedMs", "cached", "savedAt"}
 
 

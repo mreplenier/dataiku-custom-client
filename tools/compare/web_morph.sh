@@ -2,7 +2,7 @@
 # the editor, every animation paused MS milliseconds in.
 S=$(dirname "$0"); OUT=$1; MS=$2
 . "$S/env.sh"
-timeout 60 python3 $S/cdp.py "http://127.0.0.1:7800/#project=SINISTRES&object=compute_contrats_enrichis&instance=dev" $OUT \
+timeout 60 python3 $S/cdp.py "http://127.0.0.1:$RS_PORT/#project=SINISTRES&object=compute_contrats_enrichis&instance=dev" $OUT \
  'document.querySelector("#fit")?.click(); 1' \
  "new Promise(done => { [...document.querySelectorAll('button')].find(b=>b.textContent.trim()=='Éditer le code').click();
    const t0 = performance.now();
