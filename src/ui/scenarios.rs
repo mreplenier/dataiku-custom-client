@@ -19,8 +19,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::flow::flow_scale;
+use super::history::{Answer, answer, failed};
 use super::{ErrorResponse, Params, Server, bad, fail, json, not_allowed, ok, param, refuse, within};
 use crate::config::Instance;
+use crate::dss::Client;
 use crate::dss::codesearch::Unread;
 use crate::dss::scenariomap::{ScenarioMap, map_scenarios};
 use crate::dss::scenarios::{
@@ -31,22 +33,22 @@ use crate::layout;
 
 /// Every scenario of a project, read.
 #[derive(Serialize)]
-struct ScenarioListResponse {
-    project: String,
-    instance: String,
-    scenarios: Vec<ScenarioView>,
+pub(crate) struct ScenarioListResponse {
+    pub project: String,
+    pub instance: String,
+    pub scenarios: Vec<ScenarioView>,
     /// The scenarios whose settings could not be read. They are the reason a
     /// coverage map is not a proof: an object nothing appears to build may be
     /// built by one of these.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    lost: Vec<Unread>,
+    pub lost: Vec<Unread>,
     /// What the scenarios build crossed with what the flow says is built at
     /// all. Computed here because it needs the graph, which the browser has
     /// only as coordinates.
-    coverage: Coverage,
+    pub coverage: Coverage,
     /// What sets off what between the scenarios, laid out here like the flow
     /// is: the panel draws coordinates.
-    map: ScenarioMap,
+    pub map: ScenarioMap,
 }
 
 pub(crate) async fn handle_scenarios(State(s): State<Server>, q: Params) -> Response {
@@ -58,65 +60,120 @@ pub(crate) async fn handle_scenarios(State(s): State<Server>, q: Params) -> Resp
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let read = within(60, async {
-        let list = client.list_scenarios(project).await?;
-        // One request per scenario, run together: they are independent reads
-        // and the client's own concurrency limit is what keeps them from
-        // becoming a burst. A scenario that cannot be read costs that
-        // scenario, and is named.
-        let defs = futures::future::join_all(list.iter().map(|sc| client.scenario_def(project, &sc.id))).await;
-        let (mut scenarios, mut lost) = (vec![], vec![]);
-        for (sc, def) in list.iter().zip(defs) {
-            match def {
-                Ok(def) => scenarios.push(read_scenario(Some(&def.settings))),
-                Err(e) => lost.push(Unread { r#ref: sc.id.clone(), reason: format!("définition illisible : {e:#}") }),
-            }
-        }
-        // The graph, for the half of the coverage the scenarios cannot supply:
-        // what is built at all. Its absence costs the orphans, not the listing.
-        let graph = match s.graph_for(&client, project).await {
-            Ok(g) => Some(g),
-            Err(e) => {
-                crate::journal!("ui: flow de {project} indisponible, couverture sans orphelins: {e:#}");
-                None
-            }
-        };
-        let coverage = coverage_of(graph.as_deref(), &scenarios);
-        let map = map_scenarios(&scenarios, &layout::Options { char_scale: flow_scale(param(&q, "em")), ..Default::default() });
-        Ok(ScenarioListResponse { project: project.into(), instance: client.instance().name.clone(), scenarios, lost, coverage, map })
-    })
-    .await;
-    match read {
+    match s.scenarios(&client, project, flow_scale(param(&q, "em"))).await {
         Ok(resp) => ok(&resp),
         Err(e) => fail(&e),
+    }
+}
+
+impl Server {
+    /// Every scenario of `project`, what each builds, and what sets off what,
+    /// the map's names measured at `char_scale`.
+    pub(crate) async fn scenarios(&self, client: &Client, project: &str, char_scale: f64) -> anyhow::Result<ScenarioListResponse> {
+        within(60, async {
+            let list = client.list_scenarios(project).await?;
+            // One request per scenario, run together: they are independent
+            // reads and the client's own concurrency limit is what keeps them
+            // from becoming a burst. A scenario that cannot be read costs that
+            // scenario, and is named.
+            let defs = futures::future::join_all(list.iter().map(|sc| client.scenario_def(project, &sc.id))).await;
+            let (mut scenarios, mut lost) = (vec![], vec![]);
+            for (sc, def) in list.iter().zip(defs) {
+                match def {
+                    Ok(def) => scenarios.push(read_scenario(Some(&def.settings))),
+                    Err(e) => lost.push(Unread { r#ref: sc.id.clone(), reason: format!("définition illisible : {e:#}") }),
+                }
+            }
+            // The graph, for the half of the coverage the scenarios cannot
+            // supply: what is built at all. Its absence costs the orphans,
+            // not the listing.
+            let graph = match self.graph_for(client, project).await {
+                Ok(g) => Some(g),
+                Err(e) => {
+                    crate::journal!("ui: flow de {project} indisponible, couverture sans orphelins: {e:#}");
+                    None
+                }
+            };
+            let coverage = coverage_of(graph.as_deref(), &scenarios);
+            let map = map_scenarios(&scenarios, &layout::Options { char_scale, ..Default::default() });
+            Ok(ScenarioListResponse { project: project.into(), instance: client.instance().name.clone(), scenarios, lost, coverage, map })
+        })
+        .await
+    }
+
+    /// One scenario as the inspector shows it: its reading, its settings,
+    /// its script, and its last ten runs.
+    pub(crate) async fn scenario(&self, client: &Client, project: &str, id: &str) -> anyhow::Result<ScenarioResponse> {
+        // The history is read alongside the definition rather than after it:
+        // it does not depend on it, and the panel waited for both.
+        let (def, runs) = tokio::join!(within(30, client.scenario_def(project, id)), within(30, client.scenario_runs(project, id, 10)));
+        let def = def?;
+        let reason = uneditable(client.instance());
+        let mut resp = ScenarioResponse {
+            project: project.into(),
+            id: id.into(),
+            view: Some(read_scenario(Some(&def.settings))),
+            settings: Some(def.settings),
+            payload: def.payload,
+            payload_read: def.payload_read,
+            payload_note: def.payload_note,
+            editable: reason.is_none(),
+            reason: reason.unwrap_or_default().into(),
+            ..Default::default()
+        };
+        // The history is decoration over a definition that is already
+        // complete: failing to read it costs the runs, not the scenario.
+        match runs {
+            Ok(runs) => resp.runs = runs,
+            Err(e) => resp.runs_note = format!("historique illisible : {e:#}"),
+        }
+        Ok(resp)
+    }
+
+    /// Starts a run of the scenario.
+    pub(crate) async fn run_scenario(&self, client: &Client, project: &str, id: &str) -> Answer<ScenarioRunResponse> {
+        // Running a scenario makes an instance do work nobody asked it for at
+        // that moment, so the same rule as a build: an automation node is
+        // where deployed things run on their own schedule.
+        if !client.instance().writable() {
+            return Err((StatusCode::FORBIDDEN, ErrorResponse { error: "Cette instance est en lecture seule : ses scénarios s'y déclenchent seuls.".into(), hint: String::new() }));
+        }
+        let run_id = within(30, client.run_scenario(project, id)).await.map_err(failed)?;
+        let note = if run_id.is_empty() {
+            "Scénario lancé, mais l'instance n'a pas nommé l'exécution : son avancement se lit dans l'historique.".into()
+        } else {
+            String::new()
+        };
+        crate::journal!("ui: scénario {project}/{id} lancé sur {} (run {run_id:?})", client.instance().name);
+        Ok(ScenarioRunResponse { project: project.into(), id: id.into(), run_id, note })
     }
 }
 
 /// One scenario open: what it does, and what it is.
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
-struct ScenarioResponse {
-    project: String,
-    id: String,
-    view: Option<ScenarioView>,
+pub(crate) struct ScenarioResponse {
+    pub project: String,
+    pub id: String,
+    pub view: Option<ScenarioView>,
     /// The definition exactly as DSS returned it: what the raw editor shows
     /// and what a save is built from, sent whole for the same reason it is
     /// stored whole.
-    settings: Option<Obj>,
+    pub settings: Option<Obj>,
     #[serde(skip_serializing_if = "String::is_empty")]
-    payload: String,
-    payload_read: bool,
+    pub payload: String,
+    pub payload_read: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
-    payload_note: String,
+    pub payload_note: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    runs: Vec<ScenarioRun>,
+    pub runs: Vec<ScenarioRun>,
     /// Why there is no history, rather than an empty list to be read as "it
     /// has never run".
     #[serde(skip_serializing_if = "String::is_empty")]
-    runs_note: String,
-    editable: bool,
+    pub runs_note: String,
+    pub editable: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
-    reason: String,
+    pub reason: String,
 }
 
 /// The same question a recipe's editability answers, in the same terms: an
@@ -144,33 +201,10 @@ async fn read_one(s: Server, q: Params) -> Response {
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    // The history is read alongside the definition rather than after it: it
-    // does not depend on it, and the panel waited for both.
-    let (def, runs) = tokio::join!(within(30, client.scenario_def(project, id)), within(30, client.scenario_runs(project, id, 10)));
-    let def = match def {
-        Ok(d) => d,
-        Err(e) => return fail(&e),
-    };
-    let reason = uneditable(client.instance());
-    let mut resp = ScenarioResponse {
-        project: project.into(),
-        id: id.into(),
-        view: Some(read_scenario(Some(&def.settings))),
-        settings: Some(def.settings),
-        payload: def.payload,
-        payload_read: def.payload_read,
-        payload_note: def.payload_note,
-        editable: reason.is_none(),
-        reason: reason.unwrap_or_default().into(),
-        ..Default::default()
-    };
-    // The history is decoration over a definition that is already complete:
-    // failing to read it costs the runs, not the scenario.
-    match runs {
-        Ok(runs) => resp.runs = runs,
-        Err(e) => resp.runs_note = format!("historique illisible : {e:#}"),
+    match s.scenario(&client, project, id).await {
+        Ok(resp) => ok(&resp),
+        Err(e) => fail(&e),
     }
-    ok(&resp)
 }
 
 /// One named change to one scenario.
@@ -647,7 +681,7 @@ fn build_item_ref(item: &Obj) -> String {
 /// What starting a scenario gives back.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ScenarioRunResponse {
+pub(crate) struct ScenarioRunResponse {
     project: String,
     id: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -657,7 +691,7 @@ struct ScenarioRunResponse {
     /// but cannot be named afterwards is worth saying out loud rather than
     /// leaving as an empty id the panel would poll forever.
     #[serde(skip_serializing_if = "String::is_empty")]
-    note: String,
+    pub note: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -694,23 +728,7 @@ pub(crate) async fn handle_scenario_run(State(s): State<Server>, method: Method,
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    // Running a scenario makes an instance do work nobody asked it for at that
-    // moment, so the same rule as a build: an automation node is where
-    // deployed things run on their own schedule.
-    if !client.instance().writable() {
-        return refuse(StatusCode::FORBIDDEN, "Cette instance est en lecture seule : ses scénarios s'y déclenchent seuls.");
-    }
-    let run_id = match within(30, client.run_scenario(&req.project, &req.id)).await {
-        Ok(id) => id,
-        Err(e) => return fail(&e),
-    };
-    let note = if run_id.is_empty() {
-        "Scénario lancé, mais l'instance n'a pas nommé l'exécution : son avancement se lit dans l'historique.".into()
-    } else {
-        String::new()
-    };
-    crate::journal!("ui: scénario {}/{} lancé sur {} (run {run_id:?})", req.project, req.id, client.instance().name);
-    ok(&ScenarioRunResponse { project: req.project, id: req.id, run_id, note })
+    answer(s.run_scenario(&client, &req.project, &req.id).await)
 }
 
 /// A new scenario, asked for as a copy of one that already works on this
