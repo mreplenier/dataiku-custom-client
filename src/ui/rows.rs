@@ -308,16 +308,16 @@ impl Server {
 
 /// A dataset's rows compared on two instances.
 #[derive(Serialize)]
-struct DataDiffResponse {
+pub(crate) struct DataDiffResponse {
     #[serde(flatten)]
-    diff: DataDiff,
-    here: String,
-    there: String,
-    summary: String,
+    pub diff: DataDiff,
+    pub here: String,
+    pub there: String,
+    pub summary: String,
     candidates: Vec<String>,
-    sources: [ReadSource; 2],
+    pub sources: [ReadSource; 2],
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    notes: Vec<String>,
+    pub notes: Vec<String>,
 }
 
 /// Reads the same rows of one dataset on two instances and matches them by
@@ -337,23 +337,29 @@ pub(crate) async fn handle_data_diff(State(s): State<Server>, q: Params) -> Resp
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let mut spec = match read_spec_of(&q) {
+    let spec = match read_spec_of(&q) {
         Ok(s) => s,
         Err(e) => return answer(e),
     };
-    // The comparison is of rows, not of what is on screen: every column, and
-    // neither a draw at random — two draws are two different sets — nor a
-    // chosen order, which the key replaces.
-    spec.columns.clear();
-    spec.random = false;
-    spec.sort = None;
-    let key = param(&q, "key").trim().to_string();
-    let diffed = tokio::time::timeout(std::time::Duration::from_secs(120), diff_rows(&s, &here, &there, project, name, spec, key))
-        .await
-        .unwrap_or_else(|_| Err(RowsError::Dss(anyhow::anyhow!("context deadline exceeded"))));
-    match diffed {
+    match s.data_diff(&here, &there, project, name, spec, param(&q, "key").trim().to_string()).await {
         Ok(resp) => ok(&resp),
         Err(e) => answer(e),
+    }
+}
+
+impl Server {
+    /// The rows `spec` filters, read on both instances and matched by `key`
+    /// (the first column fit for it when empty).
+    pub(crate) async fn data_diff(&self, here: &Client, there: &Client, project: &str, name: &str, mut spec: ReadSpec, key: String) -> Result<DataDiffResponse, RowsError> {
+        // The comparison is of rows, not of what is on screen: every column,
+        // and neither a draw at random — two draws are two different sets —
+        // nor a chosen order, which the key replaces.
+        spec.columns.clear();
+        spec.random = false;
+        spec.sort = None;
+        tokio::time::timeout(std::time::Duration::from_secs(120), diff_rows(self, here, there, project, name, spec, key))
+            .await
+            .unwrap_or_else(|_| Err(RowsError::Dss(anyhow::anyhow!("context deadline exceeded"))))
     }
 }
 

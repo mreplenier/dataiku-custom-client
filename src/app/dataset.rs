@@ -277,7 +277,7 @@ impl Dataset {
             Some(1) => {
                 self.show(View::Data, now);
                 if self.rows.as_ref().is_none_or(|r| r.name != self.name) {
-                    self.rows = Some(super::datarows::Rows::new(instance, &self.project, &self.name));
+                    self.rows = Some(super::datarows::Rows::new(server, instance, &self.project, &self.name));
                 }
                 if let Some(r) = &mut self.rows {
                     r.show(server, ui.ctx());

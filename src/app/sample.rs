@@ -648,7 +648,7 @@ fn rounding(r: Rect, bar: Rect) -> egui::CornerRadius {
 }
 
 /// A cell's text cut where its 360 px end, as `text-overflow: ellipsis`.
-fn clip_chars(t: &str, max: usize) -> String {
+pub(crate) fn clip_chars(t: &str, max: usize) -> String {
     if t.chars().count() <= max {
         return t.into();
     }

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Stroke, pos2, vec2};
 
 use super::Task;
+use super::datadiff::{Ask, DataDiff};
 use super::kit::{self, Entry, Skeleton};
 use super::sample::{Offer, Sample, Said, col_name};
 use super::theme::{Palette, mono, sans};
@@ -41,8 +42,13 @@ pub(crate) struct Rows {
     focus: bool,
     /// The list a form's select opens, under it.
     list: Option<(List, Pos2)>,
-    /// The ⋯ menu, where it opens.
+    /// The ⋯ menu, where it opens, and its list of instances.
     more: Option<Pos2>,
+    against: Option<Pos2>,
+    /// The instances the rows can be compared with, and the comparison on
+    /// screen in their place.
+    targets: Vec<String>,
+    diff: Option<DataDiff>,
     search: String,
     /// The count asked for, and the filter it was asked with: a statement
     /// about the whole dataset, and only about that filter.
@@ -57,7 +63,7 @@ fn key(spec: &ReadSpec) -> String {
 }
 
 impl Rows {
-    pub fn new(instance: &str, project: &str, name: &str) -> Rows {
+    pub fn new(server: &Server, instance: &str, project: &str, name: &str) -> Rows {
         Rows {
             instance: instance.into(),
             project: project.into(),
@@ -74,6 +80,9 @@ impl Rows {
             focus: false,
             list: None,
             more: None,
+            against: None,
+            targets: server.comparable(instance),
+            diff: None,
             search: String::new(),
             count: None,
             sent_open: false,
@@ -104,7 +113,24 @@ impl Rows {
     /// Escape: a list, the ⋯ menu, the table's own, then the form; true
     /// when one of them went.
     pub fn escape(&mut self) -> bool {
-        self.list.take().is_some() || self.more.take().is_some() || self.sample.escape() || self.form.take().is_some()
+        if self.list.take().is_some() || self.more.take().is_some() || self.against.take().is_some() {
+            return true;
+        }
+        if let Some(d) = &mut self.diff {
+            // While it reads, Escape is the panel's.
+            return match d.escape() {
+                Some(true) => true,
+                Some(false) => self.diff.take().is_some(),
+                None => false,
+            };
+        }
+        self.sample.escape() || self.form.take().is_some()
+    }
+
+    /// `compareTo`: the rows the filter passes, here and on `instance`.
+    fn compare(&mut self, server: &Server, ctx: &egui::Context, instance: &str, key: &str) {
+        self.diff = Some(DataDiff::open(server, ctx, &self.instance, instance, &self.project, &self.name, &self.spec.filter, key));
+        self.note = (String::new(), false);
     }
 
     fn open_form(&mut self, form: Form) {
@@ -258,6 +284,24 @@ impl Rows {
         }
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, p.bg_panel);
+        if let Some(d) = &mut self.diff {
+            let (asked, note) = d.ui(ui, p, area, &self.all, case);
+            if let Some(n) = note {
+                self.note = n;
+            }
+            match asked {
+                Some(Ask::Back) => {
+                    self.diff = None;
+                    self.say();
+                }
+                Some(Ask::Key(k)) => {
+                    let instance = d.instance.clone();
+                    self.compare(server, &ctx, &instance, &k);
+                }
+                None => {}
+            }
+            return;
+        }
         let (left, w) = (area.left(), area.width());
         let mut y = area.top();
 
@@ -431,16 +475,16 @@ impl Rows {
                 let ops = self.ops_for(column);
                 let labels: Vec<&str> = ops.iter().map(|o| o.label).collect();
                 let no_value = ops.get(*op).is_some_and(|o| o.no_value);
-                let mut items = vec![(140.0, 1.0, 26.0), (kit::select_width(painter, p, &labels), 0.0, 26.0)];
+                let mut items = vec![(140.0, 1.0, 26.0), (kit::select_width(painter, p, &labels, 9.0), 0.0, 26.0)];
                 if !no_value {
                     items.push((140.0, 2.0, 26.0));
                 }
                 items.extend([(primary_w("Filtrer"), 0.0, 20.0), (kit::tiny_width(painter, p, "Annuler"), 0.0, 20.0)]);
                 let (r, bottom) = flex(x, top, w, &items);
-                if kit::select(ui, painter, p, r[0], id("col"), &col_name(column, case)).clicked() {
+                if kit::select(ui, painter, p, r[0], id("col"), &col_name(column, case), 9.0).clicked() {
                     self.list = Some((List::Column, r[0].left_bottom() + vec2(0.0, 4.0)));
                 }
-                if kit::select(ui, painter, p, r[1], id("op"), labels.get(*op).copied().unwrap_or("")).clicked() {
+                if kit::select(ui, painter, p, r[1], id("op"), labels.get(*op).copied().unwrap_or(""), 9.0).clicked() {
                     self.list = Some((List::Op, r[1].left_bottom() + vec2(0.0, 4.0)));
                 }
                 let mut submit = false;
@@ -589,8 +633,20 @@ impl Rows {
         (bottom, fill)
     }
 
-    /// `moreItems`: the ⋯ menu, while it is open.
+    /// `moreItems`: the ⋯ menu, while it is open, or the instances it
+    /// offers to compare with.
     fn more_ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette) {
+        if let Some(at) = self.against {
+            let entries: Vec<Entry> = std::iter::once(Entry::Head("Comparer les lignes à".into())).chain(self.targets.iter().map(Entry::item)).collect();
+            if let Some(picked) = kit::menu(ui, p, ui.make_persistent_id("smp-against"), at, &entries) {
+                self.against = None;
+                if let Some(i) = picked {
+                    let to = self.targets[i - 1].clone();
+                    self.compare(server, ui.ctx(), &to, "");
+                }
+            }
+            return;
+        }
         let Some(at) = self.more else { return };
         let rows = self.got.as_ref().and_then(|g| g.1.as_ref().ok());
         let all = self.all.len();
@@ -601,11 +657,23 @@ impl Rows {
             Entry::item(if self.spec.random { "Nouveau tirage au hasard" } else { "Tirer au hasard…" }),
             Entry::Item { label: "Compter les lignes".into(), hint: String::new(), disabled: !self.queryable },
             Entry::Item { label: "Copier les lignes (TSV)".into(), hint: String::new(), disabled: rows.is_none_or(|r| r.sample.rows.is_empty()) },
-        ];
+        ]
+        .into_iter()
+        .chain(match &self.targets[..] {
+            [] => vec![],
+            [one] => vec![Entry::Sep, Entry::item(format!("Comparer les données à {one}"))],
+            _ => vec![Entry::Sep, Entry::item("Comparer les données à…")],
+        })
+        .collect::<Vec<_>>();
         let Some(picked) = kit::menu(ui, p, ui.make_persistent_id("smp-more-menu"), at, &entries) else { return };
         self.more = None;
         let ctx = ui.ctx().clone();
         match picked {
+            Some(6) if self.targets.len() == 1 => {
+                let one = self.targets[0].clone();
+                self.compare(server, &ctx, &one, "");
+            }
+            Some(6) => self.against = Some(at),
             Some(1) => {
                 let on: Vec<bool> = self.all.iter().map(|c| self.spec.columns.is_empty() || self.spec.columns.contains(&c.name)).collect();
                 self.open_form(Form::Columns { ticked: on, scroll: 0.0 });
