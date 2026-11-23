@@ -50,6 +50,8 @@ pub(crate) struct Rows {
     targets: Vec<String>,
     diff: Option<DataDiff>,
     search: String,
+    /// The column held at the left edge, kept from one read to the next.
+    pinned: String,
     /// The count asked for, and the filter it was asked with: a statement
     /// about the whole dataset, and only about that filter.
     count: Option<(String, Count)>,
@@ -84,6 +86,7 @@ impl Rows {
             targets: server.comparable(instance),
             diff: None,
             search: String::new(),
+            pinned: String::new(),
             count: None,
             sent_open: false,
             note: (String::new(), false),
@@ -151,6 +154,9 @@ impl Rows {
     /// `setColumns`: every column is no column list at all, the read the
     /// server knows best.
     fn set_columns(&mut self, server: &Server, ctx: &egui::Context, names: Vec<String>) {
+        if !self.pinned.is_empty() && !names.contains(&self.pinned) {
+            self.pinned.clear();
+        }
         self.spec.columns = if names.len() == self.all.len() { vec![] } else { names };
         self.form = None;
         self.load(server, ctx);
@@ -189,6 +195,7 @@ impl Rows {
             Said::Note(t) => self.note = (t, false),
             Said::Filter(t) => self.add_term(server, ctx, t),
             Said::Compose(column) => self.open_form(Form::Filter { column, op: 0, value: String::new() }),
+            Said::Pin(column) => self.pinned = column,
             Said::ServerSort(sort) => {
                 self.spec.sort = sort.map(|(column, desc)| SortKey { column, desc });
                 self.spec.random = false;
@@ -393,7 +400,8 @@ impl Rows {
                         ("Paramètres envoyés à DSS".into(), parts.join("\n"))
                     };
                     let sent_h = super::run::details_height(self.sent_open, &pre, &[]);
-                    self.sample.offer = Offer { filter: true, server_sort: r.queryable, hide: true };
+                    self.sample.offer = Offer { filter: true, server_sort: r.queryable, hide: true, pin: true };
+                    self.sample.pin = self.pinned.clone();
                     self.sample.server_sort = r.sorted.as_ref().and_then(|s| r.sample.columns.iter().position(|c| c.name == s.column).map(|j| (j, !s.desc)));
                     let rows = Rect::from_min_max(pos2(left, y), pos2(area.right(), (area.bottom() - sent_h).max(y)));
                     // `.smp-more`: ⋯ is not in the fonts here; the page's fallback draws

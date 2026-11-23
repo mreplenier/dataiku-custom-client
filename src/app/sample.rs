@@ -37,6 +37,9 @@ pub struct Sample {
     /// Where the owner's tools go at the end of the head line, as wide as
     /// it asked: the last frame's.
     pub tools_at: Rect,
+    /// The column held at the left edge, by name: the owner's, since it
+    /// outlives a read.
+    pub pin: String,
 }
 
 /// `wireSample`'s options: a dataset's rows can be filtered, sorted and
@@ -46,6 +49,7 @@ pub struct Offer {
     pub filter: bool,
     pub server_sort: bool,
     pub hide: bool,
+    pub pin: bool,
 }
 
 /// What the table asks of its owner.
@@ -59,6 +63,8 @@ pub enum Said {
     Hide(String),
     /// The filter form, on a column.
     Compose(String),
+    /// The column to hold at the left edge, or none.
+    Pin(String),
 }
 
 /// What a menu's entry does.
@@ -79,6 +85,7 @@ impl Clone for Said {
             Said::ServerSort(s) => Said::ServerSort(s.clone()),
             Said::Hide(c) => Said::Hide(c.clone()),
             Said::Compose(c) => Said::Compose(c.clone()),
+            Said::Pin(c) => Said::Pin(c.clone()),
         }
     }
 }
@@ -104,7 +111,7 @@ pub fn col_name(name: &str, case: &str) -> String {
 
 impl Default for Sample {
     fn default() -> Sample {
-        Sample { scroll: Vec2::ZERO, sort: None, card: None, card_scroll: 0.0, menu: None, offer: Offer::default(), server_sort: None, tools_at: Rect::NOTHING }
+        Sample { scroll: Vec2::ZERO, sort: None, card: None, card_scroll: 0.0, menu: None, offer: Offer::default(), server_sort: None, tools_at: Rect::NOTHING, pin: String::new() }
     }
 }
 
@@ -188,7 +195,7 @@ impl Sample {
         };
         let at = ui.input(|i| i.pointer.interact_pos()).unwrap_or(table.center());
         match hit {
-            Some(Hit::Head(j)) => self.menu = Some(column_menu(s, j, self.shown_sort(), self.offer, case, at)),
+            Some(Hit::Head(j)) => self.menu = Some(column_menu(s, j, self.shown_sort(), self.offer, &self.pin, case, at)),
             Some(Hit::Cell(i, j)) => self.menu = Some(cell_menu(s, i, j, self.offer, case, at)),
             Some(Hit::Number(i)) => self.open_card(i),
             None => {}
@@ -375,6 +382,15 @@ impl Sample {
         let nums = painter.with_clip_rect(Rect::from_min_max(pos2(view.left(), body.top()), pos2(view.left() + num_w, view.bottom())).intersect(painter.clip_rect()));
         let heads = painter.with_clip_rect(Rect::from_min_max(pos2(body.left(), view.top()), pos2(view.right(), body.top())).intersect(painter.clip_rect()));
         let cut: std::collections::HashSet<[usize; 2]> = s.cut.iter().copied().collect();
+        // `pinOffset`: a pinned column keeps its place until it would pass
+        // under the numbers, then sticks there over what scrolls; it is
+        // drawn last, and pressed first.
+        let pin = s.columns.iter().position(|c| !self.pin.is_empty() && c.name == self.pin);
+        let mut xs: Vec<f32> = widths.iter().scan(body.left() - sx, |x, w| Some(std::mem::replace(x, *x + w))).collect();
+        if let Some(k) = pin {
+            xs[k] = xs[k].max(body.left());
+        }
+        let cols: Vec<usize> = (0..s.columns.len()).filter(|&j| Some(j) != pin).chain(pin).collect();
 
         // The rows, then the numbers over their left, then the header over
         // their top: each stays while the rest passes under it.
@@ -387,12 +403,15 @@ impl Sample {
             if row.bottom() < body.top() || row.top() > body.bottom() {
                 continue;
             }
-            let mut x = body.left() - sx;
-            for (j, c) in s.columns.iter().enumerate() {
-                let cell = Rect::from_min_size(pos2(x, row.top()), vec2(widths[j], *h));
-                x += widths[j];
+            for &j in &cols {
+                let c = &s.columns[j];
+                let cell = Rect::from_min_size(pos2(xs[j], row.top()), vec2(widths[j], *h));
                 if cell.right() < body.left() || cell.left() > body.right() {
                     continue;
+                }
+                if Some(j) == pin {
+                    cells.rect_filled(cell, 0.0, p.bg_panel);
+                    cells.vline(cell.right() + 0.5, cell.y_range(), Stroke::new(1.0, p.border_strong));
                 }
                 let v = r.get(j).map_or("", String::as_str);
                 if pressed.is_some_and(|at| cell.contains(at) && body.contains(at)) {
@@ -426,12 +445,15 @@ impl Sample {
 
         let header = Rect::from_min_size(view.min, vec2(view.width(), header_h));
         heads.rect_filled(header, 0.0, p.bg_elevated);
-        let mut x = body.left() - sx;
-        for (j, c) in s.columns.iter().enumerate() {
-            let th = Rect::from_min_size(pos2(x, view.top()), vec2(widths[j], header_h));
-            x += widths[j];
+        for &j in &cols {
+            let c = &s.columns[j];
+            let th = Rect::from_min_size(pos2(xs[j], view.top()), vec2(widths[j], header_h));
             if th.right() < body.left() || th.left() > view.right() {
                 continue;
+            }
+            if Some(j) == pin {
+                heads.rect_filled(th, 0.0, p.bg_elevated);
+                heads.vline(th.right() + 0.5, th.y_range(), Stroke::new(1.0, p.border_strong));
             }
             if hover.is_some_and(|at| th.contains(at) && at.x >= body.left()) {
                 heads.rect_filled(th, 0.0, p.bg_hover);
@@ -467,7 +489,8 @@ impl Sample {
 }
 
 /// `columnItems` for rows that are read again by running, not filtered.
-fn column_menu(s: &DataSample, j: usize, sort: Option<(usize, bool)>, offer: Offer, case: &str, at: Pos2) -> (Pos2, Vec<Entry>, Vec<Pick>) {
+#[allow(clippy::too_many_arguments)]
+fn column_menu(s: &DataSample, j: usize, sort: Option<(usize, bool)>, offer: Offer, pinned: &str, case: &str, at: Pos2) -> (Pos2, Vec<Entry>, Vec<Pick>) {
     let c = &s.columns[j];
     let on = sort.filter(|(k, _)| *k == j).map(|(_, asc)| asc);
     let (up, down) = if c.numeric { ("du plus petit au plus grand", "du plus grand au plus petit") } else { ("de A à Z", "de Z à A") };
@@ -494,8 +517,17 @@ fn column_menu(s: &DataSample, j: usize, sort: Option<(usize, bool)>, offer: Off
             add(Entry::item("Ordre de lecture"), Pick::Sort(None));
         }
     }
-    if offer.hide {
+    if offer.pin || offer.hide {
         add(Entry::Sep, Pick::None);
+    }
+    if offer.pin {
+        if pinned == c.name {
+            add(Entry::item("Ne plus épingler"), Pick::Ask(Said::Pin(String::new())));
+        } else {
+            add(Entry::item("Épingler à gauche"), Pick::Ask(Said::Pin(c.name.clone())));
+        }
+    }
+    if offer.hide {
         add(Entry::Item { label: "Masquer cette colonne".into(), hint: String::new(), disabled: s.columns.len() < 2 }, Pick::Ask(Said::Hide(c.name.clone())));
     }
     if offer.filter {

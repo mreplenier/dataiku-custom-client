@@ -5,7 +5,9 @@
 //! `DKU_SNAPSHOT_CLICKS="1.5:820,770;3:820,770"` clicks there, at those
 //! seconds, before the picture: what a screen does, and not only how it
 //! looks. `DKU_SNAPSHOT_TYPE="2.5:contr;3:o"` types, the same way, and
-//! `DKU_SNAPSHOT_KEYS="3:Ctrl+S;4:Enter"` presses keys.
+//! `DKU_SNAPSHOT_KEYS="3:Ctrl+S;4:Enter"` presses keys, and
+//! `DKU_SNAPSHOT_WHEEL="5:1200,400:-300,0"` turns the wheel there by that
+//! many points, -x scrolling right.
 //!
 //! `DKU_SNAPSHOT_HOLD=0.15`: once the last of those is in, the clock egui
 //! reads steps 1/60 s a frame, and the picture is taken that long after it:
@@ -26,6 +28,7 @@ pub(crate) struct Snapshot {
     release: Option<egui::Pos2>,
     typing: Vec<(f32, String)>,
     keys: Vec<(f32, egui::Key, egui::Modifiers)>,
+    wheel: Vec<(f32, egui::Pos2, egui::Vec2)>,
     hold: Option<f64>,
     /// The clock from the last event on: when it came, and the frames since.
     held: Option<(f64, u32)>,
@@ -70,12 +73,26 @@ impl Snapshot {
                 Some((t.trim().parse().ok()?, key?, m))
             })
             .collect();
+        let pair = |xy: &str| {
+            let (x, y) = xy.split_once(',')?;
+            Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+        };
+        let wheel = std::env::var("DKU_SNAPSHOT_WHEEL")
+            .unwrap_or_default()
+            .split(';')
+            .filter_map(|w| {
+                let mut parts = w.splitn(3, ':');
+                let t = parts.next()?.trim().parse().ok()?;
+                let ((x, y), (dx, dy)) = (pair(parts.next()?)?, pair(parts.next()?)?);
+                Some((t, egui::pos2(x, y), egui::vec2(dx, dy)))
+            })
+            .collect();
         let hold = std::env::var("DKU_SNAPSHOT_HOLD").ok().and_then(|s| s.parse().ok());
-        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None, typing, keys, hold, held: None })
+        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None, typing, keys, wheel, hold, held: None })
     }
 
     fn pending(&self) -> bool {
-        !self.clicks.is_empty() || self.release.is_some() || !self.typing.is_empty() || !self.keys.is_empty()
+        !self.clicks.is_empty() || self.release.is_some() || !self.typing.is_empty() || !self.keys.is_empty() || !self.wheel.is_empty()
     }
 
     /// Puts the due clicks into the window's input, as a press then a release.
@@ -97,6 +114,11 @@ impl Snapshot {
             let (_, key, modifiers) = self.keys.remove(i);
             let modifiers = egui::Modifiers { ctrl: modifiers.command, ..modifiers };
             raw.events.push(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+        }
+        if let Some(i) = self.wheel.iter().position(|(t, ..)| *t <= now) {
+            let (_, pos, delta) = self.wheel.remove(i);
+            raw.events.push(Event::PointerMoved(pos));
+            raw.events.push(Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: Default::default() });
         }
         if let Some(i) = self.clicks.iter().position(|(t, _)| *t <= now) {
             let (_, pos) = self.clicks.remove(i);
