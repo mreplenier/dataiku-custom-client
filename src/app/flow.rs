@@ -69,6 +69,9 @@ pub(crate) struct FlowView {
     col_read: Option<(String, LineageRead)>,
     /// What the dock asked: the columns of the selection, or the flow back.
     dock_ask: Option<bool>,
+    /// The SQL console (console.rs), and a press of the dock's SQL.
+    console: super::console::Console,
+    console_click: bool,
     /// The list of where the column lineage stops, open over the dock, and
     /// where the dock's lens starts.
     col_lost: bool,
@@ -131,6 +134,9 @@ pub(crate) enum Act {
     /// A scenario into the seat, and the list under the bar.
     Scenario(String),
     Scenarios,
+    /// The SQL console up or down, or up on a dataset's table.
+    Console,
+    Query(String),
 }
 
 /// What the flow asks of the window.
@@ -180,6 +186,8 @@ impl FlowView {
             col_lineage: None,
             col_read: None,
             dock_ask: None,
+            console: super::console::Console::new(server),
+            console_click: false,
             col_lost: false,
             lens_at: None,
             seat: None,
@@ -295,6 +303,18 @@ impl FlowView {
         if list {
             self.scenarios.set_open(true, ui.input(|i| i.time));
         }
+        // The console: Ctrl+J from anywhere, Q where nothing is typed, and
+        // Maj+Q on a Snowflake dataset, its table already in the field.
+        let (ctrl_j, shift_q, q) = ui.input_mut(|i| {
+            let shift_q = !typing && i.consume_key(egui::Modifiers::SHIFT, egui::Key::Q);
+            (i.consume_key(egui::Modifiers::COMMAND, egui::Key::J), shift_q, !typing && i.consume_key(egui::Modifiers::NONE, egui::Key::Q))
+        });
+        let table = self.selected.and_then(|i| self.flow.as_ref().map(|f| f.nodes[i].clone())).filter(|n| n.kind == "dataset" && n.foreign.is_empty() && n.sub_type == "Snowflake");
+        match table {
+            Some(n) if shift_q => self.console.query_table(server, ui.ctx(), &self.instance, &self.project, &n.name),
+            _ if ctrl_j || q || shift_q => self.console.toggle(server, ui.ctx(), &self.instance, &self.project),
+            _ => {}
+        }
         // Maj+L, the lineage of the columns rather than of the object.
         if cols && self.col_lineage.is_some() {
             self.leave_columns(ui.ctx());
@@ -317,7 +337,8 @@ impl FlowView {
             self.reload(server, ui.ctx());
         }
         if esc {
-            if let Some(ed) = &mut self.editor {
+            if self.console.escape(server, ui.input(|i| i.time)) {
+            } else if let Some(ed) = &mut self.editor {
                 // The result's sheet is a layer of its own: Escape takes it
                 // before the panel.
                 if ed.escape(ui.input(|i| i.time)) {
@@ -404,7 +425,10 @@ impl FlowView {
             self.select(i);
         }
         if self.view.is_none() {
-            let mut view = fit_view(&flow, full, usable);
+            // What the console covers of the bottom is out of the framing.
+            let mut framed = usable;
+            framed.max.y -= self.console.inset(full);
+            let mut view = fit_view(&flow, full, framed);
             // An object landed on is brought to the middle of what the
             // inspector leaves, at the scale the whole project was framed at.
             if let Some(i) = self.selected {
@@ -766,6 +790,14 @@ impl FlowView {
                 None => {}
             }
         }
+        // The console, over the canvas and short of the slot on the right.
+        if std::mem::take(&mut self.console_click) {
+            self.console.toggle(server, ui.ctx(), &self.instance, &self.project);
+        }
+        match self.console.ui(ui, server, p, full, covered, &self.instance, &self.project) {
+            Some(super::console::Ask::Toast(t)) => self.toast = Some(t),
+            None => {}
+        }
         // The badge and the name, travelling over both.
         if let Some((from, m)) = &self.morph
             && shape
@@ -916,8 +948,20 @@ impl FlowView {
         dock_hover(ui, p, q, qr.hovered());
         ui.painter().text(q.center(), egui::Align2::CENTER_CENTER, "?", font.clone(), if qr.hovered() { p.text } else { p.text_dim });
         let sr = ui.interact(sql, ui.scope_id().with("console"), Sense::click());
-        dock_hover(ui, p, sql, sr.hovered());
-        let c = if sr.hovered() { p.text } else { p.text_dim };
+        // `[aria-pressed="true"]` while the console is up: the accent, its
+        // border at 45 %, the hover in the accent's wash.
+        let pressed = kit::fade(ui, ui.scope_id().with("console-pressed"), self.console.open);
+        let hover = kit::fade(ui, ui.scope_id().with("console-hover"), sr.hovered());
+        ui.painter().rect_filled(sql.shrink(1.0), kit::RADIUS - 1.0, kit::mix(p.bg_hover, p.accent_soft, pressed).gamma_multiply(hover));
+        if pressed > 0.0 {
+            let edge = kit::mix(p.border, kit::mix(p.bg_panel, p.accent, 0.45), pressed);
+            ui.painter().rect_stroke(sql, kit::RADIUS, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+        }
+        if sr.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let c = kit::mix(kit::mix(p.text_dim, p.text, hover), kit::mix(p.accent, kit::accent_hover(p), hover), pressed);
+        self.console_click |= sr.clicked();
         Icon::Console.paint(ui, pos2(sql.left() + 11.0 + 6.5, sql.center().y), c);
         ui.painter().text(pos2(sql.left() + 11.0 + 13.0 + 6.0, sql.center().y), egui::Align2::LEFT_CENTER, "SQL", font.clone(), c);
 
@@ -1031,6 +1075,9 @@ impl FlowView {
                 add("Construire ce qui manque", "⇧B", Act::Build(BuildMode::Missing), &n.name);
                 add("Tout reconstruire en amont…", "⌥B", Act::Build(BuildMode::All), &n.name);
             }
+            if n.kind == "dataset" && n.foreign.is_empty() && n.sub_type == "Snowflake" {
+                add("Interroger dans la console SQL", "", Act::Query(n.name.clone()), &n.name);
+            }
             if n.foreign.is_empty() {
                 add("Changer de zone…", "", Act::Zone, &n.name);
                 add("Supprimer…", "Suppr", Act::Remove, &n.name);
@@ -1041,6 +1088,7 @@ impl FlowView {
         add("Rafraîchir le flow", "R", Act::Reload, "");
         add("Ajuster à l'écran", "F", Act::Fit, "");
         add("Scénarios du projet", "A", Act::Scenarios, "");
+        add("Console SQL", "Q", Act::Console, "écrire une requête et l'envoyer à Snowflake");
         // Their id in the sub-title, and their state: « inactif » is searched.
         if let Some(Ok(l)) = &scenarios {
             for s in &l.scenarios {
@@ -1174,6 +1222,8 @@ impl FlowView {
             Act::Reload => self.reload(server, ctx),
             Act::Scenario(id) => self.open_scenario(server, ctx, &id, vec![], 0.0),
             Act::Scenarios => self.scenarios.set_open(true, ctx.input(|i| i.time)),
+            Act::Console => self.console.toggle(server, ctx, &self.instance, &self.project),
+            Act::Query(name) => self.console.query_table(server, ctx, &self.instance, &self.project, &name),
         }
     }
 

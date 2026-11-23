@@ -11,6 +11,7 @@ mod code;
 mod columns;
 mod compare;
 mod complete;
+mod console;
 mod dataset;
 mod datadiff;
 mod datarows;

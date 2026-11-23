@@ -13,7 +13,7 @@ mod multi;
 use super::theme::{Palette, mono};
 
 const SIZE: f32 = 13.0;
-const LINE: f32 = SIZE * 1.55;
+pub const LINE: f32 = SIZE * 1.55;
 const PAD_TOP: f32 = 12.0;
 const PAD_RIGHT: f32 = 14.0;
 const TAB: usize = 4;

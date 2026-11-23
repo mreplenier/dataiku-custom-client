@@ -18,6 +18,7 @@ use super::motion::{self, Look, STILL};
 use super::recipe_settings::Settings;
 use super::run::{self, Answer, Run};
 use super::theme::{Palette, sans};
+use crate::dss::sqllint::LintContext;
 use crate::ui::Server;
 use crate::ui::history::{RestoreResponse, restore_version};
 use crate::ui::recipes::{RecipeResponse, Saved};
@@ -49,16 +50,7 @@ pub(crate) struct Editor {
     saving: Option<(String, Task<Result<Saved, String>>)>,
     status: (State, String),
     note: (String, bool),
-    /// The tables the query reads, for the lint's column checks and the
-    /// completion.
-    inputs: Vec<crate::dss::completion::InputSchema>,
-    /// The variables a `${` completes with.
-    vars: Vec<crate::dss::variables::VarRow>,
-    completion: Option<super::complete::Completion>,
-    find: super::find::Find,
-    /// The text the lint last read; it reads again once typing settles.
-    linted: Option<String>,
-    changed_at: f64,
+    assist: Assist,
     leave: Leave,
     /// When the question went up, for its entrance.
     leave_since: f64,
@@ -91,8 +83,25 @@ pub(crate) struct Editor {
     run_h: Option<f32>,
     /// Its width beside the code, under `RUN_W`.
     run_w: Option<f32>,
+}
+
+/// What the code field gets from around it: the lint once typing settles,
+/// with a refused run's marks, the completion, the find bar. The recipe
+/// editor's and the console's, as lint.js and complete.js serve both.
+#[derive(Default)]
+pub(crate) struct Assist {
+    /// The tables the query reads, for the lint's column checks and the
+    /// completion.
+    pub inputs: Vec<crate::dss::completion::InputSchema>,
+    /// The variables a `${` completes with.
+    pub vars: Vec<crate::dss::variables::VarRow>,
+    pub completion: Option<super::complete::Completion>,
+    pub find: super::find::Find,
+    /// The text the lint last read; it reads again once typing settles.
+    pub linted: Option<String>,
+    changed_at: f64,
     /// A refused run's marks, and the text they are about.
-    run_marks: Option<(String, Vec<super::code::Mark>)>,
+    pub run_marks: Option<(String, Vec<super::code::Mark>)>,
 }
 
 const RUN_H: &str = "dku.runDockH";
@@ -157,12 +166,7 @@ impl Editor {
             saving: None,
             status: (State::Plain, "Chargement…".into()),
             note: (HINT.into(), false),
-            inputs: vec![],
-            vars: vec![],
-            completion: None,
-            find: Default::default(),
-            linted: None,
-            changed_at: 0.0,
+            assist: Assist::default(),
             leave: Leave::No,
             leave_since: 0.0,
             hide_head: false,
@@ -182,7 +186,6 @@ impl Editor {
             run: Run::beside(server.prefs.snapshot().get(RUN_LAYOUT).is_some_and(|v| v == "side")),
             run_h: server.prefs.snapshot().get(RUN_H).and_then(|v| v.parse().ok()),
             run_w: server.prefs.snapshot().get(RUN_W).and_then(|v| v.parse().ok()),
-            run_marks: None,
         }
     }
 
@@ -239,7 +242,7 @@ impl Editor {
         if self.leave == Leave::No {
             self.leave = Leave::Asking { cancellable };
             self.leave_since = ctx.input(|i| i.time);
-            self.completion = None;
+            self.assist.completion = None;
             ctx.request_repaint();
         }
     }
@@ -275,8 +278,8 @@ impl Editor {
                     self.recipe_type = r.r#type.clone();
                     self.base = r.payload.clone();
                     self.field = Some(CodeField::new(r.payload.clone(), !r.editable));
-                    self.inputs = r.inputs.clone();
-                    self.vars = r.known.clone();
+                    self.assist.inputs = r.inputs.clone();
+                    self.assist.vars = r.known.clone();
                     self.editable = r.editable;
                     self.reason = r.reason.clone();
                     self.settings = Some(Settings::new(r));
@@ -447,29 +450,8 @@ impl Editor {
         }
         for (label, look, r) in rects {
             let id = ui.scope_id().with(("editor-act", label));
-            let resp = ui.interact(r, id, Sense::click());
-            let hover = kit::fade(ui, id, resp.hovered());
-            // `.btn.armed`: the second press is a choice.
-            let armed = kit::fade(ui, id.with("armed"), label.starts_with("Exécuter") && self.run.armed());
-            let primary = look == Look2::Primary;
-            let ground = if primary { kit::mix(p.accent, kit::accent_hover(p), hover) } else { p.bg_hover.gamma_multiply(hover) };
-            painter.rect_filled(r, kit::RADIUS_SM, ground);
-            if resp.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            if armed > 0.0 {
-                painter.rect_stroke(r, kit::RADIUS_SM, Stroke::new(1.0, p.warn.gamma_multiply(armed)), egui::StrokeKind::Inside);
-            }
-            let c = if primary { Color32::WHITE } else { kit::mix(kit::mix(p.text_dim, p.text, hover), p.warn, armed) };
-            let g = painter.layout_no_wrap(label.to_string(), sans(13.0, if primary { 500 } else { 450 }), c);
-            let gw = g.size().x;
-            painter.galley(r.center() - g.size() / 2.0, g, c);
-            if label == "Ouvrir dans DSS" {
-                // An `<a>`: underlined, as the page leaves it.
-                let y = r.center().y + 7.5;
-                painter.hline((r.center().x - gw / 2.0)..=(r.center().x + gw / 2.0), y, Stroke::new(1.0, c));
-            }
-            if resp.clicked() {
+            // "Ouvrir dans DSS" is an `<a>`: underlined, as the page leaves it.
+            if foot_button(ui, &painter, p, r, id, label, look == Look2::Primary, label.starts_with("Exécuter") && self.run.armed(), label == "Ouvrir dans DSS") {
                 asked = match label {
                     "Ouvrir dans DSS" => Some(Ask::OpenInDss),
                     "Formater" => {
@@ -582,128 +564,15 @@ impl Editor {
             return;
         }
         if let Some(field) = &mut self.field {
-            let now = ui.input(|i| i.time);
-            // A refused run's marks follow the typing, as the lint's do.
-            if let Some((of, marks)) = &mut self.run_marks
-                && *of != field.text
-            {
-                *marks = super::code::shift(marks, of, &field.text);
-                *of = field.text.clone();
-            }
-            // `wireLint`: SQL only, once typing settles.
-            if crate::ui::editor::is_sql_type(&self.recipe_type) && self.linted.as_deref() != Some(field.text.as_str()) {
-                if now - self.changed_at >= SETTLE_S {
-                    let notes = crate::dss::sqllint::lint_sql(&field.text, crate::dss::sqllint::LintContext::Recipe, &self.inputs, &server.lint_options());
-                    field.marks = notes
-                        .iter()
-                        .map(|n| super::code::Mark {
-                            from: super::code::byte_of_utf16(&field.text, n.from),
-                            to: super::code::byte_of_utf16(&field.text, n.to),
-                            level: match n.level.as_str() {
-                                "error" => 2,
-                                "warn" => 1,
-                                _ => 0,
-                            },
-                            blank: n.rule == "whitespace",
-                            rule: n.rule.clone(),
-                            message: n.message.clone(),
-                        })
-                        .collect();
-                    // A refused run's marks stay while the text is the one
-                    // they are about.
-                    if let Some((of, marks)) = &self.run_marks
-                        && *of == field.text
-                    {
-                        field.marks.extend(marks.iter().cloned());
-                    }
-                    self.linted = Some(field.text.clone());
-                } else {
-                    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(SETTLE_S));
-                }
-            }
-            // The list's keys before the field's: the arrows move in it,
-            // Enter and Tab insert, Escape closes it.
-            let mut accept = None;
-            if let Some(c) = &mut self.completion {
-                let n = c.items.len().max(1);
-                ui.input_mut(|i| {
-                    if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
-                        c.cursor = (c.cursor + 1) % n;
-                    }
-                    if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
-                        c.cursor = (c.cursor + n - 1) % n;
-                    }
-                    if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) || i.consume_key(egui::Modifiers::NONE, egui::Key::Tab) {
-                        accept = Some(c.cursor);
-                    }
-                });
-                if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-                    self.completion = None;
-                }
-            }
-            let space = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Space));
-            // Ctrl+Entrée: Exécuter, before the field takes it for a line.
-            let run_key = self.recipe_type == "sql_query" && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
-            let mut out = field.ui(ui, p, area, &self.recipe_type);
-            // Ctrl+F, Ctrl+H: in any recipe's code, finding is not only for SQL.
-            out.changed |= self.find.ui(ui, p, field, area, out.focused);
-            // Several carets pause the completion: the keys are theirs.
-            if field.multi() {
-                self.completion = None;
-            }
-            let names = server.config().sql_names;
-            if let Some(i) = accept {
-                if let Some((range, text)) = self.completion.as_ref().and_then(|c| c.insertion(&field.text, i)) {
-                    let alias = self.completion.as_ref().is_some_and(|c| c.items[i].alias);
-                    field.replace(range, &text);
-                    self.completion = None;
-                    self.changed_at = now;
-                    self.status = (State::Dirty, UNSAVED.into());
-                    // An alias inserted with its dot asks for its columns.
-                    if alias {
-                        self.completion = super::complete::open(&field.text, field.caret(), None, &self.recipe_type, &self.inputs, &self.vars, &names);
-                    }
-                }
-            } else if space && out.focused && field.collapsed() && !field.multi() {
-                self.completion = super::complete::open(&field.text, field.caret(), Some("all"), &self.recipe_type, &self.inputs, &self.vars, &names);
-            } else if out.typed.is_some() || out.erased {
-                // `KEYWORD`: a space after one of these opens what it wants.
-                let before = &field.text[..field.caret()];
-                let hint = (out.typed.as_deref() == Some(" ")).then(|| {
-                    let t = before.trim_end().to_lowercase();
-                    let word: String = t.chars().rev().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().chars().rev().collect();
-                    let starts = t.len() == word.len() || t[..t.len() - word.len()].ends_with([' ', '\t', '\n', '(', ',']);
-                    match word.as_str() {
-                        "from" | "join" if starts => Some("tables"),
-                        "select" | "where" | "and" | "or" | "on" | "by" | "having" if starts => Some("columns"),
-                        _ => None,
-                    }
-                });
-                self.completion = if field.read_only || !field.collapsed() {
-                    None
-                } else {
-                    super::complete::open(&field.text, field.caret(), hint.flatten(), &self.recipe_type, &self.inputs, &self.vars, &names)
-                };
-            } else if out.moved || (out.changed && out.typed.is_none()) {
-                self.completion = None;
-            }
-            if let Some(c) = &self.completion
-                && let Some(clicked) = c.ui(ui, p, field.screen_pos(c.span.0), area, 20.15)
-                && let Some((range, text)) = c.insertion(&field.text, clicked)
-            {
-                field.replace(range, &text);
-                self.completion = None;
-                self.changed_at = now;
-                self.status = (State::Dirty, UNSAVED.into());
-            }
+            let sql = crate::ui::editor::is_sql_type(&self.recipe_type);
+            let (out, run_key) = self.assist.ui(ui, server, p, field, area, &self.recipe_type, sql.then_some(LintContext::Recipe), self.recipe_type == "sql_query");
             if out.changed {
-                self.changed_at = now;
                 self.status = if self.conflict.is_some() { (State::Error, CONFLICT.into()) } else if field.text != self.base { (State::Dirty, UNSAVED.into()) } else { (State::Saved, "À jour".into()) };
             }
             if out.focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
                 self.save(server, ui.ctx(), instance, project);
             }
-            if out.focused && run_key {
+            if run_key {
                 self.run_query(0, server, ui.ctx(), instance, project);
             }
             if out.focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::F)) {
@@ -861,15 +730,20 @@ impl Editor {
     /// into the code marks it there.
     fn ran(&mut self, server: &Server, ctx: &egui::Context, instance: &str, project: &str) {
         let text = self.field.as_ref().map_or("", |f| f.text.as_str());
-        let Some(note) = self.run.tick(server, ctx, instance, project, &self.name, self.saving.is_some(), self.dirty(), text) else { return };
+        let (s, i, p, n) = (server.clone(), instance.to_string(), project.to_string(), self.name.clone());
+        let send = move |statement, unbounded, writes| async move {
+            let client = s.client(&i).map_err(|e| (format!("{e:#}"), None))?;
+            s.run_recipe(&client, &p, &n, unbounded, writes, statement).await.map_err(|(_, e)| run::refused(e))
+        };
+        let Some(note) = self.run.tick(ctx, self.saving.is_some(), self.dirty(), text, send) else { return };
         self.note = note;
-        self.run_marks = None;
+        self.assist.run_marks = None;
         if let Some((Answer::Failed { error, place: Some(place) }, of)) = &self.run.answer {
             let marks = place.marks.iter().map(|m| super::code::Mark { from: super::code::byte_of_utf16(of, m.from), to: super::code::byte_of_utf16(of, m.to), level: 2, blank: false, rule: "refusé par la base".into(), message: error.clone() }).collect();
-            self.run_marks = Some((of.clone(), marks));
+            self.assist.run_marks = Some((of.clone(), marks));
         }
         // Read again with them, or without the last ones.
-        self.linted = None;
+        self.assist.linted = None;
     }
 
     /// The sheet in `sheet`, its grip pulling it within `work`.
@@ -878,7 +752,8 @@ impl Editor {
         let text = self.field.as_ref().map_or(String::new(), |f| f.text.clone());
         let case = server.config().sql_names;
         let now = ui.input(|i| i.time);
-        match self.run.sheet_ui(ui, p, work, sheet, &self.name, &text, &case) {
+        let stale = self.run.answer.as_ref().is_some_and(|(_, of)| *of != text).then_some("Résultat du code tel qu'il était à l'exécution : il a changé depuis.");
+        match self.run.sheet_ui(ui, p, work, sheet, &format!("Exécution de {}…", self.name), stale, false, &case) {
             Some(run::Act::Close) => self.run.hide(now),
             Some(run::Act::Note(said)) => self.note = (said, false),
             Some(run::Act::Layout) => {
@@ -888,7 +763,7 @@ impl Editor {
             }
             Some(run::Act::Statement(n)) => self.run_query(n, server, ui.ctx(), instance, project),
             Some(run::Act::Place) => {
-                if let (Some(f), Some((_, marks))) = (&mut self.field, &self.run_marks)
+                if let (Some(f), Some((_, marks))) = (&mut self.field, &self.assist.run_marks)
                     && let Some(m) = marks.first()
                 {
                     f.reveal(m.from..m.from);
@@ -901,15 +776,7 @@ impl Editor {
         // `.run-grip`: the edge pulls, a double click puts the default back;
         // beside the code, its left edge.
         let side = self.run.side;
-        let grip = if side { Rect::from_min_size(sheet.min, vec2(10.0, sheet.height())) } else { Rect::from_min_size(sheet.min, vec2(sheet.width(), 10.0)) };
-        let id = ui.make_persistent_id(("run-grip", side));
-        let resp = ui.interact(grip, id, Sense::click_and_drag());
-        let hot = kit::fade(ui, id, resp.hovered() || resp.dragged());
-        let pill = if side { Rect::from_min_size(pos2(sheet.left() + 3.0, sheet.center().y - 16.0), vec2(3.0, 32.0)) } else { Rect::from_center_size(pos2(sheet.center().x, sheet.top() + 4.5), vec2(32.0, 3.0)) };
-        ui.painter().rect_filled(pill, 2.0, kit::mix(p.border_strong, p.accent, hot));
-        if resp.hovered() || resp.dragged() {
-            ui.ctx().set_cursor_icon(if side { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical });
-        }
+        let resp = run::grip(ui, p, sheet, side, ui.make_persistent_id(("run-grip", side)));
         let (size, key) = if side { (&mut self.run_w, RUN_W) } else { (&mut self.run_h, RUN_H) };
         if resp.double_clicked() {
             *size = None;
@@ -1229,11 +1096,165 @@ impl Editor {
     }
 }
 
+impl Assist {
+    /// The field in `area`, linted in `lint`'s context when it is SQL;
+    /// answers what it did, and whether Ctrl+Entrée was pressed in it
+    /// (taken only when `run`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, field: &mut CodeField, area: Rect, kind: &str, lint: Option<LintContext>, run: bool) -> (super::code::Outcome, bool) {
+        let now = ui.input(|i| i.time);
+        // A refused run's marks follow the typing, as the lint's do.
+        if let Some((of, marks)) = &mut self.run_marks
+            && *of != field.text
+        {
+            *marks = super::code::shift(marks, of, &field.text);
+            *of = field.text.clone();
+        }
+        // `wireLint`: SQL only, once typing settles.
+        if let Some(context) = lint && self.linted.as_deref() != Some(field.text.as_str()) {
+            if now - self.changed_at >= SETTLE_S {
+                let notes = crate::dss::sqllint::lint_sql(&field.text, context, &self.inputs, &server.lint_options());
+                field.marks = notes
+                    .iter()
+                    .map(|n| super::code::Mark {
+                        from: super::code::byte_of_utf16(&field.text, n.from),
+                        to: super::code::byte_of_utf16(&field.text, n.to),
+                        level: match n.level.as_str() {
+                            "error" => 2,
+                            "warn" => 1,
+                            _ => 0,
+                        },
+                        blank: n.rule == "whitespace",
+                        rule: n.rule.clone(),
+                        message: n.message.clone(),
+                    })
+                    .collect();
+                // A refused run's marks stay while the text is the one
+                // they are about.
+                if let Some((of, marks)) = &self.run_marks
+                    && *of == field.text
+                {
+                    field.marks.extend(marks.iter().cloned());
+                }
+                self.linted = Some(field.text.clone());
+            } else {
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(SETTLE_S));
+            }
+        }
+        // The list's keys before the field's: the arrows move in it,
+        // Enter and Tab insert, Escape closes it.
+        let mut accept = None;
+        if let Some(c) = &mut self.completion {
+            let n = c.items.len().max(1);
+            ui.input_mut(|i| {
+                if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
+                    c.cursor = (c.cursor + 1) % n;
+                }
+                if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+                    c.cursor = (c.cursor + n - 1) % n;
+                }
+                if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) || i.consume_key(egui::Modifiers::NONE, egui::Key::Tab) {
+                    accept = Some(c.cursor);
+                }
+            });
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                self.completion = None;
+            }
+        }
+        let space = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Space));
+        // Ctrl+Entrée: Exécuter, before the field takes it for a line.
+        let run_key = run && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        let mut out = field.ui(ui, p, area, kind);
+        // Ctrl+F, Ctrl+H: in any recipe's code, finding is not only for SQL.
+        out.changed |= self.find.ui(ui, p, field, area, out.focused);
+        // Several carets pause the completion: the keys are theirs.
+        if field.multi() {
+            self.completion = None;
+        }
+        let names = server.config().sql_names;
+        if let Some(i) = accept {
+            if let Some((range, text)) = self.completion.as_ref().and_then(|c| c.insertion(&field.text, i)) {
+                let alias = self.completion.as_ref().is_some_and(|c| c.items[i].alias);
+                field.replace(range, &text);
+                self.completion = None;
+                out.changed = true;
+                // An alias inserted with its dot asks for its columns.
+                if alias {
+                    self.completion = super::complete::open(&field.text, field.caret(), None, kind, &self.inputs, &self.vars, &names);
+                }
+            }
+        } else if space && out.focused && field.collapsed() && !field.multi() {
+            self.completion = super::complete::open(&field.text, field.caret(), Some("all"), kind, &self.inputs, &self.vars, &names);
+        } else if out.typed.is_some() || out.erased {
+            // `KEYWORD`: a space after one of these opens what it wants.
+            let before = &field.text[..field.caret()];
+            let hint = (out.typed.as_deref() == Some(" ")).then(|| {
+                let t = before.trim_end().to_lowercase();
+                let word: String = t.chars().rev().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().chars().rev().collect();
+                let starts = t.len() == word.len() || t[..t.len() - word.len()].ends_with([' ', '\t', '\n', '(', ',']);
+                match word.as_str() {
+                    "from" | "join" if starts => Some("tables"),
+                    "select" | "where" | "and" | "or" | "on" | "by" | "having" if starts => Some("columns"),
+                    _ => None,
+                }
+            });
+            self.completion = if field.read_only || !field.collapsed() {
+                None
+            } else {
+                super::complete::open(&field.text, field.caret(), hint.flatten(), kind, &self.inputs, &self.vars, &names)
+            };
+        } else if out.moved || (out.changed && out.typed.is_none()) {
+            self.completion = None;
+        }
+        if let Some(c) = &self.completion
+            && let Some(clicked) = c.ui(ui, p, field.screen_pos(c.span.0), area, 20.15)
+            && let Some((range, text)) = c.insertion(&field.text, clicked)
+        {
+            field.replace(range, &text);
+            self.completion = None;
+            out.changed = true;
+        }
+        if out.changed {
+            self.changed_at = now;
+        }
+        let ran = out.focused && run_key;
+        (out, ran)
+    }
+}
+
 /// The footer's buttons: `.btn` (its border transparent) and `.btn-primary`.
 #[derive(Clone, Copy, PartialEq)]
 enum Look2 {
     Quiet,
     Primary,
+}
+
+/// A footer's button in `r`: `.btn`, its border transparent, or
+/// `.btn-primary`, the hover coming in over --dur; `.btn.armed` (the second
+/// press is a choice) puts its border and word in the warning's colour, and
+/// `underline` draws an `<a>`'s line. Answers a click.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn foot_button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui::Id, label: &str, primary: bool, armed: bool, underline: bool) -> bool {
+    let resp = ui.interact(r, id, Sense::click());
+    let hover = kit::fade(ui, id, resp.hovered());
+    let armed = kit::fade(ui, id.with("armed"), armed);
+    let ground = if primary { kit::mix(p.accent, kit::accent_hover(p), hover) } else { p.bg_hover.gamma_multiply(hover) };
+    painter.rect_filled(r, kit::RADIUS_SM, ground);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if armed > 0.0 {
+        painter.rect_stroke(r, kit::RADIUS_SM, Stroke::new(1.0, p.warn.gamma_multiply(armed)), egui::StrokeKind::Inside);
+    }
+    let c = if primary { Color32::WHITE } else { kit::mix(kit::mix(p.text_dim, p.text, hover), p.warn, armed) };
+    let g = painter.layout_no_wrap(label.to_string(), sans(13.0, if primary { 500 } else { 450 }), c);
+    let gw = g.size().x;
+    painter.galley(r.center() - g.size() / 2.0, g, c);
+    if underline {
+        let y = r.center().y + 7.5;
+        painter.hline((r.center().x - gw / 2.0)..=(r.center().x + gw / 2.0), y, Stroke::new(1.0, c));
+    }
+    resp.clicked()
 }
 
 /// `.btn-icon`: 24 px, its glyph drawn by `glyph`; answers a click.
