@@ -24,8 +24,8 @@ l'occasion d'optimiser avec ce que Rust permet.
 - « Ne jamais deviner » : si une donnée du DSS est absente ou ambiguë, le dire
   plutôt que d'inventer.
 - Commentaires en anglais, texte d'interface en français.
-- Commits sur `main`, messages préfixés `feat:` / `fix:`. Pas de remote : rien
-  n'est poussé.
+- Commits sur la branche `rust` du dépôt Go (ce dossier en est un worktree),
+  messages préfixés `feat:` / `fix:`. `main` reste le client Go.
 - Logique pure vérifiée par golden files (`testdata/golden`, enregistrés depuis
   Go) ; serveur HTTP vérifié par diff JSON Go/Rust sur le DSS de démo.
 - rustfmt et clippy ne sont pas installés.
