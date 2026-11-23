@@ -13,7 +13,6 @@ use super::theme::{Palette, mono, sans};
 use crate::dss::data::{PreparedQuery, Statement};
 use crate::dss::sqlerror::ErrorPlace;
 use crate::dss::variables::VarRef;
-use crate::ui::Server;
 use crate::ui::run::RunResponse;
 
 const ARM_S: f64 = 6.0;
@@ -84,6 +83,11 @@ impl Run {
         self.armed.is_some()
     }
 
+    /// New text is a new question: what an armed press was about no longer is.
+    pub fn disarm(&mut self) {
+        self.armed = None;
+    }
+
     /// `run`: the arming read, then disarmed; the text goes once no save
     /// is in flight (`tick`).
     pub fn press(&mut self, statement: usize, now: f64) {
@@ -94,10 +98,13 @@ impl Run {
         self.armed = None;
     }
 
-    /// Sends a press once the save before it is in, and takes the answer
-    /// in; answers the footer's note when there is a new one.
-    #[allow(clippy::too_many_arguments)]
-    pub fn tick(&mut self, server: &Server, ctx: &egui::Context, instance: &str, project: &str, name: &str, saving: bool, dirty: bool, text: &str) -> Option<(String, bool)> {
+    /// Sends a press once the save before it is in, through `send` (the
+    /// statement, then the two answers), and takes the answer in; answers
+    /// the footer's note when there is a new one.
+    pub fn tick<F>(&mut self, ctx: &egui::Context, saving: bool, dirty: bool, text: &str, send: impl FnOnce(usize, bool, bool) -> F) -> Option<(String, bool)>
+    where
+        F: std::future::Future<Output = Result<RunResponse, (String, Option<ErrorPlace>)>> + Send + 'static,
+    {
         let now = ctx.input(|i| i.time);
         if self.armed.is_some_and(|(_, t)| now - t >= ARM_S) {
             self.armed = None;
@@ -113,14 +120,7 @@ impl Run {
             if dirty {
                 return None;
             }
-            let (s, i, p, n) = (server.clone(), instance.to_string(), project.to_string(), name.to_string());
-            self.task = Some(Task::spawn(ctx, async move {
-                let client = s.client(&i).map_err(|e| (format!("{e:#}"), None))?;
-                s.run_recipe(&client, &p, &n, unbounded, writes, statement).await.map_err(|(_, e)| {
-                    let said = if e.hint.is_empty() { e.error } else { format!("{} — {}", e.error, e.hint) };
-                    (said, e.place)
-                })
-            }));
+            self.task = Some(Task::spawn(ctx, send(statement, unbounded, writes)));
             self.answer = Some((Answer::Loading, text.into()));
             self.show(now);
         }
@@ -200,11 +200,13 @@ impl Run {
         }
     }
 
-    /// `.run-sheet` in `sheet`: its head, then the answer. `text` is the
-    /// code as it is now.
+    /// `.run-sheet` in `sheet`: its head, then the answer. `running` is
+    /// what is said while it runs, `stale` what is said once the text has
+    /// changed since; `band` puts that above the rows rather than among
+    /// them, as the console's `.console-stale` does.
     /// `work` is the surface it shares with the code, which clips its edge.
     #[allow(clippy::too_many_arguments)]
-    pub fn sheet_ui(&mut self, ui: &mut egui::Ui, p: &Palette, work: Rect, sheet: Rect, name: &str, text: &str, case: &str) -> Option<Act> {
+    pub fn sheet_ui(&mut self, ui: &mut egui::Ui, p: &Palette, work: Rect, sheet: Rect, running: &str, stale: Option<&str>, band: bool, case: &str) -> Option<Act> {
         // Its edge with the code, top or left or, on the way, both: drawn
         // outside it, so that the side against the panel's border is cut.
         let edge = ui.painter_at(work);
@@ -241,18 +243,23 @@ impl Run {
             act = Some(Act::Layout);
         }
 
-        let body = Rect::from_min_max(pos2(sheet.left(), sheet.top() + 40.0), sheet.max);
-        let Some((answer, of)) = &self.answer else { return act };
+        let mut body = Rect::from_min_max(pos2(sheet.left(), sheet.top() + 40.0), sheet.max);
+        let Some((answer, _)) = &self.answer else { return act };
+        let stale = stale.filter(|_| !matches!(answer, Answer::Loading));
+        // `.console-stale`: 14 px in, 10 short of the right, 6 above the rows.
+        if band && let Some(said) = stale {
+            body.min.y = kit::note(&painter, p, body.left() + 14.0, body.top(), body.width() - 24.0, said, true) + 6.0;
+        }
         let bp = painter.with_clip_rect(body.intersect(painter.clip_rect()));
         let (left, w) = (body.left(), body.width());
         let mut y = body.top() - self.scroll;
-        if !matches!(answer, Answer::Loading) && of != text {
-            y = kit::note(&bp, p, left, y, w, "Résultat du code tel qu'il était à l'exécution : il a changé depuis.", true);
+        if !band && let Some(said) = stale {
+            y = kit::note(&bp, p, left, y, w, said, true);
         }
         let mut content_end = y;
         match answer {
             Answer::Loading => {
-                kit::note(&bp, p, left, y, w, &format!("Exécution de {name}…"), false);
+                kit::note(&bp, p, left, y, w, running, false);
             }
             Answer::Failed { error, place } => {
                 y = kit::note(&bp, p, left, y, w, error, true);
@@ -297,7 +304,8 @@ impl Run {
             Answer::Ran(r) if !r.will_write.is_empty() => {
                 let these = if r.will_write.len() > 1 { "ces instructions peuvent" } else { "cette instruction peut" };
                 y = kit::note(&bp, p, left, y, w, &format!("Ce texte change plus que sa session : {these} modifier des données qui lui survivent. Appuyez de nouveau sur « Exécuter et écrire » pour le lancer tel quel."), true);
-                y = steps(&bp, p, left + 14.0, y, w - 28.0, &r.will_write, None) + 6.0 - 3.0;
+                // `.smp-steps.ed-writes`: 6 px of padding under, then 8 of margin.
+                y = steps(&bp, p, left + 14.0, y, w - 28.0, &r.will_write, None) + 6.0 + 8.0;
                 content_end = sent(ui, &bp, p, &mut self.sent_open, left, y, w, &r.pending, &r.variables, &[]);
             }
             Answer::Ran(r) if r.needs_confirm => {
@@ -335,6 +343,27 @@ impl Run {
         self.scroll = self.scroll.clamp(0.0, (content - body.height()).max(0.0));
         act
     }
+}
+
+/// `.run-grip` along the top of `sheet`, or `.run-grip-v` along its left
+/// when `side`: a 32 × 3 pill 3 px in, in the accent under the pointer over
+/// --dur. Answers the edge's response, for the owner to pull.
+pub(crate) fn grip(ui: &mut egui::Ui, p: &Palette, sheet: Rect, side: bool, id: egui::Id) -> egui::Response {
+    let hit = if side { Rect::from_min_size(sheet.min, vec2(10.0, sheet.height())) } else { Rect::from_min_size(sheet.min, vec2(sheet.width(), 10.0)) };
+    let resp = ui.interact(hit, id, Sense::click_and_drag());
+    let hot = kit::fade(ui, id, resp.hovered() || resp.dragged());
+    let pill = if side { Rect::from_min_size(pos2(sheet.left() + 3.0, sheet.center().y - 16.0), vec2(3.0, 32.0)) } else { Rect::from_center_size(pos2(sheet.center().x, sheet.top() + 4.5), vec2(32.0, 3.0)) };
+    ui.painter().rect_filled(pill, 2.0, kit::mix(p.border_strong, p.accent, hot));
+    if resp.hovered() || resp.dragged() {
+        ui.ctx().set_cursor_icon(if side { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical });
+    }
+    resp
+}
+
+/// A refusal as the sheet says it: the message then the hint, and where in
+/// the text it points.
+pub(crate) fn refused(e: crate::ui::run::RunError) -> (String, Option<ErrorPlace>) {
+    (if e.hint.is_empty() { e.error } else { format!("{} — {}", e.error, e.hint) }, e.place)
 }
 
 fn sent_height(open: bool, sent: &PreparedQuery, steps: &[Statement]) -> f32 {
