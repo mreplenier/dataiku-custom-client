@@ -95,6 +95,8 @@ pub(crate) struct Dataset {
     /// The title turned into its field (`wireInlineRename`), with what is
     /// typed in it; true the first frame, to focus and select it.
     title_edit: Option<(String, bool)>,
+    /// The view to show once the settings are read (`data: true`).
+    pub open_on: Option<usize>,
 }
 
 /// What the panel asks of the flow.
@@ -142,6 +144,7 @@ impl Dataset {
             schema: None,
             reveal: false,
             title_edit: None,
+            open_on: None,
         }
     }
 
@@ -456,6 +459,7 @@ impl Dataset {
         };
         let (seg, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 8.0), ui.make_persistent_id("ds-view"), views, Some(pressed));
         let now = ui.input(|i| i.time);
+        let view = view.or_else(|| if self.held.is_some() { self.open_on.take() } else { None });
         match view.filter(|_| self.held.is_some()) {
             Some(0) => self.show(View::Settings, now),
             Some(1) => {

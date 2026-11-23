@@ -785,6 +785,8 @@ pub enum Entry {
     Head(String),
     Sep,
     Item { label: String, hint: String, disabled: bool },
+    /// `.menu-item-danger`: quiet until hovered, then the danger's.
+    Danger { label: String, hint: String },
 }
 
 impl Entry {
@@ -806,7 +808,7 @@ pub fn menu(ui: &Ui, p: &Palette, id: egui::Id, at: Pos2, entries: &[Entry]) -> 
         .map(|e| match e {
             Entry::Head(t) => 16.0 + measure(t, sans(12.0, 500)),
             Entry::Sep => 0.0,
-            Entry::Item { label, hint, .. } => 16.0 + measure(label, sans(13.0, 400)) + hint_w(hint),
+            Entry::Item { label, hint, .. } | Entry::Danger { label, hint } => 16.0 + measure(label, sans(13.0, 400)) + hint_w(hint),
         })
         .fold(0.0, f32::max);
     let screen = ctx.content_rect();
@@ -814,7 +816,7 @@ pub fn menu(ui: &Ui, p: &Palette, id: egui::Id, at: Pos2, entries: &[Entry]) -> 
     let height = |e: &Entry| match e {
         Entry::Head(_) => 5.0 + 12.0 * 1.45 + 7.0,
         Entry::Sep => 11.0,
-        Entry::Item { .. } => 27.0,
+        Entry::Item { .. } | Entry::Danger { .. } => 27.0,
     };
     let h = 12.0 + entries.iter().map(height).sum::<f32>();
     let x = at.x.min(screen.right() - w - 8.0).max(8.0);
@@ -840,16 +842,27 @@ pub fn menu(ui: &Ui, p: &Palette, id: egui::Id, at: Pos2, entries: &[Entry]) -> 
                 Entry::Sep => {
                     painter.hline((row.left() + 4.0)..=(row.right() - 4.0), row.center().y, Stroke::new(1.0, p.border));
                 }
-                Entry::Item { label, hint, disabled } => {
+                Entry::Item { label, hint, .. } | Entry::Danger { label, hint } => {
+                    let (disabled, danger) = match e {
+                        Entry::Item { disabled, .. } => (*disabled, false),
+                        _ => (false, true),
+                    };
                     let resp = ui.interact(row, id.with(i), Sense::click());
-                    if (resp.hovered() || hot == Some(i)) && !disabled {
-                        painter.rect_filled(row, RADIUS_SM, p.bg_hover);
+                    let lit = (resp.hovered() || hot == Some(i)) && !disabled;
+                    if lit {
+                        painter.rect_filled(row, RADIUS_SM, if danger { p.danger.gamma_multiply(0.12) } else { p.bg_hover });
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
+                    let ink = match (disabled, danger) {
+                        (true, _) => p.text_faint,
+                        (_, true) if lit => p.danger,
+                        (_, true) => p.text_dim,
+                        _ => p.text,
+                    };
                     let font = sans(13.0, 400);
                     let room = row.width() - 16.0 - hint_w(hint);
                     let label = super::canvas::truncate(label, room, |s| measure(s, font.clone()));
-                    painter.text(pos2(row.left() + 8.0, row.center().y), egui::Align2::LEFT_CENTER, label, font, if *disabled { p.text_faint } else { p.text });
+                    painter.text(pos2(row.left() + 8.0, row.center().y), egui::Align2::LEFT_CENTER, label, font, ink);
                     if !hint.is_empty() {
                         // `.kbd-hint`, back in the flow at the item's end.
                         let g = painter.layout_no_wrap(hint.clone(), sans(11.0, 400), p.text_faint);

@@ -33,6 +33,8 @@ pub(crate) struct FlowView {
     /// The inspector's heading turned into its field, and the rename it
     /// asked, under way: the old name, the new one.
     insp_rename: Option<(String, bool)>,
+    /// The right-click's menu: where, and on which object or zone.
+    menu: Option<Menu>,
     renaming: Option<(String, String, Task<Result<(), String>>)>,
     /// The palette the labels were cut with: the marks carry its colours.
     labelled_dark: bool,
@@ -174,6 +176,30 @@ pub(crate) enum Act {
     Query(String),
 }
 
+/// `openMenu` at a point of the canvas, on an object, a zone (by index)
+/// or nothing.
+struct Menu {
+    at: egui::Pos2,
+    node: Option<usize>,
+    zone: Option<usize>,
+}
+
+/// What an entry of the right-click's menu does, beyond the palette's acts.
+enum Pick {
+    Act(Act),
+    Edit,
+    Beside,
+    RecipeSettings,
+    DatasetSettings,
+    Rows,
+    Columns,
+    /// « Tout reconstruire en amont… » arms, as the inspector's button does.
+    Arm,
+    OpenZone(usize),
+    /// What the native window does not do yet, said rather than silent.
+    NotYet(&'static str),
+}
+
 /// What the flow asks of the window.
 pub(crate) enum Ask {
     Build { object: String, mode: crate::dss::build::BuildMode },
@@ -201,6 +227,7 @@ impl FlowView {
             land_on: object.to_string(),
             select_after: None,
             insp_rename: None,
+            menu: None,
             renaming: None,
             labelled_dark: false,
             lineage: None,
@@ -401,7 +428,8 @@ impl FlowView {
             self.reload(server, ui.ctx());
         }
         if esc {
-            if self.console.escape(server, ui.input(|i| i.time)) {
+            if self.menu.take().is_some() {
+            } else if self.console.escape(server, ui.input(|i| i.time)) {
             // The heading's field keeps its Escape (`stopPropagation`).
             } else if self.insp_rename.take().is_some() {
             } else if let Some(ed) = &mut self.editor {
@@ -528,8 +556,10 @@ impl FlowView {
             let (x, y) = view.to_flow(pos);
             flow.nodes.iter().position(|n| x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h)
         };
-        // On the map, the pointer is over zones rather than objects.
-        let zone_mode = flow.zones.len() >= 2 && view.zoom < canvas::ZONE_MAP + 0.04;
+        // On the map, the pointer is over zones rather than objects
+        // (`zoneMode`: less than half the flow shown) — never while a
+        // lineage is lit, which is always drawn on the flow.
+        let zone_mode = flow.zones.len() >= 2 && self.lineage.is_none() && view.zoom < canvas::ZONE_MAP + canvas::FADE / 2.0;
         self.hover = resp.hover_pos().and_then(at).filter(|_| !zone_mode);
         if resp.clicked()
             && let Some(pos) = resp.interact_pointer_pos()
@@ -537,9 +567,25 @@ impl FlowView {
             let hit = at(pos).filter(|_| !zone_mode);
             self.select(hit);
         }
+        // The right-click selects nothing: the menu is a question. The zone
+        // under the pointer when there is no card, on the map and on the
+        // empty part of a box.
+        if resp.secondary_clicked()
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            let node = at(pos).filter(|_| !zone_mode);
+            let (x, y) = view.to_flow(pos);
+            let zone = if node.is_some() || flow.zones.len() < 2 { None } else { flow.zones.iter().position(|z| x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h) };
+            self.menu = Some(Menu { at: pos, node, zone });
+        }
+        // The card stays hovered until the menu lets it go.
+        if let Some(i) = self.menu.as_ref().and_then(|m| m.node) {
+            self.hover = Some(i);
+        }
         if self.hover.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
+        self.menu_ui(ui, server, p, &flow, zone_mode);
 
         self.poll_columns(server, ui.ctx(), self.usable);
         let doomed = self.removal.as_mut().and_then(|r| r.doomed());
@@ -1491,6 +1537,144 @@ impl FlowView {
             states.extend(l.coverage.orphans.iter().map(|r| (r.clone(), false)));
             self.coverage = Some(states);
         }
+    }
+
+    /// The right-click's menu on screen, and the entry picked run.
+    fn menu_ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, flow: &FlowResponse, zone_mode: bool) {
+        let Some((at, node, zone)) = self.menu.as_ref().map(|m| (m.at, m.node, m.zone)) else { return };
+        let (entries, picks): (Vec<kit::Entry>, Vec<_>) = self.menu_items(server, flow, node, zone, zone_mode).into_iter().unzip();
+        let Some(picked) = kit::menu(ui, p, ui.scope_id().with("flow-menu"), at, &entries) else { return };
+        self.menu = None;
+        let Some((on, pick)) = picked.and_then(|i| picks.into_iter().nth(i)).flatten() else { return };
+        // An entry about the object selects its card first — only those.
+        if on && node.is_some() && self.selected != node {
+            self.select(node);
+        }
+        let ctx = ui.ctx().clone();
+        let Some(n) = node.map(|i| flow.nodes[i].clone()) else {
+            match pick {
+                Pick::Act(a) => self.act(a, server, &ctx),
+                Pick::OpenZone(z) => self.open_zone(&flow.zones[z]),
+                Pick::NotYet(what) => self.toast = Some(format!("{what} : pas encore dans la fenêtre native.")),
+                _ => {}
+            }
+            return;
+        };
+        // A panel opened over the editor would close it: not over code
+        // that is not saved yet.
+        let seat = matches!(pick, Pick::Edit | Pick::RecipeSettings | Pick::DatasetSettings | Pick::Rows);
+        if seat && self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
+            self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+            return;
+        }
+        match pick {
+            Pick::Act(a) => self.act(a, server, &ctx),
+            Pick::Edit | Pick::RecipeSettings => {
+                let mut ed = super::editor::Editor::open(server, &ctx, &self.instance, &self.project, &n.id);
+                ed.open_on = matches!(pick, Pick::RecipeSettings).then_some(1);
+                self.dataset = None;
+                self.editor = Some(ed);
+            }
+            Pick::DatasetSettings | Pick::Rows => {
+                let name = n.id.strip_prefix(&format!("{}.", self.project)).unwrap_or(&n.id).to_string();
+                let mut ds = super::dataset::Dataset::open(server, &ctx, &self.instance, &self.project, &name, &n.sub_type);
+                ds.open_on = matches!(pick, Pick::Rows).then_some(1);
+                self.editor = None;
+                self.dataset = Some(ds);
+            }
+            Pick::Beside => self.open_beside(server, &ctx, &n.id, &n.sub_type, &n.foreign),
+            Pick::Columns => self.open_columns(server, &ctx, Some(n.id.clone())),
+            Pick::Arm => self.armed_at = Some(ctx.input(|i| i.time)),
+            Pick::OpenZone(z) => self.open_zone(&flow.zones[z]),
+            Pick::NotYet(what) => self.toast = Some(format!("{what} : pas encore dans la fenêtre native.")),
+        }
+    }
+
+    /// `menuItems`: what can be done to the object, the zone or the canvas
+    /// under the pointer, each entry with what it does and whether it acts
+    /// on the selection.
+    fn menu_items(&mut self, server: &Server, flow: &FlowResponse, node: Option<usize>, zone: Option<usize>, zone_mode: bool) -> Vec<(kit::Entry, Option<(bool, Pick)>)> {
+        use kit::Entry;
+        let item = |label: &str, hint: &str| Entry::Item { label: label.into(), hint: hint.into(), disabled: false };
+        let new_ones = |out: &mut Vec<(Entry, Option<(bool, Pick)>)>| {
+            out.push((item("Nouvelle recipe", "N"), Some((false, Pick::NotYet("La création d'une recipe")))));
+            out.push((item("Nouveau dataset", "⇧N"), Some((false, Pick::NotYet("La création d'un dataset")))));
+        };
+        let mut out: Vec<(Entry, Option<(bool, Pick)>)> = vec![];
+        if let Some(i) = node {
+            let n = &flow.nodes[i];
+            let local = n.foreign.is_empty();
+            let read_only = server.client(&self.instance).ok().and_then(|c| crate::ui::flow::unbuildable(c.instance())).is_some();
+            let can_build = !read_only && local && matches!(n.kind.as_str(), "recipe" | "dataset" | "managed_folder" | "saved_model" | "model_evaluation_store");
+            let build = |label: &str, hint: &str| Entry::Item { label: label.into(), hint: hint.into(), disabled: !can_build };
+            out.push((Entry::Head(n.name.clone()), None));
+            out.push((item("Cadrer le lineage", "L"), Some((true, Pick::Act(Act::Lineage)))));
+            out.push((item("Isoler le lineage", "I"), Some((true, Pick::Act(Act::Isolate)))));
+            if n.kind == "dataset" && local {
+                out.push((item("Lineage des colonnes", "⇧L"), Some((true, Pick::Columns))));
+            }
+            out.push((Entry::Sep, None));
+            out.push((build("Construire cet objet", "B"), Some((true, Pick::Act(Act::Build(crate::dss::build::BuildMode::Only))))));
+            out.push((build("Construire ce qui manque", "⇧B"), Some((true, Pick::Act(Act::Build(crate::dss::build::BuildMode::Missing))))));
+            out.push((build("Tout reconstruire en amont…", "⌥B"), Some((true, Pick::Arm))));
+            out.push((Entry::Sep, None));
+            if n.kind == "recipe" {
+                out.push((item("Éditer le code", "E"), Some((true, Pick::Edit))));
+                out.push((item("Ouvrir à côté", "⇧E"), Some((false, Pick::Beside))));
+                out.push((item("Réglages de la recipe", "S"), Some((true, Pick::RecipeSettings))));
+            }
+            if n.kind == "dataset" && local {
+                out.push((item("Réglages du dataset", "S"), Some((true, Pick::DatasetSettings))));
+                out.push((item("Premières lignes", "D"), Some((true, Pick::Rows))));
+                if n.sub_type == "Snowflake" {
+                    out.push((item("Interroger…", "⇧Q"), Some((false, Pick::Act(Act::Query(n.name.clone()))))));
+                }
+                out.push((item("Nouvelle recipe à partir d'ici", "N"), Some((true, Pick::NotYet("La création d'une recipe")))));
+            }
+            if local && (n.kind == "recipe" || n.kind == "dataset") {
+                out.push((item("Renommer…", "F2"), Some((true, Pick::Act(Act::Rename)))));
+            }
+            if local {
+                out.push((item("Changer de zone…", ""), Some((true, Pick::Act(Act::Zone)))));
+            }
+            // One entry, not a list: the panel shows the others.
+            let first = self.scenarios.list().and_then(|l| l.as_ref().ok()).and_then(|l| l.coverage.by_object.get(&n.id)).and_then(|v| v.first().cloned());
+            if let Some(id) = first {
+                out.push((item(&format!("Voir le scénario {id}"), ""), Some((false, Pick::Act(Act::Scenario(id))))));
+            }
+            if local {
+                out.push((Entry::Sep, None));
+                out.push((Entry::Danger { label: "Supprimer…".into(), hint: "Suppr".into() }, Some((true, Pick::Act(Act::Remove)))));
+            }
+        } else if let Some(z) = zone {
+            let zone = &flow.zones[z];
+            out.push((Entry::Head(if zone.name.is_empty() { "Zone par défaut".into() } else { zone.name.clone() }), None));
+            out.push((Entry::Item { label: "Modifier la zone…".into(), hint: String::new(), disabled: zone.id.is_empty() }, Some((false, Pick::NotYet("Le panneau de zone")))));
+            out.push((item("Sélectionner ses objets", ""), Some((false, Pick::NotYet("La sélection de plusieurs objets")))));
+            out.push((item("Ouvrir la zone", ""), Some((false, Pick::OpenZone(z)))));
+            out.push((item("Voir tout le projet", "F"), Some((false, Pick::Act(Act::Fit)))));
+            if !zone_mode {
+                out.push((Entry::Sep, None));
+                new_ones(&mut out);
+            }
+        } else {
+            new_ones(&mut out);
+            out.push((Entry::Sep, None));
+            out.push((item("Ajuster la vue", "F"), Some((false, Pick::Act(Act::Fit)))));
+            out.push((item("Rafraîchir le flow", "R"), Some((false, Pick::Act(Act::Reload)))));
+            out.push((item("Variables du projet", "V"), Some((false, Pick::NotYet("Le panneau des variables")))));
+            out.push((item("Documentation du projet", ""), Some((false, Pick::NotYet("La documentation du projet")))));
+        }
+        out
+    }
+
+    /// `openZone`: the zone's box framed with 64 px around it, no closer
+    /// than where the map gives way to the flow.
+    fn open_zone(&mut self, z: &crate::layout::ZoneBox) {
+        let room = self.usable;
+        let zoom = ((room.width() - 128.0) / z.w as f32).min((room.height() - 128.0) / z.h as f32).clamp(canvas::ZONE_MAP + canvas::FADE, MAX_ZOOM);
+        let center = vec2((z.x + z.w / 2.0) as f32, (z.y + z.h / 2.0) as f32) * zoom;
+        self.view = Some(View { offset: room.center().to_vec2() - center, zoom });
     }
 
     /// `renamable`: an object of this project, a recipe or a dataset, on an

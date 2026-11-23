@@ -15,7 +15,7 @@ use crate::ui::flow::{FlowNode, FlowResponse};
 
 /// LOD.ZONE_MAP, LOD.FADE, LOD.SIMPLE.
 pub const ZONE_MAP: f32 = 0.26;
-const FADE: f32 = 0.08;
+pub const FADE: f32 = 0.08;
 pub const SIMPLE: f32 = 0.22;
 const ZONE_LABEL_SIZE: f32 = 15.0;
 const ZONE_LABEL_MIN_PX: f32 = 11.0;

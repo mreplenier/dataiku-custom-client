@@ -72,7 +72,7 @@ Pour les différences au pixel, recadrer et assembler les deux PNG avec Pillow
   seulement : « 16.2 » retombe sur 3 s) après le lancement, et jamais avant
   le dernier événement injecté : pour voir la réponse à un clic à 11 s,
   donner 13 ou plus.
-- `DKU_SNAPSHOT_CLICKS="5:1235,828;7:1042,115"` : clics, `secondes:x,y`.
+- `DKU_SNAPSHOT_CLICKS="5:1235,828;7:1042,115"` : clics, `secondes:x,y` (`5:r600,400` : clic droit).
 - `DKU_SNAPSHOT_TYPE="2.5:contr"` : frappe (`;` est le séparateur, il ne peut
   pas être tapé : enregistrer un tel texte par la page d'abord).
 - `DKU_SNAPSHOT_KEYS="3:Ctrl+S;4:Enter"` : touches.

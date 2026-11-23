@@ -67,6 +67,8 @@ pub(crate) struct Editor {
     settings: Option<Settings>,
     /// The title turned into its field (`titleRename`).
     title_edit: Option<(String, bool)>,
+    /// The view to show once the recipe is read (`settings: true`).
+    pub open_on: Option<usize>,
     settings_saving: Option<Task<Result<RecipeResponse, String>>>,
     /// A rename asked for while code was unsaved: it waits on the save.
     rename_to: Option<String>,
@@ -174,6 +176,7 @@ impl Editor {
             hide_head: false,
             editable: false,
             title_edit: None,
+            open_on: None,
             reason: String::new(),
             view: View::Code,
             view_was: (View::Code, 0.0),
@@ -413,6 +416,7 @@ impl Editor {
         let compare_k = if result_at.is_some() { views.len() - 2 } else { views.len() - 1 };
         let right = if result_at.is_some() { seg.right() - 3.0 - 18.0 - painter.layout_no_wrap("Résultat".into(), sans(12.0, 500), p.text).size().x - 2.0 + 3.0 } else { seg.right() };
         let last = Rect::from_min_max(pos2(right - 3.0 - 18.0 - painter.layout_no_wrap(views[compare_k].into(), sans(12.0, 500), p.text).size().x, seg.top()), pos2(right, seg.bottom()));
+        let view = view.or_else(|| if loaded { self.open_on.take() } else { None });
         if let Some(k) = view.filter(|_| loaded) {
             let now = ui.input(|i| i.time);
             match k {
