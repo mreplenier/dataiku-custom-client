@@ -32,6 +32,7 @@ mod reference;
 mod removal;
 mod run;
 mod sample;
+mod schemadiff;
 mod snapshot;
 mod theme;
 

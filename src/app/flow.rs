@@ -594,7 +594,6 @@ impl FlowView {
             ds.hide_head = shape;
             match ds.ui(ui, server, p, &self.instance, full) {
                 Some(super::dataset::Ask::Close) => self.gone_ds = self.dataset.take(),
-                Some(super::dataset::Ask::Toast(t)) => self.toast = Some(t),
                 // The connection is what a card is drawn from.
                 Some(super::dataset::Ask::Saved) => self.reload(server, ui.ctx()),
                 Some(super::dataset::Ask::Renamed { was, now }) => {

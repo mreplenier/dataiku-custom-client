@@ -9,6 +9,7 @@ use eframe::egui::{self, Align2, Rect, Sense, Stroke, pos2, vec2};
 use super::Task;
 use super::form::{self, LINE};
 use super::history::History;
+use super::schemadiff::SchemaDiff;
 use super::kit;
 use super::motion::{self, Look, STILL};
 use super::theme::{Palette, mono, sans};
@@ -34,6 +35,7 @@ enum View {
     Settings,
     Data,
     History,
+    Diff,
 }
 
 pub(crate) struct Dataset {
@@ -68,12 +70,16 @@ pub(crate) struct Dataset {
     /// The rows, read only when asked for and kept while the panel stays
     /// on this dataset.
     rows: Option<super::datarows::Rows>,
+    /// The instances the schema can be compared with, the comparison on
+    /// hand, and the list of them under « Comparer » while it is open.
+    targets: Vec<String>,
+    compare: Option<SchemaDiff>,
+    compare_menu: Option<egui::Pos2>,
 }
 
 /// What the panel asks of the flow.
 pub(crate) enum Ask {
     Close,
-    Toast(String),
     /// Saved: the flow draws a dataset's card from its connection.
     Saved,
     Renamed { was: String, now: String },
@@ -109,17 +115,23 @@ impl Dataset {
             view_was: (View::Settings, 0.0),
             history: None,
             rows: None,
+            targets: server.comparable(instance),
+            compare: None,
+            compare_menu: None,
         }
+    }
+
+    /// Escape, for what is open in the view on screen; true when
+    /// something went and the panel stays.
+    pub fn escape(&mut self) -> bool {
+        if self.compare_menu.take().is_some() {
+            return true;
+        }
+        self.view == View::Data && self.rows.as_mut().is_some_and(|r| r.escape())
     }
 
     /// `.dsettings`: 42 % of the window, 470 at most, never leaving the flow
     /// less than 360.
-    /// Escape, for what is open in the view on screen; true when
-    /// something went and the panel stays.
-    pub fn escape(&mut self) -> bool {
-        self.view == View::Data && self.rows.as_mut().is_some_and(|r| r.escape())
-    }
-
     pub fn rect(full: Rect) -> Rect {
         let w = (full.width() * 0.42).min(470.0).min(full.width() - 360.0);
         Rect::from_min_max(pos2(full.right() - 10.0 - w, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0))
@@ -154,6 +166,10 @@ impl Dataset {
         } else {
             self.status = (State::Plain, "Lecture seule".into());
             self.note = (if r.reason.is_empty() { "Lecture seule.".into() } else { r.reason.clone() }, true);
+        }
+        // The comparison on hand was about the dataset as it was.
+        if let Some(c) = &mut self.compare {
+            c.stale = true;
         }
         self.held = Some(r);
     }
@@ -264,13 +280,18 @@ impl Dataset {
         if !text.is_empty() {
             painter.circle_filled(pos2(sx - 5.0 - 2.5, row), 2.5, color);
         }
-        let views = ["Réglages", "Données", "Historique", "Comparer"];
+        // Comparer only where there is another instance, named after the
+        // one compared once there is a comparison.
+        let against = self.compare.as_ref().map_or("Comparer", |c| c.instance.as_str());
+        let views = ["Réglages", "Données", "Historique", against];
+        let views = &views[..if self.targets.is_empty() { 3 } else { 4 }];
         let pressed = match self.view {
             View::Settings => 0,
             View::Data => 1,
             View::History => 2,
+            View::Diff => 3,
         };
-        let (_, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 8.0), ui.make_persistent_id("ds-view"), &views, Some(pressed));
+        let (seg, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 8.0), ui.make_persistent_id("ds-view"), views, Some(pressed));
         let now = ui.input(|i| i.time);
         match view.filter(|_| self.held.is_some()) {
             Some(0) => self.show(View::Settings, now),
@@ -289,8 +310,28 @@ impl Dataset {
                     self.history = Some(History::open(server, ui.ctx(), instance, &self.project, "dataset", &self.name, ""));
                 }
             }
-            Some(k) => asked = Some(Ask::Toast(format!("{} n'est pas encore dans la fenêtre native.", views[k]))),
-            None => {}
+            // Already read against the one instance, and nothing saved since:
+            // shown again rather than read twice.
+            Some(3) if self.targets.len() == 1 && self.compare.as_ref().is_some_and(|c| c.fresh()) => self.show(View::Diff, now),
+            Some(3) if self.targets.len() == 1 => {
+                let to = self.targets[0].clone();
+                self.compare_against(server, ui.ctx(), instance, &to, now);
+            }
+            Some(3) => {
+                let w = 9.0 + painter.layout_no_wrap(against.into(), sans(12.0, 500), p.text).size().x + 9.0;
+                self.compare_menu = Some(pos2(seg.right() - 3.0 - w, seg.center().y + 11.0 + 6.0));
+            }
+            _ => {}
+        }
+        if let Some(at) = self.compare_menu {
+            let entries: Vec<kit::Entry> = std::iter::once(kit::Entry::Head("Comparer ce schéma à".into())).chain(self.targets.iter().map(kit::Entry::item)).collect();
+            if let Some(picked) = kit::menu(ui, p, ui.make_persistent_id("ds-compare-menu"), at, &entries) {
+                self.compare_menu = None;
+                if let Some(i) = picked {
+                    let to = self.targets[i - 1].clone();
+                    self.compare_against(server, ui.ctx(), instance, &to, now);
+                }
+            }
         }
 
         // `.editor-foot`: the note, and the one button, the settings' alone.
@@ -299,6 +340,11 @@ impl Dataset {
             && let Some(r) = &self.rows
         {
             self.note = r.note.clone();
+        }
+        if self.view == View::Diff
+            && let Some(n) = self.compare.as_ref().and_then(|c| c.note())
+        {
+            self.note = n;
         }
         let label = "Enregistrer";
         let with_save = self.view == View::Settings;
@@ -368,7 +414,18 @@ impl Dataset {
                     h.ui(ui, server, p, body, None);
                 }
             }
+            View::Diff => {
+                if let Some(c) = &mut self.compare {
+                    c.ui(ui, p, body, instance, &self.name, &self.case);
+                }
+            }
         }
+    }
+
+    /// `compareAgainst`: the schema here and on `against`.
+    fn compare_against(&mut self, server: &Server, ctx: &egui::Context, instance: &str, against: &str, now: f64) {
+        self.compare = Some(SchemaDiff::read(server, ctx, instance, against, &self.project, &self.name));
+        self.show(View::Diff, now);
     }
 
     /// `showSettings`, `showHistoryView`: the state and the note each view
@@ -390,6 +447,10 @@ impl Dataset {
             View::History => {
                 self.status = (State::Plain, String::new());
                 self.note = ("Lu dans l'historique Git du projet · lecture seule.".into(), false);
+            }
+            View::Diff => {
+                self.status = (State::Plain, "Comparaison".into());
+                self.note = (String::new(), false);
             }
         }
     }
