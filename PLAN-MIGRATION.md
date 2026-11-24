@@ -16,9 +16,9 @@ Mis à jour : 2026-11-23. Cocher au fil de l'eau.
 3. `cargo test` : tout passe (176 + 3 au 2026-11-23). Sur macOS, Rust par
    `brew install rustup` puis `rustup default stable` (cargo dans
    `/opt/homebrew/opt/rustup/bin`).
-4. Prochaine étape : Nouveau… et le code des étapes des scénarios, puis
-   la sélection de plusieurs objets (attendue par le panneau de zone et le
-   composeur).
+4. Prochaine étape : le panneau de stockage (storage.js, « Changer le
+   stockage » de la sélection), les raccourcis restants (shortcuts.js : B,
+   ⇧B, ⌥B, Suppr…), Durées et Changements (timing.js, changes.js).
 
 ## Objectif à garder en tête
 Une appli **full native Rust**, pour mieux maîtriser la mémoire et gagner en performance, surtout côté front (plus de WebView ni de JS). Ce n'est donc pas une simple réécriture Go → Rust : chaque étape est l'occasion d'optimiser avec ce que Rust permet. Parité fonctionnelle d'abord, mais sans reproduire par réflexe les choix imposés par Go ou par le web.
