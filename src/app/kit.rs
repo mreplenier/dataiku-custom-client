@@ -64,6 +64,12 @@ pub fn fade(ui: &Ui, id: egui::Id, on: bool) -> f32 {
     ui.ctx().animate_bool_with_time_and_easing(id, on, DUR, ease)
 }
 
+/// `fade` on the pointer over `resp`: the `:hover` of a control whose
+/// ground and ink have a --dur transition.
+pub fn hover(ui: &Ui, resp: &Response) -> f32 {
+    fade(ui, resp.id.with("hover"), resp.hovered())
+}
+
 /// An `animation` that starts at `since` and lasts `dur`, `delay` after: how
 /// far it has come, eased; a repaint is asked for until it is done.
 pub fn progress(ui: &Ui, now: f64, since: f64, delay: f32, dur: f32, curve: fn(f32) -> f32) -> f32 {
@@ -475,16 +481,14 @@ fn draw(ui: &mut Ui, p: &Palette, item: &Item, r: Rect, n: usize) -> Response {
         Item::Brand => {
             let resp = ui.interact(r, id, Sense::click());
             let square = Rect::from_min_size(pos2(r.left(), r.center().y - 12.5), vec2(25.0, 25.0));
-            ui.painter().rect_filled(square, 7.0, if resp.hovered() { accent_hover(p) } else { p.accent });
+            ui.painter().rect_filled(square, 7.0, mix(p.accent, accent_hover(p), hover(ui, &resp)));
             Icon::Brand.paint(ui, square.center(), Color32::WHITE);
             resp.on_hover_cursor(egui::CursorIcon::PointingHand)
         }
         Item::Select(t, _) => {
             // In an island the select loses its box: `.island .select`.
             let resp = ui.interact(r, id, Sense::click());
-            if resp.hovered() {
-                ui.painter().rect_filled(r, RADIUS_SM, p.bg_hover);
-            }
+            ui.painter().rect_filled(r, RADIUS_SM, p.bg_hover.gamma_multiply(hover(ui, &resp)));
             ui.painter().text(pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, *t, sans(13.0, 400), p.text);
             // The caret: the right and bottom sides of a 7 px square turned
             // 45°, 8 px from the right edge.
@@ -508,15 +512,9 @@ fn draw(ui: &mut Ui, p: &Palette, item: &Item, r: Rect, n: usize) -> Response {
         Item::Window(icon) => {
             let resp = ui.interact(r, id, Sense::click());
             let close = *icon == Icon::Close;
-            if resp.hovered() {
-                ui.painter().rect_filled(r, RADIUS_SM, if close { p.danger } else { p.bg_hover });
-            }
-            let c = match (resp.hovered(), close) {
-                (true, true) => Color32::WHITE,
-                (true, false) => p.text,
-                _ => p.text_dim,
-            };
-            icon.paint(ui, r.center(), c);
+            let h = hover(ui, &resp);
+            ui.painter().rect_filled(r, RADIUS_SM, if close { p.danger } else { p.bg_hover }.gamma_multiply(h));
+            icon.paint(ui, r.center(), mix(p.text_dim, if close { Color32::WHITE } else { p.text }, h));
             resp
         }
         Item::Sep => {
@@ -558,15 +556,11 @@ fn draw(ui: &mut Ui, p: &Palette, item: &Item, r: Rect, n: usize) -> Response {
 /// quieter than its word.
 fn quiet_button(ui: &mut Ui, p: &Palette, rect: Rect, id: egui::Id, icon: Option<Icon>, text: Option<&str>) -> Response {
     let resp = ui.interact(rect, id, Sense::click());
-    let fill = if resp.is_pointer_button_down_on() {
-        p.bg_active
-    } else if resp.hovered() {
-        p.bg_hover
-    } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter().rect_filled(rect, RADIUS_SM, fill);
-    let color = if resp.hovered() { p.text } else { p.text_dim };
+    // `:hover` then `:active`, each coming in over --dur.
+    let h = hover(ui, &resp);
+    let down = fade(ui, id.with("active"), resp.is_pointer_button_down_on());
+    ui.painter().rect_filled(rect, RADIUS_SM, mix(p.bg_hover, p.bg_active, down).gamma_multiply(h.max(down)));
+    let color = mix(p.text_dim, p.text, h);
     match (icon, text) {
         (Some(i), None) => i.paint(ui, rect.center(), color),
         (icon, Some(t)) => {
@@ -581,6 +575,11 @@ fn quiet_button(ui: &mut Ui, p: &Palette, rect: Rect, id: egui::Id, icon: Option
         (None, None) => {}
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// `--scrim`: what dims the page under the palette and the sheets.
+pub fn scrim(p: &Palette) -> Color32 {
+    if p.dark { Color32::from_black_alpha(158) } else { Color32::from_rgba_unmultiplied(16, 18, 22, 82) }
 }
 
 pub fn accent_hover(p: &Palette) -> Color32 {

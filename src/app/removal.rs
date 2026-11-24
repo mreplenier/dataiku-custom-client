@@ -141,11 +141,11 @@ impl RemovalPanel {
         x = badge.right() + 9.0;
         let close = Rect::from_min_size(pos2(head.right() - 10.0 - 24.0, head.center().y - 12.0), vec2(24.0, 24.0));
         let c = ui.interact(close, ui.scope_id().with("rm-close"), Sense::click());
-        if c.hovered() {
-            painter.rect_filled(close, kit::RADIUS_SM, p.bg_hover);
-        }
+        // `.btn-icon`: its hover over --dur.
+        let h = kit::hover(ui, &c);
+        painter.rect_filled(close, kit::RADIUS_SM, p.bg_hover.gamma_multiply(h));
         let k = close.center();
-        let cc = if c.hovered() { p.text } else { p.text_dim };
+        let cc = kit::mix(p.text_dim, p.text, h);
         painter.line_segment([k + vec2(-3.0, -3.0), k + vec2(3.0, 3.0)], Stroke::new(1.4, cc));
         painter.line_segment([k + vec2(3.0, -3.0), k + vec2(-3.0, 3.0)], Stroke::new(1.4, cc));
         if c.clicked() {

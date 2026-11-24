@@ -166,10 +166,8 @@ impl Panel {
             return (None, false);
         }
         let target = self.target(island, full);
-        let k = t / d;
         let (boxed, island_a, list_a) = match self.pop {
-            Some((true, _)) => (island.lerp_towards(&target, kit::ease_morph(k)), 1.0 - kit::ease(t / (d * 0.15)), kit::ease((t - d * 0.2) / (d * 0.5))),
-            Some((false, _)) => (target.lerp_towards(&island, kit::bezier(0.25, 1.0, 0.5, 1.0, k)), kit::ease((t - d * 0.7) / (d * 0.25)), 1.0 - kit::ease(t / (d * 0.45))),
+            Some((opening, _)) => motion::pop(opening, t, island, target),
             None => (target, 0.0, 1.0),
         };
         let mut asked = None;

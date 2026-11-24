@@ -1400,12 +1400,13 @@ impl FlowView {
         let center = pos2(full.center().x, full.top() + TOPBAR_H + (full.height() - TOPBAR_H) / 2.0);
         for (r, glyph, factor) in [(minus, "−", 1.0 / 1.2), (plus, "+", 1.2)] {
             let b = ui.interact(r, ui.scope_id().with(glyph), Sense::click());
+            // `.btn-icon`.
+            let h = kit::hover(ui, &b);
+            ui.painter().rect_filled(r, kit::RADIUS_SM, p.bg_hover.gamma_multiply(h));
             if b.hovered() {
-                ui.painter().rect_filled(r, kit::RADIUS_SM, p.bg_hover);
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            let c = if b.hovered() { p.text } else { p.text_dim };
-            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, glyph, sans(14.0, 400), c);
+            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, glyph, sans(14.0, 400), kit::mix(p.text_dim, p.text, h));
             // Under the columns, their camera: the flow is out of sight.
             let v = match &mut self.col_lineage {
                 Some(c) => Some(&mut c.view),
@@ -1425,13 +1426,13 @@ impl FlowView {
         let q = boxed(widths[1], next());
         let sql = boxed(widths[2], next());
         let qr = ui.interact(q, ui.scope_id().with("shortcuts"), Sense::click());
-        dock_hover(ui, p, q, qr.hovered());
-        ui.painter().text(q.center(), egui::Align2::CENTER_CENTER, "?", font.clone(), if qr.hovered() { p.text } else { p.text_dim });
+        let h = dock_hover(ui, p, q, &qr);
+        ui.painter().text(q.center(), egui::Align2::CENTER_CENTER, "?", font.clone(), kit::mix(p.text_dim, p.text, h));
         let sr = ui.interact(sql, ui.scope_id().with("console"), Sense::click());
         // `[aria-pressed="true"]` while the console is up: the accent, its
         // border at 45 %, the hover in the accent's wash.
         let pressed = kit::fade(ui, ui.scope_id().with("console-pressed"), self.console.open);
-        let hover = kit::fade(ui, ui.scope_id().with("console-hover"), sr.hovered());
+        let hover = kit::hover(ui, &sr);
         ui.painter().rect_filled(sql.shrink(1.0), kit::RADIUS - 1.0, kit::mix(p.bg_hover, p.accent_soft, pressed).gamma_multiply(hover));
         if pressed > 0.0 {
             let edge = kit::mix(p.border, kit::mix(p.bg_panel, p.accent, 0.45), pressed);
@@ -1473,11 +1474,12 @@ impl FlowView {
                 if (self.selected.is_none() && self.zone.is_none() && self.multi.is_none()) || self.col_lineage.is_some() || self.isolated.is_some() {
                     // `.lens-lit`: clearing what the filter lit.
                     let resp = ui.interact(r, ui.scope_id().with("lens"), Sense::click());
+                    let h = kit::hover(ui, &resp);
+                    ui.painter().rect_filled(r.shrink(1.0), kit::RADIUS - 1.0, p.accent_soft.gamma_multiply(h));
                     if resp.hovered() {
-                        ui.painter().rect_filled(r.shrink(1.0), kit::RADIUS - 1.0, p.accent_soft);
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
-                    let c = if resp.hovered() { kit::accent_hover(p) } else { p.accent };
+                    let c = kit::mix(p.accent, kit::accent_hover(p), h);
                     painter.text(pos2(r.left() + 11.0, r.center().y), egui::Align2::LEFT_CENTER, t, font.clone(), c);
                     let k = pos2(r.right() - 11.0 - 4.5, r.center().y);
                     let st = Stroke::new(1.6, c.gamma_multiply(0.7));
@@ -1498,7 +1500,7 @@ impl FlowView {
                 continue;
             }
             let resp = ui.interact(r, ui.scope_id().with(t), Sense::click());
-            dock_hover(ui, p, r, resp.hovered());
+            let h = dock_hover(ui, p, r, &resp);
             if resp.clicked() && t == "Colonnes" {
                 self.dock_ask = Some(DockAsk::Columns);
             }
@@ -1513,7 +1515,7 @@ impl FlowView {
                 }
                 continue;
             }
-            painter.text(pos2(r.left() + 11.0, r.center().y), egui::Align2::LEFT_CENTER, t, font.clone(), if resp.hovered() { p.text } else { p.text_dim });
+            painter.text(pos2(r.left() + 11.0, r.center().y), egui::Align2::LEFT_CENTER, t, font.clone(), kit::mix(p.text_dim, p.text, h));
         }
     }
 
@@ -2527,11 +2529,13 @@ impl FlowView {
     }
 }
 
-fn dock_hover(ui: &egui::Ui, p: &Palette, r: Rect, on: bool) {
-    if on {
-        ui.painter().rect_filled(r.shrink(1.0), kit::RADIUS - 1.0, p.bg_hover);
+fn dock_hover(ui: &egui::Ui, p: &Palette, r: Rect, resp: &egui::Response) -> f32 {
+    let h = kit::hover(ui, resp);
+    ui.painter().rect_filled(r.shrink(1.0), kit::RADIUS - 1.0, p.bg_hover.gamma_multiply(h));
+    if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
+    h
 }
 
 /// `zoomAt`: the point under `at` stays where it is.

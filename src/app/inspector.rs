@@ -423,8 +423,8 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
 #[allow(clippy::too_many_arguments)]
 pub fn zone_select(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, select: Rect, salt: &str, label: &str, open: &mut bool, options: &[(String, String)], current: &str, enabled: bool) -> Option<String> {
     let s = ui.interact(select, ui.scope_id().with((salt, "select")), Sense::click());
-    let hover = s.hovered() && enabled;
-    let (fill, edge) = if hover { (p.bg_hover, p.border_strong) } else { (p.bg_elevated, p.border) };
+    let hover = kit::fade(ui, s.id.with("hover"), s.hovered() && enabled);
+    let (fill, edge) = (kit::mix(p.bg_elevated, p.bg_hover, hover), kit::mix(p.border, p.border_strong, hover));
     let fade = if enabled { 1.0 } else { 0.5 };
     painter.rect(select, kit::RADIUS_SM, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
     painter.text(pos2(select.left() + 10.0, select.center().y), Align2::LEFT_CENTER, label, sans(13.0, 400), p.text.gamma_multiply(fade));
@@ -589,16 +589,17 @@ pub enum ButtonLook {
 /// `.btn` in its inspector variants, its word centred.
 pub fn button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, text: &str, look: ButtonLook, size: f32) -> egui::Response {
     let resp = ui.interact(r, ui.scope_id().with(("insp-btn", text)), Sense::click());
-    let hover = resp.hovered() && look != ButtonLook::PrimaryOff;
+    // The hover's ground, border and word come in over --dur.
+    let h = if matches!(look, ButtonLook::PrimaryOff | ButtonLook::Disabled) { 0.0 } else { kit::hover(ui, &resp) };
     let (fill, edge, color) = match look {
-        ButtonLook::Primary => (if hover { kit::accent_hover(p) } else { p.accent }, Color32::TRANSPARENT, Color32::WHITE),
+        ButtonLook::Primary => (kit::mix(p.accent, kit::accent_hover(p), h), Color32::TRANSPARENT, Color32::WHITE),
         // The whole button at 0.45: its word is white at 0.45 over the panel.
         ButtonLook::PrimaryOff => (p.accent.gamma_multiply(0.45), Color32::TRANSPARENT, kit::mix(p.bg_panel, Color32::WHITE, 0.45)),
-        ButtonLook::Danger if hover => (p.danger.gamma_multiply(0.10), p.danger.gamma_multiply(0.45), p.danger),
-        ButtonLook::Quiet => (if hover { p.bg_hover } else { Color32::TRANSPARENT }, Color32::TRANSPARENT, if hover { p.text } else { p.text_dim }),
-        ButtonLook::Armed => (if hover { p.bg_hover } else { Color32::TRANSPARENT }, p.danger, p.danger),
+        ButtonLook::Danger => (p.danger.gamma_multiply(0.10 * h), kit::mix(p.border, p.danger.gamma_multiply(0.45), h), kit::mix(p.text_dim, p.danger, h)),
+        ButtonLook::Quiet => (p.bg_hover.gamma_multiply(h), Color32::TRANSPARENT, kit::mix(p.text_dim, p.text, h)),
+        ButtonLook::Armed => (p.bg_hover.gamma_multiply(h), p.danger, p.danger),
         ButtonLook::Disabled => (Color32::TRANSPARENT, p.border.gamma_multiply(0.45), p.text_dim.gamma_multiply(0.45)),
-        _ => (if hover { p.bg_hover } else { Color32::TRANSPARENT }, p.border, if hover { p.text } else { p.text_dim }),
+        ButtonLook::Bordered => (p.bg_hover.gamma_multiply(h), p.border, kit::mix(p.text_dim, p.text, h)),
     };
     painter.rect(r, kit::RADIUS_SM, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
     let weight = if matches!(look, ButtonLook::Primary | ButtonLook::PrimaryOff) { 500 } else { 450 };

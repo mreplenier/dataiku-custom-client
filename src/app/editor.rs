@@ -988,7 +988,7 @@ impl Editor {
             let now = ui.input(|i| i.time);
             let mut scrim = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, ui.scope_id().with("leave-scrim")));
             scrim.multiply_opacity(kit::progress(ui, now, self.leave_since, 0.0, kit::DUR, kit::ease));
-            let tint = if p.dark { Color32::from_black_alpha(158) } else { Color32::from_rgba_unmultiplied(16, 18, 22, 82) };
+            let tint = kit::scrim(p);
             scrim.rect_filled(full, 0.0, tint);
             let layer = egui::LayerId::new(egui::Order::Foreground, ui.scope_id().with("leave-paint"));
             let rise = kit::progress(ui, now, self.leave_since, 0.0, kit::DUR_MORPH, kit::ease_morph);

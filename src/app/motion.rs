@@ -153,6 +153,19 @@ impl Morph {
     }
 }
 
+/// `morphPop`: an island of the top bar growing into the panel it opens,
+/// or the panel folding back into it, `t` seconds in
+/// (`::view-transition-*(pop)`). Answers the box, and how much of the
+/// island's picture and of the panel's shows in it.
+pub fn pop(opening: bool, t: f32, island: Rect, panel: Rect) -> (Rect, f32, f32) {
+    let d = kit::DUR_MORPH;
+    if opening {
+        (island.lerp_towards(&panel, kit::ease_morph(t / d)), 1.0 - kit::ease(t / (d * 0.15)), kit::ease((t - d * 0.2) / (d * 0.5)))
+    } else {
+        (panel.lerp_towards(&island, kit::bezier(0.25, 1.0, 0.5, 1.0, t / d)), kit::ease((t - d * 0.7) / (d * 0.25)), 1.0 - kit::ease(t / (d * 0.45)))
+    }
+}
+
 /// A panel drawn as its picture is: begun before it paints, ended after.
 pub struct Picture {
     start: ShapeIdx,

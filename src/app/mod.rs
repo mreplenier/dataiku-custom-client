@@ -259,12 +259,12 @@ impl eframe::App for App {
             let (ctrl_k, slash) = ctx.input_mut(|i| (free && i.consume_key(egui::Modifiers::COMMAND, egui::Key::K), free && !typing && i.consume_key(egui::Modifiers::NONE, egui::Key::Slash)));
             if ctrl_k || slash {
                 if self.finder.open {
-                    self.finder.open = false;
+                    self.finder.close(ctx.input(|i| i.time), true);
                 } else {
                     self.open_palette(&ctx, "");
                 }
             }
-            if self.finder.open {
+            if self.finder.shown() {
                 let (kind, q) = self.finder.query();
                 let source = self.palette_source(kind, &q);
                 if let Some(act) = self.finder.ui(ui, &p, full, source) {
@@ -312,7 +312,7 @@ enum PaletteAct {
 
 impl App {
     fn open_palette(&mut self, ctx: &egui::Context, prefill: &str) {
-        self.finder.open(prefill);
+        self.finder.open(prefill, ctx.input(|i| i.time));
         let instance = match &self.screen {
             Screen::Flow(f) => f.instance.clone(),
             Screen::Home(h) => h.instance.clone(),
@@ -465,8 +465,11 @@ impl App {
         let max = (full.width() - 32.0).min(460.0) - 26.0;
         let g = ui.painter().layout(text.clone(), font, p.text, max);
         let size = g.size() + vec2(26.0, 18.0);
-        let r = Rect::from_min_size(pos2(full.center().x - size.x / 2.0, full.bottom() - 22.0 - size.y), size);
-        let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("toast")));
+        // `toast-in`: up 6 px and in over --dur.
+        let shown = kit::progress(ui, now, *at, 0.0, kit::DUR, kit::ease);
+        let r = Rect::from_min_size(pos2(full.center().x - size.x / 2.0, full.bottom() - 22.0 - size.y + 6.0 * (1.0 - shown)), size);
+        let mut painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("toast")));
+        painter.multiply_opacity(shown);
         painter.extend(kit::surface(r, kit::RADIUS, &p));
         let edge = if *error { p.danger.gamma_multiply(0.38) } else { p.border_strong };
         painter.rect_stroke(r, kit::RADIUS, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
@@ -595,12 +598,12 @@ impl App {
             right -= w + 7.0;
         }
 
-        if let Some(w) = self.jobs.pill_width(ui, &p) {
+        if let Some(w) = self.jobs.slot_width(ui, &p) {
             let names = match &self.screen {
                 Screen::Flow(f) => f.names(),
                 Screen::Home(_) => Default::default(),
             };
-            let opened = self.jobs.draw_pill(ui, &p, right - w, top, |_, r| names.get(r).cloned().unwrap_or_else(|| r.to_string()));
+            let opened = self.jobs.draw_pill(ui, &p, right, top, |_, r| names.get(r).cloned().unwrap_or_else(|| r.to_string()));
             // `jobURL`: the job in DSS.
             if let Some((instance, project, id)) = opened
                 && let Ok(c) = self.server.client(&instance)
@@ -613,10 +616,13 @@ impl App {
             right -= w + 7.0;
         }
         // `.search-wrap`: as wide as the bar has spare, between 110 and 400.
+        self.finder.from = None;
         if project.is_some() {
             let w = (right - 12.0 + 7.0 - left).clamp(110.0, 400.0);
+            let at = Rect::from_min_size(pos2(left, top), vec2(w, kit::ISLAND_H));
+            self.finder.from = Some(at);
             // Popped into the palette while it is open.
-            if !self.finder.open && search(ui, &p, Rect::from_min_size(pos2(left, top), vec2(w, kit::ISLAND_H))) {
+            if !self.finder.island_hidden() && search(ui, &p, at) {
                 self.open_palette(ui.ctx(), "");
             }
         }
@@ -661,8 +667,8 @@ impl App {
 fn search(ui: &mut egui::Ui, p: &Palette, r: Rect) -> bool {
     let resp = ui.interact(r, ui.scope_id().with("search"), Sense::click());
     ui.painter().extend(kit::surface(r, kit::RADIUS_LG, p));
+    ui.painter().rect_stroke(r, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong.gamma_multiply(kit::hover(ui, &resp))), egui::StrokeKind::Inside);
     if resp.hovered() {
-        ui.painter().rect_stroke(r, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     Icon::Search.paint(ui, pos2(r.left() + 13.0 + 6.5, r.center().y), p.text_faint);

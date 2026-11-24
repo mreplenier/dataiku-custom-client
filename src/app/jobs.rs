@@ -9,6 +9,7 @@ use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
 use super::Task;
 use super::inspector::Tone;
 use super::kit;
+use super::motion::{self, Look};
 use super::theme::{Palette, sans};
 use crate::dss::build::{Activity, BuildMode, Failure};
 use crate::ui::Server;
@@ -62,6 +63,9 @@ pub(crate) struct Jobs {
     pub list: Vec<Job>,
     starting: Vec<Starting>,
     pub open: bool,
+    /// `morphPop` in flight: the list opening out of its pill or folding
+    /// back into it, since when.
+    pop: Option<(bool, f64)>,
 }
 
 impl Jobs {
@@ -224,71 +228,116 @@ impl Jobs {
         })
     }
 
-    /// The width the pill's island takes.
+    /// The width the pill's island takes: `.jobs-wrap`'s border and 3 px,
+    /// the pill's border and 9 px, each side.
     pub fn pill_width(&self, ui: &egui::Ui, p: &Palette) -> Option<f32> {
         let (text, _, spin) = self.pill(p)?;
-        let w = ui.painter().layout_no_wrap(text, sans(12.0, 500), p.text).size().x;
-        Some(4.0 + 1.0 + 9.0 + if spin { 9.0 + 6.0 } else { 0.0 } + w + 7.0 + 1.0 + 4.0)
+        let w = ui.painter().layout_no_wrap(text, sans(13.0, 450), p.text).size().x;
+        Some(4.0 + 1.0 + 9.0 + if spin { 9.0 + 6.0 } else { 0.0 } + w + 9.0 + 1.0 + 4.0)
     }
 
-    /// `#jobs-pill` in its island, and the list hanging from it when open;
-    /// answers the job whose link was clicked, as instance, project and id.
-    pub fn draw_pill(&mut self, ui: &mut egui::Ui, p: &Palette, left: f32, top: f32, name: impl Fn(&str, &str) -> String) -> Option<(String, String, String)> {
-        let (text, color, spin) = self.pill(p)?;
+    /// The room the pill takes in the bar: the list's 310 px while it is
+    /// open (`.jobs-wrap.pop-open`).
+    pub fn slot_width(&self, ui: &egui::Ui, p: &Palette) -> Option<f32> {
+        self.pill_width(ui, p).map(|w| if self.open { 310.0 } else { w })
+    }
+
+    fn set_open(&mut self, open: bool, now: f64) {
+        if open != self.open {
+            self.open = open;
+            self.pop = Some((open, now));
+        }
+    }
+
+    /// `#jobs-pill` in its island against `right`, or the list it turns
+    /// into when open; answers the job whose link was clicked, as instance,
+    /// project and id.
+    pub fn draw_pill(&mut self, ui: &mut egui::Ui, p: &Palette, right: f32, top: f32, name: impl Fn(&str, &str) -> String) -> Option<(String, String, String)> {
         let w = self.pill_width(ui, p)?;
-        let island = Rect::from_min_size(pos2(left, top), vec2(w, kit::ISLAND_H));
+        let island = Rect::from_min_size(pos2(right - w, top), vec2(w, kit::ISLAND_H));
+        let now = ui.input(|i| i.time);
+        if self.pop.is_some_and(|(_, since)| (now - since) as f32 >= kit::DUR_MORPH) {
+            self.pop = None;
+        }
+        if !self.open && self.pop.is_none() {
+            if self.island(ui, p, island).is_some_and(|r| r.clicked()) {
+                self.set_open(true, now);
+            }
+            return None;
+        }
+        self.panel(ui, p, island, right, top, now, &name)
+    }
+
+    /// `.jobs-wrap` with its pill.
+    fn island(&self, ui: &mut egui::Ui, p: &Palette, island: Rect) -> Option<egui::Response> {
+        let (text, color, spin) = self.pill(p)?;
         ui.painter().extend(kit::surface(island, kit::RADIUS_LG, p));
-        let pill = Rect::from_min_size(pos2(island.left() + 4.0, island.center().y - 11.0), vec2(w - 8.0, 22.0));
+        // `.jobs-wrap .pill.pill-quiet`: flush in its island, a box only
+        // under the pointer, and pressed, each over --dur.
+        let pill = Rect::from_min_size(pos2(island.left() + 4.0, island.center().y - 13.5), vec2(island.width() - 8.0, 27.0));
         let resp = ui.interact(pill, ui.scope_id().with("jobs-pill"), Sense::click());
-        let fill = if resp.hovered() { p.accent.gamma_multiply(0.22) } else { p.accent_soft };
-        ui.painter().rect_filled(pill, 11.0, fill);
+        let h = kit::hover(ui, &resp);
+        let down = kit::fade(ui, resp.id.with("active"), resp.is_pointer_button_down_on());
+        ui.painter().rect_filled(pill, kit::RADIUS_SM, kit::mix(p.bg_hover, p.bg_active, down).gamma_multiply(h.max(down)));
         let mut x = pill.left() + 1.0 + 9.0;
         if spin {
+            // `jobs-spin`: a turn every 0.7 s.
             let c = pos2(x + 4.5, pill.center().y);
             let a0 = ui.input(|i| i.time) as f32 / 0.7 * std::f32::consts::TAU;
             let pts: Vec<_> = (0..=18).map(|k| a0 + k as f32 / 18.0 * std::f32::consts::TAU * 0.75).map(|a| c + vec2(a.cos(), a.sin()) * 3.75).collect();
             ui.painter().add(egui::Shape::line(pts, Stroke::new(1.5, color.gamma_multiply(0.9))));
+            ui.ctx().request_repaint();
             x += 9.0 + 6.0;
         }
-        ui.painter().text(pos2(x, pill.center().y), Align2::LEFT_CENTER, text, sans(12.0, 500), color);
+        ui.painter().text(pos2(x, pill.center().y), Align2::LEFT_CENTER, text, sans(13.0, 450), color);
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        if resp.clicked() {
-            self.open = !self.open;
-        }
-        if self.open {
-            return self.panel(ui, p, island.right(), island.bottom() + 7.0, &name);
-        }
-        None
+        Some(resp)
     }
 
-    /// `#jobs-panel`: 310 px, under the pill, a row per build.
-    fn panel(&mut self, ui: &mut egui::Ui, p: &Palette, right: f32, top: f32, name: &impl Fn(&str, &str) -> String) -> Option<(String, String, String)> {
+    /// `#jobs-panel`: 310 px over the pill's place, a row per build; the
+    /// pill's island grows into it and folds back
+    /// (`::view-transition-*(pop)`), as the scenarios' list does.
+    #[allow(clippy::too_many_arguments)]
+    fn panel(&mut self, ui: &mut egui::Ui, p: &Palette, island: Rect, right: f32, top: f32, now: f64, name: &impl Fn(&str, &str) -> String) -> Option<(String, String, String)> {
         let mut clear = false;
         let mut open: Option<(String, String, String)> = None;
         let area = egui::Area::new(ui.scope_id().with("jobs-panel")).fixed_pos(pos2(right - 310.0, top)).order(egui::Order::Foreground);
         let shown = area.show(ui.ctx(), |ui| {
-            let painter = ui.painter().clone();
             let rows = self.list.len().max(1) as f32;
             let row_h = 7.0 + 17.0 + 2.0 + 17.0 + 6.0 + 3.0 + 5.0 + 17.0 + 7.0;
             let h = 8.0 + 2.0 + 17.0 + 7.0 + row_h * rows + 8.0;
             let r = Rect::from_min_size(pos2(right - 310.0, top), vec2(310.0, h));
+            ui.allocate_rect(r, Sense::click());
+            let (boxed, island_a, panel_a) = match self.pop {
+                Some((opening, since)) => {
+                    ui.ctx().request_repaint();
+                    motion::pop(opening, (now - since) as f32, island, r)
+                }
+                None => (r, 0.0, 1.0),
+            };
+            if self.pop.is_some() {
+                ui.painter().extend(kit::surface(boxed, kit::RADIUS_LG, p));
+                ui.painter().rect_stroke(boxed, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
+                if island_a > 0.0 {
+                    let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), ..motion::STILL });
+                    self.island(ui, p, island);
+                    motion::end(ui, pic);
+                }
+            }
+            // The list's picture pinned to the box's top left, clipped to it.
+            let pic = motion::begin(ui, Look { opacity: panel_a, shift: boxed.min - r.min, clip: Some(Rect::from_min_size(r.min, boxed.size()).shrink(1.0)) });
+            let painter = ui.painter().clone();
             painter.extend(kit::surface(r, kit::RADIUS_LG, p));
             // `--border-strong` where the islands have `--border`.
             painter.rect_stroke(r, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
-            ui.allocate_rect(r, Sense::click());
             let inner = r.shrink(8.0);
             let head_mid = inner.top() + 2.0 + 8.7;
             painter.text(pos2(inner.left() + 4.0, head_mid), Align2::LEFT_CENTER, "Builds", sans(12.0, 500), p.text_dim);
             let cw = painter.layout_no_wrap("Effacer".into(), sans(12.0, 450), p.text_dim).size().x + 16.0;
             let cr = Rect::from_min_size(pos2(inner.right() - 4.0 - cw, head_mid - 10.0), vec2(cw, 20.0));
-            let c = ui.interact(cr, ui.scope_id().with("jobs-clear"), Sense::click());
-            if c.hovered() {
-                painter.rect_filled(cr, kit::RADIUS_SM, p.bg_hover);
-            }
-            painter.text(cr.center(), Align2::CENTER_CENTER, "Effacer", sans(12.0, 450), if c.hovered() { p.text } else { p.text_dim });
-            clear = c.clicked();
+            clear = kit::tiny(ui, &painter, p, cr, ui.scope_id().with("jobs-clear"), "Effacer", false);
             let mut y = inner.top() + 2.0 + 17.0 + 7.0;
             for j in &self.list {
                 let row = Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), row_h));
@@ -332,6 +381,8 @@ impl Jobs {
                 let bar = Rect::from_min_size(pos2(x, now_mid + 8.7 + 6.0), vec2(row.width() - 10.0, 3.0));
                 painter.rect_filled(bar, 2.0, p.border);
                 let pct = if j.total > 0 { j.finished as f32 / j.total as f32 } else if j.done { 1.0 } else { 0.0 };
+                // `.jobs-bar span`: its width moves over --dur.
+                let pct = ui.ctx().animate_value_with_time(ui.scope_id().with(("job-bar", &j.id)), pct, kit::DUR);
                 painter.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * pct, 3.0)), 2.0, bar_color);
                 // `.jobs-link`: the job in DSS.
                 let lw = painter.layout_no_wrap("Ouvrir dans DSS".into(), font.clone(), p.text_dim).size().x;
@@ -346,14 +397,19 @@ impl Jobs {
             if self.list.is_empty() {
                 painter.text(pos2(inner.left() + 5.0, y + 15.0), Align2::LEFT_CENTER, "Aucun build lancé depuis cette fenêtre.", sans(12.0, 400), p.text_faint);
             }
+            motion::end(ui, pic);
         });
+        // A list being put away hears nothing more.
+        if !self.open {
+            return None;
+        }
         if clear {
             self.list.retain(|j| !j.done && !j.lost);
             if self.list.is_empty() {
-                self.open = false;
+                self.set_open(false, now);
             }
         } else if shown.response.clicked_elsewhere() {
-            self.open = false;
+            self.set_open(false, now);
         }
         open
     }

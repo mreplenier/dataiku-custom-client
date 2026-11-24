@@ -6,7 +6,7 @@
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
 
 use super::fuzzy::{self, Tier};
-use super::kit;
+use super::{kit, motion};
 use super::theme::{Palette as Colors, mono, sans};
 
 /// `KINDS`: sigil, label, what to say when nothing answers.
@@ -44,14 +44,45 @@ pub struct PaletteState {
     index: usize,
     /// The field is to be given the focus, its text selected from `select`.
     focus: bool,
+    /// The search island it opens out of, where the bar drew it this frame;
+    /// `None` where the bar has none (the home screen).
+    pub from: Option<Rect>,
+    /// When it opened, its scrim fading in from then.
+    since: f64,
+    /// `morphPop` in flight: opening or folding back, since when.
+    pop: Option<(bool, f64)>,
+    /// When it was put away: its scrim fades out after it (`fadeScrim`).
+    gone: Option<f64>,
 }
 
 impl PaletteState {
-    pub fn open(&mut self, prefill: &str) {
+    pub fn open(&mut self, prefill: &str, now: f64) {
         self.open = true;
         self.input = prefill.to_string();
         self.index = 0;
         self.focus = true;
+        self.since = now;
+        self.pop = Some((true, now));
+        self.gone = None;
+    }
+
+    /// `closePalette`: folded back into the search island, or, once a
+    /// choice is made, gone at once; the scrim fades out either way.
+    pub fn close(&mut self, now: f64, fold: bool) {
+        self.open = false;
+        self.gone = Some(now);
+        self.pop = fold.then_some((false, now));
+    }
+
+    /// Whether there is anything to draw: open, folding, or its scrim fading.
+    pub fn shown(&self) -> bool {
+        self.open || self.pop.is_some() || self.gone.is_some()
+    }
+
+    /// Whether the bar leaves the search island to the palette
+    /// (`.pop-open`): while it is open and while it folds back.
+    pub fn island_hidden(&self) -> bool {
+        self.open || (self.pop.is_some() && self.from.is_some())
     }
 
     /// The kind narrowed to, and the query, lower case (`parse`).
@@ -75,6 +106,22 @@ impl PaletteState {
 
     /// Draws the palette over `full`; answers the action chosen.
     pub fn ui<A: Clone>(&mut self, ui: &mut egui::Ui, p: &Colors, full: Rect, source: Source<A>) -> Option<A> {
+        let now = ui.input(|i| i.time);
+        let layer = egui::LayerId::new(egui::Order::Foreground, ui.scope_id().with("palette"));
+        if let Some(at) = self.gone {
+            let a = 1.0 - kit::progress(ui, now, at, 0.0, kit::DUR, kit::ease);
+            ui.ctx().layer_painter(layer).rect_filled(full, 0.0, kit::scrim(p).gamma_multiply(a));
+            if a <= 0.0 {
+                self.gone = None;
+            }
+        }
+        let t = self.pop.map(|(o, since)| (o, (now - since) as f32));
+        if t.is_some_and(|(o, t)| t >= kit::DUR_MORPH || (!o && self.from.is_none())) {
+            self.pop = None;
+        }
+        if !self.open && self.pop.is_none() {
+            return None;
+        }
         let (kind, q) = self.query();
         // `render`: ranked, the best first, grouped by kind in the order the
         // kinds first appear.
@@ -117,8 +164,12 @@ impl PaletteState {
             self.index = 0;
         }
 
-        // The keys, before the field takes them.
+        // The keys, before the field takes them; none once it is put away.
+        let open = self.open;
         let (down, up, tab, back_tab, enter, shift_enter, esc) = ui.input_mut(|i| {
+            if !open {
+                return Default::default();
+            }
             (
                 i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
                 i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
@@ -130,7 +181,7 @@ impl PaletteState {
             )
         });
         if esc {
-            self.open = false;
+            self.close(now, true);
             return None;
         }
         if !rows.is_empty() {
@@ -148,23 +199,24 @@ impl PaletteState {
             self.set_kind(all[next]);
         }
         if enter && let Some(r) = rows.get(self.index) {
-            self.open = false;
+            self.close(now, false);
             return Some(r.0.action.clone());
         }
         if shift_enter && let Some(e) = &pinned {
-            self.open = false;
+            self.close(now, false);
             return Some(e.action.clone());
         }
 
-        let layer = egui::LayerId::new(egui::Order::Foreground, ui.scope_id().with("palette"));
-        let painter = ui.ctx().layer_painter(layer);
-        // `.palette`: the scrim, and the box 14 vh down.
-        let scrim = if p.dark { Color32::from_black_alpha(158) } else { Color32::from_rgba_unmultiplied(16, 18, 22, 82) };
-        painter.rect_filled(full, 0.0, scrim);
+        let mut painter = ui.ctx().layer_painter(layer);
+        // `.palette`: the scrim fading in over --dur, and the box 14 vh down.
+        if self.open {
+            painter.rect_filled(full, 0.0, kit::scrim(p).gamma_multiply(kit::progress(ui, now, self.since, 0.0, kit::DUR, kit::ease)));
+        }
 
         // `fitToKinds`: as wide as the row of kinds needs, 560 at least.
         let seg_font = sans(12.0, 500);
-        let tw = |t: &str, f: &egui::FontId| painter.layout_no_wrap(t.to_string(), f.clone(), p.text).size().x;
+        let measure = painter.clone();
+        let tw = |t: &str, f: &egui::FontId| measure.layout_no_wrap(t.to_string(), f.clone(), p.text).size().x;
         // `.palette-sigil`: 14 px at least, border included, as Chrome lays it out.
         let sigil_w = |s: &str| (3.0 + tw(s, &mono(11.0, 400)) + 3.0).max(14.5);
         let mut seg_widths = vec![7.0 + tw("Tout", &seg_font) + 7.0];
@@ -190,10 +242,41 @@ impl PaletteState {
         let foot_h = if pinned.is_some() { 1.0 + 8.0 + 18.9 + 8.0 } else { 0.0 };
         let head_h = 1.0 + 42.0 + 1.0 + 8.0 + 28.0 + 3.0;
         let h = (head_h + 5.0 + list_rows + 5.0 + foot_h + 1.0).min(max_h);
-        let inner = Rect::from_min_size(pos2(full.center().x - w / 2.0, top), vec2(w, h));
+        let mut inner = Rect::from_min_size(pos2(full.center().x - w / 2.0, top), vec2(w, h));
+        let mut child = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(inner));
+        // Out of the search island and back into it, the box carrying the
+        // shape and the two pictures trading places in it, each pinned to
+        // its top left; without an island, `.palette-inner`'s own `rise`.
+        match (t, self.from) {
+            (Some((opening, t)), Some(from)) => {
+                ui.ctx().request_repaint();
+                let (boxed, island_a, panel_a) = motion::pop(opening, t, from, inner);
+                painter.extend(kit::surface(boxed, kit::RADIUS_LG, p));
+                painter.rect_stroke(boxed, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
+                if island_a > 0.0 {
+                    let mut pic = child.new_child(egui::UiBuilder::new().max_rect(from));
+                    pic.set_clip_rect(boxed);
+                    pic.multiply_opacity(island_a);
+                    super::search(&mut pic, p, from);
+                }
+                inner = Rect::from_min_size(boxed.min, inner.size());
+                painter = painter.with_clip_rect(boxed.shrink(1.0));
+                painter.multiply_opacity(panel_a);
+                child.set_clip_rect(boxed.shrink(1.0));
+                child.multiply_opacity(panel_a);
+            }
+            (Some((_, t)), None) => {
+                let rise = kit::ease_morph(t / kit::DUR_MORPH);
+                ui.ctx().request_repaint();
+                inner = inner.translate(vec2(0.0, -10.0 * (1.0 - rise)));
+                painter.multiply_opacity(rise);
+                child.multiply_opacity(rise);
+            }
+            _ => {}
+        }
         let bg = ui.interact(full, ui.scope_id().with("palette-scrim"), Sense::click());
-        if bg.clicked() && !inner.contains(bg.interact_pointer_pos().unwrap_or_default()) {
-            self.open = false;
+        if self.open && bg.clicked() && !inner.contains(bg.interact_pointer_pos().unwrap_or_default()) {
+            self.close(now, true);
         }
         let _ = ui.interact(inner, ui.scope_id().with("palette-box"), Sense::click());
         for (y, blur, a) in if p.dark { [(1i8, 3u8, 0.30f32), (12, 32, 0.38)] } else { [(1, 3, 0.05), (12, 32, 0.08)] } {
@@ -214,7 +297,6 @@ impl PaletteState {
             .hint_text(egui::RichText::new("Un dataset, une recipe, une colonne, un projet, un scénario, une commande…").font(sans(14.0, 400)).color(p.text_faint))
             .align(egui::Align2::LEFT_CENTER)
             .desired_width(field.width() - 28.0);
-        let mut child = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(field.shrink2(vec2(14.0, 0.0))));
         let resp = child.put(field.shrink2(vec2(14.0, 0.0)), edit);
         if resp.changed() {
             self.index = 0;
@@ -234,13 +316,9 @@ impl PaletteState {
             let this = if k == 0 { None } else { Some(KINDS[k - 1].0) };
             let on = this == kind;
             let b = child.interact(r, ui.scope_id().with(("palette-kind", k)), Sense::click());
-            let (fill, color) = if on {
-                (p.accent_soft, p.accent)
-            } else if b.hovered() {
-                (p.bg_hover, p.text)
-            } else {
-                (Color32::TRANSPARENT, p.text_dim)
-            };
+            // `.seg-btn`: its hover over --dur.
+            let h = kit::hover(ui, &b);
+            let (fill, color) = if on { (p.accent_soft, p.accent) } else { (p.bg_hover.gamma_multiply(h), kit::mix(p.text_dim, p.text, h)) };
             painter.rect_filled(r, kit::RADIUS - 3.0, fill);
             let mut tx = r.left() + 7.0;
             if k > 0 {
@@ -314,7 +392,7 @@ impl PaletteState {
             let fr = Rect::from_min_max(pos2(inner.left() + 1.0, inner.bottom() - 1.0 - foot_h + 1.0), inner.max - vec2(1.0, 1.0));
             painter.hline(inner.x_range(), fr.top() - 1.0, Stroke::new(1.0, p.border));
             let fresp = child.interact(fr, ui.scope_id().with("palette-foot"), Sense::click());
-            painter.rect_filled(fr, egui::CornerRadius { nw: 0, ne: 0, sw: 9, se: 9 }, if fresp.hovered() { p.bg_hover } else { p.bg_panel });
+            painter.rect_filled(fr, egui::CornerRadius { nw: 0, ne: 0, sw: 9, se: 9 }, kit::mix(p.bg_panel, p.bg_hover, kit::hover(ui, &fresp)));
             let lw = tw(&e.label, &sans(13.0, 400));
             painter.text(pos2(fr.left() + 14.0, fr.center().y), Align2::LEFT_CENTER, &e.label, sans(13.0, 400), p.text);
             painter.text(pos2(fr.left() + 14.0 + lw + 9.0, fr.center().y + 0.5), Align2::LEFT_CENTER, &e.sub, sans(12.0, 400), p.text_dim);
@@ -323,8 +401,11 @@ impl PaletteState {
                 chosen = Some(e.action.clone());
             }
         }
+        if !self.open {
+            return None;
+        }
         if chosen.is_some() {
-            self.open = false;
+            self.close(now, false);
         }
         chosen
     }

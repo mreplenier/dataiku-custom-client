@@ -384,11 +384,10 @@ impl Settings {
             let scrim = ui.allocate_rect(full, Sense::click());
             if self.open {
                 let a = kit::progress(ui, now, self.pop.map_or(now - 1.0, |(_, s)| s), 0.0, kit::DUR, kit::ease);
-                ui.painter().rect_filled(full, 0.0, scrim_color(p).gamma_multiply(a));
+                ui.painter().rect_filled(full, 0.0, kit::scrim(p).gamma_multiply(a));
             }
             let (boxed, island_a, card_a) = match (self.pop, self.island) {
-                (Some((true, _)), Some(from)) => (from.lerp_towards(&card, kit::ease_morph(t / d)), 1.0 - kit::ease(t / (d * 0.15)), kit::ease((t - d * 0.2) / (d * 0.5))),
-                (Some((false, _)), Some(from)) => (card.lerp_towards(&from, kit::bezier(0.25, 1.0, 0.5, 1.0, t / d)), kit::ease((t - d * 0.7) / (d * 0.25)), 1.0 - kit::ease(t / (d * 0.45))),
+                (Some((opening, _)), Some(from)) => motion::pop(opening, t, from, card),
                 _ => (card, 0.0, 1.0),
             };
             let morphing = self.pop.is_some() && self.island.is_some();
@@ -465,7 +464,7 @@ impl Settings {
             return;
         }
         let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, ui.scope_id().with("settings-ghost")));
-        painter.rect_filled(full, 0.0, scrim_color(p).gamma_multiply(a));
+        painter.rect_filled(full, 0.0, kit::scrim(p).gamma_multiply(a));
     }
 
     fn remove(&mut self, uid: u64) {
@@ -843,11 +842,6 @@ fn m_key(m: Menu) -> (u8, u64) {
     }
 }
 
-/// `--scrim`.
-fn scrim_color(p: &Palette) -> Color32 {
-    if p.dark { Color32::from_black_alpha(158) } else { Color32::from_rgba_unmultiplied(16, 18, 22, 82) }
-}
-
 fn tone_color(p: &Palette, t: Tone) -> Color32 {
     match t {
         Tone::Plain => p.text_faint,
@@ -886,7 +880,7 @@ fn confirm(ui: &mut Ui, p: &Palette, full: Rect, text: String, since: f64) -> Op
     let card = Rect::from_center_size(full.center() - vec2(0.0, 10.0 * (1.0 - rise)), vec2(w, h));
     let _ = ui.allocate_rect(full, Sense::click());
     let mut painter = painter;
-    painter.rect_filled(full, 0.0, scrim_color(p).gamma_multiply(rise));
+    painter.rect_filled(full, 0.0, kit::scrim(p).gamma_multiply(rise));
     painter.multiply_opacity(rise);
     painter.rect_filled(card, kit::RADIUS_LG, p.bg_elevated);
     painter.galley(pos2(card.left() + 17.0, card.top() + 17.0), note, p.text_dim);
