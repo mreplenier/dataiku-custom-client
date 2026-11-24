@@ -90,6 +90,17 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 /// are written `line` apart, as `line-height` has them.
 #[allow(clippy::too_many_arguments)]
 pub fn input(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui::Id, text: &mut String, hint: &str, font: egui::FontId, pad: Vec2, enabled: bool, line: Option<f32>) -> Response {
+    field(ui, painter, p, r, id, text, hint, font, pad, enabled, line, false)
+}
+
+/// `input[type=password]`: one line, its words shown as dots.
+#[allow(clippy::too_many_arguments)]
+pub fn secret(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui::Id, text: &mut String, hint: &str, font: egui::FontId, pad: Vec2, enabled: bool) -> Response {
+    field(ui, painter, p, r, id, text, hint, font, pad, enabled, None, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn field(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui::Id, text: &mut String, hint: &str, font: egui::FontId, pad: Vec2, enabled: bool, line: Option<f32>, password: bool) -> Response {
     let hovered = fade(ui, id.with("hover"), enabled && ui.rect_contains_pointer(r));
     let focused = fade(ui, id.with("focus"), ui.memory(|m| m.has_focus(id)));
     let edge = mix(mix(p.border, p.border_strong, hovered), p.accent, focused);
@@ -104,11 +115,23 @@ pub fn input(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egu
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
     let edit = match line {
-        None => egui::TextEdit::singleline(text).align(egui::Align2::LEFT_CENTER),
+        None => egui::TextEdit::singleline(text).align(egui::Align2::LEFT_CENTER).password(password),
         Some(_) => egui::TextEdit::multiline(text).layouter(&mut layouter),
     };
     let edit = edit.id(id).frame(egui::Frame::NONE).font(font).text_color(color).hint_text(hint).desired_width(inner.width()).interactive(enabled);
     ui.put(inner, edit)
+}
+
+/// A checkbox as Chrome draws one with `accent-color`: 13 px, its corners
+/// 2 px, ticked white on the accent.
+pub fn check(painter: &egui::Painter, p: &Palette, r: Rect, on: bool) {
+    if on {
+        painter.rect_filled(r, 2.0, p.accent);
+        let at = |dx: f32, dy: f32| r.min + vec2(dx, dy);
+        painter.line(vec![at(2.5, 6.5), at(5.5, 9.5), at(10.5, 3.0)], Stroke::new(1.8, Color32::WHITE));
+    } else {
+        painter.rect(r, 2.0, p.bg_panel, Stroke::new(1.0, p.text_faint), egui::StrokeKind::Inside);
+    }
 }
 
 /// `.badge`: a 19 px pill, a 6 px dot, the word in 12 px 500.
@@ -189,10 +212,17 @@ pub enum Icon {
     Restore,
     Close,
     Console,
+    /// The settings' tabs (`.sheet-tab svg`), 15 px.
+    TabInstances,
+    TabRepo,
+    TabSnowflake,
+    TabAppearance,
+    TabSql,
+    TabStorage,
 }
 
 impl Icon {
-    const ALL: [Icon; 16] = [
+    const ALL: [Icon; 22] = [
         Icon::Brand,
         Icon::Compare,
         Icon::Timing,
@@ -209,6 +239,12 @@ impl Icon {
         Icon::Restore,
         Icon::Close,
         Icon::Console,
+        Icon::TabInstances,
+        Icon::TabRepo,
+        Icon::TabSnowflake,
+        Icon::TabAppearance,
+        Icon::TabSql,
+        Icon::TabStorage,
     ];
 
     /// The SVG and the size the page draws it at.
@@ -278,6 +314,30 @@ impl Icon {
                 r#"<svg width="13" height="13" viewBox="0 0 14 14" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 4.5l3 2.5-3 2.5M7 10h4.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,
                 13.0,
             ),
+            Icon::TabInstances => (
+                r#"<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="2.5" width="12" height="4.5" rx="1.2"/><rect x="2" y="9" width="12" height="4.5" rx="1.2"/><path d="M4.5 4.75h.01M4.5 11.25h.01"/></svg>"#,
+                15.0,
+            ),
+            Icon::TabRepo => (
+                r#"<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><circle cx="4" cy="3.5" r="1.4"/><circle cx="4" cy="12.5" r="1.4"/><circle cx="12" cy="6.5" r="1.4"/><path d="M4 5v6M12 8v.5C12 10 10.5 10 9 10H7a3 3 0 0 0-3 2"/></svg>"#,
+                15.0,
+            ),
+            Icon::TabSnowflake => (
+                r#"<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5"/></svg>"#,
+                15.0,
+            ),
+            Icon::TabAppearance => (
+                r#"<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11a5.5 5.5 0 0 0 0-11z" fill="currentColor"/></svg>"#,
+                15.0,
+            ),
+            Icon::TabSql => (
+                r#"<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"/></svg>"#,
+                15.0,
+            ),
+            Icon::TabStorage => (
+                r#"<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><ellipse cx="8" cy="4" rx="5.5" ry="2"/><path d="M2.5 4v8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/></svg>"#,
+                15.0,
+            ),
         }
     }
 
@@ -329,6 +389,7 @@ pub fn surface(rect: Rect, radius: f32, p: &Palette) -> Vec<egui::Shape> {
 
 /// What an island holds, measured before it is drawn so that a group can be
 /// set against the right edge of the window.
+#[derive(Clone)]
 pub enum Item<'a> {
     /// `.brand`, the way home.
     Brand,

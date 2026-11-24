@@ -345,9 +345,9 @@ async fn cmd_flow(args: &[String]) -> Result<()> {
 /// The native window, opened on a project's flow or on the projects. It
 /// grows screen by screen until it replaces the page.
 fn cmd_native(args: &[String]) -> Result<()> {
-    let flags = Flags::parse("native", args, &["instance"], &[])?;
+    let flags = Flags::parse("native", args, &["instance"], &["settings"])?;
     journal::divert(&journal_path());
-    let (mut cfg, _) = load_config_for_ui();
+    let (mut cfg, first_run) = load_config_for_ui();
     let instance = flags.str("instance");
     if !instance.is_empty() {
         cfg.instance(instance)?;
@@ -358,7 +358,9 @@ fn cmd_native(args: &[String]) -> Result<()> {
     // PROJET/objet lands on one of its objects, as `dku flow` does.
     let target = flags.args.first().map(|s| s.trim()).unwrap_or("");
     let (project, object) = target.split_once('/').unwrap_or((target, ""));
-    dku::app::run(srv, dku::app::Start { instance: instance.to_string(), project: project.into(), object: object.into() })
+    // With no usable configuration, the settings first, as `dku flow`.
+    let settings = first_run || flags.bool("settings");
+    dku::app::run(srv, dku::app::Start { instance: instance.to_string(), project: project.into(), object: object.into(), settings })
 }
 
 fn cmd_init(args: &[String]) -> Result<()> {

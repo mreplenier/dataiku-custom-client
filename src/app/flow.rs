@@ -223,6 +223,8 @@ enum Pick {
 /// What the flow asks of the window.
 pub(crate) enum Ask {
     Build { object: String, mode: crate::dss::build::BuildMode },
+    /// The settings, asked from the console.
+    Settings,
 }
 
 /// `ARM_TIMEOUT`.
@@ -1138,7 +1140,7 @@ impl FlowView {
             self.console.toggle(server, ui.ctx(), &self.instance, &self.project);
         }
         match self.console.ui(ui, server, p, full, covered, &self.instance, &self.project) {
-            Some(super::console::Ask::Toast(t)) => self.toast = Some(t),
+            Some(super::console::Ask::Settings) => self.asks.push(Ask::Settings),
             None => {}
         }
         // The badge and the name, travelling over both.
