@@ -120,6 +120,9 @@ struct App {
     palette_projects: Option<Task<Result<crate::ui::listing::ProjectsResponse, String>>>,
     /// The instance picked in the menu, for the screen that opens next.
     next_instance: Option<String>,
+    /// The listing read when a flow opens, as the page reads it alongside
+    /// the flow, and on which instance: the home screen finds it there.
+    home_list: Option<(String, Task<Result<crate::ui::listing::ProjectsResponse, String>>)>,
     settings: settings::Settings,
     /// The top bar's tools island as last drawn: what the settings grow
     /// out of.
@@ -153,11 +156,13 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
             kit::install(&cc.egui_ctx);
             let palette = start_palette(&server, &cc.egui_ctx);
             palette.apply(&cc.egui_ctx);
+            let mut home_list = None;
             let screen = if start.project.is_empty() {
-                Screen::Home(home::Home::new(&server, &cc.egui_ctx, &start.instance))
+                Screen::Home(home::Home::new(&server, &cc.egui_ctx, &start.instance, None))
             } else {
                 let view = flow::FlowView::new(&server, &cc.egui_ctx, &start.instance, &start.project, &start.object);
                 home::remember(&server, &view.instance, &start.project);
+                home_list = Some((view.instance.clone(), home::read(&server, &cc.egui_ctx, &view.instance)));
                 Screen::Flow(view)
             };
             let mut settings = settings::Settings::default();
@@ -165,7 +170,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
                 settings.open(&server, None, 0.0);
             }
             let start_theme = server.config().theme;
-            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, tools: None, start_theme }))
+            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, tools: None, start_theme }))
         }),
     )
     .map_err(|e| anyhow::anyhow!("fenêtre : {e}"))
@@ -289,10 +294,12 @@ impl eframe::App for App {
                     Screen::Flow(f) => f.instance.clone(),
                     Screen::Home(h) => h.instance.clone(),
                 });
-                self.screen = Screen::Home(home::Home::new(&self.server, &ctx, &instance));
+                let list = self.home_list.take().filter(|(i, _)| *i == instance).map(|(_, t)| t);
+                self.screen = Screen::Home(home::Home::new(&self.server, &ctx, &instance, list));
             }
             Go::Flow { instance, project } => {
                 home::remember(&self.server, &instance, &project);
+                self.home_list = Some((instance.clone(), home::read(&self.server, &ctx, &instance)));
                 self.screen = Screen::Flow(flow::FlowView::new(&self.server, &ctx, &instance, &project, ""));
             }
         }

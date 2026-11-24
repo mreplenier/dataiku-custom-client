@@ -3,11 +3,13 @@
 //! greeting and what the instance holds, the search, the invitation to the
 //! tour, the projects last opened, and every project in rows.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, epaint::CubicBezierShape, pos2, vec2};
 
 use super::kit::{self, Icon};
+use super::motion;
 use super::theme::{Palette, mono, sans};
 use super::{Go, Task};
 use crate::dss::projects::Project;
@@ -17,14 +19,33 @@ use crate::ui::listing::ProjectsResponse;
 pub(crate) struct Home {
     pub instance: String,
     list: Task<Result<ProjectsResponse, String>>,
+    /// What the last listing said, for the page to show before this one.
+    seen: Seen,
+    /// When the listing came in after the screen had waited for it
+    /// (`fill`), and whether the greeting changed then.
+    filled: Option<f64>,
+    title_fills: bool,
     search: String,
     /// The row Enter opens, moved by the arrows; none until there is a query.
     cursor: Option<usize>,
     by_modified: bool,
-    /// When the screen was shown: the mark's clock.
+    /// When the screen was shown: `home-in`'s clock.
     shown_at: f64,
-    /// The mark's lineage under the pointer, which stops the tour.
-    pointed: Option<(usize, usize)>,
+    mark: Mark,
+}
+
+/// `dku.home.seen.*`: the greeting and the names of the recent projects as
+/// the last listing gave them. The keys are this machine's own record.
+#[derive(serde::Deserialize, Default)]
+struct Seen {
+    #[serde(default)]
+    greet: String,
+    #[serde(default)]
+    names: HashMap<String, String>,
+}
+
+fn seen_pref(instance: &str) -> String {
+    format!("dku.home.seen.{}", if instance.is_empty() { "?" } else { instance })
 }
 
 /// The prefs home.js keeps.
@@ -58,24 +79,45 @@ pub fn remember(server: &Server, instance: &str, key: &str) {
 }
 
 impl Home {
-    pub fn new(server: &Server, ctx: &egui::Context, instance: &str) -> Home {
+    /// `list` is a read of the listing already under way, if there is one:
+    /// the page reads it alongside the first flow, so that coming home
+    /// finds it there.
+    pub fn new(server: &Server, ctx: &egui::Context, instance: &str, list: Option<Task<Result<ProjectsResponse, String>>>) -> Home {
         let instance = match server.client(instance) {
             Ok(c) => c.instance().name.clone(),
             Err(_) => instance.to_string(),
         };
-        let by_modified = server.prefs.snapshot().get(SORT_PREF).is_some_and(|s| s == "modified");
+        let prefs = server.prefs.snapshot();
+        let by_modified = prefs.get(SORT_PREF).is_some_and(|s| s == "modified");
+        let seen = prefs.get(&seen_pref(&instance)).and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
+        let now = ctx.input(|i| i.time);
+        let mut list = list.unwrap_or_else(|| read(server, ctx, &instance));
         Home {
-            list: read(server, ctx, &instance),
+            // Already there, nothing waited for it, so nothing fades in.
+            filled: list.ready().is_some().then_some(f64::NEG_INFINITY),
+            list,
+            seen,
+            title_fills: false,
             instance,
             search: String::new(),
             cursor: None,
             by_modified,
-            shown_at: ctx.input(|i| i.time),
-            pointed: None,
+            shown_at: now,
+            mark: Mark::new(now),
         }
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette) -> Go {
+        let now = ui.input(|i| i.time);
+        if self.filled.is_none() && self.projects().is_some() {
+            self.filled = Some(now);
+            self.title_fills = self.title() != self.seen_title();
+            self.keep_seen(server);
+        }
+        // `home-fill`: what the listing adds fades in where its room was kept.
+        let fill = self.filled.map_or(1.0, |t| kit::progress(ui, now, t, 0.0, 0.36, kit::ease));
+        // `home-in`: the screen comes up 4 px as it fades in.
+        let shown = kit::progress(ui, now, self.shown_at, 0.0, kit::DUR, kit::ease);
         let full = ui.max_rect();
         ui.painter().rect_filled(full, 0.0, p.bg);
         let mut go = Go::Stay;
@@ -83,6 +125,7 @@ impl Home {
         let area = Rect::from_min_max(pos2(full.left(), full.top() + kit::TOPBAR_H), full.max);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
         egui::ScrollArea::vertical().auto_shrink(false).show(&mut child, |ui| {
+            let pic = motion::begin(ui, motion::Look { opacity: shown, shift: vec2(0.0, 4.0 * (1.0 - shown)), clip: None });
             let top = ui.max_rect().top();
             let width = ui.max_rect().width();
             // `.home-inner`: 944 at most, 32 of padding, 5vh at the top.
@@ -90,17 +133,18 @@ impl Home {
             let left = ui.max_rect().left() + (width - inner_w) / 2.0;
             let home_top = (full.height() * 0.05).clamp(28.0, 80.0);
             let mut y = top + home_top;
-            y = self.hero(ui, p, left, inner_w, y, full.width());
+            y = self.hero(ui, p, left, inner_w, y, full.width(), fill);
             y = self.search_field(ui, p, left, inner_w, y + 32.0);
             if server.prefs.snapshot().get(TOUR_PREF).is_none() {
                 y = tour_invite(ui, server, p, left, inner_w, y + 28.0);
             }
-            let (ny, open) = self.lists(ui, server, p, left, inner_w, y);
+            let (ny, open) = self.lists(ui, server, p, left, inner_w, y, fill);
             if let Some(key) = open {
                 go = Go::Flow { instance: self.instance.clone(), project: key };
             }
             // The column's bottom padding.
             ui.allocate_rect(Rect::from_min_max(pos2(left, top), pos2(left + inner_w, ny + 56.0)), Sense::hover());
+            motion::end(ui, pic);
         });
         // Keep the mark moving while it is on screen.
         ui.ctx().request_repaint_after(Duration::from_millis(16));
@@ -114,9 +158,43 @@ impl Home {
         }
     }
 
+    /// `renderHead`'s title: the greeting, or the last listing's while
+    /// this one is on its way.
+    fn title(&mut self) -> String {
+        match self.projects().map(greeting) {
+            Some(g) if !g.is_empty() => g,
+            Some(_) => "Projets".into(),
+            None => self.seen_title(),
+        }
+    }
+
+    fn seen_title(&self) -> String {
+        if self.seen.greet.is_empty() { "Projets".into() } else { self.seen.greet.clone() }
+    }
+
+    /// `keepSeen`: the greeting and the recent projects' names, written as
+    /// home.js writes them, so that the page and the window agree.
+    fn keep_seen(&mut self, server: &Server) {
+        let Some(r) = self.projects().cloned() else { return };
+        let js = |s: &str| serde_json::to_string(s).unwrap_or_default();
+        let names: Vec<String> = recents(server, &self.instance)
+            .iter()
+            .filter_map(|k| r.projects.iter().find(|pr| &pr.key == k))
+            .map(|pr| format!("{}:{}", js(&pr.key), js(if pr.name.is_empty() { &pr.key } else { &pr.name })))
+            .collect();
+        let next = format!("{{\"greet\":{},\"names\":{{{}}}}}", js(&greeting(&r)), names.join(","));
+        let key = seen_pref(&self.instance);
+        if server.prefs.snapshot().get(&key) != Some(&next)
+            && let Err(e) = server.prefs.set(&key, Some(next))
+        {
+            crate::journal!("app: accueil non retenu : {e:#}");
+        }
+    }
+
     /// `.home-hero`: the mark on its dotted ground, the greeting, and what the
     /// instance holds.
-    fn hero(&mut self, ui: &mut egui::Ui, p: &Palette, left: f32, w: f32, y: f32, window_w: f32) -> f32 {
+    #[allow(clippy::too_many_arguments)]
+    fn hero(&mut self, ui: &mut egui::Ui, p: &Palette, left: f32, w: f32, y: f32, window_w: f32, fill: f32) -> f32 {
         let painter = ui.painter().clone();
         let cx = left + w / 2.0;
         let mark_w = MARK_W.min(window_w - 96.0);
@@ -130,22 +208,18 @@ impl Home {
         dotted_ground(&painter, p, ground);
         self.mark(ui, p, mark, scale);
 
-        let (title, sub) = match self.projects().cloned() {
-            None => ("Projets".to_string(), None),
-            Some(r) => {
-                // The name DSS shows for the key's owner, as DSS writes it.
-                let who = r.me.as_ref().map(|m| if m.name.is_empty() { m.login.clone() } else { m.name.clone() });
-                (who.map_or("Projets".into(), |w| format!("Bonjour, {w}")), Some(r.projects))
-            }
-        };
+        let title = self.title();
+        let mut faded = painter.clone();
+        faded.multiply_opacity(fill);
         let font = sans(34.0, 650);
         let mut job = egui::text::LayoutJob::default();
         job.append(&title, 0.0, egui::TextFormat { font_id: font, color: p.text, extra_letter_spacing: -34.0 * 0.028, ..Default::default() });
         let g = painter.layout_job(job);
-        painter.galley(pos2(cx - g.size().x / 2.0, title_y + (39.0 - g.size().y) / 2.0), g, p.text);
+        let tp = if self.title_fills { &faded } else { &painter };
+        tp.galley(pos2(cx - g.size().x / 2.0, title_y + (39.0 - g.size().y) / 2.0), g, p.text);
 
-        if let Some(projects) = sub {
-            self.subtitle(&painter, p, cx, sub_y + 10.0, &projects);
+        if let Some(r) = self.projects().cloned() {
+            self.subtitle(&faded, p, cx, sub_y + 10.0, &r.projects);
         }
         sub_y + 20.0
     }
@@ -192,10 +266,12 @@ impl Home {
         let sw = w.min(680.0);
         let r = Rect::from_min_size(pos2(left + (w - sw) / 2.0, y), vec2(sw, 46.0));
         let id = ui.make_persistent_id("home-search");
-        let focused = ui.memory(|m| m.has_focus(id));
+        // Focused on arrival, as `show` does: with no transition.
+        let focused = ui.memory(|m| m.has_focus(id) || m.focused().is_none());
         let painter = ui.painter().clone();
-        let (fill, edge) = if focused { (p.bg_elevated, p.border_strong) } else { (p.bg_panel, p.border) };
-        painter.rect(r, kit::RADIUS + 3.0, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+        // `:focus` comes in over --dur.
+        let f = kit::fade(ui, id.with("focus"), focused);
+        painter.rect(r, kit::RADIUS + 3.0, kit::mix(p.bg_panel, p.bg_elevated, f), Stroke::new(1.0, kit::mix(p.border, p.border_strong, f)), egui::StrokeKind::Inside);
         Icon::Search.paint(ui, pos2(r.left() + 15.0 + 6.5, r.center().y), p.text_faint);
         let field = Rect::from_min_max(pos2(r.left() + 40.0, r.top()), pos2(r.right() - 84.0, r.bottom()));
         let edit = egui::TextEdit::singleline(&mut self.search)
@@ -225,20 +301,36 @@ impl Home {
     }
 
     /// "Reprendre" and "Tous les projets".
-    fn lists(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, left: f32, w: f32, y: f32) -> (f32, Option<String>) {
+    /// While the listing is on its way, what is known without it: the
+    /// recent keys, the last listing's names for them, the headings.
+    #[allow(clippy::too_many_arguments)]
+    fn lists(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, left: f32, w: f32, y: f32, fill: f32) -> (f32, Option<String>) {
         let mut open = None;
-        let Some(r) = self.projects().cloned() else {
-            return (y, None);
-        };
-        let me = r.me.as_ref().map(|m| m.login.clone()).unwrap_or_default();
+        let r = self.projects().cloned();
+        let me = r.as_ref().and_then(|r| r.me.as_ref()).map(|m| m.login.clone()).unwrap_or_default();
         let painter = ui.painter().clone();
+        let mut faded = painter.clone();
+        faded.multiply_opacity(fill);
         let mut y = y;
 
         // `renderRecents`.
-        let recent: Vec<&Project> = recents(server, &self.instance).iter().filter_map(|k| r.projects.iter().find(|pr| &pr.key == k)).take(RECENT_TILES).collect();
+        let keys = recents(server, &self.instance);
+        let recent: Vec<Project> = match &r {
+            None => keys
+                .iter()
+                .take(RECENT_TILES)
+                .map(|k| {
+                    let mut pr = Project::default();
+                    pr.key = k.clone();
+                    pr.name = self.seen.names.get(k).cloned().unwrap_or_default();
+                    pr
+                })
+                .collect(),
+            Some(r) => keys.iter().filter_map(|k| r.projects.iter().find(|pr| &pr.key == k)).take(RECENT_TILES).cloned().collect(),
+        };
         if !recent.is_empty() {
             y += 44.0;
-            section_head(&painter, p, left, w, y, "Reprendre", None);
+            section_head(&painter, p, left, y, "Reprendre");
             let note = if recent.len() == 1 { "Votre dernier projet ouvert".to_string() } else { format!("Vos {} derniers projets ouverts", recent.len()) };
             painter.text(pos2(left + w, y + 15.0), Align2::RIGHT_CENTER, note, sans(12.0, 400), p.text_faint);
             y += 30.0 + 12.0;
@@ -247,7 +339,7 @@ impl Home {
             let tw = (w - 12.0 * (cols - 1) as f32) / cols as f32;
             for (i, pr) in recent.iter().enumerate() {
                 let tr = Rect::from_min_size(pos2(left + (tw + 12.0) * (i % cols) as f32, y + (80.0 + 12.0) * (i / cols) as f32), vec2(tw, 80.0));
-                if tile(ui, &painter, p, tr, pr, &me) {
+                if tile(ui, &painter, &faded, p, tr, pr, &me) {
                     open = Some(pr.key.clone());
                 }
             }
@@ -257,27 +349,37 @@ impl Home {
         // `renderProjects`.
         y += 44.0;
         let q = self.search.trim().to_lowercase();
-        let mut shown: Vec<&Project> = r
-            .projects
+        let all = r.as_ref().map_or(&[][..], |r| &r.projects[..]);
+        let mut shown: Vec<&Project> = all
             .iter()
             .filter(|pr| q.is_empty() || [&pr.key, &pr.name, &pr.owner_login, &pr.owner_name].iter().any(|v| v.to_lowercase().contains(&q)))
             .collect();
         if self.by_modified {
             shown.sort_by_key(|pr| std::cmp::Reverse(pr.modified_on));
         }
-        let count = if r.projects.is_empty() {
+        let count = if all.is_empty() {
             String::new()
         } else if q.is_empty() {
-            r.projects.len().to_string()
+            all.len().to_string()
         } else {
-            format!("{} / {}", shown.len(), r.projects.len())
+            format!("{} / {}", shown.len(), all.len())
         };
-        section_head(&painter, p, left, w, y, "Tous les projets", Some(&count));
-        if let Some(by_modified) = sort_seg(ui, &painter, p, pos2(left + w, y + 15.0), self.by_modified) {
-            self.by_modified = by_modified;
-            let _ = server.prefs.set(SORT_PREF, Some(if by_modified { "modified" } else { "name" }.into()));
+        let x = section_head(&painter, p, left, y, "Tous les projets");
+        faded.text(pos2(x, y + 15.0), Align2::LEFT_CENTER, count, mono(12.0, 400), p.text_faint);
+        let sort = ["Nom", "Modifié"];
+        let at = pos2(left + w - kit::seg_width(&painter, p, &sort), y + 1.0);
+        if let (_, Some(k)) = kit::seg(ui, &painter, p, at, ui.scope_id().with("sort"), &sort, Some(self.by_modified as usize))
+            && (k == 1) != self.by_modified
+        {
+            self.by_modified = k == 1;
+            let _ = server.prefs.set(SORT_PREF, Some(if self.by_modified { "modified" } else { "name" }.into()));
         }
         y += 30.0 + 12.0;
+        // `.home-list` before the listing: its border, and nothing in it.
+        if r.is_none() {
+            painter.rect(Rect::from_min_size(pos2(left, y), vec2(w, 2.0)), kit::RADIUS + 3.0, p.bg_panel, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+            return (y + 2.0, open);
+        }
 
         // The keys of the search: the arrows move, Enter opens.
         let (down, up, enter) = ui.input(|i| (i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::Enter)));
@@ -294,7 +396,7 @@ impl Home {
             }
         }
 
-        let empty = if r.projects.is_empty() {
+        let empty = if all.is_empty() {
             Some("Aucun projet accessible avec cette clé.".to_string())
         } else if shown.is_empty() {
             Some(format!("Aucun projet ne correspond à « {} »", self.search.trim()))
@@ -304,12 +406,12 @@ impl Home {
         let rows = shown.len().min(120);
         let list_h = if empty.is_some() { 18.0 * 2.0 + 18.9 } else { 52.0 * rows as f32 + (rows.max(1) - 1) as f32 };
         let list = Rect::from_min_size(pos2(left, y), vec2(w, list_h));
-        painter.rect(list, kit::RADIUS + 3.0, p.bg_panel, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+        faded.rect(list, kit::RADIUS + 3.0, p.bg_panel, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
         if let Some(e) = empty {
-            painter.text(pos2(left + 16.0, list.center().y), Align2::LEFT_CENTER, e, sans(13.0, 400), p.text_faint);
+            faded.text(pos2(left + 16.0, list.center().y), Align2::LEFT_CENTER, e, sans(13.0, 400), p.text_faint);
             return (list.bottom(), open);
         }
-        let clip = painter.with_clip_rect(list.shrink(1.0).intersect(painter.clip_rect()));
+        let clip = faded.with_clip_rect(list.shrink(1.0).intersect(faded.clip_rect()));
         for (i, pr) in shown.iter().take(120).enumerate() {
             let rr = Rect::from_min_size(pos2(left, y + 53.0 * i as f32), vec2(w, 52.0));
             if i > 0 {
@@ -327,73 +429,70 @@ impl Home {
     /// the one under the pointer.
     fn mark(&mut self, ui: &mut egui::Ui, p: &Palette, r: Rect, scale: f32) {
         let painter = ui.painter().clone();
-        let now = ui.input(|i| i.time) - self.shown_at;
+        let now = ui.input(|i| i.time);
         let at = |x: f32, y: f32| r.min + vec2((x + MARK_PAD) * scale, (y + MARK_PAD) * scale);
         let card_rect = |layer: usize, row: usize| Rect::from_min_size(at(layer as f32 * COL, mark_y(layer, row)), vec2(CARD_W * scale, CARD_H * scale));
-
-        // What the pointer rests on, else the tour's card of the moment.
         let hover = ui.input(|i| i.pointer.hover_pos());
-        let pointed = hover.and_then(|h| (0..MARK.len()).flat_map(|l| (0..MARK[l].1.len()).map(move |j| (l, j))).find(|&(l, j)| card_rect(l, j).contains(h)));
-        if pointed.is_some() {
-            self.pointed = pointed;
-        } else if self.pointed.is_some() && hover.is_none_or(|h| !r.contains(h)) {
-            self.pointed = None;
-            self.shown_at = ui.input(|i| i.time) - FIRST_S + REST_S;
-        }
-        let (origin, since) = match self.pointed {
-            Some(o) => (Some(o), 10.0),
-            None => tour_at(now),
-        };
-        let lit = origin.map(|o| lineage(o));
+        let over = hover.and_then(|h| cards().find(|&(l, j)| card_rect(l, j).contains(h)));
+        let m = &mut self.mark;
+        m.step(now, over);
 
-        // Edges first, drawn in from the left a layer at a time.
+        // Edges first, drawn in from the left a layer at a time (`hm-draw`).
+        let mut k = 0;
         for (i, pairs) in MARK_LINKS.iter().enumerate() {
             let x1 = i as f32 * COL + CARD_W;
             let x2 = (i + 1) as f32 * COL;
             let mx = (x1 + x2) / 2.0;
-            let shown = ease(((now - ((i + 1) as f64 * 0.09 - 0.04)) / 0.3).clamp(0.0, 1.0) as f32);
+            let shown = kit::progress(ui, now, self.shown_at, (i + 1) as f32 * 0.09 - 0.04, 0.3, kit::ease);
             for &(a, b) in pairs.iter() {
+                let (line, lit, draw) = m.links[k];
+                k += 1;
                 let y1 = mark_y(i, a) + CARD_H / 2.0;
                 let y2 = mark_y(i + 1, b) + CARD_H / 2.0;
                 let pts = [at(x1, y1), at(mx, y1), at(mx, y2), at(x2, y2)];
-                let on = lit.as_ref().map(|l| l.edge(i, a, b));
-                let alpha = if matches!(on, Some(None)) { 0.22 } else { 1.0 };
                 let curve = CubicBezierShape::from_points_stroke(pts, false, Color32::TRANSPARENT, Stroke::NONE);
                 let full: Vec<Pos2> = curve.flatten(Some(0.2));
                 let upto = ((full.len() as f32) * shown) as usize;
                 if upto > 1 {
-                    painter.add(egui::Shape::line(full[..upto].to_vec(), Stroke::new(1.25 * scale, p.border_strong.gamma_multiply(alpha))));
+                    painter.add(egui::Shape::line(full[..upto].to_vec(), Stroke::new(1.25 * scale, p.border_strong.gamma_multiply(line.value(now)))));
                 }
-                if let Some(Some((start, back))) = on {
-                    // The lineage draws itself outwards, a hop at a time.
-                    let t = ease((((since - start) / DRAW_S).clamp(0.0, 1.0)) as f32);
+                // The lit route slides in from one end, outwards from the
+                // card, a hop at a time; let go, it fades out as it is.
+                let alpha = lit.value(now);
+                if alpha > 0.0 {
+                    let t = draw.map_or(1.0, |(start, _)| hm_ease(((now - m.lit_at - start) / DRAW_S) as f32));
                     let n = ((full.len() as f32) * t) as usize;
                     if n > 1 {
-                        let part = if back { full[full.len() - n..].to_vec() } else { full[..n].to_vec() };
-                        painter.add(egui::Shape::line(part, Stroke::new(2.0 * scale, p.accent)));
+                        let part = if draw.is_some_and(|(_, back)| back) { full[full.len() - n..].to_vec() } else { full[..n].to_vec() };
+                        painter.add(egui::Shape::line(part, Stroke::new(2.0 * scale, p.accent.gamma_multiply(alpha))));
                     }
                 }
             }
         }
+        // `hm-pop`: each layer rises 5 px and grows from 0.96 as it fades in.
+        let mut k = 0;
         for (i, (kind, names)) in MARK.iter().enumerate() {
-            let appear = ((now - i as f64 * 0.09) / 0.3).clamp(0.0, 1.0) as f32;
-            if appear <= 0.0 {
-                continue;
-            }
-            let e = ease(appear);
+            let e = kit::progress(ui, now, self.shown_at, i as f32 * 0.09, 0.3, kit::ease);
             for (j, name) in names.iter().enumerate() {
-                let cr = card_rect(i, j).translate(vec2(0.0, 5.0 * (1.0 - e) * scale));
-                let reached = lit.as_ref().map(|l| l.card(i, j));
-                let on = matches!(reached, Some(Some(ms)) if since >= ms);
-                let dim = matches!(reached, Some(None));
-                let a = e * if dim { 0.22 } else { 1.0 };
-                let (fill, edge) = if on { (mix(p.bg_panel, p.accent, 0.09), p.accent) } else { (p.bg_panel, p.border_strong) };
-                let width = if on && origin == Some((i, j)) { 1.75 } else { 1.0 };
-                painter.rect(cr, 7.0 * scale, fill.gamma_multiply(a), Stroke::new(width * scale, edge.gamma_multiply(a)), egui::StrokeKind::Middle);
+                let (opacity, lit) = m.cards[k];
+                k += 1;
+                if e <= 0.0 {
+                    continue;
+                }
+                let base = card_rect(i, j);
+                let s = 0.96 + 0.04 * e;
+                let mid = base.center() + vec2(0.0, 5.0 * (1.0 - e) * scale);
+                let to = |q: Pos2| mid + (q - base.center()) * s;
+                let a = e * opacity.value(now);
+                let on = lit.value(now);
+                let fill = kit::mix(p.bg_panel, kit::mix(p.bg_panel, p.accent, 0.09), on);
+                let edge = kit::mix(p.border_strong, p.accent, on);
+                let width = if m.shown == Some((i, j)) { 1.75 } else { 1.0 };
+                painter.rect(Rect::from_center_size(mid, base.size() * s), 7.0 * scale * s, fill.gamma_multiply(a), Stroke::new(width * scale * s, edge.gamma_multiply(a)), egui::StrokeKind::Middle);
                 let c = if *kind == "recipe" { p.node_recipe } else { p.node_dataset };
-                painter.circle_filled(cr.left_center() + vec2(14.0 * scale, 0.0), 4.0 * scale, c.gamma_multiply(a));
-                let bar = Rect::from_min_size(cr.left_center() + vec2(26.0 * scale, -3.0 * scale), vec2((name * (CARD_W - 38.0)).round() * scale, 6.0 * scale));
-                painter.rect_filled(bar, 3.0 * scale, p.bg_active.gamma_multiply(a));
+                painter.circle_filled(to(base.left_center() + vec2(14.0 * scale, 0.0)), 4.0 * scale * s, c.gamma_multiply(a));
+                let bar = Rect::from_min_size(base.left_center() + vec2(26.0 * scale, -3.0 * scale), vec2((name * (CARD_W - 38.0)).round() * scale, 6.0 * scale));
+                painter.rect_filled(Rect::from_min_max(to(bar.min), to(bar.max)), 3.0 * scale * s, p.bg_active.gamma_multiply(a));
             }
         }
     }
@@ -438,18 +537,154 @@ fn mark_y(layer: usize, row: usize) -> f32 {
     (tall - (MARK[layer].1.len() - 1) as f32 * ROW - CARD_H) / 2.0 + row as f32 * ROW
 }
 
-/// Which card the tour is lighting at `t` seconds, and for how long.
-fn tour_at(t: f64) -> (Option<(usize, usize)>, f64) {
-    if t < FIRST_S {
-        return (None, 0.0);
+/// `--hm-fade`: what a card or a line takes to light, step back or let go.
+const HM_FADE_S: f64 = 0.7;
+
+/// Every card of the mark, layer after layer.
+fn cards() -> impl Iterator<Item = (usize, usize)> {
+    (0..MARK.len()).flat_map(|l| (0..MARK[l].1.len()).map(move |j| (l, j)))
+}
+
+/// A `transition` over --hm-fade on --hm-ease: from wherever the value is
+/// when its target changes, `delay` later.
+#[derive(Clone, Copy)]
+struct Fade {
+    from: f32,
+    to: f32,
+    at: f64,
+}
+
+impl Fade {
+    const fn still(v: f32) -> Fade {
+        Fade { from: v, to: v, at: 0.0 }
     }
-    let period = HOLD_S + REST_S;
-    let k = ((t - FIRST_S) / period).floor();
-    let into = t - FIRST_S - k * period;
-    if into >= HOLD_S {
-        return (None, 0.0);
+
+    fn value(&self, now: f64) -> f32 {
+        self.from + (self.to - self.from) * hm_ease(((now - self.at) / HM_FADE_S) as f32)
     }
-    (Some(TOUR[k as usize % TOUR.len()]), into)
+
+    fn set(&mut self, to: f32, now: f64, delay: f64) {
+        if to != self.to {
+            *self = Fade { from: self.value(now), to, at: now + delay };
+        }
+    }
+}
+
+/// What the mark's one timer does next: light the tour's next card, or let
+/// go of the lineage on screen.
+#[derive(Clone, Copy)]
+enum Next {
+    Tick,
+    Clear,
+}
+
+/// The mark as home.js's `mark()` keeps it, in classes and timers.
+struct Mark {
+    /// The card whose lineage is on screen, and when it was lit.
+    shown: Option<(usize, usize)>,
+    lit_at: f64,
+    next: Option<(f64, Next)>,
+    step: usize,
+    /// The card under the pointer.
+    over: Option<(usize, usize)>,
+    /// Per card, layer after layer: its opacity, and how lit it is.
+    cards: Vec<(Fade, Fade)>,
+    /// Per link: its line's opacity, its lit route's, and when that route
+    /// starts drawing after `lit_at` and whether backwards — none, whole.
+    links: Vec<(Fade, Fade, Option<(f64, bool)>)>,
+}
+
+impl Mark {
+    fn new(now: f64) -> Mark {
+        let links = MARK_LINKS.iter().map(|l| l.len()).sum();
+        Mark {
+            shown: None,
+            lit_at: 0.0,
+            next: Some((now + FIRST_S, Next::Tick)),
+            step: 0,
+            over: None,
+            cards: vec![(Fade::still(1.0), Fade::still(0.0)); cards().count()],
+            links: vec![(Fade::still(1.0), Fade::still(0.0), None); links],
+        }
+    }
+
+    /// The pointer, then the timer. Pointing at a card draws its lineage,
+    /// kept if the tour is already showing it; leaving the cards lets go
+    /// 160 ms later, and the tour picks up after its rest.
+    fn step(&mut self, now: f64, over: Option<(usize, usize)>) {
+        if over != self.over {
+            match over {
+                Some(c) => {
+                    self.next = None;
+                    if self.shown != Some(c) {
+                        self.light(c, now);
+                    }
+                }
+                None => self.next = Some((now + 0.16, Next::Clear)),
+            }
+            self.over = over;
+        }
+        if let Some((at, next)) = self.next
+            && now >= at
+        {
+            self.next = match next {
+                Next::Tick => {
+                    self.light(TOUR[self.step % TOUR.len()], now);
+                    self.step += 1;
+                    Some((now + HOLD_S, Next::Clear))
+                }
+                Next::Clear => {
+                    self.clear(now);
+                    Some((now + REST_S, Next::Tick))
+                }
+            };
+        }
+    }
+
+    /// `light`: the lineage's routes draw again, the rest steps back, and
+    /// each card lights as the first route reaches it.
+    fn light(&mut self, origin: (usize, usize), now: f64) {
+        let l = lineage(origin);
+        let ids = MARK_LINKS.iter().enumerate().flat_map(|(i, pairs)| pairs.iter().map(move |&(a, b)| (i, a, b)));
+        for ((line, lit, draw), (i, a, b)) in self.links.iter_mut().zip(ids) {
+            *draw = l.edge(i, a, b);
+            line.set(if draw.is_some() { 1.0 } else { 0.22 }, now, 0.0);
+            // `.hm-lit.on` has no transition on the way in.
+            if draw.is_some() {
+                *lit = Fade::still(1.0);
+            } else {
+                lit.set(0.0, now, 0.0);
+            }
+        }
+        for ((opacity, lit), (i, j)) in self.cards.iter_mut().zip(cards()) {
+            match l.card(i, j) {
+                Some(at) => {
+                    opacity.set(1.0, now, 0.0);
+                    lit.set(1.0, now, at);
+                }
+                None => {
+                    opacity.set(0.22, now, 0.0);
+                    lit.set(0.0, now, 0.0);
+                }
+            }
+        }
+        self.shown = Some(origin);
+        self.lit_at = now;
+    }
+
+    /// `clear`: everything goes back over --hm-fade, the routes fading out
+    /// as they are.
+    fn clear(&mut self, now: f64) {
+        self.shown = None;
+        for (line, lit, _) in &mut self.links {
+            line.set(1.0, now, 0.0);
+            lit.set(0.0, now, 0.0);
+        }
+        for (opacity, lit) in &mut self.cards {
+            opacity.set(1.0, now, 0.0);
+            lit.set(0.0, now, 0.0);
+        }
+    }
 }
 
 /// A card's lineage in the mark: the hops to every card downstream and
@@ -511,14 +746,14 @@ impl MarkLineage {
     }
 }
 
-/// `--hm-ease`, near enough: cubic-bezier(0.3, 0.7, 0.3, 1).
-fn ease(t: f32) -> f32 {
-    1.0 - (1.0 - t).powi(3)
+/// `--hm-ease`, which is also flow.js's WAVE_EASE.
+fn hm_ease(t: f32) -> f32 {
+    kit::bezier(0.3, 0.7, 0.3, 1.0, t)
 }
 
-fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+/// `greeting`: the name DSS shows for the key's owner, as DSS writes it.
+fn greeting(r: &ProjectsResponse) -> String {
+    r.me.as_ref().map_or(String::new(), |m| format!("Bonjour, {}", if m.name.is_empty() { &m.login } else { &m.name }))
 }
 
 /// The hero's ground: the flow's dots, 24 px apart, fading towards the edge
@@ -545,46 +780,13 @@ fn dotted_ground(painter: &egui::Painter, p: &Palette, r: Rect) {
     }
 }
 
-/// `.home-section-head`: the title, its count in the mono, 30 px high.
-fn section_head(painter: &egui::Painter, p: &Palette, left: f32, _w: f32, y: f32, title: &str, count: Option<&str>) {
-    let mid = y + 15.0;
+/// `.home-section-head`: the title, 30 px high. Answers where its count
+/// goes, 8 px after it.
+fn section_head(painter: &egui::Painter, p: &Palette, left: f32, y: f32, title: &str) -> f32 {
     let font = sans(14.0, 600);
     let tw = painter.layout_no_wrap(title.to_string(), font.clone(), p.text).size().x;
-    painter.text(pos2(left, mid), Align2::LEFT_CENTER, title, font, p.text);
-    if let Some(c) = count.filter(|c| !c.is_empty()) {
-        painter.text(pos2(left + tw + 8.0, mid), Align2::LEFT_CENTER, c, mono(12.0, 400), p.text_faint);
-    }
-}
-
-/// `.seg.seg-compact`: Nom | Modifié, right-aligned on `right_mid`.
-fn sort_seg(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, right_mid: Pos2, by_modified: bool) -> Option<bool> {
-    let font = sans(12.0, 500);
-    let words = ["Nom", "Modifié"];
-    let widths: Vec<f32> = words.iter().map(|t| 9.0 + painter.layout_no_wrap(t.to_string(), font.clone(), p.text_dim).size().x + 9.0).collect();
-    let w = 1.0 + 2.0 + widths[0] + 2.0 + widths[1] + 2.0 + 1.0;
-    let r = Rect::from_min_size(pos2(right_mid.x - w, right_mid.y - 14.0), vec2(w, 28.0));
-    painter.rect(r, kit::RADIUS, p.bg_elevated, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
-    let mut x = r.left() + 3.0;
-    let mut picked = None;
-    for (k, (t, bw)) in words.iter().zip(&widths).enumerate() {
-        let br = Rect::from_min_size(pos2(x, r.center().y - 11.0), vec2(*bw, 22.0));
-        let on = (k == 1) == by_modified;
-        let resp = ui.interact(br, ui.scope_id().with(("sort", k)), Sense::click());
-        let (fill, color) = if on {
-            (p.accent_soft, p.accent)
-        } else if resp.hovered() {
-            (p.bg_hover, p.text)
-        } else {
-            (Color32::TRANSPARENT, p.text_dim)
-        };
-        painter.rect_filled(br, kit::RADIUS - 3.0, fill);
-        painter.text(br.center(), Align2::CENTER_CENTER, *t, font.clone(), color);
-        if resp.clicked() && !on {
-            picked = Some(k == 1);
-        }
-        x += bw + 2.0;
-    }
-    picked
+    painter.text(pos2(left, y + 15.0), Align2::LEFT_CENTER, title, font, p.text);
+    left + tw + 8.0
 }
 
 /// `.home-tour`: the invitation, until it is answered.
@@ -606,16 +808,19 @@ fn tour_invite(ui: &mut egui::Ui, server: &Server, p: &Palette, left: f32, w: f3
     let go = Rect::from_min_size(pos2(r.right() - 14.0 - go_w, r.center().y - 13.5), vec2(go_w, 27.0));
     let later_w = width("Plus tard");
     let later = Rect::from_min_size(pos2(go.left() - 8.0 - later_w, go.top()), vec2(later_w, 27.0));
-    let lr = ui.interact(later, ui.scope_id().with("tour-later"), Sense::click());
-    if lr.hovered() {
-        painter.rect_filled(later, kit::RADIUS_SM, p.bg_hover);
-    }
-    painter.text(later.center(), Align2::CENTER_CENTER, "Plus tard", font.clone(), if lr.hovered() { p.text } else { p.text_dim });
+    // `.btn`'s hover comes in over --dur.
+    let id = ui.scope_id().with("tour-later");
+    let lr = ui.interact(later, id, Sense::click());
+    let h = kit::fade(ui, id, lr.hovered());
+    painter.rect_filled(later, kit::RADIUS_SM, if lr.is_pointer_button_down_on() { p.bg_active } else { p.bg_hover.gamma_multiply(h) });
+    painter.text(later.center(), Align2::CENTER_CENTER, "Plus tard", font.clone(), kit::mix(p.text_dim, p.text, h));
     if lr.clicked() {
         let _ = server.prefs.set(TOUR_PREF, Some("later".into()));
     }
-    let gr = ui.interact(go, ui.scope_id().with("tour-go"), Sense::click());
-    painter.rect_filled(go, kit::RADIUS_SM, if gr.hovered() { kit::accent_hover(p) } else { p.accent });
+    let id = ui.scope_id().with("tour-go");
+    let gr = ui.interact(go, id, Sense::click());
+    let h = kit::fade(ui, id, gr.hovered());
+    painter.rect_filled(go, kit::RADIUS_SM, kit::mix(p.accent, kit::accent_hover(p), h));
     painter.text(go.center(), Align2::CENTER_CENTER, "Faire la visite", sans(13.0, 500), Color32::WHITE);
     r.bottom()
 }
@@ -647,19 +852,22 @@ fn owner(painter: &egui::Painter, p: &Palette, left_mid: Pos2, size: f32, font_s
     painter.text(left_mid + vec2(size + 8.0, 0.0), Align2::LEFT_CENTER, text, font, if mine { p.text_faint } else { p.text_dim });
 }
 
-/// `.home-tile`: a project last opened.
-fn tile(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, pr: &Project, me: &str) -> bool {
-    let resp = ui.interact(r, ui.scope_id().with(("tile", &pr.key)), Sense::click());
-    let (fill, edge) = if resp.hovered() { (p.bg_hover, p.border_strong) } else { (p.bg_panel, p.border) };
-    painter.rect(r, kit::RADIUS + 3.0, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+/// `.home-tile`: a project last opened, its foot painted by `foot_painter` (which
+/// fades in with the listing), its hover coming in over --dur.
+#[allow(clippy::too_many_arguments)]
+fn tile(ui: &mut egui::Ui, painter: &egui::Painter, foot_painter: &egui::Painter, p: &Palette, r: Rect, pr: &Project, me: &str) -> bool {
+    let id = ui.scope_id().with(("tile", &pr.key));
+    let resp = ui.interact(r, id, Sense::click());
+    let h = kit::fade(ui, id, resp.hovered());
+    painter.rect(r, kit::RADIUS + 3.0, kit::mix(p.bg_panel, p.bg_hover, h), Stroke::new(1.0, kit::mix(p.border, p.border_strong, h)), egui::StrokeKind::Inside);
     let inner = r.shrink2(vec2(17.0, 15.0));
     let name = if pr.name.is_empty() { &pr.key } else { &pr.name };
     painter.text(pos2(inner.left(), inner.top() + 10.0), Align2::LEFT_CENTER, name, sans(14.0, 600), p.text);
     let foot = inner.top() + 20.0 + 8.0 + 11.0;
     let when = (pr.modified_on > 0).then(|| ago(chrono::Utc::now().timestamp_millis() - pr.modified_on)).unwrap_or_default();
     let ww = painter.layout_no_wrap(when.clone(), sans(12.0, 400), p.text_faint).size().x;
-    owner(painter, p, pos2(inner.left(), foot), 22.0, 12.0, pr, me, inner.width() - ww - 8.0);
-    painter.text(pos2(inner.right(), foot), Align2::RIGHT_CENTER, when, sans(12.0, 400), p.text_faint);
+    owner(foot_painter, p, pos2(inner.left(), foot), 22.0, 12.0, pr, me, inner.width() - ww - 8.0);
+    foot_painter.text(pos2(inner.right(), foot), Align2::RIGHT_CENTER, when, sans(12.0, 400), p.text_faint);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -669,12 +877,15 @@ fn tile(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, pr: &P
 /// `.home-row`: name, owner, when, in a grid of 1fr 200 84.
 #[allow(clippy::too_many_arguments)]
 fn row(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, pr: &Project, me: &str, q: &str, active: bool) -> bool {
-    let resp = ui.interact(r, ui.scope_id().with(("row", &pr.key)), Sense::click());
+    // The background goes to the hover's, or the cursor's, over --dur; the
+    // cursor's bar (a box-shadow) comes at once.
+    let id = ui.scope_id().with(("row", &pr.key));
+    let resp = ui.interact(r, id, Sense::click());
+    let h = kit::fade(ui, id, resp.hovered());
+    let a = kit::fade(ui, id.with("active"), active);
+    painter.rect_filled(r, 0.0, kit::mix(p.bg_hover.gamma_multiply(h), p.accent_soft, a));
     if active {
-        painter.rect_filled(r, 0.0, p.accent_soft);
         painter.rect_filled(Rect::from_min_size(r.min, vec2(2.0, r.height())), 0.0, p.accent);
-    } else if resp.hovered() {
-        painter.rect_filled(r, 0.0, p.bg_hover);
     }
     let inner = r.shrink2(vec2(20.0, 10.0));
     let when_x = inner.right() - 84.0;
@@ -704,7 +915,7 @@ fn row(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, pr: &Pr
     resp.clicked()
 }
 
-fn read(server: &Server, ctx: &egui::Context, instance: &str) -> Task<Result<ProjectsResponse, String>> {
+pub(crate) fn read(server: &Server, ctx: &egui::Context, instance: &str) -> Task<Result<ProjectsResponse, String>> {
     let (server, instance) = (server.clone(), instance.to_string());
     Task::spawn(ctx, async move { server.projects(&instance).await.map_err(|e| format!("{e:#}")) })
 }

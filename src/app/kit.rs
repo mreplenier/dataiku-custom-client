@@ -475,16 +475,16 @@ fn draw(ui: &mut Ui, p: &Palette, item: &Item, r: Rect, n: usize) -> Response {
         Item::Brand => {
             let resp = ui.interact(r, id, Sense::click());
             let square = Rect::from_min_size(pos2(r.left(), r.center().y - 12.5), vec2(25.0, 25.0));
-            ui.painter().rect_filled(square, 7.0, if resp.hovered() { accent_hover(p) } else { p.accent });
+            let hover = fade(ui, id, resp.hovered());
+            ui.painter().rect_filled(square, 7.0, mix(p.accent, accent_hover(p), hover));
             Icon::Brand.paint(ui, square.center(), Color32::WHITE);
             resp.on_hover_cursor(egui::CursorIcon::PointingHand)
         }
         Item::Select(t, _) => {
             // In an island the select loses its box: `.island .select`.
             let resp = ui.interact(r, id, Sense::click());
-            if resp.hovered() {
-                ui.painter().rect_filled(r, RADIUS_SM, p.bg_hover);
-            }
+            let hover = fade(ui, id, resp.hovered());
+            ui.painter().rect_filled(r, RADIUS_SM, p.bg_hover.gamma_multiply(hover));
             ui.painter().text(pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, *t, sans(13.0, 400), p.text);
             // The caret: the right and bottom sides of a 7 px square turned
             // 45°, 8 px from the right edge.
