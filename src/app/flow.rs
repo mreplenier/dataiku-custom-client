@@ -22,9 +22,14 @@ pub(crate) struct FlowView {
     read: Task<Result<Arc<FlowResponse>, String>>,
     flow: Option<Arc<FlowResponse>>,
     labels: (Vec<Labels>, Vec<Labels>),
+    /// Where the view is, and where it is travelling to (camera.rs).
     view: Option<View>,
+    cam: Option<super::camera::Travel>,
     selected: Option<usize>,
     hover: Option<usize>,
+    /// The zone under the pointer, and what draws itself (wave.rs).
+    hover_zone: Option<usize>,
+    waves: super::wave::Waves,
     /// The object to land on once the flow is in, as `dku native P/o` says.
     land_on: String,
     /// What the next flow read selects in place of what is selected: a
@@ -256,6 +261,9 @@ impl FlowView {
             flow: None,
             labels: (vec![], vec![]),
             view: None,
+            cam: None,
+            hover_zone: None,
+            waves: Default::default(),
             selected: None,
             hover: None,
             land_on: object.to_string(),
@@ -357,9 +365,22 @@ impl FlowView {
         self.building = ids;
     }
 
-    /// Frames the whole flow again.
+    /// Frames the whole flow again, travelling there.
     pub fn fit(&mut self) {
-        self.view = None;
+        let (Some(f), Some(_)) = (&self.flow, self.view) else { return };
+        // What the console covers of the bottom is out of the framing.
+        let mut framed = self.usable;
+        framed.max.y -= self.console.inset(self.full);
+        let to = fit_view(f, self.full, framed);
+        self.go_to(to);
+    }
+
+    /// `_goTo`: the view travels to `to` rather than cutting to it.
+    fn go_to(&mut self, to: View) {
+        match self.view {
+            Some(v) => self.cam = Some(super::camera::Travel::new(v, to)),
+            None => self.view = Some(to),
+        }
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette) -> Go {
@@ -615,22 +636,39 @@ impl FlowView {
             // What the console covers of the bottom is out of the framing.
             let mut framed = usable;
             framed.max.y -= self.console.inset(full);
-            let mut view = fit_view(&flow, full, framed);
-            // An object landed on is brought to the middle of what the
+            let view = fit_view(&flow, full, framed);
+            self.view = Some(view);
+            // An object landed on travels to the middle of what the
             // inspector leaves, at the scale the whole project was framed at.
             if let Some(i) = self.selected {
-                let n = &flow.nodes[i];
-                let mut room = usable;
-                room.set_right(inspector::rect(full).left() - 10.0);
-                let at = view.to_screen(n.x + n.w / 2.0, n.y + n.h / 2.0);
-                view.offset += room.center() - at;
+                self.center_on(i, view.zoom);
             }
-            self.view = Some(view);
+        }
+        // `_stepCamera`, around the middle of what is in sight. A layout
+        // settling takes the camera where it was going, and travels itself.
+        if self.settle.is_some()
+            && let Some(c) = self.cam.take()
+        {
+            self.view = Some(c.target);
+        }
+        if let Some(c) = &mut self.cam {
+            let mid = pos2(full.center().x, usable.top() + (usable.height() - self.console.inset(full)) / 2.0);
+            let (v, more) = c.step(now, mid);
+            self.view = Some(v);
+            if more {
+                ui.ctx().request_repaint();
+            } else {
+                self.cam = None;
+            }
         }
 
         // The canvas runs under the islands; the band they float in moves the
         // window, so the canvas answers from under it.
         let resp = ui.interact(usable, ui.scope_id().with("canvas"), Sense::click_and_drag());
+        // A hand on the flow takes it from the camera, mid-travel or not.
+        if resp.is_pointer_button_down_on() || resp.hover_pos().is_some() && ui.input(|i| i.smooth_scroll_delta.y != 0.0 || i.zoom_delta() != 1.0) {
+            self.cam = None;
+        }
         let view = self.view.as_mut().unwrap();
         // Maj held draws a box instead of moving the flow (below).
         let shift = ui.input(|i| i.modifiers.shift);
@@ -654,6 +692,17 @@ impl FlowView {
         // lineage is lit, which is always drawn on the flow.
         let zone_mode = flow.zones.len() >= 2 && (self.lineage.is_none() || self.zone.is_some()) && view.zoom < canvas::ZONE_MAP + canvas::FADE / 2.0;
         self.hover = resp.hover_pos().and_then(at).filter(|_| !zone_mode);
+        // `zoneAt`: a zone is picked out at every zoom, by its box or, in
+        // the flow, by the band its title is drawn in.
+        let zone_at = |pos: egui::Pos2| {
+            let (x, y) = view.to_flow(pos);
+            let title = if zone_mode { 0.0 } else { 15.0f64.max(11.0 / view.zoom as f64) * 1.5 };
+            flow.zones.iter().rposition(|z| x >= z.x && x <= z.x + z.w && y >= z.y - title && y <= z.y + z.h)
+        };
+        // `hoverZone`: what a click there would pick, said by its border;
+        // the hand only on the map and on a title.
+        self.hover_zone = resp.hover_pos().filter(|_| self.hover.is_none() && !resp.dragged()).and_then(zone_at);
+        let on_zone = self.hover_zone.zip(resp.hover_pos()).is_some_and(|(i, pos)| zone_mode || view.to_flow(pos).1 < flow.zones[i].y);
         // A Maj+glisser is a Maj+clic over many cards: what the box touches
         // joins what is about to be deleted, or the selection. Not on the
         // map, whose zones are not selected several at a time here.
@@ -689,9 +738,7 @@ impl FlowView {
             let picked = shift && hit.is_some_and(|i| self.pick(server, ui.ctx(), &flow.nodes[i]));
             // `zoneAt`: a zone is picked out at every zoom, by its box or,
             // in the flow, by the band its title is drawn in.
-            let (x, y) = view.to_flow(pos);
-            let title = if zone_mode { 0.0 } else { 15.0f64.max(11.0 / view.zoom as f64) * 1.5 };
-            let zone = flow.zones.iter().rev().find(|z| hit.is_none() && x >= z.x && x <= z.x + z.w && y >= z.y - title && y <= z.y + z.h);
+            let zone = zone_at(pos).filter(|_| hit.is_none()).map(|i| &flow.zones[i]);
             match zone {
                 _ if picked => {}
                 Some(z) => self.open_zone_panel(&flow, &z.id.clone(), true),
@@ -699,6 +746,17 @@ impl FlowView {
                     self.close_zone();
                     self.select(hit);
                 }
+            }
+        }
+        // `dblclick`: on the map the zone opens, framed, or the whole project
+        // comes back; a card comes to the middle, at reading size at least.
+        if resp.double_clicked()
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            match (zone_mode, at(pos), zone_at(pos)) {
+                (true, _, Some(z)) => self.open_zone(&flow.zones[z]),
+                (false, Some(i), _) => self.center_on(i, view.zoom.max(1.0)),
+                _ => self.fit(),
             }
         }
         // The right-click selects nothing: the menu is a question. The zone
@@ -716,7 +774,7 @@ impl FlowView {
         if let Some(i) = self.menu.as_ref().and_then(|m| m.node) {
             self.hover = Some(i);
         }
-        if self.hover.is_some() {
+        if self.hover.is_some() || on_zone {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         self.menu_ui(ui, server, p, &flow, zone_mode);
@@ -745,6 +803,21 @@ impl FlowView {
             None => view,
         };
         self.painted = Some(shown);
+        // What draws itself: the lineage asked about the selection, the
+        // selection of several or the zone in the panel — else what the card
+        // or the zone under the pointer previews.
+        let origins: Vec<String> = match (&self.zone, &self.multi, self.selected) {
+            (Some(z), ..) => super::zone::members(&flow, &z.id).map(|n| n.id.clone()).collect(),
+            (_, Some(m), _) => m.ids.clone(),
+            (_, _, Some(i)) => vec![flow.nodes[i].id.clone()],
+            _ => vec![],
+        };
+        let preview = match (zone_mode, self.hover, self.hover_zone) {
+            (false, Some(i), _) => Some(super::wave::Preview::Card(i)),
+            (true, _, Some(z)) => Some(super::wave::Preview::Zone(z)),
+            _ => None,
+        };
+        let (wave, preview) = self.waves.update(&flow, self.lineage.as_ref(), &origins, self.zone.is_some(), preview, zone_mode, now);
         let (frame, labels, fades) = match &self.settle {
             Some(s) => (&s.flow, &s.labels, Some(&s.fades)),
             None => (&*flow, &self.labels, None),
@@ -766,6 +839,10 @@ impl FlowView {
             coverage: self.coverage.as_ref(),
             fades,
             grown: ghosts.and_then(|g| g.grown.as_ref()).map(|(id, r)| (id.as_str(), *r)),
+            hover_zone: self.hover_zone,
+            zone_mode,
+            wave,
+            preview,
         };
         let mut col_ask = None;
         match &mut self.col_lineage {
@@ -1398,7 +1475,8 @@ impl FlowView {
         let level = Rect::from_min_size(pos2(minus.right() + 1.0, zoom.top()), vec2(42.0, 30.0));
         let plus = Rect::from_min_size(pos2(level.right() + 1.0, minus.top()), vec2(24.0, 24.0));
         let center = pos2(full.center().x, full.top() + TOPBAR_H + (full.height() - TOPBAR_H) / 2.0);
-        for (r, glyph, factor) in [(minus, "−", 1.0 / 1.2), (plus, "+", 1.2)] {
+        // `zoomBy(0.8)`, `zoomBy(1.25)`.
+        for (r, glyph, factor) in [(minus, "−", 0.8), (plus, "+", 1.25)] {
             let b = ui.interact(r, ui.scope_id().with(glyph), Sense::click());
             // `.btn-icon`.
             let h = kit::hover(ui, &b);
@@ -1407,15 +1485,19 @@ impl FlowView {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
             ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, glyph, sans(14.0, 400), kit::mix(p.text_dim, p.text, h));
-            // Under the columns, their camera: the flow is out of sight.
-            let v = match &mut self.col_lineage {
-                Some(c) => Some(&mut c.view),
-                None => self.view.as_mut(),
-            };
-            if b.clicked()
-                && let Some(v) = v
-            {
-                zoom_at(v, factor, center);
+            // Under the columns, their camera: the flow is out of sight. On
+            // the flow a step travels, counted from where the last one was
+            // going, around the middle of what is in sight.
+            match &mut self.col_lineage {
+                Some(c) if b.clicked() => zoom_at(&mut c.view, factor, center),
+                None if b.clicked() => {
+                    if let Some(mut v) = self.cam.map(|c| c.target).or(self.view) {
+                        let mid = pos2(self.usable.center().x, self.usable.top() + (self.usable.height() - self.console.inset(full)) / 2.0);
+                        zoom_at(&mut v, factor, mid);
+                        self.go_to(v);
+                    }
+                }
+                _ => {}
             }
         }
         let zoom = self.col_lineage.as_ref().map(|c| c.view.zoom).or(self.view.map(|v| v.zoom));
@@ -2044,7 +2126,7 @@ impl FlowView {
         let room = self.usable;
         let zoom = ((room.width() - 128.0) / z.w as f32).min((room.height() - 128.0) / z.h as f32).clamp(canvas::ZONE_MAP + canvas::FADE, MAX_ZOOM);
         let center = vec2((z.x + z.w / 2.0) as f32, (z.y + z.h / 2.0) as f32) * zoom;
-        self.view = Some(View { offset: room.center().to_vec2() - center, zoom });
+        self.go_to(View { offset: room.center().to_vec2() - center, zoom });
     }
 
     /// `openProjectVariables`: the variables in the seat, the panel there
@@ -2088,14 +2170,13 @@ impl FlowView {
     /// in, no closer than 1:1 or the zoom on screen — and nothing moves when
     /// it is all in sight already.
     fn frame_ghosts(&mut self, a: [f64; 4]) {
-        let (room, Some(v)) = (self.usable.shrink(80.0), self.view.as_mut()) else { return };
+        let (room, Some(v)) = (self.usable.shrink(80.0), self.view) else { return };
         let (w, h) = ((a[2] - a[0]) as f32, (a[3] - a[1]) as f32);
         let zoom = (room.width() / w).min(room.height() / h).min(v.zoom.max(1.0)).clamp(MIN_ZOOM, MAX_ZOOM);
         if room.contains(v.to_screen(a[0], a[1])) && room.contains(v.to_screen(a[2], a[3])) && zoom <= v.zoom {
             return;
         }
-        v.zoom = zoom;
-        v.offset = room.center().to_vec2() - vec2(a[0] as f32 + w / 2.0, a[1] as f32 + h / 2.0) * zoom;
+        self.go_to(View { offset: room.center().to_vec2() - vec2(a[0] as f32 + w / 2.0, a[1] as f32 + h / 2.0) * zoom, zoom });
     }
 
     /// `renamable`: an object of this project, a recipe or a dataset, on an
@@ -2140,7 +2221,7 @@ impl FlowView {
         let room = self.usable;
         let zoom = ((room.width() - 160.0) / w).min((room.height() - 160.0) / h).clamp(MIN_ZOOM, MAX_ZOOM);
         let center = vec2(x0 as f32 + w / 2.0, y0 as f32 + h / 2.0) * zoom;
-        self.view = Some(View { offset: room.center().to_vec2() - center, zoom });
+        self.go_to(View { offset: room.center().to_vec2() - center, zoom });
     }
 
     /// Selecting an object asks what it depends on and what depends on it,
@@ -2272,13 +2353,13 @@ impl FlowView {
     /// `centerOn`: object `i` in the middle of what the inspector it opens
     /// leaves of the window, at `zoom`.
     fn center_on(&mut self, i: usize, zoom: f32) {
-        let (Some(flow), Some(v)) = (&self.flow, self.view.as_mut()) else { return };
+        let Some(flow) = &self.flow else { return };
         let n = &flow.nodes[i];
         let mut room = Rect::from_min_max(pos2(self.full.left(), self.full.top() + TOPBAR_H), self.full.max);
         room.set_right(inspector::rect(self.full).left() - 10.0);
-        v.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
-        let at = vec2((n.x + n.w / 2.0) as f32, (n.y + n.h / 2.0) as f32) * v.zoom;
-        v.offset = room.center().to_vec2() - at;
+        let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        let at = vec2((n.x + n.w / 2.0) as f32, (n.y + n.h / 2.0) as f32) * zoom;
+        self.go_to(View { offset: room.center().to_vec2() - at, zoom });
     }
 
     /// `setData` with `morph`: `f` in place of the flow on screen, settling
@@ -2318,6 +2399,7 @@ impl FlowView {
     fn restore_anchor(&mut self, (id, at, zoom): (String, egui::Pos2, f32)) {
         let Some(n) = self.flow.as_ref().and_then(|f| f.nodes.iter().find(|n| n.id == id)) else { return };
         let centre = vec2((n.x + n.w / 2.0) as f32, (n.y + n.h / 2.0) as f32);
+        self.cam = None;
         self.view = Some(View { offset: at.to_vec2() - centre * zoom, zoom });
     }
 
@@ -2607,24 +2689,7 @@ pub fn stats(f: &FlowResponse, width: f32) -> Vec<(String, &'static str)> {
 /// `walkLineage`: every object upstream and downstream of `start`, itself
 /// included, by every dependency, across zones too.
 fn lineage(f: &FlowResponse, start: &str) -> HashSet<String> {
-    let mut up: HashMap<&str, Vec<&str>> = HashMap::new();
-    let mut down: HashMap<&str, Vec<&str>> = HashMap::new();
-    for e in &f.edges {
-        down.entry(&e.from).or_default().push(&e.to);
-        up.entry(&e.to).or_default().push(&e.from);
-    }
-    let mut seen: HashSet<String> = HashSet::from([start.to_string()]);
-    for adj in [&up, &down] {
-        let mut queue = vec![start];
-        while let Some(at) = queue.pop() {
-            for &next in adj.get(at).into_iter().flatten() {
-                if seen.insert(next.to_string()) {
-                    queue.push(next);
-                }
-            }
-        }
-    }
-    seen
+    super::wave::walk(f, start, None)
 }
 
 /// `lightZoneLineage`: the lineage of everything the zone holds, or

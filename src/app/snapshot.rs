@@ -117,8 +117,12 @@ impl Snapshot {
     /// Puts the due clicks into the window's input, as a press then a release.
     pub fn input(&mut self, raw: &mut egui::RawInput) {
         use egui::Event;
+        // Stopped once the picture is asked for: it comes a frame or more
+        // later, and must show the instant asked.
         if let Some((t0, n)) = &mut self.held {
-            *n += 1;
+            if !self.asked {
+                *n += 1;
+            }
             raw.time = Some(*t0 + *n as f64 / 60.0);
         }
         let held = egui::Modifiers { shift: self.shift, ..Default::default() };

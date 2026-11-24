@@ -52,6 +52,8 @@ const LINK_DENSE: f32 = 10.0;
 const ZONE_WASH: f32 = 0.03;
 /// ZONE_FADE_MS.
 const ZONE_FADE_S: f32 = 0.2;
+/// LOD_STEP_MS.
+const LOD_STEP_S: f64 = 0.24;
 
 /// What a card writes, worked out once per flow: the names cut to their
 /// card, as `_prepareLabels` does.
@@ -197,11 +199,33 @@ pub struct Scene<'a> {
     pub fades: Option<&'a super::settle::Fades>,
     /// A zone's box grown to hold what the composer proposes (`zoneGrown`).
     pub grown: Option<(&'a str, [f64; 4])>,
+    /// The zone under the pointer (`hoverZone`), by index, and whether the
+    /// pointer is over zones rather than objects (`zoneMode`).
+    pub hover_zone: Option<usize>,
+    pub zone_mode: bool,
+    /// What draws itself (wave.rs), and what the pointer previews: the
+    /// card's lineage in the flow, the zone's on the map.
+    pub wave: Option<&'a super::wave::Plan>,
+    pub preview: Option<&'a HashSet<String>>,
 }
 
 impl Scene<'_> {
     fn lit(&self, id: &str) -> bool {
         self.matches.is_none_or(|m| m.contains(id))
+    }
+
+    /// `_nodeLit`: what the card under the pointer lights.
+    fn node_lit(&self) -> Option<&HashSet<String>> {
+        self.preview.filter(|_| !self.zone_mode && self.matches.is_none())
+    }
+
+    /// `_zoneLit`: what the map answers with, a zone's lineage asked for or
+    /// the one the zone under the pointer previews.
+    fn zone_lit(&self) -> Option<&HashSet<String>> {
+        match self.matches {
+            Some(m) => self.zone_sel.and(Some(m)),
+            None => self.preview.filter(|_| self.zone_mode),
+        }
     }
 
     /// `_fade`: of a card, a proxy or a zone, by index.
@@ -257,17 +281,22 @@ pub fn paint(painter: &egui::Painter, p: &Palette, s: &Scene) {
     ground(painter, p, s.view, s.rect);
     // `_flowAmount`: how much of the flow is shown rather than the map.
     // A lineage is a question about objects: answered on the flow, not the map.
-    let amount = if f.zones.len() < 2 || (s.matches.is_some() && s.zone_sel.is_none()) { 1.0 } else { ((s.view.zoom - ZONE_MAP) / FADE).clamp(0.0, 1.0) };
+    let target = if f.zones.len() < 2 || (s.matches.is_some() && s.zone_sel.is_none()) { 1.0 } else { ((s.view.zoom - ZONE_MAP) / FADE).clamp(0.0, 1.0) };
+    let now = painter.ctx().input(|i| i.time);
+    let amount = shown_amount(painter, target, now);
+    if s.wave.is_some_and(|w| w.live(now)) {
+        painter.ctx().request_repaint();
+    }
     let label = (amount * 2.0).clamp(0.0, 1.0);
     let content = (amount * 2.0 - 1.0).clamp(0.0, 1.0);
 
-    zone_links(painter, p, s);
+    zone_links(painter, p, s, now);
     if !f.zones.is_empty() {
         zones(painter, p, s, label);
     }
     let mut labelled = true;
     if content > 0.0 {
-        edges(painter, p, s, content);
+        edges(painter, p, s, content, now);
         if s.view.zoom < SIMPLE {
             nodes_simple(painter, p, s, content);
             labelled = false;
@@ -279,6 +308,33 @@ pub fn paint(painter: &egui::Painter, p: &Palette, s: &Scene) {
         name_chips(painter, p, s);
     }
     lanes(painter, p, s, label);
+}
+
+/// `_shownAmount`: `_flowAmount` as it is painted. The zoom moves it a
+/// little at a time and is followed frame by frame; a lineage moves it all
+/// at once, and that step is eased over LOD_STEP_MS from wherever the last
+/// one had got to.
+fn shown_amount(painter: &egui::Painter, target: f32, now: f64) -> f32 {
+    let ctx = painter.ctx();
+    let id = painter.layer_id().id.with("flow-amount");
+    let Some((mut from, mut to, mut at)) = ctx.data(|d| d.get_temp::<(f32, f32, f64)>(id)) else {
+        ctx.data_mut(|d| d.insert_temp(id, (target, target, now)));
+        return target;
+    };
+    let mut t = ((now - at) / LOD_STEP_S).clamp(0.0, 1.0) as f32;
+    let shown = if t >= 1.0 && (target - to).abs() < 0.3 {
+        (from, to) = (target, target);
+        target
+    } else {
+        if t >= 1.0 {
+            (from, at, t) = (to, now, 0.0);
+        }
+        to = target;
+        ctx.request_repaint();
+        from + (to - from) * (1.0 - (1.0 - t).powi(3))
+    };
+    ctx.data_mut(|d| d.insert_temp(id, (from, to, at)));
+    shown
 }
 
 /// LANE.
@@ -434,8 +490,10 @@ fn curves(painter: &egui::Painter, segs: Vec<[Pos2; 4]>, stroke: Stroke) {
 }
 
 /// `_drawZoneLinks`, at rest: firm while there are few, receding with the
-/// square root of their number past ten.
-fn zone_links(painter: &egui::Painter, p: &Palette, s: &Scene) {
+/// square root of their number past ten. What a lineage passes through is
+/// lit, drawn by its wave; on the map, the zone under the pointer lights
+/// what it touches when it previews nothing.
+fn zone_links(painter: &egui::Painter, p: &Palette, s: &Scene, now: f64) {
     let count = s.flow.zone_links.len() as f32;
     if count == 0.0 {
         return;
@@ -445,20 +503,23 @@ fn zone_links(painter: &egui::Painter, p: &Palette, s: &Scene) {
     // `_litZonePairs`: the links a lineage passes through, by the
     // dependencies that cross between zones.
     let zone_of: HashMap<&str, &str> = s.flow.nodes.iter().map(|n| (n.id.as_str(), n.zone.as_str())).collect();
+    let set = s.matches.or(s.zone_lit());
     let focus = s.selected.map(|i| s.flow.nodes[i].id.as_str());
-    let pairs: Option<HashSet<(&str, &str)>> = (s.matches.is_some() || focus.is_some()).then(|| {
+    let pairs: Option<HashSet<(&str, &str)>> = (set.is_some() || focus.is_some()).then(|| {
         s.flow
             .edges
             .iter()
             .filter(|e| e.cross)
-            .filter(|e| match s.matches {
+            .filter(|e| match set {
                 Some(m) => m.contains(&e.from) && m.contains(&e.to),
                 None => focus.is_some_and(|f| f == e.from || f == e.to),
             })
             .filter_map(|e| Some((*zone_of.get(e.from.as_str())?, *zone_of.get(e.to.as_str())?)))
             .collect()
     });
-    let mut lit = vec![];
+    let pointed = s.hover_zone.filter(|_| pairs.is_none() && s.zone_mode).map(|i| s.flow.zones[i].id.as_str());
+    let (mut lit, mut growing) = (vec![], vec![]);
+    let faded = Stroke::new(width, p.edge.gamma_multiply(0.22));
     for l in &s.flow.zone_links {
         if l.points.len() < 2 {
             continue;
@@ -467,14 +528,31 @@ fn zone_links(painter: &egui::Painter, p: &Palette, s: &Scene) {
         if !visible(&pts, s.rect) {
             continue;
         }
-        match &pairs {
-            Some(on) if on.contains(&(l.from.as_str(), l.to.as_str())) => lit.push(pts),
-            Some(_) => curves(painter, zone_link_path(&pts), Stroke::new(width, p.edge.gamma_multiply(0.22))),
-            None => curves(painter, zone_link_path(&pts), Stroke::new(width, p.edge.gamma_multiply(rest))),
+        let on = pairs.as_ref().is_some_and(|on| on.contains(&(l.from.as_str(), l.to.as_str()))) || pointed.is_some_and(|z| z == l.from || z == l.to);
+        let segs = zone_link_path(&pts);
+        if on && let Some(w) = s.wave.filter(|_| pairs.is_some()) {
+            // Ahead of the wave the link keeps the look of those it does not
+            // take; the wave draws over it.
+            let (t, rev) = w.link(&l.from, &l.to, now);
+            if t < 1.0 {
+                if t > 0.0 {
+                    growing.push(super::wave::part(&segs, t, rev));
+                }
+                curves(painter, segs, faded);
+                continue;
+            }
+        }
+        match on {
+            true => lit.push(segs),
+            false if pairs.is_some() || pointed.is_some() => curves(painter, segs, faded),
+            false => curves(painter, segs, Stroke::new(width, p.edge.gamma_multiply(rest))),
         }
     }
-    for pts in lit {
-        curves(painter, zone_link_path(&pts), Stroke::new(2.0, p.accent));
+    for segs in lit {
+        curves(painter, segs, Stroke::new(2.0, p.accent));
+    }
+    for pts in growing {
+        painter.add(Shape::line(pts, Stroke::new(2.0, p.accent)));
     }
 }
 
@@ -539,10 +617,11 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
     let r_px = radius * z;
     let cr = CornerRadius::same(r_px.round().min(255.0) as u8);
 
-    // A lineage asked about a zone, on the map: the zones it reaches keep
-    // their strength, the rest recede over ZONE_FADE_MS (`_zoneRecede`).
-    let reached: Option<HashSet<&str>> = s.zone_sel.and(s.matches).map(|m| f.nodes.iter().filter(|n| m.contains(&n.id)).map(|n| n.zone.as_str()).collect());
-    let shown: Vec<(std::borrow::Cow<ZoneBox>, Rect, f32)> = f
+    // A lineage asked about a zone, on the map — by a click, or previewed by
+    // the pointer resting on one: the zones it reaches keep their strength,
+    // the rest recede over ZONE_FADE_MS (`_zoneRecede`).
+    let reached: Option<HashSet<&str>> = s.zone_lit().map(|m| f.nodes.iter().filter(|n| m.contains(&n.id)).map(|n| n.zone.as_str()).collect());
+    let shown: Vec<(std::borrow::Cow<ZoneBox>, Rect, f32, bool)> = f
         .zones
         .iter()
         .enumerate()
@@ -557,27 +636,32 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
             let away = reached.as_ref().is_some_and(|r| !r.contains(b.id.as_str()));
             let back = painter.ctx().animate_bool_with_time_and_easing(painter.layer_id().id.with(("zone-recede", &b.id)), away, ZONE_FADE_S, egui::emath::easing::cubic_out);
             let fade = s.fade(|f| &f.zones, i) * lerp(1.0, lerp(1.0, 0.3, macro_), back);
-            (fade > 0.0 && r.expand(48.0).intersects(s.rect)).then_some((b, r, fade))
+            (fade > 0.0 && r.expand(48.0).intersects(s.rect)).then_some((b, r, fade, s.hover_zone == Some(i)))
         })
         .collect();
     // `--shadow-lg`, every shadow down before any box.
     let lift: &[(i8, u8, f32)] = if p.dark { &[(1, 3, 0.30), (12, 32, 0.38)] } else { &[(1, 3, 0.05), (12, 32, 0.08)] };
     let tint = if p.dark { Color32::BLACK } else { Color32::from_rgb(16, 18, 22) };
-    for (_, r, fade) in &shown {
+    for (_, r, fade, _) in &shown {
         for &(y, blur, a) in lift {
             painter.add(Shadow { offset: [0, y], blur, spread: 0, color: tint.gamma_multiply(a * fade) }.as_shape(*r, cr));
         }
     }
     let border_w = (0.8 * z).max(1.0);
-    for (b, r, fade) in &shown {
+    for (b, r, fade, hovered) in &shown {
         painter.rect_filled(*r, cr, body.gamma_multiply(*fade));
         if p.dark {
             // The lit lip of `--shadow-lg`'s inset, along the top edge.
             let lip = Rect::from_min_max(r.min + vec2(r_px, 0.5), pos2(r.right() - r_px, r.top() + 1.5));
             painter.rect_filled(lip, 0.0, Color32::from_white_alpha(13).gamma_multiply(*fade));
         }
-        // A selected zone is drawn as a selected card is: the accent, heavier.
-        let border = if s.zone_sel == Some(b.id.as_str()) { Stroke::new((1.6 * z).max(2.0), p.accent.gamma_multiply(*fade)) } else { Stroke::new(border_w, p.border.gamma_multiply(*fade)) };
+        // A selected zone is drawn as a selected card is: the accent, heavier;
+        // the one under the pointer says a click would pick it.
+        let border = if s.zone_sel == Some(b.id.as_str()) {
+            Stroke::new((1.6 * z).max(2.0), p.accent.gamma_multiply(*fade))
+        } else {
+            Stroke::new(border_w, if *hovered { p.border_strong } else { p.border }.gamma_multiply(*fade))
+        };
         if b.empty {
             let pts = vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
             painter.extend(Shape::dashed_line(&pts, border, 6.0, 4.0));
@@ -587,7 +671,7 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
     }
 
     let label_size = ZONE_LABEL_SIZE.max(ZONE_LABEL_MIN_PX / z);
-    for (b, r, fade) in &shown {
+    for (b, r, fade, _) in &shown {
         let (bw, bh) = (b.w as f32, b.h as f32);
         let ratio = bh * z / title_px;
         let held = ((ratio - 1.0 / PACKED_SHARE) / (1.0 / HELD_SHARE - 1.0 / PACKED_SHARE)).clamp(0.0, 1.0);
@@ -677,30 +761,41 @@ fn trace(painter: &egui::Painter, pts: &[Pos2], zoom: f32, stroke: Stroke) {
         painter.add(Shape::line(pts.to_vec(), stroke));
         return;
     }
-    let segs = pts
-        .windows(2)
+    curves(painter, segments(pts, zoom), stroke);
+}
+
+/// `edgeCurves`: tracePath's shape as cubic pieces, straight where it draws
+/// them straight.
+fn segments(pts: &[Pos2], zoom: f32) -> Vec<[Pos2; 4]> {
+    pts.windows(2)
         .map(|w| {
+            if zoom < SIMPLE {
+                return [w[0], w[0], w[1], w[1]];
+            }
             let mx = (w[0].x + w[1].x) / 2.0;
             [w[0], pos2(mx, w[0].y), pos2(mx, w[1].y), w[1]]
         })
-        .collect();
-    curves(painter, segs, stroke);
+        .collect()
 }
 
 /// `_drawEdges`, at rest: what crosses between zones is drawn once, as the
 /// link between their boxes; a lineage's edges in the accent, the selection's
-/// own a little heavier, over everything else receding.
-fn edges(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) {
+/// own a little heavier, over everything else receding. A lineage draws
+/// itself (see WAVE): what the wave has not reached keeps the receding line,
+/// what it is crossing is drawn in part over it. What the card under the
+/// pointer lights is drawn the same way, without the rest receding.
+fn edges(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32, now: f64) {
     let z = s.view.zoom;
     let base = if s.matches.is_some() { p.edge_dim } else { p.edge };
+    let shown = s.matches.or(s.node_lit());
     let plain = Stroke::new(0.6f32.max(1.0 / z) * z, base.gamma_multiply(alpha));
     let inside = Stroke::new(1.0f32.max(1.5 / z) * z, p.accent.gamma_multiply(alpha));
     let focused = Stroke::new(1.1f32.max(1.7 / z) * z, p.accent.gamma_multiply(alpha));
     // `_edgeIsFocused`: the selection's edges, or the hovered object's.
     let focus = s.selected.or(s.hover).map(|i| s.flow.nodes[i].id.as_str());
-    let proxy_edges = s.flow.proxies.iter().flat_map(|x| x.edges.iter());
-    let (mut lit, mut top) = (vec![], vec![]);
-    for e in s.flow.edges.iter().chain(proxy_edges) {
+    let proxy_edges = s.flow.proxies.iter().flat_map(|x| x.edges.iter()).map(|e| (e, true));
+    let (mut lit, mut top, mut growing) = (vec![], vec![], vec![]);
+    for (e, proxy) in s.flow.edges.iter().map(|e| (e, false)).chain(proxy_edges) {
         if e.cross || e.points.len() < 2 {
             continue;
         }
@@ -708,13 +803,29 @@ fn edges(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) {
         if !visible(&pts, s.rect) {
             continue;
         }
+        let on = shown.is_some_and(|m| m.contains(&e.from) && m.contains(&e.to));
+        if on && let Some(w) = s.wave {
+            let (t, rev) = w.edge(&e.from, &e.to, proxy, now);
+            if t >= 1.0 {
+                lit.push(pts);
+                continue;
+            }
+            trace(painter, &pts, z, plain);
+            if t > 0.0 {
+                growing.push(super::wave::part(&segments(&pts, z), t, rev));
+            }
+            continue;
+        }
         if focus.is_some_and(|id| id == e.from || id == e.to) {
             top.push(pts);
-        } else if s.matches.is_some_and(|m| m.contains(&e.from) && m.contains(&e.to)) {
+        } else if on {
             lit.push(pts);
         } else {
             trace(painter, &pts, z, plain);
         }
+    }
+    for pts in growing {
+        painter.add(Shape::line(pts, inside));
     }
     for pts in lit {
         trace(painter, &pts, z, inside);
