@@ -10,6 +10,9 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui,
 
 use super::inspector::{self, ButtonLook};
 use super::kit::{self, Item};
+use super::history::History;
+use super::scenariodiff::Diff;
+use super::scenariomap::{Click, Map};
 use super::motion::{self, Look};
 use super::theme::{Palette, mono, sans};
 use super::Task;
@@ -43,6 +46,8 @@ pub enum Ask {
     Follow(String),
     Back,
     OpenInDss,
+    /// The map, this scenario picked on it.
+    Map(String),
     Toast(String),
 }
 
@@ -63,6 +68,9 @@ pub struct Panel {
     scroll: f32,
     /// `#scenarios-coverage` pressed: the flow is painted.
     pub painting: bool,
+    /// Carte rather than Liste (`setMapMode`), and the map itself.
+    pub map_mode: bool,
+    map: Map,
 }
 
 impl Panel {
@@ -98,15 +106,36 @@ impl Panel {
     }
 
     /// The room the island takes in the row: the list's width while open.
+    /// The map is not in the row: it is fixed under the bar.
     pub fn slot(&self, island_w: f32, full_w: f32) -> f32 {
-        if self.open { panel_width(full_w) } else { island_w }
+        if self.open && !self.map_mode { panel_width(full_w) } else { island_w }
+    }
+
+    /// `openScenarioMap`: the panel on the map, with one scenario picked —
+    /// the way in from a scenario's dependencies in the seat.
+    pub fn open_map(&mut self, id: &str, now: f64) {
+        self.map_mode = true;
+        self.set_open(true, now);
+        self.map.pick(Some(format!("s:{id}")));
+        self.scroll = 0.0;
+    }
+
+    /// Where the panel stands open: hung from its island, or the map's box
+    /// under the bar, leaving the seat its room (`.scen-map-mode`).
+    fn target(&self, island: Rect, full: Rect) -> Rect {
+        if self.map_mode {
+            let w = (full.width() - 430.0).min(1100.0);
+            return Rect::from_min_size(pos2(full.left() + 10.0, full.top() + 52.0), vec2(w, self.height.min(full.height() - 72.0)));
+        }
+        Rect::from_min_size(island.min, vec2(panel_width(full.width()), self.height.min(full.height() * 0.66)))
     }
 
     /// The island grown into the list, or folding back: the box carries the
     /// shape, the island's picture and the list's trade places inside it
     /// (`::view-transition-*(pop)`). Answers what a click asked, and whether
-    /// a press landed outside it (`closeOnOutside`).
-    pub fn ui(&mut self, ui: &mut Ui, p: &Palette, island: Rect, items: &[Item], full: Rect) -> (Option<Ask>, bool) {
+    /// a press landed outside it (`closeOnOutside`) — the seat, `spare`, not
+    /// being outside the map: a box clicked opens its scenario there.
+    pub fn ui(&mut self, ui: &mut Ui, p: &Palette, island: Rect, items: &[Item], full: Rect, spare: Option<Rect>) -> (Option<Ask>, bool) {
         let now = ui.input(|i| i.time);
         let d = kit::DUR_MORPH;
         let t = self.pop.map_or(d, |(_, since)| (now - since) as f32);
@@ -118,7 +147,7 @@ impl Panel {
         if !self.open && self.pop.is_none() {
             return (None, false);
         }
-        let target = Rect::from_min_size(island.min, vec2(panel_width(full.width()), self.height.min(full.height() * 0.66)));
+        let target = self.target(island, full);
         let k = t / d;
         let (boxed, island_a, list_a) = match self.pop {
             Some((true, _)) => (island.lerp_towards(&target, kit::ease_morph(k)), 1.0 - kit::ease(t / (d * 0.15)), kit::ease((t - d * 0.2) / (d * 0.5))),
@@ -137,20 +166,21 @@ impl Panel {
                 motion::end(ui, pic);
             }
             let pic = motion::begin(ui, Look { opacity: list_a, clip: Some(boxed.shrink(1.0)), ..motion::STILL });
-            asked = self.content(ui, p, target);
+            asked = self.content(ui, p, target, full.height() - 72.0);
             motion::end(ui, pic);
         });
         // A list being put away hears nothing more.
         if !self.open {
             asked = None;
         }
-        let outside = ui.input(|i| i.pointer.any_pressed() && i.pointer.press_origin().is_some_and(|o| !shown.response.rect.contains(o) && !island.contains(o)));
+        let spare = spare.filter(|_| self.map_mode).unwrap_or(Rect::NOTHING);
+        let outside = ui.input(|i| i.pointer.any_pressed() && i.pointer.press_origin().is_some_and(|o| !shown.response.rect.contains(o) && !island.contains(o) && !spare.contains(o)));
         (asked, self.open && outside)
     }
 
     /// `render`: the head, the counts, what the coverage does not prove, a
     /// row per scenario, and the foot. The whole list scrolls past 66vh.
-    fn content(&mut self, ui: &mut Ui, p: &Palette, r: Rect) -> Option<Ask> {
+    fn content(&mut self, ui: &mut Ui, p: &Palette, r: Rect, full_h: f32) -> Option<Ask> {
         let painter = ui.painter_at(r.shrink(1.0));
         let x = r.left() + 1.0 + 8.0;
         let w = r.width() - 2.0 - 16.0;
@@ -172,9 +202,12 @@ impl Panel {
         }
         let modes = ["Liste", "Carte"];
         let sw = kit::seg_width(&painter, p, &modes);
-        let (_, mode) = kit::seg(ui, &painter, p, pos2(fr.left() - sw, mid - 14.0), ui.scope_id().with("scen-mode"), &modes, Some(0));
-        if mode == Some(1) {
-            asked = Some(Ask::Toast("La carte des scénarios n'est pas encore dans la fenêtre native.".into()));
+        // `.scen-map-mode .jobs-head { gap: 8px }`.
+        let gap = if self.map_mode { 8.0 } else { 0.0 };
+        let (_, mode) = kit::seg(ui, &painter, p, pos2(fr.left() - gap - sw, mid - 14.0), ui.scope_id().with("scen-mode"), &modes, Some(self.map_mode as usize));
+        if let Some(m) = mode {
+            self.map_mode = m == 1;
+            self.scroll = 0.0;
         }
         y += 2.0 + 28.0 + 7.0;
 
@@ -188,6 +221,24 @@ impl Panel {
             y += paint(&painter, pos2(x + 4.0, y), w - 8.0, &line2, LINE);
         }
         y += 9.0;
+
+        // `renderMap`: the map in the place of the rest, the box scrolling
+        // rather than the panel.
+        if self.map_mode {
+            self.scroll = 0.0;
+            if let Some(l) = &loaded {
+                let room = full_h - (y - r.top()) - 8.0 - 1.0;
+                let (h, click) = self.map.ui(ui, &painter, p, &l.map, x, y, w, room);
+                y += h;
+                asked = match click {
+                    Some(Click::Scenario(id)) => Some(Ask::Open { id, light: false }),
+                    Some(Click::Dataset(r)) => Some(Ask::Light(Lit::Scenario(r.clone()), vec![r])),
+                    None => asked,
+                };
+            }
+            self.height = y + 8.0 + 1.0 - r.top();
+            return asked;
+        }
 
         // `renderGap`: what the coverage does not prove, never folded.
         if let Some(l) = &loaded {
@@ -320,14 +371,14 @@ fn full_room(r: Rect, content: f32) -> f32 {
 
 /// Words from `at`, wrapping in `w`, `line` apart, with the body's
 /// tracking and French punctuation held to its word. Answers the height.
-fn paint(painter: &egui::Painter, at: Pos2, w: f32, parts: &[(String, FontId, Color32)], line: f32) -> f32 {
+pub(super) fn paint(painter: &egui::Painter, at: Pos2, w: f32, parts: &[(String, FontId, Color32)], line: f32) -> f32 {
     let g = layout(painter, w, parts, line);
     let h = g.size().y;
     painter.galley(at, g, Color32::PLACEHOLDER);
     h
 }
 
-fn layout(painter: &egui::Painter, w: f32, parts: &[(String, FontId, Color32)], line: f32) -> Arc<egui::Galley> {
+pub(super) fn layout(painter: &egui::Painter, w: f32, parts: &[(String, FontId, Color32)], line: f32) -> Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::default();
     for (t, f, c) in parts {
         let format = egui::TextFormat { font_id: f.clone(), color: *c, line_height: Some(line), extra_letter_spacing: -0.006 * f.size, ..Default::default() };
@@ -352,11 +403,31 @@ pub struct Scenario {
     pub trail: Vec<(String, String, f32)>,
     /// The badge and the name are travelling (motion.rs).
     pub hide_head: bool,
+    project: String,
+    /// Scénario, Historique or Comparer; the one before and since when, for
+    /// the box changing width and the two bodies trading places.
+    mode: Mode,
+    was: Option<(Mode, f64)>,
+    /// Read once per scenario opened, kept across the modes.
+    history: Option<History>,
+    diff: Option<Diff>,
+    /// « Comparer ce scénario à », where it opens.
+    menu: Option<Pos2>,
 }
 
-/// `.inspector.inspector-wide`: 386 px, where the inspector is.
-pub fn rect(full: Rect) -> Rect {
-    Rect::from_min_max(pos2(full.right() - 10.0 - 386.0, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0))
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Read,
+    History,
+    Diff,
+}
+
+impl Mode {
+    /// `.inspector.inspector-wide`, 386 px; the comparison and the history
+    /// carry code and take the code panels' width (`.inspector-code`).
+    fn width(self, full: Rect) -> f32 {
+        if self == Mode::Read { 386.0 } else { super::editor::Editor::width(full, 0.0) }
+    }
 }
 
 const PAD: f32 = 13.0;
@@ -368,7 +439,31 @@ impl Scenario {
             let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
             s.scenario(&client, &p, &d).await.map_err(|e| format!("{e:#}"))
         });
-        Scenario { id: id.into(), read, run: None, launched: false, note: None, scroll, trail, hide_head: false }
+        Scenario { id: id.into(), read, run: None, launched: false, note: None, scroll, trail, hide_head: false, project: project.into(), mode: Mode::Read, was: None, history: None, diff: None, menu: None }
+    }
+
+    /// Where the seat is, its width easing from one mode's to the next's
+    /// over the morph's length.
+    pub fn rect(&self, full: Rect, now: f64) -> Rect {
+        let to = self.mode.width(full);
+        let w = match self.was {
+            Some((m, since)) => kit::mix_f(m.width(full), to, kit::ease_morph(((now - since) as f32 / kit::DUR_MORPH).min(1.0))),
+            None => to,
+        };
+        Rect::from_min_max(pos2(full.right() - 10.0 - w, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0))
+    }
+
+    fn show(&mut self, mode: Mode, now: f64) {
+        if mode != self.mode {
+            self.was = Some((self.mode, now));
+            self.mode = mode;
+            self.scroll = 0.0;
+        }
+    }
+
+    fn compare(&mut self, server: &Server, ctx: &egui::Context, instance: &str, against: &str, now: f64) {
+        self.diff = Some(Diff::read(server, ctx, instance, against, &self.project, &self.id));
+        self.show(Mode::Diff, now);
     }
 
     /// The name as read, the id until then.
@@ -386,7 +481,7 @@ impl Scenario {
 
     /// The badge and the name, under the head's 28 px row.
     pub fn head(&mut self, painter: &egui::Painter, p: &Palette, full: Rect) -> kit::Head {
-        let inner = rect(full).shrink(PAD);
+        let inner = self.rect(full, painter.ctx().input(|i| i.time)).shrink(PAD);
         let badge = kit::Badge { text: "scénario".into(), ground: p.bg_active, ink: p.text_dim, dot: p.accent };
         let name = self.name();
         let lines = inspector::soft_wrap(painter, &name, &sans(14.0, 550), inner.width());
@@ -395,9 +490,22 @@ impl Scenario {
     }
 
     pub fn ui(&mut self, ui: &mut Ui, server: &Server, p: &Palette, full: Rect, list: Option<&List>, instance: &str) -> Option<Ask> {
-        let panel = rect(full);
+        let now = ui.input(|i| i.time);
+        if self.was.is_some_and(|(_, since)| now - since >= kit::DUR_MORPH as f64) {
+            self.was = None;
+        }
+        if self.was.is_some() {
+            ui.ctx().request_repaint();
+        }
+        let panel = self.rect(full, now);
         let painter = ui.painter_at(full);
         painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
+        // `#insp-grip`'s pill, shown with the code width. The slot is not
+        // dragged in the native window yet: it is drawn, not pulled.
+        if self.mode != Mode::Read {
+            let pill = Rect::from_center_size(pos2(panel.left() + 1.0 + 3.0 + 1.5, panel.center().y), vec2(3.0, 32.0));
+            painter.rect_filled(pill, 2.0, p.border_strong);
+        }
         let _ = ui.interact(panel, ui.scope_id().with("scenario"), Sense::click_and_drag());
         let inner = panel.shrink(PAD);
         let (x, w) = (inner.left(), inner.width());
@@ -413,14 +521,47 @@ impl Scenario {
         }
         let loaded = matches!(self.read.ready(), Some(Ok(_)));
         if loaded {
+            // The history is always offered; the comparison only when there
+            // is another instance, and it then says which.
+            let targets = server.comparable(instance);
+            let against = self.diff.as_ref().map_or("Comparer", |d| d.instance.as_str()).to_string();
             let mut modes = vec!["Scénario", "Historique"];
-            if !server.comparable(instance).is_empty() {
-                modes.push("Comparer");
+            if !targets.is_empty() {
+                modes.push(&against);
             }
             let sw = kit::seg_width(&painter, p, &modes);
-            let (_, m) = kit::seg(ui, &painter, p, pos2(inner.right() - 24.0 - 8.0 - sw, inner.top()), ui.scope_id().with("scen-seg"), &modes, Some(0));
-            if let Some(m) = m.filter(|&m| m > 0) {
-                asked = Some(Ask::Toast(format!("{} d'un scénario n'est pas encore dans la fenêtre native.", if m == 1 { "L'historique" } else { "La comparaison" })));
+            let pressed = match self.mode {
+                Mode::Read => 0,
+                Mode::History => 1,
+                Mode::Diff => 2,
+            };
+            let (seg, m) = kit::seg(ui, &painter, p, pos2(inner.right() - 24.0 - 8.0 - sw, inner.top()), ui.scope_id().with("scen-seg"), &modes, Some(pressed));
+            match m {
+                Some(0) => self.show(Mode::Read, now),
+                Some(1) => {
+                    if self.history.is_none() {
+                        self.history = Some(History::open(server, ui.ctx(), instance, &self.project, "scenario", &self.id, ""));
+                    }
+                    self.show(Mode::History, now);
+                }
+                // Already read against the one instance there is: shown
+                // again rather than read twice.
+                Some(2) if targets.len() == 1 && self.diff.as_ref().is_some_and(|d| d.done()) => self.show(Mode::Diff, now),
+                Some(2) if targets.len() == 1 => self.compare(server, ui.ctx(), instance, &targets[0], now),
+                Some(2) => {
+                    let w = 9.0 + painter.layout_no_wrap(against.clone(), sans(12.0, 500), p.text).size().x + 9.0;
+                    self.menu = Some(pos2(seg.right() - 3.0 - w, seg.center().y + 11.0 + 6.0));
+                }
+                _ => {}
+            }
+            if let Some(at) = self.menu {
+                let entries: Vec<kit::Entry> = std::iter::once(kit::Entry::Head("Comparer ce scénario à".into())).chain(targets.iter().map(kit::Entry::item)).collect();
+                if let Some(picked) = kit::menu(ui, p, ui.make_persistent_id("scen-compare-menu"), at, &entries) {
+                    self.menu = None;
+                    if let Some(i) = picked {
+                        self.compare(server, ui.ctx(), instance, &targets[i - 1], now);
+                    }
+                }
             }
         }
 
@@ -488,23 +629,67 @@ impl Scenario {
         // `.insp-scen`: what scrolls, from under the name to over the foot.
         let top = named.name.0.y - 14.0 * 1.45 / 2.0 + 14.0 * 1.45 * named.name.1.len() as f32 + 12.0 + 9.0;
         let body = Rect::from_min_max(pos2(x, top), pos2(x + w, foot - 14.0));
-        let clip = painter.with_clip_rect(body);
-        let mut y = body.top() - self.scroll;
         let note = self.note.clone();
-        match self.read.ready() {
-            None => {
-                y += paint(&clip, pos2(x, y), w, &[("Lecture…".into(), sans(12.0, 400), p.text_faint)], LINE_15);
+        // A change of mode is the seat's change of shape (`morph`): the
+        // body leaving goes in the first 30 %, the one coming arrives from
+        // 15 % to 65 %; the head stays still, as for the same panel.
+        let d = kit::DUR_MORPH;
+        let bodies = match self.was {
+            Some((old, since)) => {
+                let t = (now - since) as f32;
+                vec![(old, 1.0 - kit::ease(t / (d * 0.3))), (self.mode, kit::ease((t - d * 0.15) / (d * 0.5)))]
             }
-            Some(Err(e)) => {
-                y += paint(&clip, pos2(x, y), w, &[(e.clone(), sans(12.0, 400), p.text_faint)], LINE_15);
+            None => vec![(self.mode, 1.0)],
+        };
+        let mut content = 0.0;
+        for (mode, alpha) in bodies {
+            let current = mode == self.mode;
+            if alpha <= 0.0 && !current {
+                continue;
             }
-            Some(Ok(res)) => {
-                let (h, a) = read_view(ui, &clip, p, res, list, x, y, w, body, note.as_deref());
-                y += h;
-                asked = a.or(asked);
+            let pic = motion::begin(ui, Look { opacity: alpha, ..motion::STILL });
+            // Taken after `begin`: a painter carries the opacity it was made with.
+            let clip = ui.painter_at(full).with_clip_rect(body);
+            let top = body.top() - self.scroll;
+            let mut y = top;
+            let mut said = None;
+            match self.read.ready() {
+                None => {
+                    y += paint(&clip, pos2(x, y), w, &[("Lecture…".into(), sans(12.0, 400), p.text_faint)], LINE_15);
+                }
+                Some(Err(e)) => {
+                    y += paint(&clip, pos2(x, y), w, &[(e.clone(), sans(12.0, 400), p.text_faint)], LINE_15);
+                }
+                Some(Ok(res)) => {
+                    y += state_line(&clip, p, res, x, y, w);
+                    match mode {
+                        Mode::Read => {
+                            let (h, a) = read_view(ui, &clip, p, res, list, x, y, w, body, note.as_deref());
+                            y += h;
+                            said = a;
+                        }
+                        // `.scen-history`: the rest of the column, under its
+                        // border, the patch scrolling inside it.
+                        Mode::History => {
+                            if let Some(h) = &mut self.history {
+                                clip.hline(x..=x + w, y + 0.5, Stroke::new(1.0, p.border));
+                                ui.push_id("scen-history", |ui| h.ui(ui, server, p, Rect::from_min_max(pos2(x, y + 1.0), pos2(x + w, body.bottom())), None));
+                            }
+                        }
+                        Mode::Diff => {
+                            if let Some(df) = &mut self.diff {
+                                y += df.ui(ui, &clip, p, x, y, w, body, &res.id);
+                            }
+                        }
+                    }
+                }
+            }
+            motion::end(ui, pic);
+            if current {
+                content = y - top;
+                asked = said.or(asked);
             }
         }
-        let content = y + self.scroll - body.top();
         if ui.rect_contains_pointer(body) {
             self.scroll -= ui.input(|i| i.smooth_scroll_delta.y);
         }
@@ -513,15 +698,10 @@ impl Scenario {
     }
 }
 
-/// `render`: the state and the id, Quand, Étapes (or the script),
-/// Dépendances, Exécutions, then the note. Answers the height.
-#[allow(clippy::too_many_arguments)]
-fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioResponse, list: Option<&List>, x: f32, top: f32, w: f32, body: Rect, extra_note: Option<&str>) -> (f32, Option<Ask>) {
-    let Some(v) = &res.view else { return (0.0, None) };
-    let mut asked = None;
-    let mut y = top;
-
-    // `.scen-head`: Actif or Inactif, and the id DSS knows it by.
+/// `.scen-head`: Actif or Inactif, and the id DSS knows it by — over every
+/// mode. Answers the height.
+fn state_line(painter: &egui::Painter, p: &Palette, res: &ScenarioResponse, x: f32, y: f32, w: f32) -> f32 {
+    let Some(v) = &res.view else { return 0.0 };
     let mid = y + LINE / 2.0;
     let (word, color) = if v.active { ("Actif", p.ok) } else { ("Inactif", p.text_faint) };
     painter.circle_filled(pos2(x + 3.0, mid), 3.0, color);
@@ -532,7 +712,16 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
     let font = mono(10.5, 400);
     let id = super::canvas::truncate(&res.id, x + w - id_x, |t| painter.layout_no_wrap(t.into(), font.clone(), p.text).size().x);
     painter.text(pos2(id_x, mid + 0.5), Align2::LEFT_CENTER, id, font, p.text_faint);
-    y += LINE + 13.0;
+    LINE + 13.0
+}
+
+/// `render`: Quand, Étapes (or the script), Dépendances, Exécutions, then
+/// the note. Answers the height.
+#[allow(clippy::too_many_arguments)]
+fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioResponse, list: Option<&List>, x: f32, top: f32, w: f32, body: Rect, extra_note: Option<&str>) -> (f32, Option<Ask>) {
+    let Some(v) = &res.view else { return (0.0, None) };
+    let mut asked = None;
+    let mut y = top;
 
     // `renderWhen`: no trigger is not a broken scenario, and is said so.
     y += sec_head(painter, p, x, y, "Quand", None);
@@ -592,7 +781,7 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
     let head_h = 20.0;
     sec_head(painter, p, x, y + (head_h - 11.0 * 1.45) / 2.0, "Dépendances", None);
     if kit::tiny(ui, painter, p, Rect::from_min_size(pos2(x + w - carte, y), vec2(carte, 20.0)), ui.scope_id().with("scen-map"), "Carte", false) {
-        asked = Some(Ask::Toast("La carte des scénarios n'est pas encore dans la fenêtre native.".into()));
+        asked = Some(Ask::Map(res.id.clone()));
     }
     y += head_h + 6.0;
     match list {
@@ -672,7 +861,7 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
 const CODE_LATER: &str = "Le code d'une étape ne s'ouvre pas encore dans la fenêtre native.";
 
 /// `.scen-sec-head`: small capitals, and a count when there is one.
-fn sec_head(painter: &egui::Painter, p: &Palette, x: f32, y: f32, title: &str, count: Option<usize>) -> f32 {
+pub(super) fn sec_head(painter: &egui::Painter, p: &Palette, x: f32, y: f32, title: &str, count: Option<usize>) -> f32 {
     let mut job = egui::text::LayoutJob::default();
     job.append(&title.to_uppercase(), 0.0, egui::TextFormat { font_id: sans(11.0, 500), color: p.text_dim, extra_letter_spacing: 0.55, ..Default::default() });
     let g = painter.layout_job(job);

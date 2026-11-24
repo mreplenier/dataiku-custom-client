@@ -511,7 +511,7 @@ impl FlowView {
         } else if self.removal.is_some() {
             500.0 + 20.0
         } else if self.scenario.is_some() {
-            super::scenarios::rect(full).width() + 20.0
+            self.scenario.as_ref().map_or(0.0, |s| s.rect(full, now).width()) + 20.0
         } else if self.selected.is_some() && self.col_lineage.is_none() {
             inspector::WIDTH + 20.0
         } else {
@@ -725,7 +725,7 @@ impl FlowView {
             Some(Form::Inspector(_)) => inspector::rect(full),
             Some(Form::Dataset) => super::dataset::Dataset::rect(full),
             Some(Form::Variables) => super::variables::Variables::rect(full),
-            Some(Form::Scenario(_)) => super::scenarios::rect(full),
+            Some(Form::Scenario(_)) => self.scenario.as_ref().map_or(Rect::NOTHING, |s| s.rect(full, now)),
             _ => self.seat.map_or(Rect::NOTHING, |s| s.1),
         };
         let was = self.seat.map(|s| s.0);
@@ -1452,7 +1452,7 @@ impl FlowView {
     /// The list under the bar, from the island at `island`: what a click in
     /// it asks, and a press outside it, which puts it away.
     pub fn scenarios_ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, island: Rect, items: &[kit::Item], full: Rect) {
-        let (asked, outside) = self.scenarios.ui(ui, p, island, items, full);
+        let (asked, outside) = self.scenarios.ui(ui, p, island, items, full, self.seat.map(|s| s.1));
         if outside {
             self.scenarios.set_open(false, ui.input(|i| i.time));
         }
@@ -1501,6 +1501,7 @@ impl FlowView {
                     crate::journal!("app: navigateur injoignable : {e:#}");
                 }
             }
+            Ask::Map(id) => self.scenarios.open_map(&id, ctx.input(|i| i.time)),
             Ask::Toast(t) => self.toast = Some(t),
         }
     }
