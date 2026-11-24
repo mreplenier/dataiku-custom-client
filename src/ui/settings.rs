@@ -18,7 +18,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::flow::unique_non_empty;
-use super::{Caches, ErrorResponse, Server, bad, json, ok, plain, refuse};
+use super::history::{Answer, answer};
+use super::{Caches, ErrorResponse, Server, bad, ok, plain};
 use crate::config::{self, Config, GITLAB_SECRET_NAME, Instance, Role, SNOWFLAKE_SECRET_NAME, SQL_KEYWORD_CASES, THEMES};
 use crate::dss::sqlrules::{FORMAT_STEPS, FormatStep, LINT_RULES, SqlRule, known_format_step, known_lint_rule};
 use crate::dss::{self, Client};
@@ -27,20 +28,20 @@ use crate::{secret, snowflake};
 /// A secret, without its value.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SecretState {
+pub(crate) struct SecretState {
     /// A value is resolvable from some source.
-    configured: bool,
+    pub(crate) configured: bool,
     /// Where the effective value comes from, in the person's words.
     #[serde(skip_serializing_if = "String::is_empty")]
-    source: String,
+    pub(crate) source: String,
     /// The environment variable that overrides everything else.
-    env_var: String,
+    pub(crate) env_var: String,
     /// The environment wins: the page disables the field, since a value an
     /// export silently overrides is the kind of thing people debug for an hour.
-    from_env: bool,
+    pub(crate) from_env: bool,
     /// The value sits in plaintext in config.json, which the next save moves
     /// into the trousseau.
-    in_file: bool,
+    pub(crate) in_file: bool,
 }
 
 impl SecretState {
@@ -52,40 +53,40 @@ impl SecretState {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SettingsInstance {
-    name: String,
-    url: String,
-    role: String,
-    insecure_skip_verify: bool,
-    writable: bool,
-    key: SecretState,
+pub(crate) struct SettingsInstance {
+    pub(crate) name: String,
+    pub(crate) url: String,
+    pub(crate) role: String,
+    pub(crate) insecure_skip_verify: bool,
+    pub(crate) writable: bool,
+    pub(crate) key: SecretState,
     /// The declared instance variables as the panel edits them.
-    variables: String,
+    pub(crate) variables: String,
 }
 
 #[derive(Serialize)]
-struct SettingsSnowflake {
-    account: String,
-    warehouse: String,
-    role: String,
-    database: String,
-    schema: String,
-    connections: Vec<String>,
-    token: SecretState,
+pub(crate) struct SettingsSnowflake {
+    pub(crate) account: String,
+    pub(crate) warehouse: String,
+    pub(crate) role: String,
+    pub(crate) database: String,
+    pub(crate) schema: String,
+    pub(crate) connections: Vec<String>,
+    pub(crate) token: SecretState,
 }
 
 #[derive(Serialize)]
-struct SettingsGitLab {
-    url: String,
-    group: String,
-    token: SecretState,
+pub(crate) struct SettingsGitLab {
+    pub(crate) url: String,
+    pub(crate) group: String,
+    pub(crate) token: SecretState,
 }
 
 #[derive(Serialize)]
-struct Switch<T: Serialize> {
+pub(crate) struct Switch<T: Serialize> {
     #[serde(flatten)]
-    item: T,
-    on: bool,
+    pub(crate) item: T,
+    pub(crate) on: bool,
 }
 
 /// Where the settings live and how well the secrets are protected, said
@@ -93,33 +94,33 @@ struct Switch<T: Serialize> {
 /// implies a guarantee it may not be giving.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct StorageInfo {
-    config_path: String,
-    secrets_path: String,
-    encrypted: bool,
-    scheme: String,
-    detail: String,
+pub(crate) struct StorageInfo {
+    pub(crate) config_path: String,
+    pub(crate) secrets_path: String,
+    pub(crate) encrypted: bool,
+    pub(crate) scheme: String,
+    pub(crate) detail: String,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SettingsResponse {
-    instances: Vec<SettingsInstance>,
-    gitlab: SettingsGitLab,
-    default_instance: String,
-    mirror_root: String,
-    storage: StorageInfo,
+pub(crate) struct SettingsResponse {
+    pub(crate) instances: Vec<SettingsInstance>,
+    pub(crate) gitlab: SettingsGitLab,
+    pub(crate) default_instance: String,
+    pub(crate) mirror_root: String,
+    pub(crate) storage: StorageInfo,
     /// Leaves the user a scenario runs as out of every comparison.
-    ignore_run_as: bool,
-    theme: String,
+    pub(crate) ignore_run_as: bool,
+    pub(crate) theme: String,
     /// How the formatter writes SQL's words, and the case names are shown in.
-    sql_keywords: String,
-    sql_names: String,
+    pub(crate) sql_keywords: String,
+    pub(crate) sql_names: String,
     /// The formatter's steps and the linter's rules, each with whether it is
     /// on: the panel draws its switches from them.
-    sql_format: Vec<Switch<&'static FormatStep>>,
-    sql_lint: Vec<Switch<&'static SqlRule>>,
-    snowflake: SettingsSnowflake,
+    pub(crate) sql_format: Vec<Switch<&'static FormatStep>>,
+    pub(crate) sql_lint: Vec<Switch<&'static SqlRule>>,
+    pub(crate) snowflake: SettingsSnowflake,
 }
 
 /// A body read as Go's decoder with DisallowUnknownFields reads it: a field
@@ -136,13 +137,21 @@ fn method_not_allowed(allow: &'static str) -> Response {
 
 pub(crate) async fn handle_settings(State(s): State<Server>, method: Method, raw: Bytes) -> Response {
     match method {
-        Method::GET => ok(&s.settings_snapshot(&s.config())),
-        Method::POST => s.save_settings(&raw),
+        Method::GET => ok(&s.settings()),
+        Method::POST => match strict(&raw) {
+            Ok(body) => answer(s.save_settings(body)),
+            Err(r) => r,
+        },
         _ => method_not_allowed("GET, POST"),
     }
 }
 
 impl Server {
+    /// The settings as the panel reads them: every secret by its state only.
+    pub(crate) fn settings(&self) -> SettingsResponse {
+        self.settings_snapshot(&self.config())
+    }
+
     fn settings_snapshot(&self, cfg: &Config) -> SettingsResponse {
         let store = self.secrets();
         let instances = cfg
@@ -213,79 +222,79 @@ impl Server {
 /// would make the page echo the current secret back on every save.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct SettingsUpdate {
+pub(crate) struct SettingsUpdate {
     #[serde(default, deserialize_with = "dss::nullable")]
-    instances: Vec<InstanceUpdate>,
+    pub(crate) instances: Vec<InstanceUpdate>,
     #[serde(default)]
-    gitlab: Option<GitLabUpdate>,
+    pub(crate) gitlab: Option<GitLabUpdate>,
     #[serde(default)]
-    default_instance: String,
+    pub(crate) default_instance: String,
     #[serde(default)]
-    mirror_root: String,
+    pub(crate) mirror_root: String,
     /// Options like the secrets: a body that predates a preference does not
     /// switch it off.
     #[serde(default)]
-    ignore_run_as: Option<bool>,
+    pub(crate) ignore_run_as: Option<bool>,
     #[serde(default)]
-    theme: Option<String>,
+    pub(crate) theme: Option<String>,
     #[serde(default)]
-    sql_keywords: Option<String>,
+    pub(crate) sql_keywords: Option<String>,
     #[serde(default)]
-    sql_names: Option<String>,
+    pub(crate) sql_names: Option<String>,
     #[serde(default)]
-    snowflake: Option<SnowflakeUpdate>,
+    pub(crate) snowflake: Option<SnowflakeUpdate>,
     /// What is switched off, by id; an empty list switches everything back on.
     #[serde(default)]
-    sql_format_off: Option<Vec<String>>,
+    pub(crate) sql_format_off: Option<Vec<String>>,
     #[serde(default)]
-    sql_lint_off: Option<Vec<String>>,
+    pub(crate) sql_lint_off: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SnowflakeUpdate {
     #[serde(default)]
-    account: String,
+    pub(crate) account: String,
     #[serde(default)]
-    warehouse: String,
+    pub(crate) warehouse: String,
     #[serde(default)]
-    role: String,
+    pub(crate) role: String,
     #[serde(default)]
-    database: String,
+    pub(crate) database: String,
     #[serde(default)]
-    schema: String,
+    pub(crate) schema: String,
     #[serde(default, deserialize_with = "dss::nullable")]
-    connections: Vec<String>,
+    pub(crate) connections: Vec<String>,
     #[serde(default)]
-    token: Option<String>,
+    pub(crate) token: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct InstanceUpdate {
+pub(crate) struct InstanceUpdate {
     #[serde(default)]
-    name: String,
+    pub(crate) name: String,
     #[serde(default)]
-    url: String,
+    pub(crate) url: String,
     #[serde(default)]
-    role: String,
+    pub(crate) role: String,
     #[serde(default)]
-    insecure_skip_verify: bool,
+    pub(crate) insecure_skip_verify: bool,
     #[serde(default)]
-    api_key: Option<String>,
+    pub(crate) api_key: Option<String>,
     #[serde(default)]
-    variables: Option<String>,
+    pub(crate) variables: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct GitLabUpdate {
+pub(crate) struct GitLabUpdate {
     #[serde(default)]
-    url: String,
+    pub(crate) url: String,
     #[serde(default)]
-    group: String,
+    pub(crate) group: String,
     #[serde(default)]
-    token: Option<String>,
+    pub(crate) token: Option<String>,
 }
 
 /// Refuses an id the lists in dss do not have, and drops repeats: a typo kept
@@ -303,17 +312,19 @@ fn known_ids(ids: &[String], known: fn(&str) -> bool, what: &str) -> Result<Vec<
     Ok(out)
 }
 
+fn refused(status: StatusCode, error: impl Into<String>) -> (StatusCode, ErrorResponse) {
+    (status, ErrorResponse { error: error.into(), hint: String::new() })
+}
+
 /// The instance a secret name belongs to, as Instance::secret_name writes it.
 fn instance_of_secret(name: &str) -> Option<&str> {
     name.strip_prefix("instance:")?.strip_suffix(":apiKey")
 }
 
 impl Server {
-    fn save_settings(&self, raw: &Bytes) -> Response {
-        let body: SettingsUpdate = match strict(raw) {
-            Ok(b) => b,
-            Err(r) => return r,
-        };
+    /// A save: the configuration written, the secrets moved into the
+    /// trousseau, every cache dropped; answers the settings as they now are.
+    pub(crate) fn save_settings(&self, body: SettingsUpdate) -> Answer<SettingsResponse> {
         // Held throughout, as Go's mutex: the configuration and the clients
         // built from it are replaced in one critical section.
         let mut c = self.cfg.lock().unwrap();
@@ -336,7 +347,7 @@ impl Server {
             next.compare.ignore_run_as = v;
         }
         let pick = |v: &Option<String>, allowed: &[&str], what: &str, into: &mut String| match v {
-            Some(v) if !allowed.contains(&v.as_str()) => Err(bad(format!("{what} inconnu{} : {v:?}", if what == "casse" { "e" } else { "" }))),
+            Some(v) if !allowed.contains(&v.as_str()) => Err(refused(StatusCode::BAD_REQUEST, format!("{what} inconnu{} : {v:?}", if what == "casse" { "e" } else { "" }))),
             Some(v) => {
                 *into = v.clone();
                 Ok(())
@@ -347,18 +358,18 @@ impl Server {
             .and_then(|_| pick(&body.sql_keywords, &SQL_KEYWORD_CASES, "casse", &mut next.sql_keywords))
             .and_then(|_| pick(&body.sql_names, &SQL_KEYWORD_CASES, "casse", &mut next.sql_names))
         {
-            return r;
+            return Err(r);
         }
         if let Some(ids) = &body.sql_format_off {
             match known_ids(ids, known_format_step, "étape de formatage") {
                 Ok(off) => next.sql_format_off = off,
-                Err(e) => return bad(e),
+                Err(e) => return Err(refused(StatusCode::BAD_REQUEST, e)),
             }
         }
         if let Some(ids) = &body.sql_lint_off {
             match known_ids(ids, known_lint_rule, "règle du linter") {
                 Ok(off) => next.sql_lint_off = off,
-                Err(e) => return bad(e),
+                Err(e) => return Err(refused(StatusCode::BAD_REQUEST, e)),
             }
         }
         if let Some(gl) = &body.gitlab {
@@ -386,7 +397,7 @@ impl Server {
             if let Some(text) = &u.variables {
                 match config::parse_declared(text) {
                     Ok(vars) => inst.variables = vars,
-                    Err(e) => return bad(format!("Variables d'instance de {} : {e:#}", inst.name)),
+                    Err(e) => return Err(refused(StatusCode::BAD_REQUEST, format!("Variables d'instance de {} : {e:#}", inst.name))),
                 }
             }
             match &u.api_key {
@@ -435,19 +446,19 @@ impl Server {
         }
 
         if let Err(e) = next.validate() {
-            return json(
+            return Err((
                 StatusCode::BAD_REQUEST,
-                &ErrorResponse {
+                ErrorResponse {
                     error: format!("{e:#}"),
                     hint: "Chaque instance a besoin d'un nom, d'une URL en http(s) et d'un rôle design ou automation.".into(),
                 },
-            );
+            ));
         }
         if next.mirror_root.is_empty() {
             next.mirror_root = config::default_mirror_root().to_string_lossy().into_owned();
         }
         if let Err(e) = config::save(&next) {
-            return refuse(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"));
+            return Err(refused(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")));
         }
         if let Some(store) = &self.store {
             for (name, value) in &pending {
@@ -460,7 +471,7 @@ impl Server {
                 }
             }
             if let Err(e) = store.save() {
-                return refuse(StatusCode::INTERNAL_SERVER_ERROR, format!("configuration enregistrée mais le trousseau a échoué : {e:#}"));
+                return Err(refused(StatusCode::INTERNAL_SERVER_ERROR, format!("configuration enregistrée mais le trousseau a échoué : {e:#}")));
             }
         }
 
@@ -469,7 +480,7 @@ impl Server {
         let snapshot = self.settings_snapshot(&c.cfg);
         drop(c);
         self.forget_everything();
-        ok(&snapshot)
+        Ok(snapshot)
     }
 
     /// Every cache here is keyed by instance name but holds what came back
@@ -492,139 +503,141 @@ impl Server {
 /// The outcome of a connection probe.
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
-struct TestResult {
-    ok: bool,
-    message: String,
+pub(crate) struct TestResult {
+    pub(crate) ok: bool,
+    pub(crate) message: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    hint: String,
+    pub(crate) hint: String,
     #[serde(rename = "latencyMs")]
-    latency_ms: i64,
+    pub(crate) latency_ms: i64,
     /// How many projects the key sees. Zero with ok is a real and confusing
     /// state — the key authenticates but has no project rights — and is said
     /// rather than hidden behind a green tick.
-    projects: usize,
+    pub(crate) projects: usize,
 }
 
-/// Probes an instance with the values in the form, without saving them:
-/// testing the saved ones would make the person keep a URL they are not yet
-/// sure of.
 pub(crate) async fn handle_test_connection(State(s): State<Server>, method: Method, raw: Bytes) -> Response {
     if method != Method::POST {
         return method_not_allowed("POST");
     }
-    let u: InstanceUpdate = match strict(&raw) {
-        Ok(u) => u,
-        Err(r) => return r,
-    };
-    let inst = Instance {
-        name: u.name.trim().into(),
-        url: u.url.trim().trim_end_matches('/').into(),
-        role: Role(u.role.clone()),
-        insecure_skip_verify: u.insecure_skip_verify,
-        ..Default::default()
-    };
-    if inst.url.is_empty() {
-        return ok(&TestResult { message: "Renseignez l'URL de l'instance avant de tester.".into(), ..Default::default() });
+    match strict(&raw) {
+        Ok(u) => ok(&s.test_instance(u).await),
+        Err(r) => r,
     }
-    let mut key = u.api_key.as_deref().map(str::trim).unwrap_or("").to_string();
-    if key.is_empty()
-        && let Ok(saved) = s.config().instance(&inst.name)
-    {
-        key = saved.resolve_api_key(s.secrets()).map(|(k, _)| k).unwrap_or_default();
-    }
-    if key.is_empty() {
-        return ok(&TestResult {
-            message: "Aucune clé d'API à tester.".into(),
-            hint: format!("Saisissez une clé dans le champ, ou exportez {}.", inst.api_key_env_var()),
-            ..Default::default()
-        });
-    }
-    // One attempt only: a settings test should report a flaky instance rather
-    // than quietly retry until it looks healthy.
-    let opts = dss::Options { timeout: Duration::from_secs(15), max_retries: 0, ..Default::default() };
-    let client = match Client::with_key(inst, &key, opts) {
-        Ok(c) => c,
-        Err(e) => return ok(&TestResult { message: format!("{e:#}"), ..Default::default() }),
-    };
-    let start = Instant::now();
-    let projects = tokio::time::timeout(Duration::from_secs(20), client.list_projects())
-        .await
-        .unwrap_or_else(|_| Err(anyhow::anyhow!("context deadline exceeded")));
-    let latency_ms = start.elapsed().as_millis() as i64;
-    let res = match projects {
-        Err(e) => TestResult {
-            message: format!("{e:#}"),
-            hint: if dss::is_forbidden(&e) {
-                "L'instance a répondu, mais la clé est refusée ou sans droits. Vérifiez qu'elle est active et personnelle."
-            } else if dss::is_not_found(&e) {
-                "URL joignable mais /public/api absent : l'URL pointe peut-être sur un reverse proxy ou un autre service."
-            } else {
-                "Vérifiez l'URL, le VPN, et le certificat TLS de l'instance."
-            }
-            .into(),
-            latency_ms,
-            ..Default::default()
-        },
-        Ok(p) if p.is_empty() => TestResult {
-            ok: true,
-            message: "Authentification réussie, mais aucun projet visible.".into(),
-            hint: "La clé fonctionne ; il lui manque des droits de lecture sur les projets.".into(),
-            latency_ms,
-            projects: 0,
-        },
-        Ok(p) => TestResult { ok: true, message: format!("Connecté — {} projet(s) visible(s).", p.len()), latency_ms, projects: p.len(), ..Default::default() },
-    };
-    ok(&res)
 }
 
 /// Who Snowflake sees.
 #[derive(Serialize)]
-struct SnowflakeTest {
-    user: String,
-    role: String,
-    warehouse: String,
+pub(crate) struct SnowflakeTest {
+    pub(crate) user: String,
+    pub(crate) role: String,
+    pub(crate) warehouse: String,
 }
 
-/// Checks the form's values — not the saved ones — by asking Snowflake who it
-/// is talking to: a read of three session functions, nothing else.
 pub(crate) async fn handle_snowflake_test(State(s): State<Server>, method: Method, raw: Bytes) -> Response {
     if method != Method::POST {
         return super::not_allowed("POST");
     }
-    let u: SnowflakeUpdate = match super::body(&raw) {
-        Ok(u) => u,
-        Err(r) => return r,
-    };
-    let mut token = u.token.as_deref().map(str::trim).unwrap_or("").to_string();
-    if token.is_empty() {
-        match s.config().snowflake.resolve_token(s.secrets()) {
-            Ok((t, _)) => token = t,
-            Err(e) => return bad(format!("{e:#}")),
+    match super::body(&raw) {
+        Ok(u) => answer(s.test_snowflake(u).await),
+        Err(r) => r,
+    }
+}
+
+impl Server {
+    /// Probes an instance with the values in the form, without saving them:
+    /// testing the saved ones would make the person keep a URL they are not
+    /// yet sure of.
+    pub(crate) async fn test_instance(&self, u: InstanceUpdate) -> TestResult {
+        let inst = Instance {
+            name: u.name.trim().into(),
+            url: u.url.trim().trim_end_matches('/').into(),
+            role: Role(u.role.clone()),
+            insecure_skip_verify: u.insecure_skip_verify,
+            ..Default::default()
+        };
+        if inst.url.is_empty() {
+            return TestResult { message: "Renseignez l'URL de l'instance avant de tester.".into(), ..Default::default() };
+        }
+        let mut key = u.api_key.as_deref().map(str::trim).unwrap_or("").to_string();
+        if key.is_empty()
+            && let Ok(saved) = self.config().instance(&inst.name)
+        {
+            key = saved.resolve_api_key(self.secrets()).map(|(k, _)| k).unwrap_or_default();
+        }
+        if key.is_empty() {
+            return TestResult {
+                message: "Aucune clé d'API à tester.".into(),
+                hint: format!("Saisissez une clé dans le champ, ou exportez {}.", inst.api_key_env_var()),
+                ..Default::default()
+            };
+        }
+        // One attempt only: a settings test should report a flaky instance
+        // rather than quietly retry until it looks healthy.
+        let opts = dss::Options { timeout: Duration::from_secs(15), max_retries: 0, ..Default::default() };
+        let client = match Client::with_key(inst, &key, opts) {
+            Ok(c) => c,
+            Err(e) => return TestResult { message: format!("{e:#}"), ..Default::default() },
+        };
+        let start = Instant::now();
+        let projects = tokio::time::timeout(Duration::from_secs(20), client.list_projects())
+            .await
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("context deadline exceeded")));
+        let latency_ms = start.elapsed().as_millis() as i64;
+        match projects {
+            Err(e) => TestResult {
+                message: format!("{e:#}"),
+                hint: if dss::is_forbidden(&e) {
+                    "L'instance a répondu, mais la clé est refusée ou sans droits. Vérifiez qu'elle est active et personnelle."
+                } else if dss::is_not_found(&e) {
+                    "URL joignable mais /public/api absent : l'URL pointe peut-être sur un reverse proxy ou un autre service."
+                } else {
+                    "Vérifiez l'URL, le VPN, et le certificat TLS de l'instance."
+                }
+                .into(),
+                latency_ms,
+                ..Default::default()
+            },
+            Ok(p) if p.is_empty() => TestResult {
+                ok: true,
+                message: "Authentification réussie, mais aucun projet visible.".into(),
+                hint: "La clé fonctionne ; il lui manque des droits de lecture sur les projets.".into(),
+                latency_ms,
+                projects: 0,
+            },
+            Ok(p) => TestResult { ok: true, message: format!("Connecté — {} projet(s) visible(s).", p.len()), latency_ms, projects: p.len(), ..Default::default() },
         }
     }
-    let cfg = snowflake::Config {
-        account: u.account,
-        warehouse: u.warehouse,
-        role: u.role,
-        database: u.database,
-        schema: u.schema,
-        ..Default::default()
-    };
-    let client = match snowflake::Client::new(cfg, &token) {
-        Ok(c) => c,
-        Err(e) => return bad(format!("{e:#}")),
-    };
-    let asked = tokio::time::timeout(
-        Duration::from_secs(30),
-        client.query("SELECT CURRENT_USER(), CURRENT_ROLE(), CURRENT_WAREHOUSE()", 1, None),
-    )
-    .await
-    .unwrap_or_else(|_| Err(anyhow::anyhow!("context deadline exceeded")));
-    match asked {
-        Err(e) => refuse(StatusCode::BAD_GATEWAY, format!("{e:#}")),
-        Ok(r) => match r.rows.first().filter(|row| row.len() >= 3) {
-            Some(row) if r.rows.len() == 1 => ok(&SnowflakeTest { user: row[0].clone(), role: row[1].clone(), warehouse: row[2].clone() }),
-            _ => refuse(StatusCode::BAD_GATEWAY, "Snowflake a répondu sans dire qui il voyait"),
-        },
+
+    /// Checks the form's values — not the saved ones — by asking Snowflake
+    /// who it is talking to: a read of three session functions, nothing else.
+    pub(crate) async fn test_snowflake(&self, u: SnowflakeUpdate) -> Answer<SnowflakeTest> {
+        let mut token = u.token.as_deref().map(str::trim).unwrap_or("").to_string();
+        if token.is_empty() {
+            match self.config().snowflake.resolve_token(self.secrets()) {
+                Ok((t, _)) => token = t,
+                Err(e) => return Err(refused(StatusCode::BAD_REQUEST, format!("{e:#}"))),
+            }
+        }
+        let cfg = snowflake::Config {
+            account: u.account,
+            warehouse: u.warehouse,
+            role: u.role,
+            database: u.database,
+            schema: u.schema,
+            ..Default::default()
+        };
+        let client = snowflake::Client::new(cfg, &token).map_err(|e| refused(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+        let asked = tokio::time::timeout(
+            Duration::from_secs(30),
+            client.query("SELECT CURRENT_USER(), CURRENT_ROLE(), CURRENT_WAREHOUSE()", 1, None),
+        )
+        .await
+        .unwrap_or_else(|_| Err(anyhow::anyhow!("context deadline exceeded")));
+        let r = asked.map_err(|e| refused(StatusCode::BAD_GATEWAY, format!("{e:#}")))?;
+        match r.rows.first().filter(|row| row.len() >= 3) {
+            Some(row) if r.rows.len() == 1 => Ok(SnowflakeTest { user: row[0].clone(), role: row[1].clone(), warehouse: row[2].clone() }),
+            _ => Err(refused(StatusCode::BAD_GATEWAY, "Snowflake a répondu sans dire qui il voyait")),
+        }
     }
 }
