@@ -129,6 +129,11 @@ pub(crate) struct FlowView {
     isolated: Option<usize>,
     whole: Option<Arc<FlowResponse>>,
     isolating: Option<(Isolating, Task<Result<FlowResponse, String>>)>,
+    /// The selection of several in the inspector's place (multi.rs), the
+    /// one leaving it, and the box a Maj+glisser is drawing, in flow units.
+    multi: Option<super::multi::Multi>,
+    gone_multi: Option<super::multi::Multi>,
+    marquee: Option<((f64, f64), (f64, f64))>,
 }
 
 /// What an isolation lands on: the object selected, at the scale it was
@@ -159,6 +164,7 @@ enum Form {
     Removal,
     Scenario(u32),
     Zone(u32),
+    Multi,
 }
 
 /// What the palette can ask of the flow.
@@ -192,6 +198,9 @@ pub(crate) enum Act {
     /// The SQL console up or down, or up on a dataset's table.
     Console,
     Query(String),
+    /// `selectLit`, and `setSelection([])`.
+    SelectLit,
+    ClearSelection,
 }
 
 /// `openMenu` at a point of the canvas, on an object, a zone (by index)
@@ -216,13 +225,16 @@ enum Pick {
     OpenZone(usize),
     /// `editZone`: the zone panel.
     EditZone(usize),
+    /// What the zone holds, as the selection.
+    SelectZone(usize),
     /// What the native window does not do yet, said rather than silent.
     NotYet(&'static str),
 }
 
 /// What the flow asks of the window.
 pub(crate) enum Ask {
-    Build { object: String, mode: crate::dss::build::BuildMode },
+    /// One job over the objects named.
+    Build { objects: Vec<String>, mode: crate::dss::build::BuildMode },
 }
 
 /// `ARM_TIMEOUT`.
@@ -299,6 +311,9 @@ impl FlowView {
             isolated: None,
             whole: None,
             isolating: None,
+            multi: None,
+            gone_multi: None,
+            marquee: None,
         }
     }
 
@@ -328,6 +343,9 @@ impl FlowView {
 
     /// A build's news about `object`, shown while it is the one selected.
     pub fn build_note(&mut self, object: &str, text: String, tone: inspector::Tone) {
+        if let Some(m) = &mut self.multi {
+            return m.started(object, tone, text);
+        }
         if self.selected.and_then(|i| self.flow.as_ref().map(|f| f.nodes[i].id == object)).unwrap_or(false) {
             self.note = Some((text, tone));
         }
@@ -356,11 +374,22 @@ impl FlowView {
                         let kept = self.select_after.take().or_else(|| self.selected.and_then(|i| self.flow.as_ref().map(|old| old.nodes[i].id.clone())));
                         let note = self.note.take();
                         let at = self.anchor();
+                        let multi = self.multi.take();
                         self.isolated = None;
                         self.whole = Some(f.clone());
                         self.adopt(ui.ctx(), p, f.clone());
                         let again = kept.and_then(|id| f.nodes.iter().position(|n| n.id == id));
                         self.select(again);
+                        // And the selection of several: the next action is
+                        // usually on the same set.
+                        if let Some(mut m) = multi {
+                            let ids: Vec<String> = m.ids.iter().filter(|id| f.nodes.iter().any(|n| &n.id == *id)).cloned().collect();
+                            if ids.len() > 1 {
+                                m.set(ids, true);
+                                self.lineage = Some(m.ids.iter().flat_map(|id| lineage(&f, id)).collect());
+                                self.multi = Some(m);
+                            }
+                        }
                         if let Some(at) = at {
                             self.restore_anchor(at);
                         }
@@ -510,6 +539,8 @@ impl FlowView {
                 self.paint_coverage(false);
             } else if self.isolated.is_some() {
                 self.leave_isolation(server, ui.ctx(), p);
+            } else if self.multi.is_some() {
+                self.set_selection(vec![]);
             } else if self.selected.is_none() && self.filter.is_none() {
                 return Go::Home;
             } else {
@@ -557,7 +588,7 @@ impl FlowView {
             500.0 + 20.0
         } else if self.scenario.is_some() {
             self.scenario.as_ref().map_or(0.0, |s| s.rect(full, now).width()) + 20.0
-        } else if (self.selected.is_some() || self.zone.is_some()) && self.col_lineage.is_none() {
+        } else if (self.selected.is_some() || self.zone.is_some() || self.multi.is_some()) && self.col_lineage.is_none() {
             inspector::WIDTH + 20.0
         } else {
             0.0
@@ -599,7 +630,9 @@ impl FlowView {
         // window, so the canvas answers from under it.
         let resp = ui.interact(usable, ui.scope_id().with("canvas"), Sense::click_and_drag());
         let view = self.view.as_mut().unwrap();
-        if resp.dragged() {
+        // Maj held draws a box instead of moving the flow (below).
+        let shift = ui.input(|i| i.modifiers.shift);
+        if resp.dragged() && self.marquee.is_none() && !(shift && resp.drag_started()) {
             view.offset += resp.drag_delta();
         }
         if let Some(at) = resp.hover_pos() {
@@ -619,12 +652,39 @@ impl FlowView {
         // lineage is lit, which is always drawn on the flow.
         let zone_mode = flow.zones.len() >= 2 && (self.lineage.is_none() || self.zone.is_some()) && view.zoom < canvas::ZONE_MAP + canvas::FADE / 2.0;
         self.hover = resp.hover_pos().and_then(at).filter(|_| !zone_mode);
+        // A Maj+glisser is a Maj+clic over many cards: what the box touches
+        // joins what is about to be deleted, or the selection. Not on the
+        // map, whose zones are not selected several at a time here.
+        if resp.drag_started() && shift && !zone_mode && let Some(o) = ui.input(|i| i.pointer.press_origin()) {
+            self.marquee = Some((view.to_flow(o), view.to_flow(o)));
+        }
+        if let (Some(m), Some(at)) = (&mut self.marquee, resp.interact_pointer_pos()) {
+            m.1 = view.to_flow(at);
+        }
+        if resp.drag_stopped() && let Some(m) = self.marquee.take() {
+            let mut ids = super::multi::boxed(&flow, m);
+            if !ids.is_empty() {
+                match &mut self.removal {
+                    Some(r) => {
+                        ids.retain(|id| flow.nodes.iter().any(|n| &n.id == id && n.foreign.is_empty()));
+                        r.add(server, ui.ctx(), &self.instance, &self.project, &ids);
+                    }
+                    None => {
+                        let mut all = self.current_selection();
+                        all.extend(ids.into_iter().filter(|id| !all.contains(id)).collect::<Vec<_>>());
+                        self.set_selection(all);
+                    }
+                }
+            }
+        }
+        if self.marquee.is_some() {
+            ui.ctx().request_repaint();
+        }
         if resp.clicked()
             && let Some(pos) = resp.interact_pointer_pos()
         {
             let hit = at(pos).filter(|_| !zone_mode);
-            // Maj+clic picks the composer's inputs (`toggleInput`).
-            let picked = ui.input(|i| i.modifiers.shift) && hit.is_some_and(|i| self.compose.as_mut().is_some_and(|c| c.toggle_input(server, ui.ctx(), &self.instance, &flow.nodes[i])));
+            let picked = shift && hit.is_some_and(|i| self.pick(server, ui.ctx(), &flow.nodes[i]));
             // `zoneAt`: a zone is picked out at every zoom, by its box or,
             // in the flow, by the band its title is drawn in.
             let (x, y) = view.to_flow(pos);
@@ -694,6 +754,7 @@ impl FlowView {
             view: shown,
             rect: full,
             selected: self.selected,
+            multi: self.multi.as_ref().map_or(&[], |m| &m.ids),
             hover: self.hover,
             matches: self.lineage.as_ref(),
             zone_sel: self.zone.as_ref().map(|z| z.id.as_str()),
@@ -719,6 +780,9 @@ impl FlowView {
                 if let Some(g) = ghosts {
                     let amount = if frame.zones.len() < 2 || scene.matches.is_some() { 1.0 } else { ((shown.zoom - canvas::ZONE_MAP) / canvas::FADE).clamp(0.0, 1.0) };
                     super::compose::paint_ghosts(&painter, p, shown, g, (amount * 2.0 - 1.0).clamp(0.0, 1.0));
+                }
+                if let Some(m) = self.marquee {
+                    super::multi::paint_marquee(&painter, p, shown, m);
                 }
             }
         }
@@ -792,6 +856,8 @@ impl FlowView {
             Some(Form::Scenario(self.opened))
         } else if let Some(z) = &self.zone {
             Some(Form::Zone(z.serial))
+        } else if self.multi.is_some() && self.col_lineage.is_none() {
+            Some(Form::Multi)
         } else {
             // The inspector describes a flow object out of sight under the
             // columns; the selection stays, so leaving is a return.
@@ -799,7 +865,7 @@ impl FlowView {
         };
         let to = match form {
             Some(Form::Editor) => super::editor::Editor::rect(full, wide),
-            Some(Form::Inspector(_) | Form::Zone(_)) => inspector::rect(full),
+            Some(Form::Inspector(_) | Form::Zone(_) | Form::Multi) => inspector::rect(full),
             Some(Form::Dataset) => super::dataset::Dataset::rect(full),
             Some(Form::Variables) => super::variables::Variables::rect(full),
             Some(Form::Compose) => super::compose::rect(full),
@@ -812,7 +878,7 @@ impl FlowView {
                 (Some(Form::Removal), _) | (_, Some(Form::Removal)) | (None, None) => None,
                 (None, Some(_)) => Some(Kind::Open),
                 (Some(_), None) => Some(Kind::Close),
-                (Some(Form::Inspector(_) | Form::Zone(_)), Some(Form::Inspector(_) | Form::Zone(_))) | (Some(Form::Scenario(_)), Some(Form::Scenario(_))) => Some(Kind::Swap),
+                (Some(Form::Inspector(_) | Form::Zone(_) | Form::Multi), Some(Form::Inspector(_) | Form::Zone(_) | Form::Multi)) | (Some(Form::Scenario(_)), Some(Form::Scenario(_))) => Some(Kind::Swap),
                 _ => Some(Kind::Shape),
             };
             self.morph = kind.map(|k| (was, Morph::new(k, self.seat.map_or(to, |s| s.1), now)));
@@ -828,6 +894,7 @@ impl FlowView {
             self.gone_zone = None;
             self.gone_cp = None;
             self.gone_scen = None;
+            self.gone_multi = None;
         }
         let scenarios = self.scenarios.list().cloned();
         let shape = self.morph.as_ref().is_some_and(|(_, m)| m.kind == Kind::Shape);
@@ -878,6 +945,13 @@ impl FlowView {
                         if let Some(z) = &mut self.gone_zone {
                             z.hide_head = shape;
                             z.ui(ui, server, p, &flow, &self.instance, &self.project, full);
+                        }
+                    }
+                    // Kept under a panel opened from it, gone otherwise.
+                    Some(Form::Multi) => {
+                        if let Some(m) = self.gone_multi.as_mut().or(self.multi.as_mut()) {
+                            m.hide_head = shape;
+                            m.ui(ui, server, p, &flow, &self.instance, &self.project, full);
                         }
                     }
                     _ => {}
@@ -1011,7 +1085,38 @@ impl FlowView {
                     self.close_zone();
                     self.reload(server, ui.ctx());
                 }
-                Some(super::zone::Ask::Select) => self.toast = Some("La sélection de plusieurs objets : pas encore dans la fenêtre native.".into()),
+                Some(super::zone::Ask::Select) => {
+                    let ids = super::zone::members(&flow, &z.id).map(|n| n.id.clone()).collect();
+                    self.close_zone();
+                    self.set_selection(ids);
+                }
+                None => {}
+            }
+        } else if let Some(m) = self.multi.as_mut().filter(|_| self.col_lineage.is_none()) {
+            m.hide_head = shape;
+            match m.ui(ui, server, p, &flow, &self.instance, &self.project, full) {
+                Some(super::multi::Ask::Close) => self.set_selection(vec![]),
+                Some(super::multi::Ask::Change(ids)) => self.set_selection(ids),
+                Some(super::multi::Ask::Focus(id)) => {
+                    if let (Some(i), Some(v)) = (flow.nodes.iter().position(|n| n.id == id), self.view) {
+                        self.center_on(i, v.zoom.max(1.0));
+                    }
+                }
+                Some(super::multi::Ask::Build(mode, objects)) => self.asks.push(Ask::Build { objects, mode }),
+                Some(super::multi::Ask::Compose) => self.open_compose(server, ui.ctx(), "recipe"),
+                Some(super::multi::Ask::Storage) => self.toast = Some("Le stockage de plusieurs datasets : pas encore dans la fenêtre native.".into()),
+                Some(super::multi::Ask::Delete(ids)) => self.open_removal(server, ui.ctx(), ids),
+                // A zone change moves every zone's layout: read again, the
+                // selection carried across.
+                Some(super::multi::Ask::Moved(got)) => {
+                    if let Some(r) = got {
+                        let n = r.moved.len();
+                        let s = if n > 1 { "s" } else { "" };
+                        let zone = if !r.name.is_empty() { r.name.clone() } else { flow.zones.iter().find(|z| z.id == r.zone && !z.name.is_empty()).map_or(r.zone.clone(), |z| z.name.clone()) };
+                        self.toast = Some(format!("{n} objet{s} déplacé{s} vers {zone}"));
+                    }
+                    self.reload(server, ui.ctx());
+                }
                 None => {}
             }
         } else if let Some(i) = self.selected.filter(|_| self.col_lineage.is_none()) {
@@ -1119,7 +1224,7 @@ impl FlowView {
                         BuildMode::All => "tout l'amont",
                     };
                     self.note = Some((format!("Démarrage du build de {words}…"), inspector::Tone::Running));
-                    self.asks.push(Ask::Build { object: flow.nodes[i].id.clone(), mode });
+                    self.asks.push(Ask::Build { objects: vec![flow.nodes[i].id.clone()], mode });
                 }
                 None => {}
             }
@@ -1146,8 +1251,9 @@ impl FlowView {
             && shape
         {
             let painter = ui.painter_at(full);
-            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, va: Option<&super::variables::Variables>, zo: Option<&super::zone::ZonePanel>, cp: Option<&super::compose::Compose>, sc: Option<&mut super::scenarios::Scenario>| match f {
+            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, va: Option<&super::variables::Variables>, zo: Option<&super::zone::ZonePanel>, cp: Option<&super::compose::Compose>, sc: Option<&mut super::scenarios::Scenario>, mu: Option<&super::multi::Multi>| match f {
                 Form::Zone(_) => zo.map(|z| z.head(&painter, p, full)),
+                Form::Multi => mu.map(|m| m.head(&painter, p, full)),
                 Form::Inspector(i) => flow.nodes.get(i).map(|n| inspector::head(&painter, p, n, full)),
                 Form::Editor => ed.map(|e| e.head(&painter, p, full)),
                 Form::Dataset => ds.map(|d| d.head(&painter, p, full)),
@@ -1156,8 +1262,8 @@ impl FlowView {
                 Form::Scenario(_) => sc.map(|s| s.head(&painter, p, full)),
                 Form::Removal => None,
             };
-            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_vars.as_ref(), self.gone_zone.as_ref(), self.gone_cp.as_ref(), self.gone_scen.as_mut()));
-            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.vars.as_ref(), self.zone.as_ref(), self.compose.as_ref(), self.scenario.as_mut()));
+            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_vars.as_ref(), self.gone_zone.as_ref(), self.gone_cp.as_ref(), self.gone_scen.as_mut(), self.gone_multi.as_ref().or(self.multi.as_ref())));
+            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.vars.as_ref(), self.zone.as_ref(), self.compose.as_ref(), self.scenario.as_mut(), self.multi.as_ref()));
             if let (Some(a), Some(b)) = (old, new) {
                 m.heads(ui, &a, &b);
             }
@@ -1211,12 +1317,19 @@ impl FlowView {
                 let node = self.selected.map(|i| &flow.nodes[i]);
                 if let Some(n) = node {
                     text += &format!(" · lineage de {}", if n.name.is_empty() { &n.id } else { &n.name });
+                } else if let Some(m) = self.multi.as_ref().filter(|_| self.lineage.is_some()) {
+                    text += &format!(" · lineage de {} objets", m.ids.len());
                 }
                 let mut v = vec![(text.clone(), (10.0 + width(&text, &font) + 7.0 + 9.0 + 10.0).max(124.0 - 2.0))];
                 if node.is_some_and(|n| n.kind == "dataset" && n.foreign.is_empty()) {
                     v.push(("Colonnes".into(), 10.0 + width("Colonnes", &font) + 10.0));
                 }
                 v
+            }
+            // So is a selection's of several.
+            None if self.multi.is_some() && self.lineage.is_some() => {
+                let text = format!("Lineage · {} objets", self.multi.as_ref().map_or(0, |m| m.ids.len()));
+                vec![(text.clone(), (10.0 + width(&text, &font) + 10.0).max(124.0 - 2.0)), ("Isoler".into(), 10.0 + width("Isoler", &font) + 10.0)]
             }
             // A zone's lineage is its answer, dismissed with the zone.
             None if self.zone.is_some() && self.lineage.is_some() => {
@@ -1355,7 +1468,7 @@ impl FlowView {
             let r = boxed(*w, at);
             at.x += w + 2.0 + 8.0;
             if k == 0 {
-                if (self.selected.is_none() && self.zone.is_none()) || self.col_lineage.is_some() || self.isolated.is_some() {
+                if (self.selected.is_none() && self.zone.is_none() && self.multi.is_none()) || self.col_lineage.is_some() || self.isolated.is_some() {
                     // `.lens-lit`: clearing what the filter lit.
                     let resp = ui.interact(r, ui.scope_id().with("lens"), Sense::click());
                     if resp.hovered() {
@@ -1438,6 +1551,15 @@ impl FlowView {
         let mut add = |label: &str, hint: &'static str, action: Act, sub: &str| {
             out.push(Entry { kind: "command", label: label.into(), sub: sub.into(), hint, weight: 1.15, pinned: false, action });
         };
+        // The same for a selection of several, which is then what
+        // "selected" means.
+        if let Some(m) = &self.multi {
+            let sub = format!("{} objets sélectionnés", m.ids.len());
+            add("Construire ce qui manque…", "⇧B", Act::Build(BuildMode::Missing), &sub);
+            add("Changer de zone…", "", Act::Zone, &sub);
+            add("Supprimer la sélection…", "Suppr", Act::Remove, &sub);
+            add("Vider la sélection", "Échap", Act::ClearSelection, &sub);
+        }
         if let Some(i) = self.selected {
             let n = &flow.nodes[i];
             if server.client(&self.instance).ok().and_then(|c| crate::ui::flow::unbuildable(c.instance())).is_none() {
@@ -1463,6 +1585,9 @@ impl FlowView {
             add("Ouvrir dans DSS", "", Act::OpenInDss, &n.name);
         }
         add("Nouveau dataset", "⇧N", Act::Compose("dataset"), "");
+        if let Some(lit) = self.lineage.as_ref().filter(|l| l.len() > 1) {
+            add("Sélectionner les objets allumés", "", Act::SelectLit, &format!("{} objets", lit.len()));
+        }
         add("Rafraîchir le flow", "R", Act::Reload, "");
         add("Ajuster à l'écran", "F", Act::Fit, "");
         add("Variables du projet", "V", Act::Variables, "");
@@ -1550,14 +1675,25 @@ impl FlowView {
                     self.center_on(i, v.zoom.clamp(1.0, MAX_ZOOM));
                 }
             }
+            // A selection of several arms first, whatever the mode.
             Act::Build(mode) => {
-                if let Some(i) = self.selected {
-                    self.asks.push(Ask::Build { object: flow.nodes[i].id.clone(), mode });
+                if let Some(m) = &mut self.multi {
+                    if let Some(super::multi::Ask::Build(mode, objects)) = m.press_build(mode, &flow, ctx.input(|i| i.time)) {
+                        self.asks.push(Ask::Build { objects, mode });
+                    }
+                } else if let Some(i) = self.selected {
+                    self.asks.push(Ask::Build { objects: vec![flow.nodes[i].id.clone()], mode });
                 }
             }
-            Act::Zone => self.zone_edit.menu = true,
+            Act::Zone => match &mut self.multi {
+                Some(m) => m.focus_zone(),
+                None => self.zone_edit.menu = true,
+            },
             Act::Remove => {
-                if let Some(i) = self.selected {
+                if let Some(m) = &self.multi {
+                    let local = m.ids.iter().filter(|id| flow.nodes.iter().any(|n| &n.id == *id && n.foreign.is_empty())).cloned().collect();
+                    self.open_removal(server, ctx, local);
+                } else if let Some(i) = self.selected {
                     self.removal = Some(super::removal::RemovalPanel::open(server, ctx, &self.instance, &self.project, vec![flow.nodes[i].id.clone()]));
                 }
             }
@@ -1568,7 +1704,24 @@ impl FlowView {
                     crate::journal!("app: navigateur injoignable : {e:#}");
                 }
             }
-            Act::Lineage => self.frame_lit(&flow),
+            Act::Lineage => {
+                self.frame_lit(&flow);
+                if let (Some(m), Some(lit)) = (&self.multi, &self.lineage) {
+                    self.toast = Some(format!("{} objet(s) en amont et en aval des {} sélectionnés", lit.len() - m.ids.len(), m.ids.len()));
+                }
+            }
+            // What is lit — a filter, a lineage, a scenario's objects — taken
+            // as the selection.
+            Act::SelectLit => {
+                let lit: Vec<String> = flow.nodes.iter().filter(|n| self.lineage.as_ref().is_some_and(|l| l.contains(&n.id))).map(|n| n.id.clone()).collect();
+                if lit.len() < 2 {
+                    self.toast = Some("Allumez d'abord au moins deux objets — un filtre, un lineage, un scénario.".into());
+                } else {
+                    self.toast = Some(format!("{} objets sélectionnés", lit.len()));
+                    self.set_selection(lit);
+                }
+            }
+            Act::ClearSelection => self.set_selection(vec![]),
             Act::Rename => self.rename_selected(server),
             Act::Variables => self.open_variables(server, ctx),
             Act::Compose(kind) => self.open_compose(server, ctx, kind),
@@ -1745,6 +1898,7 @@ impl FlowView {
                 Pick::Act(a) => self.act(a, server, &ctx),
                 Pick::OpenZone(z) => self.open_zone(&flow.zones[z]),
                 Pick::EditZone(z) => self.open_zone_panel(flow, &flow.zones[z].id, true),
+                Pick::SelectZone(z) => self.set_selection(super::zone::members(flow, &flow.zones[z].id).map(|n| n.id.clone()).collect()),
                 Pick::NotYet(what) => self.toast = Some(format!("{what} : pas encore dans la fenêtre native.")),
                 _ => {}
             }
@@ -1779,6 +1933,7 @@ impl FlowView {
             Pick::Arm => self.armed_at = Some(ctx.input(|i| i.time)),
             Pick::OpenZone(z) => self.open_zone(&flow.zones[z]),
             Pick::EditZone(z) => self.open_zone_panel(flow, &flow.zones[z].id, true),
+            Pick::SelectZone(_) => {}
             Pick::NotYet(what) => self.toast = Some(format!("{what} : pas encore dans la fenêtre native.")),
         }
     }
@@ -1794,6 +1949,25 @@ impl FlowView {
             out.push((item("Nouveau dataset", "⇧N"), Some((false, Pick::Act(Act::Compose("dataset"))))));
         };
         let mut out: Vec<(Entry, Option<(bool, Pick)>)> = vec![];
+        // On a card of the selection of several, the menu is about the
+        // selection: the card is how it was reached.
+        if let (Some(i), Some(m)) = (node, &self.multi)
+            && m.ids.contains(&flow.nodes[i].id)
+        {
+            let n = m.ids.len();
+            let datasets = m.ids.iter().filter(|id| flow.nodes.iter().any(|x| &x.id == *id && x.kind == "dataset" && x.foreign.is_empty())).count();
+            out.push((Entry::Head(format!("{n} objets sélectionnés")), None));
+            if datasets > 0 {
+                let label = if datasets > 1 { format!("Nouvelle recipe sur ces {datasets} datasets") } else { "Nouvelle recipe sur ce dataset".into() };
+                out.push((item(&label, "N"), Some((false, Pick::Act(Act::Compose("recipe"))))));
+            }
+            out.push((item("Construire ce qui manque…", "⇧B"), Some((false, Pick::Act(Act::Build(crate::dss::build::BuildMode::Missing))))));
+            out.push((item("Changer de zone…", ""), Some((false, Pick::Act(Act::Zone)))));
+            out.push((item("Vider la sélection", "Échap"), Some((false, Pick::Act(Act::ClearSelection)))));
+            out.push((Entry::Sep, None));
+            out.push((Entry::Danger { label: format!("Supprimer les {n}…"), hint: "Suppr".into() }, Some((false, Pick::Act(Act::Remove)))));
+            return out;
+        }
         if let Some(i) = node {
             let n = &flow.nodes[i];
             let local = n.foreign.is_empty();
@@ -1843,7 +2017,7 @@ impl FlowView {
             let zone = &flow.zones[z];
             out.push((Entry::Head(if zone.name.is_empty() { "Zone par défaut".into() } else { zone.name.clone() }), None));
             out.push((Entry::Item { label: "Modifier la zone…".into(), hint: String::new(), disabled: zone.id.is_empty() }, Some((false, Pick::EditZone(z)))));
-            out.push((item("Sélectionner ses objets", ""), Some((false, Pick::NotYet("La sélection de plusieurs objets")))));
+            out.push((item("Sélectionner ses objets", ""), Some((false, Pick::SelectZone(z)))));
             out.push((item("Ouvrir la zone", ""), Some((false, Pick::OpenZone(z)))));
             out.push((item("Voir tout le projet", "F"), Some((false, Pick::Act(Act::Fit)))));
             if !zone_mode {
@@ -1901,8 +2075,10 @@ impl FlowView {
             self.close_scenario();
         }
         self.close_zone();
-        let from = self.selected.map(|i| &flow.nodes[i]);
-        self.compose = Some(super::compose::Compose::open(server, ctx, &self.instance, &flow, kind, from));
+        // A selection of several composes from all its datasets at once.
+        let ids = self.current_selection();
+        let from: Vec<_> = ids.iter().filter_map(|id| flow.nodes.iter().find(|n| &n.id == id)).collect();
+        self.compose = Some(super::compose::Compose::open(server, ctx, &self.instance, &flow, kind, &from));
     }
 
     /// `frameGhosts`: the proposal and what it reads brought into view, 80 px
@@ -2126,7 +2302,8 @@ impl FlowView {
         let view = self.painted?;
         let centre = |n: &crate::ui::flow::FlowNode| view.to_screen(n.x + n.w / 2.0, n.y + n.h / 2.0);
         let mid = self.usable.center();
-        let n = match self.selected {
+        let first = self.multi.as_ref().and_then(|m| m.ids.first()).and_then(|id| flow.nodes.iter().position(|n| &n.id == id));
+        let n = match self.selected.or(first) {
             Some(i) => flow.nodes.get(i)?,
             None => flow.nodes.iter().min_by(|a, b| centre(a).distance_sq(mid).total_cmp(&centre(b).distance_sq(mid)))?,
         };
@@ -2196,10 +2373,79 @@ impl FlowView {
         self.read = read(server, ctx, &self.instance, &self.project, false);
     }
 
+    /// `currentSelection`: the selection of several, or the one object.
+    fn current_selection(&self) -> Vec<String> {
+        match (&self.multi, self.selected, &self.flow) {
+            (Some(m), ..) => m.ids.clone(),
+            (None, Some(i), Some(f)) => vec![f.nodes[i].id.clone()],
+            _ => vec![],
+        }
+    }
+
+    /// `setSelection`, the one way the selection changes size: two or more
+    /// is the selection of several, one an ordinary selection, none nothing.
+    fn set_selection(&mut self, ids: Vec<String>) {
+        let Some(flow) = self.flow.clone() else { return };
+        if ids.len() < 2 {
+            return self.select(ids.first().and_then(|id| flow.nodes.iter().position(|n| &n.id == id)));
+        }
+        if self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
+            self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+            return;
+        }
+        // The panels about one object step aside.
+        self.gone = self.editor.take().or(self.gone.take());
+        self.gone_ds = self.dataset.take().or(self.gone_ds.take());
+        self.vars = None;
+        if self.scenario.is_some() {
+            self.close_scenario();
+        }
+        self.close_zone();
+        let mut m = self.multi.take().unwrap_or_default();
+        self.select(None);
+        // `lightSelectionLineage`: the lineage of all of them at once.
+        self.lineage = Some(ids.iter().flat_map(|id| lineage(&flow, id)).collect());
+        m.set(ids, false);
+        self.multi = Some(m);
+    }
+
+    /// Maj+clic on a card: the composer's inputs (`toggleInput`), what the
+    /// removal deletes (`toggleTarget`), else the selection — the one
+    /// selected and this one are how anyone picks two.
+    fn pick(&mut self, server: &Server, ctx: &egui::Context, n: &crate::ui::flow::FlowNode) -> bool {
+        if self.compose.as_mut().is_some_and(|c| c.toggle_input(server, ctx, &self.instance, n)) {
+            return true;
+        }
+        if let Some(r) = self.removal.as_mut().filter(|_| n.foreign.is_empty()) {
+            if !r.toggle(server, ctx, &self.instance, &self.project, &n.id) {
+                self.removal = None;
+            }
+            return true;
+        }
+        let mut ids = self.current_selection();
+        match ids.iter().position(|id| *id == n.id) {
+            Some(i) => drop(ids.remove(i)),
+            None => ids.push(n.id.clone()),
+        }
+        self.set_selection(ids);
+        true
+    }
+
+    /// `openRemoveFor`: the removal panel on what is of this project.
+    fn open_removal(&mut self, server: &Server, ctx: &egui::Context, ids: Vec<String>) {
+        self.dataset = None;
+        self.vars = None;
+        self.removal = Some(super::removal::RemovalPanel::open(server, ctx, &self.instance, &self.project, ids));
+    }
+
     fn select(&mut self, i: Option<usize>) {
-        // An object of the flow takes the seat from a scenario.
+        // An object of the flow takes the seat from a scenario, and from a
+        // selection of several.
         if i.is_some() && self.scenario.is_some() {
             self.gone_scen = self.scenario.take();
+        }
+        if let Some(m) = self.multi.take() {
+            self.gone_multi = Some(m);
         }
         self.selected = i;
         self.filter = None;

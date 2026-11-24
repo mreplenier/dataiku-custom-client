@@ -177,6 +177,8 @@ pub struct Scene<'a> {
     pub view: View,
     pub rect: Rect,
     pub selected: Option<usize>,
+    /// The selection of several (`multi`), drawn as selected.
+    pub multi: &'a [String],
     pub hover: Option<usize>,
     /// What is lit: the selection's lineage. The rest steps back.
     pub matches: Option<&'a HashSet<String>>,
@@ -748,6 +750,13 @@ fn nodes_simple(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) {
             painter.rect_filled(r, 0.0, c.gamma_multiply(a * alpha));
         }
     }
+    // A card is a few pixels of colour here: the selection of several is
+    // told from what is lit by an outline, 2 px, a pixel out.
+    let stroke = Stroke::new(2.0, p.accent.gamma_multiply(alpha));
+    let around = s.flow.nodes.iter().map(|n| (&n.id, n.x, n.y, n.w, n.h)).chain(s.flow.proxies.iter().map(|x| (&x.of, x.x, x.y, x.w, x.h)));
+    for (_, x, y, w, h) in around.filter(|o| s.multi.contains(o.0)) {
+        painter.rect_stroke(rect(x, y, w, h).expand(1.0), 0.0, stroke, egui::StrokeKind::Middle);
+    }
 }
 
 /// `_drawNodes`, at rest: a dataset's card with its kind's icon in a tinted
@@ -763,13 +772,15 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
         if let Some(n) = by_id.get(x.of.as_str())
             && r.intersects(s.rect)
         {
-            cards.push((r, n, &s.proxy_labels[i], true, false, false, s.fade(|f| &f.proxies, i)));
+            // A proxy is its object: selected with it.
+            let selected = s.multi.contains(&n.id) || s.selected.is_some_and(|k| s.flow.nodes[k].id == n.id);
+            cards.push((r, n, &s.proxy_labels[i], true, selected, false, s.fade(|f| &f.proxies, i)));
         }
     }
     for (i, n) in s.flow.nodes.iter().enumerate() {
         let r = rect(n.x, n.y, n.w, n.h);
         if r.intersects(s.rect) {
-            cards.push((r, n, &s.labels[i], false, s.selected == Some(i), s.hover == Some(i), s.fade(|f| &f.nodes, i)));
+            cards.push((r, n, &s.labels[i], false, s.selected == Some(i) || s.multi.contains(&n.id), s.hover == Some(i), s.fade(|f| &f.nodes, i)));
         }
     }
     let with_text = cards.len() <= MAX_LABELS;

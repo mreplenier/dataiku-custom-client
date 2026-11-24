@@ -28,6 +28,7 @@ mod inspector;
 mod jobs;
 mod kit;
 mod motion;
+mod multi;
 mod palette;
 mod recipe_settings;
 mod reference;
@@ -214,8 +215,8 @@ impl eframe::App for App {
                     self.toast = Some((t, false, ctx.input(|i| i.time)));
                 }
                 for ask in f.take_asks() {
-                    let flow::Ask::Build { object, mode } = ask;
-                    self.jobs.start(&self.server, &ctx, &f.instance, &f.project, &object, mode);
+                    let flow::Ask::Build { objects, mode } = ask;
+                    self.jobs.start(&self.server, &ctx, &f.instance, &f.project, objects, mode);
                 }
             }
             let next = self.topbar(ui, full, maximized);

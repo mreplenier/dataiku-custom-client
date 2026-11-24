@@ -354,57 +354,29 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
         0.0
     };
     let select = Rect::from_min_size(pos2(x, row), vec2(w - if edit_w > 0.0 { edit_w + 6.0 } else { 0.0 }, 27.0));
-    let s = ui.interact(select, ui.scope_id().with("zone-select"), Sense::click());
-    let (fill, edge) = if s.hovered() { (p.bg_hover, p.border_strong) } else { (p.bg_elevated, p.border) };
-    painter.rect(select, kit::RADIUS_SM, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-    painter.text(pos2(select.left() + 10.0, select.center().y), Align2::LEFT_CENTER, &label, sans(13.0, 400), p.text);
-    let c = pos2(select.right() - 1.0 - 8.0 - 3.5, select.center().y - 0.5);
-    let d = 3.5 * std::f32::consts::SQRT_2;
-    painter.line(vec![c + vec2(-d, 0.0), c + vec2(0.0, d), c + vec2(d, 0.0)], Stroke::new(1.3, p.text_faint));
-    if s.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    // `renderZoneBox`'s options, in the select's list.
+    let mut options: Vec<(String, String)> = vec![];
+    if current.is_none() {
+        options.push((String::new(), "Zone par défaut".into()));
     }
-    if s.clicked() {
-        edit.menu = !edit.menu;
-    }
+    options.extend(f.zones.iter().filter(|z| !z.id.is_empty()).map(|z| (z.id.clone(), if z.name.is_empty() { z.id.clone() } else { z.name.clone() })));
+    options.push(("__new__".into(), "Nouvelle zone…".into()));
     let mut asked = None;
+    match zone_select(ui, painter, p, select, "zone", &label, &mut edit.menu, &options, &n.zone, true) {
+        Some(id) if id == "__new__" => {
+            edit.naming = true;
+            edit.name.clear();
+        }
+        Some(id) if id != n.zone => {
+            edit.naming = false;
+            asked = Some(Ask::MoveZone { zone: id, new_zone: String::new() });
+        }
+        _ => {}
+    }
     if edit_w > 0.0 {
         let r = Rect::from_min_size(pos2(x + w - edit_w, select.center().y - 10.0), vec2(edit_w, 20.0));
         if button(ui, painter, p, r, "Modifier", ButtonLook::Quiet, 12.0).clicked() {
             asked = Some(Ask::EditZone);
-        }
-    }
-
-    // `renderZoneBox`'s options, in the select's list.
-    if edit.menu {
-        let mut options: Vec<(String, String)> = vec![];
-        if current.is_none() {
-            options.push((String::new(), "Zone par défaut".into()));
-        }
-        options.extend(f.zones.iter().filter(|z| !z.id.is_empty()).map(|z| (z.id.clone(), if z.name.is_empty() { z.id.clone() } else { z.name.clone() })));
-        options.push(("__new__".into(), "Nouvelle zone…".into()));
-        let area = egui::Area::new(ui.scope_id().with("zone-menu")).fixed_pos(pos2(select.left(), select.bottom() + 4.0)).order(egui::Order::Foreground);
-        let shown = area.show(ui.ctx(), |ui| {
-            egui::Frame::new().fill(p.bg_elevated).stroke(Stroke::new(1.0, p.border_strong)).corner_radius(kit::RADIUS).inner_margin(4.0).show(ui, |ui| {
-                ui.set_width(select.width() - 8.0);
-                for (id, name) in &options {
-                    let on = *id == n.zone;
-                    let text = egui::RichText::new(name).font(sans(13.0, if on { 550 } else { 400 })).color(if on { p.text } else { p.text_dim });
-                    if ui.add(egui::Button::selectable(on, text).min_size(vec2(select.width() - 8.0, 27.0))).clicked() {
-                        edit.menu = false;
-                        if id == "__new__" {
-                            edit.naming = true;
-                            edit.name.clear();
-                        } else if *id != n.zone {
-                            edit.naming = false;
-                            asked = Some(Ask::MoveZone { zone: id.clone(), new_zone: String::new() });
-                        }
-                    }
-                }
-            });
-        });
-        if asked.is_none() && !edit.naming && shown.response.clicked_elsewhere() && !s.clicked() {
-            edit.menu = false;
         }
     }
 
@@ -446,6 +418,49 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
     (top, asked)
 }
 
+/// `.select` with its word and its caret, and its options in a list under it
+/// while `open`: answers the option picked, by id.
+#[allow(clippy::too_many_arguments)]
+pub fn zone_select(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, select: Rect, salt: &str, label: &str, open: &mut bool, options: &[(String, String)], current: &str, enabled: bool) -> Option<String> {
+    let s = ui.interact(select, ui.scope_id().with((salt, "select")), Sense::click());
+    let hover = s.hovered() && enabled;
+    let (fill, edge) = if hover { (p.bg_hover, p.border_strong) } else { (p.bg_elevated, p.border) };
+    let fade = if enabled { 1.0 } else { 0.5 };
+    painter.rect(select, kit::RADIUS_SM, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+    painter.text(pos2(select.left() + 10.0, select.center().y), Align2::LEFT_CENTER, label, sans(13.0, 400), p.text.gamma_multiply(fade));
+    let c = pos2(select.right() - 1.0 - 8.0 - 3.5, select.center().y - 0.5);
+    let d = 3.5 * std::f32::consts::SQRT_2;
+    painter.line(vec![c + vec2(-d, 0.0), c + vec2(0.0, d), c + vec2(d, 0.0)], Stroke::new(1.3, p.text_faint.gamma_multiply(fade)));
+    if s.hovered() {
+        ui.ctx().set_cursor_icon(if enabled { egui::CursorIcon::PointingHand } else { egui::CursorIcon::NotAllowed });
+    }
+    if s.clicked() && enabled {
+        *open = !*open;
+    }
+    if !*open || !enabled {
+        *open = false;
+        return None;
+    }
+    let mut picked = None;
+    let area = egui::Area::new(ui.scope_id().with((salt, "menu"))).fixed_pos(pos2(select.left(), select.bottom() + 4.0)).order(egui::Order::Foreground);
+    let shown = area.show(ui.ctx(), |ui| {
+        egui::Frame::new().fill(p.bg_elevated).stroke(Stroke::new(1.0, p.border_strong)).corner_radius(kit::RADIUS).inner_margin(4.0).show(ui, |ui| {
+            ui.set_width(select.width() - 8.0);
+            for (id, name) in options {
+                let on = id == current;
+                let text = egui::RichText::new(name).font(sans(13.0, if on { 550 } else { 400 })).color(if on { p.text } else { p.text_dim });
+                if ui.add(egui::Button::selectable(on, text).min_size(vec2(select.width() - 8.0, 27.0))).clicked() {
+                    picked = Some(id.clone());
+                }
+            }
+        });
+    });
+    if picked.is_some() || (shown.response.clicked_elsewhere() && !s.clicked()) {
+        *open = false;
+    }
+    picked
+}
+
 /// `.build`: the three ways to build the object, `flex: 1` each, the widest
 /// word taking what it needs; the widest build arms before it runs, and a
 /// note under them says what the last one did.
@@ -479,8 +494,23 @@ fn build(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32, w: f32
         ("Ce qui manque", BuildMode::Missing),
         ("Tout l'amont", BuildMode::All),
     ];
-    let label = |i: usize| if i == 2 && extra.armed { "Confirmer" } else { modes[i].0 };
-    let need: Vec<f32> = (0..3).map(|i| 1.0 + 6.0 + painter.layout_no_wrap(modes[i].0.to_string(), sans(12.0, 450), p.text_dim).size().x + 6.0 + 1.0).collect();
+    let armed = extra.armed.then_some(2);
+    let asked = build_row(ui, painter, p, x, w, row, [modes[0].0, modes[1].0, modes[2].0], armed, extra.unbuildable.is_none())
+        .map(|i| if i == 2 && !extra.armed { Ask::Arm } else { Ask::Build(modes[i].1) });
+    if let Some((_, color)) = &note {
+        for (k, l) in note_lines.iter().enumerate() {
+            painter.text(pos2(x, row + 26.0 + 6.0 + LINE * (k as f32 + 0.5)), Align2::LEFT_CENTER, l, sans(12.0, 400), *color);
+        }
+    }
+    (top, asked)
+}
+
+/// `.build-row` at `row`: three `.build-btn`s, `flex: 1` each, the widest word
+/// taking what it needs, the one `armed` saying « Confirmer ». Answers the
+/// one pressed.
+#[allow(clippy::too_many_arguments)]
+pub fn build_row(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32, w: f32, row: f32, labels: [&str; 3], armed: Option<usize>, enabled: bool) -> Option<usize> {
+    let need: Vec<f32> = labels.iter().map(|l| 1.0 + 6.0 + painter.layout_no_wrap(l.to_string(), sans(12.0, 450), p.text_dim).size().x + 6.0 + 1.0).collect();
     let room = w - 4.0 * 2.0;
     // flex: 1 1 0 with a floor at the content: what does not fit its share
     // keeps its size, the others split the rest.
@@ -488,23 +518,17 @@ fn build(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32, w: f32
     let taken: f32 = need.iter().zip(&fixed).filter(|(_, f)| **f).map(|(n, _)| n).sum();
     let free = fixed.iter().filter(|f| !**f).count().max(1) as f32;
     let mut bx = x;
-    let mut asked = None;
+    let mut pressed = None;
     for i in 0..3 {
         let bw = if fixed[i] { need[i] } else { (room - taken) / free };
         let r = Rect::from_min_size(pos2(bx, row), vec2(bw, 26.0));
-        let look = if i == 2 && extra.armed { ButtonLook::Armed } else { ButtonLook::Bordered };
-        let enabled = extra.unbuildable.is_none();
-        if button(ui, painter, p, r, label(i), if enabled { look } else { ButtonLook::Disabled }, 12.0).clicked() && enabled {
-            asked = Some(if i == 2 && !extra.armed { Ask::Arm } else { Ask::Build(modes[i].1) });
+        let (label, look) = if armed == Some(i) { ("Confirmer", ButtonLook::Armed) } else { (labels[i], ButtonLook::Bordered) };
+        if button(ui, painter, p, r, label, if enabled { look } else { ButtonLook::Disabled }, 12.0).clicked() && enabled {
+            pressed = Some(i);
         }
         bx += bw + 4.0;
     }
-    if let Some((_, color)) = &note {
-        for (k, l) in note_lines.iter().enumerate() {
-            painter.text(pos2(x, row + 26.0 + 6.0 + LINE * (k as f32 + 0.5)), Align2::LEFT_CENTER, l, sans(12.0, 400), *color);
-        }
-    }
-    (top, asked)
+    pressed
 }
 
 /// `.inspector-actions`: the main action across, then two side by side.
