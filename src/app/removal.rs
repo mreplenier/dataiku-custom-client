@@ -26,6 +26,12 @@ pub(crate) struct RemovalPanel {
     running: Option<Task<Result<RemoveResult, String>>>,
     /// The footer's line, by kind: "", "warn", "danger", "error".
     error: Option<String>,
+    /// How tall it was last drawn, and its title: the seat's morph needs
+    /// both before it is drawn again.
+    pub height: f32,
+    title: String,
+    /// Drawn by the seat's morph while it changes shape.
+    pub hide_head: bool,
 }
 
 /// What the panel asks of the flow.
@@ -43,7 +49,7 @@ pub(crate) struct Doomed {
 impl RemovalPanel {
     pub fn open(server: &Server, ctx: &egui::Context, instance: &str, project: &str, refs: Vec<String>) -> RemovalPanel {
         let plan = plan(server, ctx, instance, project, refs.clone());
-        RemovalPanel { refs, plan, drop_data: false, armed_at: None, running: None, error: None }
+        RemovalPanel { refs, plan, drop_data: false, armed_at: None, running: None, error: None, height: 1.0 + 45.0 + 18.0 + 1.0 + 45.0 + 1.0, title: String::new(), hide_head: false }
     }
 
     /// `toggleTarget`, Maj+clic while the panel is open: the object joins
@@ -90,6 +96,16 @@ impl RemovalPanel {
         Rect::from_min_size(pos2(full.right() - 10.0 - WIDTH, full.top() + 57.0), vec2(WIDTH, h))
     }
 
+    /// The badge and the title, for the seat's morph.
+    pub fn head(&self, painter: &egui::Painter, p: &Palette, full: Rect) -> kit::Head {
+        let panel = Self::rect(full, self.height);
+        let row = panel.top() + 1.0 + 22.0;
+        let x = panel.left() + 1.0 + 12.0;
+        let badge = kit::Badge { text: "suppression".into(), ground: p.danger.gamma_multiply(0.12), ink: p.danger, dot: p.text_faint };
+        let name_x = x + badge.width(painter) + 9.0;
+        kit::Head { badge: Some((pos2(x, row), badge)), name: (pos2(name_x, row), vec![self.title.clone()], 13.0, p.text, 0.0) }
+    }
+
     pub fn ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, instance: &str, project: &str, full: Rect) -> Option<Ask> {
         let now = ui.input(|i| i.time);
         if self.armed_at.is_some_and(|t| now - t > ARM_S) {
@@ -106,7 +122,8 @@ impl RemovalPanel {
             }
             self.running = None;
         }
-        let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, ui.scope_id().with("removal")));
+        // On the seat's layer, so that its morph moves and fades it.
+        let painter = ui.painter().clone();
         let w = WIDTH - 2.0;
         let plan = self.plan.ready().cloned();
         let (title, status) = match &plan {
@@ -124,6 +141,10 @@ impl RemovalPanel {
         let body_w = w - 28.0;
         let body_h: f32 = 4.0 + body.iter().map(|b| b.height(&painter, p, body_w)).sum::<f32>() + 14.0;
         let height = 1.0 + 45.0 + body_h + 1.0 + 45.0 + 1.0;
+        if height != self.height {
+            self.height = height;
+            ui.ctx().request_repaint();
+        }
         let panel = Self::rect(full, height);
         painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
         let _ = ui.interact(panel, ui.scope_id().with("removal-panel"), Sense::click_and_drag());
@@ -135,9 +156,11 @@ impl RemovalPanel {
         let badge_font = sans(12.0, 500);
         let bw = painter.layout_no_wrap("suppression".into(), badge_font.clone(), p.danger).size().x + 7.0 + 6.0 + 5.0 + 7.0;
         let badge = Rect::from_min_size(pos2(x, head.center().y - 9.5), vec2(bw, 19.0));
-        painter.rect_filled(badge, 4.0, p.danger.gamma_multiply(0.12));
-        painter.circle_filled(pos2(badge.left() + 10.0, badge.center().y), 3.0, p.text_faint);
-        painter.text(pos2(badge.left() + 18.0, badge.center().y), Align2::LEFT_CENTER, "suppression", badge_font, p.danger);
+        if !self.hide_head {
+            painter.rect_filled(badge, 4.0, p.danger.gamma_multiply(0.12));
+            painter.circle_filled(pos2(badge.left() + 10.0, badge.center().y), 3.0, p.text_faint);
+            painter.text(pos2(badge.left() + 18.0, badge.center().y), Align2::LEFT_CENTER, "suppression", badge_font, p.danger);
+        }
         x = badge.right() + 9.0;
         let close = Rect::from_min_size(pos2(head.right() - 10.0 - 24.0, head.center().y - 12.0), vec2(24.0, 24.0));
         let c = ui.interact(close, ui.scope_id().with("rm-close"), Sense::click());
@@ -161,7 +184,10 @@ impl RemovalPanel {
         }
         let tfont = sans(13.0, 550);
         let t = super::canvas::truncate(&title, right - x, |s| painter.layout_no_wrap(s.into(), tfont.clone(), p.text).size().x);
-        painter.text(pos2(x, head.center().y), Align2::LEFT_CENTER, t, tfont, p.text);
+        if !self.hide_head {
+            painter.text(pos2(x, head.center().y), Align2::LEFT_CENTER, &t, tfont, p.text);
+        }
+        self.title = t;
 
         // `.ds-body`.
         let mut y = head.bottom() + 1.0 + 4.0;

@@ -138,6 +138,8 @@ pub(crate) struct FlowView {
     /// one leaving it, and the box a Maj+glisser is drawing, in flow units.
     multi: Option<super::multi::Multi>,
     gone_multi: Option<super::multi::Multi>,
+    /// The removal panel leaving the seat.
+    gone_rm: Option<super::removal::RemovalPanel>,
     marquee: Option<((f64, f64), (f64, f64))>,
 }
 
@@ -323,6 +325,7 @@ impl FlowView {
             isolating: None,
             multi: None,
             gone_multi: None,
+            gone_rm: None,
             marquee: None,
         }
     }
@@ -917,9 +920,7 @@ impl FlowView {
             hide_head,
         };
 
-        // The seat: what holds it now, and a morph when that changed. The
-        // removal panel paints on a layer of its own and comes and goes as
-        // it did.
+        // The seat: what holds it now, and a morph when that changed.
         let now = ui.input(|i| i.time);
         let form = if self.editor.is_some() {
             Some(Form::Editor)
@@ -948,13 +949,14 @@ impl FlowView {
             Some(Form::Dataset) => super::dataset::Dataset::rect(full),
             Some(Form::Variables) => super::variables::Variables::rect(full),
             Some(Form::Compose) => super::compose::rect(full),
+            Some(Form::Removal) => super::removal::RemovalPanel::rect(full, self.removal.as_ref().map_or(0.0, |r| r.height)),
             Some(Form::Scenario(_)) => self.scenario.as_ref().map_or(Rect::NOTHING, |s| s.rect(full, now)),
             _ => self.seat.map_or(Rect::NOTHING, |s| s.1),
         };
         let was = self.seat.map(|s| s.0);
         if form != was {
             let kind = match (was, form) {
-                (Some(Form::Removal), _) | (_, Some(Form::Removal)) | (None, None) => None,
+                (None, None) => None,
                 (None, Some(_)) => Some(Kind::Open),
                 (Some(_), None) => Some(Kind::Close),
                 (Some(Form::Inspector(_) | Form::Zone(_) | Form::Multi), Some(Form::Inspector(_) | Form::Zone(_) | Form::Multi)) | (Some(Form::Scenario(_)), Some(Form::Scenario(_))) => Some(Kind::Swap),
@@ -974,6 +976,7 @@ impl FlowView {
             self.gone_cp = None;
             self.gone_scen = None;
             self.gone_multi = None;
+            self.gone_rm = None;
         }
         let scenarios = self.scenarios.list().cloned();
         let shape = self.morph.as_ref().is_some_and(|(_, m)| m.kind == Kind::Shape);
@@ -1024,6 +1027,12 @@ impl FlowView {
                         if let Some(z) = &mut self.gone_zone {
                             z.hide_head = shape;
                             z.ui(ui, server, p, &flow, &self.instance, &self.project, full);
+                        }
+                    }
+                    Some(Form::Removal) => {
+                        if let Some(r) = &mut self.gone_rm {
+                            r.hide_head = shape;
+                            r.ui(ui, server, p, &self.instance, &self.project, full);
                         }
                     }
                     // Kept under a panel opened from it, gone otherwise.
@@ -1126,8 +1135,9 @@ impl FlowView {
                 None => {}
             }
         } else if let Some(panel) = &mut self.removal {
+            panel.hide_head = shape;
             match panel.ui(ui, server, p, &self.instance, &self.project, full) {
-                Some(super::removal::Ask::Close) => self.removal = None,
+                Some(super::removal::Ask::Close) => self.gone_rm = self.removal.take(),
                 Some(super::removal::Ask::Removed(r)) => {
                     let n = r.deleted.len();
                     let s = if n > 1 { "s" } else { "" };
@@ -1330,7 +1340,7 @@ impl FlowView {
             && shape
         {
             let painter = ui.painter_at(full);
-            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, va: Option<&super::variables::Variables>, zo: Option<&super::zone::ZonePanel>, cp: Option<&super::compose::Compose>, sc: Option<&mut super::scenarios::Scenario>, mu: Option<&super::multi::Multi>| match f {
+            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, va: Option<&super::variables::Variables>, zo: Option<&super::zone::ZonePanel>, cp: Option<&super::compose::Compose>, sc: Option<&mut super::scenarios::Scenario>, mu: Option<&super::multi::Multi>, rm: Option<&super::removal::RemovalPanel>| match f {
                 Form::Zone(_) => zo.map(|z| z.head(&painter, p, full)),
                 Form::Multi => mu.map(|m| m.head(&painter, p, full)),
                 Form::Inspector(i) => flow.nodes.get(i).map(|n| inspector::head(&painter, p, n, full)),
@@ -1339,10 +1349,10 @@ impl FlowView {
                 Form::Variables => va.map(|v| v.head(&painter, p, full)),
                 Form::Compose => cp.map(|c| c.head(&painter, p, full)),
                 Form::Scenario(_) => sc.map(|s| s.head(&painter, p, full)),
-                Form::Removal => None,
+                Form::Removal => rm.map(|r| r.head(&painter, p, full)),
             };
-            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_vars.as_ref(), self.gone_zone.as_ref(), self.gone_cp.as_ref(), self.gone_scen.as_mut(), self.gone_multi.as_ref().or(self.multi.as_ref())));
-            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.vars.as_ref(), self.zone.as_ref(), self.compose.as_ref(), self.scenario.as_mut(), self.multi.as_ref()));
+            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_vars.as_ref(), self.gone_zone.as_ref(), self.gone_cp.as_ref(), self.gone_scen.as_mut(), self.gone_multi.as_ref().or(self.multi.as_ref()), self.gone_rm.as_ref()));
+            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.vars.as_ref(), self.zone.as_ref(), self.compose.as_ref(), self.scenario.as_mut(), self.multi.as_ref(), self.removal.as_ref()));
             if let (Some(a), Some(b)) = (old, new) {
                 m.heads(ui, &a, &b);
             }
@@ -1911,7 +1921,7 @@ impl FlowView {
             self.gone = self.editor.take();
         }
         self.gone_ds = self.dataset.take().or(self.gone_ds.take());
-        self.removal = None;
+        self.gone_rm = self.removal.take();
         self.select(None);
         self.gone_scen = self.scenario.take();
         self.opened += 1;
@@ -2503,7 +2513,7 @@ impl FlowView {
         }
         if let Some(r) = self.removal.as_mut().filter(|_| n.foreign.is_empty()) {
             if !r.toggle(server, ctx, &self.instance, &self.project, &n.id) {
-                self.removal = None;
+                self.gone_rm = self.removal.take();
             }
             return true;
         }
@@ -2566,7 +2576,7 @@ impl FlowView {
         self.editor = None;
         self.dataset = None;
         self.vars = None;
-        self.removal = None;
+        self.gone_rm = self.removal.take();
         if self.scenario.is_some() {
             self.close_scenario();
         }
