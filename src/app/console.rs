@@ -85,7 +85,8 @@ pub(crate) struct Console {
 
 /// What the console asks of the flow.
 pub(crate) enum Ask {
-    Toast(String),
+    /// « Ouvrir les réglages ».
+    Settings,
 }
 
 impl Console {
@@ -464,7 +465,7 @@ impl Console {
             painter.galley(pos2(work.center().x, top), g, p.warn);
             let r = Rect::from_min_size(pos2(work.center().x - bw / 2.0, top + gh + 10.0), vec2(bw, 27.0));
             if foot_button(ui, &painter, p, r, ui.scope_id().with("settings"), label, false, false, false) {
-                asked = Some(Ask::Toast("Les réglages ne sont pas encore dans la fenêtre native.".into()));
+                asked = Some(Ask::Settings);
             }
         } else {
             self.body(ui, server, p, work, now);

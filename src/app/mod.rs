@@ -38,6 +38,7 @@ mod scenariodiff;
 mod scenariomap;
 mod scenarios;
 mod schemadiff;
+mod settings;
 mod settle;
 mod snapshot;
 mod theme;
@@ -94,6 +95,8 @@ pub struct Start {
     pub project: String,
     /// An object of the project to land on.
     pub object: String,
+    /// The settings open over it (`#settings`).
+    pub settings: bool,
 }
 
 enum Screen {
@@ -116,6 +119,12 @@ struct App {
     palette_projects: Option<Task<Result<crate::ui::listing::ProjectsResponse, String>>>,
     /// The instance picked in the menu, for the screen that opens next.
     next_instance: Option<String>,
+    settings: settings::Settings,
+    /// The top bar's tools island as last drawn: what the settings grow
+    /// out of.
+    tools: Option<(Rect, Vec<kit::Item<'static>>)>,
+    /// The theme the settings say to open in, as last saved.
+    start_theme: String,
 }
 
 /// The key the web page remembers the last chosen theme under, shared so
@@ -150,7 +159,12 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
                 home::remember(&server, &view.instance, &start.project);
                 Screen::Flow(view)
             };
-            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None }))
+            let mut settings = settings::Settings::default();
+            if start.settings {
+                settings.open(&server, None, 0.0);
+            }
+            let start_theme = server.config().theme;
+            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, tools: None, start_theme }))
         }),
     )
     .map_err(|e| anyhow::anyhow!("fenêtre : {e}"))
@@ -202,10 +216,19 @@ impl eframe::App for App {
             } else if bar.drag_started_by(egui::PointerButton::Primary) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
             }
+            // Ctrl+, anywhere; while the sheet is up it owns the keyboard,
+            // so the screen's shortcuts cannot fire behind it.
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
+                self.open_settings(&ctx);
+            }
+            let held = if self.settings.open { ctx.input_mut(|i| std::mem::take(&mut i.events)) } else { vec![] };
             let next = match &mut self.screen {
                 Screen::Home(h) => h.ui(ui, &self.server, &p),
                 Screen::Flow(f) => f.ui(ui, &self.server, &p),
             };
+            if !held.is_empty() {
+                ctx.input_mut(|i| i.events = held);
+            }
             if !matches!(next, Go::Stay) {
                 go = next;
             }
@@ -213,9 +236,15 @@ impl eframe::App for App {
                 if let Some(t) = f.toast.take() {
                     self.toast = Some((t, false, ctx.input(|i| i.time)));
                 }
+                let mut settings = false;
                 for ask in f.take_asks() {
-                    let flow::Ask::Build { object, mode } = ask;
-                    self.jobs.start(&self.server, &ctx, &f.instance, &f.project, &object, mode);
+                    match ask {
+                        flow::Ask::Build { object, mode } => self.jobs.start(&self.server, &ctx, &f.instance, &f.project, &object, mode),
+                        flow::Ask::Settings => settings = true,
+                    }
+                }
+                if settings {
+                    self.open_settings(&ctx);
                 }
             }
             let next = self.topbar(ui, full, maximized);
@@ -225,7 +254,8 @@ impl eframe::App for App {
             self.draw_toast(ui, full);
             // Ctrl+K anywhere, or / where nothing is being typed.
             let typing = ctx.memory(|m| m.focused().is_some());
-            let (ctrl_k, slash) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::COMMAND, egui::Key::K), !typing && i.consume_key(egui::Modifiers::NONE, egui::Key::Slash)));
+            let free = !self.settings.open;
+            let (ctrl_k, slash) = ctx.input_mut(|i| (free && i.consume_key(egui::Modifiers::COMMAND, egui::Key::K), free && !typing && i.consume_key(egui::Modifiers::NONE, egui::Key::Slash)));
             if ctrl_k || slash {
                 if self.finder.open {
                     self.finder.open = false;
@@ -239,6 +269,10 @@ impl eframe::App for App {
                 if let Some(act) = self.finder.ui(ui, &p, full, source) {
                     go = self.palette_act(act, &ctx);
                 }
+            }
+            let items = self.tools.as_ref().map(|t| t.1.clone()).unwrap_or_default();
+            if let Some(saved) = self.settings.ui(ui, &self.server, &p, full, &items) {
+                go = self.settings_saved(&ctx, saved);
             }
         });
         resize_edges(&ctx);
@@ -271,6 +305,7 @@ enum PaletteAct {
     Project(String),
     Theme,
     Home,
+    Settings,
     Prefill(&'static str),
 }
 
@@ -318,6 +353,7 @@ impl App {
         };
         let command = |label: &str, hint: &'static str, action| Entry { kind: "command", label: label.into(), sub: String::new(), hint, weight: 1.15, pinned: false, action };
         out.push(command("Thème clair / sombre", "T", PaletteAct::Theme));
+        out.push(command("Réglages", "Ctrl+,", PaletteAct::Settings));
         out.push(command("Accueil", "Échap", PaletteAct::Home));
         if let Some(Ok(list)) = self.palette_projects.as_mut().and_then(|t| t.ready()) {
             for pr in &list.projects {
@@ -351,9 +387,36 @@ impl App {
             }
             PaletteAct::Theme => self.toggle_theme(ctx),
             PaletteAct::Home => return Go::Home,
+            PaletteAct::Settings => self.open_settings(ctx),
             PaletteAct::Prefill(s) => self.open_palette(ctx, s),
         }
         Go::Stay
+    }
+
+    /// `settings.open()`: out of the tools island when it is drawn.
+    fn open_settings(&mut self, ctx: &egui::Context) {
+        let from = self.tools.as_ref().map(|t| t.0);
+        self.settings.open(&self.server, from, ctx.input(|i| i.time));
+    }
+
+    /// `onSaved`: a new start theme applies now, an unchanged one leaves a
+    /// toggle alone; an instance that lost its key, or was removed, sends
+    /// the window home, and the home screen reads its projects again.
+    fn settings_saved(&mut self, ctx: &egui::Context, saved: settings::Saved) -> Go {
+        if saved.theme != self.start_theme && !saved.theme.is_empty() {
+            self.palette = start_palette(&self.server, ctx);
+            self.palette.apply(ctx);
+        }
+        self.start_theme = saved.theme;
+        let current = match &self.screen {
+            Screen::Flow(f) => f.instance.clone(),
+            Screen::Home(h) => h.instance.clone(),
+        };
+        if !saved.usable.contains(&current) {
+            self.next_instance = Some(String::new());
+            return Go::Home;
+        }
+        if matches!(self.screen, Screen::Home(_)) { Go::Home } else { Go::Stay }
     }
 
     /// The builds' news, passed on to whoever it concerns.
@@ -485,7 +548,7 @@ impl App {
         right -= w + 7.0;
 
         let theme_icon = if p.dark { Icon::Sun } else { Icon::Moon };
-        let mut tools = vec![];
+        let mut tools: Vec<kit::Item<'static>> = vec![];
         let mut actions = vec![];
         if project.is_some() {
             tools.push(Item::Button(Some(Icon::Fit), None));
@@ -499,9 +562,14 @@ impl App {
             tools.extend([Item::Button(Some(theme_icon), None), Item::Button(Some(Icon::Settings), None)]);
             actions.extend(["theme", "settings"]);
         }
+        self.tools = None;
         if !tools.is_empty() {
             let w = kit::island_width(ui, &tools);
-            let (_, clicked) = kit::island(ui, &p, pos2(right - w, top), &tools);
+            let at = Rect::from_min_size(pos2(right - w, top), vec2(w, kit::ISLAND_H));
+            // While it is the settings sheet, or turning into it, the
+            // island leaves its place empty (`.pop-open`).
+            let clicked = if self.settings.pop_open() { None } else { kit::island(ui, &p, at.min, &tools).1 };
+            self.tools = Some((at, tools.clone()));
             match clicked.map(|i| actions[i]) {
                 Some("fit") => {
                     if let Screen::Flow(f) = &mut self.screen {
@@ -514,6 +582,7 @@ impl App {
                     }
                 }
                 Some("theme") => self.toggle_theme(ui.ctx()),
+                Some("settings") => self.open_settings(ui.ctx()),
                 _ => {}
             }
             right -= w + 7.0;

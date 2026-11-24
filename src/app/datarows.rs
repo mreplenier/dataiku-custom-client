@@ -577,7 +577,7 @@ impl Rows {
                     if resp.clicked() {
                         ticked[i] = !ticked[i];
                     }
-                    check(&clip, p, Rect::from_min_size(at + vec2(0.0, 2.0), vec2(13.0, 13.0)), ticked[i]);
+                    kit::check(&clip, p, Rect::from_min_size(at + vec2(0.0, 2.0), vec2(13.0, 13.0)), ticked[i]);
                     let tw = if c.r#type.is_empty() { 0.0 } else { painter.layout_no_wrap(c.r#type.clone(), sans(11.0, 400), p.text_faint).size().x + 6.0 };
                     let font = mono(12.0, 400);
                     let name = super::canvas::truncate(&col_name(&c.name, case), cw - 19.0 - tw, |t| painter.layout_no_wrap(t.into(), font.clone(), p.text).size().x);
@@ -823,18 +823,6 @@ fn flex(x: f32, top: f32, w: f32, items: &[(f32, f32, f32)]) -> (Vec<Rect>, f32)
         (start, y) = (end, y + h + 6.0);
     }
     (out, y - 6.0)
-}
-
-/// A checkbox as Chrome draws one with `accent-color`: 13 px, its corners
-/// 2 px, ticked white on the accent.
-fn check(painter: &egui::Painter, p: &Palette, r: Rect, on: bool) {
-    if on {
-        painter.rect_filled(r, 2.0, p.accent);
-        let at = |dx: f32, dy: f32| r.min + vec2(dx, dy);
-        painter.line(vec![at(2.5, 6.5), at(5.5, 9.5), at(10.5, 3.0)], Stroke::new(1.8, egui::Color32::WHITE));
-    } else {
-        painter.rect(r, 2.0, p.bg_panel, Stroke::new(1.0, p.text_faint), egui::StrokeKind::Inside);
-    }
 }
 
 /// `toLocaleString("fr-FR")`: thousands set apart by a narrow no-break

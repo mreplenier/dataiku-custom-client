@@ -27,7 +27,7 @@ pub(crate) mod rows;
 pub(crate) mod run;
 pub(crate) mod scenarios;
 mod search;
-mod settings;
+pub(crate) mod settings;
 mod snowflake;
 mod storage;
 mod timing;
