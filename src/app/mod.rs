@@ -6,6 +6,7 @@
 //! result is picked up on the next frame; dropping the task — leaving the
 //! screen that wanted it — stops the work.
 
+mod camera;
 mod canvas;
 mod code;
 mod columns;
@@ -44,6 +45,7 @@ mod settle;
 mod snapshot;
 mod theme;
 mod variables;
+mod wave;
 mod zone;
 
 use std::future::Future;
