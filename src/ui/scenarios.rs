@@ -20,7 +20,7 @@ use serde_json::Value;
 
 use super::flow::flow_scale;
 use super::history::{Answer, answer, failed};
-use super::{ErrorResponse, Params, Server, bad, fail, json, not_allowed, ok, param, refuse, within};
+use super::{ErrorResponse, Params, Server, bad, fail, not_allowed, ok, param, within};
 use crate::config::Instance;
 use crate::dss::Client;
 use crate::dss::codesearch::Unread;
@@ -216,15 +216,15 @@ async fn read_one(s: Server, q: Params) -> Response {
 /// the user's edit of exactly such a read.
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
-struct ScenarioUpdate {
+pub(crate) struct ScenarioUpdate {
     instance: String,
-    project: String,
-    id: String,
+    pub project: String,
+    pub id: String,
     active: Option<bool>,
     step: Option<StepToggle>,
     trigger: Option<TriggerTime>,
     settings: Option<Obj>,
-    payload: Option<String>,
+    pub payload: Option<String>,
     // The edits that spare the raw JSON. Each is one named change to one step,
     // applied to the definition the server has just re-read.
     mode: Option<StepMode>,
@@ -233,10 +233,10 @@ struct ScenarioUpdate {
     remove: Option<StepRef>,
     copy: Option<StepRef>,
     raw: Option<StepRaw>,
-    code: Option<StepCodeEdit>,
+    pub code: Option<StepCodeEdit>,
     /// The script the editor started from, when it sends one. Same guard as
     /// the code step's `was`, for the script of a script-bodied scenario.
-    payload_was: Option<String>,
+    pub payload_was: Option<String>,
 }
 
 impl ScenarioUpdate {
@@ -259,13 +259,13 @@ impl ScenarioUpdate {
 /// Replaces the query or the script of one code step.
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct StepCodeEdit {
-    index: i64,
-    text: String,
+pub(crate) struct StepCodeEdit {
+    pub index: i64,
+    pub text: String,
     /// The text the editor last knew DSS to hold. The editor saves by itself,
     /// a pause at a time, and a scenario is shared: somebody who changed the
     /// same query in DSS meanwhile would otherwise lose it to a keystroke here.
-    was: Option<String>,
+    pub was: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -351,88 +351,129 @@ async fn write_one(s: Server, raw: Bytes) -> Response {
         Ok(b) => b,
         Err(e) => return bad(format!("corps de requête illisible : {e}")),
     };
-    let (project, id) = (req.project.trim(), req.id.trim());
-    if project.is_empty() || id.is_empty() {
+    if req.project.trim().is_empty() || req.id.trim().is_empty() {
         return bad("champs project et id requis");
     }
     let client = match s.client(&req.instance) {
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    if let Some(reason) = uneditable(client.instance()) {
-        return refuse(StatusCode::FORBIDDEN, reason);
+    answer(s.save_scenario(&client, &req).await)
+}
+
+/// A refusal in the route's words.
+fn said<T>(status: StatusCode, error: String, hint: &str) -> Answer<T> {
+    Err((status, ErrorResponse { error, hint: hint.into() }))
+}
+
+impl Server {
+    /// One named change to one scenario, applied to a fresh read of it; the
+    /// scenario as saved.
+    pub(crate) async fn save_scenario(&self, client: &Client, req: &ScenarioUpdate) -> Answer<ScenarioResponse> {
+        let (project, id) = (req.project.trim(), req.id.trim());
+        if let Some(reason) = uneditable(client.instance()) {
+            return said(StatusCode::FORBIDDEN, reason.into(), "");
+        }
+        let saved = within(30, async {
+            let mut current = client.scenario_def(project, id).await?;
+
+            // The script, where the read found it: its own endpoint, or the
+            // settings themselves — in which case it is saved with them, below.
+            let mut script_in_settings = false;
+            if let Some(payload) = &req.payload {
+                if !current.payload_read {
+                    let mut msg = "le script de ce scénario n'a pas pu être relu : enregistrer écraserait quelque chose qui n'a pas été vu.".to_string();
+                    if !current.payload_note.is_empty() {
+                        msg.push_str(&format!(" ({})", current.payload_note));
+                    }
+                    return Ok(said(StatusCode::CONFLICT, msg, ""));
+                }
+                if let Some(was) = &req.payload_was
+                    && *was != current.payload
+                    && *payload != current.payload
+                {
+                    return Ok(said(StatusCode::CONFLICT, "le script a été modifié dans DSS depuis son ouverture : enregistrer écraserait ce changement.".into(), REOPEN));
+                }
+                if *payload != current.payload {
+                    if current.payload_from == SCRIPT_IN_SETTINGS {
+                        script_in_settings = set_settings_script(&mut current.settings, payload);
+                    } else {
+                        client.save_scenario_payload(project, id, payload, &current.payload_from).await?;
+                    }
+                    current.payload = payload.clone();
+                }
+            }
+
+            let mut changed = script_in_settings;
+            let settings = if let Some(settings) = req.settings.clone() {
+                changed = true;
+                settings
+            } else if req.payload.is_some() && !req.names_a_change() {
+                // The script alone, already applied above: the settings are saved
+                // only when that is where it lives, and otherwise a save of them
+                // would put a version in the history for nothing.
+                current.settings
+            } else {
+                let mut settings = current.settings;
+                match apply_change(&mut settings, req) {
+                    Ok(named) => changed |= named,
+                    Err(Refused::Stale(msg)) => return Ok(said(StatusCode::CONFLICT, msg, REOPEN)),
+                    Err(Refused::Bad(msg)) => return Ok(said(StatusCode::BAD_REQUEST, msg, "")),
+                }
+                settings
+            };
+            if changed {
+                client.save_scenario(project, id, &settings).await?;
+            }
+            Ok(Ok(ScenarioResponse {
+                project: project.into(),
+                id: id.into(),
+                view: Some(read_scenario(Some(&settings))),
+                settings: Some(settings),
+                payload: current.payload,
+                payload_read: current.payload_read,
+                payload_note: current.payload_note,
+                editable: true,
+                ..Default::default()
+            }))
+        })
+        .await;
+        saved.unwrap_or_else(|e| Err(failed(e)))
     }
-    let saved = within(30, async {
-        let mut current = client.scenario_def(project, id).await?;
 
-        // The script, where the read found it: its own endpoint, or the
-        // settings themselves — in which case it is saved with them, below.
-        let mut script_in_settings = false;
-        if let Some(payload) = &req.payload {
-            if !current.payload_read {
-                let mut msg = "le script de ce scénario n'a pas pu être relu : enregistrer écraserait quelque chose qui n'a pas été vu.".to_string();
-                if !current.payload_note.is_empty() {
-                    msg.push_str(&format!(" ({})", current.payload_note));
-                }
-                return Ok(refuse(StatusCode::CONFLICT, msg));
-            }
-            if let Some(was) = &req.payload_was
-                && *was != current.payload
-                && *payload != current.payload
-            {
-                return Ok(json(
-                    StatusCode::CONFLICT,
-                    &ErrorResponse {
-                        error: "le script a été modifié dans DSS depuis son ouverture : enregistrer écraserait ce changement.".into(),
-                        hint: REOPEN.into(),
-                    },
-                ));
-            }
-            if *payload != current.payload {
-                if current.payload_from == SCRIPT_IN_SETTINGS {
-                    script_in_settings = set_settings_script(&mut current.settings, payload);
-                } else {
-                    client.save_scenario_payload(project, id, payload, &current.payload_from).await?;
-                }
-                current.payload = payload.clone();
-            }
+    /// A new scenario: a copy of `from`, its identity and its past taken
+    /// off, as the instance kept it.
+    pub(crate) async fn create_scenario(&self, client: &Client, project: &str, from: &str, id: &str, name: &str) -> Answer<ScenarioResponse> {
+        if let Some(reason) = uneditable(client.instance()) {
+            return said(StatusCode::FORBIDDEN, reason.into(), "");
         }
-
-        let mut changed = script_in_settings;
-        let settings = if let Some(settings) = req.settings.clone() {
-            changed = true;
-            settings
-        } else if req.payload.is_some() && !req.names_a_change() {
-            // The script alone, already applied above: the settings are saved
-            // only when that is where it lives, and otherwise a save of them
-            // would put a version in the history for nothing.
-            current.settings
-        } else {
-            let mut settings = current.settings;
-            match apply_change(&mut settings, &req) {
-                Ok(named) => changed |= named,
-                Err(Refused::Stale(msg)) => return Ok(json(StatusCode::CONFLICT, &ErrorResponse { error: msg, hint: REOPEN.into() })),
-                Err(Refused::Bad(msg)) => return Ok(bad(msg)),
-            }
-            settings
-        };
-        if changed {
-            client.save_scenario(project, id, &settings).await?;
-        }
-        Ok(ok(&ScenarioResponse {
-            project: project.into(),
-            id: id.into(),
-            view: Some(read_scenario(Some(&settings))),
-            settings: Some(settings),
-            payload: current.payload,
-            payload_read: current.payload_read,
-            payload_note: current.payload_note,
-            editable: true,
-            ..Default::default()
-        }))
-    })
-    .await;
-    saved.unwrap_or_else(|e| fail(&e))
+        // Said by its outermost words, which already carry the rest.
+        within(30, client.new_scenario(project, from, id, name)).await.map_err(|e| super::failure(&e, e.to_string()))?;
+        crate::journal!("ui: scénario {project}/{id} créé sur {}, copié de {from}", client.instance().name);
+        // Re-read rather than echo what was posted: what the instance kept is the
+        // only account of the new scenario worth showing, and it is what the panel
+        // will be editing a second later.
+        Ok(match within(30, client.scenario_def(project, id)).await {
+            Ok(def) => ScenarioResponse {
+                project: project.into(),
+                id: id.into(),
+                view: Some(read_scenario(Some(&def.settings))),
+                settings: Some(def.settings),
+                payload: def.payload,
+                payload_read: def.payload_read,
+                payload_note: def.payload_note,
+                editable: true,
+                ..Default::default()
+            },
+            Err(_) => ScenarioResponse {
+                project: project.into(),
+                id: id.into(),
+                editable: true,
+                reason: "Scénario créé, mais sa relecture a échoué : rouvrez-le depuis la liste.".into(),
+                ..Default::default()
+            },
+        })
+    }
 }
 
 /// The steps of a definition, every one of them an object.
@@ -748,37 +789,7 @@ pub(crate) async fn handle_scenario_create(State(s): State<Server>, method: Meth
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    if let Some(reason) = uneditable(client.instance()) {
-        return refuse(StatusCode::FORBIDDEN, reason);
-    }
-    if let Err(e) = within(30, client.new_scenario(&req.project, &req.from, &req.id, &req.name)).await {
-        return fail(&e);
-    }
-    crate::journal!("ui: scénario {}/{} créé sur {}, copié de {}", req.project, req.id, client.instance().name, req.from);
-    // Re-read rather than echo what was posted: what the instance kept is the
-    // only account of the new scenario worth showing, and it is what the panel
-    // will be editing a second later.
-    let resp = match within(30, client.scenario_def(&req.project, &req.id)).await {
-        Ok(def) => ScenarioResponse {
-            project: req.project,
-            id: req.id,
-            view: Some(read_scenario(Some(&def.settings))),
-            settings: Some(def.settings),
-            payload: def.payload,
-            payload_read: def.payload_read,
-            payload_note: def.payload_note,
-            editable: true,
-            ..Default::default()
-        },
-        Err(_) => ScenarioResponse {
-            project: req.project,
-            id: req.id,
-            editable: true,
-            reason: "Scénario créé, mais sa relecture a échoué : rouvrez-le depuis la liste.".into(),
-            ..Default::default()
-        },
-    };
-    ok(&resp)
+    answer(s.create_scenario(&client, &req.project, &req.from, &req.id, &req.name).await)
 }
 
 #[cfg(test)]

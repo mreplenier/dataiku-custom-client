@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -817,7 +817,12 @@ impl Client {
         if from.is_empty() {
             bail!("aucun scénario à copier : le premier scénario d'un projet se crée dans DSS, les suivants s'en inspireront");
         }
-        let source = self.scenario_def(project_key, from).await.map_err(|e| anyhow!("modèle {from} illisible : {e:#}"))?;
+        // The read's own error stays underneath: a model that is not there is
+        // a 404, with its hint, not a gateway failure.
+        let source = self.scenario_def(project_key, from).await.map_err(|e| {
+            let said = format!("modèle {from} illisible : {e:#}");
+            e.context(said)
+        })?;
         let def = clean_scenario(&source.settings, id, name);
         self.post(&format!("/projects/{}/scenarios/", escape(project_key)), &[], Some(&def)).await
     }

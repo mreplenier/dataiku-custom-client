@@ -626,10 +626,17 @@ pub fn tiny_primary(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, 
 /// 9.5 px from the end whatever the padding — the list it opens is the
 /// owner's, a `menu` under it.
 pub fn select(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui::Id, text: &str, pad: f32) -> Response {
+    select_sized(ui, painter, p, r, id, text, pad, 12.0)
+}
+
+/// `select` in words of `size`: a `.input` outside a `.ds-body` keeps
+/// its 13 px.
+#[allow(clippy::too_many_arguments)]
+pub fn select_sized(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui::Id, text: &str, pad: f32, size: f32) -> Response {
     let resp = ui.interact(r, id, Sense::click());
     let hovered = fade(ui, id.with("hover"), resp.hovered());
     painter.rect(r, RADIUS_SM, p.bg_panel, Stroke::new(1.0, mix(p.border, p.border_strong, hovered)), egui::StrokeKind::Inside);
-    let font = sans(12.0, 400);
+    let font = sans(size, 400);
     let text = super::canvas::truncate(text, r.width() - 2.0 * pad - 22.0, |t| painter.layout_no_wrap(t.into(), font.clone(), p.text).size().x);
     painter.text(pos2(r.left() + 1.0 + pad + 4.0, r.center().y), egui::Align2::LEFT_CENTER, text, font, p.text);
     let (x, y) = (r.right() - 9.5, r.center().y);

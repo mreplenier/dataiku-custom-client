@@ -16,9 +16,11 @@ use super::scenariomap::{Click, Map};
 use super::motion::{self, Look};
 use super::theme::{Palette, mono, sans};
 use super::Task;
+use super::code::CodeField;
 use crate::dss::scenarios::{StepEffect, StepView};
 use crate::ui::Server;
-use crate::ui::scenarios::{ScenarioListResponse, ScenarioResponse, ScenarioRunResponse};
+use crate::ui::scenarios::{ScenarioListResponse, ScenarioResponse, ScenarioRunResponse, ScenarioUpdate, StepCodeEdit};
+use tokio::sync::oneshot;
 
 pub type List = Result<Arc<ScenarioListResponse>, String>;
 
@@ -48,7 +50,6 @@ pub enum Ask {
     OpenInDss,
     /// The map, this scenario picked on it.
     Map(String),
-    Toast(String),
 }
 
 /// `.diff-panel`: `min(46vw, 460px)`.
@@ -71,6 +72,22 @@ pub struct Panel {
     /// Carte rather than Liste (`setMapMode`), and the map itself.
     pub map_mode: bool,
     map: Map,
+    /// `#scenarios-new`, while it is shown.
+    new: Option<NewForm>,
+    /// Where the list was read from: where a new scenario is created and
+    /// the list read again.
+    source: Option<(Server, String, String)>,
+}
+
+/// `#scenarios-new`: which scenario to copy, and the new one's id.
+#[derive(Default)]
+struct NewForm {
+    from: usize,
+    id: String,
+    note: String,
+    menu: bool,
+    focus: bool,
+    creating: Option<Task<Result<ScenarioResponse, String>>>,
 }
 
 impl Panel {
@@ -79,6 +96,7 @@ impl Panel {
         if self.read.is_some() {
             return;
         }
+        self.source = Some((server.clone(), instance.into(), project.into()));
         let (s, i, p) = (server.clone(), instance.to_string(), project.to_string());
         self.read = Some(Task::spawn(ctx, async move {
             let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
@@ -155,6 +173,7 @@ impl Panel {
             None => (target, 0.0, 1.0),
         };
         let mut asked = None;
+        let menu = self.new.as_ref().is_some_and(|n| n.menu);
         let shown = egui::Area::new(ui.scope_id().with("scenarios-panel")).order(egui::Order::Foreground).fixed_pos(boxed.min).show(ui.ctx(), |ui| {
             ui.allocate_rect(boxed, Sense::click());
             let painter = ui.painter().clone();
@@ -174,7 +193,9 @@ impl Panel {
             asked = None;
         }
         let spare = spare.filter(|_| self.map_mode).unwrap_or(Rect::NOTHING);
-        let outside = ui.input(|i| i.pointer.any_pressed() && i.pointer.press_origin().is_some_and(|o| !shown.response.rect.contains(o) && !island.contains(o) && !spare.contains(o)));
+        // The models' menu hangs below the list: a pick in it is not a press
+        // outside.
+        let outside = !menu && ui.input(|i| i.pointer.any_pressed() && i.pointer.press_origin().is_some_and(|o| !shown.response.rect.contains(o) && !island.contains(o) && !spare.contains(o)));
         (asked, self.open && outside)
     }
 
@@ -338,11 +359,17 @@ impl Panel {
             }
         }
 
+        if self.new.is_some() {
+            let (h, a) = self.new_form(ui, &painter, p, loaded.as_deref(), x, y, w);
+            y += h;
+            asked = a.or(asked);
+        }
+
         // `.scenarios-foot`: Nouveau… on the left, the coverage on the right.
         y += 8.0;
         let nw = kit::tiny_width(&painter, p, "Nouveau…");
         if kit::tiny(ui, &painter, p, Rect::from_min_size(pos2(x, y), vec2(nw, 20.0)), ui.scope_id().with("scen-new"), "Nouveau…", false) {
-            asked = Some(Ask::Toast("La création d'un scénario n'est pas encore dans la fenêtre native.".into()));
+            self.toggle_new(loaded.as_deref());
         }
         if loaded.as_ref().is_none_or(|l| !l.scenarios.is_empty()) {
             let word = if self.painting { "Arrêter la couverture" } else { "Peindre la couverture" };
@@ -354,13 +381,123 @@ impl Panel {
         }
         y += 20.0 + 8.0 + 1.0;
 
-        self.height = y + self.scroll - r.top();
+        // The box is sized on what the content took last frame: one more
+        // frame when that changed, or it stays at the old size until the
+        // pointer moves.
+        let height = y + self.scroll - r.top();
+        if (height - self.height).abs() > 0.1 {
+            ui.ctx().request_repaint();
+        }
+        self.height = height;
         let room = full_room(r, self.height);
         if ui.rect_contains_pointer(r) {
             self.scroll -= ui.input(|i| i.smooth_scroll_delta.y);
         }
         self.scroll = self.scroll.clamp(0.0, (self.height - room).max(0.0));
         asked
+    }
+
+    /// `toggleNew`: no form when there is nothing to copy — an answer, not
+    /// a field to fill in later.
+    fn toggle_new(&mut self, list: Option<&ScenarioListResponse>) {
+        if list.is_none_or(|l| l.scenarios.is_empty()) {
+            let note = "Ce projet n'a aucun scénario : le premier se crée dans DSS, les suivants s'en inspireront.".into();
+            self.new = Some(NewForm { note, ..Default::default() });
+            return;
+        }
+        self.new = match self.new.take() {
+            Some(_) => None,
+            None => Some(NewForm { focus: true, ..Default::default() }),
+        };
+    }
+
+    /// `#scenarios-new`, from `y`: Copier, Identifiant, the note and Créer.
+    /// Answers its height, and the new scenario to open once it is made.
+    #[allow(clippy::too_many_arguments)]
+    fn new_form(&mut self, ui: &mut Ui, painter: &egui::Painter, p: &Palette, list: Option<&ScenarioListResponse>, x: f32, y: f32, w: f32) -> (f32, Option<Ask>) {
+        let models: Vec<(&str, &str)> = list.map_or(vec![], |l| l.scenarios.iter().map(|s| (s.id.as_str(), if s.name.is_empty() { s.id.as_str() } else { s.name.as_str() })).collect());
+        let Some(form) = &mut self.new else { return (0.0, None) };
+        let mut asked = None;
+        if let Some(got) = form.creating.as_mut().and_then(|t| t.ready()) {
+            let got = std::mem::replace(got, Err(String::new()));
+            form.creating = None;
+            match got {
+                Ok(r) => asked = Some(Ask::Open { id: r.id, light: false }),
+                Err(e) => form.note = e,
+            }
+        }
+        if asked.is_some() {
+            // `loadScenarios({ refresh: true })`: the list as the instance now has it.
+            self.new = None;
+            self.read = None;
+            if let Some((s, i, pr)) = self.source.clone() {
+                self.load(&s, ui.ctx(), &i, &pr);
+            }
+            return (0.0, asked);
+        }
+
+        // `.scen-new`: its rule, then the two `.field`s 13 px on 1.45.
+        painter.hline(x..=x + w, y + 0.5, Stroke::new(1.0, p.border));
+        let (fx, fw) = (x + 4.0, w - 8.0);
+        let label_h = 13.0 * 1.45;
+        let mut fy = y + 1.0 + 9.0;
+        painter.text(pos2(fx, fy + label_h / 2.0), Align2::LEFT_CENTER, "Copier", sans(13.0, 400), p.text);
+        fy += label_h + 5.0;
+        let sel = Rect::from_min_size(pos2(fx, fy), vec2(fw, 29.0));
+        let shown = models.get(form.from).map_or("", |m| m.1);
+        if kit::select_sized(ui, painter, p, sel, ui.scope_id().with("scen-new-from"), shown, 9.0, 13.0).clicked() && !models.is_empty() {
+            form.menu = !form.menu;
+        }
+        if form.menu {
+            let entries: Vec<kit::Entry> = models.iter().map(|m| kit::Entry::item(m.1)).collect();
+            match kit::menu(ui, p, ui.scope_id().with("scen-new-menu"), pos2(sel.left(), sel.bottom() + 4.0), &entries) {
+                Some(Some(k)) => {
+                    form.from = k;
+                    form.menu = false;
+                }
+                Some(None) => form.menu = false,
+                None => {}
+            }
+        }
+        // `.scen-new`'s gap, then `.field + .field`.
+        fy += 29.0 + 7.0 + 11.0;
+        painter.text(pos2(fx, fy + label_h / 2.0), Align2::LEFT_CENTER, "Identifiant", sans(13.0, 400), p.text);
+        fy += label_h + 5.0;
+        let id = ui.scope_id().with("scen-new-id");
+        if std::mem::take(&mut form.focus) {
+            ui.memory_mut(|m| m.request_focus(id));
+        }
+        let field = kit::input(ui, painter, p, Rect::from_min_size(pos2(fx, fy), vec2(fw, 29.0)), id, &mut form.id, "BUILD_MATIN", sans(13.0, 400), vec2(10.0, 0.0), true, None);
+        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        fy += 29.0 + 7.0;
+
+        // `.scen-new-actions`: the note (`.ds-hint`, its 6 px on top) and
+        // Créer, centred on one another.
+        let gw = kit::tiny_width(painter, p, "Créer");
+        let note = (!form.note.is_empty()).then(|| layout(painter, fw - gw - 8.0, &[(form.note.clone(), sans(12.0, 400), p.text_faint)], LINE));
+        let note_h = note.as_ref().map_or(0.0, |g| g.size().y);
+        let row = (6.0 + note_h).max(20.0);
+        if let Some(g) = note {
+            painter.galley(pos2(fx, fy + (row - 6.0 - note_h) / 2.0 + 6.0), g, p.text_faint);
+        }
+        let go = Rect::from_min_size(pos2(fx + fw - gw, fy + (row - 20.0) / 2.0), vec2(gw, 20.0));
+        let clicked = kit::tiny_primary(ui, painter, p, go, ui.scope_id().with("scen-new-go"), "Créer");
+        // `create`, Créer being disabled while there is nothing to copy or
+        // a creation is on its way.
+        if (clicked || enter) && !models.is_empty() && form.creating.is_none() {
+            let new_id = form.id.trim().to_string();
+            if new_id.is_empty() {
+                form.note = "Donnez un identifiant au nouveau scénario.".into();
+            } else if let Some((s, i, pr)) = self.source.clone() {
+                form.note = "Création…".into();
+                let from = models[form.from].0.to_string();
+                form.creating = Some(Task::spawn(ui.ctx(), async move {
+                    let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+                    s.create_scenario(&client, &pr, &from, &new_id, &new_id).await.map_err(|(_, e)| e.said())
+                }));
+            }
+        }
+        (fy + row + 4.0 - y, asked)
     }
 }
 
@@ -407,12 +544,20 @@ pub struct Scenario {
     /// Scénario, Historique or Comparer; the one before and since when, for
     /// the box changing width and the two bodies trading places.
     mode: Mode,
-    was: Option<(Mode, f64)>,
+    was: Option<(Mode, f64, f32)>,
     /// Read once per scenario opened, kept across the modes.
     history: Option<History>,
     diff: Option<Diff>,
     /// « Comparer ce scénario à », where it opens.
     menu: Option<Pos2>,
+    /// `editing`: the code open under its entry, one at a time.
+    code: Option<Code>,
+    /// Saves on their way to DSS, the open code's or one closed since.
+    saves: Vec<Save>,
+    /// Where a save is sent from, the seat gone or not.
+    server: Server,
+    ctx: egui::Context,
+    instance: String,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -422,11 +567,50 @@ enum Mode {
     Diff,
 }
 
-impl Mode {
-    /// `.inspector.inspector-wide`, 386 px; the comparison and the history
-    /// carry code and take the code panels' width (`.inspector-code`).
-    fn width(self, full: Rect) -> f32 {
-        if self == Mode::Read { 386.0 } else { super::editor::Editor::width(full, 0.0) }
+/// `.save-state`'s classes.
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    Plain,
+    Saved,
+    Dirty,
+    Saving,
+    Error,
+}
+
+const UNSAVED: &str = "Non enregistré";
+const HINT: &str = "Ctrl+S enregistre.";
+
+/// The code open for editing: a step's query or script, or the script of
+/// a script-bodied scenario.
+struct Code {
+    /// The step's number; 0 for the script.
+    index: usize,
+    lang: String,
+    field: CodeField,
+    /// What DSS holds, as far as the seat knows: sent with every save, so
+    /// that a change made in DSS meanwhile is refused rather than overwritten.
+    was: String,
+    editable: bool,
+    status: (State, String),
+    note: (String, bool),
+    /// The state was clicked, or Ctrl+S pressed in the field.
+    save: bool,
+    /// Brought into sight once, as it opens (`scrollIntoView`).
+    reveal: bool,
+    /// Where it was drawn, top and bottom.
+    at: (f32, f32),
+}
+
+/// A save sent, and what it sent.
+struct Save {
+    index: usize,
+    sent: String,
+    rx: oneshot::Receiver<Result<ScenarioResponse, String>>,
+}
+
+impl Code {
+    fn dirty(&self) -> bool {
+        self.editable && self.field.text != self.was
     }
 }
 
@@ -439,31 +623,188 @@ impl Scenario {
             let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
             s.scenario(&client, &p, &d).await.map_err(|e| format!("{e:#}"))
         });
-        Scenario { id: id.into(), read, run: None, launched: false, note: None, scroll, trail, hide_head: false, project: project.into(), mode: Mode::Read, was: None, history: None, diff: None, menu: None }
+        Scenario {
+            id: id.into(),
+            read,
+            run: None,
+            launched: false,
+            note: None,
+            scroll,
+            trail,
+            hide_head: false,
+            project: project.into(),
+            mode: Mode::Read,
+            was: None,
+            history: None,
+            diff: None,
+            menu: None,
+            code: None,
+            saves: vec![],
+            server: server.clone(),
+            ctx: ctx.clone(),
+            instance: instance.into(),
+        }
     }
 
-    /// Where the seat is, its width easing from one mode's to the next's
-    /// over the morph's length.
+    /// `.inspector.inspector-wide`, 386 px; code — open, compared, in the
+    /// history — takes the code panels' width (`.inspector-code`), at once
+    /// when it opens.
+    fn width(&self, full: Rect) -> f32 {
+        if self.mode == Mode::Read && self.code.is_none() { 386.0 } else { super::editor::Editor::width(full, 0.0) }
+    }
+
+    /// Where the seat is, its width easing from the last mode's to this
+    /// one's over the morph's length.
     pub fn rect(&self, full: Rect, now: f64) -> Rect {
-        let to = self.mode.width(full);
+        let to = self.width(full);
         let w = match self.was {
-            Some((m, since)) => kit::mix_f(m.width(full), to, kit::ease_morph(((now - since) as f32 / kit::DUR_MORPH).min(1.0))),
+            Some((_, since, from)) => kit::mix_f(from, to, kit::ease_morph(((now - since) as f32 / kit::DUR_MORPH).min(1.0))),
             None => to,
         };
         Rect::from_min_max(pos2(full.right() - 10.0 - w, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0))
     }
 
-    fn show(&mut self, mode: Mode, now: f64) {
+    fn show(&mut self, mode: Mode, full: Rect, now: f64) {
         if mode != self.mode {
-            self.was = Some((self.mode, now));
+            let from = self.rect(full, now).width();
+            // `showHistoryPane` and `showDiff` close the code first.
+            self.drop_code();
+            self.was = Some((self.mode, now, from));
             self.mode = mode;
             self.scroll = 0.0;
         }
     }
 
-    fn compare(&mut self, server: &Server, ctx: &egui::Context, instance: &str, against: &str, now: f64) {
+    /// `toggleCode`: the code of step `index` (0: the script) opens under
+    /// its entry, or closes when it is the one open.
+    fn toggle_code(&mut self, index: usize) {
+        let same = self.code.as_ref().is_some_and(|c| c.index == index);
+        self.drop_code();
+        if same {
+            return;
+        }
+        let Some(Ok(res)) = self.read.ready() else { return };
+        let (text, lang) = if index == 0 {
+            (res.payload.clone(), "python".to_string())
+        } else {
+            match res.view.as_ref().and_then(|v| v.steps.iter().find(|s| s.index == index)).and_then(|s| s.code.as_ref()) {
+                Some(c) => (c.text.clone(), c.language.clone()),
+                None => return,
+            }
+        };
+        let editable = res.editable;
+        let mut field = CodeField::new(text.clone(), !editable);
+        field.size = 12.0;
+        field.focus = editable;
+        let status = if editable { (State::Saved, "À jour".into()) } else { (State::Plain, "Lecture seule".into()) };
+        // Read-only says why once, at the foot of the scenario, not again here.
+        let note = (if editable { HINT } else { "" }.into(), false);
+        self.code = Some(Code { index, lang, field, was: text, editable, status, note, save: false, reveal: true, at: (0.0, 0.0) });
+    }
+
+    /// `dropCode`: the code closes, and what it holds that DSS has not seen
+    /// is sent first — closing is not a reason to lose keystrokes.
+    fn drop_code(&mut self) {
+        let Some(c) = self.code.take() else { return };
+        if c.dirty() && !self.saves.iter().any(|s| s.index == c.index) {
+            let save = self.send(c.index, c.field.text, c.was);
+            self.saves.push(save);
+        }
+    }
+
+    /// `saveCode`: one save in flight; the keystrokes since stay dirty.
+    fn save_code(&mut self) {
+        let Some(c) = &self.code else { return };
+        if !c.dirty() || self.saves.iter().any(|s| s.index == c.index) {
+            return;
+        }
+        let save = self.send(c.index, c.field.text.clone(), c.was.clone());
+        self.saves.push(save);
+        if let Some(c) = &mut self.code {
+            c.status = (State::Saving, "Enregistrement…".into());
+        }
+    }
+
+    /// The text alone, with the text it replaces: the server puts it under
+    /// the field its own reading finds. Not a Task: a save outlives the
+    /// seat it was sent from, and one nobody waits for any more is logged.
+    fn send(&self, index: usize, text: String, was: String) -> Save {
+        let mut req = ScenarioUpdate::default();
+        (req.project, req.id) = (self.project.clone(), self.id.clone());
+        if index > 0 {
+            req.code = Some(StepCodeEdit { index: index as i64, text: text.clone(), was: Some(was) });
+        } else {
+            req.payload = Some(text.clone());
+            req.payload_was = Some(was);
+        }
+        let (tx, rx) = oneshot::channel();
+        let (s, i, ctx) = (self.server.clone(), self.instance.clone(), self.ctx.clone());
+        tokio::spawn(async move {
+            let got = match s.client(&i) {
+                Ok(client) => s.save_scenario(&client, &req).await.map_err(|(_, e)| e.said()),
+                Err(e) => Err(format!("{e:#}")),
+            };
+            if let Err(Err(e)) = tx.send(got) {
+                crate::journal!("app: code du scénario {}/{} non enregistré : {e}", req.project, req.id);
+            }
+            ctx.request_repaint();
+        });
+        Save { index, sent: text, rx }
+    }
+
+    /// What the saves sent came back with. The reading the rail is drawn
+    /// from becomes the one just saved, so that closing the code and opening
+    /// it again starts from this text.
+    fn landed(&mut self) {
+        let mut k = 0;
+        while k < self.saves.len() {
+            let got = match self.saves[k].rx.try_recv() {
+                Ok(got) => got,
+                Err(oneshot::error::TryRecvError::Empty) => {
+                    k += 1;
+                    continue;
+                }
+                Err(oneshot::error::TryRecvError::Closed) => Err("enregistrement interrompu".into()),
+            };
+            let s = self.saves.remove(k);
+            let open = self.code.as_mut().filter(|c| c.index == s.index);
+            match got {
+                Ok(r) => {
+                    if let Some(Ok(res)) = self.read.ready() {
+                        res.view = r.view.or(res.view.take());
+                        res.settings = r.settings.or(res.settings.take());
+                        if s.index == 0 {
+                            res.payload = s.sent.clone();
+                        }
+                    }
+                    // A new commit: the history read before it is one short.
+                    self.history = None;
+                    if let Some(c) = open {
+                        c.was = s.sent.clone();
+                        if c.field.text != s.sent {
+                            c.status = (State::Dirty, UNSAVED.into());
+                        } else {
+                            c.status = (State::Saved, format!("Enregistré à {}", chrono::Local::now().format("%H:%M:%S")));
+                            c.note = (HINT.into(), false);
+                        }
+                    }
+                }
+                // A code already closed has no note of its own: the
+                // scenario's, which is on screen, says it instead.
+                Err(e) => match open {
+                    Some(c) => {
+                        c.status = (State::Error, "Échec — Ctrl+S pour réessayer".into());
+                        c.note = (e, true);
+                    }
+                    None => self.note = Some(format!("Code non enregistré : {e}")),
+                },
+            }
+        }
+    }
+
+    fn compare(&mut self, server: &Server, ctx: &egui::Context, instance: &str, against: &str, full: Rect, now: f64) {
         self.diff = Some(Diff::read(server, ctx, instance, against, &self.project, &self.id));
-        self.show(Mode::Diff, now);
+        self.show(Mode::Diff, full, now);
     }
 
     /// The name as read, the id until then.
@@ -491,18 +832,19 @@ impl Scenario {
 
     pub fn ui(&mut self, ui: &mut Ui, server: &Server, p: &Palette, full: Rect, list: Option<&List>, instance: &str) -> Option<Ask> {
         let now = ui.input(|i| i.time);
-        if self.was.is_some_and(|(_, since)| now - since >= kit::DUR_MORPH as f64) {
+        if self.was.is_some_and(|(_, since, _)| now - since >= kit::DUR_MORPH as f64) {
             self.was = None;
         }
         if self.was.is_some() {
             ui.ctx().request_repaint();
         }
+        self.landed();
         let panel = self.rect(full, now);
         let painter = ui.painter_at(full);
         painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
         // `#insp-grip`'s pill, shown with the code width. The slot is not
         // dragged in the native window yet: it is drawn, not pulled.
-        if self.mode != Mode::Read {
+        if self.mode != Mode::Read || self.code.is_some() {
             let pill = Rect::from_center_size(pos2(panel.left() + 1.0 + 3.0 + 1.5, panel.center().y), vec2(3.0, 32.0));
             painter.rect_filled(pill, 2.0, p.border_strong);
         }
@@ -537,17 +879,17 @@ impl Scenario {
             };
             let (seg, m) = kit::seg(ui, &painter, p, pos2(inner.right() - 24.0 - 8.0 - sw, inner.top()), ui.scope_id().with("scen-seg"), &modes, Some(pressed));
             match m {
-                Some(0) => self.show(Mode::Read, now),
+                Some(0) => self.show(Mode::Read, full, now),
                 Some(1) => {
                     if self.history.is_none() {
                         self.history = Some(History::open(server, ui.ctx(), instance, &self.project, "scenario", &self.id, ""));
                     }
-                    self.show(Mode::History, now);
+                    self.show(Mode::History, full, now);
                 }
                 // Already read against the one instance there is: shown
                 // again rather than read twice.
-                Some(2) if targets.len() == 1 && self.diff.as_ref().is_some_and(|d| d.done()) => self.show(Mode::Diff, now),
-                Some(2) if targets.len() == 1 => self.compare(server, ui.ctx(), instance, &targets[0], now),
+                Some(2) if targets.len() == 1 && self.diff.as_ref().is_some_and(|d| d.done()) => self.show(Mode::Diff, full, now),
+                Some(2) if targets.len() == 1 => self.compare(server, ui.ctx(), instance, &targets[0], full, now),
                 Some(2) => {
                     let w = 9.0 + painter.layout_no_wrap(against.clone(), sans(12.0, 500), p.text).size().x + 9.0;
                     self.menu = Some(pos2(seg.right() - 3.0 - w, seg.center().y + 11.0 + 6.0));
@@ -559,7 +901,7 @@ impl Scenario {
                 if let Some(picked) = kit::menu(ui, p, ui.make_persistent_id("scen-compare-menu"), at, &entries) {
                     self.menu = None;
                     if let Some(i) = picked {
-                        self.compare(server, ui.ctx(), instance, &targets[i - 1], now);
+                        self.compare(server, ui.ctx(), instance, &targets[i - 1], full, now);
                     }
                 }
             }
@@ -635,13 +977,14 @@ impl Scenario {
         // 15 % to 65 %; the head stays still, as for the same panel.
         let d = kit::DUR_MORPH;
         let bodies = match self.was {
-            Some((old, since)) => {
+            Some((old, since, _)) => {
                 let t = (now - since) as f32;
                 vec![(old, 1.0 - kit::ease(t / (d * 0.3))), (self.mode, kit::ease((t - d * 0.15) / (d * 0.5)))]
             }
             None => vec![(self.mode, 1.0)],
         };
         let mut content = 0.0;
+        let mut toggle = None;
         for (mode, alpha) in bodies {
             let current = mode == self.mode;
             if alpha <= 0.0 && !current {
@@ -664,7 +1007,7 @@ impl Scenario {
                     y += state_line(&clip, p, res, x, y, w);
                     match mode {
                         Mode::Read => {
-                            let (h, a) = read_view(ui, &clip, p, res, list, x, y, w, body, note.as_deref());
+                            let (h, a) = read_view(ui, &clip, p, res, list, x, y, w, body, note.as_deref(), &mut self.code, &mut toggle);
                             y += h;
                             said = a;
                         }
@@ -690,11 +1033,36 @@ impl Scenario {
                 asked = said.or(asked);
             }
         }
-        if ui.rect_contains_pointer(body) {
+        if let Some(index) = toggle {
+            self.toggle_code(index);
+        }
+        if self.code.as_ref().is_some_and(|c| c.save) {
+            self.save_code();
+        }
+        // The body scrolls as one, unless the pointer is over the code,
+        // which scrolls itself; the code is brought into sight as it opens.
+        let over_code = self.code.as_ref().is_some_and(|c| ui.rect_contains_pointer(Rect::from_x_y_ranges(x..=x + w, c.at.0..=c.at.1).intersect(body)));
+        if ui.rect_contains_pointer(body) && !over_code {
             self.scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+        }
+        if let Some(c) = self.code.as_mut().filter(|c| c.reveal && c.at.1 > c.at.0) {
+            c.reveal = false;
+            if c.at.1 > body.bottom() {
+                self.scroll += (c.at.1 - body.bottom()).min(c.at.0 - body.top());
+            } else if c.at.0 < body.top() {
+                self.scroll -= body.top() - c.at.0;
+            }
         }
         self.scroll = self.scroll.clamp(0.0, (content - body.height()).max(0.0));
         asked
+    }
+}
+
+impl Drop for Scenario {
+    /// The seat goes — another scenario, the flow's selection — with its
+    /// code sent first, as closing it does.
+    fn drop(&mut self) {
+        self.drop_code();
     }
 }
 
@@ -718,7 +1086,7 @@ fn state_line(painter: &egui::Painter, p: &Palette, res: &ScenarioResponse, x: f
 /// `render`: Quand, Étapes (or the script), Dépendances, Exécutions, then
 /// the note. Answers the height.
 #[allow(clippy::too_many_arguments)]
-fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioResponse, list: Option<&List>, x: f32, top: f32, w: f32, body: Rect, extra_note: Option<&str>) -> (f32, Option<Ask>) {
+fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioResponse, list: Option<&List>, x: f32, top: f32, w: f32, body: Rect, extra_note: Option<&str>, code: &mut Option<Code>, toggle: &mut Option<usize>) -> (f32, Option<Ask>) {
     let Some(v) = &res.view else { return (0.0, None) };
     let mut asked = None;
     let mut y = top;
@@ -754,11 +1122,15 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
         if !res.payload_read {
             let why = if res.payload_note.is_empty() { String::new() } else { format!(" ({})", res.payload_note) };
             y += why_line(painter, p, x, y, w, &format!("Le script de ce scénario n'a pas pu être lu{why} : il ne peut être ni montré ni modifié d'ici."));
-        } else if code_button(ui, painter, p, x, y, "script", "python", lines(&res.payload), res.editable) {
-            asked = Some(Ask::Toast(CODE_LATER.into()));
-            y += 20.0;
         } else {
+            let open = code.as_mut().filter(|c| c.index == 0);
+            if code_button(ui, painter, p, x, y, "script", "python", lines(&res.payload), res.editable, open.is_some()) {
+                *toggle = Some(0);
+            }
             y += 20.0;
+            if let Some(c) = open {
+                y += code_box(ui, painter, p, c, x, y, w, body);
+            }
         }
     } else {
         y += sec_head(painter, p, x, y, "Étapes", Some(v.steps.len()));
@@ -769,7 +1141,8 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
             if k > 0 {
                 y += 2.0;
             }
-            let (h, a) = step(ui, painter, p, s, x, y, w, body, k + 1 == v.steps.len(), res.editable);
+            let open = code.as_mut().filter(|c| c.index == s.index);
+            let (h, a) = step(ui, painter, p, s, x, y, w, body, k + 1 == v.steps.len(), res.editable, open, toggle);
             y += h;
             asked = a.or(asked);
         }
@@ -858,8 +1231,6 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
     (y - top, asked)
 }
 
-const CODE_LATER: &str = "Le code d'une étape ne s'ouvre pas encore dans la fenêtre native.";
-
 /// `.scen-sec-head`: small capitals, and a count when there is one.
 pub(super) fn sec_head(painter: &egui::Painter, p: &Palette, x: f32, y: f32, title: &str, count: Option<usize>) -> f32 {
     let mut job = egui::text::LayoutJob::default();
@@ -890,7 +1261,7 @@ fn why_line(painter: &egui::Painter, p: &Palette, x: f32, y: f32, w: f32, text: 
 /// `renderStep`: its number on the rail, what it does, its tags, the
 /// objects and scenarios it names, why it could not be read, its code.
 #[allow(clippy::too_many_arguments)]
-fn step(ui: &mut Ui, painter: &egui::Painter, p: &Palette, s: &StepView, x: f32, y: f32, w: f32, body: Rect, last: bool, editable: bool) -> (f32, Option<Ask>) {
+fn step(ui: &mut Ui, painter: &egui::Painter, p: &Palette, s: &StepView, x: f32, y: f32, w: f32, body: Rect, last: bool, editable: bool, code: Option<&mut Code>, toggle: &mut Option<usize>) -> (f32, Option<Ask>) {
     let bx = x + 19.0 + 10.0;
     let bw = w - 19.0 - 10.0 - 5.0;
     let on_flow: Vec<String> = s.builds.iter().chain(&s.clears).cloned().collect();
@@ -923,8 +1294,9 @@ fn step(ui: &mut Ui, painter: &egui::Painter, p: &Palette, s: &StepView, x: f32,
         placed.push((tx, ty, tw));
         tx += tw + 6.0;
     }
-    // A tag is a hair taller than the line it sits on, and grows it.
-    let head_h = ty + if tags.is_empty() { LINE } else { 11.0 * 1.45 + 2.0 } - (y + 5.0);
+    // A tag sits on the action's baseline, a pixel under the line's top, and
+    // grows the line by the rest of its height.
+    let head_h = ty + if tags.is_empty() { LINE } else { 1.0 + 11.0 * 1.45 + 2.0 } - (y + 5.0);
     let mut inner_h = head_h;
     let mut units: Vec<Vec<Piece>> = vec![];
     for r in &on_flow {
@@ -946,6 +1318,9 @@ fn step(ui: &mut Ui, painter: &egui::Painter, p: &Palette, s: &StepView, x: f32,
         inner_h += 5.0 + g.size().y;
     } else if s.code.is_some() {
         inner_h += 5.0 + 20.0;
+        if let Some(c) = &code {
+            inner_h += 5.0 + code_bar(painter, p, c, bw).3 + 5.0 + wrap_height(c);
+        }
     }
     let h = 5.0 + inner_h.max(19.0) + 5.0;
     let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
@@ -981,7 +1356,7 @@ fn step(ui: &mut Ui, painter: &egui::Painter, p: &Palette, s: &StepView, x: f32,
 
     painter.galley(pos2(bx, y + 5.0), head, p.text);
     for (t, (tx, ty, tw)) in tags.iter().zip(placed) {
-        let tr = Rect::from_min_size(pos2(tx, ty), vec2(tw, 11.0 * 1.45 + 2.0));
+        let tr = Rect::from_min_size(pos2(tx, ty + 1.0), vec2(tw, 11.0 * 1.45 + 2.0));
         painter.rect_filled(tr, 9.0, p.bg_active.gamma_multiply(alpha));
         painter.text(tr.center(), Align2::CENTER_CENTER, &t.0, if t.1 { mono(11.0, 400) } else { sans(11.0, 400) }, t.2.gamma_multiply(alpha));
     }
@@ -998,10 +1373,13 @@ fn step(ui: &mut Ui, painter: &egui::Painter, p: &Palette, s: &StepView, x: f32,
     }
     if let Some(g) = code_note {
         painter.galley(pos2(bx, cy + 5.0), g, p.warn);
-    } else if let Some(c) = &s.code
-        && code_button(ui, painter, p, bx, cy + 5.0, &s.index.to_string(), &c.language, lines(&c.text), editable)
-    {
-        asked = Some(Ask::Toast(CODE_LATER.into()));
+    } else if let Some(c) = &s.code {
+        if code_button(ui, painter, p, bx, cy + 5.0, &s.index.to_string(), &c.language, lines(&c.text), editable, code.is_some()) {
+            *toggle = Some(s.index);
+        }
+        if let Some(open) = code {
+            code_box(ui, painter, p, open, bx, cy + 5.0 + 20.0 + 5.0, bw, body);
+        }
     }
     if asked.is_none() && resp.clicked() && !on_flow.is_empty() {
         asked = Some(Ask::Light(Lit::Step(format!("étape {}", s.index)), on_flow));
@@ -1013,8 +1391,10 @@ fn lines(text: &str) -> usize {
     text.matches('\n').count() + 1
 }
 
-/// `entryHTML`: « Modifier le SQL » or « Voir le script », and its lines.
-fn code_button(ui: &mut Ui, painter: &egui::Painter, p: &Palette, x: f32, y: f32, key: &str, lang: &str, n: usize, editable: bool) -> bool {
+/// `entryHTML`: « Modifier le SQL » or « Voir le script », and its lines;
+/// « Fermer » alone while it is open, the gutter counting instead.
+#[allow(clippy::too_many_arguments)]
+fn code_button(ui: &mut Ui, painter: &egui::Painter, p: &Palette, x: f32, y: f32, key: &str, lang: &str, n: usize, editable: bool, open: bool) -> bool {
     let what = if key == "script" {
         "script"
     } else {
@@ -1024,12 +1404,12 @@ fn code_button(ui: &mut Ui, painter: &egui::Painter, p: &Palette, x: f32, y: f32
             _ => "code",
         }
     };
-    let label = format!("{} le {what}", if editable { "Modifier" } else { "Voir" });
-    let count = format!("{n} ligne{}", if n > 1 { "s" } else { "" });
+    let label = if open { "Fermer".into() } else { format!("{} le {what}", if editable { "Modifier" } else { "Voir" }) };
+    let count = if open { String::new() } else { format!("{n} ligne{}", if n > 1 { "s" } else { "" }) };
     let font = sans(12.0, 450);
     let lw = painter.layout_no_wrap(label.clone(), font.clone(), p.text).size().x;
-    let cw = painter.layout_no_wrap(count.clone(), font.clone(), p.text).size().x;
-    let r = Rect::from_min_size(pos2(x, y), vec2(1.0 + 7.0 + lw + 6.0 + cw + 7.0 + 1.0, 20.0));
+    let cw = if open { 0.0 } else { 6.0 + painter.layout_no_wrap(count.clone(), font.clone(), p.text).size().x };
+    let r = Rect::from_min_size(pos2(x, y), vec2(1.0 + 7.0 + lw + cw + 7.0 + 1.0, 20.0));
     let id = ui.scope_id().with(("scen-code", key));
     let resp = ui.interact(r, id, Sense::click());
     let hover = kit::fade(ui, id, resp.hovered());
@@ -1040,6 +1420,65 @@ fn code_button(ui: &mut Ui, painter: &egui::Painter, p: &Palette, x: f32, y: f32
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     resp.clicked()
+}
+
+/// `.scen-code-wrap`: as many lines as the code has, between four and
+/// twenty-six, and never under `.editor-code-wrap`'s 140 px.
+fn wrap_height(c: &Code) -> f32 {
+    (lines(&c.field.text).clamp(4, 26) as f32 * 12.0 * 1.55 + 24.0).max(140.0)
+}
+
+/// `.scen-code-bar`, `w` wide: the state and its colour, the note beside
+/// it, and the height they take — the state sits on the note's baseline,
+/// 1.8 px lower than its line box.
+fn code_bar(painter: &egui::Painter, p: &Palette, c: &Code, w: f32) -> (Arc<egui::Galley>, Color32, Arc<egui::Galley>, f32) {
+    let color = match c.status.0 {
+        State::Saved => p.ok,
+        State::Dirty => p.warn,
+        State::Saving => p.text_dim,
+        State::Error => p.danger,
+        State::Plain => p.text_faint,
+    };
+    let state = painter.layout_no_wrap(c.status.1.clone(), sans(12.0, 400), color);
+    let sw = 5.0 + 5.0 + state.size().x + 8.0;
+    let note = layout(painter, w - sw, &[(c.note.0.clone(), sans(12.0, 400), if c.note.1 { p.warn } else { p.text_faint })], LINE);
+    let h = (1.8 + LINE).max(note.size().y);
+    (state, color, note, h)
+}
+
+/// `.scen-code` from `(x, y)`, `w` wide: the bar, then the field, clipped
+/// to the body it scrolls in. Answers its height.
+#[allow(clippy::too_many_arguments)]
+fn code_box(ui: &mut Ui, painter: &egui::Painter, p: &Palette, c: &mut Code, x: f32, y: f32, w: f32, body: Rect) -> f32 {
+    let (state, color, note, bar_h) = code_bar(painter, p, c, w);
+    let mid = y + 1.8 + LINE / 2.0;
+    let pill = Rect::from_min_size(pos2(x, y + 1.8), vec2(10.0 + state.size().x, LINE));
+    painter.circle_filled(pos2(x + 2.5, mid), 2.5, color);
+    painter.galley(pos2(x + 10.0, mid - state.size().y / 2.0), state, color);
+    // `.save-state.dirty`: a click saves.
+    if c.status.0 == State::Dirty {
+        let resp = ui.interact(pill.intersect(body), ui.scope_id().with("scen-code-state"), Sense::click());
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        c.save |= resp.clicked();
+    }
+    painter.galley(pos2(pill.right() + 8.0, y), note, Color32::PLACEHOLDER);
+    let wrap = Rect::from_min_size(pos2(x, y + bar_h + 5.0), vec2(w, wrap_height(c)));
+    painter.rect_stroke(wrap, kit::RADIUS, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+    let lang = c.lang.clone();
+    let out = ui
+        .scope(|ui| {
+            ui.set_clip_rect(body.intersect(ui.clip_rect()));
+            c.field.ui(ui, p, wrap.shrink(1.0), &lang)
+        })
+        .inner;
+    c.save |= out.focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
+    if out.changed && c.editable {
+        c.status = if c.dirty() { (State::Dirty, UNSAVED.into()) } else { (State::Saved, "À jour".into()) };
+    }
+    c.at = (y, wrap.bottom());
+    bar_h + 5.0 + wrap.height()
 }
 
 /// `.scen-chip`: an object named, lit on a click — or a scenario, dashed,

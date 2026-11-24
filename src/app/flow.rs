@@ -1658,7 +1658,6 @@ impl FlowView {
                 }
             }
             Ask::Map(id) => self.scenarios.open_map(&id, ctx.input(|i| i.time)),
-            Ask::Toast(t) => self.toast = Some(t),
         }
     }
 
