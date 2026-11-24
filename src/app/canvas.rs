@@ -193,6 +193,8 @@ pub struct Scene<'a> {
     pub coverage: Option<&'a HashMap<String, bool>>,
     /// While a new layout settles (settle.rs): how much of each thing shows.
     pub fades: Option<&'a super::settle::Fades>,
+    /// A zone's box grown to hold what the composer proposes (`zoneGrown`).
+    pub grown: Option<(&'a str, [f64; 4])>,
 }
 
 impl Scene<'_> {
@@ -538,11 +540,17 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
     // A lineage asked about a zone, on the map: the zones it reaches keep
     // their strength, the rest recede over ZONE_FADE_MS (`_zoneRecede`).
     let reached: Option<HashSet<&str>> = s.zone_sel.and(s.matches).map(|m| f.nodes.iter().filter(|n| m.contains(&n.id)).map(|n| n.zone.as_str()).collect());
-    let shown: Vec<(&ZoneBox, Rect, f32)> = f
+    let shown: Vec<(std::borrow::Cow<ZoneBox>, Rect, f32)> = f
         .zones
         .iter()
         .enumerate()
         .filter_map(|(i, b)| {
+            // The box as it is drawn: grown to hold what is being created
+            // in it, when that is this one.
+            let b = match s.grown {
+                Some((id, [x, y, w, h])) if id == b.id => std::borrow::Cow::Owned(ZoneBox { x, y, w, h, ..b.clone() }),
+                _ => std::borrow::Cow::Borrowed(b),
+            };
             let r = Rect::from_min_size(s.view.to_screen(b.x, b.y), vec2(b.w as f32 * z, b.h as f32 * z));
             let away = reached.as_ref().is_some_and(|r| !r.contains(b.id.as_str()));
             let back = painter.ctx().animate_bool_with_time_and_easing(painter.layer_id().id.with(("zone-recede", &b.id)), away, ZONE_FADE_S, egui::emath::easing::cubic_out);

@@ -71,6 +71,11 @@ pub(crate) struct FlowView {
     /// A zone in the inspector's place (zone.rs), and the one leaving it.
     zone: Option<super::zone::ZonePanel>,
     gone_zone: Option<super::zone::ZonePanel>,
+    /// A creation in the seat (compose.rs), the one leaving it, and the
+    /// object it made, to bring to the middle once the flow is read again.
+    compose: Option<super::compose::Compose>,
+    gone_cp: Option<super::compose::Compose>,
+    center_after: bool,
     /// A recipe read-only beside the seat (reference.rs).
     reference: Option<super::reference::Reference>,
     /// "Éditer" on it waits on the editor's question about unsaved code.
@@ -150,6 +155,7 @@ enum Form {
     Editor,
     Dataset,
     Variables,
+    Compose,
     Removal,
     Scenario(u32),
     Zone(u32),
@@ -162,6 +168,8 @@ pub(crate) enum Act {
     Rename,
     /// V, `openProjectVariables`.
     Variables,
+    /// N and Maj+N, `compose`: a recipe from the selection, or a dataset.
+    Compose(&'static str),
     /// Select an object and bring it to the middle, at full size at least.
     Select(String),
     Build(crate::dss::build::BuildMode),
@@ -261,6 +269,9 @@ impl FlowView {
             gone_vars: None,
             zone: None,
             gone_zone: None,
+            compose: None,
+            gone_cp: None,
+            center_after: false,
             reference: None,
             swap_after_leave: false,
             col_lineage: None,
@@ -356,6 +367,10 @@ impl FlowView {
                         if again.is_some() {
                             self.note = note;
                         }
+                        // What was just created is what one looks at next.
+                        if let (Some(i), true, Some(v)) = (again, std::mem::take(&mut self.center_after), self.view) {
+                            self.center_on(i, v.zoom);
+                        }
                         self.details = Some(read_details(server, ui.ctx(), &self.instance, &self.project));
                         self.columns = Some(read_columns(server, ui.ctx(), &self.instance, &self.project));
                         // `preloadScenarios`: once, a reload keeps them.
@@ -401,6 +416,17 @@ impl FlowView {
         });
         if !typing && ui.input(|i| i.key_pressed(egui::Key::V) && !i.modifiers.any()) {
             self.open_variables(server, ui.ctx());
+        }
+        // N, the step after what is selected; Maj+N, a table this project
+        // does not compute.
+        let n = ui.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Key { key: egui::Key::N, pressed: true, modifiers: m, .. } if !typing && !m.command && !m.alt => Some(m.shift),
+                _ => None,
+            })
+        });
+        if let Some(shift) = n {
+            self.act(Act::Compose(if shift { "dataset" } else { "recipe" }), server, ui.ctx());
         }
         // I, isolating or the way out of it.
         if iso {
@@ -474,6 +500,8 @@ impl FlowView {
                 self.gone_vars = self.vars.take();
             } else if self.zone.is_some() {
                 self.close_zone();
+            } else if self.compose.is_some() {
+                self.gone_cp = self.compose.take();
             } else if self.scenarios.open {
                 self.scenarios.set_open(false, ui.input(|i| i.time));
             } else if self.scenario.is_some() {
@@ -513,9 +541,16 @@ impl FlowView {
         self.full = full;
         let now = ui.input(|i| i.time);
         let wide = self.editor.as_ref().map_or(0.0, |e| e.wide(now));
+        // Any other panel opened in the seat ends a composition
+        // (`closeComposer`).
+        if self.editor.is_some() || self.dataset.is_some() || self.vars.is_some() || self.removal.is_some() || self.scenario.is_some() || self.zone.is_some() {
+            self.compose = None;
+        }
         // `seatWidth`: what the seat's occupant covers, its edges included.
         let seat = if self.editor.is_some() {
             super::editor::Editor::width(full, wide) + 20.0
+        } else if self.compose.is_some() {
+            super::compose::rect(full).width() + 20.0
         } else if self.dataset.is_some() {
             super::dataset::Dataset::rect(full).width() + 20.0
         } else if self.removal.is_some() {
@@ -588,12 +623,15 @@ impl FlowView {
             && let Some(pos) = resp.interact_pointer_pos()
         {
             let hit = at(pos).filter(|_| !zone_mode);
+            // Maj+clic picks the composer's inputs (`toggleInput`).
+            let picked = ui.input(|i| i.modifiers.shift) && hit.is_some_and(|i| self.compose.as_mut().is_some_and(|c| c.toggle_input(server, ui.ctx(), &self.instance, &flow.nodes[i])));
             // `zoneAt`: a zone is picked out at every zoom, by its box or,
             // in the flow, by the band its title is drawn in.
             let (x, y) = view.to_flow(pos);
             let title = if zone_mode { 0.0 } else { 15.0f64.max(11.0 / view.zoom as f64) * 1.5 };
             let zone = flow.zones.iter().rev().find(|z| hit.is_none() && x >= z.x && x <= z.x + z.w && y >= z.y - title && y <= z.y + z.h);
             match zone {
+                _ if picked => {}
                 Some(z) => self.open_zone_panel(&flow, &z.id.clone(), true),
                 None => {
                     self.close_zone();
@@ -626,6 +664,11 @@ impl FlowView {
         let going: HashSet<String> = doomed.as_ref().map(|d| d.going.iter().cloned().collect()).unwrap_or_default();
         let breaking: HashSet<String> = doomed.as_ref().map(|d| d.breaking.iter().cloned().collect()).unwrap_or_default();
         let painter = ui.painter_at(full);
+        // The composer's proposal, framed the first time it can be drawn.
+        if let Some(around) = self.compose.as_mut().and_then(|c| c.ghosts(&flow)) {
+            self.frame_ghosts(around);
+        }
+        let ghosts = self.compose.as_ref().and_then(|c| c.shown());
         // While a new layout settles, its frame is what is painted, through
         // the camera on its way to the window's.
         let shown = match self.settle.as_mut().map(|s| s.step(now, view)) {
@@ -659,6 +702,7 @@ impl FlowView {
             breaking: &breaking,
             coverage: self.coverage.as_ref(),
             fades,
+            grown: ghosts.and_then(|g| g.grown.as_ref()).map(|(id, r)| (id.as_str(), *r)),
         };
         let mut col_ask = None;
         match &mut self.col_lineage {
@@ -669,7 +713,14 @@ impl FlowView {
                     canvas::paint(&pt, p, &scene);
                 });
             }
-            None => canvas::paint(&painter, p, &scene),
+            None => {
+                canvas::paint(&painter, p, &scene);
+                // Drawn with the cards, as they fade in from the map.
+                if let Some(g) = ghosts {
+                    let amount = if frame.zones.len() < 2 || scene.matches.is_some() { 1.0 } else { ((shown.zoom - canvas::ZONE_MAP) / canvas::FADE).clamp(0.0, 1.0) };
+                    super::compose::paint_ghosts(&painter, p, shown, g, (amount * 2.0 - 1.0).clamp(0.0, 1.0));
+                }
+            }
         }
         match col_ask {
             Some(super::columns::Ask::Refocus(id)) => self.open_columns(server, ui.ctx(), Some(id)),
@@ -733,6 +784,8 @@ impl FlowView {
             Some(Form::Dataset)
         } else if self.vars.is_some() {
             Some(Form::Variables)
+        } else if self.compose.is_some() {
+            Some(Form::Compose)
         } else if self.removal.is_some() {
             Some(Form::Removal)
         } else if self.scenario.is_some() {
@@ -749,6 +802,7 @@ impl FlowView {
             Some(Form::Inspector(_) | Form::Zone(_)) => inspector::rect(full),
             Some(Form::Dataset) => super::dataset::Dataset::rect(full),
             Some(Form::Variables) => super::variables::Variables::rect(full),
+            Some(Form::Compose) => super::compose::rect(full),
             Some(Form::Scenario(_)) => super::scenarios::rect(full),
             _ => self.seat.map_or(Rect::NOTHING, |s| s.1),
         };
@@ -772,6 +826,7 @@ impl FlowView {
             self.gone_ds = None;
             self.gone_vars = None;
             self.gone_zone = None;
+            self.gone_cp = None;
             self.gone_scen = None;
         }
         let scenarios = self.scenarios.list().cloned();
@@ -805,6 +860,12 @@ impl FlowView {
                         if let Some(v) = &mut self.gone_vars {
                             v.hide_head = shape;
                             v.ui(ui, server, p, &self.instance, full);
+                        }
+                    }
+                    Some(Form::Compose) => {
+                        if let Some(c) = &mut self.gone_cp {
+                            c.hide_head = shape;
+                            c.ui(ui, server, p, &self.instance, &flow, full);
                         }
                     }
                     Some(Form::Scenario(_)) => {
@@ -884,6 +945,31 @@ impl FlowView {
             v.hide_head = shape;
             match v.ui(ui, server, p, &self.instance, full) {
                 Some(super::variables::Ask::Close) => self.gone_vars = self.vars.take(),
+                None => {}
+            }
+        } else if let Some(c) = &mut self.compose {
+            c.hide_head = shape;
+            match c.ui(ui, server, p, &self.instance, &flow, full) {
+                Some(super::compose::Ask::Close) => self.gone_cp = self.compose.take(),
+                // `onCreated`: said, then the flow read again with what was
+                // made selected and brought to the middle.
+                Some(super::compose::Ask::Created(r)) => {
+                    self.toast = Some(if r.reused {
+                        format!("{} créée, elle écrit {}", r.recipe, r.name)
+                    } else if !r.recipe.is_empty() {
+                        format!("{} et {} créés", r.name, r.recipe)
+                    } else if !r.schema_note.is_empty() {
+                        format!("{} {}", r.name, r.schema_note)
+                    } else if r.columns > 0 {
+                        format!("{} créé · {} colonnes lues dans la table", r.name, r.columns)
+                    } else {
+                        format!("{} créé", r.name)
+                    });
+                    self.compose = None;
+                    self.select_after = Some(r.name);
+                    self.center_after = true;
+                    self.reload(server, ui.ctx());
+                }
                 None => {}
             }
         } else if let Some(panel) = &mut self.removal {
@@ -1060,17 +1146,18 @@ impl FlowView {
             && shape
         {
             let painter = ui.painter_at(full);
-            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, va: Option<&super::variables::Variables>, zo: Option<&super::zone::ZonePanel>, sc: Option<&mut super::scenarios::Scenario>| match f {
+            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, va: Option<&super::variables::Variables>, zo: Option<&super::zone::ZonePanel>, cp: Option<&super::compose::Compose>, sc: Option<&mut super::scenarios::Scenario>| match f {
                 Form::Zone(_) => zo.map(|z| z.head(&painter, p, full)),
                 Form::Inspector(i) => flow.nodes.get(i).map(|n| inspector::head(&painter, p, n, full)),
                 Form::Editor => ed.map(|e| e.head(&painter, p, full)),
                 Form::Dataset => ds.map(|d| d.head(&painter, p, full)),
                 Form::Variables => va.map(|v| v.head(&painter, p, full)),
+                Form::Compose => cp.map(|c| c.head(&painter, p, full)),
                 Form::Scenario(_) => sc.map(|s| s.head(&painter, p, full)),
                 Form::Removal => None,
             };
-            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_vars.as_ref(), self.gone_zone.as_ref(), self.gone_scen.as_mut()));
-            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.vars.as_ref(), self.zone.as_ref(), self.scenario.as_mut()));
+            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_vars.as_ref(), self.gone_zone.as_ref(), self.gone_cp.as_ref(), self.gone_scen.as_mut()));
+            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.vars.as_ref(), self.zone.as_ref(), self.compose.as_ref(), self.scenario.as_mut()));
             if let (Some(a), Some(b)) = (old, new) {
                 m.heads(ui, &a, &b);
             }
@@ -1361,6 +1448,9 @@ impl FlowView {
             if n.kind == "dataset" && n.foreign.is_empty() && n.sub_type == "Snowflake" {
                 add("Interroger dans la console SQL", "", Act::Query(n.name.clone()), &n.name);
             }
+            if n.kind == "dataset" && n.foreign.is_empty() {
+                add("Nouvelle recipe à partir d'ici", "N", Act::Compose("recipe"), &n.name);
+            }
             if n.foreign.is_empty() {
                 add("Changer de zone…", "", Act::Zone, &n.name);
                 add("Supprimer…", "Suppr", Act::Remove, &n.name);
@@ -1372,6 +1462,7 @@ impl FlowView {
             add("Isoler le lineage", "I", Act::Isolate, &n.name);
             add("Ouvrir dans DSS", "", Act::OpenInDss, &n.name);
         }
+        add("Nouveau dataset", "⇧N", Act::Compose("dataset"), "");
         add("Rafraîchir le flow", "R", Act::Reload, "");
         add("Ajuster à l'écran", "F", Act::Fit, "");
         add("Variables du projet", "V", Act::Variables, "");
@@ -1480,6 +1571,7 @@ impl FlowView {
             Act::Lineage => self.frame_lit(&flow),
             Act::Rename => self.rename_selected(server),
             Act::Variables => self.open_variables(server, ctx),
+            Act::Compose(kind) => self.open_compose(server, ctx, kind),
             // Done where the palette is at hand, once the dock is drawn.
             Act::Isolate => self.dock_ask = Some(if self.isolated.is_some() { DockAsk::LeaveIsolation } else { DockAsk::Isolate }),
             Act::Filter(q, kind) => {
@@ -1697,8 +1789,8 @@ impl FlowView {
         use kit::Entry;
         let item = |label: &str, hint: &str| Entry::Item { label: label.into(), hint: hint.into(), disabled: false };
         let new_ones = |out: &mut Vec<(Entry, Option<(bool, Pick)>)>| {
-            out.push((item("Nouvelle recipe", "N"), Some((false, Pick::NotYet("La création d'une recipe")))));
-            out.push((item("Nouveau dataset", "⇧N"), Some((false, Pick::NotYet("La création d'un dataset")))));
+            out.push((item("Nouvelle recipe", "N"), Some((false, Pick::Act(Act::Compose("recipe"))))));
+            out.push((item("Nouveau dataset", "⇧N"), Some((false, Pick::Act(Act::Compose("dataset"))))));
         };
         let mut out: Vec<(Entry, Option<(bool, Pick)>)> = vec![];
         if let Some(i) = node {
@@ -1729,7 +1821,7 @@ impl FlowView {
                 if n.sub_type == "Snowflake" {
                     out.push((item("Interroger…", "⇧Q"), Some((false, Pick::Act(Act::Query(n.name.clone()))))));
                 }
-                out.push((item("Nouvelle recipe à partir d'ici", "N"), Some((true, Pick::NotYet("La création d'une recipe")))));
+                out.push((item("Nouvelle recipe à partir d'ici", "N"), Some((true, Pick::Act(Act::Compose("recipe"))))));
             }
             if local && (n.kind == "recipe" || n.kind == "dataset") {
                 out.push((item("Renommer…", "F2"), Some((true, Pick::Act(Act::Rename)))));
@@ -1789,7 +1881,41 @@ impl FlowView {
         if self.scenario.is_some() {
             self.close_scenario();
         }
+        self.close_zone();
         self.vars = Some(super::variables::Variables::open(server, ctx, &self.instance, &self.project));
+    }
+
+    /// `compose`: the composer in the seat, on the selection, the other
+    /// panels closed — but not over code that is not saved yet.
+    fn open_compose(&mut self, server: &Server, ctx: &egui::Context, kind: &'static str) {
+        let Some(flow) = self.flow.clone() else { return };
+        if self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
+            self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+            return;
+        }
+        self.editor = None;
+        self.dataset = None;
+        self.vars = None;
+        if self.scenario.is_some() {
+            self.close_scenario();
+        }
+        self.close_zone();
+        let from = self.selected.map(|i| &flow.nodes[i]);
+        self.compose = Some(super::compose::Compose::open(server, ctx, &self.instance, &flow, kind, from));
+    }
+
+    /// `frameGhosts`: the proposal and what it reads brought into view, 80 px
+    /// in, no closer than 1:1 or the zoom on screen — and nothing moves when
+    /// it is all in sight already.
+    fn frame_ghosts(&mut self, a: [f64; 4]) {
+        let (room, Some(v)) = (self.usable.shrink(80.0), self.view.as_mut()) else { return };
+        let (w, h) = ((a[2] - a[0]) as f32, (a[3] - a[1]) as f32);
+        let zoom = (room.width() / w).min(room.height() / h).min(v.zoom.max(1.0)).clamp(MIN_ZOOM, MAX_ZOOM);
+        if room.contains(v.to_screen(a[0], a[1])) && room.contains(v.to_screen(a[2], a[3])) && zoom <= v.zoom {
+            return;
+        }
+        v.zoom = zoom;
+        v.offset = room.center().to_vec2() - vec2(a[0] as f32 + w / 2.0, a[1] as f32 + h / 2.0) * zoom;
     }
 
     /// `renamable`: an object of this project, a recipe or a dataset, on an

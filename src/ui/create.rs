@@ -22,7 +22,7 @@ use super::changes::split_list;
 use super::datasets::{DatasetResponse, dataset_read_only, saved_response};
 use super::history::{Answer, answer, failed};
 use super::flow::unique_non_empty;
-use super::{ErrorResponse, Params, Server, bad, body, dss_message, fail, not_allowed, ok, param, project_key, refuse, within};
+use super::{ErrorResponse, Params, Server, bad, body, dss_message, fail, not_allowed, ok, param, project_key, within};
 use crate::dss::create::{NewDataset, NewDerivation};
 use crate::dss::datasets::DatasetField;
 use crate::dss::draft::Draft;
@@ -33,78 +33,78 @@ use crate::dss::{Client, Column};
 
 /// A creation proposed, with what the panel needs around it.
 #[derive(Serialize)]
-struct DraftResponse {
-    project: String,
-    draft: Draft,
+pub(crate) struct DraftResponse {
+    pub(crate) project: String,
+    pub(crate) draft: Draft,
     /// What this project already reads and writes, most used first: the
     /// suggestions behind the connection field.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    connections: Vec<String>,
-    editable: bool,
+    pub(crate) connections: Vec<String>,
+    pub(crate) editable: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
-    reason: String,
+    pub(crate) reason: String,
 }
 
 /// A creation as the panel sends it back: a draft that has been looked at.
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-struct CreateRequest {
+pub(crate) struct CreateRequest {
     #[serde(default)]
-    instance: String,
+    pub(crate) instance: String,
     #[serde(default)]
-    project: String,
+    pub(crate) project: String,
     #[serde(default)]
-    kind: String,
+    pub(crate) kind: String,
     #[serde(default)]
-    name: String,
+    pub(crate) name: String,
     #[serde(rename = "type", default)]
-    r#type: String,
+    pub(crate) r#type: String,
     #[serde(default, deserialize_with = "crate::dss::nullable")]
-    storage: Vec<DatasetField>,
+    pub(crate) storage: Vec<DatasetField>,
     #[serde(default, deserialize_with = "crate::dss::nullable")]
-    inputs: Vec<String>,
+    pub(crate) inputs: Vec<String>,
     #[serde(default)]
-    recipe_name: String,
+    pub(crate) recipe_name: String,
     #[serde(default)]
-    recipe_type: String,
+    pub(crate) recipe_type: String,
     #[serde(default)]
-    payload: String,
+    pub(crate) payload: String,
     /// The named output already exists and is to be written by this recipe
     /// rather than created.
     #[serde(default)]
-    reuse_output: bool,
+    pub(crate) reuse_output: bool,
     /// Where the new objects belong: the zone the inputs are in, when they
     /// agree on one. The window draws them there before they exist, a picture
     /// it then has to make true.
     #[serde(default)]
-    zone: String,
+    pub(crate) zone: String,
 }
 
 /// What now exists.
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
-struct CreateResponse {
-    project: String,
-    kind: String,
-    name: String,
+pub(crate) struct CreateResponse {
+    pub(crate) project: String,
+    pub(crate) kind: String,
+    pub(crate) name: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    recipe: String,
+    pub(crate) recipe: String,
     /// The output was written into rather than created, so what is reported
     /// names the one thing that came into being.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    reused: bool,
+    pub(crate) reused: bool,
     /// The zone the new objects were filed into, and what stopped that when
     /// something did. A creation whose filing failed is still a creation.
     #[serde(skip_serializing_if = "String::is_empty")]
-    zone: String,
+    pub(crate) zone: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    zone_note: String,
+    pub(crate) zone_note: String,
     /// How many columns were read from the new table and declared as its
     /// schema, and what stopped that: the dataset exists either way.
     #[serde(skip_serializing_if = "is_zero")]
-    columns: usize,
+    pub(crate) columns: usize,
     #[serde(skip_serializing_if = "String::is_empty")]
-    schema_note: String,
+    pub(crate) schema_note: String,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -124,26 +124,10 @@ pub(crate) async fn handle_draft(State(s): State<Server>, method: Method, q: Par
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let work = async {
-        let draft = if param(&q, "kind") == "dataset" {
-            client.draft_dataset(project, param(&q, "connection").trim()).await?
-        } else {
-            client.draft_derivation(project, &split_list(param(&q, "inputs"))).await?
-        };
-        let connections = client.project_connections(project).await.unwrap_or_default();
-        anyhow::Ok((draft, connections))
-    };
-    let (draft, mut connections) = match within(30, work).await {
-        Ok(r) => r,
-        Err(e) => return fail(&e),
-    };
-    // A project with no dataset has no connection of its own to offer; the
-    // draft found the instance's.
-    if connections.is_empty() {
-        connections = draft.connections.clone();
+    match s.create_draft(&client, project, param(&q, "kind"), &split_list(param(&q, "inputs")), param(&q, "connection").trim()).await {
+        Ok(r) => ok(&r),
+        Err(e) => fail(&e),
     }
-    let reason = dataset_read_only(client.instance()).unwrap_or_default();
-    ok(&DraftResponse { project: project.into(), draft, connections, editable: reason.is_empty(), reason })
 }
 
 /// Writes it.
@@ -155,100 +139,122 @@ pub(crate) async fn handle_create(State(s): State<Server>, method: Method, raw: 
         Ok(r) => r,
         Err(r) => return r,
     };
-    let (project, name) = (req.project.trim(), req.name.trim());
-    if project.is_empty() || name.is_empty() {
+    if req.project.trim().is_empty() || req.name.trim().is_empty() {
         return bad("champs project et name requis");
     }
     let client = match s.client(&req.instance) {
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    // Checked here as well as in the panel, because a request can arrive
-    // without one.
-    if let Some(reason) = dataset_read_only(client.instance()) {
-        return refuse(StatusCode::FORBIDDEN, reason);
+    answer(s.create(&client, &req).await)
+}
+
+impl Server {
+    /// A creation proposed: a dataset on `connection` (empty, the one this
+    /// project computes onto), or a recipe reading `inputs`.
+    pub(crate) async fn create_draft(&self, client: &Client, project: &str, kind: &str, inputs: &[String], connection: &str) -> anyhow::Result<DraftResponse> {
+        let work = async {
+            let draft = if kind == "dataset" { client.draft_dataset(project, connection).await? } else { client.draft_derivation(project, inputs).await? };
+            let connections = client.project_connections(project).await.unwrap_or_default();
+            anyhow::Ok((draft, connections))
+        };
+        let (draft, mut connections) = within(30, work).await?;
+        // A project with no dataset has no connection of its own to offer; the
+        // draft found the instance's.
+        if connections.is_empty() {
+            connections = draft.connections.clone();
+        }
+        let reason = dataset_read_only(client.instance()).unwrap_or_default();
+        Ok(DraftResponse { project: project.into(), draft, connections, editable: reason.is_empty(), reason })
     }
-    let key = project_key(&client, project);
-    let output = NewDataset { name: name.into(), r#type: req.r#type.clone(), storage: req.storage.clone(), managed: false };
-    let mut resp = CreateResponse { project: project.into(), kind: req.kind.clone(), name: name.into(), ..Default::default() };
-    match req.kind.as_str() {
-        "dataset" => {
-            let settings = match within(90, client.create_dataset(project, &output)).await {
-                Ok(s) => s,
-                Err(e) => return fail(&e),
-            };
-            resp.name = settings.name;
-            // A dataset imported from a table has no recipe upstream to
-            // compute its columns, and without them the next recipe is drafted
-            // blind and the editor has nothing to complete.
-            match within(60, s.read_table_schema(&client, project, &resp.name)).await {
-                Ok(cols) => resp.columns = cols.len(),
-                Err(e) => {
-                    resp.schema_note = format!("créé, mais sans schéma : {}", dss_message(&e));
-                    crate::journal!("ui: schéma de {project}/{} non lu depuis sa table: {e:#}", resp.name);
+
+    /// A draft, as looked at, written; `req`'s project and name are not
+    /// empty.
+    pub(crate) async fn create(&self, client: &Client, req: &CreateRequest) -> Answer<CreateResponse> {
+        let said = |status, error: &str| (status, ErrorResponse { error: error.into(), hint: String::new() });
+        let (project, name) = (req.project.trim(), req.name.trim());
+        // Checked here as well as in the panel, because a request can arrive
+        // without one.
+        if let Some(reason) = dataset_read_only(client.instance()) {
+            return Err(said(StatusCode::FORBIDDEN, &reason));
+        }
+        let key = project_key(client, project);
+        let output = NewDataset { name: name.into(), r#type: req.r#type.clone(), storage: req.storage.clone(), managed: false };
+        let mut resp = CreateResponse { project: project.into(), kind: req.kind.clone(), name: name.into(), ..Default::default() };
+        match req.kind.as_str() {
+            "dataset" => {
+                let settings = within(90, client.create_dataset(project, &output)).await.map_err(failed)?;
+                resp.name = settings.name;
+                // A dataset imported from a table has no recipe upstream to
+                // compute its columns, and without them the next recipe is drafted
+                // blind and the editor has nothing to complete.
+                match within(60, self.read_table_schema(client, project, &resp.name)).await {
+                    Ok(cols) => resp.columns = cols.len(),
+                    Err(e) => {
+                        resp.schema_note = format!("créé, mais sans schéma : {}", dss_message(&e));
+                        crate::journal!("ui: schéma de {project}/{} non lu depuis sa table: {e:#}", resp.name);
+                    }
+                }
+            }
+            "recipe" | "" => {
+                resp.kind = "recipe".into();
+                let inputs = unique_non_empty(&req.inputs);
+                if inputs.is_empty() {
+                    return Err(said(StatusCode::BAD_REQUEST, "aucune entrée : une recipe se crée à partir de ce qu'elle lit"));
+                }
+                let derivation = NewDerivation {
+                    inputs,
+                    output,
+                    recipe_name: req.recipe_name.trim().into(),
+                    recipe_type: req.recipe_type.clone(),
+                    payload: req.payload.clone(),
+                    reuse_output: req.reuse_output,
+                };
+                // Two calls, not one: the output can exist while the recipe failed,
+                // and saying which half happened is the difference between a flow
+                // someone can finish by hand and one they have to inspect.
+                let (out, recipe, res) = client.create_derivation(project, &derivation).await;
+                if !out.is_empty() {
+                    resp.name = out;
+                    if !req.reuse_output {
+                        self.invalidate(&key);
+                    }
+                }
+                res.map_err(failed)?;
+                resp.recipe = recipe;
+                resp.reused = req.reuse_output;
+            }
+            _ => return Err(said(StatusCode::BAD_REQUEST, "kind doit être dataset ou recipe")),
+        }
+
+        // Into the zone its inputs are in. Best effort, and after the fact: a
+        // zone is where an object is filed, not what it is.
+        let zone = req.zone.trim();
+        if !zone.is_empty() {
+            let mut refs = vec![];
+            let zone_ref = |id: &str, ty: &str| ZoneRef { project_key: project.into(), object_id: id.into(), object_type: ty.into() };
+            if !resp.name.is_empty() && !resp.reused {
+                refs.push(zone_ref(&resp.name, "DATASET"));
+            }
+            if !resp.recipe.is_empty() {
+                refs.push(zone_ref(&resp.recipe, "RECIPE"));
+            }
+            if !refs.is_empty() {
+                match client.move_to_zone(project, zone, &refs).await.1 {
+                    Ok(()) => resp.zone = zone.into(),
+                    Err(e) => resp.zone_note = format!("créé, mais pas rangé dans la zone : {e:#}"),
                 }
             }
         }
-        "recipe" | "" => {
-            resp.kind = "recipe".into();
-            let inputs = unique_non_empty(&req.inputs);
-            if inputs.is_empty() {
-                return bad("aucune entrée : une recipe se crée à partir de ce qu'elle lit");
-            }
-            let derivation = NewDerivation {
-                inputs,
-                output,
-                recipe_name: req.recipe_name.trim().into(),
-                recipe_type: req.recipe_type.clone(),
-                payload: req.payload.clone(),
-                reuse_output: req.reuse_output,
-            };
-            // Two calls, not one: the output can exist while the recipe failed,
-            // and saying which half happened is the difference between a flow
-            // someone can finish by hand and one they have to inspect.
-            let (out, recipe, res) = client.create_derivation(project, &derivation).await;
-            if !out.is_empty() {
-                resp.name = out;
-                if !req.reuse_output {
-                    s.invalidate(&key);
-                }
-            }
-            if let Err(e) = res {
-                return fail(&e);
-            }
-            resp.recipe = recipe;
-            resp.reused = req.reuse_output;
-        }
-        _ => return bad("kind doit être dataset ou recipe"),
-    }
 
-    // Into the zone its inputs are in. Best effort, and after the fact: a
-    // zone is where an object is filed, not what it is.
-    let zone = req.zone.trim();
-    if !zone.is_empty() {
-        let mut refs = vec![];
-        let zone_ref = |id: &str, ty: &str| ZoneRef { project_key: project.into(), object_id: id.into(), object_type: ty.into() };
-        if !resp.name.is_empty() && !resp.reused {
-            refs.push(zone_ref(&resp.name, "DATASET"));
+        self.invalidate(&key);
+        if !resp.recipe.is_empty() && req.reuse_output {
+            crate::journal!("ui: recipe {} créée sur {key}, écrivant {} qui existait déjà", resp.recipe, resp.name);
+        } else {
+            crate::journal!("ui: {} {} créé sur {key}", resp.kind, resp.name);
         }
-        if !resp.recipe.is_empty() {
-            refs.push(zone_ref(&resp.recipe, "RECIPE"));
-        }
-        if !refs.is_empty() {
-            match client.move_to_zone(project, zone, &refs).await.1 {
-                Ok(()) => resp.zone = zone.into(),
-                Err(e) => resp.zone_note = format!("créé, mais pas rangé dans la zone : {e:#}"),
-            }
-        }
+        Ok(resp)
     }
-
-    s.invalidate(&key);
-    if !resp.recipe.is_empty() && req.reuse_output {
-        crate::journal!("ui: recipe {} créée sur {key}, écrivant {} qui existait déjà", resp.recipe, resp.name);
-    } else {
-        crate::journal!("ui: {} {} créé sur {key}", resp.kind, resp.name);
-    }
-    ok(&resp)
 }
 
 impl Server {

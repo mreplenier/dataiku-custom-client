@@ -12,12 +12,17 @@ pub const LINE: f32 = 12.0 * 1.45;
 
 /// `.ds-legend`: small capitals, and a count beside them.
 pub fn legend(painter: &egui::Painter, p: &Palette, x: f32, y: f32, text: &str, count: &str) {
+    legend_in(painter, x, y, text, count, p.text_dim, p.text_faint);
+}
+
+/// `legend` in other colours: `.cp-reusing`'s is faint.
+pub fn legend_in(painter: &egui::Painter, x: f32, y: f32, text: &str, count: &str, color: egui::Color32, faint: egui::Color32) {
     let mut job = egui::text::LayoutJob::default();
-    job.append(&text.to_uppercase(), 0.0, egui::TextFormat { font_id: sans(12.0, 550), color: p.text_dim, extra_letter_spacing: 12.0 * 0.02, ..Default::default() });
+    job.append(&text.to_uppercase(), 0.0, egui::TextFormat { font_id: sans(12.0, 550), color, extra_letter_spacing: 12.0 * 0.02, ..Default::default() });
     if !count.is_empty() {
-        job.append(&format!(" {count}"), 0.0, egui::TextFormat { font_id: sans(12.0, 450), color: p.text_faint, extra_letter_spacing: 12.0 * 0.02, ..Default::default() });
+        job.append(&format!(" {count}"), 0.0, egui::TextFormat { font_id: sans(12.0, 450), color: faint, extra_letter_spacing: 12.0 * 0.02, ..Default::default() });
     }
-    painter.galley(pos2(x, y + (LINE - 12.0 * 1.2) / 2.0), painter.layout_job(job), p.text_dim);
+    painter.galley(pos2(x, y + (LINE - 12.0 * 1.2) / 2.0), painter.layout_job(job), color);
 }
 
 /// `.field-label`.

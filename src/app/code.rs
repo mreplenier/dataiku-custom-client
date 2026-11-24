@@ -560,7 +560,8 @@ impl CodeField {
                 Some(2) => p.danger,
                 Some(1) => p.warn,
                 Some(_) => p.text_dim,
-                None if line == caret_line && focused => p.text,
+                // `markActive` runs on every `syncGutter`, focused or not.
+                None if line == caret_line => p.text,
                 None => p.text_faint,
             };
             painter.text(pos2(rect.left() + gut_w - 8.0, y + lh / 2.0), Align2::RIGHT_CENTER, (line + 1).to_string(), font.clone(), num_color);
