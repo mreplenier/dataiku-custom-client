@@ -39,6 +39,7 @@ mod settle;
 mod snapshot;
 mod theme;
 mod variables;
+mod zone;
 
 use std::future::Future;
 

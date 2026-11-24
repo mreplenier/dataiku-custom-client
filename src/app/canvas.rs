@@ -50,6 +50,8 @@ const LINK_MAX: f32 = 0.95;
 const LINK_MIN: f32 = 0.32;
 const LINK_DENSE: f32 = 10.0;
 const ZONE_WASH: f32 = 0.03;
+/// ZONE_FADE_MS.
+const ZONE_FADE_S: f32 = 0.2;
 
 /// What a card writes, worked out once per flow: the names cut to their
 /// card, as `_prepareLabels` does.
@@ -178,6 +180,9 @@ pub struct Scene<'a> {
     pub hover: Option<usize>,
     /// What is lit: the selection's lineage. The rest steps back.
     pub matches: Option<&'a HashSet<String>>,
+    /// The zone in the zone panel (`zoneSel`): framed in the accent, and
+    /// `matches` its lineage, answered on the map (`keepMap`).
+    pub zone_sel: Option<&'a str>,
     /// What the window's builds are writing now: BUILDING_MARK, the accent.
     pub building: &'a HashSet<String>,
     /// What a removal would delete, and what would be left reading it.
@@ -248,7 +253,7 @@ pub fn paint(painter: &egui::Painter, p: &Palette, s: &Scene) {
     ground(painter, p, s.view, s.rect);
     // `_flowAmount`: how much of the flow is shown rather than the map.
     // A lineage is a question about objects: answered on the flow, not the map.
-    let amount = if f.zones.len() < 2 || s.matches.is_some() { 1.0 } else { ((s.view.zoom - ZONE_MAP) / FADE).clamp(0.0, 1.0) };
+    let amount = if f.zones.len() < 2 || (s.matches.is_some() && s.zone_sel.is_none()) { 1.0 } else { ((s.view.zoom - ZONE_MAP) / FADE).clamp(0.0, 1.0) };
     let label = (amount * 2.0).clamp(0.0, 1.0);
     let content = (amount * 2.0 - 1.0).clamp(0.0, 1.0);
 
@@ -530,13 +535,18 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
     let r_px = radius * z;
     let cr = CornerRadius::same(r_px.round().min(255.0) as u8);
 
+    // A lineage asked about a zone, on the map: the zones it reaches keep
+    // their strength, the rest recede over ZONE_FADE_MS (`_zoneRecede`).
+    let reached: Option<HashSet<&str>> = s.zone_sel.and(s.matches).map(|m| f.nodes.iter().filter(|n| m.contains(&n.id)).map(|n| n.zone.as_str()).collect());
     let shown: Vec<(&ZoneBox, Rect, f32)> = f
         .zones
         .iter()
         .enumerate()
         .filter_map(|(i, b)| {
             let r = Rect::from_min_size(s.view.to_screen(b.x, b.y), vec2(b.w as f32 * z, b.h as f32 * z));
-            let fade = s.fade(|f| &f.zones, i);
+            let away = reached.as_ref().is_some_and(|r| !r.contains(b.id.as_str()));
+            let back = painter.ctx().animate_bool_with_time_and_easing(painter.layer_id().id.with(("zone-recede", &b.id)), away, ZONE_FADE_S, egui::emath::easing::cubic_out);
+            let fade = s.fade(|f| &f.zones, i) * lerp(1.0, lerp(1.0, 0.3, macro_), back);
             (fade > 0.0 && r.expand(48.0).intersects(s.rect)).then_some((b, r, fade))
         })
         .collect();
@@ -556,7 +566,8 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
             let lip = Rect::from_min_max(r.min + vec2(r_px, 0.5), pos2(r.right() - r_px, r.top() + 1.5));
             painter.rect_filled(lip, 0.0, Color32::from_white_alpha(13).gamma_multiply(*fade));
         }
-        let border = Stroke::new(border_w, p.border.gamma_multiply(*fade));
+        // A selected zone is drawn as a selected card is: the accent, heavier.
+        let border = if s.zone_sel == Some(b.id.as_str()) { Stroke::new((1.6 * z).max(2.0), p.accent.gamma_multiply(*fade)) } else { Stroke::new(border_w, p.border.gamma_multiply(*fade)) };
         if b.empty {
             let pts = vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
             painter.extend(Shape::dashed_line(&pts, border, 6.0, 4.0));

@@ -24,7 +24,8 @@ use serde::{Deserialize, Serialize};
 use super::changes::split_list;
 use super::datasets::dataset_read_only;
 use super::flow::{Forbidden, Refusal, unique_non_empty};
-use super::{Params, Server, bad, body, fail, fail_as, not_allowed, ok, param, project_key, refuse, within};
+use super::history::{Answer, answer};
+use super::{ErrorResponse, Params, Server, bad, body, fail, failure, not_allowed, ok, param, project_key, refuse, within};
 use crate::dss::Client;
 use crate::dss::delete::{Removal, RemovalItem};
 use crate::dss::zones::{self, ZoneRef};
@@ -270,23 +271,18 @@ struct ZoneEdit {
 
 /// What was done, zone by zone, in the order asked.
 #[derive(Serialize)]
-struct ZoneEditResult {
-    zone: String,
+pub(crate) struct ZoneEditResult {
+    pub zone: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    name: String,
+    pub name: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    color: String,
-    changed: bool,
-    done: Vec<String>,
+    pub color: String,
+    pub changed: bool,
+    pub done: Vec<String>,
 }
 
-/// Edits zones. Each change is applied to what the instance returned for that
-/// zone, read again here, never to a body the page was holding: a zone saved
-/// from two fields would lose the rest.
-///
-/// Several zones are handled one after the other, and a failure stops there
-/// and says so: DSS has nothing transactional to offer, and reporting the whole
-/// batch as failed while half of it went through would be the wrong answer.
+/// Edits zones, or deletes them. The checks on the request are the route's;
+/// what may be done to the zones is the methods'.
 pub(crate) async fn handle_zone(State(s): State<Server>, method: Method, raw: Bytes) -> Response {
     if method != Method::PUT && method != Method::DELETE {
         return not_allowed("PUT, DELETE");
@@ -307,57 +303,87 @@ pub(crate) async fn handle_zone(State(s): State<Server>, method: Method, raw: By
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    if let Some(reason) = dataset_read_only(client.instance()) {
-        return refuse(StatusCode::FORBIDDEN, reason);
-    }
-    let key = project_key(&client, project);
-    let mut result = ZoneEditResult { zone: ids[0].clone(), name: String::new(), color: String::new(), changed: false, done: vec![] };
-
     if method == Method::DELETE {
-        if ids.iter().any(|id| id == DEFAULT_ZONE_ID) {
-            return bad("la zone par défaut ne se supprime pas : ses objets n'auraient nulle part où aller");
+        answer(s.delete_zones(&client, project, &ids).await)
+    } else {
+        answer(s.edit_zones(&client, project, &ids, &req.name, &req.color).await)
+    }
+}
+
+fn said<T>(status: StatusCode, error: String) -> Answer<T> {
+    Err((status, ErrorResponse { error, hint: String::new() }))
+}
+
+impl Server {
+    /// Renames or recolours zones. Each change is applied to what the
+    /// instance returned for that zone, read again here, never to a body the
+    /// caller was holding: a zone saved from two fields would lose the rest.
+    ///
+    /// Several zones are handled one after the other, and a failure stops
+    /// there and says so: DSS has nothing transactional to offer, and
+    /// reporting the whole batch as failed while half of it went through
+    /// would be the wrong answer.
+    pub(crate) async fn edit_zones(&self, client: &Client, project: &str, ids: &[String], name: &str, color: &str) -> Answer<ZoneEditResult> {
+        if let Some(reason) = dataset_read_only(client.instance()) {
+            return said(StatusCode::FORBIDDEN, reason);
         }
-        for id in &ids {
+        let key = project_key(client, project);
+        let mut result = ZoneEditResult { zone: ids[0].clone(), name: String::new(), color: String::new(), changed: false, done: vec![] };
+        for id in ids {
+            let res = async {
+                let mut settings = client.zone_settings(project, id).await?;
+                let changed = match zones::edit_zone(&mut settings, name, color) {
+                    Ok(c) => c,
+                    Err(e) => return Ok(Err(format!("{e:#}"))),
+                };
+                if changed {
+                    client.save_zone(project, id, &settings).await?;
+                    result.changed = true;
+                }
+                if ids.len() == 1 {
+                    let field = |k: &str| settings.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    (result.name, result.color) = (field("name"), field("color"));
+                }
+                anyhow::Ok(Ok(()))
+            };
+            match within(60, res).await {
+                Ok(Ok(())) => result.done.push(id.clone()),
+                Ok(Err(refused)) => return said(StatusCode::BAD_REQUEST, refused),
+                Err(e) => {
+                    self.forget(&key);
+                    let msg = format!("zone {id} : {e:#} ({} enregistrée(s) avant)", result.done.len());
+                    return Err(failure(&e, msg));
+                }
+            }
+        }
+        if result.changed {
+            self.forget(&key);
+            crate::journal!("ui: zone(s) {} de {} enregistrée(s)", result.done.join(", "), key);
+        }
+        Ok(result)
+    }
+
+    /// Deletes zones, one after the other; their objects go back to the
+    /// default zone, which is never deleted: they would have nowhere to go.
+    pub(crate) async fn delete_zones(&self, client: &Client, project: &str, ids: &[String]) -> Answer<ZoneEditResult> {
+        if let Some(reason) = dataset_read_only(client.instance()) {
+            return said(StatusCode::FORBIDDEN, reason);
+        }
+        if ids.iter().any(|id| id == DEFAULT_ZONE_ID) {
+            return said(StatusCode::BAD_REQUEST, "la zone par défaut ne se supprime pas : ses objets n'auraient nulle part où aller".into());
+        }
+        let key = project_key(client, project);
+        let mut result = ZoneEditResult { zone: ids[0].clone(), name: String::new(), color: String::new(), changed: false, done: vec![] };
+        for id in ids {
             if let Err(e) = within(60, client.delete_zone(project, id)).await {
-                s.forget(&key);
-                return fail_as(&e, format!("zone {id} : {e:#} ({} supprimée(s) avant)", result.done.len()));
+                self.forget(&key);
+                let msg = format!("zone {id} : {e:#} ({} supprimée(s) avant)", result.done.len());
+                return Err(failure(&e, msg));
             }
             result.done.push(id.clone());
         }
-        s.forget(&key);
+        self.forget(&key);
         crate::journal!("ui: zone(s) {} supprimée(s) de {}", result.done.join(", "), key);
-        return ok(&result);
+        Ok(result)
     }
-
-    for id in &ids {
-        let res = async {
-            let mut settings = client.zone_settings(project, id).await?;
-            let changed = match zones::edit_zone(&mut settings, &req.name, &req.color) {
-                Ok(c) => c,
-                Err(e) => return Ok(Err(bad(format!("{e:#}")))),
-            };
-            if changed {
-                client.save_zone(project, id, &settings).await?;
-                result.changed = true;
-            }
-            if ids.len() == 1 {
-                let field = |k: &str| settings.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
-                (result.name, result.color) = (field("name"), field("color"));
-            }
-            anyhow::Ok(Ok(()))
-        };
-        match within(60, res).await {
-            Ok(Ok(())) => result.done.push(id.clone()),
-            Ok(Err(refused)) => return refused,
-            Err(e) => {
-                s.forget(&key);
-                return fail_as(&e, format!("zone {id} : {e:#} ({} enregistrée(s) avant)", result.done.len()));
-            }
-        }
-    }
-    if result.changed {
-        s.forget(&key);
-        crate::journal!("ui: zone(s) {} de {} enregistrée(s)", result.done.join(", "), key);
-    }
-    ok(&result)
 }

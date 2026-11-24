@@ -55,6 +55,8 @@ pub enum Ask {
     Settings,
     /// Into this zone, or a new one by that name.
     MoveZone { zone: String, new_zone: String },
+    /// "Modifier" beside it: the zone panel.
+    EditZone,
     /// The name typed in the heading's field (`inspRename`).
     Rename(String),
 }
@@ -365,11 +367,13 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
     if s.clicked() {
         edit.menu = !edit.menu;
     }
+    let mut asked = None;
     if edit_w > 0.0 {
         let r = Rect::from_min_size(pos2(x + w - edit_w, select.center().y - 10.0), vec2(edit_w, 20.0));
-        button(ui, painter, p, r, "Modifier", ButtonLook::Quiet, 12.0);
+        if button(ui, painter, p, r, "Modifier", ButtonLook::Quiet, 12.0).clicked() {
+            asked = Some(Ask::EditZone);
+        }
     }
-    let mut asked = None;
 
     // `renderZoneBox`'s options, in the select's list.
     if edit.menu {
@@ -564,7 +568,8 @@ pub fn button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, 
     let hover = resp.hovered() && look != ButtonLook::PrimaryOff;
     let (fill, edge, color) = match look {
         ButtonLook::Primary => (if hover { kit::accent_hover(p) } else { p.accent }, Color32::TRANSPARENT, Color32::WHITE),
-        ButtonLook::PrimaryOff => (p.accent.gamma_multiply(0.45), Color32::TRANSPARENT, Color32::WHITE.gamma_multiply(0.45)),
+        // The whole button at 0.45: its word is white at 0.45 over the panel.
+        ButtonLook::PrimaryOff => (p.accent.gamma_multiply(0.45), Color32::TRANSPARENT, kit::mix(p.bg_panel, Color32::WHITE, 0.45)),
         ButtonLook::Danger if hover => (p.danger.gamma_multiply(0.10), p.danger.gamma_multiply(0.45), p.danger),
         ButtonLook::Quiet => (if hover { p.bg_hover } else { Color32::TRANSPARENT }, Color32::TRANSPARENT, if hover { p.text } else { p.text_dim }),
         ButtonLook::Armed => (if hover { p.bg_hover } else { Color32::TRANSPARENT }, p.danger, p.danger),

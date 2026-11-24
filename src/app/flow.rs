@@ -68,6 +68,9 @@ pub(crate) struct FlowView {
     /// The project's variables in the seat (variables.rs), and leaving it.
     vars: Option<super::variables::Variables>,
     gone_vars: Option<super::variables::Variables>,
+    /// A zone in the inspector's place (zone.rs), and the one leaving it.
+    zone: Option<super::zone::ZonePanel>,
+    gone_zone: Option<super::zone::ZonePanel>,
     /// A recipe read-only beside the seat (reference.rs).
     reference: Option<super::reference::Reference>,
     /// "Éditer" on it waits on the editor's question about unsaved code.
@@ -97,8 +100,8 @@ pub(crate) struct FlowView {
     filter: Option<String>,
     /// The project's scenarios under the top bar (scenarios.rs).
     pub scenarios: super::scenarios::Panel,
-    /// A scenario in the seat, the one leaving it, and how many were opened:
-    /// another one is a crossfade.
+    /// A scenario in the seat, the one leaving it, and how many scenarios
+    /// and zones were opened: another one is a crossfade.
     scenario: Option<super::scenarios::Scenario>,
     gone_scen: Option<super::scenarios::Scenario>,
     opened: u32,
@@ -149,6 +152,7 @@ enum Form {
     Variables,
     Removal,
     Scenario(u32),
+    Zone(u32),
 }
 
 /// What the palette can ask of the flow.
@@ -202,6 +206,8 @@ enum Pick {
     /// « Tout reconstruire en amont… » arms, as the inspector's button does.
     Arm,
     OpenZone(usize),
+    /// `editZone`: the zone panel.
+    EditZone(usize),
     /// What the native window does not do yet, said rather than silent.
     NotYet(&'static str),
 }
@@ -253,6 +259,8 @@ impl FlowView {
             gone_ds: None,
             vars: None,
             gone_vars: None,
+            zone: None,
+            gone_zone: None,
             reference: None,
             swap_after_leave: false,
             col_lineage: None,
@@ -464,6 +472,8 @@ impl FlowView {
                 }
             } else if self.vars.is_some() {
                 self.gone_vars = self.vars.take();
+            } else if self.zone.is_some() {
+                self.close_zone();
             } else if self.scenarios.open {
                 self.scenarios.set_open(false, ui.input(|i| i.time));
             } else if self.scenario.is_some() {
@@ -512,7 +522,7 @@ impl FlowView {
             500.0 + 20.0
         } else if self.scenario.is_some() {
             super::scenarios::rect(full).width() + 20.0
-        } else if self.selected.is_some() && self.col_lineage.is_none() {
+        } else if (self.selected.is_some() || self.zone.is_some()) && self.col_lineage.is_none() {
             inspector::WIDTH + 20.0
         } else {
             0.0
@@ -572,13 +582,24 @@ impl FlowView {
         // On the map, the pointer is over zones rather than objects
         // (`zoneMode`: less than half the flow shown) — never while a
         // lineage is lit, which is always drawn on the flow.
-        let zone_mode = flow.zones.len() >= 2 && self.lineage.is_none() && view.zoom < canvas::ZONE_MAP + canvas::FADE / 2.0;
+        let zone_mode = flow.zones.len() >= 2 && (self.lineage.is_none() || self.zone.is_some()) && view.zoom < canvas::ZONE_MAP + canvas::FADE / 2.0;
         self.hover = resp.hover_pos().and_then(at).filter(|_| !zone_mode);
         if resp.clicked()
             && let Some(pos) = resp.interact_pointer_pos()
         {
             let hit = at(pos).filter(|_| !zone_mode);
-            self.select(hit);
+            // `zoneAt`: a zone is picked out at every zoom, by its box or,
+            // in the flow, by the band its title is drawn in.
+            let (x, y) = view.to_flow(pos);
+            let title = if zone_mode { 0.0 } else { 15.0f64.max(11.0 / view.zoom as f64) * 1.5 };
+            let zone = flow.zones.iter().rev().find(|z| hit.is_none() && x >= z.x && x <= z.x + z.w && y >= z.y - title && y <= z.y + z.h);
+            match zone {
+                Some(z) => self.open_zone_panel(&flow, &z.id.clone(), true),
+                None => {
+                    self.close_zone();
+                    self.select(hit);
+                }
+            }
         }
         // The right-click selects nothing: the menu is a question. The zone
         // under the pointer when there is no card, on the map and on the
@@ -632,6 +653,7 @@ impl FlowView {
             selected: self.selected,
             hover: self.hover,
             matches: self.lineage.as_ref(),
+            zone_sel: self.zone.as_ref().map(|z| z.id.as_str()),
             building: &self.building,
             going: &going,
             breaking: &breaking,
@@ -715,6 +737,8 @@ impl FlowView {
             Some(Form::Removal)
         } else if self.scenario.is_some() {
             Some(Form::Scenario(self.opened))
+        } else if let Some(z) = &self.zone {
+            Some(Form::Zone(z.serial))
         } else {
             // The inspector describes a flow object out of sight under the
             // columns; the selection stays, so leaving is a return.
@@ -722,7 +746,7 @@ impl FlowView {
         };
         let to = match form {
             Some(Form::Editor) => super::editor::Editor::rect(full, wide),
-            Some(Form::Inspector(_)) => inspector::rect(full),
+            Some(Form::Inspector(_) | Form::Zone(_)) => inspector::rect(full),
             Some(Form::Dataset) => super::dataset::Dataset::rect(full),
             Some(Form::Variables) => super::variables::Variables::rect(full),
             Some(Form::Scenario(_)) => super::scenarios::rect(full),
@@ -734,7 +758,7 @@ impl FlowView {
                 (Some(Form::Removal), _) | (_, Some(Form::Removal)) | (None, None) => None,
                 (None, Some(_)) => Some(Kind::Open),
                 (Some(_), None) => Some(Kind::Close),
-                (Some(Form::Inspector(_)), Some(Form::Inspector(_))) | (Some(Form::Scenario(_)), Some(Form::Scenario(_))) => Some(Kind::Swap),
+                (Some(Form::Inspector(_) | Form::Zone(_)), Some(Form::Inspector(_) | Form::Zone(_))) | (Some(Form::Scenario(_)), Some(Form::Scenario(_))) => Some(Kind::Swap),
                 _ => Some(Kind::Shape),
             };
             self.morph = kind.map(|k| (was, Morph::new(k, self.seat.map_or(to, |s| s.1), now)));
@@ -747,6 +771,7 @@ impl FlowView {
             self.gone = None;
             self.gone_ds = None;
             self.gone_vars = None;
+            self.gone_zone = None;
             self.gone_scen = None;
         }
         let scenarios = self.scenarios.list().cloned();
@@ -786,6 +811,12 @@ impl FlowView {
                         if let Some(sc) = &mut self.gone_scen {
                             sc.hide_head = shape;
                             sc.ui(ui, server, p, full, scenarios.as_ref(), &self.instance);
+                        }
+                    }
+                    Some(Form::Zone(_)) => {
+                        if let Some(z) = &mut self.gone_zone {
+                            z.hide_head = shape;
+                            z.ui(ui, server, p, &flow, &self.instance, &self.project, full);
                         }
                     }
                     _ => {}
@@ -874,6 +905,29 @@ impl FlowView {
             if let Some(a) = asked {
                 self.scenario_ask(server, ui.ctx(), a);
             }
+        } else if let Some(z) = &mut self.zone {
+            z.hide_head = shape;
+            match z.ui(ui, server, p, &flow, &self.instance, &self.project, full) {
+                Some(super::zone::Ask::Close) => self.close_zone(),
+                // A name or a colour is drawn on the flow, and a longer name
+                // widens the box: read again, the panel on the same zone.
+                Some(super::zone::Ask::Saved(name)) => {
+                    if let Some(n) = name {
+                        self.toast = Some(format!("Zone {n} enregistrée"));
+                    }
+                    self.reload(server, ui.ctx());
+                }
+                Some(super::zone::Ask::Deleted(got)) => {
+                    self.toast = Some(match got {
+                        Ok(n) => format!("Zone {n} supprimée — ses objets sont dans la zone par défaut"),
+                        Err(e) => e,
+                    });
+                    self.close_zone();
+                    self.reload(server, ui.ctx());
+                }
+                Some(super::zone::Ask::Select) => self.toast = Some("La sélection de plusieurs objets : pas encore dans la fenêtre native.".into()),
+                None => {}
+            }
         } else if let Some(i) = self.selected.filter(|_| self.col_lineage.is_none()) {
             if self.armed_at.is_some_and(|at| now - at > ARM_S) {
                 self.armed_at = None;
@@ -945,6 +999,10 @@ impl FlowView {
                     });
                     self.moving = Some((flow.nodes[i].name.clone(), task));
                 }
+                Some(inspector::Ask::EditZone) => {
+                    let zone = flow.nodes[i].zone.clone();
+                    self.open_zone_panel(&flow, &zone, false);
+                }
                 Some(inspector::Ask::Close) => self.select(None),
                 Some(inspector::Ask::Arm) => self.armed_at = Some(now),
                 Some(inspector::Ask::Settings) => {
@@ -1002,7 +1060,8 @@ impl FlowView {
             && shape
         {
             let painter = ui.painter_at(full);
-            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, va: Option<&super::variables::Variables>, sc: Option<&mut super::scenarios::Scenario>| match f {
+            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, va: Option<&super::variables::Variables>, zo: Option<&super::zone::ZonePanel>, sc: Option<&mut super::scenarios::Scenario>| match f {
+                Form::Zone(_) => zo.map(|z| z.head(&painter, p, full)),
                 Form::Inspector(i) => flow.nodes.get(i).map(|n| inspector::head(&painter, p, n, full)),
                 Form::Editor => ed.map(|e| e.head(&painter, p, full)),
                 Form::Dataset => ds.map(|d| d.head(&painter, p, full)),
@@ -1010,8 +1069,8 @@ impl FlowView {
                 Form::Scenario(_) => sc.map(|s| s.head(&painter, p, full)),
                 Form::Removal => None,
             };
-            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_vars.as_ref(), self.gone_scen.as_mut()));
-            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.vars.as_ref(), self.scenario.as_mut()));
+            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_vars.as_ref(), self.gone_zone.as_ref(), self.gone_scen.as_mut()));
+            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.vars.as_ref(), self.zone.as_ref(), self.scenario.as_mut()));
             if let (Some(a), Some(b)) = (old, new) {
                 m.heads(ui, &a, &b);
             }
@@ -1071,6 +1130,11 @@ impl FlowView {
                     v.push(("Colonnes".into(), 10.0 + width("Colonnes", &font) + 10.0));
                 }
                 v
+            }
+            // A zone's lineage is its answer, dismissed with the zone.
+            None if self.zone.is_some() && self.lineage.is_some() => {
+                let text = format!("Lineage · zone {}", self.zone.as_ref().map_or("", |z| z.name()));
+                vec![(text.clone(), (10.0 + width(&text, &font) + 10.0).max(124.0 - 2.0)), ("Isoler".into(), 10.0 + width("Isoler", &font) + 10.0)]
             }
             None if self.filter.is_some() => {
                 // A filter's lens may be cleared: its text, then a cross.
@@ -1204,7 +1268,7 @@ impl FlowView {
             let r = boxed(*w, at);
             at.x += w + 2.0 + 8.0;
             if k == 0 {
-                if self.selected.is_none() || self.col_lineage.is_some() || self.isolated.is_some() {
+                if (self.selected.is_none() && self.zone.is_none()) || self.col_lineage.is_some() || self.isolated.is_some() {
                     // `.lens-lit`: clearing what the filter lit.
                     let resp = ui.interact(r, ui.scope_id().with("lens"), Sense::click());
                     if resp.hovered() {
@@ -1587,6 +1651,7 @@ impl FlowView {
             match pick {
                 Pick::Act(a) => self.act(a, server, &ctx),
                 Pick::OpenZone(z) => self.open_zone(&flow.zones[z]),
+                Pick::EditZone(z) => self.open_zone_panel(flow, &flow.zones[z].id, true),
                 Pick::NotYet(what) => self.toast = Some(format!("{what} : pas encore dans la fenêtre native.")),
                 _ => {}
             }
@@ -1620,6 +1685,7 @@ impl FlowView {
             Pick::Columns => self.open_columns(server, &ctx, Some(n.id.clone())),
             Pick::Arm => self.armed_at = Some(ctx.input(|i| i.time)),
             Pick::OpenZone(z) => self.open_zone(&flow.zones[z]),
+            Pick::EditZone(z) => self.open_zone_panel(flow, &flow.zones[z].id, true),
             Pick::NotYet(what) => self.toast = Some(format!("{what} : pas encore dans la fenêtre native.")),
         }
     }
@@ -1683,7 +1749,7 @@ impl FlowView {
         } else if let Some(z) = zone {
             let zone = &flow.zones[z];
             out.push((Entry::Head(if zone.name.is_empty() { "Zone par défaut".into() } else { zone.name.clone() }), None));
-            out.push((Entry::Item { label: "Modifier la zone…".into(), hint: String::new(), disabled: zone.id.is_empty() }, Some((false, Pick::NotYet("Le panneau de zone")))));
+            out.push((Entry::Item { label: "Modifier la zone…".into(), hint: String::new(), disabled: zone.id.is_empty() }, Some((false, Pick::EditZone(z)))));
             out.push((item("Sélectionner ses objets", ""), Some((false, Pick::NotYet("La sélection de plusieurs objets")))));
             out.push((item("Ouvrir la zone", ""), Some((false, Pick::OpenZone(z)))));
             out.push((item("Voir tout le projet", "F"), Some((false, Pick::Act(Act::Fit)))));
@@ -2014,10 +2080,53 @@ impl FlowView {
         self.armed_at = None;
         self.note = None;
         self.zone_edit = Default::default();
+        // A card takes the inspector from a zone; nothing selected leaves
+        // the zone lit.
+        if i.is_some() {
+            self.close_zone();
+        }
         self.lineage = match (i, &self.flow) {
             (Some(i), Some(f)) => Some(lineage(f, &f.nodes[i].id)),
+            (None, Some(f)) => self.zone.as_ref().and_then(|z| zone_lineage(f, &z.id)),
             _ => None,
         };
+    }
+
+    /// `selectZones` for one zone: the panel in the inspector's place, the
+    /// rest of the seat closed, no card selected, and what the zone holds
+    /// lit with its lineage. `morph` is false where the page swaps at once.
+    fn open_zone_panel(&mut self, flow: &FlowResponse, id: &str, morph: bool) {
+        if self.zone.as_ref().is_some_and(|z| z.id == id) {
+            return;
+        }
+        if self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
+            self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+            return;
+        }
+        self.opened += 1;
+        let Some(panel) = super::zone::ZonePanel::open(flow, id, self.opened) else { return };
+        self.editor = None;
+        self.dataset = None;
+        self.vars = None;
+        self.removal = None;
+        if self.scenario.is_some() {
+            self.close_scenario();
+        }
+        self.close_zone();
+        self.select(None);
+        if !morph && let Some(s) = &mut self.seat {
+            s.0 = Form::Zone(panel.serial);
+        }
+        self.zone = Some(panel);
+        self.lineage = zone_lineage(flow, id);
+    }
+
+    /// `closeInspector` on a zone: the panel leaves, its lineage with it.
+    fn close_zone(&mut self) {
+        if self.zone.is_some() {
+            self.gone_zone = self.zone.take();
+            self.lineage = None;
+        }
     }
 
     fn failed(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, e: &str) -> Go {
@@ -2138,6 +2247,13 @@ fn lineage(f: &FlowResponse, start: &str) -> HashSet<String> {
         }
     }
     seen
+}
+
+/// `lightZoneLineage`: the lineage of everything the zone holds, or
+/// nothing when it holds nothing.
+fn zone_lineage(f: &FlowResponse, id: &str) -> Option<HashSet<String>> {
+    let lit: HashSet<String> = super::zone::members(f, id).flat_map(|n| lineage(f, &n.id)).collect();
+    (!lit.is_empty()).then_some(lit)
 }
 
 /// Where each card of the flow is on screen, by id.
