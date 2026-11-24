@@ -15,10 +15,11 @@ use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
 
-use super::{Params, Server, bad, fail, not_allowed, ok, param, refuse, within};
+use super::history::{Answer, answer, failed};
+use super::{ErrorResponse, Params, Server, bad, fail, not_allowed, ok, param, refuse, within};
 use crate::dss::diff::{self, FlowDiff, Snapshot};
 use crate::dss::projects::is_code_recipe;
-use crate::dss::scenariodiff::{self, DiffOptions};
+use crate::dss::scenariodiff::{self, DiffOptions, ScenarioDiff};
 use crate::dss::{Client, is_not_found, schema};
 
 /// The comparison, with the two instances it was made between.
@@ -56,12 +57,12 @@ fn is_zero(n: &usize) -> bool {
 /// One object on two instances, with the verdict written out: the panel shows
 /// the sentence, it does not compose it.
 #[derive(Serialize)]
-struct Verdict<T> {
+pub(crate) struct Verdict<T> {
     #[serde(flatten)]
-    diff: T,
-    here: String,
-    there: String,
-    summary: String,
+    pub diff: T,
+    pub here: String,
+    pub there: String,
+    pub summary: String,
 }
 
 impl Server {
@@ -74,6 +75,16 @@ impl Server {
         let here = self.client(param(q, "instance")).map_err(|e| bad(format!("{e:#}")))?;
         let there = self.client(param(q, "against").trim()).map_err(|e| bad(format!("{e:#}")))?;
         Ok((here, there))
+    }
+
+    /// One scenario on both sides: its triggers, its steps and its script.
+    pub(crate) async fn scenario_diff(&self, here: &Client, there: &Client, project: &str, id: &str) -> Answer<Verdict<ScenarioDiff>> {
+        let (h, t) = (here.instance().name.clone(), there.instance().name.clone());
+        match within(60, scenariodiff::compare_scenario(here, there, project, id, self.diff_options())).await {
+            Ok(d) => Ok(Verdict { summary: d.summary(&h, &t), diff: d, here: h, there: t }),
+            Err(e) if is_not_found(&e) => Err((StatusCode::NOT_FOUND, ErrorResponse { error: format!("le scénario {id} est introuvable sur {t}"), hint: String::new() })),
+            Err(e) => Err(failed(e)),
+        }
     }
 }
 
@@ -236,10 +247,5 @@ pub(crate) async fn handle_scenario_diff(State(s): State<Server>, method: Method
         Ok(v) => v,
         Err(r) => return r,
     };
-    let (h, t) = (here.instance().name.clone(), there.instance().name.clone());
-    match within(60, scenariodiff::compare_scenario(&here, &there, project, id, s.diff_options())).await {
-        Ok(d) => ok(&Verdict { summary: d.summary(&h, &t), diff: d, here: h, there: t }),
-        Err(e) if is_not_found(&e) => refuse(StatusCode::NOT_FOUND, format!("le scénario {id} est introuvable sur {t}")),
-        Err(e) => fail(&e),
-    }
+    answer(s.scenario_diff(&here, &there, project, id).await)
 }

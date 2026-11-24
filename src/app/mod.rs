@@ -34,6 +34,8 @@ mod reference;
 mod removal;
 mod run;
 mod sample;
+mod scenariodiff;
+mod scenariomap;
 mod scenarios;
 mod schemadiff;
 mod settle;

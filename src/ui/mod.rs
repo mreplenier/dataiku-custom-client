@@ -10,7 +10,7 @@ mod changes;
 pub(crate) mod create;
 pub(crate) mod datasets;
 pub(crate) mod details;
-mod diff;
+pub(crate) mod diff;
 mod docexport;
 pub(crate) mod editor;
 pub(crate) mod flow;
