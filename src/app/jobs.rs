@@ -66,14 +66,15 @@ pub(crate) struct Jobs {
 
 impl Jobs {
     /// `startBuild`: asks the server for a build, and follows it once it has
-    /// started.
-    pub fn start(&mut self, server: &Server, ctx: &egui::Context, instance: &str, project: &str, object: &str, mode: BuildMode) {
-        let (s, i, p, o) = (server.clone(), instance.to_string(), project.to_string(), object.to_string());
+    /// started. Several objects are one job, its news told to the first.
+    pub fn start(&mut self, server: &Server, ctx: &egui::Context, instance: &str, project: &str, objects: Vec<String>, mode: BuildMode) {
+        let object = objects.first().cloned().unwrap_or_default();
+        let (s, i, p) = (server.clone(), instance.to_string(), project.to_string());
         let task = Task::spawn(ctx, async move {
             let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
-            s.build(&client, &p, &[o], mode).await.map_err(|e| format!("{e:#}"))
+            s.build(&client, &p, &objects, mode).await.map_err(|e| format!("{e:#}"))
         });
-        self.starting.push(Starting { instance: instance.into(), project: project.into(), object: object.into(), task });
+        self.starting.push(Starting { instance: instance.into(), project: project.into(), object, task });
     }
 
     /// The objects the running builds of `project` are writing now, or their

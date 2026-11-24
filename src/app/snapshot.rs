@@ -4,7 +4,9 @@
 //!
 //! `DKU_SNAPSHOT_CLICKS="1.5:820,770;3:820,770"` clicks there, at those
 //! seconds, before the picture: what a screen does, and not only how it
-//! looks; `r` before the point (`2:r820,770`) right-clicks. `DKU_SNAPSHOT_TYPE="2.5:contr;3:o"` types, the same way, and
+//! looks; `r` before the point (`2:r820,770`) right-clicks, `s` holds Maj
+//! (`2:s820,770`), and `>` drags to a second point (`2:s600,400>800,500`),
+//! still held at the end with `~` (`2:s600,400>800,500~`). `DKU_SNAPSHOT_TYPE="2.5:contr;3:o"` types, the same way, and
 //! `DKU_SNAPSHOT_KEYS="3:Ctrl+S;4:Enter"` presses keys, and
 //! `DKU_SNAPSHOT_WHEEL="5:1200,400:-300,0"` turns the wheel there by that
 //! many points, -x scrolling right.
@@ -23,9 +25,11 @@ pub(crate) struct Snapshot {
     at: Instant,
     asked: bool,
     start: Instant,
-    /// Clicks still to make, by second, and one being released.
-    clicks: Vec<(f32, egui::Pos2, egui::PointerButton)>,
-    release: Option<(egui::Pos2, egui::PointerButton)>,
+    /// Clicks still to make, by second — Maj held or not, dragged to a
+    /// point or not — and one being released.
+    clicks: Vec<(f32, egui::Pos2, egui::PointerButton, bool, Option<(egui::Pos2, bool)>)>,
+    release: Option<(egui::Pos2, egui::PointerButton, Option<(egui::Pos2, bool)>)>,
+    shift: bool,
     typing: Vec<(f32, String)>,
     keys: Vec<(f32, egui::Key, egui::Modifiers)>,
     wheel: Vec<(f32, egui::Pos2, egui::Vec2)>,
@@ -43,12 +47,23 @@ impl Snapshot {
             .split(';')
             .filter_map(|c| {
                 let (t, xy) = c.split_once(':')?;
+                let (shift, xy) = match xy.strip_prefix('s') {
+                    Some(rest) => (true, rest),
+                    None => (false, xy),
+                };
                 let (button, xy) = match xy.strip_prefix('r') {
                     Some(rest) => (egui::PointerButton::Secondary, rest),
                     None => (egui::PointerButton::Primary, xy),
                 };
-                let (x, y) = xy.split_once(',')?;
-                Some((t.trim().parse().ok()?, egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?), button))
+                let point = |xy: &str| {
+                    let (x, y) = xy.split_once(',')?;
+                    Some(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?))
+                };
+                let (from, to) = match xy.split_once('>') {
+                    Some((a, b)) => (point(a)?, Some((point(b.trim_end_matches('~'))?, !b.ends_with('~')))),
+                    None => (point(xy)?, None),
+                };
+                Some((t.trim().parse().ok()?, from, button, shift, to))
             })
             .collect();
         let typing = std::env::var("DKU_SNAPSHOT_TYPE")
@@ -92,7 +107,7 @@ impl Snapshot {
             })
             .collect();
         let hold = std::env::var("DKU_SNAPSHOT_HOLD").ok().and_then(|s| s.parse().ok());
-        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None, typing, keys, wheel, hold, held: None })
+        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None, shift: false, typing, keys, wheel, hold, held: None })
     }
 
     fn pending(&self) -> bool {
@@ -106,8 +121,24 @@ impl Snapshot {
             *n += 1;
             raw.time = Some(*t0 + *n as f64 / 60.0);
         }
-        if let Some((pos, button)) = self.release.take() {
-            raw.events.push(Event::PointerButton { pos, button, pressed: false, modifiers: Default::default() });
+        let held = egui::Modifiers { shift: self.shift, ..Default::default() };
+        // Maj is let go the frame after the button, which the click is read on.
+        if self.shift && self.release.is_none() {
+            self.shift = false;
+            raw.events.push(Event::ModifiersChanged(egui::Modifiers::NONE));
+        }
+        match self.release.take() {
+            // A drag: there in two moves, released the frame after — or
+            // held, for the picture of it under way.
+            Some((pos, button, Some((to, released)))) => {
+                raw.events.push(Event::PointerMoved(pos + (to - pos) / 2.0));
+                raw.events.push(Event::PointerMoved(to));
+                self.release = released.then_some((to, button, None));
+            }
+            Some((pos, button, None)) => {
+                raw.events.push(Event::PointerButton { pos, button, pressed: false, modifiers: held });
+            }
+            None => {}
         }
         let now = self.start.elapsed().as_secs_f32();
         if let Some(i) = self.typing.iter().position(|(t, _)| *t <= now) {
@@ -124,11 +155,18 @@ impl Snapshot {
             raw.events.push(Event::PointerMoved(pos));
             raw.events.push(Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: Default::default() });
         }
-        if let Some(i) = self.clicks.iter().position(|(t, ..)| *t <= now) {
-            let (_, pos, button) = self.clicks.remove(i);
+        if self.release.is_none()
+            && let Some(i) = self.clicks.iter().position(|(t, ..)| *t <= now)
+        {
+            let (_, pos, button, shift, to) = self.clicks.remove(i);
+            self.shift = shift;
+            let modifiers = egui::Modifiers { shift, ..Default::default() };
+            if shift {
+                raw.events.push(Event::ModifiersChanged(modifiers));
+            }
             raw.events.push(Event::PointerMoved(pos));
-            raw.events.push(Event::PointerButton { pos, button, pressed: true, modifiers: Default::default() });
-            self.release = Some((pos, button));
+            raw.events.push(Event::PointerButton { pos, button, pressed: true, modifiers });
+            self.release = Some((pos, button, to));
         }
         if self.hold.is_some() && self.held.is_none() && !self.pending() {
             self.held = Some((raw.time.unwrap_or(0.0), 0));

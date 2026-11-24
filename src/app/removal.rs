@@ -18,6 +18,8 @@ const ARM_S: f64 = 6.0;
 const LINE: f32 = 12.0 * 1.45;
 
 pub(crate) struct RemovalPanel {
+    /// What was asked to go, and what deleting it would mean.
+    refs: Vec<String>,
     plan: Task<Result<(Removal, String), String>>,
     drop_data: bool,
     armed_at: Option<f64>,
@@ -40,15 +42,41 @@ pub(crate) struct Doomed {
 
 impl RemovalPanel {
     pub fn open(server: &Server, ctx: &egui::Context, instance: &str, project: &str, refs: Vec<String>) -> RemovalPanel {
-        let (s, i, p, r) = (server.clone(), instance.to_string(), project.to_string(), refs);
-        // `replan`: the plan and whether this instance may be written to.
-        let plan = Task::spawn(ctx, async move {
-            let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
-            let plan = crate::ui::within(30, client.plan_removal(&p, &r)).await.map_err(|e| format!("{e:#}"))?;
-            let reason = crate::ui::datasets::dataset_read_only(client.instance()).unwrap_or_default();
-            Ok((plan, reason))
-        });
-        RemovalPanel { plan, drop_data: false, armed_at: None, running: None, error: None }
+        let plan = plan(server, ctx, instance, project, refs.clone());
+        RemovalPanel { refs, plan, drop_data: false, armed_at: None, running: None, error: None }
+    }
+
+    /// `toggleTarget`, Maj+clic while the panel is open: the object joins
+    /// what goes, or leaves it. Answers whether anything is left to delete.
+    pub fn toggle(&mut self, server: &Server, ctx: &egui::Context, instance: &str, project: &str, id: &str) -> bool {
+        match self.refs.iter().position(|r| r == id) {
+            Some(i) => drop(self.refs.remove(i)),
+            None => self.refs.push(id.to_string()),
+        }
+        if !self.refs.is_empty() {
+            self.replan(server, ctx, instance, project);
+        }
+        !self.refs.is_empty()
+    }
+
+    /// `addTargets`, Maj+glisser: every object boxed joins what goes.
+    pub fn add(&mut self, server: &Server, ctx: &egui::Context, instance: &str, project: &str, ids: &[String]) {
+        let before = self.refs.len();
+        for id in ids {
+            if !self.refs.contains(id) {
+                self.refs.push(id.clone());
+            }
+        }
+        if self.refs.len() > before {
+            self.replan(server, ctx, instance, project);
+        }
+    }
+
+    /// `replan`: the consequences of deleting a set are asked about the set.
+    fn replan(&mut self, server: &Server, ctx: &egui::Context, instance: &str, project: &str) {
+        self.armed_at = None;
+        self.error = None;
+        self.plan = plan(server, ctx, instance, project, self.refs.clone());
     }
 
     pub fn doomed(&mut self) -> Option<Doomed> {
@@ -200,6 +228,17 @@ impl RemovalPanel {
         }
         asked
     }
+}
+
+/// `replan`'s question: the plan, and whether this instance may be written to.
+fn plan(server: &Server, ctx: &egui::Context, instance: &str, project: &str, refs: Vec<String>) -> Task<Result<(Removal, String), String>> {
+    let (s, i, p) = (server.clone(), instance.to_string(), project.to_string());
+    Task::spawn(ctx, async move {
+        let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+        let plan = crate::ui::within(30, client.plan_removal(&p, &refs)).await.map_err(|e| format!("{e:#}"))?;
+        let reason = crate::ui::datasets::dataset_read_only(client.instance()).unwrap_or_default();
+        Ok((plan, reason))
+    })
 }
 
 /// A piece of the body, measured then drawn.

@@ -5,8 +5,7 @@
 //! before it goes, with the consequence written out: the objects are not
 //! deleted, they go back to the default zone.
 //!
-//! One zone only: several, selected together on the map, wait for the
-//! selection of several objects.
+//! One zone only: several, selected together on the map, are not ported.
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
 
@@ -363,7 +362,7 @@ impl ZonePanel {
 }
 
 /// `.build-note` from `y`, wrapping; answers its height.
-fn note(painter: &egui::Painter, p: &Palette, x: f32, y: f32, w: f32, note: Option<&(String, inspector::Tone)>) -> f32 {
+pub fn note(painter: &egui::Painter, p: &Palette, x: f32, y: f32, w: f32, note: Option<&(String, inspector::Tone)>) -> f32 {
     let Some((text, tone)) = note.filter(|(t, _)| !t.is_empty()) else { return 0.0 };
     let color = match tone {
         inspector::Tone::Running => p.accent,

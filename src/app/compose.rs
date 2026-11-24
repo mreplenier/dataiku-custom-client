@@ -116,8 +116,9 @@ fn same_case(model: &str, name: &str) -> String {
 impl Compose {
     /// `openComposer` on the flow: the dataset selected as the first input
     /// of a recipe, nothing else.
-    pub fn open(server: &Server, ctx: &egui::Context, instance: &str, flow: &FlowResponse, kind: &'static str, from: Option<&FlowNode>) -> Compose {
-        let inputs = from.filter(|n| kind == "recipe" && n.kind == "dataset" && n.foreign.is_empty()).map(|n| vec![n.id.clone()]).unwrap_or_default();
+    pub fn open(server: &Server, ctx: &egui::Context, instance: &str, flow: &FlowResponse, kind: &'static str, from: &[&FlowNode]) -> Compose {
+        // `inputsFrom`: the datasets of the selection, one or several.
+        let inputs = from.iter().filter(|n| kind == "recipe" && n.kind == "dataset" && n.foreign.is_empty()).map(|n| n.id.clone()).collect();
         let writer = |id: &str| {
             flow.edges.iter().filter(|e| e.to == id).find_map(|e| flow.nodes.iter().find(|n| n.id == e.from && n.kind == "recipe")).map_or(String::new(), |r| r.name.clone())
         };

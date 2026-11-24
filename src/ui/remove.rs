@@ -239,13 +239,15 @@ pub(crate) async fn handle_zone_plan(State(s): State<Server>, method: Method, q:
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let graph = match within(60, s.graph_for(&client, project)).await {
-        Ok(g) => g,
-        Err(e) => return fail(&e),
-    };
-    match zones::plan_zone_move(&graph, param(&q, "zone"), param(&q, "newZone"), &objects) {
-        Ok(plan) => ok(&plan),
-        Err(e) => bad(format!("{e:#}")),
+    answer(s.zone_plan(&client, project, param(&q, "zone"), param(&q, "newZone"), &objects).await)
+}
+
+impl Server {
+    /// What moving `objects` into `zone`, or into a new zone `new_zone`,
+    /// would do, read off the project's graph.
+    pub(crate) async fn zone_plan(&self, client: &Client, project: &str, zone: &str, new_zone: &str, objects: &[String]) -> Answer<zones::ZonePlan> {
+        let graph = within(60, self.graph_for(client, project)).await.map_err(|e| failure(&e, format!("{e:#}")))?;
+        zones::plan_zone_move(&graph, zone, new_zone, objects).or_else(|e| said(StatusCode::BAD_REQUEST, format!("{e:#}")))
     }
 }
 

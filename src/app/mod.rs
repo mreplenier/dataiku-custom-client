@@ -28,6 +28,7 @@ mod inspector;
 mod jobs;
 mod kit;
 mod motion;
+mod multi;
 mod palette;
 mod recipe_settings;
 mod reference;
@@ -239,7 +240,7 @@ impl eframe::App for App {
                 let mut settings = false;
                 for ask in f.take_asks() {
                     match ask {
-                        flow::Ask::Build { object, mode } => self.jobs.start(&self.server, &ctx, &f.instance, &f.project, &object, mode),
+                        flow::Ask::Build { objects, mode } => self.jobs.start(&self.server, &ctx, &f.instance, &f.project, objects, mode),
                         flow::Ask::Settings => settings = true,
                     }
                 }
