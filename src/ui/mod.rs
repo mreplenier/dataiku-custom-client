@@ -7,7 +7,7 @@
 //! engine.
 
 mod changes;
-mod create;
+pub(crate) mod create;
 pub(crate) mod datasets;
 pub(crate) mod details;
 mod diff;
