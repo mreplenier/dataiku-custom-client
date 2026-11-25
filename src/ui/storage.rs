@@ -13,18 +13,20 @@ use serde::{Deserialize, Serialize};
 
 use super::changes::split_list;
 use super::datasets::dataset_read_only;
-use super::{Params, Server, bad, body, fail, not_allowed, ok, param, project_key, refuse, within};
+use super::history::{Answer, answer, failed};
+use super::{ErrorResponse, Params, Server, bad, body, not_allowed, param, project_key, within};
+use crate::dss::Client;
 use crate::dss::storage::{self, StorageEdit, StoragePlan, StorageResult, StorageWrite};
 use crate::model::NodeKind;
 
 /// A plan, with whether this instance takes it.
 #[derive(Serialize)]
-struct StoragePlanResponse {
+pub(crate) struct StoragePlanResponse {
     #[serde(flatten)]
-    plan: StoragePlan,
-    editable: bool,
+    pub plan: StoragePlan,
+    pub editable: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
-    reason: String,
+    pub reason: String,
 }
 
 /// A plan that has been looked at.
@@ -40,10 +42,10 @@ struct StorageRequest {
 
 /// Dataset by dataset, how the write went.
 #[derive(Serialize)]
-struct StorageResultResponse {
-    project: String,
-    results: Vec<StorageResult>,
-    done: usize,
+pub(crate) struct StorageResultResponse {
+    pub project: String,
+    pub results: Vec<StorageResult>,
+    pub done: usize,
 }
 
 /// What these edits would do to these datasets, writing nothing. Without
@@ -69,24 +71,7 @@ pub(crate) async fn handle_storage_plan(State(s): State<Server>, method: Method,
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let read = within(60, async {
-        let (graph, defs) = tokio::try_join!(s.graph_for(&client, project), client.list_datasets(project))?;
-        // What the instance says of its connections is a check, not the plan:
-        // an account refused the listing still gets a plan, with the checks it
-        // could not make said in it.
-        let instance = client.instance_connections(&storage::dataset_types(&graph, &defs, &objects)).await;
-        Ok((graph, defs, instance))
-    });
-    let (graph, defs, instance) = match read.await {
-        Ok(r) => r,
-        Err(e) => return fail(&e),
-    };
-    let plan = match storage::plan_storage(&graph, &defs, &objects, &edits, &instance) {
-        Ok(p) => p,
-        Err(e) => return bad(format!("{e:#}")),
-    };
-    let reason = dataset_read_only(client.instance()).unwrap_or_default();
-    ok(&StoragePlanResponse { plan, editable: reason.is_empty(), reason })
+    answer(s.storage_plan(&client, project, &objects, &edits).await)
 }
 
 /// Writes what a plan named.
@@ -106,37 +91,66 @@ pub(crate) async fn handle_storage(State(s): State<Server>, method: Method, raw:
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    if let Some(reason) = dataset_read_only(client.instance()) {
-        return refuse(StatusCode::FORBIDDEN, reason);
-    }
-    let graph = match within(300, s.graph_for(&client, &req.project)).await {
-        Ok(g) => g,
-        Err(e) => return fail(&e),
-    };
-    // Each name is checked against the flow: what is written is one of this
-    // project's own datasets, whatever the body says.
-    let own: HashSet<&str> =
-        graph.nodes.iter().filter(|n| n.kind == NodeKind::Dataset && n.foreign_project.is_empty()).map(|n| n.name.as_str()).collect();
-    let mut seen = HashSet::new();
-    for w in &req.writes {
-        if !own.contains(w.name.as_str()) {
-            return bad(format!("{} n'est pas un dataset de ce projet", w.name));
-        }
-        if !seen.insert(&w.name) || w.fields.is_empty() {
-            return bad(format!("{} : écriture vide ou en double", w.name));
-        }
+    answer(s.apply_storage(&client, &req.project, &req.writes).await)
+}
+
+fn said<T>(status: StatusCode, error: String) -> Answer<T> {
+    Err((status, ErrorResponse { error, hint: String::new() }))
+}
+
+impl Server {
+    /// What `edits` would do to `objects`, read off the project's graph and
+    /// definitions, with whether this instance takes it.
+    pub(crate) async fn storage_plan(&self, client: &Client, project: &str, objects: &[String], edits: &[StorageEdit]) -> Answer<StoragePlanResponse> {
+        let read = within(60, async {
+            let (graph, defs) = tokio::try_join!(self.graph_for(client, project), client.list_datasets(project))?;
+            // What the instance says of its connections is a check, not the
+            // plan: an account refused the listing still gets a plan, with
+            // the checks it could not make said in it.
+            let instance = client.instance_connections(&storage::dataset_types(&graph, &defs, objects)).await;
+            Ok((graph, defs, instance))
+        });
+        let (graph, defs, instance) = read.await.map_err(failed)?;
+        let plan = match storage::plan_storage(&graph, &defs, objects, edits, &instance) {
+            Ok(p) => p,
+            Err(e) => return said(StatusCode::BAD_REQUEST, format!("{e:#}")),
+        };
+        let reason = dataset_read_only(client.instance()).unwrap_or_default();
+        Ok(StoragePlanResponse { plan, editable: reason.is_empty(), reason })
     }
 
-    // No deadline over the batch: each request has the client's own, and a
-    // batch cut short could not say which of its writes went through.
-    let results = client.apply_storage(&req.project, &req.writes).await;
-    let done: Vec<&str> = results.iter().filter(|r| r.error.is_empty()).map(|r| r.name.as_str()).collect();
-    // A connection shows on a card and in the inspector's lines, so whatever
-    // went through leaves the cached flow describing a project that is gone.
-    if !done.is_empty() {
-        s.forget(&project_key(&client, &req.project));
-        crate::journal!("ui: stockage modifié sur {}/{}: {}", client.instance().name, req.project, done.join(", "));
+    /// Writes what a plan named, each name checked against the flow.
+    pub(crate) async fn apply_storage(&self, client: &Client, project: &str, writes: &[StorageWrite]) -> Answer<StorageResultResponse> {
+        if let Some(reason) = dataset_read_only(client.instance()) {
+            return said(StatusCode::FORBIDDEN, reason);
+        }
+        let graph = within(300, self.graph_for(client, project)).await.map_err(failed)?;
+        // What is written is one of this project's own datasets, whatever
+        // the body says.
+        let own: HashSet<&str> =
+            graph.nodes.iter().filter(|n| n.kind == NodeKind::Dataset && n.foreign_project.is_empty()).map(|n| n.name.as_str()).collect();
+        let mut seen = HashSet::new();
+        for w in writes {
+            if !own.contains(w.name.as_str()) {
+                return said(StatusCode::BAD_REQUEST, format!("{} n'est pas un dataset de ce projet", w.name));
+            }
+            if !seen.insert(&w.name) || w.fields.is_empty() {
+                return said(StatusCode::BAD_REQUEST, format!("{} : écriture vide ou en double", w.name));
+            }
+        }
+
+        // No deadline over the batch: each request has the client's own, and
+        // a batch cut short could not say which of its writes went through.
+        let results = client.apply_storage(project, writes).await;
+        let done: Vec<&str> = results.iter().filter(|r| r.error.is_empty()).map(|r| r.name.as_str()).collect();
+        // A connection shows on a card and in the inspector's lines, so
+        // whatever went through leaves the cached flow describing a project
+        // that is gone.
+        if !done.is_empty() {
+            self.forget(&project_key(client, project));
+            crate::journal!("ui: stockage modifié sur {}/{}: {}", client.instance().name, project, done.join(", "));
+        }
+        let done = done.len();
+        Ok(StorageResultResponse { project: project.to_string(), results, done })
     }
-    let done = done.len();
-    ok(&StorageResultResponse { project: req.project, results, done })
 }

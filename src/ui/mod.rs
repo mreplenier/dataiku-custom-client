@@ -29,7 +29,7 @@ pub(crate) mod scenarios;
 mod search;
 pub(crate) mod settings;
 mod snowflake;
-mod storage;
+pub(crate) mod storage;
 mod timing;
 mod tour;
 pub(crate) mod variables;

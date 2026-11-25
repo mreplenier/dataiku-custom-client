@@ -43,6 +43,7 @@ mod schemadiff;
 mod settings;
 mod settle;
 mod snapshot;
+mod storage;
 mod theme;
 mod variables;
 mod wave;

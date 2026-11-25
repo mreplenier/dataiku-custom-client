@@ -140,6 +140,10 @@ pub(crate) struct FlowView {
     gone_multi: Option<super::multi::Multi>,
     /// The removal panel leaving the seat.
     gone_rm: Option<super::removal::RemovalPanel>,
+    /// The storage of the selection's datasets in the seat (storage.rs),
+    /// and the one leaving it.
+    storage: Option<super::storage::StoragePanel>,
+    gone_st: Option<super::storage::StoragePanel>,
     marquee: Option<((f64, f64), (f64, f64))>,
 }
 
@@ -169,6 +173,7 @@ enum Form {
     Variables,
     Compose,
     Removal,
+    Storage,
     Scenario(u32),
     Zone(u32),
     Multi,
@@ -208,6 +213,8 @@ pub(crate) enum Act {
     /// `selectLit`, and `setSelection([])`.
     SelectLit,
     ClearSelection,
+    /// `storageMulti`: the storage of the selection's datasets.
+    Storage,
 }
 
 /// `openMenu` at a point of the canvas, on an object, a zone (by index)
@@ -326,6 +333,8 @@ impl FlowView {
             multi: None,
             gone_multi: None,
             gone_rm: None,
+            storage: None,
+            gone_st: None,
             marquee: None,
         }
     }
@@ -553,6 +562,8 @@ impl FlowView {
                 }
             } else if self.vars.is_some() {
                 self.gone_vars = self.vars.take();
+            } else if self.storage.is_some() {
+                self.gone_st = self.storage.take();
             } else if self.zone.is_some() {
                 self.close_zone();
             } else if self.compose.is_some() {
@@ -603,6 +614,9 @@ impl FlowView {
         if self.editor.is_some() || self.dataset.is_some() || self.vars.is_some() || self.removal.is_some() || self.scenario.is_some() || self.zone.is_some() {
             self.compose = None;
         }
+        if self.editor.is_some() || self.dataset.is_some() || self.vars.is_some() || self.removal.is_some() || self.compose.is_some() || self.scenario.is_some() || self.zone.is_some() {
+            self.gone_st = self.storage.take().or(self.gone_st.take());
+        }
         // `seatWidth`: what the seat's occupant covers, its edges included.
         let seat = if self.editor.is_some() {
             super::editor::Editor::width(full, wide) + 20.0
@@ -612,6 +626,8 @@ impl FlowView {
             super::dataset::Dataset::rect(full).width() + 20.0
         } else if self.removal.is_some() {
             500.0 + 20.0
+        } else if self.storage.is_some() {
+            super::storage::StoragePanel::rect(full, 0.0).width() + 20.0
         } else if self.scenario.is_some() {
             self.scenario.as_ref().map_or(0.0, |s| s.rect(full, now).width()) + 20.0
         } else if (self.selected.is_some() || self.zone.is_some() || self.multi.is_some()) && self.col_lineage.is_none() {
@@ -718,12 +734,11 @@ impl FlowView {
         if resp.drag_stopped() && let Some(m) = self.marquee.take() {
             let mut ids = super::multi::boxed(&flow, m);
             if !ids.is_empty() {
-                match &mut self.removal {
-                    Some(r) => {
-                        ids.retain(|id| flow.nodes.iter().any(|n| &n.id == id && n.foreign.is_empty()));
-                        r.add(server, ui.ctx(), &self.instance, &self.project, &ids);
-                    }
-                    None => {
+                ids.retain(|id| self.removal.is_none() && self.storage.is_none() || flow.nodes.iter().any(|n| &n.id == id && n.foreign.is_empty()));
+                match (&mut self.removal, &mut self.storage) {
+                    (Some(r), _) => r.add(server, ui.ctx(), &self.instance, &self.project, &ids),
+                    (None, Some(st)) => st.add(server, ui.ctx(), &self.instance, &self.project, &ids),
+                    (None, None) => {
                         let mut all = self.current_selection();
                         all.extend(ids.into_iter().filter(|id| !all.contains(id)).collect::<Vec<_>>());
                         self.set_selection(all);
@@ -747,6 +762,8 @@ impl FlowView {
                 Some(z) => self.open_zone_panel(&flow, &z.id.clone(), true),
                 None => {
                     self.close_zone();
+                    // The storage panel is about that set, and goes with it.
+                    self.gone_st = self.storage.take().or(self.gone_st.take());
                     self.select(hit);
                 }
             }
@@ -932,6 +949,8 @@ impl FlowView {
             Some(Form::Compose)
         } else if self.removal.is_some() {
             Some(Form::Removal)
+        } else if self.storage.is_some() {
+            Some(Form::Storage)
         } else if self.scenario.is_some() {
             Some(Form::Scenario(self.opened))
         } else if let Some(z) = &self.zone {
@@ -950,6 +969,7 @@ impl FlowView {
             Some(Form::Variables) => super::variables::Variables::rect(full),
             Some(Form::Compose) => super::compose::rect(full),
             Some(Form::Removal) => super::removal::RemovalPanel::rect(full, self.removal.as_ref().map_or(0.0, |r| r.height)),
+            Some(Form::Storage) => super::storage::StoragePanel::rect(full, self.storage.as_ref().map_or(0.0, |s| s.height)),
             Some(Form::Scenario(_)) => self.scenario.as_ref().map_or(Rect::NOTHING, |s| s.rect(full, now)),
             _ => self.seat.map_or(Rect::NOTHING, |s| s.1),
         };
@@ -977,6 +997,7 @@ impl FlowView {
             self.gone_scen = None;
             self.gone_multi = None;
             self.gone_rm = None;
+            self.gone_st = None;
         }
         let scenarios = self.scenarios.list().cloned();
         let shape = self.morph.as_ref().is_some_and(|(_, m)| m.kind == Kind::Shape);
@@ -1033,6 +1054,12 @@ impl FlowView {
                         if let Some(r) = &mut self.gone_rm {
                             r.hide_head = shape;
                             r.ui(ui, server, p, &self.instance, &self.project, full);
+                        }
+                    }
+                    Some(Form::Storage) => {
+                        if let Some(st) = &mut self.gone_st {
+                            st.hide_head = shape;
+                            st.ui(ui, server, p, &self.instance, &self.project, full);
                         }
                     }
                     // Kept under a panel opened from it, gone otherwise.
@@ -1148,6 +1175,21 @@ impl FlowView {
                 }
                 None => {}
             }
+        } else if let Some(st) = &mut self.storage {
+            st.hide_head = shape;
+            match st.ui(ui, server, p, &self.instance, &self.project, full) {
+                Some(super::storage::Ask::Close) => self.gone_st = self.storage.take(),
+                // `onApplied`: said, the flow read again; the panel stays
+                // only to say what did not go.
+                Some(super::storage::Ask::Applied { done, complete }) => {
+                    self.toast = Some(format!("Stockage modifié pour {done} dataset{}", if done > 1 { "s" } else { "" }));
+                    if complete {
+                        self.gone_st = self.storage.take();
+                    }
+                    self.reload(server, ui.ctx());
+                }
+                None => {}
+            }
         } else if let Some(sc) = &mut self.scenario {
             sc.hide_head = shape;
             let asked = sc.ui(ui, server, p, full, scenarios.as_ref(), &self.instance);
@@ -1193,7 +1235,7 @@ impl FlowView {
                 }
                 Some(super::multi::Ask::Build(mode, objects)) => self.asks.push(Ask::Build { objects, mode }),
                 Some(super::multi::Ask::Compose) => self.open_compose(server, ui.ctx(), "recipe"),
-                Some(super::multi::Ask::Storage) => self.toast = Some("Le stockage de plusieurs datasets : pas encore dans la fenêtre native.".into()),
+                Some(super::multi::Ask::Storage) => self.act(Act::Storage, server, ui.ctx()),
                 Some(super::multi::Ask::Delete(ids)) => self.open_removal(server, ui.ctx(), ids),
                 // A zone change moves every zone's layout: read again, the
                 // selection carried across.
@@ -1340,7 +1382,7 @@ impl FlowView {
             && shape
         {
             let painter = ui.painter_at(full);
-            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, va: Option<&super::variables::Variables>, zo: Option<&super::zone::ZonePanel>, cp: Option<&super::compose::Compose>, sc: Option<&mut super::scenarios::Scenario>, mu: Option<&super::multi::Multi>, rm: Option<&super::removal::RemovalPanel>| match f {
+            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, va: Option<&super::variables::Variables>, zo: Option<&super::zone::ZonePanel>, cp: Option<&super::compose::Compose>, sc: Option<&mut super::scenarios::Scenario>, mu: Option<&super::multi::Multi>, rm: Option<&super::removal::RemovalPanel>, st: Option<&super::storage::StoragePanel>| match f {
                 Form::Zone(_) => zo.map(|z| z.head(&painter, p, full)),
                 Form::Multi => mu.map(|m| m.head(&painter, p, full)),
                 Form::Inspector(i) => flow.nodes.get(i).map(|n| inspector::head(&painter, p, n, full)),
@@ -1350,9 +1392,10 @@ impl FlowView {
                 Form::Compose => cp.map(|c| c.head(&painter, p, full)),
                 Form::Scenario(_) => sc.map(|s| s.head(&painter, p, full)),
                 Form::Removal => rm.map(|r| r.head(&painter, p, full)),
+                Form::Storage => st.map(|s| s.head(&painter, p, full)),
             };
-            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_vars.as_ref(), self.gone_zone.as_ref(), self.gone_cp.as_ref(), self.gone_scen.as_mut(), self.gone_multi.as_ref().or(self.multi.as_ref()), self.gone_rm.as_ref()));
-            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.vars.as_ref(), self.zone.as_ref(), self.compose.as_ref(), self.scenario.as_mut(), self.multi.as_ref(), self.removal.as_ref()));
+            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_vars.as_ref(), self.gone_zone.as_ref(), self.gone_cp.as_ref(), self.gone_scen.as_mut(), self.gone_multi.as_ref().or(self.multi.as_ref()), self.gone_rm.as_ref(), self.gone_st.as_ref()));
+            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.vars.as_ref(), self.zone.as_ref(), self.compose.as_ref(), self.scenario.as_mut(), self.multi.as_ref(), self.removal.as_ref(), self.storage.as_ref()));
             if let (Some(a), Some(b)) = (old, new) {
                 m.heads(ui, &a, &b);
             }
@@ -1684,6 +1727,9 @@ impl FlowView {
         if let Some(lit) = self.lineage.as_ref().filter(|l| l.len() > 1) {
             add("Sélectionner les objets allumés", "", Act::SelectLit, &format!("{} objets", lit.len()));
         }
+        if self.multi.is_some() {
+            add("Changer le stockage de la sélection", "S", Act::Storage, "");
+        }
         add("Rafraîchir le flow", "R", Act::Reload, "");
         add("Ajuster à l'écran", "F", Act::Fit, "");
         add("Variables du projet", "V", Act::Variables, "");
@@ -1818,6 +1864,14 @@ impl FlowView {
                 }
             }
             Act::ClearSelection => self.set_selection(vec![]),
+            Act::Storage => {
+                let datasets: Vec<String> = self.multi.as_ref().map_or(vec![], |m| m.ids.iter().filter(|id| flow.nodes.iter().any(|n| &n.id == *id && n.kind == "dataset" && n.foreign.is_empty())).cloned().collect());
+                if !datasets.is_empty() {
+                    self.dataset = None;
+                    self.vars = None;
+                    self.storage = Some(super::storage::StoragePanel::open(server, ctx, &self.instance, &self.project, datasets));
+                }
+            }
             Act::Rename => self.rename_selected(server),
             Act::Variables => self.open_variables(server, ctx),
             Act::Compose(kind) => self.open_compose(server, ctx, kind),
@@ -2488,7 +2542,8 @@ impl FlowView {
             self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
             return;
         }
-        // The panels about one object step aside.
+        // The panels about one object step aside, and the storage of a set.
+        self.gone_st = self.storage.take().or(self.gone_st.take());
         self.gone = self.editor.take().or(self.gone.take());
         self.gone_ds = self.dataset.take().or(self.gone_ds.take());
         self.vars = None;
@@ -2514,6 +2569,12 @@ impl FlowView {
         if let Some(r) = self.removal.as_mut().filter(|_| n.foreign.is_empty()) {
             if !r.toggle(server, ctx, &self.instance, &self.project, &n.id) {
                 self.gone_rm = self.removal.take();
+            }
+            return true;
+        }
+        if let Some(st) = self.storage.as_mut().filter(|_| n.foreign.is_empty()) {
+            if !st.toggle(server, ctx, &self.instance, &self.project, &n.id) {
+                self.gone_st = self.storage.take();
             }
             return true;
         }
