@@ -141,6 +141,8 @@ pub(crate) struct FlowView {
     /// The removal panel leaving the seat.
     gone_rm: Option<super::removal::RemovalPanel>,
     marquee: Option<((f64, f64), (f64, f64))>,
+    /// Where the arrows stand (walk.rs).
+    walk: super::walk::Walk,
 }
 
 /// What an isolation lands on: the object selected, at the scale it was
@@ -331,6 +333,7 @@ impl FlowView {
             gone_multi: None,
             gone_rm: None,
             marquee: None,
+            walk: Default::default(),
         }
     }
 
@@ -2422,10 +2425,15 @@ impl FlowView {
     fn center_on(&mut self, i: usize, zoom: f32) {
         let Some(flow) = &self.flow else { return };
         let n = &flow.nodes[i];
+        self.center_box((n.x, n.y, n.w, n.h), zoom);
+    }
+
+    /// `centerOn` for any box of the flow: a proxy, a zone.
+    fn center_box(&mut self, (x, y, w, h): (f64, f64, f64, f64), zoom: f32) {
         let mut room = Rect::from_min_max(pos2(self.full.left(), self.full.top() + TOPBAR_H), self.full.max);
         room.set_right(inspector::rect(self.full).left() - 10.0);
         let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
-        let at = vec2((n.x + n.w / 2.0) as f32, (n.y + n.h / 2.0) as f32) * zoom;
+        let at = vec2((x + w / 2.0) as f32, (y + h / 2.0) as f32) * zoom;
         self.go_to(View { offset: room.center().to_vec2() - at, zoom });
     }
 
@@ -2644,10 +2652,76 @@ impl FlowView {
                         Some(n) => self.toast = Some(format!("{} n'a pas de réglages qui s'ouvrent ici.", n.name)),
                     }
                 }
+                // Walking: not over a selection of several, which an arrow
+                // would drop for one of them, nor from a panel being worked
+                // in, which keeps its arrows.
+                egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::ArrowUp | egui::Key::ArrowDown if flow_keys && !m.shift && self.multi.is_none() => {
+                    let working = matches!(self.seat, Some((Form::Editor | Form::Dataset | Form::Variables | Form::Compose | Form::Removal, r)) if ui.rect_contains_pointer(r));
+                    let console = ui.input(|i| i.pointer.hover_pos()).is_some_and(|at| at.y > self.full.bottom() - self.console.inset(self.full));
+                    if !working && !console {
+                        self.walk(&flow, key);
+                    }
+                }
                 egui::Key::H => self.toast = Some("Les changements récents : pas encore dans la fenêtre native.".into()),
                 _ => {}
             }
         }
+    }
+
+    /// `walk`: the selection one step along `key`, the flow following it.
+    /// With nothing selected the first press picks what is nearest the
+    /// middle of what is in sight — a zone on the map, or from a zone.
+    fn walk(&mut self, flow: &Arc<FlowResponse>, key: egui::Key) {
+        use super::walk::{self, Card, Step};
+        // Scale from where the camera is heading, so quick presses add up.
+        let Some(v) = self.cam.map(|c| c.target).or(self.view) else { return };
+        let mut room = self.usable;
+        if let Some((_, r)) = self.seat {
+            room.set_right(r.left() - 10.0);
+        }
+        let mid = v.to_flow(room.center());
+        let zone_mode = flow.zones.len() >= 2 && (self.lineage.is_none() || self.zone.is_some()) && v.zoom < canvas::ZONE_MAP + canvas::FADE / 2.0;
+        if self.selected.is_none() && (self.zone.is_some() || zone_mode) {
+            let here = self.zone.as_ref().and_then(|z| flow.zones.iter().position(|b| b.id == z.id));
+            let to = match here {
+                Some(h) => {
+                    let to = walk::neighbour_zone(flow, h, key, self.walk.zone.as_ref());
+                    self.walk.zone = to.map(|to| Step { from: h, to, key }).or(self.walk.zone);
+                    to
+                }
+                None => {
+                    self.walk.zone = None;
+                    walk::nearest_zone(flow, mid)
+                }
+            };
+            if let Some(z) = to.map(|z| &flow.zones[z]) {
+                self.open_zone_panel(flow, &z.id.clone(), true);
+                // The scale is kept: it is the pan that follows.
+                self.center_box((z.x, z.y, z.w, z.h), v.zoom);
+            }
+            return;
+        }
+        let to = match self.selected {
+            Some(s) => {
+                let here = self.walk.stand.filter(|&p| walk::real(flow, Card::Proxy(p)) == Some(s)).map_or(Card::Node(s), Card::Proxy);
+                let to = walk::neighbour(flow, here, key, self.walk.card.as_ref());
+                self.walk.card = to.map(|to| Step { from: here, to, key }).or(self.walk.card);
+                to
+            }
+            None => {
+                self.walk.card = None;
+                walk::nearest(flow, mid)
+            }
+        };
+        let Some(to) = to else { return };
+        self.select(walk::real(flow, to));
+        if let Card::Proxy(p) = to {
+            self.walk.stand = Some(p);
+        }
+        // `reveal`: centred where the panels leave room, at reading size
+        // from where cards cannot be read.
+        let (x, y, w, h, _) = walk::rect(flow, to);
+        self.center_box((x, y, w, h), if v.zoom < canvas::SIMPLE { v.zoom.max(1.0) } else { v.zoom });
     }
 
     /// `runBuild`: one job over `n`, refused out loud when it cannot be
@@ -2684,6 +2758,7 @@ impl FlowView {
             self.gone_multi = Some(m);
         }
         self.selected = i;
+        self.walk.stand = None;
         self.filter = None;
         self.scen_lit = false;
         self.armed_at = None;

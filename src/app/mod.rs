@@ -46,6 +46,7 @@ mod shortcuts;
 mod snapshot;
 mod theme;
 mod variables;
+mod walk;
 mod wave;
 mod zone;
 
