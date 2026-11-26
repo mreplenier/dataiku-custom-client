@@ -145,6 +145,8 @@ pub(crate) struct FlowView {
     storage: Option<super::storage::StoragePanel>,
     gone_st: Option<super::storage::StoragePanel>,
     marquee: Option<((f64, f64), (f64, f64))>,
+    /// Where the arrows stand (walk.rs).
+    walk: super::walk::Walk,
 }
 
 /// What an isolation lands on: the object selected, at the scale it was
@@ -191,6 +193,8 @@ pub(crate) enum Act {
     /// Select an object and bring it to the middle, at full size at least.
     Select(String),
     Build(crate::dss::build::BuildMode),
+    /// Alt+B: "Tout l'amont" armed, then run.
+    ForcedBuild,
     Zone,
     Remove,
     OpenInDss,
@@ -251,6 +255,8 @@ pub(crate) enum Ask {
     Build { objects: Vec<String>, mode: crate::dss::build::BuildMode },
     /// The settings, asked from the console.
     Settings,
+    /// The list of every shortcut, from the dock's « ? ».
+    Shortcuts,
 }
 
 /// `ARM_TIMEOUT`.
@@ -336,6 +342,7 @@ impl FlowView {
             storage: None,
             gone_st: None,
             marquee: None,
+            walk: Default::default(),
         }
     }
 
@@ -498,6 +505,9 @@ impl FlowView {
         }
         if !typing && ui.input(|i| i.key_pressed(egui::Key::F2)) {
             self.rename_selected(server);
+        }
+        if !typing {
+            self.keys(ui, server);
         }
         // A, `openScenariosPanel`.
         if list {
@@ -1346,17 +1356,7 @@ impl FlowView {
                         crate::journal!("app: navigateur injoignable : {e:#}");
                     }
                 }
-                Some(inspector::Ask::Build(mode)) => {
-                    use crate::dss::build::BuildMode;
-                    self.armed_at = None;
-                    let words = match mode {
-                        BuildMode::Only => "cet objet",
-                        BuildMode::Missing => "ce qui manque en amont",
-                        BuildMode::All => "tout l'amont",
-                    };
-                    self.note = Some((format!("Démarrage du build de {words}…"), inspector::Tone::Running));
-                    self.asks.push(Ask::Build { objects: vec![flow.nodes[i].id.clone()], mode });
-                }
+                Some(inspector::Ask::Build(mode)) => self.run_build(server, &flow.nodes[i], mode),
                 None => {}
             }
         }
@@ -1562,6 +1562,9 @@ impl FlowView {
         let sql = boxed(widths[2], next());
         let qr = ui.interact(q, ui.scope_id().with("shortcuts"), Sense::click());
         let h = dock_hover(ui, p, q, &qr);
+        if qr.clicked() {
+            self.asks.push(Ask::Shortcuts);
+        }
         ui.painter().text(q.center(), egui::Align2::CENTER_CENTER, "?", font.clone(), kit::mix(p.text_dim, p.text, h));
         let sr = ui.interact(sql, ui.scope_id().with("console"), Sense::click());
         // `[aria-pressed="true"]` while the console is up: the accent, its
@@ -1824,7 +1827,45 @@ impl FlowView {
                         self.asks.push(Ask::Build { objects, mode });
                     }
                 } else if let Some(i) = self.selected {
-                    self.asks.push(Ask::Build { objects: vec![flow.nodes[i].id.clone()], mode });
+                    self.run_build(server, &flow.nodes[i], mode);
+                } else {
+                    self.toast = Some("Sélectionnez un objet à construire.".into());
+                }
+            }
+            // `forcedBuildSelected`: armed where its button is, run on a
+            // second press.
+            Act::ForcedBuild => {
+                use crate::dss::build::BuildMode;
+                let now = ctx.input(|i| i.time);
+                if let Some(m) = &mut self.multi {
+                    if let Some(super::multi::Ask::Build(mode, objects)) = m.press_build(BuildMode::All, &flow, now) {
+                        self.asks.push(Ask::Build { objects, mode });
+                    }
+                    return;
+                }
+                let Some(i) = self.selected else {
+                    self.toast = Some("Sélectionnez un objet à construire.".into());
+                    return;
+                };
+                let n = &flow.nodes[i];
+                if let Some(why) = buildability(server, &self.instance, n) {
+                    self.toast = Some(why);
+                    return;
+                }
+                // The button has to be on screen for the armed state to mean
+                // anything: the panels over the inspector go.
+                if self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
+                    self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+                    return;
+                }
+                self.gone = self.editor.take().or(self.gone.take());
+                self.gone_ds = self.dataset.take().or(self.gone_ds.take());
+                self.gone_vars = self.vars.take().or(self.gone_vars.take());
+                if self.armed_at.is_some() {
+                    self.run_build(server, &flow.nodes[i], BuildMode::All);
+                } else {
+                    self.armed_at = Some(now);
+                    self.toast = Some(format!("Alt+B à nouveau pour tout reconstruire en amont de {}", n.name));
                 }
             }
             Act::Zone => match &mut self.multi {
@@ -1836,7 +1877,16 @@ impl FlowView {
                     let local = m.ids.iter().filter(|id| flow.nodes.iter().any(|n| &n.id == *id && n.foreign.is_empty())).cloned().collect();
                     self.open_removal(server, ctx, local);
                 } else if let Some(i) = self.selected {
-                    self.removal = Some(super::removal::RemovalPanel::open(server, ctx, &self.instance, &self.project, vec![flow.nodes[i].id.clone()]));
+                    // `deleteSelected`: the panels of the seat make way.
+                    if self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
+                        self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+                        return;
+                    }
+                    self.gone = self.editor.take().or(self.gone.take());
+                    self.compose = None;
+                    self.open_removal(server, ctx, vec![flow.nodes[i].id.clone()]);
+                } else {
+                    self.toast = Some("Sélectionnez un objet à supprimer.".into());
                 }
             }
             Act::OpenInDss => {
@@ -1850,6 +1900,8 @@ impl FlowView {
                 self.frame_lit(&flow);
                 if let (Some(m), Some(lit)) = (&self.multi, &self.lineage) {
                     self.toast = Some(format!("{} objet(s) en amont et en aval des {} sélectionnés", lit.len() - m.ids.len(), m.ids.len()));
+                } else if let (Some(i), Some(lit)) = (self.selected, &self.lineage) {
+                    self.toast = Some(format!("{} objet(s) en amont et en aval de {}", lit.len().saturating_sub(1), flow.nodes[i].name));
                 }
             }
             // What is lit — a filter, a lineage, a scenario's objects — taken
@@ -2053,6 +2105,13 @@ impl FlowView {
             }
             return;
         };
+        self.run_pick(server, &ctx, flow, &n, pick);
+    }
+
+    /// An entry about object `n` carried out: the menu's, and the keys that
+    /// do what it does.
+    fn run_pick(&mut self, server: &Server, ctx: &egui::Context, flow: &FlowResponse, n: &crate::ui::flow::FlowNode, pick: Pick) {
+        let ctx = ctx.clone();
         // A panel opened over the editor would close it: not over code
         // that is not saved yet.
         let seat = matches!(pick, Pick::Edit | Pick::RecipeSettings | Pick::DatasetSettings | Pick::Rows);
@@ -2070,8 +2129,9 @@ impl FlowView {
                 self.editor = Some(ed);
             }
             Pick::DatasetSettings | Pick::Rows => {
-                let name = n.id.strip_prefix(&format!("{}.", self.project)).unwrap_or(&n.id).to_string();
-                let mut ds = super::dataset::Dataset::open(server, &ctx, &self.instance, &self.project, &name, &n.sub_type);
+                let project = if n.foreign.is_empty() { self.project.clone() } else { n.foreign.clone() };
+                let name = n.id.strip_prefix(&format!("{project}.")).unwrap_or(&n.id).to_string();
+                let mut ds = super::dataset::Dataset::open(server, &ctx, &self.instance, &project, &name, &n.sub_type);
                 ds.open_on = matches!(pick, Pick::Rows).then_some(1);
                 self.editor = None;
                 self.vars = None;
@@ -2419,10 +2479,15 @@ impl FlowView {
     fn center_on(&mut self, i: usize, zoom: f32) {
         let Some(flow) = &self.flow else { return };
         let n = &flow.nodes[i];
+        self.center_box((n.x, n.y, n.w, n.h), zoom);
+    }
+
+    /// `centerOn` for any box of the flow: a proxy, a zone.
+    fn center_box(&mut self, (x, y, w, h): (f64, f64, f64, f64), zoom: f32) {
         let mut room = Rect::from_min_max(pos2(self.full.left(), self.full.top() + TOPBAR_H), self.full.max);
         room.set_right(inspector::rect(self.full).left() - 10.0);
         let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
-        let at = vec2((n.x + n.w / 2.0) as f32, (n.y + n.h / 2.0) as f32) * zoom;
+        let at = vec2((x + w / 2.0) as f32, (y + h / 2.0) as f32) * zoom;
         self.go_to(View { offset: room.center().to_vec2() - at, zoom });
     }
 
@@ -2588,6 +2653,156 @@ impl FlowView {
     }
 
     /// `openRemoveFor`: the removal panel on what is of this project.
+    /// The rest of app.js's keydown, where nothing is typed: each key runs
+    /// what its menu entry or button runs.
+    fn keys(&mut self, ui: &egui::Ui, server: &Server) {
+        use crate::dss::build::BuildMode;
+        let ctx = ui.ctx().clone();
+        let pressed: Vec<(egui::Key, egui::Modifiers)> = ui.input(|i| {
+            i.events.iter().filter_map(|e| match e {
+                egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)),
+                _ => None,
+            }).collect()
+        });
+        let Some(flow) = self.flow.clone() else { return };
+        let node = self.selected.map(|i| flow.nodes[i].clone());
+        for (key, m) in pressed {
+            let bare = !m.ctrl && !m.command && !m.alt;
+            // Both keys, because they are the same key: the Mac's delete
+            // reports Backspace. They open the panel, which arms.
+            if matches!(key, egui::Key::Delete | egui::Key::Backspace) && bare {
+                self.act(Act::Remove, server, &ctx);
+                continue;
+            }
+            // B, the narrowest build; Maj+B, what is missing upstream; Alt+B
+            // the widest, armed first (read from the physical key).
+            if key == egui::Key::B && !m.ctrl && !m.command {
+                let act = if m.alt { Act::ForcedBuild } else { Act::Build(if m.shift { BuildMode::Missing } else { BuildMode::Only }) };
+                self.act(act, server, &ctx);
+                continue;
+            }
+            if !bare {
+                continue;
+            }
+            // The flow is under the columns and out of sight: its keys would
+            // act on a picture no one is looking at.
+            let flow_keys = self.col_lineage.is_none();
+            match key {
+                // `focusNode`: centred, at reading size at least.
+                egui::Key::C if flow_keys => {
+                    if let (Some(i), Some(v)) = (self.selected, self.view) {
+                        self.center_on(i, v.zoom.max(1.0));
+                    }
+                }
+                egui::Key::R => self.reload(server, &ctx),
+                egui::Key::L if flow_keys && !m.shift && self.selected.is_some() => self.act(Act::Lineage, server, &ctx),
+                // `editSelected`, `settingsForSelected`.
+                egui::Key::E if flow_keys && !m.shift => {
+                    if let Some(n) = node.as_ref().filter(|n| n.kind == "recipe") {
+                        self.run_pick(server, &ctx, &flow, n, Pick::Edit);
+                    }
+                }
+                egui::Key::S | egui::Key::D if flow_keys => {
+                    let data = key == egui::Key::D;
+                    match &node {
+                        // Several objects: their storage, storage.js's panel, not here yet.
+                        _ if self.multi.is_some() => {}
+                        None => self.toast = Some("Sélectionnez un dataset.".into()),
+                        Some(n) if n.kind == "recipe" => self.run_pick(server, &ctx, &flow, n, Pick::RecipeSettings),
+                        Some(n) if n.kind == "dataset" => self.run_pick(server, &ctx, &flow, n, if data { Pick::Rows } else { Pick::DatasetSettings }),
+                        Some(n) => self.toast = Some(format!("{} n'a pas de réglages qui s'ouvrent ici.", n.name)),
+                    }
+                }
+                // Walking: not over a selection of several, which an arrow
+                // would drop for one of them, nor from a panel being worked
+                // in, which keeps its arrows.
+                egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::ArrowUp | egui::Key::ArrowDown if flow_keys && !m.shift && self.multi.is_none() => {
+                    let working = matches!(self.seat, Some((Form::Editor | Form::Dataset | Form::Variables | Form::Compose | Form::Removal, r)) if ui.rect_contains_pointer(r));
+                    let console = ui.input(|i| i.pointer.hover_pos()).is_some_and(|at| at.y > self.full.bottom() - self.console.inset(self.full));
+                    if !working && !console {
+                        self.walk(&flow, key);
+                    }
+                }
+                egui::Key::H => self.toast = Some("Les changements récents : pas encore dans la fenêtre native.".into()),
+                _ => {}
+            }
+        }
+    }
+
+    /// `walk`: the selection one step along `key`, the flow following it.
+    /// With nothing selected the first press picks what is nearest the
+    /// middle of what is in sight — a zone on the map, or from a zone.
+    fn walk(&mut self, flow: &Arc<FlowResponse>, key: egui::Key) {
+        use super::walk::{self, Card, Step};
+        // Scale from where the camera is heading, so quick presses add up.
+        let Some(v) = self.cam.map(|c| c.target).or(self.view) else { return };
+        let mut room = self.usable;
+        if let Some((_, r)) = self.seat {
+            room.set_right(r.left() - 10.0);
+        }
+        let mid = v.to_flow(room.center());
+        let zone_mode = flow.zones.len() >= 2 && (self.lineage.is_none() || self.zone.is_some()) && v.zoom < canvas::ZONE_MAP + canvas::FADE / 2.0;
+        if self.selected.is_none() && (self.zone.is_some() || zone_mode) {
+            let here = self.zone.as_ref().and_then(|z| flow.zones.iter().position(|b| b.id == z.id));
+            let to = match here {
+                Some(h) => {
+                    let to = walk::neighbour_zone(flow, h, key, self.walk.zone.as_ref());
+                    self.walk.zone = to.map(|to| Step { from: h, to, key }).or(self.walk.zone);
+                    to
+                }
+                None => {
+                    self.walk.zone = None;
+                    walk::nearest_zone(flow, mid)
+                }
+            };
+            if let Some(z) = to.map(|z| &flow.zones[z]) {
+                self.open_zone_panel(flow, &z.id.clone(), true);
+                // The scale is kept: it is the pan that follows.
+                self.center_box((z.x, z.y, z.w, z.h), v.zoom);
+            }
+            return;
+        }
+        let to = match self.selected {
+            Some(s) => {
+                let here = self.walk.stand.filter(|&p| walk::real(flow, Card::Proxy(p)) == Some(s)).map_or(Card::Node(s), Card::Proxy);
+                let to = walk::neighbour(flow, here, key, self.walk.card.as_ref());
+                self.walk.card = to.map(|to| Step { from: here, to, key }).or(self.walk.card);
+                to
+            }
+            None => {
+                self.walk.card = None;
+                walk::nearest(flow, mid)
+            }
+        };
+        let Some(to) = to else { return };
+        self.select(walk::real(flow, to));
+        if let Card::Proxy(p) = to {
+            self.walk.stand = Some(p);
+        }
+        // `reveal`: centred where the panels leave room, at reading size
+        // from where cards cannot be read.
+        let (x, y, w, h, _) = walk::rect(flow, to);
+        self.center_box((x, y, w, h), if v.zoom < canvas::SIMPLE { v.zoom.max(1.0) } else { v.zoom });
+    }
+
+    /// `runBuild`: one job over `n`, refused out loud when it cannot be
+    /// built, said under the inspector's buttons.
+    fn run_build(&mut self, server: &Server, n: &crate::ui::flow::FlowNode, mode: crate::dss::build::BuildMode) {
+        use crate::dss::build::BuildMode;
+        if let Some(why) = buildability(server, &self.instance, n) {
+            self.toast = Some(why);
+            return;
+        }
+        self.armed_at = None;
+        let words = match mode {
+            BuildMode::Only => "cet objet",
+            BuildMode::Missing => "ce qui manque en amont",
+            BuildMode::All => "tout l'amont",
+        };
+        self.note = Some((format!("Démarrage du build de {words}…"), inspector::Tone::Running));
+        self.asks.push(Ask::Build { objects: vec![n.id.clone()], mode });
+    }
+
     fn open_removal(&mut self, server: &Server, ctx: &egui::Context, ids: Vec<String>) {
         self.dataset = None;
         self.vars = None;
@@ -2604,6 +2819,7 @@ impl FlowView {
             self.gone_multi = Some(m);
         }
         self.selected = i;
+        self.walk.stand = None;
         self.filter = None;
         self.scen_lit = false;
         self.armed_at = None;
@@ -2755,6 +2971,20 @@ pub fn stats(f: &FlowResponse, width: f32) -> Vec<(String, &'static str)> {
         out.push(if s.cached { (String::new(), "cache") } else { (format!("{} ms", s.fetch_ms + s.layout_ms), "") });
     }
     out
+}
+
+/// `buildability`: why `n` cannot be built here, if it cannot.
+fn buildability(server: &Server, instance: &str, n: &crate::ui::flow::FlowNode) -> Option<String> {
+    if let Some(why) = server.client(instance).ok().and_then(|c| crate::ui::flow::unbuildable(c.instance())) {
+        return Some(why);
+    }
+    if !n.foreign.is_empty() {
+        return Some(format!("{} appartient au projet {} : à construire depuis là.", n.name, n.foreign));
+    }
+    match n.kind.as_str() {
+        "recipe" | "dataset" | "managed_folder" | "saved_model" | "model_evaluation_store" => None,
+        k => Some(format!("DSS ne sait pas construire un objet de type {}.", k.replace('_', " "))),
+    }
 }
 
 /// `walkLineage`: every object upstream and downstream of `start`, itself

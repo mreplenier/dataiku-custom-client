@@ -286,6 +286,12 @@ impl Home {
         if resp.changed() {
             self.cursor = (!self.search.trim().is_empty()).then_some(0);
         }
+        // Escape clears the filter first, so that a mistyped query does not
+        // also cost the place.
+        if !self.search.is_empty() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.search.clear();
+            self.cursor = None;
+        }
         if ui.memory(|m| m.focused().is_none()) {
             resp.request_focus();
         }
