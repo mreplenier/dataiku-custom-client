@@ -686,11 +686,13 @@ impl App {
             }
             right -= w + 7.0;
         }
-        // `.search-wrap`: as wide as the bar has spare, between 110 and 400.
+        // `.search-wrap`: as wide as the bar has spare, between 110 and 400,
+        // in the middle of it (`.topbar-center`: `justify-content: center`).
         self.finder.from = None;
         if project.is_some() {
-            let w = (right - 12.0 + 7.0 - left).clamp(110.0, 400.0);
-            let at = Rect::from_min_size(pos2(left, top), vec2(w, kit::ISLAND_H));
+            let spare = right - 12.0 + 7.0 - left;
+            let w = spare.clamp(110.0, 400.0);
+            let at = Rect::from_min_size(pos2(left + ((spare - w) / 2.0).max(0.0), top), vec2(w, kit::ISLAND_H));
             self.finder.from = Some(at);
             // Popped into the palette while it is open.
             if !self.finder.island_hidden(ui.input(|i| i.time)) && search(ui, &p, at) {
