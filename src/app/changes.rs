@@ -517,7 +517,7 @@ fn object(ui: &mut Ui, painter: &egui::Painter, p: &Palette, row: Rect, o: &Obje
     let name = super::canvas::truncate(&o.name, right - used - 7.0 - nx, |t| painter.layout_no_wrap(t.into(), font.clone(), ink).size().x);
     let g = painter.layout_no_wrap(name, font, ink);
     let nw = g.size().x;
-    painter.galley(pos2(nx, mid - g.size().y / 2.0), g, ink);
+    painter.galley(pos2(nx, mid - 1.0 - g.size().y / 2.0), g, ink);
     if deleted {
         painter.hline(nx..=nx + nw, mid + 0.5, Stroke::new(1.0, ink));
     }
