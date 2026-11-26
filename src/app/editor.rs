@@ -984,7 +984,7 @@ impl Editor {
             // Painted on layers of their own: the area's painter shows
             // nothing on the frames it fades in. `.sheet` fades in over
             // --dur; `.sheet-card` rises over --dur-morph, from 10 px up and
-            // 98 %, its blur left out (egui has none).
+            // 98 %, out of 8 px of blur.
             let now = ui.input(|i| i.time);
             let mut scrim = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, ui.scope_id().with("leave-scrim")));
             scrim.multiply_opacity(kit::progress(ui, now, self.leave_since, 0.0, kit::DUR, kit::ease));
@@ -996,7 +996,8 @@ impl Editor {
             let c = full.center().to_vec2();
             ui.ctx().set_transform_layer(layer, egui::emath::TSTransform::new(c * (1.0 - scale) + vec2(0.0, -10.0 * (1.0 - rise)), scale));
             let mut painter = ui.ctx().layer_painter(layer);
-            painter.multiply_opacity(rise);
+            let pic = motion::painted(ui.ctx(), layer, Look { opacity: rise, blur: motion::into(rise), ..STILL }, full);
+            painter.multiply_opacity(pic.fade());
             // `.leave-card`: 480 wide, a head, the note, the buttons.
             let w = 480.0f32.min(full.width() - 48.0);
             let note = format!("Le code de {} n'est pas enregistré dans DSS. Enregistrer crée une version dans l'historique du projet.", self.name);
@@ -1045,6 +1046,7 @@ impl Editor {
             let (save_r, save) = button(foot.right() - 13.0, true, "Enregistrer", true);
             let (_, discard) = button(save_r.left() - 8.0, true, "Ne pas enregistrer", false);
             let stay = cancellable && button(foot.left() + 13.0, false, "Continuer à éditer", false).1;
+            pic.end(ui.ctx());
             answer = if stay {
                 Some(None)
             } else if discard {

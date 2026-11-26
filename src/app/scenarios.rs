@@ -178,11 +178,11 @@ impl Panel {
             painter.extend(kit::surface(boxed, kit::RADIUS_LG, p));
             painter.rect_stroke(boxed, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
             if island_a > 0.0 {
-                let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), ..motion::STILL });
+                let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), blur: motion::out(island_a), ..motion::STILL });
                 kit::island(ui, p, island.min, items);
                 motion::end(ui, pic);
             }
-            let pic = motion::begin(ui, Look { opacity: list_a, clip: Some(boxed.shrink(1.0)), ..motion::STILL });
+            let pic = motion::begin(ui, Look { opacity: list_a, clip: Some(boxed.shrink(1.0)), blur: motion::into(list_a), ..motion::STILL });
             asked = self.content(ui, p, target, full.height() - 72.0);
             motion::end(ui, pic);
         });

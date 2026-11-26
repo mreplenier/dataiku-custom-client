@@ -91,7 +91,7 @@ impl Reference {
         let rect = self.rect(ui, full, seat, now);
         // `morph-open`: in from 14 px to the right, over --dur-morph.
         let t = kit::progress(ui, now, self.since, 0.0, kit::DUR_MORPH, kit::ease_morph);
-        let pic = motion::begin(ui, Look { opacity: t, shift: vec2(14.0 * (1.0 - t), 0.0), clip: None });
+        let pic = motion::begin(ui, Look { opacity: t, shift: vec2(14.0 * (1.0 - t), 0.0), clip: None, blur: motion::into(t) });
         let asked = self.panel(ui, server, p, rect);
         motion::end(ui, pic);
         asked

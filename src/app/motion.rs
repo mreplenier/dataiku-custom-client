@@ -3,15 +3,16 @@
 //! it turns into. Swapped outright, one vanished and another appeared and
 //! the eye lost the object it was reading; morphed, the box grows to its new
 //! size and the object's name and badge travel to where the next form writes
-//! them. The curves and lengths are app.css's (search `seat`). Its blurs are
-//! left out: egui has none.
+//! them. The curves and lengths are app.css's (search `seat`), and so are its
+//! blurs (`blur.rs`).
 //!
 //! The page captures pictures of both panels; here both are drawn live, the
 //! one leaving from a copy kept for the length of the morph, and what each
 //! paints is moved, faded and clipped as its picture would be.
 
-use eframe::egui::{self, Rect, Ui, Vec2, emath::TSTransform, layers::ShapeIdx, vec2};
+use eframe::egui::{self, Rect, Ui, Vec2, emath::TSTransform, epaint::ClippedShape, layers::ShapeIdx, vec2};
 
+use super::blur;
 use super::kit::{self, Head};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -42,9 +43,21 @@ pub struct Look {
     pub shift: Vec2,
     /// In the panel's own place, before the shift.
     pub clip: Option<Rect>,
+    /// `filter: blur()`, in points.
+    pub blur: f32,
 }
 
-pub const STILL: Look = Look { opacity: 1.0, shift: Vec2::ZERO, clip: None };
+pub const STILL: Look = Look { opacity: 1.0, shift: Vec2::ZERO, clip: None, blur: 0.0 };
+
+/// `morph-out`: 4 px of blur as the picture fades out.
+pub fn out(opacity: f32) -> f32 {
+    4.0 * (1.0 - opacity)
+}
+
+/// `morph-in`, `morph-open`, `rise`, `console-up`: out of 8 px as it fades in.
+pub fn into(opacity: f32) -> f32 {
+    8.0 * (1.0 - opacity)
+}
 
 impl Morph {
     pub fn new(kind: Kind, from: Rect, now: f64) -> Morph {
@@ -85,13 +98,13 @@ impl Morph {
         match self.kind {
             Kind::Shape => {
                 let b = self.boxed(ui, to).unwrap_or(to);
-                let out = kit::ease(t / (d * 0.3));
-                Look { opacity: 1.0 - out, shift: b.min - self.from.min, clip: Some(Rect::from_min_size(self.from.min, b.size())) }
+                let gone = 1.0 - kit::ease(t / (d * 0.3));
+                Look { opacity: gone, shift: b.min - self.from.min, clip: Some(Rect::from_min_size(self.from.min, b.size())), blur: out(gone) }
             }
             Kind::Swap => Look { opacity: 1.0 - (t / d).clamp(0.0, 1.0), ..STILL },
             Kind::Close => {
                 let e = kit::ease(t / d);
-                Look { opacity: 1.0 - e, shift: vec2(14.0 * e, 0.0), clip: None }
+                Look { opacity: 1.0 - e, shift: vec2(14.0 * e, 0.0), clip: None, blur: 6.0 * e }
             }
             Kind::Open => Look { opacity: 0.0, ..STILL },
         }
@@ -105,12 +118,12 @@ impl Morph {
             Kind::Shape => {
                 let b = self.boxed(ui, to).unwrap_or(to);
                 let e = kit::ease((t - d * 0.15) / (d * 0.5));
-                Look { opacity: e, shift: b.min - to.min, clip: Some(Rect::from_min_size(to.min, b.size())) }
+                Look { opacity: e, shift: b.min - to.min, clip: Some(Rect::from_min_size(to.min, b.size())), blur: into(e) }
             }
             Kind::Swap => Look { opacity: (t / d).clamp(0.0, 1.0), ..STILL },
             Kind::Open => {
                 let e = kit::ease_morph(t / d);
-                Look { opacity: e, shift: vec2(14.0 * (1.0 - e), 0.0), clip: None }
+                Look { opacity: e, shift: vec2(14.0 * (1.0 - e), 0.0), clip: None, blur: into(e) }
             }
             Kind::Close => STILL,
         }
@@ -168,31 +181,79 @@ pub fn pop(opening: bool, t: f32, island: Rect, panel: Rect) -> (Rect, f32, f32)
 
 /// A panel drawn as its picture is: begun before it paints, ended after.
 pub struct Picture {
-    start: ShapeIdx,
-    look: Look,
+    painted: Painted,
     opacity: f32,
     clip: Rect,
 }
 
 pub fn begin(ui: &mut Ui, look: Look) -> Picture {
-    let start = ui.ctx().graphics(|g| g.get(ui.layer_id()).map_or(ShapeIdx(0), |l| l.next_idx()));
     let (opacity, clip) = (ui.opacity(), ui.clip_rect());
-    ui.multiply_opacity(look.opacity);
-    if let Some(c) = look.clip {
-        ui.set_clip_rect(c.intersect(clip));
-    }
-    Picture { start, look, opacity, clip }
+    let painted = painted(ui.ctx(), ui.layer_id(), look, look.clip.map_or(clip, |c| c.intersect(clip)));
+    ui.multiply_opacity(painted.fade());
+    ui.set_clip_rect(painted.clip);
+    Picture { painted, opacity, clip }
 }
 
-/// Moves what the panel painted since `begin`, and puts the Ui back.
+/// Blurs and moves what the panel painted since `begin`, and puts the Ui
+/// back.
 pub fn end(ui: &mut Ui, pic: Picture) {
-    if pic.look.shift != Vec2::ZERO {
-        ui.ctx().graphics_mut(|g| {
-            let list = g.entry(ui.layer_id());
-            let end = list.next_idx();
-            list.transform_range(pic.start, end, TSTransform::from_translation(pic.look.shift));
-        });
-    }
+    pic.painted.end(ui.ctx());
     ui.set_opacity(pic.opacity);
     ui.set_clip_rect(pic.clip);
+}
+
+/// A picture painted straight on a layer, by painters rather than a Ui:
+/// what `layer` holds from here on, until `end`.
+pub struct Painted {
+    layer: egui::LayerId,
+    start: ShapeIdx,
+    look: Look,
+    /// The picture's box (the transition group's `overflow: clip`), before
+    /// the shift.
+    clip: Rect,
+    /// Drawn sharp and whole, then blurred and faded as one picture: faded
+    /// shape by shape, what overlaps would show through.
+    blurred: bool,
+}
+
+pub fn painted(ctx: &egui::Context, layer: egui::LayerId, look: Look, clip: Rect) -> Painted {
+    let start = ctx.graphics(|g| g.get(layer).map_or(ShapeIdx(0), |l| l.next_idx()));
+    // Under a quarter of a pixel, a blur is not seen.
+    let blurred = look.blur * ctx.pixels_per_point() >= 0.25 && look.opacity > 0.0 && blur::ready();
+    Painted { layer, start, look, clip, blurred }
+}
+
+impl Painted {
+    /// What the picture's painters fade by.
+    pub fn fade(&self) -> f32 {
+        if self.blurred { 1.0 } else { self.look.opacity }
+    }
+
+    pub fn end(self, ctx: &egui::Context) {
+        let Painted { layer, start, look, clip, blurred } = self;
+        if blurred {
+            let shapes = ctx.graphics_mut(|g| {
+                let list = g.entry(layer);
+                (start.0..list.next_idx().0)
+                    .map(|i| {
+                        let mut taken = None;
+                        list.mutate_shape(ShapeIdx(i), |c| taken = Some(std::mem::replace(c, ClippedShape::new(c.clip_rect, egui::Shape::Noop))));
+                        taken.unwrap()
+                    })
+                    .collect::<Vec<_>>()
+            });
+            if !shapes.is_empty()
+                && let Some(one) = blur::picture(ctx, shapes, look.blur, look.opacity, clip)
+            {
+                ctx.graphics_mut(|g| g.entry(layer).set(start, one.clip_rect, one.shape));
+            }
+        }
+        if look.shift != Vec2::ZERO {
+            ctx.graphics_mut(|g| {
+                let list = g.entry(layer);
+                let end = list.next_idx();
+                list.transform_range(start, end, TSTransform::from_translation(look.shift));
+            });
+        }
+    }
 }

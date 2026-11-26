@@ -6,6 +6,7 @@
 //! result is picked up on the next frame; dropping the task — leaving the
 //! screen that wanted it — stops the work.
 
+mod blur;
 mod camera;
 mod canvas;
 mod changes;
@@ -163,6 +164,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
         opts,
         Box::new(move |cc| {
             theme::fonts(&cc.egui_ctx);
+            blur::install(cc.wgpu_render_state.as_ref());
             kit::install(&cc.egui_ctx);
             let palette = start_palette(&server, &cc.egui_ctx);
             palette.apply(&cc.egui_ctx);
@@ -334,6 +336,7 @@ impl eframe::App for App {
                 self.screen = Screen::Flow(flow::FlowView::new(&self.server, &ctx, &instance, &project, ""));
             }
         }
+        blur::idle(&ctx);
     }
 }
 

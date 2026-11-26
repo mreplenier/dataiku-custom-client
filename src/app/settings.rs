@@ -399,7 +399,7 @@ impl Settings {
                 if island_a > 0.0
                     && let Some(from) = self.island
                 {
-                    let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), ..motion::STILL });
+                    let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), blur: motion::out(island_a), ..motion::STILL });
                     kit::island(ui, p, from.min, island);
                     motion::end(ui, pic);
                 }
@@ -407,12 +407,12 @@ impl Settings {
             // Without an island, the card's own `rise`.
             let look = if !morphing && self.pop.is_some() {
                 let e = kit::ease_morph(t / d);
-                Look { opacity: e, shift: vec2(0.0, -10.0 * (1.0 - e)), clip: None }
+                Look { opacity: e, shift: vec2(0.0, -10.0 * (1.0 - e)), clip: None, blur: motion::into(e) }
             } else {
                 // The sheet's picture pinned to the box's top left
                 // (`object-position: left top`), clipped to it.
                 let shift = if morphing { boxed.min - card.min } else { vec2(0.0, 0.0) };
-                Look { opacity: card_a, shift, clip: morphing.then(|| Rect::from_min_size(card.min, boxed.size()).shrink(1.0)) }
+                Look { opacity: card_a, shift, clip: morphing.then(|| Rect::from_min_size(card.min, boxed.size()).shrink(1.0)), blur: motion::into(card_a) }
             };
             let held = ui.allocate_rect(card, Sense::click());
             let pic = motion::begin(ui, look);

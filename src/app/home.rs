@@ -125,7 +125,7 @@ impl Home {
         let area = Rect::from_min_max(pos2(full.left(), full.top() + kit::TOPBAR_H), full.max);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
         egui::ScrollArea::vertical().auto_shrink(false).show(&mut child, |ui| {
-            let pic = motion::begin(ui, motion::Look { opacity: shown, shift: vec2(0.0, 4.0 * (1.0 - shown)), clip: None });
+            let pic = motion::begin(ui, motion::Look { opacity: shown, shift: vec2(0.0, 4.0 * (1.0 - shown)), ..motion::STILL });
             let top = ui.max_rect().top();
             let width = ui.max_rect().width();
             // `.home-inner`: 944 at most, 32 of padding, 5vh at the top.

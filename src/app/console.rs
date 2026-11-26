@@ -222,7 +222,7 @@ impl Console {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(t - now));
         }
         // `console-up` and `console-down`: 14 px and transparent to in place,
-        // and back, over --dur-morph; the blur left out (egui has none).
+        // and back, over --dur-morph, through 8 px of blur.
         let t = kit::ease_morph(((now - self.since) as f32 / kit::DUR_MORPH).clamp(0.0, 1.0));
         if t < 1.0 {
             ui.ctx().request_repaint();
@@ -244,7 +244,7 @@ impl Console {
         let panel = Rect::from_min_max(pos2(full.left() + 10.0, full.bottom() - 50.0 - h), pos2(full.right() - right, full.bottom() - 50.0));
         let mut asked = None;
         ui.push_id("console", |ui| {
-            let pic = motion::begin(ui, Look { opacity: shown, shift: vec2(0.0, 14.0 * (1.0 - shown)), ..STILL });
+            let pic = motion::begin(ui, Look { opacity: shown, shift: vec2(0.0, 14.0 * (1.0 - shown)), blur: motion::into(shown), ..STILL });
             asked = self.panel(ui, server, p, full, panel, instance, project);
             motion::end(ui, pic);
         });

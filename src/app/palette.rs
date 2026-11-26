@@ -6,7 +6,8 @@
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
 
 use super::fuzzy::{self, Tier};
-use super::{kit, motion};
+use super::kit;
+use super::motion::{self, Look};
 use super::theme::{Palette as Colors, mono, sans};
 
 /// `KINDS`: sigil, label, what to say when nothing answers.
@@ -247,33 +248,40 @@ impl PaletteState {
         // Out of the search island and back into it, the box carrying the
         // shape and the two pictures trading places in it, each pinned to
         // its top left; without an island, `.palette-inner`'s own `rise`.
-        match (t, self.from) {
+        let ctx = ui.ctx().clone();
+        let pic = match (t, self.from) {
             (Some((opening, t)), Some(from)) => {
-                ui.ctx().request_repaint();
+                ctx.request_repaint();
                 let (boxed, island_a, panel_a) = motion::pop(opening, t, from, inner);
                 painter.extend(kit::surface(boxed, kit::RADIUS_LG, p));
                 painter.rect_stroke(boxed, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
                 if island_a > 0.0 {
+                    let island = motion::painted(&ctx, layer, Look { opacity: island_a, blur: motion::out(island_a), ..motion::STILL }, boxed);
                     let mut pic = child.new_child(egui::UiBuilder::new().max_rect(from));
                     pic.set_clip_rect(boxed);
-                    pic.multiply_opacity(island_a);
+                    pic.multiply_opacity(island.fade());
                     super::search(&mut pic, p, from);
+                    island.end(&ctx);
                 }
                 inner = Rect::from_min_size(boxed.min, inner.size());
+                let pic = motion::painted(&ctx, layer, Look { opacity: panel_a, blur: motion::into(panel_a), ..motion::STILL }, boxed.shrink(1.0));
                 painter = painter.with_clip_rect(boxed.shrink(1.0));
-                painter.multiply_opacity(panel_a);
+                painter.multiply_opacity(pic.fade());
                 child.set_clip_rect(boxed.shrink(1.0));
-                child.multiply_opacity(panel_a);
+                child.multiply_opacity(pic.fade());
+                Some(pic)
             }
             (Some((_, t)), None) => {
                 let rise = kit::ease_morph(t / kit::DUR_MORPH);
-                ui.ctx().request_repaint();
+                ctx.request_repaint();
                 inner = inner.translate(vec2(0.0, -10.0 * (1.0 - rise)));
-                painter.multiply_opacity(rise);
-                child.multiply_opacity(rise);
+                let pic = motion::painted(&ctx, layer, Look { opacity: rise, blur: motion::into(rise), ..motion::STILL }, full);
+                painter.multiply_opacity(pic.fade());
+                child.multiply_opacity(pic.fade());
+                Some(pic)
             }
-            _ => {}
-        }
+            _ => None,
+        };
         let bg = ui.interact(full, ui.scope_id().with("palette-scrim"), Sense::click());
         if self.open && bg.clicked() && !inner.contains(bg.interact_pointer_pos().unwrap_or_default()) {
             self.close(now, true);
@@ -397,6 +405,9 @@ impl PaletteState {
             if fresp.clicked() {
                 chosen = Some(e.action.clone());
             }
+        }
+        if let Some(pic) = pic {
+            pic.end(&ctx);
         }
         if !self.open {
             return None;

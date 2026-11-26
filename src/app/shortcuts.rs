@@ -6,6 +6,7 @@
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, pos2, vec2};
 
 use super::kit;
+use super::motion::{self, Look};
 use super::theme::{Palette, sans};
 
 /// `GROUPS`: a chord is written with "+", a choice between two with " / ".
@@ -184,10 +185,11 @@ impl Shortcuts {
         let layer = egui::LayerId::new(egui::Order::Foreground, ui.scope_id().with("shortcuts"));
         let mut painter = ui.ctx().layer_painter(layer);
         // `.palette`: the scrim fading in over --dur; `.palette-inner`'s
-        // `rise` over --dur-morph, the blur left out as the palette does.
+        // `rise` over --dur-morph, out of its blur.
         painter.rect_filled(full, 0.0, kit::scrim(p).gamma_multiply(kit::progress(ui, now, self.since, 0.0, kit::DUR, kit::ease)));
         let rise = kit::progress(ui, now, self.since, 0.0, kit::DUR_MORPH, kit::ease_morph);
-        painter.multiply_opacity(rise);
+        let pic = motion::painted(ui.ctx(), layer, Look { opacity: rise, blur: motion::into(rise), ..motion::STILL }, full);
+        painter.multiply_opacity(pic.fade());
 
         // `.shortcuts-body`: `columns: 2 300px`, 28 apart, in 6 16 16.
         let w = 900f32.min(full.width() - 32.0);
@@ -320,6 +322,7 @@ impl Shortcuts {
                 y += h + 4.0;
             }
         }
+        pic.end(ui.ctx());
         tour
     }
 }
