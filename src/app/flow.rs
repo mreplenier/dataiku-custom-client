@@ -2705,8 +2705,12 @@ impl FlowView {
                 egui::Key::S | egui::Key::D if flow_keys => {
                     let data = key == egui::Key::D;
                     match &node {
-                        // Several objects: their storage, storage.js's panel, not here yet.
-                        _ if self.multi.is_some() => {}
+                        // Several objects: their datasets' storage (`storageMulti`).
+                        _ if self.multi.is_some() => {
+                            if !data {
+                                self.act(Act::Storage, server, &ctx);
+                            }
+                        }
                         None => self.toast = Some("Sélectionnez un dataset.".into()),
                         Some(n) if n.kind == "recipe" => self.run_pick(server, &ctx, &flow, n, Pick::RecipeSettings),
                         Some(n) if n.kind == "dataset" => self.run_pick(server, &ctx, &flow, n, if data { Pick::Rows } else { Pick::DatasetSettings }),
