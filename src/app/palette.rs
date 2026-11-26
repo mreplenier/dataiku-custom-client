@@ -279,10 +279,7 @@ impl PaletteState {
             self.close(now, true);
         }
         let _ = ui.interact(inner, ui.scope_id().with("palette-box"), Sense::click());
-        for (y, blur, a) in if p.dark { [(1i8, 3u8, 0.30f32), (12, 32, 0.38)] } else { [(1, 3, 0.05), (12, 32, 0.08)] } {
-            let tint = if p.dark { Color32::BLACK } else { Color32::from_rgb(16, 18, 22) };
-            painter.add(egui::Shadow { offset: [0, y], blur, spread: 0, color: tint.gamma_multiply(a) }.as_shape(inner, egui::CornerRadius::same(10)));
-        }
+        kit::lift_lg(&painter, p, inner);
         painter.rect(inner, kit::RADIUS_LG, p.bg_elevated, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
 
         // `.palette-input`.

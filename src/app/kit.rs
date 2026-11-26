@@ -847,6 +847,15 @@ pub fn lift_md(painter: &egui::Painter, p: &Palette, r: Rect, radius: f32) {
     }
 }
 
+/// `--shadow-lg` under `r`, at `--radius-lg`.
+pub fn lift_lg(painter: &egui::Painter, p: &Palette, r: Rect) {
+    let lift: &[(i8, u8, f32)] = if p.dark { &[(1, 3, 0.30), (12, 32, 0.38)] } else { &[(1, 3, 0.05), (12, 32, 0.08)] };
+    let shade = if p.dark { Color32::BLACK } else { Color32::from_rgb(16, 18, 22) };
+    for &(dy, blur, a) in lift {
+        painter.add(egui::epaint::Shadow { offset: [0, dy], blur, spread: 0, color: shade.gamma_multiply(a) }.as_shape(r, egui::CornerRadius::same(10)));
+    }
+}
+
 /// One line of `openMenu`'s list.
 pub enum Entry {
     Head(String),

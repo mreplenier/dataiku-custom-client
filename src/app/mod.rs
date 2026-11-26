@@ -42,6 +42,7 @@ mod scenarios;
 mod schemadiff;
 mod settings;
 mod settle;
+mod shortcuts;
 mod snapshot;
 mod theme;
 mod variables;
@@ -126,6 +127,8 @@ struct App {
     /// the flow, and on which instance: the home screen finds it there.
     home_list: Option<(String, Task<Result<crate::ui::listing::ProjectsResponse, String>>)>,
     settings: settings::Settings,
+    /// The list of every shortcut (Ctrl+Maj+?, the dock's « ? »).
+    shortcuts: shortcuts::Shortcuts,
     /// The top bar's tools island as last drawn: what the settings grow
     /// out of.
     tools: Option<(Rect, Vec<kit::Item<'static>>)>,
@@ -172,7 +175,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
                 settings.open(&server, None, 0.0);
             }
             let start_theme = server.config().theme;
-            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, tools: None, start_theme }))
+            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, shortcuts: Default::default(), tools: None, start_theme }))
         }),
     )
     .map_err(|e| anyhow::anyhow!("fenêtre : {e}"))
@@ -229,7 +232,17 @@ impl eframe::App for App {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
                 self.open_settings(&ctx);
             }
-            let held = if self.settings.open { ctx.input_mut(|i| std::mem::take(&mut i.events)) } else { vec![] };
+            // Ctrl+Maj+?, ahead of every guard: read from the character, the
+            // physical key as a fallback — "?" is Maj+, on AZERTY, Maj+/ on
+            // QWERTY. While the list is up it owns Escape, and the keyboard.
+            let now = ctx.input(|i| i.time);
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Questionmark) || i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Slash)) {
+                self.shortcuts.toggle(now);
+            }
+            if self.shortcuts.open && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                self.shortcuts.open = false;
+            }
+            let held = if self.settings.open || self.shortcuts.open { ctx.input_mut(|i| std::mem::take(&mut i.events)) } else { vec![] };
             let next = match &mut self.screen {
                 Screen::Home(h) => h.ui(ui, &self.server, &p),
                 Screen::Flow(f) => f.ui(ui, &self.server, &p),
@@ -249,6 +262,7 @@ impl eframe::App for App {
                     match ask {
                         flow::Ask::Build { objects, mode } => self.jobs.start(&self.server, &ctx, &f.instance, &f.project, objects, mode),
                         flow::Ask::Settings => settings = true,
+                        flow::Ask::Shortcuts => self.shortcuts.toggle(now),
                     }
                 }
                 if settings {
@@ -262,8 +276,13 @@ impl eframe::App for App {
             self.draw_toast(ui, full);
             // Ctrl+K anywhere, or / where nothing is being typed.
             let typing = ctx.memory(|m| m.focused().is_some());
-            let free = !self.settings.open;
+            let free = !self.settings.open && !self.shortcuts.open;
             let (ctrl_k, slash) = ctx.input_mut(|i| (free && i.consume_key(egui::Modifiers::COMMAND, egui::Key::K), free && !typing && i.consume_key(egui::Modifiers::NONE, egui::Key::Slash)));
+            // T, on a flow only: the home screen keeps its keys for its search.
+            let flow = matches!(self.screen, Screen::Flow(_));
+            if flow && free && !typing && ctx.input(|i| i.key_pressed(egui::Key::T) && !i.modifiers.command && !i.modifiers.alt) {
+                self.toggle_theme(&ctx);
+            }
             if ctrl_k || slash {
                 if self.finder.open {
                     self.finder.close(ctx.input(|i| i.time), true);
@@ -277,6 +296,11 @@ impl eframe::App for App {
                 if let Some(act) = self.finder.ui(ui, &p, full, source) {
                     go = self.palette_act(act, &ctx);
                 }
+            }
+            // `beginTour`: the list makes way for a tour that is not here yet.
+            if self.shortcuts.ui(ui, &p, full) {
+                self.shortcuts.open = false;
+                self.toast = Some(("La visite guidée : pas encore dans la fenêtre native.".into(), false, now));
             }
             let items = self.tools.as_ref().map(|t| t.1.clone()).unwrap_or_default();
             if let Some(saved) = self.settings.ui(ui, &self.server, &p, full, &items) {
@@ -316,6 +340,8 @@ enum PaletteAct {
     Theme,
     Home,
     Settings,
+    /// `openShortcuts`.
+    Shortcuts,
     Prefill(&'static str),
 }
 
@@ -363,6 +389,7 @@ impl App {
         };
         let command = |label: &str, hint: &'static str, action| Entry { kind: "command", label: label.into(), sub: String::new(), hint, weight: 1.15, pinned: false, action };
         out.push(command("Thème clair / sombre", "T", PaletteAct::Theme));
+        out.push(command("Raccourcis clavier", "Ctrl+Maj+?", PaletteAct::Shortcuts));
         out.push(command("Réglages", "Ctrl+,", PaletteAct::Settings));
         out.push(command("Accueil", "Échap", PaletteAct::Home));
         if let Some(Ok(list)) = self.palette_projects.as_mut().and_then(|t| t.ready()) {
@@ -398,6 +425,11 @@ impl App {
             PaletteAct::Theme => self.toggle_theme(ctx),
             PaletteAct::Home => return Go::Home,
             PaletteAct::Settings => self.open_settings(ctx),
+            PaletteAct::Shortcuts => {
+                if !self.shortcuts.open {
+                    self.shortcuts.toggle(ctx.input(|i| i.time));
+                }
+            }
             PaletteAct::Prefill(s) => self.open_palette(ctx, s),
         }
         Go::Stay
