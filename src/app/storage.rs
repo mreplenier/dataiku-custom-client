@@ -318,7 +318,8 @@ impl StoragePanel {
         let g = ui.interact(go, id, Sense::click());
         let hover = kit::fade(ui, id, g.hovered() && enabled);
         let fill = kit::mix(p.accent, kit::accent_hover(p), hover);
-        painter.rect_filled(go, kit::RADIUS_SM, if enabled { fill } else { fill.gamma_multiply(0.45) });
+        // `.btn-primary` has no disabled look of its own: it only stops answering.
+        painter.rect_filled(go, kit::RADIUS_SM, fill);
         painter.text(go.center(), Align2::CENTER_CENTER, &label, sans(13.0, 500), Color32::WHITE);
         if g.hovered() && enabled {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
