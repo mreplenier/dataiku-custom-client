@@ -146,8 +146,11 @@ impl Home {
             ui.allocate_rect(Rect::from_min_max(pos2(left, top), pos2(left + inner_w, ny + 56.0)), Sense::hover());
             motion::end(ui, pic);
         });
-        // Keep the mark moving while it is on screen.
-        ui.ctx().request_repaint_after(Duration::from_millis(16));
+        // Paint on every vsync while the mark moves, else wake for its timer.
+        match self.mark.still_until(now) {
+            None => ui.ctx().request_repaint(),
+            Some(t) => ui.ctx().request_repaint_after(Duration::from_secs_f64((t - now).max(0.0))),
+        }
         go
     }
 
@@ -458,19 +461,17 @@ impl Home {
                 let pts = [at(x1, y1), at(mx, y1), at(mx, y2), at(x2, y2)];
                 let curve = CubicBezierShape::from_points_stroke(pts, false, Color32::TRANSPARENT, Stroke::NONE);
                 let full: Vec<Pos2> = curve.flatten(Some(0.2));
-                let upto = ((full.len() as f32) * shown) as usize;
-                if upto > 1 {
-                    painter.add(egui::Shape::line(full[..upto].to_vec(), Stroke::new(1.25 * scale, p.border_strong.gamma_multiply(line.value(now)))));
+                if shown > 0.0 {
+                    painter.add(egui::Shape::line(cut(&full, shown, false), Stroke::new(1.25 * scale, p.border_strong.gamma_multiply(line.value(now)))));
                 }
                 // The lit route slides in from one end, outwards from the
                 // card, a hop at a time; let go, it fades out as it is.
                 let alpha = lit.value(now);
                 if alpha > 0.0 {
-                    let t = draw.map_or(1.0, |(start, _)| hm_ease(((now - m.lit_at - start) / DRAW_S) as f32));
-                    let n = ((full.len() as f32) * t) as usize;
-                    if n > 1 {
-                        let part = if draw.is_some_and(|(_, back)| back) { full[full.len() - n..].to_vec() } else { full[..n].to_vec() };
-                        painter.add(egui::Shape::line(part, Stroke::new(2.0 * scale, p.accent.gamma_multiply(alpha))));
+                    let t = draw.map_or(1.0, |(start, _)| hm_ease((((now - m.lit_at - start) / DRAW_S) as f32).clamp(0.0, 1.0)));
+                    if t > 0.0 {
+                        let back = draw.is_some_and(|(_, back)| back);
+                        painter.add(egui::Shape::line(cut(&full, t, back), Stroke::new(2.0 * scale, p.accent.gamma_multiply(alpha))));
                     }
                 }
             }
@@ -567,6 +568,10 @@ impl Fade {
 
     fn value(&self, now: f64) -> f32 {
         self.from + (self.to - self.from) * hm_ease(((now - self.at) / HM_FADE_S) as f32)
+    }
+
+    fn moving(&self, now: f64) -> bool {
+        self.from != self.to && now < self.at + HM_FADE_S
     }
 
     fn set(&mut self, to: f32, now: f64, delay: f64) {
@@ -678,6 +683,13 @@ impl Mark {
         self.lit_at = now;
     }
 
+    /// `None` while something moves; else when the timer next changes it.
+    fn still_until(&self, now: f64) -> Option<f64> {
+        let fading = self.cards.iter().any(|(o, l)| o.moving(now) || l.moving(now))
+            || self.links.iter().any(|(line, lit, draw)| line.moving(now) || lit.moving(now) || draw.is_some_and(|(start, _)| now < self.lit_at + start + DRAW_S));
+        if fading { None } else { Some(self.next.map_or(f64::INFINITY, |(at, _)| at)) }
+    }
+
     /// `clear`: everything goes back over --hm-fade, the routes fading out
     /// as they are.
     fn clear(&mut self, now: f64) {
@@ -750,6 +762,30 @@ impl MarkLineage {
         }
         at
     }
+}
+
+/// The first `t` of a polyline's length, from its start or from its end
+/// (`back`), its last point placed between two of the flattened ones so that
+/// the line grows smoothly however they are spread.
+fn cut(pts: &[Pos2], t: f32, back: bool) -> Vec<Pos2> {
+    let at = |i: usize| if back { pts[pts.len() - 1 - i] } else { pts[i] };
+    let mut left = t * pts.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>();
+    if pts.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(pts.len());
+    out.push(at(0));
+    for i in 1..pts.len() {
+        let (a, b) = (at(i - 1), at(i));
+        let d = a.distance(b);
+        if left < d {
+            out.push(a + (b - a) * (left / d));
+            break;
+        }
+        left -= d;
+        out.push(b);
+    }
+    out
 }
 
 /// `--hm-ease`, which is also flow.js's WAVE_EASE.
