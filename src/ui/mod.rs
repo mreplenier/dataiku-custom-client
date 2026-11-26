@@ -6,7 +6,7 @@
 //! large flow stays interactive here when it does not in a browser-side layout
 //! engine.
 
-mod changes;
+pub(crate) mod changes;
 pub(crate) mod create;
 pub(crate) mod datasets;
 pub(crate) mod details;
@@ -30,7 +30,7 @@ mod search;
 pub(crate) mod settings;
 mod snowflake;
 mod storage;
-mod timing;
+pub(crate) mod timing;
 mod tour;
 pub(crate) mod variables;
 

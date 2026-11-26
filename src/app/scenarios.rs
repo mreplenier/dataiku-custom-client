@@ -644,6 +644,13 @@ impl Scenario {
         }
     }
 
+    /// `openScenario(id, { history: true })`: opened on its saves.
+    pub fn on_history(mut self) -> Scenario {
+        self.history = Some(History::open(&self.server, &self.ctx, &self.instance, &self.project, "scenario", &self.id, ""));
+        self.mode = Mode::History;
+        self
+    }
+
     /// `.inspector.inspector-wide`, 386 px; code — open, compared, in the
     /// history — takes the code panels' width (`.inspector-code`), at once
     /// when it opens.

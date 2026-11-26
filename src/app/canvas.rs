@@ -195,6 +195,10 @@ pub struct Scene<'a> {
     /// `setCoverage`: built by an active scenario (`true`), or by none while
     /// a recipe writes it.
     pub coverage: Option<&'a HashMap<String, bool>>,
+    /// `setHeat`: how long each object takes, 0..1 against the slowest.
+    pub heat: Option<&'a HashMap<String, f32>>,
+    /// `setDiff`: born here (`true`) or changed; what is not in it recedes.
+    pub diff: Option<&'a HashMap<String, bool>>,
     /// While a new layout settles (settle.rs): how much of each thing shows.
     pub fades: Option<&'a super::settle::Fades>,
     /// A zone's box grown to hold what the composer proposes (`zoneGrown`).
@@ -903,7 +907,9 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
         let dimmed = !s.lit(&n.id);
         // A proxy steps back unless it is part of what is asked about.
         let quiet = proxy && !selected && !hovered && !(s.matches.is_some() && !dimmed);
-        let a = alpha * fade * if dimmed { 0.16 } else { 1.0 } * if quiet { PROXY_ALPHA } else { 1.0 };
+        // While a painted view is on, what it says nothing about recedes.
+        let settled = s.diff.is_some_and(|d| !d.contains_key(&n.id)) || s.heat.is_some_and(|h| !h.contains_key(&n.id));
+        let a = alpha * fade * if dimmed { 0.16 } else if settled { 0.3 } else { 1.0 } * if quiet { PROXY_ALPHA } else { 1.0 };
         let radius = if chip { r.height() / 2.0 } else { CARD_RADIUS * z };
         if !proxy {
             painter.rect_filled(r, radius, p.bg_elevated.gamma_multiply(a));
@@ -914,13 +920,20 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
             Some(p.danger)
         } else if s.breaking.contains(&n.id) {
             Some(p.warn)
-        } else {
+        } else if let Some(d) = s.diff {
+            // What changed lately: born in green, changed in amber.
+            d.get(&n.id).map(|&born| if born { p.ok } else { p.warn })
+        } else if let Some(c) = s.coverage {
             // The coverage has the same two channels, the quiet green for
             // what runs on its own, the amber for what nothing runs.
-            s.coverage.and_then(|c| c.get(&n.id)).map(|&built| if built { p.ok } else { p.warn })
+            c.get(&n.id).map(|&built| if built { p.ok } else { p.warn })
+        } else {
+            // A ramp rather than three buckets (`heatColour`).
+            s.heat.and_then(|h| h.get(&n.id)).map(|&t| super::views::heat_colour(p, t))
         };
+        let heat = s.heat.is_some() && doom.is_some() && !s.going.contains(&n.id) && !s.breaking.contains(&n.id);
         if let Some(c) = doom {
-            painter.rect_filled(r, radius, c.gamma_multiply(if c == p.warn { 0.34 } else { 0.2 } * a));
+            painter.rect_filled(r, radius, c.gamma_multiply(if heat { 0.42 } else if c == p.warn { 0.34 } else { 0.2 } * a));
         }
         let color = node_color(p, &n.kind);
         if !chip {
@@ -938,7 +951,7 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
         } else {
             p.card_edge
         };
-        let width = if selected || doom.is_some() { 1.8 } else { 1.0 };
+        let width = if heat { 1.4 } else if selected || doom.is_some() { 1.8 } else { 1.0 };
         let stroke = Stroke::new(width, edge.gamma_multiply(a));
         // Struck through, as a list is: what is going is drawn on its way out.
         let going = doom == Some(p.danger);
@@ -955,7 +968,7 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
             painter.rect_stroke(r, radius, stroke, egui::StrokeKind::Middle);
         }
         if chip {
-            painter.circle_filled(pos2(r.left() + RECIPE_DOT_X * z, r.center().y), 3.2 * z, color.gamma_multiply(a));
+            painter.circle_filled(pos2(r.left() + RECIPE_DOT_X * z, r.center().y), 3.2 * z, doom.unwrap_or(color).gamma_multiply(a));
         }
         if proxy && z > 0.5 {
             // Where a proxy's object lives is somewhere else: the arrow says so.
