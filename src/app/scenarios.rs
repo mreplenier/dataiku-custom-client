@@ -118,9 +118,10 @@ impl Panel {
     }
 
     /// Whether the bar draws the island itself: not while it is the list,
-    /// nor while it turns into it or back (`.pop-open`).
-    pub fn island_shown(&self) -> bool {
-        !self.open && self.pop.is_none()
+    /// nor while it turns into it or back (`.pop-open`), at `now`
+    /// (`PaletteState::island_hidden`).
+    pub fn island_shown(&self, now: f64) -> bool {
+        !self.open && self.pop.is_none_or(|(_, since)| ((now - since) as f32) >= kit::DUR_MORPH)
     }
 
     /// The room the island takes in the row: the list's width while open.
@@ -178,11 +179,11 @@ impl Panel {
             kit::surface(&painter, boxed, kit::RADIUS_LG, p);
             painter.rect_stroke(boxed, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
             if island_a > 0.0 {
-                let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), blur: motion::out(island_a), ..motion::STILL });
+                let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), blur: motion::pop_blur(matches!(self.pop, Some((false, _))), true, island_a), ..motion::STILL });
                 kit::island(ui, p, island.min, items);
                 motion::end(ui, pic);
             }
-            let pic = motion::begin(ui, Look { opacity: list_a, clip: Some(boxed.shrink(1.0)), blur: motion::into(list_a), ..motion::STILL });
+            let pic = motion::begin(ui, Look { opacity: list_a, clip: Some(boxed.shrink(1.0)), blur: motion::pop_blur(matches!(self.pop, Some((false, _))), false, list_a), ..motion::STILL });
             asked = self.content(ui, p, target, full.height() - 72.0);
             motion::end(ui, pic);
         });

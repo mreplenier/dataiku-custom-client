@@ -59,6 +59,13 @@ pub fn into(opacity: f32) -> f32 {
     8.0 * (1.0 - opacity)
 }
 
+/// A `pop`'s blur: `morph-out` on the picture leaving, `morph-in` on the
+/// one arriving — the island leaves on the way out and comes back on the
+/// way back.
+pub fn pop_blur(closing: bool, island: bool, opacity: f32) -> f32 {
+    if closing == island { into(opacity) } else { out(opacity) }
+}
+
 impl Morph {
     pub fn new(kind: Kind, from: Rect, now: f64) -> Morph {
         Morph { kind, from, since: now }

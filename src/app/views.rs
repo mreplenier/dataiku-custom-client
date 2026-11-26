@@ -59,8 +59,10 @@ impl Pop {
 
     /// Whether the island is drawn by the bar: not while it is this list,
     /// nor while it turns into it or back (`.pop-open`).
-    pub fn idle(&self) -> bool {
-        !self.open && self.pop.is_none()
+    /// At `now`: the bar draws the island before the list ends its fold
+    /// (`PaletteState::island_hidden`).
+    pub fn idle(&self, now: f64) -> bool {
+        !self.open && self.pop.is_none_or(|(_, since)| ((now - since) as f32) >= kit::DUR_MORPH)
     }
 
     /// `growPanel`: the next contents' height travels from the box's.
@@ -107,11 +109,11 @@ impl Pop {
             kit::surface(&painter, boxed, kit::RADIUS_LG, p);
             painter.rect_stroke(boxed, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
             if island_a > 0.0 {
-                let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), blur: motion::out(island_a), ..motion::STILL });
+                let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), blur: motion::pop_blur(matches!(self.pop, Some((false, _))), true, island_a), ..motion::STILL });
                 kit::island(ui, p, island.min, items);
                 motion::end(ui, pic);
             }
-            let pic = motion::begin(ui, Look { opacity: list_a, clip: Some(boxed.shrink(1.0)), blur: motion::into(list_a), ..motion::STILL });
+            let pic = motion::begin(ui, Look { opacity: list_a, clip: Some(boxed.shrink(1.0)), blur: motion::pop_blur(matches!(self.pop, Some((false, _))), false, list_a), ..motion::STILL });
             bottom = content(ui, target, target.top() + 1.0 + 8.0 - self.scroll);
             motion::end(ui, pic);
         });
@@ -166,8 +168,8 @@ impl Views {
         if k == 1 { self.timing.pop.open } else { self.changes.pop.open }
     }
 
-    pub fn island_shown(&self) -> bool {
-        self.timing.pop.idle() && self.changes.pop.idle()
+    pub fn island_shown(&self, now: f64) -> bool {
+        self.timing.pop.idle(now) && self.changes.pop.idle(now)
     }
 
     /// The room the island takes in the row: the list's width while open.

@@ -68,6 +68,10 @@ struct Gpu {
     frame: u64,
     used: usize,
     capture: Option<Capture>,
+    /// The texture of the first capture of a frame, kept from frame to
+    /// frame: while what is under the surfaces stays the same — a panel
+    /// opening over a still canvas — it is not drawn and blurred again.
+    kept: Option<Out>,
     /// The frame, the surfaces' reach on it, and on the one before.
     wanted: (u64, Vec<Rect>, Vec<Rect>),
 }
@@ -118,7 +122,7 @@ pub fn install(rs: Option<&egui_wgpu::RenderState>) {
     });
     let param = || d.create_buffer(&wgpu::BufferDescriptor { label: Some("blur"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     let params = [param(), param()];
-    let _ = GPU.set(Mutex::new(Gpu { rs: rs.clone(), pipeline, layout, params, work: None, outs: Vec::new(), frame: u64::MAX, used: 0, capture: None, wanted: (u64::MAX, Vec::new(), Vec::new()) }));
+    let _ = GPU.set(Mutex::new(Gpu { rs: rs.clone(), pipeline, layout, params, work: None, outs: Vec::new(), frame: u64::MAX, used: 0, capture: None, kept: None, wanted: (u64::MAX, Vec::new(), Vec::new()) }));
 }
 
 pub fn ready() -> bool {
@@ -132,11 +136,14 @@ pub fn picture(ctx: &egui::Context, shapes: Vec<ClippedShape>, sigma: f32, opaci
     // As fine as the blur needs: two pixels of deviation at most, the
     // picture laid back stretched, which the blur hides.
     let scale = (2.0 / (sigma * ctx.pixels_per_point())).clamp(DOWN, 1.0);
-    let (id, at, uv) = render(ctx, shapes, seen.expand(sigma * 3.0).intersect(clip), sigma, 1.0, false, scale)?;
+    let (id, at, uv) = render(ctx, shapes, seen.expand(sigma * 3.0).intersect(clip), sigma, 1.0, false, scale, false)?;
     let mut mesh = Mesh::with_texture(id);
     mesh.add_rect_with_uv(at, uv, Color32::WHITE.gamma_multiply(opacity));
     Some(ClippedShape::new(clip, Shape::mesh(mesh)))
 }
+
+/// The grid what the surfaces want taken is laid on, in points.
+const GRID: f32 = 128.0;
 
 /// Backdrops are drawn at a quarter of the resolution: under a blur of
 /// 20 points, finer detail would not show.
@@ -154,6 +161,10 @@ struct Capture {
     /// What it covers: the surfaces' reach on the frame before, each apart
     /// (one box for the top bar and the dock would be the whole canvas).
     region: Vec<Rect>,
+    /// What was drawn, over what, and whether into `Gpu::kept`.
+    shapes: Vec<ClippedShape>,
+    bounds: Rect,
+    kept: bool,
     id: egui::TextureId,
     at: Rect,
     uv: Rect,
@@ -171,20 +182,32 @@ pub fn backdrop(ctx: &egui::Context, layer: egui::LayerId, rect: Rect, radius: f
     // In the window's space: a layer's transform comes at the end.
     let global = ctx.layer_transform_to_global(layer).map_or(rect, |t| t * rect);
     let reach = global.expand(sigma * 3.0).intersect(ctx.content_rect());
+    // Wanted on a grid, so that what is taken changes as little as the
+    // surfaces move — the same, it is not drawn again.
+    let grid = |v: f32, up: bool| if up { (v / GRID).ceil() * GRID } else { (v / GRID).floor() * GRID };
+    let wanted = Rect::from_min_max(pos2(grid(reach.left(), false), grid(reach.top(), false)), pos2(grid(reach.right(), true), grid(reach.bottom(), true))).intersect(ctx.content_rect());
+    // The sheets over the scrim (palette, settings, lists) paint their own
+    // ground, opaque, and a capture of their own would be paid for nothing;
+    // the box they grow from an island in shows what is under the island,
+    // the frame's capture, so that the island it folds back into matches it.
+    let sheet = layer.order >= egui::Order::Foreground;
     let (last, region) = {
         let mut g = gpu.lock().unwrap_or_else(|e| e.into_inner());
+        // In use this frame, drawn again or not: `idle` keeps its textures.
+        g.touch(frame);
         if g.wanted.0 != frame {
             let before = std::mem::take(&mut g.wanted.1);
             g.wanted = (frame, Vec::new(), before);
         }
-        if !g.wanted.1.iter().any(|r| r.contains_rect(reach)) {
-            g.wanted.1.push(reach);
+        if !g.wanted.1.iter().any(|r| r.contains_rect(wanted)) {
+            g.wanted.1.push(wanted);
         }
-        let last = g.capture.clone().filter(|c| c.frame == frame && c.layer == layer && c.region.iter().any(|r| r.contains_rect(reach)));
+        let last = g.capture.clone().filter(|c| c.frame == frame && (c.layer == layer || sheet) && c.region.iter().any(|r| r.contains_rect(reach)));
         (last, g.wanted.1.iter().chain(&g.wanted.2).copied().collect::<Vec<_>>())
     };
     let c = match last {
         Some(c) => c,
+        None if sheet => return None,
         None => {
             // Composited order by order, each in last frame's order (`drain`).
             // The layers under it, and itself so far.
@@ -215,8 +238,17 @@ pub fn backdrop(ctx: &egui::Context, layer: egui::LayerId, rect: Rect, radius: f
                 shapes
             });
             let bounds = region.iter().fold(Rect::NOTHING, |a, r| a.union(*r));
-            let (id, at, uv) = render(ctx, shapes, bounds, sigma, saturate, true, DOWN)?;
-            let c = Capture { frame, layer, region, id, at, uv };
+            let before = gpu.lock().unwrap_or_else(|e| e.into_inner()).capture.take();
+            // The first of the frame goes into the kept texture; another
+            // would overwrite what surfaces already painted show.
+            let keep = before.as_ref().is_none_or(|b| b.frame != frame);
+            let c = match before.filter(|b| keep && b.kept && b.layer == layer && b.bounds == bounds && b.shapes == shapes) {
+                Some(same) => Capture { frame, region, ..same },
+                None => {
+                    let (id, at, uv) = render(ctx, shapes.clone(), bounds, sigma, saturate, true, DOWN, keep)?;
+                    Capture { frame, layer, region, shapes, bounds, kept: keep, id, at, uv }
+                }
+            };
             gpu.lock().unwrap_or_else(|e| e.into_inner()).capture = Some(c.clone());
             c
         }
@@ -232,7 +264,8 @@ pub fn backdrop(ctx: &egui::Context, layer: egui::LayerId, rect: Rect, radius: f
 /// it goes, and the part of the texture that holds it. Past its edges the
 /// picture is nothing, or for a backdrop (`clamp`) its edge stretched, the
 /// screen going on beyond the window.
-fn render(ctx: &egui::Context, mut shapes: Vec<ClippedShape>, bounds: Rect, sigma: f32, saturate: f32, clamp: bool, scale: f32) -> Option<(egui::TextureId, Rect, Rect)> {
+#[allow(clippy::too_many_arguments)]
+fn render(ctx: &egui::Context, mut shapes: Vec<ClippedShape>, bounds: Rect, sigma: f32, saturate: f32, clamp: bool, scale: f32, keep: bool) -> Option<(egui::TextureId, Rect, Rect)> {
     let mut gpu = GPU.get()?.lock().unwrap_or_else(|e| e.into_inner());
     let bounds = bounds.intersect(ctx.content_rect());
     if !bounds.is_positive() || shapes.is_empty() {
@@ -249,15 +282,17 @@ fn render(ctx: &egui::Context, mut shapes: Vec<ClippedShape>, bounds: Rect, sigm
     }
     let prims = ctx.tessellate(shapes, ppp);
 
-    let frame = ctx.cumulative_frame_nr();
-    if gpu.frame != frame {
-        (gpu.frame, gpu.used) = (frame, 0);
-    }
+    gpu.touch(ctx.cumulative_frame_nr());
     gpu.fit(size);
-    let slot = gpu.used;
-    gpu.used += 1;
-    let out = gpu.out(slot, size);
+    if keep {
+        gpu.keep(size);
+    } else {
+        let slot = gpu.used;
+        gpu.used += 1;
+        gpu.out(slot, size);
+    }
     let g = &*gpu;
+    let out = if keep { g.kept.as_ref()? } else { &g.outs[g.used - 1] };
     let work = g.work.as_ref()?;
     let (d, q) = (&g.rs.device, &g.rs.queue);
     let mut renderer = g.rs.renderer.write();
@@ -268,7 +303,7 @@ fn render(ctx: &egui::Context, mut shapes: Vec<ClippedShape>, bounds: Rect, sigm
         let mut pass = begin(&mut enc, &work.drawn).forget_lifetime();
         renderer.render(&mut pass, &prims, &screen);
     }
-    for (i, (dir, target, sat)) in [([1, 0], &work.across, 1.0), ([0, 1], &g.outs[out].view, saturate)].into_iter().enumerate() {
+    for (i, (dir, target, sat)) in [([1, 0], &work.across, 1.0), ([0, 1], &out.view, saturate)].into_iter().enumerate() {
         let mut bytes = Vec::with_capacity(32);
         for v in [dir[0], dir[1], size[0] as i32, size[1] as i32] {
             bytes.extend_from_slice(&v.to_ne_bytes());
@@ -286,26 +321,27 @@ fn render(ctx: &egui::Context, mut shapes: Vec<ClippedShape>, bounds: Rect, sigm
     cmds.push(enc.finish());
     q.submit(cmds);
 
-    let full = g.outs[out].size;
+    let full = out.size;
     let at = Rect::from_min_size(origin, vec2(size[0] as f32, size[1] as f32) / ppp);
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(size[0] as f32 / full[0] as f32, size[1] as f32 / full[1] as f32));
-    Some((g.outs[out].id, at, uv))
+    Some((out.id, at, uv))
 }
 
 /// Lets the textures go once a frame has passed without a blur.
 pub fn idle(ctx: &egui::Context) {
     let Some(gpu) = GPU.get() else { return };
     let mut gpu = gpu.lock().unwrap_or_else(|e| e.into_inner());
-    if gpu.frame == ctx.cumulative_frame_nr() || (gpu.work.is_none() && gpu.outs.is_empty()) {
+    if gpu.frame == ctx.cumulative_frame_nr() || (gpu.work.is_none() && gpu.outs.is_empty() && gpu.kept.is_none()) {
         return;
     }
-    let outs = std::mem::take(&mut gpu.outs);
+    let outs: Vec<Out> = std::mem::take(&mut gpu.outs).into_iter().chain(gpu.kept.take()).collect();
     let mut renderer = gpu.rs.renderer.write();
     for o in &outs {
         renderer.free_texture(&o.id);
     }
     drop(renderer);
     gpu.work = None;
+    gpu.capture = None;
 }
 
 /// A pass over `view`, cleared to nothing.
@@ -324,6 +360,13 @@ fn grown(have: [u32; 2], need: [u32; 2]) -> Option<[u32; 2]> {
 }
 
 impl Gpu {
+    /// The frame's textures start again from the first.
+    fn touch(&mut self, frame: u64) {
+        if self.frame != frame {
+            (self.frame, self.used) = (frame, 0);
+        }
+    }
+
     fn texture(&self, size: [u32; 2], format: wgpu::TextureFormat) -> wgpu::Texture {
         let read = format.remove_srgb_suffix();
         self.rs.device.create_texture(&wgpu::TextureDescriptor {
@@ -356,6 +399,22 @@ impl Gpu {
         };
         let reads = [group(&read, &self.params[0]), group(&across, &self.params[1])];
         self.work = Some(Work { size, drawn: drawn.create_view(&Default::default()), reads, across });
+    }
+
+    /// The kept texture, at least `need` large.
+    fn keep(&mut self, need: [u32; 2]) {
+        let have = self.kept.as_ref().map_or([0, 0], |o| o.size);
+        let Some(size) = grown(have, need) else { return };
+        let view = self.texture(size, wgpu::TextureFormat::Rgba8Unorm).create_view(&Default::default());
+        let mut renderer = self.rs.renderer.write();
+        let id = match &self.kept {
+            Some(o) => {
+                renderer.update_egui_texture_from_wgpu_texture(&self.rs.device, &view, wgpu::FilterMode::Linear, o.id);
+                o.id
+            }
+            None => renderer.register_native_texture(&self.rs.device, &view, wgpu::FilterMode::Linear),
+        };
+        self.kept = Some(Out { size, view, id });
     }
 
     /// The picture's texture in `slot`, at least `need` large.

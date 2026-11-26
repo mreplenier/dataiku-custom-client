@@ -591,7 +591,7 @@ impl App {
             // While it is the scenarios' list, the island leaves its place
             // to it, as wide as the list (`.pop-open`).
             views_at = Rect::from_min_size(pos2(left, top), vec2(kit::island_width(ui, &views), kit::ISLAND_H));
-            if f.scenarios.island_shown() && f.views.island_shown() {
+            if f.scenarios.island_shown(ui.input(|i| i.time)) && f.views.island_shown(ui.input(|i| i.time)) {
                 let busy = f.views.busy().filter(|_| !narrow);
                 let (_, clicked) = kit::island_busy(ui, &p, views_at.min, &views, busy);
                 match clicked {
@@ -642,7 +642,7 @@ impl App {
             let at = Rect::from_min_size(pos2(right - w, top), vec2(w, kit::ISLAND_H));
             // While it is the settings sheet, or turning into it, the
             // island leaves its place empty (`.pop-open`).
-            let clicked = if self.settings.pop_open() { None } else { kit::island(ui, &p, at.min, &tools).1 };
+            let clicked = if self.settings.pop_open(ui.input(|i| i.time)) { None } else { kit::island(ui, &p, at.min, &tools).1 };
             self.tools = Some((at, tools.clone()));
             self.theme_at = actions.iter().position(|a| *a == "theme").map(|i| wipe::centre(ui, at, &tools, i));
             match clicked.map(|i| actions[i]) {
@@ -693,7 +693,7 @@ impl App {
             let at = Rect::from_min_size(pos2(left, top), vec2(w, kit::ISLAND_H));
             self.finder.from = Some(at);
             // Popped into the palette while it is open.
-            if !self.finder.island_hidden() && search(ui, &p, at) {
+            if !self.finder.island_hidden(ui.input(|i| i.time)) && search(ui, &p, at) {
                 self.open_palette(ui.ctx(), "");
             }
         }

@@ -227,8 +227,9 @@ impl Settings {
 
     /// Whether the top bar leaves the island's place to the sheet
     /// (`.pop-open`): while it is open, and while it folds back into it.
-    pub fn pop_open(&self) -> bool {
-        self.open || (self.island.is_some() && self.pop.is_some())
+    /// Read at `now`, as `PaletteState::island_hidden`.
+    pub fn pop_open(&self, now: f64) -> bool {
+        self.open || (self.island.is_some() && self.pop.is_some_and(|(_, since)| ((now - since) as f32) < kit::DUR_MORPH))
     }
 
     fn close(&mut self, now: f64) {
@@ -407,7 +408,7 @@ impl Settings {
                 if island_a > 0.0
                     && let Some(from) = self.island
                 {
-                    let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), blur: motion::out(island_a), ..motion::STILL });
+                    let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), blur: motion::pop_blur(matches!(self.pop, Some((false, _))), true, island_a), ..motion::STILL });
                     kit::island(ui, p, from.min, island);
                     motion::end(ui, pic);
                 }
@@ -420,7 +421,7 @@ impl Settings {
                 // The sheet's picture pinned to the box's top left
                 // (`object-position: left top`), clipped to it.
                 let shift = if morphing { boxed.min - card.min } else { vec2(0.0, 0.0) };
-                Look { opacity: card_a, shift, clip: morphing.then(|| Rect::from_min_size(card.min, boxed.size()).shrink(1.0)), blur: motion::into(card_a) }
+                Look { opacity: card_a, shift, clip: morphing.then(|| Rect::from_min_size(card.min, boxed.size()).shrink(1.0)), blur: motion::pop_blur(matches!(self.pop, Some((false, _))), false, card_a) }
             };
             let held = ui.allocate_rect(card, Sense::click());
             let pic = motion::begin(ui, look);

@@ -321,13 +321,13 @@ impl Jobs {
                 kit::surface(ui.painter(), boxed, kit::RADIUS_LG, p);
                 ui.painter().rect_stroke(boxed, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
                 if island_a > 0.0 {
-                    let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), blur: motion::out(island_a), ..motion::STILL });
+                    let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), blur: motion::pop_blur(matches!(self.pop, Some((false, _))), true, island_a), ..motion::STILL });
                     self.island(ui, p, island);
                     motion::end(ui, pic);
                 }
             }
             // The list's picture pinned to the box's top left, clipped to it.
-            let pic = motion::begin(ui, Look { opacity: panel_a, shift: boxed.min - r.min, clip: Some(Rect::from_min_size(r.min, boxed.size()).shrink(1.0)), blur: motion::into(panel_a) });
+            let pic = motion::begin(ui, Look { opacity: panel_a, shift: boxed.min - r.min, clip: Some(Rect::from_min_size(r.min, boxed.size()).shrink(1.0)), blur: motion::pop_blur(matches!(self.pop, Some((false, _))), false, panel_a) });
             let painter = ui.painter().clone();
             kit::surface(&painter, r, kit::RADIUS_LG, p);
             // `--border-strong` where the islands have `--border`.

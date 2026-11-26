@@ -85,8 +85,11 @@ impl PaletteState {
 
     /// Whether the bar leaves the search island to the palette
     /// (`.pop-open`): while it is open and while it folds back.
-    pub fn island_hidden(&self) -> bool {
-        self.open || (self.pop.is_some() && self.from.is_some())
+    /// Read at `now`, the time of the frame: the bar is drawn before the
+    /// palette, which on the frame its fold ends draws no island, so the
+    /// bar has to know that it ends then — or the island blinks out.
+    pub fn island_hidden(&self, now: f64) -> bool {
+        self.open || (self.from.is_some() && self.pop.is_some_and(|(_, since)| ((now - since) as f32) < kit::DUR_MORPH))
     }
 
     /// The kind narrowed to, and the query, lower case (`parse`).
@@ -265,7 +268,7 @@ impl PaletteState {
                 kit::surface(&painter, boxed, kit::RADIUS_LG, p);
                 painter.rect_stroke(boxed, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
                 if island_a > 0.0 {
-                    let island = motion::painted(&ctx, layer, Look { opacity: island_a, blur: motion::out(island_a), ..motion::STILL }, boxed);
+                    let island = motion::painted(&ctx, layer, Look { opacity: island_a, blur: motion::pop_blur(!opening, true, island_a), ..motion::STILL }, boxed);
                     let mut pic = child.new_child(egui::UiBuilder::new().max_rect(from));
                     pic.set_clip_rect(boxed);
                     pic.multiply_opacity(island.fade());
@@ -273,7 +276,7 @@ impl PaletteState {
                     island.end(&ctx);
                 }
                 inner = Rect::from_min_size(boxed.min, inner.size());
-                let pic = motion::painted(&ctx, layer, Look { opacity: panel_a, blur: motion::into(panel_a), ..motion::STILL }, boxed.shrink(1.0));
+                let pic = motion::painted(&ctx, layer, Look { opacity: panel_a, blur: motion::pop_blur(!opening, false, panel_a), ..motion::STILL }, boxed.shrink(1.0));
                 painter = painter.with_clip_rect(boxed.shrink(1.0));
                 painter.multiply_opacity(pic.fade());
                 child.set_clip_rect(boxed.shrink(1.0));
