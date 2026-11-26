@@ -42,16 +42,16 @@ const ME_UNREAD: &str = "l'instance ne dit pas à qui appartient la clé d'API";
 
 /// The grouped timeline of one window.
 #[derive(Serialize)]
-struct ChangesResponse {
+pub(crate) struct ChangesResponse {
     #[serde(flatten)]
-    changes: Changes,
-    days: i64,
+    pub changes: Changes,
+    pub days: i64,
     /// Who the API key acts as; `me_unread` why that is not known. Without it,
     /// "you" cannot be told from everyone else, and the panel says so.
     #[serde(skip_serializing_if = "String::is_empty")]
-    me: String,
+    pub me: String,
     #[serde(rename = "meUnread", skip_serializing_if = "String::is_empty")]
-    me_unread: String,
+    pub me_unread: String,
 }
 
 /// A comma-separated list, blanks dropped.
@@ -69,26 +69,30 @@ pub(crate) async fn handle_changes(State(s): State<Server>, q: Params) -> Respon
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let (me, raw) = tokio::join!(s.whoami(&client), within(30, client.timeline(project, timeline::TIMELINE_COUNT)));
-    let raw = match raw {
-        Ok(raw) => raw,
-        Err(e) => return fail(&e),
-    };
-    // `hide` is the logins whose actions are left out. A person hidden is
-    // still counted among the contributors, so that the panel can offer them
-    // back.
-    let since = chrono::Local::now() - chrono::Days::new(days as u64);
-    let mut changes = timeline::read_timeline(
-        &raw,
-        &TimelineWindow { since: since.timestamp_millis(), until: 0, hide: split_list(param(&q, "hide")) },
-        timeline::TIMELINE_COUNT,
-    );
-    place_on_flow(&mut changes, s.graph_for_names(&project_key(&client, project)).as_deref());
-    let (me, me_unread) = match me {
-        Ok(me) => (me, String::new()),
-        Err(_) => (String::new(), ME_UNREAD.to_string()),
-    };
-    ok(&ChangesResponse { changes, days, me, me_unread })
+    match s.changes(&client, project, days, split_list(param(&q, "hide"))).await {
+        Ok(c) => ok(&c),
+        Err(e) => fail(&e),
+    }
+}
+
+impl Server {
+    /// What changed in `project` over the last `days`, the actions of the
+    /// logins in `hide` left out.
+    pub(crate) async fn changes(&self, client: &Client, project: &str, days: i64, hide: Vec<String>) -> anyhow::Result<ChangesResponse> {
+        let (me, raw) = tokio::join!(self.whoami(client), within(30, client.timeline(project, timeline::TIMELINE_COUNT)));
+        let raw = raw?;
+        // `hide` is the logins whose actions are left out. A person hidden is
+        // still counted among the contributors, so that the panel can offer
+        // them back.
+        let since = chrono::Local::now() - chrono::Days::new(days as u64);
+        let mut changes = timeline::read_timeline(&raw, &TimelineWindow { since: since.timestamp_millis(), until: 0, hide }, timeline::TIMELINE_COUNT);
+        place_on_flow(&mut changes, self.graph_for_names(&project_key(client, project)).as_deref());
+        let (me, me_unread) = match me {
+            Ok(me) => (me, String::new()),
+            Err(_) => (String::new(), ME_UNREAD.to_string()),
+        };
+        Ok(ChangesResponse { changes, days, me, me_unread })
+    }
 }
 
 /// Names each object's card. An object is matched on its id and its kind both:

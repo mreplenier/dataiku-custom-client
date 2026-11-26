@@ -8,6 +8,7 @@
 
 mod camera;
 mod canvas;
+mod changes;
 mod code;
 mod columns;
 mod compare;
@@ -46,7 +47,9 @@ mod shortcuts;
 mod snapshot;
 mod storage;
 mod theme;
+mod timing;
 mod variables;
+mod views;
 mod walk;
 mod wave;
 mod zone;
@@ -568,13 +571,16 @@ impl App {
             // While it is the scenarios' list, the island leaves its place
             // to it, as wide as the list (`.pop-open`).
             views_at = Rect::from_min_size(pos2(left, top), vec2(kit::island_width(ui, &views), kit::ISLAND_H));
-            if f.scenarios.island_shown() {
-                let (_, clicked) = kit::island(ui, &p, views_at.min, &views);
-                if clicked == Some(views.len() - 1) {
-                    f.scenarios.set_open(true, ui.input(|i| i.time));
+            if f.scenarios.island_shown() && f.views.island_shown() {
+                let busy = f.views.busy().filter(|_| !narrow);
+                let (_, clicked) = kit::island_busy(ui, &p, views_at.min, &views, busy);
+                match clicked {
+                    Some(k) if k == views.len() - 1 => f.scenarios.set_open(true, ui.input(|i| i.time)),
+                    Some(k) => f.views.press(k, &self.server, ui.ctx(), &f.instance, &f.project),
+                    None => {}
                 }
             }
-            left = views_at.left() + f.scenarios.slot(views_at.width(), width) + 12.0;
+            left = views_at.left() + f.scenarios.slot(views_at.width(), width).max(f.views.slot(views_at.width(), width)) + 12.0;
         }
 
         // The right group, from the window's edge inwards.
@@ -672,6 +678,7 @@ impl App {
 
         if let Screen::Flow(f) = &mut self.screen {
             f.scenarios_ui(ui, &self.server, &p, views_at, &views, full);
+            f.views_ui(ui, &self.server, &p, views_at, &views, full);
         }
 
         if self.instance_menu {

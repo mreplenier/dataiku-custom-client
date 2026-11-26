@@ -120,6 +120,8 @@ pub(crate) struct FlowView {
     scen_lit: bool,
     /// What builds what, painted (`paintCoverage`).
     coverage: Option<HashMap<String, bool>>,
+    /// « Durées » and « Changements », and what they paint (views.rs).
+    pub views: super::views::Views,
     /// What is lit is framed once the seat has its new width.
     frame_next: bool,
     /// What framing has of the window: under the top bar, short of the panel.
@@ -211,6 +213,9 @@ pub(crate) enum Act {
     /// A scenario into the seat, and the list under the bar.
     Scenario(String),
     Scenarios,
+    /// `showTimings()`, `showChanges()`.
+    Timings,
+    Changes,
     /// The SQL console up or down, or up on a dataset's table.
     Console,
     Query(String),
@@ -328,6 +333,7 @@ impl FlowView {
             opened: 0,
             scen_lit: false,
             coverage: None,
+            views: Default::default(),
             frame_next: false,
             usable: Rect::NOTHING,
             full: Rect::NOTHING,
@@ -578,6 +584,7 @@ impl FlowView {
                 self.close_zone();
             } else if self.compose.is_some() {
                 self.gone_cp = self.compose.take();
+            } else if self.views.escape(ui.input(|i| i.time)) {
             } else if self.scenarios.open {
                 self.scenarios.set_open(false, ui.input(|i| i.time));
             } else if self.scenario.is_some() {
@@ -867,6 +874,8 @@ impl FlowView {
             going: &going,
             breaking: &breaking,
             coverage: self.coverage.as_ref(),
+            heat: self.views.heat(),
+            diff: self.views.diff(),
             fades,
             grown: ghosts.and_then(|g| g.grown.as_ref()).map(|(id, r)| (id.as_str(), *r)),
             hover_zone: self.hover_zone,
@@ -1411,24 +1420,35 @@ impl FlowView {
         let width = |s: &str, f: &egui::FontId| ui.painter().layout_no_wrap(s.into(), f.clone(), p.text_dim).size().x;
 
         // The key: the states the cards carry, and the one this window adds.
-        let mut items: Vec<(&str, egui::Color32, bool)> = [
+        use super::views::Key;
+        let mut items: Vec<Key> = [
             ("out_of_date", "Périmé", p.warn, false),
             ("failed", "Build en échec", p.danger, false),
             ("empty", "Jamais construit", p.text_faint, true),
         ]
         .into_iter()
         .filter(|(s, ..)| flow.nodes.iter().any(|n| n.state == *s))
-        .map(|(_, l, c, h)| (l, c, h))
+        .map(|(_, l, c, h)| if h { Key::Ring(l, c) } else { Key::Dot(l, c) })
         .collect();
         if !items.is_empty() {
-            items.push(("En construction", p.accent, false));
+            items.push(Key::Dot("En construction", p.accent));
         }
-        // `COVERAGE_LEGEND`, in the states' place while the flow is painted.
+        // `COVERAGE_LEGEND`, in the states' place while the flow is painted;
+        // then a painted view's.
         if self.coverage.is_some() {
-            items = vec![("Construit par un scénario actif", p.ok, false), ("Construit par aucun", p.warn, false)];
+            items = vec![Key::Dot("Construit par un scénario actif", p.ok), Key::Dot("Construit par aucun", p.warn)];
+        } else if let Some(keys) = self.views.legend(p) {
+            items = keys;
         }
         let key_font = sans(12.0, 400);
-        let key_widths: Vec<f32> = items.iter().map(|(l, ..)| 7.0 + 5.0 + width(l, &key_font)).collect();
+        let key_widths: Vec<f32> = items
+            .iter()
+            .map(|k| match k {
+                Key::Word(l) => width(l, &key_font),
+                Key::Ramp => 78.0,
+                Key::Dot(l, _) | Key::Ring(l, _) => 7.0 + 5.0 + width(l, &key_font),
+            })
+            .collect();
         // The lens: what is lit and what can be done with it (`renderPill`).
         let lens: Vec<(String, f32)> = match self.selected {
             _ if self.col_lineage.is_some() => {
@@ -1496,11 +1516,17 @@ impl FlowView {
         if !items.is_empty() {
             widths.push(11.0 * 2.0 + key_widths.iter().sum::<f32>() + 13.0 * (items.len() - 1) as f32);
         }
-        let lens_w: f32 = lens.iter().map(|(_, w)| w + 2.0).sum::<f32>() + 8.0 * (lens.len().max(1) - 1) as f32;
+        // `#view-pill`: a painted view, cleared from here, before the rest.
+        let pill = self.views.pill().map(|t| {
+            let w = (10.0 + width(&t, &font) + 7.0 + 9.0 + 10.0).max(124.0 - 2.0);
+            (t, w)
+        });
+        let group = pill.iter().chain(&lens);
+        let lens_w: f32 = group.clone().map(|(_, w)| w + 2.0).sum::<f32>() + 8.0 * (group.count().max(1) - 1) as f32;
         let max_right = full.right() - 10.0 - covered;
         let mut rows: Vec<Vec<f32>> = vec![vec![]];
         let mut x = full.left() + 10.0;
-        for w in widths.iter().map(|w| w + 2.0).chain((!lens.is_empty()).then_some(lens_w)) {
+        for w in widths.iter().map(|w| w + 2.0).chain((!lens.is_empty() || pill.is_some()).then_some(lens_w)) {
             if x + w > max_right && !rows.last().unwrap().is_empty() {
                 rows.push(vec![]);
                 x = full.left() + 10.0;
@@ -1587,47 +1613,58 @@ impl FlowView {
         if !items.is_empty() {
             let legend = boxed(widths[3], next());
             let mut lx = legend.left() + 1.0 + 11.0;
-            for ((l, c, hollow), w) in items.iter().zip(key_widths) {
+            for (k, w) in items.iter().zip(key_widths) {
                 let dot = pos2(lx + 3.5, legend.center().y);
-                if *hollow {
-                    painter.circle_stroke(dot, 2.8, Stroke::new(1.4, *c));
-                } else {
-                    painter.circle_filled(dot, 3.5, *c);
-                }
-                painter.text(pos2(lx + 12.0, legend.center().y), egui::Align2::LEFT_CENTER, *l, key_font.clone(), p.text_dim);
+                let (l, at) = match k {
+                    Key::Word(l) => (*l, lx),
+                    Key::Ramp => {
+                        let r = Rect::from_min_size(pos2(lx, legend.center().y - 3.0), vec2(78.0, 6.0));
+                        // Rounded at 3 px: a disc at each end.
+                        super::views::ramp(&painter, p, r.shrink2(vec2(3.0, 0.0)), 1.0);
+                        painter.circle_filled(pos2(r.left() + 3.0, r.center().y), 3.0, p.ok);
+                        painter.circle_filled(pos2(r.right() - 3.0, r.center().y), 3.0, p.danger);
+                        lx += w + 13.0;
+                        continue;
+                    }
+                    Key::Ring(l, c) => {
+                        painter.circle_stroke(dot, 2.8, Stroke::new(1.4, *c));
+                        (*l, lx + 12.0)
+                    }
+                    Key::Dot(l, c) => {
+                        painter.circle_filled(dot, 3.5, *c);
+                        (*l, lx + 12.0)
+                    }
+                };
+                painter.text(pos2(at, legend.center().y), egui::Align2::LEFT_CENTER, l, key_font.clone(), p.text_dim);
                 lx += w + 13.0;
             }
         }
 
         // The selection's lineage is said, not offered: nothing to click.
-        if lens.is_empty() {
+        if lens.is_empty() && pill.is_none() {
             return;
         }
         let mut at = next();
         self.lens_at = Some(at);
+        if let Some((t, w)) = &pill {
+            let r = boxed(*w, at);
+            at.x += w + 2.0 + 8.0;
+            if kit::lens_lit(ui, &painter, p, r, ui.scope_id().with("view-pill"), t) {
+                self.views.clear(ui.input(|i| i.time));
+            }
+        }
         for (k, (t, w)) in lens.iter().enumerate() {
             let r = boxed(*w, at);
             at.x += w + 2.0 + 8.0;
             if k == 0 {
                 if (self.selected.is_none() && self.zone.is_none() && self.multi.is_none()) || self.col_lineage.is_some() || self.isolated.is_some() {
                     // `.lens-lit`: clearing what the filter lit.
-                    let resp = ui.interact(r, ui.scope_id().with("lens"), Sense::click());
-                    let h = kit::hover(ui, &resp);
-                    ui.painter().rect_filled(r.shrink(1.0), kit::RADIUS - 1.0, p.accent_soft.gamma_multiply(h));
-                    if resp.hovered() {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                    }
-                    let c = kit::mix(p.accent, kit::accent_hover(p), h);
-                    painter.text(pos2(r.left() + 11.0, r.center().y), egui::Align2::LEFT_CENTER, t, font.clone(), c);
-                    let k = pos2(r.right() - 11.0 - 4.5, r.center().y);
-                    let st = Stroke::new(1.6, c.gamma_multiply(0.7));
-                    painter.line_segment([k + vec2(-2.25, -2.25), k + vec2(2.25, 2.25)], st);
-                    painter.line_segment([k + vec2(2.25, -2.25), k + vec2(-2.25, 2.25)], st);
-                    if resp.clicked() && self.col_lineage.is_some() {
+                    let clicked = kit::lens_lit(ui, &painter, p, r, ui.scope_id().with("lens"), t);
+                    if clicked && self.col_lineage.is_some() {
                         self.dock_ask = Some(DockAsk::LeaveColumns);
-                    } else if resp.clicked() && self.isolated.is_some() {
+                    } else if clicked && self.isolated.is_some() {
                         self.dock_ask = Some(DockAsk::LeaveIsolation);
-                    } else if resp.clicked() {
+                    } else if clicked {
                         self.filter = None;
                         self.lineage = None;
                         self.scen_lit = false;
@@ -1737,6 +1774,8 @@ impl FlowView {
         add("Ajuster à l'écran", "F", Act::Fit, "");
         add("Variables du projet", "V", Act::Variables, "");
         add("Scénarios du projet", "A", Act::Scenarios, "");
+        add("Durées de build", "", Act::Timings, "");
+        add("Changements récents", "H", Act::Changes, "");
         add("Console SQL", "Q", Act::Console, "écrire une requête et l'envoyer à Snowflake");
         // Their id in the sub-title, and their state: « inactif » is searched.
         if let Some(Ok(l)) = &scenarios {
@@ -1955,6 +1994,12 @@ impl FlowView {
             Act::Reload => self.reload(server, ctx),
             Act::Scenario(id) => self.open_scenario(server, ctx, &id, vec![], 0.0),
             Act::Scenarios => self.scenarios.set_open(true, ctx.input(|i| i.time)),
+            Act::Timings | Act::Changes => {
+                let k = if matches!(act, Act::Timings) { 1 } else { 2 };
+                if !self.views.is_open(k) {
+                    self.views.press(k, server, ctx, &self.instance, &self.project);
+                }
+            }
             Act::Console => self.console.toggle(server, ctx, &self.instance, &self.project),
             Act::Query(name) => self.console.query_table(server, ctx, &self.instance, &self.project, &name),
         }
@@ -1969,6 +2014,52 @@ impl FlowView {
         }
         if let Some(a) = asked {
             self.scenario_ask(server, ui.ctx(), a);
+        }
+    }
+
+    /// « Durées » and « Changements » under the bar, and what a click in
+    /// them asks (`onPick`, `onCritical`, `onHistory`).
+    pub fn views_ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, island: Rect, items: &[kit::Item], full: Rect) {
+        use super::views::Ask;
+        let Some(a) = self.views.ui(ui, p, island, items, full) else { return };
+        let ctx = ui.ctx().clone();
+        let at = |id: &str| self.flow.as_ref().and_then(|f| f.nodes.iter().position(|n| n.id == id));
+        match a {
+            Ask::Pick(r) => {
+                if let (Some(i), Some(v)) = (at(&r), self.view) {
+                    self.select(Some(i));
+                    self.center_on(i, v.zoom);
+                }
+            }
+            // The chain lit as a lineage is: a route through the project.
+            Ask::Critical(chain) => {
+                self.select(None);
+                self.filter = Some(format!("Chemin le plus long · {} objets", chain.len()));
+                self.lineage = Some(chain.into_iter().collect());
+                self.scen_lit = false;
+            }
+            Ask::History(r) => {
+                let Some(i) = at(&r) else { return };
+                self.select(Some(i));
+                let n = self.flow.as_ref().unwrap().nodes[i].clone();
+                // History is the third view of both panels.
+                if n.kind == "recipe" {
+                    let mut ed = super::editor::Editor::open(server, &ctx, &self.instance, &self.project, &n.id);
+                    ed.open_on = Some(2);
+                    self.editor = Some(ed);
+                } else {
+                    let name = n.id.strip_prefix(&format!("{}.", self.project)).unwrap_or(&n.id).to_string();
+                    let mut ds = super::dataset::Dataset::open(server, &ctx, &self.instance, &self.project, &name, &n.sub_type);
+                    ds.open_on = Some(2);
+                    self.dataset = Some(ds);
+                }
+            }
+            Ask::Scenario { id, history } => {
+                self.open_scenario(server, &ctx, &id, vec![], 0.0);
+                if history {
+                    self.scenario = self.scenario.take().map(|s| s.on_history());
+                }
+            }
         }
     }
 
@@ -2727,7 +2818,8 @@ impl FlowView {
                         self.walk(&flow, key);
                     }
                 }
-                egui::Key::H => self.toast = Some("Les changements récents : pas encore dans la fenêtre native.".into()),
+                // `showChanges({ toggle: true })`.
+                egui::Key::H => self.views.press(2, server, &ctx, &self.instance, &self.project),
                 _ => {}
             }
         }

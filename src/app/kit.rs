@@ -458,6 +458,11 @@ pub fn island_width(ui: &Ui, items: &[Item]) -> f32 {
 /// Draws an island of `items` with its left edge at `left`, and answers the
 /// item clicked, by index.
 pub fn island(ui: &mut Ui, p: &Palette, left: Pos2, items: &[Item]) -> (Rect, Option<usize>) {
+    island_busy(ui, p, left, items, None)
+}
+
+/// `island`, item `busy` at 0.55 while its read is out (`.btn[aria-busy]`).
+pub fn island_busy(ui: &mut Ui, p: &Palette, left: Pos2, items: &[Item], busy: Option<usize>) -> (Rect, Option<usize>) {
     let rect = Rect::from_min_size(left, vec2(island_width(ui, items), ISLAND_H));
     ui.painter().extend(surface(rect, RADIUS_LG, p));
     let _ = ui.interact(rect, ui.scope_id().with(("island", left.x as i32)), Sense::hover());
@@ -467,9 +472,14 @@ pub fn island(ui: &mut Ui, p: &Palette, left: Pos2, items: &[Item]) -> (Rect, Op
     for (n, item) in items.iter().enumerate() {
         let w = item.width(ui);
         let r = Rect::from_min_size(pos2(x, rect.center().y - 27.0 / 2.0), vec2(w, 27.0));
+        let opacity = ui.opacity();
+        if busy == Some(n) {
+            ui.multiply_opacity(0.55);
+        }
         if draw(ui, p, item, r, n).clicked() {
             clicked = Some(n);
         }
+        ui.set_opacity(opacity);
         x += w + gap;
     }
     (rect, clicked)
@@ -589,6 +599,24 @@ pub fn accent_hover(p: &Palette) -> Color32 {
 /// A box of the canvas dock: 30 px high, `--radius`, opaque like the islands.
 pub fn dock_box(painter: &egui::Painter, rect: Rect, p: &Palette) {
     painter.extend(surface(rect, RADIUS, p));
+}
+
+/// `.lens-seg.lens-lit` in the dock box `r`: its words in the accent, then
+/// a cross; the hover in the accent's wash. Answers a click.
+pub fn lens_lit(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui::Id, text: &str) -> bool {
+    let resp = ui.interact(r, id, Sense::click());
+    let h = hover(ui, &resp);
+    painter.rect_filled(r.shrink(1.0), RADIUS - 1.0, p.accent_soft.gamma_multiply(h));
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let c = mix(p.accent, accent_hover(p), h);
+    painter.text(pos2(r.left() + 11.0, r.center().y), egui::Align2::LEFT_CENTER, text, sans(12.0, 500), c);
+    let k = pos2(r.right() - 11.0 - 4.5, r.center().y);
+    let st = Stroke::new(1.6, c.gamma_multiply(0.7));
+    painter.line_segment([k + vec2(-2.25, -2.25), k + vec2(2.25, 2.25)], st);
+    painter.line_segment([k + vec2(2.25, -2.25), k + vec2(-2.25, 2.25)], st);
+    resp.clicked()
 }
 
 #[cfg(test)]
