@@ -129,7 +129,10 @@ pub fn ready() -> bool {
 /// `opacity`, cut to `clip`; None when none of it shows.
 pub fn picture(ctx: &egui::Context, shapes: Vec<ClippedShape>, sigma: f32, opacity: f32, clip: Rect) -> Option<ClippedShape> {
     let seen = shapes.iter().map(|c| (c.transform_after_tessellation * c.shape.visual_bounding_rect()).intersect(c.clip_rect)).fold(Rect::NOTHING, |a, r| if r.is_positive() { a.union(r) } else { a });
-    let (id, at, uv) = render(ctx, shapes, seen.expand(sigma * 3.0).intersect(clip), sigma, 1.0, false, 1.0)?;
+    // As fine as the blur needs: two pixels of deviation at most, the
+    // picture laid back stretched, which the blur hides.
+    let scale = (2.0 / (sigma * ctx.pixels_per_point())).clamp(DOWN, 1.0);
+    let (id, at, uv) = render(ctx, shapes, seen.expand(sigma * 3.0).intersect(clip), sigma, 1.0, false, scale)?;
     let mut mesh = Mesh::with_texture(id);
     mesh.add_rect_with_uv(at, uv, Color32::WHITE.gamma_multiply(opacity));
     Some(ClippedShape::new(clip, Shape::mesh(mesh)))
@@ -159,9 +162,9 @@ struct Capture {
 /// What shows under `rect` of `layer` at this point of the frame — the
 /// layers composited under it, and what it holds so far — blurred by
 /// `sigma` points and saturated by `saturate`, as a fill for `rect` at
-/// `radius`; None when there is no GPU to blur it. Text is left out of it:
-/// blurred this much, it does not show, and it is most of what tessellating
-/// a canvas again would cost.
+/// `radius`; None when there is no GPU to blur it. Text and what is smaller
+/// than the blur are left out of it: blurred this much, they would be a
+/// faint tint, and they are most of what tessellating a canvas again costs.
 pub fn backdrop(ctx: &egui::Context, layer: egui::LayerId, rect: Rect, radius: f32, sigma: f32, saturate: f32) -> Option<Shape> {
     let gpu = GPU.get()?;
     let frame = ctx.cumulative_frame_nr();
@@ -193,12 +196,14 @@ pub fn backdrop(ctx: &egui::Context, layer: egui::LayerId, rect: Rect, radius: f
             order.truncate(order.iter().position(|&l| l == layer).unwrap_or(order.len()) + 1);
             // Read ahead: the context is locked while the shapes are.
             let moved: Vec<Option<TSTransform>> = order.iter().map(|&id| ctx.layer_transform_to_global(id)).collect();
+            // Under the blur, what is smaller than its deviation is a tint.
+            let small = sigma;
             let shapes = ctx.graphics(|g| {
                 let mut shapes = Vec::new();
                 for (&id, &t) in order.iter().zip(&moved) {
                     for c in g.get(id).into_iter().flat_map(|list| list.all_entries()) {
                         let seen = (c.transform_after_tessellation * c.shape.visual_bounding_rect()).intersect(c.clip_rect);
-                        if !matches!(c.shape, Shape::Text(_)) && region.iter().any(|r| t.map_or(seen, |t| t * seen).intersects(*r)) {
+                        if !matches!(c.shape, Shape::Text(_)) && seen.width().max(seen.height()) >= small && region.iter().any(|r| t.map_or(seen, |t| t * seen).intersects(*r)) {
                             let mut c = c.clone();
                             if let Some(t) = t {
                                 c.transform(t);

@@ -51,6 +51,7 @@ mod theme;
 mod timing;
 mod variables;
 mod views;
+mod wipe;
 mod walk;
 mod wave;
 mod zone;
@@ -140,6 +141,10 @@ struct App {
     tools: Option<(Rect, Vec<kit::Item<'static>>)>,
     /// The theme the settings say to open in, as last saved.
     start_theme: String,
+    /// The theme button's centre as last drawn, where a change of theme
+    /// starts its circle; none when the bar has no room for it.
+    theme_at: Option<Pos2>,
+    wipe: Option<wipe::Wipe>,
 }
 
 /// The key the web page remembers the last chosen theme under, shared so
@@ -182,7 +187,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
                 settings.open(&server, None, 0.0);
             }
             let start_theme = server.config().theme;
-            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, shortcuts: Default::default(), tools: None, start_theme }))
+            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, shortcuts: Default::default(), tools: None, start_theme, theme_at: None, wipe: None }))
         }),
     )
     .map_err(|e| anyhow::anyhow!("fenêtre : {e}"))
@@ -218,6 +223,9 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         if let Some(s) = &mut self.snapshot {
             s.frame(&ctx);
+        }
+        if self.wipe.as_mut().is_some_and(|w| w.ready(&ctx)) {
+            self.switch_theme(&ctx);
         }
         let p = self.palette;
         let mut go = Go::Stay;
@@ -335,6 +343,9 @@ impl eframe::App for App {
                 self.home_list = Some((instance.clone(), home::read(&self.server, &ctx, &instance)));
                 self.screen = Screen::Flow(flow::FlowView::new(&self.server, &ctx, &instance, &project, ""));
             }
+        }
+        if self.wipe.as_ref().is_some_and(|w| !w.paint(&ctx)) {
+            self.wipe = None;
         }
         blur::idle(&ctx);
     }
@@ -619,6 +630,7 @@ impl App {
             actions.extend(["theme", "settings"]);
         }
         self.tools = None;
+        self.theme_at = None;
         if !tools.is_empty() {
             let w = kit::island_width(ui, &tools);
             let at = Rect::from_min_size(pos2(right - w, top), vec2(w, kit::ISLAND_H));
@@ -626,6 +638,7 @@ impl App {
             // island leaves its place empty (`.pop-open`).
             let clicked = if self.settings.pop_open() { None } else { kit::island(ui, &p, at.min, &tools).1 };
             self.tools = Some((at, tools.clone()));
+            self.theme_at = actions.iter().position(|a| *a == "theme").map(|i| wipe::centre(ui, at, &tools, i));
             match clicked.map(|i| actions[i]) {
                 Some("fit") => {
                     if let Screen::Flow(f) = &mut self.screen {
@@ -704,8 +717,18 @@ impl App {
         go
     }
 
-    /// Switches to the other theme, remembered as the last chosen.
+    /// Switches to the other theme, remembered as the last chosen: as a
+    /// circle from the theme button when there is one (`reveal`), a second
+    /// change mid-circle starting from the theme it lands on.
     fn toggle_theme(&mut self, ctx: &egui::Context) {
+        match self.theme_at {
+            Some(at) if !self.wipe.as_ref().is_some_and(|w| w.waiting()) => self.wipe = Some(wipe::Wipe::start(ctx, at, self.wipe.take())),
+            Some(_) => {}
+            None => self.switch_theme(ctx),
+        }
+    }
+
+    fn switch_theme(&mut self, ctx: &egui::Context) {
         self.palette = if self.palette.dark { theme::LIGHT } else { theme::DARK };
         self.palette.apply(ctx);
         let name = if self.palette.dark { "dark" } else { "light" };

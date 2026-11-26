@@ -377,9 +377,9 @@ pub fn install(ctx: &egui::Context) {
 /// keeps them opaque, WebKitGTK blurring every backdrop again on every
 /// frame): what is under them blurred by this many points, saturated by
 /// this much, through their ground at `GLASS_GROUND`.
-pub const GLASS_BLUR: f32 = 20.0;
-pub const GLASS_SATURATE: f32 = 1.6;
-pub const GLASS_GROUND: f32 = 0.66;
+pub const GLASS_BLUR: f32 = 14.0;
+pub const GLASS_SATURATE: f32 = 1.8;
+pub const GLASS_GROUND: f32 = 0.45;
 
 /// A floating surface: `--shadow-md` (a soft drop and a close one), its
 /// glass, its ground, its border, and on a dark theme the inset light on
@@ -430,7 +430,7 @@ pub enum Item<'a> {
 }
 
 impl Item<'_> {
-    fn width(&self, ui: &Ui) -> f32 {
+    pub fn width(&self, ui: &Ui) -> f32 {
         let w = |t: &str, font: egui::FontId| ui.painter().layout_no_wrap(t.to_string(), font, Color32::WHITE).size().x;
         match self {
             Item::Brand => 29.0,
