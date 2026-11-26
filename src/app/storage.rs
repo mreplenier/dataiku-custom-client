@@ -259,7 +259,7 @@ impl StoragePanel {
         // On the seat's layer, so that its morph moves and fades it.
         let painter = ui.painter().clone();
         let panel = Self::rect(full, self.height);
-        painter.extend(kit::surface(panel, kit::RADIUS, p));
+        kit::surface(&painter, panel, kit::RADIUS, p);
         let _ = ui.interact(panel, ui.scope_id().with("storage-panel"), Sense::click_and_drag());
         let inner = panel.shrink(PAD);
 

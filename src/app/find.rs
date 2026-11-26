@@ -306,7 +306,7 @@ impl Find {
         let h = 1.0 + 3.0 + 24.0 + if self.replacing { 3.0 + 24.0 } else { 0.0 } + 3.0 + 1.0;
         let bar = Rect::from_min_size(pos2(area.right() - 18.0 - chrome - rows_w, area.top() + 6.0), vec2(chrome + rows_w, h));
         let _ = ui.interact(bar, ui.scope_id().with("find-bar"), Sense::click());
-        painter.extend(kit::surface(bar, kit::RADIUS, p));
+        kit::surface(&painter, bar, kit::RADIUS, p);
         painter.rect_filled(bar.shrink(1.0), kit::RADIUS - 1.0, p.bg_elevated);
         painter.rect_stroke(bar, kit::RADIUS, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
         let inner = bar.shrink(4.0);

@@ -1023,7 +1023,7 @@ impl FlowView {
         let look = self.morph.as_ref().map_or(motion::STILL, |(_, m)| m.new_look(ui, to));
         if let Some((from, m)) = &self.morph {
             if let Some(b) = m.boxed(ui, to) {
-                ui.painter_at(full).extend(kit::surface(b, kit::RADIUS_LG, p));
+                kit::surface(&ui.painter_at(full), b, kit::RADIUS_LG, p);
             }
             // The panel leaving, under the one arriving.
             let old = m.old(ui, to);

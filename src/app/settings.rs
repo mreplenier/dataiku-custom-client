@@ -394,7 +394,7 @@ impl Settings {
             if morphing {
                 // `::view-transition-group(pop)`: the box carries the shape,
                 // the island's picture and the sheet's trade places in it.
-                ui.painter().extend(kit::surface(boxed, kit::RADIUS_LG, p));
+                kit::surface(ui.painter(), boxed, kit::RADIUS_LG, p);
                 ui.painter().rect_stroke(boxed, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
                 if island_a > 0.0
                     && let Some(from) = self.island

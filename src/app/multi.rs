@@ -207,7 +207,7 @@ impl Multi {
 
         let panel = inspector::rect(full);
         let painter = ui.painter_at(full);
-        painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
+        kit::surface(&painter, panel, kit::RADIUS_LG, p);
         let _ = ui.interact(panel, ui.scope_id().with("multi-panel"), Sense::click_and_drag());
         let inner = panel.shrink(13.0);
         let (x, w) = (inner.left(), inner.width());

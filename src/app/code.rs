@@ -730,7 +730,7 @@ impl CodeField {
         let left = anchor.x.clamp(8.0, screen.right() - w - 8.0);
         let top = if anchor.y + 6.0 + h > screen.bottom() - 8.0 { anchor.y - lh - h - 6.0 } else { anchor.y + 6.0 };
         let card = Rect::from_min_size(pos2(left, top), egui::vec2(w, h));
-        painter.extend(super::kit::surface(card, super::kit::RADIUS, p));
+        super::kit::surface(&painter, card, super::kit::RADIUS, p);
         painter.rect_filled(card.shrink(1.0), super::kit::RADIUS - 1.0, p.bg_elevated);
         painter.rect_stroke(card, super::kit::RADIUS, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
         let mut y = card.top() + 4.0;

@@ -271,7 +271,7 @@ impl Jobs {
     /// `.jobs-wrap` with its pill.
     fn island(&self, ui: &mut egui::Ui, p: &Palette, island: Rect) -> Option<egui::Response> {
         let (text, color, spin) = self.pill(p)?;
-        ui.painter().extend(kit::surface(island, kit::RADIUS_LG, p));
+        kit::surface(ui.painter(), island, kit::RADIUS_LG, p);
         // `.jobs-wrap .pill.pill-quiet`: flush in its island, a box only
         // under the pointer, and pressed, each over --dur.
         let pill = Rect::from_min_size(pos2(island.left() + 4.0, island.center().y - 13.5), vec2(island.width() - 8.0, 27.0));
@@ -318,7 +318,7 @@ impl Jobs {
                 None => (r, 0.0, 1.0),
             };
             if self.pop.is_some() {
-                ui.painter().extend(kit::surface(boxed, kit::RADIUS_LG, p));
+                kit::surface(ui.painter(), boxed, kit::RADIUS_LG, p);
                 ui.painter().rect_stroke(boxed, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
                 if island_a > 0.0 {
                     let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), blur: motion::out(island_a), ..motion::STILL });
@@ -329,7 +329,7 @@ impl Jobs {
             // The list's picture pinned to the box's top left, clipped to it.
             let pic = motion::begin(ui, Look { opacity: panel_a, shift: boxed.min - r.min, clip: Some(Rect::from_min_size(r.min, boxed.size()).shrink(1.0)), blur: motion::into(panel_a) });
             let painter = ui.painter().clone();
-            painter.extend(kit::surface(r, kit::RADIUS_LG, p));
+            kit::surface(&painter, r, kit::RADIUS_LG, p);
             // `--border-strong` where the islands have `--border`.
             painter.rect_stroke(r, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
             let inner = r.shrink(8.0);

@@ -333,7 +333,7 @@ impl Completion {
         }
         x = x.max(area.left() + 4.0);
         let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
-        painter.extend(kit::surface(r, kit::RADIUS, p));
+        kit::surface(&painter, r, kit::RADIUS, p);
         painter.rect_filled(r.shrink(1.0), kit::RADIUS - 1.0, p.bg_elevated);
         painter.rect_stroke(r, kit::RADIUS, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
         let _ = ui.interact(r, ui.scope_id().with("cmp-box"), Sense::click());

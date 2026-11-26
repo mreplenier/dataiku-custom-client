@@ -253,7 +253,7 @@ impl PaletteState {
             (Some((opening, t)), Some(from)) => {
                 ctx.request_repaint();
                 let (boxed, island_a, panel_a) = motion::pop(opening, t, from, inner);
-                painter.extend(kit::surface(boxed, kit::RADIUS_LG, p));
+                kit::surface(&painter, boxed, kit::RADIUS_LG, p);
                 painter.rect_stroke(boxed, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
                 if island_a > 0.0 {
                     let island = motion::painted(&ctx, layer, Look { opacity: island_a, blur: motion::out(island_a), ..motion::STILL }, boxed);

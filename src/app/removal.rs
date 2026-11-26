@@ -146,7 +146,7 @@ impl RemovalPanel {
             ui.ctx().request_repaint();
         }
         let panel = Self::rect(full, height);
-        painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
+        kit::surface(&painter, panel, kit::RADIUS_LG, p);
         let _ = ui.interact(panel, ui.scope_id().with("removal-panel"), Sense::click_and_drag());
 
         // `.editor-head`: the badge, the title, the state, the close button.

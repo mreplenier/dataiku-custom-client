@@ -519,7 +519,7 @@ impl App {
         let r = Rect::from_min_size(pos2(full.center().x - size.x / 2.0, full.bottom() - 22.0 - size.y + 6.0 * (1.0 - shown)), size);
         let mut painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("toast")));
         painter.multiply_opacity(shown);
-        painter.extend(kit::surface(r, kit::RADIUS, &p));
+        kit::surface(&painter, r, kit::RADIUS, &p);
         let edge = if *error { p.danger.gamma_multiply(0.38) } else { p.border_strong };
         painter.rect_stroke(r, kit::RADIUS, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
         painter.galley(r.min + vec2(13.0, 9.0), g, p.text);
@@ -719,7 +719,7 @@ impl App {
 /// palette — the one search.
 fn search(ui: &mut egui::Ui, p: &Palette, r: Rect) -> bool {
     let resp = ui.interact(r, ui.scope_id().with("search"), Sense::click());
-    ui.painter().extend(kit::surface(r, kit::RADIUS_LG, p));
+    kit::surface(ui.painter(), r, kit::RADIUS_LG, p);
     ui.painter().rect_stroke(r, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong.gamma_multiply(kit::hover(ui, &resp))), egui::StrokeKind::Inside);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

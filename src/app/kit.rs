@@ -373,24 +373,39 @@ pub fn install(ctx: &egui::Context) {
     }
 }
 
-/// A floating surface as the page draws it: `--shadow-md` (a soft drop and a
-/// close one), its ground, its border, and on a dark theme the inset light on
+/// The glass of the floating surfaces, the native client's own (the page
+/// keeps them opaque, WebKitGTK blurring every backdrop again on every
+/// frame): what is under them blurred by this many points, saturated by
+/// this much, through their ground at `GLASS_GROUND`.
+pub const GLASS_BLUR: f32 = 20.0;
+pub const GLASS_SATURATE: f32 = 1.6;
+pub const GLASS_GROUND: f32 = 0.66;
+
+/// A floating surface: `--shadow-md` (a soft drop and a close one), its
+/// glass, its ground, its border, and on a dark theme the inset light on
 /// its top edge.
-pub fn surface(rect: Rect, radius: f32, p: &Palette) -> Vec<egui::Shape> {
+pub fn surface(painter: &egui::Painter, rect: Rect, radius: f32, p: &Palette) {
+    // Taken before the shadow: a box-shadow is not drawn under its box.
+    let glass = super::blur::backdrop(painter.ctx(), painter.layer_id(), rect, radius, GLASS_BLUR, GLASS_SATURATE);
     let (near, far) = if p.dark { (0.28, 0.30) } else { (0.04, 0.05) };
     let tint = if p.dark { Color32::BLACK } else { Color32::from_rgb(16, 18, 22) };
     let cr = CornerRadius::same(radius as u8);
-    let mut out: Vec<egui::Shape> = [(6, 18, far), (1, 2, near)]
-        .into_iter()
-        .map(|(y, blur, a)| Shadow { offset: [0, y], blur, spread: 0, color: tint.gamma_multiply(a) }.as_shape(rect, cr).into())
-        .collect();
-    out.push(egui::Shape::rect_filled(rect, radius, p.bg_panel));
-    out.push(egui::Shape::rect_stroke(rect, radius, Stroke::new(1.0, p.border), egui::StrokeKind::Inside));
+    for (y, blur, a) in [(6, 18, far), (1, 2, near)] {
+        painter.add(Shadow { offset: [0, y], blur, spread: 0, color: tint.gamma_multiply(a) }.as_shape(rect, cr));
+    }
+    let ground = match glass {
+        Some(g) => {
+            painter.add(g);
+            p.bg_panel.gamma_multiply(GLASS_GROUND)
+        }
+        None => p.bg_panel,
+    };
+    painter.rect_filled(rect, radius, ground);
+    painter.rect_stroke(rect, radius, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
     if p.dark {
         let top = Rect::from_min_max(rect.min + vec2(radius, 1.0), pos2(rect.right() - radius, rect.top() + 2.0));
-        out.push(egui::Shape::rect_filled(top, 0.0, Color32::from_white_alpha(13)));
+        painter.rect_filled(top, 0.0, Color32::from_white_alpha(13));
     }
-    out
 }
 
 /// What an island holds, measured before it is drawn so that a group can be
@@ -464,7 +479,7 @@ pub fn island(ui: &mut Ui, p: &Palette, left: Pos2, items: &[Item]) -> (Rect, Op
 /// `island`, item `busy` at 0.55 while its read is out (`.btn[aria-busy]`).
 pub fn island_busy(ui: &mut Ui, p: &Palette, left: Pos2, items: &[Item], busy: Option<usize>) -> (Rect, Option<usize>) {
     let rect = Rect::from_min_size(left, vec2(island_width(ui, items), ISLAND_H));
-    ui.painter().extend(surface(rect, RADIUS_LG, p));
+    surface(ui.painter(), rect, RADIUS_LG, p);
     let _ = ui.interact(rect, ui.scope_id().with(("island", left.x as i32)), Sense::hover());
     let gap = if items.iter().all(|i| matches!(i, Item::Window(_))) { 0.0 } else { 2.0 };
     let mut x = rect.left() + 4.0;
@@ -596,9 +611,9 @@ pub fn accent_hover(p: &Palette) -> Color32 {
     if p.dark { Color32::from_rgb(0x84, 0x76, 0xee) } else { Color32::from_rgb(0x4e, 0x3c, 0xb4) }
 }
 
-/// A box of the canvas dock: 30 px high, `--radius`, opaque like the islands.
+/// A box of the canvas dock: 30 px high, `--radius`, glass like the islands.
 pub fn dock_box(painter: &egui::Painter, rect: Rect, p: &Palette) {
-    painter.extend(surface(rect, RADIUS, p));
+    surface(painter, rect, RADIUS, p);
 }
 
 /// `.lens-seg.lens-lit` in the dock box `r`: its words in the accent, then

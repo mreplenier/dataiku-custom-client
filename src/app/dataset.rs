@@ -410,7 +410,7 @@ impl Dataset {
         let mut asked = self.settle();
         let panel = Self::rect(full);
         let painter = ui.painter_at(full);
-        painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
+        kit::surface(&painter, panel, kit::RADIUS_LG, p);
         let _ = ui.interact(panel, ui.make_persistent_id("dsettings"), Sense::click_and_drag());
 
         // `.editor-head`: the type, the name, the state, the cross; the views

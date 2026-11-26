@@ -104,7 +104,7 @@ impl Pop {
         let shown = egui::Area::new(ui.scope_id().with(id)).order(egui::Order::Foreground).fixed_pos(boxed.min).show(ui.ctx(), |ui| {
             ui.allocate_rect(boxed, Sense::click());
             let painter = ui.painter().clone();
-            painter.extend(kit::surface(boxed, kit::RADIUS_LG, p));
+            kit::surface(&painter, boxed, kit::RADIUS_LG, p);
             painter.rect_stroke(boxed, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
             if island_a > 0.0 {
                 let pic = motion::begin(ui, Look { opacity: island_a, clip: Some(boxed), blur: motion::out(island_a), ..motion::STILL });

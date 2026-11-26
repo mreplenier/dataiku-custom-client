@@ -3,6 +3,9 @@
 //! texture of its own, blurred there in two Gaussian passes (across, then
 //! down, `blur(n)` being a deviation of n px), and put back in its layer as
 //! one textured rectangle, faded as the page fades the blurred picture.
+//! The same passes make the glass of the floating surfaces (`backdrop`):
+//! what egui will composite under a surface, drawn ahead of time, blurred,
+//! saturated, and laid as the surface's fill.
 //!
 //! Glyphs laid out for the first time on the frame itself are not in the GPU
 //! atlas yet when the picture is rendered, so they are missing from it on that
@@ -17,7 +20,7 @@ use eframe::{egui_wgpu, wgpu};
 static GPU: OnceLock<Mutex<Gpu>> = OnceLock::new();
 
 const SHADER: &str = r"
-struct Params { dir: vec2<i32>, size: vec2<i32>, sigma: f32 };
+struct Params { dir: vec2<i32>, size: vec2<i32>, sigma: f32, saturate: f32, clamp: u32 };
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> p: Params;
 
@@ -27,7 +30,8 @@ struct Params { dir: vec2<i32>, size: vec2<i32>, sigma: f32 };
 }
 
 // Premultiplied, in the framebuffer's gamma space as Chrome blurs; what lies
-// outside the picture is transparent.
+// outside the picture is transparent, or the edge for a backdrop. Then
+// `saturate()`, its matrix being linear.
 @fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let c = vec2<i32>(at.xy);
     let r = i32(ceil(p.sigma * 3.0));
@@ -37,11 +41,15 @@ struct Params { dir: vec2<i32>, size: vec2<i32>, sigma: f32 };
         let w = exp(-f32(k * k) / (2.0 * p.sigma * p.sigma));
         total += w;
         let q = c + p.dir * k;
-        if all(q >= vec2<i32>(0)) && all(q < p.size) {
+        if p.clamp == 1u {
+            sum += w * textureLoad(src, clamp(q, vec2<i32>(0), p.size - 1), 0);
+        } else if all(q >= vec2<i32>(0)) && all(q < p.size) {
             sum += w * textureLoad(src, q, 0);
         }
     }
-    return sum / total;
+    let o = sum / total;
+    let grey = vec3<f32>(dot(o.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)));
+    return vec4<f32>(clamp(mix(grey, o.rgb, p.saturate), vec3<f32>(0.0), vec3<f32>(o.a)), o.a);
 }
 ";
 
@@ -59,6 +67,9 @@ struct Gpu {
     outs: Vec<Out>,
     frame: u64,
     used: usize,
+    capture: Option<Capture>,
+    /// The frame, the surfaces' reach on it, and on the one before.
+    wanted: (u64, Vec<Rect>, Vec<Rect>),
 }
 
 struct Work {
@@ -107,7 +118,7 @@ pub fn install(rs: Option<&egui_wgpu::RenderState>) {
     });
     let param = || d.create_buffer(&wgpu::BufferDescriptor { label: Some("blur"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     let params = [param(), param()];
-    let _ = GPU.set(Mutex::new(Gpu { rs: rs.clone(), pipeline, layout, params, work: None, outs: Vec::new(), frame: u64::MAX, used: 0 }));
+    let _ = GPU.set(Mutex::new(Gpu { rs: rs.clone(), pipeline, layout, params, work: None, outs: Vec::new(), frame: u64::MAX, used: 0, capture: None, wanted: (u64::MAX, Vec::new(), Vec::new()) }));
 }
 
 pub fn ready() -> bool {
@@ -116,14 +127,113 @@ pub fn ready() -> bool {
 
 /// `shapes` as one picture blurred by `sigma` points and painted at
 /// `opacity`, cut to `clip`; None when none of it shows.
-pub fn picture(ctx: &egui::Context, mut shapes: Vec<ClippedShape>, sigma: f32, opacity: f32, clip: Rect) -> Option<ClippedShape> {
+pub fn picture(ctx: &egui::Context, shapes: Vec<ClippedShape>, sigma: f32, opacity: f32, clip: Rect) -> Option<ClippedShape> {
+    let seen = shapes.iter().map(|c| (c.transform_after_tessellation * c.shape.visual_bounding_rect()).intersect(c.clip_rect)).fold(Rect::NOTHING, |a, r| if r.is_positive() { a.union(r) } else { a });
+    let (id, at, uv) = render(ctx, shapes, seen.expand(sigma * 3.0).intersect(clip), sigma, 1.0, false, 1.0)?;
+    let mut mesh = Mesh::with_texture(id);
+    mesh.add_rect_with_uv(at, uv, Color32::WHITE.gamma_multiply(opacity));
+    Some(ClippedShape::new(clip, Shape::mesh(mesh)))
+}
+
+/// Backdrops are drawn at a quarter of the resolution: under a blur of
+/// 20 points, finer detail would not show.
+const DOWN: f32 = 0.25;
+
+/// What the frame holds under the floating surfaces of a layer, taken at
+/// the first of them and blurred once for all, as a compositor does: taken
+/// again for another layer (a list on its own over a panel), or for a
+/// surface outside it. Surfaces of one layer over one another show what is
+/// under the lowest.
+#[derive(Clone)]
+struct Capture {
+    frame: u64,
+    layer: egui::LayerId,
+    /// What it covers: the surfaces' reach on the frame before, each apart
+    /// (one box for the top bar and the dock would be the whole canvas).
+    region: Vec<Rect>,
+    id: egui::TextureId,
+    at: Rect,
+    uv: Rect,
+}
+
+/// What shows under `rect` of `layer` at this point of the frame — the
+/// layers composited under it, and what it holds so far — blurred by
+/// `sigma` points and saturated by `saturate`, as a fill for `rect` at
+/// `radius`; None when there is no GPU to blur it. Text is left out of it:
+/// blurred this much, it does not show, and it is most of what tessellating
+/// a canvas again would cost.
+pub fn backdrop(ctx: &egui::Context, layer: egui::LayerId, rect: Rect, radius: f32, sigma: f32, saturate: f32) -> Option<Shape> {
+    let gpu = GPU.get()?;
+    let frame = ctx.cumulative_frame_nr();
+    // In the window's space: a layer's transform comes at the end.
+    let global = ctx.layer_transform_to_global(layer).map_or(rect, |t| t * rect);
+    let reach = global.expand(sigma * 3.0).intersect(ctx.content_rect());
+    let (last, region) = {
+        let mut g = gpu.lock().unwrap_or_else(|e| e.into_inner());
+        if g.wanted.0 != frame {
+            let before = std::mem::take(&mut g.wanted.1);
+            g.wanted = (frame, Vec::new(), before);
+        }
+        if !g.wanted.1.iter().any(|r| r.contains_rect(reach)) {
+            g.wanted.1.push(reach);
+        }
+        let last = g.capture.clone().filter(|c| c.frame == frame && c.layer == layer && c.region.iter().any(|r| r.contains_rect(reach)));
+        (last, g.wanted.1.iter().chain(&g.wanted.2).copied().collect::<Vec<_>>())
+    };
+    let c = match last {
+        Some(c) => c,
+        None => {
+            // Composited order by order, each in last frame's order (`drain`).
+            // The layers under it, and itself so far.
+            let mut order: Vec<egui::LayerId> = ctx.memory(|m| m.layer_ids().filter(|l| l.order <= layer.order).collect());
+            if !order.contains(&layer) {
+                order.push(layer);
+            }
+            order.sort_by_key(|l| l.order);
+            order.truncate(order.iter().position(|&l| l == layer).unwrap_or(order.len()) + 1);
+            // Read ahead: the context is locked while the shapes are.
+            let moved: Vec<Option<TSTransform>> = order.iter().map(|&id| ctx.layer_transform_to_global(id)).collect();
+            let shapes = ctx.graphics(|g| {
+                let mut shapes = Vec::new();
+                for (&id, &t) in order.iter().zip(&moved) {
+                    for c in g.get(id).into_iter().flat_map(|list| list.all_entries()) {
+                        let seen = (c.transform_after_tessellation * c.shape.visual_bounding_rect()).intersect(c.clip_rect);
+                        if !matches!(c.shape, Shape::Text(_)) && region.iter().any(|r| t.map_or(seen, |t| t * seen).intersects(*r)) {
+                            let mut c = c.clone();
+                            if let Some(t) = t {
+                                c.transform(t);
+                            }
+                            shapes.push(c);
+                        }
+                    }
+                }
+                shapes
+            });
+            let bounds = region.iter().fold(Rect::NOTHING, |a, r| a.union(*r));
+            let (id, at, uv) = render(ctx, shapes, bounds, sigma, saturate, true, DOWN)?;
+            let c = Capture { frame, layer, region, id, at, uv };
+            gpu.lock().unwrap_or_else(|e| e.into_inner()).capture = Some(c.clone());
+            c
+        }
+    };
+    // The part of the picture under `rect`.
+    let k = vec2(c.uv.width() / c.at.width(), c.uv.height() / c.at.height());
+    let under = Rect::from_min_max(c.uv.min + (global.min - c.at.min) * k, c.uv.min + (global.max - c.at.min) * k);
+    Some(egui::epaint::RectShape::filled(rect, radius, Color32::WHITE).with_texture(c.id, under).into())
+}
+
+/// `shapes` drawn over `bounds` at `scale` of the resolution, blurred and
+/// saturated: the texture, where
+/// it goes, and the part of the texture that holds it. Past its edges the
+/// picture is nothing, or for a backdrop (`clamp`) its edge stretched, the
+/// screen going on beyond the window.
+fn render(ctx: &egui::Context, mut shapes: Vec<ClippedShape>, bounds: Rect, sigma: f32, saturate: f32, clamp: bool, scale: f32) -> Option<(egui::TextureId, Rect, Rect)> {
     let mut gpu = GPU.get()?.lock().unwrap_or_else(|e| e.into_inner());
-    let ppp = ctx.pixels_per_point();
-    let seen = shapes.iter().map(|c| (c.transform_after_tessellation * c.shape.visual_bounding_rect()).intersect(c.clip_rect)).filter(|r| r.is_positive()).fold(Rect::NOTHING, |a, r| a.union(r));
-    let bounds = seen.expand(sigma * 3.0).intersect(clip).intersect(ctx.content_rect());
-    if !bounds.is_positive() {
+    let bounds = bounds.intersect(ctx.content_rect());
+    if !bounds.is_positive() || shapes.is_empty() {
         return None;
     }
+    let ppp = ctx.pixels_per_point() * scale;
     let (x0, y0) = ((bounds.min.x * ppp).floor(), (bounds.min.y * ppp).floor());
     let size = [((bounds.max.x * ppp).ceil() - x0) as u32, ((bounds.max.y * ppp).ceil() - y0) as u32];
     // Drawn from the picture's corner, on whole pixels.
@@ -153,13 +263,13 @@ pub fn picture(ctx: &egui::Context, mut shapes: Vec<ClippedShape>, sigma: f32, o
         let mut pass = begin(&mut enc, &work.drawn).forget_lifetime();
         renderer.render(&mut pass, &prims, &screen);
     }
-    let s = sigma * ppp;
-    for (i, (dir, target)) in [([1, 0], &work.across), ([0, 1], &g.outs[out].view)].into_iter().enumerate() {
+    for (i, (dir, target, sat)) in [([1, 0], &work.across, 1.0), ([0, 1], &g.outs[out].view, saturate)].into_iter().enumerate() {
         let mut bytes = Vec::with_capacity(32);
         for v in [dir[0], dir[1], size[0] as i32, size[1] as i32] {
             bytes.extend_from_slice(&v.to_ne_bytes());
         }
-        bytes.extend_from_slice(&[s, 0.0, 0.0, 0.0].map(f32::to_ne_bytes).concat());
+        bytes.extend_from_slice(&[sigma * ppp, sat].map(f32::to_ne_bytes).concat());
+        bytes.extend_from_slice(&[u32::from(clamp), 0].map(u32::to_ne_bytes).concat());
         q.write_buffer(&g.params[i], 0, &bytes);
         let mut pass = begin(&mut enc, target);
         pass.set_viewport(0.0, 0.0, size[0] as f32, size[1] as f32, 0.0, 1.0);
@@ -172,10 +282,9 @@ pub fn picture(ctx: &egui::Context, mut shapes: Vec<ClippedShape>, sigma: f32, o
     q.submit(cmds);
 
     let full = g.outs[out].size;
-    let mut mesh = Mesh::with_texture(g.outs[out].id);
+    let at = Rect::from_min_size(origin, vec2(size[0] as f32, size[1] as f32) / ppp);
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(size[0] as f32 / full[0] as f32, size[1] as f32 / full[1] as f32));
-    mesh.add_rect_with_uv(Rect::from_min_size(origin, vec2(size[0] as f32, size[1] as f32) / ppp), uv, Color32::WHITE.gamma_multiply(opacity));
-    Some(ClippedShape::new(clip, Shape::mesh(mesh)))
+    Some((g.outs[out].id, at, uv))
 }
 
 /// Lets the textures go once a frame has passed without a blur.

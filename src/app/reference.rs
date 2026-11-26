@@ -120,7 +120,7 @@ impl Reference {
 
     fn panel(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, panel: Rect) -> Option<Ask> {
         let painter = ui.painter_at(panel.expand(40.0));
-        painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
+        kit::surface(&painter, panel, kit::RADIUS_LG, p);
         let _ = ui.interact(panel, ui.make_persistent_id("reference"), egui::Sense::click_and_drag());
         let mut asked = None;
 

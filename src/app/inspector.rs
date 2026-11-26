@@ -80,7 +80,7 @@ pub fn head(painter: &egui::Painter, p: &Palette, n: &FlowNode, full: Rect) -> k
 pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra: &Extra, zone_edit: &mut ZoneEdit, rename: Option<&mut Option<(String, bool)>>, full: Rect) -> Option<Ask> {
     let panel = rect(full);
     let painter = ui.painter_at(full);
-    painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
+    kit::surface(&painter, panel, kit::RADIUS_LG, p);
     let _ = ui.interact(panel, ui.scope_id().with("inspector"), Sense::click_and_drag());
     let inner = panel.shrink(PAD);
     let x = inner.left();

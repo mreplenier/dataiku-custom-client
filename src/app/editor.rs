@@ -336,7 +336,7 @@ impl Editor {
 
         let panel = Self::rect(full, self.wide(ui.input(|i| i.time)));
         let painter = ui.painter_at(full);
-        painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
+        kit::surface(&painter, panel, kit::RADIUS_LG, p);
         let _ = ui.interact(panel, ui.scope_id().with("editor"), Sense::click_and_drag());
 
         // `.editor-head`: the type, the name, the state, the buttons; the

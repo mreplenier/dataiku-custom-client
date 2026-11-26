@@ -322,7 +322,7 @@ impl Console {
             ui.memory_mut(|m| m.surrender_focus(ui.make_persistent_id("code-field")));
         }
         let painter = ui.painter_at(full);
-        painter.extend(kit::surface(panel, kit::RADIUS_LG, p));
+        kit::surface(&painter, panel, kit::RADIUS_LG, p);
         let _ = ui.interact(panel, ui.scope_id().with("panel"), Sense::click_and_drag());
 
         // `.console-grip`: its top edge pulls it, 200 at least.
