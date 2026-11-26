@@ -145,6 +145,8 @@ struct App {
     /// starts its circle; none when the bar has no room for it.
     theme_at: Option<Pos2>,
     wipe: Option<wipe::Wipe>,
+    /// How far `theme::warm` has got.
+    warmed: usize,
 }
 
 /// The key the web page remembers the last chosen theme under, shared so
@@ -187,7 +189,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
                 settings.open(&server, None, 0.0);
             }
             let start_theme = server.config().theme;
-            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, shortcuts: Default::default(), tools: None, start_theme, theme_at: None, wipe: None }))
+            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, shortcuts: Default::default(), tools: None, start_theme, theme_at: None, wipe: None, warmed: 0 }))
         }),
     )
     .map_err(|e| anyhow::anyhow!("fenêtre : {e}"))
@@ -257,7 +259,10 @@ impl eframe::App for App {
             if self.shortcuts.open && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                 self.shortcuts.open = false;
             }
-            let held = if self.settings.open || self.shortcuts.open { ctx.input_mut(|i| std::mem::take(&mut i.events)) } else { vec![] };
+            // A sheet, the list of shortcuts or the palette over it, the
+            // screen gets none of the events: Escape closes the palette
+            // alone, as on the page.
+            let held = if self.settings.open || self.shortcuts.open || self.finder.open { ctx.input_mut(|i| std::mem::take(&mut i.events)) } else { vec![] };
             let next = match &mut self.screen {
                 Screen::Home(h) => h.ui(ui, &self.server, &p),
                 Screen::Flow(f) => f.ui(ui, &self.server, &p),
@@ -348,6 +353,7 @@ impl eframe::App for App {
             self.wipe = None;
         }
         blur::idle(&ctx);
+        self.warmed = theme::warm(&ctx, self.warmed);
     }
 }
 

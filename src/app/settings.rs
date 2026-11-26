@@ -184,6 +184,8 @@ pub struct Settings {
     /// Opening or closing since then, out of the island or back into it
     /// when there is one; `None` once still.
     pop: Option<(bool, f64)>,
+    /// `kit::settle` of the opening.
+    settle: u8,
     island: Option<Rect>,
     /// When the scrim went, for its copy that fades out.
     gone: Option<f64>,
@@ -211,6 +213,7 @@ impl Settings {
         }
         self.open = true;
         self.pop = Some((true, now));
+        self.settle = kit::SETTLE;
         self.island = from;
         self.gone = None;
         self.menu = None;
@@ -368,6 +371,11 @@ impl Settings {
         let now = ui.input(|i| i.time);
         self.scrim_ghost(ui, p, full, now);
         let d = kit::DUR_MORPH;
+        if kit::settle(&mut self.settle)
+            && let Some((true, since)) = &mut self.pop
+        {
+            *since = now - 1.0 / 60.0;
+        }
         let t = self.pop.map_or(d, |(_, since)| (now - since) as f32);
         if t >= d {
             self.pop = None;

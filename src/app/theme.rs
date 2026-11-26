@@ -262,3 +262,27 @@ mod tests {
     }
 }
 
+
+/// The faces the interface draws in, by how often: their glyphs are drawn
+/// into the atlas the first time a text needs them, and the palette or the
+/// settings opening for the first time paid ~20 ms for theirs, a frame of
+/// their animation lost.
+const WARM: &[(bool, f32, u16)] = &[
+    (false, 12.0, 400), (false, 11.0, 400), (false, 13.0, 400), (false, 12.0, 500), (false, 12.0, 450),
+    (false, 13.0, 500), (false, 12.0, 550), (false, 13.0, 550), (false, 13.0, 450), (false, 14.0, 400),
+    (false, 14.0, 550), (false, 11.0, 450), (false, 14.0, 600), (false, 13.0, 600), (false, 11.0, 550),
+    (false, 11.0, 500), (false, 12.0, 600), (false, 14.0, 500), (true, 12.0, 400), (true, 11.0, 400),
+    (true, 13.0, 400), (true, 12.0, 500), (true, 10.5, 400), (true, 11.0, 500),
+];
+
+const WARM_TEXT: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\
+àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ«»·…—–’‘“”→←↑↓⇧↵×✓•";
+
+/// Draws the glyphs of the next face of `WARM` into the atlas, one face a
+/// frame while frames come anyway; answers where it is at.
+pub fn warm(ctx: &egui::Context, at: usize) -> usize {
+    let Some(&(is_mono, size, weight)) = WARM.get(at) else { return at };
+    let font = if is_mono { mono(size, weight) } else { sans(size, weight) };
+    ctx.fonts_mut(|f| f.layout_no_wrap(WARM_TEXT.into(), font, egui::Color32::WHITE));
+    at + 1
+}

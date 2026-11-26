@@ -70,6 +70,20 @@ pub fn hover(ui: &Ui, resp: &Response) -> f32 {
     fade(ui, resp.id.with("hover"), resp.hovered())
 }
 
+/// Frames an animation that opens a panel waits before its clock runs.
+pub const SETTLE: u8 = 2;
+
+/// Whether the clock of an animation started on a frame slow to draw — a
+/// panel laid out for the first time, ~20 ms — is to be set again now, as if
+/// this frame came 1/60 s after the start: the slow frame stays the first
+/// picture instead of the next one jumping ahead, as a browser starts a
+/// transition once its pictures are taken. `wait` starts at `SETTLE`.
+pub fn settle(wait: &mut u8) -> bool {
+    let again = *wait == 1;
+    *wait = wait.saturating_sub(1);
+    again
+}
+
 /// An `animation` that starts at `since` and lasts `dur`, `delay` after: how
 /// far it has come, eased; a repaint is asked for until it is done.
 pub fn progress(ui: &Ui, now: f64, since: f64, delay: f32, dur: f32, curve: fn(f32) -> f32) -> f32 {

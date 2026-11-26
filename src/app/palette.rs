@@ -52,6 +52,8 @@ pub struct PaletteState {
     since: f64,
     /// `morphPop` in flight: opening or folding back, since when.
     pop: Option<(bool, f64)>,
+    /// `kit::settle` of the opening.
+    settle: u8,
     /// When it was put away: its scrim fades out after it (`fadeScrim`).
     gone: Option<f64>,
 }
@@ -64,6 +66,7 @@ impl PaletteState {
         self.focus = true;
         self.since = now;
         self.pop = Some((true, now));
+        self.settle = kit::SETTLE;
         self.gone = None;
     }
 
@@ -114,6 +117,12 @@ impl PaletteState {
             ui.ctx().layer_painter(layer).rect_filled(full, 0.0, kit::scrim(p).gamma_multiply(a));
             if a <= 0.0 {
                 self.gone = None;
+            }
+        }
+        if kit::settle(&mut self.settle) {
+            self.since = now - 1.0 / 60.0;
+            if let Some((true, since)) = &mut self.pop {
+                *since = now - 1.0 / 60.0;
             }
         }
         let t = self.pop.map(|(o, since)| (o, (now - since) as f32));
