@@ -58,45 +58,48 @@ pub struct Client {
     pub poll: Duration,
 }
 
+// Every field reads `null` as its default, as Go's decoder did: Snowflake
+// sends `"scale": null` for a column of text, and a field refusing it lost
+// the whole answer — rows shown as none.
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct StatementResponse {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::dss::nullable")]
     code: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::dss::nullable")]
     message: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::dss::nullable")]
     statement_handle: String,
     /// Set once a multi-statement request has finished: one handle per
     /// statement, in the order they were sent.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::dss::nullable")]
     statement_handles: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::dss::nullable")]
     result_set_meta_data: Option<Meta>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::dss::nullable")]
     data: Vec<Vec<Option<String>>>,
 }
 
 #[derive(Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 struct Meta {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::dss::nullable")]
     num_rows: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::dss::nullable")]
     row_type: Option<Vec<RowType>>,
     /// The result's partitions; the response carries the first one's rows, the
     /// others are asked for by number.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::dss::nullable")]
     partition_info: Vec<Value>,
 }
 
 #[derive(Deserialize, Default, Clone)]
 struct RowType {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::dss::nullable")]
     name: String,
-    #[serde(default, rename = "type")]
+    #[serde(default, rename = "type", deserialize_with = "crate::dss::nullable")]
     ty: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::dss::nullable")]
     scale: i64,
 }
 
@@ -297,9 +300,13 @@ impl Client {
         let res = req.send().await.map_err(|e| anyhow::anyhow!("Snowflake injoignable : {}", crate::dss::with_cause(&e)))?;
         let status = res.status().as_u16();
         let raw = crate::dss::read_capped(res, 64 << 20).await?;
-        let out: StatementResponse = serde_json::from_slice(&raw).unwrap_or_default();
+        let read = serde_json::from_slice::<StatementResponse>(&raw);
+        // An answer that does not read is said, never taken for no rows.
+        if matches!(status, 200 | 202) {
+            return read.map_err(|e| anyhow::anyhow!("réponse de Snowflake illisible : {e}"));
+        }
+        let out = read.unwrap_or_default();
         match status {
-            200 | 202 => Ok(out),
             401 | 403 => Err(Error {
                 status,
                 code: out.code,
@@ -396,6 +403,23 @@ mod tests {
         assert_eq!(display("abc", "text"), "abc");
         assert_eq!(dss_type("FIXED", 2), "double");
         assert_eq!(dss_type("fixed", 0), "bigint");
+    }
+
+    /// An answer as Snowflake writes it: a column of text has no scale, and
+    /// says so with `null`.
+    #[test]
+    fn nulls_in_an_answer_are_read_as_go_read_them() {
+        let raw = r#"{"resultSetMetaData":{"numRows":2,"format":"jsonv2","partitionInfo":[{"rowCount":2,"uncompressedSize":40}],
+            "rowType":[{"name":"ID","database":"DB","schema":"S","table":"T","precision":38,"scale":0,"type":"fixed","nullable":true,"byteLength":null,"length":null,"collation":null},
+                       {"name":"NOM","database":"DB","schema":"S","table":"T","precision":null,"scale":null,"type":"text","nullable":true,"byteLength":64,"length":16,"collation":null}]},
+            "data":[["1","a"],["2",null]],"code":"090001","statementStatusUrl":"/api/v2/statements/x","sqlState":"00000",
+            "statementHandle":"x","message":"Statement executed successfully.","createdOn":1700000000000}"#;
+        let r: StatementResponse = serde_json::from_str(raw).unwrap();
+        let rt = r.result_set_meta_data.unwrap().row_type.unwrap();
+        assert_eq!((rt[1].name.as_str(), rt[1].scale), ("NOM", 0));
+        assert_eq!(r.data[1], vec![Some("2".to_string()), None]);
+        let r: StatementResponse = serde_json::from_str(r#"{"code":null,"message":null,"statementHandle":null,"data":null}"#).unwrap();
+        assert!(r.code.is_empty() && r.data.is_empty());
     }
 
     #[test]
