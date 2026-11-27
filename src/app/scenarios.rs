@@ -856,12 +856,6 @@ impl Scenario {
         let panel = self.rect(full, now);
         let painter = ui.painter_at(full);
         kit::surface(&painter, panel, kit::RADIUS_LG, p);
-        // `#insp-grip`'s pill, shown with the code width. The slot is not
-        // dragged in the native window yet: it is drawn, not pulled.
-        if self.mode != Mode::Read || self.code.is_some() {
-            let pill = Rect::from_center_size(pos2(panel.left() + 1.0 + 3.0 + 1.5, panel.center().y), vec2(3.0, 32.0));
-            painter.rect_filled(pill, 2.0, p.border_strong);
-        }
         let _ = ui.interact(panel, ui.scope_id().with("scenario"), Sense::click_and_drag());
         let inner = panel.shrink(PAD);
         let (x, w) = (inner.left(), inner.width());
@@ -1068,6 +1062,10 @@ impl Scenario {
             }
         }
         self.scroll = self.scroll.clamp(0.0, (content - body.height()).max(0.0));
+        // `#insp-grip`, shown with the code panels' width, which it pulls.
+        if self.mode != Mode::Read || self.code.is_some() {
+            super::slot::grip(ui, p, server, panel, full);
+        }
         asked
     }
 }

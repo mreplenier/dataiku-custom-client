@@ -159,10 +159,10 @@ impl Dataset {
         self.view == View::Data && self.rows.as_mut().is_some_and(|r| r.escape())
     }
 
-    /// `.dsettings`: 42 % of the window, 470 at most, never leaving the flow
-    /// less than 360.
+    /// `.dsettings`: 42 % of the window, 470 at most, or the width pulled
+    /// by hand (`slot`), never leaving the flow less than 360.
     pub fn rect(full: Rect) -> Rect {
-        let w = (full.width() * 0.42).min(470.0).min(full.width() - 360.0);
+        let w = super::slot::width((full.width() * 0.42).min(470.0)).min(full.width() - 360.0);
         Rect::from_min_max(pos2(full.right() - 10.0 - w, full.top() + 57.0), pos2(full.right() - 10.0, full.bottom() - 10.0))
     }
 
@@ -559,6 +559,7 @@ impl Dataset {
         if self.view == View::Settings {
             self.refresh_status();
         }
+        super::slot::grip(ui, p, server, panel, full);
         asked
     }
 

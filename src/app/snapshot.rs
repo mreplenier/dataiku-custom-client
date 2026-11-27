@@ -14,8 +14,10 @@
 //! `DKU_SNAPSHOT_HOLD=0.15`: once the last of those is in, the clock egui
 //! reads steps 1/60 s a frame, and the picture is taken that long after it:
 //! an animation photographed at a set instant, however long frames take;
-//! with `DKU_SNAPSHOT_FILM=1`, every frame up to it as well (`out-007.png`
-//! for the seventh), to look for a frame where something blinks.
+//! with `DKU_SNAPSHOT_FILM=1`, every frame from the first event to it as
+//! well (`out-007.png` for the seventh), to look for a frame where
+//! something blinks — a drag too, on the clock of the window until the
+//! last event.
 
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -38,8 +40,9 @@ pub(crate) struct Snapshot {
     hold: Option<f64>,
     /// The clock from the last event on: when it came, and the frames since.
     held: Option<(f64, u32)>,
-    /// `DKU_SNAPSHOT_FILM=1`: each frame of the hold photographed too.
-    film: bool,
+    /// `DKU_SNAPSHOT_FILM=1`: each frame photographed too, from the first
+    /// event on — when it comes, and the frames shot since.
+    film: Option<(f32, u32)>,
 }
 
 impl Snapshot {
@@ -111,7 +114,12 @@ impl Snapshot {
             })
             .collect();
         let hold = std::env::var("DKU_SNAPSHOT_HOLD").ok().and_then(|s| s.parse().ok());
-        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None, shift: false, typing, keys, wheel, hold, held: None, film: std::env::var_os("DKU_SNAPSHOT_FILM").is_some() })
+        let mut s = Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None, shift: false, typing, keys, wheel, hold, held: None, film: None };
+        if std::env::var_os("DKU_SNAPSHOT_FILM").is_some() {
+            let first = s.clicks.iter().map(|c| c.0).chain(s.typing.iter().map(|t| t.0)).chain(s.keys.iter().map(|k| k.0)).chain(s.wheel.iter().map(|w| w.0)).fold(f32::INFINITY, f32::min);
+            s.film = Some((first, 0));
+        }
+        Some(s)
     }
 
     fn pending(&self) -> bool {
@@ -188,9 +196,11 @@ impl Snapshot {
         }
         if let Some(hold) = self.hold {
             // Every frame of the way too, numbered: a blink is a frame.
-            if let Some((_, n)) = self.held
-                && self.film
+            if let Some((first, n)) = &mut self.film
+                && self.start.elapsed().as_secs_f32() >= *first
             {
+                *n += 1;
+                let n = *n - 1;
                 let path = self.path.with_file_name(format!("{}-{n:03}.png", self.path.file_stem().unwrap_or_default().to_string_lossy()));
                 ctx.request_screenshot(move |img| {
                     if let Err(e) = write_png(&path, img.width(), img.height(), img.as_raw()) {

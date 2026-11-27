@@ -47,6 +47,7 @@ mod schemadiff;
 mod settings;
 mod settle;
 mod shortcuts;
+mod slot;
 mod snapshot;
 mod storage;
 mod theme;
@@ -168,6 +169,7 @@ const THEME_PREF: &str = "dku.theme";
 /// Opens the window and returns when it is closed. Must be called on the main
 /// thread, inside the runtime's context.
 pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
+    slot::load(&server);
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("dku")

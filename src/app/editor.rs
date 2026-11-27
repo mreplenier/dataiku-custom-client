@@ -197,10 +197,11 @@ impl Editor {
 
     /// `.editor`: as wide as 52 % of the window, 660 at most, and never
     /// leaving the flow less than 360; with its result beside the code
-    /// (`wide` 1), 86 % and 1180 at most, the same way.
+    /// (`wide` 1), 86 % and 1180 at most, the same way. A width pulled by
+    /// hand (`slot`) is the same at both ends, and then nothing widens.
     pub fn width(full: Rect, wide: f32) -> f32 {
-        let narrow = (full.width() * 0.52).min(660.0);
-        let w = narrow + wide * ((full.width() * 0.86).min(1180.0) - narrow);
+        let narrow = super::slot::width((full.width() * 0.52).min(660.0));
+        let w = narrow + wide * (super::slot::width((full.width() * 0.86).min(1180.0)) - narrow);
         w.min(full.width() - 360.0)
     }
 
@@ -548,6 +549,7 @@ impl Editor {
         if let Some(sheet) = sheet {
             self.sheet(ui, server, p, work, sheet, instance, project);
         }
+        super::slot::grip(ui, p, server, panel, full);
         if let Leave::Asking { cancellable } = self.leave {
             match self.leave_sheet(ui, p, full, cancellable) {
                 Some(None) => {

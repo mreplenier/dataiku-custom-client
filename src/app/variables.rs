@@ -268,6 +268,7 @@ impl Variables {
             ui.set_clip_rect(body);
             self.body(ui, p, body);
         });
+        super::slot::grip(ui, p, server, panel, full);
         asked
     }
 

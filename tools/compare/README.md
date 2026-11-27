@@ -84,8 +84,9 @@ Pour les différences au pixel, recadrer et assembler les deux PNG avec Pillow
   Les captures au temps près demandent le build release (une image debug
   prend ~275 ms).
 
-- `DKU_SNAPSHOT_FILM=1` (avec `DKU_SNAPSHOT_HOLD`) : chaque image de
-  l'animation aussi, `out-000.png`, `out-001.png`… ; `blink.py out.png`
+- `DKU_SNAPSHOT_FILM=1` (avec `DKU_SNAPSHOT_HOLD`) : chaque image aussi,
+  du premier événement à la capture, `out-000.png`, `out-001.png`… (un
+  glissé se filme ainsi, en une suite de petits glissés) ; `blink.py out.png`
   (`$W/venv/bin/python`) y cherche un clignotement : une partie de la
   fenêtre qui change une image et revient la suivante. Aucune n'est
   acceptée.
