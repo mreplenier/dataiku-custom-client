@@ -83,7 +83,8 @@ pub fn frame_picture(ctx: &egui::Context) -> Vec<egui::epaint::ClippedShape> {
         let mut shapes = Vec::new();
         for (&id, t) in order.iter().zip(&moved) {
             for c in g.get(id).into_iter().flat_map(|list| list.all_entries()) {
-                if !matches!(c.shape.texture_id(), egui::TextureId::User(_)) {
+                // Neither textures of ours nor GPU callbacks (the corners).
+                if !matches!(c.shape.texture_id(), egui::TextureId::User(_)) && !matches!(c.shape, egui::Shape::Callback(_)) {
                     let mut c = c.clone();
                     if let Some(t) = t {
                         c.transform(*t);

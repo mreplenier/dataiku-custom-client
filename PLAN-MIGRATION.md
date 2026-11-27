@@ -147,6 +147,7 @@ Situation : le navigateur ne fait que peindre ; la mise en page est déjà calcu
 ### 4.2 Étapes (une fois le toolkit choisi)
 - [~] Squelette (`src/app`, `dku native [projet[/objet]]`, commit eae2386)
   - [x] Fenêtre sans barre système : déplacer, double-clic, redimensionner par les bords, réduire/agrandir/fermer
+  - [~] Coins arrondis (src/app/corners.rs), chaque système à la manière de l'hôte Go : macOS, fenêtre titrée sous une barre transparente et vide, boutons du système cachés (arrondi, ombre et bords du système) ; Windows 11, DWM (`DWMWCP_ROUND`, bordure au --bg du thème, mode sombre) ; Linux, fenêtre transparente dont les quatre coins (10 px, le rayon GTK du Go) sont découpés sur le GPU en fin d'image, sauf agrandie ou plein écran. Vérifié sous Linux seulement : coins à alpha 0 et bord lissé dans la capture, y compris pendant le changement de thème ; surface en `PreMultiplied` sous Wayland et X11. Windows et macOS ni compilés ni lancés (`ring` demande un compilateur C pour la cible). Écarts sous Linux : pas d'ombre ni de bordure (GTK les dessinait), et les coins restent ronds sur une fenêtre calée sur une moitié d'écran (winit ne dit pas l'état « tiled »).
   - [x] Thème clair/sombre : réglage « Apparence » au démarrage, bascule retenue dans `ui.json` sous `dku.theme` (partagée avec la page)
   - [x] Polices : Inter + JetBrains Mono en TTF (converties des woff2 de la page, OFL jointes)
   - [x] `DKU_SNAPSHOT=out.png` : la fenêtre écrit sa propre capture (GNOME interdit les captures externes)

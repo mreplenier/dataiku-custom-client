@@ -10,6 +10,7 @@ mod blur;
 mod camera;
 mod canvas;
 mod changes;
+mod corners;
 mod code;
 mod columns;
 mod compare;
@@ -171,13 +172,7 @@ const THEME_PREF: &str = "dku.theme";
 pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
     slot::load(&server);
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("dku")
-            .with_app_id("dku")
-            .with_inner_size([1400.0, 900.0])
-            .with_min_inner_size([640.0, 400.0])
-            .with_decorations(false)
-            .with_transparent(false),
+        viewport: corners::viewport(egui::ViewportBuilder::default().with_title("dku").with_app_id("dku").with_inner_size([1400.0, 900.0]).with_min_inner_size([640.0, 400.0])),
         ..Default::default()
     };
     eframe::run_native(
@@ -186,6 +181,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
         Box::new(move |cc| {
             theme::fonts(&cc.egui_ctx);
             blur::install(cc.wgpu_render_state.as_ref());
+            corners::install(cc.wgpu_render_state.as_ref());
             kit::install(&cc.egui_ctx);
             let palette = start_palette(&server, &cc.egui_ctx);
             palette.apply(&cc.egui_ctx);
@@ -230,6 +226,11 @@ pub(crate) enum Go {
 }
 
 impl eframe::App for App {
+    /// Under what is drawn, for a window that may be transparent (corners.rs).
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        self.palette.bg.to_normalized_gamma_f32()
+    }
+
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         if let Some(s) = &mut self.snapshot {
             s.input(raw);
@@ -383,6 +384,7 @@ impl eframe::App for App {
             self.tour_ui(ui, &p, full);
         });
         resize_edges(&ctx);
+        corners::frame(&ctx, frame, &self.palette);
         if let Screen::Flow(f) = &mut self.screen
             && !matches!(go, Go::Stay)
         {
@@ -960,7 +962,7 @@ fn resize_edges(ctx: &egui::Context) {
         (i.viewport().maximized.unwrap_or(false), i.content_rect(), i.pointer.hover_pos(), i.pointer.primary_pressed())
     });
     let Some(pos) = pos else { return };
-    if maximized {
+    if maximized || !corners::OWN_EDGES {
         return;
     }
     const EDGE: f32 = 5.0;
