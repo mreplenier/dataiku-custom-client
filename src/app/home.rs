@@ -32,6 +32,10 @@ pub(crate) struct Home {
     /// When the screen was shown: `home-in`'s clock.
     shown_at: f64,
     mark: Mark,
+    /// The search field as last drawn, for the tour (`#home-search`).
+    pub search_at: Rect,
+    /// « Faire la visite » pressed: the window starts the tour.
+    pub tour_asked: bool,
 }
 
 /// `dku.home.seen.*`: the greeting and the names of the recent projects as
@@ -50,7 +54,6 @@ fn seen_pref(instance: &str) -> String {
 
 /// The prefs home.js keeps.
 const SORT_PREF: &str = "dku.home.sort";
-const TOUR_PREF: &str = "dku.tour";
 const MAX_RECENT: usize = 6;
 const RECENT_TILES: usize = 3;
 const WEEK_MS: i64 = 7 * 24 * 3600 * 1000;
@@ -104,6 +107,8 @@ impl Home {
             by_modified,
             shown_at: now,
             mark: Mark::new(now),
+            search_at: Rect::NOTHING,
+            tour_asked: false,
         }
     }
 
@@ -135,8 +140,10 @@ impl Home {
             let mut y = top + home_top;
             y = self.hero(ui, p, left, inner_w, y, full.width(), fill);
             y = self.search_field(ui, p, left, inner_w, y + 32.0);
-            if server.prefs.snapshot().get(TOUR_PREF).is_none() {
-                y = tour_invite(ui, server, p, left, inner_w, y + 28.0);
+            if server.prefs.snapshot().get(super::tour::PREF).is_none() {
+                let (ny, go) = tour_invite(ui, server, p, left, inner_w, y + 28.0);
+                y = ny;
+                self.tour_asked |= go;
             }
             let (ny, open) = self.lists(ui, server, p, left, inner_w, y, fill);
             if let Some(key) = open {
@@ -268,6 +275,7 @@ impl Home {
     fn search_field(&mut self, ui: &mut egui::Ui, p: &Palette, left: f32, w: f32, y: f32) -> f32 {
         let sw = w.min(680.0);
         let r = Rect::from_min_size(pos2(left + (w - sw) / 2.0, y), vec2(sw, 46.0));
+        self.search_at = r;
         let id = ui.make_persistent_id("home-search");
         // Focused on arrival, as `show` does: with no transition.
         let focused = ui.memory(|m| m.has_focus(id) || m.focused().is_none());
@@ -832,7 +840,8 @@ fn section_head(painter: &egui::Painter, p: &Palette, left: f32, y: f32, title: 
 }
 
 /// `.home-tour`: the invitation, until it is answered.
-fn tour_invite(ui: &mut egui::Ui, server: &Server, p: &Palette, left: f32, w: f32, y: f32) -> f32 {
+/// Answers where it ends, and « Faire la visite » pressed.
+fn tour_invite(ui: &mut egui::Ui, server: &Server, p: &Palette, left: f32, w: f32, y: f32) -> (f32, bool) {
     let painter = ui.painter().clone();
     let r = Rect::from_min_size(pos2(left, y), vec2(w, 73.0));
     painter.rect(r, kit::RADIUS + 3.0, p.bg_panel, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
@@ -857,14 +866,17 @@ fn tour_invite(ui: &mut egui::Ui, server: &Server, p: &Palette, left: f32, w: f3
     painter.rect_filled(later, kit::RADIUS_SM, if lr.is_pointer_button_down_on() { p.bg_active } else { p.bg_hover.gamma_multiply(h) });
     painter.text(later.center(), Align2::CENTER_CENTER, "Plus tard", font.clone(), kit::mix(p.text_dim, p.text, h));
     if lr.clicked() {
-        let _ = server.prefs.set(TOUR_PREF, Some("later".into()));
+        let _ = server.prefs.set(super::tour::PREF, Some("later".into()));
     }
     let id = ui.scope_id().with("tour-go");
     let gr = ui.interact(go, id, Sense::click());
     let h = kit::fade(ui, id, gr.hovered());
     painter.rect_filled(go, kit::RADIUS_SM, kit::mix(p.accent, kit::accent_hover(p), h));
     painter.text(go.center(), Align2::CENTER_CENTER, "Faire la visite", sans(13.0, 500), Color32::WHITE);
-    r.bottom()
+    if gr.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    (r.bottom(), gr.clicked())
 }
 
 /// `avatar`: initials on a tint of one of five colours, picked by the login.

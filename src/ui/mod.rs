@@ -31,7 +31,7 @@ pub(crate) mod settings;
 mod snowflake;
 pub(crate) mod storage;
 pub(crate) mod timing;
-mod tour;
+pub(crate) mod tour;
 pub(crate) mod variables;
 
 use std::collections::HashMap;

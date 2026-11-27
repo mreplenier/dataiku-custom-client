@@ -61,6 +61,12 @@ pub(crate) struct FlowView {
     moving: Option<(String, Task<Result<crate::ui::remove::ZoneMoveResult, String>>)>,
     /// A line for the window to say, taken each frame.
     pub toast: Option<String>,
+    /// What the tour is told happened this frame (`tourSignal`): "fit",
+    /// "select", "lineage".
+    pub signals: Vec<&'static str>,
+    /// What the tour can point at, as last drawn, under the page's
+    /// selectors: the seat's panel, the dock's « ? » and its pill.
+    pub spots: Vec<(&'static str, Rect)>,
     /// The removal panel, over the inspector while it is open.
     removal: Option<super::removal::RemovalPanel>,
     /// The recipe editor, over the inspector while it is open.
@@ -304,6 +310,8 @@ impl FlowView {
             zone_edit: Default::default(),
             moving: None,
             toast: None,
+            signals: vec![],
+            spots: vec![],
             removal: None,
             editor: None,
             gone: None,
@@ -385,6 +393,75 @@ impl FlowView {
         true
     }
 
+    /// The panels the tour waits on, while they are up.
+    pub fn shown(&self) -> Vec<&'static str> {
+        let mut out = vec![];
+        if self.col_lineage.is_some() {
+            out.push("#columns");
+        }
+        if self.editor.is_some() {
+            out.push("#editor");
+        }
+        out
+    }
+
+    /// `zoneMode`: the map, where the cards are not drawn.
+    fn zone_mode(&self) -> bool {
+        let (Some(f), Some(v)) = (&self.flow, self.view) else { return false };
+        f.zones.len() >= 2 && (self.lineage.is_none() || self.zone.is_some()) && v.zoom < canvas::ZONE_MAP + canvas::FADE / 2.0
+    }
+
+    /// The tour's `nodeOf`: the selection when the step prefers it, else
+    /// `id`.
+    fn tour_index(&self, id: &str, on_selection: bool) -> Option<usize> {
+        let f = self.flow.as_ref()?;
+        self.selected.filter(|_| on_selection).or_else(|| f.nodes.iter().position(|n| n.id == id))
+    }
+
+    fn screen_rect(&self, i: usize) -> Option<Rect> {
+        let (f, v) = (self.flow.as_ref()?, self.view?);
+        let n = &f.nodes[i];
+        Some(Rect::from_min_size(v.to_screen(n.x, n.y), vec2(n.w as f32, n.h as f32) * v.zoom))
+    }
+
+    /// The tour's `target` for an object: its card on screen, none on the
+    /// map or under the columns, where no card is drawn.
+    pub fn tour_node(&self, id: &str, on_selection: bool) -> Option<Rect> {
+        if self.col_lineage.is_some() || self.zone_mode() {
+            return None;
+        }
+        self.screen_rect(self.tour_index(id, on_selection)?).filter(|r| r.intersects(self.full))
+    }
+
+    /// Where a card about the flow may go (`area`): the canvas no panel
+    /// covers, above the console.
+    pub fn tour_area(&self) -> Rect {
+        let mut a = self.usable;
+        a.max.y -= self.console.inset(self.full);
+        a
+    }
+
+    /// The tour's `frame`: the step's object brought on screen at a size
+    /// its name reads at, when it is not; the selection only when it
+    /// cannot even be clicked.
+    pub fn tour_frame(&mut self, id: &str, on_selection: bool) {
+        if self.col_lineage.is_some() {
+            return;
+        }
+        let (Some(i), Some(v)) = (self.tour_index(id, on_selection), self.view) else { return };
+        let Some(r) = self.screen_rect(i) else { return };
+        let enough = if self.selected == Some(i) { 40.0 } else { 120.0 };
+        if self.tour_area().contains_rect(r) && r.width() >= enough && !self.zone_mode() {
+            return;
+        }
+        // `centerOn`: the middle of what no panel covers, not of the room the
+        // inspector leaves.
+        let (Some(f), zoom) = (&self.flow, v.zoom.max(1.0)) else { return };
+        let n = &f.nodes[i];
+        let at = vec2((n.x + n.w / 2.0) as f32, (n.y + n.h / 2.0) as f32) * zoom;
+        self.go_to(View { offset: self.tour_area().center().to_vec2() - at, zoom });
+    }
+
     pub fn flow(&self) -> Option<&FlowResponse> {
         self.flow.as_deref()
     }
@@ -420,6 +497,7 @@ impl FlowView {
     /// Frames the whole flow again, travelling there.
     pub fn fit(&mut self) {
         let (Some(f), Some(_)) = (&self.flow, self.view) else { return };
+        self.signals.push("fit");
         // What the console covers of the bottom is out of the framing.
         let mut framed = self.usable;
         framed.max.y -= self.console.inset(self.full);
@@ -437,6 +515,7 @@ impl FlowView {
 
     pub fn ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette) -> Go {
         let full = ui.max_rect();
+        self.spots.clear();
         if let Some(got) = self.read.ready() {
             match got {
                 Ok(f) => {
@@ -1031,6 +1110,11 @@ impl FlowView {
             self.morph = kind.map(|k| (was, Morph::new(k, self.seat.map_or(to, |s| s.1), now)));
         }
         self.seat = form.map(|f| (f, to));
+        match form {
+            Some(Form::Inspector(_)) => self.spots.push(("#inspector", to)),
+            Some(Form::Editor) => self.spots.push(("#editor", to)),
+            _ => {}
+        }
         if self.morph.as_ref().is_some_and(|(_, m)| m.done(now)) {
             self.morph = None;
         }
@@ -1613,6 +1697,7 @@ impl FlowView {
         // `?` and `SQL`, `.dock-btn`s.
         let q = boxed(widths[1], next());
         let sql = boxed(widths[2], next());
+        self.spots.push(("#shortcuts-btn", q));
         let qr = ui.interact(q, ui.scope_id().with("shortcuts"), Sense::click());
         let h = dock_hover(ui, p, q, &qr);
         if qr.clicked() {
@@ -1684,6 +1769,7 @@ impl FlowView {
             let r = boxed(*w, at);
             at.x += w + 2.0 + 8.0;
             if k == 0 {
+                self.spots.push(("#lineage-pill", r));
                 if (self.selected.is_none() && self.zone.is_none() && self.multi.is_none()) || self.col_lineage.is_some() || self.isolated.is_some() {
                     // `.lens-lit`: clearing what the filter lit.
                     let clicked = kit::lens_lit(ui, &painter, p, r, ui.scope_id().with("lens"), t);
@@ -1969,6 +2055,7 @@ impl FlowView {
             }
             Act::Lineage => {
                 self.frame_lit(&flow);
+                self.signals.push("lineage");
                 if let (Some(m), Some(lit)) = (&self.multi, &self.lineage) {
                     self.toast = Some(format!("{} objet(s) en amont et en aval des {} sélectionnés", lit.len() - m.ids.len(), m.ids.len()));
                 } else if let (Some(i), Some(lit)) = (self.selected, &self.lineage) {
@@ -2958,6 +3045,9 @@ impl FlowView {
             self.gone_multi = Some(m);
         }
         self.selected = i;
+        if i.is_some() {
+            self.signals.push("select");
+        }
         self.walk.stand = None;
         self.filter = None;
         self.scen_lit = false;

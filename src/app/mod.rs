@@ -51,6 +51,7 @@ mod snapshot;
 mod storage;
 mod theme;
 mod timing;
+mod tour;
 mod variables;
 mod views;
 mod wipe;
@@ -151,6 +152,10 @@ struct App {
     warmed: usize,
     /// Back and forward (Alt+← / Alt+→, the mouse's side buttons).
     places: places::Places,
+    /// The guided tour, while it runs.
+    tour: Option<tour::Tour>,
+    /// The views island as last drawn, which the tour points at.
+    views_at: Option<Rect>,
 }
 
 /// The key the web page remembers the last chosen theme under, shared so
@@ -193,7 +198,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
                 settings.open(&server, None, 0.0);
             }
             let start_theme = server.config().theme;
-            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, shortcuts: Default::default(), tools: None, start_theme, theme_at: None, wipe: None, warmed: 0, places: Default::default() }))
+            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, shortcuts: Default::default(), tools: None, start_theme, theme_at: None, wipe: None, warmed: 0, places: Default::default(), tour: None, views_at: None }))
         }),
     )
     .map_err(|e| anyhow::anyhow!("fenêtre : {e}"))
@@ -336,15 +341,21 @@ impl eframe::App for App {
                     go = self.palette_act(act, &ctx);
                 }
             }
-            // `beginTour`: the list makes way for a tour that is not here yet.
+            // `beginTour`: the list makes way for the tour.
             if self.shortcuts.ui(ui, &p, full) {
                 self.shortcuts.open = false;
-                self.toast = Some(("La visite guidée : pas encore dans la fenêtre native.".into(), false, now));
+                self.start_tour(&ctx);
             }
             let items = self.tools.as_ref().map(|t| t.1.clone()).unwrap_or_default();
             if let Some(saved) = self.settings.ui(ui, &self.server, &p, full, &items) {
                 go = self.settings_saved(&ctx, saved);
             }
+            if let Screen::Home(h) = &mut self.screen
+                && std::mem::take(&mut h.tour_asked)
+            {
+                self.start_tour(&ctx);
+            }
+            self.tour_ui(ui, &p, full);
         });
         resize_edges(&ctx);
         if let Screen::Flow(f) = &mut self.screen
@@ -395,6 +406,8 @@ enum PaletteAct {
     Settings,
     /// `openShortcuts`.
     Shortcuts,
+    /// `beginTour`.
+    Tour,
     Prefill(&'static str),
 }
 
@@ -443,6 +456,7 @@ impl App {
         let command = |label: &str, hint: &'static str, action| Entry { kind: "command", label: label.into(), sub: String::new(), hint, weight: 1.15, pinned: false, action };
         out.push(command("Thème clair / sombre", "T", PaletteAct::Theme));
         out.push(command("Raccourcis clavier", "Ctrl+Maj+?", PaletteAct::Shortcuts));
+        out.push(Entry { sub: "le flow, le lineage, le code et la recherche, sur ce projet".into(), ..command("Visite guidée", "", PaletteAct::Tour) });
         out.push(command("Réglages", "Ctrl+,", PaletteAct::Settings));
         out.push(command("Accueil", "Échap", PaletteAct::Home));
         if let Some(Ok(list)) = self.palette_projects.as_mut().and_then(|t| t.ready()) {
@@ -484,6 +498,7 @@ impl App {
                 }
             }
             PaletteAct::Prefill(s) => self.open_palette(ctx, s),
+            PaletteAct::Tour => self.start_tour(ctx),
         }
         Go::Stay
     }
@@ -507,6 +522,63 @@ impl App {
                 }
                 Go::Flow { instance, project, object }
             }
+        }
+    }
+
+    /// `startTour`, where the window is: on the flow on screen, or at the
+    /// first step from the landing page.
+    fn start_tour(&mut self, ctx: &egui::Context) {
+        let flow = match &self.screen {
+            Screen::Flow(f) => Some((f.instance.as_str(), f.project.as_str())),
+            Screen::Home(_) => None,
+        };
+        self.tour = Some(tour::Tour::start(&self.server, ctx, flow));
+    }
+
+    /// The tour over everything, told what the window shows this frame.
+    fn tour_ui(&mut self, ui: &mut egui::Ui, p: &Palette, full: Rect) {
+        let Some(t) = &mut self.tour else {
+            if let Screen::Flow(f) = &mut self.screen {
+                f.signals.clear();
+            }
+            return;
+        };
+        let mut spots = vec![];
+        let mut shown = vec![];
+        if let Some(r) = self.finder.from {
+            spots.push(("#search-btn", r));
+        }
+        if let Some(r) = self.views_at {
+            spots.push(("#compare-btn", r));
+        }
+        if self.finder.open {
+            shown.push("#palette");
+            spots.extend(self.finder.rect.map(|r| ("#palette .palette-inner", r)));
+        }
+        let scene = match &mut self.screen {
+            Screen::Home(h) => {
+                spots.push(("#home-search", h.search_at));
+                tour::Scene { home: true, flow: None, spots, shown, signals: vec![], node: None, area: full, full }
+            }
+            Screen::Flow(f) => {
+                if let Some((id, sel)) = t.wants().map(|(id, sel)| (id.to_string(), sel))
+                    && t.take_frame()
+                {
+                    f.tour_frame(&id, sel);
+                }
+                spots.extend(f.spots.iter().copied());
+                shown.extend(f.shown());
+                let node = t.wants().and_then(|(id, sel)| f.tour_node(id, sel));
+                let flow = f.flow().is_some().then_some((f.instance.as_str(), f.project.as_str()));
+                tour::Scene { home: false, flow, spots, shown, signals: std::mem::take(&mut f.signals), node, area: f.tour_area(), full }
+            }
+        };
+        let out = t.ui(ui, &self.server, p, &scene);
+        if let Some(e) = out.toast {
+            self.toast = Some((e, true, ui.input(|i| i.time)));
+        }
+        if out.end {
+            self.tour = None;
         }
     }
 
@@ -628,6 +700,7 @@ impl App {
         let narrow = width <= 1150.0;
         let mut views = vec![];
         let mut views_at = Rect::NOTHING;
+        self.views_at = None;
         if let Screen::Flow(f) = &mut self.screen {
             if !narrow {
                 views.extend([
@@ -640,6 +713,7 @@ impl App {
             // While it is the scenarios' list, the island leaves its place
             // to it, as wide as the list (`.pop-open`).
             views_at = Rect::from_min_size(pos2(left, top), vec2(kit::island_width(ui, &views), kit::ISLAND_H));
+            self.views_at = Some(views_at);
             if f.scenarios.island_shown(ui.input(|i| i.time)) && f.views.island_shown(ui.input(|i| i.time)) {
                 let busy = f.views.busy().filter(|_| !narrow);
                 let (_, clicked) = kit::island_busy(ui, &p, views_at.min, &views, busy);

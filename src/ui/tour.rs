@@ -15,7 +15,8 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Serialize;
 
-use super::{Params, Server, bad, elapsed_ms, ok, param, project_key, refuse, within};
+use super::history::{Answer, answer};
+use super::{ErrorResponse, Params, Server, elapsed_ms, param, project_key, within};
 use crate::dss::projects::DatasetSchema;
 use crate::dss::projects::is_code_recipe;
 use crate::model::{Graph, NodeKind};
@@ -25,37 +26,37 @@ use crate::model::{Graph, NodeKind};
 /// the flow, drawn as a name.
 #[derive(Serialize, Default, Debug)]
 #[serde(rename_all = "camelCase")]
-struct TourStep {
-    id: &'static str,
-    title: &'static str,
-    body: String,
+pub(crate) struct TourStep {
+    pub(crate) id: &'static str,
+    pub(crate) title: &'static str,
+    pub(crate) body: String,
     /// What the step points at, as a CSS selector; `node` is an object of the
     /// flow instead, and `on_selection` says the selection, when there is one,
     /// is a better thing to point at than `node`.
     #[serde(skip_serializing_if = "str::is_empty")]
-    target: &'static str,
+    pub(crate) target: &'static str,
     #[serde(skip_serializing_if = "String::is_empty")]
-    node: String,
+    pub(crate) node: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    on_selection: bool,
+    pub(crate) on_selection: bool,
     /// The gesture that moves the tour on: a signal the page sends ("flow",
     /// "fit", "select", "lineage"), or "shown:<selector>" / "hidden:<selector>".
     /// Without one the step moves on with its button.
     #[serde(skip_serializing_if = "str::is_empty")]
-    r#await: &'static str,
+    pub(crate) r#await: &'static str,
     /// Why the step cannot be shown on this project. It stays in the tour, with
     /// this in place of its gesture: a feature the project has nothing for is
     /// still a feature, and leaving it out would say the window cannot do it.
     #[serde(skip_serializing_if = "String::is_empty")]
-    missing: String,
+    pub(crate) missing: String,
 }
 
 /// The tour for one project, or its opening step alone when no project is open.
 #[derive(Serialize)]
-struct TourResponse {
+pub(crate) struct TourResponse {
     #[serde(skip_serializing_if = "String::is_empty")]
-    project: String,
-    steps: Vec<TourStep>,
+    pub(crate) project: String,
+    pub(crate) steps: Vec<TourStep>,
 }
 
 /// The one step that needs no project: choosing one.
@@ -71,38 +72,41 @@ fn open_step() -> TourStep {
 }
 
 pub(crate) async fn handle_tour(State(s): State<Server>, q: Params) -> Response {
-    let project = param(&q, "project").trim();
-    if project.is_empty() {
-        return ok(&TourResponse { project: String::new(), steps: vec![open_step()] });
-    }
-    let client = match s.client(param(&q, "instance")) {
-        Ok(c) => c,
-        Err(e) => return bad(format!("{e:#}")),
-    };
-    let key = project_key(&client, project);
-    // The tour starts on a flow already on screen, so its graph is in the
-    // cache whatever its age: which object makes a good example does not go
-    // stale in a minute the way a build state does.
-    let Some(graph) = s.graph_for_names(&key) else {
-        return refuse(StatusCode::CONFLICT, "Le flow de ce projet n'est pas encore lu : ouvrez-le avant la visite.");
-    };
-    // The schemas are read with the flow and kept a minute; past that they are
-    // read again, since the column step is the one choice they decide.
-    let schemas = match s.columns_for_names(&key) {
-        Some(hit) => Ok(hit.datasets.clone()),
-        None => {
-            let start = Instant::now();
-            let read = within(30, client.schemas(project)).await;
-            match &read {
-                Ok(schemas) => {
-                    s.store_columns(&key, project, &client.instance().name, schemas.clone(), elapsed_ms(start));
-                }
-                Err(e) => crate::journal!("ui: schémas de {key} indisponibles pour la visite: {e:#}"),
-            }
-            read
+    answer(s.tour(param(&q, "instance"), param(&q, "project").trim()).await)
+}
+
+impl Server {
+    /// The tour of `project`, or its opening step alone without one.
+    pub(crate) async fn tour(&self, instance: &str, project: &str) -> Answer<TourResponse> {
+        if project.is_empty() {
+            return Ok(TourResponse { project: String::new(), steps: vec![open_step()] });
         }
-    };
-    ok(&TourResponse { project: project.into(), steps: plan_tour(&graph, schemas.as_deref().map_err(|e| format!("{e:#}"))) })
+        let client = self.client(instance).map_err(|e| (StatusCode::BAD_REQUEST, ErrorResponse { error: format!("{e:#}"), hint: String::new() }))?;
+        let key = project_key(&client, project);
+        // The tour starts on a flow already on screen, so its graph is in the
+        // cache whatever its age: which object makes a good example does not go
+        // stale in a minute the way a build state does.
+        let Some(graph) = self.graph_for_names(&key) else {
+            return Err((StatusCode::CONFLICT, ErrorResponse { error: "Le flow de ce projet n'est pas encore lu : ouvrez-le avant la visite.".into(), hint: String::new() }));
+        };
+        // The schemas are read with the flow and kept a minute; past that they are
+        // read again, since the column step is the one choice they decide.
+        let schemas = match self.columns_for_names(&key) {
+            Some(hit) => Ok(hit.datasets.clone()),
+            None => {
+                let start = Instant::now();
+                let read = within(30, client.schemas(project)).await;
+                match &read {
+                    Ok(schemas) => {
+                        self.store_columns(&key, project, &client.instance().name, schemas.clone(), elapsed_ms(start));
+                    }
+                    Err(e) => crate::journal!("ui: schémas de {key} indisponibles pour la visite: {e:#}"),
+                }
+                read
+            }
+        };
+        Ok(TourResponse { project: project.into(), steps: plan_tour(&graph, schemas.as_deref().map_err(|e| format!("{e:#}"))) })
+    }
 }
 
 /// The tour for one project: the steps, and the objects they point at.

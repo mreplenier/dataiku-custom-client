@@ -56,6 +56,8 @@ pub struct PaletteState {
     settle: u8,
     /// When it was put away: its scrim fades out after it (`fadeScrim`).
     gone: Option<f64>,
+    /// `.palette-inner` as last drawn, for the tour.
+    pub rect: Option<Rect>,
 }
 
 impl PaletteState {
@@ -294,6 +296,7 @@ impl PaletteState {
             }
             _ => None,
         };
+        self.rect = Some(inner);
         let bg = ui.interact(full, ui.scope_id().with("palette-scrim"), Sense::click());
         if self.open && bg.clicked() && !inner.contains(bg.interact_pointer_pos().unwrap_or_default()) {
             self.close(now, true);

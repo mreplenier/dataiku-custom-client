@@ -127,7 +127,7 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
 
 /// `KEYS`: "Ctrl" is the key a Mac does not have, ⌘ stands in for it there,
 /// and Alt is the Option key.
-fn key(k: &str) -> &str {
+pub(crate) fn key(k: &str) -> &str {
     match k {
         "Ctrl" if cfg!(target_os = "macos") => "⌘",
         "Alt" if cfg!(target_os = "macos") => "⌥",
