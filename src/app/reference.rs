@@ -93,13 +93,15 @@ impl Reference {
         let t = kit::progress(ui, now, self.since, 0.0, kit::DUR_MORPH, kit::ease_morph);
         let pic = motion::begin(ui, Look { opacity: t, shift: vec2(14.0 * (1.0 - t), 0.0), clip: None, blur: motion::into(t) });
         let asked = self.panel(ui, server, p, rect);
+        super::slot::reference_grip(ui, p, server, rect, full);
         motion::end(ui, pic);
         asked
     }
 
     /// Where it is: 10 px left of the seat (`--ref-r`), its right edge
     /// moving there over --dur; as wide as 34 % of the window, 520 at most,
-    /// 280 at least, never leaving the flow less than 360.
+    /// or as pulled by hand (`slot`), 280 at least, never leaving the flow
+    /// less than 360.
     pub fn rect(&mut self, ui: &egui::Ui, full: Rect, seat: f32, now: f64) -> Rect {
         let to = seat.max(10.0);
         if self.right.0.is_nan() {
@@ -109,7 +111,7 @@ impl Reference {
             self.right = (at, to, now);
         }
         let r = self.right_at(ui, now);
-        let w = (full.width() * 0.34).min(520.0).min(full.width() - r - 360.0).max(280.0);
+        let w = super::slot::REFERENCE.get((full.width() * 0.34).min(520.0)).min(full.width() - r - 360.0).max(280.0);
         Rect::from_min_max(pos2(full.right() - r - w, full.top() + 57.0), pos2(full.right() - r, full.bottom() - 10.0))
     }
 
