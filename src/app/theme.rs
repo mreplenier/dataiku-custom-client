@@ -278,11 +278,26 @@ const WARM: &[(bool, f32, u16)] = &[
 const WARM_TEXT: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\
 àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ«»·…—–’‘“”→←↑↓⇧↵×✓•";
 
-/// Draws the glyphs of the next face of `WARM` into the atlas, one face a
-/// frame while frames come anyway; answers where it is at.
-pub fn warm(ctx: &egui::Context, at: usize) -> usize {
-    let Some(&(is_mono, size, weight)) = WARM.get(at) else { return at };
-    let font = if is_mono { mono(size, weight) } else { sans(size, weight) };
-    ctx.fonts_mut(|f| f.layout_no_wrap(WARM_TEXT.into(), font, egui::Color32::WHITE));
-    at + 1
+/// Glyphs drawn into the atlas at a time, ~1 ms, and the time given to
+/// them a frame: a face at once cost up to 16 ms, and the animation it fell
+/// into lost a frame.
+const WARM_STEP: usize = 16;
+const WARM_BUDGET: std::time::Duration = std::time::Duration::from_millis(2);
+
+/// Draws the next glyphs of `WARM` into the atlas, for a couple of ms, and
+/// comes back for the rest 50 ms later, frames coming or not; answers where
+/// it is at.
+pub fn warm(ctx: &egui::Context, mut at: usize) -> usize {
+    let per_face = WARM_TEXT.chars().count().div_ceil(WARM_STEP);
+    let start = std::time::Instant::now();
+    while start.elapsed() < WARM_BUDGET {
+        let Some(&(is_mono, size, weight)) = WARM.get(at / per_face) else { return at };
+        let font = if is_mono { mono(size, weight) } else { sans(size, weight) };
+        let glyphs: String = WARM_TEXT.chars().skip(at % per_face * WARM_STEP).take(WARM_STEP).collect();
+        ctx.fonts_mut(|f| f.layout_no_wrap(glyphs, font, egui::Color32::WHITE));
+        at += 1;
+    }
+    ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    at
 }
+
