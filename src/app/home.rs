@@ -35,6 +35,9 @@ pub(crate) struct Home {
     /// its ground with it, as the page lays it over the flow.
     pub under: Vec<egui::epaint::ClippedShape>,
     mark: Mark,
+    /// Where the mark and its dotted ground were last drawn, and at what
+    /// scale: a project opened from here is read under them (`Loader`).
+    mark_at: (Rect, f32, Rect),
     /// The search field as last drawn, for the tour (`#home-search`).
     pub search_at: Rect,
     /// « Faire la visite » pressed: the window starts the tour.
@@ -110,7 +113,8 @@ impl Home {
             by_modified,
             shown_at: now,
             under: Vec::new(),
-            mark: Mark::new(now),
+            mark: Mark::new(now, HOME_PACE),
+            mark_at: (Rect::NOTHING, 1.0, Rect::NOTHING),
             search_at: Rect::NOTHING,
             tour_asked: false,
         }
@@ -171,6 +175,15 @@ impl Home {
         go
     }
 
+    /// What reads the project opened from here: the mark, as it is, going
+    /// on at the loading pace from where it is.
+    pub fn loader(&mut self, now: f64) -> Loader {
+        let mut mark = std::mem::replace(&mut self.mark, Mark::new(now, HOME_PACE));
+        mark.pace = LOADING_PACE;
+        mark.next = Some(if mark.shown.is_some() { (now + 0.5, Next::Clear) } else { (now + 0.15, Next::Tick) });
+        Loader { mark, shown_at: f64::NEG_INFINITY, since: now + f64::from(kit::DUR + kit::DUR_MORPH * 0.5), from: Some((self.mark_at, now)), gone: None }
+    }
+
     fn projects(&mut self) -> Option<&ProjectsResponse> {
         match self.list.ready() {
             Some(Ok(r)) => Some(r),
@@ -227,6 +240,7 @@ impl Home {
         let ground = Rect::from_min_max(pos2(cx - (window_w - 32.0).min(1600.0) / 2.0, y - (y - ui.max_rect().top())), pos2(cx + (window_w - 32.0).min(1600.0) / 2.0, sub_y + 20.0 + 24.0));
         dotted_ground(&painter, p, ground);
         self.mark(ui, p, mark, scale);
+        self.mark_at = (mark, scale, ground);
 
         let title = self.title();
         let mut faded = painter.clone();
@@ -455,71 +469,156 @@ impl Home {
     /// a time, then lighting the lineage of one card after another — or of
     /// the one under the pointer.
     fn mark(&mut self, ui: &mut egui::Ui, p: &Palette, r: Rect, scale: f32) {
-        let painter = ui.painter().clone();
-        let now = ui.input(|i| i.time);
-        let at = |x: f32, y: f32| r.min + vec2((x + MARK_PAD) * scale, (y + MARK_PAD) * scale);
-        let card_rect = |layer: usize, row: usize| Rect::from_min_size(at(layer as f32 * COL, mark_y(layer, row)), vec2(CARD_W * scale, CARD_H * scale));
-        let hover = ui.input(|i| i.pointer.hover_pos());
-        let over = hover.and_then(|h| cards().find(|&(l, j)| card_rect(l, j).contains(h)));
-        let m = &mut self.mark;
-        m.step(now, over);
+        paint_mark(ui, p, &mut self.mark, self.shown_at, r, scale);
+    }
+}
 
-        // Edges first, drawn in from the left a layer at a time (`hm-draw`).
-        let mut k = 0;
-        for (i, pairs) in MARK_LINKS.iter().enumerate() {
-            let x1 = i as f32 * COL + CARD_W;
-            let x2 = (i + 1) as f32 * COL;
-            let mx = (x1 + x2) / 2.0;
-            let shown = kit::progress(ui, now, self.shown_at, (i + 1) as f32 * 0.09 - 0.04, 0.3, kit::ease);
-            for &(a, b) in pairs.iter() {
-                let (line, lit, draw) = m.links[k];
-                k += 1;
-                let y1 = mark_y(i, a) + CARD_H / 2.0;
-                let y2 = mark_y(i + 1, b) + CARD_H / 2.0;
-                let pts = [at(x1, y1), at(mx, y1), at(mx, y2), at(x2, y2)];
-                let curve = CubicBezierShape::from_points_stroke(pts, false, Color32::TRANSPARENT, Stroke::NONE);
-                let full: Vec<Pos2> = curve.flatten(Some(0.2));
-                if shown > 0.0 {
-                    painter.add(egui::Shape::line(cut(&full, shown, false), Stroke::new(1.25 * scale, p.border_strong.gamma_multiply(line.value(now)))));
-                }
-                // The lit route slides in from one end, outwards from the
-                // card, a hop at a time; let go, it fades out as it is.
-                let alpha = lit.value(now);
-                if alpha > 0.0 {
-                    let t = draw.map_or(1.0, |(start, _)| hm_ease((((now - m.lit_at - start) / DRAW_S) as f32).clamp(0.0, 1.0)));
-                    if t > 0.0 {
-                        let back = draw.is_some_and(|(_, back)| back);
-                        painter.add(egui::Shape::line(cut(&full, t, back), Stroke::new(2.0 * scale, p.accent.gamma_multiply(alpha))));
-                    }
+/// The mark in `r` at `scale`, come in from `shown_at` (`hm-draw`, `hm-pop`).
+fn paint_mark(ui: &mut egui::Ui, p: &Palette, m: &mut Mark, shown_at: f64, r: Rect, scale: f32) {
+    let painter = ui.painter().clone();
+    let now = ui.input(|i| i.time);
+    let at = |x: f32, y: f32| r.min + vec2((x + MARK_PAD) * scale, (y + MARK_PAD) * scale);
+    let card_rect = |layer: usize, row: usize| Rect::from_min_size(at(layer as f32 * COL, mark_y(layer, row)), vec2(CARD_W * scale, CARD_H * scale));
+    let hover = ui.input(|i| i.pointer.hover_pos());
+    let over = hover.and_then(|h| cards().find(|&(l, j)| card_rect(l, j).contains(h)));
+    m.step(now, over);
+
+    // Edges first, drawn in from the left a layer at a time (`hm-draw`).
+    let mut k = 0;
+    for (i, pairs) in MARK_LINKS.iter().enumerate() {
+        let x1 = i as f32 * COL + CARD_W;
+        let x2 = (i + 1) as f32 * COL;
+        let mx = (x1 + x2) / 2.0;
+        let shown = kit::progress(ui, now, shown_at, (i + 1) as f32 * 0.09 - 0.04, 0.3, kit::ease);
+        for &(a, b) in pairs.iter() {
+            let (line, lit, draw) = m.links[k];
+            k += 1;
+            let y1 = mark_y(i, a) + CARD_H / 2.0;
+            let y2 = mark_y(i + 1, b) + CARD_H / 2.0;
+            let pts = [at(x1, y1), at(mx, y1), at(mx, y2), at(x2, y2)];
+            let curve = CubicBezierShape::from_points_stroke(pts, false, Color32::TRANSPARENT, Stroke::NONE);
+            let full: Vec<Pos2> = curve.flatten(Some(0.2));
+            if shown > 0.0 {
+                painter.add(egui::Shape::line(cut(&full, shown, false), Stroke::new(1.25 * scale, p.border_strong.gamma_multiply(line.value(now)))));
+            }
+            // The lit route slides in from one end, outwards from the
+            // card, a hop at a time; let go, it fades out as it is.
+            let alpha = lit.value(now);
+            if alpha > 0.0 {
+                let t = draw.map_or(1.0, |(start, _)| hm_ease((((now - m.lit_at - start) / m.pace.draw) as f32).clamp(0.0, 1.0)));
+                if t > 0.0 {
+                    let back = draw.is_some_and(|(_, back)| back);
+                    painter.add(egui::Shape::line(cut(&full, t, back), Stroke::new(2.0 * scale, p.accent.gamma_multiply(alpha))));
                 }
             }
         }
-        // `hm-pop`: each layer rises 5 px and grows from 0.96 as it fades in.
-        let mut k = 0;
-        for (i, (kind, names)) in MARK.iter().enumerate() {
-            let e = kit::progress(ui, now, self.shown_at, i as f32 * 0.09, 0.3, kit::ease);
-            for (j, name) in names.iter().enumerate() {
-                let (opacity, lit) = m.cards[k];
-                k += 1;
-                if e <= 0.0 {
-                    continue;
-                }
-                let base = card_rect(i, j);
-                let s = 0.96 + 0.04 * e;
-                let mid = base.center() + vec2(0.0, 5.0 * (1.0 - e) * scale);
-                let to = |q: Pos2| mid + (q - base.center()) * s;
-                let a = e * opacity.value(now);
-                let on = lit.value(now);
-                let fill = kit::mix(p.bg_panel, kit::mix(p.bg_panel, p.accent, 0.09), on);
-                let edge = kit::mix(p.border_strong, p.accent, on);
-                let width = if m.shown == Some((i, j)) { 1.75 } else { 1.0 };
-                painter.rect(Rect::from_center_size(mid, base.size() * s), 7.0 * scale * s, fill.gamma_multiply(a), Stroke::new(width * scale * s, edge.gamma_multiply(a)), egui::StrokeKind::Middle);
-                let c = if *kind == "recipe" { p.node_recipe } else { p.node_dataset };
-                painter.circle_filled(to(base.left_center() + vec2(14.0 * scale, 0.0)), 4.0 * scale * s, c.gamma_multiply(a));
-                let bar = Rect::from_min_size(base.left_center() + vec2(26.0 * scale, -3.0 * scale), vec2((name * (CARD_W - 38.0)).round() * scale, 6.0 * scale));
-                painter.rect_filled(Rect::from_min_max(to(bar.min), to(bar.max)), 3.0 * scale * s, p.bg_active.gamma_multiply(a));
+    }
+    // `hm-pop`: each layer rises 5 px and grows from 0.96 as it fades in.
+    let mut k = 0;
+    for (i, (kind, names)) in MARK.iter().enumerate() {
+        let e = kit::progress(ui, now, shown_at, i as f32 * 0.09, 0.3, kit::ease);
+        for (j, name) in names.iter().enumerate() {
+            let (opacity, lit) = m.cards[k];
+            k += 1;
+            if e <= 0.0 {
+                continue;
             }
+            let base = card_rect(i, j);
+            let s = 0.96 + 0.04 * e;
+            let mid = base.center() + vec2(0.0, 5.0 * (1.0 - e) * scale);
+            let to = |q: Pos2| mid + (q - base.center()) * s;
+            let a = e * opacity.value(now);
+            let on = lit.value(now);
+            let fill = kit::mix(p.bg_panel, kit::mix(p.bg_panel, p.accent, 0.09), on);
+            let edge = kit::mix(p.border_strong, p.accent, on);
+            let width = if m.shown == Some((i, j)) { 1.75 } else { 1.0 };
+            painter.rect(Rect::from_center_size(mid, base.size() * s), 7.0 * scale * s, fill.gamma_multiply(a), Stroke::new(width * scale * s, edge.gamma_multiply(a)), egui::StrokeKind::Middle);
+            let c = if *kind == "recipe" { p.node_recipe } else { p.node_dataset };
+            painter.circle_filled(to(base.left_center() + vec2(14.0 * scale, 0.0)), 4.0 * scale * s, c.gamma_multiply(a));
+            let bar = Rect::from_min_size(base.left_center() + vec2(26.0 * scale, -3.0 * scale), vec2((name * (CARD_W - 38.0)).round() * scale, 6.0 * scale));
+            painter.rect_filled(Rect::from_min_max(to(bar.min), to(bar.max)), 3.0 * scale * s, p.bg_active.gamma_multiply(a));
         }
+    }
+}
+
+/// What a flow being read shows, where the page turns a wheel: the home
+/// screen's mark in the middle, drawing itself in and then lighting lineage
+/// after lineage at the canvas's pace, over the page's « Chargement de X… ».
+/// Opened from the home screen, the mark goes on as it was: once the rest
+/// has faded out it glides to the middle on --ease-morph. A flow read in
+/// less than `LOADER_DELAY_S` never shows the loader; it leaves over --dur,
+/// as the page's overlay does, the mark opening out a little as it goes.
+pub struct Loader {
+    mark: Mark,
+    /// When the mark came in (its `hm-pop`), and when the title (and, from
+    /// nothing, the mark) starts fading in.
+    shown_at: f64,
+    since: f64,
+    /// Where the mark was on the home screen — place, scale, dotted ground —
+    /// and when it set off from there.
+    from: Option<((Rect, f32, Rect), f64)>,
+    gone: Option<f64>,
+}
+
+const LOADER_DELAY_S: f64 = 0.12;
+
+/// The mark's width in the middle, of the home screen's.
+const LOADER_SCALE: f32 = 0.8;
+
+/// How much bigger it is when it has left.
+const LOADER_OUT: f32 = 0.06;
+
+/// `.overlay-title`: --fs-md at 550, -0.012em.
+const LOADER_TITLE: f32 = 14.0;
+
+impl Loader {
+    pub fn new(now: f64) -> Loader {
+        let shown_at = now + LOADER_DELAY_S;
+        Loader { mark: Mark::new(shown_at, LOADING_PACE), shown_at, since: shown_at, from: None, gone: None }
+    }
+
+    /// Paints it in `area`, saying `title`, while `done` is false and
+    /// --dur after; false once it has left.
+    pub fn ui(&mut self, ui: &mut egui::Ui, p: &Palette, area: Rect, title: &str, done: bool) -> bool {
+        let now = ui.input(|i| i.time);
+        if done && self.gone.is_none() {
+            self.gone = Some(now);
+        }
+        let out = self.gone.map_or(0.0, |t| kit::progress(ui, now, t, 0.0, kit::DUR, kit::ease));
+        if out >= 1.0 {
+            return false;
+        }
+        if self.from.is_none() && now < self.since {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(self.since - now));
+            return true;
+        }
+        let title_in = kit::progress(ui, now, self.since, 0.0, kit::DUR, kit::ease);
+        // From the home screen the mark is there already.
+        let came = if self.from.is_some() { 1.0 } else { title_in };
+        let w = MARK_W.min(area.width() - 96.0) * LOADER_SCALE;
+        let middle = Rect::from_center_size(area.center() - vec2(0.0, 24.0), vec2(w, MARK_H * w / MARK_W));
+        let (mut mark, mut scale, mut ground) = (middle, w / MARK_W, Rect::from_center_size(middle.center(), vec2((area.width() - 32.0).min(1600.0), middle.height() + 200.0)));
+        if let Some(((m, s, g), set_off)) = self.from {
+            let t = kit::progress(ui, now, set_off, kit::DUR, kit::DUR_MORPH, kit::ease_morph);
+            (mark, scale, ground) = (m.lerp_towards(&mark, t), s + (scale - s) * t, g.lerp_towards(&ground, t));
+        }
+        let grow = 1.0 + LOADER_OUT * out;
+        (mark, scale) = (Rect::from_center_size(mark.center(), mark.size() * grow), scale * grow);
+        let mut pic = ui.new_child(egui::UiBuilder::new().max_rect(area));
+        pic.multiply_opacity(came * (1.0 - out));
+        dotted_ground(pic.painter(), p, ground);
+        paint_mark(&mut pic, p, &mut self.mark, self.shown_at, mark, scale);
+        let mut job = egui::text::LayoutJob::default();
+        job.append(title, 0.0, egui::TextFormat { font_id: sans(LOADER_TITLE, 550), color: p.text, extra_letter_spacing: -0.012 * LOADER_TITLE, ..Default::default() });
+        let mut painter = pic.painter().clone();
+        painter.multiply_opacity(if came > 0.0 { title_in / came } else { 0.0 });
+        let g = painter.layout_job(job);
+        painter.galley(pos2(mark.center().x - g.size().x / 2.0, mark.bottom() + 24.0), g, p.text);
+        match self.mark.still_until(now) {
+            None => ui.ctx().request_repaint(),
+            Some(t) => ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((t - now).max(0.0))),
+        }
+        true
     }
 }
 
@@ -548,14 +647,27 @@ const ROW: f32 = 46.0;
 const MARK_PAD: f32 = 6.0;
 const MARK_W: f32 = 6.0 * COL + CARD_W + 2.0 * MARK_PAD;
 const MARK_H: f32 = 3.0 * ROW + CARD_H + 2.0 * MARK_PAD;
-/// The tour's cards, and its pace (home.js), in seconds: flow.js's wave
-/// slowed down two and a half times.
+/// The tour's cards.
 const TOUR: [(usize, usize); 14] = [(2, 1), (0, 0), (6, 1), (3, 2), (1, 0), (4, 1), (2, 3), (5, 0), (0, 2), (3, 0), (4, 2), (2, 0), (6, 0), (1, 1)];
-const HOLD_S: f64 = 4.2;
-const REST_S: f64 = 1.1;
-const FIRST_S: f64 = 1.6;
-const HOP_S: f64 = 0.16 * 2.5;
-const DRAW_S: f64 = 0.4 * 2.5;
+
+/// How the mark goes from one lineage to the next, in seconds: when the
+/// first lights, how long each holds, the rest between two, and a hop's
+/// delay and a route's drawing.
+#[derive(Clone, Copy)]
+struct Pace {
+    first: f64,
+    hold: f64,
+    rest: f64,
+    hop: f64,
+    draw: f64,
+}
+
+/// home.js's: flow.js's wave slowed down two and a half times.
+const HOME_PACE: Pace = Pace { first: 1.6, hold: 4.2, rest: 1.1, hop: 0.16 * 2.5, draw: 0.4 * 2.5 };
+
+/// While a flow is read: the wave's own pace, from the moment the cards are
+/// in, the next lineage soon after — something drawn all the time it takes.
+const LOADING_PACE: Pace = Pace { first: 0.55, hold: 1.3, rest: 0.2, hop: 0.16, draw: 0.4 };
 
 fn mark_y(layer: usize, row: usize) -> f32 {
     let tall = 3.0 * ROW + CARD_H;
@@ -609,6 +721,7 @@ enum Next {
 
 /// The mark as home.js's `mark()` keeps it, in classes and timers.
 struct Mark {
+    pace: Pace,
     /// The card whose lineage is on screen, and when it was lit.
     shown: Option<(usize, usize)>,
     lit_at: f64,
@@ -624,12 +737,13 @@ struct Mark {
 }
 
 impl Mark {
-    fn new(now: f64) -> Mark {
+    fn new(now: f64, pace: Pace) -> Mark {
         let links = MARK_LINKS.iter().map(|l| l.len()).sum();
         Mark {
+            pace,
             shown: None,
             lit_at: 0.0,
-            next: Some((now + FIRST_S, Next::Tick)),
+            next: Some((now + pace.first, Next::Tick)),
             step: 0,
             over: None,
             cards: vec![(Fade::still(1.0), Fade::still(0.0)); cards().count()],
@@ -660,11 +774,11 @@ impl Mark {
                 Next::Tick => {
                     self.light(TOUR[self.step % TOUR.len()], now);
                     self.step += 1;
-                    Some((now + HOLD_S, Next::Clear))
+                    Some((now + self.pace.hold, Next::Clear))
                 }
                 Next::Clear => {
                     self.clear(now);
-                    Some((now + REST_S, Next::Tick))
+                    Some((now + self.pace.rest, Next::Tick))
                 }
             };
         }
@@ -673,7 +787,7 @@ impl Mark {
     /// `light`: the lineage's routes draw again, the rest steps back, and
     /// each card lights as the first route reaches it.
     fn light(&mut self, origin: (usize, usize), now: f64) {
-        let l = lineage(origin);
+        let l = lineage(origin, self.pace);
         let ids = MARK_LINKS.iter().enumerate().flat_map(|(i, pairs)| pairs.iter().map(move |&(a, b)| (i, a, b)));
         for ((line, lit, draw), (i, a, b)) in self.links.iter_mut().zip(ids) {
             *draw = l.edge(i, a, b);
@@ -704,7 +818,7 @@ impl Mark {
     /// `None` while something moves; else when the timer next changes it.
     fn still_until(&self, now: f64) -> Option<f64> {
         let fading = self.cards.iter().any(|(o, l)| o.moving(now) || l.moving(now))
-            || self.links.iter().any(|(line, lit, draw)| line.moving(now) || lit.moving(now) || draw.is_some_and(|(start, _)| now < self.lit_at + start + DRAW_S));
+            || self.links.iter().any(|(line, lit, draw)| line.moving(now) || lit.moving(now) || draw.is_some_and(|(start, _)| now < self.lit_at + start + self.pace.draw));
         if fading { None } else { Some(self.next.map_or(f64::INFINITY, |(at, _)| at)) }
     }
 
@@ -726,11 +840,12 @@ impl Mark {
 /// A card's lineage in the mark: the hops to every card downstream and
 /// upstream, which say when each edge starts drawing and each card lights.
 struct MarkLineage {
+    pace: Pace,
     down: std::collections::HashMap<(usize, usize), usize>,
     up: std::collections::HashMap<(usize, usize), usize>,
 }
 
-fn lineage(origin: (usize, usize)) -> MarkLineage {
+fn lineage(origin: (usize, usize), pace: Pace) -> MarkLineage {
     let links: Vec<((usize, usize), (usize, usize))> = MARK_LINKS.iter().enumerate().flat_map(|(i, pairs)| pairs.iter().map(move |&(a, b)| ((i, a), (i + 1, b)))).collect();
     let hops = |forward: bool| {
         let mut seen = std::collections::HashMap::from([(origin, 0)]);
@@ -746,7 +861,7 @@ fn lineage(origin: (usize, usize)) -> MarkLineage {
         }
         seen
     };
-    MarkLineage { down: hops(true), up: hops(false) }
+    MarkLineage { pace, down: hops(true), up: hops(false) }
 }
 
 impl MarkLineage {
@@ -755,10 +870,10 @@ impl MarkLineage {
     fn edge(&self, i: usize, a: usize, b: usize) -> Option<(f64, bool)> {
         let (from, to) = ((i, a), (i + 1, b));
         if self.down.contains_key(&from) && self.down.contains_key(&to) {
-            return Some((self.down[&from] as f64 * HOP_S, false));
+            return Some((self.down[&from] as f64 * self.pace.hop, false));
         }
         if self.up.contains_key(&to) && self.up.contains_key(&from) {
-            return Some((self.up[&to] as f64 * HOP_S, true));
+            return Some((self.up[&to] as f64 * self.pace.hop, true));
         }
         None
     }
@@ -772,7 +887,7 @@ impl MarkLineage {
                 if let Some((start, back)) = self.edge(i, a, b) {
                     let reached = if back { (i, a) } else { (i + 1, b) };
                     if reached == id {
-                        let t = start + DRAW_S * 0.6;
+                        let t = start + self.pace.draw * 0.6;
                         at = Some(at.map_or(t, |x| x.min(t)));
                     }
                 }

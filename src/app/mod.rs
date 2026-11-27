@@ -405,7 +405,14 @@ impl eframe::App for App {
             Go::Flow { instance, project, object } => {
                 home::remember(&self.server, &instance, &project);
                 self.home_list = Some((instance.clone(), home::read(&self.server, &ctx, &instance)));
-                self.screen = Screen::Flow(flow::FlowView::new(&self.server, &ctx, &instance, &project, &object));
+                let mut view = flow::FlowView::new(&self.server, &ctx, &instance, &project, &object);
+                // The screen left fades out under what reads the flow: the
+                // home screen's mark staying where it was.
+                if let Screen::Home(h) = &mut self.screen {
+                    view.loader = Some(h.loader(ctx.input(|i| i.time)));
+                }
+                view.under = kit::frame_picture(&ctx);
+                self.screen = Screen::Flow(view);
             }
         }
         let now = ctx.input(|i| i.time);

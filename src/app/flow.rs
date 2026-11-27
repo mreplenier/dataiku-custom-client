@@ -61,6 +61,12 @@ pub(crate) struct FlowView {
     moving: Option<(String, Task<Result<crate::ui::remove::ZoneMoveResult, String>>)>,
     /// A line for the window to say, taken each frame.
     pub toast: Option<String>,
+    /// Until the flow is read, and --dur after: what is shown instead.
+    pub loader: Option<super::home::Loader>,
+    /// The screen this one replaced, as last painted, fading out over --dur
+    /// from `opened_at`.
+    pub under: Vec<egui::epaint::ClippedShape>,
+    opened_at: f64,
     /// What the tour is told happened this frame (`tourSignal`): "fit",
     /// "select", "lineage".
     pub signals: Vec<&'static str>,
@@ -359,6 +365,9 @@ impl FlowView {
             gone_st: None,
             marquee: None,
             walk: Default::default(),
+            loader: Some(super::home::Loader::new(ctx.input(|i| i.time))),
+            under: Vec::new(),
+            opened_at: ctx.input(|i| i.time),
         }
     }
 
@@ -719,14 +728,7 @@ impl FlowView {
         }
         let Some(flow) = self.flow.clone() else {
             ui.painter().rect_filled(full, 0.0, p.bg);
-            ui.scope_builder(egui::UiBuilder::new().max_rect(full), |ui| {
-                ui.centered_and_justified(|ui| {
-                    ui.horizontal_centered(|ui| {
-                        ui.spinner();
-                        ui.label(RichText::new(format!("Lecture du flow de {}…", self.project)).color(p.text_dim));
-                    });
-                });
-            });
+            self.arrival(ui, p, full, false);
             return home;
         };
 
@@ -1523,6 +1525,7 @@ impl FlowView {
                 m.heads(ui, &a, &b);
             }
         }
+        self.arrival(ui, p, full, true);
         home
     }
 
@@ -1814,6 +1817,29 @@ impl FlowView {
     /// the native window can do it.
     /// `guardMorph`: leaving the flow waits on the editor's question while
     /// it holds unsaved code. Answers where to go now.
+    /// The screen left and the loader, over the flow once it is `read`:
+    /// both fade out, as the page's overlay does.
+    fn arrival(&mut self, ui: &mut egui::Ui, p: &Palette, full: Rect, read: bool) {
+        let now = ui.input(|i| i.time);
+        if !self.under.is_empty() {
+            let a = 1.0 - kit::progress(ui, now, self.opened_at, 0.0, kit::DUR, kit::ease);
+            let mut painter = ui.painter().clone();
+            painter.multiply_opacity(a);
+            for c in &self.under {
+                painter.with_clip_rect(c.clip_rect).add(c.shape.clone());
+            }
+            if a <= 0.0 {
+                self.under = Vec::new();
+            }
+        }
+        if let Some(l) = &mut self.loader {
+            let area = Rect::from_min_max(pos2(full.left(), full.top() + TOPBAR_H), full.max);
+            if !l.ui(ui, p, area, &format!("Chargement de {}…", self.project), read) {
+                self.loader = None;
+            }
+        }
+    }
+
     pub fn hold(&mut self, ctx: &egui::Context, go: Go) -> Go {
         match &mut self.editor {
             Some(ed) if ed.dirty() => {
