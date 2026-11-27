@@ -1,9 +1,14 @@
 //! dku, a fast local client for Dataiku DSS.
 //!
-//! It runs a loopback HTTP server that talks to the DSS public API and serves
-//! an embedded frontend, then opens that frontend. The native windows of the
-//! Go client are not ported yet: the page opens in the default browser, and
-//! the server stops by itself once no page holds it.
+//! By default it opens its native window, which calls DSS in process. `dku
+//! flow` runs instead a loopback HTTP server that talks to the DSS public API
+//! and serves an embedded frontend, opens it in the default browser, and
+//! stops by itself once no page holds it.
+
+// A GUI-subsystem executable on Windows, so that a double-click opens the
+// window and no console beside it; started from a terminal, `main` writes
+// to that terminal's console.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -17,15 +22,31 @@ use dku::secret::Store;
 use dku::{journal, ui};
 
 fn main() {
+    #[cfg(windows)]
+    // SAFETY: no pointer is passed; without a parent console it fails, and
+    // there is nothing to write to anyway.
+    unsafe {
+        use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
     // Errors are reported here rather than by each subcommand so that exit
     // codes and message formatting stay consistent.
     let args: Vec<String> = std::env::args().skip(1).collect();
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
     // The window wants the main thread, so it is not run inside block_on: the
     // runtime is only entered, for the window's tasks to be spawned on it.
-    let done = if args.first().is_some_and(|c| c == "native") {
+    // A double-click passes no arguments, and the window is what the person
+    // clicking wanted; the usage text is for someone who typed a command,
+    // and `dku help` still reaches it. `dku settings` opens it on them.
+    let native = match args.first().map(String::as_str) {
+        None => Some(vec![]),
+        Some("native") => Some(args[1..].to_vec()),
+        Some("settings") => Some(std::iter::once("-settings".to_string()).chain(args[1..].iter().cloned()).collect()),
+        _ => None,
+    };
+    let done = if let Some(native) = native {
         let _rt = rt.enter();
-        cmd_native(&args[1..])
+        cmd_native(&native)
     } else {
         rt.block_on(run(args))
     };
@@ -50,9 +71,6 @@ impl std::error::Error for BadFlag {}
 
 async fn run(args: Vec<String>) -> Result<()> {
     let Some((cmd, rest)) = args.split_first() else {
-        // A double-click passes no arguments, and the interface is what the
-        // person clicking wanted. The usage text is for someone who typed a
-        // command, and `dku help` still reaches it.
         return cmd_flow(&[]).await;
     };
     match cmd.as_str() {
@@ -62,13 +80,6 @@ async fn run(args: Vec<String>) -> Result<()> {
         "instances" => cmd_instances(rest),
         "projects" => cmd_projects(rest).await,
         "check" => cmd_check(rest).await,
-        // The settings live in the window rather than in a separate CLI
-        // editor, so this is the flow command opened on that panel.
-        "settings" => {
-            let mut with = vec!["-settings".to_string()];
-            with.extend_from_slice(rest);
-            cmd_flow(&with).await
-        }
         "help" | "-h" | "--help" => {
             usage();
             Ok(())
@@ -85,8 +96,9 @@ fn usage() {
         "dku — client rapide pour Dataiku DSS
 
 Usage:
-  dku flow [projet[/objet]]  Ouvre le visualiseur de flow (navigateur par défaut)
-  dku native [projet[/objet]]  Ouvre l'interface native (en cours de portage)
+  dku                   Ouvre la fenêtre native (comme un double-clic)
+  dku native [projet[/objet]]  Ouvre la fenêtre native sur un projet
+  dku flow [projet[/objet]]  Ouvre le flow dans le navigateur
   dku settings          Ouvre les réglages (instances, clés d'API, GitLab)
   dku serve             Démarre seulement le serveur local
   dku init              Crée un fichier de configuration
