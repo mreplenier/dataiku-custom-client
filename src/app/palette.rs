@@ -3,7 +3,7 @@
 //! projects — narrowed by a sigil or the row of kinds, ranked by fuzzy.js,
 //! and a pinned last line that lights everything that answers.
 
-use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, epaint::ClippedShape, pos2, vec2};
 
 use super::fuzzy::{self, Tier};
 use super::kit;
@@ -56,6 +56,9 @@ pub struct PaletteState {
     settle: u8,
     /// When it was put away: its scrim fades out after it (`fadeScrim`).
     gone: Option<f64>,
+    /// Put away by a choice: its last picture, fading out over --dur as the
+    /// page's `morph` fades the picture it took with the palette in it.
+    leaving: Vec<ClippedShape>,
     /// `.palette-inner` as last drawn, for the tour.
     pub rect: Option<Rect>,
 }
@@ -82,7 +85,7 @@ impl PaletteState {
 
     /// Whether there is anything to draw: open, folding, or its scrim fading.
     pub fn shown(&self) -> bool {
-        self.open || self.pop.is_some() || self.gone.is_some()
+        self.open || self.pop.is_some() || self.gone.is_some() || !self.leaving.is_empty()
     }
 
     /// Whether the bar leaves the search island to the palette
@@ -119,9 +122,15 @@ impl PaletteState {
         let layer = egui::LayerId::new(egui::Order::Foreground, ui.scope_id().with("palette"));
         if let Some(at) = self.gone {
             let a = 1.0 - kit::progress(ui, now, at, 0.0, kit::DUR, kit::ease);
-            ui.ctx().layer_painter(layer).rect_filled(full, 0.0, kit::scrim(p).gamma_multiply(a));
+            let mut painter = ui.ctx().layer_painter(layer);
+            painter.rect_filled(full, 0.0, kit::scrim(p).gamma_multiply(a));
+            painter.multiply_opacity(a);
+            for c in &self.leaving {
+                painter.with_clip_rect(c.clip_rect).add(c.shape.clone());
+            }
             if a <= 0.0 {
                 self.gone = None;
+                self.leaving = Vec::new();
             }
         }
         if kit::settle(&mut self.settle) {
@@ -213,13 +222,14 @@ impl PaletteState {
             let next = if tab { (at + 1) % all.len() } else { (at + all.len() - 1) % all.len() };
             self.set_kind(all[next]);
         }
+        // Painted all the same on the frame of a choice: its picture is
+        // what fades out.
+        let mut chosen = None;
         if enter && let Some(r) = rows.get(self.index) {
-            self.close(now, false);
-            return Some(r.0.action.clone());
+            chosen = Some(r.0.action.clone());
         }
         if shift_enter && let Some(e) = &pinned {
-            self.close(now, false);
-            return Some(e.action.clone());
+            chosen = Some(e.action.clone());
         }
 
         let mut painter = ui.ctx().layer_painter(layer);
@@ -227,6 +237,7 @@ impl PaletteState {
         if self.open {
             painter.rect_filled(full, 0.0, kit::scrim(p).gamma_multiply(kit::progress(ui, now, self.since, 0.0, kit::DUR, kit::ease)));
         }
+        let start = ui.ctx().graphics(|g| g.get(layer).map_or(0, |l| l.next_idx().0));
 
         // `fitToKinds`: as wide as the row of kinds needs, 560 at least.
         let seg_font = sans(12.0, 500);
@@ -359,7 +370,6 @@ impl PaletteState {
         // `.palette-list`.
         let list = Rect::from_min_max(pos2(inner.left() + 1.0, seg.bottom() + 3.0), pos2(inner.right() - 1.0, inner.bottom() - 1.0 - foot_h));
         let clip = painter.with_clip_rect(list);
-        let mut chosen = None;
         if let Some(n) = &notice {
             clip.text(pos2(list.center().x, list.top() + 5.0 + 18.0 + 9.5), Align2::CENTER_CENTER, n, sans(13.0, 400), p.text_faint);
         }
@@ -428,6 +438,9 @@ impl PaletteState {
             return None;
         }
         if chosen.is_some() {
+            self.leaving = ui.ctx().graphics(|g| {
+                g.get(layer).map_or(Vec::new(), |l| l.all_entries().skip(start).filter(|c| !matches!(c.shape.texture_id(), egui::TextureId::User(_))).cloned().collect())
+            });
             self.close(now, false);
         }
         chosen
