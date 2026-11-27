@@ -190,7 +190,11 @@ pub fn backdrop(ctx: &egui::Context, layer: egui::LayerId, rect: Rect, radius: f
     // ground, opaque, and a capture of their own would be paid for nothing;
     // the box they grow from an island in shows what is under the island,
     // the frame's capture, so that the island it folds back into matches it.
+    // Growing, the box went past what was taken on the frames it crossed a
+    // line of the grid, and lost its glass on those alone: a blink. While a
+    // sheet asks, the next frames take the whole window, a quarter of it.
     let sheet = layer.order >= egui::Order::Foreground;
+    let wanted = if sheet { ctx.content_rect() } else { wanted };
     let (last, region) = {
         let mut g = gpu.lock().unwrap_or_else(|e| e.into_inner());
         // In use this frame, drawn again or not: `idle` keeps its textures.
