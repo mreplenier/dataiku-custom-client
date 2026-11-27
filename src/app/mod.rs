@@ -394,7 +394,11 @@ impl eframe::App for App {
                     Screen::Home(h) => h.instance.clone(),
                 });
                 let list = self.home_list.take().filter(|(i, _)| *i == instance).map(|(_, t)| t);
-                self.screen = Screen::Home(home::Home::new(&self.server, &ctx, &instance, list));
+                let mut home = home::Home::new(&self.server, &ctx, &instance, list);
+                if matches!(self.screen, Screen::Flow(_)) {
+                    home.under = kit::frame_picture(&ctx);
+                }
+                self.screen = Screen::Home(home);
             }
             Go::Flow { instance, project, object } => {
                 home::remember(&self.server, &instance, &project);

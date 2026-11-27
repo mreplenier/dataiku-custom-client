@@ -31,6 +31,9 @@ pub(crate) struct Home {
     by_modified: bool,
     /// When the screen was shown: `home-in`'s clock.
     shown_at: f64,
+    /// The screen left, as it was last painted: `.home` fades in over it,
+    /// its ground with it, as the page lays it over the flow.
+    pub under: Vec<egui::epaint::ClippedShape>,
     mark: Mark,
     /// The search field as last drawn, for the tour (`#home-search`).
     pub search_at: Rect,
@@ -106,6 +109,7 @@ impl Home {
             cursor: None,
             by_modified,
             shown_at: now,
+            under: Vec::new(),
             mark: Mark::new(now),
             search_at: Rect::NOTHING,
             tour_asked: false,
@@ -124,7 +128,13 @@ impl Home {
         // `home-in`: the screen comes up 4 px as it fades in.
         let shown = kit::progress(ui, now, self.shown_at, 0.0, kit::DUR, kit::ease);
         let full = ui.max_rect();
-        ui.painter().rect_filled(full, 0.0, p.bg);
+        if shown >= 1.0 {
+            self.under = Vec::new();
+        }
+        for c in &self.under {
+            ui.painter().with_clip_rect(c.clip_rect).add(c.shape.clone());
+        }
+        ui.painter().rect_filled(full, 0.0, if self.under.is_empty() { p.bg } else { p.bg.gamma_multiply(shown) });
         let mut go = Go::Stay;
         // `.home`: under the top bar and scrolling beneath it.
         let area = Rect::from_min_max(pos2(full.left(), full.top() + kit::TOPBAR_H), full.max);

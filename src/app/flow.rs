@@ -583,6 +583,7 @@ impl FlowView {
             self.labels = canvas::labels(ui.ctx(), f, p);
             self.labelled_dark = p.dark;
         }
+        let mut home = Go::Stay;
         // The flow's keys are the flow's only where nothing is being typed.
         let typing = ui.memory(|m| m.focused().is_some());
         let suggesting = kit::suggesting(ui.ctx());
@@ -702,7 +703,9 @@ impl FlowView {
             } else if self.multi.is_some() {
                 self.set_selection(vec![]);
             } else if self.selected.is_none() && self.filter.is_none() {
-                return Go::Home;
+                // Painted all the same: the home screen fades in over this
+                // frame's picture.
+                home = Go::Home;
             } else {
                 self.select(None);
                 self.lineage = None;
@@ -724,7 +727,7 @@ impl FlowView {
                     });
                 });
             });
-            return Go::Stay;
+            return home;
         };
 
         let usable = Rect::from_min_max(pos2(full.left(), full.top() + TOPBAR_H), full.max);
@@ -1520,7 +1523,7 @@ impl FlowView {
                 m.heads(ui, &a, &b);
             }
         }
-        Go::Stay
+        home
     }
 
     /// `.canvas-dock`: the zoom, the shortcuts, the console, and the key to

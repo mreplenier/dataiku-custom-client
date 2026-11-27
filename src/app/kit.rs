@@ -70,6 +70,32 @@ pub fn hover(ui: &Ui, resp: &Response) -> f32 {
     fade(ui, resp.id.with("hover"), resp.hovered())
 }
 
+/// What the frame has painted so far, every layer in the order they
+/// composite, to be painted again under the screen that replaces it while
+/// that one fades in. Left out: pictures in textures of the window's own
+/// (glass, blurs), which may be gone by then.
+pub fn frame_picture(ctx: &egui::Context) -> Vec<egui::epaint::ClippedShape> {
+    let mut order: Vec<egui::LayerId> = ctx.memory(|m| m.layer_ids().collect());
+    order.sort_by_key(|l| l.order);
+    // Read ahead: the context is locked while the shapes are.
+    let moved: Vec<_> = order.iter().map(|&id| ctx.layer_transform_to_global(id)).collect();
+    ctx.graphics(|g| {
+        let mut shapes = Vec::new();
+        for (&id, t) in order.iter().zip(&moved) {
+            for c in g.get(id).into_iter().flat_map(|list| list.all_entries()) {
+                if !matches!(c.shape.texture_id(), egui::TextureId::User(_)) {
+                    let mut c = c.clone();
+                    if let Some(t) = t {
+                        c.transform(*t);
+                    }
+                    shapes.push(c);
+                }
+            }
+        }
+        shapes
+    })
+}
+
 /// Frames an animation that opens a panel waits before its clock runs.
 pub const SETTLE: u8 = 2;
 
