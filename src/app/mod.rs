@@ -124,6 +124,8 @@ struct App {
     screen: Screen,
     snapshot: Option<snapshot::Snapshot>,
     frames: Option<snapshot::Frames>,
+    /// Whether an input method is composing (a preedit not empty).
+    composing: bool,
     instance_menu: bool,
     jobs: jobs::Jobs,
     /// `toast`: one line at the bottom, for 3.6 s.
@@ -199,7 +201,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
                 settings.open(&server, None, 0.0);
             }
             let start_theme = server.config().theme;
-            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), frames: snapshot::Frames::from_env(), instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, shortcuts: Default::default(), tools: None, start_theme, theme_at: None, wipe: None, warmed: 0, places: Default::default(), tour: None, views_at: None }))
+            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), frames: snapshot::Frames::from_env(), composing: false, instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, shortcuts: Default::default(), tools: None, start_theme, theme_at: None, wipe: None, warmed: 0, places: Default::default(), tour: None, views_at: None }))
         }),
     )
     .map_err(|e| anyhow::anyhow!("fenêtre : {e}"))
@@ -230,6 +232,23 @@ impl eframe::App for App {
         if let Some(s) = &mut self.snapshot {
             s.input(raw);
         }
+        // While a field has the keyboard, egui-winit gives the compositor the
+        // caret's place again on every frame that had an event, and GNOME
+        // answers each time with an empty preedit — an event: the window
+        // painted 60 times a second while nothing moved. Empty outside a
+        // composition, it says nothing.
+        raw.events.retain(|e| match e {
+            egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => {
+                let keep = self.composing || !text.is_empty();
+                self.composing = !text.is_empty();
+                keep
+            }
+            egui::Event::Ime(egui::ImeEvent::Commit(_)) => {
+                self.composing = false;
+                true
+            }
+            _ => true,
+        });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
