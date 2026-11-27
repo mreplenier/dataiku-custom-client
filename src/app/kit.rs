@@ -673,13 +673,32 @@ mod tests {
 /// with 9 px either side of their word, the pressed one in the accent, the
 /// others' hover coming in over --dur. Answers its box and the button clicked.
 pub fn seg(ui: &mut Ui, painter: &egui::Painter, p: &Palette, at: Pos2, id: egui::Id, labels: &[&str], pressed: Option<usize>) -> (Rect, Option<usize>) {
-    let font = sans(12.0, 500);
-    let widths: Vec<f32> = labels.iter().map(|v| 9.0 + painter.layout_no_wrap(v.to_string(), font.clone(), p.text).size().x + 9.0).collect();
-    let seg = Rect::from_min_size(at, vec2(seg_width(painter, p, labels), 28.0));
+    let labels: Vec<(&str, Option<usize>)> = labels.iter().map(|l| (*l, None)).collect();
+    seg_with(ui, painter, p, at, id, &labels, pressed)
+}
+
+/// `seg` whose buttons end on a count, `.ds-count`: faint, at 450.
+pub fn seg_counted(ui: &mut Ui, painter: &egui::Painter, p: &Palette, at: Pos2, id: egui::Id, labels: &[(&str, usize)], pressed: Option<usize>) -> (Rect, Option<usize>) {
+    let labels: Vec<(&str, Option<usize>)> = labels.iter().map(|(l, n)| (*l, Some(*n))).collect();
+    seg_with(ui, painter, p, at, id, &labels, pressed)
+}
+
+/// A button's word, and its count after a space, in `ink`.
+fn seg_label(painter: &egui::Painter, p: &Palette, (word, count): (&str, Option<usize>), ink: Color32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(word.into(), sans(12.0, 500), ink);
+    if let Some(n) = count {
+        job.append(&format!(" {n}"), 0.0, egui::TextFormat::simple(sans(12.0, 450), p.text_faint));
+    }
+    painter.layout_job(job)
+}
+
+fn seg_with(ui: &mut Ui, painter: &egui::Painter, p: &Palette, at: Pos2, id: egui::Id, labels: &[(&str, Option<usize>)], pressed: Option<usize>) -> (Rect, Option<usize>) {
+    let widths: Vec<f32> = labels.iter().map(|l| 9.0 + seg_label(painter, p, *l, p.text).size().x + 9.0).collect();
+    let seg = Rect::from_min_size(at, vec2(3.0 + widths.iter().sum::<f32>() + 2.0 * (labels.len() as f32 - 1.0) + 3.0, 28.0));
     painter.rect(seg, RADIUS, p.bg_elevated, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
     let mut clicked = None;
     let mut x = seg.left() + 3.0;
-    for (k, (v, w)) in labels.iter().zip(&widths).enumerate() {
+    for (k, (l, w)) in labels.iter().zip(&widths).enumerate() {
         let r = Rect::from_min_size(pos2(x, seg.center().y - 11.0), vec2(*w, 22.0));
         let bid = id.with(k);
         let resp = ui.interact(r, bid, Sense::click());
@@ -689,7 +708,8 @@ pub fn seg(ui: &mut Ui, painter: &egui::Painter, p: &Palette, at: Pos2, id: egui
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         painter.rect_filled(r, RADIUS - 3.0, fill);
-        painter.text(r.center(), egui::Align2::CENTER_CENTER, *v, font.clone(), c);
+        let g = seg_label(painter, p, *l, c);
+        painter.galley(r.center() - g.size() / 2.0, g, c);
         if resp.clicked() {
             clicked = Some(k);
         }

@@ -216,6 +216,8 @@ pub(crate) enum Act {
     /// `showTimings()`, `showChanges()`.
     Timings,
     Changes,
+    /// `startCompare` with this instance.
+    Compare(String),
     /// The SQL console up or down, or up on a dataset's table.
     Console,
     Query(String),
@@ -1801,6 +1803,11 @@ impl FlowView {
         add("Scénarios du projet", "A", Act::Scenarios, "");
         add("Durées de build", "", Act::Timings, "");
         add("Changements récents", "H", Act::Changes, "");
+        let cfg = server.config();
+        for inst in server.comparable(&self.instance) {
+            let url = cfg.instances.iter().find(|i| i.name == inst).map_or("", |i| i.url.as_str());
+            add(&format!("Comparer à {inst}"), "", Act::Compare(inst.clone()), url);
+        }
         add("Console SQL", "Q", Act::Console, "écrire une requête et l'envoyer à Snowflake");
         // Their id in the sub-title, and their state: « inactif » is searched.
         if let Some(Ok(l)) = &scenarios {
@@ -2025,6 +2032,7 @@ impl FlowView {
                     self.views.press(k, server, ctx, &self.instance, &self.project);
                 }
             }
+            Act::Compare(against) => self.views.compare(server, ctx, &self.instance, &self.project, &against),
             Act::Console => self.console.toggle(server, ctx, &self.instance, &self.project),
             Act::Query(name) => self.console.query_table(server, ctx, &self.instance, &self.project, &name),
         }
@@ -2046,8 +2054,12 @@ impl FlowView {
     /// them asks (`onPick`, `onCritical`, `onHistory`).
     pub fn views_ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, island: Rect, items: &[kit::Item], full: Rect) {
         use super::views::Ask;
-        let Some(a) = self.views.ui(ui, p, island, items, full) else { return };
         let ctx = ui.ctx().clone();
+        let (asked, picked) = self.views.ui(ui, p, island, items, full);
+        if let Some(against) = picked {
+            self.views.compare(server, &ctx, &self.instance, &self.project, &against);
+        }
+        let Some(a) = asked else { return };
         let at = |id: &str| self.flow.as_ref().and_then(|f| f.nodes.iter().position(|n| n.id == id));
         match a {
             Ask::Pick(r) => {
@@ -2084,6 +2096,10 @@ impl FlowView {
                 if history {
                     self.scenario = self.scenario.take().map(|s| s.on_history());
                 }
+            }
+            Ask::ScenarioDiff { id, against } => {
+                self.open_scenario(server, &ctx, &id, vec![], 0.0);
+                self.scenario = self.scenario.take().map(|s| s.on_diff(&against));
             }
         }
     }
@@ -2844,7 +2860,9 @@ impl FlowView {
                     }
                 }
                 // `showChanges({ toggle: true })`.
-                egui::Key::H => self.views.press(2, server, &ctx, &self.instance, &self.project),
+                egui::Key::H => {
+                    self.views.press(2, server, &ctx, &self.instance, &self.project);
+                }
                 _ => {}
             }
         }

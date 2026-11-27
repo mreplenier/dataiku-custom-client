@@ -652,6 +652,14 @@ impl Scenario {
         self
     }
 
+    /// `openScenario(id, { compareWith })`: opened on its comparison with
+    /// `against`, the question a click on a difference asks.
+    pub fn on_diff(mut self, against: &str) -> Scenario {
+        self.diff = Some(Diff::read(&self.server, &self.ctx, &self.instance, against, &self.project, &self.id));
+        self.mode = Mode::Diff;
+        self
+    }
+
     /// `.inspector.inspector-wide`, 386 px; code — open, compared, in the
     /// history — takes the code panels' width (`.inspector-code`), at once
     /// when it opens.

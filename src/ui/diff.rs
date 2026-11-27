@@ -25,29 +25,29 @@ use crate::dss::{Client, is_not_found, schema};
 /// The comparison, with the two instances it was made between.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct DiffResponse {
+pub(crate) struct DiffResponse {
     #[serde(flatten)]
-    diff: FlowDiff,
+    pub(crate) diff: FlowDiff,
     /// The answer is missing something — one side answered about the flow
     /// but not its datasets — said out loud rather than returned as a shorter
     /// list of differences, which would read as "nothing else differs".
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    partial: bool,
+    pub(crate) partial: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
-    note: String,
+    pub(crate) note: String,
     /// How many recipes had their code read on both sides, how many could not
     /// be, and how many the pass did not reach: "no code difference" and "the
     /// code was never read" look the same in a list, and only one of them is
     /// safe to deploy on.
     #[serde(skip_serializing_if = "is_zero")]
-    code_read: usize,
+    pub(crate) code_read: usize,
     #[serde(skip_serializing_if = "is_zero")]
-    code_unread: usize,
+    pub(crate) code_unread: usize,
     #[serde(skip_serializing_if = "is_zero")]
-    code_skipped: usize,
+    pub(crate) code_skipped: usize,
     /// What a setting left out of the comparison, in words.
     #[serde(skip_serializing_if = "String::is_empty")]
-    waived: String,
+    pub(crate) waived: String,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -86,6 +86,71 @@ impl Server {
             Err(e) => Err(failed(e)),
         }
     }
+
+    /// The project on two instances: both flows, their datasets, then the
+    /// code of the recipes found on both sides.
+    pub(crate) async fn project_diff(&self, here: &Client, there: &Client, project: &str) -> Answer<DiffResponse> {
+        // Two instances, possibly one of them across a VPN: the deadline covers
+        // both and is generous, because the alternative to waiting is deploying
+        // without having looked.
+        let work = async {
+            let (a, b) = tokio::join!(here.snapshot_flow(project), there.snapshot_flow(project));
+            let a = a.map_err(failed)?;
+            // The instance that could not be read is named: "the project does not
+            // exist on prod" is the most common answer here, and it is an answer.
+            let b = b.map_err(|e| match is_not_found(&e) {
+                true => (StatusCode::NOT_FOUND, ErrorResponse { error: format!("le projet {project} est introuvable sur {}", there.instance().name), hint: String::new() }),
+                false => failed(e),
+            })?;
+            let opts = self.diff_options();
+            let mut resp = DiffResponse {
+                diff: diff::diff_snapshots(&a, &b, opts),
+                partial: false,
+                note: String::new(),
+                code_read: 0,
+                code_unread: 0,
+                code_skipped: 0,
+                waived: String::new(),
+            };
+            if opts.ignore_run_as {
+                resp.waived = "L'utilisateur d'exécution des scénarios n'est pas comparé (réglages).".into();
+            }
+            if let Some(missing) = side_without_schemas(&a, &b) {
+                resp.partial = true;
+                resp.note = format!("Les datasets de {missing} n'ont pas pu être lus : ni les schémas ni les adresses ne sont comparés.");
+            }
+            for snap in [&a, &b] {
+                if snap.types_unread.is_empty() {
+                    continue;
+                }
+                resp.partial = true;
+                resp.note = format!(
+                    "{} La liste des recipes de {} n'a pas pu être lue ({}) : leurs types ne sont pas connus, et leur code n'est pas comparé.",
+                    resp.note, snap.instance, snap.types_unread
+                )
+                .trim()
+                .to_string();
+            }
+
+            // The second pass, over the recipes found on both sides: the expensive
+            // half — two requests per recipe — but not optional, since a query
+            // edited here and never deployed matches on everything two listings
+            // can see.
+            let names = code_recipes(&a, &b);
+            if !names.is_empty() {
+                let verdicts = diff::compare_code(&here, &there, project, &names).await;
+                diff::add_code_diff(&mut resp.diff, &verdicts);
+                resp.code_unread = verdicts.values().filter(|v| !v.note.is_empty() && !v.differs).count();
+                resp.code_read = verdicts.len() - resp.code_unread;
+                resp.code_skipped = names.len() - verdicts.len();
+            }
+            Ok(resp)
+        };
+        match tokio::time::timeout(std::time::Duration::from_secs(120), work).await {
+            Ok(got) => got,
+            Err(_) => Err(failed(anyhow::anyhow!("context deadline exceeded"))),
+        }
+    }
 }
 
 /// Compares the project on two instances.
@@ -105,67 +170,7 @@ pub(crate) async fn handle_diff(State(s): State<Server>, method: Method, q: Para
         return bad("comparer une instance à elle-même ne dit rien");
     }
 
-    // Two instances, possibly one of them across a VPN: the deadline covers
-    // both and is generous, because the alternative to waiting is deploying
-    // without having looked.
-    let work = async {
-        let (a, b) = tokio::join!(here.snapshot_flow(project), there.snapshot_flow(project));
-        let a = a.map_err(|e| fail(&e))?;
-        // The instance that could not be read is named: "the project does not
-        // exist on prod" is the most common answer here, and it is an answer.
-        let b = b.map_err(|e| match is_not_found(&e) {
-            true => refuse(StatusCode::NOT_FOUND, format!("le projet {project} est introuvable sur {}", there.instance().name)),
-            false => fail(&e),
-        })?;
-        let opts = s.diff_options();
-        let mut resp = DiffResponse {
-            diff: diff::diff_snapshots(&a, &b, opts),
-            partial: false,
-            note: String::new(),
-            code_read: 0,
-            code_unread: 0,
-            code_skipped: 0,
-            waived: String::new(),
-        };
-        if opts.ignore_run_as {
-            resp.waived = "L'utilisateur d'exécution des scénarios n'est pas comparé (réglages).".into();
-        }
-        if let Some(missing) = side_without_schemas(&a, &b) {
-            resp.partial = true;
-            resp.note = format!("Les datasets de {missing} n'ont pas pu être lus : ni les schémas ni les adresses ne sont comparés.");
-        }
-        for snap in [&a, &b] {
-            if snap.types_unread.is_empty() {
-                continue;
-            }
-            resp.partial = true;
-            resp.note = format!(
-                "{} La liste des recipes de {} n'a pas pu être lue ({}) : leurs types ne sont pas connus, et leur code n'est pas comparé.",
-                resp.note, snap.instance, snap.types_unread
-            )
-            .trim()
-            .to_string();
-        }
-
-        // The second pass, over the recipes found on both sides: the expensive
-        // half — two requests per recipe — but not optional, since a query
-        // edited here and never deployed matches on everything two listings
-        // can see.
-        let names = code_recipes(&a, &b);
-        if !names.is_empty() {
-            let verdicts = diff::compare_code(&here, &there, project, &names).await;
-            diff::add_code_diff(&mut resp.diff, &verdicts);
-            resp.code_unread = verdicts.values().filter(|v| !v.note.is_empty() && !v.differs).count();
-            resp.code_read = verdicts.len() - resp.code_unread;
-            resp.code_skipped = names.len() - verdicts.len();
-        }
-        Ok(resp)
-    };
-    match tokio::time::timeout(std::time::Duration::from_secs(120), work).await {
-        Ok(Ok(resp)) => ok(&resp),
-        Ok(Err(refused)) => refused,
-        Err(_) => fail(&anyhow::anyhow!("context deadline exceeded")),
-    }
+    answer(s.project_diff(&here, &there, project).await)
 }
 
 /// The recipes worth a second read: a code recipe, on both instances, of the

@@ -34,6 +34,7 @@ mod motion;
 mod multi;
 mod palette;
 mod places;
+mod projectdiff;
 mod recipe_settings;
 mod reference;
 mod removal;
@@ -644,7 +645,11 @@ impl App {
                 let (_, clicked) = kit::island_busy(ui, &p, views_at.min, &views, busy);
                 match clicked {
                     Some(k) if k == views.len() - 1 => f.scenarios.set_open(true, ui.input(|i| i.time)),
-                    Some(k) => f.views.press(k, &self.server, ui.ctx(), &f.instance, &f.project),
+                    Some(k) => {
+                        if let Some(t) = f.views.press(k, &self.server, ui.ctx(), &f.instance, &f.project) {
+                            self.toast = Some((t, false, ui.input(|i| i.time)));
+                        }
+                    }
                     None => {}
                 }
             }

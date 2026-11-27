@@ -1,7 +1,8 @@
-//! The painted views of the top bar's island: « Durées » (timing.rs) and
-//! « Changements » (changes.rs). Each paints every card of the flow and
-//! opens a list hung from the island (`morphPop`, `openOnAnswer`); only one
-//! of them paints at a time (`showTimings`, `showChanges`).
+//! The painted views of the top bar's island: « Comparer »
+//! (projectdiff.rs), « Durées » (timing.rs) and « Changements »
+//! (changes.rs). Each paints every card of the flow and opens a list hung
+//! from the island (`morphPop`, `openOnAnswer`); only one of them paints at
+//! a time (`startCompare`, `showTimings`, `showChanges`).
 
 use std::collections::HashMap;
 
@@ -10,6 +11,7 @@ use eframe::egui::{self, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 use super::changes::Changes;
 use super::kit::{self, Item};
 use super::motion::{self, Look};
+use super::projectdiff::ProjectDiff;
 use super::theme::Palette;
 use super::timing::Timing;
 use crate::ui::Server;
@@ -29,6 +31,8 @@ pub enum Ask {
     History(String),
     /// A scenario in the seat, on its history or not.
     Scenario { id: String, history: bool },
+    /// A scenario in the seat, on its comparison with `against`.
+    ScenarioDiff { id: String, against: String },
 }
 
 /// A list hung from the island: the island growing into it and back, the
@@ -132,54 +136,87 @@ impl Pop {
     }
 }
 
-/// The two lists and what they paint.
+/// The three lists and what they paint.
 #[derive(Default)]
 pub struct Views {
+    pub diff: ProjectDiff,
     pub timing: Timing,
     pub changes: Changes,
+    /// « Comparer ce projet à », under the island, and the instances in it.
+    menu: Option<Vec<String>>,
 }
 
 impl Views {
-    /// A press on the island's button `k` (1: Durées, 2: Changements):
-    /// `showTimings` / `showChanges` with `toggle`. The button toggles the
-    /// list, not the painting; another view's painting is cleared first.
-    pub fn press(&mut self, k: usize, server: &Server, ctx: &egui::Context, instance: &str, project: &str) {
+    /// A press on the island's button `k` (0: Comparer, 1: Durées,
+    /// 2: Changements): `openCompareMenu` / `showTimings` / `showChanges`
+    /// with `toggle`. The button toggles the list, not the painting; another
+    /// view's painting is cleared first. Answers a toast.
+    pub fn press(&mut self, k: usize, server: &Server, ctx: &egui::Context, instance: &str, project: &str) -> Option<String> {
         let now = ctx.input(|i| i.time);
         match k {
+            0 if self.diff.pop.open => self.diff.pop.set_open(false, now),
+            0 if self.diff.on() => self.diff.pop.set_open(true, now),
+            // The button asks which instance first, and only then has an
+            // answer to open on.
+            0 => {
+                let others = server.comparable(instance);
+                if others.is_empty() {
+                    return Some("Aucune autre instance configurée avec une clé utilisable.".into());
+                }
+                self.menu = Some(others);
+            }
             1 if self.timing.pop.open => self.timing.pop.set_open(false, now),
             1 if self.timing.on() => self.timing.pop.set_open(true, now),
             1 => {
+                self.diff.clear(now);
                 self.changes.clear(now);
                 self.timing.load(server, ctx, instance, project);
             }
             2 if self.changes.pop.open => self.changes.pop.set_open(false, now),
             2 if self.changes.on() => self.changes.pop.set_open(true, now),
             2 => {
+                self.diff.clear(now);
                 self.timing.clear(now);
                 self.changes.load(server, ctx, instance, project);
             }
             _ => {}
         }
+        None
+    }
+
+    /// `startCompare`: the painted channel handed to a comparison.
+    pub fn compare(&mut self, server: &Server, ctx: &egui::Context, instance: &str, project: &str, against: &str) {
+        let now = ctx.input(|i| i.time);
+        self.menu = None;
+        self.timing.clear(now);
+        self.changes.clear(now);
+        self.diff.load(server, ctx, instance, project, against);
     }
 
     /// Whether view `k`'s list is open: the palette shows a view rather
     /// than toggling it (`showTimings()` without `toggle`).
     pub fn is_open(&self, k: usize) -> bool {
-        if k == 1 { self.timing.pop.open } else { self.changes.pop.open }
+        match k {
+            0 => self.diff.pop.open,
+            1 => self.timing.pop.open,
+            _ => self.changes.pop.open,
+        }
     }
 
     pub fn island_shown(&self, now: f64) -> bool {
-        self.timing.pop.idle(now) && self.changes.pop.idle(now)
+        self.diff.pop.idle(now) && self.timing.pop.idle(now) && self.changes.pop.idle(now)
     }
 
     /// The room the island takes in the row: the list's width while open.
     pub fn slot(&self, island_w: f32, full_w: f32) -> f32 {
-        if self.timing.pop.open || self.changes.pop.open { panel_width(full_w) } else { island_w }
+        if self.diff.pop.open || self.timing.pop.open || self.changes.pop.open { panel_width(full_w) } else { island_w }
     }
 
     /// The island's button dimmed while its read is out (`aria-busy`).
     pub fn busy(&self) -> Option<usize> {
-        if self.timing.busy() {
+        if self.diff.busy() {
+            Some(0)
+        } else if self.timing.busy() {
             Some(1)
         } else if self.changes.busy() {
             Some(2)
@@ -188,19 +225,36 @@ impl Views {
         }
     }
 
-    /// Both lists, under the island at `island`.
-    pub fn ui(&mut self, ui: &mut Ui, p: &Palette, island: Rect, items: &[Item], full: Rect) -> Option<Ask> {
-        let a = self.timing.ui(ui, p, island, items, full);
-        let b = self.changes.ui(ui, p, island, items, full);
-        a.or(b)
+    /// The lists, under the island at `island`, and the menu of instances;
+    /// an instance picked there is answered.
+    pub fn ui(&mut self, ui: &mut Ui, p: &Palette, island: Rect, items: &[Item], full: Rect) -> (Option<Ask>, Option<String>) {
+        let mut picked = None;
+        if let Some(others) = &self.menu {
+            let mut entries = vec![kit::Entry::Head("Comparer ce projet à".into())];
+            entries.extend(others.iter().map(kit::Entry::item));
+            match kit::menu(ui, p, ui.make_persistent_id("diff-menu"), pos2(island.left(), island.bottom() + 6.0), &entries) {
+                Some(Some(i)) => picked = Some(others[i - 1].clone()),
+                Some(None) => self.menu = None,
+                None => {}
+            }
+        }
+        let a = self.diff.ui(ui, p, island, items, full);
+        let b = self.timing.ui(ui, p, island, items, full);
+        let c = self.changes.ui(ui, p, island, items, full);
+        (a.or(b).or(c), picked)
     }
 
-    /// Escape: a list open first, then the painting (`closers`).
+    /// Escape: the menu, a list open, then the painting (`closers`).
     pub fn escape(&mut self, now: f64) -> bool {
-        if self.changes.pop.open {
+        if self.menu.take().is_some() {
+        } else if self.diff.pop.open {
+            self.diff.pop.set_open(false, now);
+        } else if self.changes.pop.open {
             self.changes.pop.set_open(false, now);
         } else if self.timing.pop.open {
             self.timing.pop.set_open(false, now);
+        } else if self.diff.on() {
+            self.diff.clear(now);
         } else if self.changes.on() {
             self.changes.clear(now);
         } else if self.timing.on() {
@@ -216,14 +270,17 @@ impl Views {
         self.timing.heat()
     }
 
-    /// `changeStates`: ref → created (`true`) or changed.
+    /// `diffStates` or `changeStates`: ref → only here or created
+    /// (`true`), or changed.
     pub fn diff(&self) -> Option<&HashMap<String, bool>> {
-        self.changes.states()
+        self.diff.states().or(self.changes.states())
     }
 
     /// `paintedView`: the dock's pill, named by its list's title.
     pub fn pill(&self) -> Option<String> {
-        if self.timing.on() {
+        if self.diff.on() {
+            Some(self.diff.title())
+        } else if self.timing.on() {
             Some(self.timing.title())
         } else if self.changes.on() {
             Some(self.changes.title())
@@ -234,6 +291,7 @@ impl Views {
 
     /// The pill's ×.
     pub fn clear(&mut self, now: f64) {
+        self.diff.clear(now);
         self.timing.clear(now);
         self.changes.clear(now);
     }
@@ -242,6 +300,19 @@ impl Views {
     pub fn legend(&self, p: &Palette) -> Option<Vec<Key>> {
         if self.timing.on() {
             return Some(vec![Key::Word("rapide"), Key::Ramp, Key::Word("lent"), Key::Dot("chemin le plus long", p.accent)]);
+        }
+        // What only the other instance has is in the key though no card
+        // carries it: the list holds more than the picture.
+        if let Some(states) = self.diff.states() {
+            let mut keys = vec![];
+            if states.values().any(|&h| h) {
+                keys.push(Key::Dot("Seulement ici", p.ok));
+            }
+            if states.values().any(|&h| !h) {
+                keys.push(Key::Dot("Différent", p.warn));
+            }
+            keys.push(Key::Ring("Seulement là-bas", p.text_faint));
+            return Some(keys);
         }
         let states = self.changes.states()?;
         let mut keys = vec![];
