@@ -140,7 +140,7 @@ impl Home {
             }
             let (ny, open) = self.lists(ui, server, p, left, inner_w, y, fill);
             if let Some(key) = open {
-                go = Go::Flow { instance: self.instance.clone(), project: key };
+                go = Go::Flow { instance: self.instance.clone(), project: key, object: String::new() };
             }
             // The column's bottom padding.
             ui.allocate_rect(Rect::from_min_max(pos2(left, top), pos2(left + inner_w, ny + 56.0)), Sense::hover());

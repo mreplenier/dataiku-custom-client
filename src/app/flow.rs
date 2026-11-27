@@ -358,6 +358,31 @@ impl FlowView {
         self.isolated.is_some()
     }
 
+    /// What places.rs records of this flow: `None` while it is not in, or
+    /// isolated (a cut a bare address could not name); else the object
+    /// selected. Nothing selected, or a proxy of another project, is the
+    /// project whatever was selected in it: deselecting is no new place.
+    pub fn place(&self) -> Option<Option<&str>> {
+        let f = self.flow.as_ref().filter(|_| self.isolated.is_none())?;
+        Some(self.selected.map(|i| &f.nodes[i]).filter(|n| n.foreign.is_empty()).map(|n| n.id.as_str()))
+    }
+
+    /// `restorePlace` on the flow already in: the object selected and
+    /// framed, at the scale there is; "" selects nothing. False when the
+    /// flow is not one that can (still loading, isolated).
+    pub fn go_place(&mut self, object: &str) -> bool {
+        let Some(f) = self.flow.clone().filter(|_| self.isolated.is_none()) else { return false };
+        if object.is_empty() {
+            self.select(None);
+        } else if let Some(i) = f.nodes.iter().position(|n| n.id == object) {
+            self.select(Some(i));
+            if let Some(v) = self.cam.map(|c| c.target).or(self.view) {
+                self.center_on(i, v.zoom);
+            }
+        }
+        true
+    }
+
     pub fn flow(&self) -> Option<&FlowResponse> {
         self.flow.as_deref()
     }

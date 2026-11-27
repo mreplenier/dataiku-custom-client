@@ -33,6 +33,7 @@ mod kit;
 mod motion;
 mod multi;
 mod palette;
+mod places;
 mod recipe_settings;
 mod reference;
 mod removal;
@@ -147,6 +148,8 @@ struct App {
     wipe: Option<wipe::Wipe>,
     /// How far `theme::warm` has got.
     warmed: usize,
+    /// Back and forward (Alt+← / Alt+→, the mouse's side buttons).
+    places: places::Places,
 }
 
 /// The key the web page remembers the last chosen theme under, shared so
@@ -189,7 +192,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
                 settings.open(&server, None, 0.0);
             }
             let start_theme = server.config().theme;
-            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, shortcuts: Default::default(), tools: None, start_theme, theme_at: None, wipe: None, warmed: 0 }))
+            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, shortcuts: Default::default(), tools: None, start_theme, theme_at: None, wipe: None, warmed: 0, places: Default::default() }))
         }),
     )
     .map_err(|e| anyhow::anyhow!("fenêtre : {e}"))
@@ -211,7 +214,8 @@ fn start_palette(server: &Server, ctx: &egui::Context) -> Palette {
 pub(crate) enum Go {
     Stay,
     Home,
-    Flow { instance: String, project: String },
+    /// A project, and the object to land on ("" for none).
+    Flow { instance: String, project: String, object: String },
 }
 
 impl eframe::App for App {
@@ -263,6 +267,20 @@ impl eframe::App for App {
             // screen gets none of the events: Escape closes the palette
             // alone, as on the page.
             let held = if self.settings.open || self.shortcuts.open || self.finder.open { ctx.input_mut(|i| std::mem::take(&mut i.events)) } else { vec![] };
+            // Alt and an arrow, the way a browser has them, ahead of the
+            // flow's arrows; the mouse's back and forward buttons too.
+            if held.is_empty() {
+                let by = ctx.input_mut(|i| {
+                    let back = i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowLeft) || i.pointer.button_pressed(egui::PointerButton::Extra1);
+                    let ahead = i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowRight) || i.pointer.button_pressed(egui::PointerButton::Extra2);
+                    if back { -1 } else if ahead { 1 } else { 0 }
+                });
+                if by != 0
+                    && let Some(place) = self.places.step(by)
+                {
+                    go = self.restore(place);
+                }
+            }
             let next = match &mut self.screen {
                 Screen::Home(h) => h.ui(ui, &self.server, &p),
                 Screen::Flow(f) => f.ui(ui, &self.server, &p),
@@ -343,10 +361,19 @@ impl eframe::App for App {
                 let list = self.home_list.take().filter(|(i, _)| *i == instance).map(|(_, t)| t);
                 self.screen = Screen::Home(home::Home::new(&self.server, &ctx, &instance, list));
             }
-            Go::Flow { instance, project } => {
+            Go::Flow { instance, project, object } => {
                 home::remember(&self.server, &instance, &project);
                 self.home_list = Some((instance.clone(), home::read(&self.server, &ctx, &instance)));
-                self.screen = Screen::Flow(flow::FlowView::new(&self.server, &ctx, &instance, &project, ""));
+                self.screen = Screen::Flow(flow::FlowView::new(&self.server, &ctx, &instance, &project, &object));
+            }
+        }
+        let now = ctx.input(|i| i.time);
+        match &self.screen {
+            Screen::Home(_) => self.places.home(now),
+            Screen::Flow(f) => {
+                if let Some(object) = f.place() {
+                    self.places.flow(now, &f.instance, &f.project, object);
+                }
             }
         }
         if self.wipe.as_ref().is_some_and(|w| !w.paint(&ctx)) {
@@ -445,7 +472,7 @@ impl App {
                     Screen::Flow(f) => f.instance.clone(),
                     Screen::Home(h) => h.instance.clone(),
                 };
-                return Go::Flow { instance, project: key };
+                return Go::Flow { instance, project: key, object: String::new() };
             }
             PaletteAct::Theme => self.toggle_theme(ctx),
             PaletteAct::Home => return Go::Home,
@@ -461,6 +488,27 @@ impl App {
     }
 
     /// `settings.open()`: out of the tools island when it is drawn.
+    /// `restorePlace`: the home screen, or the object on the flow already
+    /// in; another project, or one still loading, opens on it.
+    fn restore(&mut self, place: places::Place) -> Go {
+        match place {
+            places::Place::Home => match self.screen {
+                Screen::Home(_) => Go::Stay,
+                Screen::Flow(_) => Go::Home,
+            },
+            places::Place::Flow { instance, project, object } => {
+                if let Screen::Flow(f) = &mut self.screen
+                    && f.instance == instance
+                    && f.project == project
+                    && f.go_place(&object)
+                {
+                    return Go::Stay;
+                }
+                Go::Flow { instance, project, object }
+            }
+        }
+    }
+
     fn open_settings(&mut self, ctx: &egui::Context) {
         let from = self.tools.as_ref().map(|t| t.0);
         self.settings.open(&self.server, from, ctx.input(|i| i.time));
