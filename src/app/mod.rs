@@ -123,6 +123,7 @@ struct App {
     palette: Palette,
     screen: Screen,
     snapshot: Option<snapshot::Snapshot>,
+    frames: Option<snapshot::Frames>,
     instance_menu: bool,
     jobs: jobs::Jobs,
     /// `toast`: one line at the bottom, for 3.6 s.
@@ -198,7 +199,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
                 settings.open(&server, None, 0.0);
             }
             let start_theme = server.config().theme;
-            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, shortcuts: Default::default(), tools: None, start_theme, theme_at: None, wipe: None, warmed: 0, places: Default::default(), tour: None, views_at: None }))
+            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), frames: snapshot::Frames::from_env(), instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, shortcuts: Default::default(), tools: None, start_theme, theme_at: None, wipe: None, warmed: 0, places: Default::default(), tour: None, views_at: None }))
         }),
     )
     .map_err(|e| anyhow::anyhow!("fenêtre : {e}"))
@@ -231,8 +232,11 @@ impl eframe::App for App {
         }
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if let Some(f) = &mut self.frames {
+            f.frame(frame);
+        }
         if let Some(s) = &mut self.snapshot {
             s.frame(&ctx);
         }

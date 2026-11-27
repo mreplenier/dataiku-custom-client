@@ -84,6 +84,32 @@ Pour les différences au pixel, recadrer et assembler les deux PNG avec Pillow
   Les captures au temps près demandent le build release (une image debug
   prend ~275 ms).
 
+- `DKU_SNAPSHOT_FILM=1` (avec `DKU_SNAPSHOT_HOLD`) : chaque image de
+  l'animation aussi, `out-000.png`, `out-001.png`… ; `blink.py out.png`
+  (`$W/venv/bin/python`) y cherche un clignotement : une partie de la
+  fenêtre qui change une image et revient la suivante. Aucune n'est
+  acceptée.
+
+    sh tools/compare/native.sh $W/f.png "" 9 DKU_SNAPSHOT_KEYS=6:Ctrl+K DKU_SNAPSHOT_HOLD=0.5 DKU_SNAPSHOT_FILM=1
+    $W/venv/bin/python tools/compare/blink.py $W/f.png
+
+### Mesurer la cadence
+
+`DKU_FRAMES=out.tsv` écrit une ligne par image : secondes depuis le
+lancement, ms depuis l'image d'avant, ms de CPU et de GPU de l'image d'avant
+(le GPU d'après `/proc/self/fdinfo`, i915 et les pilotes DRM qui le disent ;
+0 ailleurs). `frames.py out.tsv DE À` en tire la cadence et les coûts. À
+mesurer en release, fenêtre au premier plan (sans le focus, elle attend le
+compositeur à chaque image, voir `vendor/README.md`), le reste de la machine
+au calme : 60 i/s et presque rien au-delà de 20 ms sur une transition, zéro
+image au repos (lire l'intervalle : il dit si quelque chose redemande des
+images sans raison). Lire le fichier ralentit chaque image d'environ 1 ms.
+
+    cargo build --release
+    timeout 12 env DKU_CONFIG_DIR=$W/rscfg DKU_DEV_API_KEY=demo HOME=$W DKU_FRAMES=$W/f.tsv \
+      DKU_SNAPSHOT=$W/x.png DKU_SNAPSHOT_AFTER=6 DKU_SNAPSHOT_KEYS=3:Ctrl+K target/release/dku native SINISTRES
+    python3 tools/compare/frames.py $W/f.tsv 3 3.6
+
 Coordonnées utiles (fenêtre 1400×900, objet sélectionné à l'ouverture) :
 « Éditer le code » / « Réglages et données » 1235,828 ; dans le panneau
 dataset, segments Données 1042,115 et Comparer 1179,115 ; « + Filtre »

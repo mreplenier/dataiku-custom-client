@@ -13,7 +13,9 @@
 //!
 //! `DKU_SNAPSHOT_HOLD=0.15`: once the last of those is in, the clock egui
 //! reads steps 1/60 s a frame, and the picture is taken that long after it:
-//! an animation photographed at a set instant, however long frames take.
+//! an animation photographed at a set instant, however long frames take;
+//! with `DKU_SNAPSHOT_FILM=1`, every frame up to it as well (`out-007.png`
+//! for the seventh), to look for a frame where something blinks.
 
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -36,6 +38,8 @@ pub(crate) struct Snapshot {
     hold: Option<f64>,
     /// The clock from the last event on: when it came, and the frames since.
     held: Option<(f64, u32)>,
+    /// `DKU_SNAPSHOT_FILM=1`: each frame of the hold photographed too.
+    film: bool,
 }
 
 impl Snapshot {
@@ -107,7 +111,7 @@ impl Snapshot {
             })
             .collect();
         let hold = std::env::var("DKU_SNAPSHOT_HOLD").ok().and_then(|s| s.parse().ok());
-        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None, shift: false, typing, keys, wheel, hold, held: None })
+        Some(Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None, shift: false, typing, keys, wheel, hold, held: None, film: std::env::var_os("DKU_SNAPSHOT_FILM").is_some() })
     }
 
     fn pending(&self) -> bool {
@@ -183,6 +187,17 @@ impl Snapshot {
             return;
         }
         if let Some(hold) = self.hold {
+            // Every frame of the way too, numbered: a blink is a frame.
+            if let Some((_, n)) = self.held
+                && self.film
+            {
+                let path = self.path.with_file_name(format!("{}-{n:03}.png", self.path.file_stem().unwrap_or_default().to_string_lossy()));
+                ctx.request_screenshot(move |img| {
+                    if let Err(e) = write_png(&path, img.width(), img.height(), img.as_raw()) {
+                        eprintln!("dku: capture non écrite : {e:#}");
+                    }
+                });
+            }
             if !self.held.is_some_and(|(_, n)| n as f64 / 60.0 >= hold) {
                 ctx.request_repaint_after(Duration::from_millis(if self.held.is_some() { 0 } else { 50 }));
                 return;
@@ -228,4 +243,48 @@ fn write_png(path: &std::path::Path, w: usize, h: usize, rgba: &[u8]) -> anyhow:
     }
     std::fs::write(path, out)?;
     Ok(())
+}
+
+/// `DKU_FRAMES=out.tsv`: a line per frame, for measuring what a screen or
+/// an animation costs — seconds since the start, ms since the frame before
+/// began, ms the frame before took on the CPU (eframe's `cpu_usage`: the
+/// update, tessellation and painting), and ms the GPU spent on the window's
+/// work since, where the kernel says (`drm-engine-render`: i915 and others).
+pub(crate) struct Frames {
+    /// Unbuffered, so that a window killed mid-measure has written it all.
+    out: std::fs::File,
+    start: Instant,
+    last: Instant,
+    gpu: u64,
+}
+
+/// ns the GPU's render engine has spent on this process, all its DRM files
+/// together (each client is counted once: one file may be open twice).
+fn gpu_ns() -> u64 {
+    let mut seen = std::collections::HashSet::new();
+    let Ok(dir) = std::fs::read_dir("/proc/self/fdinfo") else { return 0 };
+    dir.flatten()
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .filter_map(|info| {
+            let field = |k: &str| info.lines().find_map(|l| l.strip_prefix(k)).map(str::trim);
+            let id = field("drm-client-id:")?.to_string();
+            let ns = field("drm-engine-render:")?.trim_end_matches(" ns").parse::<u64>().ok()?;
+            seen.insert(id).then_some(ns)
+        })
+        .sum()
+}
+
+impl Frames {
+    pub fn from_env() -> Option<Frames> {
+        let file = std::fs::File::create(std::env::var_os("DKU_FRAMES")?).ok()?;
+        Some(Frames { out: file, start: Instant::now(), last: Instant::now(), gpu: gpu_ns() })
+    }
+
+    pub fn frame(&mut self, frame: &eframe::Frame) {
+        let now = Instant::now();
+        let cpu = frame.info().cpu_usage.unwrap_or(0.0) * 1e3;
+        let gpu = gpu_ns();
+        let _ = writeln!(self.out, "{:.4}\t{:.2}\t{cpu:.2}\t{:.2}", (now - self.start).as_secs_f64(), (now - self.last).as_secs_f64() * 1e3, gpu.saturating_sub(self.gpu) as f64 / 1e6);
+        (self.last, self.gpu) = (now, gpu);
+    }
 }
