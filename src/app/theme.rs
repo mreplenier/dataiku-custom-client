@@ -186,6 +186,19 @@ pub fn mono(size: f32, weight: u16) -> FontId {
     FontId::new(size, FontFamily::Name(format!("mono{}", nearest(&MONO_WEIGHTS, weight)).into()))
 }
 
+/// Inter as the flow's canvas draws it: at its default optical size, the
+/// canvas leaving the axis alone, and unhinted, so that a name the zoom
+/// scales keeps its shapes from one size to the next — hinted, its stems
+/// were fitted to the pixels anew at each size and its weight flickered.
+pub fn canvas_sans(size: f32, weight: u16) -> FontId {
+    FontId::new(size, FontFamily::Name(format!("sans{}@flat", nearest(&SANS_WEIGHTS, weight)).into()))
+}
+
+/// JetBrains Mono as the canvas draws it, unhinted (`canvas_sans`).
+pub fn canvas_mono(size: f32, weight: u16) -> FontId {
+    FontId::new(size, FontFamily::Name(format!("mono{}@flat", nearest(&MONO_WEIGHTS, weight)).into()))
+}
+
 fn nearest(of: &[u16], w: u16) -> u16 {
     *of.iter().min_by_key(|&&x| x.abs_diff(w)).unwrap()
 }
@@ -199,11 +212,23 @@ pub fn fonts(ctx: &egui::Context) {
         let tweak = egui::epaint::text::FontTweak { coords: egui::epaint::text::VariationCoords::new(axes.iter().copied()), ..Default::default() };
         std::sync::Arc::new(FontData::from_static(bytes).tweak(tweak))
     };
+    let flat = |bytes: &'static [u8], axes: &[(&[u8; 4], f32)]| {
+        let tweak = egui::epaint::text::FontTweak { coords: egui::epaint::text::VariationCoords::new(axes.iter().copied()), hinting: Some(false), ..Default::default() };
+        std::sync::Arc::new(FontData::from_static(bytes).tweak(tweak))
+    };
     for w in SANS_WEIGHTS {
         for o in SANS_OPSZ {
             f.font_data.insert(format!("Inter{w}@{o}"), face(INTER, &[(b"wght", w as f32), (b"opsz", o as f32)]));
             f.families.insert(FontFamily::Name(format!("sans{w}@{o}").into()), vec![format!("Inter{w}@{o}"), "Mono400".into(), "MonoExt".into()]);
         }
+    }
+    for w in SANS_WEIGHTS {
+        f.font_data.insert(format!("Inter{w}@flat"), flat(INTER, &[(b"wght", w as f32), (b"opsz", 14.0)]));
+        f.families.insert(FontFamily::Name(format!("sans{w}@flat").into()), vec![format!("Inter{w}@flat"), "Mono400".into(), "MonoExt".into()]);
+    }
+    for w in MONO_WEIGHTS {
+        f.font_data.insert(format!("Mono{w}@flat"), flat(MONO, &[(b"wght", w as f32)]));
+        f.families.insert(FontFamily::Name(format!("mono{w}@flat").into()), vec![format!("Mono{w}@flat"), "MonoExt".into(), "Inter400@14".into()]);
     }
     for w in MONO_WEIGHTS {
         f.font_data.insert(format!("Mono{w}"), face(MONO, &[(b"wght", w as f32)]));
@@ -300,4 +325,5 @@ pub fn warm(ctx: &egui::Context, mut at: usize) -> usize {
     ctx.request_repaint_after(std::time::Duration::from_millis(50));
     at
 }
+
 

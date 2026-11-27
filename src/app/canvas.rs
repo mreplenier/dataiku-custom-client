@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, Shadow, Shape, Stroke, epaint::CubicBezierShape, pos2, vec2};
 
 use super::View;
-use super::theme::{Palette, mono, sans};
+use super::theme::{Palette, canvas_mono, canvas_sans, mono, sans};
 use crate::layout::{Point, ZoneBox};
 use crate::ui::flow::{FlowNode, FlowResponse};
 
@@ -67,14 +67,14 @@ pub struct Labels {
 /// A card's labels, cut in the middle as `truncateMiddle` cuts them.
 pub fn labels(ctx: &egui::Context, f: &FlowResponse, p: &Palette) -> (Vec<Labels>, Vec<Labels>) {
     let width = |s: &str, font: &FontId| ctx.fonts_mut(|fo| fo.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x);
-    let name_font = mono(12.0, 500);
-    let sub_font = sans(12.0, 400);
+    let name_font = canvas_mono(12.0, 500);
+    let sub_font = canvas_sans(12.0, 400);
     let nodes = f
         .nodes
         .iter()
         .map(|n| {
             if n.kind == "recipe" {
-                let font = sans(RECIPE_FONT, 500);
+                let font = canvas_sans(RECIPE_FONT, 500);
                 let label = truncate_middle(&recipe_label(n), n.w as f32 - RECIPE_TEXT_X - 12.0, |s| width(s, &font));
                 return Labels { label, sub: String::new(), mark: None };
             }
@@ -247,33 +247,76 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
 }
 
-/// Text placed by its baseline, as the canvas places it. Sizes are rounded
-/// to half a pixel: text follows the zoom, and each size is glyphs in the
-/// font atlas.
+/// How long text stays scaled after the zoom last moved.
+const ZOOM_REST_S: f64 = 0.15;
+
+/// Whether the zoom moved within `ZOOM_REST_S`, noted for `text` on this
+/// frame; once it rests, a frame more draws the text at its size.
+fn note_zoom(painter: &egui::Painter, zoom: f32, now: f64) {
+    let ctx = painter.ctx();
+    let id = egui::Id::unique("canvas-zoom");
+    let (last, at, _) = ctx.data(|d| d.get_temp::<(f32, f64, bool)>(id)).unwrap_or((zoom, f64::NEG_INFINITY, false));
+    let at = if last == zoom { at } else { now };
+    let moving = now - at < ZOOM_REST_S;
+    if moving {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(ZOOM_REST_S - (now - at)));
+    }
+    ctx.data_mut(|d| d.insert_temp(id, (zoom, at, moving)));
+}
+
+/// The size text is laid out at for `size`, and the scale that brings it to
+/// `size`. While the zoom moves, the nearest half pixel — each size laid out
+/// is glyphs in the font atlas — scaled after tessellation, as the page's
+/// canvas scales a 12 px name by the zoom: the name grows with its card,
+/// where laid out at each half pixel it grew in steps (±2 % of its width).
+/// At rest, its own size, crisp.
+fn laid(painter: &egui::Painter, size: f32) -> (f32, f32) {
+    let moving = painter.ctx().data(|d| d.get_temp::<(f32, f64, bool)>(egui::Id::unique("canvas-zoom"))).is_some_and(|z| z.2);
+    let at = if moving { (size * 2.0).round().max(1.0) / 2.0 } else { size };
+    (at, size / at)
+}
+
+/// `g` with its top left at `at`, scaled by `k` from there; the shape sits
+/// on the pixel nearest, so that the tessellator's rounding moves nothing,
+/// and the scale puts it where it goes, between pixels if need be.
+fn put(painter: &egui::Painter, at: Pos2, g: std::sync::Arc<egui::Galley>, color: Color32, k: f32) {
+    if k == 1.0 {
+        painter.galley(at, g, color);
+        return;
+    }
+    let ppp = painter.ctx().pixels_per_point();
+    let snapped = (at * ppp).round() / ppp;
+    let idx = painter.add(egui::epaint::TextShape::new(snapped, g, color));
+    let t = egui::emath::TSTransform::new(at.to_vec2() - snapped.to_vec2() * k, k);
+    painter.ctx().graphics_mut(|gr| gr.entry(painter.layer_id()).mutate_shape(idx, |c| c.transform_after_tessellation = t));
+}
+
+/// Text placed by its baseline, as the canvas places it.
 fn text(painter: &egui::Painter, x: f32, baseline: f32, s: &str, font: FontId, color: Color32, spacing: f32) {
-    let font = FontId::new((font.size * 2.0).round() / 2.0, font.family);
     if font.size < 0.5 || s.is_empty() {
         return;
     }
+    let (size, k) = laid(painter, font.size);
     let mut job = egui::text::LayoutJob::default();
-    job.append(s, 0.0, egui::TextFormat { font_id: font, color, extra_letter_spacing: spacing, ..Default::default() });
+    job.append(s, 0.0, egui::TextFormat { font_id: FontId::new(size, font.family), color, extra_letter_spacing: spacing / k, ..Default::default() });
     let g = painter.layout_job(job);
     let ascent = g.rows.first().and_then(|r| r.glyphs.first()).map_or(g.size().y * 0.8, |gl| gl.pos.y);
-    painter.galley(pos2(x, baseline - ascent), g, color);
+    put(painter, pos2(x, baseline - ascent * k), g, color, k);
 }
 
 /// Text centred on `mid` vertically, as `textBaseline = "middle"` does: the
 /// middle of the em box.
 fn text_mid(painter: &egui::Painter, x: f32, mid: f32, s: &str, font: FontId, color: Color32) {
-    let size = (font.size * 2.0).round() / 2.0;
-    if size < 0.5 || s.is_empty() {
+    if font.size < 0.5 || s.is_empty() {
         return;
     }
+    let (size, k) = laid(painter, font.size);
     let g = painter.layout_no_wrap(s.to_string(), FontId::new(size, font.family), color);
     let Some(gl) = g.rows.first().and_then(|r| r.glyphs.first()) else { return };
     let descent = gl.font_height - gl.font_ascent;
-    let baseline = mid + (gl.font_ascent - descent) / 2.0;
-    painter.galley(pos2(x, baseline - gl.pos.y), g, color);
+    let baseline = mid + (gl.font_ascent - descent) / 2.0 * k;
+    let top = gl.pos.y * k;
+    put(painter, pos2(x, baseline - top), g, color, k);
 }
 
 pub fn paint(painter: &egui::Painter, p: &Palette, s: &Scene) {
@@ -283,10 +326,11 @@ pub fn paint(painter: &egui::Painter, p: &Palette, s: &Scene) {
         return;
     }
     ground(painter, p, s.view, s.rect);
+    let now = painter.ctx().input(|i| i.time);
+    note_zoom(painter, s.view.zoom, now);
     // `_flowAmount`: how much of the flow is shown rather than the map.
     // A lineage is a question about objects: answered on the flow, not the map.
     let target = if f.zones.len() < 2 || (s.matches.is_some() && s.zone_sel.is_none()) { 1.0 } else { ((s.view.zoom - ZONE_MAP) / FADE).clamp(0.0, 1.0) };
-    let now = painter.ctx().input(|i| i.time);
     let amount = shown_amount(painter, target, now);
     if s.wave.is_some_and(|w| w.live(now)) {
         painter.ctx().request_repaint();
@@ -585,8 +629,11 @@ fn hold_parts(z: &ZoneBox, short: bool) -> Vec<String> {
     out
 }
 
+/// Measured at 12 px and scaled: the canvas faces are unhinted, their
+/// widths in proportion to their size, and a measure at the zoom's size
+/// drew glyphs into the atlas at every size the zoom went through.
 fn width_of(painter: &egui::Painter, s: &str, font: &FontId) -> f32 {
-    painter.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x
+    painter.layout_no_wrap(s.to_string(), FontId::new(12.0, font.family.clone()), Color32::WHITE).size().x * font.size / 12.0
 }
 
 /// `_drawZones`: boxes on `--shadow-lg`, their body turning to the panel's
@@ -604,7 +651,7 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
     // fits its box. Measured at a text size, as the canvas measures it: the
     // canvas leaves Inter's optical size at its default, where a 100 px
     // measurement here would take the display cut.
-    let em_font = sans(13.0, TITLE_WEIGHT);
+    let em_font = canvas_sans(13.0, TITLE_WEIGHT);
     let ceiling = f
         .zones
         .iter()
@@ -691,7 +738,7 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
         let (bx, by) = (b.x as f32, b.y as f32);
         let inside = by + pad + size * 0.85;
         let baseline = lerp(inside, by - size * 0.45, label_amount);
-        let title_font = sans(size * z, TITLE_WEIGHT);
+        let title_font = canvas_sans(size * z, TITLE_WEIGHT);
         let name = zone_name(b);
         let mut dot_x = bx + pad;
         if label_amount > 0.0 {
@@ -717,7 +764,7 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
             continue;
         }
         let sub = size * SUB_RATIO;
-        let sub_font = mono(sub * z, 400);
+        let sub_font = canvas_mono(sub * z, 400);
         let faint = p.text_faint.gamma_multiply((1.0 - label_amount) * fade);
         let first = lerp(baseline + sub * 1.2, (baseline + sub * 1.4).max((baseline + sub * 2.0).min(by + bh - pad.max(sub * 0.6))), held);
         let mut lines = hold_lines(painter, &hold_parts(b, false), room, &sub_font);
@@ -991,16 +1038,16 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
             continue;
         }
         if chip {
-            text_mid(painter, r.left() + RECIPE_TEXT_X * z, r.center().y + 0.5 * z, &l.label, sans(RECIPE_FONT * z, 500), p.text_dim.gamma_multiply(a));
+            text_mid(painter, r.left() + RECIPE_TEXT_X * z, r.center().y + 0.5 * z, &l.label, canvas_sans(RECIPE_FONT * z, 500), p.text_dim.gamma_multiply(a));
             continue;
         }
         let tx = r.left() + CARD_TEXT_X * z;
         let name_color = if proxy { p.text_dim } else { p.text }.gamma_multiply(a);
         if l.sub.is_empty() {
-            text_mid(painter, tx, r.center().y, &l.label, mono(12.0 * z, 500), name_color);
+            text_mid(painter, tx, r.center().y, &l.label, canvas_mono(12.0 * z, 500), name_color);
         } else {
-            text_mid(painter, tx, r.center().y - 7.0 * z, &l.label, mono(12.0 * z, 500), name_color);
-            text_mid(painter, tx, r.center().y + 8.0 * z, &l.sub, sans(12.0 * z, 400), p.text_faint.gamma_multiply(a));
+            text_mid(painter, tx, r.center().y - 7.0 * z, &l.label, canvas_mono(12.0 * z, 500), name_color);
+            text_mid(painter, tx, r.center().y + 8.0 * z, &l.sub, canvas_sans(12.0 * z, 400), p.text_faint.gamma_multiply(a));
         }
     }
     with_text
