@@ -409,7 +409,7 @@ impl Compose {
         let modes = Rect::from_min_max(pos2(head.left(), head.bottom() + 1.0), pos2(head.right(), head.bottom() + 1.0 + 10.0 + 30.0 + 10.0));
         painter.hline(panel.x_range(), modes.bottom(), Stroke::new(1.0, p.border));
         let pressed = if self.kind == "recipe" { 0 } else { 1 };
-        if let Some(k) = seg(ui, &painter, p, pos2(modes.left() + 12.0, modes.top() + 10.0), ui.make_persistent_id("cp-kind"), &["Recipe", "Dataset"], pressed)
+        if let Some(k) = form::seg(ui, &painter, p, pos2(modes.left() + 12.0, modes.top() + 10.0), ui.make_persistent_id("cp-kind"), &["Recipe", "Dataset"], pressed, None)
             && k != pressed
         {
             self.switch(server, ui.ctx(), instance, if k == 0 { "recipe" } else { "dataset" });
@@ -682,34 +682,6 @@ impl Compose {
         }
         around
     }
-}
-
-/// `.seg` in a panel: equal columns as wide as the widest word and 2 px
-/// either side of it, 24 px buttons, the pressed one in the accent, the
-/// others' hover coming in over --dur. Answers the button clicked.
-fn seg(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, at: egui::Pos2, id: egui::Id, labels: &[&str], pressed: usize) -> Option<usize> {
-    let font = sans(12.0, 500);
-    let col = labels.iter().map(|v| painter.layout_no_wrap(v.to_string(), font.clone(), p.text).size().x + 4.0).fold(0.0, f32::max);
-    let n = labels.len() as f32;
-    let seg = Rect::from_min_size(at, vec2(1.0 + 2.0 + n * col + (n - 1.0) * 2.0 + 2.0 + 1.0, 30.0));
-    painter.rect(seg, kit::RADIUS, p.bg_elevated, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
-    let mut clicked = None;
-    for (k, v) in labels.iter().enumerate() {
-        let r = Rect::from_min_size(pos2(seg.left() + 3.0 + k as f32 * (col + 2.0), seg.top() + 3.0), vec2(col, 24.0));
-        let bid = id.with(k);
-        let resp = ui.interact(r, bid, Sense::click());
-        let hover = kit::fade(ui, bid, resp.hovered());
-        let (fill, c) = if pressed == k { (p.accent_soft, p.accent) } else { (p.bg_hover.gamma_multiply(hover), kit::mix(p.text_dim, p.text, hover)) };
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        painter.rect_filled(r, kit::RADIUS - 3.0, fill);
-        painter.text(r.center(), Align2::CENTER_CENTER, *v, font.clone(), c);
-        if resp.clicked() {
-            clicked = Some(k);
-        }
-    }
-    clicked
 }
 
 /// A box about to exist, in flow units.

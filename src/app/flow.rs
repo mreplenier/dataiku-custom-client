@@ -85,6 +85,10 @@ pub(crate) struct FlowView {
     /// The project's variables in the seat (variables.rs), and leaving it.
     vars: Option<super::variables::Variables>,
     gone_vars: Option<super::variables::Variables>,
+    /// The documentation's export (docs.rs): kept for the flow's life,
+    /// in the seat while `docs_open`.
+    docs: Option<super::docs::Docs>,
+    docs_open: bool,
     /// A zone in the inspector's place (zone.rs), and the one leaving it.
     zone: Option<super::zone::ZonePanel>,
     gone_zone: Option<super::zone::ZonePanel>,
@@ -187,6 +191,7 @@ enum Form {
     Editor,
     Dataset,
     Variables,
+    Docs,
     Compose,
     Removal,
     Storage,
@@ -202,6 +207,8 @@ pub(crate) enum Act {
     Rename,
     /// V, `openProjectVariables`.
     Variables,
+    /// `openProjectDocs`.
+    Docs,
     /// N and Maj+N, `compose`: a recipe from the selection, or a dataset.
     Compose(&'static str),
     /// Select an object and bring it to the middle, at full size at least.
@@ -264,8 +271,6 @@ enum Pick {
     EditZone(usize),
     /// What the zone holds, as the selection.
     SelectZone(usize),
-    /// What the native window does not do yet, said rather than silent.
-    NotYet(&'static str),
 }
 
 /// What the flow asks of the window.
@@ -325,6 +330,8 @@ impl FlowView {
             gone_ds: None,
             vars: None,
             gone_vars: None,
+            docs: None,
+            docs_open: false,
             zone: None,
             gone_zone: None,
             compose: None,
@@ -694,6 +701,8 @@ impl FlowView {
                 }
             } else if self.vars.is_some() {
                 self.gone_vars = self.vars.take();
+            } else if self.docs_open {
+                self.docs_open = false;
             } else if self.storage.is_some() {
                 self.gone_st = self.storage.take();
             } else if self.zone.is_some() {
@@ -739,10 +748,10 @@ impl FlowView {
         let wide = self.editor.as_ref().map_or(0.0, |e| e.wide(now));
         // Any other panel opened in the seat ends a composition
         // (`closeComposer`).
-        if self.editor.is_some() || self.dataset.is_some() || self.vars.is_some() || self.removal.is_some() || self.scenario.is_some() || self.zone.is_some() {
+        if self.editor.is_some() || self.dataset.is_some() || self.vars.is_some() || self.docs_open || self.removal.is_some() || self.scenario.is_some() || self.zone.is_some() {
             self.compose = None;
         }
-        if self.editor.is_some() || self.dataset.is_some() || self.vars.is_some() || self.removal.is_some() || self.compose.is_some() || self.scenario.is_some() || self.zone.is_some() {
+        if self.editor.is_some() || self.dataset.is_some() || self.vars.is_some() || self.docs_open || self.removal.is_some() || self.compose.is_some() || self.scenario.is_some() || self.zone.is_some() {
             self.gone_st = self.storage.take().or(self.gone_st.take());
         }
         // `seatWidth`: what the seat's occupant covers, its edges included.
@@ -750,7 +759,7 @@ impl FlowView {
             super::editor::Editor::width(full, wide) + 20.0
         } else if self.compose.is_some() {
             super::compose::rect(full).width() + 20.0
-        } else if self.dataset.is_some() {
+        } else if self.dataset.is_some() || self.vars.is_some() || self.docs_open {
             super::dataset::Dataset::rect(full).width() + 20.0
         } else if self.removal.is_some() {
             500.0 + 20.0
@@ -1075,6 +1084,8 @@ impl FlowView {
             Some(Form::Dataset)
         } else if self.vars.is_some() {
             Some(Form::Variables)
+        } else if self.docs_open {
+            Some(Form::Docs)
         } else if self.compose.is_some() {
             Some(Form::Compose)
         } else if self.removal.is_some() {
@@ -1097,6 +1108,7 @@ impl FlowView {
             Some(Form::Inspector(_) | Form::Zone(_) | Form::Multi) => inspector::rect(full),
             Some(Form::Dataset) => super::dataset::Dataset::rect(full),
             Some(Form::Variables) => super::variables::Variables::rect(full),
+            Some(Form::Docs) => super::docs::Docs::rect(full),
             Some(Form::Compose) => super::compose::rect(full),
             Some(Form::Removal) => super::removal::RemovalPanel::rect(full, self.removal.as_ref().map_or(0.0, |r| r.height)),
             Some(Form::Storage) => super::storage::StoragePanel::rect(full, self.storage.as_ref().map_or(0.0, |s| s.height)),
@@ -1165,6 +1177,12 @@ impl FlowView {
                         if let Some(v) = &mut self.gone_vars {
                             v.hide_head = shape;
                             v.ui(ui, server, p, &self.instance, full);
+                        }
+                    }
+                    Some(Form::Docs) => {
+                        if let Some(d) = &mut self.docs {
+                            d.hide_head = shape;
+                            d.ui(ui, server, p, &self.instance, full);
                         }
                     }
                     Some(Form::Compose) => {
@@ -1269,6 +1287,14 @@ impl FlowView {
             v.hide_head = shape;
             match v.ui(ui, server, p, &self.instance, full) {
                 Some(super::variables::Ask::Close) => self.gone_vars = self.vars.take(),
+                None => {}
+            }
+        } else if self.docs_open
+            && let Some(d) = &mut self.docs
+        {
+            d.hide_head = shape;
+            match d.ui(ui, server, p, &self.instance, full) {
+                Some(super::docs::Ask::Close) => self.docs_open = false,
                 None => {}
             }
         } else if let Some(c) = &mut self.compose {
@@ -1507,20 +1533,21 @@ impl FlowView {
             && shape
         {
             let painter = ui.painter_at(full);
-            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, va: Option<&super::variables::Variables>, zo: Option<&super::zone::ZonePanel>, cp: Option<&super::compose::Compose>, sc: Option<&mut super::scenarios::Scenario>, mu: Option<&super::multi::Multi>, rm: Option<&super::removal::RemovalPanel>, st: Option<&super::storage::StoragePanel>| match f {
+            let head = |f: Form, ed: Option<&super::editor::Editor>, ds: Option<&super::dataset::Dataset>, va: Option<&super::variables::Variables>, dc: Option<&super::docs::Docs>, zo: Option<&super::zone::ZonePanel>, cp: Option<&super::compose::Compose>, sc: Option<&mut super::scenarios::Scenario>, mu: Option<&super::multi::Multi>, rm: Option<&super::removal::RemovalPanel>, st: Option<&super::storage::StoragePanel>| match f {
                 Form::Zone(_) => zo.map(|z| z.head(&painter, p, full)),
                 Form::Multi => mu.map(|m| m.head(&painter, p, full)),
                 Form::Inspector(i) => flow.nodes.get(i).map(|n| inspector::head(&painter, p, n, full)),
                 Form::Editor => ed.map(|e| e.head(&painter, p, full)),
                 Form::Dataset => ds.map(|d| d.head(&painter, p, full)),
                 Form::Variables => va.map(|v| v.head(&painter, p, full)),
+                Form::Docs => dc.map(|d| d.head(&painter, p, full)),
                 Form::Compose => cp.map(|c| c.head(&painter, p, full)),
                 Form::Scenario(_) => sc.map(|s| s.head(&painter, p, full)),
                 Form::Removal => rm.map(|r| r.head(&painter, p, full)),
                 Form::Storage => st.map(|s| s.head(&painter, p, full)),
             };
-            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_vars.as_ref(), self.gone_zone.as_ref(), self.gone_cp.as_ref(), self.gone_scen.as_mut(), self.gone_multi.as_ref().or(self.multi.as_ref()), self.gone_rm.as_ref(), self.gone_st.as_ref()));
-            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.vars.as_ref(), self.zone.as_ref(), self.compose.as_ref(), self.scenario.as_mut(), self.multi.as_ref(), self.removal.as_ref(), self.storage.as_ref()));
+            let old = from.and_then(|f| head(f, self.gone.as_ref(), self.gone_ds.as_ref(), self.gone_vars.as_ref(), self.docs.as_ref(), self.gone_zone.as_ref(), self.gone_cp.as_ref(), self.gone_scen.as_mut(), self.gone_multi.as_ref().or(self.multi.as_ref()), self.gone_rm.as_ref(), self.gone_st.as_ref()));
+            let new = form.and_then(|f| head(f, self.editor.as_ref(), self.dataset.as_ref(), self.vars.as_ref(), self.docs.as_ref(), self.zone.as_ref(), self.compose.as_ref(), self.scenario.as_mut(), self.multi.as_ref(), self.removal.as_ref(), self.storage.as_ref()));
             if let (Some(a), Some(b)) = (old, new) {
                 m.heads(ui, &a, &b);
             }
@@ -1915,6 +1942,7 @@ impl FlowView {
         add("Rafraîchir le flow", "R", Act::Reload, "");
         add("Ajuster à l'écran", "F", Act::Fit, "");
         add("Variables du projet", "V", Act::Variables, "");
+        add("Documentation du projet", "", Act::Docs, "exporter en page HTML, en Markdown ou en SVG");
         add("Scénarios du projet", "A", Act::Scenarios, "");
         add("Durées de build", "", Act::Timings, "");
         add("Changements récents", "H", Act::Changes, "");
@@ -2047,6 +2075,7 @@ impl FlowView {
                 self.gone = self.editor.take().or(self.gone.take());
                 self.gone_ds = self.dataset.take().or(self.gone_ds.take());
                 self.gone_vars = self.vars.take().or(self.gone_vars.take());
+                self.docs_open = false;
                 if self.armed_at.is_some() {
                     self.run_build(server, &flow.nodes[i], BuildMode::All);
                 } else {
@@ -2108,11 +2137,13 @@ impl FlowView {
                 if !datasets.is_empty() {
                     self.dataset = None;
                     self.vars = None;
+                    self.docs_open = false;
                     self.storage = Some(super::storage::StoragePanel::open(server, ctx, &self.instance, &self.project, datasets));
                 }
             }
             Act::Rename => self.rename_selected(server),
             Act::Variables => self.open_variables(server, ctx),
+            Act::Docs => self.open_docs(server),
             Act::Compose(kind) => self.open_compose(server, ctx, kind),
             // Done where the palette is at hand, once the dock is drawn.
             Act::Isolate => self.dock_ask = Some(if self.isolated.is_some() { DockAsk::LeaveIsolation } else { DockAsk::Isolate }),
@@ -2348,7 +2379,6 @@ impl FlowView {
                 Pick::OpenZone(z) => self.open_zone(&flow.zones[z]),
                 Pick::EditZone(z) => self.open_zone_panel(flow, &flow.zones[z].id, true),
                 Pick::SelectZone(z) => self.set_selection(super::zone::members(flow, &flow.zones[z].id).map(|n| n.id.clone()).collect()),
-                Pick::NotYet(what) => self.toast = Some(format!("{what} : pas encore dans la fenêtre native.")),
                 _ => {}
             }
             return;
@@ -2374,6 +2404,7 @@ impl FlowView {
                 ed.open_on = matches!(pick, Pick::RecipeSettings).then_some(1);
                 self.dataset = None;
                 self.vars = None;
+                self.docs_open = false;
                 self.editor = Some(ed);
             }
             Pick::DatasetSettings | Pick::Rows => {
@@ -2383,6 +2414,7 @@ impl FlowView {
                 ds.open_on = matches!(pick, Pick::Rows).then_some(1);
                 self.editor = None;
                 self.vars = None;
+                self.docs_open = false;
                 self.dataset = Some(ds);
             }
             Pick::Beside => self.open_beside(server, &ctx, &n.id, &n.sub_type, &n.foreign),
@@ -2391,7 +2423,6 @@ impl FlowView {
             Pick::OpenZone(z) => self.open_zone(&flow.zones[z]),
             Pick::EditZone(z) => self.open_zone_panel(flow, &flow.zones[z].id, true),
             Pick::SelectZone(_) => {}
-            Pick::NotYet(what) => self.toast = Some(format!("{what} : pas encore dans la fenêtre native.")),
         }
     }
 
@@ -2487,7 +2518,7 @@ impl FlowView {
             out.push((item("Ajuster la vue", "F"), Some((false, Pick::Act(Act::Fit)))));
             out.push((item("Rafraîchir le flow", "R"), Some((false, Pick::Act(Act::Reload)))));
             out.push((item("Variables du projet", "V"), Some((false, Pick::Act(Act::Variables)))));
-            out.push((item("Documentation du projet", ""), Some((false, Pick::NotYet("La documentation du projet")))));
+            out.push((item("Documentation du projet", ""), Some((false, Pick::Act(Act::Docs)))));
         }
         out
     }
@@ -2514,7 +2545,29 @@ impl FlowView {
             self.close_scenario();
         }
         self.close_zone();
+        self.docs_open = false;
         self.vars = Some(super::variables::Variables::open(server, ctx, &self.instance, &self.project));
+    }
+
+    /// `openProjectDocs`: the export of the documentation in the seat, the
+    /// panel there closed — but not over code that is not saved yet.
+    fn open_docs(&mut self, server: &Server) {
+        if self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
+            self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+            return;
+        }
+        self.editor = None;
+        self.dataset = None;
+        self.vars = None;
+        self.compose = None;
+        self.gone_rm = self.removal.take();
+        self.gone_st = self.storage.take();
+        if self.scenario.is_some() {
+            self.close_scenario();
+        }
+        self.close_zone();
+        self.docs.get_or_insert_with(|| super::docs::Docs::new(server, &self.project));
+        self.docs_open = true;
     }
 
     /// `compose`: the composer in the seat, on the selection, the other
@@ -2528,6 +2581,7 @@ impl FlowView {
         self.editor = None;
         self.dataset = None;
         self.vars = None;
+        self.docs_open = false;
         if self.scenario.is_some() {
             self.close_scenario();
         }
@@ -2860,6 +2914,7 @@ impl FlowView {
         self.gone = self.editor.take().or(self.gone.take());
         self.gone_ds = self.dataset.take().or(self.gone_ds.take());
         self.vars = None;
+        self.docs_open = false;
         if self.scenario.is_some() {
             self.close_scenario();
         }
@@ -3061,6 +3116,7 @@ impl FlowView {
     fn open_removal(&mut self, server: &Server, ctx: &egui::Context, ids: Vec<String>) {
         self.dataset = None;
         self.vars = None;
+        self.docs_open = false;
         self.removal = Some(super::removal::RemovalPanel::open(server, ctx, &self.instance, &self.project, ids));
     }
 
@@ -3111,6 +3167,7 @@ impl FlowView {
         self.editor = None;
         self.dataset = None;
         self.vars = None;
+        self.docs_open = false;
         self.gone_rm = self.removal.take();
         if self.scenario.is_some() {
             self.close_scenario();

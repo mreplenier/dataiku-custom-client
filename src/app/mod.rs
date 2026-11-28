@@ -11,6 +11,7 @@ mod camera;
 mod canvas;
 mod changes;
 mod corners;
+mod docs;
 mod code;
 mod columns;
 mod compare;

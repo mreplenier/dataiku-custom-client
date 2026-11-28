@@ -191,7 +191,10 @@ impl Snapshot {
 
     /// Asks for the picture when it is time; it is written when it comes.
     pub fn frame(&mut self, ctx: &egui::Context) {
+        // The picture is read back from the GPU on a later frame: on a still
+        // screen, with nothing else drawing, it would never come.
         if self.asked {
+            ctx.request_repaint_after(Duration::from_millis(50));
             return;
         }
         if let Some(hold) = self.hold {
@@ -225,6 +228,7 @@ impl Snapshot {
             done.send_viewport_cmd(egui::ViewportCommand::Close);
             done.request_repaint();
         });
+        ctx.request_repaint_after(Duration::from_millis(50));
     }
 }
 

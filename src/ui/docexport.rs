@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 
 use super::flow::read_graph;
 use super::page::asset;
-use super::{Server, bad, body, fail, not_allowed, ok, refuse, safe_name, within};
+use super::history::{Answer, answer, failed};
+use super::{ErrorResponse, Server, bad, body, not_allowed, safe_name, within};
 use crate::doc::{self, Font, Input};
 use crate::dss::projects::Project;
 use crate::layout;
@@ -61,16 +62,16 @@ struct ExportRequest {
 /// What was written, and where.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ExportResponse {
-    dir: String,
-    files: Vec<String>,
+pub(crate) struct ExportResponse {
+    pub dir: String,
+    pub files: Vec<String>,
     /// The file a reader starts from.
-    main: String,
+    pub main: String,
     /// Whether the server can hand a file to the system.
-    can_open: bool,
+    pub can_open: bool,
     /// What the export could not include, said where it is shown.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    notes: Vec<String>,
+    pub notes: Vec<String>,
 }
 
 pub(crate) async fn handle_doc_export(State(s): State<Server>, method: Method, raw: Bytes) -> Response {
@@ -85,75 +86,94 @@ pub(crate) async fn handle_doc_export(State(s): State<Server>, method: Method, r
     if project.is_empty() {
         return bad("champ project requis");
     }
-    let Some(root) = s.exports.0.lock().unwrap().dir.clone() else {
-        return refuse(StatusCode::SERVICE_UNAVAILABLE, "aucun dossier d'export n'est configuré pour ce serveur");
-    };
-    if req.format != "html" && req.format != "markdown" {
-        return bad(format!("format {:?} inconnu", req.format));
-    }
-    let client = match s.client(&req.instance) {
-        Ok(c) => c,
-        Err(e) => return bad(format!("{e:#}")),
-    };
-    let instance = client.instance().name.clone();
+    answer(s.doc_export(&req.instance, project, &req.format).await)
+}
 
-    // Read again rather than taken from the page's cache: the document needs
-    // the schemas, which the cached flow does not keep.
-    let read_at = chrono::Local::now().fixed_offset();
-    let work = async {
-        let (projects, read) = tokio::join!(client.list_projects(), read_graph(&client, &instance, project));
-        anyhow::Ok((projects, read?))
-    };
-    let (projects, (graph, types)) = match within(90, work).await {
-        Ok(r) => r,
-        Err(e) => return fail(&e),
-    };
-    let mut notes = vec![];
-    let info = match projects {
-        Ok(list) => list.into_iter().find(|p| p.key == project),
-        Err(_) => {
-            notes.push("La liste des projets n'a pas pu être lue : la description et le propriétaire manquent.".to_string());
-            None
+fn refused<T>(status: StatusCode, error: impl Into<String>) -> Answer<T> {
+    Err((status, ErrorResponse { error: error.into(), hint: String::new() }))
+}
+
+impl Server {
+    /// Reads the project again, composes its documentation in `format`
+    /// ("html" or "markdown") and writes it into the export folder, one
+    /// folder per project and per format.
+    pub(crate) async fn doc_export(&self, instance: &str, project: &str, format: &str) -> Answer<ExportResponse> {
+        let Some(root) = self.exports.0.lock().unwrap().dir.clone() else {
+            return refused(StatusCode::SERVICE_UNAVAILABLE, "aucun dossier d'export n'est configuré pour ce serveur");
+        };
+        if format != "html" && format != "markdown" {
+            return refused(StatusCode::BAD_REQUEST, format!("format {format:?} inconnu"));
         }
-    };
-    // Laid out at the table's own metrics: the picture is read wherever it is
-    // opened, not in the window that asked for it.
-    let opts = layout::Options { char_scale: 1.0, lane_names: s.lane_names(&instance, project), ..Default::default() };
-    let res = layout::compute(&graph, &opts);
-    let input = Input {
-        project: info.unwrap_or_else(|| {
-            let mut p = Project::default();
-            p.key = project.into();
-            p
-        }),
-        instance,
-        read_at: Some(read_at),
-        graph: &graph,
-        layout: &res,
-        schemas: types.and_then(|t| t.schemas),
-        notes,
-    };
-    let document = doc::build(&input);
-    let (files, main) = if req.format == "html" {
-        let name = format!("{}.html", safe_name(project));
-        (BTreeMap::from([(name.clone(), document.html(&doc_fonts()))]), name)
-    } else {
-        (document.markdown(), "README.md".to_string())
-    };
+        let client = self.client(instance).map_err(|e| (StatusCode::BAD_REQUEST, ErrorResponse { error: format!("{e:#}"), hint: String::new() }))?;
+        let instance = client.instance().name.clone();
 
-    // One folder per format, so that exporting one never removes another.
-    let dir = root.join(safe_name(project)).join(&req.format);
-    let written = match write_export(&dir, &files) {
-        Ok(w) => w,
-        Err(e) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, format!("écriture impossible : {e}")),
-    };
-    let dir = dir.to_string_lossy().into_owned();
-    let mut kept = s.exports.0.lock().unwrap();
-    kept.written.extend(written.iter().cloned());
-    kept.written.insert(dir.clone());
-    let can_open = kept.opener.is_some();
-    drop(kept);
-    ok(&ExportResponse { main: Path::new(&dir).join(main).to_string_lossy().into_owned(), dir, files: written, can_open, notes: input.notes })
+        // Read again rather than taken from the page's cache: the document needs
+        // the schemas, which the cached flow does not keep.
+        let read_at = chrono::Local::now().fixed_offset();
+        let work = async {
+            let (projects, read) = tokio::join!(client.list_projects(), read_graph(&client, &instance, project));
+            anyhow::Ok((projects, read?))
+        };
+        let (projects, (graph, types)) = within(90, work).await.map_err(failed)?;
+        let mut notes = vec![];
+        let info = match projects {
+            Ok(list) => list.into_iter().find(|p| p.key == project),
+            Err(_) => {
+                notes.push("La liste des projets n'a pas pu être lue : la description et le propriétaire manquent.".to_string());
+                None
+            }
+        };
+        // Laid out at the table's own metrics: the picture is read wherever it is
+        // opened, not in the window that asked for it.
+        let opts = layout::Options { char_scale: 1.0, lane_names: self.lane_names(&instance, project), ..Default::default() };
+        let res = layout::compute(&graph, &opts);
+        let input = Input {
+            project: info.unwrap_or_else(|| {
+                let mut p = Project::default();
+                p.key = project.into();
+                p
+            }),
+            instance,
+            read_at: Some(read_at),
+            graph: &graph,
+            layout: &res,
+            schemas: types.and_then(|t| t.schemas),
+            notes,
+        };
+        let document = doc::build(&input);
+        let (files, main) = if format == "html" {
+            let name = format!("{}.html", safe_name(project));
+            (BTreeMap::from([(name.clone(), document.html(&doc_fonts()))]), name)
+        } else {
+            (document.markdown(), "README.md".to_string())
+        };
+
+        // One folder per format, so that exporting one never removes another.
+        let dir = root.join(safe_name(project)).join(format);
+        let written = write_export(&dir, &files).or_else(|e| refused(StatusCode::INTERNAL_SERVER_ERROR, format!("écriture impossible : {e}")))?;
+        let dir = dir.to_string_lossy().into_owned();
+        let mut kept = self.exports.0.lock().unwrap();
+        kept.written.extend(written.iter().cloned());
+        kept.written.insert(dir.clone());
+        let can_open = kept.opener.is_some();
+        drop(kept);
+        Ok(ExportResponse { main: Path::new(&dir).join(main).to_string_lossy().into_owned(), dir, files: written, can_open, notes: input.notes })
+    }
+
+    /// Shows a file the export wrote, in the system's application for it.
+    /// Only those: a path chosen by whatever asks is not one to hand to the
+    /// desktop.
+    pub(crate) fn doc_open(&self, path: &str) -> Answer<()> {
+        let kept = self.exports.0.lock().unwrap();
+        if !kept.written.contains(path) {
+            return refused(StatusCode::FORBIDDEN, "ce fichier n'a pas été écrit par un export de cette session");
+        }
+        let Some(open) = kept.opener else {
+            return refused(StatusCode::SERVICE_UNAVAILABLE, "ce serveur n'ouvre pas de fichiers");
+        };
+        drop(kept);
+        open(path).or_else(|e| refused(StatusCode::INTERNAL_SERVER_ERROR, format!("ouverture impossible : {e:#}")))
+    }
 }
 
 /// Lists what the last export into a folder wrote, so that the next one
@@ -198,9 +218,6 @@ struct OpenRequest {
     path: String,
 }
 
-/// Shows a file the export wrote, in the system's application for it. Only
-/// those: a path chosen by whatever sent the request is not one to hand to the
-/// desktop.
 pub(crate) async fn handle_doc_open(State(s): State<Server>, method: Method, raw: Bytes) -> Response {
     if method != Method::POST {
         return not_allowed("POST");
@@ -209,18 +226,7 @@ pub(crate) async fn handle_doc_open(State(s): State<Server>, method: Method, raw
         Ok(r) => r,
         Err(r) => return r,
     };
-    let kept = s.exports.0.lock().unwrap();
-    if !kept.written.contains(&req.path) {
-        return refuse(StatusCode::FORBIDDEN, "ce fichier n'a pas été écrit par un export de cette session");
-    }
-    let Some(open) = kept.opener else {
-        return refuse(StatusCode::SERVICE_UNAVAILABLE, "ce serveur n'ouvre pas de fichiers");
-    };
-    drop(kept);
-    match open(&req.path) {
-        Ok(()) => ok(&serde_json::json!({})),
-        Err(e) => refuse(StatusCode::INTERNAL_SERVER_ERROR, format!("ouverture impossible : {e:#}")),
-    }
+    answer(s.doc_open(&req.path).map(|()| serde_json::json!({})))
 }
 
 /// The client's faces, for the HTML page to carry: the pictures' cards were
