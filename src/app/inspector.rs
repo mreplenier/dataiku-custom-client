@@ -141,20 +141,12 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
 
     // `.fields`: a row per fact, a hairline over each.
     for (label, value, kind) in fields(n, extra) {
-        painter.hline(x..=inner.right(), y.round() + 0.5, Stroke::new(1.0, p.border));
-        y += 1.0 + 5.0;
-        painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, label, sans(12.0, 400), p.text_faint);
-        let dd = x + 84.0 + 8.0;
         let (font, color) = match kind {
             Kind::Plain => (mono(12.0, 400), p.text),
             Kind::Note => (sans(12.0, 400), p.text_faint),
             Kind::Prose => (sans(12.0, 400), p.text_dim),
         };
-        let lines = soft_wrap(&painter, &value, &font, inner.right() - dd);
-        for (i, l) in lines.iter().enumerate() {
-            painter.text(pos2(dd, y + LINE * (i as f32 + 0.5)), Align2::LEFT_CENTER, l, font.clone(), color);
-        }
-        y += LINE * lines.len().max(1) as f32 + 5.0;
+        y = field_row(&painter, p, x, inner.right(), y, &label, &value, font, color);
     }
 
     // From the bottom up: the actions, the builds and the zone keep their
@@ -192,6 +184,21 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
     ui.data_mut(|d| d.insert_temp(sid, (scroll.min(next), next)));
     ui.set_clip_rect(was_clip);
     asked
+}
+
+/// `.fields div` at `y`: a hairline, the label in 84 px, the value wrapped
+/// at the separators beside it; answers where the row ends.
+#[allow(clippy::too_many_arguments)]
+pub fn field_row(painter: &egui::Painter, p: &Palette, x: f32, right: f32, mut y: f32, label: &str, value: &str, font: FontId, color: Color32) -> f32 {
+    painter.hline(x..=right, y.round() + 0.5, Stroke::new(1.0, p.border));
+    y += 1.0 + 5.0;
+    painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, label, sans(12.0, 400), p.text_faint);
+    let dd = x + 84.0 + 8.0;
+    let lines = soft_wrap(painter, value, &font, right - dd);
+    for (i, l) in lines.iter().enumerate() {
+        painter.text(pos2(dd, y + LINE * (i as f32 + 0.5)), Align2::LEFT_CENTER, l, font.clone(), color);
+    }
+    y + LINE * lines.len().max(1) as f32 + 5.0
 }
 
 /// `#insp-close`: a 24 px cross from `at`, its hover coming in over --dur.

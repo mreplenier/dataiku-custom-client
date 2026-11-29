@@ -314,10 +314,29 @@ impl eframe::App for App {
                     go = self.restore(place);
                 }
             }
+            // The build's panel, ahead of the flow's own Escape.
+            let typing = ctx.memory(|m| m.focused().is_some());
+            if self.jobs.panel.is_some() && matches!(self.screen, Screen::Flow(_)) && held.is_empty() && !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                self.jobs.panel = None;
+            }
             let next = match &mut self.screen {
                 Screen::Home(h) => h.ui(ui, &self.server, &p),
                 Screen::Flow(f) => f.ui(ui, &self.server, &p),
             };
+            if let Screen::Flow(f) = &mut self.screen {
+                let names = f.names();
+                let name = |r: &str| names.get(r).cloned().unwrap_or_else(|| r.to_string());
+                let project = f.project.clone();
+                let (pick, toast) = self.jobs.job_panel(ui, &self.server, &p, full, f.on_screen(), &project, &name);
+                if let Some(t) = toast {
+                    self.toast = Some((t, false, ctx.input(|i| i.time)));
+                }
+                match pick {
+                    Some(jobs::Pick::Step(id)) => f.focus(&id),
+                    Some(jobs::Pick::Dss(instance, project, id)) => self.open_job(&instance, &project, &id),
+                    None => {}
+                }
+            }
             if !held.is_empty() {
                 ctx.input_mut(|i| i.events = held);
             }
@@ -646,6 +665,15 @@ impl App {
         if matches!(self.screen, Screen::Home(_)) { Go::Home } else { Go::Stay }
     }
 
+    /// `jobURL`: the job in DSS.
+    fn open_job(&self, instance: &str, project: &str, id: &str) {
+        let Ok(c) = self.server.client(instance) else { return };
+        let url = format!("{}/projects/{}/jobs/{}/", c.instance().url.trim_end_matches('/'), crate::dss::escape(project), crate::dss::escape(id));
+        if let Err(e) = crate::ui::open_in_browser(&url) {
+            crate::journal!("app: navigateur injoignable : {e:#}");
+        }
+    }
+
     /// The builds' news, passed on to whoever it concerns.
     fn follow_jobs(&mut self, ctx: &egui::Context) {
         let names = match &self.screen {
@@ -840,15 +868,8 @@ impl App {
                 Screen::Flow(f) => f.names(),
                 Screen::Home(_) => Default::default(),
             };
-            let opened = self.jobs.draw_pill(ui, &p, right, top, |_, r| names.get(r).cloned().unwrap_or_else(|| r.to_string()));
-            // `jobURL`: the job in DSS.
-            if let Some((instance, project, id)) = opened
-                && let Ok(c) = self.server.client(&instance)
-            {
-                let url = format!("{}/projects/{}/jobs/{}/", c.instance().url.trim_end_matches('/'), crate::dss::escape(&project), crate::dss::escape(&id));
-                if let Err(e) = crate::ui::open_in_browser(&url) {
-                    crate::journal!("app: navigateur injoignable : {e:#}");
-                }
+            if let Some(jobs::Pick::Dss(instance, project, id)) = self.jobs.draw_pill(ui, &p, right, top, |_, r| names.get(r).cloned().unwrap_or_else(|| r.to_string())) {
+                self.open_job(&instance, &project, &id);
             }
             right -= w + 7.0;
         }

@@ -496,6 +496,21 @@ impl FlowView {
         self.read = read(server, ctx, &self.instance, &self.project, true);
     }
 
+    /// The flow on screen: the project's, or the part of it isolated.
+    pub fn on_screen(&self) -> Option<&FlowResponse> {
+        self.flow.as_deref()
+    }
+
+    /// A build's step clicked: its object selected, brought to the middle
+    /// at a readable scale.
+    pub fn focus(&mut self, id: &str) {
+        let Some(i) = self.flow.as_ref().and_then(|f| f.nodes.iter().position(|n| n.id == id)) else { return };
+        self.select(Some(i));
+        if let Some(v) = self.view {
+            self.center_on(i, v.zoom.max(0.6));
+        }
+    }
+
     pub fn take_asks(&mut self) -> Vec<Ask> {
         std::mem::take(&mut self.asks)
     }
