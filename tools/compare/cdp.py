@@ -7,6 +7,9 @@ its result printed. The shot is taken last.
 """
 import base64, json, os, socket, struct, subprocess, sys, time, urllib.request
 
+# SIZE=1400x700 for a short window; the native one takes DKU_SNAPSHOT_SIZE.
+VW, VH = (int(v) for v in os.environ.get("SIZE", "1400x900").split("x"))
+
 # google-chrome on Linux, the application bundle on macOS.
 CHROME = os.environ.get("CHROME") or ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" if sys.platform == "darwin" else "google-chrome")
 
@@ -72,7 +75,7 @@ class WS:
 def main():
     url, out, scripts = sys.argv[1], sys.argv[2], sys.argv[3:]
     chrome = subprocess.Popen([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
-                               f"--user-data-dir={S}/chrome-cdp", f"--remote-debugging-port={PORT}", "--window-size=1400,900", "about:blank"],
+                               f"--user-data-dir={S}/chrome-cdp", f"--remote-debugging-port={PORT}", f"--window-size={VW},{VH}", "about:blank"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(50):
@@ -83,7 +86,7 @@ def main():
             except Exception:
                 time.sleep(0.2)
         ws = WS(page["webSocketDebuggerUrl"])
-        ws.call("Emulation.setDeviceMetricsOverride", width=1400, height=900, deviceScaleFactor=1, mobile=False)
+        ws.call("Emulation.setDeviceMetricsOverride", width=VW, height=VH, deviceScaleFactor=1, mobile=False)
         ws.call("Page.enable")
         ws.call("Page.navigate", url=url)
         time.sleep(4)

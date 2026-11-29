@@ -45,6 +45,15 @@ pub(crate) struct Snapshot {
     film: Option<(f32, u32)>,
 }
 
+/// `DKU_SNAPSHOT_SIZE=1400x700`: the window's size, for a screen as a short
+/// window shows it; 1400×900 otherwise, the page's captures' size.
+pub fn size() -> [f32; 2] {
+    std::env::var("DKU_SNAPSHOT_SIZE").ok().and_then(|v| {
+        let (w, h) = v.split_once('x')?;
+        Some([w.trim().parse().ok()?, h.trim().parse().ok()?])
+    }).unwrap_or([1400.0, 900.0])
+}
+
 impl Snapshot {
     pub fn from_env() -> Option<Snapshot> {
         let path = std::env::var_os("DKU_SNAPSHOT")?;

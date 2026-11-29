@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use super::changes::STALE_COUNT;
 use super::flow::unbuildable;
 use super::variables::substitutes;
-use super::{Params, Server, bad, body, fail, json, not_allowed, now_rfc3339, ok, param, project_key, read_only, refuse, within};
+use super::history::{Answer, answer, failed};
+use super::{ErrorResponse, Params, Server, bad, body, fail, json, not_allowed, now_rfc3339, ok, param, project_key, read_only, refuse, within};
 use crate::config::Instance;
 use crate::dss::completion::{InputSchema, input_schemas};
 use crate::dss::data::recipe_inputs;
@@ -520,16 +521,14 @@ struct InputsRequest {
 
 /// The recipe's inputs once written, and what the change leaves to do by hand.
 #[derive(Serialize)]
-struct InputsResponse {
-    inputs: Vec<String>,
+pub(crate) struct InputsResponse {
+    pub inputs: Vec<String>,
     /// What the write did not do: the code of a code recipe is not rewritten,
     /// and a dataset added is not read until the code reads it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    notes: Vec<String>,
+    pub notes: Vec<String>,
 }
 
-/// Adds and removes a recipe's inputs. The write is the recipe as just read,
-/// with only its inputs block changed.
 pub(crate) async fn handle_recipe_inputs(State(s): State<Server>, method: Method, raw: Bytes) -> Response {
     if method != Method::POST {
         return not_allowed("POST");
@@ -546,38 +545,43 @@ pub(crate) async fn handle_recipe_inputs(State(s): State<Server>, method: Method
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    if let Some(reason) = read_only(client.instance()) {
-        return refuse(StatusCode::FORBIDDEN, reason);
-    }
-    let done = within(30, async {
-        // An input read downstream of the recipe would make the flow a loop.
-        // Checked on the graph, which this window has almost always just
-        // loaded.
-        if let Ok(graph) = s.graph_for(&client, project).await
-            && let Some(lp) = downstream_of(&graph, name, &req.add)
-        {
-            return Ok(refuse(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                format!("{lp} est en aval de {name} : le lire ferait une boucle dans le flow."),
-            ));
+    answer(s.change_inputs(&client, project, name, &req.add, &req.remove).await)
+}
+
+impl Server {
+    /// Adds and removes a recipe's inputs. The write is the recipe as just
+    /// read, with only its inputs block changed.
+    pub(crate) async fn change_inputs(&self, client: &Client, project: &str, name: &str, add: &[String], remove: &[String]) -> Answer<InputsResponse> {
+        let refused = |status, error| Err((status, ErrorResponse { error, hint: String::new() }));
+        if let Some(reason) = read_only(client.instance()) {
+            return refused(StatusCode::FORBIDDEN, reason);
         }
-        let mut current = client.recipe(project, name).await?;
-        let changed = match edit_recipe_inputs(&mut current.recipe, &req.add, &req.remove) {
-            Ok(c) => c,
-            Err(e) => return Ok(refuse(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}"))),
+        let work = async {
+            // An input read downstream of the recipe would make the flow a
+            // loop. Checked on the graph, which this window has almost
+            // always just loaded.
+            if let Ok(graph) = self.graph_for(client, project).await
+                && let Some(lp) = downstream_of(&graph, name, add)
+            {
+                return Ok(refused(StatusCode::UNPROCESSABLE_ENTITY, format!("{lp} est en aval de {name} : le lire ferait une boucle dans le flow.")));
+            }
+            let mut current = client.recipe(project, name).await?;
+            let changed = match edit_recipe_inputs(&mut current.recipe, add, remove) {
+                Ok(c) => c,
+                Err(e) => return Ok(refused(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}"))),
+            };
+            let mut resp = InputsResponse { inputs: recipe_inputs(&current.recipe), notes: vec![] };
+            if !changed {
+                return Ok(Ok(resp));
+            }
+            client.save_recipe(project, name, &current).await?;
+            // The flow's shape changed: an edge more or less.
+            self.forget(&project_key(client, project));
+            resp.notes = code_notes(&current, add, remove);
+            Ok(Ok(resp))
         };
-        let mut resp = InputsResponse { inputs: recipe_inputs(&current.recipe), notes: vec![] };
-        if !changed {
-            return Ok(ok(&resp));
-        }
-        client.save_recipe(project, name, &current).await?;
-        // The flow's shape changed: an edge more or less.
-        s.forget(&project_key(&client, project));
-        resp.notes = code_notes(&current, &req.add, &req.remove);
-        Ok(ok(&resp))
-    })
-    .await;
-    done.unwrap_or_else(|e| fail(&e))
+        within(30, work).await.unwrap_or_else(|e| Err(failed(e)))
+    }
 }
 
 /// The first of `refs` that the recipe reaches, `None` when none.

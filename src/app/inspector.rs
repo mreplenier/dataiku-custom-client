@@ -32,6 +32,10 @@ pub struct Extra<'a> {
     pub note: Option<(&'a str, Tone)>,
     /// The badge and the name are travelling to another panel (motion.rs).
     pub hide_head: bool,
+    /// The instance takes writes: a recipe's inputs may be changed.
+    pub writable: bool,
+    /// `colName`'s case, from the settings.
+    pub case: &'a str,
 }
 
 /// `.build-note`'s classes.
@@ -59,6 +63,10 @@ pub enum Ask {
     EditZone,
     /// The name typed in the heading's field (`inspRename`).
     Rename(String),
+    /// `changeInputs`: datasets the recipe reads from now on, or no longer.
+    Inputs { add: Vec<String>, remove: Vec<String> },
+    /// An input's name clicked: the card brought to the middle.
+    Focus(String),
 }
 
 pub fn rect(full: Rect) -> Rect {
@@ -77,12 +85,26 @@ pub fn head(painter: &egui::Painter, p: &Palette, n: &FlowNode, full: Rect) -> k
 
 /// `rename` is the heading's field when the object may be renamed here.
 #[allow(clippy::too_many_arguments)]
-pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra: &Extra, zone_edit: &mut ZoneEdit, rename: Option<&mut Option<(String, bool)>>, full: Rect) -> Option<Ask> {
+pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra: &Extra, zone_edit: &mut ZoneEdit, inputs_edit: &mut InputsEdit, rename: Option<&mut Option<(String, bool)>>, full: Rect) -> Option<Ask> {
     let panel = rect(full);
-    let painter = ui.painter_at(full);
-    kit::surface(&painter, panel, kit::RADIUS_LG, p);
+    kit::surface(&ui.painter_at(full), panel, kit::RADIUS_LG, p);
     let _ = ui.interact(panel, ui.scope_id().with("inspector"), Sense::click_and_drag());
-    let inner = panel.shrink(PAD);
+    // `overflow-y: auto`, the last resort: on a window too short for the
+    // fields, the columns' floor and the foot, the whole panel scrolls by
+    // what does not fit — measured as it is drawn, the frame drawn again
+    // when that changes rather than shown wrong once.
+    let sid = ui.scope_id().with("insp-scroll");
+    let (mut scroll, over) = ui.data(|d| d.get_temp::<(f32, f32)>(sid)).unwrap_or_default();
+    if over > 0.0 && ui.rect_contains_pointer(panel) {
+        scroll -= ui.input(|i| i.smooth_scroll_delta.y);
+    }
+    scroll = scroll.clamp(0.0, over);
+    let clip = panel.shrink(1.0);
+    let was_clip = ui.clip_rect();
+    ui.set_clip_rect(clip.intersect(was_clip));
+    let painter = ui.painter_at(clip);
+    let room = panel.shrink(PAD);
+    let inner = Rect::from_min_max(room.min - vec2(0.0, scroll), room.max + vec2(0.0, over - scroll));
     let x = inner.left();
     let w = inner.width();
     let mut asked = None;
@@ -90,6 +112,10 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
     // `.inspector-head`: the badge, and the close button.
     let head = Rect::from_min_size(inner.min, vec2(w, 24.0));
     let mut named = self::head(&painter, p, n, full);
+    named.name.0.y -= scroll;
+    if let Some((at, _)) = &mut named.badge {
+        at.y -= scroll;
+    }
     let mut name_h = 20.0 * named.name.1.len() as f32;
     if !extra.hide_head {
         // `.inspector-name + .inline-rename`: 29 px where the name was.
@@ -115,7 +141,7 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
 
     // `.fields`: a row per fact, a hairline over each.
     for (label, value, kind) in fields(n, extra) {
-        painter.hline(x..=inner.right(), y, Stroke::new(1.0, p.border));
+        painter.hline(x..=inner.right(), y.round() + 0.5, Stroke::new(1.0, p.border));
         y += 1.0 + 5.0;
         painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, label, sans(12.0, 400), p.text_faint);
         let dd = x + 84.0 + 8.0;
@@ -145,11 +171,26 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
         bottom = b;
         asked = asked.or(ask);
     }
-    bottom -= 11.0;
-
-    if n.kind == "dataset" && n.foreign.is_empty() {
-        columns(&painter, p, n, extra.columns, x, w, y + 12.0, bottom);
+    if n.kind == "recipe" && n.foreign.is_empty() {
+        let (b, ask) = inputs(ui, &painter, p, f, n, x, w, bottom, inputs_edit, extra.writable);
+        bottom = b;
+        asked = asked.or(ask);
     }
+    // `.columns`' floor, about six rows, then `.insp-spacer`, which as a
+    // flex item gives up its 11 px before anything overflows.
+    let listed = n.kind == "dataset" && n.foreign.is_empty();
+    let foot = inner.bottom() - bottom;
+    let spare = room.height() - ((y - inner.top()) + if listed { 12.0 + 164.0 } else { 0.0 } + foot);
+    bottom -= spare.clamp(0.0, 11.0);
+    if listed {
+        columns(&painter, p, n, extra.columns, extra.case, x, w, y + 12.0, bottom);
+    }
+    let next = (-spare).max(0.0);
+    if (next - over).abs() > 0.5 {
+        ui.ctx().request_discard("inspecteur : défilement");
+    }
+    ui.data_mut(|d| d.insert_temp(sid, (scroll.min(next), next)));
+    ui.set_clip_rect(was_clip);
     asked
 }
 
@@ -291,7 +332,7 @@ pub fn soft_wrap(painter: &egui::Painter, s: &str, font: &FontId, room: f32) -> 
 
 /// `.columns`: "Colonnes n", then a row per column, its type on the right.
 #[allow(clippy::too_many_arguments)]
-fn columns(painter: &egui::Painter, p: &Palette, n: &FlowNode, index: Option<&ColumnsResponse>, x: f32, w: f32, top: f32, bottom: f32) {
+fn columns(painter: &egui::Painter, p: &Palette, n: &FlowNode, index: Option<&ColumnsResponse>, case: &str, x: f32, w: f32, top: f32, bottom: f32) {
     let Some(index) = index else { return };
     let cols = index.datasets.iter().find(|d| d.name == n.name).map(|d| d.columns.as_slice()).unwrap_or(&[]);
     let font = sans(12.0, 400);
@@ -311,7 +352,7 @@ fn columns(painter: &egui::Painter, p: &Palette, n: &FlowNode, index: Option<&Co
         }
         let ty = clip.layout_no_wrap(c.r#type.clone(), sans(11.0, 400), p.text_faint);
         let room = w - 12.0 - ty.size().x - 8.0;
-        let lines = soft_wrap(painter, &c.name, &mono(12.0, 400), room);
+        let lines = soft_wrap(painter, &super::sample::col_name(&c.name, case), &mono(12.0, 400), room);
         for (i, l) in lines.iter().enumerate() {
             clip.text(pos2(x + 6.0, y + 4.0 + LINE * (i as f32 + 0.5)), Align2::LEFT_CENTER, l, mono(12.0, 400), p.text);
         }
@@ -320,6 +361,157 @@ fn columns(painter: &egui::Painter, p: &Palette, n: &FlowNode, index: Option<&Co
         clip.galley(pos2(x + w - 6.0 - tw, y + 4.0 + LINE / 2.0 - ty.size().y / 2.0 + 1.0), ty, p.text_faint);
         y += 4.0 + LINE * lines.len() as f32 + 4.0;
     }
+}
+
+/// The inputs box's own state, kept by the flow while its recipe is selected.
+#[derive(Default)]
+pub struct InputsEdit {
+    /// The input whose × was pressed once, and when: a second press within
+    /// six seconds takes it away.
+    pub armed: Option<(String, f64)>,
+    /// `#inputs-add`.
+    pub text: String,
+    /// `#inputs-note`.
+    pub note: Option<(String, Tone)>,
+}
+
+/// How long a × stays armed (`inputsArmTimer`).
+const INPUT_ARM_S: f64 = 6.0;
+
+/// `#inputs-box`: what the recipe reads, read off the flow's edges, each
+/// taken away by its × pressed twice — the code may still read it — and a
+/// field to add one, offered what can be read without making a loop.
+#[allow(clippy::too_many_arguments)]
+fn inputs(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowResponse, n: &FlowNode, x: f32, w: f32, bottom: f32, edit: &mut InputsEdit, writable: bool) -> (f32, Option<Ask>) {
+    let now = ui.input(|i| i.time);
+    if edit.armed.as_ref().is_some_and(|(_, at)| now - at > INPUT_ARM_S) {
+        edit.armed = None;
+        edit.note = None;
+    }
+    if edit.armed.is_some() {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+    }
+    let refs: Vec<&str> = f.edges.iter().filter(|e| e.to == n.id).map(|e| e.from.as_str()).collect();
+    let droppable = writable && refs.len() > 1;
+    let name_font = mono(11.5, 400);
+    // `.multi-name`'s `font` shorthand: the line is the face's own.
+    let pitch = 11.5 * 1.32;
+    let name_room = w - 4.0 - 2.0 - 6.0 - 7.0 - if droppable { 7.0 + 20.0 } else { 0.0 };
+    let rows: Vec<(&str, Option<&FlowNode>, Vec<String>, f32)> = refs
+        .iter()
+        .map(|r| {
+            let node = f.nodes.iter().find(|m| m.id == *r);
+            let lines = soft_wrap(painter, node.map_or(r, |m| m.name.as_str()), &name_font, name_room);
+            let content = pitch * lines.len() as f32;
+            (*r, node, lines, if droppable { content.max(20.0) } else { content } + 4.0)
+        })
+        .collect();
+    let list_h = rows.iter().map(|r| r.3).sum::<f32>() + (rows.len().max(1) - 1) as f32;
+    let add_h = if writable { 7.0 + 29.0 } else { 0.0 };
+    let note_lines = edit.note.as_ref().map(|(t, _)| soft_wrap(painter, t, &sans(12.0, 400), w)).unwrap_or_default();
+    let note_h = if note_lines.is_empty() { 0.0 } else { 6.0 + LINE * note_lines.len() as f32 };
+    // The label's margin and the list's collapse into the larger, 7.
+    let top = bottom - (14.0 + 1.0 + 13.0 + LINE + 7.0 + list_h + add_h + note_h);
+    section(painter, p, x, w, top + 14.0, "Entrées");
+    let mut y = top + 14.0 + 1.0 + 13.0 + LINE + 7.0;
+    let mut asked = None;
+    for (r, node, lines, row_h) in &rows {
+        // `.multi-item`: the dot, the name, and × on hover — armed, in the
+        // danger's tint.
+        let item = Rect::from_min_size(pos2(x, y.round()), vec2(w, *row_h));
+        let id = ui.scope_id().with(("input", *r));
+        let hovered = ui.rect_contains_pointer(item);
+        let armed = edit.armed.as_ref().is_some_and(|(a, _)| a == r);
+        if armed {
+            painter.rect_filled(item, kit::RADIUS_SM, p.danger.gamma_multiply(0.12));
+        } else if hovered {
+            painter.rect_filled(item, kit::RADIUS_SM, p.bg_hover);
+        }
+        let mid = item.center().y;
+        painter.circle_filled(pos2(x + 4.0 + 3.0, mid), 3.0, p.kind(node.map_or("dataset", |m| m.kind.as_str())));
+        let nx = x + 4.0 + 6.0 + 7.0;
+        let name_resp = ui.interact(Rect::from_min_size(pos2(nx, item.top() + 2.0), vec2(name_room, row_h - 4.0)), id.with("name"), Sense::click());
+        let ink = if name_resp.hovered() { kit::accent_hover(p) } else { p.text };
+        let first = mid - pitch * (lines.len() as f32 - 1.0) / 2.0;
+        for (k, l) in lines.iter().enumerate() {
+            painter.text(pos2(nx, first + pitch * k as f32), Align2::LEFT_CENTER, l, name_font.clone(), ink);
+        }
+        if name_resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if name_resp.clicked() {
+            asked = Some(Ask::Focus(r.to_string()));
+        }
+        if droppable {
+            let drop = Rect::from_center_size(pos2(item.right() - 2.0 - 10.0, mid), vec2(20.0, 20.0));
+            let d = ui.interact(drop, id.with("drop"), Sense::click());
+            let fade = kit::fade(ui, id.with("drop-fade"), hovered || armed);
+            if d.hovered() {
+                painter.rect_filled(drop, kit::RADIUS_SM, p.bg_hover);
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let c = if armed { p.danger } else if d.hovered() { p.text } else { p.text_dim }.gamma_multiply(fade);
+            let k = drop.center();
+            let st = Stroke::new(1.4 * 10.0 / 12.0, c);
+            painter.line_segment([k + vec2(-2.5, -2.5), k + vec2(2.5, 2.5)], st);
+            painter.line_segment([k + vec2(2.5, -2.5), k + vec2(-2.5, 2.5)], st);
+            if d.clicked() && armed {
+                edit.armed = None;
+                asked = Some(Ask::Inputs { add: vec![], remove: vec![r.to_string()] });
+            } else if d.clicked() {
+                edit.armed = Some((r.to_string(), now));
+                edit.note = Some((format!("Cliquer encore sur × pour retirer {r} des entrées de la recipe. Son code n'est pas modifié."), Tone::Failed));
+            }
+        }
+        y += row_h + 1.0;
+    }
+    y = top + 14.0 + 1.0 + 13.0 + LINE + 7.0 + list_h;
+
+    // `.zone-row`: the field, offered every dataset that is neither read
+    // already nor downstream of the recipe.
+    if writable {
+        y += 7.0;
+        let field = Rect::from_min_size(pos2(x, y), vec2(w, 29.0));
+        let resp = kit::input(ui, painter, p, field, ui.make_persistent_id("inputs-add"), &mut edit.text, "Ajouter un dataset, puis Entrée", sans(13.0, 400), vec2(10.0, 0.0), true, None);
+        let below = downstream(f, &n.id);
+        let options: Vec<String> = f.nodes.iter().filter(|m| m.kind == "dataset" && !refs.contains(&m.id.as_str()) && !below.contains(m.id.as_str())).map(|m| m.id.clone()).collect();
+        let listed = kit::suggest(ui, painter, p, &resp, field, &mut edit.text, &options);
+        if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !listed {
+            let r = edit.text.trim().to_string();
+            if r.is_empty() {
+            } else if !f.nodes.iter().any(|m| m.id == r) {
+                edit.note = Some((format!("{r} n'est pas un dataset de ce flow."), Tone::Failed));
+            } else {
+                asked = Some(Ask::Inputs { add: vec![r], remove: vec![] });
+            }
+        }
+        y += 29.0;
+    }
+    if let Some((_, tone)) = &edit.note {
+        let color = match tone {
+            Tone::Running => p.accent,
+            Tone::Failed => p.danger,
+            Tone::Plain => p.text_dim,
+        };
+        for (k, l) in note_lines.iter().enumerate() {
+            painter.text(pos2(x, y + 6.0 + LINE * (k as f32 + 0.5)), Align2::LEFT_CENTER, l, sans(12.0, 400), color);
+        }
+    }
+    (top, asked)
+}
+
+/// `downstream`: everything the object's edges reach.
+fn downstream<'a>(f: &'a FlowResponse, id: &str) -> std::collections::HashSet<&'a str> {
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = vec![id.to_string()];
+    while let Some(at) = stack.pop() {
+        for e in f.edges.iter().filter(|e| e.from == at) {
+            if seen.insert(e.to.as_str()) {
+                stack.push(e.to.clone());
+            }
+        }
+    }
+    seen
 }
 
 /// The zone box's own state, kept by the flow while its object is selected.
@@ -342,9 +534,9 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
     let note_lines = edit.note.as_ref().map(|(t, _)| soft_wrap(painter, t, &sans(12.0, 400), w)).unwrap_or_default();
     let note_h = if note_lines.is_empty() { 0.0 } else { 6.0 + LINE * note_lines.len() as f32 };
     // margin 14, border, padding 13, then the row 25 under the label's top.
-    let top = bottom - (14.0 + 1.0 + 13.0 + 25.0 + 27.0 + new_row + note_h);
+    let top = bottom - (14.0 + 1.0 + 13.0 + LINE + 7.0 + 27.0 + new_row + note_h);
     section(painter, p, x, w, top + 14.0, "Zone");
-    let row = top + 14.0 + 1.0 + 13.0 + 25.0;
+    let row = top + 14.0 + 1.0 + 13.0 + LINE + 7.0;
     let current = f.zones.iter().find(|z| z.id == n.zone && !z.id.is_empty());
     let label = current.map_or("Zone par défaut".to_string(), |z| if z.name.is_empty() { z.id.clone() } else { z.name.clone() });
     let edit_w = if current.is_some() {
@@ -482,6 +674,8 @@ fn build(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32, w: f32
             };
             (t.to_string(), color)
         })
+        // `buildability`'s word for a recipe, until a build says more.
+        .or_else(|| (n.kind == "recipe").then(|| ("Construit ce que cette recipe écrit.".to_string(), p.text_dim)))
     };
     let note_lines = note.as_ref().map(|(t, _)| soft_wrap(painter, t, &sans(12.0, 400), w)).unwrap_or_default();
     let note_h = if note_lines.is_empty() { 0.0 } else { 6.0 + LINE * note_lines.len() as f32 };
@@ -568,7 +762,8 @@ fn actions(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, n: &FlowNode
 
 /// A section's hairline, its padding and its label.
 fn section(painter: &egui::Painter, p: &Palette, x: f32, w: f32, rule: f32, label: &str) {
-    painter.hline(x..=x + w, rule, Stroke::new(1.0, p.border));
+    // The border's top at `rule`, on the pixel row Chrome snaps it to.
+    painter.hline(x..=x + w, rule.round() + 0.5, Stroke::new(1.0, p.border));
     painter.text(pos2(x, rule + 1.0 + 13.0 + LINE / 2.0), Align2::LEFT_CENTER, label, sans(12.0, 400), p.text_faint);
 }
 

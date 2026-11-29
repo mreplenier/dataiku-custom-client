@@ -78,6 +78,8 @@ Pour les différences au pixel, recadrer et assembler les deux PNG avec Pillow
 - `DKU_SNAPSHOT_KEYS="3:Ctrl+S;4:Enter"` : touches.
 - `DKU_SNAPSHOT_WHEEL="5:1200,400:-300,0"` : molette (dx négatif défile à
   droite).
+- `DKU_SNAPSHOT_SIZE=1400x700` : la taille de la fenêtre (1400×900 sinon) ;
+  côté page, `SIZE=1400x700` devant `cdp.py`.
 - `DKU_SNAPSHOT_HOLD=0.15` : horloge à pas fixe après le dernier événement,
   pour figer une animation à un instant ; côté page,
   `document.getAnimations().forEach(a => { a.pause(); a.currentTime = MS })`.

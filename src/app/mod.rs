@@ -173,7 +173,7 @@ const THEME_PREF: &str = "dku.theme";
 pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
     slot::load(&server);
     let opts = eframe::NativeOptions {
-        viewport: corners::viewport(egui::ViewportBuilder::default().with_title("dku").with_app_id("dku").with_inner_size([1400.0, 900.0]).with_min_inner_size([640.0, 400.0])),
+        viewport: corners::viewport(egui::ViewportBuilder::default().with_title("dku").with_app_id("dku").with_inner_size(snapshot::size()).with_min_inner_size([640.0, 400.0])),
         ..Default::default()
     };
     eframe::run_native(

@@ -41,6 +41,12 @@ pub(crate) struct FlowView {
     /// The right-click's menu: where, and on which object or zone.
     menu: Option<Menu>,
     renaming: Option<(String, String, Task<Result<(), String>>)>,
+    /// The selected recipe's inputs box (inspector.rs), the change written
+    /// (its recipe's name and what it said), and the notes the write left,
+    /// shown once the flow is read again.
+    inputs_edit: inspector::InputsEdit,
+    changing: Option<(String, String, Task<Result<crate::ui::recipes::InputsResponse, String>>)>,
+    inputs_after: Option<String>,
     /// The palette the labels were cut with: the marks carry its colours.
     labelled_dark: bool,
     /// What the selection depends on and feeds: lit, the rest steps back.
@@ -319,6 +325,9 @@ impl FlowView {
             note: None,
             building: HashSet::new(),
             zone_edit: Default::default(),
+            inputs_edit: Default::default(),
+            changing: None,
+            inputs_after: None,
             moving: None,
             toast: None,
             signals: vec![],
@@ -565,6 +574,7 @@ impl FlowView {
                         }
                         if again.is_some() {
                             self.note = note;
+                            self.inputs_edit.note = self.inputs_after.take().map(|n| (n, inspector::Tone::Plain));
                         }
                         // What was just created is what one looks at next.
                         if let (Some(i), true, Some(v)) = (again, std::mem::take(&mut self.center_after), self.view) {
@@ -1065,6 +1075,8 @@ impl FlowView {
         };
         // `buildability`: as the server would refuse it.
         let unbuildable = server.client(&self.instance).ok().and_then(|c| crate::ui::flow::unbuildable(c.instance()));
+        let writable = server.client(&self.instance).is_ok_and(|c| c.instance().writable());
+        let case = server.config().sql_names;
         let note = self.note.clone();
         let extra = |armed: bool, hide_head: bool| inspector::Extra {
             details: details.as_deref(),
@@ -1074,6 +1086,8 @@ impl FlowView {
             armed,
             note: note.as_ref().map(|(t, tone)| (t.as_str(), *tone)),
             hide_head,
+            writable,
+            case: &case,
         };
 
         // The seat: what holds it now, and a morph when that changed.
@@ -1159,7 +1173,7 @@ impl FlowView {
                 let pic = motion::begin(ui, old);
                 match from {
                     Some(Form::Inspector(i)) if *i < flow.nodes.len() => {
-                        inspector::ui(ui, p, &flow, &flow.nodes[*i], &extra(false, shape), &mut Default::default(), None, full);
+                        inspector::ui(ui, p, &flow, &flow.nodes[*i], &extra(false, shape), &mut Default::default(), &mut Default::default(), None, full);
                     }
                     Some(Form::Editor) => {
                         if let Some(ed) = &mut self.gone {
@@ -1437,6 +1451,22 @@ impl FlowView {
                 self.moving = None;
                 self.reload(server, ui.ctx());
             }
+            // `changeInputs`'s answer: said, the flow read again, then what
+            // the write left to do.
+            if let Some((name, what, task)) = &mut self.changing
+                && let Some(got) = task.ready()
+            {
+                match got {
+                    Ok(r) => {
+                        self.toast = Some(format!("{name} : {what}"));
+                        self.inputs_after = Some(r.notes.join(" ")).filter(|n| !n.is_empty());
+                        self.inputs_edit.note = None;
+                        self.reload(server, ui.ctx());
+                    }
+                    Err(e) => self.inputs_edit.note = Some((e.clone(), inspector::Tone::Failed)),
+                }
+                self.changing = None;
+            }
             // `renameNode`'s answer: said, and the flow read again with the
             // selection on the new id — every link named the old one.
             if let Some((was, now, task)) = &mut self.renaming
@@ -1459,7 +1489,7 @@ impl FlowView {
                 self.insp_rename = None;
             }
             let rename = renamable.then_some(&mut self.insp_rename);
-            match inspector::ui(ui, p, &flow, &flow.nodes[i], &extra(self.armed_at.is_some(), shape), &mut self.zone_edit, rename, full) {
+            match inspector::ui(ui, p, &flow, &flow.nodes[i], &extra(self.armed_at.is_some(), shape), &mut self.zone_edit, &mut self.inputs_edit, rename, full) {
                 Some(inspector::Ask::Rename(to)) => {
                     let n = &flow.nodes[i];
                     let (s, inst, proj, name, kind, t) = (server.clone(), self.instance.clone(), self.project.clone(), n.name.clone(), n.kind.clone(), to.clone());
@@ -1481,6 +1511,22 @@ impl FlowView {
                         s.move_to_zone(&client, &proj, &zone, &new_zone, &[id]).await.map_err(|e| format!("{e:#}"))
                     });
                     self.moving = Some((flow.nodes[i].name.clone(), task));
+                }
+                Some(inspector::Ask::Inputs { add, remove }) => {
+                    let n = &flow.nodes[i];
+                    let what = if add.is_empty() { format!("{} retiré des entrées", remove.join(", ")) } else { format!("{} ajouté aux entrées", add.join(", ")) };
+                    self.inputs_edit.note = Some(("Enregistrement…".into(), inspector::Tone::Running));
+                    let (s, inst, proj, id) = (server.clone(), self.instance.clone(), self.project.clone(), n.id.clone());
+                    let task = Task::spawn(ui.ctx(), async move {
+                        let client = s.client(&inst).map_err(|e| format!("{e:#}"))?;
+                        s.change_inputs(&client, &proj, &id, &add, &remove).await.map_err(|(_, e)| e.error)
+                    });
+                    self.changing = Some((n.name.clone(), what, task));
+                }
+                Some(inspector::Ask::Focus(id)) => {
+                    if let (Some(k), Some(v)) = (flow.nodes.iter().position(|n| n.id == id), self.view) {
+                        self.center_on(k, v.zoom.max(1.0));
+                    }
                 }
                 Some(inspector::Ask::EditZone) => {
                     let zone = flow.nodes[i].zone.clone();
@@ -2014,9 +2060,10 @@ impl FlowView {
                     }
                 }
             }
+            let case = server.config().sql_names;
             for (name, ins) in seen {
                 let sub = if ins.len() == 1 { ins[0].clone() } else { format!("{} datasets", ins.len()) };
-                out.push(Entry { kind: "column", label: name.clone(), sub, hint: "", weight: 1.0, pinned: false, action: Act::Column(name) });
+                out.push(Entry { kind: "column", label: super::sample::col_name(&name, &case), sub, hint: "", weight: 1.0, pinned: false, action: Act::Column(name) });
             }
         }
         Source::Entries(out)
@@ -2165,7 +2212,7 @@ impl FlowView {
                     _ => HashSet::new(),
                 };
                 self.select(None);
-                self.filter = Some(format!("Colonne {name} · {} datasets", hits.len()));
+                self.filter = Some(format!("Colonne {} · {} datasets", super::sample::col_name(&name, &server.config().sql_names), hits.len()));
                 self.lineage = Some(hits);
                 self.frame_lit(&flow);
             }
@@ -3139,6 +3186,7 @@ impl FlowView {
         self.armed_at = None;
         self.note = None;
         self.zone_edit = Default::default();
+        self.inputs_edit = Default::default();
         // A card takes the inspector from a zone; nothing selected leaves
         // the zone lit.
         if i.is_some() {
