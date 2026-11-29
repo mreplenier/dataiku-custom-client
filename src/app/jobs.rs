@@ -116,8 +116,10 @@ pub(crate) struct Jobs {
     pop: Option<(bool, f64)>,
     /// `#job-panel`: the job shown in detail, and since when it is open.
     pub panel: Option<(String, f64)>,
-    /// How far its list of steps is scrolled.
+    /// How far its list of steps is scrolled, and the end of its log —
+    /// across, and up from its last line — for the job it is of.
     acts_scroll: f32,
+    log_scroll: Option<(String, egui::Vec2)>,
 }
 
 /// What a click in the list or the detail panel asks of the window.
@@ -851,7 +853,9 @@ impl Jobs {
                     painter.text(pos2(x, y + 11.0 * 1.45 / 2.0), Align2::LEFT_CENTER, src, sans(11.0, 400), p.text_faint);
                     y += 11.0 * 1.45;
                 }
-                // `.job-log`: its end, which explains it; lines as written.
+                // `.job-log`: opened on its end, which explains it; lines
+                // as written, the box scrolled both ways (`overflow: auto`,
+                // Maj+molette across).
                 if let Some(log) = f.map(|f| &f.log).filter(|l| !l.is_empty()) {
                     y += 4.0 + 4.0;
                     let pitch = 11.0 * 1.5;
@@ -859,10 +863,19 @@ impl Jobs {
                     let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
                     painter.rect(r, kit::RADIUS_SM, p.bg, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
                     let room = r.shrink2(vec2(9.0, 7.0));
+                    let lines: Vec<_> = log.iter().map(|l| painter.layout_no_wrap(l.clone(), mono(11.0, 400), p.text_dim)).collect();
+                    let wide = lines.iter().map(|g| g.size().x).fold(0.0, f32::max);
+                    let mut at = self.log_scroll.take().filter(|(of, _)| *of == j.id).map_or(egui::Vec2::ZERO, |s| s.1);
+                    if ui.rect_contains_pointer(r) {
+                        let d = ui.input(|i| i.smooth_scroll_delta);
+                        at += vec2(-d.x, d.y);
+                    }
+                    at = at.clamp(egui::Vec2::ZERO, vec2((wide - room.width()).max(0.0), (pitch * log.len() as f32 - room.height()).max(0.0)));
+                    self.log_scroll = Some((j.id.clone(), at));
                     let clip = painter.with_clip_rect(room.intersect(painter.clip_rect()));
-                    let mut ly = room.bottom() - pitch * log.len() as f32;
-                    for l in log {
-                        clip.text(pos2(room.left(), ly + pitch / 2.0), Align2::LEFT_CENTER, l, mono(11.0, 400), p.text_dim);
+                    let mut ly = room.bottom() - pitch * log.len() as f32 + at.y;
+                    for g in lines {
+                        clip.galley(pos2(room.left() - at.x, ly + (pitch - g.size().y) / 2.0), g, p.text_dim);
                         ly += pitch;
                     }
                     y += h;
