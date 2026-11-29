@@ -1254,7 +1254,7 @@ impl Assist {
             self.completion = None;
         }
         if let Some(c) = &self.completion
-            && let Some(clicked) = c.ui(ui, p, field.screen_pos(c.span.0), area, 20.15)
+            && let Some(clicked) = c.ui(ui, p, field.screen_pos(c.span.0), area, field.size * 1.55)
             && let Some((range, text)) = c.insertion(&field.text, clicked)
         {
             field.replace(range, &text);

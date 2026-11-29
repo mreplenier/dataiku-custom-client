@@ -322,16 +322,29 @@ impl Completion {
         }
         let row_h = |r: &(Option<&str>, Option<usize>), first: bool| if r.0.is_some() { if first { 3.0 + 15.0 + 3.0 } else { 7.0 + 15.0 + 3.0 } } else { 3.0 + 18.0 + 3.0 };
         let list_full: f32 = 6.0 + rows.iter().enumerate().map(|(k, r)| row_h(r, k == 0)).sum::<f32>();
-        let list_h = if self.items.is_empty() { 0.0 } else { list_full.min(244.0) };
+        let mut list_h = if self.items.is_empty() { 0.0 } else { list_full.min(244.0) };
         let notes_h = if self.notes.is_empty() { 0.0 } else { 1.0 + 8.0 + self.notes.len() as f32 * 15.4 };
         let foot_h = 1.0 + 10.0 + 17.4;
-        let h = list_h + notes_h + foot_h + 2.0;
-        let mut x = at.x.clamp(area.left() + 4.0, area.right() - w - 8.0);
-        let mut y = at.y + 2.0;
-        if y + h > area.bottom() {
-            y = (at.y - line - h - 4.0).max(area.top() + 4.0);
-        }
-        x = x.max(area.left() + 4.0);
+        let rest = notes_h + foot_h + 2.0;
+        // Under the line, or over it when there is no room under it, as the
+        // page puts it. Where the code has room on neither side — a short
+        // console — never over the line being typed: on the side with more
+        // room, past the code if need be, the list shortened to fit.
+        let (under, over) = (at.y + 2.0, at.y - line - 4.0);
+        let fits = |room: f32| list_h + rest <= room;
+        let up = if fits(area.bottom() - under) {
+            false
+        } else if fits(over - area.top() - 4.0) {
+            true
+        } else {
+            let screen = ui.ctx().content_rect();
+            let (down_room, up_room) = (screen.bottom() - 4.0 - under, over - screen.top() - 4.0);
+            list_h = list_h.min(down_room.max(up_room) - rest).max(0.0);
+            up_room > down_room
+        };
+        let h = list_h + rest;
+        let y = if up { over - h } else { under };
+        let x = at.x.clamp(area.left() + 4.0, area.right() - w - 8.0).max(area.left() + 4.0);
         let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
         kit::surface(&painter, r, kit::RADIUS, p);
         painter.rect_filled(r.shrink(1.0), kit::RADIUS - 1.0, p.bg_elevated);
