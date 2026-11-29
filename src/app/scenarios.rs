@@ -105,6 +105,11 @@ impl Panel {
         }));
     }
 
+    /// Whether the reading was started.
+    pub fn started(&self) -> bool {
+        self.read.is_some()
+    }
+
     /// The reading, once it is in.
     pub fn list(&mut self) -> Option<&List> {
         self.read.as_mut().and_then(|t| t.ready()).map(|l| &*l)

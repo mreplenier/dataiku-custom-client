@@ -33,6 +33,7 @@ mod home;
 mod inspector;
 mod jobs;
 mod kit;
+mod loading;
 mod motion;
 mod multi;
 mod palette;

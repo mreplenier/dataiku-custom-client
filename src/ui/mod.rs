@@ -17,7 +17,7 @@ pub(crate) mod flow;
 pub(crate) mod history;
 pub(crate) mod lineage;
 pub(crate) mod listing;
-mod loading;
+pub(crate) mod loading;
 mod page;
 mod prefs;
 mod presence;

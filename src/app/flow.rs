@@ -168,8 +168,10 @@ pub(crate) struct FlowView {
     /// targets, and how far it has got, read again on every frame.
     job_view: Option<(String, Vec<String>)>,
     job: Option<super::jobs::JobStates>,
-    /// What others did in the project since the flow was read (stale.rs).
+    /// What others did in the project since the flow was read (stale.rs),
+    /// and what it still reads in the background (loading.rs).
     stale: Option<super::stale::Stale>,
+    loading: Option<super::loading::Loading>,
     /// The selection of several in the inspector's place (multi.rs), the
     /// one leaving it, and the box a Maj+glisser is drawing, in flow units.
     multi: Option<super::multi::Multi>,
@@ -409,6 +411,7 @@ impl FlowView {
             job_view: None,
             job: None,
             stale: None,
+            loading: None,
             multi: None,
             gone_multi: None,
             gone_rm: None,
@@ -594,6 +597,16 @@ impl FlowView {
         if let Some(st) = &mut self.stale {
             st.tick(server, ui.ctx(), &self.instance, &self.project);
         }
+        if let Some(l) = &mut self.loading {
+            // The window's own readings (`trackLoading`): the scenarios read
+            // right after the flow.
+            let mut local = vec![];
+            if self.scenarios.started() {
+                let state = self.scenarios.list().map(|r| r.as_ref().map(|_| ()).map_err(|e| e.clone()));
+                local.push(super::loading::Local { id: "scenarios", label: "Scénarios", state });
+            }
+            l.tick(server, ui.ctx(), &self.instance, &self.project, &local);
+        }
         if let Some(got) = self.read.ready() {
             match got {
                 Ok(f) => {
@@ -608,6 +621,7 @@ impl FlowView {
                         let at = self.anchor();
                         let multi = self.multi.take();
                         self.stale = Some(super::stale::Stale::watch(server, ui.ctx(), &self.instance, &self.project));
+                        self.loading = Some(super::loading::Loading::start(server, ui.ctx(), &self.instance, &self.project));
                         self.isolated = None;
                         (self.job_view, self.job) = (None, None);
                         self.whole = Some(f.clone());
@@ -1806,9 +1820,15 @@ impl FlowView {
         // `.canvas-dock`: a row that wraps, as far as the panel on the right,
         // and grows upwards from the bottom edge. The lens is one item.
         let mut widths = vec![2.0 + 24.0 + 1.0 + 42.0 + 1.0 + 24.0 + 2.0, 10.0 + width("?", &font) + 10.0, 10.0 + 13.0 + 6.0 + width("SQL", &font) + 10.0];
-        // `#stale-btn`, after the console's: there only when others changed
-        // something.
+        // `#loading`, then `#stale-btn`, after the console's: there only
+        // while there is something to say.
+        let reading = self.loading.as_mut().and_then(|l| l.label(ui.input(|i| i.time)));
+        let reading_at = widths.len();
+        if let Some(t) = &reading {
+            widths.push(9.0 + 13.0 + 7.0 + width(t, &font) + 10.0);
+        }
         let stale = self.stale.as_ref().and_then(|s| s.text());
+        let stale_at = widths.len();
         if let Some(t) = &stale {
             widths.push(10.0 + 13.0 + 6.0 + width(t, &font) + 10.0);
         }
@@ -1911,9 +1931,14 @@ impl FlowView {
         Icon::Console.paint(ui, pos2(sql.left() + 11.0 + 6.5, sql.center().y), c);
         ui.painter().text(pos2(sql.left() + 11.0 + 13.0 + 6.0, sql.center().y), egui::Align2::LEFT_CENTER, "SQL", font.clone(), c);
 
+        if let (Some(t), Some(l)) = (&reading, &mut self.loading) {
+            let r = boxed(widths[reading_at], next());
+            l.button(ui, p, r, t);
+            l.pop(ui, p, r, &self.project);
+        }
         // `.dock-warn`: it asks for a decision rather than offers one.
         if let Some(t) = &stale {
-            let r = boxed(widths[3], next());
+            let r = boxed(widths[stale_at], next());
             let resp = ui.interact(r, ui.scope_id().with("stale"), Sense::click());
             dock_hover(ui, p, r, &resp);
             ui.painter().rect_stroke(r, kit::RADIUS, Stroke::new(1.0, kit::mix(p.bg_panel, p.warn, 0.45)), egui::StrokeKind::Inside);

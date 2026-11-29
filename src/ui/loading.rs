@@ -19,6 +19,7 @@ use axum::response::Response;
 use serde::Serialize;
 
 use super::{Params, Server, bad, not_allowed, ok, param, project_key};
+use crate::dss::Client;
 
 /// One background reading's counters. `total` is zero while what there is to
 /// read is not known yet.
@@ -128,22 +129,22 @@ impl Progress {
 /// One reading as the indicator shows it.
 #[derive(Serialize, Debug)]
 pub(crate) struct LoadTask {
-    id: String,
-    label: String,
-    done: i64,
+    pub id: String,
+    pub label: String,
+    pub done: i64,
     /// Zero while the reading does not know yet how much there is.
-    total: i64,
+    pub total: i64,
     #[serde(skip_serializing_if = "is_zero")]
-    failed: i64,
-    running: bool,
+    pub failed: i64,
+    pub running: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
-    note: String,
+    pub note: String,
     /// The reading this one is queued behind; its clock is stopped meanwhile.
     #[serde(skip_serializing_if = "String::is_empty")]
-    waiting: String,
+    pub waiting: String,
     /// The time spent reading, waits excluded.
     #[serde(rename = "elapsedMs")]
-    elapsed_ms: i64,
+    pub elapsed_ms: i64,
 }
 
 fn is_zero(n: &i64) -> bool {
@@ -172,15 +173,22 @@ pub(crate) async fn handle_flow_loading(State(s): State<Server>, method: Method,
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    // A reading that was never started is left out rather than shown as
-    // waiting: nothing is going to fill it.
-    let key = project_key(&client, project);
-    let mut tasks = vec![];
-    if let Some(job) = s.details_job(&key) {
-        tasks.push(job.prog.task("details", DETAILS_LABEL));
+    ok(&LoadingResponse { project: project.to_string(), tasks: s.flow_loading(&client, project) })
+}
+
+impl Server {
+    /// The background readings of `project`, as they stand: in memory, no
+    /// request to DSS. A reading that was never started is left out rather
+    /// than shown as waiting: nothing is going to fill it.
+    pub(crate) fn flow_loading(&self, client: &Client, project: &str) -> Vec<LoadTask> {
+        let key = project_key(client, project);
+        let mut tasks = vec![];
+        if let Some(job) = self.details_job(&key) {
+            tasks.push(job.prog.task("details", DETAILS_LABEL));
+        }
+        if let Some(prog) = self.history_progress(&key) {
+            tasks.push(prog.task("history", "Historique Git"));
+        }
+        tasks
     }
-    if let Some(prog) = s.history_progress(&key) {
-        tasks.push(prog.task("history", "Historique Git"));
-    }
-    ok(&LoadingResponse { project: project.to_string(), tasks })
 }
