@@ -162,6 +162,15 @@ impl PaletteState {
                     if kind.is_some_and(|k| k != e.kind) {
                         continue;
                     }
+                    // The code search matched inside a recipe's source, which
+                    // is not on the row: its rows keep the server's order, in
+                    // their weight, rather than being scored on a string they
+                    // were never searched by.
+                    if e.kind == "code" {
+                        let w = e.weight;
+                        rows.push((e, w, None, None));
+                        continue;
+                    }
                     let on_label = fuzzy::matches(&e.label, &q);
                     let on_sub = if e.sub.is_empty() { fuzzy::NONE } else { fuzzy::matches(&e.sub, &q) };
                     let rank = on_label.score.max(on_sub.score * 0.6) * e.weight;
@@ -194,13 +203,16 @@ impl PaletteState {
             if !open {
                 return Default::default();
             }
+            // With Maj first: a key asked for without it is taken with it too.
+            let back_tab = i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab);
+            let shift_enter = i.consume_key(egui::Modifiers::SHIFT, egui::Key::Enter);
             (
                 i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
                 i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
                 i.consume_key(egui::Modifiers::NONE, egui::Key::Tab),
-                i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab),
+                back_tab,
                 i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
-                i.consume_key(egui::Modifiers::SHIFT, egui::Key::Enter),
+                shift_enter,
                 i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
             )
         });

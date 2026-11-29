@@ -13,6 +13,7 @@ mod changes;
 mod corners;
 mod docs;
 mod code;
+mod codesearch;
 mod columns;
 mod compare;
 mod complete;
@@ -137,6 +138,10 @@ struct App {
     finder: palette::PaletteState,
     /// The instance's projects, read when the palette opens on a flow.
     palette_projects: Option<Task<Result<crate::ui::listing::ProjectsResponse, String>>>,
+    /// The palette's search in the code (`$`), and a hit's recipe to open
+    /// in the editor once the project it is in has landed.
+    code: codesearch::CodeSearch,
+    edit_on_open: bool,
     /// The instance picked in the menu, for the screen that opens next.
     next_instance: Option<String>,
     /// The listing read when a flow opens, as the page reads it alongside
@@ -200,7 +205,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
                 settings.open(&server, None, 0.0);
             }
             let start_theme = server.config().theme;
-            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), frames: snapshot::Frames::from_env(), composing: false, instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, settings, shortcuts: Default::default(), tools: None, start_theme, theme_at: None, wipe: None, warmed: 0, places: Default::default(), tour: None, views_at: None }))
+            Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), frames: snapshot::Frames::from_env(), composing: false, instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, code: Default::default(), edit_on_open: false, settings, shortcuts: Default::default(), tools: None, start_theme, theme_at: None, wipe: None, warmed: 0, places: Default::default(), tour: None, views_at: None }))
         }),
     )
     .map_err(|e| anyhow::anyhow!("fenêtre : {e}"))
@@ -387,7 +392,7 @@ impl eframe::App for App {
             }
             if self.finder.shown() {
                 let (kind, q) = self.finder.query();
-                let source = self.palette_source(kind, &q);
+                let source = self.palette_source(&ctx, kind, &q);
                 if let Some(act) = self.finder.ui(ui, &p, full, source) {
                     go = self.palette_act(act, &ctx);
                 }
@@ -433,6 +438,7 @@ impl eframe::App for App {
                 home::remember(&self.server, &instance, &project);
                 self.home_list = Some((instance.clone(), home::read(&self.server, &ctx, &instance)));
                 let mut view = flow::FlowView::new(&self.server, &ctx, &instance, &project, &object);
+                view.edit_on_land = std::mem::take(&mut self.edit_on_open);
                 // The screen left fades out under what reads the flow: the
                 // home screen's mark staying where it was.
                 if let Screen::Home(h) = &mut self.screen {
@@ -463,6 +469,10 @@ impl eframe::App for App {
 #[derive(Clone)]
 enum PaletteAct {
     Flow(flow::Act),
+    /// A code search's hit: its ref, project and name, opened in the editor.
+    Code(String, String, String),
+    /// What the code search does not cover, said in full.
+    Toast(String),
     Project(String),
     Theme,
     Home,
@@ -486,11 +496,22 @@ impl App {
     }
 
     /// `paletteEntries`: the flow's, the window's commands, the projects.
-    fn palette_source(&mut self, kind: Option<&'static str>, q: &str) -> palette::Source<PaletteAct> {
+    fn palette_source(&mut self, ctx: &egui::Context, kind: Option<&'static str>, q: &str) -> palette::Source<PaletteAct> {
         use palette::{Entry, Source};
+        let instance = match &self.screen {
+            Screen::Flow(f) => f.instance.clone(),
+            Screen::Home(h) => h.instance.clone(),
+        };
         match kind {
             Some("scenario") if !matches!(self.screen, Screen::Flow(_)) => return Source::Notice("Ouvrez un projet pour chercher un scénario.".into()),
-            Some("code") => return Source::Notice("La recherche dans le code n'est pas encore dans la fenêtre native.".into()),
+            // Asked of the server, which would ask it of every recipe of the
+            // instance for a one-letter answer nobody wants.
+            Some("code") if q.chars().count() < 2 => return Source::Notice("Tapez au moins deux caractères à chercher dans le code.".into()),
+            Some("code") => {
+                if let Some(n) = self.code.ask(&self.server, ctx, &instance, q) {
+                    return Source::Notice(n);
+                }
+            }
             Some("column") if !matches!(self.screen, Screen::Flow(_)) => return Source::Notice("Ouvrez un projet pour chercher une colonne.".into()),
             _ => {}
         }
@@ -517,11 +538,44 @@ impl App {
             Screen::Home(_) => None,
         };
         let command = |label: &str, hint: &'static str, action| Entry { kind: "command", label: label.into(), sub: String::new(), hint, weight: 1.15, pinned: false, action };
+        // Not gated on a project: the code search covers the instance.
+        out.push(Entry { sub: "dans les recipes de toute l'instance".into(), ..command("Chercher dans le code…", "$", PaletteAct::Prefill("$")) });
         out.push(command("Thème clair / sombre", "T", PaletteAct::Theme));
         out.push(command("Raccourcis clavier", "Ctrl+Maj+?", PaletteAct::Shortcuts));
         out.push(Entry { sub: "le flow, le lineage, le code et la recherche, sur ce projet".into(), ..command("Visite guidée", "", PaletteAct::Tour) });
         out.push(command("Réglages", "Ctrl+,", PaletteAct::Settings));
         out.push(command("Accueil", "Échap", PaletteAct::Home));
+        // What the code search found, in the server's order: it matched
+        // inside the source, which is not on the row (palette.rs ranks a
+        // code row by its weight alone).
+        if kind == Some("code")
+            && let Some(res) = self.code.result()
+        {
+            let n = res.hits.len();
+            let row = |label: String, sub: String, weight: f32, pinned: bool, action| Entry { kind: "code", label, sub, hint: "", weight, pinned, action };
+            for (i, hit) in res.hits.iter().enumerate() {
+                // Its spaces run together, as the page's text has them.
+                let at = hit.lines.first().map_or(String::new(), |l| format!("{}: {}{}{}", l.n, l.before, l.matched, l.after).split_whitespace().collect::<Vec<_>>().join(" "));
+                let sub = if hit.count > 1 { format!("{} fois · {at}", hit.count) } else { at };
+                out.push(row(hit.r#ref.clone(), sub, (n - i) as f32, false, PaletteAct::Code(hit.r#ref.clone(), hit.project.clone(), hit.name.clone())));
+            }
+            // What the search does not cover, said where the search is.
+            if !res.lost.is_empty() {
+                let sub = res.lost.iter().take(2).map(|l| format!("{} — {}", l.r#ref, l.reason)).collect::<Vec<_>>().join(" · ");
+                let all = res.lost.iter().map(|l| format!("{} : {}", l.r#ref, l.reason)).collect::<Vec<_>>().join("\n");
+                out.push(row(format!("Ce que la recherche ne couvre pas · {}", res.lost.len()), sub, 0.4, false, PaletteAct::Toast(all)));
+            }
+            let found: Vec<(String, String, String)> = res.hits.iter().map(|h| (h.r#ref.clone(), h.project.clone(), h.name.clone())).collect();
+            let light = PaletteAct::Flow(flow::Act::LightCode(res.query.clone(), found, res.matched));
+            if res.matched > n {
+                out.push(row(format!("{} recipes contiennent « {q} »", res.matched), format!("les {n} premières sont listées"), 0.5, false, light.clone()));
+            }
+            if n > 1 {
+                let p = res.progress;
+                let sub = if p.done { String::new() } else { format!("index incomplet : {} recipes sur {}", p.read, p.total) };
+                out.push(row(format!("Allumer sur le flow les {} recipes qui contiennent « {q} »", res.matched), sub, 1.0, true, light));
+            }
+        }
         if let Some(Ok(list)) = self.palette_projects.as_mut().and_then(|t| t.ready()) {
             for pr in &list.projects {
                 out.push(Entry {
@@ -545,6 +599,21 @@ impl App {
                     f.act(a, &self.server, ctx);
                 }
             }
+            PaletteAct::Code(r, project, name) => {
+                if let Screen::Flow(f) = &mut self.screen
+                    && f.reveal_code(&self.server, ctx, &r, &project, &name)
+                {
+                    return Go::Stay;
+                }
+                // In a project not on screen: the window goes there.
+                self.edit_on_open = true;
+                let instance = match &self.screen {
+                    Screen::Flow(f) => f.instance.clone(),
+                    Screen::Home(h) => h.instance.clone(),
+                };
+                return Go::Flow { instance, project, object: name };
+            }
+            PaletteAct::Toast(text) => self.toast = Some((text, true, ctx.input(|i| i.time))),
             PaletteAct::Project(key) => {
                 let instance = match &self.screen {
                     Screen::Flow(f) => f.instance.clone(),

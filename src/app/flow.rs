@@ -35,6 +35,9 @@ pub(crate) struct FlowView {
     waves: super::wave::Waves,
     /// The object to land on once the flow is in, as `dku native P/o` says.
     land_on: String,
+    /// The recipe landed on opens in the editor: a code search's hit in a
+    /// project not on screen.
+    pub edit_on_land: bool,
     /// What the next flow read selects in place of what is selected: a
     /// renamed object, under its new id.
     select_after: Option<String>,
@@ -261,6 +264,19 @@ pub(crate) enum Act {
     ClearSelection,
     /// `storageMulti`: the storage of the selection's datasets.
     Storage,
+    /// What the menu opens on the selected object: its code, beside the
+    /// editor, its settings, its first rows, its columns' lineage.
+    Edit,
+    Beside,
+    RecipeSettings,
+    DatasetSettings,
+    Rows,
+    ColumnLineage,
+    /// `copyText(linkTo(node))`: the command that opens the selection.
+    CopyLink,
+    /// `lightCodeHits`: what the code search found, lit on the flow — by
+    /// ref, project and name, spelt both ways — of how many in the instance.
+    LightCode(String, Vec<(String, String, String)>, usize),
 }
 
 /// `openMenu` at a point of the canvas, on an object, a zone (by index)
@@ -323,6 +339,7 @@ impl FlowView {
             hover: None,
             hover_proxy: None,
             land_on: object.to_string(),
+            edit_on_land: false,
             select_after: None,
             insp_rename: None,
             menu: None,
@@ -826,6 +843,11 @@ impl FlowView {
             let i = flow.nodes.iter().position(|n| n.id == self.land_on);
             self.land_on.clear();
             self.select(i);
+            if std::mem::take(&mut self.edit_on_land)
+                && let Some(n) = i.map(|i| flow.nodes[i].clone()).filter(|n| n.kind == "recipe")
+            {
+                self.run_pick(server, ui.ctx(), &flow, &n, Pick::Edit);
+            }
         }
         if self.view.is_none() {
             // What the console covers of the bottom is out of the framing.
@@ -1745,12 +1767,16 @@ impl FlowView {
                 let text = format!("Lineage · zone {}", self.zone.as_ref().map_or("", |z| z.name()));
                 vec![(text.clone(), (10.0 + width(&text, &font) + 10.0).max(124.0 - 2.0)), ("Isoler".into(), 10.0 + width("Isoler", &font) + 10.0)]
             }
-            None if self.filter.is_some() => {
+            // What a filter lit wins over the selection it leaves in place.
+            _ if self.filter.is_some() => {
                 // A filter's lens may be cleared: its text, then a cross.
                 let text = self.filter.clone().unwrap_or_default();
                 let mut v = vec![(text.clone(), (10.0 + width(&text, &font) + 7.0 + 9.0 + 10.0).max(124.0 - 2.0))];
                 if self.lineage.as_ref().is_some_and(|l| l.len() >= 2) {
                     v.push(("Isoler".into(), 10.0 + width("Isoler", &font) + 10.0));
+                }
+                if self.selected.map(|i| &flow.nodes[i]).is_some_and(|n| n.kind == "dataset" && n.foreign.is_empty()) {
+                    v.push(("Colonnes".into(), 10.0 + width("Colonnes", &font) + 10.0));
                 }
                 v
             }
@@ -1916,7 +1942,7 @@ impl FlowView {
             at.x += w + 2.0 + 8.0;
             if k == 0 {
                 self.spots.push(("#lineage-pill", r));
-                if (self.selected.is_none() && self.zone.is_none() && self.multi.is_none()) || self.col_lineage.is_some() || self.isolated.is_some() {
+                if (self.selected.is_none() && self.zone.is_none() && self.multi.is_none()) || self.col_lineage.is_some() || self.isolated.is_some() || self.filter.is_some() {
                     // `.lens-lit`: clearing what the filter lit.
                     let clicked = kit::lens_lit(ui, &painter, p, r, ui.scope_id().with("lens"), t);
                     if clicked && self.col_lineage.is_some() {
@@ -1924,8 +1950,9 @@ impl FlowView {
                     } else if clicked && self.isolated.is_some() {
                         self.dock_ask = Some(DockAsk::LeaveIsolation);
                     } else if clicked {
+                        // `lightSelection`: the lineage back to what is selected.
                         self.filter = None;
-                        self.lineage = None;
+                        self.lineage = self.selected.filter(|_| self.job_view.is_none()).map(|i| lineage(flow, &flow.nodes[i].id));
                         self.scen_lit = false;
                     }
                     continue;
@@ -2028,21 +2055,32 @@ impl FlowView {
                 add("Construire ce qui manque", "⇧B", Act::Build(BuildMode::Missing), &n.name);
                 add("Tout reconstruire en amont…", "⌥B", Act::Build(BuildMode::All), &n.name);
             }
-            if n.kind == "dataset" && n.foreign.is_empty() && n.sub_type == "Snowflake" {
-                add("Interroger dans la console SQL", "", Act::Query(n.name.clone()), &n.name);
+            if n.kind == "recipe" {
+                add("Éditer le code", "E", Act::Edit, &n.name);
+                add("Ouvrir à côté de l'éditeur", "⇧E", Act::Beside, &n.name);
+                add("Réglages de la recipe", "S", Act::RecipeSettings, &n.name);
             }
             if n.kind == "dataset" && n.foreign.is_empty() {
+                add("Réglages du dataset", "S", Act::DatasetSettings, &n.name);
+                add("Premières lignes", "D", Act::Rows, &n.name);
+                if n.sub_type == "Snowflake" {
+                    add("Interroger dans la console SQL", "", Act::Query(n.name.clone()), &n.name);
+                }
                 add("Nouvelle recipe à partir d'ici", "N", Act::Compose("recipe"), &n.name);
-            }
-            if n.foreign.is_empty() {
-                add("Changer de zone…", "", Act::Zone, &n.name);
-                add("Supprimer…", "Suppr", Act::Remove, &n.name);
             }
             if n.foreign.is_empty() && (n.kind == "recipe" || n.kind == "dataset") {
                 add("Renommer…", "F2", Act::Rename, &n.name);
             }
+            if n.foreign.is_empty() {
+                add("Copier le lien dku", "", Act::CopyLink, "la commande qui ouvre cet objet");
+                add("Changer de zone…", "", Act::Zone, &n.name);
+                add("Supprimer…", "Suppr", Act::Remove, &n.name);
+            }
             add("Cadrer le lineage", "L", Act::Lineage, &n.name);
             add("Isoler le lineage", "I", Act::Isolate, &n.name);
+            if n.kind == "dataset" && n.foreign.is_empty() {
+                add("Lineage des colonnes", "⇧L", Act::ColumnLineage, &n.name);
+            }
             add("Ouvrir dans DSS", "", Act::OpenInDss, &n.name);
         }
         add("Nouveau dataset", "⇧N", Act::Compose("dataset"), "");
@@ -2136,10 +2174,63 @@ impl FlowView {
         Source::Entries(out)
     }
 
+    /// `revealRef`, then `editSelected`: a code search's hit, by its ref
+    /// or, in its own project, by its name, selected where it is and opened
+    /// in the editor. False when this flow does not hold it.
+    pub fn reveal_code(&mut self, server: &Server, ctx: &egui::Context, r: &str, project: &str, name: &str) -> bool {
+        let Some(flow) = self.flow.clone() else { return false };
+        let found = flow.nodes.iter().position(|n| n.id == r).or_else(|| (project == self.project).then(|| flow.nodes.iter().position(|n| n.id == name)).flatten());
+        let Some(i) = found else { return false };
+        self.select(Some(i));
+        if let Some(v) = self.view {
+            self.center_on(i, v.zoom);
+        }
+        let n = flow.nodes[i].clone();
+        if n.kind == "recipe" {
+            self.run_pick(server, ctx, &flow, &n, Pick::Edit);
+        }
+        true
+    }
+
     /// Carries out what the palette chose.
     pub fn act(&mut self, act: Act, server: &Server, ctx: &egui::Context) {
         let Some(flow) = self.flow.clone() else { return };
         match act {
+            Act::Edit | Act::Beside | Act::RecipeSettings | Act::DatasetSettings | Act::Rows | Act::ColumnLineage => {
+                let Some(n) = self.selected.map(|i| flow.nodes[i].clone()) else { return };
+                let pick = match act {
+                    Act::Edit => Pick::Edit,
+                    Act::Beside => Pick::Beside,
+                    Act::RecipeSettings => Pick::RecipeSettings,
+                    Act::DatasetSettings => Pick::DatasetSettings,
+                    Act::Rows => Pick::Rows,
+                    _ => Pick::Columns,
+                };
+                self.run_pick(server, ctx, &flow, &n, pick);
+            }
+            Act::CopyLink => {
+                let Some(n) = self.selected.map(|i| &flow.nodes[i]) else { return };
+                let other = if self.instance == server.config().default_instance { String::new() } else { format!(" -instance {}", self.instance) };
+                let link = format!("dku flow{other} {}/{}", self.project, n.id);
+                ctx.copy_text(link.clone());
+                self.toast = Some(format!("Copié : {link}"));
+            }
+            Act::LightCode(query, found, matched) => {
+                // Named the instance's way, PROJECTKEY.name, where a project's
+                // own flow names its objects without the prefix.
+                let has = |id: &str| flow.nodes.iter().any(|n| n.id == id);
+                let hits: HashSet<String> = found
+                    .iter()
+                    .filter_map(|(r, project, name)| if has(r) { Some(r.clone()) } else { (*project == self.project && has(name)).then(|| name.clone()) })
+                    .collect();
+                self.filter = Some(format!("« {query} » · {} objets", hits.len()));
+                if hits.len() < matched {
+                    // The rest are in projects this flow does not hold.
+                    self.toast = Some(format!("{} allumées ici sur {matched} dans l'instance — la vue instance les montre toutes.", hits.len()));
+                }
+                self.lineage = Some(hits);
+                self.frame_lit(&flow);
+            }
             Act::Select(id) => {
                 let i = flow.nodes.iter().position(|n| n.id == id);
                 self.select(i);
@@ -2263,7 +2354,6 @@ impl FlowView {
             Act::Isolate => self.dock_ask = Some(if self.isolated.is_some() { DockAsk::LeaveIsolation } else { DockAsk::Isolate }),
             Act::Filter(q, kind) => {
                 let hits = filter_nodes(&flow, &q, kind);
-                self.select(None);
                 self.filter = Some(format!("« {q} » · {} objets", hits.len()));
                 self.lineage = Some(hits);
                 self.frame_lit(&flow);

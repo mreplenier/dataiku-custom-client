@@ -16,7 +16,7 @@ use axum::response::Response;
 use serde::Serialize;
 
 use super::{Params, Server, bad, fail, ok, param, within};
-use crate::dss;
+use crate::dss::{self, Client};
 use crate::dss::codesearch::{CodeIndex, CodeResult, SearchOptions};
 
 /// How long an index is reused. Long, because code changes when someone edits
@@ -87,36 +87,47 @@ pub(crate) async fn handle_code_search(State(s): State<Server>, q: Params) -> Re
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let instance = client.instance().name.clone();
-    let ix = match s.search.lookup(&instance, param(&q, "refresh") == "1") {
-        Some(ix) => ix,
-        None => {
-            // What to read, fetched *before* anything is registered: a failure
-            // here must leave the store as it was, or the next half hour of
-            // searches answers out of an index nothing will ever fill.
-            let (refs, lost) = match within(180, client.instance_code_refs(0)).await {
-                Ok(got) => got,
-                Err(e) => return fail(&e),
-            };
-            let ix = Arc::new(CodeIndex::new());
-            // A project that could not be read is a hole in every search from
-            // now on, and there is no other screen that would say so: the code
-            // search is the only thing here that reads the whole instance.
-            for l in &lost {
-                ix.mark_unread(&l.r#ref, &l.reason);
+    match s.code_search(&client, param(&q, "q"), param(&q, "refresh") == "1").await {
+        Ok(result) => ok(&CodeSearchResponse { result, instance: client.instance().name.clone() }),
+        Err(e) => fail(&e),
+    }
+}
+
+impl Server {
+    /// `q` in the code of every recipe of the instance, answered from its
+    /// index as it stands — started here when there is none, or a fresh one
+    /// when `fresh`.
+    pub(crate) async fn code_search(&self, client: &Client, q: &str, fresh: bool) -> anyhow::Result<CodeResult> {
+        let instance = client.instance().name.clone();
+        let ix = match self.search.lookup(&instance, fresh) {
+            Some(ix) => ix,
+            None => {
+                // What to read, fetched *before* anything is registered: a
+                // failure here must leave the store as it was, or the next
+                // half hour of searches answers out of an index nothing will
+                // ever fill.
+                let (refs, lost) = within(180, client.instance_code_refs(0)).await?;
+                let ix = Arc::new(CodeIndex::new());
+                // A project that could not be read is a hole in every search
+                // from now on, and there is no other screen that would say
+                // so: the code search is the only thing here that reads the
+                // whole instance.
+                for l in &lost {
+                    ix.mark_unread(&l.r#ref, &l.reason);
+                }
+                // Detached from the request: the fill outlives the search
+                // that started it, which is the whole point of answering from
+                // a partial index. In the background lane: every recipe of
+                // the instance is read here, and a click meanwhile should not
+                // wait for a slot behind them.
+                let (filler, c) = (ix.clone(), client.clone());
+                let fill = tokio::spawn(dss::background(async move {
+                    let _ = tokio::time::timeout(INDEX_BUDGET, filler.fill(&c, refs)).await;
+                }));
+                self.search.install(&instance, ix.clone(), fill.abort_handle());
+                ix
             }
-            // Detached from the request: the fill outlives the search that
-            // started it, which is the whole point of answering from a
-            // partial index. In the background lane: every recipe of the
-            // instance is read here, and a click meanwhile should not wait
-            // for a slot behind them.
-            let (filler, c) = (ix.clone(), client.clone());
-            let fill = tokio::spawn(dss::background(async move {
-                let _ = tokio::time::timeout(INDEX_BUDGET, filler.fill(&c, refs)).await;
-            }));
-            s.search.install(&instance, ix.clone(), fill.abort_handle());
-            ix
-        }
-    };
-    ok(&CodeSearchResponse { result: ix.search(param(&q, "q").trim(), SearchOptions::default()), instance })
+        };
+        Ok(ix.search(q.trim(), SearchOptions::default()))
+    }
 }
