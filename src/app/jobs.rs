@@ -126,6 +126,8 @@ pub(crate) enum Pick {
     Dss(String, String, String),
     /// A step's object, brought to the middle and selected.
     Step(String),
+    /// « Voir sur le flow »: the job, by id, laid out on its own.
+    Flow(String),
 }
 
 /// `JOB_MODES`.
@@ -137,17 +139,38 @@ fn mode_words(m: BuildMode) -> &'static str {
     }
 }
 
+/// Where a step, an object or a zone has got to in a build (`actState`).
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Step {
+    Running,
+    Done,
+    Failed,
+    Waiting,
+}
+
 /// `actState`.
-fn act_state(a: &Activity) -> &'static str {
+fn act_state(a: &Activity) -> Step {
     if a.failed {
-        "failed"
+        Step::Failed
     } else if a.done {
-        "done"
+        Step::Done
     } else if a.state == "RUNNING" {
-        "running"
+        Step::Running
     } else {
-        "waiting"
+        Step::Waiting
     }
+}
+
+/// A build as the flow on screen draws it (`applyJobStates`,
+/// `_rollUpZones`).
+pub(crate) struct JobStates {
+    pub nodes: HashMap<String, Step>,
+    /// Per zone, how many of its datasets are written out of how many, and
+    /// where it stands — failed if one failed, running if one runs, done
+    /// once all are.
+    pub zones: HashMap<String, (usize, usize, Step)>,
+    /// The states its steps are in, for the key.
+    pub seen: Vec<Step>,
 }
 
 /// `jobGraph`: the build's steps in the order the flow puts them, recovered
@@ -158,9 +181,12 @@ fn act_state(a: &Activity) -> &'static str {
 pub(crate) struct Dag<'a> {
     pub stages: Vec<Vec<&'a Activity>>,
     pub loose: Vec<&'a Activity>,
+    /// Its steps and what the flow puts between them: what « Voir sur le
+    /// flow » lays out on its own.
+    pub nodes: HashSet<&'a str>,
 }
 
-pub(crate) fn job_graph<'a>(j: &'a Job, f: &FlowResponse, project: &str) -> Option<Dag<'a>> {
+pub(crate) fn job_graph<'a>(j: &'a Job, f: &'a FlowResponse, project: &str) -> Option<Dag<'a>> {
     if j.project != project || j.activities.is_empty() {
         return None;
     }
@@ -194,6 +220,7 @@ pub(crate) fn job_graph<'a>(j: &'a Job, f: &FlowResponse, project: &str) -> Opti
         }
     }
     let is_step: HashSet<&str> = steps.iter().copied().collect();
+    let mut nodes = is_step.clone();
     let mut next: HashMap<&str, Vec<&str>> = HashMap::new();
     for &from in &steps {
         let mut found = vec![];
@@ -207,6 +234,7 @@ pub(crate) fn job_graph<'a>(j: &'a Job, f: &FlowResponse, project: &str) -> Opti
                 if is_step.contains(to) {
                     found.push(to);
                 } else if upstream.contains(to) {
+                    nodes.insert(to);
                     stack.push(to);
                 }
             }
@@ -254,7 +282,85 @@ pub(crate) fn job_graph<'a>(j: &'a Job, f: &FlowResponse, project: &str) -> Opti
         stage.sort_by(|a, b| a.target.cmp(&b.target));
     }
     stages.retain(|s| !s.is_empty());
-    Some(Dag { stages, loose })
+    Some(Dag { stages, loose, nodes })
+}
+
+/// `placeable`: whether a job can be laid out on the flow on screen — the
+/// cheap half of `job_graph`, for the list.
+fn placeable(j: &Job, flow: Option<(&FlowResponse, &str)>) -> bool {
+    flow.is_some_and(|(f, project)| j.project == project && j.activities.iter().any(|a| !a.target.is_empty() && f.nodes.iter().any(|n| n.id == a.target)))
+}
+
+/// `applyJobStates`: the targets of the build's steps have a state of
+/// their own; anything else takes the state of the nearest thing below it
+/// that has one, breadth first — a recipe is the writing of what it writes.
+/// Then `_rollUpZones`, over the datasets only.
+pub(crate) fn job_states(j: &Job, f: &FlowResponse, project: &str) -> Option<JobStates> {
+    if j.project != project {
+        return None;
+    }
+    let mut nodes: HashMap<String, Step> = HashMap::new();
+    for a in &j.activities {
+        if !a.target.is_empty() && f.nodes.iter().any(|n| n.id == a.target) {
+            nodes.insert(a.target.clone(), act_state(a));
+        }
+    }
+    if nodes.is_empty() {
+        return None;
+    }
+    let mut down: HashMap<&str, Vec<&str>> = HashMap::new();
+    for e in &f.edges {
+        down.entry(e.from.as_str()).or_default().push(e.to.as_str());
+    }
+    let own = nodes.clone();
+    for n in &f.nodes {
+        if own.contains_key(&n.id) {
+            continue;
+        }
+        let mut seen: HashSet<&str> = HashSet::from([n.id.as_str()]);
+        let mut queue = vec![n.id.as_str()];
+        let mut i = 0;
+        'walk: while i < queue.len() {
+            for &next in down.get(queue[i]).into_iter().flatten() {
+                if !seen.insert(next) {
+                    continue;
+                }
+                if let Some(&s) = own.get(next) {
+                    nodes.insert(n.id.clone(), s);
+                    break 'walk;
+                }
+                queue.push(next);
+            }
+            i += 1;
+        }
+    }
+    // Per zone: written, running, failed, out of how many.
+    let mut counts: HashMap<&str, [usize; 4]> = HashMap::new();
+    for n in f.nodes.iter().filter(|n| n.kind != "recipe") {
+        let c = counts.entry(n.zone.as_str()).or_default();
+        c[0] += 1;
+        match nodes.get(&n.id) {
+            Some(Step::Done) => c[1] += 1,
+            Some(Step::Running) => c[2] += 1,
+            Some(Step::Failed) => c[3] += 1,
+            _ => {}
+        }
+    }
+    let zones = counts
+        .into_iter()
+        .map(|(z, [total, done, running, failed])| {
+            let step = if failed > 0 { Step::Failed } else if running > 0 { Step::Running } else if done == total { Step::Done } else { Step::Waiting };
+            (z.to_string(), (done, total, step))
+        })
+        .collect();
+    let mut seen = vec![];
+    for a in &j.activities {
+        let s = act_state(a);
+        if !seen.contains(&s) {
+            seen.push(s);
+        }
+    }
+    Some(JobStates { nodes, zones, seen })
 }
 
 impl Jobs {
@@ -446,8 +552,9 @@ impl Jobs {
 
     /// `#jobs-pill` in its island against `right`, or the list it turns
     /// into when open; answers the job whose link was clicked. A click on
-    /// a row opens its detail panel.
-    pub fn draw_pill(&mut self, ui: &mut egui::Ui, p: &Palette, right: f32, top: f32, name: impl Fn(&str, &str) -> String) -> Option<Pick> {
+    /// a row opens its detail panel. `flow`: the flow on screen and its
+    /// project, which a job may be laid out on.
+    pub fn draw_pill(&mut self, ui: &mut egui::Ui, p: &Palette, right: f32, top: f32, flow: Option<(&FlowResponse, &str)>, name: impl Fn(&str, &str) -> String) -> Option<Pick> {
         let w = self.pill_width(ui, p)?;
         let island = Rect::from_min_size(pos2(right - w, top), vec2(w, kit::ISLAND_H));
         let now = ui.input(|i| i.time);
@@ -460,7 +567,7 @@ impl Jobs {
             }
             return None;
         }
-        self.panel(ui, p, island, right, top, now, &name)
+        self.panel(ui, p, island, right, top, now, flow, &name)
     }
 
     /// `.jobs-wrap` with its pill.
@@ -495,7 +602,8 @@ impl Jobs {
     /// pill's island grows into it and folds back
     /// (`::view-transition-*(pop)`), as the scenarios' list does.
     #[allow(clippy::too_many_arguments)]
-    fn panel(&mut self, ui: &mut egui::Ui, p: &Palette, island: Rect, right: f32, top: f32, now: f64, name: &impl Fn(&str, &str) -> String) -> Option<Pick> {
+    #[allow(clippy::too_many_arguments)]
+    fn panel(&mut self, ui: &mut egui::Ui, p: &Palette, island: Rect, right: f32, top: f32, now: f64, flow: Option<(&FlowResponse, &str)>, name: &impl Fn(&str, &str) -> String) -> Option<Pick> {
         let mut clear = false;
         let mut open: Option<Pick> = None;
         let mut detail: Option<String> = None;
@@ -589,11 +697,29 @@ impl Jobs {
                 // `.jobs-bar span`: its width moves over --dur.
                 let pct = ui.ctx().animate_value_with_time(ui.scope_id().with(("job-bar", &j.id)), pct, kit::DUR);
                 painter.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * pct, 3.0)), 2.0, bar_color);
+                // `.jobs-actions`: `.jobs-flow` in the accent, the action the
+                // row is for, then `.jobs-link`, 12 px apart.
+                let mut lx = x;
+                if placeable(j, flow) {
+                    let g = painter.layout_no_wrap("Voir sur le flow".into(), font.clone(), p.accent);
+                    let r = Rect::from_min_size(pos2(lx, bar.bottom() + 5.0), vec2(g.size().x, 17.4));
+                    let fr = ui.interact(r, ui.scope_id().with(("job-flow", &j.id)), Sense::click());
+                    if fr.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        let base = r.center().y + g.size().y / 2.0 - 2.5;
+                        painter.hline(r.x_range(), base, Stroke::new(1.0, p.accent));
+                    }
+                    painter.galley(pos2(lx, r.center().y - g.size().y / 2.0), g, p.accent);
+                    if fr.clicked() {
+                        open = Some(Pick::Flow(j.id.clone()));
+                    }
+                    lx = r.right() + 12.0;
+                }
                 // `.jobs-link`: the job in DSS.
                 let lw = painter.layout_no_wrap("Ouvrir dans DSS".into(), font.clone(), p.text_dim).size().x;
-                let link = Rect::from_min_size(pos2(x, bar.bottom() + 5.0), vec2(lw, 17.4));
+                let link = Rect::from_min_size(pos2(lx, bar.bottom() + 5.0), vec2(lw, 17.4));
                 let lr = ui.interact(link, ui.scope_id().with(("job-link", &j.id)), Sense::click());
-                painter.text(pos2(x, link.center().y), Align2::LEFT_CENTER, "Ouvrir dans DSS", font, if lr.hovered() { p.accent } else { p.text_dim });
+                painter.text(pos2(lx, link.center().y), Align2::LEFT_CENTER, "Ouvrir dans DSS", font, if lr.hovered() { p.accent } else { p.text_dim });
                 if lr.clicked() {
                     open = Some(Pick::Dss(j.instance.clone(), j.project.clone(), j.id.clone()));
                 }
@@ -616,6 +742,9 @@ impl Jobs {
             if self.list.is_empty() {
                 self.set_open(false, now);
             }
+        } else if matches!(open, Some(Pick::Flow(_))) {
+            // Straight to the flow, without the detail panel on the way.
+            self.set_open(false, now);
         } else if let Some(id) = detail.filter(|_| open.is_none()) {
             self.set_open(false, now);
             self.acts_scroll = 0.0;
@@ -750,11 +879,21 @@ impl Jobs {
             }
             y += line + 6.0;
 
-            // `.inspector-actions`, held to the foot: Relancer once the job
-            // has stopped, the link out across the row while it runs.
-            let foot = inner.bottom() - (14.0 + 1.0 + 13.0 + 29.0);
+            // `.inspector-actions`, held to the foot: « Voir sur le flow »
+            // across the row once there is a DAG to show, then Relancer
+            // once the job has stopped, the link out across the row while
+            // it runs.
+            let dag = flow.and_then(|f| job_graph(j, f, project));
+            let first = if dag.is_some() { 29.0 + 6.0 } else { 0.0 };
+            let foot = inner.bottom() - (14.0 + 1.0 + 13.0 + first + 29.0);
             painter.hline(x..=x + w, (foot + 14.0).round() + 0.5, Stroke::new(1.0, p.border));
-            let by = foot + 14.0 + 1.0 + 13.0;
+            let mut by = foot + 14.0 + 1.0 + 13.0;
+            if dag.is_some() {
+                if inspector::button(ui, &painter, p, Rect::from_min_size(pos2(x, by), vec2(w, 29.0)), "Voir sur le flow", ButtonLook::Primary, 13.0).clicked() {
+                    pick = Some(Pick::Flow(j.id.clone()));
+                }
+                by += first;
+            }
             let half = (w - 6.0) / 2.0;
             let open_r = if j.done { Rect::from_min_size(pos2(x + half + 6.0, by), vec2(half, 29.0)) } else { Rect::from_min_size(pos2(x, by), vec2(w, 29.0)) };
             if j.done {
@@ -770,14 +909,13 @@ impl Jobs {
             // for; scrolling on its own.
             let list = Rect::from_min_max(pos2(panel.left() + 1.0, y), pos2(panel.right() - 1.0, foot));
             let lp = painter.with_clip_rect(list.intersect(painter.clip_rect()));
-            let dag = flow.and_then(|f| job_graph(j, f, project));
             let known = |t: &str| !t.is_empty() && j.project == project && flow.is_some_and(|f| f.nodes.iter().any(|n| n.id == t));
             let mut rows: Vec<Row> = vec![];
             match &dag {
                 _ if j.activities.is_empty() => rows.push(Row::Empty(if j.note.is_empty() { "L'instance ne détaille pas les étapes de ce job.".into() } else { j.note.clone() })),
                 Some(d) => {
                     for (i, stage) in d.stages.iter().enumerate() {
-                        rows.push(Row::Stage(i, stage.len(), stage.iter().any(|a| act_state(a) == "running")));
+                        rows.push(Row::Stage(i, stage.len(), stage.iter().any(|a| act_state(a) == Step::Running)));
                         rows.extend(stage.iter().map(|a| Row::Act(a, true)));
                     }
                     rows.extend(d.loose.iter().map(|a| Row::Act(a, true)));
@@ -841,10 +979,10 @@ impl Jobs {
                         // Its box's bottom on the text's baseline.
                         let dot = pos2(left + 3.0, ry + 4.0 + line / 2.0 + 1.35);
                         match state {
-                            "waiting" => lp.circle_stroke(dot, 3.0 - 0.65, Stroke::new(1.3, p.text_faint)),
-                            s => lp.circle_filled(dot, 3.0, if s == "running" { p.accent } else if s == "done" { p.ok } else { p.danger }),
+                            Step::Waiting => lp.circle_stroke(dot, 3.0 - 0.65, Stroke::new(1.3, p.text_faint)),
+                            s => lp.circle_filled(dot, 3.0, if s == Step::Running { p.accent } else if s == Step::Done { p.ok } else { p.danger }),
                         };
-                        let ink = if state == "waiting" { p.text_dim } else { p.text };
+                        let ink = if state == Step::Waiting { p.text_dim } else { p.text };
                         for (q, l) in names.iter().enumerate() {
                             lp.text(pos2(left + 6.0 + 7.0, ry + 4.0 + line * (q as f32 + 0.5)), Align2::LEFT_CENTER, l, sans(12.0, 400), ink);
                         }

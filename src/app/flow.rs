@@ -161,6 +161,10 @@ pub(crate) struct FlowView {
     isolated: Option<usize>,
     whole: Option<Arc<FlowResponse>>,
     isolating: Option<(Isolating, Task<Result<FlowResponse, String>>)>,
+    /// The build the isolated flow is (`state.jobView`): its id and
+    /// targets, and how far it has got, read again on every frame.
+    job_view: Option<(String, Vec<String>)>,
+    job: Option<super::jobs::JobStates>,
     /// The selection of several in the inspector's place (multi.rs), the
     /// one leaving it, and the box a Maj+glisser is drawing, in flow units.
     multi: Option<super::multi::Multi>,
@@ -182,6 +186,9 @@ struct Isolating {
     count: usize,
     keep: Option<String>,
     zoom: f32,
+    /// A build's (`isolateJob`): its id and targets, where it stands, and
+    /// what the toast says of it.
+    job: Option<(String, Vec<String>, Option<super::jobs::JobStates>, String)>,
 }
 
 /// What the lens asked.
@@ -378,6 +385,8 @@ impl FlowView {
             isolated: None,
             whole: None,
             isolating: None,
+            job_view: None,
+            job: None,
             multi: None,
             gone_multi: None,
             gone_rm: None,
@@ -574,6 +583,7 @@ impl FlowView {
                         let at = self.anchor();
                         let multi = self.multi.take();
                         self.isolated = None;
+                        (self.job_view, self.job) = (None, None);
                         self.whole = Some(f.clone());
                         self.adopt(ui.ctx(), p, f.clone());
                         let again = kept.and_then(|id| f.nodes.iter().position(|n| n.id == id));
@@ -625,7 +635,7 @@ impl FlowView {
         if let Some(f) = &self.flow
             && self.labelled_dark != p.dark
         {
-            self.labels = canvas::labels(ui.ctx(), f, p);
+            self.labels = canvas::labels(ui.ctx(), f, p, self.job_view.is_none());
             self.labelled_dark = p.dark;
         }
         let mut home = Go::Stay;
@@ -1011,7 +1021,9 @@ impl FlowView {
             (_, _, Some(i)) => vec![flow.nodes[i].id.clone()],
             _ => vec![],
         };
+        // A build on screen owns the foreground: nothing previews over it.
         let preview = match (zone_mode, self.hover, self.hover_zone) {
+            _ if self.job_view.is_some() => None,
             (false, Some(i), _) => Some(super::wave::Preview::Card(i)),
             (true, _, Some(z)) => Some(super::wave::Preview::Zone(z)),
             _ => None,
@@ -1045,6 +1057,7 @@ impl FlowView {
             zone_mode,
             wave,
             preview,
+            job: self.job.as_ref(),
         };
         let mut col_ask = None;
         match &mut self.col_lineage {
@@ -1662,6 +1675,15 @@ impl FlowView {
             items = vec![Key::Dot("Construit par un scénario actif", p.ok), Key::Dot("Construit par aucun", p.warn)];
         } else if let Some(keys) = self.views.legend(p) {
             items = keys;
+        } else if let Some(j) = self.job.as_ref().filter(|_| self.job_view.is_some()) {
+            // `JOB_LEGEND`, the steps the build has: in that view nothing on
+            // the canvas says whether an object is up to date.
+            use super::jobs::Step;
+            items = [(Step::Running, "En cours d'écriture", p.accent), (Step::Done, "Construit", p.ok), (Step::Failed, "En échec", p.danger), (Step::Waiting, "Pas encore construit", p.text_faint)]
+                .into_iter()
+                .filter(|(s, ..)| j.seen.contains(s))
+                .map(|(s, l, c)| if s == Step::Waiting { Key::Ring(l, c) } else { Key::Dot(l, c) })
+                .collect();
         }
         let key_font = sans(12.0, 400);
         let key_widths: Vec<f32> = items
@@ -1682,6 +1704,18 @@ impl FlowView {
                 let mut v = vec![(text.clone(), (10.0 + width(&text, &font) + 7.0 + 9.0 + 10.0).max(124.0 - 2.0))];
                 if let Some(lost) = c.lost_label() {
                     v.push((lost.clone(), 10.0 + width(&lost, &font) + 10.0));
+                }
+                v
+            }
+            _ if self.job_view.is_some() => {
+                // A build is named by its targets, and left by its cross.
+                let targets: Vec<&str> = self.job_view.as_ref().map_or(vec![], |(_, t)| {
+                    t.iter().map(|r| flow.nodes.iter().find(|n| &n.id == r).filter(|n| !n.name.is_empty()).map_or(r.as_str(), |n| n.name.as_str())).collect()
+                });
+                let text = format!("Build · {}", targets.join(", "));
+                let mut v = vec![(text.clone(), (10.0 + width(&text, &font) + 7.0 + 9.0 + 10.0).max(124.0 - 2.0))];
+                if self.selected.map(|i| &flow.nodes[i]).is_some_and(|n| n.kind == "dataset" && n.foreign.is_empty()) {
+                    v.push(("Colonnes".into(), 10.0 + width("Colonnes", &font) + 10.0));
                 }
                 v
             }
@@ -2882,10 +2916,10 @@ impl FlowView {
                 None => (&**old, None),
             };
             let now = ctx.input(|i| i.time);
-            self.settle = super::settle::Settle::new(ctx, p, before, fades, cam, &f, now);
+            self.settle = super::settle::Settle::new(ctx, p, before, fades, cam, &f, now, self.job_view.is_none());
             ctx.request_repaint();
         }
-        self.labels = canvas::labels(ctx, &f, p);
+        self.labels = canvas::labels(ctx, &f, p, self.job_view.is_none());
         self.labelled_dark = p.dark;
         self.flow = Some(f);
     }
@@ -2925,7 +2959,7 @@ impl FlowView {
         }
         // The scale one was reading at: isolating is not a request to be
         // shown the path from far away.
-        let how = Isolating { count: ids.len(), keep: self.selected.map(|i| flow.nodes[i].id.clone()), zoom: self.view.map_or(1.0, |v| v.zoom) };
+        let how = Isolating { count: ids.len(), keep: self.selected.map(|i| flow.nodes[i].id.clone()), zoom: self.view.map_or(1.0, |v| v.zoom), job: None };
         let (s, i, p) = (server.clone(), self.instance.clone(), self.project.clone());
         let task = Task::spawn(ctx, async move {
             let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
@@ -2934,21 +2968,77 @@ impl FlowView {
         self.isolating = Some((how, task));
     }
 
+    /// `isolateJob`: a build's steps and what the flow puts between them,
+    /// laid out on their own, as an isolation is — drawn as how far it has
+    /// got.
+    pub fn show_job(&mut self, server: &Server, ctx: &egui::Context, j: &super::jobs::Job) {
+        let Some(flow) = &self.flow else { return };
+        let Some(dag) = super::jobs::job_graph(j, flow, &self.project) else {
+            self.toast = Some("Ce build ne peut pas être posé sur le flow affiché.".into());
+            return;
+        };
+        let ids: HashSet<String> = dag.nodes.iter().map(|s| s.to_string()).collect();
+        let steps: usize = dag.stages.iter().map(Vec::len).sum();
+        let said = format!("{steps} étapes en {} paliers", dag.stages.len());
+        let states = super::jobs::job_states(j, flow, &self.project);
+        // The selection stays, and the build is framed whole beside it.
+        let keep = self.selected.map(|i| flow.nodes[i].id.clone());
+        let how = Isolating { count: ids.len(), keep, zoom: 1.0, job: Some((j.id.clone(), j.targets.clone(), states, said)) };
+        let (s, i, p) = (server.clone(), self.instance.clone(), self.project.clone());
+        let task = Task::spawn(ctx, async move {
+            let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
+            s.subflow(&client, &p, &ids, 1.0).await.map_err(|e| format!("{e:#}"))
+        });
+        self.isolating = Some((how, task));
+    }
+
+    /// The build on screen, if one is.
+    pub fn job_view(&self) -> Option<&str> {
+        self.job_view.as_ref().map(|(id, _)| id.as_str())
+    }
+
+    /// Where the build on screen has got to: on every poll, since watching
+    /// it move is the point.
+    pub fn set_job(&mut self, states: Option<super::jobs::JobStates>) {
+        self.job = states.filter(|_| self.job_view.is_some());
+    }
+
     /// The isolated flow in: the selection kept, in the middle, at the scale
     /// it was read at, its lineage lit again; framed whole otherwise.
     fn isolate(&mut self, ctx: &egui::Context, p: &Palette, how: Isolating, f: Arc<FlowResponse>) {
         self.isolated = Some(how.count);
+        let framed = how.job.is_some();
+        let toast = match how.job {
+            Some((id, targets, states, said)) => {
+                (self.job_view, self.job) = (Some((id, targets)), states);
+                said
+            }
+            None => {
+                (self.job_view, self.job) = (None, None);
+                format!("{} objets isolés", how.count)
+            }
+        };
         let landing = how.keep.and_then(|id| f.nodes.iter().position(|n| n.id == id));
         self.adopt(ctx, p, f.clone());
+        let note = self.note.take();
         self.select(landing);
+        if framed && landing.is_some() {
+            self.note = note;
+        }
         match landing {
+            // A build is framed whole, short of the panel its selection keeps.
+            _ if framed => {
+                let mut room = self.usable;
+                room.max.y -= self.console.inset(self.full);
+                self.view = Some(fit_view(&f, self.full, room));
+            }
             Some(i) => self.center_on(i, how.zoom),
             None => {
                 let usable = Rect::from_min_max(pos2(self.full.left(), self.full.top() + TOPBAR_H), self.full.max);
                 self.view = Some(fit_view(&f, self.full, usable));
             }
         }
-        self.toast = Some(format!("{} objets isolés", how.count));
+        self.toast = Some(toast);
     }
 
     /// `leaveIsolation`: the whole flow back at once from its last reading,
@@ -2957,6 +3047,7 @@ impl FlowView {
         if self.isolated.take().is_none() {
             return;
         }
+        (self.job_view, self.job) = (None, None);
         if let Some(whole) = self.whole.clone() {
             let at = self.anchor();
             let keep = self.selected.and_then(|i| self.flow.as_ref().map(|f| f.nodes[i].id.clone()));
@@ -3002,7 +3093,7 @@ impl FlowView {
         let mut m = self.multi.take().unwrap_or_default();
         self.select(None);
         // `lightSelectionLineage`: the lineage of all of them at once.
-        self.lineage = Some(ids.iter().flat_map(|id| lineage(&flow, id)).collect());
+        self.lineage = self.job_view.is_none().then(|| ids.iter().flat_map(|id| lineage(&flow, id)).collect());
         m.set(ids, false);
         self.multi = Some(m);
     }
@@ -3225,7 +3316,9 @@ impl FlowView {
         if i.is_some() {
             self.close_zone();
         }
+        // A build on screen is what lights the flow, not a lineage.
         self.lineage = match (i, &self.flow) {
+            _ if self.job_view.is_some() => None,
             (Some(i), Some(f)) => Some(lineage(f, &f.nodes[i].id)),
             (None, Some(f)) => self.zone.as_ref().and_then(|z| zone_lineage(f, &z.id)),
             _ => None,
@@ -3259,7 +3352,7 @@ impl FlowView {
             s.0 = Form::Zone(panel.serial);
         }
         self.zone = Some(panel);
-        self.lineage = zone_lineage(flow, id);
+        self.lineage = zone_lineage(flow, id).filter(|_| self.job_view.is_none());
     }
 
     /// `closeInspector` on a zone: the panel leaves, its lineage with it.

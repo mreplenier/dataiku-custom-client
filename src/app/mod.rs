@@ -334,6 +334,11 @@ impl eframe::App for App {
                 match pick {
                     Some(jobs::Pick::Step(id)) => f.focus(&id),
                     Some(jobs::Pick::Dss(instance, project, id)) => self.open_job(&instance, &project, &id),
+                    Some(jobs::Pick::Flow(id)) => {
+                        if let Some(j) = self.jobs.list.iter().find(|j| j.id == id) {
+                            f.show_job(&self.server, &ctx, j);
+                        }
+                    }
                     None => {}
                 }
             }
@@ -702,6 +707,15 @@ impl App {
         }
         if let Screen::Flow(f) = &mut self.screen {
             f.set_building(self.jobs.building(&f.project.clone()));
+            let states = f.job_view().and_then(|id| self.jobs.list.iter().find(|j| j.id == id)).and_then(|j| jobs::job_states(j, f.on_screen()?, &f.project));
+            f.set_job(states);
+        }
+    }
+
+    /// « Voir sur le flow » of a build, from its list.
+    fn show_job(&mut self, ctx: &egui::Context, id: &str) {
+        if let (Screen::Flow(f), Some(j)) = (&mut self.screen, self.jobs.list.iter().find(|j| j.id == id)) {
+            f.show_job(&self.server, ctx, j);
         }
     }
 
@@ -868,8 +882,14 @@ impl App {
                 Screen::Flow(f) => f.names(),
                 Screen::Home(_) => Default::default(),
             };
-            if let Some(jobs::Pick::Dss(instance, project, id)) = self.jobs.draw_pill(ui, &p, right, top, |_, r| names.get(r).cloned().unwrap_or_else(|| r.to_string())) {
-                self.open_job(&instance, &project, &id);
+            let flow = match &self.screen {
+                Screen::Flow(f) => f.on_screen().map(|fl| (fl, f.project.as_str())),
+                Screen::Home(_) => None,
+            };
+            match self.jobs.draw_pill(ui, &p, right, top, flow, |_, r| names.get(r).cloned().unwrap_or_else(|| r.to_string())) {
+                Some(jobs::Pick::Dss(instance, project, id)) => self.open_job(&instance, &project, &id),
+                Some(jobs::Pick::Flow(id)) => self.show_job(ui.ctx(), &id),
+                _ => {}
             }
             right -= w + 7.0;
         }

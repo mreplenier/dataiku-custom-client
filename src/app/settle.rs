@@ -124,7 +124,8 @@ fn edge_key(e: &Edge) -> String {
 impl Settle {
     /// From `before` as it is on screen — `fades` when it is itself a frame
     /// — under `cam`, to `after`. None when nothing would move.
-    pub fn new(ctx: &egui::Context, p: &Palette, before: &FlowResponse, fades: Option<&Fades>, cam: View, after: &FlowResponse, now: f64) -> Option<Settle> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(ctx: &egui::Context, p: &Palette, before: &FlowResponse, fades: Option<&Fades>, cam: View, after: &FlowResponse, now: f64, marks: bool) -> Option<Settle> {
         let had = |v: Option<&Vec<f32>>, i: usize| v.and_then(|v| v.get(i)).copied().unwrap_or(1.0);
         let mut flow = after.clone();
         let mut still = true;
@@ -174,7 +175,7 @@ impl Settle {
         if still && !moved(&edges) && !moved(&links) && !proxy_edges.iter().any(|v| moved(v)) {
             return None;
         }
-        let labels = canvas::labels(ctx, &flow, p);
+        let labels = canvas::labels(ctx, &flow, p, marks);
         Some(Settle { since: now, flow, labels, fades: Fades::default(), cam, nodes, proxies, zones, edges, proxy_edges, links })
     }
 

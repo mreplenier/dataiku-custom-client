@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, Shadow, Shape, Stroke, epaint::CubicBezierShape, pos2, vec2};
 
 use super::View;
+use super::jobs::{JobStates, Step};
 use super::theme::{Palette, canvas_mono, canvas_sans, mono, sans};
 use crate::layout::{Point, ZoneBox};
 use crate::ui::flow::{FlowNode, FlowResponse};
@@ -55,6 +56,22 @@ const ZONE_FADE_S: f32 = 0.2;
 /// LOD_STEP_MS.
 const LOD_STEP_S: f64 = 0.24;
 
+/// JOB_ANIM: one pass of the sweep across a card, how far back what does
+/// not exist yet stands, and how strongly the sweep tints what it crosses.
+const JOB_SWEEP_S: f64 = 1.25;
+const JOB_GHOST: f32 = 0.32;
+const JOB_TINT: f32 = 0.3;
+
+/// BEAM: a streak's length and the gap after it, in screen pixels, its
+/// speed in px/s, how far its head is pushed towards the text, the steps
+/// its tail fades in, and how far the track under it steps back.
+const BEAM_LENGTH: f32 = 72.0;
+const BEAM_GAP: f32 = 150.0;
+const BEAM_SPEED: f64 = 150.0;
+const BEAM_LIFT: f32 = 0.35;
+const BEAM_LEVELS: usize = 8;
+const BEAM_TRACK: f32 = 0.38;
+
 /// What a card writes, worked out once per flow: the names cut to their
 /// card, as `_prepareLabels` does.
 pub struct Labels {
@@ -64,8 +81,10 @@ pub struct Labels {
     pub mark: Option<(Color32, bool)>,
 }
 
-/// A card's labels, cut in the middle as `truncateMiddle` cuts them.
-pub fn labels(ctx: &egui::Context, f: &FlowResponse, p: &Palette) -> (Vec<Labels>, Vec<Labels>) {
+/// A card's labels, cut in the middle as `truncateMiddle` cuts them;
+/// without the states' marks (`marks`, false in a build), the name has
+/// their room.
+pub fn labels(ctx: &egui::Context, f: &FlowResponse, p: &Palette, marks: bool) -> (Vec<Labels>, Vec<Labels>) {
     let width = |s: &str, font: &FontId| ctx.fonts_mut(|fo| fo.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x);
     let name_font = canvas_mono(12.0, 500);
     let sub_font = canvas_sans(12.0, 400);
@@ -78,7 +97,7 @@ pub fn labels(ctx: &egui::Context, f: &FlowResponse, p: &Palette) -> (Vec<Labels
                 let label = truncate_middle(&recipe_label(n), n.w as f32 - RECIPE_TEXT_X - 12.0, |s| width(s, &font));
                 return Labels { label, sub: String::new(), mark: None };
             }
-            let mark = state_mark(p, &n.state);
+            let mark = state_mark(p, &n.state).filter(|_| marks);
             let room = n.w as f32 - CARD_TEXT_X - if mark.is_some() { 28.0 } else { 14.0 };
             let name = if n.name.is_empty() { &n.id } else { &n.name };
             Labels {
@@ -213,6 +232,8 @@ pub struct Scene<'a> {
     /// card's lineage in the flow, the zone's on the map.
     pub wave: Option<&'a super::wave::Plan>,
     pub preview: Option<&'a HashSet<String>>,
+    /// `setJobStates`: the flow drawn as one build's progress.
+    pub job: Option<&'a JobStates>,
 }
 
 impl Scene<'_> {
@@ -232,6 +253,12 @@ impl Scene<'_> {
             Some(m) => self.zone_sel.and(Some(m)),
             None => self.preview.filter(|_| self.zone_mode),
         }
+    }
+
+    /// Where an object has got to in the build on screen; what the build
+    /// does not place is not reached yet.
+    fn step(&self, id: &str) -> Option<Step> {
+        self.job.map(|j| j.nodes.get(id).copied().unwrap_or(Step::Waiting))
     }
 
     /// `_fade`: of a card, a proxy or a zone, by index.
@@ -539,6 +566,107 @@ fn curves(painter: &egui::Painter, segs: Vec<[Pos2; 4]>, stroke: Stroke) {
     }
 }
 
+/// A canvas's horizontal gradient filling `r` rounded by `radius`, as
+/// clipped to it, between `from` and `to`: `stops` are (x, colour), held
+/// at the first and the last beyond them. One mesh of columns, closer
+/// together where the corners bend.
+fn wash(painter: &egui::Painter, r: Rect, radius: f32, from: f32, to: f32, stops: &[(f32, Color32)]) {
+    let (from, to) = (from.max(r.left()), to.min(r.right()));
+    if to <= from {
+        return;
+    }
+    let radius = radius.min(r.width() / 2.0).min(r.height() / 2.0);
+    let mut xs = vec![from, to];
+    xs.extend(stops.iter().map(|s| s.0).filter(|&x| x > from && x < to));
+    for edge in [r.left(), r.right() - radius] {
+        xs.extend((0..=8).map(|k| edge + radius * k as f32 / 8.0).filter(|&x| x > from && x < to));
+    }
+    xs.sort_by(f32::total_cmp);
+    xs.dedup();
+    let colour = |x: f32| {
+        let i = stops.iter().position(|s| s.0 > x).unwrap_or(stops.len());
+        match i {
+            0 => stops[0].1,
+            i if i == stops.len() => stops[i - 1].1,
+            i => {
+                let (a, b) = (stops[i - 1], stops[i]);
+                a.1.lerp_to_gamma(b.1, (x - a.0) / (b.0 - a.0))
+            }
+        }
+    };
+    let mut mesh = egui::Mesh::default();
+    for (k, &x) in xs.iter().enumerate() {
+        let d = (x - r.left()).min(r.right() - x).max(0.0);
+        let inset = if d < radius { radius - (radius * radius - (radius - d) * (radius - d)).max(0.0).sqrt() } else { 0.0 };
+        let c = colour(x);
+        mesh.colored_vertex(pos2(x, r.top() + inset), c);
+        mesh.colored_vertex(pos2(x, r.bottom() - inset), c);
+        if k > 0 {
+            let v = (k * 2) as u32;
+            mesh.add_triangle(v - 2, v - 1, v);
+            mesh.add_triangle(v - 1, v + 1, v);
+        }
+    }
+    painter.add(mesh);
+}
+
+/// The band crossing a card or a zone while it is being written: half
+/// its width, out of nothing into `peak` of the accent and back, once
+/// every JOB_SWEEP_S.
+fn sweep(painter: &egui::Painter, p: &Palette, r: Rect, radius: f32, peak: f32, now: f64) {
+    let t = (now / JOB_SWEEP_S).fract() as f32;
+    let band = r.width() * 0.5;
+    let head = r.left() - band + (r.width() + band * 2.0) * t;
+    let (clear, lit) = (p.accent.gamma_multiply(0.0), p.accent.gamma_multiply(peak));
+    wash(painter, r, radius, head - band, head, &[(head - band, clear), (head - band * 0.3, lit), (head, clear)]);
+    painter.ctx().request_repaint();
+}
+
+/// `_drawBeams`: the streaks of BEAM down a route, a polyline in screen
+/// pixels, `width` wide — every route on the same phase, so that the whole
+/// set moves as one. Each streak is LEVELS pieces, from the accent fading
+/// in at its tail to the accent pushed towards the text at its head.
+fn beams(painter: &egui::Painter, p: &Palette, pts: &[Pos2], width: f32, alpha: f32, now: f64) {
+    let mut at = vec![0.0f32];
+    for w in pts.windows(2) {
+        at.push(at[at.len() - 1] + w[0].distance(w[1]));
+    }
+    let total = at[at.len() - 1];
+    let period = BEAM_LENGTH + BEAM_GAP;
+    // Where the pattern stands at the route's start: a streak's tail is
+    // wherever start + distance is a whole number of periods.
+    let start = (-(now * BEAM_SPEED)).rem_euclid(period as f64) as f32;
+    let bright = mix(p.accent, p.text, BEAM_LIFT);
+    let piece = BEAM_LENGTH / BEAM_LEVELS as f32;
+    let mut d = ((start - BEAM_LENGTH) / period).ceil() * period - start;
+    while d < total {
+        for i in 0..BEAM_LEVELS {
+            let (a, b) = ((d + piece * i as f32).max(0.0), (d + piece * (i + 1) as f32).min(total));
+            if b <= a {
+                continue;
+            }
+            let f = (i + 1) as f32 / BEAM_LEVELS as f32;
+            let c = mix(p.accent, bright, f * f).gamma_multiply((0.12 + 0.88 * f) * alpha);
+            painter.add(Shape::line(stretch(pts, &at, a, b), Stroke::new(width, c)));
+        }
+        d += period;
+    }
+    painter.ctx().request_repaint();
+}
+
+/// The part of a polyline between two distances along it.
+fn stretch(pts: &[Pos2], at: &[f32], a: f32, b: f32) -> Vec<Pos2> {
+    let point = |d: f32| {
+        let k = at.partition_point(|&x| x <= d).clamp(1, at.len() - 1);
+        let span = at[k] - at[k - 1];
+        pts[k - 1] + (pts[k] - pts[k - 1]) * if span > 0.0 { (d - at[k - 1]) / span } else { 0.0 }
+    };
+    let mut out = vec![point(a)];
+    out.extend((0..pts.len()).filter(|&k| at[k] > a && at[k] < b).map(|k| pts[k]));
+    out.push(point(b));
+    out
+}
+
 /// `_drawZoneLinks`, at rest: firm while there are few, receding with the
 /// square root of their number past ten. What a lineage passes through is
 /// lit, drawn by its wave; on the map, the zone under the pointer lights
@@ -570,6 +698,11 @@ fn zone_links(painter: &egui::Painter, p: &Palette, s: &Scene, now: f64) {
     let pointed = s.hover_zone.filter(|_| pairs.is_none() && s.zone_mode).map(|i| s.flow.zones[i].id.as_str());
     let (mut lit, mut growing) = (vec![], vec![]);
     let faded = Stroke::new(width, p.edge.gamma_multiply(0.22));
+    // In a build the links answer what the edges do, one level up: the
+    // front has reached this box, is crossing into that one, or has not
+    // come this way yet.
+    let zone_step = |id: &str| s.job.and_then(|j| j.zones.get(id)).map(|z| z.2);
+    let mut running = vec![];
     for l in &s.flow.zone_links {
         if l.points.len() < 2 {
             continue;
@@ -580,6 +713,27 @@ fn zone_links(painter: &egui::Painter, p: &Palette, s: &Scene, now: f64) {
         }
         let on = pairs.as_ref().is_some_and(|on| on.contains(&(l.from.as_str(), l.to.as_str()))) || pointed.is_some_and(|z| z == l.from || z == l.to);
         let segs = zone_link_path(&pts);
+        if s.job.is_some() {
+            let away = (pairs.is_some() || pointed.is_some()) && !on;
+            let step = match (zone_step(&l.from), zone_step(&l.to)) {
+                (_, Some(Step::Failed)) => Step::Failed,
+                (_, Some(Step::Running)) => Step::Running,
+                (Some(Step::Done), Some(Step::Done)) => Step::Done,
+                _ => Step::Waiting,
+            };
+            match step {
+                Step::Waiting => curves(painter, segs, Stroke::new(1.6, p.edge_dim.gamma_multiply(0.3))),
+                Step::Done | Step::Failed => {
+                    let c = if step == Step::Done { p.ok } else { p.danger };
+                    curves(painter, segs, Stroke::new(1.9, c.gamma_multiply(if away { 0.22 } else { 1.0 })));
+                }
+                Step::Running => {
+                    running.push(super::wave::part(&segs, 1.0, false));
+                    curves(painter, segs, Stroke::new(2.0, p.accent.gamma_multiply(BEAM_TRACK)));
+                }
+            }
+            continue;
+        }
         if on && let Some(w) = s.wave.filter(|_| pairs.is_some()) {
             // Ahead of the wave the link keeps the look of those it does not
             // take; the wave draws over it.
@@ -603,6 +757,9 @@ fn zone_links(painter: &egui::Painter, p: &Palette, s: &Scene, now: f64) {
     }
     for pts in growing {
         painter.add(Shape::line(pts, Stroke::new(2.0, p.accent)));
+    }
+    for pts in running {
+        beams(painter, p, &pts, 2.0, 1.0, now);
     }
 }
 
@@ -674,7 +831,10 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
     // the pointer resting on one: the zones it reaches keep their strength,
     // the rest recede over ZONE_FADE_MS (`_zoneRecede`).
     let reached: Option<HashSet<&str>> = s.zone_lit().map(|m| f.nodes.iter().filter(|n| m.contains(&n.id)).map(|n| n.zone.as_str()).collect());
-    let shown: Vec<(std::borrow::Cow<ZoneBox>, Rect, f32, bool)> = f
+    // A box carries a build as a card does, fading in as the cards fade
+    // out: pulled back, the boxes are all there is.
+    #[allow(clippy::type_complexity)]
+    let shown: Vec<(std::borrow::Cow<ZoneBox>, Rect, f32, bool, Option<(usize, usize, Step)>)> = f
         .zones
         .iter()
         .enumerate()
@@ -688,25 +848,35 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
             let r = Rect::from_min_size(s.view.to_screen(b.x, b.y), vec2(b.w as f32 * z, b.h as f32 * z));
             let away = reached.as_ref().is_some_and(|r| !r.contains(b.id.as_str()));
             let back = painter.ctx().animate_bool_with_time_and_easing(painter.layer_id().id.with(("zone-recede", &b.id)), away, ZONE_FADE_S, egui::emath::easing::cubic_out);
-            let fade = s.fade(|f| &f.zones, i) * lerp(1.0, lerp(1.0, 0.3, macro_), back);
-            (fade > 0.0 && r.expand(48.0).intersects(s.rect)).then_some((b, r, fade, s.hover_zone == Some(i)))
+            let build = s.job.and_then(|j| j.zones.get(&b.id)).copied().filter(|_| macro_ > 0.0);
+            let ghost = if build.is_some_and(|z| z.2 == Step::Waiting) { lerp(1.0, JOB_GHOST, macro_) } else { 1.0 };
+            let fade = s.fade(|f| &f.zones, i) * lerp(1.0, lerp(1.0, 0.3, macro_), back) * ghost;
+            (fade > 0.0 && r.expand(48.0).intersects(s.rect)).then_some((b, r, fade, s.hover_zone == Some(i), build))
         })
         .collect();
     // `--shadow-lg`, every shadow down before any box.
     let lift: &[(i8, u8, f32)] = if p.dark { &[(1, 3, 0.30), (12, 32, 0.38)] } else { &[(1, 3, 0.05), (12, 32, 0.08)] };
     let tint = if p.dark { Color32::BLACK } else { Color32::from_rgb(16, 18, 22) };
-    for (_, r, fade, _) in &shown {
+    for (_, r, fade, ..) in &shown {
         for &(y, blur, a) in lift {
             painter.add(Shadow { offset: [0, y], blur, spread: 0, color: tint.gamma_multiply(a * fade) }.as_shape(*r, cr));
         }
     }
     let border_w = (0.8 * z).max(1.0);
-    for (b, r, fade, hovered) in &shown {
+    for (b, r, fade, hovered, build) in &shown {
         painter.rect_filled(*r, cr, body.gamma_multiply(*fade));
         if p.dark {
             // The lit lip of `--shadow-lg`'s inset, along the top edge.
             let lip = Rect::from_min_max(r.min + vec2(r_px, 0.5), pos2(r.right() - r_px, r.top() + 1.5));
             painter.rect_filled(lip, 0.0, Color32::from_white_alpha(13).gamma_multiply(*fade));
+        }
+        // The share of the zone the build has written, filled from the side
+        // the flow runs from: half written looks half written.
+        if let Some((done, total, _)) = build.filter(|z| z.0 > 0) {
+            let end = r.left() + r.width() * done as f32 / total as f32;
+            let edge = (b.w as f32 * 0.12).min(60.0) * z;
+            let c = p.ok.gamma_multiply(0.11 * macro_ * fade);
+            wash(painter, *r, r_px, r.left(), end, &[(end - edge, c), (end, c.gamma_multiply(0.0))]);
         }
         // A selected zone is drawn as a selected card is: the accent, heavier;
         // the one under the pointer says a click would pick it.
@@ -721,10 +891,26 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
         } else {
             painter.rect_stroke(*r, cr, border, egui::StrokeKind::Middle);
         }
+        // The build's own border over that one, at the crossfade's strength,
+        // and the band crossing it while it is written.
+        if let Some((.., step)) = build {
+            let live = match step {
+                Step::Running => Some(p.accent),
+                Step::Failed => Some(p.danger),
+                Step::Done => Some(p.ok),
+                Step::Waiting => None,
+            };
+            if let Some(c) = live {
+                painter.rect_stroke(*r, cr, Stroke::new((0.8 * z).max(1.6), c.gamma_multiply(fade * macro_)), egui::StrokeKind::Middle);
+            }
+            if *step == Step::Running {
+                sweep(painter, p, *r, r_px, JOB_TINT * 0.6 * macro_ * fade, painter.ctx().input(|i| i.time));
+            }
+        }
     }
 
     let label_size = ZONE_LABEL_SIZE.max(ZONE_LABEL_MIN_PX / z);
-    for (b, r, fade, _) in &shown {
+    for (b, r, fade, _, build) in &shown {
         let (bw, bh) = (b.w as f32, b.h as f32);
         let ratio = bh * z / title_px;
         let held = ((ratio - 1.0 / PACKED_SHARE) / (1.0 / HELD_SHARE - 1.0 / PACKED_SHARE)).clamp(0.0, 1.0);
@@ -769,6 +955,12 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
         let sub_font = canvas_mono(sub * z, 400);
         let faint = p.text_faint.gamma_multiply((1.0 - label_amount) * fade);
         let first = lerp(baseline + sub * 1.2, (baseline + sub * 1.4).max((baseline + sub * 2.0).min(by + bh - pad.max(sub * 0.6))), held);
+        // During a build, how much of the zone is written.
+        if let Some((done, total, _)) = build {
+            let l = truncate(&format!("{done}/{total} construits"), room, |t| width_of(painter, t, &sub_font));
+            text(painter, sx(text_x), sy(first), &l, sub_font, faint, 0.0);
+            continue;
+        }
         let mut lines = hold_lines(painter, &hold_parts(b, false), room, &sub_font);
         let (mut top, mut step) = (first, 0.0);
         if lines.len() > 1 {
@@ -838,6 +1030,9 @@ fn segments(pts: &[Pos2], zoom: f32) -> Vec<[Pos2; 4]> {
 /// what it is crossing is drawn in part over it. What the card under the
 /// pointer lights is drawn the same way, without the rest receding.
 fn edges(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32, now: f64) {
+    if s.job.is_some() {
+        return job_edges(painter, p, s, alpha, now);
+    }
     let z = s.view.zoom;
     let base = if s.matches.is_some() { p.edge_dim } else { p.edge };
     let shown = s.matches.or(s.node_lit());
@@ -885,6 +1080,43 @@ fn edges(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32, now: f64) 
     }
     for pts in top {
         trace(painter, &pts, z, focused);
+    }
+}
+
+/// `_drawJobEdges`: solid behind the build's front, lit and running across
+/// it, faint ahead of it. What crosses between zones is the link between
+/// their boxes, as everywhere.
+fn job_edges(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32, now: f64) {
+    let z = s.view.zoom;
+    let proxy_edges = s.flow.proxies.iter().flat_map(|x| x.edges.iter());
+    let (mut written, mut active, mut broken, mut ahead) = (vec![], vec![], vec![], vec![]);
+    for e in s.flow.edges.iter().chain(proxy_edges) {
+        if e.cross || e.points.len() < 2 {
+            continue;
+        }
+        let pts = to_screen(s.view, &e.points);
+        if !visible(&pts, s.rect) {
+            continue;
+        }
+        match (s.step(&e.from), s.step(&e.to)) {
+            (_, Some(Step::Failed)) => broken.push(pts),
+            (_, Some(Step::Running)) => active.push(pts),
+            (Some(Step::Done), Some(Step::Done)) => written.push(pts),
+            _ => ahead.push(pts),
+        }
+    }
+    // A width in flow units, as the canvas's, not under 0.7 of it on screen.
+    let stroke = |w: f32, c: Color32, a: f32| Stroke::new((w * 0.7 * z).max(w), c.gamma_multiply(a * alpha));
+    for (paths, st) in [(&ahead, stroke(1.1, p.edge_dim, 0.5)), (&written, stroke(1.5, p.ok, 1.0)), (&broken, stroke(1.6, p.danger, 1.0)), (&active, stroke(1.5, p.accent, BEAM_TRACK))] {
+        for pts in paths {
+            trace(painter, pts, z, st);
+        }
+    }
+    // The front runs the light a lineage once did, over its stepped-back
+    // track: what moves is what you read.
+    let width = (1.5 * 0.7 * z).max(1.5);
+    for pts in &active {
+        beams(painter, p, &super::wave::part(&segments(pts, z), 1.0, false), width, alpha, now);
     }
 }
 
@@ -956,9 +1188,12 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
         let dimmed = !s.lit(&n.id);
         // A proxy steps back unless it is part of what is asked about.
         let quiet = proxy && !selected && !hovered && !(s.matches.is_some() && !dimmed);
-        // While a painted view is on, what it says nothing about recedes.
+        // While a painted view is on, what it says nothing about recedes;
+        // in a build, what does not exist yet stands back.
         let settled = s.diff.is_some_and(|d| !d.contains_key(&n.id)) || s.heat.is_some_and(|h| !h.contains_key(&n.id));
-        let a = alpha * fade * if dimmed { 0.16 } else if settled { 0.3 } else { 1.0 } * if quiet { PROXY_ALPHA } else { 1.0 };
+        let step = s.step(&n.id);
+        let pending = step == Some(Step::Waiting);
+        let a = alpha * fade * if dimmed { 0.16 } else if settled { 0.3 } else if pending { JOB_GHOST } else { 1.0 } * if quiet { PROXY_ALPHA } else { 1.0 };
         let radius = if chip { r.height() / 2.0 } else { CARD_RADIUS * z };
         if !proxy {
             painter.rect_filled(r, radius, p.bg_elevated.gamma_multiply(a));
@@ -984,14 +1219,29 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
         if let Some(c) = doom {
             painter.rect_filled(r, radius, c.gamma_multiply(if heat { 0.42 } else if c == p.warn { 0.34 } else { 0.2 } * a));
         }
+        // What a build has written keeps the colour of having been written,
+        // in its fill and its icon; a recipe is not built, what it writes is.
+        let built = step == Some(Step::Done) && !chip;
+        if built {
+            painter.rect_filled(r, radius, p.ok.gamma_multiply(0.1 * a));
+        }
         let color = node_color(p, &n.kind);
         if !chip {
-            let c = if proxy { p.text_faint } else { color };
+            let c = if built { p.ok } else if proxy { p.text_faint } else { color };
             let icon = Rect::from_min_size(r.min + vec2(CARD_ICON_X, (n.h as f32 - CARD_ICON) / 2.0) * z, vec2(CARD_ICON, CARD_ICON) * z);
             painter.rect_filled(icon, 6.0 * z, c.gamma_multiply((if proxy { 0.1 } else { 0.13 }) * a));
             kind_icon(painter, if proxy { "proxy" } else { &n.kind }, icon.center(), c.gamma_multiply(a), z);
         }
+        // What is happening to it now: being written, or stopped there.
+        let live = match step {
+            _ if chip => None,
+            Some(Step::Running) => Some(p.accent),
+            Some(Step::Failed) => Some(p.danger),
+            _ => None,
+        };
         let edge = if let Some(c) = doom {
+            c
+        } else if let Some(c) = live {
             c
         } else if selected {
             p.accent
@@ -1000,14 +1250,17 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
         } else {
             p.card_edge
         };
-        let width = if heat { 1.4 } else if selected || doom.is_some() { 1.8 } else { 1.0 };
+        let width = if heat { 1.4 } else if selected || live.is_some() || doom.is_some() { 1.8 } else { 1.0 };
         let stroke = Stroke::new(width, edge.gamma_multiply(a));
         // Struck through, as a list is: what is going is drawn on its way out.
+        // An outline around what cannot be shown inside: another project's
+        // object, or one a build has not written yet.
         let going = doom == Some(p.danger);
-        if going || !n.foreign.is_empty() || (proxy && !selected) {
+        let unwritten = pending && !chip;
+        if going || !n.foreign.is_empty() || unwritten || (proxy && !selected) {
             let (dash, gap) = if going {
                 (5.0, 3.0)
-            } else if !n.foreign.is_empty() && !proxy {
+            } else if (!n.foreign.is_empty() && !proxy) || unwritten {
                 (4.0, 3.0)
             } else {
                 (1.5, 3.0)
@@ -1026,7 +1279,20 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
             painter.line_segment([pos2(ax - 3.0 * z, ay + 3.0 * z), pos2(ax + 3.0 * z, ay - 3.0 * z)], st);
             painter.line(vec![pos2(ax - 1.5 * z, ay - 3.0 * z), pos2(ax + 3.0 * z, ay - 3.0 * z), pos2(ax + 3.0 * z, ay + 1.5 * z)], st);
         }
-        let mark = if !chip && s.building.contains(&n.id) { Some((p.accent, false)) } else { l.mark };
+        // A band crossing the card while it is being written: a border is
+        // a state, a sweep is work.
+        if step == Some(Step::Running) && !chip {
+            sweep(painter, p, r, radius, JOB_TINT * a, painter.ctx().input(|i| i.time));
+        }
+        // In a build the marks are left out: a dot saying an object is out
+        // of date, on a card drawn as not yet written, says it twice.
+        let mark = if s.job.is_some() {
+            None
+        } else if !chip && s.building.contains(&n.id) {
+            Some((p.accent, false))
+        } else {
+            l.mark
+        };
         if let Some((c, hollow)) = mark {
             let rr = (4.2f32).min(n.h as f32 * 0.1);
             let center = pos2(r.right() - rr * 2.6 * z, r.center().y);
