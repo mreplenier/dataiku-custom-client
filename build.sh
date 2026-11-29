@@ -16,7 +16,10 @@
 #     one, ARM Windows from x64 Windows): `rustup target add <target>`;
 #   - Linux from anywhere: cargo-zigbuild (and zig);
 #   - macOS from Linux: cargo-zigbuild and the macOS SDK, its path in SDKROOT;
-#   - Windows from Linux or macOS: cargo-xwin.
+#   - Windows from Linux or macOS: cargo-xwin, with clang, lld-link and
+#     llvm-lib (`dnf install clang lld llvm`, `apt install clang lld llvm`,
+#     `brew install llvm`): ring compiles C, and cargo-xwin only brings the
+#     MSVC headers and libraries.
 # The simplest full release is this script run once on a Mac, once on
 # Windows (Git Bash) and once on Linux, each filling its own dist/.
 #
@@ -59,7 +62,10 @@ fi
 
 host=$(rustc -vV | sed -n 's/^host: //p')
 have() { command -v "$1" >/dev/null 2>&1; }
-has_std() { have rustup && rustup target list --installed | grep -qx "$1"; }
+# Read once: `grep -q` leaving early would kill rustup with SIGPIPE, which
+# `pipefail` takes for a missing target, at random.
+installed=$(have rustup && rustup target list --installed 2>/dev/null || true)
+has_std() { grep -qx "$1" <<<"$installed"; }
 
 # How to build target $1 here: the cargo subcommand, or "-" and all that
 # is missing.
@@ -69,14 +75,14 @@ how() {
   case "$t" in
     *-apple-darwin)
       if [[ "$host" == *-apple-darwin ]]; then sub=build
-      elif have cargo-zigbuild && [ -n "${SDKROOT:-}" ]; then sub=zigbuild
+      elif have cargo-zigbuild && have zig && [ -n "${SDKROOT:-}" ]; then sub=zigbuild
       else missing+=("a Mac, or cargo-zigbuild with the macOS SDK in SDKROOT"); fi ;;
     *-windows-msvc)
       if [[ "$host" == *-windows-msvc ]]; then sub=build
-      elif have cargo-xwin; then sub="xwin build"
-      else missing+=("Windows, or cargo-xwin"); fi ;;
+      elif have cargo-xwin && have clang && have lld-link && have llvm-lib; then sub="xwin build"
+      else missing+=("Windows, or cargo-xwin with clang, lld-link and llvm-lib"); fi ;;
     *-linux-gnu)
-      if have cargo-zigbuild; then sub=zigbuild
+      if have cargo-zigbuild && have zig; then sub=zigbuild
       else missing+=("cargo-zigbuild and zig"); fi ;;
   esac
   has_std "$t" || missing+=("rustup target add $t")
@@ -98,6 +104,7 @@ echo "▸ building ${#targets[@]} target(s) into $out/ (this machine: $host)"
 rm -rf "$out"
 mkdir -p "$out"
 built=()
+failed=()
 for t in "${targets[@]}"; do
   read -r triple name <<<"$t"
   sub=$(how "$triple")
@@ -108,14 +115,15 @@ for t in "${targets[@]}"; do
   fi
   # The machine's own target builds where `cargo build` does, sharing its
   # cache; another goes under target/<triple>/.
+  # A target that fails is said, and the others are still built.
   if [ "$triple" = "$host" ]; then
-    # shellcheck disable=SC2086
-    cargo $sub --release --quiet --bin "$app"
     dir=target/release
-  else
     # shellcheck disable=SC2086
-    cargo $sub --release --quiet --bin "$app" --target "$triple"
+    log=$(cargo $sub --release --quiet --bin "$app" 2>&1) || { echo "FAILED"; echo "$log" | tail -20 >&2; failed+=("$triple"); continue; }
+  else
     dir=target/$triple/release
+    # shellcheck disable=SC2086
+    log=$(cargo $sub --release --quiet --bin "$app" --target "$triple" 2>&1) || { echo "FAILED"; echo "$log" | tail -20 >&2; failed+=("$triple"); continue; }
   fi
   exe=$app
   [[ "$triple" == *windows* ]] && exe=$app.exe
@@ -214,4 +222,8 @@ fi
 if [ -z "${DKU_NOTARY_KEY:-}" ] && compgen -G "$out/$app-macos-*.app.zip" >/dev/null; then
   echo "On macOS, the app is not notarized: the first launch goes through"
   echo "System Settings > Privacy & Security > Open Anyway (see packaging/macos-signing.md)."
+fi
+if [ ${#failed[@]} -gt 0 ]; then
+  echo "Failed: ${failed[*]} (the errors are above)." >&2
+  exit 1
 fi
