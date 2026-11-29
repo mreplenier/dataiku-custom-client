@@ -147,24 +147,24 @@ pub(crate) const STALE_COUNT: usize = 100;
 
 /// What others did in a project since a point in its feed.
 #[derive(Serialize)]
-struct StaleResponse {
+pub(crate) struct StaleResponse {
     /// The time of the newest action the feed holds, on DSS's clock: the point
     /// the next question is asked from.
-    newest: i64,
+    pub newest: i64,
     /// What others touched after `since`, the most recent first. Empty when no
     /// point was given: that call only reads `newest`.
-    objects: Vec<ObjectChange>,
+    pub objects: Vec<ObjectChange>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    people: BTreeMap<String, String>,
+    pub people: BTreeMap<String, String>,
     /// The feed read was full of newer actions, so there are more than the
     /// objects listed.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    more: bool,
+    pub more: bool,
     /// Why the actions of the person asking could not be left out: the
     /// instance does not say who the key is. They are then counted, and a save
     /// made from here is counted with them.
     #[serde(rename = "meUnread", skip_serializing_if = "String::is_empty")]
-    me_unread: String,
+    pub me_unread: String,
 }
 
 pub(crate) async fn handle_flow_stale(State(s): State<Server>, q: Params) -> Response {
@@ -177,30 +177,38 @@ pub(crate) async fn handle_flow_stale(State(s): State<Server>, q: Params) -> Res
         Ok(c) => c,
         Err(e) => return bad(format!("{e:#}")),
     };
-    let (me, raw) = tokio::join!(s.whoami(&client), within(30, client.timeline(project, STALE_COUNT)));
-    let raw = match raw {
-        Ok(raw) => raw,
-        Err(e) => return fail(&e),
-    };
-    let mut resp = StaleResponse {
-        newest: timeline::timeline_newest(&raw),
-        objects: vec![],
-        people: BTreeMap::new(),
-        more: false,
-        me_unread: String::new(),
-    };
-    if since <= 0 {
-        return ok(&resp);
+    match s.flow_stale(&client, project, since).await {
+        Ok(resp) => ok(&resp),
+        Err(e) => fail(&e),
     }
-    let mut window = TimelineWindow { since: since + 1, ..Default::default() };
-    match me {
-        Ok(me) => window.hide = vec![me],
-        Err(_) => resp.me_unread = ME_UNREAD.into(),
+}
+
+impl Server {
+    /// What others did in `project` after `since` in its feed (nothing when
+    /// it is 0), and the newest point of the feed to ask from next.
+    pub(crate) async fn flow_stale(&self, client: &Client, project: &str, since: i64) -> anyhow::Result<StaleResponse> {
+        let (me, raw) = tokio::join!(self.whoami(client), within(30, client.timeline(project, STALE_COUNT)));
+        let raw = raw?;
+        let mut resp = StaleResponse {
+            newest: timeline::timeline_newest(&raw),
+            objects: vec![],
+            people: BTreeMap::new(),
+            more: false,
+            me_unread: String::new(),
+        };
+        if since <= 0 {
+            return Ok(resp);
+        }
+        let mut window = TimelineWindow { since: since + 1, ..Default::default() };
+        match me {
+            Ok(me) => window.hide = vec![me],
+            Err(_) => resp.me_unread = ME_UNREAD.into(),
+        }
+        let mut changes = timeline::read_timeline(&raw, &window, STALE_COUNT);
+        place_on_flow(&mut changes, self.graph_for_names(&project_key(client, project)).as_deref());
+        resp.objects = changes.objects;
+        resp.more = changes.partial;
+        resp.people = changes.people;
+        Ok(resp)
     }
-    let mut changes = timeline::read_timeline(&raw, &window, STALE_COUNT);
-    place_on_flow(&mut changes, s.graph_for_names(&project_key(&client, project)).as_deref());
-    resp.objects = changes.objects;
-    resp.more = changes.partial;
-    resp.people = changes.people;
-    ok(&resp)
 }

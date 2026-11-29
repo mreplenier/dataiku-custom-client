@@ -304,6 +304,8 @@ pub enum Icon {
     Restore,
     Close,
     Console,
+    /// `#stale-btn`'s turning arrow.
+    Stale,
     /// The settings' tabs (`.sheet-tab svg`), 15 px.
     TabInstances,
     TabRepo,
@@ -314,7 +316,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    const ALL: [Icon; 22] = [
+    const ALL: [Icon; 23] = [
         Icon::Brand,
         Icon::Compare,
         Icon::Timing,
@@ -331,6 +333,7 @@ impl Icon {
         Icon::Restore,
         Icon::Close,
         Icon::Console,
+        Icon::Stale,
         Icon::TabInstances,
         Icon::TabRepo,
         Icon::TabSnowflake,
@@ -404,6 +407,10 @@ impl Icon {
             ),
             Icon::Console => (
                 r#"<svg width="13" height="13" viewBox="0 0 14 14" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 4.5l3 2.5-3 2.5M7 10h4.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,
+                13.0,
+            ),
+            Icon::Stale => (
+                r#"<svg width="13" height="13" viewBox="0 0 14 14" xmlns="http://www.w3.org/2000/svg"><path d="M11.5 7a4.5 4.5 0 1 1-1.4-3.25M11.5 2v2.5H9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,
                 13.0,
             ),
             Icon::TabInstances => (

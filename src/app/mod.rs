@@ -52,6 +52,7 @@ mod settle;
 mod shortcuts;
 mod slot;
 mod snapshot;
+mod stale;
 mod storage;
 mod theme;
 mod timing;

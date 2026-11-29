@@ -168,6 +168,8 @@ pub(crate) struct FlowView {
     /// targets, and how far it has got, read again on every frame.
     job_view: Option<(String, Vec<String>)>,
     job: Option<super::jobs::JobStates>,
+    /// What others did in the project since the flow was read (stale.rs).
+    stale: Option<super::stale::Stale>,
     /// The selection of several in the inspector's place (multi.rs), the
     /// one leaving it, and the box a Maj+glisser is drawing, in flow units.
     multi: Option<super::multi::Multi>,
@@ -201,6 +203,8 @@ enum DockAsk {
     LeaveColumns,
     Isolate,
     LeaveIsolation,
+    /// `#stale-btn`: the flow read again from DSS.
+    Reload,
 }
 
 /// What holds the right-hand seat.
@@ -404,6 +408,7 @@ impl FlowView {
             isolating: None,
             job_view: None,
             job: None,
+            stale: None,
             multi: None,
             gone_multi: None,
             gone_rm: None,
@@ -586,6 +591,9 @@ impl FlowView {
     pub fn ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette) -> Go {
         let full = ui.max_rect();
         self.spots.clear();
+        if let Some(st) = &mut self.stale {
+            st.tick(server, ui.ctx(), &self.instance, &self.project);
+        }
         if let Some(got) = self.read.ready() {
             match got {
                 Ok(f) => {
@@ -599,6 +607,7 @@ impl FlowView {
                         let note = self.note.take();
                         let at = self.anchor();
                         let multi = self.multi.take();
+                        self.stale = Some(super::stale::Stale::watch(server, ui.ctx(), &self.instance, &self.project));
                         self.isolated = None;
                         (self.job_view, self.job) = (None, None);
                         self.whole = Some(f.clone());
@@ -1123,6 +1132,7 @@ impl FlowView {
             Some(DockAsk::LeaveColumns) => self.leave_columns(ui.ctx()),
             Some(DockAsk::Isolate) => self.enter_isolation(server, ui.ctx()),
             Some(DockAsk::LeaveIsolation) => self.leave_isolation(server, ui.ctx(), p),
+            Some(DockAsk::Reload) => self.reload(server, ui.ctx()),
             None => {}
         }
 
@@ -1796,6 +1806,13 @@ impl FlowView {
         // `.canvas-dock`: a row that wraps, as far as the panel on the right,
         // and grows upwards from the bottom edge. The lens is one item.
         let mut widths = vec![2.0 + 24.0 + 1.0 + 42.0 + 1.0 + 24.0 + 2.0, 10.0 + width("?", &font) + 10.0, 10.0 + 13.0 + 6.0 + width("SQL", &font) + 10.0];
+        // `#stale-btn`, after the console's: there only when others changed
+        // something.
+        let stale = self.stale.as_ref().and_then(|s| s.text());
+        if let Some(t) = &stale {
+            widths.push(10.0 + 13.0 + 6.0 + width(t, &font) + 10.0);
+        }
+        let legend_at = widths.len();
         if !items.is_empty() {
             widths.push(11.0 * 2.0 + key_widths.iter().sum::<f32>() + 13.0 * (items.len() - 1) as f32);
         }
@@ -1894,8 +1911,22 @@ impl FlowView {
         Icon::Console.paint(ui, pos2(sql.left() + 11.0 + 6.5, sql.center().y), c);
         ui.painter().text(pos2(sql.left() + 11.0 + 13.0 + 6.0, sql.center().y), egui::Align2::LEFT_CENTER, "SQL", font.clone(), c);
 
+        // `.dock-warn`: it asks for a decision rather than offers one.
+        if let Some(t) = &stale {
+            let r = boxed(widths[3], next());
+            let resp = ui.interact(r, ui.scope_id().with("stale"), Sense::click());
+            dock_hover(ui, p, r, &resp);
+            ui.painter().rect_stroke(r, kit::RADIUS, Stroke::new(1.0, kit::mix(p.bg_panel, p.warn, 0.45)), egui::StrokeKind::Inside);
+            Icon::Stale.paint(ui, pos2(r.left() + 11.0 + 6.5, r.center().y), p.warn);
+            ui.painter().text(pos2(r.left() + 11.0 + 13.0 + 6.0, r.center().y), egui::Align2::LEFT_CENTER, t, font.clone(), p.warn);
+            let tip = self.stale.as_ref().map_or(String::new(), |s| s.tip());
+            if resp.on_hover_text(tip).clicked() {
+                self.stale = None;
+                self.dock_ask = Some(DockAsk::Reload);
+            }
+        }
         if !items.is_empty() {
-            let legend = boxed(widths[3], next());
+            let legend = boxed(widths[legend_at], next());
             let mut lx = legend.left() + 1.0 + 11.0;
             for (k, w) in items.iter().zip(key_widths) {
                 let dot = pos2(lx + 3.5, legend.center().y);
