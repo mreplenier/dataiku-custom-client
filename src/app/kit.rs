@@ -161,12 +161,57 @@ fn field(ui: &mut Ui, painter: &egui::Painter, p: &Palette, r: Rect, id: egui::I
         job.wrap.max_width = wrap;
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
+    // A password is not text to recase (`TEXTUAL`).
+    let cased = enabled && !password && case_keys(ui, id, text);
     let edit = match line {
         None => egui::TextEdit::singleline(text).align(egui::Align2::LEFT_CENTER).password(password),
         Some(_) => egui::TextEdit::multiline(text).layouter(&mut layouter),
     };
     let edit = edit.id(id).frame(egui::Frame::NONE).font(font).text_color(color).hint_text(hint).desired_width(inner.width()).interactive(enabled);
-    ui.put(inner, edit)
+    let mut resp = ui.put(inner, edit);
+    if cased {
+        resp.mark_changed();
+    }
+    resp
+}
+
+/// `wireCaseKeys`: in the text field `id` while it has the keyboard,
+/// Ctrl+Maj+U / Ctrl+Maj+L, or Alt+U / Alt+L (IBus takes Ctrl+Maj+U for
+/// Unicode entry), put the selection in capitals or in small letters, and
+/// keep it selected so that the two can be tried in turn. Called before
+/// the field reads its events: the key is taken, and the letter some
+/// systems type with Alt too. Answers whether the text changed.
+pub fn case_keys(ui: &Ui, id: egui::Id, text: &mut String) -> bool {
+    use egui::text::{CCursor, CCursorRange};
+    if !ui.memory(|m| m.has_focus(id)) {
+        return false;
+    }
+    let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), id) else { return false };
+    let Some(range) = st.cursor.char_range() else { return false };
+    let (i, j): (usize, usize) = (range.primary.index.into(), range.secondary.index.into());
+    let (a, b) = (i.min(j), i.max(j));
+    if a == b {
+        return false;
+    }
+    let upper = ui.input_mut(|i| {
+        let at = i.events.iter().position(|e| {
+            matches!(e, egui::Event::Key { key: egui::Key::U | egui::Key::L, pressed: true, modifiers: m, .. }
+                if (m.command && m.shift && !m.alt) || (m.alt && !m.command && !m.shift))
+        })?;
+        let egui::Event::Key { key, .. } = i.events.remove(at) else { return None };
+        let letter = if key == egui::Key::U { "u" } else { "l" };
+        i.events.retain(|e| !matches!(e, egui::Event::Text(t) if t.eq_ignore_ascii_case(letter)));
+        Some(key == egui::Key::U)
+    });
+    let Some(upper) = upper else { return false };
+    let byte = |c: usize| text.char_indices().nth(c).map_or(text.len(), |(k, _)| k);
+    let (from, to) = (byte(a), byte(b));
+    let t = if upper { text[from..to].to_uppercase() } else { text[from..to].to_lowercase() };
+    let n = t.chars().count();
+    text.replace_range(from..to, &t);
+    st.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(a), CCursor::new(a + n))));
+    st.store(ui.ctx(), id);
+    true
 }
 
 /// A checkbox as Chrome draws one with `accent-color`: 13 px, its corners

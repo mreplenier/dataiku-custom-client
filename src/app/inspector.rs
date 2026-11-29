@@ -589,6 +589,7 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
         let id = ui.make_persistent_id("zone-new");
         let focused = ui.memory(|m| m.has_focus(id));
         painter.rect(input, kit::RADIUS_SM, p.bg_panel, Stroke::new(1.0, if focused { p.accent } else { p.border }), egui::StrokeKind::Inside);
+        let cased = kit::case_keys(ui, id, &mut edit.name);
         let field = egui::TextEdit::singleline(&mut edit.name)
             .id(id)
             .frame(egui::Frame::NONE)
@@ -597,7 +598,10 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
             .hint_text(egui::RichText::new("Nom de la nouvelle zone").color(p.text_faint).font(sans(13.0, 400)))
             .align(egui::Align2::LEFT_CENTER)
             .desired_width(input.width() - 18.0);
-        let resp = ui.put(input.shrink2(vec2(9.0, 0.0)), field);
+        let mut resp = ui.put(input.shrink2(vec2(9.0, 0.0)), field);
+        if cased {
+            resp.mark_changed();
+        }
         if !focused && edit.name.is_empty() {
             resp.request_focus();
         }

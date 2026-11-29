@@ -309,6 +309,7 @@ impl Home {
         painter.rect(r, kit::RADIUS + 3.0, kit::mix(p.bg_panel, p.bg_elevated, f), Stroke::new(1.0, kit::mix(p.border, p.border_strong, f)), egui::StrokeKind::Inside);
         Icon::Search.paint(ui, pos2(r.left() + 15.0 + 6.5, r.center().y), p.text_faint);
         let field = Rect::from_min_max(pos2(r.left() + 40.0, r.top()), pos2(r.right() - 84.0, r.bottom()));
+        let cased = kit::case_keys(ui, id, &mut self.search);
         let edit = egui::TextEdit::singleline(&mut self.search)
             .id(id)
             .frame(egui::Frame::NONE)
@@ -317,7 +318,10 @@ impl Home {
             .hint_text(egui::RichText::new("Chercher un projet, un propriétaire…").color(p.text_faint).font(sans(14.0, 400)))
             .align(egui::Align2::LEFT_CENTER)
             .desired_width(field.width());
-        let resp = ui.put(field, edit);
+        let mut resp = ui.put(field, edit);
+        if cased {
+            resp.mark_changed();
+        }
         if resp.changed() {
             self.cursor = (!self.search.trim().is_empty()).then_some(0);
         }

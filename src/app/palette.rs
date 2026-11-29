@@ -320,6 +320,7 @@ impl PaletteState {
         let field = Rect::from_min_size(inner.min + vec2(1.0, 1.0), vec2(w - 2.0, 42.0));
         painter.hline(inner.x_range(), field.bottom(), Stroke::new(1.0, p.border));
         let id = ui.make_persistent_id("palette-input");
+        let cased = kit::case_keys(ui, id, &mut self.input);
         let edit = egui::TextEdit::singleline(&mut self.input)
             .id(id)
             .frame(egui::Frame::NONE)
@@ -328,7 +329,10 @@ impl PaletteState {
             .hint_text(egui::RichText::new("Un dataset, une recipe, une colonne, un projet, un scénario, une commande…").font(sans(14.0, 400)).color(p.text_faint))
             .align(egui::Align2::LEFT_CENTER)
             .desired_width(field.width() - 28.0);
-        let resp = child.put(field.shrink2(vec2(14.0, 0.0)), edit);
+        let mut resp = child.put(field.shrink2(vec2(14.0, 0.0)), edit);
+        if cased {
+            resp.mark_changed();
+        }
         if resp.changed() {
             self.index = 0;
         }

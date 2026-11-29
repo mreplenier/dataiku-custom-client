@@ -174,6 +174,12 @@ impl Snapshot {
             let (_, key, modifiers) = self.keys.remove(i);
             let modifiers = egui::Modifiers { ctrl: modifiers.command, ..modifiers };
             raw.events.push(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+            // What egui-winit makes of these, the system's clipboard behind.
+            match key {
+                egui::Key::C if modifiers.command => raw.events.push(Event::Copy),
+                egui::Key::X if modifiers.command => raw.events.push(Event::Cut),
+                _ => {}
+            }
         }
         if let Some(i) = self.wheel.iter().position(|(t, ..)| *t <= now) {
             let (_, pos, delta) = self.wheel.remove(i);
