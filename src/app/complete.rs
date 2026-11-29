@@ -347,8 +347,9 @@ impl Completion {
             tops.push(yy);
             yy += row_h(row, k == 0);
         }
+        // Nothing listed — only the notes saying why — scrolls nothing.
         let cur_row = rows.iter().position(|r| r.1 == Some(self.cursor)).unwrap_or(0);
-        let scroll = (tops[cur_row.min(tops.len().saturating_sub(1))] + 23.4 - list_h + 3.0).max(0.0);
+        let scroll = tops.get(cur_row).map_or(0.0, |t| (t + 23.4 - list_h + 3.0).max(0.0));
         let mut clicked = None;
         for (k, row) in rows.iter().enumerate() {
             let ry = list.top() + tops[k] - scroll;

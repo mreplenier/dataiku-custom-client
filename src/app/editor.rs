@@ -1184,6 +1184,11 @@ impl Assist {
         // The list's keys before the field's: the arrows move in it,
         // Enter and Tab insert, Escape closes it.
         let mut accept = None;
+        // Nothing to pick from — only the notes saying why: the key does what
+        // it would have done without the list, which goes.
+        if self.completion.as_ref().is_some_and(|c| c.items.is_empty()) && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))) {
+            self.completion = None;
+        }
         if let Some(c) = &mut self.completion {
             let n = c.items.len().max(1);
             ui.input_mut(|i| {
