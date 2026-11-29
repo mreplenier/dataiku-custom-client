@@ -1185,8 +1185,10 @@ impl Assist {
         // Enter and Tab insert, Escape closes it.
         let mut accept = None;
         // Nothing to pick from — only the notes saying why: the key does what
-        // it would have done without the list, which goes.
-        if self.completion.as_ref().is_some_and(|c| c.items.is_empty()) && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))) {
+        // it would have done without the list, which goes. Escape is the
+        // list's all the same, taken below.
+        let other_key = |e: &egui::Event| matches!(e, egui::Event::Key { pressed: true, key, .. } if *key != egui::Key::Escape);
+        if self.completion.as_ref().is_some_and(|c| c.items.is_empty()) && ui.input(|i| i.events.iter().any(other_key)) {
             self.completion = None;
         }
         if let Some(c) = &mut self.completion {
@@ -1261,6 +1263,11 @@ impl Assist {
         }
         if out.changed {
             self.changed_at = now;
+        }
+        // What is open now takes the next Escape, and only it: the panel
+        // around would otherwise see the field let go and close too.
+        if out.focused && (self.completion.is_some() || self.find.open || field.multi()) {
+            field.hold_escape(ui);
         }
         let ran = out.focused && run_key;
         (out, ran)

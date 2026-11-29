@@ -92,6 +92,14 @@ pub fn byte_of_utf16(text: &str, units: usize) -> usize {
     text.len()
 }
 
+/// The keys the focused field `id` keeps from egui's focus moves: Tab and
+/// the arrows always; Escape only when something over the field closes on
+/// it (`escape`) — else egui lets the focus go on it, and the panel
+/// around closes.
+fn hold_focus(ui: &egui::Ui, id: egui::Id, escape: bool) {
+    ui.memory_mut(|m| m.set_focus_lock_filter(id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape }));
+}
+
 /// What the field did this frame.
 #[derive(Default)]
 pub struct Outcome {
@@ -408,6 +416,13 @@ impl CodeField {
         self.follow = true;
     }
 
+    /// Called after `ui` on the same `ui`: the next Escape is for what is
+    /// open over the field — a list, the find bar, several carets — and the
+    /// field keeps its focus through it, as the page's capture keeps it.
+    pub fn hold_escape(&self, ui: &egui::Ui) {
+        hold_focus(ui, ui.make_persistent_id("code-field"), true);
+    }
+
     /// Draws the field in `rect` and takes the keys while it has the focus.
     pub fn ui(&mut self, ui: &mut egui::Ui, p: &Palette, rect: Rect, recipe_type: &str) -> Outcome {
         let lh = self.size * 1.55;
@@ -419,7 +434,7 @@ impl CodeField {
         }
         if focused {
             // Tab and the arrows are the field's, not focus moves.
-            ui.memory_mut(|m| m.set_focus_lock_filter(id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: false }));
+            hold_focus(ui, id, false);
         }
         let painter = ui.painter_at(rect);
         let font = mono(self.size, 400);
