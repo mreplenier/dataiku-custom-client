@@ -27,6 +27,9 @@ pub(crate) struct FlowView {
     cam: Option<super::camera::Travel>,
     selected: Option<usize>,
     hover: Option<usize>,
+    /// The proxy under the pointer: a card of its own, which stands for
+    /// its object (`nodeAt` answers it like any card).
+    hover_proxy: Option<usize>,
     /// The zone under the pointer, and what draws itself (wave.rs).
     hover_zone: Option<usize>,
     waves: super::wave::Waves,
@@ -311,6 +314,7 @@ impl FlowView {
             waves: Default::default(),
             selected: None,
             hover: None,
+            hover_proxy: None,
             land_on: object.to_string(),
             select_after: None,
             insp_rename: None,
@@ -872,7 +876,17 @@ impl FlowView {
         // (`zoneMode`: less than half the flow shown) — never while a
         // lineage is lit, which is always drawn on the flow.
         let zone_mode = flow.zones.len() >= 2 && (self.lineage.is_none() || self.zone.is_some()) && view.zoom < canvas::ZONE_MAP + canvas::FADE / 2.0;
-        self.hover = resp.hover_pos().and_then(at).filter(|_| !zone_mode);
+        // A proxy under no card: its object answers the click, the menu,
+        // the double click; the walk stands on the proxy itself.
+        let at_proxy = |pos: egui::Pos2| {
+            let (x, y) = view.to_flow(pos);
+            flow.proxies.iter().rposition(|n| x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h)
+        };
+        let real = |k: usize| flow.nodes.iter().position(|n| n.id == flow.proxies[k].of);
+        let proxy_at = |pos: egui::Pos2| if at(pos).is_some() { None } else { at_proxy(pos).filter(|&k| real(k).is_some()) };
+        let at = |pos: egui::Pos2| at(pos).or_else(|| proxy_at(pos).and_then(real));
+        self.hover_proxy = resp.hover_pos().and_then(proxy_at).filter(|_| !zone_mode);
+        self.hover = resp.hover_pos().and_then(at).filter(|_| !zone_mode && self.hover_proxy.is_none());
         // `zoneAt`: a zone is picked out at every zoom, by its box or, in
         // the flow, by the band its title is drawn in.
         let zone_at = |pos: egui::Pos2| {
@@ -882,7 +896,7 @@ impl FlowView {
         };
         // `hoverZone`: what a click there would pick, said by its border;
         // the hand only on the map and on a title.
-        self.hover_zone = resp.hover_pos().filter(|_| self.hover.is_none() && !resp.dragged()).and_then(zone_at);
+        self.hover_zone = resp.hover_pos().filter(|_| self.hover.is_none() && self.hover_proxy.is_none() && !resp.dragged()).and_then(zone_at);
         let on_zone = self.hover_zone.zip(resp.hover_pos()).is_some_and(|(i, pos)| zone_mode || view.to_flow(pos).1 < flow.zones[i].y);
         // A Maj+glisser is a Maj+clic over many cards: what the box touches
         // joins what is about to be deleted, or the selection. Not on the
@@ -927,6 +941,9 @@ impl FlowView {
                     // The storage panel is about that set, and goes with it.
                     self.gone_st = self.storage.take().or(self.gone_st.take());
                     self.select(hit);
+                    if hit.is_some() {
+                        self.walk.stand = proxy_at(pos);
+                    }
                 }
             }
         }
@@ -956,7 +973,7 @@ impl FlowView {
         if let Some(i) = self.menu.as_ref().and_then(|m| m.node) {
             self.hover = Some(i);
         }
-        if self.hover.is_some() || on_zone {
+        if self.hover.is_some() || self.hover_proxy.is_some() || on_zone {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         self.menu_ui(ui, server, p, &flow, zone_mode);
@@ -1013,6 +1030,7 @@ impl FlowView {
             selected: self.selected,
             multi: self.multi.as_ref().map_or(&[], |m| &m.ids),
             hover: self.hover,
+            hover_proxy: self.hover_proxy,
             matches: self.lineage.as_ref(),
             zone_sel: self.zone.as_ref().map(|z| z.id.as_str()),
             building: &self.building,

@@ -182,6 +182,8 @@ pub struct Scene<'a> {
     /// The selection of several (`multi`), drawn as selected.
     pub multi: &'a [String],
     pub hover: Option<usize>,
+    /// The proxy under the pointer, by index: drawn hovered, its object not.
+    pub hover_proxy: Option<usize>,
     /// What is lit: the selection's lineage. The rest steps back.
     pub matches: Option<&'a HashSet<String>>,
     /// The zone in the zone panel (`zoneSel`): framed in the accent, and
@@ -936,7 +938,7 @@ fn nodes(painter: &egui::Painter, p: &Palette, s: &Scene, alpha: f32) -> bool {
         {
             // A proxy is its object: selected with it.
             let selected = s.multi.contains(&n.id) || s.selected.is_some_and(|k| s.flow.nodes[k].id == n.id);
-            cards.push((r, n, &s.proxy_labels[i], true, selected, false, s.fade(|f| &f.proxies, i)));
+            cards.push((r, n, &s.proxy_labels[i], true, selected, s.hover_proxy == Some(i), s.fade(|f| &f.proxies, i)));
         }
     }
     for (i, n) in s.flow.nodes.iter().enumerate() {
