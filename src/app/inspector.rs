@@ -559,14 +559,17 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
         options.push((String::new(), "Zone par défaut".into()));
     }
     options.extend(f.zones.iter().filter(|z| !z.id.is_empty()).map(|z| (z.id.clone(), if z.name.is_empty() { z.id.clone() } else { z.name.clone() })));
-    options.push(("__new__".into(), "Nouvelle zone…".into()));
     let mut asked = None;
-    match zone_select(ui, painter, p, select, "zone", &label, &mut edit.menu, &options, &n.zone, true) {
-        Some(id) if id == "__new__" => {
+    match zone_select(ui, painter, p, select, "zone", &label, &mut edit.menu, &options, &n.zone, true, f) {
+        Some(Picked::New(name)) if name.is_empty() => {
             edit.naming = true;
             edit.name.clear();
         }
-        Some(id) if id != n.zone => {
+        Some(Picked::New(name)) => {
+            edit.naming = false;
+            asked = Some(Ask::MoveZone { zone: String::new(), new_zone: name });
+        }
+        Some(Picked::Zone(id)) if id != n.zone => {
             edit.naming = false;
             asked = Some(Ask::MoveZone { zone: id, new_zone: String::new() });
         }
@@ -621,15 +624,29 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
     (top, asked)
 }
 
-/// `.select` with its word and its caret, and its options in a list under it
-/// while `open`: answers the option picked, by id.
+/// What the zone picker answers: a zone of the flow, by id, or a new one
+/// by its name — empty when « Nouvelle zone… » was picked without one.
+pub enum Picked {
+    Zone(String),
+    New(String),
+}
+
+/// How many rows the picker's list shows before it scrolls.
+const PICKER_ROWS: f32 = 10.0;
+
+/// `.select` with its word and its caret; while `open`, a picker on the
+/// side that has room — a field that filters the zones as it is typed in
+/// and names a new one, the zones with their colour and what they hold,
+/// scrolled past ten, walked by ↑/↓, taken by Enter or a click, closed by
+/// Escape or a press elsewhere. Departs from the page's `<select>`, whose
+/// list ran off the window under the inspector and could not be searched.
 #[allow(clippy::too_many_arguments)]
-pub fn zone_select(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, select: Rect, salt: &str, label: &str, open: &mut bool, options: &[(String, String)], current: &str, enabled: bool) -> Option<String> {
+pub fn zone_select(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, select: Rect, salt: &str, label: &str, open: &mut bool, options: &[(String, String)], current: &str, enabled: bool, f: &FlowResponse) -> Option<Picked> {
     let s = ui.interact(select, ui.scope_id().with((salt, "select")), Sense::click());
-    let hover = kit::fade(ui, s.id.with("hover"), s.hovered() && enabled);
+    let hover = kit::fade(ui, s.id.with("hover"), (s.hovered() || *open) && enabled);
     let (fill, edge) = (kit::mix(p.bg_elevated, p.bg_hover, hover), kit::mix(p.border, p.border_strong, hover));
     let fade = if enabled { 1.0 } else { 0.5 };
-    painter.rect(select, kit::RADIUS_SM, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+    painter.rect(select, kit::RADIUS_SM, fill, Stroke::new(1.0, if *open { p.accent } else { edge }), egui::StrokeKind::Inside);
     painter.text(pos2(select.left() + 10.0, select.center().y), Align2::LEFT_CENTER, label, sans(13.0, 400), p.text.gamma_multiply(fade));
     let c = pos2(select.right() - 1.0 - 8.0 - 3.5, select.center().y - 0.5);
     let d = 3.5 * std::f32::consts::SQRT_2;
@@ -637,29 +654,145 @@ pub fn zone_select(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, sele
     if s.hovered() {
         ui.ctx().set_cursor_icon(if enabled { egui::CursorIcon::PointingHand } else { egui::CursorIcon::NotAllowed });
     }
+    let id = ui.scope_id().with((salt, "picker"));
     if s.clicked() && enabled {
         *open = !*open;
+        ui.data_mut(|d| d.remove::<(String, usize)>(id));
     }
     if !*open || !enabled {
         *open = false;
         return None;
     }
-    let mut picked = None;
-    let area = egui::Area::new(ui.scope_id().with((salt, "menu"))).fixed_pos(pos2(select.left(), select.bottom() + 4.0)).order(egui::Order::Foreground);
-    let shown = area.show(ui.ctx(), |ui| {
-        egui::Frame::new().fill(p.bg_elevated).stroke(Stroke::new(1.0, p.border_strong)).corner_radius(kit::RADIUS).inner_margin(4.0).show(ui, |ui| {
-            ui.set_width(select.width() - 8.0);
-            for (id, name) in options {
-                let on = id == current;
-                let text = egui::RichText::new(name).font(sans(13.0, if on { 550 } else { 400 })).color(if on { p.text } else { p.text_dim });
-                if ui.add(egui::Button::selectable(on, text).min_size(vec2(select.width() - 8.0, 27.0))).clicked() {
-                    picked = Some(id.clone());
+    // Escape is the picker's, not the panel's under it (`kit::suggesting`).
+    let pass = ui.ctx().cumulative_pass_nr();
+    ui.data_mut(|d| d.insert_temp(egui::Id::unique("suggest-open"), pass));
+    let first = ui.data(|d| d.get_temp::<(String, usize)>(id)).is_none();
+    let (mut q, mut hot) = ui.data(|d| d.get_temp::<(String, usize)>(id)).unwrap_or_default();
+
+    let typed = q.trim().to_string();
+    let needle = typed.to_lowercase();
+    let shown: Vec<&(String, String)> = options.iter().filter(|o| o.0 != "__new__" && (o.1.to_lowercase().contains(&needle) || o.0.to_lowercase().contains(&needle))).collect();
+    let exact = options.iter().any(|o| o.1.eq_ignore_ascii_case(&typed) || o.0.eq_ignore_ascii_case(&typed));
+    let create = if typed.is_empty() { Some("Nouvelle zone…".to_string()) } else if exact { None } else { Some(format!("Créer la zone « {typed} »")) };
+    let rows = shown.len() + create.is_some() as usize;
+
+    // Under the select, or over it when there is no room under it.
+    let (row_h, field_h, pad) = (27.0, 29.0, 4.0);
+    let screen = ui.ctx().content_rect();
+    let list_full = rows.max(1) as f32 * row_h;
+    let chrome = pad + field_h + pad + pad;
+    let (below, above) = (screen.bottom() - 8.0 - select.bottom() - 4.0, select.top() - 4.0 - screen.top() - 8.0);
+    let down = chrome + list_full.min(PICKER_ROWS * row_h) <= below || below >= above;
+    let list_h = list_full.min(PICKER_ROWS * row_h).min((if down { below } else { above }) - chrome).max(row_h);
+    let h = chrome + list_h;
+    let top = if down { select.bottom() + 4.0 } else { select.top() - 4.0 - h };
+    let w = select.width().max(240.0);
+
+    let (down_k, up_k, enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+    let mut moved = false;
+    if rows > 0 && down_k {
+        hot = (hot + 1).min(rows - 1);
+        moved = true;
+    }
+    if up_k && hot > 0 {
+        hot -= 1;
+        moved = true;
+    }
+    let mut picked: Option<Picked> = None;
+    let mut close = false;
+    let take = |k: usize| -> Picked {
+        match shown.get(k) {
+            Some(o) => Picked::Zone(o.0.clone()),
+            None => Picked::New(typed.clone()),
+        }
+    };
+    let area = egui::Area::new(id.with("area")).fixed_pos(pos2(select.left(), top)).order(egui::Order::Foreground);
+    let shown_area = area.show(ui.ctx(), |ui| {
+        let r = Rect::from_min_size(pos2(select.left(), top), vec2(w, h));
+        // The whole box is the layer's, the list under the field too: what
+        // the wheel scrolls is found by the layer under the pointer.
+        ui.allocate_rect(r, Sense::hover());
+        ui.set_clip_rect(r);
+        let pt = ui.painter().clone();
+        kit::surface(&pt, r, kit::RADIUS, p);
+        pt.rect_filled(r.shrink(1.0), kit::RADIUS - 1.0, p.bg_elevated);
+        pt.rect_stroke(r, kit::RADIUS, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
+        let field = Rect::from_min_size(r.min + vec2(pad, pad), vec2(w - pad * 2.0, field_h));
+        let fid = id.with("field");
+        let before = q.clone();
+        let resp = kit::input(ui, &pt, p, field, fid, &mut q, "Chercher ou nommer une zone", sans(13.0, 400), vec2(9.0, 0.0), true, None);
+        if first {
+            resp.request_focus();
+        }
+        if q != before {
+            hot = 0;
+        }
+        if resp.lost_focus() && esc {
+            close = true;
+        } else if resp.lost_focus() && enter && rows > 0 {
+            picked = Some(take(hot));
+        } else if !resp.has_focus() && !first && !close {
+            // Back in the field: the keys stay the picker's.
+            resp.request_focus();
+        }
+        let list = Rect::from_min_size(pos2(r.left() + pad, field.bottom() + pad), vec2(w - pad * 2.0, list_h));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
+        egui::ScrollArea::vertical().id_salt(id.with("scroll")).max_height(list_h).auto_shrink([false, true]).show(&mut child, |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            if rows == 0 {
+                let (rr, _) = ui.allocate_exact_size(vec2(list.width(), row_h), Sense::hover());
+                ui.painter().text(pos2(rr.left() + 9.0, rr.center().y), Align2::LEFT_CENTER, "Aucune zone ne correspond", sans(13.0, 400), p.text_faint);
+            }
+            for k in 0..rows {
+                let (rr, row) = ui.allocate_exact_size(vec2(list.width(), row_h), Sense::click());
+                if moved && k == hot {
+                    row.scroll_to_me(None);
+                }
+                if row.hovered() {
+                    hot = k;
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if k == hot {
+                    ui.painter().rect_filled(rr, kit::RADIUS_SM, p.bg_hover);
+                }
+                if row.clicked() {
+                    picked = Some(take(k));
+                }
+                let Some(o) = shown.get(k) else {
+                    // The way to a new zone, in the accent: named here, or
+                    // the row to name it.
+                    ui.painter().text(pos2(rr.left() + 9.0, rr.center().y), Align2::LEFT_CENTER, create.as_deref().unwrap_or(""), sans(13.0, 450), p.accent);
+                    continue;
+                };
+                let z = f.zones.iter().find(|z| z.id == o.0);
+                let colour = z.and_then(|z| super::canvas::hex(&z.color)).unwrap_or(p.text_faint);
+                let dot = Rect::from_center_size(pos2(rr.left() + 9.0 + 3.5, rr.center().y), vec2(7.0, 7.0));
+                ui.painter().rect_filled(dot, 2.3, colour);
+                let on = o.0 == current;
+                let held = z.map_or_else(|| f.nodes.iter().filter(|n| n.zone == o.0).count(), |z| z.datasets + z.recipes + z.others);
+                let count = if o.0.is_empty() && z.is_none() && !f.nodes.iter().any(|n| n.zone.is_empty()) { String::new() } else { format!("{held} objet{}", if held > 1 { "s" } else { "" }) };
+                let cw = ui.painter().layout_no_wrap(count.clone(), sans(12.0, 400), p.text_faint).size().x;
+                ui.painter().text(pos2(rr.right() - 9.0, rr.center().y), Align2::RIGHT_CENTER, count, sans(12.0, 400), p.text_faint);
+                let room = rr.width() - 9.0 - 7.0 - 8.0 - cw - 9.0 - if on { 18.0 } else { 0.0 } - 8.0;
+                let font = sans(13.0, if on { 550 } else { 400 });
+                let name = truncate(&o.1, room, |t| ui.painter().layout_no_wrap(t.into(), font.clone(), p.text).size().x);
+                let nw = ui.painter().layout_no_wrap(name.clone(), font.clone(), p.text).size().x;
+                let nx = dot.right() + 8.0;
+                ui.painter().text(pos2(nx, rr.center().y), Align2::LEFT_CENTER, name, font, if on { p.text } else { p.text_dim });
+                if on {
+                    // Where the object already is.
+                    let cx = nx + nw + 8.0;
+                    let cy = rr.center().y;
+                    ui.painter().line(vec![pos2(cx, cy), pos2(cx + 3.5, cy + 3.5), pos2(cx + 10.0, cy - 3.5)], Stroke::new(1.5, p.accent));
                 }
             }
         });
     });
-    if picked.is_some() || (shown.response.clicked_elsewhere() && !s.clicked()) {
+    if picked.is_some() || close || (shown_area.response.clicked_elsewhere() && !s.clicked() && !ui.input(|i| i.pointer.interact_pos()).is_some_and(|q| select.contains(q))) {
         *open = false;
+        ui.data_mut(|d| d.remove::<(String, usize)>(id));
+    } else {
+        ui.data_mut(|d| d.insert_temp(id, (q, hot)));
     }
     picked
 }

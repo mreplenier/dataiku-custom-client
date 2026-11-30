@@ -323,7 +323,7 @@ impl eframe::App for App {
             }
             // The build's panel, ahead of the flow's own Escape.
             let typing = ctx.memory(|m| m.focused().is_some());
-            if self.jobs.panel.is_some() && matches!(self.screen, Screen::Flow(_)) && held.is_empty() && !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            if self.jobs.panel.is_some() && matches!(self.screen, Screen::Flow(_)) && held.is_empty() && !typing && !kit::suggesting(&ctx) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                 self.jobs.panel = None;
             }
             let next = match &mut self.screen {

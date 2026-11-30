@@ -282,12 +282,16 @@ impl Multi {
         y += 1.0 + 13.0 + LINE + 7.0;
         let mut options = vec![(String::new(), "Choisir une zone…".to_string())];
         options.extend(f.zones.iter().map(|z| (z.id.clone(), if z.name.is_empty() { z.id.clone() } else { z.name.clone() })));
-        options.push(("__new__".into(), "Nouvelle zone…".into()));
-        let label = options.iter().find(|o| o.0 == self.target).map_or(options[0].1.clone(), |o| o.1.clone());
+        let label = if self.target == "__new__" { "Nouvelle zone…".to_string() } else { options.iter().find(|o| o.0 == self.target).map_or(options[0].1.clone(), |o| o.1.clone()) };
         let select = Rect::from_min_size(pos2(x, y.round()), vec2(w, 27.0));
-        if let Some(v) = inspector::zone_select(ui, &painter, p, select, "multi-zone", &label, &mut self.menu, &options, &self.target, can && self.moving.is_none()) {
-            self.target = v;
-            self.naming.clear();
+        // « Choisir une zone… » is the select's word, not a zone to pick.
+        if let Some(v) = inspector::zone_select(ui, &painter, p, select, "multi-zone", &label, &mut self.menu, &options[1..], &self.target, can && self.moving.is_none(), f) {
+            let (target, naming) = match v {
+                inspector::Picked::Zone(id) => (id, String::new()),
+                inspector::Picked::New(name) => ("__new__".to_string(), name),
+            };
+            self.target = target;
+            self.naming = naming;
             self.plan = None;
             self.zone_note = None;
             self.ask_plan(server, ui.ctx(), instance, project);
