@@ -11,7 +11,8 @@
 # Unlike Go, Rust needs a standard library and a linker for each target, so
 # each one is built with what this machine has, and the others are skipped
 # with what they lack:
-#   - this machine's own platform, always;
+#   - this machine's own platform, always (on Windows with a MinGW toolchain,
+#     the -gnu target stands for the -msvc one);
 #   - the other architecture of the same system (an Intel Mac from an ARM
 #     one, ARM Windows from x64 Windows): `rustup target add <target>`;
 #   - Linux from anywhere: cargo-zigbuild (and zig);
@@ -61,6 +62,11 @@ if [ $# -gt 0 ]; then
 fi
 
 host=$(rustc -vV | sed -n 's/^host: //p')
+# A MinGW toolchain on Windows has no MSVC linker: it builds its own ABI in
+# place of the MSVC target of the same architecture.
+if [[ "$host" == *-windows-gnu ]]; then
+  targets=("${targets[@]/${host%-gnu}-msvc/$host}")
+fi
 have() { command -v "$1" >/dev/null 2>&1; }
 # Read once: `grep -q` leaving early would kill rustup with SIGPIPE, which
 # `pipefail` takes for a missing target, at random.
