@@ -179,10 +179,20 @@ const THEME_PREF: &str = "dku.theme";
 /// thread, inside the runtime's context.
 pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
     slot::load(&server);
-    let opts = eframe::NativeOptions {
+    #[allow(unused_mut)]
+    let mut opts = eframe::NativeOptions {
         viewport: corners::viewport(egui::ViewportBuilder::default().with_title("dku").with_app_id("dku").with_inner_size(snapshot::size()).with_min_inner_size([640.0, 400.0])),
         ..Default::default()
     };
+    // Intel's Vulkan driver on Windows crashes in vkCreateDescriptorPool when
+    // wgpu asks for its device, and wgpu prefers Vulkan: DX12, the system's
+    // own API, is taken instead. WGPU_BACKEND still chooses another.
+    #[cfg(windows)]
+    if std::env::var_os("WGPU_BACKEND").is_none()
+        && let eframe::egui_wgpu::WgpuSetup::CreateNew(new) = &mut opts.wgpu_options.wgpu_setup
+    {
+        new.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+    }
     eframe::run_native(
         "dku",
         opts,
