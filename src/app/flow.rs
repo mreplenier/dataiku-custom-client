@@ -280,6 +280,8 @@ pub(crate) enum Act {
     ColumnLineage,
     /// `copyText(linkTo(node))`: the command that opens the selection.
     CopyLink,
+    /// The selected dataset's column names, one a line.
+    CopyColumns,
     /// `lightCodeHits`: what the code search found, lit on the flow — by
     /// ref, project and name, spelt both ways — of how many in the instance.
     LightCode(String, Vec<(String, String, String)>, usize),
@@ -1615,6 +1617,7 @@ impl FlowView {
                     });
                     self.changing = Some((n.name.clone(), what, task));
                 }
+                Some(inspector::Ask::CopyColumns(names, count)) => self.copy_columns(ui.ctx(), &names, count),
                 Some(inspector::Ask::Focus(id)) => {
                     if let (Some(k), Some(v)) = (flow.nodes.iter().position(|n| n.id == id), self.view) {
                         self.center_on(k, v.zoom.max(1.0));
@@ -2119,6 +2122,7 @@ impl FlowView {
             if n.kind == "dataset" && n.foreign.is_empty() {
                 add("Réglages du dataset", "S", Act::DatasetSettings, &n.name);
                 add("Premières lignes", "D", Act::Rows, &n.name);
+                add("Copier les colonnes", "", Act::CopyColumns, "leurs noms, un par ligne");
                 if n.sub_type == "Snowflake" {
                     add("Interroger dans la console SQL", "", Act::Query(n.name.clone()), &n.name);
                 }
@@ -2230,6 +2234,12 @@ impl FlowView {
         Source::Entries(out)
     }
 
+    /// Column names to the clipboard, said in a toast.
+    fn copy_columns(&mut self, ctx: &egui::Context, names: &str, count: usize) {
+        ctx.copy_text(names.to_string());
+        self.toast = Some(format!("{count} colonne{s} copiée{s}", s = if count > 1 { "s" } else { "" }));
+    }
+
     /// `revealRef`, then `editSelected`: a code search's hit, by its ref
     /// or, in its own project, by its name, selected where it is and opened
     /// in the editor. False when this flow does not hold it.
@@ -2270,6 +2280,17 @@ impl FlowView {
                 let link = format!("dku flow{other} {}/{}", self.project, n.id);
                 ctx.copy_text(link.clone());
                 self.toast = Some(format!("Copié : {link}"));
+            }
+            Act::CopyColumns => {
+                let Some(n) = self.selected.map(|i| &flow.nodes[i]) else { return };
+                let case = server.config().sql_names;
+                match self.columns.as_mut().and_then(|t| t.ready()) {
+                    Some(Ok(index)) => match inspector::column_list(index, n, &case) {
+                        Some((names, count)) => self.copy_columns(ctx, &names, count),
+                        None => self.toast = Some(format!("Le schéma de {} est inconnu : rien à copier.", n.name)),
+                    },
+                    _ => self.toast = Some("Lecture des schémas…".into()),
+                }
             }
             Act::LightCode(query, found, matched) => {
                 // Named the instance's way, PROJECTKEY.name, where a project's

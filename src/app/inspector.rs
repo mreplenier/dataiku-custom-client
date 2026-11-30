@@ -67,6 +67,15 @@ pub enum Ask {
     Inputs { add: Vec<String>, remove: Vec<String> },
     /// An input's name clicked: the card brought to the middle.
     Focus(String),
+    /// « Copier » beside the columns: their names, one a line, and how many.
+    CopyColumns(String, usize),
+}
+
+/// A dataset's column names as the list shows them, one a line, and how
+/// many; `None` while its schema is unknown.
+pub fn column_list(index: &ColumnsResponse, n: &FlowNode, case: &str) -> Option<(String, usize)> {
+    let cols = &index.datasets.iter().find(|d| d.name == n.name)?.columns;
+    (!cols.is_empty()).then(|| (cols.iter().map(|c| super::sample::col_name(&c.name, case)).collect::<Vec<_>>().join("\n"), cols.len()))
 }
 
 pub fn rect(full: Rect) -> Rect {
@@ -175,7 +184,9 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
     let spare = room.height() - ((y - inner.top()) + if listed { 12.0 + 164.0 } else { 0.0 } + foot);
     bottom -= spare.clamp(0.0, 11.0);
     if listed {
-        columns(&painter, p, n, extra.columns, extra.case, x, w, y + 12.0, bottom);
+        if let Some(a) = columns(ui, &painter, p, n, extra.columns, extra.case, x, w, y + 12.0, bottom) {
+            asked = Some(a);
+        }
     }
     let next = (-spare).max(0.0);
     if (next - over).abs() > 0.5 {
@@ -337,21 +348,30 @@ pub fn soft_wrap(painter: &egui::Painter, s: &str, font: &FontId, room: f32) -> 
     lines
 }
 
-/// `.columns`: "Colonnes n", then a row per column, its type on the right.
+/// `.columns`: "Colonnes n", then a row per column, its type on the right;
+/// « Copier » at the end of the heading takes the names.
 #[allow(clippy::too_many_arguments)]
-fn columns(painter: &egui::Painter, p: &Palette, n: &FlowNode, index: Option<&ColumnsResponse>, case: &str, x: f32, w: f32, top: f32, bottom: f32) {
-    let Some(index) = index else { return };
+fn columns(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, n: &FlowNode, index: Option<&ColumnsResponse>, case: &str, x: f32, w: f32, top: f32, bottom: f32) -> Option<Ask> {
+    let index = index?;
     let cols = index.datasets.iter().find(|d| d.name == n.name).map(|d| d.columns.as_slice()).unwrap_or(&[]);
     let font = sans(12.0, 400);
     let head = painter.layout_no_wrap("Colonnes".into(), font.clone(), p.text_faint);
     let hw = head.size().x;
     painter.galley(pos2(x, top + LINE / 2.0 - head.size().y / 2.0), head, p.text_faint);
     painter.text(pos2(x + hw + 6.0, top + LINE / 2.0), Align2::LEFT_CENTER, cols.len().to_string(), font, p.text_faint);
+    let mut asked = None;
+    if let Some((names, count)) = column_list(index, n, case) {
+        let tw = kit::tiny_width(painter, p, "Copier");
+        let r = Rect::from_min_size(pos2(x + w - tw, top + LINE / 2.0 - 10.0), vec2(tw, 20.0));
+        if kit::tiny(ui, painter, p, r, ui.scope_id().with("copy-columns"), "Copier", false) {
+            asked = Some(Ask::CopyColumns(names, count));
+        }
+    }
     let mut y = top + LINE + 6.0;
     let clip = painter.with_clip_rect(Rect::from_min_max(pos2(x, y), pos2(x + w, bottom)));
     if cols.is_empty() {
         clip.text(pos2(x + 6.0, y + 4.0 + LINE / 2.0), Align2::LEFT_CENTER, "Schéma inconnu", mono(12.0, 400), p.text);
-        return;
+        return asked;
     }
     for c in cols {
         if y > bottom {
@@ -368,6 +388,7 @@ fn columns(painter: &egui::Painter, p: &Palette, n: &FlowNode, index: Option<&Co
         clip.galley(pos2(x + w - 6.0 - tw, y + 4.0 + LINE / 2.0 - ty.size().y / 2.0 + 1.0), ty, p.text_faint);
         y += 4.0 + LINE * lines.len() as f32 + 4.0;
     }
+    asked
 }
 
 /// The inputs box's own state, kept by the flow while its recipe is selected.
