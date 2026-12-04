@@ -2,16 +2,18 @@
 
 # dku
 
-**A fast, native desktop client for the Dataiku DSS Flow.**
+**Your Dataiku flows, in a fast native window.**
 
-Read, search, edit, build and compare your Dataiku projects in a real window —
-one binary, no browser, no runtime.
+Explore, search, edit and build your Dataiku DSS projects without the browser.
+One binary, smooth even on flows with thousands of objects.
 
 ![Rust](https://img.shields.io/badge/Rust-2024-dea584?logo=rust&logoColor=white)
 ![egui + wgpu](https://img.shields.io/badge/UI-egui%20%2B%20wgpu-5b4fdb)
 ![Platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-native-2f855a)
 
-![The SINISTRES demo project: the map zoomed into until its zones open, a dataset's lineage lit in waves, then isolated](docs/flow.gif)
+![The column lineage of contrats_enrichis: each card grows into its table, the links arrive layer by layer, then a copied column and an aggregate are hovered](docs/columns.gif)
+
+*Where does this column come from? Press `Shift`+`L` and watch.*
 
 </div>
 
@@ -19,55 +21,53 @@ one binary, no browser, no runtime.
 
 ## Why
 
-Dataiku DSS is a great platform, but its web UI struggles on large flows, and
-the everyday questions — *where does this column come from? who changed this
-recipe? what will this build rebuild? is prod the same as dev?* — take many
-clicks across many pages.
+In the DSS web interface, the everyday questions take many clicks and many
+pages:
 
-`dku` answers them from a single window that stays smooth on projects with
-thousands of objects:
+> *Where does this column come from? Who changed this recipe? What will this
+> build rebuild? Is prod the same as dev?*
 
-- **Fluid at scale.** The flow layout is computed in Rust and painted straight
-  to the GPU, with level-of-detail as you zoom out.
-- **Reads *and* writes.** Edit recipes, create datasets and recipes, move
-  objects between zones, change storage, run builds and scenarios.
-- **Never guesses.** When DSS returns incomplete data, `dku` says where the
-  reading stopped instead of showing an empty space you would take for
-  "nothing there".
-- **Lossless writes.** Every save is a round trip: fields `dku` does not know
-  about are kept exactly as DSS sent them.
+`dku` answers them in one window.
 
-## Highlights
+- **Fast on big projects.** The flow is laid out in Rust and drawn on the GPU.
+- **Reads and writes.** Edit recipes, create datasets, move objects between
+  zones, run builds and scenarios.
+- **Honest.** When DSS sends incomplete data, `dku` tells you where it stopped
+  reading, rather than show an empty panel you would take for "nothing there".
+- **Safe saves.** Fields `dku` does not know about are sent back to DSS
+  untouched.
 
-| | |
-|---|---|
-| 🗺️ **Zoned flow** | Zones as boxes grouped in colour lanes, continuous zoom from single cards to a whole-project map, animated camera and re-layout. |
-| 🔗 **Lineage** | Select anything to light its upstream and downstream in hop-by-hop waves; **isolate** that path as a flow of its own. |
-| 🧬 **Column lineage** | Column-to-column tracing read from the recipes' SQL, aggregates and computed columns marked. Where SQL can't tell, links are marked as inferred — never silently invented. |
-| ⌘ **Command palette** | `Ctrl`+`K` fuzzy-searches datasets, recipes, columns, projects, scenarios, commands — and the SQL/Python **code of every recipe on the instance**. |
-| ✍️ **SQL editor** | Custom widget: multi-cursor, scope-aware completion (aliases, CTEs, project variables), live linter, formatter, find/replace with regex, conflict-safe saves. |
-| ❄️ **Snowflake direct** | Preview data, profile columns, count, run recipes and a SQL console straight against Snowflake with your own token. |
-| 🔍 **Compare** | Diff a recipe or a whole project against another instance (dev ↔ prod), with syntax-highlighted, line-numbered diffs. |
-| 🕒 **History** | Who changed what over 24 h / 7 d / 30 d, build durations on the flow, and a badge when colleagues modify the project you are looking at. |
+## A quick tour
 
-### Column lineage
+### The whole project on one map
 
-`Shift`+`L` on a dataset: each card of its lineage grows into its table, then
-the links arrive one layer at a time. Hover a column to light its trail and
-read where it comes from — copied, computed, or aggregated, with the SQL.
+Zoom out to see every zone, zoom in until each one opens. Click a dataset to
+light what feeds it and what it feeds, then keep only that path.
 
-![The column lineage of contrats_enrichis: a copied column, then an aggregate, hovered](docs/columns.gif)
+![The SINISTRES demo project: the map zoomed into until its zones open, a dataset's lineage lit in waves, then isolated](docs/flow.gif)
 
-### Command palette
+### Find anything in a keystroke
 
-`Ctrl`+`K` finds any object and flies the camera to it; `$` searches the code
-of every recipe on the instance.
+`Ctrl`+`K` finds any dataset, recipe, column or scenario and flies you to it.
+Start with `$` to search the code of every recipe on the instance.
 
 ![The command palette: a dataset found and flown to, then COUNT(DISTINCT searched in the code](docs/palette.gif)
 
-### Light and dark
+### Light or dark
 
 ![The theme switched to dark and back, the wipe spreading from its button](docs/theme.gif)
+
+### And also
+
+- ✍️ **SQL editor**: multiple cursors, completion that knows your aliases, CTEs
+  and project variables, live linting, formatting, find and replace.
+- ❄️ **Snowflake direct**: preview data, profile columns and run SQL straight
+  against Snowflake, with your own token.
+- 🔍 **Compare**: diff a recipe or a whole project between two instances
+  (dev ↔ prod).
+- 🕒 **History**: who changed what over the last day, week or month, build
+  times on the flow, and a badge when a colleague edits the project you are
+  looking at.
 
 ## Getting started
 
@@ -92,12 +92,17 @@ dku                      # open the window
 dku native SINISTRES     # open straight on a project (or PROJECT/object)
 ```
 
-The first launch opens **Settings**: add your DSS instances (short name, base
-URL, `design` or `automation` role) and one **API key per instance** —
-preferably a personal one, so it inherits your rights and your name in DSS
-logs. Keys are stored outside `config.json` (encrypted with DPAPI on Windows),
-and `Test` checks them in place. A two-minute **guided tour** then walks you
-through the flow, lineage, columns, code and palette on one of your projects.
+The first launch opens **Settings**:
+
+1. Add your DSS instances: a short name, the base URL, and the `design` or
+   `automation` role.
+2. Paste one **API key per instance**. A personal key is best: `dku` then has
+   your rights, and DSS logs show your name. Keys are kept outside
+   `config.json` (encrypted with DPAPI on Windows).
+3. Click `Test` to check them.
+
+A two-minute **guided tour** then shows you the flow, the lineage, the columns,
+the code and the palette on one of your projects.
 
 ### Command line
 
@@ -109,53 +114,8 @@ through the flow, lineage, columns, code and palette on one of your projects.
 | `dku serve` | Local HTTP server only (used for testing) |
 
 Environment variables override everything: `DKU_<INSTANCE>_API_KEY`,
-`DKU_GITLAB_TOKEN`, `DKU_CONFIG_DIR`. The interface is in English, or in French when the settings
-say so.
-
-## Under the hood
-
-`dku` started as a Go server + JavaScript front-end in a WebView. It is being
-**rewritten as a fully native Rust application** — for tighter control over
-memory and rendering, and to drop the web stack entirely.
-
-```
-src/
-├── dss/      DSS API client and pure logic: flow, SQL tokenizer, linter,
-│             formatter, column tracing, diffs, completion…
-├── layout/   flow layout: layered graph, zones, colour lanes, column tables
-├── app/      native UI (egui on wgpu): canvas, panels, code editor, motion
-└── ui/       local HTTP server, kept as the reference for the port
-```
-
-A few engineering choices worth a look:
-
-- **Toolkit chosen by measurement.** egui and iced were prototyped on the same
-  real flow and on synthetic flows of up to 9,344 nodes. egui won on frame
-  rate, peak memory (105 MB vs 139 MB) and binary size (18.6 MB vs 26.2 MB), and
-  on code that reads without knowing the framework.
-- **In-process, no serialisation.** The UI calls the DSS client and the layout
-  engine directly on tokio tasks; there is no HTTP or JSON between computing
-  and painting.
-- **A code editor painted from scratch** on egui's `Painter`, because no
-  existing Rust text widget supports multiple cursors.
-- **GPU effects.** Frosted-glass surfaces and morph blurs are two-pass Gaussian
-  blurs in wgpu, cached between frames when what they cover hasn't changed.
-- **Frame pacing.** A one-line patch to `egui-wgpu` ([`vendor/`](vendor/README.md))
-  stopped Wayland from dropping 5–10 % of frames: 35–50 fps → 57–60 fps on
-  the same scenario.
-
-### How the port is verified
-
-A rewrite is only useful if nothing regresses. Three safety nets:
-
-1. **Golden files** recorded from the Go implementation for the pure logic
-   (`testdata/golden`).
-2. **JSON diffing** of the Go and Rust servers on the same synthetic DSS:
-   1,900+ reads and 55 replayed writes, identical outputs.
-3. **Pixel comparison** of every native screen against the web page it
-   replaces, at rest and frame by frame through animations, with a fixed clock
-   ([`tools/compare`](tools/compare/README.md)). Remaining differences are
-   written down, never hidden.
+`DKU_GITLAB_TOKEN`, `DKU_CONFIG_DIR`.
+The interface is in English, or in French if you choose it in the settings.
 
 ## Roadmap
 
@@ -192,6 +152,56 @@ to port.
 
 Progress, decisions and known gaps are tracked in
 [`PLAN-MIGRATION.md`](PLAN-MIGRATION.md).
+
+## Under the hood
+
+`dku` started as a Go server with a JavaScript front end in a WebView. It is
+now a **fully native Rust application**: no web stack, tighter control over
+memory and rendering.
+
+```
+src/
+├── dss/      DSS API client and pure logic: flow, SQL, column tracing, diffs…
+├── layout/   flow layout: layered graph, zones, colour lanes, column tables
+├── app/      native UI (egui on wgpu): canvas, panels, code editor, motion
+└── ui/       local HTTP server, kept as the reference for the port
+```
+
+<details>
+<summary><b>Engineering choices</b></summary>
+
+- **Toolkit chosen by measurement.** egui and iced were prototyped on the same
+  real flow and on synthetic flows of up to 9,344 nodes. egui won on frame
+  rate, peak memory (105 MB vs 139 MB) and binary size (18.6 MB vs 26.2 MB), and
+  on code that reads without knowing the framework.
+- **In-process, no serialisation.** The UI calls the DSS client and the layout
+  engine directly on tokio tasks; there is no HTTP or JSON between computing
+  and painting.
+- **A code editor painted from scratch** on egui's `Painter`, because no
+  existing Rust text widget supports multiple cursors.
+- **GPU effects.** Frosted-glass surfaces and morph blurs are two-pass Gaussian
+  blurs in wgpu, cached between frames when what they cover hasn't changed.
+- **Frame pacing.** A one-line patch to `egui-wgpu` ([`vendor/`](vendor/README.md))
+  stopped Wayland from dropping 5–10 % of frames: 35–50 fps → 57–60 fps on
+  the same scenario.
+
+</details>
+
+<details>
+<summary><b>How the port is verified</b></summary>
+
+A rewrite is only useful if nothing regresses. Three safety nets:
+
+1. **Golden files** recorded from the Go implementation for the pure logic
+   (`testdata/golden`).
+2. **JSON diffing** of the Go and Rust servers on the same synthetic DSS:
+   1,900+ reads and 55 replayed writes, identical outputs.
+3. **Pixel comparison** of every native screen against the web page it
+   replaces, at rest and frame by frame through animations, with a fixed clock
+   ([`tools/compare`](tools/compare/README.md)). Remaining differences are
+   written down, never hidden.
+
+</details>
 
 ## License
 
