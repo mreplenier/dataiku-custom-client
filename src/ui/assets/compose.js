@@ -17,7 +17,7 @@
 //   query — that is the point — but not if the query has been edited. A field
 //   someone has touched is theirs from then on.
 //
-//   Nothing exists until "Créer". The editor saves as you type because a recipe
+//   Nothing exists until "Create". The editor saves as you type because a recipe
 //   is already in DSS and a version is cheap; here there is no object yet, and
 //   half of one is worse than none.
 

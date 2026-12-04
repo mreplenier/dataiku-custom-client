@@ -1,5 +1,5 @@
 import { tr } from "./i18n.js";
-// A press of Exécuter, and the two questions the server can ask back.
+// A press of Run, and the two questions the server can ask back.
 //
 // The answer to a run is not always rows. The database may be unable to stop
 // at the limit (the whole query would run for a hundred rows), or the text may

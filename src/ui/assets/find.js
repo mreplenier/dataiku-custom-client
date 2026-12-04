@@ -40,7 +40,7 @@ let lastQuery = "";
 // wireFind adds the bar to a code field. `hl` is its coloured copy, which the
 // matches' layer goes right in front of in the document — under it on screen.
 // `selectAll`, when given, takes the matches as selections of their own:
-// Alt+Entrée in the bar. Returns { close, refresh }.
+// Alt+Enter in the bar. Returns { close, refresh }.
 export function wireFind({ code, hl, selectAll }) {
   const wrap = code.parentElement;
   const layer = document.createElement("pre");

@@ -140,8 +140,8 @@ export async function loadTiming() {
   const reading = api("/api/timing", {
     instance: ctx.instance, project: ctx.project, deep: "1",
   });
-  // Une lecture par dataset en plus des vingt jobs, d'où l'attente annoncée :
-  // c'est ce que coûte un total qui couvre le projet plutôt qu'un cinquième.
+  // One read per dataset on top of the twenty jobs, hence the wait announced:
+  // that is what a total covering the project rather than a fifth costs.
   await openOnAnswer({
     mine: () => mine === seq,
     reading, label: tr("Durations", "Durées"), btn: el.btn, panel: el.panel,
@@ -165,13 +165,13 @@ export async function loadTiming() {
   onPainted();
 }
 
-// renderCoverage dit ce que le total couvre.
+// renderCoverage says what the total covers.
 //
-// Jamais replié, et jamais absent : l'historique s'arrête aux vingt derniers
-// builds du projet, les métriques comblent le reste, et il reste des objets
-// qu'aucune des deux ne date — ceux qui n'ont jamais été construits. Un total
-// qui porte sur une partie du projet et ressemble à un total complet est un
-// chiffre autour duquel on planifie une nuit de calcul.
+// Never folded, and never absent: the history stops at the project's last
+// twenty builds, the metrics fill in the rest, and some objects are left that
+// neither dates — those never built. A total that covers part of the project
+// and looks like a whole one is a figure someone plans a night of computing
+// around.
 function renderCoverage() {
   const text = current?.coverage || "";
   el.coverage.hidden = !text;

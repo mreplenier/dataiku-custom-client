@@ -114,7 +114,7 @@ const kind = (c) => (c === " " || c === "\t" ? " " : c === "\n" ? "\n" : WORD.te
 
 // wordEdge is where Ctrl and an arrow land from `at`: past the blanks and the
 // line ends, then past one run of the same kind. `lines` false stops at a line
-// end, for the deletions: Ctrl+Retour arrière at the start of a line takes the
+// end, for the deletions: Ctrl+Backspace at the start of a line takes the
 // line end alone, and in the indentation only the indentation.
 export function wordEdge(value, at, dir, lines = true) {
   const next = dir > 0 ? (i) => value[i] : (i) => value[i - 1];

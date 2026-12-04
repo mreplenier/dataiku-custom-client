@@ -4,8 +4,8 @@
 // whose consequences reach objects nobody named — so it is the only one that
 // gets a panel of its own before it happens.
 //
-// A modal asking "êtes-vous sûr ?" would be the wrong shape here, and not
-// because modals are wrong: because the honest answer to "are you sure" needs
+// A modal asking "are you sure?" would be the wrong shape here, and not
+// because modals are wrong: because the honest answer to it needs
 // three lists nobody has seen yet. What actually goes — a dataset drags the
 // recipe that writes it, or that recipe cannot be opened again. What breaks and
 // is *not* deleted — the recipes reading it, which is how a deletion in one

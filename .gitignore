@@ -1,7 +1,7 @@
 /target/
 /dist/
-# Au cas où DKU_CONFIG_DIR pointe sur le dépôt : ces fichiers contiennent
-# des clés d'API et ne doivent jamais être commités.
+# In case DKU_CONFIG_DIR points at the repository: these files hold API keys
+# and must never be committed.
 config.json
 secrets.json
 .DS_Store

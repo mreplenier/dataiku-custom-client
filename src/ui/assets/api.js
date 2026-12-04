@@ -89,8 +89,8 @@ export function softBreak(s) {
   return escapeHTML(s).replace(/[_.\-/]/g, "$&<wbr>");
 }
 
-// colName is a column's name as the person asked to read them (Réglages ·
-// Apparence): in capitals, in lower case, or as the schema spells it. It is for
+// colName is a column's name as the person asked to read them (Settings ·
+// Appearance): in capitals, in lower case, or as the schema spells it. It is for
 // what is drawn only — a request, a filter or a written schema carries the name
 // as DSS has it, since to a database `"Client"` and `CLIENT` are two columns.
 // A name with quotes or brackets in it keeps its case, for the same reason.

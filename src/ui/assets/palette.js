@@ -68,56 +68,54 @@ export function initPalette(options = {}) {
   renderKinds(null);
 }
 
-// ---- la largeur ----
+// ---- the width ----
 //
-// C'est la rangée de puces qui décide de la largeur de la palette, parce que
-// c'est là qu'on apprend les sigles et qu'une puce réduite à « Comma… »
-// n'apprend rien.
+// The row of chips decides the palette's width, because that is where the
+// sigils are learnt, and a chip cut down to « Comma… » teaches nothing.
 //
-// Combien elle mesure, seul le navigateur le sait : la largeur d'un libellé
-// dépend de la police qui a vraiment été chargée, et Inter n'est pas toujours
-// celle-là. Un nombre en dur réglé sur une machine — 640 px, mesuré en headless
-// — mettait les huit libellés en points de suspension sur une autre, jusqu'à
-// « T… » pour « Tout ». Donc on mesure, ici, où c'est mesurable.
+// Only the browser knows how wide it is: a label's width depends on the font
+// really loaded, and Inter is not always that one. A hard-coded number tuned on
+// one machine — 640 px, measured headless — put the eight labels in ellipses
+// on another, down to « A… » for « All ». So it is measured, here, where it can
+// be.
 //
-// C'est la seule chose de cette fenêtre que le navigateur calcule plutôt que
-// peint, et c'est parce qu'elle n'est pas calculable ailleurs : le serveur ne
-// sait pas quelle police l'utilisateur a.
+// It is the only thing in this window the browser computes rather than paints,
+// because it cannot be computed elsewhere: the server does not know which font
+// the person has.
 
-// MIN_WIDTH est le plancher : en dessous, ce sont les résultats qui souffrent —
-// une ligne de code trouvée doit tenir sur une ligne.
+// MIN_WIDTH is the floor: under it, the results suffer — a line of code found
+// must fit on one line.
 const MIN_WIDTH = 560;
 
 function fitToKinds() {
-  // Un sous-arbre `display: none` mesure zéro : ça n'a de sens qu'ouvert.
+  // A `display: none` subtree measures zero: this only makes sense open.
   if (el.panel.hidden) return;
-  // offsetWidth et pas getBoundingClientRect : le second rend le rectangle
-  // *transformé*, et le panneau s'ouvre sur une animation qui part de
-  // `scale(0.99)`. Mesuré là, tout revenait 1 % trop petit — six pixels sur
-  // six cents, soit moins d'un pixel par puce, soit exactement assez pour que
-  // six libellés sur huit s'affichent avec des points de suspension.
+  // offsetWidth and not getBoundingClientRect: the latter answers the
+  // *transformed* rectangle, and the panel opens on an animation starting from
+  // `scale(0.99)`. Measured there, everything came back 1 % too small — six
+  // pixels in six hundred, less than a pixel per chip, exactly enough for six
+  // labels out of eight to show with ellipses.
   const shown = el.kinds.offsetWidth;
-  // Les marges et les bordures du panneau autour de la rangée, mesurées plutôt
-  // que recopiées de la feuille de style, où elles changeraient sans prévenir.
+  // The panel's paddings and borders around the row, measured rather than
+  // copied from the stylesheet, where they would change without warning.
   const chrome = el.inner.offsetWidth - shown;
-  // À `max-content`, aucune puce ne rétrécit : c'est la largeur qu'il faudrait.
+  // At `max-content`, no chip shrinks: that is the width needed.
   el.kinds.style.width = "max-content";
   const need = el.kinds.offsetWidth;
   el.kinds.style.width = "";
   if (!need) return;
-  // Un pixel par puce : offsetWidth arrondit à l'entier et chaque puce peut y
-  // perdre une fraction que le rendu, lui, ne perd pas.
+  // A pixel per chip: offsetWidth rounds to the integer and each chip can lose a
+  // fraction there that the rendering does not.
   const want = Math.max(MIN_WIDTH, need + chrome + el.kinds.children.length);
-  // Le `min` reste en CSS : une fenêtre trop étroite pour tout montrer coupe
-  // les libellés plutôt que de déborder, et c'est la bonne dégradation.
+  // The `min` stays in CSS: a window too narrow to show everything cuts the
+  // labels rather than overflowing, and that is the right degradation.
   el.inner.style.width = `min(${want}px, calc(100vw - 32px))`;
 }
 
-// À chaque ouverture, et pas une fois pour toutes : la police peut arriver
-// après le premier rendu, la fenêtre changer de taille ou de zoom, et une
-// mesure gardée en cache serait celle d'un état qui n'est plus. Huit éléments
-// mesurés à l'ouverture d'un panneau qui se rend entièrement au même moment ne
-// se voient pas.
+// At every opening, and not once for all: the font can arrive after the first
+// render, the window can change size or zoom, and a cached measure would be
+// that of a state that is gone. Eight elements measured as a panel opens,
+// which renders whole at the same moment, are not seen.
 
 export function isPaletteOpen() {
   return !el.panel.hidden;

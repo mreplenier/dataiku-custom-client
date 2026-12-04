@@ -446,7 +446,7 @@ function renderHead() {
   }
   const n = projects.length;
   const parts = [tr(`${n} project${n > 1 ? "s" : ""} on <span class="home-instance">${escapeHTML(instance)}</span>`, `${n} projet${n > 1 ? "s" : ""} sur <span class="home-instance">${escapeHTML(instance)}</span>`)];
-  // Counted only when DSS gives dates at all: "0 modifiés" on an instance
+  // Counted only when DSS gives dates at all: "0 changed" on an instance
   // that says nothing about modification would be a claim, not a count.
   if (projects.some((p) => p.modifiedOn)) {
     const since = Date.now() - WEEK;
@@ -545,7 +545,7 @@ function avatar(login, name) {
   return `<span class="home-avatar" style="--av: var(${hue})" aria-hidden="true">${escapeHTML(initials(name))}</span>`;
 }
 
-// No date when DSS did not give one: a blank is honest, "à l'instant" is not.
+// No date when DSS did not give one: a blank is honest, "just now" is not.
 function when(p) {
   return p.modifiedOn
     ? `<span class="home-when" title="modifié le ${escapeHTML(new Date(p.modifiedOn).toLocaleString("fr-FR"))}">${ago(p.modifiedOn)}</span>`

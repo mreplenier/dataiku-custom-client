@@ -2,7 +2,7 @@
 //
 // A save is a decision, not a pause. Every save DSS accepts is a commit in the
 // project's Git history, so one per pause in typing drowned the history of a
-// recipe in "mise à jour par DSS" lines — thirty of them in a few minutes of
+// recipe in "updated by DSS" lines — thirty of them in a few minutes of
 // editing one query. The buffer is sent when asked (Ctrl+S, a click on the
 // pill), and at the three moments where DSS has to hold what is on screen:
 // before a run, before a comparison, and when the panel closes.
@@ -13,7 +13,7 @@
 //   and its undo leave no trace at all.
 //
 //   The state pill never goes quiet, and an unsent buffer is said to be unsent
-//   ("Non enregistré"), in the warning colour; leaving the page with one asks
+//   ("Not saved"), in the warning colour; leaving the page with one asks
 //   first. An editor that does not save by itself has to say what is not in DSS.
 //
 // Only code recipes are editable. The visual ones carry a JSON settings blob in

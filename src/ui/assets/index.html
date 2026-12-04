@@ -60,9 +60,9 @@
          label only answers which one is open. Hidden until a flow is loaded. -->
     <span id="project-label" class="topbar-project" hidden></span>
     </div>
-    <!-- Chaque groupe d'actions est un îlot qui flotte seul au-dessus du canvas,
-         comme les panneaux de droite : ce qui se lit (où on est), ce qui peint
-         le flow (les vues), ce qui règle la fenêtre. -->
+    <!-- Each group of actions is an island floating alone over the canvas,
+         like the right-hand panels: what is read (where one is), what paints
+         the flow (the views), what sets the window. -->
     <div class="island island-views">
     <!-- The three painted views open on their answer: a button that only lit
          a pill at the other end of the bar asked for a second press, on the far
@@ -70,8 +70,8 @@
          the button that asked for it, and the button is lit only while that list
          is open: once it is closed, the pill in the canvas dock is what says
          the picture is not the ordinary one. -->
-    <!-- Comparer ce projet à une autre instance. La question se pose avant chaque
-         déploiement et ne se répond aujourd'hui qu'en ouvrant deux onglets. -->
+    <!-- Compare this project with another instance. The question comes up before
+         every deployment and today is only answered by opening two tabs. -->
     <div class="pill-wrap view-wrap">
       <button id="compare-btn" class="btn btn-quiet btn-lit" type="button"
               aria-haspopup="dialog" aria-expanded="false" aria-pressed="false"
@@ -84,17 +84,17 @@
           <button id="diff-clear" class="btn btn-quiet btn-tiny" type="button">Clear</button>
         </div>
         <p id="diff-note" class="ds-hint" hidden></p>
-        <!-- De quoi lire la liste par type quand elle est longue. Les types
-             proposés sont ceux qui ont réellement un écart : un filtre qui ne
-             filtre rien est une entrée de plus à lire pour rien. -->
+        <!-- A way to read the list by kind when it is long. The kinds offered are
+             those that really have a difference: a filter that filters nothing is
+             one more entry to read for nothing. -->
         <div id="diff-kinds" class="seg seg-compact diff-kinds" role="group"
              aria-label="Filter by kind" hidden></div>
         <ul id="diff-list" class="diff-list"></ul>
       </div>
     </div>
-    <!-- Où passe la nuit de calcul. La donnée est dans l'historique des jobs de
-         DSS et personne ne la lit, parce que la lire veut dire ouvrir vingt jobs
-         et faire l'addition. -->
+    <!-- Where the night of computing goes. The data is in DSS's job history and
+         nobody reads it, because reading it means opening twenty jobs and adding
+         them up. -->
     <div class="pill-wrap view-wrap">
       <button id="timing-btn" class="btn btn-quiet btn-lit" type="button"
               aria-haspopup="dialog" aria-expanded="false" aria-pressed="false"
@@ -108,18 +108,17 @@
           <button id="timing-clear" class="btn btn-quiet btn-tiny" type="button">Clear</button>
         </div>
         <div id="timing-summary" class="timing-summary"></div>
-        <!-- Ce que le total couvre, et ce qu'il faudrait lire pour qu'il couvre
-             tout. Jamais replié : un total qui porte sur un tiers du projet et
-             ressemble à un total complet est un chiffre autour duquel on
-             planifie. -->
+        <!-- What the total covers, and what would have to be read for it to cover
+             everything. Never folded: a total that covers a third of the project and
+             looks like a whole one is a figure someone plans around. -->
         <div id="timing-coverage" class="timing-critical-box" hidden></div>
         <div id="timing-critical" class="timing-critical-box" hidden></div>
         <ul id="timing-list" class="diff-list"></ul>
       </div>
     </div>
-    <!-- Ce qui a bougé dans le projet, et qui l'a fait. Sur un projet partagé,
-         c'est la question qu'on se pose en l'ouvrant, et DSS la répond dans une
-         chronologie action par action qu'il faut remonter à la main. -->
+    <!-- What moved in the project, and who did it. On a shared project, it is
+         the question one asks on opening it, and DSS answers it in a timeline,
+         action by action, to be walked back by hand. -->
     <div class="pill-wrap view-wrap">
       <button id="changes-btn" class="btn btn-quiet btn-lit" type="button"
               aria-haspopup="dialog" aria-expanded="false" aria-pressed="false"
@@ -138,22 +137,22 @@
             <button class="seg-btn" type="button" data-days="30" aria-pressed="false">30 days</button>
           </div>
         </div>
-        <!-- L'activité de la période d'un coup d'œil : une barre par heure ou
-             par jour. Cliquer une barre amène la liste à ce moment-là. -->
+        <!-- The period's activity at a glance: a bar per hour or per day. Clicking
+             a bar brings the list to that moment. -->
         <div id="changes-strip" class="tl-strip" hidden></div>
-        <!-- Qui a travaillé, et combien. Chacun s'éteint et se rallume d'un
-             clic ; s'éteindre soi-même, c'est « sans les miens ». -->
+        <!-- Who worked, and how much. Each one is switched off and on with a click;
+             switching oneself off is « without mine ». -->
         <div id="changes-people" class="tl-people" role="group" aria-label="Authors" hidden></div>
-        <!-- Jamais replié : un historique qui s'arrête avant la période demandée
-             ressemble à une période calme. -->
+        <!-- Never folded: a history that stops before the period asked for looks
+             like a quiet period. -->
         <p id="changes-note" class="ds-hint changes-note" hidden></p>
         <ol id="changes-list" class="tl"></ol>
       </div>
     </div>
 
-    <!-- Ce qui tourne tout seul. Un bouton comme ses voisins et pas une
-         pastille : les pastilles de la barre disent ce qui est *allumé* en ce
-         moment, et les scénarios d'un projet sont là en permanence. -->
+    <!-- What runs on its own. A button like its neighbours and not a pill: the
+         bar's pills say what is *lit* right now, and a project's scenarios are
+         there all the time. -->
     <div class="pill-wrap">
       <button id="scenarios-btn" class="btn btn-quiet" type="button" hidden
               aria-haspopup="dialog" aria-expanded="false"
@@ -161,15 +160,14 @@
         <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.3"/>
         <path d="M6.6 5.6v4.8L10.4 8z" fill="currentColor"/>
       </svg>Scenarios</button>
-      <!-- La liste, sous le bouton : on la lit en gardant le flow en vue, et
-           cliquer une ligne allume ce que ce scénario construit. Le scénario
-           lui-même s'ouvre à droite — deux surfaces, deux gestes. -->
+      <!-- The list, under the button: it is read with the flow in view, and
+           clicking a row lights what that scenario builds. The scenario itself
+           opens on the right — two surfaces, two gestures. -->
       <div id="scenarios-panel" class="jobs-panel diff-panel" hidden role="dialog" aria-label="Scenarios">
         <div class="jobs-head">
           <span id="scenarios-title" class="jobs-title"></span>
-          <!-- La liste dit ce que chaque scénario construit ; la carte, ce qui
-               lance quoi — les appels et les déclencheurs sur dataset, que la
-               liste ne montre pas. -->
+          <!-- The list says what each scenario builds; the map, what runs what — the
+               calls and the dataset triggers, which the list does not show. -->
           <div id="scenarios-mode" class="seg seg-compact" role="group" aria-label="Scenarios display">
             <button id="scenarios-mode-list" class="seg-btn" type="button" aria-pressed="true">List</button>
             <button id="scenarios-mode-map" class="seg-btn" type="button" aria-pressed="false">Map</button>
@@ -180,10 +178,10 @@
         <div id="scenarios-map" class="scen-map" hidden></div>
         <div id="scenarios-gap" class="instance-gap" hidden></div>
         <ul id="scenarios-list" class="diff-list"></ul>
-        <!-- Créer, c'est copier. Un scénario neuf est la copie d'un scénario
-             qui marche déjà ici, avec l'identité et l'historique retirés —
-             jamais une définition écrite par ce client, dont la forme bouge
-             d'une version de DSS à l'autre. -->
+        <!-- Creating is copying. A new scenario is the copy of one that already
+             works here, with its identity and history removed — never a definition
+             written by this client, whose shape moves from one DSS version to the
+             next. -->
         <div id="scenarios-new" class="scen-new" hidden>
           <label class="field">
             <span>Copy</span>
@@ -253,10 +251,9 @@
         <circle cx="8" cy="8" r="1.4" fill="currentColor"/>
       </svg>
     </button>
-    <!-- Ce que la barre met dans un menu quand elle n'a plus la place de le
-         montrer. Il n'apparaît qu'à ce moment-là, et il contient exactement ce
-         qui vient de disparaître : une action cachée sans porte reste
-         introuvable. -->
+    <!-- What the bar puts in a menu when it no longer has room to show it. It
+         only appears then, and it holds exactly what just disappeared: a hidden
+         action without a door cannot be found. -->
     <button id="more-btn" class="btn btn-quiet" type="button" aria-haspopup="true"
             title="Compare, durations, fit" aria-label="More actions">
       <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
@@ -322,9 +319,9 @@
 
 <main class="workspace">
   <canvas id="canvas" tabindex="0" aria-label="Flow graph"></canvas>
-  <!-- Le lineage des colonnes d'un dataset (columns.js) : un canvas à lui, posé
-       sur celui du flow, où chaque carte s'ouvre en table. Sous les panneaux et
-       la barre du bas, comme le flow. -->
+  <!-- A dataset's column lineage (columns.js): a canvas of its own, laid over
+       the flow's, where each card opens as a table. Under the panels and the
+       bottom bar, like the flow. -->
   <canvas id="columns" class="columns-canvas" tabindex="-1" aria-label="Column lineage" hidden></canvas>
 
   <!-- Empty, loading and error states share one overlay so only one can ever
@@ -338,12 +335,11 @@
     </div>
   </div>
 
-  <!-- Avant les panneaux dans la page : un panneau qu'on élargit à la main
-       passe par-dessus ces boîtes au lieu de les avoir sur lui. -->
-  <!-- Les deux boîtes posées sur le canvas, dans une rangée plutôt qu'à deux
-       positions absolues : c'est la rangée qui garantit qu'elles ont la même
-       hauteur et le même écart, et non deux réglages qui se supposaient l'un
-       l'autre. -->
+  <!-- Before the panels in the page: a panel widened by hand goes over these
+       boxes instead of having them over it. -->
+  <!-- The two boxes laid on the canvas, in a row rather than at two absolute
+       positions: the row is what guarantees they have the same height and
+       gap, and not two settings that assumed each other. -->
   <div class="canvas-dock">
     <div class="zoom-ctl">
       <button id="zoom-out" class="btn-icon" aria-label="Zoom out">−</button>
@@ -351,14 +347,14 @@
       <button id="zoom-in" class="btn-icon" aria-label="Zoom in">+</button>
     </div>
 
-    <!-- La seule trace visible du raccourci d'aide : sans elle, la liste des
-         raccourcis n'est trouvable que par la palette. -->
+    <!-- The only visible trace of the help shortcut: without it, the list of
+         shortcuts can only be found through the palette. -->
     <button id="shortcuts-btn" class="dock-btn" type="button" aria-controls="shortcuts"
             title="Keyboard shortcuts (Ctrl+Shift+?)" aria-label="Keyboard shortcuts">?</button>
 
-    <!-- La console SQL monte du bas, au-dessus de cette rangée : le bouton qui
-         l'ouvre reste donc visible, et allumé, tant qu'elle l'est. Dans la rangée
-         du zoom parce que c'est là que la main est déjà. -->
+    <!-- The SQL console rises from the bottom, above this row: the button that
+         opens it therefore stays visible, and lit, while it is open. In the zoom
+         row because that is where the hand already is. -->
     <button id="console-btn" class="dock-btn" type="button" aria-pressed="false" aria-controls="console"
             title="SQL console — write a query and send it to Snowflake (Q)">
       <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
@@ -367,9 +363,9 @@
       <span>SQL</span>
     </button>
 
-    <!-- Ce que l'ouverture du projet lit encore en fond : les métriques, les
-         historiques, les scénarios. Là pendant la lecture, et après seulement
-         si une partie n'a pas pu être lue. -->
+    <!-- What opening the project still reads in the background: the metrics,
+         the histories, the scenarios. There while reading, and afterwards only
+         if a part could not be read. -->
     <div id="loading" class="loading" hidden>
       <button id="loading-btn" class="loading-btn" type="button"
               aria-expanded="false" aria-controls="loading-pop">
@@ -383,8 +379,8 @@
            aria-label="Background readings"></div>
     </div>
 
-    <!-- Ce que d'autres ont fait dans le projet depuis que ce flow a été lu : là
-         seulement quand il y a quelque chose, et le clic recharge. -->
+    <!-- What others did in the project since this flow was read: there only
+         when there is something, and the click reloads. -->
     <button id="stale-btn" class="dock-btn dock-warn" type="button" hidden>
       <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
         <path d="M11.5 7a4.5 4.5 0 1 1-1.4-3.25M11.5 2v2.5H9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -392,19 +388,19 @@
       <span id="stale-text"></span>
     </button>
 
-    <!-- La légende : la clé des couleurs des cartes, avant ce qui s'allume. -->
+    <!-- The legend: the key of the cards' colours, before what lights up. -->
     <div id="legend" class="legend" hidden></div>
 
-    <!-- Ce qui est allumé sur le flow, et la sortie. Dans la rangée du bas, après
-         le zoom et la légende : ce sont les seuls éléments cliquables de la
-         rangée, et à la fin ils peuvent grandir ou passer à la ligne sans
-         pousser les autres. Tout ce qu'il dit naît d'un geste sur le flow et
-         parle de ce que le flow montre. En bas parce que c'est là que la main
-         est déjà — le zoom, la molette — et qu'une vue peinte (durées,
-         comparaison, changements) s'éteint d'ici sans rouvrir sa liste dans la
-         barre du haut. Les impasses d'une trace de colonne y sont aussi — jamais
-         repliées : une trace qui finit sans dire où se lit comme une trace qui
-         finit parce qu'il n'y avait plus rien. -->
+    <!-- What is lit on the flow, and the way out. In the bottom row, after the
+         zoom and the legend: they are the row's only clickable elements, and at
+         the end they can grow or wrap without pushing the others. Everything it
+         says comes from a gesture on the flow and speaks of what the flow shows.
+         At the bottom because that is where the hand already is — the zoom, the
+         wheel — and a painted view (durations, comparison, changes) is switched
+         off from here without reopening its list in the top bar. A column
+         trace's dead ends are there too — never folded: a trace that ends
+         without saying where reads as one that ends because there was nothing
+         left. -->
     <div id="lens" class="canvas-lens" hidden>
       <div class="lens-box">
         <button id="view-pill" class="lens-seg lens-lit" type="button" hidden
@@ -428,8 +424,8 @@
         <button id="columns-lost" class="lens-seg lens-warn" type="button" hidden
                 aria-haspopup="dialog" aria-expanded="false"></button>
       </div>
-      <!-- Là où la lecture des colonnes s'est arrêtée, et pourquoi. Les points
-           sur les lignes disent où ; ici, on lit la raison de chacune. -->
+      <!-- Where the reading of the columns stopped, and why. The dots on the
+           lines say where; here, the reason of each is read. -->
       <div id="columns-lost-panel" class="jobs-panel diff-panel lens-pop" hidden role="dialog"
            aria-label="Where the column lineage stops">
         <div class="jobs-head">
@@ -441,13 +437,13 @@
     </div>
   </div>
 
-  <!-- La console SQL : une requête écrite à la main, envoyée à Snowflake par la
-       lecture directe des réglages. Un panneau du bas qui flotte au-dessus du
-       canvas comme les autres, pleine largeur mais s'arrêtant au bord du panneau
-       de droite quand il y en a un. Elle n'est fermée par aucun clic sur le
-       canvas : on y écrit en regardant le flow. Même construction que l'éditeur
-       d'une recipe — en-tête, code, feuille de résultat, pied — parce que c'est
-       la même chose avec une requête qui ne vient d'aucune recipe. -->
+  <!-- The SQL console: a query written by hand, sent to Snowflake through the
+       settings' direct reading. A bottom panel floating over the canvas like
+       the others, full width but stopping at the edge of the right-hand panel
+       when there is one. No click on the canvas closes it: one writes in it
+       while looking at the flow. Built like a recipe's editor — header, code,
+       result sheet, footer — because it is the same thing with a query that
+       comes from no recipe. -->
   <section id="console" class="console" hidden role="region" aria-label="SQL console">
     <div id="console-grip" class="run-grip console-grip" role="separator" aria-orientation="horizontal"
          title="Drag to enlarge · double-click to go back to the default"></div>
@@ -465,9 +461,9 @@
         </svg>
       </button>
     </header>
-    <!-- Ce que la console ne peut pas faire, dit en haut et jamais replié : sans
-         compte Snowflake il n'y a rien à interroger, et un champ de texte qui
-         accepterait quand même la frappe se lirait comme une console cassée. -->
+    <!-- What the console cannot do, said at the top and never folded: without
+         a Snowflake account there is nothing to query, and a text field that
+         still took typing would read as a broken console. -->
     <div id="console-off" class="console-off" hidden>
       <p id="console-off-text"></p>
       <button id="console-off-settings" class="btn" type="button">Open the settings</button>
@@ -553,9 +549,9 @@
         <span class="home-search-keys" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd><kbd>⏎</kbd></span>
       </div>
 
-      <!-- L'offre de la visite guidée, tant qu'elle n'a été ni faite ni
-           déclinée : la seule porte que voit quelqu'un qui ne connaît pas
-           encore le ? ni la palette. -->
+      <!-- The offer of the guided tour, as long as it was neither taken nor
+           declined: the only door seen by someone who does not know the ? or the
+           palette yet. -->
       <section id="home-tour" class="home-tour" hidden>
         <div class="home-tour-text">
           <h2 class="home-tour-title">First time here?</h2>
@@ -621,16 +617,16 @@
   </aside>
 
   <aside id="inspector" class="inspector" hidden>
-    <!-- Seulement pendant une comparaison de scénario, qui porte du code : c'est
-         alors la largeur des panneaux de code qui s'applique. -->
+    <!-- Only during a scenario comparison, which carries code: the code panels'
+         width then applies. -->
     <div id="insp-grip" class="slot-grip" role="separator" aria-orientation="vertical"
          title="Drag to widen · double-click to go back to the default" hidden></div>
     <div class="inspector-head">
       <span id="insp-kind" class="badge"></span>
-      <!-- Comparer ce scénario à une autre instance (ses déclencheurs, ses
-           étapes champ par champ, son script) ou à ses propres versions, lues
-           dans le Git du projet. Dans l'en-tête comme sur l'éditeur de recipe,
-           pour qu'il ne défile pas avec le rail. -->
+      <!-- Compare this scenario with another instance (its triggers, its steps
+           field by field, its script) or with its own versions, read in the
+           project's Git. In the header as on the recipe editor, so that it does
+           not scroll with the rail. -->
       <div id="scen-compare" class="seg seg-compact insp-seg" role="group"
            aria-label="What the scenario shows" hidden>
         <button id="scen-mode-read" class="seg-btn" type="button" aria-pressed="true">Scenario</button>
@@ -644,17 +640,17 @@
         </svg>
       </button>
     </div>
-    <!-- Le retour au scénario d'où l'on vient, quand on a suivi une étape qui
-         en lance un autre. Hors du corps qui défile : il doit rester là quel que
-         soit l'endroit du rail où l'on a cliqué, et sur sa propre ligne, parce
-         qu'un vrai nom de scénario ne tient pas à côté du badge. -->
+    <!-- The way back to the scenario one came from, after following a step
+         that runs another. Outside the scrolling body: it must stay there
+         wherever on the rail one clicked, and on its own line, because a real
+         scenario name does not fit beside the badge. -->
     <button id="insp-back" class="insp-back" type="button" hidden></button>
     <h3 id="insp-name" class="inspector-name"></h3>
 
-    <!-- Deux contenus dans un seul inspecteur : un objet du flow, ou un
-         scénario. Le premier est enveloppé en `display: contents` pour que sa
-         mise en page reste exactement celle qu'il avait quand il était seul —
-         un vrai conteneur aurait avalé le `margin-top: auto` du lineage. -->
+    <!-- Two contents in one inspector: a flow object, or a scenario. The first
+         is wrapped in `display: contents` so that its layout stays exactly what
+         it was when it was alone — a real container would have swallowed the
+         lineage's `margin-top: auto`. -->
     <div id="insp-node">
     <dl id="insp-fields" class="fields"></dl>
     <div id="insp-columns" class="columns" hidden>
@@ -665,11 +661,11 @@
     </div>
 
     <div class="insp-spacer" aria-hidden="true"></div>
-    <!-- La zone de l'objet. Une zone est une partition que les auteurs du projet
-         ont faite exprès, et tout le layout la suit à la lettre : un objet rangé
-         dans la mauvaise zone est disposé avec un travail qui n'est pas le sien.
-         Le corriger doit donc tenir en un geste, et il est ici — là où on
-         regarde l'objet. -->
+    <!-- The object's zone. A zone is a partition the project's authors made on
+         purpose, and the whole layout follows it to the letter: an object filed
+         in the wrong zone is laid out with work that is not its own. Fixing it
+         must therefore take one gesture, and it is here — where the object is
+         looked at. -->
     <!-- What a recipe reads, changed in place: a dataset added or taken away
          is the recipe's definition rewritten with only that changed. Taking
          one away arms first — the code may still read it. -->
@@ -713,9 +709,9 @@
     </div>
     </div><!-- /insp-node -->
 
-    <!-- Un scénario lu : quand il part, et ce qu'il fait, étape par étape. La
-         liste est un rail numéroté plutôt qu'un formulaire — l'ordre est ce
-         qu'un scénario *est*, et une suite de champs ne le montre pas. -->
+    <!-- A scenario as read: when it starts, and what it does, step by step. The
+         list is a numbered rail rather than a form — the order is what a
+         scenario *is*, and a run of fields does not show it. -->
     <div id="insp-scen" class="insp-scen" hidden>
       <div id="scen-head" class="scen-head"></div>
       <div id="scen-when" class="scen-sec"></div>
@@ -727,9 +723,9 @@
       <p id="scen-note" class="scen-note" hidden></p>
     </div>
 
-    <!-- Une zone : son nom, sa couleur, ce qu'elle contient. Enregistré sur
-         demande, comme un dataset — un nom à moitié tapé n'est pas un nom — et
-         supprimée par un bouton qui s'arme. -->
+    <!-- A zone: its name, its colour, what it holds. Saved on demand, like a
+         dataset — a half-typed name is not a name — and deleted by a button that
+         arms. -->
     <div id="insp-zone" class="insp-multi" hidden>
       <p id="zn-summary" class="multi-summary"></p>
       <ul id="zn-list" class="multi-list zn-list" hidden></ul>
@@ -755,10 +751,10 @@
       </div>
     </div>
 
-    <!-- Plusieurs objets, pour agir sur tous d'un coup. Maj+clic ajoute ou
-         retire une carte, Maj+glisser en encadre plusieurs. Chaque action garde
-         la règle qu'elle a pour un objet : la zone montre un plan, le build
-         s'arme, la suppression ouvre son propre panneau. -->
+    <!-- Several objects, to act on all at once. Shift+click adds or removes a
+         card, Shift+drag frames several. Each action keeps the rule it has for
+         one object: the zone shows a plan, the build arms, the deletion opens
+         its own panel. -->
     <div id="insp-multi" class="insp-multi" hidden>
       <p id="multi-summary" class="multi-summary"></p>
 
@@ -809,9 +805,9 @@
         <button id="multi-delete" class="btn btn-danger-quiet" type="button">Delete…</button>
       </div>
 
-      <!-- La liste après les actions, pas avant : une sélection de quarante
-           objets repousserait sinon les actions sous le pli, et le panneau n'a
-           qu'une zone qui défile. -->
+      <!-- The list after the actions, not before: a selection of forty objects
+           would otherwise push the actions below the fold, and the panel has only
+           one scrolling area. -->
       <div class="build multi-sec">
         <span class="lineage-label">Objects</span>
         <ul id="multi-list" class="multi-list"></ul>
@@ -833,18 +829,18 @@
   <!-- The recipe editor. It saves by itself, so it has no save button; the state
        pill in the header is what tells you where your last keystroke got to. -->
   <aside id="editor" class="editor" hidden>
-    <!-- Le bord qu'on tire. Une seule largeur pour les panneaux qui portent du
-         code : qui élargit l'éditeur veut le diff large aussi. Double-clic pour
-         revenir au défaut. -->
+    <!-- The edge one drags. A single width for the panels that carry code: who
+         widens the editor wants the diff wide too. Double-click to go back to
+         the default. -->
     <div class="slot-grip" role="separator" aria-orientation="vertical"
          title="Drag to widen · double-click to go back to the default"></div>
     <header class="editor-head">
       <span id="editor-type" class="badge"></span>
       <h3 id="editor-name" class="editor-name"></h3>
-      <!-- Comparer ce code à une autre instance. Ici et pas dans le panneau de
-           comparaison : la question se pose sur une recipe qu'on est en train de
-           lire, elle coûte deux lectures, et elle n'a pas besoin qu'une
-           comparaison de flow tourne pour avoir une réponse. -->
+      <!-- Compare this code with another instance. Here and not in the
+           comparison panel: the question comes up about a recipe being read, it
+           costs two reads, and it needs no flow comparison running to get an
+           answer. -->
       <div id="editor-compare" class="seg seg-compact" role="group"
            aria-label="Compare this code with another instance" hidden>
         <button id="editor-mode-code" class="seg-btn" type="button" aria-pressed="true">Code</button>
@@ -869,9 +865,9 @@
         </svg>
       </button>
     </header>
-    <!-- Quelle colonne de numéros est quelle instance. Une bande sous l'en-tête
-         plutôt qu'une étiquette posée sur le code : elle appartient au cadre du
-         panneau, pas au texte qui défile dessous. -->
+    <!-- Which column of numbers is which instance. A band under the header
+         rather than a label laid on the code: it belongs to the panel's frame,
+         not to the text scrolling under it. -->
     <div id="editor-diff-head" class="editor-diff-head" hidden></div>
 
     <!-- The code and its result share this surface: the result sits in its
@@ -884,25 +880,25 @@
              and this is the way to get syntax colour without giving up a real one —
              its selection, its caret, its undo stack and its accessibility. -->
         <div class="editor-code-wrap">
-          <!-- Les numéros de ligne. aria-hidden : une ligne de code et son numéro
-               sont une seule chose à lire, et un lecteur d'écran qui énumère les
-               numéros lit le double du texte pour la même information. -->
+          <!-- The line numbers. aria-hidden: a line of code and its number are one
+               thing to read, and a screen reader listing the numbers reads twice the
+               text for the same information. -->
           <div id="editor-gutter" class="editor-gutter" aria-hidden="true"><div></div></div>
           <pre id="editor-highlight" class="editor-code editor-highlight" aria-hidden="true"><code></code></pre>
           <textarea id="editor-code" class="editor-code" spellcheck="false" autocomplete="off"
                     autocapitalize="off" wrap="off" aria-label="The recipe&#x27;s code"></textarea>
-          <!-- La comparaison prend la place du code plutôt que de s'ouvrir à côté :
-               l'aside fait 420 px, deux colonnes y tomberaient à 200 et le SQL y
-               passerait à la ligne partout. Les couleurs de syntaxe sont gardées et
-               ce sont les fonds qui portent le + et le −. -->
+          <!-- The comparison takes the code's place rather than opening beside it:
+               the aside is 420 px, two columns would fall to 200 and the SQL would
+               wrap everywhere. The syntax colours are kept, and the backgrounds carry
+               the + and the −. -->
           <div id="editor-diff" class="editor-code editor-diff" hidden tabindex="0"
                role="region" aria-label="Code comparison"></div>
-          <!-- L'historique de la recipe, lu dans le dépôt Git du projet : chaque
-               sauvegarde, son auteur, les bundles, et ce que chacune a changé. -->
+          <!-- The recipe's history, read in the project's Git repository: each save,
+               its author, the bundles, and what each one changed. -->
           <div id="editor-history" class="editor-history hist-view" hidden></div>
-          <!-- Ce que la recipe dit d'elle-même, sur le modèle des réglages d'un
-               dataset : son nom, sa description, ses tags. Le code n'en fait pas
-               partie — il a son propre enregistrement. -->
+          <!-- What the recipe says of itself, on the model of a dataset's settings:
+               its name, its description, its tags. The code is not part of it — it
+               has its own save. -->
           <div id="editor-settings" class="ds-body editor-settings" hidden>
             <section class="ds-section">
               <h4 class="ds-legend">Identity</h4>
@@ -937,11 +933,11 @@
            the result can slide in between the two; the height it takes is
            measured (editor.js) and handed to the stylesheet. -->
       <div id="editor-strip" class="sheet-strip">
-        <!-- Ce que DSS mettra à la place de chaque ${…} du code, et d'où vient la
-             valeur. Sous le code et pas au survol : une variable inconnue est une
-             impasse, et une impasse a son propre affichage qui n'est jamais replié.
-             Calculé en Go sur le texte que DSS tient, donc à jour à chaque
-             enregistrement. -->
+        <!-- What DSS will put in place of each ${…} of the code, and where the
+             value comes from. Under the code and not on hover: an unknown variable
+             is a dead end, and a dead end has its own display that is never folded.
+             Computed on the server on the text DSS holds, so up to date at every
+             save. -->
         <div id="editor-vars" class="vars-band foldable" data-fold="vars" hidden>
           <div class="schema-ask-head">
             <button class="fold-toggle" type="button" aria-expanded="true" title="Collapse or expand"><svg class="fold-chevron" width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M2 1l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="schema-ask-title">Variables</span><span class="fold-chip"></span></button>
@@ -974,9 +970,9 @@
       <!-- What a recipe's query returns, as a sheet rising from the bottom of the
            editor rather than in place of the code: the rows are read against the
            query that made them, and fixing the query is the next thing done. It
-           stops above the footer so that Exécuter stays under the hand. All of it
-           computed in Go — the connection, the limit in the database's dialect,
-           the variables replaced. -->
+           stops above the footer so that Run stays under the hand. All of it
+           computed on the server — the connection, the limit in the database's
+           dialect, the variables replaced. -->
       <section id="run-dock" class="run-sheet" hidden role="region" aria-label="Query result">
         <div id="run-grip" class="run-grip" role="separator" aria-orientation="horizontal"
              title="Drag to enlarge · double-click to go back to the default"></div>
@@ -1018,10 +1014,10 @@
     </footer>
   </aside>
 
-  <!-- Une recipe à lire à côté de l'éditeur, pour la comparer ou en copier un
-       bout. Pas un second éditeur : le code n'y est pas modifiable, et il reste
-       en place quand l'éditeur change de recipe ou se ferme. Collée au bord
-       gauche de ce qui occupe l'emplacement de droite (reference.js). -->
+  <!-- A recipe to read beside the editor, to compare it or copy a piece of
+       it. Not a second editor: its code cannot be changed, and it stays in
+       place when the editor changes recipe or closes. Stuck to the left edge
+       of what holds the right-hand slot (reference.js). -->
   <aside id="reference" class="reference" hidden aria-label="Reference recipe">
     <div class="slot-grip" data-slot="ref" role="separator" aria-orientation="vertical"
          title="Drag to widen · double-click to go back to the default"></div>
@@ -1058,18 +1054,17 @@
        flow. It saves on demand rather than by itself — a connection or a name is
        a structural change, and those are not things to commit by pausing. -->
   <aside id="dsettings" class="editor dsettings" hidden>
-    <!-- Le bord qu'on tire. Une seule largeur pour les panneaux qui portent du
-         code : qui élargit l'éditeur veut le diff large aussi. Double-clic pour
-         revenir au défaut. -->
+    <!-- The edge one drags. A single width for the panels that carry code: who
+         widens the editor wants the diff wide too. Double-click to go back to
+         the default. -->
     <div class="slot-grip" role="separator" aria-orientation="vertical"
          title="Drag to widen · double-click to go back to the default"></div>
     <header class="editor-head">
       <span id="ds-type" class="badge"></span>
       <h3 id="ds-title" class="editor-name"></h3>
-      <!-- Comparer le schéma de ce dataset à une autre instance. Même geste que
-           le « Code | Comparer » d'une recipe, sur ce qu'un dataset a de
-           comparable : ses colonnes, leurs types, leur ordre, et l'adresse où
-           elles vivent. -->
+      <!-- Compare this dataset's schema with another instance. The same gesture
+           as a recipe's « Code | Compare », on what a dataset has that compares:
+           its columns, their types, their order, and the address they live at. -->
       <div id="ds-compare" class="seg seg-compact" role="group"
            aria-label="What is looked at in this dataset" hidden>
         <button id="ds-mode-settings" class="seg-btn" type="button" aria-pressed="true">Settings</button>
@@ -1090,9 +1085,9 @@
     <div id="ds-diff-head" class="editor-diff-head" hidden></div>
     <div id="ds-diff" class="ds-diff" hidden tabindex="0" role="region"
          aria-label="Schema comparison"></div>
-    <!-- Les premières lignes, lues à la demande : un dataset se lit en entier
-         si le lecteur ne raccroche pas, donc rien ne part avant qu'on le
-         demande, et le serveur raccroche à cent. -->
+    <!-- The first rows, read on demand: a dataset is read whole if the reader
+         does not hang up, so nothing leaves before it is asked for, and the
+         server hangs up at a hundred. -->
     <div id="ds-data" class="ds-data smp-view" hidden tabindex="0" role="region"
          aria-label="The dataset&#x27;s first rows"></div>
     <div id="ds-history" class="ds-history hist-view" hidden></div>
@@ -1140,9 +1135,9 @@
         <h4 class="ds-legend">Columns <span id="ds-col-count" class="ds-count"></span></h4>
         <ul id="ds-columns" class="ds-columns"></ul>
         <p id="ds-col-hint" class="ds-hint">The schema is written by the recipe that produces this dataset.</p>
-        <!-- Relire une table qui a changé remplace un schéma : le premier appui
-             montre ce qui changerait, dans la liste même, et seul le second
-             l'écrit. -->
+        <!-- Reading again a table that changed replaces a schema: the first press
+             shows what would change, in the list itself, and only the second writes
+             it. -->
         <div class="ds-schema-actions">
           <button id="ds-infer" class="btn btn-tiny" type="button" hidden>Read the schema from the table</button>
           <button id="ds-infer-cancel" class="btn btn-tiny" type="button" hidden>Cancel</button>
@@ -1156,11 +1151,11 @@
     </footer>
   </aside>
 
-  <!-- Les variables du projet. Même cadre que les réglages d'un dataset, et
-       pour la même raison : une variable change ce que chaque recipe SQL du
-       projet exécute, donc rien ne part sans « Enregistrer ». Les deux portées
-       s'éditent en JSON, comme dans DSS ; la résolution dessous dit ce qu'une
-       recipe verra réellement, et ce que la locale masque. -->
+  <!-- The project's variables. The same frame as a dataset's settings, and
+       for the same reason: a variable changes what every SQL recipe of the
+       project runs, so nothing leaves without « Save ». The two scopes are
+       edited as JSON, as in DSS; the resolution under them says what a recipe
+       will really see, and what the local one hides. -->
   <aside id="variables" class="editor dsettings" hidden>
     <div class="slot-grip" role="separator" aria-orientation="vertical"
          title="Drag to widen · double-click to go back to the default"></div>
@@ -1207,11 +1202,11 @@
     </footer>
   </aside>
 
-  <!-- La documentation du projet, écrite sur le disque. Le serveur lit le
-       projet, compose le document et écrit les fichiers : aucune des trois
-       fenêtres natives n'accepte un téléchargement, et tout ce que le document
-       dit est calculé en Go de toute façon. Le panneau choisit le format et dit
-       où c'est écrit. -->
+  <!-- The project's documentation, written to disk. The server reads the
+       project, composes the document and writes the files: none of the three
+       native windows accepts a download, and everything the document says is
+       computed on the server anyway. The panel picks the format and says where
+       it is written. -->
   <aside id="docs" class="editor dsettings" hidden>
     <div class="slot-grip" role="separator" aria-orientation="vertical"
          title="Drag to widen · double-click to go back to the default"></div>
@@ -1254,14 +1249,14 @@
     </footer>
   </aside>
 
-  <!-- Le composeur : ce qui crée un dataset ou une recipe.
+  <!-- The composer: what creates a dataset or a recipe.
 
-       Il occupe la même place que l'éditeur et que les réglages, parce que c'est
-       le même geste — travailler sur un objet sans quitter le flow. Ce qui le
-       distingue : l'objet n'existe pas encore, donc tout ce qu'il montre est une
-       proposition, calculée en Go à partir du projet, et tout est modifiable
-       avant de valider. Rien n'est écrit dans DSS tant que « Créer » n'a pas
-       été pressé. -->
+       It takes the same place as the editor and the settings, because it is
+       the same gesture — working on an object without leaving the flow. What
+       sets it apart: the object does not exist yet, so everything it shows is
+       a proposal, computed on the server from the project, and everything can
+       be changed before validating. Nothing is written to DSS until « Create »
+       has been pressed. -->
   <aside id="compose" class="editor compose" hidden>
     <header class="editor-head">
       <span id="cp-badge" class="badge">new</span>
@@ -1284,9 +1279,8 @@
     </div>
 
     <div class="ds-body">
-      <!-- Les entrées sont ce à partir de quoi on crée, et elles arrivent
-           pré-remplies par la sélection : sur un flow, on clique d'abord ce
-           qu'on veut transformer. -->
+      <!-- The inputs are what one creates from, and they come pre-filled by the
+           selection: on a flow, one first clicks what one wants to transform. -->
       <section id="cp-inputs-sec" class="ds-section">
         <h4 class="ds-legend">Inputs <span id="cp-in-count" class="ds-count"></span></h4>
         <div id="cp-inputs" class="cp-chips"></div>
@@ -1297,16 +1291,16 @@
         <h4 class="ds-legend">Output</h4>
         <div class="field">
           <label class="field-label" for="cp-name">Name</label>
-          <!-- La liste propose les datasets du projet : une recipe écrit aussi
-               bien dans une table qui existe déjà que dans une qu'elle crée, et
-               taper un nom existant suffit à basculer de l'un à l'autre. -->
+          <!-- The list offers the project's datasets: a recipe writes as well to a
+               table that already exists as to one it creates, and typing an existing
+               name is enough to switch from one to the other. -->
           <input id="cp-name" class="input mono" spellcheck="false" autocomplete="off"
                  list="cp-datasets" placeholder="nom_du_dataset">
           <datalist id="cp-datasets"></datalist>
         </div>
         <p id="cp-out-state" class="ds-hint" hidden></p>
-        <!-- Même construction que les réglages : les champs d'adresse sont ceux
-             que la connexion utilise vraiment, pas une liste écrite d'avance. -->
+        <!-- Built like the settings: the address fields are those the connection
+             really uses, not a list written in advance. -->
         <div id="cp-storage" class="field-grid ds-grid"></div>
         <datalist id="cp-connections"></datalist>
         <p id="cp-addr-hint" class="ds-hint" hidden></p>
@@ -1329,14 +1323,14 @@
     </footer>
   </aside>
 
-  <!-- La suppression.
+  <!-- The deletion.
 
-       C'est la seule action de cette fenêtre qui ne se rattrape pas, et la seule
-       dont les conséquences touchent des objets que personne n'a nommés. D'où ce
-       panneau plutôt qu'une modale « êtes-vous sûr » : il y a une liste à lire —
-       ce qui part, ce qui casse, ce qui reste orphelin — et une question à
-       trancher sur les données. Le bouton s'arme avant de partir, comme celui du
-       rebuild complet. -->
+       It is the only action in this window that cannot be undone, and the only
+       one whose consequences reach objects nobody named. Hence this panel
+       rather than an « are you sure » modal: there is a list to read — what
+       goes, what breaks, what is left orphaned — and a question to settle
+       about the data. The button arms before firing, like the full rebuild's.
+       -->
   <aside id="remove" class="editor removal" hidden>
     <header class="editor-head">
       <span class="badge badge-danger">deletion</span>
@@ -1356,8 +1350,8 @@
         <p class="ds-hint">Shift+click on the flow to add or remove some.</p>
       </section>
 
-      <!-- Listées, jamais supprimées : une recipe est le code de quelqu'un, et la
-           portée d'une suppression doit s'arrêter là où commence son travail. -->
+      <!-- Listed, never deleted: a recipe is someone's code, and a deletion's
+           reach must stop where their work starts. -->
       <section id="rm-breaks-sec" class="ds-section" hidden>
         <h4 class="ds-legend">What breaks <span id="rm-breaks-count" class="ds-count"></span></h4>
         <ul id="rm-breaks" class="rm-list"></ul>
@@ -1370,10 +1364,10 @@
         <p class="ds-hint">These datasets keep their data; nothing will rewrite them any more.</p>
       </section>
 
-      <!-- La question des données est distincte de celle de la définition, et
-           elle n'est posée que là où on peut y répondre sans détruire ce que ce
-           projet ne possède pas : un dataset qui ne fait que lire la table de
-           quelqu'un d'autre n'a pas de table à lâcher. -->
+      <!-- The question of the data is separate from the definition's, and it is
+           only asked where it can be answered without destroying what this project
+           does not own: a dataset that only reads someone else's table has no
+           table to let go of. -->
       <section id="rm-data-sec" class="ds-section" hidden>
         <h4 class="ds-legend">The data</h4>
         <label class="rm-choice">
@@ -1394,10 +1388,10 @@
     </footer>
   </aside>
 
-  <!-- Le stockage de plusieurs datasets, changé d'un coup : une connexion, un
-       schéma, un morceau de chemin. Même forme que la suppression — un plan
-       lisible avant d'agir, calculé en Go, puis l'écriture de ce que le plan a
-       nommé et de rien d'autre. -->
+  <!-- The storage of several datasets, changed at once: a connection, a
+       schema, a piece of path. The same shape as the deletion — a readable plan
+       before acting, computed on the server, then the writing of what the plan
+       named and nothing else. -->
   <aside id="storage" class="editor storage" hidden>
     <header class="editor-head">
       <span class="badge">storage</span>
@@ -1414,8 +1408,8 @@
       <section class="ds-section">
         <h4 class="ds-legend">New address</h4>
         <p id="st-summary" class="ds-hint st-summary"></p>
-        <!-- Construit depuis ce que les datasets portent, comme le panneau d'un
-             seul : un champ qu'aucun d'eux n'a n'est pas proposé. -->
+        <!-- Built from what the datasets carry, like the panel of a single one: a
+             field none of them has is not offered. -->
         <div id="st-fields" class="field-grid st-fields"></div>
         <datalist id="st-connections"></datalist>
         <p class="ds-hint">A field left empty does not change. A table or a path is each dataset's own: a piece of it is replaced.</p>
@@ -1426,8 +1420,8 @@
         <ul id="st-plan" class="rm-list"></ul>
       </section>
 
-      <!-- Jamais replié : un dataset laissé de côté, et pourquoi, est la partie
-           de la réponse qu'on découvrirait sinon au premier build. -->
+      <!-- Never folded: a dataset left aside, and why, is the part of the answer
+           one would otherwise find at the first build. -->
       <section id="st-left-sec" class="ds-section" hidden>
         <h4 class="ds-legend">What does not change <span id="st-left-count" class="ds-count"></span></h4>
         <ul id="st-left" class="rm-list"></ul>
@@ -1446,8 +1440,8 @@
   </aside>
 </main>
 
-<!-- Une colonne du lineage des colonnes, au survol : d'où elle vient, par quelle
-     recipe et quelle expression, et là où sa lecture s'est arrêtée. -->
+<!-- A column of the column lineage, on hover: where it comes from, through
+     which recipe and which expression, and where its reading stopped. -->
 <div id="col-card" class="col-card" hidden role="tooltip"></div>
 
 <div id="palette" class="palette" hidden>
@@ -1462,9 +1456,9 @@
   </div>
 </div>
 
-<!-- La visite guidée (tour.js) : un anneau sur ce dont parle l'étape, et la
-     carte qui le dit. Ni voile ni modale : la fenêtre reste à portée de main,
-     puisque la plupart des étapes demandent d'y faire le geste. -->
+<!-- The guided tour (tour.js): a ring around what the step talks about, and
+     the card that says it. Neither veil nor modal: the window stays within
+     reach, since most steps ask for the gesture to be made there. -->
 <div id="tour-ring" class="tour-ring" hidden aria-hidden="true"></div>
 <section id="tour" class="tour" role="dialog" aria-labelledby="tour-title" aria-live="polite" hidden>
   <header class="tour-head">

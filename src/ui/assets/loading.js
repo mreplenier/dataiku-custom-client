@@ -20,7 +20,7 @@ import { closeOnOutside } from "./dismiss.js";
 // moving.
 const POLL = 400;
 
-// LINGER is how long "chargé" stays once everything went well: long enough to
+// LINGER is how long "loaded" stays once everything went well: long enough to
 // be read as an end rather than a flicker, short enough not to sit there.
 const LINGER = 2200;
 
@@ -115,7 +115,7 @@ function render(r) {
   el.loading.dataset.state = state;
 
   // A project reopened from the cache has nothing left to read: no box at all,
-  // rather than a "chargé" flashing for work done minutes ago.
+  // rather than a "loaded" flashing for work done minutes ago.
   if (state === "done" && !r.seenRunning) {
     el.loading.hidden = true;
     setOpen(false);

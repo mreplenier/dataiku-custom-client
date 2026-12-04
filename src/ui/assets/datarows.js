@@ -1,4 +1,4 @@
-// A dataset's rows, in the dataset panel's Données view.
+// A dataset's rows, in the dataset panel's Data view.
 //
 // What is on screen is always the answer to one read, and the read is what
 // the chips above the table describe: the filter, the search, the order, a

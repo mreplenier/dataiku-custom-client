@@ -548,7 +548,7 @@ async function renameDataset(newName) {
 
 function renderCompareControl() {
   const targets = current ? instancesToCompare() : [];
-  // Réglages and Données are always there once the dataset is read; Comparer
+  // Settings and Data are always there once the dataset is read; Compare
   // only where there is another instance to compare to.
   el.compare.hidden = !current;
   el.modeDiff.hidden = !targets.length;

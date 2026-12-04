@@ -215,14 +215,14 @@ const state = {
   // else while it runs.
   jobs: [],
 
-  // Le scénario dont la couverture est allumée sur le flow, ou null. Il partage
-  // le canal des correspondances avec le lineage et les filtres, donc la
-  // pastille a besoin de savoir lequel le possède.
+  // The scenario whose coverage is lit on the flow, or null. It shares the
+  // matches' channel with the lineage and the filters, so the pill needs to know
+  // which one owns it.
   scenarioLit: null,
 
-  // Pourquoi les scénarios n'ont pas pu être lus, ou null. La palette les
-  // demande à chaque frappe tant qu'elle ne les a pas : sans mémoire de
-  // l'échec, un endpoint en erreur serait réinterrogé à chaque lettre.
+  // Why the scenarios could not be read, or null. The palette asks for them at
+  // every keystroke while it does not have them: without remembering the
+  // failure, an endpoint in error would be asked again at every letter.
   scenariosError: null,
 
   // What the inspector shows beyond the flow — each dataset's metrics, each
@@ -471,8 +471,8 @@ async function loadProjects() {
 // flow could not reach the screen any other way — and the instance view does.
 function setPanelContexts(projectKey) {
   const ctx = { instance: state.instance, project: projectKey };
-  // L'échec appartenait au projet qu'on quitte : on repart d'un flow lu, donc
-  // d'une instance qui répond.
+  // The failure belonged to the project being left: we start again from a flow
+  // read, so from an instance that answers.
   state.scenariosError = null;
   // And what the inspector had read belonged to the flow being left.
   state.details = null;
@@ -544,17 +544,17 @@ async function loadFlow(projectKey, { refresh = false, keep = null } = {}) {
   if (!wasAt) showOverlay(`Chargement de ${projectKey}…`, "", { spinner: true });
 
   try {
-    // Les polices d'abord : la largeur des cartes est calculée à partir de la
-    // largeur des noms, et mesurer avec la police de repli demanderait au
-    // serveur des cartes dimensionnées pour une police qui ne sera pas affichée.
-    // C'est une attente, une seule fois, et elle est déjà finie au second flow.
+    // The fonts first: the cards' width is computed from the names' width, and
+    // measuring with the fallback font would ask the server for cards sized for a
+    // font that will not be shown. It is one wait, once, already over by the
+    // second flow.
     await canvasFonts();
     const flow = await api("/api/flow", {
       instance: state.instance,
       project: projectKey,
       refresh: refresh ? "1" : "",
-      // La largeur des noms dans la police que cette fenêtre a vraiment : c'est
-      // avec ça que le serveur donne à une carte la taille de son nom.
+      // The names' width in the font this window really has: that is what the
+      // server gives a card the size of its name with.
       em: String(measureEm()),
     });
     // A superseded response is discarded rather than rendered.
@@ -563,10 +563,10 @@ async function loadFlow(projectKey, { refresh = false, keep = null } = {}) {
     state.flow = flow;
     state.wholeFlow = flow;
     arrive({ instance: state.instance, project: projectKey });
-    // Est-ce que cette instance rend l'état de build ? C'est un fait sur le
-    // flow entier et pas sur un objet : ou bien DSS le renvoie, ou bien il ne
-    // le renvoie pour personne. Calculé ici une fois plutôt qu'à chaque
-    // sélection, et lu par l'inspecteur pour dire l'absence au lieu de la taire.
+    // Does this instance return the build state? It is a fact about the whole flow
+    // and not about an object: either DSS returns it, or it returns it for nobody.
+    // Computed here once rather than at each selection, and read by the inspector
+    // to say the absence instead of hiding it.
     state.flowHasStates = (flow.nodes || []).some((n) => n.state);
     state.adj = buildAdjacency(flow);
     state.nodeById = new Map((flow.nodes || []).map((n) => [n.id, n]));
@@ -1659,7 +1659,7 @@ function jobRow(j) {
     : now.length
     ? tr(`Running: ${now.map((ref) => objectLabel(j, ref)).join(", ")}`, `En cours : ${now.map((ref) => objectLabel(j, ref)).join(", ")}`)
     : j.note
-    // Short here, in full in the panel: the row has one line, and "Démarrage…"
+    // Short here, in full in the panel: the row has one line, and "Starting…"
     // said forever about a build whose steps will never arrive is a lie the
     // width of the list.
     ? tr(`Steps not detailed by the instance`, `Étapes non détaillées par l'instance`)
@@ -2206,8 +2206,8 @@ initDiff({
   // list says what differs, the flow says where, and the two are worth joining
   // with one click.
   onPick: (ref) => {
-    // Un scénario n'est pas sur le canvas : la différence se lit dans son
-    // panneau, qui est le seul endroit où elle veut dire quelque chose.
+    // A scenario is not on the canvas: the difference is read in its panel, the
+    // only place where it means something.
     // Opened on its comparison with the instance the list is about: the
     // question asked by clicking a difference is what the difference is.
     if (ref.startsWith("scenario:")) {
@@ -2749,7 +2749,7 @@ function stageHTML(stage, i, job) {
   const together = stage.length > 1
     ? tr(`<span class="job-stage-par">${stage.length} in parallel</span>`, `<span class="job-stage-par">${stage.length} en parallèle</span>`)
     : "";
-  // The wave being written right now is called out, because "3 en parallèle" is
+  // The wave being written right now is called out, because "3 in parallel" is
   // a fact about the plan and this is a fact about the moment.
   const live = stage.some((a) => actState(a) === "running");
   return tr(`<li class="job-stage" data-live="${live}"><span>Step ${i + 1}</span>${together}</li>`, `<li class="job-stage" data-live="${live}"><span>Étape ${i + 1}</span>${together}</li>`) +
@@ -3133,9 +3133,9 @@ view.on("select", (node) => {
   if (isStorageOpen()) closeStoragePanel();
   if (!node) { closeInspector(); return; }
 
-  // L'inspecteur montre peut-être un scénario : le rendre à son autre contenu
-  // avant de le remplir, sinon les champs de l'objet seraient écrits sous une
-  // liste d'étapes restée à l'écran.
+  // The inspector may be showing a scenario: give it back its other content
+  // before filling it, otherwise the object's fields would be written under a
+  // list of steps left on screen.
   closeScenario();
   // A panel holding the seat keeps it: the selection is read into the inspector
   // all the same, for the moment the panel gives the seat back.
@@ -3143,7 +3143,7 @@ view.on("select", (node) => {
   el.inspRun.hidden = true;
   el.inspKind.textContent = node.kind.replace(/_/g, " ");
   el.inspKind.style.setProperty("--badge-color", nodeColor(node.kind));
-  // innerHTML plutôt que textContent : le nom porte ses points de coupure.
+  // innerHTML rather than textContent: the name carries its break points.
   el.inspName.innerHTML = softBreak(node.name);
   inspRename.refresh();
 
@@ -3180,12 +3180,12 @@ view.on("select", (node) => {
 
 // ---- les champs de l'inspecteur ----
 
-// Ce qui se lit d'un objet, et pas ce qui se voit sur le canvas.
+// What is read about an object, and not what is seen on the canvas.
 //
-// Il y avait « Niveau », « Amont » et « Aval » : trois faits sur la *place* de
-// l'objet dans la mise en page, qu'un coup d'œil au flow donne déjà, et qui
-// tenaient la place de ce qu'on ne peut pas voir — où la table est vraiment, si
-// DSS en possède les données, à quoi elle sert.
+// There used to be « Level », « Upstream » and « Downstream »: three facts about
+// the object's *place* in the layout, which a glance at the flow already gives,
+// and which took the room of what cannot be seen — where the table really is,
+// whether DSS owns its data, what it is for.
 //
 // Rendered once, from what is already in hand: the definition comes with the
 // flow, and the metrics and build history are read for the whole project right
@@ -3193,10 +3193,10 @@ view.on("select", (node) => {
 // grow its last lines a moment after opening, on every new object.
 function renderInspectorFields(node) {
   const fields = [];
-  // L'identifiant n'est répété que lorsqu'il dit autre chose que le titre —
-  // pour un objet d'un autre projet, il porte la clé de projet devant. Sur un
-  // objet d'ici les deux sont le même mot, et la ligne ne faisait que voler
-  // deux lignes de hauteur à un nom de trente-cinq caractères.
+  // The id is repeated only when it says something other than the title — for an
+  // object of another project, it carries the project key in front. On an object
+  // from here both are the same word, and the line only stole two lines of height
+  // from a thirty-five-character name.
   if (node.id !== node.name) fields.push([tr("Id", "Identifiant"), node.id]);
   if (node.subType) fields.push(["Type", node.subType]);
   if (node.foreign) fields.push([tr("Project", "Projet"), node.foreign]);
@@ -3209,31 +3209,31 @@ function renderInspectorFields(node) {
   if (node.state) {
     fields.push([tr("State", "État"), STATE_WORDS[node.state] || node.state]);
   } else if (node.kind !== "recipe" && state.flow && !state.flowHasStates) {
-    // Dit, plutôt que laissé absent. Une ligne qui disparaît se lit « rien à
-    // signaler », et ce n'est pas ce qui se passe : sur l'instance sondée, le
-    // graphe de flow ne porte aucun état et les trois endpoints qui pourraient
-    // le rendre répondent 404. C'est un fait sur l'instance, pas sur l'objet.
+    // Said, rather than left absent. A line that vanishes reads « nothing to
+    // report », and that is not what happens: on the probed instance, the flow
+    // graph carries no state and the three endpoints that could return it answer
+    // 404. It is a fact about the instance, not about the object.
     fields.push([tr("State", "État"), tr("not returned by this instance", "non rendu par cette instance"), "note"]);
   }
-  // La date *et* le temps écoulé. « il y a 3 h » se lit d'un coup et ne se
-  // compare à rien ; « 28/09 14:02 » se compare à l'heure du scénario qui aurait
-  // dû le construire. Les deux tiennent sur une ligne.
+  // The date *and* the time elapsed. « 3 h ago » reads at once and compares to
+  // nothing; « 28/09 14:02 » compares to the hour of the scenario that should
+  // have built it. Both fit on one line.
   //
-  // Trois sources pour la même question, dans l'ordre où elles méritent d'être
-  // crues : la métrique que DSS a calculée sur cet objet-là, puis ce que le
-  // flow porte, puis le dernier job qui l'a écrit. La première est la seule qui
-  // couvre tout le projet — l'historique s'arrête aux vingt derniers builds, ce
-  // qui sur un vrai projet fait trente-deux objets sur cinq cent soixante-six.
+  // Three sources for the same question, in the order they deserve to be
+  // believed: the metric DSS computed on that very object, then what the flow
+  // carries, then the last job that wrote it. The first is the only one covering
+  // the whole project — the history stops at the last twenty builds, which on a
+  // real project is thirty-two objects out of five hundred and sixty-six.
   const builtAt = (metrics && metrics.builtAt) || node.lastBuilt || (timing && timing.lastAt);
   if (builtAt) {
     const outcome = metrics && metrics.built === "failed" ? tr(" · failed", " · en échec")
       : metrics && metrics.built === "ok" ? tr(" · succeeded", " · réussi") : "";
     fields.push([tr("Last build", "Dernier build"), `${stamp(builtAt)} · ${since(builtAt)}${outcome}`]);
   }
-  // Une seule source par ligne, jamais deux. La métrique dit la durée du
-  // dernier build de cet objet ; l'historique dit celle des vingt derniers
-  // builds du projet, moyenne comprise. Coller la moyenne de l'un à la dernière
-  // valeur de l'autre ferait une ligne qui se contredit dès qu'ils divergent.
+  // One source per line, never two. The metric says the duration of this
+  // object's last build; the history says that of the project's last twenty
+  // builds, average included. Gluing one's average to the other's last value
+  // would make a line that contradicts itself as soon as they diverge.
   if (metrics && metrics.buildMs) {
     fields.push([tr("Duration", "Durée"), humanMS(metrics.buildMs)]);
   } else if (timing && timing.lastMs) {
@@ -3255,10 +3255,9 @@ function renderInspectorFields(node) {
       ? `illisibles : ${state.detailsError}` : tr("reading…", "lecture en cours…"), "note"]);
     if (!state.detailsError) askDetails(node.id);
   }
-  // Qui construit ça. La question qu'on se pose en regardant une table, et une
-  // ligne absente quand la réponse est « personne » serait un blanc qu'on
-  // lirait comme « pas encore chargé » — elle n'apparaît donc que lorsque les
-  // scénarios ont été lus.
+  // Who builds this. The question one asks looking at a table, and a line absent
+  // when the answer is « nobody » would be a blank read as « not loaded yet » —
+  // so it only shows once the scenarios have been read.
   if (scenariosLoaded()) {
     const by = scenariosBuilding(node.id);
     if (by.length) fields.push([tr("Built by", "Construit par"), by.join(", ")]);
@@ -3271,9 +3270,9 @@ function renderInspectorFields(node) {
     .join("");
 }
 
-// stamp est une date courte : le jour et l'heure, l'année seulement quand ce
-// n'est pas celle-ci. Un build a lieu dans la journée ou dans la semaine, et
-// l'année en toutes lettres à chaque ligne ne dirait rien de plus.
+// stamp is a short date: the day and the hour, the year only when it is not
+// this one. A build happens within the day or the week, and the year spelt out
+// on every line would say nothing more.
 function stamp(ms) {
   const d = new Date(ms);
   const dm = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -3281,14 +3280,14 @@ function stamp(ms) {
   return `${dm}${year} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-// datasetFields est ce que la définition dit d'un dataset, **en résumé** : la
-// connexion, et où la table est dessus. Le reste — les étiquettes, le détail du
-// stockage, si DSS possède les données — est dans le panneau de réglages, qui
-// est fait pour ça ; l'inspecteur répond à « c'est quoi, et où », pas à tout.
+// datasetFields is what the definition says of a dataset, **in short**: the
+// connection, and where the table is on it. The rest — the labels, the storage
+// details, whether DSS owns the data — is in the settings panel, which is made
+// for that; the inspector answers « what is it, and where », not everything.
 //
-// Rien n'est inventé : chaque ligne vient d'un champ que l'instance a rendu, et
-// une définition illisible le dit au lieu de laisser un blanc qu'on lirait
-// comme « rien à signaler ».
+// Nothing is invented: each line comes from a field the instance returned, and
+// an unreadable definition says so instead of leaving a blank that would read
+// as « nothing to report ».
 function datasetFields(node) {
   if (node.kind !== "dataset") return [];
   const read = detailsOf(node.id);
@@ -3445,11 +3444,11 @@ function nodeColor(kind) {
     .getPropertyValue(map[kind] || "--node-unknown").trim();
 }
 
-// ---- les scénarios ----
+// ---- the scenarios ----
 
-// openScenario met le scénario dans l'inspecteur, à la place du corps qui
-// décrit un objet du flow. Même aside, même chrome, deux contenus : un scénario
-// se lit en regardant le flow, pas dans un panneau qui le recouvre.
+// openScenario puts the scenario in the inspector, in place of the body that
+// describes a flow object. Same aside, same chrome, two contents: a scenario is
+// read while looking at the flow, not in a panel covering it.
 function openScenario(id, options = {}) {
   morph(() => {
     closeEditor();
@@ -3464,9 +3463,9 @@ function openScenario(id, options = {}) {
   });
 }
 
-// lightScenario met sur le flow ce qu'un scénario construit, par le même canal
-// qu'un lineage : c'est la même sorte de réponse, un ensemble d'objets, et la
-// pastille doit pouvoir dire lequel des deux est allumé.
+// lightScenario puts on the flow what a scenario builds, through the same
+// channel as a lineage: it is the same kind of answer, a set of objects, and
+// the pill must be able to say which of the two is lit.
 function lightScenario(what) {
   const hits = new Set();
   for (const ref of what.refs || []) {
@@ -3481,9 +3480,9 @@ function lightScenario(what) {
   view.zoomToMatches();
   renderPill();
   if (state.scenarioLit.missing) {
-    // Un scénario peut construire l'objet d'un autre projet, et le flow à
-    // l'écran ne l'a pas. Le compte qui rétrécit sans le dire se lirait comme
-    // « il en construit moins ».
+    // A scenario can build another project's object, and the flow on screen does
+    // not have it. A count that shrinks without saying so would read as « it
+    // builds fewer ».
     toast(tr(`${hits.size} lit here of ${(what.refs || []).length}: the rest is in other projects.`, `${hits.size} allumés ici sur ${(what.refs || []).length} : le reste est dans d'autres projets.`));
   }
 }
@@ -3547,8 +3546,8 @@ function paletteEntries({ kind, q }) {
   if (kind === "scenario") {
     if (!state.project) return { notice: tr("Open a project to search for a scenario.", "Ouvrez un projet pour chercher un scénario.") };
     if (!scenariosLoaded()) {
-      // Une lecture qui a échoué est dite, pas retentée à chaque frappe : le
-      // même endpoint répondrait la même erreur autant de fois qu'on tape.
+      // A reading that failed is said, not retried at every keystroke: the same
+      // endpoint would answer the same error as many times as one types.
       if (state.scenariosError) return { notice: state.scenariosError };
       loadScenarios().then(refreshPalette, (err) => {
         state.scenariosError = tr(`Unreadable scenarios: ${err.message}`, `Scénarios illisibles : ${err.message}`);
@@ -3556,9 +3555,9 @@ function paletteEntries({ kind, q }) {
       });
       return { notice: tr("Reading the scenarios…", "Lecture des scénarios…") };
     }
-    // « Aucun ne correspond » et « il n'y en a aucun » ne sont pas la même
-    // réponse, et seule la seconde vaut d'arrêter de chercher. Les illisibles
-    // comptent : ils existent, et ils sont dans la liste plus bas.
+    // « None matches » and « there are none » are not the same answer, and only
+    // the second is worth stopping the search for. The unreadable ones count: they
+    // exist, and they are in the list below.
     const loaded = scenariosLoaded();
     if (!loaded.scenarios?.length && !loaded.lost?.length) {
       return { notice: tr("This project has no scenario: nothing runs there on its own.", "Ce projet n'a aucun scénario : rien n'y tourne tout seul.") };
@@ -3656,11 +3655,11 @@ function paletteEntries({ kind, q }) {
   add(tr("Settings", "Réglages"), "Ctrl+,", () => settings.open());
   add(tr("Home", "Accueil"), tr("Esc", "Échap"), () => goHome());
 
-  // Les scénarios du projet. Leur identifiant est dans le sous-titre plutôt que
-  // sur la ligne : DSS laisse un scénario s'appeler « Build nocturne » et
-  // s'identifier `BUILD_NOCTURNE`, on cherche avec l'un ou l'autre, et c'est le
-  // nom qu'on lit. L'état y est aussi, ce qui rend « inactif » cherchable —
-  // c'est la question qu'on se pose avant un déploiement.
+  // The project's scenarios. Their id is in the subtitle rather than on the
+  // row: DSS lets a scenario be called « Nightly build » and identified as
+  // `NIGHTLY_BUILD`, one searches with either, and the name is what is read. The
+  // state is there too, which makes « inactive » searchable — the question one
+  // asks before a deployment.
   for (const s of scenariosLoaded()?.scenarios || []) {
     const trigger = (s.triggers || [])[0];
     const bits = [];
@@ -3676,9 +3675,9 @@ function paletteEntries({ kind, q }) {
       run: () => openScenario(s.id),
     });
   }
-  // Et ceux dont la définition n'a pas pu être lue. Ils existent, ils portent un
-  // nom, et les taire ferait répondre « aucun scénario ne correspond » à
-  // quelqu'un qui tape le nom d'un scénario qui est là.
+  // And those whose definition could not be read. They exist, they carry a name,
+  // and hiding them would answer « no scenario matches » to someone typing the
+  // name of a scenario that is there.
   for (const l of scenariosLoaded()?.lost || []) {
     out.push({
       kind: "scenario",
@@ -4940,7 +4939,7 @@ const settings = initSettings({
 
 // initHome runs before boot() so that boot can show the landing page. The home
 // screen knows nothing about loading a flow; it hands back a project key.
-// Les scénarios : la liste sous une pastille, un scénario ouvert à droite.
+// The scenarios: the list under a pill, a scenario open on the right.
 initScenarios({
   onOpen: (id) => openScenario(id),
   onLight: (what) => lightScenario(what),
@@ -4951,8 +4950,8 @@ initScenarios({
 });
 
 initScenario({
-  // Ce qu'une étape nomme, allumé sur le flow : c'est le pont entre la liste et
-  // le canvas, et la seule raison de lire un scénario ici plutôt que dans DSS.
+  // What a step names, lit on the flow: the bridge between the list and the
+  // canvas, and the only reason to read a scenario here rather than in DSS.
   onLight: (what) => lightScenario(what),
   onClosed: () => { if (state.scenarioLit) clearHighlight(); },
   instancesToCompare: comparableInstances,

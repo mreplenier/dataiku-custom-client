@@ -286,7 +286,7 @@ const MAX_NAME_CHIPS = 40;
 // once the lane runs on above the window, the room the last one has, and the
 // space kept before the next. TRACK is the letter-spacing of the capitals, in
 // ems; COUNT_GAP the space before the count, wide enough, with the count a
-// shade fainter, that "ÉTAPE 2" and its 14 zones never read as "ÉTAPE 214".
+// shade fainter, that "STEP 2" and its 14 zones never read as "STEP 214".
 const LANE = { FONT: 11, TRACK: 0.06, COUNT_GAP: 12, ABOVE: 26, STICK: 12, MIN_W: 180, GAP: 16 };
 
 // The absolute floor, for a flow with no zones to set one of its own.
@@ -346,11 +346,10 @@ export class FlowView {
     this._insetRight = () => 0;
     this._insetBottom = () => 0;
 
-    // Les libellés sont tronqués une fois, au chargement, et la police web
-    // arrive après. Mesurés avec la police de repli, ils sont coupés pour une
-    // police qui ne sera pas celle affichée — c'est le même piège que la rangée
-    // de puces de la palette, et ici il coupe des noms de tables. On remesure
-    // quand les polices sont là.
+    // The labels are cut once, on loading, and the web font arrives after.
+    // Measured with the fallback font, they are cut for a font that will not be
+    // the one shown — the same trap as the palette's row of chips, and here it
+    // cuts table names. They are measured again once the fonts are there.
     canvasFonts().then(() => {
       if (!this.nodes.length) return;
       this._prepareLabels();
@@ -4313,19 +4312,19 @@ function labelFont(size = 12) {
 // carries a handful of those alongside its own. Everything that reads or writes
 // one has to send the request to the project that holds it, under the name that
 // project knows it by — which is the ref without the prefix.
-// La chaîne que le serveur mesure de son côté, et le seul lien entre sa table
-// de largeurs et la police que cette fenêtre a vraiment. Les deux doivent être
-// identiques au caractère près ; côté Go, c'est layout.CalibrationString.
+// The string the server measures on its side, and the only link between its
+// table of widths and the font this window really has. Both must be identical
+// to the character; on the server's side it is layout.CalibrationString.
 const CALIBRATION =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-. /";
 
-// measureEm rend la largeur de cette chaîne dans la police des cartes.
+// measureEm answers the width of that string in the cards' font.
 //
-// C'est ce qui permet au serveur de donner à une carte la largeur de son nom :
-// il sait combien de caractères, pas combien de pixels, parce que la police vit
-// ici. Un nombre à la place d'une table entière — le serveur met la sienne à
-// l'échelle. Et mesuré une fois les polices arrivées, sinon on calibre sur la
-// police de repli et chaque carte est dimensionnée pour une autre.
+// It is what lets the server give a card the width of its name: it knows how
+// many characters, not how many pixels, because the font lives here. One
+// number instead of a whole table — the server scales its own. And measured
+// once the fonts have arrived, otherwise the calibration is the fallback
+// font's and every card is sized for another.
 // canvasFonts resolves once the faces the canvas draws with are loaded.
 // document.fonts.ready is not enough: it waits for loads already under way, and a
 // web font starts loading only when some text asks for it — the canvas's own

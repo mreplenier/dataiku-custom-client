@@ -1,18 +1,18 @@
-// Ce qu'un projet construit tout seul.
+// What a project builds on its own.
 //
-// Un scénario est la seule chose de DSS qui écrit dans le flow sans que
-// personne ne l'ait demandé. D'où deux questions qu'un flow seul ne peut pas
-// poser : qu'est-ce que ce scénario construit, et — celle que personne ne peut
-// poser aujourd'hui — qu'est-ce qu'aucun scénario ne construit.
+// A scenario is the only thing in DSS that writes in the flow without anyone
+// having asked. Hence two questions a flow alone cannot ask: what does this
+// scenario build, and — the one nobody can ask today — what does no scenario
+// build.
 //
-// La liste répond à la première : cliquer une ligne allume sur le flow ce que
-// ce scénario écrit. La couverture répond à la seconde en peignant tout le
-// flow, et son intérêt n'est pas ce qui est couvert, c'est ce qui ne l'est pas.
+// The list answers the first: clicking a row lights on the flow what that
+// scenario writes. The coverage answers the second by painting the whole
+// flow, and its interest is not what is covered, it is what is not.
 //
-// Et elle le dit comme une question, pas comme une preuve : un scénario dont
-// une étape n'a pas pu être lue peut très bien écrire, toutes les nuits, un des
-// objets que cette liste appelle orphelins. Les scénarios concernés sont donc
-// nommés au-dessus de la liste, jamais repliés.
+// And it says it as a question, not as a proof: a scenario one step of which
+// could not be read may well write, every night, one of the objects this list
+// calls orphans. Those scenarios are therefore named above the list, never
+// folded.
 
 import { tr } from "./i18n.js";
 import { api, escapeHTML } from "./api.js";
@@ -44,9 +44,10 @@ const el = {
 };
 
 let ctx = { instance: null, project: null };
-// La lecture en cours, partagée. La palette redemande les scénarios à chaque
-// frappe tant qu'elle n'en a pas : sans ce partage, taper six lettres pose six
-// fois une question qui lit la définition de chaque scénario du projet.
+// The reading under way, shared. The palette asks for the scenarios again at
+// every keystroke while it has none: without this sharing, typing six letters
+// asks six times a question that reads the definition of every scenario of the
+// project.
 let loading = null;
 let hooks = { onOpen: () => {}, onLight: () => {}, onCoverage: () => {}, onCreate: async () => null };
 let current = null;
@@ -59,8 +60,8 @@ let picked = null;
 export function initScenarios(options = {}) {
   hooks = { ...hooks, ...options };
 
-  // Le clic charge puis ouvre. Ouvrir sans charger est ce qui faisait un
-  // panneau vide sur un projet qui a cent quarante scénarios.
+  // The click loads then opens. Opening without loading is what made an empty
+  // panel on a project with a hundred and forty scenarios.
   el.btn.addEventListener("click", () => {
     if (!el.panel.hidden) {
       closeScenariosPanel();
@@ -87,9 +88,9 @@ export function initScenarios(options = {}) {
     const row = e.target.closest("[data-scenario]");
     if (!row) return;
     const id = row.dataset.scenario;
-    // Ouvrir *puis* allumer, et l'ordre compte : allumer cadre le flow sur ce
-    // que le scénario construit, et cadrer avant que le panneau soit là posait
-    // la moitié des objets derrière lui une fraction de seconde plus tard.
+    // Open *then* light, and the order matters: lighting frames the flow on what
+    // the scenario builds, and framing before the panel was there put half the
+    // objects behind it a fraction of a second later.
     hooks.onOpen(id);
     light(id);
   });
@@ -97,9 +98,9 @@ export function initScenarios(options = {}) {
     if (e.target.closest("[data-orphans]")) lightOrphans();
   });
 
-  // Une pression ailleurs la ferme, comme les autres panneaux de la barre. Pas
-  // la molette : cette liste a sa propre barre de défilement sur un projet qui
-  // a cent quarante scénarios.
+  // A press elsewhere closes it, like the bar's other panels. Not the wheel:
+  // this list has its own scrollbar on a project with a hundred and forty
+  // scenarios.
   // On the map, the inspector is part of the gesture: a box clicked opens its
   // scenario there, and reading it must not close the map it was picked on.
   closeOnOutside({
@@ -114,7 +115,7 @@ export function setScenariosContext({ instance, project }) {
   ctx.instance = instance;
   if (project !== undefined) ctx.project = project;
   if (moved) {
-    // Une réponse sur un autre projet n'a rien à dire de celui-ci.
+    // An answer about another project has nothing to say about this one.
     current = null;
     loading = null;
     painting = false;
@@ -150,18 +151,18 @@ export async function loadScenarios({ refresh = false } = {}) {
   const project = ctx.project;
   const inflight = api("/api/scenarios", { instance: ctx.instance, project, em: String(measureEm()) })
     .then((res) => {
-      // Une réponse sur un projet qu'on a quitté entre-temps n'a rien à dire de
-      // celui qui est à l'écran.
+      // An answer about a project left in the meantime has nothing to say about the
+      // one on screen.
       if (ctx.project !== project) return null;
       current = res;
       render();
       return current;
     });
   loading = inflight;
-  // Seulement si c'est encore celle-ci : un `refresh` demandé pendant celle-ci
-  // en a lancé une autre, et l'effacer la rendrait invisible aux suivants.
-  // Le `catch` est là pour la chaîne dérivée, pas pour l'appelant, qui reçoit
-  // `inflight` et son échec.
+  // Only if it is still this one: a `refresh` asked during this one started
+  // another, and clearing it would make it invisible to the next ones. The
+  // `catch` is there for the derived chain, not for the caller, who receives
+  // `inflight` and its failure.
   inflight.catch(() => {}).finally(() => { if (loading === inflight) loading = null; });
   return inflight;
 }
@@ -206,8 +207,8 @@ export function clearCoverage() {
   hooks.onCoverage(null);
 }
 
-// Créer n'offre pas de formulaire quand il n'y a rien à copier : c'est une
-// réponse, pas une case à remplir plus tard.
+// Create offers no form when there is nothing to copy: it is an answer, not a
+// box to fill in later.
 function toggleNew() {
   const models = current?.scenarios || [];
   if (!models.length) {
@@ -301,8 +302,8 @@ function render() {
     : tr(`<li class="diff-empty">This project has no scenario: nothing runs there on its own.</li>`, `<li class="diff-empty">Ce projet n'a aucun scénario : rien n'y tourne tout seul.</li>`);
 }
 
-// renderGap dit ce que la couverture ne prouve pas. Jamais replié : un lecteur
-// qui doit cliquer pour savoir ce qui manque lira la liste comme complète.
+// renderGap says what the coverage does not prove. Never folded: a reader who
+// has to click to know what is missing will read the list as complete.
 function renderGap(cov, lost) {
   const bits = [];
   if (cov.orphans.length) {

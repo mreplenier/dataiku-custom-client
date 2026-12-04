@@ -1,15 +1,15 @@
-// Un scénario lu, dans l'inspecteur.
+// A scenario as read, in the inspector.
 //
-// Un scénario est une suite ordonnée : l'étape 3 ne veut rien dire sans les
-// deux qui la précèdent. C'est pour ça que la liste est un rail numéroté et pas
-// un formulaire — DSS montre des lignes repliées qu'il faut ouvrir une par une
-// pour savoir ce qu'elles touchent, et la question qu'on se pose en ouvrant un
-// scénario est justement « qu'est-ce que ça fait, dans quel ordre ».
+// A scenario is an ordered sequence: step 3 means nothing without the two
+// before it. That is why the list is a numbered rail and not a form — DSS
+// shows folded lines to open one by one to know what they touch, and the
+// question one asks when opening a scenario is precisely « what does it do,
+// in which order ».
 //
-// Ce qui est montré est ce qui a pu être lu, et ce qui n'a pas pu l'être porte
-// sa propre marque : sur l'instance mesurée, une étape sur dix est du code dont
-// personne ne déclare ce qu'il écrit. Une étape Python affichée comme une étape
-// neutre se lirait comme « ne touche à rien », ce qui est faux et serait cru.
+// What is shown is what could be read, and what could not carries its own
+// mark: on the measured instance, one step in ten is code whose writes nobody
+// declares. A Python step shown as a neutral one would read as « touches
+// nothing », which is false and would be believed.
 
 import { tr } from "./i18n.js";
 import { api, apiPost, apiPut, escapeHTML, softBreak } from "./api.js";
@@ -56,8 +56,8 @@ let hooks = {
   openMap: () => {},
 };
 let current = null;
-// Le jeton de requête : ouvrir un scénario puis un autre avant que le premier
-// réponde afficherait le premier par-dessus le second.
+// The request token: opening a scenario then another before the first
+// answers would show the first over the second.
 let token = 0;
 // The comparison asked on this scenario: which instance, and what came back.
 // Dropped whenever another scenario is opened — it is an answer about one
@@ -136,8 +136,8 @@ export function initScenario(options = {}) {
     setFolded(toggle, toggle.getAttribute("aria-expanded") === "true");
     syncFoldAll(toggle.closest(".scen-sec"));
   });
-  // Un clic sur un objet nommé dans une étape l'allume sur le flow : c'est le
-  // pont entre ce que le scénario dit et ce qu'on a sous les yeux.
+  // A click on an object named in a step lights it on the flow: the bridge
+  // between what the scenario says and what is in front of one's eyes.
   el.steps.addEventListener("click", (e) => {
     // Inside an open editor a click is a caret, not a request to light anything.
     if (e.target.closest(".scen-code")) return;
@@ -146,9 +146,8 @@ export function initScenario(options = {}) {
       toggleCode(open.dataset.code);
       return;
     }
-    // Un scénario appelé s'ouvre : c'est le seul endroit où une chaîne se
-    // remonte, et sur une vraie instance la plupart des scénarios sont des
-    // sous-routines qu'un autre appelle.
+    // A called scenario opens: it is the only place a chain can be walked back,
+    // and on a real instance most scenarios are subroutines another one calls.
     const chain = e.target.closest("[data-scenario]");
     if (chain) {
       morph(() => follow(chain.dataset.scenario));
@@ -185,9 +184,9 @@ export function openedScenario() {
   return current?.id || null;
 }
 
-// closeScenario rend l'inspecteur à son autre contenu, et se referme. L'aside
-// est partagé : le laisser ouvert sur le corps d'un objet du flow qui n'a pas
-// été rempli montrerait les champs du dernier objet sélectionné.
+// closeScenario gives the inspector back to its other content, and closes. The
+// aside is shared: leaving it open on the body of a flow object that was not
+// filled would show the fields of the last object selected.
 export function closeScenario() {
   if (el.scen.hidden) return;
   dropCode();
@@ -361,10 +360,10 @@ function render(res) {
   el.note.textContent = note || "";
 }
 
-// renderWhen : un scénario sans déclencheur n'est pas un scénario cassé. Sur
-// l'instance mesurée, la grande majorité n'en a aucun — ce sont des
-// sous-routines qu'un autre scénario appelle. Le dire est une information, pas
-// un manque, d'où une phrase plutôt qu'une liste vide.
+// renderWhen: a scenario without a trigger is not a broken scenario. On the
+// measured instance, the great majority have none — they are subroutines
+// another scenario calls. Saying so is information, not a lack, hence a
+// sentence rather than an empty list.
 function renderWhen(triggers, active) {
   const rows = triggers.map((t) => {
     const why = t.reason
@@ -381,8 +380,8 @@ function renderWhen(triggers, active) {
       main, ou appelé par un autre.</p>`);
   } else {
     body = `<ul class="scen-triggers">${rows.join("")}</ul>`;
-    // Un déclencheur affiché sur un scénario éteint dit une heure à laquelle
-    // rien ne se passe. Ça se lit, donc ça se dit.
+    // A trigger shown on a scenario that is off states an hour at which nothing
+    // happens. It can be read, so it is said.
     if (!active) {
       body += tr(`<p class="scen-empty">The scenario is inactive: these triggers do not fire.</p>`, `<p class="scen-empty">Le scénario est inactif : ces déclencheurs ne partent pas.</p>`);
     }
@@ -425,8 +424,8 @@ function renderStep(s) {
     tags.push(`<span class="scen-tag scen-tag-mono" title="Connexion">${escapeHTML(s.code.connection)}</span>`);
   }
   if (!s.enabled) tags.push(tr(`<span class="scen-tag scen-tag-off">disabled</span>`, `<span class="scen-tag scen-tag-off">désactivée</span>`));
-  // Une étape illisible porte sa raison en clair, pas en info-bulle : repliée,
-  // elle se lirait comme « rien à signaler ».
+  // An unreadable step carries its reason in plain sight, not in a tooltip:
+  // folded, it would read as « nothing to report ».
   const why = s.reason ? `<p class="scen-why-line">${escapeHTML(s.reason)}</p>` : "";
 
   return `<li class="scen-step ${s.effect}${s.enabled ? "" : " off"}"
@@ -719,7 +718,7 @@ const OUTCOME_WORDS = {
 function renderRuns(runs, note) {
   const head = tr(`<div class="scen-sec-head">Runs</div>`, `<div class="scen-sec-head">Exécutions</div>`);
   if (!runs.length) {
-    // Une liste vide et un historique illisible ne sont pas la même chose.
+    // An empty list and an unreadable history are not the same thing.
     el.runs.innerHTML = head +
       `<p class="scen-empty">${escapeHTML(note || "Aucune exécution connue.")}</p>`;
     return;

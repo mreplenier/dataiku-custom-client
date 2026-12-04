@@ -350,7 +350,7 @@ function statementAt(value, caret) {
   return value.slice(from, to);
 }
 
-// The bar beside the lines that Ctrl+Entrée would send. A selection is its own
+// The bar beside the lines that Ctrl+Enter would send. A selection is its own
 // cue, and a text with a single statement has nothing to tell apart, so both
 // leave it away; what remains is the case where the caret decides.
 function markStatement() {

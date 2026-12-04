@@ -1,8 +1,8 @@
-// Several carets in one code field: Alt+clic adds one, Alt+Maj and an arrow
-// adds one on the line above or below, Alt+Maj and a drag draws a column of
+// Several carets in one code field: Alt+click adds one, Alt+Shift and an arrow
+// adds one on the line above or below, Alt+Shift and a drag draws a column of
 // them, Ctrl+D selects the word and then each next occurrence of it, and the
-// find bar's Alt+Entrée turns every match into a selection. Typing, deleting,
-// pasting and moving then happen at every one; Échap goes back to the one the
+// find bar's Alt+Enter turns every match into a selection. Typing, deleting,
+// pasting and moving then happen at every one; Esc goes back to the one the
 // text area holds.
 //
 // A text area has one selection and that does not change: it keeps the
@@ -13,7 +13,7 @@
 // selection they always have.
 //
 // Every edit at several places is one insertText over the stretch from the
-// first to the last (as find.js's "Tout"), so one Ctrl+Z gives it back. Any
+// first to the last (as find.js's "All"), so one Ctrl+Z gives it back. Any
 // change that is not one of these — an undo, a completion, a format, a new
 // recipe in the field — leaves the offsets pointing at nothing, and they go.
 

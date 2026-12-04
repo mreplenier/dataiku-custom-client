@@ -1,6 +1,6 @@
 // Theme switching.
 //
-// Which theme a window opens in is a setting (Réglages → Apparence): light,
+// Which theme a window opens in is a setting (Settings → Appearance): light,
 // dark, the system's, or — the default — whichever the toggle last chose. Light
 // when nothing was ever chosen: it used to follow the OS, which is what
 // WebView2 reports from the Windows app theme, and that made the default depend
