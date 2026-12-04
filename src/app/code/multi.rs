@@ -1,8 +1,8 @@
 //! Several carets in the code field, as multicaret.js has them: Alt+clic
 //! adds one, Alt+Maj and an arrow one on the line above or below, Alt+Maj
 //! and a drag a column of them, Ctrl+D the word and then each next
-//! occurrence of it, and the find bar's Alt+Entrée every match. Typing,
-//! deleting, pasting and moving then happen at every one; Échap goes back to
+//! occurrence of it, and the find bar's Alt+Enter every match. Typing,
+//! deleting, pasting and moving then happen at every one; Esc goes back to
 //! the primary.
 //!
 //! The primary stays the field's own caret and anchor, so whatever reads

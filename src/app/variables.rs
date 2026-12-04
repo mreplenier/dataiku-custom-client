@@ -5,6 +5,7 @@
 //! SQL recipe of the project runs, and half a JSON object is not a state to
 //! leave in DSS.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, pos2, vec2};
@@ -52,11 +53,11 @@ pub(crate) enum Ask {
 /// `SCOPE_WORDS`.
 fn scope_word(scope: &str) -> &str {
     match scope {
-        "local" => "locale",
+        "local" => tr("local", "locale"),
         "standard" => "standard",
         "instance" => "instance",
-        "declared" => "déclarée",
-        "builtin" => "intégrée",
+        "declared" => tr("declared", "déclarée"),
+        "builtin" => tr("built-in", "intégrée"),
         "partition" => "partition",
         _ => "",
     }
@@ -85,7 +86,7 @@ impl Variables {
             held: None,
             local: area(),
             standard: area(),
-            status: (State::Plain, "Chargement…".into()),
+            status: (State::Plain, tr("Loading…", "Chargement…").into()),
             note: (String::new(), false),
             scroll: 0.0,
             hide_head: false,
@@ -136,16 +137,16 @@ impl Variables {
         out
     }
 
-    /// `refresh`: Modifié, À jour or Lecture seule.
+    /// `refresh`: Changed, Up to date or Read-only.
     fn refresh(&mut self) {
         let Some(h) = &self.held else { return };
         let editable = h.local_editable || h.standard_editable;
         self.status = if !self.changed().is_empty() {
-            (State::Dirty, "Modifié".into())
+            (State::Dirty, tr("Changed", "Modifié").into())
         } else if editable {
-            (State::Saved, "À jour".into())
+            (State::Saved, tr("Up to date", "À jour").into())
         } else {
-            (State::Plain, "Lecture seule".into())
+            (State::Plain, tr("Read-only", "Lecture seule").into())
         };
     }
 
@@ -159,7 +160,7 @@ impl Variables {
         let base: HashMap<String, String> = edits.keys().map(|k| (k.to_string(), if *k == "local" { h.local.clone() } else { h.standard.clone() })).collect();
         let (s, i, p) = (server.clone(), instance.to_string(), h.project.clone());
         let (standard, local) = (edits.get("standard").cloned(), edits.get("local").cloned());
-        self.status = (State::Saving, "Enregistrement…".into());
+        self.status = (State::Saving, tr("Saving…", "Enregistrement…").into());
         self.note = (String::new(), false);
         self.saving = Some(Task::spawn(ctx, async move {
             let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
@@ -174,7 +175,7 @@ impl Variables {
             match got {
                 Ok(r) => self.fill(r),
                 Err(e) => {
-                    self.status = (State::Error, "Échec".into());
+                    self.status = (State::Error, tr("Failed", "Échec").into());
                     self.note = (e, true);
                 }
             }
@@ -186,13 +187,13 @@ impl Variables {
                 Ok(r) => {
                     let wrote = !r.saved_at.is_empty();
                     self.fill(r);
-                    self.status = (State::Saved, if wrote { "Enregistré" } else { "À jour" }.into());
+                    self.status = (State::Saved, if wrote { tr("Saved", "Enregistré") } else { tr("Up to date", "À jour") }.into());
                     if !wrote {
-                        self.note = ("Mêmes valeurs que dans DSS : rien n'a été écrit.".into(), false);
+                        self.note = (tr("Same values as in DSS: nothing was written.", "Mêmes valeurs que dans DSS : rien n'a été écrit.").into(), false);
                     }
                 }
                 Err(e) => {
-                    self.status = (State::Error, "Échec".into());
+                    self.status = (State::Error, tr("Failed", "Échec").into());
                     self.note = (e, true);
                 }
             }
@@ -237,7 +238,7 @@ impl Variables {
         }
 
         // `.editor-foot`: the note and Enregistrer.
-        let label = "Enregistrer";
+        let label = tr("Save", "Enregistrer");
         let bw = painter.layout_no_wrap(label.into(), sans(13.0, 500), p.text).size().x + 20.0;
         let inner = panel.width() - 2.0 - 20.0;
         let note_color = if self.note.1 { p.warn } else { p.text_faint };
@@ -280,15 +281,15 @@ impl Variables {
         let mut y = body.top() + 4.0 - self.scroll;
         let rule = |y: f32| painter.hline(x..=x + w, y, Stroke::new(1.0, p.border));
 
-        // `Ce qu'une recipe voit`: a row per name, the value that wins, its
+        // `What a recipe sees`: a row per name, the value that wins, its
         // scope, and what it hides.
         y += 13.0;
         let rows = self.held.as_ref().map_or(&[][..], |h| h.rows.as_slice());
         let count = if rows.is_empty() { String::new() } else { rows.len().to_string() };
-        form::legend(&painter, p, x, y, "Ce qu'une recipe voit", &count);
+        form::legend(&painter, p, x, y, tr("What a recipe sees", "Ce qu'une recipe voit"), &count);
         y += LINE + 9.0;
         if self.held.is_some() && rows.is_empty() {
-            painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, "Aucune variable définie.", sans(12.0, 400), p.text_faint);
+            painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, tr("No variable defined.", "Aucune variable définie."), sans(12.0, 400), p.text_faint);
             y += LINE;
         }
         for (k, v) in rows.iter().enumerate() {
@@ -296,9 +297,9 @@ impl Variables {
             let name = painter.layout_no_wrap(format!("${{{}}}", v.name), mono(12.0, 400), p.accent);
             let scope = painter.layout_no_wrap(scope_word(&v.scope).into(), sans(11.0, 400), p.text_faint);
             let shown = if v.scope == "partition" {
-                "selon la partition".to_string()
+                tr("depending on the partition", "selon la partition").to_string()
             } else if v.value.is_empty() {
-                "(vide)".to_string()
+                tr("(empty)", "(vide)").to_string()
             } else {
                 v.value.clone()
             };
@@ -310,7 +311,7 @@ impl Variables {
             painter.galley(pos2(vx, top), value, p.text);
             painter.galley(pos2(x + w - scope.size().x, mid + 0.5 - scope.size().y / 2.0), scope, p.text_faint);
             y = top + vh;
-            let sub: Vec<String> = v.shadows.iter().map(|s| format!("masque la {} : {}", scope_word(&s.scope), if s.value.is_empty() { "(vide)" } else { &s.value })).chain((!v.note.is_empty()).then(|| v.note.clone())).collect();
+            let sub: Vec<String> = v.shadows.iter().map(|s| format!("{} {}{} {}", tr("hides the", "masque la"), scope_word(&s.scope), tr(":", " :"), if s.value.is_empty() { tr("(empty)", "(vide)") } else { &s.value })).chain((!v.note.is_empty()).then(|| v.note.clone())).collect();
             if !sub.is_empty() {
                 y += 4.0;
                 y += form::hint(&painter, p, x, y, w, &sub.join(" · "), false);
@@ -323,17 +324,17 @@ impl Variables {
         }
         if let Some(why) = self.held.as_ref().map(|h| h.instance_unread.clone()).filter(|w| !w.is_empty()) {
             y += 6.0;
-            y += form::hint(&painter, p, x, y, w, &format!("Les variables de l'instance n'ont pas pu être lues ({why}) : une variable qui n'est ni ici ni là peut en être une."), false);
+            y += form::hint(&painter, p, x, y, w, &tr(format!("The instance's variables could not be read ({why}): a variable that is neither here nor there may be one."), format!("Les variables de l'instance n'ont pas pu être lues ({why}) : une variable qui n'est ni ici ni là peut en être une.")), false);
         }
         y += 13.0;
         rule(y);
         y += 1.0;
 
-        // `Locales` and `Standard`: a box of JSON each, 130 and 190 px.
+        // `Local` and `Standard`: a box of JSON each, 130 and 190 px.
         let mut over_code = false;
         for (k, (legend, hint, h)) in [
-            ("Locales", "Propres à cette instance : elles ne partent pas avec le bundle et masquent une standard du même nom.", 130.0),
-            ("Standard", "Voyagent avec le bundle : ce que le projet emporte d'une instance à l'autre.", 190.0),
+            (tr("Local", "Locales"), tr("This instance's own: they do not leave with the bundle and hide a standard one of the same name.", "Propres à cette instance : elles ne partent pas avec le bundle et masquent une standard du même nom."), 130.0),
+            ("Standard", tr("Travel with the bundle: what the project takes from one instance to another.", "Voyagent avec le bundle : ce que le projet emporte d'une instance à l'autre."), 190.0),
         ]
         .into_iter()
         .enumerate()

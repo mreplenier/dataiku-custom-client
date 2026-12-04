@@ -1,8 +1,9 @@
-//! « Changements », as changes.js shows them: the cards painted born in
+//! « Changes », as changes.js shows them: the cards painted born in
 //! green and changed in amber (`changeStates`), and the list the island
 //! turns into — the period, the activity in bars, who worked, and the
 //! sessions on their rail under their days.
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 
 use chrono::TimeZone;
@@ -24,7 +25,7 @@ const LINE_2XS: f32 = 11.0 * 1.45;
 const LINE_15: f32 = 12.0 * 1.5;
 /// Past this many, a session shows its first objects and says how many more.
 const SESSION_ROWS: usize = 5;
-const PERIODS: [(i64, &str); 3] = [(1, "24 h"), (7, "7 jours"), (30, "30 jours")];
+const PERIODS: [(i64, [&str; 2]); 3] = [(1, ["24 h", "24 h"]), (7, ["7 days", "7 jours"]), (30, ["30 days", "30 jours"])];
 
 pub struct Changes {
     pub pop: Pop,
@@ -69,9 +70,9 @@ impl Default for Changes {
 /// `KIND_WORDS` and `TYPE_WORDS`.
 fn kind_word(k: &str) -> &str {
     match k {
-        "created" => "créé",
-        "changed" => "modifié",
-        "deleted" => "supprimé",
+        "created" => tr("created", "créé"),
+        "changed" => tr("changed", "modifié"),
+        "deleted" => tr("deleted", "supprimé"),
         _ => k,
     }
 }
@@ -80,10 +81,10 @@ fn type_word(t: &str) -> String {
     match t {
         "DATASET" => "dataset".into(),
         "RECIPE" => "recipe".into(),
-        "SCENARIO" => "scénario".into(),
-        "PROJECT" => "projet".into(),
-        "MANAGED_FOLDER" => "dossier".into(),
-        "SAVED_MODEL" => "modèle".into(),
+        "SCENARIO" => tr("scenario", "scénario").into(),
+        "PROJECT" => tr("project", "projet").into(),
+        "MANAGED_FOLDER" => tr("folder", "dossier").into(),
+        "SAVED_MODEL" => tr("model", "modèle").into(),
         "JUPYTER_NOTEBOOK" => "notebook".into(),
         _ => t.to_lowercase(),
     }
@@ -120,16 +121,16 @@ impl Changes {
     }
 
     fn period(&self) -> &'static str {
-        PERIODS.iter().find(|p| p.0 == self.days).map_or("7 jours", |p| p.1)
+        PERIODS.iter().find(|p| p.0 == self.days).map_or(tr("7 days", "7 jours"), |p| tr(p.1[0], p.1[1]))
     }
 
     /// `#changes-title`.
     pub fn title(&self) -> String {
         let actions: usize = self.current.as_ref().map_or(0, |c| c.changes.sessions.iter().map(|s| s.count).sum());
         if actions > 0 {
-            format!("Changements · {} · {actions} action{}", self.period(), if actions > 1 { "s" } else { "" })
+            format!("{} · {} · {actions} action{}", tr("Changes", "Changements"), self.period(), if actions > 1 { "s" } else { "" })
         } else {
-            format!("Changements · {}", self.period())
+            format!("{} · {}", tr("Changes", "Changements"), self.period())
         }
     }
 
@@ -232,7 +233,7 @@ impl Changes {
         y += 29.0;
 
         // `.changes-controls`: the period, lit at once on a press.
-        let labels: Vec<&str> = PERIODS.iter().map(|p| p.1).collect();
+        let labels: Vec<&str> = PERIODS.iter().map(|p| tr(p.1[0], p.1[1])).collect();
         let pressed = PERIODS.iter().position(|p| p.0 == self.days);
         let (_, picked) = kit::seg(ui, &painter, p, pos2(x, y), ui.scope_id().with("changes-days"), &labels, pressed);
         if let Some(k) = picked.filter(|&k| Some(k) != pressed) {
@@ -249,8 +250,8 @@ impl Changes {
         let reach = self.read.is_none();
         let Some(c) = self.current.take() else {
             let text = match &self.failed {
-                Some(e) if self.read.is_none() => format!("Historique illisible : {e}"),
-                _ => "Lecture de l'historique…".into(),
+                Some(e) if self.read.is_none() => tr(format!("Unreadable history: {e}"), format!("Historique illisible : {e}")),
+                _ => tr("Reading the history…", "Lecture de l'historique…").into(),
             };
             y += paint(&painter, pos2(x, y), w, &[(text, sans(12.0, 400), p.text_faint)], LINE_15);
             motion::end(ui, pic);
@@ -302,7 +303,7 @@ impl Changes {
             let left = if self.days == 1 { hm(bs[0].start) } else { bs[0].label.clone() };
             let ay = floor + 1.0 + 3.0 + LINE_2XS / 2.0;
             painter.text(pos2(x, ay), Align2::LEFT_CENTER, left, sans(11.0, 400), p.text_faint);
-            painter.text(pos2(x + w, ay), Align2::RIGHT_CENTER, "maintenant", sans(11.0, 400), p.text_faint);
+            painter.text(pos2(x + w, ay), Align2::RIGHT_CENTER, tr("now", "maintenant"), sans(11.0, 400), p.text_faint);
             y = floor + 1.0 + 3.0 + LINE_2XS + 8.0;
         }
 
@@ -355,11 +356,11 @@ impl Changes {
             notes.push(c.changes.note.clone());
         }
         if !c.me_unread.is_empty() {
-            notes.push(format!("Impossible de savoir lesquels sont les vôtres : {}.", c.me_unread));
+            notes.push(tr(format!("Impossible to know which ones are yours: {}.", c.me_unread), format!("Impossible de savoir lesquels sont les vôtres : {}.", c.me_unread)));
         }
         if c.changes.skipped > 0 {
             let s = if c.changes.skipped > 1 { "s" } else { "" };
-            notes.push(format!("{} action{s} sans objet nommé, non comptée{s}.", c.changes.skipped));
+            notes.push(tr(format!("{} action{s} without a named object, not counted.", c.changes.skipped), format!("{} action{s} sans objet nommé, non comptée{s}.", c.changes.skipped)));
         }
         if !notes.is_empty() {
             let color = if c.changes.partial { p.warn } else { p.text_faint };
@@ -370,9 +371,9 @@ impl Changes {
         let sessions = &c.changes.sessions;
         if sessions.is_empty() {
             let text = if !self.hide.is_empty() && !c.changes.contributors.is_empty() {
-                format!("Rien de la part des personnes retenues en {}.", self.period())
+                tr(format!("Nothing from the people kept in {}.", self.period()), format!("Rien de la part des personnes retenues en {}.", self.period()))
             } else {
-                format!("Rien n'a changé en {}.", self.period())
+                tr(format!("Nothing changed in {}.", self.period()), format!("Rien n'a changé en {}.", self.period()))
             };
             y += paint(&painter, pos2(x, y), w, &[(text, sans(12.0, 400), p.text_faint)], LINE_15);
             self.current = Some(c);
@@ -424,7 +425,7 @@ impl Changes {
             }
             if folded {
                 let more = objs.len() - SESSION_ROWS;
-                let text = format!("+ {more} autre{}", if more > 1 { "s" } else { "" });
+                let text = tr(format!("+ {more} more"), format!("+ {more} autre{}", if more > 1 { "s" } else { "" }));
                 let mw = kit::tiny_width(&painter, p, &text);
                 if kit::tiny(ui, &painter, p, Rect::from_min_size(pos2(x + 26.0, oy + 2.0), vec2(mw, 20.0)), ui.scope_id().with(("tl-more", i)), &text, false) && reach {
                     self.expanded.insert(i);
@@ -479,7 +480,7 @@ fn avatar(painter: &egui::Painter, p: &Palette, c: Pos2, r: f32, size: f32, text
 }
 
 /// `object`: one row of a session — the mark, the name, what happened,
-/// and « Historique » in the status's place under the pointer.
+/// and « History » in the status's place under the pointer.
 fn object(ui: &mut Ui, painter: &egui::Painter, p: &Palette, row: Rect, o: &ObjectChange, key: (usize, usize), reach: bool) -> Option<Ask> {
     let scenario = o.r#type == "SCENARIO" && o.kind != "deleted";
     let clickable = !o.r#ref.is_empty() || scenario;
@@ -499,20 +500,20 @@ fn object(ui: &mut Ui, painter: &egui::Painter, p: &Palette, row: Rect, o: &Obje
         _ => painter.circle_filled(dot, 3.5, p.text_faint),
     };
     let where_ = if o.gone {
-        " · supprimé depuis"
+        tr(" · deleted since", " · supprimé depuis")
     } else if clickable || o.kind == "deleted" {
         ""
     } else {
-        " · pas sur le flow"
+        tr(" · not on the flow", " · pas sur le flow")
     };
     let count = if o.count > 1 { format!(" ×{}", o.count) } else { String::new() };
     let status = format!("{} {}{count}{where_}", type_word(&o.r#type), kind_word(&o.kind));
     let mut asked = None;
     let right = row.right() - 4.0;
     let used = if hovered && history {
-        let hw = kit::tiny_width(painter, p, "Historique");
+        let hw = kit::tiny_width(painter, p, tr("History", "Historique"));
         let b = Rect::from_min_size(pos2(right - hw, mid - 10.0), vec2(hw, 20.0));
-        if kit::tiny(ui, painter, p, b, ui.scope_id().with(("tl-hist", key)), "Historique", false) {
+        if kit::tiny(ui, painter, p, b, ui.scope_id().with(("tl-hist", key)), tr("History", "Historique"), false) {
             asked = Some(if scenario { Ask::Scenario { id: o.id.clone(), history: true } } else { Ask::History(o.r#ref.clone()) });
         }
         hw

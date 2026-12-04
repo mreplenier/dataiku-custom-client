@@ -7,6 +7,7 @@
 //! trail, up and down, and a card beside it says where it comes from and
 //! how; a click holds the trail; a table's header recentres on it.
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, pos2, vec2};
@@ -177,7 +178,7 @@ impl Columns {
     fn lost(&self) -> Vec<(String, String, String, String)> {
         let mut out: Vec<_> = self.data.stops.iter().map(|s| {
             let n = s.columns;
-            (s.table.clone(), s.column.clone(), format!("\u{1}{}\u{1} · {} · {n} colonne{}", s.recipe, s.label, if n > 1 { "s" } else { "" }), s.reason.clone())
+            (s.table.clone(), s.column.clone(), format!("\u{1}{}\u{1} · {} · {n} {}{}", s.recipe, s.label, tr("column", "colonne"), if n > 1 { "s" } else { "" }), s.reason.clone())
         }).collect();
         for b in &self.data.boxes {
             for (col, list) in &b.ends {
@@ -195,14 +196,14 @@ impl Columns {
         let n = self.lost().len();
         match (n, self.data.partial.is_empty()) {
             (0, true) => None,
-            (0, false) => Some("Lineage coupé".into()),
+            (0, false) => Some(tr("Lineage cut", "Lineage coupé").into()),
             _ => Some(format!("{n} impasse{}", if n > 1 { "s" } else { "" })),
         }
     }
 
     /// `#columns-lost-panel`, hanging up from `at`: where the reading
     /// stopped, and why. An entry brings its row to the middle, lit.
-    /// Answers true when "Fermer" was pressed.
+    /// Answers true when "Close" was pressed.
     pub fn lost_ui(&mut self, ui: &mut egui::Ui, p: &Palette, at: Pos2, screen: Rect, usable: Rect) -> bool {
         use egui::text::{LayoutJob, TextFormat};
         let w = (screen.width() * 0.46).min(460.0);
@@ -241,9 +242,9 @@ impl Columns {
             painter.rect(panel, kit::RADIUS_LG, p.bg_panel, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
             let (left, right) = (panel.left() + 1.0 + 8.0, panel.right() - 1.0 - 8.0);
             let mid = panel.top() + 1.0 + 8.0 + 2.0 + 10.0;
-            painter.text(pos2(left + 4.0, mid), Align2::LEFT_CENTER, "Où la lecture s'arrête", sans(12.0, 500), p.text_dim);
-            let fw = kit::tiny_width(&painter, p, "Fermer");
-            if kit::tiny(ui, &painter, p, Rect::from_min_size(pos2(right - 4.0 - fw, mid - 10.0), vec2(fw, 20.0)), ui.make_persistent_id("col-lost-close"), "Fermer", false) {
+            painter.text(pos2(left + 4.0, mid), Align2::LEFT_CENTER, tr("Where the reading stops", "Où la lecture s'arrête"), sans(12.0, 500), p.text_dim);
+            let fw = kit::tiny_width(&painter, p, tr("Close", "Fermer"));
+            if kit::tiny(ui, &painter, p, Rect::from_min_size(pos2(right - 4.0 - fw, mid - 10.0), vec2(fw, 20.0)), ui.make_persistent_id("col-lost-close"), tr("Close", "Fermer"), false) {
                 closed = true;
             }
             let body = Rect::from_min_max(pos2(left, panel.top() + 1.0 + 8.0 + head_h), pos2(right, panel.bottom() - 1.0 - 8.0));
@@ -622,7 +623,7 @@ impl Columns {
             }
         }
         if ins.len() > 4 {
-            parts.push((6.0, LayoutJob::single_section(format!("et {} autres sources", ins.len() - 4), fmt(sans(11.0, 400), p.text_faint)), None));
+            parts.push((6.0, LayoutJob::single_section(tr(format!("and {} other sources", ins.len() - 4), format!("et {} autres sources", ins.len() - 4)), fmt(sans(11.0, 400), p.text_faint)), None));
         }
         let mut stops = vec![];
         for e in ends {
@@ -634,10 +635,10 @@ impl Columns {
             parts.push((8.0, LayoutJob::single_section(format!("{side}, {recipe} : {}", e.end.reason), fmt(sans(11.0, 400), p.text_faint)), None));
         }
         if source && !ends.iter().any(|e| e.side == "up") {
-            parts.push((6.0, LayoutJob::single_section("Aucune recipe du projet ne l'écrit : c'est une source.".into(), fmt(sans(11.0, 400), p.text_faint)), None));
+            parts.push((6.0, LayoutJob::single_section(tr("No recipe of the project writes it: it is a source.", "Aucune recipe du projet ne l'écrit : c'est une source.").into(), fmt(sans(11.0, 400), p.text_faint)), None));
         }
-        let hint = if outs > 0 { format!("Alimente {outs} colonne{} en aval · ", if outs > 1 { "s" } else { "" }) } else { String::new() };
-        parts.push((6.0, LayoutJob::single_section(format!("{hint}clic pour garder la trace allumée"), fmt(sans(11.0, 400), p.text_faint)), None));
+        let hint = if outs > 0 { let s = if outs > 1 { "s" } else { "" }; tr(format!("Feeds {outs} column{s} downstream · "), format!("Alimente {outs} colonne{s} en aval · ")) } else { String::new() };
+        parts.push((6.0, LayoutJob::single_section(format!("{hint}{}", tr("click to keep the trace lit", "clic pour garder la trace allumée")), fmt(sans(11.0, 400), p.text_faint)), None));
 
         let ctx = ui.ctx();
         let lay = |mut j: LayoutJob, w: f32| {
@@ -717,7 +718,7 @@ impl Columns {
             if x + w < full.left() || x > full.right() || y < full.top() + canvas::TOP_INSET || y > full.bottom() + canvas::LANE_FONT {
                 continue;
             }
-            let label = if lane.name.is_empty() { format!("Étape {}", lane.index + 1) } else { lane.name.clone() };
+            let label = if lane.name.is_empty() { format!("{} {}", tr("Step", "Étape"), lane.index + 1) } else { lane.name.clone() };
             canvas::lane_header(&painter, p, x, y, w, ((y - natural) / 8.0).clamp(0.0, 1.0), &label, lane.placed.tables, &lane.color);
         }
     }
@@ -800,7 +801,7 @@ impl Columns {
                 let y = b.placed.h as f32 - PAD_END - FOOT / 2.0;
                 if y < h {
                     let s_ = if b.others > 1 { "s" } else { "" };
-                    clip.text(at(ROW_X, y), Align2::LEFT_CENTER, format!("+ {} autre{s_} colonne{s_}", b.others), sans(12.0 * s, 400), p.text_faint.gamma_multiply(ra));
+                    clip.text(at(ROW_X, y), Align2::LEFT_CENTER, tr(format!("+ {} more column{s_}", b.others), format!("+ {} autre{s_} colonne{s_}", b.others)), sans(12.0 * s, 400), p.text_faint.gamma_multiply(ra));
                 }
             }
         }
@@ -942,25 +943,25 @@ impl Columns {
         if l.placed.y1 > top {
             return String::new();
         }
-        if l.label.is_empty() { "non lu".into() } else { l.label.clone() }
+        if l.label.is_empty() { tr("not read", "non lu").into() } else { l.label.clone() }
     }
 }
 
 /// `hopWord`: copied, renamed, or computed — and for a computed one, how.
 fn hop_word(l: &LineageLink) -> &'static str {
     if l.by_name {
-        return "≈ par le nom";
+        return tr("≈ by name", "≈ par le nom");
     }
     if l.derived {
         return match l.kind.as_str() {
-            "agg" => "agrégée",
-            "window" => "fenêtre",
+            "agg" => tr("aggregated", "agrégée"),
+            "window" => tr("window", "fenêtre"),
             "case" => "CASE",
-            "cast" => "convertie",
-            _ => "calculée",
+            "cast" => tr("cast", "convertie"),
+            _ => tr("computed", "calculée"),
         };
     }
-    if !l.from_col.is_empty() && l.from_col.to_lowercase() != l.to_col.to_lowercase() { "renommée" } else { "copiée" }
+    if !l.from_col.is_empty() && l.from_col.to_lowercase() != l.to_col.to_lowercase() { tr("renamed", "renommée") } else { tr("copied", "copiée") }
 }
 
 /// `traceStub`: a stub whole or up to a fraction of its length, from its

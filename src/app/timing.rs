@@ -1,8 +1,9 @@
-//! « Durées », as timing.js shows them: every card painted by how long it
+//! « Durations », as timing.js shows them: every card painted by how long it
 //! took (`heatLevels`), and the list the island turns into — the two totals,
-//! what they cover, the longest chain with its « Montrer la chaîne », and the
+//! what they cover, the longest chain with its « Show the chain », and the
 //! forty slowest objects with their bars.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
@@ -59,8 +60,8 @@ impl Timing {
     /// `#timing-title`.
     pub fn title(&self) -> String {
         match &self.current {
-            Some(t) if !t.timing.objects.is_empty() => format!("Durées · {} builds", t.timing.jobs),
-            _ => "Durées".into(),
+            Some(t) if !t.timing.objects.is_empty() => format!("{} · {} builds", tr("Durations", "Durées"), t.timing.jobs),
+            _ => tr("Durations", "Durées").into(),
         }
     }
 
@@ -155,9 +156,9 @@ impl Timing {
         let t = self.current.as_ref();
         if let Some(t) = t.filter(|t| !t.timing.objects.is_empty()) {
             let line = |b: &str, rest: &str| [(b.to_string(), sans(12.0, 550), p.text), (rest.to_string(), sans(12.0, 400), p.text_dim)];
-            y += paint(&painter, pos2(x + 4.0, y), w - 8.0, &line(&t.total_text, " de calcul en tout"), LINE);
+            y += paint(&painter, pos2(x + 4.0, y), w - 8.0, &line(&t.total_text, tr(" of computing in all", " de calcul en tout")), LINE);
             if !t.critical_text.is_empty() {
-                y += 2.0 + paint(&painter, pos2(x + 4.0, y), w - 8.0, &line(&t.critical_text, " sur le chemin le plus long"), LINE);
+                y += 2.0 + paint(&painter, pos2(x + 4.0, y), w - 8.0, &line(&t.critical_text, tr(" on the longest path", " sur le chemin le plus long")), LINE);
             }
         }
         y += 9.0;
@@ -177,11 +178,11 @@ impl Timing {
         if t.is_some_and(|t| !t.timing.objects.is_empty()) && !chain.is_empty() {
             rule(y);
             y += 1.0 + 8.0;
-            let bw = kit::tiny_width(&painter, p, "Montrer la chaîne");
-            let text = format!("Le build ne peut pas finir avant cette chaîne de {} objets. Raccourcir ce qui n'en fait pas partie ne change rien.", chain.len());
+            let bw = kit::tiny_width(&painter, p, tr("Show the chain", "Montrer la chaîne"));
+            let text = tr(format!("The build cannot finish before this chain of {} objects. Shortening what is not part of it changes nothing.", chain.len()), format!("Le build ne peut pas finir avant cette chaîne de {} objets. Raccourcir ce qui n'en fait pas partie ne change rien.", chain.len()));
             let h = paint(&painter, pos2(x + 4.0, y), w - 8.0 - 8.0 - bw, &[(text, sans(12.0, 400), p.text_faint)], LINE);
             let b = Rect::from_min_size(pos2(x + w - 4.0 - bw, y), vec2(bw, 20.0));
-            if kit::tiny(ui, &painter, p, b, ui.scope_id().with("timing-show"), "Montrer la chaîne", false) && reach {
+            if kit::tiny(ui, &painter, p, b, ui.scope_id().with("timing-show"), tr("Show the chain", "Montrer la chaîne"), false) && reach {
                 *asked = Some(Ask::Critical(chain.to_vec()));
             }
             y += h.max(20.0) + 8.0;
@@ -192,10 +193,10 @@ impl Timing {
         // `#timing-list`: the slowest forty, or why there is nothing.
         let empty = |painter: &egui::Painter, y: f32, text: String| y + paint(painter, pos2(x, y), w, &[(text, sans(12.0, 400), p.text_faint)], LINE_15);
         match (t, &self.failed) {
-            (_, Some(e)) => y = empty(&painter, y, format!("Durées indisponibles : {e}")),
-            (None, _) => y = empty(&painter, y, "Lecture des builds et des métriques…".into()),
+            (_, Some(e)) => y = empty(&painter, y, tr(format!("Durations unavailable: {e}"), format!("Durées indisponibles : {e}"))),
+            (None, _) => y = empty(&painter, y, tr("Reading the builds and the metrics…", "Lecture des builds et des métriques…").into()),
             (Some(t), _) if t.timing.objects.is_empty() => {
-                y = empty(&painter, y, "DSS ne garde aucun build terminé pour ce projet : il n'y a rien à mesurer.".into());
+                y = empty(&painter, y, tr("DSS keeps no finished build for this project: there is nothing to measure.", "DSS ne garde aucun build terminé pour ce projet : il n'y a rien à mesurer.").into());
             }
             (Some(t), _) => {
                 let slowest = t.slowest.max(1) as f32;
@@ -227,11 +228,11 @@ impl Timing {
                     let share = ((o.last_ms as f32 / slowest) * 100.0).round().max(2.0) / 100.0;
                     ramp(&painter, p, Rect::from_min_size(bar.min, vec2(bar.width() * share, 3.0)), 1.0);
                     let sub = if o.from_metric {
-                        "dernier build, d'après sa métrique".to_string()
+                        tr("last build, from its metric", "dernier build, d'après sa métrique").to_string()
                     } else {
-                        format!("moyenne {} sur {} build{}", human(o.mean_ms), o.runs, if o.runs > 1 { "s" } else { "" })
+                        { let s = if o.runs > 1 { "s" } else { "" }; tr(format!("average {} over {} build{s}", human(o.mean_ms), o.runs), format!("moyenne {} sur {} build{s}", human(o.mean_ms), o.runs)) }
                     };
-                    let sub = if on_path { format!("{sub} · sur le chemin le plus long") } else { sub };
+                    let sub = if on_path { format!("{sub} · {}", tr("on the longest path", "sur le chemin le plus long")) } else { sub };
                     painter.text(pos2(x + 4.0, bar.bottom() + 4.0 + 18.94 / 2.0), Align2::LEFT_CENTER, sub, sans(11.0, 400), p.text_faint);
                     y = item.bottom();
                     if k + 1 < objects.len() {

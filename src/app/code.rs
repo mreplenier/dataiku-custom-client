@@ -798,7 +798,7 @@ impl CodeField {
                 }
                 Event::Key { key, pressed: true, modifiers: m, .. } if let Some(c) = self.multi_key(key, m) => {
                     changed |= c;
-                    // Échap goes back to one caret, and to nothing else.
+                    // Esc goes back to one caret, and to nothing else.
                     if key == Key::Escape {
                         ui.input_mut(|i| i.events.retain(|e| !matches!(e, Event::Key { key: Key::Escape, .. })));
                     }
@@ -999,7 +999,7 @@ fn pair(c: char) -> Option<char> {
 /// codekeys.js's `wordEdge`: where Ctrl and an arrow land from `at`, past
 /// the blanks and the line ends, then past one run of the same kind, so
 /// that a.col_name is three stops. `lines` false stops at a line end, for
-/// the deletions: Ctrl+Retour arrière at the start of a line takes the
+/// the deletions: Ctrl+Backspace at the start of a line takes the
 /// line end alone, and in the indentation only the indentation.
 fn word_edge(t: &str, at: usize, forward: bool, lines: bool) -> usize {
     let next = |i: usize| if forward { t[i..].chars().next() } else { t[..i].chars().next_back() };

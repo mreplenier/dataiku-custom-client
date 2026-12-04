@@ -90,7 +90,7 @@ pub fn describe(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32,
     label(painter, p, x, y, "Tags");
     y += LINE + 5.0;
     let row = Rect::from_min_size(pos2(x, y), vec2(w, 29.0));
-    kit::input(ui, painter, p, row, ui.make_persistent_id((id, "tags")), tags, "séparés par des virgules", sans(13.0, 400), vec2(10.0, 0.0), editable, None);
+    kit::input(ui, painter, p, row, ui.make_persistent_id((id, "tags")), tags, tr("comma-separated", "séparés par des virgules"), sans(13.0, 400), vec2(10.0, 0.0), editable, None);
     y = row.bottom();
     // `.ds-chips`: a pill per tag, wrapping; none, and no room taken.
     let list = split_tags(tags);

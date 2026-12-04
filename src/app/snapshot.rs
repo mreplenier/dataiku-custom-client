@@ -222,7 +222,7 @@ impl Snapshot {
                 let path = self.path.with_file_name(format!("{}-{n:03}.png", self.path.file_stem().unwrap_or_default().to_string_lossy()));
                 ctx.request_screenshot(move |img| {
                     if let Err(e) = write_png(&path, img.width(), img.height(), img.as_raw()) {
-                        eprintln!("dku: capture non écrite : {e:#}");
+                        eprintln!("dku: capture not written: {e:#}");
                     }
                 });
             }
@@ -238,7 +238,7 @@ impl Snapshot {
         let (path, done) = (self.path.clone(), ctx.clone());
         ctx.request_screenshot(move |img| {
             if let Err(e) = write_png(&path, img.width(), img.height(), img.as_raw()) {
-                eprintln!("dku: capture non écrite : {e:#}");
+                eprintln!("dku: capture not written: {e:#}");
             }
             done.send_viewport_cmd(egui::ViewportCommand::Close);
             done.request_repaint();

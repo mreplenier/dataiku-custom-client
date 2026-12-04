@@ -3,6 +3,7 @@
 //! questions a save answers, and what changed, in the comparison's rows.
 //! Putting an old version back is the host's; this view only says which.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, Vec2, pos2, vec2};
 
 use super::Task;
@@ -14,8 +15,7 @@ use crate::dss::history::FilePatch;
 use crate::ui::Server;
 use crate::ui::history::{BundlePoint, HistoryDiffResponse, HistoryResponse, history_diff};
 
-const RESTORE: &str = "Restaurer cette version";
-const RESTORE_ARMED: &str = "Remplacer le code non enregistré";
+
 const ARM_S: f64 = 6.0;
 
 /// `.hist-patch`'s line: 13 px code, 1.55 apart; a folded run's is its
@@ -55,7 +55,7 @@ pub struct History {
     /// The save chosen, or the bundle whose separator is.
     selected: Option<String>,
     bundle: Option<BundlePoint>,
-    /// "Depuis cette version" rather than "Cette sauvegarde".
+    /// "Since this version" rather than "This save".
     since_mode: bool,
     patch: Patch,
     armed: Option<f64>,
@@ -115,7 +115,7 @@ impl History {
         if !since_mode {
             self.read_diff(server, ctx, &id, "", Label::Commit);
         } else if newest == id {
-            self.patch = Patch::Said("C'est la version la plus récente : rien n'a changé depuis.".into(), false);
+            self.patch = Patch::Said(tr("This is the most recent version: nothing changed since.", "C'est la version la plus récente : rien n'a changé depuis.").into(), false);
         } else {
             self.read_diff(server, ctx, &id, &newest, Label::Since);
         }
@@ -130,7 +130,7 @@ impl History {
         if let Some(newest) = newest.filter(|_| b.since > 0) {
             self.read_diff(server, ctx, &b.commit, &newest, Label::Bundle);
         } else {
-            self.patch = Patch::Said(format!("Rien n'a changé dans cet objet depuis le bundle {}.", b.id), false);
+            self.patch = Patch::Said(tr(format!("Nothing changed in this object since bundle {}.", b.id), format!("Rien n'a changé dans cet objet depuis le bundle {}.", b.id)), false);
         }
         self.bundle = Some(b);
     }
@@ -191,7 +191,7 @@ impl History {
         let (left, w) = (area.left(), area.width());
         let h = match &self.h {
             None => {
-                let y = kit::note(&painter, p, left, area.top(), w, &format!("Lecture de l'historique de {}…", self.name), false);
+                let y = kit::note(&painter, p, left, area.top(), w, &tr(format!("Reading the history of {}…", self.name), format!("Lecture de l'historique de {}…", self.name)), false);
                 Skeleton::List.paint(ui, &painter, p, left, y, w, self.since);
                 return None;
             }
@@ -211,7 +211,7 @@ impl History {
             notes.push((h.note.as_str(), true));
         }
         if h.uncommitted {
-            notes.push(("Le projet a des modifications pas encore commitées : la dernière sauvegarde listée n'est pas tout à fait ce qui est à l'écran.", false));
+            notes.push((tr("The project has changes not committed yet: the last save listed is not quite what is on screen.", "Le projet a des modifications pas encore commitées : la dernière sauvegarde listée n'est pas tout à fait ce qui est à l'écran."), false));
         }
         for (text, warn) in notes {
             y = hist_note(&painter, p, left, y, w, text, warn);
@@ -219,22 +219,22 @@ impl History {
         let bundle_top = y;
         let (bundle_h, bundle_button) = match &h.last_bundle {
             Some(b) => {
-                let since = if b.since > 0 { format!("{} sauvegarde{} de cet objet depuis", b.since, plural(b.since)) } else { "rien n'a changé ici depuis".into() };
-                let job = rich(&[("Dernier bundle ", false), (&b.id, true), (&format!(" · {} · {since}", when(b.time)), false)], 12.0, p.text_dim, p.text);
+                let since = if b.since > 0 { tr(format!("{} save{} of this object since", b.since, plural(b.since)), format!("{} sauvegarde{} de cet objet depuis", b.since, plural(b.since))) } else { tr("nothing changed here since", "rien n'a changé ici depuis").into() };
+                let job = rich(&[(tr("Last bundle ", "Dernier bundle "), false), (&b.id, true), (&format!(" · {} · {since}", when(b.time)), false)], 12.0, p.text_dim, p.text);
                 let g = painter.layout_job(job);
                 let tall = if b.since > 0 { 20.0 } else { 12.0 * 1.45 };
                 painter.galley(pos2(left + 14.0, y + 8.0 + (tall - g.size().y) / 2.0), g, p.text_dim);
                 (8.0 + tall + 8.0 + 1.0, b.since > 0)
             }
             None => {
-                let text = if h.bundle_note.is_empty() { "Aucun bundle trouvé." } else { &h.bundle_note };
+                let text = if h.bundle_note.is_empty() { tr("No bundle found.", "Aucun bundle trouvé.") } else { &h.bundle_note };
                 // `.ds-hint`'s 6 px on top, which the row keeps.
                 painter.text(pos2(left + 14.0, y + 8.0 + 6.0 + 12.0 * 1.45 / 2.0), Align2::LEFT_CENTER, text, sans(12.0, 400), p.text_faint);
                 (8.0 + 6.0 + 12.0 * 1.45 + 8.0 + 1.0, false)
             }
         };
         if bundle_button {
-            let label = "Voir depuis le bundle";
+            let label = tr("See since the bundle", "Voir depuis le bundle");
             let bw = kit::tiny_width(&painter, p, label);
             let r = Rect::from_min_size(pos2(area.right() - 14.0 - bw, y + 8.0), vec2(bw, 20.0));
             if kit::tiny(ui, &painter, p, r, ui.make_persistent_id("hist-bundle"), label, false) {
@@ -281,7 +281,7 @@ impl History {
                 lp.add(egui::Shape::convex_polygon(vec![c + vec2(0.0, -4.24), c + vec2(4.24, 0.0), c + vec2(0.0, 4.24), c + vec2(-4.24, 0.0)], p.accent, Stroke::NONE));
                 let mut parts = vec![("bundle ".to_string(), false), (b.id.clone(), true), (format!(" · {}", when(b.time)), false)];
                 if !older.is_empty() {
-                    parts.push((format!(" · +{} plus ancien{}", older.len(), plural(older.len())), false));
+                    parts.push((tr(format!(" · +{} older", older.len()), format!(" · +{} plus ancien{}", older.len(), plural(older.len()))), false));
                 }
                 let parts: Vec<(&str, bool)> = parts.iter().map(|(t, b)| (t.as_str(), *b)).collect();
                 let g = lp.layout_job(rich(&parts, 11.0, p.text_dim, p.text));
@@ -294,7 +294,7 @@ impl History {
                 *ly += SEP - 7.0;
             };
             if h.commits.is_empty() {
-                lp.text(pos2(left, ly + 9.0), Align2::LEFT_CENTER, "Aucune sauvegarde de cet objet dans l'historique du projet.", sans(12.0, 400), p.text_faint);
+                lp.text(pos2(left, ly + 9.0), Align2::LEFT_CENTER, tr("No save of this object in the project's history.", "Aucune sauvegarde de cet objet dans l'historique du projet."), sans(12.0, 400), p.text_faint);
             }
             for (i, c) in h.commits.iter().enumerate() {
                 sep(ui, &mut ly, i, &mut clicked);
@@ -329,7 +329,7 @@ impl History {
         painter.hline(area.x_range(), list.bottom() - 0.5, Stroke::new(1.0, p.border));
         y = list.bottom();
         if h.more {
-            y = hist_note(&painter, p, left, y, w, &format!("Les {} sauvegardes les plus récentes.", h.commits.len()), false);
+            y = hist_note(&painter, p, left, y, w, &tr(format!("The {} most recent saves.", h.commits.len()), format!("Les {} sauvegardes les plus récentes.", h.commits.len())), false);
         }
 
         // `.hist-bar`: the two questions, which numbers are which, the button.
@@ -337,14 +337,14 @@ impl History {
         painter.hline(area.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, p.border));
         // Nothing pressed only while a bundle is the question.
         let pressed = (self.selected.is_some() || self.bundle.is_none()).then_some(self.since_mode as usize);
-        let (seg, mode) = kit::seg(ui, &painter, p, pos2(left + 14.0, bar.top() + 7.0), ui.make_persistent_id("hist-mode"), &["Cette sauvegarde", "Depuis cette version"], pressed);
+        let (seg, mode) = kit::seg(ui, &painter, p, pos2(left + 14.0, bar.top() + 7.0), ui.make_persistent_id("hist-mode"), &[tr("This save", "Cette sauvegarde"), tr("Since this version", "Depuis cette version")], pressed);
         if let (Some(m), Some(id)) = (mode, &self.selected) {
             clicked = Some(Click::Mode(id.clone(), m == 1));
         }
         let mut head_right = area.right() - 14.0;
         if let Some(dirty) = dirty {
             let armed = self.armed.is_some();
-            let label = if armed { RESTORE_ARMED } else { RESTORE };
+            let label = if armed { tr("Replace the unsaved code", "Remplacer le code non enregistré") } else { tr("Restore this version", "Restaurer cette version") };
             let bw = kit::tiny_width(&painter, p, label);
             let r = Rect::from_min_size(pos2(area.right() - 14.0 - bw, bar.center().y - 11.0), vec2(bw, 20.0));
             head_right = r.left() - 10.0;
@@ -361,14 +361,14 @@ impl History {
             }
         }
         let head = match &self.patch {
-            Patch::Diff(Label::Bundle, _) => Some(("maintenant".to_string(), format!("bundle {}", self.bundle.as_ref().map_or("", |b| b.id.as_str())))),
-            Patch::Diff(Label::Since, d) => Some(("maintenant".to_string(), when(d.from.as_ref().map_or(0, |c| c.time)))),
-            Patch::Diff(Label::Commit, _) => Some(("après".to_string(), "avant".to_string())),
+            Patch::Diff(Label::Bundle, _) => Some((tr("now", "maintenant").to_string(), format!("bundle {}", self.bundle.as_ref().map_or("", |b| b.id.as_str())))),
+            Patch::Diff(Label::Since, d) => Some((tr("now", "maintenant").to_string(), when(d.from.as_ref().map_or(0, |c| c.time)))),
+            Patch::Diff(Label::Commit, _) => Some((tr("after", "après").to_string(), tr("before", "avant").to_string())),
             _ => None,
         };
         if let Some((a, b)) = head {
-            let tail = if matches!(self.patch, Patch::Diff(Label::Commit, _)) { " cette sauvegarde" } else { "" };
-            let mut job = rich(&[("Numéros : ", false), (&a, true), (", puis ", false), (&b, true), (tail, false)], 11.0, p.text_faint, p.text_dim);
+            let tail = if matches!(self.patch, Patch::Diff(Label::Commit, _)) { tr(" this save", " cette sauvegarde") } else { "" };
+            let mut job = rich(&[(tr("Numbers: ", "Numéros : "), false), (&a, true), (tr(", then ", ", puis "), false), (&b, true), (tail, false)], 11.0, p.text_faint, p.text_dim);
             job.wrap = egui::text::TextWrapping { max_width: head_right - (seg.right() + 10.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
             let g = painter.layout_job(job);
             painter.galley(pos2(seg.right() + 10.0, bar.center().y - g.size().y / 2.0), g, p.text_faint);
@@ -394,7 +394,7 @@ impl History {
     fn patch_height(&self, painter: &egui::Painter, p: &Palette, w: f32) -> f32 {
         let note_h = |text: &str| kit::note(&painter.with_clip_rect(Rect::NOTHING), p, 0.0, 0.0, w - 28.0, text, false);
         12.0 + match &self.patch {
-            Patch::Reading(..) => note_h("Lecture du diff…") + Skeleton::Code.height(),
+            Patch::Reading(..) => note_h(tr("Reading the diff…", "Lecture du diff…")) + Skeleton::Code.height(),
             Patch::Said(t, _) => note_h(t),
             Patch::Diff(label, d) => {
                 let others = others(d, *label).map_or(0.0, |t| note_h(&t));
@@ -414,7 +414,7 @@ impl History {
         let cw = painter.layout_no_wrap("0".into(), mono(13.0, 400), p.text).size().x;
         match &self.patch {
             Patch::Reading(_, _, since) => {
-                y = kit::note(painter, p, inset, y, inner, "Lecture du diff…", false);
+                y = kit::note(painter, p, inset, y, inner, tr("Reading the diff…", "Lecture du diff…"), false);
                 Skeleton::Code.paint(ui, painter, p, inset, y, inner, *since);
             }
             Patch::Said(t, warn) => {
@@ -595,14 +595,22 @@ fn plural(n: usize) -> &'static str {
 }
 
 fn nothing(label: Label) -> String {
-    format!("Rien n'a changé dans cet objet{}.", if label == Label::Commit { " dans cette sauvegarde" } else { "" })
+    let in_save = label == Label::Commit;
+    tr(
+        format!("Nothing changed in this object{}.", if in_save { " in this save" } else { "" }),
+        format!("Rien n'a changé dans cet objet{}.", if in_save { " dans cette sauvegarde" } else { "" }),
+    )
 }
 
 fn others(d: &HistoryDiffResponse, label: Label) -> Option<String> {
     let n = d.others;
     (n > 0).then(|| {
         let s = plural(n);
-        format!("{n} autre{s} fichier{s} du projet {} changé dans {}.", if n > 1 { "ont" } else { "a" }, if label == Label::Commit { "cette sauvegarde" } else { "cet intervalle" })
+        let commit = label == Label::Commit;
+        tr(
+            format!("{n} other file{s} of the project {} changed in {}.", if n > 1 { "have" } else { "has" }, if commit { "this save" } else { "this interval" }),
+            format!("{n} autre{s} fichier{s} du projet {} changé dans {}.", if n > 1 { "ont" } else { "a" }, if commit { "cette sauvegarde" } else { "cet intervalle" }),
+        )
     })
 }
 

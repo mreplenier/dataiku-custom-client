@@ -1,9 +1,10 @@
-//! A dataset's rows read on another instance too, in the Données view, as
+//! A dataset's rows read on another instance too, in the Data view, as
 //! datarows.js's renderDiff draws them: one row per difference, a changed
 //! cell holding both values — this instance's above, struck — a row read on
 //! one side only in that side's colour, and the key they are matched by,
 //! which can be another column.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 
 use super::Task;
@@ -43,8 +44,8 @@ pub(crate) enum Ask {
 fn mark(kind: &str) -> &str {
     match kind {
         "changed" => "≠",
-        "here" => "ici",
-        "there" => "là-bas",
+        "here" => tr("here", "ici"),
+        "there" => tr("there", "là-bas"),
         "unknown" => "?",
         _ => kind,
     }
@@ -81,8 +82,8 @@ impl DataDiff {
             let got = std::mem::replace(got, Err(String::new()));
             self.reading = None;
             note = Some(match &got {
-                Ok(d) => (format!("Lecture seule · {}.", d.summary), d.diff.changed + d.diff.here_only + d.diff.there_only > 0),
-                Err(_) => ("Comparaison impossible.".into(), true),
+                Ok(d) => (format!("{} · {}.", tr("Read-only", "Lecture seule"), d.summary), d.diff.changed + d.diff.here_only + d.diff.there_only > 0),
+                Err(_) => (tr("Comparison impossible.", "Comparaison impossible.").into(), true),
             });
             if let Ok(d) = &got {
                 self.key = d.diff.key.clone();
@@ -95,18 +96,18 @@ impl DataDiff {
 
         // `.smp-head`: what is compared, the key and the way back.
         let head = match &self.got {
-            None => format!("Comparaison à {}…", self.instance),
-            Some(Err(_)) => format!("Comparaison à {}", self.instance),
+            None => tr(format!("Comparison with {}…", self.instance), format!("Comparaison à {}…", self.instance)),
+            Some(Err(_)) => tr(format!("Comparison with {}", self.instance), format!("Comparaison à {}", self.instance)),
             Some(Ok(d)) => format!("{} ↔ {} · {}", d.here, d.there, d.summary),
         };
-        let back_w = kit::tiny_width(&painter, p, "← Lignes");
+        let back_w = kit::tiny_width(&painter, p, tr("← Rows", "← Lignes"));
         let mut options: Vec<String> = all.iter().map(|c| col_name(&c.name, case)).collect();
         if self.key.is_empty() {
             options.insert(0, "—".into());
         }
         let key_w = (kit::select_width(&painter, p, &options.iter().map(String::as_str).collect::<Vec<_>>(), 4.0)).min(160.0);
-        let clé = painter.layout_no_wrap("clé".into(), sans(11.0, 400), p.text_faint);
-        let pick_w = if self.reading.is_some() { 0.0 } else { clé.size().x + 4.0 + key_w + 4.0 };
+        let key_word = painter.layout_no_wrap(tr("key", "clé").into(), sans(11.0, 400), p.text_faint);
+        let pick_w = if self.reading.is_some() { 0.0 } else { key_word.size().x + 4.0 + key_w + 4.0 };
         let tools = pick_w + back_w;
         let g = wrapped(&painter, head, sans(12.0, 400), p.text_dim, w - 28.0 - 8.0 - tools, LINE);
         let head_h = (8.0 + (g.rows.len() as f32 * LINE).max(22.0)).max(33.0);
@@ -115,8 +116,8 @@ impl DataDiff {
         let mid = area.top() + head_h / 2.0;
         let mut x = area.right() - 14.0 - tools;
         if pick_w > 0.0 {
-            let size = clé.size();
-            painter.galley(pos2(x, mid - size.y / 2.0), clé, p.text_faint);
+            let size = key_word.size();
+            painter.galley(pos2(x, mid - size.y / 2.0), key_word, p.text_faint);
             x += size.x + 4.0;
             let r = Rect::from_min_size(pos2(x, mid - 11.0), vec2(key_w, 22.0));
             let shown = if self.key.is_empty() { "—".to_string() } else { col_name(&self.key, case) };
@@ -126,7 +127,7 @@ impl DataDiff {
             x = r.right() + 4.0;
         }
         let back = Rect::from_min_size(pos2(x, mid - 10.0), vec2(back_w, 20.0));
-        if kit::tiny(ui, &painter, p, back, ui.make_persistent_id("dd-back"), "← Lignes", false) {
+        if kit::tiny(ui, &painter, p, back, ui.make_persistent_id("dd-back"), tr("← Rows", "← Lignes"), false) {
             asked = Some(Ask::Back);
         }
         if let Some(at) = self.list {
@@ -142,7 +143,7 @@ impl DataDiff {
 
         match &self.got {
             None => {
-                kit::note(&painter, p, left, y, w, "Lecture des mêmes lignes des deux côtés, puis recherche de l'autre côté de celles qui ne sont lues que d'un seul.", false);
+                kit::note(&painter, p, left, y, w, tr("Reading the same rows on both sides, then looking on the other side for those read on one side only.", "Lecture des mêmes lignes des deux côtés, puis recherche de l'autre côté de celles qui ne sont lues que d'un seul."), false);
             }
             Some(Err(e)) => {
                 kit::note(&painter, p, left, y, w, e, true);
@@ -150,14 +151,14 @@ impl DataDiff {
             Some(Ok(d)) => {
                 let mut notes = d.notes.clone();
                 if !d.diff.only_here.is_empty() {
-                    notes.push(format!("Colonnes seulement sur {}, non comparées : {}.", d.here, d.diff.only_here.iter().map(|c| col_name(c, case)).collect::<Vec<_>>().join(", ")));
+                    let only = d.diff.only_here.iter().map(|c| col_name(c, case)).collect::<Vec<_>>().join(", "); notes.push(tr(format!("Columns only on {}, not compared: {only}.", d.here), format!("Colonnes seulement sur {}, non comparées : {only}.", d.here)));
                 }
                 if !d.diff.only_there.is_empty() {
-                    notes.push(format!("Colonnes seulement sur {}, non comparées : {}.", d.there, d.diff.only_there.iter().map(|c| col_name(c, case)).collect::<Vec<_>>().join(", ")));
+                    let only = d.diff.only_there.iter().map(|c| col_name(c, case)).collect::<Vec<_>>().join(", "); notes.push(tr(format!("Columns only on {}, not compared: {only}.", d.there), format!("Colonnes seulement sur {}, non comparées : {only}.", d.there)));
                 }
                 for (who, src) in [(&d.here, &d.sources[0]), (&d.there, &d.sources[1])] {
                     if !src.fallback.is_empty() {
-                        notes.push(format!("{who} : lu par DSS — {}.", src.fallback));
+                        notes.push(tr(format!("{who}: read through DSS — {}.", src.fallback), format!("{who} : lu par DSS — {}.", src.fallback)));
                     }
                 }
                 // The legend and the notes at the foot, the table between.
@@ -165,7 +166,7 @@ impl DataDiff {
                 let notes_h = if notes.is_empty() { 0.0 } else { 1.0 + 8.0 + notes.iter().map(|g| g.size().y).sum::<f32>() + 10.0 };
                 let legend_h = 1.0 + 6.0 + 11.0 * 1.45 + 6.0;
                 let top_of_foot = if d.diff.rows.is_empty() {
-                    kit::note(&painter, p, left, y, w, "Les lignes lues sont identiques des deux côtés.", false)
+                    kit::note(&painter, p, left, y, w, tr("The rows read are identical on both sides.", "Les lignes lues sont identiques des deux côtés."), false)
                 } else {
                     let frame = Rect::from_min_max(pos2(left, y), pos2(area.right(), (area.bottom() - legend_h - notes_h).max(y)));
                     table(ui, &painter, p, frame, d, case, &mut self.scroll);
@@ -329,5 +330,5 @@ fn legend(painter: &egui::Painter, p: &Palette, left: f32, top: f32, w: f32, her
         painter.galley(pos2(x + 12.0, mid - g.size().y / 2.0), g, c);
         x += 12.0 + gw + 12.0;
     }
-    painter.text(pos2(x, mid), Align2::LEFT_CENTER, "≠ modifiée · ici / là-bas : seulement d'un côté · ? non vérifiée", font, p.text_faint);
+    painter.text(pos2(x, mid), Align2::LEFT_CENTER, tr("≠ changed · here / there: only on one side · ? unchecked", "≠ modifiée · ici / là-bas : seulement d'un côté · ? non vérifiée"), font, p.text_faint);
 }

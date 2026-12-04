@@ -7,6 +7,7 @@
 //! at the editor's. Remembered under the page's keys; a double click on the
 //! edge gives the panel its own width back.
 
+use crate::i18n::tr;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use eframe::egui::{self, Rect};
@@ -71,7 +72,7 @@ impl Width {
     /// and is remembered when let go.
     fn pull(&self, ui: &mut egui::Ui, p: &Palette, server: &Server, panel: Rect, max: f32) {
         let resp = super::run::grip(ui, p, panel.shrink(1.0), true, ui.make_persistent_id(self.key));
-        let resp = resp.on_hover_text("Tirer pour élargir · double-clic pour revenir au défaut");
+        let resp = resp.on_hover_text(tr("Drag to widen · double-click to go back to the default", "Tirer pour élargir · double-clic pour revenir au défaut"));
         if resp.double_clicked() {
             self.pulled.store(0, Ordering::Relaxed);
             let _ = server.prefs.set(self.key, None);
