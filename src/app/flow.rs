@@ -831,6 +831,13 @@ impl FlowView {
         } else if fit {
             self.fit();
         }
+        // Leaving the isolation puts the whole flow back, the selection
+        // counted in it: here, before the frame takes its flow, and not
+        // halfway through a frame drawing the isolated one.
+        if matches!(self.dock_ask, Some(DockAsk::LeaveIsolation)) {
+            self.dock_ask = None;
+            self.leave_isolation(server, ui.ctx(), p);
+        }
         let Some(flow) = self.flow.clone() else {
             ui.painter().rect_filled(full, 0.0, p.bg);
             self.arrival(ui, p, full, false);
@@ -1162,7 +1169,10 @@ impl FlowView {
             Some(DockAsk::Columns) => self.open_columns(server, ui.ctx(), None),
             Some(DockAsk::LeaveColumns) => self.leave_columns(ui.ctx()),
             Some(DockAsk::Isolate) => self.enter_isolation(server, ui.ctx()),
-            Some(DockAsk::LeaveIsolation) => self.leave_isolation(server, ui.ctx(), p),
+            Some(DockAsk::LeaveIsolation) => {
+                self.dock_ask = Some(DockAsk::LeaveIsolation);
+                ui.ctx().request_repaint();
+            }
             Some(DockAsk::Reload) => self.reload(server, ui.ctx()),
             None => {}
         }
