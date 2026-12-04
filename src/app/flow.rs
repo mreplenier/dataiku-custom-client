@@ -1,6 +1,7 @@
 //! A project's flow: the canvas under the whole window, the islands of the
 //! top bar over it, and the dock along its bottom edge, as the page has them.
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -62,7 +63,7 @@ pub(crate) struct FlowView {
     columns: Option<Task<Result<Arc<ColumnsResponse>, String>>>,
     /// What the window is asked to do, taken each frame.
     asks: Vec<Ask>,
-    /// When "Tout l'amont" was armed: it disarms after six seconds.
+    /// When "All upstream" was armed: it disarms after six seconds.
     armed_at: Option<f64>,
     /// The note under the selection's builds.
     note: Option<(String, inspector::Tone)>,
@@ -111,13 +112,13 @@ pub(crate) struct FlowView {
     center_after: bool,
     /// A recipe read-only beside the seat (reference.rs).
     reference: Option<super::reference::Reference>,
-    /// "Éditer" on it waits on the editor's question about unsaved code.
+    /// "Edit" on it waits on the editor's question about unsaved code.
     swap_after_leave: bool,
     /// A dataset's column lineage in the canvas's place (columns.rs), and
     /// one being read.
     col_lineage: Option<super::columns::Columns>,
     col_read: Option<(String, LineageRead)>,
-    /// The last lineage read, for the reading box: « Colonnes de … », and
+    /// The last lineage read, for the reading box: « Columns of … », and
     /// how it ended once it has.
     col_track: Option<(String, Option<Result<(), String>>)>,
     /// What the dock's lens, I or the palette asked, done once the dock is
@@ -151,7 +152,7 @@ pub(crate) struct FlowView {
     scen_lit: bool,
     /// What builds what, painted (`paintCoverage`).
     coverage: Option<HashMap<String, bool>>,
-    /// « Durées » and « Changements », and what they paint (views.rs).
+    /// « Durations » and « Changes », and what they paint (views.rs).
     pub views: super::views::Views,
     /// What is lit is framed once the seat has its new width.
     frame_next: bool,
@@ -242,7 +243,7 @@ pub(crate) enum Act {
     /// Select an object and bring it to the middle, at full size at least.
     Select(String),
     Build(crate::dss::build::BuildMode),
-    /// Alt+B: "Tout l'amont" armed, then run.
+    /// Alt+B: "All upstream" armed, then run.
     ForcedBuild,
     Zone,
     Remove,
@@ -307,7 +308,7 @@ enum Pick {
     DatasetSettings,
     Rows,
     Columns,
-    /// « Tout reconstruire en amont… » arms, as the inspector's button does.
+    /// « Rebuild all upstream… » arms, as the inspector's button does.
     Arm,
     OpenZone(usize),
     /// `editZone`: the zone panel.
@@ -610,10 +611,10 @@ impl FlowView {
             let mut local = vec![];
             if self.scenarios.started() {
                 let state = self.scenarios.list().map(|r| r.as_ref().map(|_| ()).map_err(|e| e.clone()));
-                local.push(super::loading::Local { id: "scenarios", label: "Scénarios", state });
+                local.push(super::loading::Local { id: "scenarios", label: tr("Scenarios", "Scénarios"), state });
             }
             let v = &self.views;
-            for (id, label, state) in [("list-Durées", "Durées", v.timing.reading()), ("list-Changements", "Changements", v.changes.reading()), ("list-Comparaison", "Comparaison", v.diff.reading())] {
+            for (id, label, state) in [("list-Durées", tr("Durations", "Durées"), v.timing.reading()), ("list-Changements", tr("Changes", "Changements"), v.changes.reading()), ("list-Comparaison", tr("Comparison", "Comparaison"), v.diff.reading())] {
                 if let Some(state) = state {
                     local.push(super::loading::Local { id, label, state });
                 }
@@ -1381,12 +1382,12 @@ impl FlowView {
                     if let (Some(n), Ok(c)) = (flow.nodes.iter().find(|n| n.id == ed.name || n.name == ed.name), server.client(&self.instance))
                         && let Err(e) = crate::ui::open_in_browser(&dss_url(&c.instance().url, &self.project, n))
                     {
-                        crate::journal!("app: navigateur injoignable : {e:#}");
+                        crate::journal!("app: browser unreachable: {e:#}");
                     }
                 }
                 Some(super::editor::Ask::Toast(t)) => self.toast = Some(t),
                 Some(super::editor::Ask::Renamed { was, now }) => {
-                    self.toast = Some(format!("{was} renommée en {now}"));
+                    self.toast = Some(tr(format!("{was} renamed to {now}"), format!("{was} renommée en {now}")));
                     self.select_after = Some(now);
                     self.reload(server, ui.ctx());
                 }
@@ -1399,7 +1400,7 @@ impl FlowView {
                 // The connection is what a card is drawn from.
                 Some(super::dataset::Ask::Saved) => self.reload(server, ui.ctx()),
                 Some(super::dataset::Ask::Renamed { was, now }) => {
-                    self.toast = Some(format!("{was} renommé en {now}"));
+                    self.toast = Some(tr(format!("{was} renamed to {now}"), format!("{was} renommé en {now}")));
                     self.select_after = Some(now);
                     self.reload(server, ui.ctx());
                 }
@@ -1427,15 +1428,15 @@ impl FlowView {
                 // made selected and brought to the middle.
                 Some(super::compose::Ask::Created(r)) => {
                     self.toast = Some(if r.reused {
-                        format!("{} créée, elle écrit {}", r.recipe, r.name)
+                        tr(format!("{} created, it writes {}", r.recipe, r.name), format!("{} créée, elle écrit {}", r.recipe, r.name))
                     } else if !r.recipe.is_empty() {
-                        format!("{} et {} créés", r.name, r.recipe)
+                        tr(format!("{} and {} created", r.name, r.recipe), format!("{} et {} créés", r.name, r.recipe))
                     } else if !r.schema_note.is_empty() {
                         format!("{} {}", r.name, r.schema_note)
                     } else if r.columns > 0 {
-                        format!("{} créé · {} colonnes lues dans la table", r.name, r.columns)
+                        tr(format!("{} created · {} columns read from the table", r.name, r.columns), format!("{} créé · {} colonnes lues dans la table", r.name, r.columns))
                     } else {
-                        format!("{} créé", r.name)
+                        tr(format!("{} created", r.name), format!("{} créé", r.name))
                     });
                     self.compose = None;
                     self.select_after = Some(r.name);
@@ -1451,7 +1452,7 @@ impl FlowView {
                 Some(super::removal::Ask::Removed(r)) => {
                     let n = r.deleted.len();
                     let s = if n > 1 { "s" } else { "" };
-                    self.toast = Some(format!("{n} objet{s} supprimé{s}{}", if r.drop_data { ", tables comprises" } else { "" }));
+                    self.toast = Some(tr(format!("{n} object{s} deleted{}", if r.drop_data { ", tables included" } else { "" }), format!("{n} objet{s} supprimé{s}{}", if r.drop_data { ", tables comprises" } else { "" })));
                     self.removal = None;
                     self.select(None);
                     self.reload(server, ui.ctx());
@@ -1465,7 +1466,7 @@ impl FlowView {
                 // `onApplied`: said, the flow read again; the panel stays
                 // only to say what did not go.
                 Some(super::storage::Ask::Applied { done, complete }) => {
-                    self.toast = Some(format!("Stockage modifié pour {done} dataset{}", if done > 1 { "s" } else { "" }));
+                    self.toast = Some({ let s = if done > 1 { "s" } else { "" }; tr(format!("Storage changed for {done} dataset{s}"), format!("Stockage modifié pour {done} dataset{s}")) });
                     if complete {
                         self.gone_st = self.storage.take();
                     }
@@ -1487,13 +1488,13 @@ impl FlowView {
                 // widens the box: read again, the panel on the same zone.
                 Some(super::zone::Ask::Saved(name)) => {
                     if let Some(n) = name {
-                        self.toast = Some(format!("Zone {n} enregistrée"));
+                        self.toast = Some(tr(format!("Zone {n} saved"), format!("Zone {n} enregistrée")));
                     }
                     self.reload(server, ui.ctx());
                 }
                 Some(super::zone::Ask::Deleted(got)) => {
                     self.toast = Some(match got {
-                        Ok(n) => format!("Zone {n} supprimée — ses objets sont dans la zone par défaut"),
+                        Ok(n) => tr(format!("Zone {n} deleted — its objects are in the default zone"), format!("Zone {n} supprimée — ses objets sont dans la zone par défaut")),
                         Err(e) => e,
                     });
                     self.close_zone();
@@ -1527,7 +1528,7 @@ impl FlowView {
                         let n = r.moved.len();
                         let s = if n > 1 { "s" } else { "" };
                         let zone = if !r.name.is_empty() { r.name.clone() } else { flow.zones.iter().find(|z| z.id == r.zone && !z.name.is_empty()).map_or(r.zone.clone(), |z| z.name.clone()) };
-                        self.toast = Some(format!("{n} objet{s} déplacé{s} vers {zone}"));
+                        self.toast = Some(tr(format!("{n} object{s} moved to {zone}"), format!("{n} objet{s} déplacé{s} vers {zone}")));
                     }
                     self.reload(server, ui.ctx());
                 }
@@ -1551,7 +1552,7 @@ impl FlowView {
                         } else {
                             flow.zones.iter().find(|z| z.id == r.zone).map_or(r.zone.clone(), |z| z.name.clone())
                         };
-                        self.toast = Some(format!("{name} déplacé vers {zone}"));
+                        self.toast = Some(tr(format!("{name} moved to {zone}"), format!("{name} déplacé vers {zone}")));
                         self.zone_edit = Default::default();
                     }
                     Err(e) => self.zone_edit.note = Some((e.clone(), true)),
@@ -1581,8 +1582,8 @@ impl FlowView {
                 && let Some(got) = task.ready()
             {
                 self.toast = Some(match got {
-                    Ok(()) => format!("{was} renommé en {now}"),
-                    Err(e) => format!("Renommage refusé : {e}"),
+                    Ok(()) => tr(format!("{was} renamed to {now}"), format!("{was} renommé en {now}")),
+                    Err(e) => tr(format!("Rename refused: {e}"), format!("Renommage refusé : {e}")),
                 });
                 if got.is_ok() {
                     self.select_after = Some(now.clone());
@@ -1612,7 +1613,7 @@ impl FlowView {
                     self.renaming = Some((n.name.clone(), to, task));
                 }
                 Some(inspector::Ask::MoveZone { zone, new_zone }) => {
-                    self.zone_edit.note = Some(("Déplacement…".into(), false));
+                    self.zone_edit.note = Some((tr("Moving…", "Déplacement…").into(), false));
                     let (s, inst, proj, id) = (server.clone(), self.instance.clone(), self.project.clone(), flow.nodes[i].id.clone());
                     let task = Task::spawn(ui.ctx(), async move {
                         let client = s.client(&inst).map_err(|e| format!("{e:#}"))?;
@@ -1622,8 +1623,8 @@ impl FlowView {
                 }
                 Some(inspector::Ask::Inputs { add, remove }) => {
                     let n = &flow.nodes[i];
-                    let what = if add.is_empty() { format!("{} retiré des entrées", remove.join(", ")) } else { format!("{} ajouté aux entrées", add.join(", ")) };
-                    self.inputs_edit.note = Some(("Enregistrement…".into(), inspector::Tone::Running));
+                    let what = if add.is_empty() { tr(format!("{} removed from the inputs", remove.join(", ")), format!("{} retiré des entrées", remove.join(", "))) } else { tr(format!("{} added to the inputs", add.join(", ")), format!("{} ajouté aux entrées", add.join(", "))) };
+                    self.inputs_edit.note = Some((tr("Saving…", "Enregistrement…").into(), inspector::Tone::Running));
                     let (s, inst, proj, id) = (server.clone(), self.instance.clone(), self.project.clone(), n.id.clone());
                     let task = Task::spawn(ui.ctx(), async move {
                         let client = s.client(&inst).map_err(|e| format!("{e:#}"))?;
@@ -1659,7 +1660,7 @@ impl FlowView {
                     if let Ok(c) = server.client(&self.instance)
                         && let Err(e) = crate::ui::open_in_browser(&dss_url(&c.instance().url, &self.project, &flow.nodes[i]))
                     {
-                        crate::journal!("app: navigateur injoignable : {e:#}");
+                        crate::journal!("app: browser unreachable: {e:#}");
                     }
                 }
                 Some(inspector::Ask::Build(mode)) => self.run_build(server, &flow.nodes[i], mode),
@@ -1721,9 +1722,9 @@ impl FlowView {
         // The key: the states the cards carry, and the one this window adds.
         use super::views::Key;
         let mut items: Vec<Key> = [
-            ("out_of_date", "Périmé", p.warn, false),
-            ("failed", "Build en échec", p.danger, false),
-            ("empty", "Jamais construit", p.text_faint, true),
+            ("out_of_date", tr("Out of date", "Périmé"), p.warn, false),
+            ("failed", tr("Build failed", "Build en échec"), p.danger, false),
+            ("empty", tr("Never built", "Jamais construit"), p.text_faint, true),
         ]
         .into_iter()
         .filter(|(s, ..)| flow.nodes.iter().any(|n| n.state == *s))
@@ -1735,14 +1736,14 @@ impl FlowView {
         // `COVERAGE_LEGEND`, in the states' place while the flow is painted;
         // then a painted view's.
         if self.coverage.is_some() {
-            items = vec![Key::Dot("Construit par un scénario actif", p.ok), Key::Dot("Construit par aucun", p.warn)];
+            items = vec![Key::Dot(tr("Built by an active scenario", "Construit par un scénario actif"), p.ok), Key::Dot(tr("Built by none", "Construit par aucun"), p.warn)];
         } else if let Some(keys) = self.views.legend(p) {
             items = keys;
         } else if let Some(j) = self.job.as_ref().filter(|_| self.job_view.is_some()) {
             // `JOB_LEGEND`, the steps the build has: in that view nothing on
             // the canvas says whether an object is up to date.
             use super::jobs::Step;
-            items = [(Step::Running, "En cours d'écriture", p.accent), (Step::Done, "Construit", p.ok), (Step::Failed, "En échec", p.danger), (Step::Waiting, "Pas encore construit", p.text_faint)]
+            items = [(Step::Running, tr("Being written", "En cours d'écriture"), p.accent), (Step::Done, tr("Built", "Construit"), p.ok), (Step::Failed, tr("Failed", "En échec"), p.danger), (Step::Waiting, tr("Not built yet", "Pas encore construit"), p.text_faint)]
                 .into_iter()
                 .filter(|(s, ..)| j.seen.contains(s))
                 .map(|(s, l, c)| if s == Step::Waiting { Key::Ring(l, c) } else { Key::Dot(l, c) })
@@ -1763,7 +1764,7 @@ impl FlowView {
                 // The columns' lens, which takes the flow back.
                 let c = self.col_lineage.as_ref().unwrap();
                 let name = flow.nodes.iter().find(|n| n.id == c.dataset).map_or(c.dataset.as_str(), |n| n.name.as_str());
-                let text = format!("Colonnes · {name} · {}", c.data.summary);
+                let text = format!("{} · {name} · {}", tr("Columns", "Colonnes"), c.data.summary);
                 let mut v = vec![(text.clone(), (10.0 + width(&text, &font) + 7.0 + 9.0 + 10.0).max(124.0 - 2.0))];
                 if let Some(lost) = c.lost_label() {
                     v.push((lost.clone(), 10.0 + width(&lost, &font) + 10.0));
@@ -1778,29 +1779,29 @@ impl FlowView {
                 let text = format!("Build · {}", targets.join(", "));
                 let mut v = vec![(text.clone(), (10.0 + width(&text, &font) + 7.0 + 9.0 + 10.0).max(124.0 - 2.0))];
                 if self.selected.map(|i| &flow.nodes[i]).is_some_and(|n| n.kind == "dataset" && n.foreign.is_empty()) {
-                    v.push(("Colonnes".into(), 10.0 + width("Colonnes", &font) + 10.0));
+                    v.push((tr("Columns", "Colonnes").into(), 10.0 + width(tr("Columns", "Colonnes"), &font) + 10.0));
                 }
                 v
             }
             _ if self.isolated.is_some() => {
                 // The isolated set is the frame, and a lineage lit inside it
                 // what dims part of that frame: the lens names both.
-                let mut text = format!("Isolé · {} objets", self.isolated.unwrap_or(0));
+                let mut text = tr(format!("Isolated · {} objects", self.isolated.unwrap_or(0)), format!("Isolé · {} objets", self.isolated.unwrap_or(0)));
                 let node = self.selected.map(|i| &flow.nodes[i]);
                 if let Some(n) = node {
-                    text += &format!(" · lineage de {}", if n.name.is_empty() { &n.id } else { &n.name });
+                    text += &format!(" · {} {}", tr("lineage of", "lineage de"), if n.name.is_empty() { &n.id } else { &n.name });
                 } else if let Some(m) = self.multi.as_ref().filter(|_| self.lineage.is_some()) {
-                    text += &format!(" · lineage de {} objets", m.ids.len());
+                    text += &tr(format!(" · lineage of {} objects", m.ids.len()), format!(" · lineage de {} objets", m.ids.len()));
                 }
                 let mut v = vec![(text.clone(), (10.0 + width(&text, &font) + 7.0 + 9.0 + 10.0).max(124.0 - 2.0))];
                 if node.is_some_and(|n| n.kind == "dataset" && n.foreign.is_empty()) {
-                    v.push(("Colonnes".into(), 10.0 + width("Colonnes", &font) + 10.0));
+                    v.push((tr("Columns", "Colonnes").into(), 10.0 + width(tr("Columns", "Colonnes"), &font) + 10.0));
                 }
                 v
             }
             // So is a selection's of several.
             None if self.multi.is_some() && self.lineage.is_some() => {
-                let text = format!("Lineage · {} objets", self.multi.as_ref().map_or(0, |m| m.ids.len()));
+                let text = format!("Lineage · {} {}", self.multi.as_ref().map_or(0, |m| m.ids.len()), tr("objects", "objets"));
                 vec![(text.clone(), (10.0 + width(&text, &font) + 10.0).max(124.0 - 2.0)), ("Isoler".into(), 10.0 + width("Isoler", &font) + 10.0)]
             }
             // A zone's lineage is its answer, dismissed with the zone.
@@ -1817,7 +1818,7 @@ impl FlowView {
                     v.push(("Isoler".into(), 10.0 + width("Isoler", &font) + 10.0));
                 }
                 if self.selected.map(|i| &flow.nodes[i]).is_some_and(|n| n.kind == "dataset" && n.foreign.is_empty()) {
-                    v.push(("Colonnes".into(), 10.0 + width("Colonnes", &font) + 10.0));
+                    v.push((tr("Columns", "Colonnes").into(), 10.0 + width(tr("Columns", "Colonnes"), &font) + 10.0));
                 }
                 v
             }
@@ -1828,7 +1829,7 @@ impl FlowView {
                 let mut v = vec![(text.clone(), (10.0 + width(&text, &font) + 10.0).max(124.0 - 2.0))];
                 v.push(("Isoler".into(), 10.0 + width("Isoler", &font) + 10.0));
                 if n.kind == "dataset" && n.foreign.is_empty() {
-                    v.push(("Colonnes".into(), 10.0 + width("Colonnes", &font) + 10.0));
+                    v.push((tr("Columns", "Colonnes").into(), 10.0 + width(tr("Columns", "Colonnes"), &font) + 10.0));
                 }
                 v
             }
@@ -2035,7 +2036,7 @@ impl FlowView {
             }
             let resp = ui.interact(r, ui.scope_id().with(t), Sense::click());
             let h = dock_hover(ui, p, r, &resp);
-            if resp.clicked() && t == "Colonnes" {
+            if resp.clicked() && t == tr("Columns", "Colonnes") {
                 self.dock_ask = Some(DockAsk::Columns);
             }
             if resp.clicked() && t == "Isoler" {
@@ -2074,7 +2075,7 @@ impl FlowView {
         }
         if let Some(l) = &mut self.loader {
             let area = Rect::from_min_max(pos2(full.left(), full.top() + TOPBAR_H), full.max);
-            if !l.ui(ui, p, area, &format!("Chargement de {}…", self.project), read) {
+            if !l.ui(ui, p, area, &tr(format!("Loading {}…", self.project), format!("Chargement de {}…", self.project)), read) {
                 self.loader = None;
             }
         }
@@ -2096,15 +2097,15 @@ impl FlowView {
         use crate::dss::build::BuildMode;
         let Some(flow) = self.flow.clone() else { return Source::Entries(vec![]) };
         if kind == Some("column") && self.columns.as_mut().and_then(|t| t.ready()).is_none() {
-            return Source::Notice("Lecture des schémas…".into());
+            return Source::Notice(tr("Reading the schemas…", "Lecture des schémas…").into());
         }
         // Read right after the flow: this covers the seconds before it lands.
         let scenarios = self.scenarios.list().cloned();
         if kind == Some("scenario") {
             match &scenarios {
-                None => return Source::Notice("Lecture des scénarios…".into()),
-                Some(Err(e)) => return Source::Notice(format!("Scénarios illisibles : {e}")),
-                Some(Ok(l)) if l.scenarios.is_empty() && l.lost.is_empty() => return Source::Notice("Ce projet n'a aucun scénario : rien n'y tourne tout seul.".into()),
+                None => return Source::Notice(tr("Reading the scenarios…", "Lecture des scénarios…").into()),
+                Some(Err(e)) => return Source::Notice(tr(format!("Unreadable scenarios: {e}"), format!("Scénarios illisibles : {e}"))),
+                Some(Ok(l)) if l.scenarios.is_empty() && l.lost.is_empty() => return Source::Notice(tr("This project has no scenario: nothing runs there on its own.", "Ce projet n'a aucun scénario : rien n'y tourne tout seul.").into()),
                 _ => {}
             }
         }
@@ -2115,69 +2116,69 @@ impl FlowView {
         // The same for a selection of several, which is then what
         // "selected" means.
         if let Some(m) = &self.multi {
-            let sub = format!("{} objets sélectionnés", m.ids.len());
-            add("Construire ce qui manque…", "⇧B", Act::Build(BuildMode::Missing), &sub);
-            add("Changer de zone…", "", Act::Zone, &sub);
-            add("Supprimer la sélection…", "Suppr", Act::Remove, &sub);
-            add("Vider la sélection", "Échap", Act::ClearSelection, &sub);
+            let sub = tr(format!("{} objects selected", m.ids.len()), format!("{} objets sélectionnés", m.ids.len()));
+            add(tr("Build what is missing…", "Construire ce qui manque…"), "⇧B", Act::Build(BuildMode::Missing), &sub);
+            add(tr("Change zone…", "Changer de zone…"), "", Act::Zone, &sub);
+            add(tr("Delete the selection…", "Supprimer la sélection…"), tr("Del", "Suppr"), Act::Remove, &sub);
+            add(tr("Clear the selection", "Vider la sélection"), tr("Esc", "Échap"), Act::ClearSelection, &sub);
         }
         if let Some(i) = self.selected {
             let n = &flow.nodes[i];
             if server.client(&self.instance).ok().and_then(|c| crate::ui::flow::unbuildable(c.instance())).is_none() {
-                add("Construire cet objet", "B", Act::Build(BuildMode::Only), &n.name);
-                add("Construire ce qui manque", "⇧B", Act::Build(BuildMode::Missing), &n.name);
-                add("Tout reconstruire en amont…", "⌥B", Act::Build(BuildMode::All), &n.name);
+                add(tr("Build this object", "Construire cet objet"), "B", Act::Build(BuildMode::Only), &n.name);
+                add(tr("Build what is missing", "Construire ce qui manque"), "⇧B", Act::Build(BuildMode::Missing), &n.name);
+                add(tr("Rebuild all upstream…", "Tout reconstruire en amont…"), "⌥B", Act::Build(BuildMode::All), &n.name);
             }
             if n.kind == "recipe" {
-                add("Éditer le code", "E", Act::Edit, &n.name);
-                add("Ouvrir à côté de l'éditeur", "⇧E", Act::Beside, &n.name);
-                add("Réglages de la recipe", "S", Act::RecipeSettings, &n.name);
+                add(tr("Edit the code", "Éditer le code"), "E", Act::Edit, &n.name);
+                add(tr("Open beside the editor", "Ouvrir à côté de l'éditeur"), "⇧E", Act::Beside, &n.name);
+                add(tr("Recipe settings", "Réglages de la recipe"), "S", Act::RecipeSettings, &n.name);
             }
             if n.kind == "dataset" && n.foreign.is_empty() {
-                add("Réglages du dataset", "S", Act::DatasetSettings, &n.name);
-                add("Premières lignes", "D", Act::Rows, &n.name);
-                add("Copier les colonnes", "", Act::CopyColumns, "leurs noms, un par ligne");
+                add(tr("Dataset settings", "Réglages du dataset"), "S", Act::DatasetSettings, &n.name);
+                add(tr("First rows", "Premières lignes"), "D", Act::Rows, &n.name);
+                add(tr("Copy the columns", "Copier les colonnes"), "", Act::CopyColumns, tr("their names, one per line", "leurs noms, un par ligne"));
                 if n.sub_type == "Snowflake" {
-                    add("Interroger dans la console SQL", "", Act::Query(n.name.clone()), &n.name);
+                    add(tr("Query in the SQL console", "Interroger dans la console SQL"), "", Act::Query(n.name.clone()), &n.name);
                 }
-                add("Nouvelle recipe à partir d'ici", "N", Act::Compose("recipe"), &n.name);
+                add(tr("New recipe from here", "Nouvelle recipe à partir d'ici"), "N", Act::Compose("recipe"), &n.name);
             }
             if n.foreign.is_empty() && (n.kind == "recipe" || n.kind == "dataset") {
-                add("Renommer…", "F2", Act::Rename, &n.name);
+                add(tr("Rename…", "Renommer…"), "F2", Act::Rename, &n.name);
             }
             if n.foreign.is_empty() {
-                add("Copier le lien dku", "", Act::CopyLink, "la commande qui ouvre cet objet");
-                add("Changer de zone…", "", Act::Zone, &n.name);
-                add("Supprimer…", "Suppr", Act::Remove, &n.name);
+                add(tr("Copy the dku link", "Copier le lien dku"), "", Act::CopyLink, tr("the command that opens this object", "la commande qui ouvre cet objet"));
+                add(tr("Change zone…", "Changer de zone…"), "", Act::Zone, &n.name);
+                add(tr("Delete…", "Supprimer…"), tr("Del", "Suppr"), Act::Remove, &n.name);
             }
-            add("Cadrer le lineage", "L", Act::Lineage, &n.name);
-            add("Isoler le lineage", "I", Act::Isolate, &n.name);
+            add(tr("Frame the lineage", "Cadrer le lineage"), "L", Act::Lineage, &n.name);
+            add(tr("Isolate the lineage", "Isoler le lineage"), "I", Act::Isolate, &n.name);
             if n.kind == "dataset" && n.foreign.is_empty() {
-                add("Lineage des colonnes", "⇧L", Act::ColumnLineage, &n.name);
+                add(tr("Column lineage", "Lineage des colonnes"), "⇧L", Act::ColumnLineage, &n.name);
             }
-            add("Ouvrir dans DSS", "", Act::OpenInDss, &n.name);
+            add(tr("Open in DSS", "Ouvrir dans DSS"), "", Act::OpenInDss, &n.name);
         }
-        add("Nouveau dataset", "⇧N", Act::Compose("dataset"), "");
+        add(tr("New dataset", "Nouveau dataset"), "⇧N", Act::Compose("dataset"), "");
         if let Some(lit) = self.lineage.as_ref().filter(|l| l.len() > 1) {
-            add("Sélectionner les objets allumés", "", Act::SelectLit, &format!("{} objets", lit.len()));
+            add(tr("Select the lit objects", "Sélectionner les objets allumés"), "", Act::SelectLit, &format!("{} {}", lit.len(), tr("objects", "objets")));
         }
         if self.multi.is_some() {
-            add("Changer le stockage de la sélection", "S", Act::Storage, "");
+            add(tr("Change the selection's storage", "Changer le stockage de la sélection"), "S", Act::Storage, "");
         }
-        add("Rafraîchir le flow", "R", Act::Reload, "");
-        add("Ajuster à l'écran", "F", Act::Fit, "");
-        add("Variables du projet", "V", Act::Variables, "");
-        add("Documentation du projet", "", Act::Docs, "exporter en page HTML, en Markdown ou en SVG");
-        add("Scénarios du projet", "A", Act::Scenarios, "");
-        add("Durées de build", "", Act::Timings, "");
-        add("Changements récents", "H", Act::Changes, "");
+        add(tr("Refresh the flow", "Rafraîchir le flow"), "R", Act::Reload, "");
+        add(tr("Fit to screen", "Ajuster à l'écran"), "F", Act::Fit, "");
+        add(tr("Project variables", "Variables du projet"), "V", Act::Variables, "");
+        add(tr("Project documentation", "Documentation du projet"), "", Act::Docs, tr("export as an HTML page, Markdown or SVG", "exporter en page HTML, en Markdown ou en SVG"));
+        add(tr("Project scenarios", "Scénarios du projet"), "A", Act::Scenarios, "");
+        add(tr("Build durations", "Durées de build"), "", Act::Timings, "");
+        add(tr("Recent changes", "Changements récents"), "H", Act::Changes, "");
         let cfg = server.config();
         for inst in server.comparable(&self.instance) {
             let url = cfg.instances.iter().find(|i| i.name == inst).map_or("", |i| i.url.as_str());
-            add(&format!("Comparer à {inst}"), "", Act::Compare(inst.clone()), url);
+            add(&tr(format!("Compare with {inst}"), format!("Comparer à {inst}")), "", Act::Compare(inst.clone()), url);
         }
-        add("Console SQL", "Q", Act::Console, "écrire une requête et l'envoyer à Snowflake");
-        // Their id in the sub-title, and their state: « inactif » is searched.
+        add(tr("SQL console", "Console SQL"), "Q", Act::Console, tr("write a query and send it to Snowflake", "écrire une requête et l'envoyer à Snowflake"));
+        // Their id in the sub-title, and their state: « inactive » is searched.
         if let Some(Ok(l)) = &scenarios {
             for s in &l.scenarios {
                 let mut bits = vec![];
@@ -2185,11 +2186,11 @@ impl FlowView {
                     bits.push(s.id.clone());
                 }
                 if !s.active {
-                    bits.push("inactif".into());
+                    bits.push(tr("inactive", "inactif").into());
                 }
-                bits.push(s.triggers.first().map_or("sans déclencheur".into(), |t| if t.summary.is_empty() { t.r#type.clone() } else { t.summary.clone() }));
+                bits.push(s.triggers.first().map_or(tr("no trigger", "sans déclencheur").into(), |t| if t.summary.is_empty() { t.r#type.clone() } else { t.summary.clone() }));
                 if !s.builds.is_empty() {
-                    bits.push(format!("{} objet(s)", s.builds.len()));
+                    bits.push(format!("{} {}", s.builds.len(), tr("object(s)", "objet(s)")));
                 }
                 let label = if s.name.is_empty() { s.id.clone() } else { s.name.clone() };
                 out.push(Entry { kind: "scenario", label, sub: bits.join(" · "), hint: "", weight: if s.active { 1.0 } else { 0.8 }, pinned: false, action: Act::Scenario(s.id.clone()) });
@@ -2203,7 +2204,7 @@ impl FlowView {
             out.push(Entry {
                 kind: if n.kind == "recipe" { "recipe" } else { "dataset" },
                 label: n.id.clone(),
-                sub: format!("{what}{}", if n.foreign.is_empty() { "" } else { " · d'un autre projet" }),
+                sub: format!("{what}{}", if n.foreign.is_empty() { "" } else { tr(" · from another project", " · d'un autre projet") }),
                 hint: "",
                 weight: 1.0,
                 pinned: false,
@@ -2215,8 +2216,8 @@ impl FlowView {
             if count > 1 {
                 out.push(Entry {
                     kind: "command",
-                    label: format!("Allumer tout ce qui répond à « {q} »"),
-                    sub: format!("{count} objets"),
+                    label: tr(format!("Light everything that answers « {q} »"), format!("Allumer tout ce qui répond à « {q} »")),
+                    sub: format!("{count} {}", tr("objects", "objets")),
                     hint: "",
                     weight: 1.0,
                     pinned: true,
@@ -2251,7 +2252,7 @@ impl FlowView {
     /// Column names to the clipboard, said in a toast.
     fn copy_columns(&mut self, ctx: &egui::Context, names: &str, count: usize) {
         ctx.copy_text(names.to_string());
-        self.toast = Some(format!("{count} colonne{s} copiée{s}", s = if count > 1 { "s" } else { "" }));
+        self.toast = Some(tr(format!("{count} column{s} copied", s = if count > 1 { "s" } else { "" }), format!("{count} colonne{s} copiée{s}", s = if count > 1 { "s" } else { "" })));
     }
 
     /// `revealRef`, then `editSelected`: a code search's hit, by its ref
@@ -2293,7 +2294,7 @@ impl FlowView {
                 let other = if self.instance == server.config().default_instance { String::new() } else { format!(" -instance {}", self.instance) };
                 let link = format!("dku flow{other} {}/{}", self.project, n.id);
                 ctx.copy_text(link.clone());
-                self.toast = Some(format!("Copié : {link}"));
+                self.toast = Some(tr(format!("Copied: {link}"), format!("Copié : {link}")));
             }
             Act::CopyColumns => {
                 let Some(n) = self.selected.map(|i| &flow.nodes[i]) else { return };
@@ -2301,9 +2302,9 @@ impl FlowView {
                 match self.columns.as_mut().and_then(|t| t.ready()) {
                     Some(Ok(index)) => match inspector::column_list(index, n, &case) {
                         Some((names, count)) => self.copy_columns(ctx, &names, count),
-                        None => self.toast = Some(format!("Le schéma de {} est inconnu : rien à copier.", n.name)),
+                        None => self.toast = Some(tr(format!("The schema of {} is unknown: nothing to copy.", n.name), format!("Le schéma de {} est inconnu : rien à copier.", n.name))),
                     },
-                    _ => self.toast = Some("Lecture des schémas…".into()),
+                    _ => self.toast = Some(tr("Reading the schemas…", "Lecture des schémas…").into()),
                 }
             }
             Act::LightCode(query, found, matched) => {
@@ -2314,10 +2315,10 @@ impl FlowView {
                     .iter()
                     .filter_map(|(r, project, name)| if has(r) { Some(r.clone()) } else { (*project == self.project && has(name)).then(|| name.clone()) })
                     .collect();
-                self.filter = Some(format!("« {query} » · {} objets", hits.len()));
+                self.filter = Some(format!("« {query} » · {} {}", hits.len(), tr("objects", "objets")));
                 if hits.len() < matched {
                     // The rest are in projects this flow does not hold.
-                    self.toast = Some(format!("{} allumées ici sur {matched} dans l'instance — la vue instance les montre toutes.", hits.len()));
+                    self.toast = Some(tr(format!("{} lit here of {matched} in the instance — the instance view shows them all.", hits.len()), format!("{} allumées ici sur {matched} dans l'instance — la vue instance les montre toutes.", hits.len())));
                 }
                 self.lineage = Some(hits);
                 self.frame_lit(&flow);
@@ -2339,7 +2340,7 @@ impl FlowView {
                 } else if let Some(i) = self.selected {
                     self.run_build(server, &flow.nodes[i], mode);
                 } else {
-                    self.toast = Some("Sélectionnez un objet à construire.".into());
+                    self.toast = Some(tr("Select an object to build.", "Sélectionnez un objet à construire.").into());
                 }
             }
             // `forcedBuildSelected`: armed where its button is, run on a
@@ -2354,7 +2355,7 @@ impl FlowView {
                     return;
                 }
                 let Some(i) = self.selected else {
-                    self.toast = Some("Sélectionnez un objet à construire.".into());
+                    self.toast = Some(tr("Select an object to build.", "Sélectionnez un objet à construire.").into());
                     return;
                 };
                 let n = &flow.nodes[i];
@@ -2365,7 +2366,7 @@ impl FlowView {
                 // The button has to be on screen for the armed state to mean
                 // anything: the panels over the inspector go.
                 if self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
-                    self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+                    self.toast = Some(tr("The editor's code is not saved: Ctrl+S first.", "Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.").into());
                     return;
                 }
                 self.gone = self.editor.take().or(self.gone.take());
@@ -2376,7 +2377,7 @@ impl FlowView {
                     self.run_build(server, &flow.nodes[i], BuildMode::All);
                 } else {
                     self.armed_at = Some(now);
-                    self.toast = Some(format!("Alt+B à nouveau pour tout reconstruire en amont de {}", n.name));
+                    self.toast = Some(tr(format!("Alt+B again to rebuild all upstream of {}", n.name), format!("Alt+B à nouveau pour tout reconstruire en amont de {}", n.name)));
                 }
             }
             Act::Zone => match &mut self.multi {
@@ -2390,30 +2391,30 @@ impl FlowView {
                 } else if let Some(i) = self.selected {
                     // `deleteSelected`: the panels of the seat make way.
                     if self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
-                        self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+                        self.toast = Some(tr("The editor's code is not saved: Ctrl+S first.", "Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.").into());
                         return;
                     }
                     self.gone = self.editor.take().or(self.gone.take());
                     self.compose = None;
                     self.open_removal(server, ctx, vec![flow.nodes[i].id.clone()]);
                 } else {
-                    self.toast = Some("Sélectionnez un objet à supprimer.".into());
+                    self.toast = Some(tr("Select an object to delete.", "Sélectionnez un objet à supprimer.").into());
                 }
             }
             Act::OpenInDss => {
                 if let (Some(i), Ok(c)) = (self.selected, server.client(&self.instance))
                     && let Err(e) = crate::ui::open_in_browser(&dss_url(&c.instance().url, &self.project, &flow.nodes[i]))
                 {
-                    crate::journal!("app: navigateur injoignable : {e:#}");
+                    crate::journal!("app: browser unreachable: {e:#}");
                 }
             }
             Act::Lineage => {
                 self.frame_lit(&flow);
                 self.signals.push("lineage");
                 if let (Some(m), Some(lit)) = (&self.multi, &self.lineage) {
-                    self.toast = Some(format!("{} objet(s) en amont et en aval des {} sélectionnés", lit.len() - m.ids.len(), m.ids.len()));
+                    self.toast = Some(tr(format!("{} object(s) upstream and downstream of the {} selected", lit.len() - m.ids.len(), m.ids.len()), format!("{} objet(s) en amont et en aval des {} sélectionnés", lit.len() - m.ids.len(), m.ids.len())));
                 } else if let (Some(i), Some(lit)) = (self.selected, &self.lineage) {
-                    self.toast = Some(format!("{} objet(s) en amont et en aval de {}", lit.len().saturating_sub(1), flow.nodes[i].name));
+                    self.toast = Some(tr(format!("{} object(s) upstream and downstream of {}", lit.len().saturating_sub(1), flow.nodes[i].name), format!("{} objet(s) en amont et en aval de {}", lit.len().saturating_sub(1), flow.nodes[i].name)));
                 }
             }
             // What is lit — a filter, a lineage, a scenario's objects — taken
@@ -2421,9 +2422,9 @@ impl FlowView {
             Act::SelectLit => {
                 let lit: Vec<String> = flow.nodes.iter().filter(|n| self.lineage.as_ref().is_some_and(|l| l.contains(&n.id))).map(|n| n.id.clone()).collect();
                 if lit.len() < 2 {
-                    self.toast = Some("Allumez d'abord au moins deux objets — un filtre, un lineage, un scénario.".into());
+                    self.toast = Some(tr("First light at least two objects — a filter, a lineage, a scenario.", "Allumez d'abord au moins deux objets — un filtre, un lineage, un scénario.").into());
                 } else {
-                    self.toast = Some(format!("{} objets sélectionnés", lit.len()));
+                    self.toast = Some(tr(format!("{} objects selected", lit.len()), format!("{} objets sélectionnés", lit.len())));
                     self.set_selection(lit);
                 }
             }
@@ -2445,7 +2446,7 @@ impl FlowView {
             Act::Isolate => self.dock_ask = Some(if self.isolated.is_some() { DockAsk::LeaveIsolation } else { DockAsk::Isolate }),
             Act::Filter(q, kind) => {
                 let hits = filter_nodes(&flow, &q, kind);
-                self.filter = Some(format!("« {q} » · {} objets", hits.len()));
+                self.filter = Some(format!("« {q} » · {} {}", hits.len(), tr("objects", "objets")));
                 self.lineage = Some(hits);
                 self.frame_lit(&flow);
             }
@@ -2460,7 +2461,7 @@ impl FlowView {
                     _ => HashSet::new(),
                 };
                 self.select(None);
-                self.filter = Some(format!("Colonne {} · {} datasets", super::sample::col_name(&name, &server.config().sql_names), hits.len()));
+                self.filter = Some(format!("{} {} · {} datasets", tr("Column", "Colonne"), super::sample::col_name(&name, &server.config().sql_names), hits.len()));
                 self.lineage = Some(hits);
                 self.frame_lit(&flow);
             }
@@ -2492,7 +2493,7 @@ impl FlowView {
         }
     }
 
-    /// « Durées » and « Changements » under the bar, and what a click in
+    /// « Durations » and « Changes » under the bar, and what a click in
     /// them asks (`onPick`, `onCritical`, `onHistory`).
     pub fn views_ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, island: Rect, items: &[kit::Item], full: Rect) {
         use super::views::Ask;
@@ -2513,7 +2514,7 @@ impl FlowView {
             // The chain lit as a lineage is: a route through the project.
             Ask::Critical(chain) => {
                 self.select(None);
-                self.filter = Some(format!("Chemin le plus long · {} objets", chain.len()));
+                self.filter = Some(tr(format!("Longest path · {} objects", chain.len()), format!("Chemin le plus long · {} objets", chain.len())));
                 self.lineage = Some(chain.into_iter().collect());
                 self.scen_lit = false;
             }
@@ -2583,7 +2584,7 @@ impl FlowView {
                 if let (Some(sc), Ok(c)) = (&self.scenario, server.client(&self.instance))
                     && let Err(e) = crate::ui::open_in_browser(&super::scenarios::dss_url(&c.instance().url, &self.project, &sc.id))
                 {
-                    crate::journal!("app: navigateur injoignable : {e:#}");
+                    crate::journal!("app: browser unreachable: {e:#}");
                 }
             }
             Ask::Map(id) => self.scenarios.open_map(&id, ctx.input(|i| i.time)),
@@ -2624,16 +2625,16 @@ impl FlowView {
         let Some(flow) = self.flow.clone() else { return };
         let hits: HashSet<String> = refs.iter().filter(|r| flow.nodes.iter().any(|n| &n.id == *r)).cloned().collect();
         let n = hits.len();
-        let objets = format!("{n} objet{}", if n > 1 { "s" } else { "" });
+        let objets = format!("{n} {}{}", tr("object", "objet"), if n > 1 { "s" } else { "" });
         if n < refs.len() {
-            self.toast = Some(format!("{n} allumés ici sur {} : le reste est dans d'autres projets.", refs.len()));
+            self.toast = Some(tr(format!("{n} lit here of {}: the rest is in other projects.", refs.len()), format!("{n} allumés ici sur {} : le reste est dans d'autres projets.", refs.len())));
         }
         // The selection steps aside: the lens says what is lit.
         self.select(None);
         self.filter = Some(match lit {
-            Lit::Orphans => format!("Aucun scénario · {objets}"),
+            Lit::Orphans => format!("{} · {objets}", tr("No scenario", "Aucun scénario")),
             Lit::Step(name) => format!("{name} · {objets}"),
-            Lit::Scenario(name) => format!("Scénario {name} · {objets}"),
+            Lit::Scenario(name) => format!("{} {name} · {objets}", tr("Scenario", "Scénario")),
         });
         // `setMatches`: nothing to light is no lens on the cards.
         self.lineage = (!hits.is_empty()).then_some(hits);
@@ -2689,7 +2690,7 @@ impl FlowView {
         // that is not saved yet.
         let seat = matches!(pick, Pick::Edit | Pick::RecipeSettings | Pick::DatasetSettings | Pick::Rows);
         if seat && self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
-            self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+            self.toast = Some(tr("The editor's code is not saved: Ctrl+S first.", "Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.").into());
             return;
         }
         match pick {
@@ -2728,8 +2729,8 @@ impl FlowView {
         use kit::Entry;
         let item = |label: &str, hint: &str| Entry::Item { label: label.into(), hint: hint.into(), disabled: false };
         let new_ones = |out: &mut Vec<(Entry, Option<(bool, Pick)>)>| {
-            out.push((item("Nouvelle recipe", "N"), Some((false, Pick::Act(Act::Compose("recipe"))))));
-            out.push((item("Nouveau dataset", "⇧N"), Some((false, Pick::Act(Act::Compose("dataset"))))));
+            out.push((item(tr("New recipe", "Nouvelle recipe"), "N"), Some((false, Pick::Act(Act::Compose("recipe"))))));
+            out.push((item(tr("New dataset", "Nouveau dataset"), "⇧N"), Some((false, Pick::Act(Act::Compose("dataset"))))));
         };
         let mut out: Vec<(Entry, Option<(bool, Pick)>)> = vec![];
         // On a card of the selection of several, the menu is about the
@@ -2739,16 +2740,16 @@ impl FlowView {
         {
             let n = m.ids.len();
             let datasets = m.ids.iter().filter(|id| flow.nodes.iter().any(|x| &x.id == *id && x.kind == "dataset" && x.foreign.is_empty())).count();
-            out.push((Entry::Head(format!("{n} objets sélectionnés")), None));
+            out.push((Entry::Head(tr(format!("{n} objects selected"), format!("{n} objets sélectionnés"))), None));
             if datasets > 0 {
-                let label = if datasets > 1 { format!("Nouvelle recipe sur ces {datasets} datasets") } else { "Nouvelle recipe sur ce dataset".into() };
+                let label = if datasets > 1 { tr(format!("New recipe on these {datasets} datasets"), format!("Nouvelle recipe sur ces {datasets} datasets")) } else { tr("New recipe on this dataset", "Nouvelle recipe sur ce dataset").into() };
                 out.push((item(&label, "N"), Some((false, Pick::Act(Act::Compose("recipe"))))));
             }
-            out.push((item("Construire ce qui manque…", "⇧B"), Some((false, Pick::Act(Act::Build(crate::dss::build::BuildMode::Missing))))));
-            out.push((item("Changer de zone…", ""), Some((false, Pick::Act(Act::Zone)))));
-            out.push((item("Vider la sélection", "Échap"), Some((false, Pick::Act(Act::ClearSelection)))));
+            out.push((item(tr("Build what is missing…", "Construire ce qui manque…"), "⇧B"), Some((false, Pick::Act(Act::Build(crate::dss::build::BuildMode::Missing))))));
+            out.push((item(tr("Change zone…", "Changer de zone…"), ""), Some((false, Pick::Act(Act::Zone)))));
+            out.push((item(tr("Clear the selection", "Vider la sélection"), tr("Esc", "Échap")), Some((false, Pick::Act(Act::ClearSelection)))));
             out.push((Entry::Sep, None));
-            out.push((Entry::Danger { label: format!("Supprimer les {n}…"), hint: "Suppr".into() }, Some((false, Pick::Act(Act::Remove)))));
+            out.push((Entry::Danger { label: tr(format!("Delete the {n}…"), format!("Supprimer les {n}…")), hint: tr("Del", "Suppr").into() }, Some((false, Pick::Act(Act::Remove)))));
             return out;
         }
         if let Some(i) = node {
@@ -2758,51 +2759,51 @@ impl FlowView {
             let can_build = !read_only && local && matches!(n.kind.as_str(), "recipe" | "dataset" | "managed_folder" | "saved_model" | "model_evaluation_store");
             let build = |label: &str, hint: &str| Entry::Item { label: label.into(), hint: hint.into(), disabled: !can_build };
             out.push((Entry::Head(n.name.clone()), None));
-            out.push((item("Cadrer le lineage", "L"), Some((true, Pick::Act(Act::Lineage)))));
-            out.push((item("Isoler le lineage", "I"), Some((true, Pick::Act(Act::Isolate)))));
+            out.push((item(tr("Frame the lineage", "Cadrer le lineage"), "L"), Some((true, Pick::Act(Act::Lineage)))));
+            out.push((item(tr("Isolate the lineage", "Isoler le lineage"), "I"), Some((true, Pick::Act(Act::Isolate)))));
             if n.kind == "dataset" && local {
-                out.push((item("Lineage des colonnes", "⇧L"), Some((true, Pick::Columns))));
+                out.push((item(tr("Column lineage", "Lineage des colonnes"), "⇧L"), Some((true, Pick::Columns))));
             }
             out.push((Entry::Sep, None));
-            out.push((build("Construire cet objet", "B"), Some((true, Pick::Act(Act::Build(crate::dss::build::BuildMode::Only))))));
-            out.push((build("Construire ce qui manque", "⇧B"), Some((true, Pick::Act(Act::Build(crate::dss::build::BuildMode::Missing))))));
-            out.push((build("Tout reconstruire en amont…", "⌥B"), Some((true, Pick::Arm))));
+            out.push((build(tr("Build this object", "Construire cet objet"), "B"), Some((true, Pick::Act(Act::Build(crate::dss::build::BuildMode::Only))))));
+            out.push((build(tr("Build what is missing", "Construire ce qui manque"), "⇧B"), Some((true, Pick::Act(Act::Build(crate::dss::build::BuildMode::Missing))))));
+            out.push((build(tr("Rebuild all upstream…", "Tout reconstruire en amont…"), "⌥B"), Some((true, Pick::Arm))));
             out.push((Entry::Sep, None));
             if n.kind == "recipe" {
-                out.push((item("Éditer le code", "E"), Some((true, Pick::Edit))));
-                out.push((item("Ouvrir à côté", "⇧E"), Some((false, Pick::Beside))));
-                out.push((item("Réglages de la recipe", "S"), Some((true, Pick::RecipeSettings))));
+                out.push((item(tr("Edit the code", "Éditer le code"), "E"), Some((true, Pick::Edit))));
+                out.push((item(tr("Open beside", "Ouvrir à côté"), "⇧E"), Some((false, Pick::Beside))));
+                out.push((item(tr("Recipe settings", "Réglages de la recipe"), "S"), Some((true, Pick::RecipeSettings))));
             }
             if n.kind == "dataset" && local {
-                out.push((item("Réglages du dataset", "S"), Some((true, Pick::DatasetSettings))));
-                out.push((item("Premières lignes", "D"), Some((true, Pick::Rows))));
+                out.push((item(tr("Dataset settings", "Réglages du dataset"), "S"), Some((true, Pick::DatasetSettings))));
+                out.push((item(tr("First rows", "Premières lignes"), "D"), Some((true, Pick::Rows))));
                 if n.sub_type == "Snowflake" {
-                    out.push((item("Interroger…", "⇧Q"), Some((false, Pick::Act(Act::Query(n.name.clone()))))));
+                    out.push((item(tr("Query…", "Interroger…"), "⇧Q"), Some((false, Pick::Act(Act::Query(n.name.clone()))))));
                 }
-                out.push((item("Nouvelle recipe à partir d'ici", "N"), Some((true, Pick::Act(Act::Compose("recipe"))))));
+                out.push((item(tr("New recipe from here", "Nouvelle recipe à partir d'ici"), "N"), Some((true, Pick::Act(Act::Compose("recipe"))))));
             }
             if local && (n.kind == "recipe" || n.kind == "dataset") {
-                out.push((item("Renommer…", "F2"), Some((true, Pick::Act(Act::Rename)))));
+                out.push((item(tr("Rename…", "Renommer…"), "F2"), Some((true, Pick::Act(Act::Rename)))));
             }
             if local {
-                out.push((item("Changer de zone…", ""), Some((true, Pick::Act(Act::Zone)))));
+                out.push((item(tr("Change zone…", "Changer de zone…"), ""), Some((true, Pick::Act(Act::Zone)))));
             }
             // One entry, not a list: the panel shows the others.
             let first = self.scenarios.list().and_then(|l| l.as_ref().ok()).and_then(|l| l.coverage.by_object.get(&n.id)).and_then(|v| v.first().cloned());
             if let Some(id) = first {
-                out.push((item(&format!("Voir le scénario {id}"), ""), Some((false, Pick::Act(Act::Scenario(id))))));
+                out.push((item(&tr(format!("See scenario {id}"), format!("Voir le scénario {id}")), ""), Some((false, Pick::Act(Act::Scenario(id))))));
             }
             if local {
                 out.push((Entry::Sep, None));
-                out.push((Entry::Danger { label: "Supprimer…".into(), hint: "Suppr".into() }, Some((true, Pick::Act(Act::Remove)))));
+                out.push((Entry::Danger { label: tr("Delete…", "Supprimer…").into(), hint: tr("Del", "Suppr").into() }, Some((true, Pick::Act(Act::Remove)))));
             }
         } else if let Some(z) = zone {
             let zone = &flow.zones[z];
-            out.push((Entry::Head(if zone.name.is_empty() { "Zone par défaut".into() } else { zone.name.clone() }), None));
-            out.push((Entry::Item { label: "Modifier la zone…".into(), hint: String::new(), disabled: zone.id.is_empty() }, Some((false, Pick::EditZone(z)))));
-            out.push((item("Sélectionner ses objets", ""), Some((false, Pick::SelectZone(z)))));
-            out.push((item("Ouvrir la zone", ""), Some((false, Pick::OpenZone(z)))));
-            out.push((item("Voir tout le projet", "F"), Some((false, Pick::Act(Act::Fit)))));
+            out.push((Entry::Head(if zone.name.is_empty() { tr("Default zone", "Zone par défaut").into() } else { zone.name.clone() }), None));
+            out.push((Entry::Item { label: tr("Edit the zone…", "Modifier la zone…").into(), hint: String::new(), disabled: zone.id.is_empty() }, Some((false, Pick::EditZone(z)))));
+            out.push((item(tr("Select its objects", "Sélectionner ses objets"), ""), Some((false, Pick::SelectZone(z)))));
+            out.push((item(tr("Open the zone", "Ouvrir la zone"), ""), Some((false, Pick::OpenZone(z)))));
+            out.push((item(tr("See the whole project", "Voir tout le projet"), "F"), Some((false, Pick::Act(Act::Fit)))));
             if !zone_mode {
                 out.push((Entry::Sep, None));
                 new_ones(&mut out);
@@ -2810,10 +2811,10 @@ impl FlowView {
         } else {
             new_ones(&mut out);
             out.push((Entry::Sep, None));
-            out.push((item("Ajuster la vue", "F"), Some((false, Pick::Act(Act::Fit)))));
-            out.push((item("Rafraîchir le flow", "R"), Some((false, Pick::Act(Act::Reload)))));
-            out.push((item("Variables du projet", "V"), Some((false, Pick::Act(Act::Variables)))));
-            out.push((item("Documentation du projet", ""), Some((false, Pick::Act(Act::Docs)))));
+            out.push((item(tr("Fit the view", "Ajuster la vue"), "F"), Some((false, Pick::Act(Act::Fit)))));
+            out.push((item(tr("Refresh the flow", "Rafraîchir le flow"), "R"), Some((false, Pick::Act(Act::Reload)))));
+            out.push((item(tr("Project variables", "Variables du projet"), "V"), Some((false, Pick::Act(Act::Variables)))));
+            out.push((item(tr("Project documentation", "Documentation du projet"), ""), Some((false, Pick::Act(Act::Docs)))));
         }
         out
     }
@@ -2831,7 +2832,7 @@ impl FlowView {
     /// closed — but not over code that is not saved yet.
     fn open_variables(&mut self, server: &Server, ctx: &egui::Context) {
         if self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
-            self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+            self.toast = Some(tr("The editor's code is not saved: Ctrl+S first.", "Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.").into());
             return;
         }
         self.editor = None;
@@ -2848,7 +2849,7 @@ impl FlowView {
     /// panel there closed — but not over code that is not saved yet.
     fn open_docs(&mut self, server: &Server) {
         if self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
-            self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+            self.toast = Some(tr("The editor's code is not saved: Ctrl+S first.", "Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.").into());
             return;
         }
         self.editor = None;
@@ -2870,7 +2871,7 @@ impl FlowView {
     fn open_compose(&mut self, server: &Server, ctx: &egui::Context, kind: &'static str) {
         let Some(flow) = self.flow.clone() else { return };
         if self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
-            self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+            self.toast = Some(tr("The editor's code is not saved: Ctrl+S first.", "Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.").into());
             return;
         }
         self.editor = None;
@@ -2917,7 +2918,7 @@ impl FlowView {
         }
         let Some(n) = self.selected.and_then(|i| self.flow.as_ref().map(|f| f.nodes[i].clone())) else { return };
         if !self.renamable(server, &n) {
-            self.toast = Some(if n.foreign.is_empty() { format!("{} ne peut pas être renommé ici.", n.name) } else { format!("{} appartient au projet {} : à renommer depuis là.", n.name, n.foreign) });
+            self.toast = Some(if n.foreign.is_empty() { tr(format!("{} cannot be renamed here.", n.name), format!("{} ne peut pas être renommé ici.", n.name)) } else { tr(format!("{} belongs to project {}: rename it from there.", n.name, n.foreign), format!("{} appartient au projet {} : à renommer depuis là.", n.name, n.foreign)) });
             return;
         }
         if self.insp_rename.is_none() {
@@ -2967,20 +2968,20 @@ impl FlowView {
             let outputs: Vec<_> = flow.edges.iter().filter(|e| e.from == n.id).filter_map(|e| by_id(&e.to)).filter(|o| o.kind == "dataset").collect();
             match outputs.len() {
                 0 => {
-                    self.toast = Some(format!("{} n'écrit aucun dataset de ce projet : pas de colonnes à suivre.", n.name));
+                    self.toast = Some(tr(format!("{} writes no dataset of this project: no columns to follow.", n.name), format!("{} n'écrit aucun dataset de ce projet : pas de colonnes à suivre.", n.name)));
                     return;
                 }
                 1 => {}
-                k => self.toast = Some(format!("{} écrit {k} datasets : colonnes de {}.", n.name, outputs[0].name)),
+                k => self.toast = Some(tr(format!("{} writes {k} datasets: columns of {}.", n.name, outputs[0].name), format!("{} écrit {k} datasets : colonnes de {}.", n.name, outputs[0].name))),
             }
             node = Some(outputs[0]);
         }
         let Some(n) = node.filter(|n| n.kind == "dataset") else {
-            self.toast = Some("Sélectionnez un dataset pour en voir les colonnes.".into());
+            self.toast = Some(tr("Select a dataset to see its columns.", "Sélectionnez un dataset pour en voir les colonnes.").into());
             return;
         };
         if !n.foreign.is_empty() {
-            self.toast = Some(format!("{} appartient au projet {} : ses colonnes se lisent depuis ce projet-là.", n.name, n.foreign));
+            self.toast = Some(tr(format!("{} belongs to project {}: its columns are read from that project.", n.name, n.foreign), format!("{} appartient au projet {} : ses colonnes se lisent depuis ce projet-là.", n.name, n.foreign)));
             return;
         }
         let (s, i, p, d) = (server.clone(), self.instance.clone(), self.project.clone(), n.id.clone());
@@ -2989,7 +2990,7 @@ impl FlowView {
             s.column_lineage(&client, &p, &d, "").await.map_err(|e| format!("{e:#}"))
         });
         self.col_read = Some((n.id.clone(), task));
-        self.col_track = Some((format!("Colonnes de {}", n.name), None));
+        self.col_track = Some((format!("{} {}", tr("Columns of", "Colonnes de"), n.name), None));
     }
 
     /// The lineage read: said when there is nothing to draw, drawn otherwise
@@ -3056,7 +3057,7 @@ impl FlowView {
             .then(|| self.flow.as_ref().and_then(|f| f.nodes.iter().find(|n| n.id == r.name && n.kind == "recipe").cloned()))
             .flatten();
         let Some(node) = node else {
-            self.toast = Some(format!("{} n'est pas dans le flow affiché : ouvrez son projet pour l'éditer.", r.name));
+            self.toast = Some(tr(format!("{} is not in the flow shown: open its project to edit it.", r.name), format!("{} n'est pas dans le flow affiché : ouvrez son projet pour l'éditer.", r.name)));
             return;
         };
         if let Some(ed) = &mut self.editor
@@ -3142,7 +3143,7 @@ impl FlowView {
         let Some(flow) = &self.flow else { return };
         let ids = self.lineage.clone().unwrap_or_default();
         if ids.len() < 2 {
-            self.toast = Some("Rien à isoler : sélectionnez un objet, ou allumez un lineage ou une recherche.".into());
+            self.toast = Some(tr("Nothing to isolate: select an object, or light a lineage or a search.", "Rien à isoler : sélectionnez un objet, ou allumez un lineage ou une recherche.").into());
             return;
         }
         // The scale one was reading at: isolating is not a request to be
@@ -3162,12 +3163,12 @@ impl FlowView {
     pub fn show_job(&mut self, server: &Server, ctx: &egui::Context, j: &super::jobs::Job) {
         let Some(flow) = &self.flow else { return };
         let Some(dag) = super::jobs::job_graph(j, flow, &self.project) else {
-            self.toast = Some("Ce build ne peut pas être posé sur le flow affiché.".into());
+            self.toast = Some(tr("This build cannot be laid on the flow shown.", "Ce build ne peut pas être posé sur le flow affiché.").into());
             return;
         };
         let ids: HashSet<String> = dag.nodes.iter().map(|s| s.to_string()).collect();
         let steps: usize = dag.stages.iter().map(Vec::len).sum();
-        let said = format!("{steps} étapes en {} paliers", dag.stages.len());
+        let said = tr(format!("{steps} steps in {} stages", dag.stages.len()), format!("{steps} étapes en {} paliers", dag.stages.len()));
         let states = super::jobs::job_states(j, flow, &self.project);
         // The selection stays, and the build is framed whole beside it.
         let keep = self.selected.map(|i| flow.nodes[i].id.clone());
@@ -3203,7 +3204,7 @@ impl FlowView {
             }
             None => {
                 (self.job_view, self.job) = (None, None);
-                format!("{} objets isolés", how.count)
+                tr(format!("{} objects isolated", how.count), format!("{} objets isolés", how.count))
             }
         };
         let landing = how.keep.and_then(|id| f.nodes.iter().position(|n| n.id == id));
@@ -3265,7 +3266,7 @@ impl FlowView {
             return self.select(ids.first().and_then(|id| flow.nodes.iter().position(|n| &n.id == id)));
         }
         if self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
-            self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+            self.toast = Some(tr("The editor's code is not saved: Ctrl+S first.", "Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.").into());
             return;
         }
         // The panels about one object step aside, and the storage of a set.
@@ -3373,10 +3374,10 @@ impl FlowView {
                                 self.act(Act::Storage, server, &ctx);
                             }
                         }
-                        None => self.toast = Some("Sélectionnez un dataset.".into()),
+                        None => self.toast = Some(tr("Select a dataset.", "Sélectionnez un dataset.").into()),
                         Some(n) if n.kind == "recipe" => self.run_pick(server, &ctx, &flow, n, Pick::RecipeSettings),
                         Some(n) if n.kind == "dataset" => self.run_pick(server, &ctx, &flow, n, if data { Pick::Rows } else { Pick::DatasetSettings }),
-                        Some(n) => self.toast = Some(format!("{} n'a pas de réglages qui s'ouvrent ici.", n.name)),
+                        Some(n) => self.toast = Some(tr(format!("{} has no settings that open here.", n.name), format!("{} n'a pas de réglages qui s'ouvrent ici.", n.name))),
                     }
                 }
                 // Walking: not over a selection of several, which an arrow
@@ -3464,11 +3465,11 @@ impl FlowView {
         }
         self.armed_at = None;
         let words = match mode {
-            BuildMode::Only => "cet objet",
-            BuildMode::Missing => "ce qui manque en amont",
-            BuildMode::All => "tout l'amont",
+            BuildMode::Only => tr("this object", "cet objet"),
+            BuildMode::Missing => tr("what is missing upstream", "ce qui manque en amont"),
+            BuildMode::All => tr("all of upstream", "tout l'amont"),
         };
-        self.note = Some((format!("Démarrage du build de {words}…"), inspector::Tone::Running));
+        self.note = Some((tr(format!("Starting the build of {words}…"), format!("Démarrage du build de {words}…")), inspector::Tone::Running));
         self.asks.push(Ask::Build { objects: vec![n.id.clone()], mode });
     }
 
@@ -3521,7 +3522,7 @@ impl FlowView {
             return;
         }
         if self.editor.as_ref().is_some_and(|ed| ed.dirty()) {
-            self.toast = Some("Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.".into());
+            self.toast = Some(tr("The editor's code is not saved: Ctrl+S first.", "Le code de l'éditeur n'est pas enregistré : Ctrl+S d'abord.").into());
             return;
         }
         self.opened += 1;
@@ -3557,15 +3558,15 @@ impl FlowView {
         ui.painter().rect_filled(full, 0.0, p.bg);
         ui.scope_builder(egui::UiBuilder::new().max_rect(full.shrink2(vec2(0.0, 80.0))), |ui| {
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new(format!("Flow de {} illisible", self.project)).font(sans(16.0, 600)));
+                ui.label(RichText::new(tr(format!("Unreadable flow of {}", self.project), format!("Flow de {} illisible", self.project))).font(sans(16.0, 600)));
                 ui.add_space(6.0);
                 ui.label(RichText::new(e).color(p.danger));
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Réessayer").clicked() {
+                    if ui.button(tr("Retry", "Réessayer")).clicked() {
                         self.reload(server, ui.ctx());
                     }
-                    if ui.button("Projets").clicked() {
+                    if ui.button(tr("Projects", "Projets")).clicked() {
                         go = Go::Home;
                     }
                 });
@@ -3637,9 +3638,9 @@ pub fn stats(f: &FlowResponse, width: f32) -> Vec<(String, &'static str)> {
         return vec![];
     }
     let s = &f.stats;
-    let mut out = vec![(s.node_count.to_string(), "objets"), (s.edge_count.to_string(), "liens")];
+    let mut out = vec![(s.node_count.to_string(), tr("objects", "objets")), (s.edge_count.to_string(), tr("links", "liens"))];
     if width > 1750.0 {
-        out.push((s.layer_count.to_string(), "niveaux"));
+        out.push((s.layer_count.to_string(), tr("levels", "niveaux")));
         if s.zone_count > 0 {
             out.push((s.zone_count.to_string(), "zones"));
         }
@@ -3656,11 +3657,11 @@ fn buildability(server: &Server, instance: &str, n: &crate::ui::flow::FlowNode) 
         return Some(why);
     }
     if !n.foreign.is_empty() {
-        return Some(format!("{} appartient au projet {} : à construire depuis là.", n.name, n.foreign));
+        return Some(tr(format!("{} belongs to project {}: build it from there.", n.name, n.foreign), format!("{} appartient au projet {} : à construire depuis là.", n.name, n.foreign)));
     }
     match n.kind.as_str() {
         "recipe" | "dataset" | "managed_folder" | "saved_model" | "model_evaluation_store" => None,
-        k => Some(format!("DSS ne sait pas construire un objet de type {}.", k.replace('_', " "))),
+        k => Some(tr(format!("DSS cannot build an object of type {}.", k.replace('_', " ")), format!("DSS ne sait pas construire un objet de type {}.", k.replace('_', " ")))),
     }
 }
 

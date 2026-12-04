@@ -3,6 +3,7 @@
 //! greeting and what the instance holds, the search, the invitation to the
 //! tour, the projects last opened, and every project in rows.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -40,7 +41,7 @@ pub(crate) struct Home {
     mark_at: (Rect, f32, Rect),
     /// The search field as last drawn, for the tour (`#home-search`).
     pub search_at: Rect,
-    /// « Faire la visite » pressed: the window starts the tour.
+    /// « Take the tour » pressed: the window starts the tour.
     pub tour_asked: bool,
 }
 
@@ -83,7 +84,7 @@ pub fn remember(server: &Server, instance: &str, key: &str) {
     next.extend(recents(server, instance).into_iter().filter(|k| k != key));
     next.truncate(MAX_RECENT);
     if let Err(e) = server.prefs.set(&recent_pref(instance), Some(serde_json::to_string(&next).unwrap_or_default())) {
-        crate::journal!("app: projets récents non retenus : {e:#}");
+        crate::journal!("app: recent projects not kept: {e:#}");
     }
 }
 
@@ -196,13 +197,13 @@ impl Home {
     fn title(&mut self) -> String {
         match self.projects().map(greeting) {
             Some(g) if !g.is_empty() => g,
-            Some(_) => "Projets".into(),
+            Some(_) => tr("Projects", "Projets").into(),
             None => self.seen_title(),
         }
     }
 
     fn seen_title(&self) -> String {
-        if self.seen.greet.is_empty() { "Projets".into() } else { self.seen.greet.clone() }
+        if self.seen.greet.is_empty() { tr("Projects", "Projets").into() } else { self.seen.greet.clone() }
     }
 
     /// `keepSeen`: the greeting and the recent projects' names, written as
@@ -220,7 +221,7 @@ impl Home {
         if server.prefs.snapshot().get(&key) != Some(&next)
             && let Err(e) = server.prefs.set(&key, Some(next))
         {
-            crate::journal!("app: accueil non retenu : {e:#}");
+            crate::journal!("app: home not kept: {e:#}");
         }
     }
 
@@ -264,15 +265,16 @@ impl Home {
         let font = sans(14.0, 400);
         let n = projects.len();
         let (before, after) = if n == 0 {
-            ("Aucun projet sur ".to_string(), String::new())
+            (tr("No project on ", "Aucun projet sur ").to_string(), String::new())
         } else {
             let mut after = String::new();
             if projects.iter().any(|pr| pr.modified_on > 0) {
                 let since = chrono::Utc::now().timestamp_millis() - WEEK_MS;
                 let week = projects.iter().filter(|pr| pr.modified_on > since).count();
-                after = format!("{week} modifié{} ces sept derniers jours", if week > 1 { "s" } else { "" });
+                after = tr(format!("{week} changed in the last seven days"), format!("{week} modifié{} ces sept derniers jours", if week > 1 { "s" } else { "" }));
             }
-            (format!("{n} projet{} sur ", if n > 1 { "s" } else { "" }), after)
+            let s = if n > 1 { "s" } else { "" };
+            (tr(format!("{n} project{s} on "), format!("{n} projet{s} sur ")), after)
         };
         let w = |s: &str, f: &egui::FontId| painter.layout_no_wrap(s.to_string(), f.clone(), p.text).size().x;
         let chip_font = mono(12.0, 400);
@@ -315,7 +317,7 @@ impl Home {
             .frame(egui::Frame::NONE)
             .font(sans(14.0, 400))
             .text_color(p.text)
-            .hint_text(egui::RichText::new("Chercher un projet, un propriétaire…").color(p.text_faint).font(sans(14.0, 400)))
+            .hint_text(egui::RichText::new(tr("Search a project, an owner…", "Chercher un projet, un propriétaire…")).color(p.text_faint).font(sans(14.0, 400)))
             .align(egui::Align2::LEFT_CENTER)
             .desired_width(field.width());
         let mut resp = ui.put(field, edit);
@@ -345,7 +347,7 @@ impl Home {
         r.bottom()
     }
 
-    /// "Reprendre" and "Tous les projets".
+    /// "Pick up" and "All projects".
     /// While the listing is on its way, what is known without it: the
     /// recent keys, the last listing's names for them, the headings.
     #[allow(clippy::too_many_arguments)]
@@ -375,8 +377,8 @@ impl Home {
         };
         if !recent.is_empty() {
             y += 44.0;
-            section_head(&painter, p, left, y, "Reprendre");
-            let note = if recent.len() == 1 { "Votre dernier projet ouvert".to_string() } else { format!("Vos {} derniers projets ouverts", recent.len()) };
+            section_head(&painter, p, left, y, tr("Pick up", "Reprendre"));
+            let note = if recent.len() == 1 { tr("Your last opened project", "Votre dernier projet ouvert").to_string() } else { tr(format!("Your last {} opened projects", recent.len()), format!("Vos {} derniers projets ouverts", recent.len())) };
             painter.text(pos2(left + w, y + 15.0), Align2::RIGHT_CENTER, note, sans(12.0, 400), p.text_faint);
             y += 30.0 + 12.0;
             // `repeat(auto-fill, minmax(260px, 1fr))`.
@@ -409,9 +411,9 @@ impl Home {
         } else {
             format!("{} / {}", shown.len(), all.len())
         };
-        let x = section_head(&painter, p, left, y, "Tous les projets");
+        let x = section_head(&painter, p, left, y, tr("All projects", "Tous les projets"));
         faded.text(pos2(x, y + 15.0), Align2::LEFT_CENTER, count, mono(12.0, 400), p.text_faint);
-        let sort = ["Nom", "Modifié"];
+        let sort = [tr("Name", "Nom"), tr("Changed", "Modifié")];
         let at = pos2(left + w - kit::seg_width(&painter, p, &sort), y + 1.0);
         if let (_, Some(k)) = kit::seg(ui, &painter, p, at, ui.scope_id().with("sort"), &sort, Some(self.by_modified as usize))
             && (k == 1) != self.by_modified
@@ -442,9 +444,9 @@ impl Home {
         }
 
         let empty = if all.is_empty() {
-            Some("Aucun projet accessible avec cette clé.".to_string())
+            Some(tr("No project reachable with this key.", "Aucun projet accessible avec cette clé.").to_string())
         } else if shown.is_empty() {
-            Some(format!("Aucun projet ne correspond à « {} »", self.search.trim()))
+            Some(tr(format!("No project matches « {} »", self.search.trim()), format!("Aucun projet ne correspond à « {} »", self.search.trim())))
         } else {
             None
         };
@@ -547,7 +549,7 @@ fn paint_mark(ui: &mut egui::Ui, p: &Palette, m: &mut Mark, shown_at: f64, r: Re
 
 /// What a flow being read shows, where the page turns a wheel: the home
 /// screen's mark in the middle, drawing itself in and then lighting lineage
-/// after lineage at the canvas's pace, over the page's « Chargement de X… ».
+/// after lineage at the canvas's pace, over the page's « Loading X… ».
 /// Opened from the home screen, the mark goes on as it was: once the rest
 /// has faded out it glides to the middle on --ease-morph. A flow read in
 /// less than `LOADER_DELAY_S` never shows the loader; it leaves over --dur,
@@ -932,7 +934,7 @@ fn hm_ease(t: f32) -> f32 {
 
 /// `greeting`: the name DSS shows for the key's owner, as DSS writes it.
 fn greeting(r: &ProjectsResponse) -> String {
-    r.me.as_ref().map_or(String::new(), |m| format!("Bonjour, {}", if m.name.is_empty() { &m.login } else { &m.name }))
+    r.me.as_ref().map_or(String::new(), |m| format!("{}, {}", tr("Hello", "Bonjour"), if m.name.is_empty() { &m.login } else { &m.name }))
 }
 
 /// The hero's ground: the flow's dots, 24 px apart, fading towards the edge
@@ -969,31 +971,32 @@ fn section_head(painter: &egui::Painter, p: &Palette, left: f32, y: f32, title: 
 }
 
 /// `.home-tour`: the invitation, until it is answered.
-/// Answers where it ends, and « Faire la visite » pressed.
+/// Answers where it ends, and « Take the tour » pressed.
 fn tour_invite(ui: &mut egui::Ui, server: &Server, p: &Palette, left: f32, w: f32, y: f32) -> (f32, bool) {
     let painter = ui.painter().clone();
     let r = Rect::from_min_size(pos2(left, y), vec2(w, 73.0));
     painter.rect(r, kit::RADIUS + 3.0, p.bg_panel, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
-    painter.text(pos2(r.left() + 18.0, r.top() + 14.0 + 10.0), Align2::LEFT_CENTER, "Première fois ici ?", sans(14.0, 600), p.text);
+    painter.text(pos2(r.left() + 18.0, r.top() + 14.0 + 10.0), Align2::LEFT_CENTER, tr("First time here?", "Première fois ici ?"), sans(14.0, 600), p.text);
     painter.text(
         pos2(r.left() + 18.0, r.top() + 14.0 + 20.0 + 3.0 + 9.5),
         Align2::LEFT_CENTER,
-        "Une visite de deux minutes, sur un de vos projets : le flow, le lineage, le code, la recherche.",
+        tr("A two-minute tour, on one of your projects: the flow, the lineage, the code, the search.", "Une visite de deux minutes, sur un de vos projets : le flow, le lineage, le code, la recherche."),
         sans(13.0, 400),
         p.text_dim,
     );
     let font = sans(13.0, 450);
     let width = |t: &str| 1.0 + 9.0 + painter.layout_no_wrap(t.to_string(), font.clone(), p.text).size().x + 9.0 + 1.0;
-    let go_w = width("Faire la visite");
+    let (go_label, later_label) = (tr("Take the tour", "Faire la visite"), tr("Later", "Plus tard"));
+    let go_w = width(go_label);
     let go = Rect::from_min_size(pos2(r.right() - 14.0 - go_w, r.center().y - 13.5), vec2(go_w, 27.0));
-    let later_w = width("Plus tard");
+    let later_w = width(later_label);
     let later = Rect::from_min_size(pos2(go.left() - 8.0 - later_w, go.top()), vec2(later_w, 27.0));
     // `.btn`'s hover comes in over --dur.
     let id = ui.scope_id().with("tour-later");
     let lr = ui.interact(later, id, Sense::click());
     let h = kit::fade(ui, id, lr.hovered());
     painter.rect_filled(later, kit::RADIUS_SM, if lr.is_pointer_button_down_on() { p.bg_active } else { p.bg_hover.gamma_multiply(h) });
-    painter.text(later.center(), Align2::CENTER_CENTER, "Plus tard", font.clone(), kit::mix(p.text_dim, p.text, h));
+    painter.text(later.center(), Align2::CENTER_CENTER, later_label, font.clone(), kit::mix(p.text_dim, p.text, h));
     if lr.clicked() {
         let _ = server.prefs.set(super::tour::PREF, Some("later".into()));
     }
@@ -1001,7 +1004,7 @@ fn tour_invite(ui: &mut egui::Ui, server: &Server, p: &Palette, left: f32, w: f3
     let gr = ui.interact(go, id, Sense::click());
     let h = kit::fade(ui, id, gr.hovered());
     painter.rect_filled(go, kit::RADIUS_SM, kit::mix(p.accent, kit::accent_hover(p), h));
-    painter.text(go.center(), Align2::CENTER_CENTER, "Faire la visite", sans(13.0, 500), Color32::WHITE);
+    painter.text(go.center(), Align2::CENTER_CENTER, go_label, sans(13.0, 500), Color32::WHITE);
     if gr.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -1107,24 +1110,27 @@ pub(crate) fn read(server: &Server, ctx: &egui::Context, instance: &str) -> Task
 fn ago(ms: i64) -> String {
     let min = (ms.max(0) as f64) / 60000.0;
     if min < 1.0 {
-        return "à l'instant".into();
+        return tr("just now", "à l'instant").into();
     }
     if min < 60.0 {
-        return format!("il y a {} min", min.round());
+        return tr(format!("{} min ago", min.round()), format!("il y a {} min", min.round()));
     }
     let h = min / 60.0;
     if h < 24.0 {
-        return format!("il y a {} h", h.round());
+        return tr(format!("{} h ago", h.round()), format!("il y a {} h", h.round()));
     }
     let d = (h / 24.0).round();
     if d == 1.0 {
-        return "hier".into();
+        return tr("yesterday", "hier").into();
     }
     if d < 31.0 {
-        return format!("il y a {d} j");
+        return tr(format!("{d} d ago"), format!("il y a {d} j"));
     }
     if d < 365.0 {
-        return format!("il y a {} mois", (d / 30.0).round());
+        let m = (d / 30.0).round();
+        return tr(format!("{m} month{} ago", if m > 1.0 { "s" } else { "" }), format!("il y a {m} mois"));
     }
-    format!("il y a {} an{}", (d / 365.0).round(), if d >= 730.0 { "s" } else { "" })
+    let y = (d / 365.0).round();
+    let s = if d >= 730.0 { "s" } else { "" };
+    tr(format!("{y} year{s} ago"), format!("il y a {y} an{s}"))
 }

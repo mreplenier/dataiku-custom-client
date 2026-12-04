@@ -1,6 +1,6 @@
 //! The list of every shortcut, as shortcuts.js and app.css's `.shortcuts`
 //! have it: a modal over the window, opened by the dock's « ? », the palette
-//! and Ctrl+Maj+?. Static on purpose: a shortcut is a fact about the key
+//! and Ctrl+Shift+?. Static on purpose: a shortcut is a fact about the key
 //! handlers, not about the instance.
 
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, pos2, vec2};
@@ -8,120 +8,123 @@ use eframe::egui::{self, Align2, Rect, Sense, Stroke, pos2, vec2};
 use super::kit;
 use super::motion::{self, Look};
 use super::theme::{Palette, sans};
+use crate::i18n::tr;
 
-/// `GROUPS`: a chord is written with "+", a choice between two with " / ".
-const GROUPS: &[(&str, &[(&str, &str)])] = &[
-    ("Partout", &[
-        ("Ctrl+K", "Palette : tout chercher, toute commande"),
-        ("/", "La même, d'une main"),
-        ("Ctrl+Maj+?", "Cette liste"),
-        ("Ctrl+,", "Réglages"),
-        ("T", "Thème clair / sombre"),
-        ("Échap", "Fermer le dernier panneau ouvert, un par appui, jusqu'à l'accueil"),
-        ("Alt+U / Alt+L", "Dans tout champ où l'on écrit : la sélection en majuscules / minuscules (aussi Ctrl+Maj+U / L, hors Linux)"),
-        ("Alt+← / Alt+→", "Revenir à la place précédente / suivante : un projet, un objet (aussi les boutons de la souris)"),
+/// `GROUPS`: a chord is written with "+", a choice between two with " / ";
+/// the keys in English, `key` names them in French, and every text comes in
+/// English and in French.
+const GROUPS: &[([&str; 2], &[(&str, [&str; 2])])] = &[
+    (["Everywhere", "Partout"], &[
+        ("Ctrl+K", ["Palette: search everything, any command", "Palette : tout chercher, toute commande"]),
+        ("/", ["The same, one-handed", "La même, d'une main"]),
+        ("Ctrl+Shift+?", ["This list", "Cette liste"]),
+        ("Ctrl+,", ["Settings", "Réglages"]),
+        ("T", ["Light / dark theme", "Thème clair / sombre"]),
+        ("Esc", ["Close the last panel opened, one per press, down to the home page", "Fermer le dernier panneau ouvert, un par appui, jusqu'à l'accueil"]),
+        ("Alt+U / Alt+L", ["In any field one writes in: the selection in uppercase / lowercase (also Ctrl+Shift+U / L, except on Linux)", "Dans tout champ où l'on écrit : la sélection en majuscules / minuscules (aussi Ctrl+Maj+U / L, hors Linux)"]),
+        ("Alt+← / Alt+→", ["Go back / forward to the previous / next place: a project, an object (also the mouse buttons)", "Revenir à la place précédente / suivante : un projet, un objet (aussi les boutons de la souris)"]),
     ]),
-    ("L'accueil", &[
-        ("↑ / ↓", "Parcourir les projets"),
-        ("Entrée", "Ouvrir le projet choisi"),
-        ("Échap", "Vider la recherche"),
+    (["The home page", "L'accueil"], &[
+        ("↑ / ↓", ["Go through the projects", "Parcourir les projets"]),
+        ("Enter", ["Open the chosen project", "Ouvrir le projet choisi"]),
+        ("Esc", ["Clear the search", "Vider la recherche"]),
     ]),
-    ("Le flow", &[
-        ("F", "Ajuster à l'écran"),
-        ("C", "Centrer sur l'objet sélectionné"),
-        ("← / →", "Sélectionner l'étape en amont / en aval ; sur une zone, la zone qui l'alimente / qu'elle alimente"),
-        ("↑ / ↓", "Sélectionner l'objet, ou la zone, au-dessus / au-dessous"),
-        ("R", "Recharger depuis DSS"),
-        ("L", "Cadrer le lineage de l'objet"),
-        ("I", "Isoler le lineage, ou en sortir"),
-        ("Maj+L", "Lineage des colonnes du dataset sélectionné — d'une recipe : celui qu'elle écrit —, ou le refermer"),
-        ("H", "Changements récents"),
-        ("A", "Scénarios du projet"),
-        ("V", "Variables du projet"),
-        ("Q", "Console SQL : écrire une requête et l'envoyer à Snowflake"),
+    (["The flow", "Le flow"], &[
+        ("F", ["Fit to screen", "Ajuster à l'écran"]),
+        ("C", ["Center on the selected object", "Centrer sur l'objet sélectionné"]),
+        ("← / →", ["Select the step upstream / downstream; on a zone, the zone that feeds it / that it feeds", "Sélectionner l'étape en amont / en aval ; sur une zone, la zone qui l'alimente / qu'elle alimente"]),
+        ("↑ / ↓", ["Select the object, or the zone, above / below", "Sélectionner l'objet, ou la zone, au-dessus / au-dessous"]),
+        ("R", ["Reload from DSS", "Recharger depuis DSS"]),
+        ("L", ["Frame the object's lineage", "Cadrer le lineage de l'objet"]),
+        ("I", ["Isolate the lineage, or leave it", "Isoler le lineage, ou en sortir"]),
+        ("Shift+L", ["Column lineage of the selected dataset — of a recipe: the one it writes —, or close it", "Lineage des colonnes du dataset sélectionné — d'une recipe : celui qu'elle écrit —, ou le refermer"]),
+        ("H", ["Recent changes", "Changements récents"]),
+        ("A", ["Project scenarios", "Scénarios du projet"]),
+        ("V", ["Project variables", "Variables du projet"]),
+        ("Q", ["SQL console: write a query and send it to Snowflake", "Console SQL : écrire une requête et l'envoyer à Snowflake"]),
     ]),
-    ("À la souris, sur le flow", &[
-        ("Molette", "Zoomer autour du pointeur"),
-        ("Maj+clic", "Ajouter ou enlever un objet, ou une zone, de la sélection"),
-        ("Maj+glisser", "Sélectionner tout ce que le cadre touche"),
-        ("Double-clic", "Centrer sur l'objet, ouvrir la zone sur la carte, ajuster si c'est le fond ; sur le nom d'une bande, le renommer"),
-        ("Clic droit", "Le menu de l'objet ou de la zone"),
+    (["With the mouse, on the flow", "À la souris, sur le flow"], &[
+        ("Wheel", ["Zoom around the pointer", "Zoomer autour du pointeur"]),
+        ("Shift+click", ["Add or remove an object, or a zone, from the selection", "Ajouter ou enlever un objet, ou une zone, de la sélection"]),
+        ("Shift+drag", ["Select everything the frame touches", "Sélectionner tout ce que le cadre touche"]),
+        ("Double-click", ["Center on the object, open the zone on the map, fit if it is the background; on a band's name, rename it", "Centrer sur l'objet, ouvrir la zone sur la carte, ajuster si c'est le fond ; sur le nom d'une bande, le renommer"]),
+        ("Right click", ["The menu of the object or of the zone", "Le menu de l'objet ou de la zone"]),
     ]),
-    ("Le lineage des colonnes", &[
-        ("F", "Ajuster les tables à l'écran"),
-        ("Maj+L / Échap", "Revenir au flow"),
+    (["The column lineage", "Le lineage des colonnes"], &[
+        ("F", ["Fit the tables to the screen", "Ajuster les tables à l'écran"]),
+        ("Shift+L / Esc", ["Back to the flow", "Revenir au flow"]),
     ]),
-    ("L'objet sélectionné", &[
-        ("E", "Éditer le code de la recipe"),
-        ("Maj+E", "Ouvrir la recipe à côté de l'éditeur, en lecture seule, pour la comparer ou en copier un bout ; elle y reste quand l'éditeur change de recipe"),
-        ("F2", "Renommer la recipe ou le dataset (aussi un clic sur son nom en haut du panneau)"),
-        ("S", "Réglages de la recipe ou du dataset, ou stockage de la sélection"),
-        ("D", "Premières lignes du dataset"),
-        ("Maj+Q", "Interroger la table Snowflake du dataset dans la console SQL"),
-        ("N / Maj+N", "Nouvelle recipe / nouveau dataset"),
-        ("B", "Construire cet objet"),
-        ("Maj+B", "Construire ce qui manque en amont"),
-        ("Alt+B", "Tout reconstruire en amont (à confirmer)"),
-        ("Suppr / Retour", "Supprimer l'objet ou la sélection (à confirmer)"),
+    (["The selected object", "L'objet sélectionné"], &[
+        ("E", ["Edit the recipe's code", "Éditer le code de la recipe"]),
+        ("Shift+E", ["Open the recipe beside the editor, read-only, to compare it or copy a piece of it; it stays there when the editor changes recipe", "Ouvrir la recipe à côté de l'éditeur, en lecture seule, pour la comparer ou en copier un bout ; elle y reste quand l'éditeur change de recipe"]),
+        ("F2", ["Rename the recipe or the dataset (also a click on its name at the top of the panel)", "Renommer la recipe ou le dataset (aussi un clic sur son nom en haut du panneau)"]),
+        ("S", ["Settings of the recipe or the dataset, or storage of the selection", "Réglages de la recipe ou du dataset, ou stockage de la sélection"]),
+        ("D", ["First rows of the dataset", "Premières lignes du dataset"]),
+        ("Shift+Q", ["Query the dataset's Snowflake table in the SQL console", "Interroger la table Snowflake du dataset dans la console SQL"]),
+        ("N / Shift+N", ["New recipe / new dataset", "Nouvelle recipe / nouveau dataset"]),
+        ("B", ["Build this object", "Construire cet objet"]),
+        ("Shift+B", ["Build what is missing upstream", "Construire ce qui manque en amont"]),
+        ("Alt+B", ["Rebuild all upstream (to confirm)", "Tout reconstruire en amont (à confirmer)"]),
+        ("Del / Backspace", ["Delete the object or the selection (to confirm)", "Supprimer l'objet ou la sélection (à confirmer)"]),
     ]),
-    ("Les lignes d'un dataset", &[
-        ("Clic", "Sur le numéro d'une ligne : la voir en fiche"),
-        ("↑ / ↓", "Ligne précédente / suivante dans la fiche (aussi K / J)"),
-        ("Échap", "Fermer la fiche, le filtre ou la comparaison, puis le panneau"),
+    (["A dataset's rows", "Les lignes d'un dataset"], &[
+        ("Click", ["On a row's number: see it as a card", "Sur le numéro d'une ligne : la voir en fiche"]),
+        ("↑ / ↓", ["Previous / next row in the card (also K / J)", "Ligne précédente / suivante dans la fiche (aussi K / J)"]),
+        ("Esc", ["Close the card, the filter or the comparison, then the panel", "Fermer la fiche, le filtre ou la comparaison, puis le panneau"]),
     ]),
-    ("Les champs de code", &[
-        ("Tab / Maj+Tab", "Indenter / désindenter les lignes touchées"),
-        ("Entrée", "Garder l'indentation ; après une parenthèse, ouvrir un bloc ; devant la fermante, la ramener au niveau de son ouvrante"),
-        ("Ctrl+← / →", "Mot précédent / suivant (a.col_name : trois arrêts) ; avec Maj, étendre la sélection"),
-        ("Ctrl+Retour / Suppr", "Effacer jusqu'au début / à la fin du mot"),
-        ("( [ { ' \"", "Fermer la paire, ou entourer la sélection"),
-        ("Retour", "Entre une paire vide, effacer les deux"),
-        ("Ctrl+Z", "Annuler, une paire de parenthèses d'un coup"),
-        ("Ctrl+Maj+Z / Ctrl+Y", "Rétablir"),
-        ("Ctrl+F / Ctrl+H", "Rechercher / remplacer (éditeur de recipe, console) ; la recipe lue à côté se cherche, sans remplacer"),
-        ("Entrée / Maj+Entrée", "Dans la recherche : résultat suivant / précédent (aussi F3 / Maj+F3)"),
-        ("Alt+C / W / R", "Dans la recherche : casse, mot entier, expression régulière"),
-        ("Ctrl+Alt+Entrée", "Dans la recherche : tout remplacer"),
+    (["Code fields", "Les champs de code"], &[
+        ("Tab / Shift+Tab", ["Indent / unindent the lines touched", "Indenter / désindenter les lignes touchées"]),
+        ("Enter", ["Keep the indentation; after a parenthesis, open a block; before the closing one, bring it back to its opening one's level", "Garder l'indentation ; après une parenthèse, ouvrir un bloc ; devant la fermante, la ramener au niveau de son ouvrante"]),
+        ("Ctrl+← / →", ["Previous / next word (a.col_name: three stops); with Shift, extend the selection", "Mot précédent / suivant (a.col_name : trois arrêts) ; avec Maj, étendre la sélection"]),
+        ("Ctrl+Backspace / Del", ["Delete to the start / end of the word", "Effacer jusqu'au début / à la fin du mot"]),
+        ("( [ { ' \"", ["Close the pair, or wrap the selection", "Fermer la paire, ou entourer la sélection"]),
+        ("Backspace", ["Between an empty pair, delete both", "Entre une paire vide, effacer les deux"]),
+        ("Ctrl+Z", ["Undo, a pair of parentheses at once", "Annuler, une paire de parenthèses d'un coup"]),
+        ("Ctrl+Shift+Z / Ctrl+Y", ["Redo", "Rétablir"]),
+        ("Ctrl+F / Ctrl+H", ["Find / replace (recipe editor, console); the recipe read beside is searched, without replacing", "Rechercher / remplacer (éditeur de recipe, console) ; la recipe lue à côté se cherche, sans remplacer"]),
+        ("Enter / Shift+Enter", ["In the search: next / previous result (also F3 / Shift+F3)", "Dans la recherche : résultat suivant / précédent (aussi F3 / Maj+F3)"]),
+        ("Alt+C / W / R", ["In the search: case, whole word, regular expression", "Dans la recherche : casse, mot entier, expression régulière"]),
+        ("Ctrl+Alt+Enter", ["In the search: replace all", "Dans la recherche : tout remplacer"]),
     ]),
-    ("Plusieurs curseurs", &[
-        ("Alt+clic", "Ajouter un curseur, ou retirer celui du clic (éditeur de recipe, console)"),
-        ("Alt+Maj+↑ / ↓", "Ajouter un curseur sur la ligne au-dessus / au-dessous (aussi Ctrl+Alt+↑ / ↓, hors GNOME)"),
-        ("Alt+Maj+glisser", "Tracer une colonne de curseurs"),
-        ("Ctrl+D", "Sélectionner le mot, puis chacune de ses occurrences suivantes"),
-        ("Alt+Entrée", "Dans la recherche : un curseur sur chaque résultat"),
-        ("Échap", "Revenir à un seul curseur ; saisie, effacement, collage et déplacements valent pour tous, un Ctrl+Z les annule d'un coup"),
+    (["Several carets", "Plusieurs curseurs"], &[
+        ("Alt+click", ["Add a caret, or remove the clicked one (recipe editor, console)", "Ajouter un curseur, ou retirer celui du clic (éditeur de recipe, console)"]),
+        ("Alt+Shift+↑ / ↓", ["Add a caret on the line above / below (also Ctrl+Alt+↑ / ↓, except on GNOME)", "Ajouter un curseur sur la ligne au-dessus / au-dessous (aussi Ctrl+Alt+↑ / ↓, hors GNOME)"]),
+        ("Alt+Shift+drag", ["Draw a column of carets", "Tracer une colonne de curseurs"]),
+        ("Ctrl+D", ["Select the word, then each of its next occurrences", "Sélectionner le mot, puis chacune de ses occurrences suivantes"]),
+        ("Alt+Enter", ["In the search: a caret on each result", "Dans la recherche : un curseur sur chaque résultat"]),
+        ("Esc", ["Back to a single caret; typing, deleting, pasting and moving apply to all, one Ctrl+Z undoes them at once", "Revenir à un seul curseur ; saisie, effacement, collage et déplacements valent pour tous, un Ctrl+Z les annule d'un coup"]),
     ]),
-    ("L'éditeur de recipe", &[
-        ("Ctrl+S", "Enregistrer (l'éditeur ne le fait pas tout seul)"),
-        ("Ctrl+Entrée", "Exécuter la requête"),
-        ("Ctrl+Maj+F", "Formater le SQL"),
-        ("Ctrl+Espace", "Proposer une complétion"),
-        ("↑ / ↓", "Parcourir les propositions"),
-        ("Entrée / Tab", "Prendre la proposition"),
-        ("Échap", "Fermer la complétion, la carte du linter, puis l'éditeur"),
+    (["The recipe editor", "L'éditeur de recipe"], &[
+        ("Ctrl+S", ["Save (the editor does not do it on its own)", "Enregistrer (l'éditeur ne le fait pas tout seul)"]),
+        ("Ctrl+Enter", ["Run the query", "Exécuter la requête"]),
+        ("Ctrl+Shift+F", ["Format the SQL", "Formater le SQL"]),
+        ("Ctrl+Space", ["Offer a completion", "Proposer une complétion"]),
+        ("↑ / ↓", ["Go through the suggestions", "Parcourir les propositions"]),
+        ("Enter / Tab", ["Take the suggestion", "Prendre la proposition"]),
+        ("Esc", ["Close the completion, the linter's card, then the editor", "Fermer la complétion, la carte du linter, puis l'éditeur"]),
     ]),
-    ("La console SQL", &[
-        ("Ctrl+Entrée", "Exécuter — la sélection seule s'il y en a une"),
-        ("Ctrl+Maj+F", "Formater le SQL"),
-        ("Ctrl+Espace", "Proposer une complétion : les tables du projet sur la connexion"),
-        ("Échap", "Fermer la complétion, l'historique, le résultat, puis la console"),
-        ("Ctrl+J", "Ouvrir ou fermer la console, de n'importe où"),
+    (["The SQL console", "La console SQL"], &[
+        ("Ctrl+Enter", ["Run — the selection alone if there is one", "Exécuter — la sélection seule s'il y en a une"]),
+        ("Ctrl+Shift+F", ["Format the SQL", "Formater le SQL"]),
+        ("Ctrl+Space", ["Offer a completion: the project's tables on the connection", "Proposer une complétion : les tables du projet sur la connexion"]),
+        ("Esc", ["Close the completion, the history, the result, then the console", "Fermer la complétion, l'historique, le résultat, puis la console"]),
+        ("Ctrl+J", ["Open or close the console, from anywhere", "Ouvrir ou fermer la console, de n'importe où"]),
     ]),
-    ("Scénarios et variables", &[
-        ("Ctrl+S", "Enregistrer le code d'une étape, ou les variables"),
-        ("Tab", "Indenter"),
+    (["Scenarios and variables", "Scénarios et variables"], &[
+        ("Ctrl+S", ["Save a step's code, or the variables", "Enregistrer le code d'une étape, ou les variables"]),
+        ("Tab", ["Indent", "Indenter"]),
     ]),
-    ("La palette", &[
-        ("> @ ! : # * $", "Commandes, datasets, recipes, colonnes, projets, scénarios, code"),
-        ("Tab / Maj+Tab", "Passer au type de résultat suivant / précédent"),
-        ("↑ / ↓", "Parcourir les résultats"),
-        ("Entrée", "Ouvrir le résultat choisi"),
-        ("Maj+Entrée", "Allumer sur le flow tout ce qui répond"),
+    (["The palette", "La palette"], &[
+        ("> @ ! : # * $", ["Commands, datasets, recipes, columns, projects, scenarios, code", "Commandes, datasets, recipes, colonnes, projets, scénarios, code"]),
+        ("Tab / Shift+Tab", ["Go to the next / previous kind of result", "Passer au type de résultat suivant / précédent"]),
+        ("↑ / ↓", ["Go through the results", "Parcourir les résultats"]),
+        ("Enter", ["Open the chosen result", "Ouvrir le résultat choisi"]),
+        ("Shift+Enter", ["Light on the flow everything that answers", "Allumer sur le flow tout ce qui répond"]),
     ]),
-    ("Les panneaux de travail", &[
-        ("Ctrl+Entrée", "Créer depuis le composeur, appliquer le stockage, enregistrer les réglages"),
-        ("Entrée", "Dans le champ d'une nouvelle zone : la créer"),
-        ("Double-clic", "Sur le bord d'un panneau : lui rendre sa taille"),
+    (["The work panels", "Les panneaux de travail"], &[
+        ("Ctrl+Enter", ["Create from the composer, apply the storage, save the settings", "Créer depuis le composeur, appliquer le stockage, enregistrer les réglages"]),
+        ("Enter", ["In a new zone's field: create it", "Dans le champ d'une nouvelle zone : la créer"]),
+        ("Double-click", ["On a panel's edge: give it back its size", "Sur le bord d'un panneau : lui rendre sa taille"]),
     ]),
 ];
 
@@ -131,8 +134,20 @@ pub(crate) fn key(k: &str) -> &str {
     match k {
         "Ctrl" if cfg!(target_os = "macos") => "⌘",
         "Alt" if cfg!(target_os = "macos") => "⌥",
-        "Maj" if cfg!(target_os = "macos") => "⇧",
-        "Retour" if cfg!(target_os = "macos") => "⌫",
+        "Shift" | "Maj" if cfg!(target_os = "macos") => "⇧",
+        "Backspace" | "Retour" if cfg!(target_os = "macos") => "⌫",
+        "Shift" => tr("Shift", "Maj"),
+        "Backspace" => tr("Backspace", "Retour"),
+        "Enter" => tr("Enter", "Entrée"),
+        "Esc" => tr("Esc", "Échap"),
+        "Del" => tr("Del", "Suppr"),
+        "Space" => tr("Space", "Espace"),
+        "Wheel" => tr("Wheel", "Molette"),
+        "Click" => tr("Click", "Clic"),
+        "click" => tr("click", "clic"),
+        "Double-click" => tr("Double-click", "Double-clic"),
+        "Right click" => tr("Right click", "Clic droit"),
+        "drag" => tr("drag", "glisser"),
         k => k,
     }
 }
@@ -176,7 +191,7 @@ impl Shortcuts {
         self.scroll = 0.0;
     }
 
-    /// Draws the list over `full`; answers a press of « Visite guidée ».
+    /// Draws the list over `full`; answers a press of « Guided tour ».
     pub fn ui(&mut self, ui: &mut egui::Ui, p: &Palette, full: Rect) -> bool {
         if !self.open {
             return false;
@@ -230,7 +245,7 @@ impl Shortcuts {
                 rows.iter()
                     .map(|(keys, what)| {
                         let (at, kh) = lay_keys(keys);
-                        let g = painter.layout_job(dd_job(what, p.text_dim));
+                        let g = painter.layout_job(dd_job(tr(what[0], what[1]), p.text_dim));
                         // `align-items: baseline`: the key's text sits a hair lower.
                         // Lines of 18.85: the galley's own height is rounded to pixels.
                         let h = (g.rows.len() as f32 * LINE).max(0.8 + kh);
@@ -268,16 +283,17 @@ impl Shortcuts {
         kit::lift_lg(&painter, p, inner);
         painter.rect(inner, kit::RADIUS_LG, p.bg_elevated, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
 
-        // `.shortcuts-head`: the title, and « Visite guidée » in the corner.
+        // `.shortcuts-head`: the title, and « Guided tour » in the corner.
         let head = Rect::from_min_size(inner.min + vec2(1.0, 1.0), vec2(w - 2.0, head_h - 1.0));
         painter.hline(inner.x_range(), head.bottom() + 0.5, Stroke::new(1.0, p.border));
-        painter.text(pos2(head.left() + 16.0, head.center().y), Align2::LEFT_CENTER, "Raccourcis clavier", sans(13.0, 500), p.text);
+        painter.text(pos2(head.left() + 16.0, head.center().y), Align2::LEFT_CENTER, tr("Keyboard shortcuts", "Raccourcis clavier"), sans(13.0, 500), p.text);
         let mut child = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(inner));
         child.multiply_opacity(rise);
-        let bw = kit::tiny_width(&painter, p, "Visite guidée");
+        let tour_label = tr("Guided tour", "Visite guidée");
+        let bw = kit::tiny_width(&painter, p, tour_label);
         let br = Rect::from_min_size(pos2(head.right() - 12.0 - bw, head.top() + 9.0), vec2(bw, 23.0));
         painter.rect_stroke(br, kit::RADIUS_SM, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
-        let tour = kit::tiny(&mut child, &painter, p, br, ui.scope_id().with("shortcuts-tour"), "Visite guidée", false);
+        let tour = kit::tiny(&mut child, &painter, p, br, ui.scope_id().with("shortcuts-tour"), tour_label, false);
 
         // The body scrolls on its own under the head.
         let body = Rect::from_min_max(pos2(inner.left() + 1.0, head.bottom() + 1.0), pos2(inner.right() - 1.0, inner.bottom() - 1.0));
@@ -299,7 +315,7 @@ impl Shortcuts {
             }
             // `h3`: 12 px, upper case, 0.04 em apart, faint.
             y += 12.0;
-            let job = egui::text::LayoutJob::single_section(title.to_uppercase(), egui::TextFormat { font_id: sans(12.0, 500), color: p.text_faint, extra_letter_spacing: 0.04 * 12.0, ..Default::default() });
+            let job = egui::text::LayoutJob::single_section(tr(title[0], title[1]).to_uppercase(), egui::TextFormat { font_id: sans(12.0, 500), color: p.text_faint, extra_letter_spacing: 0.04 * 12.0, ..Default::default() });
             let tg = bp.layout_job(job);
             bp.galley(pos2(x, y + (12.0 * 1.45 - tg.size().y) / 2.0), tg, p.text_faint);
             y += 12.0 * 1.45 + 6.0;

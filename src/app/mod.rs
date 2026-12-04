@@ -65,6 +65,7 @@ mod walk;
 mod wave;
 mod zone;
 
+use crate::i18n::tr;
 use std::future::Future;
 
 use eframe::egui::{self, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
@@ -150,7 +151,7 @@ struct App {
     /// the flow, and on which instance: the home screen finds it there.
     home_list: Option<(String, Task<Result<crate::ui::listing::ProjectsResponse, String>>)>,
     settings: settings::Settings,
-    /// The list of every shortcut (Ctrl+Maj+?, the dock's « ? »).
+    /// The list of every shortcut (Ctrl+Shift+?, the dock's « ? »).
     shortcuts: shortcuts::Shortcuts,
     /// The top bar's tools island as last drawn: what the settings grow
     /// out of.
@@ -220,7 +221,7 @@ pub fn run(server: Server, start: Start) -> anyhow::Result<()> {
             Ok(Box::new(App { server, palette, screen, snapshot: snapshot::Snapshot::from_env(), frames: snapshot::Frames::from_env(), composing: false, instance_menu: false, next_instance: None, home_list, jobs: Default::default(), toast: None, finder: Default::default(), palette_projects: None, code: Default::default(), edit_on_open: false, settings, shortcuts: Default::default(), tools: None, start_theme, theme_at: None, wipe: None, warmed: 0, places: Default::default(), tour: None, views_at: None }))
         }),
     )
-    .map_err(|e| anyhow::anyhow!("fenêtre : {e}"))
+    .map_err(|e| anyhow::anyhow!("{} {e}", tr("window:", "fenêtre :")))
 }
 
 /// The theme the window opens in, as the settings say: light, dark, the
@@ -515,16 +516,16 @@ impl App {
             Screen::Home(h) => h.instance.clone(),
         };
         match kind {
-            Some("scenario") if !matches!(self.screen, Screen::Flow(_)) => return Source::Notice("Ouvrez un projet pour chercher un scénario.".into()),
+            Some("scenario") if !matches!(self.screen, Screen::Flow(_)) => return Source::Notice(tr("Open a project to search for a scenario.", "Ouvrez un projet pour chercher un scénario.").into()),
             // Asked of the server, which would ask it of every recipe of the
             // instance for a one-letter answer nobody wants.
-            Some("code") if q.chars().count() < 2 => return Source::Notice("Tapez au moins deux caractères à chercher dans le code.".into()),
+            Some("code") if q.chars().count() < 2 => return Source::Notice(tr("Type at least two characters to search for in the code.", "Tapez au moins deux caractères à chercher dans le code.").into()),
             Some("code") => {
                 if let Some(n) = self.code.ask(&self.server, ctx, &instance, q) {
                     return Source::Notice(n);
                 }
             }
-            Some("column") if !matches!(self.screen, Screen::Flow(_)) => return Source::Notice("Ouvrez un projet pour chercher une colonne.".into()),
+            Some("column") if !matches!(self.screen, Screen::Flow(_)) => return Source::Notice(tr("Open a project to search for a column.", "Ouvrez un projet pour chercher une colonne.").into()),
             _ => {}
         }
         let mut out: Vec<Entry<PaletteAct>> = vec![];
@@ -543,20 +544,26 @@ impl App {
                     })),
                 }
                 let command = |label: &str, hint: &'static str, action| Entry { kind: "command", label: label.into(), sub: String::new(), hint, weight: 1.15, pinned: false, action };
-                out.push(command("Chercher une colonne…", ":", PaletteAct::Prefill(":")));
-                out.push(command("Chercher un scénario…", "*", PaletteAct::Prefill("*")));
+                out.push(command(tr("Search a column…", "Chercher une colonne…"), ":", PaletteAct::Prefill(":")));
+                out.push(command(tr("Search a scenario…", "Chercher un scénario…"), "*", PaletteAct::Prefill("*")));
                 Some(f.project.clone())
             }
             Screen::Home(_) => None,
         };
         let command = |label: &str, hint: &'static str, action| Entry { kind: "command", label: label.into(), sub: String::new(), hint, weight: 1.15, pinned: false, action };
         // Not gated on a project: the code search covers the instance.
-        out.push(Entry { sub: "dans les recipes de toute l'instance".into(), ..command("Chercher dans le code…", "$", PaletteAct::Prefill("$")) });
-        out.push(command("Thème clair / sombre", "T", PaletteAct::Theme));
-        out.push(command("Raccourcis clavier", "Ctrl+Maj+?", PaletteAct::Shortcuts));
-        out.push(Entry { sub: "le flow, le lineage, le code et la recherche, sur ce projet".into(), ..command("Visite guidée", "", PaletteAct::Tour) });
-        out.push(command("Réglages", "Ctrl+,", PaletteAct::Settings));
-        out.push(command("Accueil", "Échap", PaletteAct::Home));
+        out.push(Entry {
+            sub: tr("in the recipes of the whole instance", "dans les recipes de toute l'instance").into(),
+            ..command(tr("Search in the code…", "Chercher dans le code…"), "$", PaletteAct::Prefill("$"))
+        });
+        out.push(command(tr("Light / dark theme", "Thème clair / sombre"), "T", PaletteAct::Theme));
+        out.push(command(tr("Keyboard shortcuts", "Raccourcis clavier"), tr("Ctrl+Shift+?", "Ctrl+Maj+?"), PaletteAct::Shortcuts));
+        out.push(Entry {
+            sub: tr("the flow, the lineage, the code and the search, on this project", "le flow, le lineage, le code et la recherche, sur ce projet").into(),
+            ..command(tr("Guided tour", "Visite guidée"), "", PaletteAct::Tour)
+        });
+        out.push(command(tr("Settings", "Réglages"), "Ctrl+,", PaletteAct::Settings));
+        out.push(command(tr("Home", "Accueil"), tr("Esc", "Échap"), PaletteAct::Home));
         // What the code search found, in the server's order: it matched
         // inside the source, which is not on the row (palette.rs ranks a
         // code row by its weight alone).
@@ -568,24 +575,36 @@ impl App {
             for (i, hit) in res.hits.iter().enumerate() {
                 // Its spaces run together, as the page's text has them.
                 let at = hit.lines.first().map_or(String::new(), |l| format!("{}: {}{}{}", l.n, l.before, l.matched, l.after).split_whitespace().collect::<Vec<_>>().join(" "));
-                let sub = if hit.count > 1 { format!("{} fois · {at}", hit.count) } else { at };
+                let sub = if hit.count > 1 { format!("{} {} · {at}", hit.count, tr("times", "fois")) } else { at };
                 out.push(row(hit.r#ref.clone(), sub, (n - i) as f32, false, PaletteAct::Code(hit.r#ref.clone(), hit.project.clone(), hit.name.clone())));
             }
             // What the search does not cover, said where the search is.
             if !res.lost.is_empty() {
                 let sub = res.lost.iter().take(2).map(|l| format!("{} — {}", l.r#ref, l.reason)).collect::<Vec<_>>().join(" · ");
                 let all = res.lost.iter().map(|l| format!("{} : {}", l.r#ref, l.reason)).collect::<Vec<_>>().join("\n");
-                out.push(row(format!("Ce que la recherche ne couvre pas · {}", res.lost.len()), sub, 0.4, false, PaletteAct::Toast(all)));
+                out.push(row(format!("{} · {}", tr("What the search does not cover", "Ce que la recherche ne couvre pas"), res.lost.len()), sub, 0.4, false, PaletteAct::Toast(all)));
             }
             let found: Vec<(String, String, String)> = res.hits.iter().map(|h| (h.r#ref.clone(), h.project.clone(), h.name.clone())).collect();
             let light = PaletteAct::Flow(flow::Act::LightCode(res.query.clone(), found, res.matched));
             if res.matched > n {
-                out.push(row(format!("{} recipes contiennent « {q} »", res.matched), format!("les {n} premières sont listées"), 0.5, false, light.clone()));
+                out.push(row(
+                    tr(format!("{} recipes contain « {q} »", res.matched), format!("{} recipes contiennent « {q} »", res.matched)),
+                    tr(format!("the first {n} are listed"), format!("les {n} premières sont listées")),
+                    0.5,
+                    false,
+                    light.clone(),
+                ));
             }
             if n > 1 {
                 let p = res.progress;
-                let sub = if p.done { String::new() } else { format!("index incomplet : {} recipes sur {}", p.read, p.total) };
-                out.push(row(format!("Allumer sur le flow les {} recipes qui contiennent « {q} »", res.matched), sub, 1.0, true, light));
+                let sub = if p.done { String::new() } else { tr(format!("incomplete index: {} of {} recipes", p.read, p.total), format!("index incomplet : {} recipes sur {}", p.read, p.total)) };
+                out.push(row(
+                    tr(format!("Light on the flow the {} recipes that contain « {q} »", res.matched), format!("Allumer sur le flow les {} recipes qui contiennent « {q} »", res.matched)),
+                    sub,
+                    1.0,
+                    true,
+                    light,
+                ));
             }
         }
         if let Some(Ok(list)) = self.palette_projects.as_mut().and_then(|t| t.ready()) {
@@ -756,7 +775,7 @@ impl App {
         let Ok(c) = self.server.client(instance) else { return };
         let url = format!("{}/projects/{}/jobs/{}/", c.instance().url.trim_end_matches('/'), crate::dss::escape(project), crate::dss::escape(id));
         if let Err(e) = crate::ui::open_in_browser(&url) {
-            crate::journal!("app: navigateur injoignable : {e:#}");
+            crate::journal!("app: browser unreachable: {e:#}");
         }
     }
 
@@ -793,7 +812,7 @@ impl App {
         }
     }
 
-    /// « Voir sur le flow » of a build, from its list.
+    /// « See on the flow » of a build, from its list.
     fn show_job(&mut self, ctx: &egui::Context, id: &str) {
         if let (Screen::Flow(f), Some(j)) = (&mut self.screen, self.jobs.list.iter().find(|j| j.id == id)) {
             f.show_job(&self.server, ctx, j);
@@ -866,12 +885,12 @@ impl App {
         if let Screen::Flow(f) = &mut self.screen {
             if !narrow {
                 views.extend([
-                    Item::Button(Some(Icon::Compare), Some("Comparer")),
-                    Item::Button(Some(Icon::Timing), Some("Durées")),
-                    Item::Button(Some(Icon::Changes), Some("Changements")),
+                    Item::Button(Some(Icon::Compare), Some(tr("Compare", "Comparer"))),
+                    Item::Button(Some(Icon::Timing), Some(tr("Durations", "Durées"))),
+                    Item::Button(Some(Icon::Changes), Some(tr("Changes", "Changements"))),
                 ]);
             }
-            views.push(Item::Button(Some(Icon::Scenarios), Some("Scénarios")));
+            views.push(Item::Button(Some(Icon::Scenarios), Some(tr("Scenarios", "Scénarios"))));
             // While it is the scenarios' list, the island leaves its place
             // to it, as wide as the list (`.pop-open`).
             views_at = Rect::from_min_size(pos2(left, top), vec2(kit::island_width(ui, &views), kit::ISLAND_H));
@@ -1029,7 +1048,7 @@ impl App {
         self.palette.apply(ctx);
         let name = if self.palette.dark { "dark" } else { "light" };
         if let Err(e) = self.server.prefs.set(THEME_PREF, Some(name.into())) {
-            crate::journal!("app: thème non retenu : {e:#}");
+            crate::journal!("app: theme not kept: {e:#}");
         }
     }
 }
@@ -1048,7 +1067,7 @@ fn search(ui: &mut egui::Ui, p: &Palette, r: Rect) -> bool {
     let kr = Rect::from_min_size(pos2(r.right() - 11.0 - kbd.size().x - 8.0, r.center().y - 8.0), vec2(kbd.size().x + 8.0, 16.0));
     let room = kr.left() - 4.0 - (r.left() + 34.0);
     let font = theme::sans(13.0, 400);
-    let label = canvas::truncate("Rechercher…", room, |s| ui.painter().layout_no_wrap(s.into(), font.clone(), p.text_faint).size().x);
+    let label = canvas::truncate(tr("Search…", "Rechercher…"), room, |s| ui.painter().layout_no_wrap(s.into(), font.clone(), p.text_faint).size().x);
     ui.painter().text(pos2(r.left() + 34.0, r.center().y), egui::Align2::LEFT_CENTER, label, font, p.text_faint);
     ui.painter().rect(kr, 3.0, p.bg_elevated, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
     ui.painter().galley(kr.center() - kbd.size() / 2.0, kbd, p.text_faint);
