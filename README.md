@@ -33,7 +33,7 @@ pages:
 - **Reads and writes.** Edit recipes, create datasets, move objects between
   zones, run builds and scenarios.
 - **Honest.** When DSS sends incomplete data, `dku` tells you where it stopped
-  reading, rather than show an empty panel you would take for "nothing there".
+  reading, rather than showing an empty panel you would take for "nothing there".
 - **Safe saves.** Fields `dku` does not know about are sent back to DSS
   untouched.
 
@@ -112,6 +112,8 @@ The first launch opens **Settings**:
    `config.json` (encrypted with DPAPI on Windows).
 3. Click `Test` to check them.
 
+The interface is in English, or in French if you choose it in the settings.
+
 A two-minute **guided tour** then shows you the flow, the lineage, the columns,
 the code and the palette on one of your projects.
 
@@ -126,19 +128,17 @@ the code and the palette on one of your projects.
 
 Environment variables override everything: `DKU_<INSTANCE>_API_KEY`,
 `DKU_GITLAB_TOKEN`, `DKU_CONFIG_DIR`.
-The interface is in English, or in French if you choose it in the settings.
 
 ## Roadmap
 
-`dku` began as a better window onto Dataiku. Where it is heading: a data
-workbench that no longer needs Dataiku at all — the flow, the lineage and the
-editor on top of **your own warehouse and your own git repository**.
+`dku` began as a better window onto Dataiku. Where it is heading: the same
+flow, lineage and editor, running on **your own git repository and your own
+warehouse**.
 
-```
-  ●───────────────●───────────────○───────────────○
-  Go + WebView    Native Rust     Open back ends  Beyond DSS
-  Sep 2026        now             next            later
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/roadmap-dark.svg">
+  <img alt="Roadmap: Go + WebView (done, Sep → Nov 2026), native Rust (now, since Nov 2026), a proof of concept on a git repository and DuckDB (next), an open stack (later)" src="docs/roadmap-light.svg">
+</picture>
 
 **✅ Where it comes from — Go + web** · *Sep → Nov 2026*\
 A Go server and a JavaScript front end in a WebView, with DSS as the only
@@ -146,29 +146,28 @@ source. Frozen at the local `go` tag, and still the oracle the port is checked
 against.
 
 **🔵 Where it is — fully native Rust** · *since Nov 2026*\
-One binary, painted on the GPU, the native window by default. Left: a few
-screens (recipe history, renaming), the Windows packaging, the Go tests still
-to port.
+One binary, painted on the GPU, the native window by default. Still to do: a
+few screens (recipe history, renaming), the Windows packaging, the Go tests
+still to port.
 
-**○ Next — DSS becomes one back end among others**
-- **Data**: read and run against a warehouse directly — DuckDB locally,
-  Snowflake, and others.
-- **Code, scheduling and settings in git**: recipes, scenarios and project
-  settings as plain files in a repository, versioned and reviewed like code.
+**○ Next — a proof of concept: the app, a repository and DuckDB**
+- **The project in git**: recipes and settings as plain files in a
+  repository, versioned and reviewed like code.
+- **Run locally on DuckDB**: build and query the data with no server.
+- **Flow and column lineage read from the code**, in the same window.
 
-**○ Later — beyond Dataiku**
-- **dbt**: open a dbt project as a flow — models as recipes, `ref()` as links,
-  column lineage from the compiled SQL.
-- Dataiku optional: the same window, whatever runs underneath.
+**○ Later — an open stack**
+- **dbt**: open a dbt project as a flow — models as recipes, linked by their
+  `ref()`, column lineage from the compiled SQL.
+- **Other warehouses**: Snowflake and others, beside DuckDB.
 
 Progress, decisions and known gaps are tracked in
 [`PLAN-MIGRATION.md`](PLAN-MIGRATION.md).
 
 ## Under the hood
 
-`dku` started as a Go server with a JavaScript front end in a WebView. It is
-now a **fully native Rust application**: no web stack, tighter control over
-memory and rendering.
+`dku` is a **fully native Rust application**: no web stack, tighter control
+over memory and rendering.
 
 ```
 src/

@@ -1,9 +1,10 @@
 """gif.py FILM.png OUT.gif FIRST [--path "t:x,y;..."] [--keys "t:label;..."]
-[--width 1120] [--points 1400] [--fps 30]: the frames DKU_SNAPSHOT_FILM wrote (FILM-000.png…)
+[--width 1120] [--points 1400] [--fps 30] [--radius 10]: the frames DKU_SNAPSHOT_FILM wrote (FILM-000.png…)
 as a GIF for the README. Frame n is FIRST + n/60 s after launch (FIRST: the
 first event's second), so the pointer is drawn where --path puts it then,
 gliding between its points, and each key of --keys shows as a keycap for a
-moment; --points is the window's width in points (DKU_SNAPSHOT_SIZE). Run with $W/venv/bin/python."""
+moment; --points is the window's width in points (DKU_SNAPSHOT_SIZE), and
+--radius the window's corners in points (corners.rs), cut out transparent. Run with $W/venv/bin/python."""
 
 import argparse
 import glob
@@ -23,6 +24,7 @@ a.add_argument("--keys", default="")
 a.add_argument("--width", type=int, default=1120)
 a.add_argument("--points", type=int, default=1400)
 a.add_argument("--fps", type=int, default=30)
+a.add_argument("--radius", type=float, default=10)
 args = a.parse_args()
 
 stem = args.film[:-4]
@@ -90,12 +92,20 @@ for n, c in board.getcolors(1 << 24):
         if n > hues.get(key, (0,))[0]:
             hues[key] = (n, c)
 strong = [c for _, c in sorted(hues.values(), reverse=True)[:64]]
-cut = board.quantize(256 - len(strong), method=Image.Quantize.MEDIANCUT).getpalette()[: (256 - len(strong)) * 3]
+# The last entry is left for the corners: GIF has no partial transparency,
+# so their curve is whole pixels.
+n = 255 - len(strong)
+cut = board.quantize(n, method=Image.Quantize.MEDIANCUT).getpalette()[: n * 3]
 palette = Image.new("P", (1, 1))
-palette.putpalette(cut + [v for c in strong for v in c])
+palette.putpalette(cut + [v for c in strong for v in c] + [0, 0, 0])
+corners = Image.new("L", out[0].size, 255)
+r = round(args.radius * args.width / args.points)
+ImageDraw.Draw(corners).rounded_rectangle((0, 0, corners.width - 1, corners.height - 1), radius=r, fill=0)
 gif = [im.quantize(palette=palette, dither=Image.Dither.NONE) for im in out]
+for im in gif:
+    im.paste(255, mask=corners)
 ms = 1000 / args.fps
 durations = [round((i + 1) * ms, -1) - round(i * ms, -1) for i in range(len(gif))]
 durations[-1] += 1500
-gif[0].save(args.out, save_all=True, append_images=gif[1:], duration=durations, loop=0, optimize=True)
+gif[0].save(args.out, save_all=True, append_images=gif[1:], duration=durations, loop=0, optimize=True, transparency=255)
 print(args.out, len(gif), "frames", os.path.getsize(args.out) // 1024, "KB")
