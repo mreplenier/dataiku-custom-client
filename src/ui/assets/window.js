@@ -1,3 +1,4 @@
+import { tr } from "./i18n.js";
 // The window's own controls, for a native window that has no title bar.
 //
 // A native host (internal/window) injects window.dkuHost before any of this
@@ -153,7 +154,7 @@ function closeWith({ guards, notify, button }) {
   const disarm = () => {
     armedUntil = 0;
     button.classList.remove("armed");
-    button.title = "Fermer";
+    button.title = tr("Close", "Fermer");
   };
   const close = async () => {
     host.send("stay");
@@ -165,9 +166,9 @@ function closeWith({ guards, notify, button }) {
     if (ev.defaultPrevented && Date.now() > armedUntil) {
       armedUntil = Date.now() + ARM_MS;
       button.classList.add("armed");
-      button.title = "Fermer sans enregistrer";
+      button.title = tr("Close without saving", "Fermer sans enregistrer");
       setTimeout(() => { if (Date.now() >= armedUntil) disarm(); }, ARM_MS);
-      notify("Des modifications ne sont pas enregistrées : fermer encore pour les abandonner.");
+      notify(tr("Changes are not saved: close again to give them up.", "Des modifications ne sont pas enregistrées : fermer encore pour les abandonner."));
       return;
     }
     host.send("close");
@@ -229,7 +230,7 @@ export function initWindow({ guards = [], notify = () => {} } = {}) {
 
   host.onState = (s) => {
     root.toggleAttribute("data-maximized", !!s.maximized);
-    const label = s.maximized ? "Restaurer" : "Agrandir";
+    const label = s.maximized ? "Restaurer" : tr("Maximize", "Agrandir");
     maxBtn.title = label;
     maxBtn.setAttribute("aria-label", label);
   };

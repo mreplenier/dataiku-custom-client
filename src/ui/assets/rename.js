@@ -1,3 +1,4 @@
+import { tr } from "./i18n.js";
 // The name at the top of a panel, renamed where it is written.
 //
 // One module because the gesture is the same wherever an object's name heads a
@@ -9,7 +10,7 @@
 // The field is a sibling of the title rather than the title made editable: the
 // title is what the panel morphs (motion.js), and it has to stay the same box.
 
-export function wireInlineRename(title, { allowed, name, commit, label = "Nouveau nom" }) {
+export function wireInlineRename(title, { allowed, name, commit, label = tr("New name", "Nouveau nom") }) {
   const input = document.createElement("input");
   input.className = "input mono inline-rename";
   input.spellcheck = false;
@@ -59,7 +60,7 @@ export function wireInlineRename(title, { allowed, name, commit, label = "Nouvea
     refresh() {
       const on = !!allowed();
       title.classList.toggle("renamable", on);
-      if (on) title.title = "Cliquer pour renommer (F2)";
+      if (on) title.title = tr("Click to rename (F2)", "Cliquer pour renommer (F2)");
       else title.removeAttribute("title");
       if (!on) end();
     },

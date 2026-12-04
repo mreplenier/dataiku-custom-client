@@ -8,6 +8,7 @@
 // each column sorts in, the cells whose value was cut; this draws them and
 // rearranges rows by the indices it was given.
 
+import { tr } from "./i18n.js";
 import { colName, escapeHTML } from "./api.js";
 
 // The state of each mounted table, by its box: the rows it shows, the sort on
@@ -45,7 +46,7 @@ export function sampleHTML(s, { head = "", sort = null, tools = "", pinned = "",
   const rows = s.rows || [];
   const count = rows.length
     ? `${rows.length} ligne${rows.length > 1 ? "s" : ""}${s.more ? ", et d'autres après" : ""}`
-    : "Aucune ligne";
+    : tr("No rows", "Aucune ligne");
   const top = [head, count, tail].filter(Boolean).join(" · ");
   const th = cols.map((c, j) => headHTML(s, c, j, sort, pinned)).join("");
   const notes = (s.notes || []).map((n) => `<li>${escapeHTML(n)}</li>`).join("");
@@ -88,9 +89,9 @@ function profileHTML(s, c, p) {
     graph = `<span class="smp-bar" aria-hidden="true">${parts.join("")}</span>`;
   }
   let fig;
-  if (p.empty === n) fig = "toujours vide";
+  if (p.empty === n) fig = tr("always empty", "toujours vide");
   else if (p.bins && p.bins.length) fig = `${p.min} … ${p.max}`;
-  else if (p.unique) fig = "toutes différentes";
+  else if (p.unique) fig = tr("all different", "toutes différentes");
   else fig = `${p.distinct} valeur${p.distinct > 1 ? "s" : ""}`;
   if (p.empty && p.empty < n) fig += ` · ${p.empty} vide${p.empty > 1 ? "s" : ""}`;
   return `<span class="smp-prof">${p.empty === n ? "" : graph}<span class="smp-fig">${escapeHTML(fig)}</span></span>`;
@@ -99,12 +100,12 @@ function profileHTML(s, c, p) {
 function profileTitle(s, c, p) {
   if (!p) return colName(c.name);
   const n = (s.rows || []).length;
-  const lines = [`Sur ${n} ligne${n > 1 ? "s" : ""} lue${n > 1 ? "s" : ""}, pas sur le dataset :`];
-  lines.push(`${p.distinct} valeur${p.distinct > 1 ? "s" : ""} distincte${p.distinct > 1 ? "s" : ""}, ${p.empty} vide${p.empty > 1 ? "s" : ""}`);
-  if (p.min !== undefined && p.min !== "") lines.push(`de ${p.min} à ${p.max}`);
-  if (p.unreadable) lines.push(`${p.unreadable} cellule${p.unreadable > 1 ? "s" : ""} qui ne sont pas des nombres`);
+  const lines = [tr(`On ${n} row${n > 1 ? "s" : ""} read, not on the dataset:`, `Sur ${n} ligne${n > 1 ? "s" : ""} lue${n > 1 ? "s" : ""}, pas sur le dataset :`)];
+  lines.push(tr(`${p.distinct} distinct value${p.distinct > 1 ? "s" : ""}, ${p.empty} empty`, `${p.distinct} valeur${p.distinct > 1 ? "s" : ""} distincte${p.distinct > 1 ? "s" : ""}, ${p.empty} vide${p.empty > 1 ? "s" : ""}`));
+  if (p.min !== undefined && p.min !== "") lines.push(tr(`from ${p.min} to ${p.max}`, `de ${p.min} à ${p.max}`));
+  if (p.unreadable) lines.push(tr(`${p.unreadable} cell${p.unreadable > 1 ? "s" : ""} that are not numbers`, `${p.unreadable} cellule${p.unreadable > 1 ? "s" : ""} qui ne sont pas des nombres`));
   for (const t of p.top || []) lines.push(`${t.value} · ${t.count}`);
-  lines.push("Cliquer pour trier, filtrer, masquer ou épingler.");
+  lines.push(tr("Click to sort, filter, hide or pin.", "Cliquer pour trier, filtrer, masquer ou épingler."));
   return lines.join("\n");
 }
 
@@ -219,68 +220,68 @@ function columnItems(box, st, j) {
   const p = (st.s.profiles || [])[j] || {};
   const n = (st.s.rows || []).length;
   const on = st.sort && st.sort.col === j ? st.sort.dir : null;
-  const up = c.numeric ? "du plus petit au plus grand" : "de A à Z";
-  const down = c.numeric ? "du plus grand au plus petit" : "de Z à A";
+  const up = c.numeric ? tr("from smallest to largest", "du plus petit au plus grand") : tr("from A to Z", "de A à Z");
+  const down = c.numeric ? tr("from largest to smallest", "du plus grand au plus petit") : tr("from Z to A", "de Z à A");
   const items = [{ head: colName(c.name) + (c.type ? ` · ${c.type}` : "") }];
   if (st.onServerSort) {
     // Sorted by the database, over the whole dataset: the first rows of that
     // order, not the rows already read rearranged.
     items.push(
-      { label: `Trier tout le dataset ${up}`, hint: on === "asc" ? "✓" : "",
-        title: "Trié par la base, sur tout le dataset",
+      { label: tr(`Sort the whole dataset ${up}`, `Trier tout le dataset ${up}`), hint: on === "asc" ? "✓" : "",
+        title: tr("Sorted by the database, on the whole dataset", "Trié par la base, sur tout le dataset"),
         run: () => st.onServerSort({ column: c.name, desc: false }) },
-      { label: `Trier tout le dataset ${down}`, hint: on === "desc" ? "✓" : "",
-        title: "Trié par la base, sur tout le dataset",
+      { label: tr(`Sort the whole dataset ${down}`, `Trier tout le dataset ${down}`), hint: on === "desc" ? "✓" : "",
+        title: tr("Sorted by the database, on the whole dataset", "Trié par la base, sur tout le dataset"),
         run: () => st.onServerSort({ column: c.name, desc: true }) });
-    if (st.sort) items.push({ label: "Ordre de lecture", run: () => st.onServerSort(null) });
+    if (st.sort) items.push({ label: tr("Reading order", "Ordre de lecture"), run: () => st.onServerSort(null) });
   } else {
     items.push(
-      { label: `Trier les lignes lues ${up}`, hint: on === "asc" ? "✓" : "",
+      { label: tr(`Sort the rows read ${up}`, `Trier les lignes lues ${up}`), hint: on === "asc" ? "✓" : "",
         run: () => setSort(box, st, { col: j, dir: "asc" }) },
-      { label: `Trier les lignes lues ${down}`, hint: on === "desc" ? "✓" : "",
+      { label: tr(`Sort the rows read ${down}`, `Trier les lignes lues ${down}`), hint: on === "desc" ? "✓" : "",
         run: () => setSort(box, st, { col: j, dir: "desc" }) });
-    if (st.sort) items.push({ label: "Ordre de lecture", title: "L'ordre dans lequel les lignes ont été rendues",
+    if (st.sort) items.push({ label: tr("Reading order", "Ordre de lecture"), title: tr("The order in which the rows were returned", "L'ordre dans lequel les lignes ont été rendues"),
       run: () => setSort(box, st, null) });
   }
   if (st.onPin || st.onHide) items.push({ sep: true });
   if (st.onPin) {
     items.push(st.pinned === c.name
-      ? { label: "Ne plus épingler", run: () => st.onPin("") }
-      : { label: "Épingler à gauche", run: () => st.onPin(c.name) });
+      ? { label: tr("Unpin", "Ne plus épingler"), run: () => st.onPin("") }
+      : { label: tr("Pin to the left", "Épingler à gauche"), run: () => st.onPin(c.name) });
   }
   if (st.onHide) {
-    items.push({ label: "Masquer cette colonne", title: "Ne plus la lire : la lecture suivante est plus légère",
+    items.push({ label: tr("Hide this column", "Masquer cette colonne"), title: tr("Stop reading it: the next reading is lighter", "Ne plus la lire : la lecture suivante est plus légère"),
       disabled: (st.s.columns || []).length < 2, run: () => st.onHide(c.name) });
   }
   if (!st.onFilter) return items;
   // The most frequent values are at most three, so the menu stays short;
   // their counts are about the rows read, and the heading says it.
-  items.push({ sep: true }, { head: `Filtrer · fréquences sur ${n} lignes lues` });
+  items.push({ sep: true }, { head: tr(`Filter · frequencies over ${n} rows read`, `Filtrer · fréquences sur ${n} lignes lues`) });
   for (const t of p.top || []) {
     items.push({ label: `= ${short(t.value)}`, hint: String(t.count),
       run: () => st.onFilter({ column: c.name, op: "eq", value: t.value }) });
   }
   if (p.empty) {
-    items.push({ label: "est vide", hint: String(p.empty), run: () => st.onFilter({ column: c.name, op: "empty" }) });
+    items.push({ label: tr("is empty", "est vide"), hint: String(p.empty), run: () => st.onFilter({ column: c.name, op: "empty" }) });
   }
-  items.push({ label: "Autre filtre sur cette colonne…", run: () => st.onCompose && st.onCompose(c.name) });
+  items.push({ label: tr("Other filter on this column…", "Autre filtre sur cette colonne…"), run: () => st.onCompose && st.onCompose(c.name) });
   return items;
 }
 
 function cellItems(box, st, row, j, cut) {
   const c = st.s.columns[j];
   const v = (st.s.rows[row] || [])[j] ?? "";
-  const items = [{ head: `${colName(c.name)} · ligne ${row + 1}` }];
+  const items = [{ head: tr(`${colName(c.name)} · row ${row + 1}`, `${colName(c.name)} · ligne ${row + 1}`) }];
   const f = st.onFilter;
   if (f) {
     if (v === "") {
-      items.push({ label: "Filtrer : est vide", run: () => f({ column: c.name, op: "empty" }) },
-        { label: "Exclure : n'est pas vide", run: () => f({ column: c.name, op: "nonempty" }) });
+      items.push({ label: tr("Filter: is empty", "Filtrer : est vide"), run: () => f({ column: c.name, op: "empty" }) },
+        { label: tr("Exclude: is not empty", "Exclure : n'est pas vide"), run: () => f({ column: c.name, op: "nonempty" }) });
     } else if (cut) {
       // What is on screen is not the value: = would look for another one.
       // The beginning shown is exact, and « commence par » says only that.
       const start = v.replace(/…$/, "");
-      items.push({ label: `Commence par « ${short(start)} »`, title: "Valeur coupée à l'affichage : seul son début est sûr",
+      items.push({ label: tr(`Starts with « ${short(start)} »`, `Commence par « ${short(start)} »`), title: tr("Value cut for display: only its start is sure", "Valeur coupée à l'affichage : seul son début est sûr"),
         run: () => f({ column: c.name, op: "starts", value: start }) });
     } else {
       items.push({ label: `= ${short(v)}`, run: () => f({ column: c.name, op: "eq", value: v }) },
@@ -292,9 +293,9 @@ function cellItems(box, st, row, j, cut) {
     }
     items.push({ sep: true });
   }
-  items.push({ label: cut ? "Copier le début affiché" : "Copier la valeur", disabled: v === "",
+  items.push({ label: cut ? tr("Copy the start shown", "Copier le début affiché") : tr("Copy the value", "Copier la valeur"), disabled: v === "",
     run: () => copy(cut ? v.replace(/…$/, "") : v, st.notify) },
-  { label: "Voir la ligne en fiche", run: () => openCard(box, st, row) });
+  { label: tr("See the row as a card", "Voir la ligne en fiche"), run: () => openCard(box, st, row) });
   return items;
 }
 
@@ -344,16 +345,16 @@ function cardHTML(st, row) {
     const value = v === ""
       ? `<span class="smp-card-empty">vide</span>`
       : `<span class="smp-card-val${c.numeric ? " num" : ""}">${escapeHTML(v)}` +
-        (cut.has(j) ? `<span class="smp-card-cut">valeur coupée à l'affichage</span>` : "") + `</span>`;
+        (cut.has(j) ? tr(`<span class="smp-card-cut">value cut for display</span>`, `<span class="smp-card-cut">valeur coupée à l'affichage</span>`) : "") + `</span>`;
     return `<div class="smp-card-row"><span class="smp-card-key">${escapeHTML(colName(c.name))}` +
       `<span class="smp-type">${escapeHTML(c.type || "")}</span></span>${value}</div>`;
   }).join("");
   return `<div class="smp-card-head">` +
     `<button class="btn btn-tiny" type="button" data-card="back">← Tableau</button>` +
-    `<span class="smp-card-pos">Ligne ${row + 1} · ${at + 1} sur ${order.length}</span>` +
+    tr(`<span class="smp-card-pos">Row ${row + 1} · ${at + 1} of ${order.length}</span>`, `<span class="smp-card-pos">Ligne ${row + 1} · ${at + 1} sur ${order.length}</span>`) +
     `<button class="btn btn-tiny" type="button" data-card="prev" ${at <= 0 ? "disabled" : ""} title="Précédente (↑)">↑</button>` +
     `<button class="btn btn-tiny" type="button" data-card="next" ${at >= order.length - 1 ? "disabled" : ""} title="Suivante (↓)">↓</button>` +
-    `<button class="btn btn-tiny" type="button" data-card="copy" title="La ligne en JSON, telle qu'affichée">Copier en JSON</button>` +
+    tr(`<button class="btn btn-tiny" type="button" data-card="copy" title="The row as JSON, as shown">Copy as JSON</button>`, `<button class="btn btn-tiny" type="button" data-card="copy" title="La ligne en JSON, telle qu'affichée">Copier en JSON</button>`) +
     `</div><div class="smp-card-body">${fields}</div>`;
 }
 
@@ -367,7 +368,7 @@ function onCardClick(box, st, e) {
   else if (act === "copy") {
     const obj = {};
     (st.s.columns || []).forEach((c, j) => { obj[c.name] = st.s.rows[st.card][j] ?? ""; });
-    copy(JSON.stringify(obj, null, 2), st.notify, "Ligne copiée en JSON.");
+    copy(JSON.stringify(obj, null, 2), st.notify, tr("Row copied as JSON.", "Ligne copiée en JSON."));
   }
   return true;
 }
@@ -394,8 +395,8 @@ function short(v) {
 export async function copy(text, notify, said = "") {
   try {
     await navigator.clipboard.writeText(text);
-    notify(said || `Copié : ${short(text)}`, "");
+    notify(said || tr(`Copied: ${short(text)}`, `Copié : ${short(text)}`), "");
   } catch {
-    notify("Copie refusée par le navigateur.", "warn");
+    notify(tr("Copy refused by the browser.", "Copie refusée par le navigateur."), "warn");
   }
 }

@@ -14,6 +14,7 @@
 // lost access to should quietly disappear from the list rather than wait to fail
 // when you click it.
 
+import { tr } from "./i18n.js";
 import { escapeHTML } from "./api.js";
 import { getPref, setPref } from "./prefs.js";
 import { WAVE, WAVE_EASE } from "./flow.js";
@@ -431,7 +432,7 @@ function render() {
 const isMine = (p) => !!me && p.ownerLogin === me.login;
 
 function renderHead() {
-  el.title.textContent = (loading ? readSeen().greet : greeting()) || "Projets";
+  el.title.textContent = (loading ? readSeen().greet : greeting()) || tr("Projects", "Projets");
 
   if (loading && !projects.length) {
     el.sub.innerHTML = "";
@@ -439,18 +440,18 @@ function renderHead() {
   }
   if (!projects.length) {
     el.sub.innerHTML = instance
-      ? `Aucun projet sur <span class="home-instance">${escapeHTML(instance)}</span>`
+      ? tr(`No project on <span class="home-instance">${escapeHTML(instance)}</span>`, `Aucun projet sur <span class="home-instance">${escapeHTML(instance)}</span>`)
       : "";
     return;
   }
   const n = projects.length;
-  const parts = [`${n} projet${n > 1 ? "s" : ""} sur <span class="home-instance">${escapeHTML(instance)}</span>`];
+  const parts = [tr(`${n} project${n > 1 ? "s" : ""} on <span class="home-instance">${escapeHTML(instance)}</span>`, `${n} projet${n > 1 ? "s" : ""} sur <span class="home-instance">${escapeHTML(instance)}</span>`)];
   // Counted only when DSS gives dates at all: "0 modifiés" on an instance
   // that says nothing about modification would be a claim, not a count.
   if (projects.some((p) => p.modifiedOn)) {
     const since = Date.now() - WEEK;
     const week = projects.filter((p) => p.modifiedOn > since).length;
-    parts.push(`${week} modifié${week > 1 ? "s" : ""} ces sept derniers jours`);
+    parts.push(tr(`${week} changed in the last seven days`, `${week} modifié${week > 1 ? "s" : ""} ces sept derniers jours`));
   }
   el.sub.innerHTML = parts.join(`<span class="home-sep" aria-hidden="true">·</span>`);
 }
@@ -469,8 +470,8 @@ function renderRecents() {
 
   el.recentSection.hidden = recents.length === 0;
   el.recentNote.textContent = recents.length === 1
-    ? "Votre dernier projet ouvert"
-    : `Vos ${recents.length} derniers projets ouverts`;
+    ? tr("Your last opened project", "Votre dernier projet ouvert")
+    : tr(`Your last ${recents.length} opened projects`, `Vos ${recents.length} derniers projets ouverts`);
   el.recent.innerHTML = recents.map(tile).join("");
 }
 
@@ -501,11 +502,11 @@ function renderProjects() {
     return;
   }
   if (!projects.length) {
-    el.projects.innerHTML = `<li class="home-empty">Aucun projet accessible avec cette clé.</li>`;
+    el.projects.innerHTML = tr(`<li class="home-empty">No project reachable with this key.</li>`, `<li class="home-empty">Aucun projet accessible avec cette clé.</li>`);
     return;
   }
   if (!visible.length) {
-    el.projects.innerHTML = `<li class="home-empty">Aucun projet ne correspond à « ${escapeHTML(el.search.value.trim())} »</li>`;
+    el.projects.innerHTML = tr(`<li class="home-empty">No project matches « ${escapeHTML(el.search.value.trim())} »</li>`, `<li class="home-empty">Aucun projet ne correspond à « ${escapeHTML(el.search.value.trim())} »</li>`);
     return;
   }
   // The cap is a rendering guard, not a filter: with several hundred projects the
@@ -520,7 +521,7 @@ function renderProjects() {
 function owner(p, q) {
   const who = p.ownerDisplayName || p.ownerLogin;
   if (!who) return "<span></span>";
-  const label = isMine(p) ? "vous" : highlight(who, q);
+  const label = isMine(p) ? tr("you", "vous") : highlight(who, q);
   return `<span class="home-owner${isMine(p) ? " is-me" : ""}" title="${escapeHTML(p.ownerLogin || "")}">${
     avatar(p.ownerLogin || who, who)}<span class="home-owner-name">${label}</span></span>`;
 }
@@ -573,15 +574,15 @@ function tile(p) {
 
 function ago(ms) {
   const min = Math.max(0, (Date.now() - ms) / 60000);
-  if (min < 1) return "à l'instant";
-  if (min < 60) return `il y a ${Math.round(min)} min`;
+  if (min < 1) return tr("just now", "à l'instant");
+  if (min < 60) return tr(`${Math.round(min)} min ago`, `il y a ${Math.round(min)} min`);
   const h = min / 60;
-  if (h < 24) return `il y a ${Math.round(h)} h`;
+  if (h < 24) return tr(`${Math.round(h)} h ago`, `il y a ${Math.round(h)} h`);
   const d = Math.round(h / 24);
-  if (d === 1) return "hier";
-  if (d < 31) return `il y a ${d} j`;
-  if (d < 365) return `il y a ${Math.round(d / 30)} mois`;
-  return `il y a ${Math.round(d / 365)} an${d >= 730 ? "s" : ""}`;
+  if (d === 1) return tr("yesterday", "hier");
+  if (d < 31) return tr(`${d} d ago`, `il y a ${d} j`);
+  if (d < 365) return tr(`${Math.round(d / 30)} month${Math.round(d / 30) > 1 ? "s" : ""} ago`, `il y a ${Math.round(d / 30)} mois`);
+  return tr(`${Math.round(d / 365)} year${d >= 730 ? "s" : ""} ago`, `il y a ${Math.round(d / 365)} an${d >= 730 ? "s" : ""}`);
 }
 
 function highlight(text, q) {

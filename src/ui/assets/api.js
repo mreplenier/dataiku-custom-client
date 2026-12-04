@@ -1,3 +1,4 @@
+import { tr } from "./i18n.js";
 // Shared access to the local API. Both the flow shell and the settings panel go
 // through here so the session token and the error shape are handled in exactly
 // one place.
@@ -34,9 +35,9 @@ async function request(path, { method = "GET", params = {}, body } = {}) {
   } catch {
     // A non-JSON body means something other than our server answered, which is
     // worth reporting verbatim rather than as a parse error.
-    throw new AppError(`Réponse inattendue du serveur local (${resp.status})`, text.slice(0, 200));
+    throw new AppError(tr(`Unexpected answer from the local server (${resp.status})`, `Réponse inattendue du serveur local (${resp.status})`), text.slice(0, 200));
   }
-  if (!resp.ok) throw new AppError(payload?.error || `Erreur ${resp.status}`, payload?.hint, payload);
+  if (!resp.ok) throw new AppError(payload?.error || tr(`Error ${resp.status}`, `Erreur ${resp.status}`), payload?.hint, payload);
   return payload;
 }
 

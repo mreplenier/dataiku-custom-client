@@ -17,6 +17,7 @@
 // reason, one step further: there, a mistake costs an hour of cluster time; here
 // it costs a table.
 
+import { tr } from "./i18n.js";
 import { api, apiPost, escapeHTML } from "./api.js";
 import { morph } from "./motion.js";
 
@@ -91,7 +92,7 @@ export function closeRemovePanel() {
 export async function openRemovePanel(node) {
   if (!node) return;
   if (node.foreign) {
-    setNote(`${node.name} appartient au projet ${node.foreign} : il se supprime depuis là-bas.`, "warn");
+    setNote(tr(`${node.name} belongs to project ${node.foreign}: it is deleted from there.`, `${node.name} appartient au projet ${node.foreign} : il se supprime depuis là-bas.`), "warn");
     return;
   }
   el.panel.hidden = false;
@@ -167,7 +168,7 @@ async function replan() {
   } catch (err) {
     if (seq !== state.seq) return;
     state.plan = null;
-    setStatus("error", "Erreur");
+    setStatus("error", tr("Error", "Erreur"));
     setNote(err.message, "error");
     el.go.disabled = true;
   }
@@ -178,7 +179,7 @@ function render(resp) {
   const plan = resp.plan;
   const objects = plan.objects || [];
   el.title.textContent =
-    objects.length === 1 ? objects[0].name : `${objects.length} objets`;
+    objects.length === 1 ? objects[0].name : tr(`${objects.length} objects`, `${objects.length} objets`);
   el.count.textContent = String(objects.length);
   el.objects.innerHTML = objects
     .map(
@@ -217,15 +218,15 @@ function render(resp) {
   if (!data.length) keepData();
 
   if (!resp.editable) {
-    setNote(resp.reason || "Lecture seule.", "warn");
+    setNote(resp.reason || tr("Read-only.", "Lecture seule."), "warn");
     el.go.disabled = true;
     return;
   }
   el.go.disabled = false;
   setNote(breaks.length
     ? breaks.length > 1
-      ? `${breaks.length} recipes continueront de lire ce qui part.`
-      : "1 recipe continuera de lire ce qui part."
+      ? tr(`${breaks.length} recipes will keep reading what goes.`, `${breaks.length} recipes continueront de lire ce qui part.`)
+      : tr("1 recipe will keep reading what goes.", "1 recipe continuera de lire ce qui part.")
     : "", breaks.length ? "warn" : "");
 }
 
@@ -258,8 +259,8 @@ function arm() {
   el.go.textContent = "Confirmer";
   setNote(
     dropData()
-      ? `${n} objet${n > 1 ? "s" : ""} et leurs tables. C'est définitif.`
-      : `${n} objet${n > 1 ? "s" : ""}. Les tables restent.`,
+      ? tr(`${n} object${n > 1 ? "s" : ""} and their tables. This is final.`, `${n} objet${n > 1 ? "s" : ""} et leurs tables. C'est définitif.`)
+      : tr(`${n} object${n > 1 ? "s" : ""}. The tables stay.`, `${n} objet${n > 1 ? "s" : ""}. Les tables restent.`),
     "danger"
   );
   clearTimeout(armTimer);
@@ -269,7 +270,7 @@ function arm() {
 function disarm() {
   clearTimeout(armTimer);
   el.go.dataset.armed = "";
-  el.go.textContent = "Supprimer";
+  el.go.textContent = tr("Delete", "Supprimer");
   if (el.note.classList.contains("danger")) setNote("", "");
 }
 
@@ -290,11 +291,11 @@ async function run() {
       objects: state.plan.objects,
       dropData: dropData(),
     });
-    setStatus("saved", "Supprimé");
+    setStatus("saved", tr("Deleted", "Supprimé"));
     closeRemovePanel();
     onRemoved(res);
   } catch (err) {
-    setStatus("error", "Échec");
+    setStatus("error", tr("Failed", "Échec"));
     setNote(err.message, "error");
     el.go.disabled = false;
     // Whatever went is gone even when the call failed halfway, so the panel

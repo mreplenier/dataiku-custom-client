@@ -1,6 +1,7 @@
 // Application shell: instance and project selection, the flow fetch, keyboard
 // handling and the inspector. The canvas itself lives in flow.js.
 
+import { tr } from "./i18n.js";
 import { FlowView, JOB_MARKS, addressOf, canvasFonts, measureEm } from "./flow.js";
 import { api, apiPost, colName, escapeHTML, softBreak, holdSession } from "./api.js";
 import { morph, morphPop, islandOf } from "./motion.js";
@@ -337,7 +338,7 @@ function toast(message, isError = false) {
 }
 
 holdSession(() => {
-  toast("Le serveur local s'est arrêté : relancez dku pour continuer.", true);
+  toast(tr("The local server stopped: start dku again to go on.", "Le serveur local s'est arrêté : relancez dku pour continuer."), true);
   clearTimeout(toastTimer);
   serverGone = true;
 });
@@ -352,7 +353,7 @@ holdSession(() => {
 async function boot({ project = "", object = "", instance = "" } = {}) {
   // Without a project to open, the landing page is the first thing on screen
   // and the listing fades in under it; the overlay's wheel is for a flow.
-  if (project) showOverlay("Connexion aux instances…", "", { spinner: true });
+  if (project) showOverlay(tr("Connecting to the instances…", "Connexion aux instances…"), "", { spinner: true });
   try {
     // The page came with the listing, but only the first boot may use it: a
     // rerun follows a settings change, which is exactly what makes it stale.
@@ -360,8 +361,8 @@ async function boot({ project = "", object = "", instance = "" } = {}) {
     window.DKU_INSTANCES = null;
     state.instances = data.instances || [];
     if (!state.instances.length) {
-      showOverlay("Aucune instance configurée", "Ajoutez votre instance DSS dans les réglages.", {
-        hint: "Ouvrez les réglages avec Ctrl+, ou l'icône en haut à droite.",
+      showOverlay(tr("No instance configured", "Aucune instance configurée"), tr("Add your DSS instance in the settings.", "Ajoutez votre instance DSS dans les réglages."), {
+        hint: tr("Open the settings with Ctrl+, or the icon at the top right.", "Ouvrez les réglages avec Ctrl+, ou l'icône en haut à droite."),
         error: true,
       });
       return;
@@ -377,9 +378,9 @@ async function boot({ project = "", object = "", instance = "" } = {}) {
       || state.instances.find((i) => i.hasKey);
     if (!usable) {
       showOverlay(
-        "Aucune clé d'API disponible",
-        "Aucune instance configurée n'a de clé utilisable.",
-        { hint: "Renseignez-la dans les réglages (Ctrl+,), ou exportez DKU_<INSTANCE>_API_KEY.", error: true }
+        tr("No API key available", "Aucune clé d'API disponible"),
+        tr("No configured instance has a usable key.", "Aucune instance configurée n'a de clé utilisable."),
+        { hint: tr("Fill it in the settings (Ctrl+,), or export DKU_<INSTANCE>_API_KEY.", "Renseignez-la dans les réglages (Ctrl+,), ou exportez DKU_<INSTANCE>_API_KEY."), error: true }
       );
       return;
     }
@@ -400,7 +401,7 @@ async function boot({ project = "", object = "", instance = "" } = {}) {
     // instance that the flow does not need. Its failing then costs the landing
     // page and the palette, not a flow that has opened.
     if (project && project === project.toUpperCase()) {
-      listing.catch((err) => toast(`Liste des projets illisible : ${err.message}`, true));
+      listing.catch((err) => toast(tr(`Unreadable project list: ${err.message}`, `Liste des projets illisible : ${err.message}`), true));
       await openProjectFlow(project, object);
       return;
     }
@@ -430,7 +431,7 @@ function renderInstanceOptions() {
     opt.value = inst.name;
     // Flagging a missing key in the picker itself avoids a confusing failure one
     // click later.
-    opt.textContent = inst.name + (inst.hasKey ? "" : " (clé manquante)");
+    opt.textContent = inst.name + (inst.hasKey ? "" : tr(" (key missing)", " (clé manquante)"));
     opt.disabled = !inst.hasKey;
     el.instance.append(opt);
   }
@@ -607,7 +608,7 @@ async function loadFlow(projectKey, { refresh = false, keep = null } = {}) {
     home.remember(projectKey);
 
     if (!flow.nodes.length) {
-      showOverlay("Flow vide", `${projectKey} ne contient aucun objet.`);
+      showOverlay(tr("Empty flow", "Flow vide"), tr(`${projectKey} holds no object.`, `${projectKey} ne contient aucun objet.`));
     } else {
       hideOverlay();
     }
@@ -627,8 +628,8 @@ async function loadFlow(projectKey, { refresh = false, keep = null } = {}) {
     if (seq !== state.requestSeq) return;
     // The flow on screen is still the project's last reading, and a better
     // thing to leave there than an error page.
-    if (wasAt) toast(`Flow non rechargé : ${err.message}`, true);
-    else showOverlay("Chargement impossible", err.message, { hint: err.hint, error: true });
+    if (wasAt) toast(tr(`Flow not reloaded: ${err.message}`, `Flow non rechargé : ${err.message}`), true);
+    else showOverlay(tr("Loading impossible", "Chargement impossible"), err.message, { hint: err.hint, error: true });
   }
 }
 
@@ -654,7 +655,7 @@ async function refreshStates(projectKey) {
   } catch (err) {
     // The flow on screen is still a reading of the project; only its states
     // are behind, and saying so is enough.
-    if (seq === state.requestSeq) toast(`États non relus : ${err.message}`, true);
+    if (seq === state.requestSeq) toast(tr(`States not read again: ${err.message}`, `États non relus : ${err.message}`), true);
     return;
   }
   // Anything that replaced the flow meanwhile — another project, an
@@ -696,7 +697,7 @@ function renderStats(s) {
   // the counts that matter are how much there is and how it is wired, and the
   // rest goes first. The CSS does the dropping, by width.
   const parts = [
-    `<span class="stat"><b>${s.nodeCount}</b> objets</span>`,
+    tr(`<span class="stat"><b>${s.nodeCount}</b> objects</span>`, `<span class="stat"><b>${s.nodeCount}</b> objets</span>`),
     `<span class="stat"><b>${s.edgeCount}</b> liens</span>`,
     `<span class="stat stat-minor"><b>${s.layerCount}</b> niveaux</span>`,
   ];
@@ -708,7 +709,7 @@ function renderStats(s) {
   // debug line.
   const timing = s.cached
     ? `<span class="stat stat-timing cached">cache</span>`
-    : `<span class="stat stat-timing" title="Lecture DSS ${s.fetchMs} ms · mise en page ${s.layoutMs} ms">${s.fetchMs + s.layoutMs} ms</span>`;
+    : tr(`<span class="stat stat-timing" title="DSS read ${s.fetchMs} ms · layout ${s.layoutMs} ms">${s.fetchMs + s.layoutMs} ms</span>`, `<span class="stat stat-timing" title="Lecture DSS ${s.fetchMs} ms · mise en page ${s.layoutMs} ms">${s.fetchMs + s.layoutMs} ms</span>`);
   // No separators written here: the dot is drawn by the CSS between two counts
   // that are both showing, so a count the bar had to drop does not leave its
   // dot behind.
@@ -825,13 +826,13 @@ function runCodeSearch(q, polls = 0) {
 // empty answer and an empty answer you can trust.
 function codeNotice(cs) {
   if (cs.error) return cs.error;
-  if (cs.loading) return "Lecture du code de l'instance…";
+  if (cs.loading) return tr("Reading the instance's code…", "Lecture du code de l'instance…");
   const p = cs.res.progress;
   if (p.done) return null;
   // Total not yet known: the index exists but has not been told what to read.
-  if (p.total === 0) return "Lecture du code de l'instance…";
+  if (p.total === 0) return tr("Reading the instance's code…", "Lecture du code de l'instance…");
   if (p.read >= p.total) return null;
-  return `Indexation en cours : ${p.read} recipes sur ${p.total} lues…`;
+  return tr(`Indexing: ${p.read} of ${p.total} recipes read…`, `Indexation en cours : ${p.read} recipes sur ${p.total} lues…`);
 }
 
 // revealRef opens whatever a code hit points at, from wherever the window is:
@@ -884,7 +885,7 @@ function lightCodeHits(res) {
     // The gap is the point: the rest are in projects this flow does not hold,
     // and a count that quietly shrank would read as fewer matches rather than
     // as a narrower picture.
-    toast(`${hits.size} allumées ici sur ${res.matched} dans l'instance — la vue instance les montre toutes.`);
+    toast(tr(`${hits.size} lit here of ${res.matched} in the instance — the instance view shows them all.`, `${hits.size} allumées ici sur ${res.matched} dans l'instance — la vue instance les montre toutes.`));
   }
 }
 
@@ -977,7 +978,7 @@ async function renderColumnList(node) {
             `<span class="col-type">${escapeHTML(c.type || "")}</span></li>`;
         })
         .join("")
-    : `<li><span class="col-name">Schéma inconnu</span></li>`;
+    : tr(`<li><span class="col-name">Unknown schema</span></li>`, `<li><span class="col-name">Schéma inconnu</span></li>`);
 }
 
 // ---- lineage ----
@@ -1081,7 +1082,7 @@ function showLineage() {
   state.filter = null;
   state.columnSearch = null;
   renderPill();
-  toast(`${count - 1} objet(s) en amont et en aval de ${node.name}`);
+  toast(tr(`${count - 1} object(s) upstream and downstream of ${node.name}`, `${count - 1} objet(s) en amont et en aval de ${node.name}`));
   tourSignal("lineage");
 }
 
@@ -1104,7 +1105,7 @@ function lightSelectionLineage(ids, { announce = false } = {}) {
   renderPill();
   if (announce) {
     view.zoomToMatches();
-    toast(`${count - ids.length} objet(s) en amont et en aval des ${ids.length} sélectionnés`);
+    toast(tr(`${count - ids.length} object(s) upstream and downstream of the ${ids.length} selected`, `${count - ids.length} objet(s) en amont et en aval des ${ids.length} sélectionnés`));
   }
 }
 
@@ -1136,8 +1137,8 @@ function lightSelection() {
 // isolation it follows "lineage de", hence the article on a single zone.
 function lineageSubject(inSentence = false) {
   const l = state.lineage;
-  if (l.zones) return l.zones.length > 1 ? `${l.zones.length} zones` : `${inSentence ? "la " : ""}zone ${l.zones[0]}`;
-  if (l.ids?.length > 1) return `${l.ids.length} objets`;
+  if (l.zones) return l.zones.length > 1 ? `${l.zones.length} zones` : tr(`${inSentence ? "the " : ""}zone ${l.zones[0]}`, `${inSentence ? "la " : ""}zone ${l.zones[0]}`);
+  if (l.ids?.length > 1) return tr(`${l.ids.length} objects`, `${l.ids.length} objets`);
   const node = state.nodeById.get(l.id);
   return node ? node.name : l.id;
 }
@@ -1160,7 +1161,7 @@ function renderPill() {
   let fixed = false;
   if (state.colLineage) {
     const node = state.nodeById.get(state.colLineage.dataset);
-    text = `Colonnes · ${node ? node.name : state.colLineage.dataset} · ${state.colLineage.data.summary}`;
+    text = tr(`Columns · ${node ? node.name : state.colLineage.dataset} · ${state.colLineage.data.summary}`, `Colonnes · ${node ? node.name : state.colLineage.dataset} · ${state.colLineage.data.summary}`);
   } else if (state.jobView) {
     const job = state.jobs.find((j) => j.id === state.jobView);
     text = `Build · ${job ? job.targets.map((ref) => objectLabel(job, ref)).join(", ") : state.jobView}`;
@@ -1168,25 +1169,25 @@ function renderPill() {
     // The isolated set is the frame, and a lineage lit inside it is what dims
     // part of that frame: without naming both, the pill would explain the
     // layout and leave the greyed cards unexplained.
-    text = `Isolé · ${state.isolated.length} objets`;
+    text = tr(`Isolated · ${state.isolated.length} objects`, `Isolé · ${state.isolated.length} objets`);
     if (state.lineage) text += ` · lineage de ${lineageSubject(true)}`;
   } else if (state.critical) {
-    text = `Chemin le plus long · ${state.critical.length} objets`;
+    text = tr(`Longest path · ${state.critical.length} objects`, `Chemin le plus long · ${state.critical.length} objets`);
   } else if (state.lineage) {
     text = `Lineage · ${lineageSubject()}`;
     fixed = true;
   } else if (state.scenarioLit) {
     const n = state.scenarioLit.count;
-    const objets = `${n} objet${n > 1 ? "s" : ""}`;
+    const objets = tr(`${n} object${n > 1 ? "s" : ""}`, `${n} objet${n > 1 ? "s" : ""}`);
     text = state.scenarioLit.kind === "orphans"
-      ? `Aucun scénario · ${objets}`
+      ? tr(`No scenario · ${objets}`, `Aucun scénario · ${objets}`)
       : state.scenarioLit.kind === "step"
       ? `${state.scenarioLit.name} · ${objets}`
-      : `Scénario ${state.scenarioLit.name} · ${objets}`;
+      : tr(`Scenario ${state.scenarioLit.name} · ${objets}`, `Scénario ${state.scenarioLit.name} · ${objets}`);
   } else if (state.columnSearch) {
-    text = `Colonne ${colName(state.columnSearch.column)} · ${state.columnSearch.count} datasets`;
+    text = tr(`Column ${colName(state.columnSearch.column)} · ${state.columnSearch.count} datasets`, `Colonne ${colName(state.columnSearch.column)} · ${state.columnSearch.count} datasets`);
   } else if (state.filter) {
-    text = `« ${state.filter.query} » · ${state.filter.count} objets`;
+    text = tr(`« ${state.filter.query} » · ${state.filter.count} objects`, `« ${state.filter.query} » · ${state.filter.count} objets`);
   }
   el.pill.hidden = !text;
   el.pill.classList.toggle("lens-static", fixed);
@@ -1236,7 +1237,7 @@ const PILL_TAIL = 15;
 // left and ellipsises, the second never shrinks. The browser does the arithmetic,
 // so it stays right through a window resize without anything listening for one.
 function setPillLabel(text, fixed) {
-  el.pill.title = !text ? "" : fixed ? text : `${text} — cliquer pour effacer (Échap)`;
+  el.pill.title = !text ? "" : fixed ? text : tr(`${text} — click to clear (Esc)`, `${text} — cliquer pour effacer (Échap)`);
   const cut = text.length - PILL_TAIL;
   if (text.length <= 34 || cut <= 0) {
     el.pillText.textContent = text;
@@ -1277,28 +1278,28 @@ el.pill.addEventListener("click", () => {
 // the cheapest mistake in the window the most expensive one.
 
 const STATE_WORDS = {
-  built: "À jour",
-  out_of_date: "Périmé",
-  empty: "Jamais construit",
-  failed: "Dernier build en échec",
+  built: tr("Up to date", "À jour"),
+  out_of_date: tr("Out of date", "Périmé"),
+  empty: tr("Never built", "Jamais construit"),
+  failed: tr("Last build failed", "Dernier build en échec"),
 };
 
 const BUILD_WORDS = {
-  NON_RECURSIVE_FORCED_BUILD: "cet objet",
-  RECURSIVE_BUILD: "ce qui manque en amont",
-  RECURSIVE_FORCED_BUILD: "tout l'amont",
+  NON_RECURSIVE_FORCED_BUILD: tr("this object", "cet objet"),
+  RECURSIVE_BUILD: tr("what is missing upstream", "ce qui manque en amont"),
+  RECURSIVE_FORCED_BUILD: tr("all of upstream", "tout l'amont"),
 };
 
 // since puts a build time in the terms anyone actually reads it in.
 function since(ms) {
   const seconds = Math.max(0, (Date.now() - ms) / 1000);
   const minutes = seconds / 60;
-  if (minutes < 1) return "à l'instant";
-  if (minutes < 60) return `il y a ${Math.round(minutes)} min`;
+  if (minutes < 1) return tr("just now", "à l'instant");
+  if (minutes < 60) return tr(`${Math.round(minutes)} min ago`, `il y a ${Math.round(minutes)} min`);
   const hours = minutes / 60;
-  if (hours < 24) return `il y a ${Math.round(hours)} h`;
+  if (hours < 24) return tr(`${Math.round(hours)} h ago`, `il y a ${Math.round(hours)} h`);
   const days = Math.round(hours / 24);
-  return days === 1 ? "hier" : `il y a ${days} jours`;
+  return days === 1 ? "hier" : tr(`${days} days ago`, `il y a ${days} jours`);
 }
 
 // buildability answers why a build may or may not be started, in the same terms
@@ -1306,17 +1307,17 @@ function since(ms) {
 function buildability(node) {
   const inst = state.instances.find((i) => i.name === state.instance);
   if (inst && !inst.writable) {
-    return [false, `L'instance ${inst.name} est en lecture seule : les builds s'y déclenchent par scénario.`];
+    return [false, tr(`Instance ${inst.name} is read-only: builds there are started by scenarios.`, `L'instance ${inst.name} est en lecture seule : les builds s'y déclenchent par scénario.`)];
   }
   if (node.foreign) {
-    return [false, `${node.name} appartient au projet ${node.foreign} : à construire depuis là.`];
+    return [false, tr(`${node.name} belongs to project ${node.foreign}: build it from there.`, `${node.name} appartient au projet ${node.foreign} : à construire depuis là.`)];
   }
-  if (node.kind === "recipe") return [true, "Construit ce que cette recipe écrit."];
+  if (node.kind === "recipe") return [true, tr("Builds what this recipe writes.", "Construit ce que cette recipe écrit.")];
   if (node.kind === "dataset" || node.kind === "managed_folder" ||
       node.kind === "saved_model" || node.kind === "model_evaluation_store") {
     return [true, ""];
   }
-  return [false, `DSS ne sait pas construire un objet de type ${node.kind.replace(/_/g, " ")}.`];
+  return [false, tr(`DSS cannot build an object of type ${node.kind.replace(/_/g, " ")}.`, `DSS ne sait pas construire un objet de type ${node.kind.replace(/_/g, " ")}.`)];
 }
 
 function renderBuild(node) {
@@ -1347,7 +1348,7 @@ function armBuild(btn, node) {
   btn.textContent = "Confirmer";
   // Worded for both ways in: the button is clicked, the shortcut is pressed, and
   // the note is the same note.
-  setBuildNote(`Reconstruira tout l'amont de ${node.name}, à jour ou non. Confirmez pour lancer.`, "failed");
+  setBuildNote(tr(`Will rebuild all upstream of ${node.name}, up to date or not. Confirm to start.`, `Reconstruira tout l'amont de ${node.name}, à jour ou non. Confirmez pour lancer.`), "failed");
   armTimer = setTimeout(() => {
     disarmBuild();
     setBuildNote("", "");
@@ -1392,7 +1393,7 @@ function buildSelected(mode) {
   }
   const node = view.selected;
   if (!node) {
-    toast("Sélectionnez un objet à construire.");
+    toast(tr("Select an object to build.", "Sélectionnez un objet à construire."));
     return;
   }
   runBuild(mode, node);
@@ -1410,7 +1411,7 @@ function forcedBuildSelected() {
   }
   const node = view.selected;
   if (!node) {
-    toast("Sélectionnez un objet à construire.");
+    toast(tr("Select an object to build.", "Sélectionnez un objet à construire."));
     return;
   }
   const [can, why] = buildability(node);
@@ -1435,7 +1436,7 @@ function forcedBuildSelected() {
     return;
   }
   armBuild(btn, node);
-  toast(`Alt+B à nouveau pour tout reconstruire en amont de ${node.name}`);
+  toast(tr(`Alt+B again to rebuild all upstream of ${node.name}`, `Alt+B à nouveau pour tout reconstruire en amont de ${node.name}`));
 }
 
 async function runBuild(mode, node) {
@@ -1444,10 +1445,10 @@ async function runBuild(mode, node) {
     toast(why);
     return;
   }
-  setBuildNote(`Démarrage du build de ${BUILD_WORDS[mode]}…`, "running");
+  setBuildNote(tr(`Starting the build of ${BUILD_WORDS[mode]}…`, `Démarrage du build de ${BUILD_WORDS[mode]}…`), "running");
   try {
     const named = await startBuild(mode, [node.id]);
-    setBuildNote(`Build de ${named} lancé.`, "running");
+    setBuildNote(tr(`Build of ${named} started.`, `Build de ${named} lancé.`), "running");
   } catch (err) {
     setBuildNote(err.message, "failed");
     toast(err.message);
@@ -1487,14 +1488,14 @@ async function startBuild(mode, ids) {
   state.jobs.unshift(job);
   renderJobs();
   const named = job.targets.length > 4
-    ? `${job.targets.length} objets`
+    ? tr(`${job.targets.length} objects`, `${job.targets.length} objets`)
     : job.targets.map((ref) => objectLabel(job, ref)).join(", ");
   // The schemas brought up to date on the way in, and the ones that could not
   // be: said with the build, since a failure that follows is explained by them.
   const schema = [];
-  if (res.schemaUpdated?.length) schema.push(`schéma mis à jour : ${res.schemaUpdated.join(", ")}`);
+  if (res.schemaUpdated?.length) schema.push(tr(`schema updated: ${res.schemaUpdated.join(", ")}`, `schéma mis à jour : ${res.schemaUpdated.join(", ")}`));
   if (res.schemaNotes?.length) schema.push(res.schemaNotes.join(" ; "));
-  toast(`Build lancé : ${named}${schema.length ? ` — ${schema.join(" — ")}` : ""}`);
+  toast(tr(`Build started: ${named}${schema.length ? ` — ${schema.join(" — ")}` : ""}`, `Build lancé : ${named}${schema.length ? ` — ${schema.join(" — ")}` : ""}`));
   watchJob(job);
   return named;
 }
@@ -1536,16 +1537,16 @@ async function watchJob(job) {
     renderJobs();
     if (job.failed) {
       const why = failureLine(job);
-      toast(`Build en échec : ${job.targets.map((ref) => objectLabel(job, ref)).join(", ")}${why ? ` — ${why}` : ""}`);
+      toast(tr(`Build failed: ${job.targets.map((ref) => objectLabel(job, ref)).join(", ")}${why ? ` — ${why}` : ""}`, `Build en échec : ${job.targets.map((ref) => objectLabel(job, ref)).join(", ")}${why ? ` — ${why}` : ""}`));
       if (view.selected && job.targets.includes(view.selected.id)) {
-        setBuildNote(why ? `Le build a échoué : ${why}` : "Le build a échoué.", "failed");
+        setBuildNote(why ? tr(`The build failed: ${why}`, `Le build a échoué : ${why}`) : tr("The build failed.", "Le build a échoué."), "failed");
       }
       return;
     }
-    toast(`Build terminé : ${job.targets.map((ref) => objectLabel(job, ref)).join(", ")}`);
+    toast(tr(`Build finished: ${job.targets.map((ref) => objectLabel(job, ref)).join(", ")}`, `Build terminé : ${job.targets.map((ref) => objectLabel(job, ref)).join(", ")}`));
     // The inspector stays open across the refresh below, and « lancé » would
     // outlive the build it was about.
-    if (view.selected && job.targets.includes(view.selected.id)) setBuildNote("Build terminé.", "");
+    if (view.selected && job.targets.includes(view.selected.id)) setBuildNote(tr("Build finished.", "Build terminé."), "");
     // The flow's states have just stopped being true; the server dropped its
     // cache when the job finished, so this is a real refetch.
     //
@@ -1569,7 +1570,7 @@ async function watchJob(job) {
     job.watching = false;
     job.state = "SUIVI INTERROMPU";
     renderJobs();
-    toast(`Suivi du build perdu : ${err.message}`);
+    toast(tr(`Build tracking lost: ${err.message}`, `Suivi du build perdu : ${err.message}`));
   }
 }
 
@@ -1631,9 +1632,9 @@ function writing(job) {
 // English and upper case, and passed through it read as a log line in a French
 // panel — "running" in the job's detail, beside fields that were all French.
 function jobState(j) {
-  if (j.watching === false) return "suivi perdu";
-  if (j.done) return j.failed ? "en échec" : "réussi";
-  return "en cours";
+  if (j.watching === false) return tr("tracking lost", "suivi perdu");
+  if (j.done) return j.failed ? tr("failed", "en échec") : tr("succeeded", "réussi");
+  return tr("running", "en cours");
 }
 
 // failureLine is why a job failed, in one line. All of the message and not its
@@ -1652,17 +1653,17 @@ function jobRow(j) {
   const pct = j.total ? Math.round((j.finished / j.total) * 100) : j.done ? 100 : 0;
   const now = writing(j);
   const line = lost
-    ? `Ce build tourne toujours sur l'instance : ${j.error}`
+    ? tr(`This build is still running on the instance: ${j.error}`, `Ce build tourne toujours sur l'instance : ${j.error}`)
     : j.done
-    ? (j.failed ? (failureLine(j) ? `En échec : ${failureLine(j)}` : "En échec") : "Réussi")
+    ? (j.failed ? (failureLine(j) ? tr(`Failed: ${failureLine(j)}`, `En échec : ${failureLine(j)}`) : tr("Failed", "En échec")) : tr("Succeeded", "Réussi"))
     : now.length
-    ? `En cours : ${now.map((ref) => objectLabel(j, ref)).join(", ")}`
+    ? tr(`Running: ${now.map((ref) => objectLabel(j, ref)).join(", ")}`, `En cours : ${now.map((ref) => objectLabel(j, ref)).join(", ")}`)
     : j.note
     // Short here, in full in the panel: the row has one line, and "Démarrage…"
     // said forever about a build whose steps will never arrive is a lie the
     // width of the list.
-    ? `Étapes non détaillées par l'instance`
-    : `Démarrage…`;
+    ? tr(`Steps not detailed by the instance`, `Étapes non détaillées par l'instance`)
+    : tr(`Starting…`, `Démarrage…`);
   return `<li class="jobs-item" data-state="${kind}" data-job="${escapeHTML(j.id)}">
     <div class="jobs-line">
       <span class="jobs-targets">${escapeHTML(j.targets.map((ref) => objectLabel(j, ref)).join(", "))}</span>
@@ -1671,8 +1672,8 @@ function jobRow(j) {
     <div class="jobs-now">${escapeHTML(line)}</div>
     <div class="jobs-bar"><span style="width:${pct}%"></span></div>
     <div class="jobs-actions">
-      ${placeable(j) ? `<button class="jobs-flow" type="button">Voir sur le flow</button>` : ""}
-      <a class="jobs-link" href="${escapeHTML(jobURL(j))}" target="_blank" rel="noopener">Ouvrir dans DSS</a>
+      ${placeable(j) ? `<button class="jobs-flow" type="button">${tr("See on the flow", "Voir sur le flow")}</button>` : ""}
+      <a class="jobs-link" href="${escapeHTML(jobURL(j))}" target="_blank" rel="noopener">${tr("Open in DSS", "Ouvrir dans DSS")}</a>
     </div>
   </li>`;
 }
@@ -1711,14 +1712,14 @@ function renderJobs() {
     : lost
     ? "build : suivi perdu"
     : last?.failed
-    ? "build en échec"
-    : "build réussi";
+    ? tr("build failed", "build en échec")
+    : tr("build succeeded", "build réussi");
 
   if (state.openJob) renderJobPanel();
 
   el.jobsList.innerHTML = state.jobs.length
     ? state.jobs.map(jobRow).join("")
-    : `<li class="jobs-empty">Aucun build lancé depuis cette fenêtre.</li>`;
+    : tr(`<li class="jobs-empty">No build started from this window.</li>`, `<li class="jobs-empty">Aucun build lancé depuis cette fenêtre.</li>`);
 
   // What is being written, marked where it is. A build with dependencies walks
   // through a dozen objects on its way to the one that was asked for, and the
@@ -1809,7 +1810,7 @@ function isolationSet() {
 async function enterIsolation() {
   const { ids, lineage } = isolationSet();
   if (ids.length < 2) {
-    toast("Rien à isoler : sélectionnez un objet, ou allumez un lineage ou une recherche.");
+    toast(tr("Nothing to isolate: select an object, or light a lineage or a search.", "Rien à isoler : sélectionnez un objet, ou allumez un lineage ou une recherche."));
     return;
   }
   const keep = view.selected?.id;
@@ -1844,7 +1845,7 @@ async function enterIsolation() {
         renderPill();
       }
     }
-    toast(`${ids.length} objets isolés`);
+    toast(tr(`${ids.length} objects isolated`, `${ids.length} objets isolés`));
   } catch (err) {
     toast(err.message);
   }
@@ -1891,12 +1892,12 @@ function columnsStart(dataset) {
     .map((e) => state.nodeById.get(e.to))
     .filter((n) => n?.kind === "dataset");
   if (!outputs.length) {
-    toast(`${node.name} n'écrit aucun dataset de ce projet : pas de colonnes à suivre.`);
+    toast(tr(`${node.name} writes no dataset of this project: no columns to follow.`, `${node.name} n'écrit aucun dataset de ce projet : pas de colonnes à suivre.`));
     return null;
   }
   // Several outputs are several lineages, and the window opens one at a time:
   // it says which, and a click on another table's header recentres on it.
-  if (outputs.length > 1) toast(`${node.name} écrit ${outputs.length} datasets : colonnes de ${outputs[0].name}.`);
+  if (outputs.length > 1) toast(tr(`${node.name} writes ${outputs.length} datasets: columns of ${outputs[0].name}.`, `${node.name} écrit ${outputs.length} datasets : colonnes de ${outputs[0].name}.`));
   return outputs[0];
 }
 
@@ -1905,11 +1906,11 @@ async function openColumns(dataset) {
   if (node === null) return;
   const id = node?.id;
   if (!node || node.kind !== "dataset") {
-    toast("Sélectionnez un dataset pour en voir les colonnes.");
+    toast(tr("Select a dataset to see its columns.", "Sélectionnez un dataset pour en voir les colonnes."));
     return;
   }
   if (node.foreign) {
-    toast(`${node.name} appartient au projet ${node.foreign} : ses colonnes se lisent depuis ce projet-là.`);
+    toast(tr(`${node.name} belongs to project ${node.foreign}: its columns are read from that project.`, `${node.name} appartient au projet ${node.foreign} : ses colonnes se lisent depuis ce projet-là.`));
     return;
   }
   const project = state.project;
@@ -1919,7 +1920,7 @@ async function openColumns(dataset) {
     dataset: id,
     em: String(measureEm()),
   });
-  trackLoading("column-lineage", `Colonnes de ${node.name}`, reading);
+  trackLoading("column-lineage", tr(`Columns of ${node.name}`, `Colonnes de ${node.name}`), reading);
   let data;
   try {
     data = await reading;
@@ -1987,7 +1988,7 @@ function renderColumnsLost() {
   const { stops, ends, count } = columnsLost();
   colEl.lost.hidden = !state.colLineage || (!count && !state.colLineage.data.partial);
   colEl.lost.textContent = state.colLineage?.data.partial && !count
-    ? "Lineage coupé"
+    ? tr("Lineage cut", "Lineage coupé")
     : `${count} impasse${count > 1 ? "s" : ""}`;
   if (colEl.panel.hidden) return;
   const data = state.colLineage.data;
@@ -1995,9 +1996,11 @@ function renderColumnsLost() {
   if (data.partial) html += `<div class="cl-lost" role="note"><span class="cl-why">${escapeHTML(data.partial)}</span></div>`;
   for (const s of stops) {
     const n = s.columns;
-    html += `<button class="cl-lost" type="button" data-table="${escapeHTML(s.table)}" data-col="${escapeHTML(s.column)}">
+    html += tr(`<button class="cl-lost" type="button" data-table="${escapeHTML(s.table)}" data-col="${escapeHTML(s.column)}">
+      <span class="cl-col"><b>${softBreak(s.recipe)}</b> · ${escapeHTML(s.label || "")} · ${n} column${n > 1 ? "s" : ""}</span>
+      <span class="cl-why">${escapeHTML(s.reason || "")}</span></button>`, `<button class="cl-lost" type="button" data-table="${escapeHTML(s.table)}" data-col="${escapeHTML(s.column)}">
       <span class="cl-col"><b>${softBreak(s.recipe)}</b> · ${escapeHTML(s.label || "")} · ${n} colonne${n > 1 ? "s" : ""}</span>
-      <span class="cl-why">${escapeHTML(s.reason || "")}</span></button>`;
+      <span class="cl-why">${escapeHTML(s.reason || "")}</span></button>`);
   }
   for (const { table, col, end } of ends) {
     html += `<button class="cl-lost" type="button" data-table="${escapeHTML(table)}" data-col="${escapeHTML(col)}">
@@ -2038,12 +2041,12 @@ columns.on("closed", () => {
 
 // The words a hop is told apart by: copied, renamed, or computed — and for a
 // computed one, how.
-const DERIVED_WORDS = { agg: "agrégée", window: "fenêtre", case: "CASE", cast: "convertie", func: "calculée", expr: "calculée" };
+const DERIVED_WORDS = { agg: tr("aggregated", "agrégée"), window: tr("window", "fenêtre"), case: "CASE", cast: tr("cast", "convertie"), func: tr("computed", "calculée"), expr: tr("computed", "calculée") };
 
 function hopWord(l) {
-  if (l.byName) return "≈ par le nom";
-  if (l.derived) return DERIVED_WORDS[l.kind] || "calculée";
-  return l.fromCol && l.fromCol.toLowerCase() !== (l.toCol || "").toLowerCase() ? "renommée" : "copiée";
+  if (l.byName) return tr("≈ by name", "≈ par le nom");
+  if (l.derived) return DERIVED_WORDS[l.kind] || tr("computed", "calculée");
+  return l.fromCol && l.fromCol.toLowerCase() !== (l.toCol || "").toLowerCase() ? tr("renamed", "renommée") : tr("copied", "copiée");
 }
 
 // showColCard says, beside a row, where the column comes from and how. Kept
@@ -2068,7 +2071,7 @@ function showColCard(info) {
     if (l.note) html += `<div class="cc-note">${escapeHTML(l.note)}</div>`;
     html += `</div>`;
   }
-  if (ins.length > 4) html += `<div class="cc-note">et ${ins.length - 4} autres sources</div>`;
+  if (ins.length > 4) html += tr(`<div class="cc-note">and ${ins.length - 4} other sources</div>`, `<div class="cc-note">et ${ins.length - 4} autres sources</div>`);
   const stops = state.colLineage?.data.stops || [];
   for (const e of ends) {
     // A recipe that could not be read has no box to name it: the card says
@@ -2078,10 +2081,10 @@ function showColCard(info) {
     html += `<div class="cc-stop${e.origin ? " is-origin" : ""}">${e.side === "up" ? "En amont" : "En aval"}, ${recipe} : ${escapeHTML(e.reason)}</div>`;
   }
   if (source && !ends.some((e) => e.side === "up")) {
-    html += `<div class="cc-note">Aucune recipe du projet ne l'écrit : c'est une source.</div>`;
+    html += tr(`<div class="cc-note">No recipe of the project writes it: it is a source.</div>`, `<div class="cc-note">Aucune recipe du projet ne l'écrit : c'est une source.</div>`);
   }
-  const hint = outs ? `Alimente ${outs} colonne${outs > 1 ? "s" : ""} en aval · ` : "";
-  html += `<div class="cc-hint">${hint}clic pour garder la trace allumée</div>`;
+  const hint = outs ? tr(`Feeds ${outs} column${outs > 1 ? "s" : ""} downstream · `, `Alimente ${outs} colonne${outs > 1 ? "s" : ""} en aval · `) : "";
+  html += tr(`<div class="cc-hint">${hint}click to keep the trace lit</div>`, `<div class="cc-hint">${hint}clic pour garder la trace allumée</div>`);
   card.innerHTML = html;
   card.hidden = false;
   const pad = 14;
@@ -2121,7 +2124,7 @@ function openProjectFlow(projectKey, focus) {
 async function isolateJob(job) {
   const dag = jobGraph(job);
   if (!dag) {
-    toast("Ce build ne peut pas être posé sur le flow affiché.");
+    toast(tr("This build cannot be laid on the flow shown.", "Ce build ne peut pas être posé sur le flow affiché."));
     return;
   }
   const ids = [...dag.nodes];
@@ -2137,7 +2140,7 @@ async function isolateJob(job) {
     adoptFlow(flow, { morph: true });
     applyJobStates();
     const steps = dag.stages.reduce((n, stage) => n + stage.length, 0);
-    toast(`${steps} étapes en ${dag.stages.length} paliers`);
+    toast(tr(`${steps} steps in ${dag.stages.length} stages`, `${steps} étapes en ${dag.stages.length} paliers`));
   } catch (err) {
     toast(err.message);
   }
@@ -2299,7 +2302,7 @@ initTiming({
 // own Effacer, or Escape.
 function showChanges({ toggle = false } = {}) {
   if (!state.project) {
-    toast("Ouvrez un projet d'abord.");
+    toast(tr("Open a project first.", "Ouvrez un projet d'abord."));
     return;
   }
   if (toggle && isChangesPanelOpen()) {
@@ -2317,7 +2320,7 @@ function showChanges({ toggle = false } = {}) {
 
 function showTimings({ toggle = false } = {}) {
   if (!state.project) {
-    toast("Ouvrez un projet d'abord.");
+    toast(tr("Open a project first.", "Ouvrez un projet d'abord."));
     return;
   }
   if (toggle && isTimingPanelOpen()) {
@@ -2350,7 +2353,7 @@ function comparableInstances() {
 // brings the list back rather than asking again.
 function openCompareMenu() {
   if (!state.project) {
-    toast("Ouvrez un projet d'abord.");
+    toast(tr("Open a project first.", "Ouvrez un projet d'abord."));
     return;
   }
   if (isDiffPanelOpen()) {
@@ -2363,10 +2366,10 @@ function openCompareMenu() {
   }
   const others = comparableInstances();
   if (!others.length) {
-    toast("Aucune autre instance configurée avec une clé utilisable.");
+    toast(tr("No other instance configured with a usable key.", "Aucune autre instance configurée avec une clé utilisable."));
     return;
   }
-  const items = [{ head: "Comparer ce projet à" }];
+  const items = [{ head: tr("Compare this project with", "Comparer ce projet à") }];
   for (const inst of others) {
     items.push({
       label: inst.name,
@@ -2402,9 +2405,9 @@ el.isolate.addEventListener("click", enterIsolation);
 // given a legend for four marks it never draws, which is worse than none.
 
 const LEGEND = [
-  { state: "out_of_date", token: "--warn", label: "Périmé" },
-  { state: "failed", token: "--danger", label: "Build en échec" },
-  { state: "empty", token: "--text-faint", label: "Jamais construit", hollow: true },
+  { state: "out_of_date", token: "--warn", label: tr("Out of date", "Périmé") },
+  { state: "failed", token: "--danger", label: tr("Build failed", "Build en échec") },
+  { state: "empty", token: "--text-faint", label: tr("Never built", "Jamais construit"), hollow: true },
 ];
 
 // The key for a flow that is one build's DAG. It replaces the ordinary one
@@ -2413,10 +2416,10 @@ const LEGEND = [
 // that are not drawn. The dots here are the key's own — the flow says the same
 // four things with whole cards and the lines between them.
 const JOB_LEGEND = [
-  { mark: "running", label: "En cours d'écriture" },
-  { mark: "done", label: "Construit" },
-  { mark: "failed", label: "En échec" },
-  { mark: "waiting", label: "Pas encore construit" },
+  { mark: "running", label: tr("Being written", "En cours d'écriture") },
+  { mark: "done", label: tr("Built", "Construit") },
+  { mark: "failed", label: tr("Failed", "En échec") },
+  { mark: "waiting", label: tr("Not built yet", "Pas encore construit") },
 ];
 
 // The key for a flow painted by a comparison. Like the build's, it replaces the
@@ -2426,19 +2429,19 @@ const JOB_LEGEND = [
 // Two states and a silence: an object no recipe produces is a source, and
 // painting it would bury the answer under every input the project has.
 const COVERAGE_LEGEND = [
-  { token: "--ok", label: "Construit par un scénario actif" },
-  { token: "--warn", label: "Construit par aucun" },
+  { token: "--ok", label: tr("Built by an active scenario", "Construit par un scénario actif") },
+  { token: "--warn", label: tr("Built by none", "Construit par aucun") },
 ];
 
 const CHANGES_LEGEND = [
-  { kind: "created", token: "--ok", label: "Créé" },
-  { kind: "changed", token: "--warn", label: "Modifié" },
+  { kind: "created", token: "--ok", label: tr("Created", "Créé") },
+  { kind: "changed", token: "--warn", label: tr("Changed", "Modifié") },
 ];
 
 const DIFF_LEGEND = [
-  { status: "only_here", token: "--ok", label: "Seulement ici" },
-  { status: "changed", token: "--warn", label: "Différent" },
-  { status: "only_there", token: "--text-faint", label: "Seulement là-bas", hollow: true },
+  { status: "only_here", token: "--ok", label: tr("Only here", "Seulement ici") },
+  { status: "changed", token: "--warn", label: tr("Different", "Différent") },
+  { status: "only_there", token: "--text-faint", label: tr("Only there", "Seulement là-bas"), hollow: true },
 ];
 
 function renderLegend() {
@@ -2456,7 +2459,7 @@ function renderLegend() {
       `<span class="legend-item">rapide</span>` +
       `<span class="legend-ramp" aria-hidden="true"></span>` +
       `<span class="legend-item">lent</span>` +
-      `<span class="legend-item" style="--mark: var(--accent)"><span class="legend-dot"></span>chemin le plus long</span>`;
+      tr(`<span class="legend-item" style="--mark: var(--accent)"><span class="legend-dot"></span>longest path</span>`, `<span class="legend-item" style="--mark: var(--accent)"><span class="legend-dot"></span>chemin le plus long</span>`);
     return;
   }
   if (isChangesOn()) {
@@ -2526,9 +2529,9 @@ function renderLegend() {
 // moved on since you opened it is the one thing this panel must not show.
 
 const JOB_MODES = {
-  NON_RECURSIVE_FORCED_BUILD: "cet objet seul",
-  RECURSIVE_BUILD: "ce qui manque en amont",
-  RECURSIVE_FORCED_BUILD: "tout l'amont",
+  NON_RECURSIVE_FORCED_BUILD: tr("this object alone", "cet objet seul"),
+  RECURSIVE_BUILD: tr("what is missing upstream", "ce qui manque en amont"),
+  RECURSIVE_FORCED_BUILD: tr("all of upstream", "tout l'amont"),
 };
 
 function openJobPanel(jobID) {
@@ -2656,19 +2659,19 @@ function renderJobPanel() {
   el.jobTitle.innerHTML = job.targets.map((ref) => softBreak(objectLabel(job, ref))).join(", ");
 
   const fields = [
-    ["État", jobState(job)],
-    ["Portée", JOB_MODES[job.mode] || job.mode],
-    ["Lancé", since(job.at)],
+    [tr("State", "État"), jobState(job)],
+    [tr("Scope", "Portée"), JOB_MODES[job.mode] || job.mode],
+    [tr("Started", "Lancé"), since(job.at)],
   ];
   // Shown rather than swallowed: when this window cannot follow a build, the
   // reason is the only thing that leads anywhere.
-  if (job.error) fields.push(["Suivi", job.error]);
-  if (job.total) fields.push(["Étapes", `${job.finished}/${job.total}`]);
+  if (job.error) fields.push([tr("Tracking", "Suivi"), job.error]);
+  if (job.total) fields.push([tr("Steps", "Étapes"), `${job.finished}/${job.total}`]);
   // Named, not just counted. A build writes several objects at once and which
   // ones they are is the question the canvas answers by lighting them — this is
   // the same answer for whoever is reading the panel rather than the flow.
   const now = job.done ? [] : writing(job);
-  if (now.length) fields.push(["En cours", now.map((ref) => objectLabel(job, ref)).join(", ")]);
+  if (now.length) fields.push([tr("Running", "En cours"), now.map((ref) => objectLabel(job, ref)).join(", ")]);
   el.jobFields.innerHTML = fields
     .map(([k, v]) => `<div><dt>${escapeHTML(k)}</dt><dd>${softBreak(v)}</dd></div>`)
     .join("");
@@ -2722,18 +2725,18 @@ function renderJobFailure(job) {
     // An instance whose poll answered before the server could read anything:
     // still a failure, and still said.
     el.jobFailureStep.textContent = "";
-    el.jobFailureMsg.textContent = "DSS n'a pas dit pourquoi ce build a échoué.";
+    el.jobFailureMsg.textContent = tr("DSS did not say why this build failed.", "DSS n'a pas dit pourquoi ce build a échoué.");
     el.jobFailureSrc.textContent = "";
     el.jobFailureLog.hidden = true;
     return;
   }
   el.jobFailureStep.textContent = f.target ? `· ${objectLabel(job, flowRef(job, f.target))}` : "";
-  el.jobFailureMsg.innerHTML = softBreak(f.message || f.note || "DSS n'a pas dit pourquoi ce build a échoué.");
+  el.jobFailureMsg.innerHTML = softBreak(f.message || f.note || tr("DSS did not say why this build failed.", "DSS n'a pas dit pourquoi ce build a échoué."));
   el.jobFailureMsg.classList.toggle("quiet", !f.message);
   el.jobFailureSrc.textContent = f.source === "job"
-    ? "Message de DSS pour cette étape"
+    ? tr("DSS's message for this step", "Message de DSS pour cette étape")
     : f.source === "log"
-    ? "Dernière ligne du log qui ressemble à une erreur"
+    ? tr("Last line of the log that looks like an error", "Dernière ligne du log qui ressemble à une erreur")
     : "";
   el.jobFailureLog.hidden = !(f.log && f.log.length);
   el.jobFailureLog.textContent = (f.log || []).join("\n");
@@ -2744,12 +2747,12 @@ function renderJobFailure(job) {
 
 function stageHTML(stage, i, job) {
   const together = stage.length > 1
-    ? `<span class="job-stage-par">${stage.length} en parallèle</span>`
+    ? tr(`<span class="job-stage-par">${stage.length} in parallel</span>`, `<span class="job-stage-par">${stage.length} en parallèle</span>`)
     : "";
   // The wave being written right now is called out, because "3 en parallèle" is
   // a fact about the plan and this is a fact about the moment.
   const live = stage.some((a) => actState(a) === "running");
-  return `<li class="job-stage" data-live="${live}"><span>Étape ${i + 1}</span>${together}</li>` +
+  return tr(`<li class="job-stage" data-live="${live}"><span>Step ${i + 1}</span>${together}</li>`, `<li class="job-stage" data-live="${live}"><span>Étape ${i + 1}</span>${together}</li>`) +
     stage.map((a) => actHTML(a, job)).join("");
 }
 
@@ -2775,7 +2778,7 @@ async function retryJob(id) {
   if (!job) return;
   const objects = job.refs?.length ? job.refs : job.targets;
   if (!objects?.length) {
-    toast("Ce build ne dit pas sur quoi il portait : relancez-le depuis l'objet.");
+    toast(tr("This build does not say what it was about: start it again from the object.", "Ce build ne dit pas sur quoi il portait : relancez-le depuis l'objet."));
     return;
   }
   el.jobRetry.disabled = true;
@@ -2801,7 +2804,7 @@ async function retryJob(id) {
     state.jobs.unshift(again);
     renderJobs();
     openJobPanel(again.id);
-    toast(`Build relancé : ${again.targets.map((ref) => objectLabel(again, ref)).join(", ")}`);
+    toast(tr(`Build started again: ${again.targets.map((ref) => objectLabel(again, ref)).join(", ")}`, `Build relancé : ${again.targets.map((ref) => objectLabel(again, ref)).join(", ")}`));
     watchJob(again);
   } catch (err) {
     el.jobRetry.disabled = false;
@@ -2882,17 +2885,17 @@ function menuItems({ node, zone }) {
       return m && m.kind === "dataset" && !m.foreign;
     }).length;
     return [
-      { head: `${n} objets sélectionnés` },
+      { head: tr(`${n} objects selected`, `${n} objets sélectionnés`) },
       // Reading all of them at once: the recipe a selection of tables asks for
       // is the one that joins or stacks them.
       ...(datasets
-        ? [{ label: datasets > 1 ? `Nouvelle recipe sur ces ${datasets} datasets` : "Nouvelle recipe sur ce dataset", hint: "N", run: () => compose("recipe") }]
+        ? [{ label: datasets > 1 ? tr(`New recipe on these ${datasets} datasets`, `Nouvelle recipe sur ces ${datasets} datasets`) : tr("New recipe on this dataset", "Nouvelle recipe sur ce dataset"), hint: "N", run: () => compose("recipe") }]
         : []),
-      { label: "Construire ce qui manque…", hint: "⇧B", run: () => buildMulti("RECURSIVE_BUILD") },
-      { label: "Changer de zone…", run: () => focusMultiZone() },
-      { label: "Vider la sélection", hint: "Échap", run: () => setSelection([]) },
+      { label: tr("Build what is missing…", "Construire ce qui manque…"), hint: "⇧B", run: () => buildMulti("RECURSIVE_BUILD") },
+      { label: tr("Change zone…", "Changer de zone…"), run: () => focusMultiZone() },
+      { label: tr("Clear the selection", "Vider la sélection"), hint: tr("Esc", "Échap"), run: () => setSelection([]) },
       { sep: true },
-      { label: `Supprimer les ${n}…`, hint: "Suppr", danger: true, run: () => deleteMulti() },
+      { label: tr(`Delete the ${n}…`, `Supprimer les ${n}…`), hint: tr("Del", "Suppr"), danger: true, run: () => deleteMulti() },
     ];
   }
   if (node) {
@@ -2906,9 +2909,9 @@ function menuItems({ node, zone }) {
     };
     return [
       { head: node.name },
-      { label: "Cadrer le lineage", hint: "L", run: on(() => showLineage()) },
+      { label: tr("Frame the lineage", "Cadrer le lineage"), hint: "L", run: on(() => showLineage()) },
       {
-        label: "Isoler le lineage",
+        label: tr("Isolate the lineage", "Isoler le lineage"),
         hint: "I",
         run: on(() => {
           showLineage();
@@ -2916,18 +2919,18 @@ function menuItems({ node, zone }) {
         }),
       },
       ...(node.kind === "dataset" && !node.foreign
-        ? [{ label: "Lineage des colonnes", hint: "⇧L", run: on(() => openColumns(node.id)) }]
+        ? [{ label: tr("Column lineage", "Lineage des colonnes"), hint: "⇧L", run: on(() => openColumns(node.id)) }]
         : []),
       { sep: true },
       {
-        label: "Construire cet objet",
+        label: tr("Build this object", "Construire cet objet"),
         hint: "B",
         disabled: !canBuild,
         title: why,
         run: on(() => runBuild("NON_RECURSIVE_FORCED_BUILD", node)),
       },
       {
-        label: "Construire ce qui manque",
+        label: tr("Build what is missing", "Construire ce qui manque"),
         hint: "⇧B",
         disabled: !canBuild,
         title: why,
@@ -2939,7 +2942,7 @@ function menuItems({ node, zone }) {
       // written out. A menu entry that started hours of compute on one click,
       // right under the two cheap ones, would be the easiest mistake here.
       {
-        label: "Tout reconstruire en amont…",
+        label: tr("Rebuild all upstream…", "Tout reconstruire en amont…"),
         hint: "⌥B",
         disabled: !canBuild,
         title: why,
@@ -2952,24 +2955,24 @@ function menuItems({ node, zone }) {
       // already offers per kind, and the two should agree.
       ...(node.kind === "recipe"
         ? [
-            { label: "Éditer le code", hint: "E", run: on(() => editSelected()) },
+            { label: tr("Edit the code", "Éditer le code"), hint: "E", run: on(() => editSelected()) },
             // Not `on`: it reads the recipe and selects nothing, so that the
             // editor open on another one stays where it is.
-            { label: "Ouvrir à côté", hint: "⇧E", run: () => openBeside(node) },
-            { label: "Réglages de la recipe", hint: "S", run: on(() => settingsForSelected()) },
+            { label: tr("Open beside", "Ouvrir à côté"), hint: "⇧E", run: () => openBeside(node) },
+            { label: tr("Recipe settings", "Réglages de la recipe"), hint: "S", run: on(() => settingsForSelected()) },
           ]
         : []),
       ...(node.kind === "dataset" && !node.foreign
         ? [
-            { label: "Réglages du dataset", hint: "S", run: on(() => settingsForSelected()) },
-            { label: "Premières lignes", hint: "D", run: on(() => settingsForSelected({ data: true })) },
+            { label: tr("Dataset settings", "Réglages du dataset"), hint: "S", run: on(() => settingsForSelected()) },
+            { label: tr("First rows", "Premières lignes"), hint: "D", run: on(() => settingsForSelected({ data: true })) },
             // Only for a table the console can name: one entry, and the reason
             // it cannot, if there is one, is said by the console itself.
             ...(node.subType === "Snowflake"
-              ? [{ label: "Interroger…", hint: "⇧Q", run: () => queryTable(node.name) }]
+              ? [{ label: tr("Query…", "Interroger…"), hint: "⇧Q", run: () => queryTable(node.name) }]
               : []),
             // Creating, from the object it would read.
-            { label: "Nouvelle recipe à partir d'ici", hint: "N", run: on(() => compose("recipe")) },
+            { label: tr("New recipe from here", "Nouvelle recipe à partir d'ici"), hint: "N", run: on(() => compose("recipe")) },
           ]
         : []),
       // One entry, not a list. The zones of a real project are a dozen lines,
@@ -2979,13 +2982,13 @@ function menuItems({ node, zone }) {
       // of another project is not in this flow's zones to move.
       ...(node.foreign || (node.kind !== "recipe" && node.kind !== "dataset")
         ? []
-        : [{ label: "Renommer…", hint: "F2", run: on(() => renameSelected()) }]),
-      ...(node.foreign ? [] : [{ label: "Changer de zone…", run: on(() => focusZone()) }]),
+        : [{ label: tr("Rename…", "Renommer…"), hint: "F2", run: on(() => renameSelected()) }]),
+      ...(node.foreign ? [] : [{ label: tr("Change zone…", "Changer de zone…"), run: on(() => focusZone()) }]),
       // One entry, not a list: when several scenarios build the object, it
       // opens the first and the panel shows the others.
       ...(scenariosBuilding(node.id).length
         ? [{
-            label: `Voir le scénario ${scenariosBuilding(node.id)[0]}`,
+            label: tr(`See scenario ${scenariosBuilding(node.id)[0]}`, `Voir le scénario ${scenariosBuilding(node.id)[0]}`),
             run: () => openScenario(scenariosBuilding(node.id)[0]),
           }]
         : []),
@@ -2997,36 +3000,36 @@ function menuItems({ node, zone }) {
         ? []
         : [
             { sep: true },
-            { label: "Supprimer…", hint: "Suppr", danger: true, run: on(() => deleteSelected()) },
+            { label: tr("Delete…", "Supprimer…"), hint: tr("Del", "Suppr"), danger: true, run: on(() => deleteSelected()) },
           ]),
     ];
   }
   if (zone) {
     const editable = (state.flow?.zones || []).some((z) => z.id === zone.id);
     const items = [
-      { head: zone.name || "Zone par défaut" },
-      { label: "Modifier la zone…", disabled: !editable, run: () => editZone(zone) },
-      { label: "Sélectionner ses objets", run: () => setSelection(zoneMembers(zone.id).map((n) => n.id)) },
-      { label: "Ouvrir la zone", run: () => view.openZone(zone) },
-      { label: "Voir tout le projet", hint: "F", run: () => view.fit() },
+      { head: zone.name || tr("Default zone", "Zone par défaut") },
+      { label: tr("Edit the zone…", "Modifier la zone…"), disabled: !editable, run: () => editZone(zone) },
+      { label: tr("Select its objects", "Sélectionner ses objets"), run: () => setSelection(zoneMembers(zone.id).map((n) => n.id)) },
+      { label: tr("Open the zone", "Ouvrir la zone"), run: () => view.openZone(zone) },
+      { label: tr("See the whole project", "Voir tout le projet"), hint: "F", run: () => view.fit() },
     ];
     // Pressed on the empty part of a zone in the flow, the menu keeps what it
     // offers on the empty canvas: on a zoned project that is nearly all of it.
     if (!view.zoneMode) {
       items.push({ sep: true },
-        { label: "Nouvelle recipe", hint: "N", run: () => compose("recipe") },
-        { label: "Nouveau dataset", hint: "⇧N", run: () => compose("dataset") });
+        { label: tr("New recipe", "Nouvelle recipe"), hint: "N", run: () => compose("recipe") },
+        { label: tr("New dataset", "Nouveau dataset"), hint: "⇧N", run: () => compose("dataset") });
     }
     return items;
   }
   return [
-    { label: "Nouvelle recipe", hint: "N", run: () => compose("recipe") },
-    { label: "Nouveau dataset", hint: "⇧N", run: () => compose("dataset") },
+    { label: tr("New recipe", "Nouvelle recipe"), hint: "N", run: () => compose("recipe") },
+    { label: tr("New dataset", "Nouveau dataset"), hint: "⇧N", run: () => compose("dataset") },
     { sep: true },
-    { label: "Ajuster la vue", hint: "F", run: () => view.fit() },
-    { label: "Rafraîchir le flow", hint: "R", run: () => state.project && loadFlow(state.project, { refresh: true }) },
-    { label: "Variables du projet", hint: "V", run: () => openProjectVariables() },
-    { label: "Documentation du projet", hint: "", run: () => openProjectDocs() },
+    { label: tr("Fit the view", "Ajuster la vue"), hint: "F", run: () => view.fit() },
+    { label: tr("Refresh the flow", "Rafraîchir le flow"), hint: "R", run: () => state.project && loadFlow(state.project, { refresh: true }) },
+    { label: tr("Project variables", "Variables du projet"), hint: "V", run: () => openProjectVariables() },
+    { label: tr("Project documentation", "Documentation du projet"), hint: "", run: () => openProjectDocs() },
   ];
 }
 
@@ -3107,9 +3110,9 @@ window.addEventListener("pointerdown", (e) => {
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
-    toast(`Copié : ${text}`);
+    toast(tr(`Copied: ${text}`, `Copié : ${text}`));
   } catch {
-    toast("Copie impossible dans ce navigateur.");
+    toast(tr("Copying is impossible in this browser.", "Copie impossible dans ce navigateur."));
   }
 }
 
@@ -3194,9 +3197,9 @@ function renderInspectorFields(node) {
   // pour un objet d'un autre projet, il porte la clé de projet devant. Sur un
   // objet d'ici les deux sont le même mot, et la ligne ne faisait que voler
   // deux lignes de hauteur à un nom de trente-cinq caractères.
-  if (node.id !== node.name) fields.push(["Identifiant", node.id]);
+  if (node.id !== node.name) fields.push([tr("Id", "Identifiant"), node.id]);
   if (node.subType) fields.push(["Type", node.subType]);
-  if (node.foreign) fields.push(["Projet", node.foreign]);
+  if (node.foreign) fields.push([tr("Project", "Projet"), node.foreign]);
 
   for (const row of datasetFields(node)) fields.push(row);
 
@@ -3204,13 +3207,13 @@ function renderInspectorFields(node) {
   const timing = read?.timing || null;
   const metrics = read?.metrics || null;
   if (node.state) {
-    fields.push(["État", STATE_WORDS[node.state] || node.state]);
+    fields.push([tr("State", "État"), STATE_WORDS[node.state] || node.state]);
   } else if (node.kind !== "recipe" && state.flow && !state.flowHasStates) {
     // Dit, plutôt que laissé absent. Une ligne qui disparaît se lit « rien à
     // signaler », et ce n'est pas ce qui se passe : sur l'instance sondée, le
     // graphe de flow ne porte aucun état et les trois endpoints qui pourraient
     // le rendre répondent 404. C'est un fait sur l'instance, pas sur l'objet.
-    fields.push(["État", "non rendu par cette instance", "note"]);
+    fields.push([tr("State", "État"), tr("not returned by this instance", "non rendu par cette instance"), "note"]);
   }
   // La date *et* le temps écoulé. « il y a 3 h » se lit d'un coup et ne se
   // compare à rien ; « 28/09 14:02 » se compare à l'heure du scénario qui aurait
@@ -3223,33 +3226,33 @@ function renderInspectorFields(node) {
   // qui sur un vrai projet fait trente-deux objets sur cinq cent soixante-six.
   const builtAt = (metrics && metrics.builtAt) || node.lastBuilt || (timing && timing.lastAt);
   if (builtAt) {
-    const outcome = metrics && metrics.built === "failed" ? " · en échec"
-      : metrics && metrics.built === "ok" ? " · réussi" : "";
-    fields.push(["Dernier build", `${stamp(builtAt)} · ${since(builtAt)}${outcome}`]);
+    const outcome = metrics && metrics.built === "failed" ? tr(" · failed", " · en échec")
+      : metrics && metrics.built === "ok" ? tr(" · succeeded", " · réussi") : "";
+    fields.push([tr("Last build", "Dernier build"), `${stamp(builtAt)} · ${since(builtAt)}${outcome}`]);
   }
   // Une seule source par ligne, jamais deux. La métrique dit la durée du
   // dernier build de cet objet ; l'historique dit celle des vingt derniers
   // builds du projet, moyenne comprise. Coller la moyenne de l'un à la dernière
   // valeur de l'autre ferait une ligne qui se contredit dès qu'ils divergent.
   if (metrics && metrics.buildMs) {
-    fields.push(["Durée", humanMS(metrics.buildMs)]);
+    fields.push([tr("Duration", "Durée"), humanMS(metrics.buildMs)]);
   } else if (timing && timing.lastMs) {
     const mean = timing.runs > 1
-      ? ` · moy. ${humanMS(timing.meanMs)} sur ${timing.runs} builds` : "";
-    fields.push(["Durée", humanMS(timing.lastMs) + mean]);
+      ? tr(` · avg. ${humanMS(timing.meanMs)} over ${timing.runs} builds`, ` · moy. ${humanMS(timing.meanMs)} sur ${timing.runs} builds`) : "";
+    fields.push([tr("Duration", "Durée"), humanMS(timing.lastMs) + mean]);
   }
   if (metrics && metrics.recordsPresent) {
-    fields.push(["Lignes", metrics.records.toLocaleString("fr-FR")]);
+    fields.push([tr("Rows", "Lignes"), metrics.records.toLocaleString("fr-FR")]);
   }
   if (metrics && metrics.warningsPresent && metrics.warnings > 0) {
-    fields.push(["Avertissements", String(metrics.warnings), "note"]);
+    fields.push([tr("Warnings", "Avertissements"), String(metrics.warnings), "note"]);
   }
   // Only in the seconds after a project opens, before the project-wide
   // reading has landed — or for good when it failed. Said, rather than lines
   // that are simply missing and would read as "never built".
   if (!state.details && state.detailsOne.get(node.id) === undefined && (node.kind === "dataset" || node.kind === "recipe")) {
-    fields.push(["Mesures", state.detailsError
-      ? `illisibles : ${state.detailsError}` : "lecture en cours…", "note"]);
+    fields.push([tr("Metrics", "Mesures"), state.detailsError
+      ? `illisibles : ${state.detailsError}` : tr("reading…", "lecture en cours…"), "note"]);
     if (!state.detailsError) askDetails(node.id);
   }
   // Qui construit ça. La question qu'on se pose en regardant une table, et une
@@ -3258,7 +3261,7 @@ function renderInspectorFields(node) {
   // scénarios ont été lus.
   if (scenariosLoaded()) {
     const by = scenariosBuilding(node.id);
-    if (by.length) fields.push(["Construit par", by.join(", ")]);
+    if (by.length) fields.push([tr("Built by", "Construit par"), by.join(", ")]);
   }
 
   el.inspFields.innerHTML = fields
@@ -3289,7 +3292,7 @@ function stamp(ms) {
 function datasetFields(node) {
   if (node.kind !== "dataset") return [];
   const read = detailsOf(node.id);
-  if (read?.unread) return [["Définition", read.unread, "note"]];
+  if (read?.unread) return [[tr("Definition", "Définition"), read.unread, "note"]];
   // Worked out in Go, from the listing read with the flow — or, for an object
   // of another project, with the rest of the details.
   const lines = node.details || read?.details || [];
@@ -3350,14 +3353,14 @@ function askDetails(id) {
 function preloadScenarios(seq) {
   if (scenariosLoaded()) return;
   const reading = loadScenarios();
-  trackLoading("scenarios", "Scénarios", reading);
+  trackLoading("scenarios", tr("Scenarios", "Scénarios"), reading);
   reading.then(() => {
     if (seq !== state.requestSeq) return;
     if (view.selected && !el.inspector.hidden) renderInspectorFields(view.selected);
     refreshPalette();
   }, (err) => {
     if (seq !== state.requestSeq) return;
-    state.scenariosError = `Scénarios illisibles : ${err.message}`;
+    state.scenariosError = tr(`Unreadable scenarios: ${err.message}`, `Scénarios illisibles : ${err.message}`);
     refreshPalette();
   });
 }
@@ -3481,7 +3484,7 @@ function lightScenario(what) {
     // Un scénario peut construire l'objet d'un autre projet, et le flow à
     // l'écran ne l'a pas. Le compte qui rétrécit sans le dire se lirait comme
     // « il en construit moins ».
-    toast(`${hits.size} allumés ici sur ${(what.refs || []).length} : le reste est dans d'autres projets.`);
+    toast(tr(`${hits.size} lit here of ${(what.refs || []).length}: the rest is in other projects.`, `${hits.size} allumés ici sur ${(what.refs || []).length} : le reste est dans d'autres projets.`));
   }
 }
 
@@ -3531,10 +3534,10 @@ function paletteEntries({ kind, q }) {
   // moment before they land, and a reading that failed. It is told to wait
   // rather than shown nothing, and re-read when the index lands.
   if (kind === "column") {
-    if (!state.project) return { notice: "Ouvrez un projet pour chercher une colonne." };
+    if (!state.project) return { notice: tr("Open a project to search for a column.", "Ouvrez un projet pour chercher une colonne.") };
     if (!state.columns || state.columnsFor !== columnsKey(state.project)) {
       ensureColumns().then(refreshPalette, (err) => toast(err.message, true));
-      return { notice: "Lecture des schémas…" };
+      return { notice: tr("Reading the schemas…", "Lecture des schémas…") };
     }
   }
 
@@ -3542,23 +3545,23 @@ function paletteEntries({ kind, q }) {
   // covers the seconds before that reading lands, and a project whose reading
   // was lost. Without the sigil they are searched as soon as they are there.
   if (kind === "scenario") {
-    if (!state.project) return { notice: "Ouvrez un projet pour chercher un scénario." };
+    if (!state.project) return { notice: tr("Open a project to search for a scenario.", "Ouvrez un projet pour chercher un scénario.") };
     if (!scenariosLoaded()) {
       // Une lecture qui a échoué est dite, pas retentée à chaque frappe : le
       // même endpoint répondrait la même erreur autant de fois qu'on tape.
       if (state.scenariosError) return { notice: state.scenariosError };
       loadScenarios().then(refreshPalette, (err) => {
-        state.scenariosError = `Scénarios illisibles : ${err.message}`;
+        state.scenariosError = tr(`Unreadable scenarios: ${err.message}`, `Scénarios illisibles : ${err.message}`);
         refreshPalette();
       });
-      return { notice: "Lecture des scénarios…" };
+      return { notice: tr("Reading the scenarios…", "Lecture des scénarios…") };
     }
     // « Aucun ne correspond » et « il n'y en a aucun » ne sont pas la même
     // réponse, et seule la seconde vaut d'arrêter de chercher. Les illisibles
     // comptent : ils existent, et ils sont dans la liste plus bas.
     const loaded = scenariosLoaded();
     if (!loaded.scenarios?.length && !loaded.lost?.length) {
-      return { notice: "Ce projet n'a aucun scénario : rien n'y tourne tout seul." };
+      return { notice: tr("This project has no scenario: nothing runs there on its own.", "Ce projet n'a aucun scénario : rien n'y tourne tout seul.") };
     }
   }
 
@@ -3566,7 +3569,7 @@ function paletteEntries({ kind, q }) {
   // a one-letter query would ask it of every recipe of the instance for an
   // answer nobody wants.
   if (kind === "code") {
-    if (q.length < 2) return { notice: "Tapez au moins deux caractères à chercher dans le code." };
+    if (q.length < 2) return { notice: tr("Type at least two characters to search for in the code.", "Tapez au moins deux caractères à chercher dans le code.") };
     runCodeSearch(q);
     const notice = codeNotice(state.codeSearch);
     if (notice) return { notice };
@@ -3579,11 +3582,11 @@ function paletteEntries({ kind, q }) {
 
   // The same for a selection of several, which is then what "selected" means.
   if (isMultiOpen()) {
-    const sub = `${multiIds().length} objets sélectionnés`;
-    add("Construire ce qui manque…", "⇧B", () => buildMulti("RECURSIVE_BUILD"), sub);
-    add("Changer de zone…", "", () => focusMultiZone(), sub);
-    add("Supprimer la sélection…", "Suppr", () => deleteMulti(), sub);
-    add("Vider la sélection", "Échap", () => setSelection([]), sub);
+    const sub = tr(`${multiIds().length} objects selected`, `${multiIds().length} objets sélectionnés`);
+    add(tr("Build what is missing…", "Construire ce qui manque…"), "⇧B", () => buildMulti("RECURSIVE_BUILD"), sub);
+    add(tr("Change zone…", "Changer de zone…"), "", () => focusMultiZone(), sub);
+    add(tr("Delete the selection…", "Supprimer la sélection…"), tr("Del", "Suppr"), () => deleteMulti(), sub);
+    add(tr("Clear the selection", "Vider la sélection"), tr("Esc", "Échap"), () => setSelection([]), sub);
   }
 
   // What can be done to the selected object comes first and says which object it
@@ -3592,66 +3595,66 @@ function paletteEntries({ kind, q }) {
   if (node) {
     const [canBuild] = buildability(node);
     if (canBuild) {
-      add("Construire cet objet", "B", () => runBuild("NON_RECURSIVE_FORCED_BUILD", node), node.name);
-      add("Construire ce qui manque", "⇧B", () => runBuild("RECURSIVE_BUILD", node), node.name);
-      add("Tout reconstruire en amont…", "⌥B", () => forcedBuildSelected(), node.name);
+      add(tr("Build this object", "Construire cet objet"), "B", () => runBuild("NON_RECURSIVE_FORCED_BUILD", node), node.name);
+      add(tr("Build what is missing", "Construire ce qui manque"), "⇧B", () => runBuild("RECURSIVE_BUILD", node), node.name);
+      add(tr("Rebuild all upstream…", "Tout reconstruire en amont…"), "⌥B", () => forcedBuildSelected(), node.name);
     }
     if (node.kind === "recipe") {
-      add("Éditer le code", "E", () => editSelected(), node.name);
-      add("Ouvrir à côté de l'éditeur", "⇧E", () => openBeside(), node.name);
-      add("Réglages de la recipe", "S", () => settingsForSelected(), node.name);
+      add(tr("Edit the code", "Éditer le code"), "E", () => editSelected(), node.name);
+      add(tr("Open beside the editor", "Ouvrir à côté de l'éditeur"), "⇧E", () => openBeside(), node.name);
+      add(tr("Recipe settings", "Réglages de la recipe"), "S", () => settingsForSelected(), node.name);
     }
     if (node.kind === "dataset" && !node.foreign) {
-      add("Réglages du dataset", "S", () => settingsForSelected(), node.name);
-      add("Premières lignes", "D", () => settingsForSelected({ data: true }), node.name);
-      if (node.subType === "Snowflake") add("Interroger dans la console SQL", "", () => queryTable(node.name), node.name);
-      add("Nouvelle recipe à partir d'ici", "N", () => compose("recipe"), node.name);
+      add(tr("Dataset settings", "Réglages du dataset"), "S", () => settingsForSelected(), node.name);
+      add(tr("First rows", "Premières lignes"), "D", () => settingsForSelected({ data: true }), node.name);
+      if (node.subType === "Snowflake") add(tr("Query in the SQL console", "Interroger dans la console SQL"), "", () => queryTable(node.name), node.name);
+      add(tr("New recipe from here", "Nouvelle recipe à partir d'ici"), "N", () => compose("recipe"), node.name);
     }
     if (!node.foreign && (node.kind === "recipe" || node.kind === "dataset")) {
-      add("Renommer…", "F2", () => renameSelected(), node.name);
+      add(tr("Rename…", "Renommer…"), "F2", () => renameSelected(), node.name);
     }
     if (!node.foreign) {
-      add("Copier le lien dku", "", () => copyText(linkTo(node)), "la commande qui ouvre cet objet");
-      add("Changer de zone…", "", () => focusZone(), node.name);
-      add("Supprimer…", "Suppr", () => deleteSelected(), node.name);
+      add(tr("Copy the dku link", "Copier le lien dku"), "", () => copyText(linkTo(node)), tr("the command that opens this object", "la commande qui ouvre cet objet"));
+      add(tr("Change zone…", "Changer de zone…"), "", () => focusZone(), node.name);
+      add(tr("Delete…", "Supprimer…"), tr("Del", "Suppr"), () => deleteSelected(), node.name);
     }
-    add("Cadrer le lineage", "L", () => showLineage(), node.name);
-    add("Isoler le lineage", "I", () => enterIsolation(), node.name);
-    if (node.kind === "dataset" && !node.foreign) add("Lineage des colonnes", "⇧L", () => openColumns(node.id), node.name);
-    add("Ouvrir dans DSS", "", () => window.open(dssURL(node), "_blank", "noopener"), node.name);
+    add(tr("Frame the lineage", "Cadrer le lineage"), "L", () => showLineage(), node.name);
+    add(tr("Isolate the lineage", "Isoler le lineage"), "I", () => enterIsolation(), node.name);
+    if (node.kind === "dataset" && !node.foreign) add(tr("Column lineage", "Lineage des colonnes"), "⇧L", () => openColumns(node.id), node.name);
+    add(tr("Open in DSS", "Ouvrir dans DSS"), "", () => window.open(dssURL(node), "_blank", "noopener"), node.name);
   }
 
   if (state.project) {
-    add("Nouveau dataset", "⇧N", () => compose("dataset"));
-    add("Durées de build", "", () => showTimings());
-    add("Changements récents", "H", () => showChanges());
+    add(tr("New dataset", "Nouveau dataset"), "⇧N", () => compose("dataset"));
+    add(tr("Build durations", "Durées de build"), "", () => showTimings());
+    add(tr("Recent changes", "Changements récents"), "H", () => showChanges());
     for (const inst of comparableInstances()) {
-      add(`Comparer à ${inst.name}`, "", () => startCompare(inst.name), inst.url);
+      add(tr(`Compare with ${inst.name}`, `Comparer à ${inst.name}`), "", () => startCompare(inst.name), inst.url);
     }
     if (view.matches && view.matches.size > 1) {
-      add("Sélectionner les objets allumés", "", () => selectLit(), `${view.matches.size} objets`);
+      add(tr("Select the lit objects", "Sélectionner les objets allumés"), "", () => selectLit(), tr(`${view.matches.size} objects`, `${view.matches.size} objets`));
     }
     if (isMultiOpen()) {
-      add("Changer le stockage de la sélection", "S", () => storageMulti());
+      add(tr("Change the selection's storage", "Changer le stockage de la sélection"), "S", () => storageMulti());
     }
-    add("Rafraîchir le flow", "R", () => loadFlow(state.project, { refresh: true }));
-    add("Ajuster à l'écran", "F", () => view.fit());
-    add("Chercher une colonne…", ":", () => openPalette(":"));
-    add("Chercher un scénario…", "*", () => openPalette("*"));
-    add("Scénarios du projet", "A", () => openScenariosPanel());
-    add("Variables du projet", "V", () => openProjectVariables());
-    add("Documentation du projet", "", () => openProjectDocs(), "exporter en page HTML, en Markdown ou en SVG");
-    add("Console SQL", "Q", () => toggleConsole(), "écrire une requête et l'envoyer à Snowflake");
+    add(tr("Refresh the flow", "Rafraîchir le flow"), "R", () => loadFlow(state.project, { refresh: true }));
+    add(tr("Fit to screen", "Ajuster à l'écran"), "F", () => view.fit());
+    add(tr("Search a column…", "Chercher une colonne…"), ":", () => openPalette(":"));
+    add(tr("Search a scenario…", "Chercher un scénario…"), "*", () => openPalette("*"));
+    add(tr("Project scenarios", "Scénarios du projet"), "A", () => openScenariosPanel());
+    add(tr("Project variables", "Variables du projet"), "V", () => openProjectVariables());
+    add(tr("Project documentation", "Documentation du projet"), "", () => openProjectDocs(), tr("export as an HTML page, Markdown or SVG", "exporter en page HTML, en Markdown ou en SVG"));
+    add("Console SQL", "Q", () => toggleConsole(), tr("write a query and send it to Snowflake", "écrire une requête et l'envoyer à Snowflake"));
   }
   // Not gated on a project: the code search covers the instance, and it is the
   // one thing here that is worth doing before choosing where to look.
-  add("Chercher dans le code…", "$", () => openPalette("$"),
-      "dans les recipes de toute l'instance");
-  add("Thème clair / sombre", "T", () => toggleTheme());
-  add("Raccourcis clavier", "Ctrl+Maj+?", () => openShortcuts());
-  add("Visite guidée", "", () => beginTour(), "le flow, le lineage, le code et la recherche, sur ce projet");
-  add("Réglages", "Ctrl+,", () => settings.open());
-  add("Accueil", "Échap", () => goHome());
+  add(tr("Search in the code…", "Chercher dans le code…"), "$", () => openPalette("$"),
+      tr("in the recipes of the whole instance", "dans les recipes de toute l'instance"));
+  add(tr("Light / dark theme", "Thème clair / sombre"), "T", () => toggleTheme());
+  add(tr("Keyboard shortcuts", "Raccourcis clavier"), tr("Ctrl+Shift+?", "Ctrl+Maj+?"), () => openShortcuts());
+  add(tr("Guided tour", "Visite guidée"), "", () => beginTour(), tr("the flow, the lineage, the code and the search, on this project", "le flow, le lineage, le code et la recherche, sur ce projet"));
+  add(tr("Settings", "Réglages"), "Ctrl+,", () => settings.open());
+  add(tr("Home", "Accueil"), tr("Esc", "Échap"), () => goHome());
 
   // Les scénarios du projet. Leur identifiant est dans le sous-titre plutôt que
   // sur la ligne : DSS laisse un scénario s'appeler « Build nocturne » et
@@ -3662,9 +3665,9 @@ function paletteEntries({ kind, q }) {
     const trigger = (s.triggers || [])[0];
     const bits = [];
     if (s.id !== s.name) bits.push(s.id);
-    if (!s.active) bits.push("inactif");
-    bits.push(trigger ? (trigger.summary || trigger.type) : "sans déclencheur");
-    if ((s.builds || []).length) bits.push(`${s.builds.length} objet(s)`);
+    if (!s.active) bits.push(tr("inactive", "inactif"));
+    bits.push(trigger ? (trigger.summary || trigger.type) : tr("no trigger", "sans déclencheur"));
+    if ((s.builds || []).length) bits.push(tr(`${s.builds.length} object(s)`, `${s.builds.length} objet(s)`));
     out.push({
       kind: "scenario",
       label: s.name || s.id,
@@ -3713,7 +3716,7 @@ function paletteEntries({ kind, q }) {
     if (res.lost?.length) {
       out.push({
         kind: "code",
-        label: `Ce que la recherche ne couvre pas · ${res.lost.length}`,
+        label: tr(`What the search does not cover · ${res.lost.length}`, `Ce que la recherche ne couvre pas · ${res.lost.length}`),
         sub: res.lost.slice(0, 2).map((l) => `${l.ref} — ${l.reason}`).join(" · "),
         rank: 0.4,
         run: () => toast(res.lost.map((l) => `${l.ref} : ${l.reason}`).join("\n"), true),
@@ -3722,8 +3725,8 @@ function paletteEntries({ kind, q }) {
     if (res.matched > hits.length) {
       out.push({
         kind: "code",
-        label: `${res.matched} recipes contiennent « ${q} »`,
-        sub: `les ${hits.length} premières sont listées`,
+        label: tr(`${res.matched} recipes contain « ${q} »`, `${res.matched} recipes contiennent « ${q} »`),
+        sub: tr(`the first ${hits.length} are listed`, `les ${hits.length} premières sont listées`),
         rank: 0.5,
         run: () => lightCodeHits(res),
       });
@@ -3732,8 +3735,8 @@ function paletteEntries({ kind, q }) {
       out.push({
         kind: "code",
         pinned: true,
-        label: `Allumer sur le flow les ${res.matched} recipes qui contiennent « ${q} »`,
-        sub: res.progress.done ? "" : `index incomplet : ${res.progress.read} recipes sur ${res.progress.total}`,
+        label: tr(`Light on the flow the ${res.matched} recipes that contain « ${q} »`, `Allumer sur le flow les ${res.matched} recipes qui contiennent « ${q} »`),
+        sub: res.progress.done ? "" : tr(`incomplete index: ${res.progress.read} of ${res.progress.total} recipes`, `index incomplet : ${res.progress.read} recipes sur ${res.progress.total}`),
         run: () => lightCodeHits(res),
       });
     }
@@ -3746,7 +3749,7 @@ function paletteEntries({ kind, q }) {
     out.push({
       kind: n.kind === "recipe" ? "recipe" : "dataset",
       label: n.id,
-      sub: (n.operation || n.subType || n.kind) + (n.foreign ? " · d'un autre projet" : ""),
+      sub: (n.operation || n.subType || n.kind) + (n.foreign ? tr(" · from another project", " · d'un autre projet") : ""),
       weight: 1,
       run: () => {
         view.select(n.id);
@@ -3765,8 +3768,8 @@ function paletteEntries({ kind, q }) {
     if (count > 1) {
       out.push({
         pinned: true,
-        label: `Allumer tout ce qui répond à « ${q} »`,
-        sub: `${count} objets`,
+        label: tr(`Light everything that answers « ${q} »`, `Allumer tout ce qui répond à « ${q} »`),
+        sub: tr(`${count} objects`, `${count} objets`),
         run: () => showFilter(q, kind),
       });
     }
@@ -3820,7 +3823,7 @@ initEditor({
   // Every link to the recipe changed id with it, so the flow is read again —
   // with the editor left where it is, on the buffer it holds.
   onRenamed: (node, was) => {
-    toast(`${was.name} renommée en ${node.name}`);
+    toast(tr(`${was.name} renamed to ${node.name}`, `${was.name} renommée en ${node.name}`));
     state.editorNode = node;
     if (state.project && !state.isolated) loadFlow(state.project, { refresh: true, keep: { select: node.id } });
   },
@@ -3853,7 +3856,7 @@ initEditor({
 initDatasetPanel({
   onDismissed: returnToInspector,
   onRenamed: (oldName, newName) => {
-    toast(`${oldName} renommé en ${newName}`);
+    toast(tr(`${oldName} renamed to ${newName}`, `${oldName} renommé en ${newName}`));
     // The reload reads the definitions again with the flow: the inspector
     // shows the new address under the new name, not the old one — and the
     // selection follows the dataset to its new id.
@@ -3911,7 +3914,7 @@ function editReference() {
   const node = ref.instance === state.instance && ref.project === state.project
     ? state.nodeById.get(ref.name) : null;
   if (node?.kind !== "recipe") {
-    toast(`${ref.name} n'est pas dans le flow affiché : ouvrez son projet pour l'éditer.`);
+    toast(tr(`${ref.name} is not in the flow shown: open its project to edit it.`, `${ref.name} n'est pas dans le flow affiché : ouvrez son projet pour l'éditer.`));
     return;
   }
   const was = isEditorOpen() ? state.editorNode : null;
@@ -3929,7 +3932,7 @@ function editReference() {
 // what closing it returns to, when that is not the inspector.
 function openProjectVariables(back = null) {
   if (!state.project) {
-    toast("Ouvrez un projet d'abord.");
+    toast(tr("Open a project first.", "Ouvrez un projet d'abord."));
     return;
   }
   morph(() => {
@@ -3947,7 +3950,7 @@ function openProjectVariables(back = null) {
 // openProjectDocs puts the export of the project's documentation in the seat.
 function openProjectDocs() {
   if (!state.project) {
-    toast("Ouvrez un projet d'abord.");
+    toast(tr("Open a project first.", "Ouvrez un projet d'abord."));
     return;
   }
   morph(() => {
@@ -4008,8 +4011,8 @@ function renameSelected() {
   const node = view.selected;
   if (!node) return;
   if (!renamable(node)) {
-    toast(node.foreign ? `${node.name} appartient au projet ${node.foreign} : à renommer depuis là.`
-      : `${node.name} ne peut pas être renommé ici.`);
+    toast(node.foreign ? tr(`${node.name} belongs to project ${node.foreign}: rename it from there.`, `${node.name} appartient au projet ${node.foreign} : à renommer depuis là.`)
+      : tr(`${node.name} cannot be renamed here.`, `${node.name} ne peut pas être renommé ici.`));
     return;
   }
   el.inspector.hidden = false;
@@ -4026,10 +4029,10 @@ async function renameNode(node, newName) {
   try {
     await apiPost(path, { instance: state.instance, project, name, newName });
   } catch (err) {
-    toast(`Renommage refusé : ${err.message}`, true);
+    toast(tr(`Rename refused: ${err.message}`, `Renommage refusé : ${err.message}`), true);
     return;
   }
-  toast(`${name} renommé en ${newName}`);
+  toast(tr(`${name} renamed to ${newName}`, `${name} renommé en ${newName}`));
   const id = node.id.slice(0, node.id.length - name.length) + newName;
   loadFlow(state.project, { refresh: true, keep: { select: id } });
 }
@@ -4045,7 +4048,7 @@ async function renameNode(node, newName) {
 // selection arrives as the first input rather than as a question.
 async function compose(kind) {
   if (!state.project) {
-    toast("Ouvrez un projet d'abord.");
+    toast(tr("Open a project first.", "Ouvrez un projet d'abord."));
     return;
   }
   // A selection of several composes from all its datasets at once.
@@ -4106,14 +4109,14 @@ initComposer({
     // that could not be done the toast says why, in the warning colour.
     toast(
       created.reused
-        ? `${created.recipe} créée, elle écrit ${created.name}`
+        ? tr(`${created.recipe} created, it writes ${created.name}`, `${created.recipe} créée, elle écrit ${created.name}`)
         : created.recipe
-        ? `${created.name} et ${created.recipe} créés`
+        ? tr(`${created.name} and ${created.recipe} created`, `${created.name} et ${created.recipe} créés`)
         : created.schemaNote
         ? `${created.name} ${created.schemaNote}`
         : created.columns
-        ? `${created.name} créé · ${created.columns} colonnes lues dans la table`
-        : `${created.name} créé`,
+        ? tr(`${created.name} created · ${created.columns} columns read from the table`, `${created.name} créé · ${created.columns} colonnes lues dans la table`)
+        : tr(`${created.name} created`, `${created.name} créé`),
       !!created.schemaNote
     );
     view.setGhosts(null);
@@ -4248,11 +4251,11 @@ function setSelection(ids) {
 function selectLit() {
   const lit = view.matches ? [...view.matches].filter((id) => state.nodeById.has(id)) : [];
   if (lit.length < 2) {
-    toast("Allumez d'abord au moins deux objets — un filtre, un lineage, un scénario.");
+    toast(tr("First light at least two objects — a filter, a lineage, a scenario.", "Allumez d'abord au moins deux objets — un filtre, un lineage, un scénario."));
     return;
   }
   setSelection(lit);
-  toast(`${lit.length} objets sélectionnés`);
+  toast(tr(`${lit.length} objects selected`, `${lit.length} objets sélectionnés`));
 }
 
 initMulti({
@@ -4289,7 +4292,7 @@ initMulti({
     if (res) {
       const n = res.moved.length;
       const known = (state.flow?.zones || []).find((z) => z.id === res.zone);
-      toast(`${n} objet${n > 1 ? "s" : ""} déplacé${n > 1 ? "s" : ""} vers ${res.name || known?.name || res.zone}`);
+      toast(tr(`${n} object${n > 1 ? "s" : ""} moved to ${res.name || known?.name || res.zone}`, `${n} objet${n > 1 ? "s" : ""} déplacé${n > 1 ? "s" : ""} vers ${res.name || known?.name || res.zone}`));
     }
     // A zone change moves every zone's layout, so this is a reload; the
     // selection is carried across it by loadFlow.
@@ -4298,7 +4301,7 @@ initMulti({
   writable: () => {
     const inst = state.instances.find((i) => i.name === state.instance);
     return inst && !inst.writable
-      ? [false, `L'instance ${inst.name} est en lecture seule : ses objets se modifient depuis le nœud de design.`]
+      ? [false, tr(`Instance ${inst.name} is read-only: its objects are changed from the design node.`, `L'instance ${inst.name} est en lecture seule : ses objets se modifient depuis le nœud de design.`)]
       : [true, ""];
   },
 });
@@ -4311,7 +4314,7 @@ initStoragePanel({
   // say. Otherwise it stays, over the reloaded flow, with what was refused.
   onApplied: async (res, complete) => {
     const n = res.done;
-    toast(`Stockage modifié pour ${n} dataset${n > 1 ? "s" : ""}`, !complete);
+    toast(tr(`Storage changed for ${n} dataset${n > 1 ? "s" : ""}`, `Stockage modifié pour ${n} dataset${n > 1 ? "s" : ""}`), !complete);
     if (complete) {
       morph(() => {
         closeStoragePanel();
@@ -4331,7 +4334,7 @@ function deleteSelected() {
   }
   const node = view.selected;
   if (!node) {
-    toast("Sélectionnez un objet à supprimer.");
+    toast(tr("Select an object to delete.", "Sélectionnez un objet à supprimer."));
     return;
   }
   morph(() => {
@@ -4349,7 +4352,7 @@ initRemovePanel({
   onDismissed: returnToInspector,
   onRemoved: async (res) => {
     const n = res.deleted.length;
-    toast(`${n} objet${n > 1 ? "s" : ""} supprimé${n > 1 ? "s" : ""}${res.dropData ? ", tables comprises" : ""}`);
+    toast(tr(`${n} object${n > 1 ? "s" : ""} deleted${res.dropData ? ", tables included" : ""}`, `${n} objet${n > 1 ? "s" : ""} supprimé${n > 1 ? "s" : ""}${res.dropData ? ", tables comprises" : ""}`));
     view.setDoomed(null);
     view.select(null);
     if (state.project) await loadFlow(state.project, { refresh: true });
@@ -4383,7 +4386,7 @@ function renderInputsBox(node) {
     return `<li class="multi-item" data-ref="${escapeHTML(ref)}">
       <span class="multi-dot" style="background:${nodeColor(n?.kind || "dataset")}" aria-hidden="true"></span>
       <button class="multi-name" type="button">${softBreak(n?.name || ref)}</button>
-      ${writable && inputs.length > 1 ? `<button class="btn-icon multi-drop" type="button" aria-label="Retirer ${escapeHTML(ref)} des entrées">
+      ${writable && inputs.length > 1 ? `<button class="btn-icon multi-drop" type="button" aria-label="${tr(`Remove ${escapeHTML(ref)} from the inputs`, `Retirer ${escapeHTML(ref)} des entrées`)}">
         <svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true">
           <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
         </svg>
@@ -4433,12 +4436,12 @@ function setInputsNote(text, kind = "") {
 async function changeInputs({ add = [], remove = [] }) {
   const node = view.selected;
   if (!node) return;
-  setInputsNote("Enregistrement…", "running");
+  setInputsNote(tr("Saving…", "Enregistrement…"), "running");
   try {
     const res = await apiPost("/api/recipe/inputs", {
       instance: state.instance, project: state.project, name: node.id, add, remove,
     });
-    const what = add.length ? `${add.join(", ")} ajouté aux entrées` : `${remove.join(", ")} retiré des entrées`;
+    const what = add.length ? tr(`${add.join(", ")} added to the inputs`, `${add.join(", ")} ajouté aux entrées`) : tr(`${remove.join(", ")} removed from the inputs`, `${remove.join(", ")} retiré des entrées`);
     toast(`${node.name} : ${what}`);
     await loadFlow(state.project, { refresh: true });
     view.select(node.id);
@@ -4463,7 +4466,7 @@ el.inputsList.addEventListener("click", (e) => {
     disarmInputs();
     inputsArmed = ref;
     li.classList.add("armed");
-    setInputsNote(`Cliquer encore sur × pour retirer ${ref} des entrées de la recipe. Son code n'est pas modifié.`, "failed");
+    setInputsNote(tr(`Click × again to remove ${ref} from the recipe's inputs. Its code is not changed.`, `Cliquer encore sur × pour retirer ${ref} des entrées de la recipe. Son code n'est pas modifié.`), "failed");
     inputsArmTimer = setTimeout(() => { disarmInputs(); setInputsNote(""); }, 6000);
     return;
   }
@@ -4477,7 +4480,7 @@ el.inputsAdd.addEventListener("keydown", (e) => {
   const ref = el.inputsAdd.value.trim();
   if (!ref) return;
   if (!state.nodeById.has(ref)) {
-    setInputsNote(`${ref} n'est pas un dataset de ce flow.`, "failed");
+    setInputsNote(tr(`${ref} is not a dataset of this flow.`, `${ref} n'est pas un dataset de ce flow.`), "failed");
     return;
   }
   changeInputs({ add: [ref] });
@@ -4507,8 +4510,8 @@ function renderZoneBox(node) {
   // A project with no zones still gets the control: the first zone has to be
   // creatable from somewhere, and this is where someone is standing when they
   // decide two halves of a flow are two things.
-  const none = current ? "" : `<option value="" selected>Zone par défaut</option>`;
-  el.zoneSelect.innerHTML = none + options + `<option value="__new__">Nouvelle zone…</option>`;
+  const none = current ? "" : tr(`<option value="" selected>Default zone</option>`, `<option value="" selected>Zone par défaut</option>`);
+  el.zoneSelect.innerHTML = none + options + tr(`<option value="__new__">New zone…</option>`, `<option value="__new__">Nouvelle zone…</option>`);
 }
 
 async function moveToZone({ zone = "", newZone = "" }) {
@@ -4517,7 +4520,7 @@ async function moveToZone({ zone = "", newZone = "" }) {
   el.zoneSelect.disabled = true;
   el.zoneNote.hidden = false;
   el.zoneNote.className = "build-note";
-  el.zoneNote.textContent = "Déplacement…";
+  el.zoneNote.textContent = tr("Moving…", "Déplacement…");
   try {
     const res = await apiPost("/api/zone/move", {
       instance: state.instance,
@@ -4529,7 +4532,7 @@ async function moveToZone({ zone = "", newZone = "" }) {
     // Named rather than identified: a zone's id is a slug nobody chose, and the
     // toast is the only confirmation this move gets.
     const known = (state.flow?.zones || []).find((z) => z.id === res.zone);
-    toast(`${node.name} déplacé vers ${res.name || known?.name || res.zone}`);
+    toast(tr(`${node.name} moved to ${res.name || known?.name || res.zone}`, `${node.name} déplacé vers ${res.name || known?.name || res.zone}`));
     // The whole layout changes when an object changes zone — every zone is laid
     // out on its own and then placed against the others — so this is a reload,
     // not a repaint. The selection is restored on the other side.
@@ -4604,12 +4607,12 @@ function lightZoneLineage(zones, { announce = false } = {}) {
   state.scenarioLit = null;
   state.lineage = {
     id: ids[0], ids,
-    zones: zones.map((z) => z.name || "Zone par défaut"),
+    zones: zones.map((z) => z.name || tr("Default zone", "Zone par défaut")),
   };
   const count = view.setMatches(walkLineages(ids), { keepMap: true, origins: ids });
   renderPill();
   if (announce) {
-    toast(`${count - ids.length} objet(s) en amont et en aval de ${zones.length > 1 ? `${zones.length} zones` : zones[0].name}`);
+    toast(tr(`${count - ids.length} object(s) upstream and downstream of ${zones.length > 1 ? `${zones.length} zones` : zones[0].name}`, `${count - ids.length} objet(s) en amont et en aval de ${zones.length > 1 ? `${zones.length} zones` : zones[0].name}`));
   }
 }
 
@@ -4661,14 +4664,14 @@ initZonePanel({
   writable: () => {
     const inst = state.instances.find((i) => i.name === state.instance);
     return inst && !inst.writable
-      ? [false, `L'instance ${inst.name} est en lecture seule : ses zones se modifient depuis le nœud de design.`]
+      ? [false, tr(`Instance ${inst.name} is read-only: its zones are changed from the design node.`, `L'instance ${inst.name} est en lecture seule : ses zones se modifient depuis le nœud de design.`)]
       : [true, ""];
   },
   // A name or a colour is drawn on the flow, and a longer name changes the
   // box's width: a reload, and the panel stays on the same zones.
   onSaved: async (res, ids) => {
     if (res.changed) {
-      toast(ids.length > 1 ? `${ids.length} zones recolorées` : `Zone ${res.name} enregistrée`);
+      toast(ids.length > 1 ? tr(`${ids.length} zones recoloured`, `${ids.length} zones recolorées`) : tr(`Zone ${res.name} saved`, `Zone ${res.name} enregistrée`));
     }
     const keep = zoneSelection();
     if (state.project) await loadFlow(state.project, { refresh: true });
@@ -4677,8 +4680,8 @@ initZonePanel({
   onDeleted: async (names) => {
     if (names) {
       toast(names.length > 1
-        ? `${names.length} zones supprimées — leurs objets sont dans la zone par défaut`
-        : `Zone ${names[0]} supprimée — ses objets sont dans la zone par défaut`);
+        ? tr(`${names.length} zones deleted — their objects are in the default zone`, `${names.length} zones supprimées — leurs objets sont dans la zone par défaut`)
+        : tr(`Zone ${names[0]} deleted — its objects are in the default zone`, `Zone ${names[0]} supprimée — ses objets sont dans la zone par défaut`));
     }
     closeInspector();
     if (state.project) await loadFlow(state.project, { refresh: true });
@@ -4756,7 +4759,7 @@ function settingsForSelected({ data = false, history = false } = {}) {
   }
   const node = view.selected;
   if (!node) {
-    toast("Sélectionnez un dataset.");
+    toast(tr("Select a dataset.", "Sélectionnez un dataset."));
     return;
   }
   if (node.kind === "recipe") {
@@ -4764,7 +4767,7 @@ function settingsForSelected({ data = false, history = false } = {}) {
     return;
   }
   if (node.kind !== "dataset") {
-    toast(`${node.name} n'a pas de réglages qui s'ouvrent ici.`);
+    toast(tr(`${node.name} has no settings that open here.`, `${node.name} n'a pas de réglages qui s'ouvrent ici.`));
     return;
   }
   morph(() => {
@@ -4815,7 +4818,7 @@ async function switchInstance() {
     renderPill();
     goHome();
   } catch (err) {
-    showOverlay("Chargement des projets impossible", err.message, { hint: err.hint, error: true });
+    showOverlay(tr("Loading the projects impossible", "Chargement des projets impossible"), err.message, { hint: err.hint, error: true });
   }
 }
 
@@ -4847,13 +4850,13 @@ el.changesBtn.addEventListener("click", () => showChanges({ toggle: true }));
 // control does, so the two can never disagree. The shortcuts are spelled out
 // because this is also where someone finds out there is one.
 const OVERFLOW = [
-  ["Comparer à une autre instance…", "", () => el.compare],
-  ["Durées de build", "", () => el.timingBtn],
-  ["Changements récents", "H", () => el.changesBtn],
-  ["Ajuster à l'écran", "F", () => el.fit],
-  ["Recharger depuis DSS", "R", () => el.refresh],
-  ["Thème clair / sombre", "T", () => el.theme],
-  ["Réglages", "Ctrl+,", () => $("settings-btn")],
+  [tr("Compare with another instance…", "Comparer à une autre instance…"), "", () => el.compare],
+  [tr("Build durations", "Durées de build"), "", () => el.timingBtn],
+  [tr("Recent changes", "Changements récents"), "H", () => el.changesBtn],
+  [tr("Fit to screen", "Ajuster à l'écran"), "F", () => el.fit],
+  [tr("Reload from DSS", "Recharger depuis DSS"), "R", () => el.refresh],
+  [tr("Light / dark theme", "Thème clair / sombre"), "T", () => el.theme],
+  [tr("Settings", "Réglages"), "Ctrl+,", () => $("settings-btn")],
 ];
 
 el.more.addEventListener("click", () => {

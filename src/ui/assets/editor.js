@@ -28,6 +28,7 @@
 // requests instead of two per recipe of the project, and it needs no comparison
 // running: the panel knows the project and the name, which is all it takes.
 
+import { tr } from "./i18n.js";
 import { addressOf } from "./flow.js";
 import { getPref, setPref } from "./prefs.js";
 import { api, apiPost, apiPut, colName, escapeHTML, softBreak } from "./api.js";
@@ -48,8 +49,8 @@ import {
 import { showHistory } from "./history.js";
 import { wireInlineRename } from "./rename.js";
 
-const UNSAVED = "Non enregistré";
-const CONFLICT = "Modifiée ailleurs — Ctrl+S écrase";
+const UNSAVED = tr("Not saved", "Non enregistré");
+const CONFLICT = tr("Changed elsewhere — Ctrl+S overwrites", "Modifiée ailleurs — Ctrl+S écrase");
 
 const $ = (id) => document.getElementById(id);
 
@@ -213,7 +214,7 @@ export async function openEditor(node, { history = false, rename = false, settin
   renderVariables(null);
   lint.clear();
   find.close();
-  setStatus("", "Chargement…");
+  setStatus("", tr("Loading…", "Chargement…"));
 
   try {
     const recipe = await api("/api/recipe", { instance: ctx.instance, project, name });
@@ -242,9 +243,9 @@ export async function openEditor(node, { history = false, rename = false, settin
     dirty = false;
 
     if (recipe.editable) {
-      el.note.textContent = "Ctrl+S enregistre. : colonnes · :: tables.";
+      el.note.textContent = tr("Ctrl+S saves. : columns · :: tables.", "Ctrl+S enregistre. : colonnes · :: tables.");
       el.note.className = "editor-note";
-      setStatus("saved", "À jour");
+      setStatus("saved", tr("Up to date", "À jour"));
       el.code.focus();
       // A recipe someone left with the question unanswered still has it: the
       // schema is out of step whether or not this window was open when it
@@ -253,9 +254,9 @@ export async function openEditor(node, { history = false, rename = false, settin
       if (history) showHistoryView();
     } else {
       if (history) showHistoryView();
-      el.note.textContent = recipe.reason || "Lecture seule.";
+      el.note.textContent = recipe.reason || tr("Read-only.", "Lecture seule.");
       el.note.className = "editor-note warn";
-      setStatus("", "Lecture seule");
+      setStatus("", tr("Read-only", "Lecture seule"));
     }
     if (settings) showSettings();
     if (rename) titleRename.start();
@@ -266,7 +267,7 @@ export async function openEditor(node, { history = false, rename = false, settin
     lint.clear();
     el.note.textContent = err.hint ? `${err.message} — ${err.hint}` : err.message;
     el.note.className = "editor-note warn";
-    setStatus("error", "Échec");
+    setStatus("error", tr("Failed", "Échec"));
   }
 }
 
@@ -321,7 +322,7 @@ const titleRename = wireInlineRename(el.name, {
   allowed: () => !!current?.settingsEditable,
   name: () => current?.name || "",
   commit: (next) => renameRecipe(next),
-  label: "Nouveau nom de la recipe",
+  label: tr("New name of the recipe", "Nouveau nom de la recipe"),
 });
 
 async function renameRecipe(newName) {
@@ -330,12 +331,12 @@ async function renameRecipe(newName) {
   const oldName = recipe.name;
   if (!newName || newName === oldName) return;
   if (dirty && !(await save())) {
-    el.note.textContent = `Renommage annulé : le code n'a pas pu être enregistré avant.`;
+    el.note.textContent = tr(`Rename cancelled: the code could not be saved first.`, `Renommage annulé : le code n'a pas pu être enregistré avant.`);
     el.note.className = "editor-note warn";
     return;
   }
   if (current !== recipe) return;
-  setStatus("saving", "Renommage…");
+  setStatus("saving", tr("Renaming…", "Renommage…"));
   try {
     await apiPost("/api/recipe/rename", {
       instance: recipe.instance,
@@ -345,7 +346,7 @@ async function renameRecipe(newName) {
     });
   } catch (err) {
     if (current !== recipe) return;
-    setStatus("error", "Échec");
+    setStatus("error", tr("Failed", "Échec"));
     el.note.textContent = err.hint ? `${err.message} — ${err.hint}` : err.message;
     el.note.className = "editor-note warn";
     return;
@@ -370,8 +371,8 @@ async function renameRecipe(newName) {
     renderCompareControl();
   }
   if (el.settings.hidden) unsavedStatus();
-  if (!dirty && !settingsChanged()) setStatus("saved", "Renommée");
-  el.note.textContent = `${oldName} est désormais ${newName}.`;
+  if (!dirty && !settingsChanged()) setStatus("saved", tr("Renamed", "Renommée"));
+  el.note.textContent = tr(`${oldName} is now ${newName}.`, `${oldName} est désormais ${newName}.`);
   el.note.className = "editor-note";
   onRenamed(shownNode, node);
 }
@@ -410,8 +411,8 @@ function refreshSettings() {
   if (el.settings.hidden) return;
   // The pill speaks for the code first: a buffer not in DSS is the bigger news.
   if (dirty) unsavedStatus();
-  else if (!el.rsSave.disabled || !el.rsRename.disabled) setStatus("dirty", "Modifié");
-  else setStatus(current.settingsEditable ? "saved" : "", current.settingsEditable ? "À jour" : "Lecture seule");
+  else if (!el.rsSave.disabled || !el.rsRename.disabled) setStatus("dirty", tr("Changed", "Modifié"));
+  else setStatus(current.settingsEditable ? "saved" : "", current.settingsEditable ? tr("Up to date", "À jour") : tr("Read-only", "Lecture seule"));
 }
 
 function showSettings() {
@@ -424,8 +425,8 @@ function showSettings() {
   el.gutter.hidden = true;
   el.settings.hidden = false;
   el.panel.classList.add("settings-on");
-  setDiffNote(current.settingsEditable ? "Le nom se change par Renommer, le reste par Enregistrer." :
-    `L'instance ${ctx.instance} est en lecture seule.`, current.settingsEditable ? "" : "warn");
+  setDiffNote(current.settingsEditable ? tr("The name changes with Rename, the rest with Save.", "Le nom se change par Renommer, le reste par Enregistrer.") :
+    tr(`Instance ${ctx.instance} is read-only.`, `L'instance ${ctx.instance} est en lecture seule.`), current.settingsEditable ? "" : "warn");
   refreshSettings();
   renderCompareControl();
 }
@@ -448,7 +449,7 @@ el.rsSave.addEventListener("click", async () => {
   const recipe = current;
   if (!recipe || el.rsSave.disabled) return;
   el.rsSave.disabled = true;
-  setStatus("saving", "Enregistrement…");
+  setStatus("saving", tr("Saving…", "Enregistrement…"));
   try {
     const res = await apiPost("/api/recipe/settings", {
       instance: recipe.instance,
@@ -464,11 +465,11 @@ el.rsSave.addEventListener("click", async () => {
     historyOf = null;
     refreshSettings();
     if (!dirty && el.rsSave.disabled) {
-      setStatus("saved", res.savedAt ? `Enregistré à ${timeOf(res.savedAt)}` : "À jour");
+      setStatus("saved", res.savedAt ? tr(`Saved at ${timeOf(res.savedAt)}`, `Enregistré à ${timeOf(res.savedAt)}`) : tr("Up to date", "À jour"));
     }
   } catch (err) {
     if (current !== recipe) return;
-    setStatus("error", "Échec");
+    setStatus("error", tr("Failed", "Échec"));
     setDiffNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
     el.rsSave.disabled = false;
   }
@@ -605,11 +606,11 @@ async function formatCode() {
     const res = await apiPost("/api/recipe/format", { type: recipe.type, code: before });
     if (current !== recipe || el.code.value !== before) return; // typed meanwhile
     if (!res.changes) {
-      setDiffNote("Déjà formaté : rien à changer.", "");
+      setDiffNote(tr("Already formatted: nothing to change.", "Déjà formaté : rien à changer."), "");
       return;
     }
     replaceCode(res.code, Math.min(el.code.selectionStart, res.code.length));
-    setDiffNote(`${res.changes} changement${res.changes > 1 ? "s" : ""} de forme. Ctrl+Z pour revenir.`, "");
+    setDiffNote(tr(`${res.changes} change${res.changes > 1 ? "s" : ""} of form. Ctrl+Z to go back.`, `${res.changes} changement${res.changes > 1 ? "s" : ""} de forme. Ctrl+Z pour revenir.`), "");
   } catch (err) {
     setDiffNote(err.message, "warn");
   }
@@ -709,8 +710,8 @@ async function askLeave(cancellable) {
 function promptLeave(cancellable) {
   return new Promise((resolve) => {
     const { root, note, stay, discard, save: saveBtn } = leave;
-    note.textContent = `Le code de ${current?.name || "cette recipe"} n'est pas enregistré dans DSS. ` +
-      "Enregistrer crée une version dans l'historique du projet.";
+    note.textContent = tr(`The code of ${current?.name || "this recipe"} is not saved in DSS. `, `Le code de ${current?.name || "cette recipe"} n'est pas enregistré dans DSS. `) +
+      tr("Saving creates a version in the project's history.", "Enregistrer crée une version dans l'historique du projet.");
     stay.hidden = !cancellable;
     root.hidden = false;
     saveBtn.focus();
@@ -755,7 +756,7 @@ async function save() {
   const sent = el.code.value;
   const recipe = current;
   saving = true;
-  setStatus("saving", "Enregistrement…");
+  setStatus("saving", tr("Saving…", "Enregistrement…"));
   try {
     const res = await apiPut("/api/recipe", {
       // The instance the recipe was read from, not the one on screen now: a
@@ -780,7 +781,7 @@ async function save() {
       return false;
     }
     clearConflictNote();
-    setStatus("saved", res.savedAt ? `Enregistré à ${timeOf(res.savedAt)}` : "À jour");
+    setStatus("saved", res.savedAt ? tr(`Saved at ${timeOf(res.savedAt)}`, `Enregistré à ${timeOf(res.savedAt)}`) : tr("Up to date", "À jour"));
     renderVariables(res.variables);
     // The save is a new commit: the history read before it is one short.
     historyOf = null;
@@ -801,11 +802,11 @@ async function save() {
       conflict = { recipe, code: err.data.payload ?? "" };
       historyOf = null;
       setStatus("error", CONFLICT);
-      el.note.textContent = `${err.message} Historique : ce qu'ils ont changé. Ctrl+S de nouveau écrase leur version.`;
+      el.note.textContent = tr(`${err.message} History: what they changed. Ctrl+S again overwrites their version.`, `${err.message} Historique : ce qu'ils ont changé. Ctrl+S de nouveau écrase leur version.`);
       el.note.className = "editor-note warn";
       return false;
     }
-    setStatus("error", "Échec — Ctrl+S pour réessayer");
+    setStatus("error", tr("Failed — Ctrl+S to retry", "Échec — Ctrl+S pour réessayer"));
     el.note.textContent = err.hint ? `${err.message} — ${err.hint}` : err.message;
     el.note.className = "editor-note warn";
     return false;
@@ -818,13 +819,13 @@ async function save() {
 // that is still waiting for an answer.
 function unsavedStatus() {
   if (dirty && conflict?.recipe === current) setStatus("error", CONFLICT);
-  else setStatus(dirty ? "dirty" : "saved", dirty ? UNSAVED : "À jour");
+  else setStatus(dirty ? "dirty" : "saved", dirty ? UNSAVED : tr("Up to date", "À jour"));
 }
 
 // Back to the usual hint once what the refusal said is no longer true.
 function clearConflictNote() {
-  if (el.note.className.includes("warn") && el.note.textContent.includes("a changé dans DSS")) {
-    el.note.textContent = "Ctrl+S enregistre. : colonnes · :: tables.";
+  if (el.note.className.includes("warn") && el.note.textContent.includes(tr("changed in DSS", "a changé dans DSS"))) {
+    el.note.textContent = tr("Ctrl+S saves. : columns · :: tables.", "Ctrl+S enregistre. : colonnes · :: tables.");
     el.note.className = "editor-note";
   }
 }
@@ -947,7 +948,7 @@ function askForComparison() {
     x: box.left,
     y: box.bottom + 6,
     items: [
-      { head: "Comparer ce code à" },
+      { head: tr("Compare this code with", "Comparer ce code à") },
       ...targets.map((inst) => ({
         label: inst.name,
         title: inst.url,
@@ -972,7 +973,7 @@ async function compareAgainst(instance) {
   el.diffHead.innerHTML = "";
   showDiff();
   renderCompareControl();
-  el.diff.innerHTML = `<div class="ed-note">Lecture de ${escapeHTML(recipe.name)} sur ${escapeHTML(instance)}…</div>`;
+  el.diff.innerHTML = tr(`<div class="ed-note">Reading ${escapeHTML(recipe.name)} on ${escapeHTML(instance)}…</div>`, `<div class="ed-note">Lecture de ${escapeHTML(recipe.name)} sur ${escapeHTML(instance)}…</div>`);
   await readComparison(recipe, instance);
   renderDiff();
 }
@@ -1035,19 +1036,20 @@ function renderDiff() {
   const other = escapeHTML(compare.instance);
   if (compare.error) {
     el.diff.innerHTML = `<div class="ed-note warn">${escapeHTML(compare.error)}</div>`;
-    setDiffNote(`Comparaison à ${compare.instance} impossible.`, "warn");
+    setDiffNote(tr(`Comparison with ${compare.instance} impossible.`, `Comparaison à ${compare.instance} impossible.`), "warn");
     return;
   }
   if (compare.identical) {
-    el.diff.innerHTML = `<div class="ed-note">Ce code est le même sur ${other}, ligne pour ligne.</div>`;
-    setDiffNote(`Identique à ${compare.instance}.`, "");
+    el.diff.innerHTML = tr(`<div class="ed-note">This code is the same on ${other}, line for line.</div>`, `<div class="ed-note">Ce code est le même sur ${other}, ligne pour ligne.</div>`);
+    setDiffNote(tr(`Identical to ${compare.instance}.`, `Identique à ${compare.instance}.`), "");
     return;
   }
   if (compare.tooLong) {
     el.diff.innerHTML =
-      `<div class="ed-note warn">Le code diffère de celui de ${other}, mais les deux sont trop longs
-       pour être comparés ligne à ligne.</div>`;
-    setDiffNote(`Différent de ${compare.instance}.`, "warn");
+      tr(`<div class="ed-note warn">The code differs from ${other}'s, but both are too long
+       to be compared line by line.</div>`, `<div class="ed-note warn">Le code diffère de celui de ${other}, mais les deux sont trop longs
+       pour être comparés ligne à ligne.</div>`);
+    setDiffNote(tr(`Different from ${compare.instance}.`, `Différent de ${compare.instance}.`), "warn");
     return;
   }
   // Each side's own language: a line that only exists over there is written in
@@ -1084,7 +1086,7 @@ function renderDiff() {
   // an opaque label floating over the text is a sticker, and it covered the line
   // it sat on.
   el.diffHead.innerHTML =
-    `Numéros de ligne : <b>${escapeHTML(ctx.instance)}</b>, puis <b>${escapeHTML(compare.instance)}</b>`;
+    tr(`Line numbers: <b>${escapeHTML(ctx.instance)}</b>, then <b>${escapeHTML(compare.instance)}</b>`, `Numéros de ligne : <b>${escapeHTML(ctx.instance)}</b>, puis <b>${escapeHTML(compare.instance)}</b>`);
   el.diffHead.hidden = el.diff.hidden;
 
   // The rows live in a box as wide as the widest of them, so that every tint
@@ -1107,7 +1109,7 @@ function renderDiff() {
     })
     .join("") + `</div>`;
   setDiffNote(
-    `${ctx.instance} → ${compare.instance} · +${added} ici, −${removed} là-bas · lecture seule.`,
+    tr(`${ctx.instance} → ${compare.instance} · +${added} here, −${removed} there · read-only.`, `${ctx.instance} → ${compare.instance} · +${added} ici, −${removed} là-bas · lecture seule.`),
     ""
   );
 }
@@ -1127,7 +1129,7 @@ function showDiff() {
   el.code.hidden = true;
   el.hl.hidden = true;
   el.gutter.hidden = true;
-  setStatus("", "Comparaison");
+  setStatus("", tr("Comparison", "Comparaison"));
   renderCompareControl();
 }
 
@@ -1143,15 +1145,15 @@ function showCode() {
   if (current.editable) {
     // The refusal stays on screen until it is answered.
     if (!(dirty && conflict?.recipe === current)) {
-      el.note.textContent = "Ctrl+S enregistre. : colonnes · :: tables.";
+      el.note.textContent = tr("Ctrl+S saves. : columns · :: tables.", "Ctrl+S enregistre. : colonnes · :: tables.");
       el.note.className = "editor-note";
     }
     unsavedStatus();
     el.code.focus();
   } else {
-    el.note.textContent = current.reason || "Lecture seule.";
+    el.note.textContent = current.reason || tr("Read-only.", "Lecture seule.");
     el.note.className = "editor-note warn";
-    setStatus("", "Lecture seule");
+    setStatus("", tr("Read-only", "Lecture seule"));
   }
   renderCompareControl();
 }
@@ -1249,7 +1251,7 @@ async function applySchema(dropAndRecreate) {
   const { recipe, updates } = pendingSchema;
   el.schemaApply.disabled = true;
   el.schemaRecreate.disabled = true;
-  setSchemaNote(dropAndRecreate ? "Recréation…" : "Mise à jour…", "");
+  setSchemaNote(dropAndRecreate ? tr("Recreating…", "Recréation…") : tr("Updating…", "Mise à jour…"), "");
   try {
     const res = await apiPost("/api/recipe/schema", {
       instance: ctx.instance,
@@ -1261,7 +1263,7 @@ async function applySchema(dropAndRecreate) {
     if (current !== recipe) return;
     clearSchemaAsk();
     if (res.updated?.length) {
-      el.note.textContent = `Schéma mis à jour : ${res.updated.join(", ")}.`;
+      el.note.textContent = tr(`Schema updated: ${res.updated.join(", ")}.`, `Schéma mis à jour : ${res.updated.join(", ")}.`);
       el.note.className = "editor-note";
     }
   } catch (err) {
@@ -1309,7 +1311,7 @@ const runner = createRunner({
     else if (r.place?.marks) lint.setError(r.place.marks, r.error, r.of);
     if (r.loading) {
       showResult();
-      el.result.innerHTML = `<div class="ed-note">Exécution de ${escapeHTML(current.name)}…</div>`;
+      el.result.innerHTML = tr(`<div class="ed-note">Running ${escapeHTML(current.name)}…</div>`, `<div class="ed-note">Exécution de ${escapeHTML(current.name)}…</div>`);
       return;
     }
     renderResult();
@@ -1364,7 +1366,7 @@ pullWidth({
 function renderResult() {
   if (!result || result.loading) return;
   const stale = result.of !== el.code.value
-    ? `<div class="ed-note warn">Résultat du code tel qu'il était à l'exécution : il a changé depuis.</div>`
+    ? tr(`<div class="ed-note warn">Result of the code as it was when run: it has changed since.</div>`, `<div class="ed-note warn">Résultat du code tel qu'il était à l'exécution : il a changé depuis.</div>`)
     : "";
   const note = renderRun(el.result, result, {
     stale,
@@ -1395,7 +1397,7 @@ function showHistoryView() {
   el.gutter.hidden = true;
   el.history.hidden = false;
   setStatus("", "");
-  setDiffNote("Lu dans l'historique Git du projet · lecture seule.", "");
+  setDiffNote(tr("Read from the project's Git history · read-only.", "Lu dans l'historique Git du projet · lecture seule."), "");
   renderCompareControl();
   const key = current.project + "/" + current.name;
   if (historyOf === key) return;
@@ -1425,7 +1427,7 @@ async function restoreVersion(version, label) {
     // Unchanged is about what DSS holds: the field may have been edited since,
     // and then the version is still worth putting back.
     if (res.unchanged && el.code.value === res.code) {
-      setDiffNote("Le code de cette recipe est déjà celui de cette version : rien à restaurer.", "");
+      setDiffNote(tr("This recipe's code is already this version's: nothing to restore.", "Le code de cette recipe est déjà celui de cette version : rien à restaurer."), "");
       return;
     }
     morph(() => {
@@ -1433,9 +1435,9 @@ async function restoreVersion(version, label) {
       replaceCode(res.code, 0);
       el.code.scrollTop = 0;
       setDiffNote(
-        `Version du ${label} remise dans l'éditeur, ` +
-        (dirty ? "pas encore enregistrée : Ctrl+S l'enregistre, Ctrl+Z revient." : "c'est le code enregistré dans DSS.") +
-        (res.settingsChanged ? " Les réglages de la recipe (entrées, sorties, paramètres) ont aussi changé depuis : ils ne sont pas restaurés." : ""),
+        tr(`Version of ${label} put back in the editor, `, `Version du ${label} remise dans l'éditeur, `) +
+        (dirty ? tr("not saved yet: Ctrl+S saves it, Ctrl+Z goes back.", "pas encore enregistrée : Ctrl+S l'enregistre, Ctrl+Z revient.") : tr("it is the code saved in DSS.", "c'est le code enregistré dans DSS.")) +
+        (res.settingsChanged ? tr(" The recipe's settings (inputs, outputs, parameters) have also changed since: they are not restored.", " Les réglages de la recipe (entrées, sorties, paramètres) ont aussi changé depuis : ils ne sont pas restaurés.") : ""),
         res.settingsChanged ? "warn" : "",
       );
     }, { inPlace: true });

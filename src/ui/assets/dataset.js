@@ -16,6 +16,7 @@
 //   that reads or writes the dataset when a name changes; a text field that did
 //   that on blur would be a text field that reorganises a project.
 
+import { tr } from "./i18n.js";
 import { addressOf } from "./flow.js";
 import { api, apiPost, apiPut, colName, escapeHTML, softBreak } from "./api.js";
 import { morph } from "./motion.js";
@@ -138,7 +139,7 @@ function resetData() {
 export async function openDatasetPanel(node, { data = false, history = false, rename = false } = {}) {
   if (!node || node.kind !== "dataset") return;
   if (node.foreign) {
-    setNote(`${node.name} appartient au projet ${node.foreign} : à modifier depuis là.`, "warn");
+    setNote(tr(`${node.name} belongs to project ${node.foreign}: change it from there.`, `${node.name} appartient au projet ${node.foreign} : à modifier depuis là.`), "warn");
     return;
   }
 
@@ -155,7 +156,7 @@ export async function openDatasetPanel(node, { data = false, history = false, re
   resetData();
   historyOf = null;
   showSettings();
-  setStatus("", "Chargement…");
+  setStatus("", tr("Loading…", "Chargement…"));
   setNote("", "");
   el.save.disabled = true;
   el.rename.disabled = true;
@@ -172,7 +173,7 @@ export async function openDatasetPanel(node, { data = false, history = false, re
     else if (history) showHistoryView();
     if (rename) titleRename.start();
   } catch (err) {
-    setStatus("error", "Échec");
+    setStatus("error", tr("Failed", "Échec"));
     setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
   }
 }
@@ -194,7 +195,7 @@ function fill(res) {
 
   el.managed.hidden = !s.managed;
   el.managed.textContent = s.managed
-    ? "Dataset managé : DSS possède les données autant que la définition. Changer sa connexion ne déplace pas ce qui est déjà écrit."
+    ? tr("Managed dataset: DSS owns the data as much as the definition. Changing its connection does not move what is already written.", "Dataset managé : DSS possède les données autant que la définition. Changer sa connexion ne déplace pas ce qui est déjà écrit.")
     : "";
 
   el.connections.innerHTML = (res.connections || [])
@@ -211,11 +212,11 @@ function fill(res) {
     input.disabled = !res.editable;
   }
   if (res.editable) {
-    setStatus("saved", "À jour");
+    setStatus("saved", tr("Up to date", "À jour"));
     setNote("", "");
   } else {
-    setStatus("", "Lecture seule");
-    setNote(res.reason || "Lecture seule.", "warn");
+    setStatus("", tr("Read-only", "Lecture seule"));
+    setNote(res.reason || tr("Read-only.", "Lecture seule."), "warn");
   }
   el.save.disabled = true;
   el.rename.disabled = true;
@@ -242,7 +243,7 @@ function renderColumns() {
             `<span class="ds-col-type">${escapeHTML(c.type || "")}</span></li>`,
         )
         .join("")
-    : `<li class="ds-empty">Aucune colonne déclarée.</li>`;
+    : tr(`<li class="ds-empty">No column declared.</li>`, `<li class="ds-empty">Aucune colonne déclarée.</li>`);
 }
 
 const REFRESH_KIND = { "+": "ed-add", "-": "ed-del", "~": "ed-changed" };
@@ -253,7 +254,7 @@ function refreshRow(c) {
   const type = c.kind === "~"
     ? `${c.thereType || "?"} → ${c.hereType || "?"}`
     : c.hereType || c.thereType || "";
-  const moved = c.moved ? `<span class="ds-diff-moved">déplacée</span>` : "";
+  const moved = c.moved ? tr(`<span class="ds-diff-moved">moved</span>`, `<span class="ds-diff-moved">déplacée</span>`) : "";
   return `<li class="${REFRESH_KIND[c.kind] || ""}">` +
     `<span class="ed-mark">${escapeHTML(c.kind.trim())}</span>` +
     `<span class="ds-col-name">${escapeHTML(colName(c.name))}</span>${moved}` +
@@ -271,15 +272,15 @@ function renderSchemaActions() {
   const fromTable = !s.managed && (s.readsTable || !declared);
   el.colHint.textContent = !s.managed && s.readsTable
     ? refresh
-      ? "Remplacer écrit les colonnes de la table, dans son ordre ; celles que le schéma déclarait déjà gardent leur commentaire."
-      : "Ce dataset lit une table que rien dans le flow n'écrit : son schéma se relit depuis la table."
-    : "Le schéma est écrit par la recipe qui produit ce dataset.";
+      ? tr("Replacing writes the table's columns, in its order; those the schema already declared keep their comment.", "Remplacer écrit les colonnes de la table, dans son ordre ; celles que le schéma déclarait déjà gardent leur commentaire.")
+      : tr("This dataset reads a table nothing in the flow writes: its schema is read again from the table.", "Ce dataset lit une table que rien dans le flow n'écrit : son schéma se relit depuis la table.")
+    : tr("The schema is written by the recipe that produces this dataset.", "Le schéma est écrit par la recipe qui produit ce dataset.");
   el.infer.hidden = !s.editable || !fromTable;
   el.infer.disabled = false;
   el.infer.classList.toggle("armed", !!refresh);
   el.infer.textContent = refresh
-    ? "Remplacer le schéma"
-    : declared ? "Relire depuis la table" : "Lire le schéma depuis la table";
+    ? tr("Replace the schema", "Remplacer le schéma")
+    : declared ? tr("Read again from the table", "Relire depuis la table") : tr("Read the schema from the table", "Lire le schéma depuis la table");
   el.inferCancel.hidden = !refresh;
 }
 
@@ -364,7 +365,7 @@ function refreshButtons() {
     readTags().join(",") !== (current.tags || []).join(",")
   );
   setStatus(el.save.disabled && el.rename.disabled ? "saved" : "dirty",
-    el.save.disabled && el.rename.disabled ? "À jour" : "Modifié");
+    el.save.disabled && el.rename.disabled ? tr("Up to date", "À jour") : tr("Changed", "Modifié"));
 }
 
 el.desc.addEventListener("input", refreshButtons);
@@ -377,7 +378,7 @@ el.tags.addEventListener("input", () => {
 el.save.addEventListener("click", async () => {
   if (!current) return;
   el.save.disabled = true;
-  setStatus("saving", "Enregistrement…");
+  setStatus("saving", tr("Saving…", "Enregistrement…"));
   try {
     const res = await apiPut("/api/dataset", {
       instance: ctx.instance,
@@ -395,12 +396,12 @@ el.save.addEventListener("click", async () => {
     // reads again rather than showing an answer about a dataset that has since
     // moved connection.
     if (compare) compare = { ...compare, stale: true };
-    setStatus("saved", "Enregistré");
+    setStatus("saved", tr("Saved", "Enregistré"));
     // The connection is what a dataset's card is drawn from, so the flow has to
     // be told rather than left showing what it was.
     onSaved(current.savedName);
   } catch (err) {
-    setStatus("error", "Échec");
+    setStatus("error", tr("Failed", "Échec"));
     setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
     el.save.disabled = false;
   }
@@ -422,7 +423,7 @@ el.inferCancel.addEventListener("click", () => {
 });
 
 function schemaFailed(err) {
-  setStatus("error", "Échec");
+  setStatus("error", tr("Failed", "Échec"));
   setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
   refresh = null;
   renderColumns();
@@ -431,7 +432,7 @@ function schemaFailed(err) {
 
 async function declareSchema() {
   el.infer.disabled = true;
-  setStatus("saving", "Lecture de la table…");
+  setStatus("saving", tr("Reading the table…", "Lecture de la table…"));
   try {
     const res = await apiPost("/api/dataset/schema", {
       instance: ctx.instance,
@@ -439,8 +440,8 @@ async function declareSchema() {
       name: current.savedName,
     });
     takeColumns(res);
-    setStatus("saved", "Schéma déclaré");
-    setNote(`${current.columns.length} colonnes lues dans la table.`, "");
+    setStatus("saved", tr("Schema declared", "Schéma déclaré"));
+    setNote(tr(`${current.columns.length} columns read from the table.`, `${current.columns.length} colonnes lues dans la table.`), "");
   } catch (err) {
     schemaFailed(err);
   }
@@ -451,7 +452,7 @@ async function declareSchema() {
 async function previewSchema() {
   const name = current.savedName;
   el.infer.disabled = true;
-  setStatus("saving", "Lecture de la table…");
+  setStatus("saving", tr("Reading the table…", "Lecture de la table…"));
   try {
     const res = await apiPost("/api/dataset/schema", {
       instance: ctx.instance,
@@ -463,7 +464,7 @@ async function previewSchema() {
     if (res.identical) {
       renderSchemaActions();
       refreshButtons();
-      setNote(`Le schéma déclaré est celui de la table ${res.table}.`, "");
+      setNote(tr(`The declared schema is table ${res.table}'s.`, `Le schéma déclaré est celui de la table ${res.table}.`), "");
       return;
     }
     refresh = res;
@@ -471,7 +472,7 @@ async function previewSchema() {
     renderSchemaActions();
     // The second press is under the list it is about, often below the fold.
     el.inferCancel.scrollIntoView({ block: "nearest" });
-    setStatus("dirty", "À remplacer");
+    setStatus("dirty", tr("To replace", "À remplacer"));
     setNote(`${res.table} : ${res.summary}.`, "warn");
   } catch (err) {
     if (current?.savedName === name) schemaFailed(err);
@@ -484,7 +485,7 @@ async function replaceSchema() {
   const { token, summary } = refresh;
   el.infer.disabled = true;
   el.inferCancel.hidden = true;
-  setStatus("saving", "Remplacement…");
+  setStatus("saving", tr("Replacing…", "Remplacement…"));
   try {
     const res = await apiPost("/api/dataset/schema", {
       instance: ctx.instance,
@@ -493,8 +494,8 @@ async function replaceSchema() {
       token,
     });
     takeColumns(res);
-    setStatus("saved", "Schéma remplacé");
-    setNote(`Schéma relu depuis la table : ${summary}.`, "");
+    setStatus("saved", tr("Schema replaced", "Schéma remplacé"));
+    setNote(tr(`Schema read again from the table: ${summary}.`, `Schéma relu depuis la table : ${summary}.`), "");
   } catch (err) {
     schemaFailed(err);
   }
@@ -505,7 +506,7 @@ const titleRename = wireInlineRename(el.title, {
   allowed: () => !!current?.editable,
   name: () => current?.savedName || "",
   commit: (next) => renameDataset(next),
-  label: "Nouveau nom du dataset",
+  label: tr("New name of the dataset", "Nouveau nom du dataset"),
 });
 
 el.rename.addEventListener("click", () => renameDataset(el.name.value.trim()));
@@ -514,7 +515,7 @@ async function renameDataset(newName) {
   if (!current || !newName || newName === current.savedName) return;
   const oldName = current.savedName;
   el.rename.disabled = true;
-  setStatus("saving", "Renommage…");
+  setStatus("saving", tr("Renaming…", "Renommage…"));
   try {
     const res = await apiPost("/api/dataset/rename", {
       instance: ctx.instance,
@@ -524,14 +525,14 @@ async function renameDataset(newName) {
     });
     fill(res);
     if (compare) compare = { ...compare, stale: true };
-    setStatus("saved", "Renommé");
-    setNote(`${oldName} est désormais ${newName}. Les recipes qui le lisent ont suivi.`, "");
+    setStatus("saved", tr("Renamed", "Renommé"));
+    setNote(tr(`${oldName} is now ${newName}. The recipes that read it followed.`, `${oldName} est désormais ${newName}. Les recipes qui le lisent ont suivi.`), "");
     // Every id in the flow that named this dataset has just changed, so the
     // view is reloaded rather than patched: a graph half-renamed is worse than
     // one second of reloading.
     onRenamed(oldName, newName);
   } catch (err) {
-    setStatus("error", "Échec");
+    setStatus("error", tr("Failed", "Échec"));
     setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
     el.rename.disabled = false;
   }
@@ -575,7 +576,7 @@ function askForComparison() {
     x: box.left,
     y: box.bottom + 6,
     items: [
-      { head: "Comparer ce schéma à" },
+      { head: tr("Compare this schema with", "Comparer ce schéma à") },
       ...targets.map((inst) => ({
         label: inst.name,
         title: inst.url,
@@ -592,7 +593,7 @@ async function compareAgainst(instance) {
   el.diffHead.innerHTML = "";
   showDiff();
   renderCompareControl();
-  el.diff.innerHTML = `<div class="ed-note">Lecture de ${escapeHTML(name)} sur ${escapeHTML(instance)}…</div>`;
+  el.diff.innerHTML = tr(`<div class="ed-note">Reading ${escapeHTML(name)} on ${escapeHTML(instance)}…</div>`, `<div class="ed-note">Lecture de ${escapeHTML(name)} sur ${escapeHTML(instance)}…</div>`);
   try {
     const answer = await api("/api/diff/dataset", {
       instance: ctx.instance,
@@ -617,7 +618,7 @@ function renderDiff() {
   el.diffHead.hidden = true;
   if (compare.error) {
     el.diff.innerHTML = `<div class="ed-note warn">${escapeHTML(compare.error)}</div>`;
-    setNote(`Comparaison à ${compare.instance} impossible.`, "warn");
+    setNote(tr(`Comparison with ${compare.instance} impossible.`, `Comparaison à ${compare.instance} impossible.`), "warn");
     return;
   }
 
@@ -626,10 +627,10 @@ function renderDiff() {
   // the columns alone would say it was.
   const head = [];
   if (compare.hereType !== compare.thereType) {
-    head.push(`type ${compare.hereType || "?"} ici, ${compare.thereType || "?"} sur ${compare.instance}`);
+    head.push(tr(`type ${compare.hereType || "?"} here, ${compare.thereType || "?"} on ${compare.instance}`, `type ${compare.hereType || "?"} ici, ${compare.thereType || "?"} sur ${compare.instance}`));
   }
   if (compare.hereAddress !== compare.thereAddress) {
-    head.push(`adresse ${compare.hereAddress || "?"} ici, ${compare.thereAddress || "?"} sur ${compare.instance}`);
+    head.push(tr(`address ${compare.hereAddress || "?"} here, ${compare.thereAddress || "?"} on ${compare.instance}`, `adresse ${compare.hereAddress || "?"} ici, ${compare.thereAddress || "?"} sur ${compare.instance}`));
   }
   if (compare.note) head.push(compare.note);
 
@@ -647,7 +648,7 @@ function renderDiff() {
           : `<span class="ds-diff-type">${escapeHTML(c.hereType || c.thereType || "")}</span>`;
       // A column both sides have, somewhere else: not an addition, not a
       // removal, and the difference a reader is least likely to spot alone.
-      const moved = c.moved ? `<span class="ds-diff-moved">déplacée</span>` : "";
+      const moved = c.moved ? tr(`<span class="ds-diff-moved">moved</span>`, `<span class="ds-diff-moved">déplacée</span>`) : "";
       return (
         `<div class="ed-line ${kind}">` +
         `<span class="ed-side">` +
@@ -665,14 +666,14 @@ function renderDiff() {
       : "") +
     (columns.length
       ? `<div class="ed-rows">${rows}</div>`
-      : `<div class="ed-note">Aucune colonne déclarée d'un côté comme de l'autre.</div>`);
+      : tr(`<div class="ed-note">No column declared on either side.</div>`, `<div class="ed-note">Aucune colonne déclarée d'un côté comme de l'autre.</div>`));
 
   if (columns.length) {
     el.diffHead.innerHTML =
-      `Position de la colonne : <b>${escapeHTML(compare.here || ctx.instance)}</b>, puis <b>${escapeHTML(compare.there || compare.instance)}</b>`;
+      tr(`Column position: <b>${escapeHTML(compare.here || ctx.instance)}</b>, then <b>${escapeHTML(compare.there || compare.instance)}</b>`, `Position de la colonne : <b>${escapeHTML(compare.here || ctx.instance)}</b>, puis <b>${escapeHTML(compare.there || compare.instance)}</b>`);
     el.diffHead.hidden = el.diff.hidden;
   }
-  setNote(`${compare.summary} · lecture seule.`, compare.identical ? "" : "warn");
+  setNote(tr(`${compare.summary} · read-only.`, `${compare.summary} · lecture seule.`), compare.identical ? "" : "warn");
 }
 
 function showDiff() {
@@ -682,7 +683,7 @@ function showDiff() {
   el.body.hidden = true;
   el.save.hidden = true;
   el.diffHead.hidden = !el.diffHead.innerHTML;
-  setStatus("", "Comparaison");
+  setStatus("", tr("Comparison", "Comparaison"));
   renderCompareControl();
 }
 
@@ -702,7 +703,7 @@ function showSettings() {
     renderSchemaActions();
   }
   setNote("", "");
-  setStatus("", current.editable ? "" : "Lecture seule");
+  setStatus("", current.editable ? "" : tr("Read-only", "Lecture seule"));
   renderCompareControl();
 }
 
@@ -762,7 +763,7 @@ function showHistoryView() {
   el.save.hidden = true;
   el.history.hidden = false;
   setStatus("", "");
-  setNote("Lu dans l'historique Git du projet · lecture seule.", "");
+  setNote(tr("Read from the project's Git history · read-only.", "Lu dans l'historique Git du projet · lecture seule."), "");
   renderCompareControl();
   const key = owner + "/" + current.savedName;
   if (historyOf === key) return;

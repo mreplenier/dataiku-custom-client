@@ -18,6 +18,7 @@
 // every destructive action here does — with the consequence written out: the
 // objects are not deleted, they go back to the default zone.
 
+import { tr } from "./i18n.js";
 import { apiDelete, apiPut, escapeHTML, softBreak } from "./api.js";
 
 const $ = (id) => document.getElementById(id);
@@ -85,7 +86,7 @@ export function openedZones() {
 // object body.
 export function openZonePanel(list) {
   const next = (Array.isArray(list) ? list : [list]).filter(Boolean)
-    .map((z) => ({ id: z.id || "", name: z.name || z.id || "Zone par défaut", color: z.color || "" }));
+    .map((z) => ({ id: z.id || "", name: z.name || z.id || tr("Default zone", "Zone par défaut"), color: z.color || "" }));
   if (!next.length) return;
   const same = next.length === zones.length && next.every((z, i) => z.id === zones[i].id);
   zones = next;
@@ -135,12 +136,12 @@ function render() {
   for (const n of members) kinds.set(n.kind, (kinds.get(n.kind) || 0) + 1);
   const parts = [...kinds].sort((a, b) => b[1] - a[1])
     .map(([k, n]) => `${n} ${k.replace(/_/g, " ")}${n > 1 ? "s" : ""}`);
-  const held = members.length ? parts.join(" · ") : "Aucun objet.";
+  const held = members.length ? parts.join(" · ") : tr("No object.", "Aucun objet.");
   const fixed = zones.length - editableIds().length;
   el.summary.textContent = one && !editableIds().length
-    ? `${held} — la zone des objets rangés nulle part : elle ne se renomme ni ne se supprime.`
+    ? tr(`${held} — the zone of objects put nowhere: it is neither renamed nor deleted.`, `${held} — la zone des objets rangés nulle part : elle ne se renomme ni ne se supprime.`)
     : fixed && !one
-    ? `${held} — dont la zone par défaut, que rien ici ne modifie.`
+    ? tr(`${held} — including the default zone, which nothing here changes.`, `${held} — dont la zone par défaut, que rien ici ne modifie.`)
     : held;
 
   el.list.hidden = !!one;
@@ -150,7 +151,7 @@ function render() {
       <span class="multi-dot" style="background:${escapeHTML(z.color || "var(--text-faint)")}" aria-hidden="true"></span>
       <span class="multi-name zn-name">${softBreak(z.name)}</span>
       <span class="multi-zone">${n} objet${n > 1 ? "s" : ""}</span>
-      <button class="btn-icon multi-drop" type="button" aria-label="Retirer ${escapeHTML(z.name)} de la sélection">
+      <button class="btn-icon multi-drop" type="button" aria-label="${tr(`Remove ${escapeHTML(z.name)} from the selection`, `Retirer ${escapeHTML(z.name)} de la sélection`)}">
         <svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true">
           <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
         </svg>
@@ -177,22 +178,22 @@ function render() {
   const reachable = editableIds().length;
   el.name.disabled = !can || !reachable;
   for (const b of el.colors.querySelectorAll("button, input")) b.disabled = !can || !reachable;
-  el.save.textContent = one ? "Enregistrer" : `Appliquer la couleur aux ${reachable} zones`;
+  el.save.textContent = one ? tr("Save", "Enregistrer") : tr(`Apply the colour to the ${reachable} zones`, `Appliquer la couleur aux ${reachable} zones`);
   el.save.disabled = !can || !dirty();
   if (!can) setNote(el.note, why, "");
   el.select.textContent = members.length
-    ? `Sélectionner ${one ? "ses" : "leurs"} ${members.length} objet${members.length > 1 ? "s" : ""}`
-    : "Aucun objet à sélectionner";
+    ? tr(`Select ${one ? "its" : "their"} ${members.length} object${members.length > 1 ? "s" : ""}`, `Sélectionner ${one ? "ses" : "leurs"} ${members.length} objet${members.length > 1 ? "s" : ""}`)
+    : tr("No object to select", "Aucun objet à sélectionner");
   el.select.disabled = members.length < 1;
   el.del.disabled = !can || !reachable || zones.some((z) => z.id === "default");
   el.del.title = zones.some((z) => z.id === "default")
-    ? "La zone par défaut ne se supprime pas : ses objets n'auraient nulle part où aller." : "";
+    ? tr("The default zone cannot be deleted: its objects would have nowhere to go.", "La zone par défaut ne se supprime pas : ses objets n'auraient nulle part où aller.") : "";
   if (el.del.dataset.armed !== "true") el.del.textContent = deleteWord();
 }
 
 function deleteWord() {
   const n = editableIds().length;
-  return n > 1 ? `Supprimer les ${n} zones…` : "Supprimer la zone…";
+  return n > 1 ? tr(`Delete the ${n} zones…`, `Supprimer les ${n} zones…`) : tr("Delete the zone…", "Supprimer la zone…");
 }
 
 function dirty() {
@@ -210,12 +211,12 @@ async function save() {
   const one = zones.length === 1 ? zones[0] : null;
   const name = one ? el.name.value.trim() : "";
   if (one && !name) {
-    setNote(el.note, "Une zone a besoin d'un nom.", "failed");
+    setNote(el.note, tr("A zone needs a name.", "Une zone a besoin d'un nom."), "failed");
     el.name.focus();
     return;
   }
   el.save.disabled = true;
-  setNote(el.note, "Enregistrement…", "running");
+  setNote(el.note, tr("Saving…", "Enregistrement…"), "running");
   try {
     const res = await apiPut("/api/zone", {
       instance: ctx.instance, project: ctx.project, zones: editableIds(), name, color,
@@ -233,12 +234,12 @@ async function save() {
 function arm() {
   const ids = editableIds();
   const n = ids.reduce((sum, id) => sum + hooks.members(id).length, 0);
-  const what = ids.length > 1 ? `Les ${ids.length} zones disparaissent` : "La zone disparaît";
+  const what = ids.length > 1 ? tr(`The ${ids.length} zones go`, `Les ${ids.length} zones disparaissent`) : tr("The zone goes", "La zone disparaît");
   el.del.dataset.armed = "true";
-  el.del.textContent = "Confirmer la suppression";
+  el.del.textContent = tr("Confirm the deletion", "Confirmer la suppression");
   setNote(el.delNote, n
-    ? `${what} ; leurs ${n} objet${n > 1 ? "s" : ""} rejoignent la zone par défaut, sans être supprimé${n > 1 ? "s" : ""}.`
-    : `${what} : ${ids.length > 1 ? "elles sont vides" : "elle est vide"}, rien d'autre ne change.`, "failed");
+    ? tr(`${what}; their ${n} object${n > 1 ? "s" : ""} join the default zone, without being deleted.`, `${what} ; leurs ${n} objet${n > 1 ? "s" : ""} rejoignent la zone par défaut, sans être supprimé${n > 1 ? "s" : ""}.`)
+    : tr(`${what}: ${ids.length > 1 ? "they are empty" : "it is empty"}, nothing else changes.`, `${what} : ${ids.length > 1 ? "elles sont vides" : "elle est vide"}, rien d'autre ne change.`), "failed");
   clearTimeout(armTimer);
   armTimer = setTimeout(disarm, ARM_TIMEOUT);
 }

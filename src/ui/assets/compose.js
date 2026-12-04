@@ -21,6 +21,7 @@
 //   is already in DSS and a version is cheap; here there is no object yet, and
 //   half of one is worse than none.
 
+import { tr } from "./i18n.js";
 import { api, apiPost, escapeHTML } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
 import { wireCodeKeys } from "./codekeys.js";
@@ -196,9 +197,9 @@ function renderOutputState() {
     const zone = zoneOf(state.inputs);
     el.outState.textContent = name
       ? zone
-        ? `${name} sera créé dans la zone ${zone.name}` +
-          (zone.mixed ? ` — les entrées viennent de plusieurs zones, celle-ci est la plus représentée.` : `.`)
-        : `${name} sera créé.`
+        ? tr(`${name} will be created in zone ${zone.name}`, `${name} sera créé dans la zone ${zone.name}`) +
+          (zone.mixed ? tr(` — the inputs come from several zones, this one has the most.`, ` — les entrées viennent de plusieurs zones, celle-ci est la plus représentée.`) : `.`)
+        : tr(`${name} will be created.`, `${name} sera créé.`)
       : "";
     return;
   }
@@ -209,34 +210,34 @@ function renderOutputState() {
   if (found.writtenBy) {
     el.outState.className = "ds-hint warn";
     el.outState.textContent =
-      `${name} existe déjà et est écrit par ${found.writtenBy} — DSS n'accepte qu'une recipe par dataset. ` +
-      `Supprimez ${found.writtenBy} d'abord, ou choisissez un autre nom.`;
+      tr(`${name} already exists and is written by ${found.writtenBy} — DSS accepts only one recipe per dataset. `, `${name} existe déjà et est écrit par ${found.writtenBy} — DSS n'accepte qu'une recipe par dataset. `) +
+      tr(`Delete ${found.writtenBy} first, or pick another name.`, `Supprimez ${found.writtenBy} d'abord, ou choisissez un autre nom.`);
     return;
   }
   el.outState.className = "ds-hint";
   el.outState.textContent =
-    `${name} existe déjà : cette recipe l'écrira, et son adresse n'est pas touchée.`;
+    tr(`${name} already exists: this recipe will write it, and its address is not touched.`, `${name} existe déjà : cette recipe l'écrira, et son adresse n'est pas touchée.`);
 }
 
 function renderKind() {
   const recipe = state.kind === "recipe";
-  el.title.textContent = recipe ? "Nouvelle recipe" : "Nouveau dataset";
+  el.title.textContent = recipe ? tr("New recipe", "Nouvelle recipe") : tr("New dataset", "Nouveau dataset");
   el.inputsSec.hidden = !recipe;
   el.codeSec.hidden = !recipe;
-  el.create.textContent = recipe ? "Créer la recipe" : "Créer le dataset";
+  el.create.textContent = recipe ? tr("Create the recipe", "Créer la recipe") : tr("Create the dataset", "Créer le dataset");
   for (const btn of el.kind.querySelectorAll(".seg-btn")) {
     btn.setAttribute("aria-pressed", String(btn.dataset.kind === state.kind));
   }
   el.addrHint.hidden = recipe;
   el.addrHint.textContent = recipe
     ? ""
-    : "La table doit déjà exister sur la connexion : ce dataset la déclare, il ne la crée pas.";
+    : tr("The table must already exist on the connection: this dataset declares it, it does not create it.", "La table doit déjà exister sur la connexion : ce dataset la déclare, il ne la crée pas.");
 }
 
 function renderInputs() {
   el.inCount.textContent = state.inputs.length ? String(state.inputs.length) : "";
   if (!state.inputs.length) {
-    el.inputs.innerHTML = `<span class="cp-empty">Aucune entrée — Maj+clic sur un dataset du flow.</span>`;
+    el.inputs.innerHTML = tr(`<span class="cp-empty">No input — Shift+click on a dataset of the flow.</span>`, `<span class="cp-empty">Aucune entrée — Maj+clic sur un dataset du flow.</span>`);
     return;
   }
   el.inputs.innerHTML = state.inputs
@@ -313,7 +314,7 @@ async function redraft(pending = null) {
     renderConnections(resp.connections || []);
     applyDraft(resp.draft);
     if (!resp.editable) {
-      setNote(resp.reason || "Lecture seule.", "warn");
+      setNote(resp.reason || tr("Read-only.", "Lecture seule."), "warn");
       el.create.disabled = true;
     } else {
       el.create.disabled = false;
@@ -322,7 +323,7 @@ async function redraft(pending = null) {
     setStatus("", "");
   } catch (err) {
     if (seq !== state.seq) return;
-    setStatus("error", "Erreur");
+    setStatus("error", tr("Error", "Erreur"));
     setNote(err.message, "error");
   }
   onChanged();
@@ -483,24 +484,24 @@ async function create() {
   if (state.creating) return;
   const name = el.name.value.trim();
   if (!name) {
-    setNote("Donnez un nom à la sortie.", "error");
+    setNote(tr("Give the output a name.", "Donnez un nom à la sortie."), "error");
     el.name.focus();
     return;
   }
   if (state.kind === "recipe" && !state.inputs.length) {
-    setNote("Une recipe se crée à partir de ce qu'elle lit : ajoutez au moins une entrée.", "error");
+    setNote(tr("A recipe is created from what it reads: add at least one input.", "Une recipe se crée à partir de ce qu'elle lit : ajoutez au moins une entrée."), "error");
     return;
   }
 
   const found = state.existing.get(name);
   if (state.kind === "recipe" && found && found.writtenBy) {
-    setNote(`${name} est déjà écrit par ${found.writtenBy} : un dataset n'a qu'un producteur.`, "error");
+    setNote(tr(`${name} is already written by ${found.writtenBy}: a dataset has only one producer.`, `${name} est déjà écrit par ${found.writtenBy} : un dataset n'a qu'un producteur.`), "error");
     return;
   }
 
   state.creating = true;
   el.create.disabled = true;
-  setStatus("saving", "Création…");
+  setStatus("saving", tr("Creating…", "Création…"));
   setNote("", "");
   try {
     const resp = await apiPost("/api/create", {
@@ -519,11 +520,11 @@ async function create() {
       // drawing since the name was typed, the ghosts inside that zone's box.
       zone: (zoneOf(state.inputs) || {}).id || "",
     });
-    setStatus("saved", "Créé");
+    setStatus("saved", tr("Created", "Créé"));
     closeComposer();
     onCreated(resp);
   } catch (err) {
-    setStatus("error", "Échec");
+    setStatus("error", tr("Failed", "Échec"));
     setNote(err.message, "error");
     el.create.disabled = false;
   } finally {

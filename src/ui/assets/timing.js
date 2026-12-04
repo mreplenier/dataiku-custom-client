@@ -18,6 +18,7 @@
 // with the same mechanism a lineage uses, because it is the same kind of answer:
 // a route through the project.
 
+import { tr } from "./i18n.js";
 import { api, escapeHTML } from "./api.js";
 import { closeOnOutside } from "./dismiss.js";
 import { morphPop, openOnAnswer } from "./motion.js";
@@ -94,7 +95,7 @@ export function zoneHeat() {
       // rather than truncating, because what gets cut off the end of the long
       // one is the half that says what to do.
       text: z.text,
-      long: z.criticalText ? `${z.text} · ${z.criticalText} d'attente` : z.text,
+      long: z.criticalText ? tr(`${z.text} · ${z.criticalText} of waiting`, `${z.text} · ${z.criticalText} d'attente`) : z.text,
       critical: z.critical > 0,
     });
   }
@@ -143,13 +144,13 @@ export async function loadTiming() {
   // c'est ce que coûte un total qui couvre le projet plutôt qu'un cinquième.
   await openOnAnswer({
     mine: () => mine === seq,
-    reading, label: "Durées", btn: el.btn, panel: el.panel,
+    reading, label: tr("Durations", "Durées"), btn: el.btn, panel: el.panel,
     waiting: () => {
-      el.title.textContent = "Durées";
+      el.title.textContent = tr("Durations", "Durées");
       el.summary.textContent = "";
       el.coverage.hidden = true;
       el.critical.hidden = true;
-      el.list.innerHTML = `<li class="diff-empty">Lecture des builds et des métriques…</li>`;
+      el.list.innerHTML = tr(`<li class="diff-empty">Reading the builds and the metrics…</li>`, `<li class="diff-empty">Lecture des builds et des métriques…</li>`);
     },
     open: openTimingPanel,
     fill: (timing) => {
@@ -158,7 +159,7 @@ export async function loadTiming() {
       render();
     },
     fail: (err) => {
-      el.list.innerHTML = `<li class="diff-empty">Durées indisponibles : ${escapeHTML(err.message)}</li>`;
+      el.list.innerHTML = tr(`<li class="diff-empty">Durations unavailable: ${escapeHTML(err.message)}</li>`, `<li class="diff-empty">Durées indisponibles : ${escapeHTML(err.message)}</li>`);
     },
   });
   onPainted();
@@ -180,19 +181,19 @@ function renderCoverage() {
 
 function render() {
   if (!current.objects || !current.objects.length) {
-    el.list.innerHTML = `<li class="diff-empty">DSS ne garde aucun build terminé pour ce projet : il n'y a rien à mesurer.</li>`;
+    el.list.innerHTML = tr(`<li class="diff-empty">DSS keeps no finished build for this project: there is nothing to measure.</li>`, `<li class="diff-empty">DSS ne garde aucun build terminé pour ce projet : il n'y a rien à mesurer.</li>`);
     el.summary.textContent = "";
     el.critical.hidden = true;
     renderCoverage();
     return;
   }
-  el.title.textContent = `Durées · ${current.jobs} builds`;
+  el.title.textContent = tr(`Durations · ${current.jobs} builds`, `Durées · ${current.jobs} builds`);
   // Two numbers, and the gap between them is the answer to "does this project
   // parallelise": the sum is the work, the chain is the wait.
   el.summary.innerHTML =
-    `<span><b>${escapeHTML(current.totalText)}</b> de calcul en tout</span>` +
+    tr(`<span><b>${escapeHTML(current.totalText)}</b> of computing in all</span>`, `<span><b>${escapeHTML(current.totalText)}</b> de calcul en tout</span>`) +
     (current.criticalText
-      ? `<span><b>${escapeHTML(current.criticalText)}</b> sur le chemin le plus long</span>`
+      ? tr(`<span><b>${escapeHTML(current.criticalText)}</b> on the longest path</span>`, `<span><b>${escapeHTML(current.criticalText)}</b> sur le chemin le plus long</span>`)
       : "");
 
   renderCoverage();
@@ -201,9 +202,11 @@ function render() {
   el.critical.hidden = !chain.length;
   if (chain.length) {
     el.critical.innerHTML =
-      `<span class="ds-hint">Le build ne peut pas finir avant cette chaîne de
+      tr(`<span class="ds-hint">The build cannot finish before this chain of
+        ${chain.length} objects. Shortening what is not part of it changes nothing.</span>
+       <button id="timing-show" class="btn btn-tiny" type="button">Show the chain</button>`, `<span class="ds-hint">Le build ne peut pas finir avant cette chaîne de
         ${chain.length} objets. Raccourcir ce qui n'en fait pas partie ne change rien.</span>
-       <button id="timing-show" class="btn btn-tiny" type="button">Montrer la chaîne</button>`;
+       <button id="timing-show" class="btn btn-tiny" type="button">Montrer la chaîne</button>`);
     $("timing-show").addEventListener("click", () => onCritical(chain));
   }
 
@@ -220,9 +223,9 @@ function render() {
         </div>
         <div class="timing-bar"><span style="width:${share}%"></span></div>
         <span class="timing-sub">${o.fromMetric
-          ? "dernier build, d'après sa métrique"
-          : `moyenne ${escapeHTML(human(o.meanMs))} sur ${o.runs} build${o.runs > 1 ? "s" : ""}`
-        }${onPath ? " · sur le chemin le plus long" : ""}</span>
+          ? tr("last build, from its metric", "dernier build, d'après sa métrique")
+          : tr(`average ${escapeHTML(human(o.meanMs))} over ${o.runs} build${o.runs > 1 ? "s" : ""}`, `moyenne ${escapeHTML(human(o.meanMs))} sur ${o.runs} build${o.runs > 1 ? "s" : ""}`)
+        }${onPath ? tr(" · on the longest path", " · sur le chemin le plus long") : ""}</span>
       </li>`;
     })
     .join("");

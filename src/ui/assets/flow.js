@@ -1,3 +1,4 @@
+import { tr } from "./i18n.js";
 import { getPref, setPref } from "./prefs.js";
 
 // Canvas renderer for the flow graph.
@@ -917,7 +918,7 @@ export class FlowView {
     ctx.font = subFont();
     for (const p of this.proxies) {
       const home = this.zones.find((z) => (z.id || "") === (p.zone || ""));
-      const where = home && (home.name || home.id) ? `dans ${home.name || home.id}` : "dans la zone par défaut";
+      const where = home && (home.name || home.id) ? tr(`in ${home.name || home.id}`, `dans ${home.name || home.id}`) : tr("in the default zone", "dans la zone par défaut");
       p._sub = truncate(ctx, where, p.w - CARD.TEXT_X - 28);
     }
     ctx.restore();
@@ -2041,7 +2042,7 @@ export class FlowView {
   // What a lane is called: the name given to its colour in this project, or
   // the word its zones' names all start with, or its place in the project.
   laneName(lane, i) {
-    return getPref(this._laneKey(lane)) || lane.name || `Étape ${(lane.index ?? i) + 1}`;
+    return getPref(this._laneKey(lane)) || lane.name || tr(`Step ${(lane.index ?? i) + 1}`, `Étape ${(lane.index ?? i) + 1}`);
   }
 
   _laneKey(lane) {
@@ -2063,7 +2064,7 @@ export class FlowView {
     const input = document.createElement("input");
     input.className = "input lane-input";
     input.value = getPref(this._laneKey(lane)) || "";
-    input.placeholder = lane.name || `Étape ${(lane.index ?? i) + 1}`;
+    input.placeholder = lane.name || tr(`Step ${(lane.index ?? i) + 1}`, `Étape ${(lane.index ?? i) + 1}`);
     input.style.left = `${box.left + hit.tx - 6}px`;
     input.style.top = `${box.top + hit.y}px`;
     input.style.fontSize = `${LANE.FONT}px`;
@@ -4363,7 +4364,7 @@ function proxyEdgeKey(e) {
 }
 
 function zoneName(z) {
-  return z.name || z.id || "Zone par défaut";
+  return z.name || z.id || tr("Default zone", "Zone par défaut");
 }
 
 function plural(n, word) {
@@ -4390,7 +4391,7 @@ function holdLines(ctx, parts, room) {
 // short is for a card too narrow for the words: the counts are what the map is
 // read for, and an abbreviation keeps all of them where an ellipsis drops one.
 function zoneHoldParts(z, short = false) {
-  if (z.empty) return ["zone vide"];
+  if (z.empty) return [tr("empty zone", "zone vide")];
   const parts = [];
   if (z.datasets) parts.push(`${z.datasets} ${short ? "ds" : plural(z.datasets, "dataset")}`);
   if (z.recipes) parts.push(`${z.recipes} ${short ? "rec" : plural(z.recipes, "recipe")}`);

@@ -12,6 +12,7 @@
 // with the token's rights, from the account the settings name, and every
 // execution is a session of its own — a USE does not survive to the next press.
 
+import { tr } from "./i18n.js";
 import { api, apiPost, escapeHTML } from "./api.js";
 import { getPref, setPref } from "./prefs.js";
 import { wireCompletion } from "./complete.js";
@@ -230,12 +231,12 @@ function renderInfo() {
   el.who.textContent = bits.join(" · ") || info.account;
   el.who.title = [
     `Compte ${info.account}`,
-    `rôle ${info.role || "par défaut du jeton"}`,
-    `entrepôt ${info.warehouse || "par défaut"}`,
+    tr(`role ${info.role || "the token's default"}`, `rôle ${info.role || "par défaut du jeton"}`),
+    tr(`warehouse ${info.warehouse || "default"}`, `entrepôt ${info.warehouse || "par défaut"}`),
     info.database ? `base ${info.database}${info.schema ? "." + info.schema : ""}` : "",
   ].filter(Boolean).join(" · ") +
-    "\nLes lignes sont lues avec les droits du jeton, pas ceux de la connexion DSS." +
-    "\nChaque exécution ouvre sa propre session : un USE ne survit pas à la suivante.";
+    tr("\nRows are read with the token's rights, not the DSS connection's.", "\nLes lignes sont lues avec les droits du jeton, pas ceux de la connexion DSS.") +
+    tr("\nEach run opens its own session: a USE does not survive to the next.", "\nChaque exécution ouvre sa propre session : un USE ne survit pas à la suivante.");
   // What could not be read is said where the person is looking, not folded.
   if (info.notes?.length && !result) setNote(info.notes.join(" "), "warn");
 }
@@ -282,7 +283,7 @@ function flushDraft() {
   const text = el.code.value;
   if (!text.trim()) setPref(DRAFT_KEY, null);
   else if (text.length <= MAX_DRAFT) setPref(DRAFT_KEY, text);
-  else setNote(`Ce texte est trop long pour être gardé entre deux ouvertures (${MAX_DRAFT} caractères au plus).`, "warn");
+  else setNote(tr(`This text is too long to be kept between two openings (${MAX_DRAFT} characters at most).`, `Ce texte est trop long pour être gardé entre deux ouvertures (${MAX_DRAFT} caractères au plus).`), "warn");
 }
 window.addEventListener("pagehide", flushDraft);
 
@@ -439,14 +440,14 @@ async function formatCode() {
     const res = await apiPost("/api/recipe/format", { type: "sql_query", code: before });
     if (el.code.value !== before) return; // typed meanwhile
     if (!res.changes) {
-      setNote("Déjà formaté : rien à changer.", "");
+      setNote(tr("Already formatted: nothing to change.", "Déjà formaté : rien à changer."), "");
       return;
     }
     const { selectionStart } = el.code;
     setText(res.code);
     const at = Math.min(selectionStart, res.code.length);
     el.code.setSelectionRange(at, at);
-    setNote(`${res.changes} changement${res.changes > 1 ? "s" : ""} de forme. Ctrl+Z pour revenir.`, "");
+    setNote(tr(`${res.changes} change${res.changes > 1 ? "s" : ""} of form. Ctrl+Z to go back.`, `${res.changes} changement${res.changes > 1 ? "s" : ""} de forme. Ctrl+Z pour revenir.`), "");
   } catch (err) {
     setNote(err.message, "warn");
   }
@@ -472,7 +473,7 @@ const runner = createRunner({
 function press() {
   if (running || el.run.hidden || !ctx.project) return;
   if (!info) {
-    setNote("La console se prépare : un instant.", "");
+    setNote(tr("The console is getting ready: a moment.", "La console se prépare : un instant."), "");
     return;
   }
   // A question was asked of one text and is answered for that text, whatever
@@ -483,7 +484,7 @@ function press() {
     pinnedIn = { value: el.code.value, from };
   }
   if (!pinned.trim()) {
-    setNote("Rien à exécuter : le texte est vide.", "warn");
+    setNote(tr("Nothing to run: the text is empty.", "Rien à exécuter : le texte est vide."), "warn");
     return;
   }
   const project = ctx.project, instance = ctx.instance;
@@ -503,7 +504,7 @@ function show(r) {
     const started = Date.now();
     const say = () => {
       const s = Math.round((Date.now() - started) / 1000);
-      el.result.innerHTML = `<div class="ed-note">Exécution sur ${escapeHTML(info?.connection || "")}…${s >= 2 ? ` ${s} s` : ""}</div>`;
+      el.result.innerHTML = tr(`<div class="ed-note">Running on ${escapeHTML(info?.connection || "")}…${s >= 2 ? ` ${s} s` : ""}</div>`, `<div class="ed-note">Exécution sur ${escapeHTML(info?.connection || "")}…${s >= 2 ? ` ${s} s` : ""}</div>`);
     };
     say();
     clearInterval(tick);
@@ -592,7 +593,7 @@ function remember(sql, connection, ran) {
   // A draft already in the list is not worth more than what it already is.
   if (!ran && history.some((h) => h.sql === sql)) return;
   if (sql.length > MAX_ENTRY) {
-    setNote(`Cette requête est trop longue pour l'historique (${MAX_ENTRY} caractères au plus) : elle n'y est pas gardée.`, "warn");
+    setNote(tr(`This query is too long for the history (${MAX_ENTRY} characters at most): it is not kept there.`, `Cette requête est trop longue pour l'historique (${MAX_ENTRY} caractères au plus) : elle n'y est pas gardée.`), "warn");
     return;
   }
   history = history.filter((h) => h.sql !== sql);
@@ -615,12 +616,12 @@ function setHistoryOpen(open) {
 
 function renderHistory() {
   if (!history.length) {
-    el.hist.innerHTML = `<div class="ch-empty">Rien d'exécuté pour l'instant.</div>`;
+    el.hist.innerHTML = tr(`<div class="ch-empty">Nothing run yet.</div>`, `<div class="ch-empty">Rien d'exécuté pour l'instant.</div>`);
     return;
   }
   const when = (at) => new Date(at).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   el.hist.innerHTML = `<div class="jobs-head"><span>Historique</span>` +
-    `<button class="btn btn-quiet btn-tiny" type="button" data-clear>Vider</button></div>` +
+    tr(`<button class="btn btn-quiet btn-tiny" type="button" data-clear>Clear</button></div>`, `<button class="btn btn-quiet btn-tiny" type="button" data-clear>Vider</button></div>`) +
     history.map((h, i) => {
       const first = h.sql.trim().split("\n").find((l) => l.trim()) || "";
       return `<button class="ch-item" type="button" data-i="${i}" title="${escapeHTML(h.sql.slice(0, 600))}">` +
@@ -644,7 +645,7 @@ el.hist.addEventListener("click", (e) => {
   if (!entry) return;
   setHistoryOpen(false);
   setText(entry.sql, { keep: true });
-  setNote("Requête remise dans le champ ; le texte d'avant est dans l'historique.", "");
+  setNote(tr("Query put back in the field; the text before is in the history.", "Requête remise dans le champ ; le texte d'avant est dans l'historique."), "");
 });
 el.histBtn.addEventListener("click", () => setHistoryOpen(el.hist.hidden));
 closeOnOutside({ isOpen: () => !el.hist.hidden, inside: ".console-hist", close: () => setHistoryOpen(false) });

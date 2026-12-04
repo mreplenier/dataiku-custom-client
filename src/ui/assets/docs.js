@@ -5,6 +5,7 @@
 // download: none of the three native windows lets a page save a file, so the
 // file is the server's to write and the desktop's to open.
 
+import { tr } from "./i18n.js";
 import { apiPost, escapeHTML, softBreak } from "./api.js";
 import { getPref, setPref } from "./prefs.js";
 import { morph } from "./motion.js";
@@ -32,16 +33,16 @@ const el = {
 // the choice is made knowing what comes out.
 const FORMATS = {
   html: {
-    hint: "Une seule page, polices et images comprises : à envoyer, archiver ou imprimer.",
+    hint: tr("A single page, fonts and images included: to send, archive or print.", "Une seule page, polices et images comprises : à envoyer, archiver ou imprimer."),
     contents: [
-      ["Vue d'ensemble", "ce que le projet contient, la carte des zones et le flow complet"],
-      ["Zones", "une par zone : son flow, ce qu'elle reçoit, ce qu'elle alimente"],
-      ["Recipes", "chacune avec ce qu'elle lit et ce qu'elle écrit"],
-      ["Dictionnaire de données", "chaque dataset : stockage, description, colonnes et leurs commentaires"],
+      [tr("Overview", "Vue d'ensemble"), tr("what the project holds, the map of zones and the whole flow", "ce que le projet contient, la carte des zones et le flow complet")],
+      ["Zones", tr("one per zone: its flow, what it receives, what it feeds", "une par zone : son flow, ce qu'elle reçoit, ce qu'elle alimente")],
+      ["Recipes", tr("each with what it reads and what it writes", "chacune avec ce qu'elle lit et ce qu'elle écrit")],
+      [tr("Data dictionary", "Dictionnaire de données"), tr("every dataset: storage, description, columns and their comments", "chaque dataset : stockage, description, colonnes et leurs commentaires")],
     ],
   },
   markdown: {
-    hint: "Un README.md et ses images dans img/ : ce qu'un dépôt Git affiche tel quel, et qu'un wiki reprend.",
+    hint: tr("A README.md and its images in img/: what a Git repository shows as is, and a wiki takes up.", "Un README.md et ses images dans img/ : ce qu'un dépôt Git affiche tel quel, et qu'un wiki reprend."),
     contents: null, // the same document as the page
   },
 };
@@ -102,7 +103,7 @@ function render() {
     el.open.hidden = el.folder.hidden = !shown.res.canOpen;
   }
   el.export.disabled = busy;
-  el.export.textContent = shown ? "Exporter à nouveau" : "Exporter";
+  el.export.textContent = shown ? tr("Export again", "Exporter à nouveau") : "Exporter";
 }
 
 async function runExport() {
@@ -110,7 +111,7 @@ async function runExport() {
   const project = ctx.project;
   const asked = format;
   busy = true;
-  setStatus("", "Lecture du projet…");
+  setStatus("", tr("Reading the project…", "Lecture du projet…"));
   setNote("", "");
   render();
   try {
@@ -118,9 +119,9 @@ async function runExport() {
     if (ctx.project !== project) return;
     written = { format: asked, res };
     const n = res.files.length;
-    setStatus("saved", n > 1 ? `${n} fichiers écrits` : "Écrit");
+    setStatus("saved", n > 1 ? tr(`${n} files written`, `${n} fichiers écrits`) : tr("Written", "Écrit"));
   } catch (err) {
-    setStatus("error", "Échec");
+    setStatus("error", tr("Failed", "Échec"));
     setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
   } finally {
     busy = false;

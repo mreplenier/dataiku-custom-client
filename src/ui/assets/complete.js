@@ -13,6 +13,7 @@
 // is matched against them too, and the one taken is wrapped in `${…}`. Matching
 // is fuzzy (`fuzzy.js`, the palette's): a typo or scattered letters still find a name.
 
+import { tr } from "./i18n.js";
 import { apiPost, escapeHTML } from "./api.js";
 import { match } from "./fuzzy.js";
 import { insertText } from "./codekeys.js";
@@ -26,11 +27,11 @@ const KEYWORD = /(?:^|[\s(,])(select|where|and|or|on|by|having|from|join)\s$/i;
 // What each kind of entry is called in the list's headings and its chip.
 const CHIP = { column: "C", table: "T", variable: "$" };
 const SCOPES = {
-  local: "locale au projet",
-  standard: "standard du projet",
-  instance: "de l'instance",
-  declared: "déclarée dans les réglages",
-  builtin: "fournie par DSS",
+  local: tr("project-local", "locale au projet"),
+  standard: tr("project standard", "standard du projet"),
+  instance: tr("instance", "de l'instance"),
+  declared: tr("declared in the settings", "déclarée dans les réglages"),
+  builtin: tr("provided by DSS", "fournie par DSS"),
 };
 
 export function wireCompletion(field, { sources = () => [], variables = () => [], type = () => "", paused = () => false, wrap = field.parentElement } = {}) {
@@ -165,7 +166,7 @@ export function wireCompletion(field, { sources = () => [], variables = () => []
     // Never folded away: where the server stopped reading is part of the answer.
     warn.hidden = !notes.length;
     warn.innerHTML = notes.map((n) => `<p>${escapeHTML(n)}</p>`).join("");
-    foot.innerHTML = `<span class="cmp-what">${aboutHTML(items[cursor])}</span><span class="cmp-keys">${items.length ? `↵ insérer · ` : ""}esc fermer</span>`;
+    foot.innerHTML = tr(`<span class="cmp-what">${aboutHTML(items[cursor])}</span><span class="cmp-keys">${items.length ? `↵ insert · ` : ""}esc close</span>`, `<span class="cmp-what">${aboutHTML(items[cursor])}</span><span class="cmp-keys">${items.length ? `↵ insérer · ` : ""}esc fermer</span>`);
     pop.hidden = false;
     list.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
   }
@@ -310,7 +311,7 @@ function aliased(tables, aliases) {
     return mine.length ? mine.map((a) => ({ ...tableItem(t), label: a.name, tail: a.target, alias: true, insert: `${a.name}.` })) : [tableItem(t)];
   });
   for (const a of aliases) {
-    if (!used.has(a)) out.push({ kind: "table", label: a.name, alias: true, tail: a.target, group: "Sous-requêtes", insert: `${a.name}.`, dataset: a.label, readsFrom: true });
+    if (!used.has(a)) out.push({ kind: "table", label: a.name, alias: true, tail: a.target, group: tr("Subqueries", "Sous-requêtes"), insert: `${a.name}.`, dataset: a.label, readsFrom: true });
   }
   return out;
 }
@@ -320,7 +321,7 @@ function aliased(tables, aliases) {
 function columnItems(rel) {
   return rel.columns.map((c) => ({
     kind: "column", label: c.name, type: c.type, comment: c.comment, derived: c.derived, via: c.via,
-    dataset: rel.label, group: `Colonnes · ${rel.label}`,
+    dataset: rel.label, group: tr(`Columns · ${rel.label}`, `Colonnes · ${rel.label}`),
     // Written after the alias, when several relations are read.
     insert: rel.prefix ? `${rel.prefix}.${c.name}` : c.name,
   }));
@@ -362,7 +363,7 @@ function hit(label, word) {
 // sideOf is the short thing on the right of an entry: a column's type, a
 // table's dataset, a variable's value.
 function sideOf(it) {
-  if (it.kind === "column") return it.type || (it.derived ? "calculée" : "");
+  if (it.kind === "column") return it.type || (it.derived ? tr("computed", "calculée") : "");
   if (it.kind === "table") return it.cte ? "CTE" : it.readsFrom ? it.dataset : "dataset";
   return it.row.value ?? "";
 }
@@ -378,8 +379,8 @@ function aboutHTML(it) {
   }
   if (it.kind === "table") {
     if (it.alias) return `alias${it.tail ? ` de <b>${e(it.tail)}</b>` : ""}${it.cte ? " · CTE" : ""}`;
-    if (it.cte) return `CTE <b>${e(it.label)}</b> déclarée plus haut dans cette requête`;
-    return it.readsFrom ? `table du dataset <b>${e(it.dataset)}</b>` : `dataset <b>${e(it.dataset)}</b> : aucun nom de table lisible`;
+    if (it.cte) return tr(`CTE <b>${e(it.label)}</b> declared earlier in this query`, `CTE <b>${e(it.label)}</b> déclarée plus haut dans cette requête`);
+    return it.readsFrom ? tr(`dataset table <b>${e(it.dataset)}</b>`, `table du dataset <b>${e(it.dataset)}</b>`) : tr(`dataset <b>${e(it.dataset)}</b>: no readable table name`, `dataset <b>${e(it.dataset)}</b> : aucun nom de table lisible`);
   }
   const r = it.row;
   const scope = SCOPES[r.scope] || r.scope || "";

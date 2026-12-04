@@ -14,6 +14,7 @@
 // objets que cette liste appelle orphelins. Les scénarios concernés sont donc
 // nommés au-dessus de la liste, jamais repliés.
 
+import { tr } from "./i18n.js";
 import { api, escapeHTML } from "./api.js";
 import { closeOnOutside } from "./dismiss.js";
 import { morphPop } from "./motion.js";
@@ -119,7 +120,7 @@ export function setScenariosContext({ instance, project }) {
     painting = false;
     closeScenariosPanel();
     el.coverage.setAttribute("aria-pressed", "false");
-    el.coverage.textContent = "Peindre la couverture";
+    el.coverage.textContent = tr("Paint the coverage", "Peindre la couverture");
   }
   // The reading itself is started by the flow load (app.js, preloadScenarios),
   // which knows when a project is really on screen.
@@ -171,7 +172,7 @@ export async function openScenariosPanel() {
   // Only when nothing is loaded yet: loadScenarios answers from `current`
   // without rendering, so a placeholder written over an already rendered list
   // stayed there on every reopen.
-  if (!current) el.list.innerHTML = `<li class="diff-empty">Lecture des scénarios…</li>`;
+  if (!current) el.list.innerHTML = tr(`<li class="diff-empty">Reading the scenarios…</li>`, `<li class="diff-empty">Lecture des scénarios…</li>`);
   try {
     await loadScenarios();
   } catch (err) {
@@ -201,7 +202,7 @@ export function clearCoverage() {
   if (!painting) return;
   painting = false;
   el.coverage.setAttribute("aria-pressed", "false");
-  el.coverage.textContent = "Peindre la couverture";
+  el.coverage.textContent = tr("Paint the coverage", "Peindre la couverture");
   hooks.onCoverage(null);
 }
 
@@ -213,7 +214,7 @@ function toggleNew() {
     el.newBox.hidden = false;
     el.newFrom.innerHTML = "";
     el.newNote.textContent =
-      "Ce projet n'a aucun scénario : le premier se crée dans DSS, les suivants s'en inspireront.";
+      tr("This project has no scenario: the first one is created in DSS, the next ones will follow it.", "Ce projet n'a aucun scénario : le premier se crée dans DSS, les suivants s'en inspireront.");
     el.newGo.disabled = true;
     return;
   }
@@ -231,11 +232,11 @@ function toggleNew() {
 async function create() {
   const id = el.newId.value.trim();
   if (!id) {
-    el.newNote.textContent = "Donnez un identifiant au nouveau scénario.";
+    el.newNote.textContent = tr("Give the new scenario an id.", "Donnez un identifiant au nouveau scénario.");
     return;
   }
   el.newGo.disabled = true;
-  el.newNote.textContent = "Création…";
+  el.newNote.textContent = tr("Creating…", "Création…");
   try {
     const res = await hooks.onCreate({ from: el.newFrom.value, id });
     el.newBox.hidden = true;
@@ -264,7 +265,7 @@ function toggleCoverage() {
   if (!current) return;
   painting = true;
   el.coverage.setAttribute("aria-pressed", "true");
-  el.coverage.textContent = "Arrêter la couverture";
+  el.coverage.textContent = tr("Stop the coverage", "Arrêter la couverture");
   hooks.onCoverage(current.coverage);
 }
 
@@ -285,11 +286,11 @@ function render() {
   const active = scenarios.filter((s) => s.active).length;
 
   el.btn.hidden = false;
-  el.title.textContent = `Scénarios de ${current.project}`;
+  el.title.textContent = tr(`Scenarios of ${current.project}`, `Scénarios de ${current.project}`);
 
   el.summary.innerHTML =
-    `<span><b>${active}</b> actif(s) sur ${scenarios.length}</span>` +
-    `<span>${Object.keys(cov.byObject).length} objets construits par un scénario</span>`;
+    tr(`<span><b>${active}</b> active of ${scenarios.length}</span>`, `<span><b>${active}</b> actif(s) sur ${scenarios.length}</span>`) +
+    tr(`<span>${Object.keys(cov.byObject).length} objects built by a scenario</span>`, `<span>${Object.keys(cov.byObject).length} objets construits par un scénario</span>`);
 
   renderGap(cov, current.lost || []);
 
@@ -297,7 +298,7 @@ function render() {
   renderMap();
   el.list.innerHTML = scenarios.length
     ? scenarios.map(row).join("")
-    : `<li class="diff-empty">Ce projet n'a aucun scénario : rien n'y tourne tout seul.</li>`;
+    : tr(`<li class="diff-empty">This project has no scenario: nothing runs there on its own.</li>`, `<li class="diff-empty">Ce projet n'a aucun scénario : rien n'y tourne tout seul.</li>`);
 }
 
 // renderGap dit ce que la couverture ne prouve pas. Jamais replié : un lecteur
@@ -305,15 +306,20 @@ function render() {
 function renderGap(cov, lost) {
   const bits = [];
   if (cov.orphans.length) {
-    bits.push(`<div class="instance-lost-head">
+    bits.push(tr(`<div class="instance-lost-head">
+      <button class="scen-orphans" type="button" data-orphans="1">
+        ${cov.orphans.length} object(s) no active scenario builds
+      </button></div>`, `<div class="instance-lost-head">
       <button class="scen-orphans" type="button" data-orphans="1">
         ${cov.orphans.length} objet(s) qu'aucun scénario actif ne construit
-      </button></div>`);
+      </button></div>`));
   }
   if (cov.unsure.length) {
-    bits.push(`<div class="instance-lost-item">Sous réserve de
+    bits.push(tr(`<div class="instance-lost-item">Subject to
+      <b>${escapeHTML(cov.unsure.join(", "))}</b>: one of their steps could not be read,
+      and it may write some of these objects.</div>`, `<div class="instance-lost-item">Sous réserve de
       <b>${escapeHTML(cov.unsure.join(", "))}</b> : une de leurs étapes n'a pas pu être lue,
-      et elle écrit peut-être certains de ces objets.</div>`);
+      et elle écrit peut-être certains de ces objets.</div>`));
   }
   for (const l of lost) {
     bits.push(`<div class="instance-lost-item"><b>${escapeHTML(l.ref)}</b> — ${escapeHTML(l.reason)}</div>`);
@@ -324,11 +330,11 @@ function renderGap(cov, lost) {
 
 function row(s) {
   const trigger = (s.triggers || [])[0];
-  const when = trigger ? (trigger.summary || trigger.type) : "Sans déclencheur";
+  const when = trigger ? (trigger.summary || trigger.type) : tr("No trigger", "Sans déclencheur");
   const builds = (s.builds || []).length;
   const what = builds
-    ? `${builds} objet(s)${s.partial ? " + ce qui n'a pas pu être lu" : ""}`
-    : (s.partial ? "rien de lisible" : "aucune construction");
+    ? tr(`${builds} object(s)${s.partial ? " + what could not be read" : ""}`, `${builds} objet(s)${s.partial ? " + ce qui n'a pas pu être lu" : ""}`)
+    : (s.partial ? tr("nothing readable", "rien de lisible") : tr("no build", "aucune construction"));
   return `<li class="diff-item scen-row${s.active ? "" : " off"}" data-scenario="${escapeHTML(s.id)}"
              role="button" tabindex="0">
       <div class="diff-row">
@@ -360,7 +366,7 @@ function setMapMode(on) {
 }
 
 // The words for a dependency that does not fire, and for what may be missing.
-const OFF_WORDS = "déclaré mais éteint : étape désactivée, déclencheur coupé ou scénario inactif";
+const OFF_WORDS = tr("declared but off: step disabled, trigger cut or scenario inactive", "déclaré mais éteint : étape désactivée, déclencheur coupé ou scénario inactif");
 
 function renderMap() {
   if (!mapMode || !current) return;
@@ -372,17 +378,21 @@ function renderMap() {
   const alone = m.alone || [];
   const notes = [];
   if (alone.length) {
-    notes.push(`<span>${alone.length} scénario${alone.length > 1 ? "s" : ""} sans lien avec un autre — ni lancé${alone.length > 1 ? "s" : ""},
-      ni lançant, ni déclenché${alone.length > 1 ? "s" : ""} par ce qu'un autre construit : ${alone.map(escapeHTML).join(", ")}.</span>`);
+    notes.push(tr(`<span>${alone.length} scenario${alone.length > 1 ? "s" : ""} with no link to another — neither run,
+      nor running, nor triggered by what another builds: ${alone.map(escapeHTML).join(", ")}.</span>`, `<span>${alone.length} scénario${alone.length > 1 ? "s" : ""} sans lien avec un autre — ni lancé${alone.length > 1 ? "s" : ""},
+      ni lançant, ni déclenché${alone.length > 1 ? "s" : ""} par ce qu'un autre construit : ${alone.map(escapeHTML).join(", ")}.</span>`));
   }
   // What the reading cannot see, said once under the picture rather than left
   // for the picture to deny.
-  notes.push(`<span>Seuls les liens déclarés sont tracés : une étape en code
+  notes.push(tr(`<span>Only declared links are drawn: a code step
+    (<span class="scen-map-partial">≈</span>) can run other scenarios without saying so, and a
+    recursive build can rebuild upstream a dataset a trigger watches.</span>`, `<span>Seuls les liens déclarés sont tracés : une étape en code
     (<span class="scen-map-partial">≈</span>) peut lancer d'autres scénarios sans le dire, et une
-    construction récursive peut reconstruire en amont un dataset qu'un déclencheur surveille.</span>`);
+    construction récursive peut reconstruire en amont un dataset qu'un déclencheur surveille.</span>`));
   if (!m.nodes.length) {
-    el.map.innerHTML = `<p class="diff-empty">Aucun scénario n'en lance un autre ni n'en déclenche un autre ici.</p>
-      <div class="scen-map-notes">${notes.join("")}</div>`;
+    el.map.innerHTML = tr(`<p class="diff-empty">No scenario runs or triggers another here.</p>
+      <div class="scen-map-notes">${notes.join("")}</div>`, `<p class="diff-empty">Aucun scénario n'en lance un autre ni n'en déclenche un autre ici.</p>
+      <div class="scen-map-notes">${notes.join("")}</div>`);
     return;
   }
 
@@ -402,13 +412,13 @@ function renderMap() {
   const nodes = m.nodes.map((n) => nodeSVG(n, pad)).join("");
   el.map.innerHTML = `
     <div class="scen-map-legend">
-      <span><i class="scen-map-key runs"></i>lance</span>
-      <span><i class="scen-map-key watches"></i>construit / déclenche</span>
-      <span><i class="scen-map-key off"></i>éteint</span>
+      <span><i class="scen-map-key runs"></i>${tr("runs", "lance")}</span>
+      <span><i class="scen-map-key watches"></i>${tr("builds / triggers", "construit / déclenche")}</span>
+      <span><i class="scen-map-key off"></i>${tr("off", "éteint")}</span>
     </div>
     <div class="scen-map-scroll">
       <svg class="scen-map-svg" width="${W * k}" height="${H * k}" viewBox="0 0 ${W} ${H}" role="img"
-           aria-label="Carte des scénarios">
+           aria-label="${tr("Scenarios map", "Carte des scénarios")}">
         <defs>
           <marker id="scen-map-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7"
                   orient="auto-start-reverse">
@@ -445,25 +455,25 @@ function nodeSVG(n, pad) {
   const label = escapeHTML(n.label);
   if (n.kind === "dataset") {
     return `<g class="scen-map-node dataset" data-node="${id}" tabindex="0">
-        <title>${label} — dataset : un clic l'allume sur le flow</title>
+        <title>${label} — ${tr("dataset: a click lights it on the flow", "dataset : un clic l'allume sur le flow")}</title>
         <rect x="${x}" y="${y + 6}" width="${n.w}" height="${n.h - 12}" rx="${(n.h - 12) / 2}"/>
         <text x="${x + 16}" y="${y + n.h / 2 + 4}">${label}</text>
       </g>`;
   }
   if (n.kind === "missing") {
     return `<g class="scen-map-node missing" data-node="${id}">
-        <title>${label} : lancé par une étape, et absent de ce projet — supprimé, renommé, ou dans un autre projet</title>
+        <title>${label}${tr(": run by a step, and missing from this project — deleted, renamed, or in another project", " : lancé par une étape, et absent de ce projet — supprimé, renommé, ou dans un autre projet")}</title>
         <rect x="${x}" y="${y}" width="${n.w}" height="${n.h}" rx="6"/>
         <text x="${x + 14}" y="${y + 18}">${label}</text>
-        <text class="sub" x="${x + 14}" y="${y + 33}">introuvable ici</text>
+        <text class="sub" x="${x + 14}" y="${y + 33}">${tr("not found here", "introuvable ici")}</text>
       </g>`;
   }
   const sub = n.when || "";
   const partial = n.partial
-    ? `<text class="partial" x="${x + n.w - 14}" y="${y + 18}" text-anchor="end">≈<title>Une étape en code : ce scénario peut en lancer d'autres sans le déclarer</title></text>`
+    ? tr(`<text class="partial" x="${x + n.w - 14}" y="${y + 18}" text-anchor="end">≈<title>A code step: this scenario can run others without declaring it</title></text>`, `<text class="partial" x="${x + n.w - 14}" y="${y + 18}" text-anchor="end">≈<title>Une étape en code : ce scénario peut en lancer d'autres sans le déclarer</title></text>`)
     : "";
   return `<g class="scen-map-node scenario${n.active ? "" : " off"}" data-node="${id}" tabindex="0">
-      <title>${label} — un clic l'ouvre dans l'inspecteur et allume ce qu'il lance et ce qui le lance</title>
+      <title>${label} — ${tr("a click opens it in the inspector and lights what it runs and what runs it", "un clic l'ouvre dans l'inspecteur et allume ce qu'il lance et ce qui le lance")}</title>
       <rect x="${x}" y="${y}" width="${n.w}" height="${n.h}" rx="6"/>
       <circle class="dot" cx="${x + 12}" cy="${y + 14}" r="3"/>
       <text x="${x + 22}" y="${y + 18}">${label}</text>

@@ -19,6 +19,7 @@
 // and it is asked for one recipe at a time, so that reading a diff never costs a
 // request per recipe of the project.
 
+import { tr } from "./i18n.js";
 import { api, escapeHTML } from "./api.js";
 import { closeOnOutside } from "./dismiss.js";
 import { morphPop, openOnAnswer } from "./motion.js";
@@ -36,10 +37,10 @@ const el = {
 };
 
 const WORDS = {
-  changed: "modifié",
-  only_here: "seulement ici",
-  only_there: "seulement là-bas",
-  same: "identique",
+  changed: tr("changed", "modifié"),
+  only_here: tr("only here", "seulement ici"),
+  only_there: tr("only there", "seulement là-bas"),
+  same: tr("identical", "identique"),
 };
 
 // What each kind of object is called in the filter. Only the kinds that turn up
@@ -49,10 +50,10 @@ const KINDS = {
   dataset: "Datasets",
   recipe: "Recipes",
   managed_folder: "Dossiers",
-  saved_model: "Modèles",
+  saved_model: tr("Models", "Modèles"),
   streaming_endpoint: "Flux",
-  model_evaluation_store: "Évaluations",
-  scenario: "Scénarios",
+  model_evaluation_store: tr("Evaluations", "Évaluations"),
+  scenario: tr("Scenarios", "Scénarios"),
 };
 
 let ctx = { instance: null, project: null };
@@ -139,13 +140,13 @@ export async function compareWith(instance) {
   });
   await openOnAnswer({
     mine: () => mine === seq,
-    reading, label: "Comparaison", btn: el.btn, panel: el.panel,
+    reading, label: tr("Comparison", "Comparaison"), btn: el.btn, panel: el.panel,
     waiting: () => {
       el.title.textContent = `${ctx.instance} → ${instance}`;
       el.title.title = "";
       el.note.hidden = true;
       el.kinds.hidden = true;
-      el.list.innerHTML = `<li class="diff-empty">Lecture des deux instances…</li>`;
+      el.list.innerHTML = tr(`<li class="diff-empty">Reading both instances…</li>`, `<li class="diff-empty">Lecture des deux instances…</li>`);
     },
     open: openDiffPanel,
     fill: (diff) => {
@@ -165,9 +166,9 @@ function render() {
   const c = current.counts;
   const total = c.changed + c.onlyHere + c.onlyThere;
   el.title.textContent = total
-    ? `${current.here} → ${current.there} · ${total} écart${total > 1 ? "s" : ""}`
+    ? tr(`${current.here} → ${current.there} · ${total} difference${total > 1 ? "s" : ""}`, `${current.here} → ${current.there} · ${total} écart${total > 1 ? "s" : ""}`)
     : `${current.here} → ${current.there} · identiques`;
-  el.title.title = `${c.same} identiques, ${c.changed} modifiés, ${c.onlyHere} seulement ici, ${c.onlyThere} seulement sur ${current.there}`;
+  el.title.title = tr(`${c.same} identical, ${c.changed} changed, ${c.onlyHere} only here, ${c.onlyThere} only on ${current.there}`, `${c.same} identiques, ${c.changed} modifiés, ${c.onlyHere} seulement ici, ${c.onlyThere} seulement sur ${current.there}`);
   const note = [current.note, codeNote(), current.waived].filter(Boolean).join(" ");
   el.note.hidden = !note;
   el.note.textContent = note;
@@ -175,12 +176,12 @@ function render() {
   const rows = current.objects.filter((o) => o.status !== "same");
   renderKinds(rows);
   if (!rows.length) {
-    el.list.innerHTML = `<li class="diff-empty">Les deux instances portent le même projet, code des recipes compris.</li>`;
+    el.list.innerHTML = tr(`<li class="diff-empty">Both instances hold the same project, recipe code included.</li>`, `<li class="diff-empty">Les deux instances portent le même projet, code des recipes compris.</li>`);
     return;
   }
   const shown = rows.filter((o) => kind === "all" || o.kind === kind);
   if (!shown.length) {
-    el.list.innerHTML = `<li class="diff-empty">Aucun écart de ce type.</li>`;
+    el.list.innerHTML = tr(`<li class="diff-empty">No difference of this kind.</li>`, `<li class="diff-empty">Aucun écart de ce type.</li>`);
     return;
   }
   el.list.innerHTML = shown.map(row).join("");
@@ -191,12 +192,12 @@ function render() {
 // safe to deploy on.
 function codeNote() {
   if (!current.codeRead && !current.codeUnread && !current.codeSkipped) return "";
-  const out = [`Code comparé sur ${current.codeRead} recipe${current.codeRead > 1 ? "s" : ""}.`];
+  const out = [tr(`Code compared on ${current.codeRead} recipe${current.codeRead > 1 ? "s" : ""}.`, `Code comparé sur ${current.codeRead} recipe${current.codeRead > 1 ? "s" : ""}.`)];
   if (current.codeUnread) {
-    out.push(`${current.codeUnread} dont le code n'a pas pu être lu des deux côtés — c'est dit sur la ligne de l'objet.`);
+    out.push(tr(`${current.codeUnread} whose code could not be read on both sides — it is said on the object's line.`, `${current.codeUnread} dont le code n'a pas pu être lu des deux côtés — c'est dit sur la ligne de l'objet.`));
   }
   if (current.codeSkipped) {
-    out.push(`${current.codeSkipped} de plus n'ont pas été ouvertes : au-delà, la lecture est un tir de requêtes que personne n'a demandé.`);
+    out.push(tr(`${current.codeSkipped} more were not opened: beyond that, reading is a volley of requests nobody asked for.`, `${current.codeSkipped} de plus n'ont pas été ouvertes : au-delà, la lecture est un tir de requêtes que personne n'a demandé.`));
   }
   return out.join(" ");
 }

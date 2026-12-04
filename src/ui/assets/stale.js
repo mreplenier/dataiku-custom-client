@@ -10,6 +10,7 @@
 // The point asked from is the newest action of the feed at the time the flow
 // was read, on DSS's clock: this machine's may not agree with the server's.
 
+import { tr } from "./i18n.js";
 import { api } from "./api.js";
 
 const EVERY = 120000;
@@ -78,12 +79,12 @@ function render(res) {
   el.btn.hidden = objects.length === 0;
   if (!objects.length) return;
   const n = objects.length;
-  el.text.textContent = `${n}${res.more ? "+" : ""} objet${n > 1 ? "s" : ""} modifié${n > 1 ? "s" : ""} par d'autres`;
+  el.text.textContent = tr(`${n}${res.more ? "+" : ""} object${n > 1 ? "s" : ""} changed by others`, `${n}${res.more ? "+" : ""} objet${n > 1 ? "s" : ""} modifié${n > 1 ? "s" : ""} par d'autres`);
   const who = (login) => res.people?.[login] || login;
   const lines = objects.slice(0, 8).map((o) =>
     `${o.name} (${o.type.toLowerCase()}) · ${(o.actions || []).join(", ")} · ${(o.users || []).map(who).join(", ")}`);
-  if (objects.length > lines.length) lines.push(`… et ${objects.length - lines.length} autres`);
-  if (res.meUnread) lines.push(`Vos propres actions sont comptées : ${res.meUnread}.`);
-  lines.push("Clic : recharger le flow depuis DSS (R).");
+  if (objects.length > lines.length) lines.push(tr(`… and ${objects.length - lines.length} more`, `… et ${objects.length - lines.length} autres`));
+  if (res.meUnread) lines.push(tr(`Your own actions are counted: ${res.meUnread}.`, `Vos propres actions sont comptées : ${res.meUnread}.`));
+  lines.push(tr("Click: reload the flow from DSS (R).", "Clic : recharger le flow depuis DSS (R)."));
   el.btn.title = lines.join("\n");
 }

@@ -20,6 +20,7 @@
 //   - Deleting opens the removal panel on the whole set, which already plans and
 //     arms: nothing is reinvented for the batch.
 
+import { tr } from "./i18n.js";
 import { api, apiPost, escapeHTML, softBreak } from "./api.js";
 
 const $ = (id) => document.getElementById(id);
@@ -49,9 +50,9 @@ const el = {
 };
 
 const BUILD_WORDS = {
-  NON_RECURSIVE_FORCED_BUILD: "ces objets seuls",
-  RECURSIVE_BUILD: "ce qui manque en amont",
-  RECURSIVE_FORCED_BUILD: "tout leur amont",
+  NON_RECURSIVE_FORCED_BUILD: tr("these objects alone", "ces objets seuls"),
+  RECURSIVE_BUILD: tr("what is missing upstream", "ce qui manque en amont"),
+  RECURSIVE_FORCED_BUILD: tr("all of their upstream", "tout leur amont"),
 };
 
 // Long enough to read the sentence under the button, short enough that an armed
@@ -109,9 +110,9 @@ export function showMulti(next) {
   el.scen.hidden = true;
   el.panel.hidden = false;
   el.aside.classList.add("inspector-multi");
-  el.kind.textContent = "sélection";
+  el.kind.textContent = tr("selection", "sélection");
   el.kind.style.setProperty("--badge-color", "var(--accent)");
-  el.name.textContent = `${ids.length} objets`;
+  el.name.textContent = tr(`${ids.length} objects`, `${ids.length} objets`);
   if (changed) {
     plan = null;
     planSeq++;
@@ -161,7 +162,7 @@ function nodes() {
 function render() {
   const list = nodes();
   const zones = hooks.zones();
-  const zoneName = (id) => (id ? (zones.find((z) => z.id === id)?.name || id) : "Zone par défaut");
+  const zoneName = (id) => (id ? (zones.find((z) => z.id === id)?.name || id) : tr("Default zone", "Zone par défaut"));
 
   // What the set is made of, in one line: the kinds, and how many zones it
   // spans — the second is what a zone change is about to collapse.
@@ -174,7 +175,7 @@ function render() {
   el.summary.innerHTML = [
     parts.join(" · "),
     zones.length ? `${spanned} zone${spanned > 1 ? "s" : ""}` : "",
-    foreign ? `<span class="multi-warn">${foreign} d'un autre projet</span>` : "",
+    foreign ? tr(`<span class="multi-warn">${foreign} from another project</span>`, `<span class="multi-warn">${foreign} d'un autre projet</span>`) : "",
   ].filter(Boolean).join(" · ");
 
   el.list.innerHTML = list.map((n) => `
@@ -192,9 +193,9 @@ function render() {
   // A project with no zones still offers the control, as the single one does:
   // the first zone has to be creatable from somewhere.
   const current = el.zone.value;
-  el.zone.innerHTML = `<option value="">Choisir une zone…</option>` +
+  el.zone.innerHTML = tr(`<option value="">Pick a zone…</option>`, `<option value="">Choisir une zone…</option>`) +
     zones.map((z) => `<option value="${escapeHTML(z.id)}">${escapeHTML(z.name || z.id)}</option>`).join("") +
-    `<option value="__new__">Nouvelle zone…</option>`;
+    tr(`<option value="__new__">New zone…</option>`, `<option value="__new__">Nouvelle zone…</option>`);
   if ([...el.zone.options].some((o) => o.value === current)) el.zone.value = current;
   renderPlan();
 
@@ -205,17 +206,17 @@ function render() {
   el.zone.disabled = !can;
   const deletable = list.filter((n) => !n.foreign).length;
   el.del.disabled = !can || !deletable;
-  el.del.textContent = `Supprimer ${deletable > 1 ? `les ${deletable} objets` : "l'objet"}…`;
+  el.del.textContent = tr(`Delete ${deletable > 1 ? `the ${deletable} objects` : "the object"}…`, `Supprimer ${deletable > 1 ? `les ${deletable} objets` : "l'objet"}…`);
 
   // Only where there is a dataset of this project to re-point: a selection of
   // recipes has no storage, and the control would open on an empty plan.
   const datasets = list.filter((n) => !n.foreign && n.kind === "dataset").length;
   el.storageBox.hidden = !datasets;
   el.storage.disabled = !can;
-  el.storage.textContent = `Changer le stockage ${datasets > 1 ? `des ${datasets} datasets` : "du dataset"}…`;
+  el.storage.textContent = tr(`Change the storage of ${datasets > 1 ? `the ${datasets} datasets` : "the dataset"}…`, `Changer le stockage ${datasets > 1 ? `des ${datasets} datasets` : "du dataset"}…`);
   el.composeBox.hidden = !datasets;
   el.compose.disabled = !can;
-  el.compose.textContent = `Nouvelle recipe sur ${datasets > 1 ? `ces ${datasets} datasets` : "ce dataset"}…`;
+  el.compose.textContent = tr(`New recipe on ${datasets > 1 ? `these ${datasets} datasets` : "this dataset"}…`, `Nouvelle recipe sur ${datasets > 1 ? `ces ${datasets} datasets` : "ce dataset"}…`);
 }
 
 // ---- zone ----
@@ -231,7 +232,7 @@ async function askPlan() {
     return;
   }
   const seq = ++planSeq;
-  setNote(el.zoneNote, "Calcul du déplacement…", "");
+  setNote(el.zoneNote, tr("Working out the move…", "Calcul du déplacement…"), "");
   try {
     const res = await api("/api/zone/plan", {
       instance: ctx.instance,
@@ -262,11 +263,11 @@ function renderPlan() {
   for (const m of plan.moving) from.set(m.fromName, (from.get(m.fromName) || 0) + 1);
   const rows = [];
   if (plan.moving.length) {
-    const origins = [...from].map(([z, n]) => `${n} depuis ${escapeHTML(z)}`).join(", ");
-    rows.push(`<li><b>${plan.moving.length}</b> vont dans ${escapeHTML(plan.zoneName)}${plan.create ? " (créée)" : ""} — ${origins}</li>`);
+    const origins = [...from].map(([z, n]) => tr(`${n} from ${escapeHTML(z)}`, `${n} depuis ${escapeHTML(z)}`)).join(", ");
+    rows.push(tr(`<li><b>${plan.moving.length}</b> go to ${escapeHTML(plan.zoneName)}${plan.create ? " (created)" : ""} — ${origins}</li>`, `<li><b>${plan.moving.length}</b> vont dans ${escapeHTML(plan.zoneName)}${plan.create ? " (créée)" : ""} — ${origins}</li>`));
   }
   if (plan.already.length) {
-    rows.push(`<li class="multi-quiet">${plan.already.length} y sont déjà</li>`);
+    rows.push(tr(`<li class="multi-quiet">${plan.already.length} are already there</li>`, `<li class="multi-quiet">${plan.already.length} y sont déjà</li>`));
   }
   // Never folded: an object the move leaves behind, and why, is the part of the
   // answer someone would otherwise discover by looking at the flow afterwards.
@@ -276,7 +277,7 @@ function renderPlan() {
   el.plan.innerHTML = rows.join("");
   const n = plan.moving.length;
   el.zoneGo.disabled = !n;
-  el.zoneGo.textContent = n ? `Déplacer ${n > 1 ? `les ${n} objets` : "l'objet"}` : "Rien à déplacer";
+  el.zoneGo.textContent = n ? tr(`Move ${n > 1 ? `the ${n} objects` : "the object"}`, `Déplacer ${n > 1 ? `les ${n} objets` : "l'objet"}`) : tr("Nothing to move", "Rien à déplacer");
 }
 
 async function move() {
@@ -284,7 +285,7 @@ async function move() {
   const target = plan;
   el.zoneGo.disabled = true;
   el.zone.disabled = true;
-  setNote(el.zoneNote, "Déplacement…", "running");
+  setNote(el.zoneNote, tr("Moving…", "Déplacement…"), "running");
   try {
     const res = await apiPost("/api/zone/move", {
       instance: ctx.instance,
@@ -314,7 +315,7 @@ function arm(btn) {
   btn.textContent = "Confirmer";
   const n = nodes().filter((x) => !x.foreign).length;
   setNote(el.buildNote,
-    `Construira ${BUILD_WORDS[btn.dataset.mode]} pour ${n} objet${n > 1 ? "s" : ""}, en un seul job. Confirmez pour lancer.`,
+    tr(`Will build ${BUILD_WORDS[btn.dataset.mode]} for ${n} object${n > 1 ? "s" : ""}, in a single job. Confirm to start.`, `Construira ${BUILD_WORDS[btn.dataset.mode]} pour ${n} objet${n > 1 ? "s" : ""}, en un seul job. Confirmez pour lancer.`),
     "failed");
   armTimer = setTimeout(() => {
     disarm();
@@ -338,11 +339,11 @@ async function build(mode) {
   const list = nodes();
   const local = list.filter((n) => !n.foreign).map((n) => n.id);
   const left = list.length - local.length;
-  setNote(el.buildNote, "Démarrage du build…", "running");
+  setNote(el.buildNote, tr("Starting the build…", "Démarrage du build…"), "running");
   try {
     await hooks.onBuild(mode, local);
     setNote(el.buildNote,
-      `Build de ${local.length} objet${local.length > 1 ? "s" : ""} lancé${left ? ` — ${left} d'un autre projet laissé${left > 1 ? "s" : ""} de côté` : ""}.`,
+      tr(`Build of ${local.length} object${local.length > 1 ? "s" : ""} started${left ? ` — ${left} from another project left aside` : ""}.`, `Build de ${local.length} objet${local.length > 1 ? "s" : ""} lancé${left ? ` — ${left} d'un autre projet laissé${left > 1 ? "s" : ""} de côté` : ""}.`),
       "running");
   } catch (err) {
     setNote(el.buildNote, err.message, "failed");

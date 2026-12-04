@@ -7,6 +7,7 @@
 // comparison already draws; this module lists and paints. One module for the
 // recipe editor and the dataset panel, which host it in place of their body.
 
+import { tr } from "./i18n.js";
 import { api, escapeHTML } from "./api.js";
 import { skeleton } from "./skeleton.js";
 import { highlight, isHighlightable } from "./highlight.js";
@@ -14,13 +15,13 @@ import { highlight, isHighlightable } from "./highlight.js";
 // The two questions a save of an object answers.
 const MODES = {
   // What this one save changed.
-  commit: "Cette sauvegarde",
+  commit: tr("This save", "Cette sauvegarde"),
   // Everything that changed after it, up to the newest save.
-  since: "Depuis cette version",
+  since: tr("Since this version", "Depuis cette version"),
 };
 
-const RESTORE = "Restaurer cette version";
-const RESTORE_ARMED = "Remplacer le code non enregistré";
+const RESTORE = tr("Restore this version", "Restaurer cette version");
+const RESTORE_ARMED = tr("Replace the unsaved code", "Remplacer le code non enregistré");
 const ARM_MS = 6000;
 
 // showHistory fills host with the history of one object, and reads it.
@@ -30,7 +31,7 @@ const ARM_MS = 6000;
 // `dirty` says the text it replaces is not saved.
 export function showHistory(host, { instance, project, kind, name, type = "", restore = null }) {
   const state = { history: null, selected: null, mode: "commit", seq: 0 };
-  host.innerHTML = `<div class="ed-note">Lecture de l'historique de ${escapeHTML(name)}…</div>` + skeleton("list");
+  host.innerHTML = tr(`<div class="ed-note">Reading the history of ${escapeHTML(name)}…</div>`, `<div class="ed-note">Lecture de l'historique de ${escapeHTML(name)}…</div>`) + skeleton("list");
   const params = { instance, project, kind, name, type };
 
   api("/api/history", params).then(
@@ -57,16 +58,16 @@ export function showHistory(host, { instance, project, kind, name, type = "", re
     const notes = [];
     if (h.note) notes.push(`<p class="hist-note warn">${escapeHTML(h.note)}</p>`);
     if (h.uncommitted) {
-      notes.push(`<p class="hist-note">Le projet a des modifications pas encore commitées : la dernière sauvegarde listée n'est pas tout à fait ce qui est à l'écran.</p>`);
+      notes.push(tr(`<p class="hist-note">The project has changes not committed yet: the last save listed is not quite what is on screen.</p>`, `<p class="hist-note">Le projet a des modifications pas encore commitées : la dernière sauvegarde listée n'est pas tout à fait ce qui est à l'écran.</p>`));
     }
     const b = h.lastBundle;
     const bundle = b
       ? `<div class="hist-bundle">
-           <span>Dernier bundle <b>${escapeHTML(b.id)}</b> · ${escapeHTML(when(b.time))} ·
-           ${b.since ? `${b.since} sauvegarde${b.since > 1 ? "s" : ""} de cet objet depuis` : "rien n'a changé ici depuis"}</span>
-           ${b.since ? `<button class="btn btn-tiny" type="button" data-act="bundle">Voir depuis le bundle</button>` : ""}
+           <span>${tr("Last bundle", "Dernier bundle")} <b>${escapeHTML(b.id)}</b> · ${escapeHTML(when(b.time))} ·
+           ${b.since ? tr(`${b.since} save${b.since > 1 ? "s" : ""} of this object since`, `${b.since} sauvegarde${b.since > 1 ? "s" : ""} de cet objet depuis`) : tr("nothing changed here since", "rien n'a changé ici depuis")}</span>
+           ${b.since ? `<button class="btn btn-tiny" type="button" data-act="bundle">${tr("See since the bundle", "Voir depuis le bundle")}</button>` : ""}
          </div>`
-      : `<div class="hist-bundle"><span class="ds-hint">${escapeHTML(h.bundleNote || "Aucun bundle trouvé.")}</span></div>`;
+      : `<div class="hist-bundle"><span class="ds-hint">${escapeHTML(h.bundleNote || tr("No bundle found.", "Aucun bundle trouvé."))}</span></div>`;
 
     // A bundle tags whatever commit was the project's last, which is rarely
     // one of this object's: it is drawn between the object's saves, where
@@ -81,7 +82,7 @@ export function showHistory(host, { instance, project, kind, name, type = "", re
       const b = seps.get(at);
       if (!b) return "";
       const older = b.older.length
-        ? ` <span title="${escapeHTML(b.older.map((o) => o.id).join(", "))}">· +${b.older.length} plus ancien${b.older.length > 1 ? "s" : ""}</span>`
+        ? tr(` <span title="${escapeHTML(b.older.map((o) => o.id).join(", "))}">· +${b.older.length} older</span>`, ` <span title="${escapeHTML(b.older.map((o) => o.id).join(", "))}">· +${b.older.length} plus ancien${b.older.length > 1 ? "s" : ""}</span>`)
         : "";
       return `<li class="hist-sep" data-bundle="${escapeHTML(b.id)}" title="Ce qui est au-dessus n'était pas dans ce bundle">
           <span>bundle <b>${escapeHTML(b.id)}</b> · ${escapeHTML(when(b.time))}${older}</span>
@@ -97,8 +98,8 @@ export function showHistory(host, { instance, project, kind, name, type = "", re
     host.innerHTML = `<div class="hist">
         ${notes.join("")}
         ${bundle}
-        <ul class="hist-list">${rows || `<li class="diff-empty">Aucune sauvegarde de cet objet dans l'historique du projet.</li>`}</ul>
-        ${h.more ? `<p class="hist-note">Les ${h.commits.length} sauvegardes les plus récentes.</p>` : ""}
+        <ul class="hist-list">${rows || `<li class="diff-empty">${tr("No save of this object in the project's history.", "Aucune sauvegarde de cet objet dans l'historique du projet.")}</li>`}</ul>
+        ${h.more ? `<p class="hist-note">${tr(`The ${h.commits.length} most recent saves.`, `Les ${h.commits.length} sauvegardes les plus récentes.`)}</p>` : ""}
         <div class="hist-bar">
           <div class="seg seg-compact" role="group" aria-label="Ce qu'on compare">
             ${Object.entries(MODES).map(([m, label]) =>
@@ -107,7 +108,7 @@ export function showHistory(host, { instance, project, kind, name, type = "", re
           <span class="hist-head"></span>
           ${restore ? `<button class="btn btn-tiny hist-restore" type="button" data-act="restore" disabled>${RESTORE}</button>` : ""}
         </div>
-        <div class="hist-patch" tabindex="0" role="region" aria-label="Ce qui a changé"></div>
+        <div class="hist-patch" tabindex="0" role="region" aria-label="${tr("What changed", "Ce qui a changé")}"></div>
       </div>`;
   }
 
@@ -129,7 +130,7 @@ export function showHistory(host, { instance, project, kind, name, type = "", re
     // newest itself has nothing after it, and that is said rather than drawn
     // as an empty diff.
     if (commits[0].id === id) {
-      paint(null, `<div class="ed-note">C'est la version la plus récente : rien n'a changé depuis.</div>`);
+      paint(null, tr(`<div class="ed-note">This is the most recent version: nothing changed since.</div>`, `<div class="ed-note">C'est la version la plus récente : rien n'a changé depuis.</div>`));
       return;
     }
     readDiff({ from: id, to: commits[0].id, label: "since" });
@@ -138,7 +139,7 @@ export function showHistory(host, { instance, project, kind, name, type = "", re
   async function readDiff({ from, to = "", label, bundle }) {
     const seq = ++state.seq;
     const patch = host.querySelector(".hist-patch");
-    if (patch) patch.innerHTML = `<div class="ed-note">Lecture du diff…</div>` + skeleton("code");
+    if (patch) patch.innerHTML = tr(`<div class="ed-note">Reading the diff…</div>`, `<div class="ed-note">Lecture du diff…</div>`) + skeleton("code");
     if (label === "bundle") markBundle(bundle);
     try {
       const res = await api("/api/history/diff", {
@@ -163,16 +164,16 @@ export function showHistory(host, { instance, project, kind, name, type = "", re
     }
     const from = res.from;
     head.innerHTML = label === "bundle"
-      ? `Numéros : <b>maintenant</b>, puis <b>bundle ${escapeHTML(state.bundle.id)}</b>`
+      ? tr(`Numbers: <b>now</b>, then <b>bundle ${escapeHTML(state.bundle.id)}</b>`, `Numéros : <b>maintenant</b>, puis <b>bundle ${escapeHTML(state.bundle.id)}</b>`)
       : label === "since"
-      ? `Numéros : <b>maintenant</b>, puis <b>${escapeHTML(when(from?.time))}</b>`
-      : `Numéros : <b>après</b>, puis <b>avant</b> cette sauvegarde`;
+      ? tr(`Numbers: <b>now</b>, then <b>${escapeHTML(when(from?.time))}</b>`, `Numéros : <b>maintenant</b>, puis <b>${escapeHTML(when(from?.time))}</b>`)
+      : tr(`Numbers: <b>after</b>, then <b>before</b> this save`, `Numéros : <b>après</b>, puis <b>avant</b> cette sauvegarde`);
     const files = res.files || [];
     const others = res.others
-      ? `<div class="ed-note hist-others">${res.others} autre${res.others > 1 ? "s" : ""} fichier${res.others > 1 ? "s" : ""} du projet ${res.others > 1 ? "ont" : "a"} changé dans ${label === "commit" ? "cette sauvegarde" : "cet intervalle"}.</div>`
+      ? tr(`<div class="ed-note hist-others">${res.others} other file${res.others > 1 ? "s" : ""} of the project ${res.others > 1 ? "have" : "has"} changed in ${label === "commit" ? "this save" : "this interval"}.</div>`, `<div class="ed-note hist-others">${res.others} autre${res.others > 1 ? "s" : ""} fichier${res.others > 1 ? "s" : ""} du projet ${res.others > 1 ? "ont" : "a"} changé dans ${label === "commit" ? "cette sauvegarde" : "cet intervalle"}.</div>`)
       : "";
     if (!files.length) {
-      patch.innerHTML = `<div class="ed-note">Rien n'a changé dans cet objet${label === "commit" ? " dans cette sauvegarde" : ""}.</div>` + others;
+      patch.innerHTML = tr(`<div class="ed-note">Nothing changed in this object${label === "commit" ? " in this save" : ""}.</div>`, `<div class="ed-note">Rien n'a changé dans cet objet${label === "commit" ? " dans cette sauvegarde" : ""}.</div>`) + others;
       return;
     }
     let widest = 1;
@@ -275,7 +276,7 @@ export function showHistory(host, { instance, project, kind, name, type = "", re
     }
     state.seq++;
     markBundle(b);
-    paint(null, `<div class="ed-note">Rien n'a changé dans cet objet depuis le bundle ${escapeHTML(b.id)}.</div>`);
+    paint(null, tr(`<div class="ed-note">Nothing changed in this object since bundle ${escapeHTML(b.id)}.</div>`, `<div class="ed-note">Rien n'a changé dans cet objet depuis le bundle ${escapeHTML(b.id)}.</div>`));
   }
 }
 

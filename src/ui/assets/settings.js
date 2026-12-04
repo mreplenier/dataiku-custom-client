@@ -10,6 +10,7 @@
 // the field, because a key overridden by an environment variable looks exactly
 // like a key that saved correctly until you try to use it.
 
+import { tr } from "./i18n.js";
 import { api, apiPost, escapeHTML, setNameCase, softBreak } from "./api.js";
 import { morphPop } from "./motion.js";
 
@@ -168,7 +169,7 @@ function showTab(name, focus = false) {
 export async function open() {
   // Out of the button that asks for it, and back into it on close.
   const shown = morphPop(el.openBtn, card(), true, () => { el.sheet.hidden = false; });
-  setStatus("Chargement…");
+  setStatus(tr("Loading…", "Chargement…"));
   try {
     current = await api("/api/settings");
     render(current);
@@ -189,7 +190,7 @@ const card = () => el.sheet.querySelector(".sheet-card");
 // requestClose exists so an accidental Escape does not throw away a key the user
 // has just typed and cannot retrieve from anywhere.
 function requestClose() {
-  if (dirty() && !confirm("Des modifications non enregistrées seront perdues. Fermer quand même ?")) return;
+  if (dirty() && !confirm(tr("Unsaved changes will be lost. Close anyway?", "Des modifications non enregistrées seront perdues. Fermer quand même ?"))) return;
   close();
 }
 
@@ -259,9 +260,9 @@ function render(data) {
 // worth, comes from Go (dss/sqlrules.go): this only draws them.
 function ruleRow(r) {
   const badge = !r.level ? "" : r.level === "warn"
-    ? `<span class="badge" style="--badge-color: var(--warn)">erreur probable</span>`
-    : `<span class="badge badge-quiet">à peser</span>`;
-  const where = r.recipe ? " Recettes seulement, pas dans la console." : "";
+    ? tr(`<span class="badge" style="--badge-color: var(--warn)">likely error</span>`, `<span class="badge" style="--badge-color: var(--warn)">erreur probable</span>`)
+    : tr(`<span class="badge badge-quiet">to weigh</span>`, `<span class="badge badge-quiet">à peser</span>`);
+  const where = r.recipe ? tr(" Recipes only, not in the console.", " Recettes seulement, pas dans la console.") : "";
   return `<label class="rule">
   <input type="checkbox" data-id="${escapeHTML(r.id)}"${r.on ? " checked" : ""}>
   <span class="rule-text">
@@ -280,39 +281,39 @@ function instanceCard(inst, i) {
   return `<div class="instance-card" data-i="${i}" data-role="${escapeHTML(inst.role || "")}">
   <div class="instance-head">
     <input class="input f-name" type="text" value="${escapeHTML(inst.name || "")}"
-           placeholder="dev" aria-label="Nom de l'instance" autocomplete="off" spellcheck="false">
+           placeholder="dev" aria-label="${tr("Instance name", "Nom de l'instance")}" autocomplete="off" spellcheck="false">
     <input class="input f-url" type="url" value="${escapeHTML(inst.url || "")}"
            placeholder="https://dss-dev.example.com" aria-label="URL" autocomplete="off" spellcheck="false">
     <span class="select-wrap">
-      <select class="select f-role" aria-label="Rôle">
+      <select class="select f-role" aria-label="${tr("Role", "Rôle")}">
         <option value="design">design</option>
         <option value="automation">automation</option>
       </select>
     </span>
-    <button class="btn-icon f-remove" type="button" aria-label="Retirer cette instance">×</button>
+    <button class="btn-icon f-remove" type="button" aria-label="${tr("Remove this instance", "Retirer cette instance")}">×</button>
   </div>
 
   <div class="instance-key field">
-    <span class="field-label">Clé d'API</span>
+    <span class="field-label">${tr("API key", "Clé d'API")}</span>
     <div class="instance-key-row">
       <input class="input f-key" type="password" autocomplete="new-password" spellcheck="false"
              placeholder="${inst.key.configured ? "••••••••••••••••" : "dkuapi-…"}"
-             aria-label="Clé d'API"${inst.key.fromEnv ? " disabled" : ""}>
-      <button class="btn f-test" type="button">Tester</button>
+             aria-label="${tr("API key", "Clé d'API")}"${inst.key.fromEnv ? " disabled" : ""}>
+      <button class="btn f-test" type="button">${tr("Test", "Tester")}</button>
     </div>
     <span class="field-state${stateClass(inst.key)}">${secretStateHTML(inst.key, KEY_WORDS)}</span>
   </div>
 
   <div class="instance-vars field">
-    <span class="field-label">Variables d'instance déclarées</span>
+    <span class="field-label">${tr("Declared instance variables", "Variables d'instance déclarées")}</span>
     <textarea class="input f-vars" rows="2" spellcheck="false" autocomplete="off"
-              placeholder="snowflake_env = DEV" aria-label="Variables d'instance déclarées">${escapeHTML(inst.variables || "")}</textarea>
-    <span class="field-state">Une par ligne, <code>nom = valeur</code>. Pour ce que la clé ne peut pas lire (réservé aux administrateurs). Jamais écrit dans DSS.</span>
+              placeholder="snowflake_env = DEV" aria-label="${tr("Declared instance variables", "Variables d'instance déclarées")}">${escapeHTML(inst.variables || "")}</textarea>
+    <span class="field-state">${tr("One per line, <code>name = value</code>. For what the key cannot read (reserved to administrators). Never written to DSS.", "Une par ligne, <code>nom = valeur</code>. Pour ce que la clé ne peut pas lire (réservé aux administrateurs). Jamais écrit dans DSS.")}</span>
   </div>
 
   <label class="check">
     <input type="checkbox" class="f-insecure"${inst.insecureSkipVerify ? " checked" : ""}>
-    Ignorer la vérification du certificat TLS
+    ${tr("Skip TLS certificate verification", "Ignorer la vérification du certificat TLS")}
   </label>
 </div>`;
 }
@@ -320,24 +321,25 @@ function instanceCard(inst, i) {
 // The two secrets this panel handles do not share a gender in French — une clé,
 // un jeton — and every one of the sentences below agrees with its subject. Passing
 // the noun alone was not enough: it produced "Aucune jeton" and "Configurée" under
-// the GitLab field. Each secret carries its own agreement forms instead.
-const KEY_WORDS = { noun: "clé", none: "Aucune", given: "Fournie", set: "Configurée", it: "la" };
-const TOKEN_WORDS = { noun: "jeton", none: "Aucun", given: "Fourni", set: "Configuré", it: "le" };
+// the GitLab field. Each secret carries its own agreement forms instead, and
+// its noun in English.
+const KEY_WORDS = { en: "key", noun: "clé", none: "Aucune", given: "Fournie", set: "Configurée", it: "la" };
+const TOKEN_WORDS = { en: "token", noun: "jeton", none: "Aucun", given: "Fourni", set: "Configuré", it: "le" };
 
 // secretStateHTML explains where the effective value comes from, and what the
 // next save will do about it.
 function secretStateHTML(state, w) {
   const env = `<code>${escapeHTML(state.envVar)}</code>`;
   if (state.fromEnv) {
-    return `${w.given} par ${env} : ce champ reste sans effet tant que la variable est définie.`;
+    return tr(`Given by ${env}: this field has no effect while the variable is set.`, `${w.given} par ${env} : ce champ reste sans effet tant que la variable est définie.`);
   }
   if (state.configured && state.inFile) {
-    return `En clair dans <code>config.json</code> — le prochain enregistrement ${w.it} déplacera dans le trousseau.`;
+    return tr("In plain text in <code>config.json</code> — the next save will move it into the keychain.", `En clair dans <code>config.json</code> — le prochain enregistrement ${w.it} déplacera dans le trousseau.`);
   }
   if (state.configured) {
-    return `${w.set} (${escapeHTML(state.source || "")}).`;
+    return `${tr("Configured", w.set)} (${escapeHTML(state.source || "")}).`;
   }
-  return `${w.none} ${w.noun}. Saisissez-${w.it} ici, ou exportez ${env} pour ${w.it} garder hors du disque.`;
+  return tr(`No ${w.en}. Enter it here, or export ${env} to keep it off the disk.`, `${w.none} ${w.noun}. Saisissez-${w.it} ici, ou exportez ${env} pour ${w.it} garder hors du disque.`);
 }
 
 // stateClass tints the line: amber when something needs attention (an override,
@@ -355,8 +357,8 @@ function applySecretState(node, state, w) {
 
 function renderStorage(storage) {
   const pill = storage.encrypted
-    ? `<span class="state-tag ok">chiffré · ${escapeHTML(storage.scheme)}</span>`
-    : `<span class="state-tag warn">non chiffré · ${escapeHTML(storage.scheme)}</span>`;
+    ? tr(`<span class="state-tag ok">encrypted · ${escapeHTML(storage.scheme)}</span>`, `<span class="state-tag ok">chiffré · ${escapeHTML(storage.scheme)}</span>`)
+    : tr(`<span class="state-tag warn">not encrypted · ${escapeHTML(storage.scheme)}</span>`, `<span class="state-tag warn">non chiffré · ${escapeHTML(storage.scheme)}</span>`);
   el.storage.innerHTML = `
     <div class="storage-row"><dt>Configuration</dt><dd>${softBreak(storage.configPath)}</dd></div>
     <div class="storage-row"><dt>Secrets</dt><dd>${softBreak(storage.secretsPath)}</dd></div>
@@ -372,7 +374,7 @@ function refreshDefaultOptions(preferred) {
   const names = readCards().map((c) => c.name).filter(Boolean);
 
   el.defaultSelect.innerHTML =
-    `<option value="">(première instance design)</option>` +
+    tr(`<option value="">(first design instance)</option>`, `<option value="">(première instance design)</option>`) +
     names.map((n) => `<option value="${escapeHTML(n)}">${escapeHTML(n)}</option>`).join("");
   el.defaultSelect.value = names.includes(previous) ? previous : "";
 }
@@ -402,8 +404,8 @@ function addInstance() {
 }
 
 function removeInstance(card) {
-  const name = card.querySelector(".f-name").value.trim() || "cette instance";
-  if (!confirm(`Retirer ${name} ? Sa clé d'API sera supprimée du trousseau à l'enregistrement.`)) return;
+  const name = card.querySelector(".f-name").value.trim() || tr("this instance", "cette instance");
+  if (!confirm(tr(`Remove ${name}? Its API key will be deleted from the keychain on save.`, `Retirer ${name} ? Sa clé d'API sera supprimée du trousseau à l'enregistrement.`))) return;
   card.remove();
   el.list.dataset.removed = "1";
   refreshDefaultOptions();
@@ -433,7 +435,7 @@ function readCards() {
 async function save() {
   const cards = readCards();
   if (!cards.length) {
-    setStatus("Au moins une instance est nécessaire.", "error");
+    setStatus(tr("At least one instance is needed.", "Au moins une instance est nécessaire."), "error");
     return;
   }
 
@@ -457,11 +459,11 @@ async function save() {
   };
 
   el.saveBtn.disabled = true;
-  setStatus("Enregistrement…");
+  setStatus(tr("Saving…", "Enregistrement…"));
   try {
     current = await apiPost("/api/settings", body);
     render(current);
-    setStatus("Enregistré.", "ok");
+    setStatus(tr("Saved.", "Enregistré."), "ok");
     // The marks in an editor that is still open were read with the old rules.
     document.dispatchEvent(new Event("dku:sql-prefs"));
     setNameCase(current.sqlNames);
@@ -490,11 +492,11 @@ function snowflakeForm() {
 async function testSnowflake() {
   el.sfTest.disabled = true;
   el.sfTokenState.className = "field-state";
-  el.sfTokenState.textContent = "Connexion en cours…";
+  el.sfTokenState.textContent = tr("Connecting…", "Connexion en cours…");
   try {
     const res = await apiPost("/api/settings/snowflake-test", snowflakeForm());
     el.sfTokenState.className = "field-state ok";
-    el.sfTokenState.textContent = `Connecté : ${res.user}, rôle ${res.role || "—"}, entrepôt ${res.warehouse || "aucun"}.`;
+    el.sfTokenState.textContent = tr(`Connected: ${res.user}, role ${res.role || "—"}, warehouse ${res.warehouse || "none"}.`, `Connecté : ${res.user}, rôle ${res.role || "—"}, entrepôt ${res.warehouse || "aucun"}.`);
   } catch (err) {
     el.sfTokenState.className = "field-state warn";
     el.sfTokenState.textContent = err.message;
@@ -514,7 +516,7 @@ async function testInstance(card) {
   const label = btn.textContent;
   btn.textContent = "…";
   state.className = "field-state";
-  state.textContent = "Connexion en cours…";
+  state.textContent = tr("Connecting…", "Connexion en cours…");
 
   try {
     // The form's current values are tested, not the saved ones: making the user

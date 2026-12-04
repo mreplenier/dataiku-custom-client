@@ -1,3 +1,4 @@
+import { tr } from "./i18n.js";
 // A press of Exécuter, and the two questions the server can ask back.
 //
 // The answer to a run is not always rows. The database may be unable to stop
@@ -35,7 +36,7 @@ export function createRunner({ button, request, show, snapshot = () => "" }) {
     timer = null;
     kind = "";
     button.classList.remove("armed");
-    button.textContent = "Exécuter";
+    button.textContent = tr("Run", "Exécuter");
   }
 
   function arm(what, label) {
@@ -68,10 +69,10 @@ export function createRunner({ button, request, show, snapshot = () => "" }) {
         // it would do is said before anything is sent: the button arms, the
         // statements are on screen, and the second press is the choice.
         show({ willWrite: res.willWrite, sql: res.pending, variables: res.variables, of: snapshot() });
-        arm("writes", "Exécuter et écrire");
+        arm("writes", tr("Run and write", "Exécuter et écrire"));
       } else if (res.needsConfirm) {
         show({ confirm: res, of: snapshot() });
-        arm("whole", "Exécuter en entier");
+        arm("whole", tr("Run whole", "Exécuter en entier"));
       } else {
         show({ data: res, of: snapshot() });
       }

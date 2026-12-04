@@ -15,6 +15,7 @@
 // Replacing goes through insertText, as every edit of a code field does
 // (codekeys.js): Ctrl+Z takes it back, and "Tout" is one edit, so one Ctrl+Z.
 
+import { tr } from "./i18n.js";
 import { escapeHTML } from "./api.js";
 import { insertText } from "./codekeys.js";
 
@@ -25,9 +26,9 @@ const MAX_MATCHES = 5000;
 const MAX_COUNTED = 20000;
 
 const OPTIONS = [
-  { key: "case", label: "Aa", title: "Respecter la casse (Alt+C)", code: "KeyC" },
-  { key: "word", label: "ab", title: "Mot entier (Alt+W)", code: "KeyW" },
-  { key: "regex", label: ".*", title: "Expression régulière (Alt+R)", code: "KeyR" },
+  { key: "case", label: "Aa", title: tr("Match case (Alt+C)", "Respecter la casse (Alt+C)"), code: "KeyC" },
+  { key: "word", label: "ab", title: tr("Whole word (Alt+W)", "Mot entier (Alt+W)"), code: "KeyW" },
+  { key: "regex", label: ".*", title: tr("Regular expression (Alt+R)", "Expression régulière (Alt+R)"), code: "KeyR" },
 ];
 
 // The choices are the same in every field: who searches with the case on in
@@ -54,7 +55,7 @@ export function wireFind({ code, hl, selectAll }) {
   bar.setAttribute("role", "search");
   bar.hidden = true;
   bar.innerHTML = `
-    <button class="btn-icon find-more" type="button" aria-expanded="false" title="Remplacer (Ctrl+H)" aria-label="Remplacer">
+    <button class="btn-icon find-more" type="button" aria-expanded="false" title="${tr(`Replace (Ctrl+H)`, `Remplacer (Ctrl+H)`)}" aria-label="${tr(`Replace`, `Remplacer`)}">
       <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
     <div class="find-rows">
@@ -62,18 +63,18 @@ export function wireFind({ code, hl, selectAll }) {
         <input class="input mono find-q" type="text" spellcheck="false" autocomplete="off" placeholder="Rechercher" aria-label="Rechercher">
         ${OPTIONS.map((o) => `<button class="find-opt" type="button" data-opt="${o.key}" aria-pressed="false" title="${o.title}" aria-label="${o.title}">${o.label}</button>`).join("")}
         <span class="find-count" aria-live="polite"></span>
-        <button class="btn-icon" type="button" data-go="-1" title="Précédent (Maj+Entrée)" aria-label="Précédent">
+        <button class="btn-icon" type="button" data-go="-1" title="${tr(`Previous (Shift+Enter)`, `Précédent (Maj+Entrée)`)}" aria-label="${tr(`Previous`, `Précédent`)}">
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 7.5 6 4l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <button class="btn-icon" type="button" data-go="1" title="Suivant (Entrée) — Alt+Entrée sélectionne tout" aria-label="Suivant">
+        <button class="btn-icon" type="button" data-go="1" title="${tr(`Next (Enter) — Alt+Enter selects all`, `Suivant (Entrée) — Alt+Entrée sélectionne tout`)}" aria-label="${tr(`Next`, `Suivant`)}">
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <button class="btn-icon" type="button" data-close title="Fermer (Échap)" aria-label="Fermer">×</button>
+        <button class="btn-icon" type="button" data-close title="${tr(`Close (Esc)`, `Fermer (Échap)`)}" aria-label="${tr(`Close`, `Fermer`)}">×</button>
       </div>
       <div class="find-row" data-replace-row hidden>
-        <input class="input mono find-r" type="text" spellcheck="false" autocomplete="off" placeholder="Remplacer par" aria-label="Remplacer par">
-        <button class="btn btn-tiny" type="button" data-replace title="Remplacer celui-ci et passer au suivant (Entrée)">Remplacer</button>
-        <button class="btn btn-tiny" type="button" data-all title="Tout remplacer (Ctrl+Alt+Entrée)">Tout</button>
+        <input class="input mono find-r" type="text" spellcheck="false" autocomplete="off" placeholder="${tr(`Replace with`, `Remplacer par`)}" aria-label="${tr(`Replace with`, `Remplacer par`)}">
+        <button class="btn btn-tiny" type="button" data-replace title="${tr(`Replace this one and go to the next (Enter)`, `Remplacer celui-ci et passer au suivant (Entrée)`)}">${tr(`Replace`, `Remplacer`)}</button>
+        <button class="btn btn-tiny" type="button" data-all title="${tr(`Replace all (Ctrl+Alt+Enter)`, `Tout remplacer (Ctrl+Alt+Entrée)`)}">${tr(`All`, `Tout`)}</button>
       </div>
     </div>`;
   wrap.appendChild(bar);
@@ -141,7 +142,7 @@ export function wireFind({ code, hl, selectAll }) {
     try {
       re = pattern();
     } catch {
-      error = "Expression invalide";
+      error = tr("Invalid expression", "Expression invalide");
     }
     if (re) {
       const text = code.value;
@@ -163,8 +164,8 @@ export function wireFind({ code, hl, selectAll }) {
   function paint() {
     const n = matches.length;
     count.classList.toggle("find-none", !!q.value && !n);
-    count.textContent = error || (!q.value ? "" : !n ? "Aucun résultat"
-      : n > MAX_COUNTED ? `${current + 1} sur plus de ${MAX_COUNTED}` : `${current + 1} sur ${n}`);
+    count.textContent = error || (!q.value ? "" : !n ? tr("No results", "Aucun résultat")
+      : n > MAX_COUNTED ? tr(`${current + 1} of more than ${MAX_COUNTED}`, `${current + 1} sur plus de ${MAX_COUNTED}`) : `${current + 1} sur ${n}`);
     bar.querySelectorAll("[data-go], [data-replace], [data-all]").forEach((b) => { b.disabled = !n; });
     if (layer.hidden || !n) {
       layer.firstElementChild.innerHTML = "";
@@ -260,7 +261,7 @@ export function wireFind({ code, hl, selectAll }) {
     const n = matches.length;
     edit(first, last, out);
     search(first);
-    count.textContent = `${n} remplacé${n > 1 ? "s" : ""}`;
+    count.textContent = tr(`${n} replaced`, `${n} remplacé${n > 1 ? "s" : ""}`);
   }
 
   // edit puts text in place of [a, b) as typing would, the focus kept where

@@ -10,6 +10,7 @@
 // It shares the flow's comparison channel: the two are the same kind of
 // statement about a card, and only one of them can own the picture at a time.
 
+import { tr } from "./i18n.js";
 import { api, escapeHTML } from "./api.js";
 import { closeOnOutside } from "./dismiss.js";
 import { morphPop, openOnAnswer } from "./motion.js";
@@ -28,10 +29,10 @@ const el = {
   clear: $("changes-clear"),
 };
 
-const KIND_WORDS = { created: "créé", changed: "modifié", deleted: "supprimé" };
+const KIND_WORDS = { created: tr("created", "créé"), changed: tr("changed", "modifié"), deleted: tr("deleted", "supprimé") };
 const TYPE_WORDS = {
-  DATASET: "dataset", RECIPE: "recipe", SCENARIO: "scénario", PROJECT: "projet",
-  MANAGED_FOLDER: "dossier", SAVED_MODEL: "modèle", JUPYTER_NOTEBOOK: "notebook",
+  DATASET: "dataset", RECIPE: "recipe", SCENARIO: tr("scenario", "scénario"), PROJECT: tr("project", "projet"),
+  MANAGED_FOLDER: "dossier", SAVED_MODEL: tr("model", "modèle"), JUPYTER_NOTEBOOK: "notebook",
 };
 
 let ctx = { instance: null, project: null };
@@ -123,11 +124,11 @@ export async function loadChanges() {
   });
   await openOnAnswer({
     mine: () => mine === seq && ctx.project === project,
-    reading, label: "Changements", btn: el.btn, panel: el.panel,
+    reading, label: tr("Changes", "Changements"), btn: el.btn, panel: el.panel,
     waiting: () => {
-      el.title.textContent = `Changements · ${period()}`;
+      el.title.textContent = tr(`Changes · ${period()}`, `Changements · ${period()}`);
       el.note.hidden = true;
-      el.list.innerHTML = `<li class="diff-empty">Lecture de l'historique…</li>`;
+      el.list.innerHTML = tr(`<li class="diff-empty">Reading the history…</li>`, `<li class="diff-empty">Lecture de l'historique…</li>`);
     },
     open: openChangesPanel,
     fill: (res) => {
@@ -161,10 +162,10 @@ function render() {
   const sessions = current.sessions || [];
   const actions = sessions.reduce((n, x) => n + x.count, 0);
   el.title.textContent = actions
-    ? `Changements · ${period()} · ${actions} action${actions > 1 ? "s" : ""}`
-    : `Changements · ${period()}`;
+    ? tr(`Changes · ${period()} · ${actions} action${actions > 1 ? "s" : ""}`, `Changements · ${period()} · ${actions} action${actions > 1 ? "s" : ""}`)
+    : tr(`Changes · ${period()}`, `Changements · ${period()}`);
   const objs = current.objects || [];
-  el.title.title = `${objs.length} objet${objs.length > 1 ? "s" : ""}, dont ${objs.filter((o) => o.ref).length} sur le flow · ${current.read} actions lues`;
+  el.title.title = tr(`${objs.length} object${objs.length > 1 ? "s" : ""}, of which ${objs.filter((o) => o.ref).length} on the flow · ${current.read} actions read`, `${objs.length} objet${objs.length > 1 ? "s" : ""}, dont ${objs.filter((o) => o.ref).length} sur le flow · ${current.read} actions lues`);
 
   pressDays();
   renderStrip();
@@ -172,18 +173,20 @@ function render() {
 
   const notes = [];
   if (current.note) notes.push(current.note);
-  if (current.meUnread) notes.push(`Impossible de savoir lesquels sont les vôtres : ${current.meUnread}.`);
+  if (current.meUnread) notes.push(tr(`Impossible to know which ones are yours: ${current.meUnread}.`, `Impossible de savoir lesquels sont les vôtres : ${current.meUnread}.`));
   if (current.skipped) {
-    notes.push(`${current.skipped} action${current.skipped > 1 ? "s" : ""} sans objet nommé, non comptée${current.skipped > 1 ? "s" : ""}.`);
+    notes.push(tr(`${current.skipped} action${current.skipped > 1 ? "s" : ""} without a named object, not counted.`, `${current.skipped} action${current.skipped > 1 ? "s" : ""} sans objet nommé, non comptée${current.skipped > 1 ? "s" : ""}.`));
   }
   el.note.hidden = !notes.length;
   el.note.textContent = notes.join(" ");
   el.note.classList.toggle("warn", !!current.partial);
 
   if (!sessions.length) {
-    el.list.innerHTML = `<li class="diff-empty">${hide.size && (current.contributors || []).length
+    el.list.innerHTML = tr(`<li class="diff-empty">${hide.size && (current.contributors || []).length
+      ? `Nothing from the people kept in ${period()}.`
+      : `Nothing changed in ${period()}.`}</li>`, `<li class="diff-empty">${hide.size && (current.contributors || []).length
       ? `Rien de la part des personnes retenues en ${period()}.`
-      : `Rien n'a changé en ${period()}.`}</li>`;
+      : `Rien n'a changé en ${period()}.`}</li>`);
     return;
   }
   let day = null;
@@ -208,7 +211,7 @@ function renderStrip() {
   const max = Math.max(1, ...bs.map((b) => b.count));
   const bars = bs.map((b, i) => {
     const what = b.unread
-      ? "non lu : l'historique s'arrête avant"
+      ? tr("not read: the history stops before", "non lu : l'historique s'arrête avant")
       : `${b.count} action${b.count > 1 ? "s" : ""}`;
     const cls = b.unread ? " unread" : b.count ? "" : " empty";
     // A bar is never shorter than a fifth of the strip: one action beside a
@@ -232,7 +235,7 @@ function renderPeople() {
   el.people.hidden = !people.length;
   el.people.innerHTML = people.map((p) => {
     const mine = p.login === current.me;
-    const name = mine ? "Vous" : who(p.login);
+    const name = mine ? tr("You", "Vous") : who(p.login);
     return `<button class="tl-person${mine ? " mine" : ""}" type="button" data-login="${escapeHTML(p.login)}"
         aria-pressed="${!hide.has(p.login)}" title="${escapeHTML(`${who(p.login)} (${p.login}) · ${p.count} action${p.count > 1 ? "s" : ""} — cliquer pour ${hide.has(p.login) ? "réafficher" : "masquer"}`)}">
         ${avatar(p.login)}<span class="tl-person-name">${escapeHTML(name)}</span><span class="tl-person-count">${p.count}</span>
@@ -242,7 +245,7 @@ function renderPeople() {
 
 function session(x, i) {
   const mine = x.user === current.me;
-  const name = mine ? `${who(x.user)} (vous)` : who(x.user);
+  const name = mine ? tr(`${who(x.user)} (you)`, `${who(x.user)} (vous)`) : who(x.user);
   return `<li class="tl-session${mine ? " mine" : ""}" data-i="${i}">
       <div class="tl-head">
         ${avatar(x.user)}
@@ -265,8 +268,8 @@ function object(o) {
   const clickable = o.ref || (o.type === "SCENARIO" && o.kind !== "deleted");
   const type = TYPE_WORDS[o.type] || o.type.toLowerCase();
   const status = `${type} ${KIND_WORDS[o.kind] || o.kind}${o.count > 1 ? ` ×${o.count}` : ""}`;
-  const where = o.gone ? " · supprimé depuis"
-    : clickable || o.kind === "deleted" ? "" : " · pas sur le flow";
+  const where = o.gone ? tr(" · deleted since", " · supprimé depuis")
+    : clickable || o.kind === "deleted" ? "" : tr(" · not on the flow", " · pas sur le flow");
   const history = (o.ref && (o.type === "RECIPE" || o.type === "DATASET")) || (o.type === "SCENARIO" && o.kind !== "deleted");
   return `<li class="tl-obj diff-${escapeHTML(o.kind)}${clickable ? "" : " off-flow"}"
       data-ref="${escapeHTML(o.ref || "")}" data-type="${escapeHTML(o.type)}" data-id="${escapeHTML(o.id)}"

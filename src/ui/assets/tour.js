@@ -16,6 +16,7 @@
 // a pointer laid over it, not a channel competing with the lineage it is
 // teaching.
 
+import { tr } from "./i18n.js";
 import { api, escapeHTML, softBreak } from "./api.js";
 import { kbd } from "./shortcuts.js";
 import { getPref, setPref } from "./prefs.js";
@@ -190,7 +191,7 @@ function advance() {
 // done marks the gesture seen, says so, and moves on.
 function done() {
   tour.done = true;
-  el.wait.textContent = "C'est ça.";
+  el.wait.textContent = tr("That's it.", "C'est ça.");
   el.wait.classList.add("ok");
   el.skip.hidden = true;
   doneTimer = setTimeout(advance, DONE_MS);
@@ -221,7 +222,7 @@ function show() {
 
   // The opening step is before the count: until a project is chosen, the tour
   // does not know how many steps that project has.
-  el.count.textContent = at < 0 ? "Pour commencer" : `${at + 1} sur ${counted.length}`;
+  el.count.textContent = at < 0 ? tr("To begin", "Pour commencer") : `${at + 1} sur ${counted.length}`;
   el.bar.hidden = at < 0;
   el.bar.innerHTML = counted.map((x, k) =>
     `<li class="${k < at ? "past" : k === at ? "now" : ""}${x.missing ? " missing" : ""}"></li>`).join("");
@@ -236,11 +237,11 @@ function show() {
   // that only shows, moves on with the button.
   const waits = !!s.await && !s.missing;
   el.wait.classList.remove("ok");
-  el.wait.textContent = waits ? "À vous." : "";
+  el.wait.textContent = waits ? tr("Your turn.", "À vous.") : "";
   // Choosing a project is the one gesture there is no tour without.
   el.skip.hidden = !waits || s.id === "open";
   el.next.hidden = waits;
-  el.next.textContent = tour.i === tour.steps.length - 1 ? "Terminer" : "Suivant";
+  el.next.textContent = tour.i === tour.steps.length - 1 ? "Terminer" : tr("Next", "Suivant");
 
   const appearing = el.card.hidden;
   el.card.hidden = false;

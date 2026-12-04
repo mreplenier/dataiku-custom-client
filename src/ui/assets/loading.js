@@ -11,6 +11,7 @@
 // of it could not be read: an impasse is said where it happened, never folded
 // away with the rest.
 
+import { tr } from "./i18n.js";
 import { api, escapeHTML } from "./api.js";
 import { closeOnOutside } from "./dismiss.js";
 
@@ -86,7 +87,7 @@ async function poll(r) {
     if (run !== r) return;
     // The counters themselves unreadable: said, and the polling stops rather
     // than hammering a server that is not answering.
-    r.error = `État des lectures illisible : ${err.message}`;
+    r.error = tr(`Reading state unreadable: ${err.message}`, `État des lectures illisible : ${err.message}`);
     render(r);
     return;
   }
@@ -134,14 +135,14 @@ function render(r) {
   el.loading.dataset.indeterminate = String(running && total === 0);
 
   if (state === "running") {
-    el.loadingText.textContent = total ? `Chargement ${Math.floor(frac * 100)} %` : "Chargement";
+    el.loadingText.textContent = total ? `Chargement ${Math.floor(frac * 100)} %` : tr("Loading", "Chargement");
   } else if (state === "done") {
-    el.loadingText.textContent = "Chargé";
+    el.loadingText.textContent = tr("Loaded", "Chargé");
     r.hide = setTimeout(() => {
       if (run === r && el.loadingPop.hidden) el.loading.hidden = true;
     }, LINGER);
   } else {
-    el.loadingText.textContent = "Lecture incomplète";
+    el.loadingText.textContent = tr("Incomplete reading", "Lecture incomplète");
   }
   el.loadingBtn.title = all.map(summary).join("\n") + (r.error ? `\n${r.error}` : "");
   if (!el.loadingPop.hidden) renderPop();
@@ -152,7 +153,7 @@ function summary(t) {
 }
 
 function count(t) {
-  if (t.running) return t.total > 1 ? `${t.done} / ${t.total}` : "en cours";
+  if (t.running) return t.total > 1 ? `${t.done} / ${t.total}` : tr("running", "en cours");
   const bad = t.failed ? ` · ${t.failed} illisible${t.failed > 1 ? "s" : ""}` : "";
   return (t.total > 1 ? `${t.done} / ${t.total}` : "lu") + bad;
 }
@@ -176,7 +177,7 @@ function renderPop() {
     `<div class="jobs-head"><span>Lectures en fond · ${escapeHTML(r.project)}</span></div>` +
     (r.error ? `<div class="loading-note">${escapeHTML(r.error)}</div>` : "") +
     (rows.length ? `<ul class="jobs-list">${rows.join("")}</ul>`
-      : `<div class="jobs-empty">Rien n'a été lancé pour ce projet.</div>`);
+      : tr(`<div class="jobs-empty">Nothing was started for this project.</div>`, `<div class="jobs-empty">Rien n'a été lancé pour ce projet.</div>`));
 }
 
 // elapsed is the server's figure for its readings — its own turn, waits

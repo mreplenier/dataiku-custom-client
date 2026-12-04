@@ -11,6 +11,7 @@
 // arrangements of what is already here, and say so; a comparison with another
 // instance takes the table's place until it is left.
 
+import { tr } from "./i18n.js";
 import { api, colName, escapeHTML } from "./api.js";
 import { copy, rowsAsTSV, sampleHTML, wireSample } from "./sample.js";
 import { skeleton } from "./skeleton.js";
@@ -130,7 +131,7 @@ function render() {
   }
   if (read.error) {
     box.innerHTML = bar + `<div class="ed-note warn">${escapeHTML(read.error)}</div>`;
-    setNote(spec.filter.length || spec.random || spec.sort ? "Lecture impossible : retirer ou corriger ce qui est demandé." : "Lecture impossible.", "warn");
+    setNote(spec.filter.length || spec.random || spec.sort ? tr("Reading impossible: remove or fix what is asked.", "Lecture impossible : retirer ou corriger ce qui est demandé.") : tr("Reading impossible.", "Lecture impossible."), "warn");
     focusForm();
     return;
   }
@@ -142,7 +143,7 @@ function render() {
   const warn = [];
   if (f && f.ignored) warn.push(res.notes[0]);
   if (res.source && res.source.fallback && (spec.filter.length || spec.sort || spec.random)) {
-    warn.push(`Lu par DSS plutôt que dans la base : ${res.source.fallback}.`);
+    warn.push(tr(`Read through DSS rather than in the database: ${res.source.fallback}.`, `Lu par DSS plutôt que dans la base : ${res.source.fallback}.`));
   }
   const shown = f && f.ignored ? { ...res, notes: res.notes.slice(1) } : res;
   const sort = serverSort(res) || localSort;
@@ -162,21 +163,21 @@ function render() {
     onHide: hideColumn,
     onPin: (column) => { pinned = column; render(); },
   });
-  if (f && f.ignored) setNote("Filtre non appliqué par cette instance.", "warn");
+  if (f && f.ignored) setNote(tr("Filter not applied by this instance.", "Filtre non appliqué par cette instance."), "warn");
   else setNote(res.source && res.source.kind === "sql"
     ? (res.source.direct
-      ? `Lecture seule · lu par ${res.source.direct}, à la place de ${res.source.connection} dans DSS.`
-      : `Lecture seule · lu dans la base, sur ${res.source.connection}.`)
-    : `Lecture seule · lu par DSS${res.source && res.source.why ? ` (pas en direct : ${res.source.why})` : ""}.`, "");
+      ? tr(`Read-only · read by ${res.source.direct}, instead of ${res.source.connection} in DSS.`, `Lecture seule · lu par ${res.source.direct}, à la place de ${res.source.connection} dans DSS.`)
+      : tr(`Read-only · read in the database, on ${res.source.connection}.`, `Lecture seule · lu dans la base, sur ${res.source.connection}.`))
+    : tr(`Read-only · read through DSS${res.source && res.source.why ? ` (not directly: ${res.source.why})` : ""}.`, `Lecture seule · lu par DSS${res.source && res.source.why ? ` (pas en direct : ${res.source.why})` : ""}.`), "");
   focusForm();
 }
 
 function loadingText() {
   const name = target.name;
-  if (spec.random) return `Tirage de lignes de ${name} au hasard…`;
-  if (spec.filter.length) return `Lecture des premières lignes de ${name} qui passent le filtre…`;
-  if (spec.sort) return `Lecture de ${name} trié par ${colName(spec.sort.column)}…`;
-  return `Lecture des premières lignes de ${name}…`;
+  if (spec.random) return tr(`Drawing rows of ${name} at random…`, `Tirage de lignes de ${name} au hasard…`);
+  if (spec.filter.length) return tr(`Reading the first rows of ${name} that pass the filter…`, `Lecture des premières lignes de ${name} qui passent le filtre…`);
+  if (spec.sort) return tr(`Reading ${name} sorted by ${colName(spec.sort.column)}…`, `Lecture de ${name} trié par ${colName(spec.sort.column)}…`);
+  return tr(`Reading the first rows of ${name}…`, `Lecture des premières lignes de ${name}…`);
 }
 
 // serverSort is the order the database applied, as the table marks it.
@@ -187,8 +188,8 @@ function serverSort(res) {
 }
 
 function headText(res) {
-  if (res.random) return "Au hasard";
-  if (res.filter) return res.filter.ignored ? "Non filtrées" : res.source.kind === "sql" ? "Filtrées par la base" : "Filtrées par DSS";
+  if (res.random) return tr("At random", "Au hasard");
+  if (res.filter) return res.filter.ignored ? tr("Not filtered", "Non filtrées") : res.source.kind === "sql" ? tr("Filtered by the database", "Filtrées par la base") : tr("Filtered by DSS", "Filtrées par DSS");
   return "";
 }
 
@@ -196,8 +197,8 @@ function headText(res) {
 // about the whole dataset, and only about the filter it was asked with.
 function countText() {
   if (!count || count.key !== JSON.stringify(spec.filter)) return "";
-  if (count.loading) return "comptage…";
-  if (count.error) return "comptage impossible";
+  if (count.loading) return tr("counting…", "comptage…");
+  if (count.error) return tr("count impossible", "comptage impossible");
   return `${count.n.toLocaleString("fr-FR")} ${spec.filter.length ? "passent le filtre" : "au total"}`;
 }
 
@@ -216,14 +217,14 @@ function toolsHTML() {
 function sentHTML(src) {
   if (!src) return "";
   if (src.kind === "sql") {
-    return `<details class="smp-sent"><summary>Requête envoyée à ${escapeHTML(src.direct || `${src.connection} (${src.type})`)}</summary>` +
+    return tr(`<details class="smp-sent"><summary>Query sent to ${escapeHTML(src.direct || `${src.connection} (${src.type})`)}</summary>`, `<details class="smp-sent"><summary>Requête envoyée à ${escapeHTML(src.direct || `${src.connection} (${src.type})`)}</summary>`) +
       `<pre>${escapeHTML(src.sql)}</pre></details>`;
   }
   const parts = [];
   if (src.formula) parts.push(`filter = ${src.formula}`);
   if (src.sampling) parts.push(`sampling = ${src.sampling}`);
   if (!parts.length) return "";
-  return `<details class="smp-sent"><summary>Paramètres envoyés à DSS</summary><pre>${escapeHTML(parts.join("\n"))}</pre></details>`;
+  return tr(`<details class="smp-sent"><summary>Parameters sent to DSS</summary><pre>${escapeHTML(parts.join("\n"))}</pre></details>`, `<details class="smp-sent"><summary>Paramètres envoyés à DSS</summary><pre>${escapeHTML(parts.join("\n"))}</pre></details>`);
 }
 
 // ---- the bar: what was asked, and the forms that change it ----
@@ -234,7 +235,7 @@ function opsFor(column) {
 }
 
 function termLabel(t) {
-  if (t.op === "search") return `« ${t.value} » dans le texte`;
+  if (t.op === "search") return tr(`« ${t.value} » in the text`, `« ${t.value} » dans le texte`);
   const op = opsFor(t.column).find((o) => o.op === t.op);
   return `${colName(t.column)} ${op ? op.label : t.op}${op && op.noValue ? "" : ` ${t.value ?? ""}`}`;
 }
@@ -247,14 +248,14 @@ function chip(label, act, title = "") {
 function barHTML() {
   if (!shape) return `<div class="smp-filter"></div>`;
   const chips = spec.filter.map((t, i) => chip(termLabel(t), "filter:" + i));
-  if (spec.sort) chips.push(chip(`trié par ${colName(spec.sort.column)} ${spec.sort.desc ? "↓" : "↑"}`, "sort", "Trié par la base, sur tout le dataset"));
-  if (spec.random) chips.push(chip("au hasard", "random"));
+  if (spec.sort) chips.push(chip(tr(`sorted by ${colName(spec.sort.column)} ${spec.sort.desc ? "↓" : "↑"}`, `trié par ${colName(spec.sort.column)} ${spec.sort.desc ? "↓" : "↑"}`), "sort", tr("Sorted by the database, on the whole dataset", "Trié par la base, sur tout le dataset")));
+  if (spec.random) chips.push(chip(tr("at random", "au hasard"), "random"));
   if (spec.columns.length) {
     const hidden = shape.all.length - spec.columns.length;
-    chips.push(chip(`${hidden} colonne${hidden > 1 ? "s" : ""} masquée${hidden > 1 ? "s" : ""}`, "columns"));
+    chips.push(chip(tr(`${hidden} column${hidden > 1 ? "s" : ""} hidden`, `${hidden} colonne${hidden > 1 ? "s" : ""} masquée${hidden > 1 ? "s" : ""}`), "columns"));
   }
   if (chips.length > 1) {
-    chips.push(`<button class="btn btn-tiny btn-quiet" type="button" data-unset="all">Tout retirer</button>`);
+    chips.push(tr(`<button class="btn btn-tiny btn-quiet" type="button" data-unset="all">Remove all</button>`, `<button class="btn btn-tiny btn-quiet" type="button" data-unset="all">Tout retirer</button>`));
   }
   const body = formHTML();
   if (!chips.length && !body) return `<div class="smp-filter"></div>`;
@@ -286,8 +287,8 @@ function filterFormHTML() {
     `</select>` +
     `<input class="input mono smp-compose-val" data-filter-val list="smp-compose-top" spellcheck="false" autocomplete="off" placeholder="valeur">` +
     `<datalist id="smp-compose-top">${top}</datalist>` +
-    `<button class="btn btn-tiny btn-primary" type="submit">Filtrer</button>` +
-    `<button class="btn btn-tiny btn-quiet" type="button" data-rows="cancel">Annuler</button>` +
+    tr(`<button class="btn btn-tiny btn-primary" type="submit">Filter</button>`, `<button class="btn btn-tiny btn-primary" type="submit">Filtrer</button>`) +
+    tr(`<button class="btn btn-tiny btn-quiet" type="button" data-rows="cancel">Cancel</button>`, `<button class="btn btn-tiny btn-quiet" type="button" data-rows="cancel">Annuler</button>`) +
     `</form>`;
 }
 
@@ -299,10 +300,10 @@ function columnsFormHTML() {
   return `<form class="smp-columns" data-form="columns">` +
     `<div class="smp-picks">${boxes}</div>` +
     `<div class="smp-form-actions">` +
-    `<button class="btn btn-tiny btn-primary" type="submit">Lire ces colonnes</button>` +
-    `<button class="btn btn-tiny btn-quiet" type="button" data-rows="all-columns">Toutes</button>` +
-    `<button class="btn btn-tiny btn-quiet" type="button" data-rows="cancel">Annuler</button>` +
-    `<span class="smp-form-note">Seules les colonnes cochées sont lues : la lecture est plus légère.</span>` +
+    tr(`<button class="btn btn-tiny btn-primary" type="submit">Read these columns</button>`, `<button class="btn btn-tiny btn-primary" type="submit">Lire ces colonnes</button>`) +
+    tr(`<button class="btn btn-tiny btn-quiet" type="button" data-rows="all-columns">All</button>`, `<button class="btn btn-tiny btn-quiet" type="button" data-rows="all-columns">Toutes</button>`) +
+    tr(`<button class="btn btn-tiny btn-quiet" type="button" data-rows="cancel">Cancel</button>`, `<button class="btn btn-tiny btn-quiet" type="button" data-rows="cancel">Annuler</button>`) +
+    tr(`<span class="smp-form-note">Only the ticked columns are read: the reading is lighter.</span>`, `<span class="smp-form-note">Seules les colonnes cochées sont lues : la lecture est plus légère.</span>`) +
     `</div></form>`;
 }
 
@@ -311,16 +312,16 @@ function columnsFormHTML() {
 function randomFormHTML() {
   const sql = shape.queryable;
   if (!sql && spec.filter.length) {
-    return `<div class="smp-arm warn">Tirage au hasard impossible avec un filtre ici : ${escapeHTML(shape.queryNote || "la base ne peut pas être interrogée directement")}, ` +
-      `et DSS ne dit pas s'il tire avant ou après avoir filtré. ` +
-      `<button class="btn btn-tiny btn-quiet" type="button" data-rows="cancel">Fermer</button></div>`;
+    return tr(`<div class="smp-arm warn">A random draw is impossible with a filter here: ${escapeHTML(shape.queryNote || "the database cannot be queried directly")}, `, `<div class="smp-arm warn">Tirage au hasard impossible avec un filtre ici : ${escapeHTML(shape.queryNote || "la base ne peut pas être interrogée directement")}, `) +
+      tr(`and DSS does not say whether it draws before or after filtering. `, `et DSS ne dit pas s'il tire avant ou après avoir filtré. `) +
+      tr(`<button class="btn btn-tiny btn-quiet" type="button" data-rows="cancel">Close</button></div>`, `<button class="btn btn-tiny btn-quiet" type="button" data-rows="cancel">Fermer</button></div>`);
   }
   const what = sql
-    ? `La base va trier ${spec.filter.length ? "toutes les lignes qui passent le filtre" : "toute la table"} au hasard pour en garder cent.`
-    : "DSS va lire tout le dataset pour en tirer cent lignes.";
-  return `<div class="smp-arm">${escapeHTML(what)} Sur une grosse table, c'est long. ` +
-    `<button class="btn btn-tiny btn-primary" type="button" data-rows="draw">Tirer au hasard</button>` +
-    `<button class="btn btn-tiny btn-quiet" type="button" data-rows="cancel">Annuler</button></div>`;
+    ? tr(`The database will sort ${spec.filter.length ? "every row that passes the filter" : "the whole table"} at random to keep a hundred.`, `La base va trier ${spec.filter.length ? "toutes les lignes qui passent le filtre" : "toute la table"} au hasard pour en garder cent.`)
+    : tr("DSS will read the whole dataset to draw a hundred rows from it.", "DSS va lire tout le dataset pour en tirer cent lignes.");
+  return tr(`<div class="smp-arm">${escapeHTML(what)} On a big table, it is long. `, `<div class="smp-arm">${escapeHTML(what)} Sur une grosse table, c'est long. `) +
+    tr(`<button class="btn btn-tiny btn-primary" type="button" data-rows="draw">Draw at random</button>`, `<button class="btn btn-tiny btn-primary" type="button" data-rows="draw">Tirer au hasard</button>`) +
+    tr(`<button class="btn btn-tiny btn-quiet" type="button" data-rows="cancel">Cancel</button></div>`, `<button class="btn btn-tiny btn-quiet" type="button" data-rows="cancel">Annuler</button></div>`);
 }
 
 function openForm(kind, column = "") {
@@ -406,22 +407,22 @@ function moreItems(x, y) {
   const shownCols = spec.columns.length || all;
   const targets = instancesToCompare();
   const items = [
-    { head: "Lignes de ce dataset" },
-    { label: "Colonnes affichées…", hint: `${shownCols}/${all}`, run: () => openForm("columns") },
-    { label: spec.random ? "Nouveau tirage au hasard" : "Tirer au hasard…",
+    { head: tr("This dataset's rows", "Lignes de ce dataset") },
+    { label: tr("Columns shown…", "Colonnes affichées…"), hint: `${shownCols}/${all}`, run: () => openForm("columns") },
+    { label: spec.random ? tr("New random draw", "Nouveau tirage au hasard") : tr("Draw at random…", "Tirer au hasard…"),
       run: () => (spec.random ? load({ again: true }) : openForm("random")) },
-    { label: "Compter les lignes", disabled: !shape || !shape.queryable,
-      title: shape && shape.queryable ? "COUNT(*) dans la base, avec le filtre" : `Comptage impossible : ${shape?.queryNote || ""}`,
+    { label: tr("Count the rows", "Compter les lignes"), disabled: !shape || !shape.queryable,
+      title: shape && shape.queryable ? tr("COUNT(*) in the database, with the filter", "COUNT(*) dans la base, avec le filtre") : `Comptage impossible : ${shape?.queryNote || ""}`,
       run: runCount },
-    { label: "Copier les lignes (TSV)", disabled: !res || !(res.rows || []).length,
-      title: "Les lignes et colonnes affichées, dans l'ordre affiché, à coller dans un tableur",
+    { label: tr("Copy the rows (TSV)", "Copier les lignes (TSV)"), disabled: !res || !(res.rows || []).length,
+      title: tr("The rows and columns shown, in the order shown, to paste into a spreadsheet", "Les lignes et colonnes affichées, dans l'ordre affiché, à coller dans un tableur"),
       run: copyRows },
   ];
   if (targets.length === 1) {
-    items.push({ sep: true }, { label: `Comparer les données à ${targets[0].name}`, run: () => compareTo(targets[0].name) });
+    items.push({ sep: true }, { label: tr(`Compare the data with ${targets[0].name}`, `Comparer les données à ${targets[0].name}`), run: () => compareTo(targets[0].name) });
   } else if (targets.length > 1) {
-    items.push({ sep: true }, { label: "Comparer les données à…", run: () => openMenu({ x, y, items: [
-      { head: "Comparer les lignes à" },
+    items.push({ sep: true }, { label: tr("Compare the data with…", "Comparer les données à…"), run: () => openMenu({ x, y, items: [
+      { head: tr("Compare the rows with", "Comparer les lignes à") },
       ...targets.map((inst) => ({ label: inst.name, title: inst.url, run: () => compareTo(inst.name) })),
     ] }) });
   }
@@ -452,7 +453,7 @@ function refreshHead() {
   const rows = res.rows || [];
   const n = rows.length
     ? `${rows.length} ligne${rows.length > 1 ? "s" : ""}${res.more ? ", et d'autres après" : ""}`
-    : "Aucune ligne";
+    : tr("No rows", "Aucune ligne");
   el.textContent = [headText(res), n, countText()].filter(Boolean).join(" · ");
 }
 
@@ -462,7 +463,7 @@ function copyRows() {
   const n = (res.rows || []).length;
   const cut = (res.cut || []).length;
   copy(rowsAsTSV(res, sort), setNote,
-    `${n} ligne${n > 1 ? "s" : ""} copiée${n > 1 ? "s" : ""}${cut ? ` — ${cut} valeur${cut > 1 ? "s" : ""} coupée${cut > 1 ? "s" : ""} à l'affichage, copiée${cut > 1 ? "s" : ""} telle${cut > 1 ? "s" : ""} quelle${cut > 1 ? "s" : ""}` : ""}.`);
+    tr(`${n} row${n > 1 ? "s" : ""} copied${cut ? ` — ${cut} value${cut > 1 ? "s" : ""} cut for display, copied as is` : ""}.`, `${n} ligne${n > 1 ? "s" : ""} copiée${n > 1 ? "s" : ""}${cut ? ` — ${cut} valeur${cut > 1 ? "s" : ""} coupée${cut > 1 ? "s" : ""} à l'affichage, copiée${cut > 1 ? "s" : ""} telle${cut > 1 ? "s" : ""} quelle${cut > 1 ? "s" : ""}` : ""}.`));
 }
 
 // ---- the same rows on another instance ----
@@ -486,25 +487,25 @@ async function compareTo(instance, key = "") {
 }
 
 const KIND = {
-  changed: ["≠", "modifiée"],
-  here: ["ici", "seulement ici"],
-  there: ["là-bas", "seulement là-bas"],
-  unknown: ["?", "non vérifiée"],
+  changed: ["≠", tr("changed", "modifiée")],
+  here: [tr("here", "ici"), tr("only here", "seulement ici")],
+  there: [tr("there", "là-bas"), tr("only there", "seulement là-bas")],
+  unknown: ["?", tr("unchecked", "non vérifiée")],
 };
 
 function renderDiff() {
   if (!diff) return;
-  const back = `<button class="btn btn-tiny" type="button" data-rows="leave-diff">← Lignes</button>`;
+  const back = tr(`<button class="btn btn-tiny" type="button" data-rows="leave-diff">← Rows</button>`, `<button class="btn btn-tiny" type="button" data-rows="leave-diff">← Lignes</button>`);
   if (diff.loading) {
-    box.innerHTML = `<div class="smp-head"><span class="smp-count">Comparaison à ${escapeHTML(diff.instance)}…</span>${back}</div>` +
-      `<div class="ed-note">Lecture des mêmes lignes des deux côtés, puis recherche de l'autre côté de celles qui ne sont lues que d'un seul.</div>`;
+    box.innerHTML = tr(`<div class="smp-head"><span class="smp-count">Comparison with ${escapeHTML(diff.instance)}…</span>${back}</div>`, `<div class="smp-head"><span class="smp-count">Comparaison à ${escapeHTML(diff.instance)}…</span>${back}</div>`) +
+      tr(`<div class="ed-note">Reading the same rows on both sides, then looking on the other side for those read on one side only.</div>`, `<div class="ed-note">Lecture des mêmes lignes des deux côtés, puis recherche de l'autre côté de celles qui ne sont lues que d'un seul.</div>`);
     return;
   }
   const keys = (shape?.all || []).map((c) =>
     `<option value="${escapeHTML(c.name)}"${c.name === diff.key ? " selected" : ""}>${escapeHTML(colName(c.name))}</option>`).join("");
-  const keyPick = `<label class="dd-key">clé <select class="input" data-diff-key>${diff.key ? "" : "<option value=''>—</option>"}${keys}</select></label>`;
+  const keyPick = tr(`<label class="dd-key">key <select class="input" data-diff-key>${diff.key ? "" : "<option value=''>—</option>"}${keys}</select></label>`, `<label class="dd-key">clé <select class="input" data-diff-key>${diff.key ? "" : "<option value=''>—</option>"}${keys}</select></label>`);
   if (diff.error) {
-    box.innerHTML = `<div class="smp-head"><span class="smp-count">Comparaison à ${escapeHTML(diff.instance)}</span><span class="smp-tools">${keyPick}${back}</span></div>` +
+    box.innerHTML = tr(`<div class="smp-head"><span class="smp-count">Comparison with ${escapeHTML(diff.instance)}</span><span class="smp-tools">${keyPick}${back}</span></div>`, `<div class="smp-head"><span class="smp-count">Comparaison à ${escapeHTML(diff.instance)}</span><span class="smp-tools">${keyPick}${back}</span></div>`) +
       `<div class="ed-note warn">${escapeHTML(diff.error)}</div>`;
     setNote("Comparaison impossible.", "warn");
     return;
@@ -525,10 +526,10 @@ function renderDiff() {
     return `<tr class="dd-${r.kind}"><td class="dd-mark" title="${escapeHTML(label)}">${escapeHTML(mark)}</td>${cells}</tr>`;
   }).join("");
   const notes = [...(d.notes || [])];
-  if ((d.onlyHere || []).length) notes.push(`Colonnes seulement sur ${d.here}, non comparées : ${d.onlyHere.map(colName).join(", ")}.`);
-  if ((d.onlyThere || []).length) notes.push(`Colonnes seulement sur ${d.there}, non comparées : ${d.onlyThere.map(colName).join(", ")}.`);
+  if ((d.onlyHere || []).length) notes.push(tr(`Columns only on ${d.here}, not compared: ${d.onlyHere.map(colName).join(", ")}.`, `Colonnes seulement sur ${d.here}, non comparées : ${d.onlyHere.map(colName).join(", ")}.`));
+  if ((d.onlyThere || []).length) notes.push(tr(`Columns only on ${d.there}, not compared: ${d.onlyThere.map(colName).join(", ")}.`, `Colonnes seulement sur ${d.there}, non comparées : ${d.onlyThere.map(colName).join(", ")}.`));
   for (const [who, src] of [[d.here, d.sources[0]], [d.there, d.sources[1]]]) {
-    if (src && src.fallback) notes.push(`${who} : lu par DSS — ${src.fallback}.`);
+    if (src && src.fallback) notes.push(tr(`${who}: read through DSS — ${src.fallback}.`, `${who} : lu par DSS — ${src.fallback}.`));
   }
   box.innerHTML =
     `<div class="smp-head"><span class="smp-count">${escapeHTML(d.here)} ↔ ${escapeHTML(d.there)} · ${escapeHTML(d.summary)}</span>` +
@@ -537,11 +538,11 @@ function renderDiff() {
       ? `<div class="smp-scroll"><table class="smp dd"><thead><tr><th class="dd-mark"></th>` +
         cols.map((c) => `<th${c === d.key ? ` class="dd-k"` : ""}>${escapeHTML(colName(c))}</th>`).join("") +
         `</tr></thead><tbody>${rows}</tbody></table></div>`
-      : `<div class="ed-note">Les lignes lues sont identiques des deux côtés.</div>`) +
+      : tr(`<div class="ed-note">The rows read are identical on both sides.</div>`, `<div class="ed-note">Les lignes lues sont identiques des deux côtés.</div>`)) +
     `<div class="dd-legend"><span class="dd-a">${escapeHTML(d.here)}</span><span class="dd-b">${escapeHTML(d.there)}</span>` +
-    `<span>≠ modifiée · ici / là-bas : seulement d'un côté · ? non vérifiée</span></div>` +
+    tr(`<span>≠ changed · here / there: only on one side · ? unchecked</span></div>`, `<span>≠ modifiée · ici / là-bas : seulement d'un côté · ? non vérifiée</span></div>`) +
     (notes.length ? `<ul class="smp-notes">${notes.map((n) => `<li>${escapeHTML(n)}</li>`).join("")}</ul>` : "");
-  setNote(`Lecture seule · ${d.summary}.`, d.changed || d.hereOnly || d.thereOnly ? "warn" : "");
+  setNote(tr(`Read-only · ${d.summary}.`, `Lecture seule · ${d.summary}.`), d.changed || d.hereOnly || d.thereOnly ? "warn" : "");
 }
 
 // ---- events ----
@@ -610,7 +611,7 @@ function onSubmit(e) {
   } else if (kind === "columns") {
     const names = [...f.querySelectorAll("input[type=checkbox]:checked")].map((i) => i.value);
     if (!names.length) {
-      setNote("Au moins une colonne.", "warn");
+      setNote(tr("At least one column.", "Au moins une colonne."), "warn");
       return;
     }
     setColumns(names);

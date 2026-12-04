@@ -18,6 +18,7 @@
 // text area cannot underline a part of its text, and putting the marks inside
 // the coloured copy would mean cutting its tokens at every range.
 
+import { tr } from "./i18n.js";
 import { apiPost, escapeHTML } from "./api.js";
 import { markGutter } from "./gutter.js";
 
@@ -128,7 +129,7 @@ export function wireLint({ code, hl, gutter, context, type = () => "", inputs = 
   // the text as it was sent, moved onto the text as it is now. No marks
   // takes the last ones away.
   function setError(marks = [], message = "", of = code.value) {
-    let next = marks.map((m) => ({ ...m, level: "error", rule: "refusé par la base", message }));
+    let next = marks.map((m) => ({ ...m, level: "error", rule: tr("refused by the database", "refusé par la base"), message }));
     if (of !== code.value) next = shift(next, of, code.value);
     if (!next.length && !errors.length) return;
     if (text !== code.value) {

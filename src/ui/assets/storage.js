@@ -15,6 +15,7 @@
 // Nothing arms. The plan on screen is already the confirmation, as it is for a
 // zone change, and what it does is undone by the same panel.
 
+import { tr } from "./i18n.js";
 import { api, apiPost, escapeHTML, softBreak } from "./api.js";
 import { morph } from "./motion.js";
 
@@ -82,7 +83,7 @@ export async function openStorageFor(nodes) {
   state.built = false;
   state.failed = [];
   el.fields.innerHTML = "";
-  el.title.textContent = `${local.length} objets`;
+  el.title.textContent = tr(`${local.length} objects`, `${local.length} objets`);
   await replan();
 }
 
@@ -161,7 +162,7 @@ async function replan() {
   } catch (err) {
     if (seq !== state.seq) return;
     state.plan = null;
-    setStatus("error", "Erreur");
+    setStatus("error", tr("Error", "Erreur"));
     setNote(err.message, "warn");
     el.planSec.hidden = true;
     el.go.disabled = true;
@@ -177,8 +178,8 @@ function summarize(f, total) {
     `<span class="mono">${softBreak(v.value || "(vide)")}</span>${values.length > 1 ? ` <span class="st-n">×${v.count}</span>` : ""}`);
   let line = shown.join(" · ");
   const more = values.length - 3;
-  if (more > 0) line += ` · <span class="st-n">${more > 1 ? `${more} autres valeurs` : "une autre valeur"}</span>`;
-  if (f.carried < total) line += ` <span class="st-n">— sur ${f.carried} des ${total} datasets</span>`;
+  if (more > 0) line += tr(` · <span class="st-n">${more > 1 ? `${more} other values` : "one other value"}</span>`, ` · <span class="st-n">${more > 1 ? `${more} autres valeurs` : "une autre valeur"}</span>`);
+  if (f.carried < total) line += tr(` <span class="st-n">— on ${f.carried} of the ${total} datasets</span>`, ` <span class="st-n">— sur ${f.carried} des ${total} datasets</span>`);
   return line;
 }
 
@@ -219,7 +220,7 @@ function renderFields(plan) {
       <p class="st-now">${summarize(f, total)}</p>
       ${inputs}
     </div>`;
-  }).join("") || `<p class="ds-empty">Aucun champ d'adresse à modifier sur ces datasets.</p>`;
+  }).join("") || tr(`<p class="ds-empty">No address field to change on these datasets.</p>`, `<p class="ds-empty">Aucun champ d'adresse à modifier sur ces datasets.</p>`);
   for (const input of el.fields.querySelectorAll("input[data-role]")) {
     input.value = typed.get(`${input.closest(".st-field").dataset.key}/${input.dataset.role}`) || "";
   }
@@ -230,7 +231,7 @@ function render(plan) {
   const n = plan.datasets;
   el.title.textContent = n === 1 ? "1 dataset" : `${n} datasets`;
   el.summary.textContent = plan.others
-    ? `${plan.others} objet${plan.others > 1 ? "s" : ""} de la sélection n'${plan.others > 1 ? "ont" : "a"} pas de stockage et ${plan.others > 1 ? "sont laissés" : "est laissé"} de côté.`
+    ? tr(`${plan.others} object${plan.others > 1 ? "s" : ""} of the selection ${plan.others > 1 ? "have" : "has"} no storage and ${plan.others > 1 ? "are" : "is"} left aside.`, `${plan.others} objet${plan.others > 1 ? "s" : ""} de la sélection n'${plan.others > 1 ? "ont" : "a"} pas de stockage et ${plan.others > 1 ? "sont laissés" : "est laissé"} de côté.`)
     : "";
   el.summary.hidden = !plan.others;
 
@@ -238,7 +239,7 @@ function render(plan) {
   // instance lists for these types — with the type, because a connection of
   // another type is the one mistake this panel refuses.
   el.connections.innerHTML = (plan.connections || []).map((c) => {
-    const label = [c.type, c.used ? `${c.used} dataset${c.used > 1 ? "s" : ""} du projet` : ""].filter(Boolean).join(" · ");
+    const label = [c.type, c.used ? tr(`${c.used} dataset${c.used > 1 ? "s" : ""} of the project`, `${c.used} dataset${c.used > 1 ? "s" : ""} du projet`) : ""].filter(Boolean).join(" · ");
     return `<option value="${escapeHTML(c.name)}" label="${escapeHTML(label)}"></option>`;
   }).join("");
 
@@ -255,7 +256,7 @@ function render(plan) {
           <span class="st-to mono">${softBreak(f.to || "(vide)")}</span></span>`).join("")}
         ${(c.skipped || []).map((s) => `<span class="st-skip">${escapeHTML(s)}</span>`).join("")}
       </li>`).join("")
-    : `<li class="ds-empty">Rien ne change avec ces valeurs.</li>`;
+    : tr(`<li class="ds-empty">Nothing changes with these values.</li>`, `<li class="ds-empty">Rien ne change avec ces valeurs.</li>`);
 
   // What stays, and why. The datasets already at the asked address are one
   // line; the ones a refusal or a missing field leaves behind are each named,
@@ -264,7 +265,7 @@ function render(plan) {
   const already = unchanged.filter((u) => u.already);
   const rows = [];
   if (already.length) {
-    rows.push(`<li class="st-item"><span class="multi-quiet">${already.length} ${already.length > 1 ? "y sont" : "y est"} déjà</span></li>`);
+    rows.push(tr(`<li class="st-item"><span class="multi-quiet">${already.length} ${already.length > 1 ? "are" : "is"} already there</span></li>`, `<li class="st-item"><span class="multi-quiet">${already.length} ${already.length > 1 ? "y sont" : "y est"} déjà</span></li>`));
   }
   // Grouped by reason: five Snowflake datasets refused a PostgreSQL connection
   // are one sentence about five names, not the sentence five times.
@@ -276,7 +277,7 @@ function render(plan) {
   };
   for (const r of plan.refused || []) group(r.reason, true, r.name);
   for (const u of unchanged.filter((u) => !u.already)) group(u.reason, false, u.name);
-  for (const f of state.failed) group(`non écrit : ${f.error}`, true, f.name);
+  for (const f of state.failed) group(tr(`not written: ${f.error}`, `non écrit : ${f.error}`), true, f.name);
   for (const g of groups.values()) {
     rows.push(`<li class="st-item">
       <span class="rm-name">${g.names.map((n) => softBreak(n)).join(", ")}</span>
@@ -292,16 +293,16 @@ function render(plan) {
   el.notes.innerHTML = notes.map((t) => `<li>${escapeHTML(t)}</li>`).join("");
 
   if (!plan.editable) {
-    setNote(plan.reason || "Lecture seule.", "warn");
+    setNote(plan.reason || tr("Read-only.", "Lecture seule."), "warn");
     el.go.disabled = true;
-    el.go.textContent = "Appliquer";
+    el.go.textContent = tr("Apply", "Appliquer");
     return;
   }
   el.go.disabled = !changing.length || state.busy;
   el.go.textContent = changing.length
-    ? `Modifier ${changing.length > 1 ? `les ${changing.length} datasets` : "le dataset"}`
-    : "Appliquer";
-  setNote(asked ? "" : "Indiquez une nouvelle valeur pour voir ce qui changera.", "");
+    ? tr(`Change ${changing.length > 1 ? `the ${changing.length} datasets` : "the dataset"}`, `Modifier ${changing.length > 1 ? `les ${changing.length} datasets` : "le dataset"}`)
+    : tr("Apply", "Appliquer");
+  setNote(asked ? "" : tr("Give a new value to see what will change.", "Indiquez une nouvelle valeur pour voir ce qui changera."), "");
 }
 
 async function apply() {
@@ -309,7 +310,7 @@ async function apply() {
   if (state.busy || !plan || !(plan.changing || []).length) return;
   state.busy = true;
   el.go.disabled = true;
-  setStatus("saving", "Écriture…");
+  setStatus("saving", tr("Writing…", "Écriture…"));
   try {
     const res = await apiPost("/api/storage", {
       instance: ctx.instance,
@@ -317,7 +318,7 @@ async function apply() {
       writes: plan.changing.map((c) => ({ name: c.name, fields: c.fields })),
     });
     state.failed = (res.results || []).filter((r) => r.error);
-    setStatus(state.failed.length ? "error" : "saved", state.failed.length ? "Incomplet" : "Enregistré");
+    setStatus(state.failed.length ? "error" : "saved", state.failed.length ? "Incomplet" : tr("Saved", "Enregistré"));
     // Whatever went through has changed: the flow is read again either way,
     // and the panel stays only to say what did not go.
     await hooks.onApplied(res, !state.failed.length);
@@ -325,10 +326,10 @@ async function apply() {
     // as already done, and what did not as still to do, under its reason.
     if (!el.panel.hidden) {
       await replan();
-      setNote(`${res.done} écrit${res.done > 1 ? "s" : ""}, ${state.failed.length} refusé${state.failed.length > 1 ? "s" : ""}.`, "warn");
+      setNote(tr(`${res.done} written, ${state.failed.length} refused.`, `${res.done} écrit${res.done > 1 ? "s" : ""}, ${state.failed.length} refusé${state.failed.length > 1 ? "s" : ""}.`), "warn");
     }
   } catch (err) {
-    setStatus("error", "Échec");
+    setStatus("error", tr("Failed", "Échec"));
     setNote(err.message, "warn");
     replan();
   } finally {

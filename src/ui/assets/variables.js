@@ -11,6 +11,7 @@
 // variable changes what every SQL recipe of the project runs, and half a JSON
 // object is not a state to leave in DSS because someone paused.
 
+import { tr } from "./i18n.js";
 import { api, apiPut, escapeHTML } from "./api.js";
 import { highlight } from "./highlight.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
@@ -89,14 +90,14 @@ export async function openVariablesPanel({ from = null } = {}) {
     paint(a);
   }
   el.save.disabled = true;
-  setStatus("", "Chargement…");
+  setStatus("", tr("Loading…", "Chargement…"));
   setNote("", "");
   try {
     const res = await api("/api/variables", { instance: ctx.instance, project });
     if (el.panel.hidden || ctx.project !== project) return;
     fill(res, { resetText: true });
   } catch (err) {
-    setStatus("error", "Échec");
+    setStatus("error", tr("Failed", "Échec"));
     setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
   }
 }
@@ -107,10 +108,10 @@ function fill(res, { resetText }) {
   el.count.textContent = rows.length ? String(rows.length) : "";
   el.rows.innerHTML = rows.length
     ? rows.map(varRowHTML).join("")
-    : `<li class="ds-empty">Aucune variable définie.</li>`;
+    : tr(`<li class="ds-empty">No variable defined.</li>`, `<li class="ds-empty">Aucune variable définie.</li>`);
   el.instance.hidden = !res.instanceUnread;
   el.instance.textContent = res.instanceUnread
-    ? `Les variables de l'instance n'ont pas pu être lues (${res.instanceUnread}) : une variable qui n'est ni ici ni là peut en être une.`
+    ? tr(`The instance's variables could not be read (${res.instanceUnread}): a variable that is neither here nor there may be one.`, `Les variables de l'instance n'ont pas pu être lues (${res.instanceUnread}) : une variable qui n'est ni ici ni là peut en être une.`)
     : "";
   if (resetText) {
     areas.local.code.value = res.local;
@@ -132,16 +133,16 @@ function fill(res, { resetText }) {
 export function varRowHTML(v) {
   const sub = [];
   for (const s of v.shadows || []) {
-    sub.push(`masque la ${SCOPE_WORDS[s.scope] || s.scope} : ${s.value === "" ? "(vide)" : s.value}`);
+    sub.push(tr(`hides the ${SCOPE_WORDS[s.scope] || s.scope}: ${s.value === "" ? "(empty)" : s.value}`, `masque la ${SCOPE_WORDS[s.scope] || s.scope} : ${s.value === "" ? "(vide)" : s.value}`));
   }
   if (v.note) sub.push(v.note);
   if (v.lines && v.lines.length) {
-    sub.push((v.lines.length > 1 ? "lignes " : "ligne ") + v.lines.join(", "));
+    sub.push((v.lines.length > 1 ? tr("rows ", "lignes ") : "ligne ") + v.lines.join(", "));
   }
   const value = v.unknown
-    ? "inconnue"
+    ? tr("unknown", "inconnue")
     : v.scope === "partition"
-    ? "selon la partition"
+    ? tr("depending on the partition", "selon la partition")
     : v.value === ""
     ? "(vide)"
     : v.value;
@@ -157,8 +158,8 @@ const SCOPE_WORDS = {
   local: "locale",
   standard: "standard",
   instance: "instance",
-  declared: "déclarée",
-  builtin: "intégrée",
+  declared: tr("declared", "déclarée"),
+  builtin: tr("built-in", "intégrée"),
   partition: "partition",
 };
 
@@ -193,7 +194,7 @@ function refresh() {
   el.save.disabled = !dirty;
   if (!current) return;
   const editable = current.localEditable || current.standardEditable;
-  setStatus(dirty ? "dirty" : editable ? "saved" : "", dirty ? "Modifié" : editable ? "À jour" : "Lecture seule");
+  setStatus(dirty ? "dirty" : editable ? "saved" : "", dirty ? tr("Changed", "Modifié") : editable ? tr("Up to date", "À jour") : tr("Read-only", "Lecture seule"));
 }
 
 function setStatus(kind, text) {
@@ -212,7 +213,7 @@ async function save() {
   const base = {};
   for (const scope of Object.keys(edits)) base[scope] = current[scope];
   el.save.disabled = true;
-  setStatus("saving", "Enregistrement…");
+  setStatus("saving", tr("Saving…", "Enregistrement…"));
   setNote("", "");
   try {
     const res = await apiPut("/api/variables", {
@@ -222,11 +223,11 @@ async function save() {
       base,
     });
     fill(res, { resetText: true });
-    setStatus("saved", res.savedAt ? "Enregistré" : "À jour");
-    if (!res.savedAt) setNote("Mêmes valeurs que dans DSS : rien n'a été écrit.", "");
+    setStatus("saved", res.savedAt ? tr("Saved", "Enregistré") : tr("Up to date", "À jour"));
+    if (!res.savedAt) setNote(tr("Same values as in DSS: nothing was written.", "Mêmes valeurs que dans DSS : rien n'a été écrit."), "");
     onSaved();
   } catch (err) {
-    setStatus("error", "Échec");
+    setStatus("error", tr("Failed", "Échec"));
     setNote(err.hint ? `${err.message} — ${err.hint}` : err.message, "warn");
     el.save.disabled = false;
   }

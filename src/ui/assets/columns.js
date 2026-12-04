@@ -12,6 +12,7 @@
 // row centres and wire ends arrive in final coordinates. This file moves a
 // camera, tweens rectangles and paints.
 
+import { tr } from "./i18n.js";
 import {
   paintGround, kindIcon, roundRect, withAlpha, truncateMiddle, nameFont, subFont,
   readColors, easeInOut, clamp, MOTION, fontStack,
@@ -234,7 +235,7 @@ export class ColumnView {
     // What the recipe is, and not its name: between a stub's end and the next
     // layer there is room for « Python · non lu » and no more — a name is
     // forty characters on a real instance. The row's card names the recipe.
-    for (const l of tops.values()) l._label = l.label || "non lu";
+    for (const l of tops.values()) l._label = l.label || tr("not read", "non lu");
     for (const b of this.data.boxes) {
       ctx.font = nameFont(12);
       b._title = truncateMiddle(ctx, b.title || b.id, b.w - BOX.TEXT_X - 14);
@@ -715,7 +716,7 @@ export class ColumnView {
         if (y < h) {
           ctx.font = subFont();
           ctx.fillStyle = c["--text-faint"];
-          ctx.fillText(`+ ${b.others} autre${b.others > 1 ? "s" : ""} colonne${b.others > 1 ? "s" : ""}`, BOX.ROW_X, y);
+          ctx.fillText(tr(`+ ${b.others} more column${b.others > 1 ? "s" : ""}`, `+ ${b.others} autre${b.others > 1 ? "s" : ""} colonne${b.others > 1 ? "s" : ""}`), BOX.ROW_X, y);
         }
       }
     }

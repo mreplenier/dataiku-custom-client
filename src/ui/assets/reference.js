@@ -14,6 +14,7 @@
 // next recipe opens. It sits to the left of whatever occupies the seat, and
 // slot.js counts it in what the canvas has to keep clear of.
 
+import { tr } from "./i18n.js";
 import { api, softBreak } from "./api.js";
 import { addressOf } from "./flow.js";
 import { wireCodeField } from "./codefield.js";
@@ -138,7 +139,7 @@ function show(recipe) {
   // and it is the one thing that would otherwise pass for a recipe of this flow.
   const from = recipe.project !== where.project() ? `${recipe.project} · ` : "";
   const at = recipe.readAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-  setNote(`${from}lue à ${at} · lecture seule`);
+  setNote(tr(`${from}read at ${at} · read-only`, `${from}lue à ${at} · lecture seule`));
 }
 
 function setNote(text, warn = false) {

@@ -11,6 +11,7 @@
 // personne ne déclare ce qu'il écrit. Une étape Python affichée comme une étape
 // neutre se lirait comme « ne touche à rien », ce qui est faux et serait cru.
 
+import { tr } from "./i18n.js";
 import { api, apiPost, apiPut, escapeHTML, softBreak } from "./api.js";
 import { highlight, isHighlightable } from "./highlight.js";
 import { syncGutter, moveGutter, markActive } from "./gutter.js";
@@ -82,7 +83,7 @@ let editing = null;
 // every save, which is a new commit.
 let historyOf = null;
 
-const UNSAVED = "Non enregistré";
+const UNSAVED = tr("Not saved", "Non enregistré");
 
 // The one way to lose work: the tab closes with code DSS has not seen.
 window.addEventListener("beforeunload", (e) => {
@@ -161,7 +162,7 @@ export function initScenario(options = {}) {
     const step = e.target.closest("[data-step-refs]");
     if (step) {
       const refs = JSON.parse(step.dataset.stepRefs);
-      if (refs.length) hooks.onLight({ kind: "step", name: `étape ${step.dataset.stepN}`, refs });
+      if (refs.length) hooks.onLight({ kind: "step", name: tr(`step ${step.dataset.stepN}`, `étape ${step.dataset.stepN}`), refs });
     }
   });
 }
@@ -228,7 +229,7 @@ export async function openScenarioId(id, { compareWith = null, via = null, scrol
   el.scen.hidden = false;
   el.aside.classList.add("inspector-wide");
 
-  el.kind.textContent = "scénario";
+  el.kind.textContent = tr("scenario", "scénario");
   el.kind.style.setProperty("--badge-color", "var(--accent)");
   el.name.innerHTML = softBreak(id);
   el.open.href = `${ctx.dssURL()}/projects/${ctx.project}/scenarios/${encodeURIComponent(id)}/`;
@@ -274,22 +275,24 @@ function follow(id) {
 // for reading the others; the panel and the palette share that read.
 
 async function renderDeps(id, mine) {
-  el.deps.innerHTML = `<div class="scen-sec-head">Dépendances</div><p class="scen-empty">Lecture des autres scénarios…</p>`;
+  el.deps.innerHTML = tr(`<div class="scen-sec-head">Dependencies</div><p class="scen-empty">Reading the other scenarios…</p>`, `<div class="scen-sec-head">Dépendances</div><p class="scen-empty">Lecture des autres scénarios…</p>`);
   let map;
   try {
     map = await hooks.loadMap();
   } catch (err) {
     if (mine !== token) return;
-    el.deps.innerHTML = `<div class="scen-sec-head">Dépendances</div>
-      <p class="scen-why-line">${escapeHTML(err.message)}</p>`;
+    el.deps.innerHTML = tr(`<div class="scen-sec-head">Dependencies</div>
+      <p class="scen-why-line">${escapeHTML(err.message)}</p>`, `<div class="scen-sec-head">Dépendances</div>
+      <p class="scen-why-line">${escapeHTML(err.message)}</p>`);
     return;
   }
   if (mine !== token) return;
   const d = map?.deps?.[id];
-  const head = `<div class="scen-sec-head">Dépendances
-      <button class="btn btn-quiet btn-tiny scen-deps-map" type="button" data-map="1">Carte</button></div>`;
+  const head = tr(`<div class="scen-sec-head">Dependencies
+      <button class="btn btn-quiet btn-tiny scen-deps-map" type="button" data-map="1">Map</button></div>`, `<div class="scen-sec-head">Dépendances
+      <button class="btn btn-quiet btn-tiny scen-deps-map" type="button" data-map="1">Carte</button></div>`);
   if (!d) {
-    el.deps.innerHTML = head + `<p class="scen-empty">Ce scénario n'est pas dans la liste lue du projet.</p>`;
+    el.deps.innerHTML = head + tr(`<p class="scen-empty">This scenario is not in the project's list as read.</p>`, `<p class="scen-empty">Ce scénario n'est pas dans la liste lue du projet.</p>`);
     return;
   }
   const rows = [];
@@ -302,20 +305,21 @@ async function renderDeps(id, mine) {
   const via = (dep) => `<span class="scen-dep-via">${scen(dep)}<span class="scen-dep-by">via</span>
       <button class="scen-chip" type="button" data-ref="${escapeHTML(dep.via)}"
               title="Allumer ${escapeHTML(dep.via)} sur le flow">${softBreak(dep.via)}</button></span>`;
-  row("Lancé par", d.calledBy.map(scen));
-  row("Déclenché par", d.triggeredBy.map(via));
-  row("Surveille", d.sources.map((ref) => `<button class="scen-chip" type="button" data-ref="${escapeHTML(ref)}"
+  row(tr("Run by", "Lancé par"), d.calledBy.map(scen));
+  row(tr("Triggered by", "Déclenché par"), d.triggeredBy.map(via));
+  row(tr("Watches", "Surveille"), d.sources.map((ref) => `<button class="scen-chip" type="button" data-ref="${escapeHTML(ref)}"
       title="Aucun scénario du projet ne le construit : un chargement, un autre projet ou une main le change">${softBreak(ref)}</button>`));
-  row("Déclenche", d.triggers.map(via));
-  row("Introuvable", d.missing.map((m) => `<span class="scen-chip scen-chip-missing"
+  row(tr("Triggers", "Déclenche"), d.triggers.map(via));
+  row(tr("Not found", "Introuvable"), d.missing.map((m) => `<span class="scen-chip scen-chip-missing"
       title="Lancé par une étape, absent de ce projet">${softBreak(m)}</span>`));
   const why = d.partial
-    ? `<p class="scen-why-line">Une étape en code peut lancer d'autres scénarios sans le déclarer : ces liens sont
-        peut-être incomplets.</p>`
+    ? tr(`<p class="scen-why-line">A code step can run other scenarios without declaring it: these links may
+        be incomplete.</p>`, `<p class="scen-why-line">Une étape en code peut lancer d'autres scénarios sans le déclarer : ces liens sont
+        peut-être incomplets.</p>`)
     : "";
   el.deps.innerHTML = head + (rows.length
     ? rows.join("")
-    : `<p class="scen-empty">Aucun autre scénario ne le lance ni n'est déclenché par ce qu'il construit.</p>`) + why;
+    : tr(`<p class="scen-empty">No other scenario runs it or is triggered by what it builds.</p>`, `<p class="scen-empty">Aucun autre scénario ne le lance ni n'est déclenché par ce qu'il construit.</p>`)) + why;
 }
 
 // renderBack names the scenario a click would go back to.
@@ -325,7 +329,7 @@ function renderBack() {
   if (!prev) return;
   const depth = trail.length > 1 ? ` <span class="insp-back-depth">· ${trail.length} niveaux</span>` : "";
   el.back.innerHTML = `<span aria-hidden="true">←</span><span class="insp-back-name">${escapeHTML(prev.name)}</span>${depth}`;
-  el.back.title = `Revenir à ${prev.name}`;
+  el.back.title = tr(`Back to ${prev.name}`, `Revenir à ${prev.name}`);
 }
 
 function goBack() {
@@ -364,7 +368,7 @@ function render(res) {
 function renderWhen(triggers, active) {
   const rows = triggers.map((t) => {
     const why = t.reason
-      ? `<span class="scen-why" title="${escapeHTML(t.reason)}">période non lue</span>`
+      ? tr(`<span class="scen-why" title="${escapeHTML(t.reason)}">period not read</span>`, `<span class="scen-why" title="${escapeHTML(t.reason)}">période non lue</span>`)
       : "";
     return `<li class="scen-trigger${t.active ? "" : " off"}">
         <span class="scen-trigger-text">${escapeHTML(t.summary || t.type)}</span>${why}
@@ -372,17 +376,18 @@ function renderWhen(triggers, active) {
   });
   let body;
   if (!rows.length) {
-    body = `<p class="scen-empty">Aucun déclencheur : ce scénario ne part que lancé à la
-      main, ou appelé par un autre.</p>`;
+    body = tr(`<p class="scen-empty">No trigger: this scenario only starts when run by
+      hand, or called by another.</p>`, `<p class="scen-empty">Aucun déclencheur : ce scénario ne part que lancé à la
+      main, ou appelé par un autre.</p>`);
   } else {
     body = `<ul class="scen-triggers">${rows.join("")}</ul>`;
     // Un déclencheur affiché sur un scénario éteint dit une heure à laquelle
     // rien ne se passe. Ça se lit, donc ça se dit.
     if (!active) {
-      body += `<p class="scen-empty">Le scénario est inactif : ces déclencheurs ne partent pas.</p>`;
+      body += tr(`<p class="scen-empty">The scenario is inactive: these triggers do not fire.</p>`, `<p class="scen-empty">Le scénario est inactif : ces déclencheurs ne partent pas.</p>`);
     }
   }
-  el.when.innerHTML = `<div class="scen-sec-head">Quand</div>${body}`;
+  el.when.innerHTML = tr(`<div class="scen-sec-head">When</div>${body}`, `<div class="scen-sec-head">Quand</div>${body}`);
 }
 
 function renderSteps(steps) {
@@ -390,10 +395,10 @@ function renderSteps(steps) {
     el.steps.innerHTML = `<div class="scen-sec-head">Script</div>` + scriptEntry(current);
     return;
   }
-  const head = `<div class="scen-sec-head">Étapes<span class="scen-count">${steps.length}</span></div>`;
+  const head = tr(`<div class="scen-sec-head">Steps<span class="scen-count">${steps.length}</span></div>`, `<div class="scen-sec-head">Étapes<span class="scen-count">${steps.length}</span></div>`);
   if (!steps.length) {
     el.steps.innerHTML = head +
-      `<p class="scen-empty">Aucune étape lisible : ce scénario est peut-être écrit en code.</p>`;
+      tr(`<p class="scen-empty">No readable step: this scenario may be written as code.</p>`, `<p class="scen-empty">Aucune étape lisible : ce scénario est peut-être écrit en code.</p>`);
     return;
   }
   el.steps.innerHTML = head + `<ol class="scen-rail">${steps.map(renderStep).join("")}</ol>`;
@@ -419,7 +424,7 @@ function renderStep(s) {
   if (s.code?.connection) {
     tags.push(`<span class="scen-tag scen-tag-mono" title="Connexion">${escapeHTML(s.code.connection)}</span>`);
   }
-  if (!s.enabled) tags.push(`<span class="scen-tag scen-tag-off">désactivée</span>`);
+  if (!s.enabled) tags.push(tr(`<span class="scen-tag scen-tag-off">disabled</span>`, `<span class="scen-tag scen-tag-off">désactivée</span>`));
   // Une étape illisible porte sa raison en clair, pas en info-bulle : repliée,
   // elle se lirait comme « rien à signaler ».
   const why = s.reason ? `<p class="scen-why-line">${escapeHTML(s.reason)}</p>` : "";
@@ -462,8 +467,9 @@ function scriptEntry(res) {
   if (!res.payloadRead) {
     // Where the reading stopped, in the instance's own terms when it gave any.
     const why = res.payloadNote ? ` (${res.payloadNote})` : "";
-    return `<p class="scen-why-line">Le script de ce scénario n'a pas pu être lu${escapeHTML(why)} : il ne peut
-      être ni montré ni modifié d'ici.</p>`;
+    return tr(`<p class="scen-why-line">This scenario's script could not be read${escapeHTML(why)}: it can
+      be neither shown nor changed from here.</p>`, `<p class="scen-why-line">Le script de ce scénario n'a pas pu être lu${escapeHTML(why)} : il ne peut
+      être ni montré ni modifié d'ici.</p>`);
   }
   return entryHTML("script", "python", lineCount(res.payload || ""));
 }
@@ -545,7 +551,7 @@ function openCode(key) {
   editing = c;
   c.ta.value = src.text;
   c.ta.readOnly = !editable;
-  setCodeState(c, editable ? "saved" : "", editable ? "À jour" : "Lecture seule");
+  setCodeState(c, editable ? "saved" : "", editable ? tr("Up to date", "À jour") : tr("Read-only", "Lecture seule"));
   // Read-only says why once, at the foot of the scenario, not again here.
   setCodeNote(c, editable ? "Ctrl+S enregistre." : "", false);
   wireCode(c);
@@ -587,7 +593,7 @@ function setEntryOpen(key, open, text) {
   if (!btn) return;
   const src = codeSource(key);
   btn.setAttribute("aria-expanded", String(open));
-  btn.querySelector(".scen-code-label").textContent = open ? "Fermer" : entryWords(key, src?.lang);
+  btn.querySelector(".scen-code-label").textContent = open ? tr("Close", "Fermer") : entryWords(key, src?.lang);
   // Open, the count is the gutter's job.
   const count = btn.querySelector(".scen-code-lines");
   count.hidden = open;
@@ -597,7 +603,7 @@ function setEntryOpen(key, open, text) {
 
 function entryWords(key, lang) {
   const what = key === "script" ? "script" : LANG_WORDS[lang] || "code";
-  return `${current?.editable ? "Modifier" : "Voir"} le ${what}`;
+  return tr(`${current?.editable ? "Edit" : "See"} the ${what}`, `${current?.editable ? "Modifier" : "Voir"} le ${what}`);
 }
 
 function wireCode(c) {
@@ -605,7 +611,7 @@ function wireCode(c) {
     paintCode(c);
     if (!c.editable) return;
     c.dirty = c.ta.value !== c.was;
-    setCodeState(c, c.dirty ? "dirty" : "saved", c.dirty ? UNSAVED : "À jour");
+    setCodeState(c, c.dirty ? "dirty" : "saved", c.dirty ? UNSAVED : tr("Up to date", "À jour"));
   });
   c.state.addEventListener("click", () => {
     if (c.dirty) saveCode(c);
@@ -669,7 +675,7 @@ async function saveCode(c) {
   else Object.assign(body, { payload: sent, payloadWas: c.was });
 
   c.saving = true;
-  setCodeState(c, "saving", "Enregistrement…");
+  setCodeState(c, "saving", tr("Saving…", "Enregistrement…"));
   try {
     const res = await apiPut("/api/scenario", body);
     c.was = sent;
@@ -685,18 +691,18 @@ async function saveCode(c) {
     if (c.dirty) {
       setCodeState(c, "dirty", UNSAVED);
     } else {
-      setCodeState(c, "saved", `Enregistré à ${new Date().toLocaleTimeString("fr-FR")}`);
+      setCodeState(c, "saved", tr(`Saved at ${new Date().toLocaleTimeString(FR ? "fr-FR" : "en-GB")}`, `Enregistré à ${new Date().toLocaleTimeString("fr-FR")}`));
       setCodeNote(c, "Ctrl+S enregistre.", false);
     }
   } catch (err) {
-    setCodeState(c, "error", "Échec — Ctrl+S pour réessayer");
+    setCodeState(c, "error", tr("Failed — Ctrl+S to retry", "Échec — Ctrl+S pour réessayer"));
     const text = err.hint ? `${err.message} — ${err.hint}` : err.message;
     // An editor already closed has no note of its own: the scenario's note,
     // which is on screen, says it instead.
     if (editing === c) setCodeNote(c, text, true);
     else {
       el.note.hidden = false;
-      el.note.textContent = `Code non enregistré : ${text}`;
+      el.note.textContent = tr(`Code not saved: ${text}`, `Code non enregistré : ${text}`);
     }
   } finally {
     c.saving = false;
@@ -704,14 +710,14 @@ async function saveCode(c) {
 }
 
 const OUTCOME_WORDS = {
-  SUCCESS: ["ok", "Réussi"],
-  WARNING: ["warn", "Avertissement"],
-  FAILED: ["fail", "Échec"],
-  ABORTED: ["fail", "Interrompu"],
+  SUCCESS: ["ok", tr("Succeeded", "Réussi")],
+  WARNING: ["warn", tr("Warning", "Avertissement")],
+  FAILED: ["fail", tr("Failed", "Échec")],
+  ABORTED: ["fail", tr("Aborted", "Interrompu")],
 };
 
 function renderRuns(runs, note) {
-  const head = `<div class="scen-sec-head">Exécutions</div>`;
+  const head = tr(`<div class="scen-sec-head">Runs</div>`, `<div class="scen-sec-head">Exécutions</div>`);
   if (!runs.length) {
     // Une liste vide et un historique illisible ne sont pas la même chose.
     el.runs.innerHTML = head +
@@ -719,9 +725,9 @@ function renderRuns(runs, note) {
     return;
   }
   const rows = runs.slice(0, 6).map((r) => {
-    const [cls, word] = OUTCOME_WORDS[r.outcome] || ["unknown", r.outcome || "issue inconnue"];
-    const when = r.start ? since(r.start) : "date inconnue";
-    const how = r.start && r.end ? humanMS(r.end - r.start) : (r.start ? "en cours" : "");
+    const [cls, word] = OUTCOME_WORDS[r.outcome] || ["unknown", r.outcome || tr("unknown outcome", "issue inconnue")];
+    const when = r.start ? since(r.start) : tr("unknown date", "date inconnue");
+    const how = r.start && r.end ? humanMS(r.end - r.start) : (r.start ? tr("running", "en cours") : "");
     return `<li class="scen-run">
         <span class="scen-run-dot ${cls}" aria-hidden="true"></span>
         <span class="scen-run-when">${escapeHTML(when)}</span>
@@ -734,12 +740,12 @@ function renderRuns(runs, note) {
 async function runScenario() {
   if (!current) return;
   el.run.disabled = true;
-  el.run.textContent = "Lancement…";
+  el.run.textContent = tr("Starting…", "Lancement…");
   try {
     const res = await apiPost("/api/scenario/run", {
       instance: ctx.instance, project: ctx.project, id: current.id,
     });
-    el.run.textContent = "Lancé";
+    el.run.textContent = tr("Started", "Lancé");
     if (res?.note) {
       el.note.hidden = false;
       el.note.textContent = res.note;
@@ -754,13 +760,13 @@ async function runScenario() {
 
 function since(ms) {
   const d = Date.now() - ms;
-  if (d < 0) return "à venir";
+  if (d < 0) return tr("upcoming", "à venir");
   const min = Math.round(d / 60000);
-  if (min < 1) return "à l'instant";
-  if (min < 60) return `il y a ${min} min`;
+  if (min < 1) return tr("just now", "à l'instant");
+  if (min < 60) return tr(`${min} min ago`, `il y a ${min} min`);
   const h = Math.round(min / 60);
-  if (h < 24) return `il y a ${h} h`;
-  return `il y a ${Math.round(h / 24)} j`;
+  if (h < 24) return tr(`${h} h ago`, `il y a ${h} h`);
+  return tr(`${Math.round(h / 24)} d ago`, `il y a ${Math.round(h / 24)} j`);
 }
 
 function humanMS(ms) {
@@ -803,7 +809,7 @@ function askForComparison() {
     x: box.left,
     y: box.bottom + 6,
     items: [
-      { head: "Comparer ce scénario à" },
+      { head: tr("Compare this scenario with", "Comparer ce scénario à") },
       ...targets.map((inst) => ({
         label: inst.name,
         title: inst.url,
@@ -892,7 +898,7 @@ function renderDiff() {
   if (!compare) return;
   const other = escapeHTML(compare.instance);
   if (compare.loading) {
-    el.diff.innerHTML = `<p class="scen-empty">Lecture de ${escapeHTML(current?.id || "")} sur ${other}…</p>`;
+    el.diff.innerHTML = tr(`<p class="scen-empty">Reading ${escapeHTML(current?.id || "")} on ${other}…</p>`, `<p class="scen-empty">Lecture de ${escapeHTML(current?.id || "")} sur ${other}…</p>`);
     return;
   }
   if (compare.error) {
@@ -903,13 +909,15 @@ function renderDiff() {
   const out = [
     `<p class="scen-diff-summary${d.identical ? "" : " warn"}">${escapeHTML(d.summary)}</p>`,
     // Which side is which, once: every mark below is read against it.
-    `<p class="scen-diff-legend"><span class="scen-lmark add">+</span> ${escapeHTML(d.here)}
+    tr(`<p class="scen-diff-legend"><span class="scen-lmark add">+</span> ${escapeHTML(d.here)}
        · <span class="scen-lmark del">−</span> ${escapeHTML(d.there)}
-       · <span class="scen-lmark changed">~</span> sur les deux, différent</p>`,
+       · <span class="scen-lmark changed">~</span> on both, different</p>`, `<p class="scen-diff-legend"><span class="scen-lmark add">+</span> ${escapeHTML(d.here)}
+       · <span class="scen-lmark del">−</span> ${escapeHTML(d.there)}
+       · <span class="scen-lmark changed">~</span> sur les deux, différent</p>`),
   ];
 
   const state = [];
-  const onOff = (on) => (on ? "actif" : "inactif");
+  const onOff = (on) => (on ? "actif" : tr("inactive", "inactif"));
   if (d.hereActive !== d.thereActive) {
     state.push(fieldBlock({ kind: "~", path: "active", here: onOff(d.hereActive), there: onOff(d.thereActive) }));
   }
@@ -917,38 +925,40 @@ function renderDiff() {
     state.push(fieldBlock({ kind: "~", path: "type", here: d.hereType || "?", there: d.thereType || "?" }));
   }
   if (state.length) {
-    out.push(section("État", "", state.join("")));
+    out.push(section(tr("State", "État"), "", state.join("")));
   }
 
-  out.push(section("Quand", d.triggers.length,
+  out.push(section(tr("When", "Quand"), d.triggers.length,
     d.triggers.length
       ? `<ol class="scen-dparts">${d.triggers.map((p, i) => partRow(p, triggerWords, `triggers:${i}`)).join("")}</ol>`
-      : `<p class="scen-empty">Aucun déclencheur d'un côté comme de l'autre.</p>`));
+      : tr(`<p class="scen-empty">No trigger on either side.</p>`, `<p class="scen-empty">Aucun déclencheur d'un côté comme de l'autre.</p>`)));
 
   if (d.steps.length || !d.script) {
-    out.push(section("Étapes", d.steps.length,
+    out.push(section(tr("Steps", "Étapes"), d.steps.length,
       d.steps.length
         ? `<ol class="scen-dparts">${d.steps.map((p, i) => partRow(p, stepWords, `steps:${i}`)).join("")}</ol>`
-        : `<p class="scen-empty">Aucune étape d'un côté comme de l'autre.</p>`));
+        : tr(`<p class="scen-empty">No step on either side.</p>`, `<p class="scen-empty">Aucune étape d'un côté comme de l'autre.</p>`)));
   }
 
   if (d.script) out.push(section("Script", "", scriptBlock(d.script)));
 
   if (d.settings.length) {
-    out.push(section("Réglages", d.settings.length,
+    out.push(section(tr("Settings", "Réglages"), d.settings.length,
       `<div class="scen-dfields">${d.settings.map(fieldBlock).join("")}</div>`));
   }
 
   // What "identiques" did not look at, said rather than implied.
   if (d.ignored?.length) {
-    out.push(`<p class="scen-empty">Non comparé : ${d.ignored.map(escapeHTML).join(", ")} — l'historique
-      que chaque instance tient de sa propre copie.</p>`);
+    out.push(tr(`<p class="scen-empty">Not compared: ${d.ignored.map(escapeHTML).join(", ")} — the history
+      each instance keeps of its own copy.</p>`, `<p class="scen-empty">Non comparé : ${d.ignored.map(escapeHTML).join(", ")} — l'historique
+      que chaque instance tient de sa propre copie.</p>`));
   }
   // Set aside by a setting rather than by construction: said in those words,
   // since the two sides may well differ there.
   if (d.waived?.length) {
-    out.push(`<p class="scen-empty">Écarté dans les réglages : ${d.waived.map(escapeHTML).join(", ")} — l'utilisateur
-      sous lequel le scénario s'exécute.</p>`);
+    out.push(tr(`<p class="scen-empty">Left out in the settings: ${d.waived.map(escapeHTML).join(", ")} — the user
+      the scenario runs as.</p>`, `<p class="scen-empty">Écarté dans les réglages : ${d.waived.map(escapeHTML).join(", ")} — l'utilisateur
+      sous lequel le scénario s'exécute.</p>`));
   }
   el.diff.innerHTML = out.join("");
 }
@@ -968,7 +978,7 @@ function section(title, count, body) {
 // Unfold all when every row is folded, fold all otherwise — the word says what
 // a click will do.
 function foldAllWord(html) {
-  return /aria-expanded="true"/.test(html) ? "Tout replier" : "Tout déplier";
+  return /aria-expanded="true"/.test(html) ? tr("Collapse all", "Tout replier") : tr("Expand all", "Tout déplier");
 }
 
 function setFolded(toggle, fold) {
@@ -983,15 +993,15 @@ function syncFoldAll(sec) {
   const all = sec?.querySelector("[data-fold-all]");
   if (!all) return;
   const open = [...sec.querySelectorAll("[data-fold]")].some((b) => b.getAttribute("aria-expanded") === "true");
-  all.textContent = open ? "Tout replier" : "Tout déplier";
+  all.textContent = open ? tr("Collapse all", "Tout replier") : tr("Expand all", "Tout déplier");
 }
 
 function triggerWords(t) {
-  return { title: t.summary || t.type, sub: t.active ? "" : "inactif" };
+  return { title: t.summary || t.type, sub: t.active ? "" : tr("inactive", "inactif") };
 }
 
 function stepWords(s) {
-  const sub = [s.summary && s.summary !== s.name ? s.summary : "", s.enabled ? "" : "désactivée"]
+  const sub = [s.summary && s.summary !== s.name ? s.summary : "", s.enabled ? "" : tr("disabled", "désactivée")]
     .filter(Boolean).join(" · ");
   return { title: s.name || s.summary || s.type, sub, index: s.index };
 }
@@ -1002,8 +1012,8 @@ function stepWords(s) {
 function partRow(p, words, key) {
   const v = words(p.here || p.there);
   let where = "";
-  if (p.kind === "+") where = `seulement sur ${escapeHTML(compare.here)}`;
-  if (p.kind === "-") where = `seulement sur ${escapeHTML(compare.there)}`;
+  if (p.kind === "+") where = tr(`only on ${escapeHTML(compare.here)}`, `seulement sur ${escapeHTML(compare.here)}`);
+  if (p.kind === "-") where = tr(`only on ${escapeHTML(compare.there)}`, `seulement sur ${escapeHTML(compare.there)}`);
   // A step's place on each side, when both have it and it moved.
   let num = "";
   if (v.index !== undefined) {
@@ -1056,10 +1066,11 @@ function fieldBlock(f) {
 
 function scriptBlock(s) {
   if (s.note) return `<p class="scen-diff-summary warn">${escapeHTML(s.note)}</p>`;
-  if (s.identical) return `<p class="scen-empty">Le même script des deux côtés, ligne pour ligne.</p>`;
+  if (s.identical) return tr(`<p class="scen-empty">The same script on both sides, line for line.</p>`, `<p class="scen-empty">Le même script des deux côtés, ligne pour ligne.</p>`);
   if (s.tooLong) {
-    return `<p class="scen-diff-summary warn">Les deux scripts diffèrent, mais sont trop longs pour être
-      comparés ligne à ligne.</p>`;
+    return tr(`<p class="scen-diff-summary warn">The two scripts differ, but are too long to be
+      compared line by line.</p>`, `<p class="scen-diff-summary warn">Les deux scripts diffèrent, mais sont trop longs pour être
+      comparés ligne à ligne.</p>`);
   }
   return numberedBlock(s.lines || [], "python");
 }

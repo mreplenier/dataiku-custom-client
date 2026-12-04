@@ -23,6 +23,7 @@
 // starts, word starts beat scattered letters, and a short label beats a long one
 // on an equal match — so `sc` finds `scores` before `sinistres_collecte`.
 
+import { tr } from "./i18n.js";
 import { escapeHTML } from "./api.js";
 import { morph, morphPop } from "./motion.js";
 import { match, NONE } from "./fuzzy.js";
@@ -43,13 +44,13 @@ const el = {
 // `#` for the container (Slack). `!`, `:` and `*` are the three that need no
 // modifier on an AZERTY keyboard.
 export const KINDS = [
-  { kind: "command", sigil: ">", label: "Commandes", empty: "Aucune commande ne correspond" },
-  { kind: "dataset", sigil: "@", label: "Datasets", empty: "Aucun dataset ne correspond" },
-  { kind: "recipe", sigil: "!", label: "Recipes", empty: "Aucune recipe ne correspond" },
-  { kind: "column", sigil: ":", label: "Colonnes", empty: "Aucune colonne ne correspond" },
-  { kind: "project", sigil: "#", label: "Projets", empty: "Aucun projet ne correspond" },
-  { kind: "scenario", sigil: "*", label: "Scénarios", empty: "Aucun scénario ne correspond" },
-  { kind: "code", sigil: "$", label: "Code", empty: "Aucune recipe ne contient ça" },
+  { kind: "command", sigil: ">", label: tr("Commands", "Commandes"), empty: tr("No command matches", "Aucune commande ne correspond") },
+  { kind: "dataset", sigil: "@", label: "Datasets", empty: tr("No dataset matches", "Aucun dataset ne correspond") },
+  { kind: "recipe", sigil: "!", label: "Recipes", empty: tr("No recipe matches", "Aucune recipe ne correspond") },
+  { kind: "column", sigil: ":", label: tr("Columns", "Colonnes"), empty: tr("No column matches", "Aucune colonne ne correspond") },
+  { kind: "project", sigil: "#", label: tr("Projects", "Projets"), empty: tr("No project matches", "Aucun projet ne correspond") },
+  { kind: "scenario", sigil: "*", label: tr("Scenarios", "Scénarios"), empty: tr("No scenario matches", "Aucun scénario ne correspond") },
+  { kind: "code", sigil: "$", label: "Code", empty: tr("No recipe contains that", "Aucune recipe ne contient ça") },
 ];
 const BY_SIGIL = new Map(KINDS.map((k) => [k.sigil, k]));
 const BY_KIND = new Map(KINDS.map((k) => [k.kind, k]));
@@ -262,9 +263,11 @@ function renderFoot(entry) {
   pinned = entry;
   el.foot.hidden = !entry;
   if (!entry) return;
-  el.foot.innerHTML = `<span class="key">${escapeHTML(entry.label)}</span>
+  el.foot.innerHTML = tr(`<span class="key">${escapeHTML(entry.label)}</span>
     <span class="name">${escapeHTML(entry.sub || "")}</span>
-    <kbd class="kbd-hint">⇧ Entrée</kbd>`;
+    <kbd class="kbd-hint">⇧ Enter</kbd>`, `<span class="key">${escapeHTML(entry.label)}</span>
+    <span class="name">${escapeHTML(entry.sub || "")}</span>
+    <kbd class="kbd-hint">⇧ Entrée</kbd>`);
 }
 
 // The chips say which kind is in force and how to ask for each one. The sigil
