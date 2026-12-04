@@ -91,13 +91,27 @@ pixel differences, crop and assemble both PNGs with Pillow
   ~275 ms).
 
 - `DKU_SNAPSHOT_FILM=1` (with `DKU_SNAPSHOT_HOLD`): every frame too, from the
-  first event to the capture, `out-000.png`, `out-001.png`… (a drag is filmed
-  this way, as a run of small drags); `blink.py out.png`
+  first event to the capture, `out-000.png`, `out-001.png`…, on the fixed
+  clock from the first event on, the events included (frame n is the first
+  event's second + n/60), and `DKU_SNAPSHOT_HOLD` after the last event (a
+  drag is filmed this way, as a run of small drags); `blink.py out.png`
   (`$W/venv/bin/python`) looks for a blink there: a part of the window that
   changes for one frame and comes back the next. None is accepted.
 
     sh tools/compare/native.sh $W/f.png "" 9 DKU_SNAPSHOT_KEYS=6:Ctrl+K DKU_SNAPSHOT_HOLD=0.5 DKU_SNAPSHOT_FILM=1
     $W/venv/bin/python tools/compare/blink.py $W/f.png
+
+### The README's GIFs
+
+    sh tools/compare/fresh.sh && sh tools/compare/readme-gifs.sh
+
+films each gesture of `readme-gifs.sh` (release build) and turns it into
+`docs/*.gif` with `gif.py`, which draws the pointer and the keys pressed
+over the frames: the window gets no pointer moves but wheel turns of 0,0,
+and draws no cursor. A wrong coordinate shows in the GIF, not as an error:
+look at them before committing. The script deletes `$W/rscfg/ui.json` before
+each film, so that a theme or a recent project does not leak from one to the
+next.
 
 ### Measuring the frame pacing
 

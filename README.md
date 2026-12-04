@@ -11,7 +11,7 @@ one binary, no browser, no runtime.
 ![egui + wgpu](https://img.shields.io/badge/UI-egui%20%2B%20wgpu-5b4fdb)
 ![Platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-native-2f855a)
 
-![The SINISTRES demo project: zones, lineage of a dataset and the inspector](docs/flow.png)
+![The SINISTRES demo project: the map zoomed into until its zones open, a dataset's lineage lit in waves, then isolated](docs/flow.gif)
 
 </div>
 
@@ -50,7 +50,24 @@ thousands of objects:
 | 🔍 **Compare** | Diff a recipe or a whole project against another instance (dev ↔ prod), with syntax-highlighted, line-numbered diffs. |
 | 🕒 **History** | Who changed what over 24 h / 7 d / 30 d, build durations on the flow, and a badge when colleagues modify the project you are looking at. |
 
-![Recent changes on the project, with the dataset inspector](docs/changes.png)
+### Column lineage
+
+`Shift`+`L` on a dataset: each card of its lineage grows into its table, then
+the links arrive one layer at a time. Hover a column to light its trail and
+read where it comes from — copied, computed, or aggregated, with the SQL.
+
+![The column lineage of contrats_enrichis: a copied column, then an aggregate, hovered](docs/columns.gif)
+
+### Command palette
+
+`Ctrl`+`K` finds any object and flies the camera to it; `$` searches the code
+of every recipe on the instance.
+
+![The command palette: a dataset found and flown to, then COUNT(DISTINCT searched in the code](docs/palette.gif)
+
+### Light and dark
+
+![The theme switched to dark and back, the wipe spreading from its button](docs/theme.gif)
 
 ## Getting started
 
