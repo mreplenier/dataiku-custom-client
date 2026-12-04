@@ -1090,14 +1090,17 @@ impl FlowView {
             (_, _, Some(i)) => vec![flow.nodes[i].id.clone()],
             _ => vec![],
         };
+        // The proxy the selection was made on, the wave's start.
+        let stand = self.walk.stand.filter(|_| self.zone.is_none() && self.multi.is_none() && self.selected.is_some());
         // A build on screen owns the foreground: nothing previews over it.
         let preview = match (zone_mode, self.hover, self.hover_zone) {
             _ if self.job_view.is_some() => None,
             (false, Some(i), _) => Some(super::wave::Preview::Card(i)),
+            (false, None, _) => self.hover_proxy.map(super::wave::Preview::Proxy),
             (true, _, Some(z)) => Some(super::wave::Preview::Zone(z)),
             _ => None,
         };
-        let (wave, preview) = self.waves.update(&flow, self.lineage.as_ref(), &origins, self.zone.is_some(), preview, zone_mode, now);
+        let (wave, preview) = self.waves.update(&flow, self.lineage.as_ref(), &origins, self.zone.is_some(), stand, preview, zone_mode, now);
         let (frame, labels, fades) = match &self.settle {
             Some(s) => (&s.flow, &s.labels, Some(&s.fades)),
             None => (&*flow, &self.labels, None),

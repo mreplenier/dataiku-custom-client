@@ -51,19 +51,29 @@ pub struct Plan {
 impl Plan {
     /// `_planWave`: two walks of `set`, down along its edges and up against
     /// them, counting hops from `wanted`. `map` counts only the crossings.
-    pub fn new(f: &FlowResponse, set: &HashSet<String>, wanted: &[String], map: bool, t0: f64) -> Plan {
+    /// `host` is the zone of the proxy the wave leaves from, when it leaves
+    /// from one rather than its object: a crossing between the origin and
+    /// that zone is then only the proxy's edge, which starts at once like the
+    /// edges of any other card.
+    pub fn new(f: &FlowResponse, set: &HashSet<String>, wanted: &[String], map: bool, t0: f64, host: Option<&str>) -> Plan {
         let origins: HashSet<&str> = wanted.iter().map(|s| s.as_str()).filter(|id| set.contains(*id)).collect();
-        let weight = |cross: bool| match (cross, map) {
-            (false, true) => 0,
-            (false, false) | (true, true) => 1,
-            (true, false) => LEAD + GAP + 1,
+        let zone: HashMap<&str, &str> = f.nodes.iter().map(|n| (n.id.as_str(), n.zone.as_str())).collect();
+        let weight = |e: &crate::layout::Edge| {
+            if !e.cross {
+                return if map { 0 } else { 1 };
+            }
+            let far = if origins.contains(e.from.as_str()) { Some(&e.to) } else if origins.contains(e.to.as_str()) { Some(&e.from) } else { None };
+            if host.is_some() && far.map(|far| zone.get(far.as_str()).copied().unwrap_or("")) == host {
+                return 1;
+            }
+            if map { 1 } else { LEAD + GAP + 1 }
         };
         let lit: Vec<_> = f.edges.iter().filter(|e| set.contains(&e.from) && set.contains(&e.to)).collect();
         let mut down: HashMap<&str, Vec<(&str, u32)>> = HashMap::new();
         let mut up: HashMap<&str, Vec<(&str, u32)>> = HashMap::new();
         for e in &lit {
-            down.entry(&e.from).or_default().push((&e.to, weight(e.cross)));
-            up.entry(&e.to).or_default().push((&e.from, weight(e.cross)));
+            down.entry(&e.from).or_default().push((&e.to, weight(e)));
+            up.entry(&e.to).or_default().push((&e.from, weight(e)));
         }
         let (below, above) = (distances(&down, &origins), distances(&up, &origins));
         let kind: HashMap<&str, &str> = f.nodes.iter().map(|n| (n.id.as_str(), n.kind.as_str())).collect();
@@ -86,7 +96,7 @@ impl Plan {
             // The link waits for the inner edge before it: LEAD hops when it
             // opens the crossing, GAP after the piece before it otherwise.
             let writes = kind.get(from) == Some(&"recipe");
-            let cross = weight(e.cross) > 1;
+            let cross = weight(e) > 1;
             let opens = n + if cross && writes == rev { LEAD } else { 0 };
             let closes = opens + if cross { GAP } else { 0 };
             let (first, next) = if rev { (closes, opens) } else { (opens, closes) };
@@ -95,7 +105,6 @@ impl Plan {
             last = last.max(closes);
         }
         let hop = (if map { MAP_HOP } else { HOP }).min((MAX - DRAW) / last.max(1) as f64);
-        let zone: HashMap<&str, &str> = f.nodes.iter().map(|n| (n.id.as_str(), n.zone.as_str())).collect();
         let mut edges = HashMap::new();
         let mut zones: HashMap<(String, String), (f64, bool)> = HashMap::new();
         for (e, n, rev, link, proxy) in hops {
@@ -139,10 +148,11 @@ impl Plan {
     }
 }
 
-/// What the pointer previews: a card, or a zone on the map, by index.
+/// What the pointer previews: a card, a proxy, or a zone on the map, by index.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Preview {
     Card(usize),
+    Proxy(usize),
     Zone(usize),
 }
 
@@ -159,14 +169,18 @@ impl Waves {
     /// `_setOrigins` and `_wavePlan`: the plan to draw `lit` with, when it
     /// was asked about `origins`; else the one of what `preview` lights, and
     /// that set. `map` is where the lineage starts: the map or the flow.
-    pub fn update(&mut self, f: &Arc<FlowResponse>, lit: Option<&HashSet<String>>, origins: &[String], keep_map: bool, preview: Option<Preview>, map: bool, now: f64) -> (Option<&Plan>, Option<&HashSet<String>>) {
+    /// `stand` is the proxy the selection was made on, by index: its wave
+    /// leaves from there, and the same object asked about from another of
+    /// its cards starts afresh.
+    pub fn update(&mut self, f: &Arc<FlowResponse>, lit: Option<&HashSet<String>>, origins: &[String], keep_map: bool, stand: Option<usize>, preview: Option<Preview>, map: bool, now: f64) -> (Option<&Plan>, Option<&HashSet<String>>) {
         let flow = Arc::as_ptr(f) as usize;
         if let Some(set) = lit {
             if origins.is_empty() {
                 self.lineage = None;
                 return (None, None);
             }
-            let sig = signature(origins, set.len(), keep_map);
+            let stand = stand.map(|k| &f.proxies[k]);
+            let sig = format!("{}|{}", signature(origins, set.len(), keep_map), stand.map_or("", |x| &x.id));
             match &self.lineage {
                 Some((s, at, _)) if *s == sig && *at == flow => {}
                 // The same lineage handed back by a reload is drawn whole;
@@ -177,7 +191,8 @@ impl Waves {
                         (_, Some((_, _, s, p))) if *s == sig => p.t0,
                         _ => now,
                     };
-                    self.lineage = Some((sig, flow, Plan::new(f, set, origins, map, t0)));
+                    let host = stand.filter(|x| origins.len() == 1 && origins[0] == x.of).map(|x| x.zone.as_str());
+                    self.lineage = Some((sig, flow, Plan::new(f, set, origins, map, t0, host)));
                 }
             }
             self.preview = None;
@@ -189,26 +204,33 @@ impl Waves {
             return (None, None);
         };
         if self.preview.as_ref().is_none_or(|p| p.0 != asked) {
-            let (ids, from, sig) = match asked {
+            let (ids, from, sig, host) = match asked {
                 // `previewNodeLineage`: as far as its zone and the shortcuts
                 // on its border.
                 Preview::Card(i) => {
                     let n = &f.nodes[i];
-                    (walk(f, &n.id, Some(&n.zone)), vec![n.id.clone()], String::new())
+                    (walk(f, &n.id, Some(&n.zone)), vec![n.id.clone()], String::new(), None)
+                }
+                // A proxy is walked in the zone it is drawn in, not its
+                // object's: that is the zone the pointer is in, and a source
+                // alone in a zone of sources has nothing else to show.
+                Preview::Proxy(k) => {
+                    let x = &f.proxies[k];
+                    (walk(f, &x.of, Some(&x.zone)), vec![x.of.clone()], String::new(), Some(x.zone.as_str()))
                 }
                 Preview::Zone(i) => {
                     let from: Vec<String> = super::zone::members(f, &f.zones[i].id).map(|n| n.id.clone()).collect();
                     let ids: HashSet<String> = from.iter().flat_map(|id| walk(f, id, None)).collect();
                     let sig = signature(&from, ids.len(), true);
-                    (ids, from, sig)
+                    (ids, from, sig, None)
                 }
             };
-            let plan = Plan::new(f, &ids, &from, matches!(asked, Preview::Zone(_)), now);
+            let plan = Plan::new(f, &ids, &from, matches!(asked, Preview::Zone(_)), now, host);
             self.preview = Some((asked, ids, sig, plan));
         }
         match &self.preview {
             // A card alone lights nothing; a zone holding nothing neither.
-            Some((Preview::Card(_), ids, ..)) if ids.len() < 2 => (None, None),
+            Some((Preview::Card(_) | Preview::Proxy(_), ids, ..)) if ids.len() < 2 => (None, None),
             Some((_, ids, _, plan)) if !ids.is_empty() => (Some(plan), Some(ids)),
             _ => (None, None),
         }
