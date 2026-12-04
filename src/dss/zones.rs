@@ -12,6 +12,7 @@
 //! Client-only endpoints, like everything about zones: the Python client reaches
 //! them, the published REST reference does not describe them.
 
+use crate::i18n::tr;
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -49,9 +50,9 @@ fn zone_object_type(kind: NodeKind) -> Option<&'static str> {
 /// The reference for one node of the flow.
 pub fn zone_ref_for(project_key: &str, node: &Node) -> Result<ZoneRef> {
     if node.foreign() {
-        bail!("{} appartient au projet {} : ses zones se règlent depuis là-bas", node.name, node.foreign_project);
+        bail!("{}", tr(format!("{} belongs to project {}: its zones are set from there", node.name, node.foreign_project), format!("{} appartient au projet {} : ses zones se règlent depuis là-bas", node.name, node.foreign_project)));
     }
-    let ty = zone_object_type(node.kind).ok_or_else(|| anyhow!("{} n'est pas un objet qu'une zone peut contenir", node.name))?;
+    let ty = zone_object_type(node.kind).ok_or_else(|| anyhow!("{}", tr(format!("{} is not an object a zone can hold", node.name), format!("{} n'est pas un objet qu'une zone peut contenir", node.name))))?;
     Ok(ZoneRef { project_key: project_key.into(), object_id: node.id.clone(), object_type: ty.into() })
 }
 
@@ -88,23 +89,23 @@ impl Client {
     pub async fn move_to_zone(&self, project_key: &str, zone_id: &str, refs: &[ZoneRef]) -> (Vec<String>, Result<()>) {
         let zone_id = zone_id.trim();
         if zone_id.is_empty() {
-            return (Vec::new(), Err(anyhow!("aucune zone indiquée")));
+            return (Vec::new(), Err(anyhow!("{}", tr("no zone given", "aucune zone indiquée"))));
         }
         if refs.is_empty() {
-            return (Vec::new(), Err(anyhow!("aucun objet à déplacer")));
+            return (Vec::new(), Err(anyhow!("{}", tr("no object to move", "aucun objet à déplacer"))));
         }
         let path = format!("{}/items", zone_path(project_key, zone_id));
         let mut moved = Vec::with_capacity(refs.len());
         for r in refs {
             if r.object_id.is_empty() || r.object_type.is_empty() {
-                return (moved, Err(anyhow!("objet incomplet dans la demande de déplacement")));
+                return (moved, Err(anyhow!("{}", tr("incomplete object in the move request", "objet incomplet dans la demande de déplacement"))));
             }
             let mut r = r.clone();
             if r.project_key.is_empty() {
                 r.project_key = project_key.into();
             }
             if let Err(e) = self.post::<Value>(&path, &[], Some(&r)).await {
-                return (moved, Err(e.context(format!("déplacement de {}", r.object_id))));
+                return (moved, Err(e.context(tr(format!("moving {}", r.object_id), format!("déplacement de {}", r.object_id)))));
             }
             moved.push(r.object_id);
         }
@@ -116,7 +117,7 @@ impl Client {
     pub async fn create_zone(&self, project_key: &str, name: &str, color: &str) -> Result<Zone> {
         let name = name.trim();
         if name.is_empty() {
-            bail!("nom de zone vide");
+            bail!("{}", tr("empty zone name", "nom de zone vide"));
         }
         let color = if color.is_empty() { ZONE_PALETTE[0] } else { color };
         let body = serde_json::json!({"name": name, "color": color});
@@ -202,17 +203,18 @@ pub fn plan_zone_move(g: &Graph, zone_id: &str, new_zone: &str, refs: &[String])
             plan.zone = z.id.clone();
             plan.zone_name = names[z.id.as_str()].into();
             plan.create = false;
-            plan.note = format!(
-                "la zone {} existe déjà : les objets y vont, plutôt que dans une seconde zone du même nom.",
-                plan.zone_name
+            let zone = &plan.zone_name;
+            plan.note = tr(
+                format!("zone {zone} already exists: the objects go there, rather than into a second zone of the same name."),
+                format!("la zone {zone} existe déjà : les objets y vont, plutôt que dans une seconde zone du même nom."),
             );
         }
     } else if !zone_id.is_empty() {
-        let name = names.get(zone_id).ok_or_else(|| anyhow!("la zone {zone_id} n'est pas dans ce projet"))?;
+        let name = names.get(zone_id).ok_or_else(|| anyhow!("{}", tr(format!("zone {zone_id} is not in this project"), format!("la zone {zone_id} n'est pas dans ce projet"))))?;
         plan.zone = zone_id.into();
         plan.zone_name = name.to_string();
     } else {
-        bail!("aucune zone cible");
+        bail!("{}", tr("no target zone", "aucune zone cible"));
     }
     let mut seen = std::collections::HashSet::new();
     for r in refs {
@@ -220,7 +222,7 @@ pub fn plan_zone_move(g: &Graph, zone_id: &str, new_zone: &str, refs: &[String])
             continue;
         }
         let Some(node) = g.node(r) else {
-            plan.refused.push(ZoneRefusal { r#ref: r.clone(), name: r.clone(), reason: "n'est plus dans le flow".into() });
+            plan.refused.push(ZoneRefusal { r#ref: r.clone(), name: r.clone(), reason: tr("is no longer in the flow", "n'est plus dans le flow").into() });
             continue;
         };
         if let Err(e) = zone_ref_for(&g.project_key, node) {
@@ -228,7 +230,7 @@ pub fn plan_zone_move(g: &Graph, zone_id: &str, new_zone: &str, refs: &[String])
             continue;
         }
         let from_name = if node.zone.is_empty() {
-            "Zone par défaut".to_string()
+            tr("Default zone", "Zone par défaut").to_string()
         } else {
             first_non_empty(&[names.get(node.zone.as_str()).copied().unwrap_or(""), &node.zone]).to_string()
         };
@@ -259,7 +261,7 @@ pub fn edit_zone(settings: &mut Obj, name: &str, color: &str) -> Result<bool> {
     }
     if !color.is_empty() {
         if !valid_color(color) {
-            bail!("couleur {color:?} : attendu #rrggbb");
+            bail!("{}", tr(format!("colour {color:?}: expected #rrggbb"), format!("couleur {color:?} : attendu #rrggbb")));
         }
         if !str_of(settings, "color").eq_ignore_ascii_case(color) {
             settings.insert("color".into(), Value::String(color.to_lowercase()));

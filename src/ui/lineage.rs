@@ -5,6 +5,7 @@
 //! page is boxes, rows and wires at their final coordinates, and the page only
 //! has to grow the cards it already shows into them.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::extract::State;
@@ -150,7 +151,7 @@ pub(crate) async fn handle_column_lineage(State(s): State<Server>, method: Metho
     }
     let (project, dataset) = (param(&q, "project").trim(), param(&q, "dataset").trim());
     if project.is_empty() || dataset.is_empty() {
-        return bad("paramètres project et dataset requis");
+        return bad(tr("project and dataset parameters required", "paramètres project et dataset requis"));
     }
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -179,7 +180,7 @@ impl Server {
         };
         let (graph, lineage) = match within(90, work).await? {
             (g, Some(l)) => (g, l),
-            (_, None) => return Ok(Err(format!("« {dataset} » n'est pas un dataset de ce flow"))),
+            (_, None) => return Ok(Err(tr(format!("« {dataset} » is not a dataset of this flow"), format!("« {dataset} » n'est pas un dataset de ce flow")))),
         };
         let scale = flow_scale(em);
         // The flow's lanes, off its cached layout when it is warm, as a
@@ -232,7 +233,7 @@ fn layout_lineage(l: &DatasetLineage, graph: &Graph, scale: f64, lanes: &[Lane])
             kind: "dataset",
             sub_type: String::new(),
             title: t.name.clone(),
-            sub: if t.undeclared { "schéma non déclaré".into() } else { String::new() },
+            sub: if t.undeclared { tr("undeclared schema", "schéma non déclaré").into() } else { String::new() },
             focus: b.focus,
             others: t.others,
             undeclared: t.undeclared,
@@ -264,7 +265,7 @@ fn layout_lineage(l: &DatasetLineage, graph: &Graph, scale: f64, lanes: &[Lane])
         stop_at.insert(st.recipe.clone(), out.stops.len());
         out.stops.push(LineageStopInfo {
             recipe: st.recipe.clone(),
-            label: format!("{label} · non lu"),
+            label: format!("{label} · {}", tr("not read", "non lu")),
             reason: st.reason.clone(),
             columns: 0,
             table: String::new(),
@@ -363,12 +364,12 @@ fn layout_lineage(l: &DatasetLineage, graph: &Graph, scale: f64, lanes: &[Lane])
 }
 
 fn columns_summary(tables: usize, links: usize, by_name: usize, impasses: usize) -> String {
-    let mut s = format!("{} · {}", plural(tables, "table", "tables"), plural(links, "lien", "liens"));
+    let mut s = format!("{} · {}", plural(tables, "table", "tables"), plural(links, tr("link", "lien"), tr("links", "liens")));
     if by_name > 0 {
-        s += &format!(" dont ≈ {by_name} par le nom");
+        s += &tr(format!(" of which ≈ {by_name} by name"), format!(" dont ≈ {by_name} par le nom"));
     }
     if impasses > 0 {
-        s += &format!(" · {}", plural(impasses, "impasse", "impasses"));
+        s += &format!(" · {}", plural(impasses, tr("dead end", "impasse"), tr("dead ends", "impasses")));
     }
     s
 }

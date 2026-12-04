@@ -12,6 +12,7 @@
 //! with a hole where an object was just created would be a worse answer than a
 //! slower one.
 
+use crate::i18n::tr;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{Method, StatusCode};
@@ -118,7 +119,7 @@ pub(crate) async fn handle_draft(State(s): State<Server>, method: Method, q: Par
     }
     let project = param(&q, "project").trim();
     if project.is_empty() {
-        return bad("paramètre project requis");
+        return bad(tr("project parameter required", "paramètre project requis"));
     }
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -140,7 +141,7 @@ pub(crate) async fn handle_create(State(s): State<Server>, method: Method, raw: 
         Err(r) => return r,
     };
     if req.project.trim().is_empty() || req.name.trim().is_empty() {
-        return bad("champs project et name requis");
+        return bad(tr("project and name fields required", "champs project et name requis"));
     }
     let client = match s.client(&req.instance) {
         Ok(c) => c,
@@ -191,8 +192,8 @@ impl Server {
                 match within(60, self.read_table_schema(client, project, &resp.name)).await {
                     Ok(cols) => resp.columns = cols.len(),
                     Err(e) => {
-                        resp.schema_note = format!("créé, mais sans schéma : {}", dss_message(&e));
-                        crate::journal!("ui: schéma de {project}/{} non lu depuis sa table: {e:#}", resp.name);
+                        resp.schema_note = tr(format!("created, but without a schema: {}", dss_message(&e)), format!("créé, mais sans schéma : {}", dss_message(&e)));
+                        crate::journal!("ui: schema of {project}/{} not read from its table: {e:#}", resp.name);
                     }
                 }
             }
@@ -200,7 +201,7 @@ impl Server {
                 resp.kind = "recipe".into();
                 let inputs = unique_non_empty(&req.inputs);
                 if inputs.is_empty() {
-                    return Err(said(StatusCode::BAD_REQUEST, "aucune entrée : une recipe se crée à partir de ce qu'elle lit"));
+                    return Err(said(StatusCode::BAD_REQUEST, tr("no input: a recipe is created from what it reads", "aucune entrée : une recipe se crée à partir de ce qu'elle lit")));
                 }
                 let derivation = NewDerivation {
                     inputs,
@@ -224,7 +225,7 @@ impl Server {
                 resp.recipe = recipe;
                 resp.reused = req.reuse_output;
             }
-            _ => return Err(said(StatusCode::BAD_REQUEST, "kind doit être dataset ou recipe")),
+            _ => return Err(said(StatusCode::BAD_REQUEST, tr("kind must be dataset or recipe", "kind doit être dataset ou recipe"))),
         }
 
         // Into the zone its inputs are in. Best effort, and after the fact: a
@@ -242,16 +243,16 @@ impl Server {
             if !refs.is_empty() {
                 match client.move_to_zone(project, zone, &refs).await.1 {
                     Ok(()) => resp.zone = zone.into(),
-                    Err(e) => resp.zone_note = format!("créé, mais pas rangé dans la zone : {e:#}"),
+                    Err(e) => resp.zone_note = tr(format!("created, but not put in the zone: {e:#}"), format!("créé, mais pas rangé dans la zone : {e:#}")),
                 }
             }
         }
 
         self.invalidate(&key);
         if !resp.recipe.is_empty() && req.reuse_output {
-            crate::journal!("ui: recipe {} créée sur {key}, écrivant {} qui existait déjà", resp.recipe, resp.name);
+            crate::journal!("ui: recipe {} created on {key}, writing {} which already existed", resp.recipe, resp.name);
         } else {
-            crate::journal!("ui: {} {} créé sur {key}", resp.kind, resp.name);
+            crate::journal!("ui: {} {} created on {key}", resp.kind, resp.name);
         }
         Ok(resp)
     }
@@ -304,7 +305,7 @@ pub(crate) async fn handle_dataset_schema(State(s): State<Server>, method: Metho
     };
     let (project, name) = (req.project.trim(), req.name.trim());
     if project.is_empty() || name.is_empty() {
-        return bad("champs project et name requis");
+        return bad(tr("project and name fields required", "champs project et name requis"));
     }
     let client = match s.client(&req.instance) {
         Ok(c) => c,
@@ -348,7 +349,7 @@ impl Server {
             self.invalidate(&key);
         }
         let settings = within(60, client.dataset_settings(project, name)).await.map_err(failed)?;
-        crate::journal!("ui: schéma de {project}/{name} lu depuis sa table sur {}", client.instance().name);
+        crate::journal!("ui: schema of {project}/{name} read from its table on {}", client.instance().name);
         Ok(saved_response(project, settings))
     }
 }

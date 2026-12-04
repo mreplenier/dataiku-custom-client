@@ -11,6 +11,7 @@
 //! is named: the history each instance keeps of its own copy differs by
 //! construction and says nothing about what the scenario does.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use anyhow::Result;
@@ -337,10 +338,10 @@ fn diff_script(a: Option<&ScenarioDefinition>, b: Option<&ScenarioDefinition>, t
     };
     match (a, b) {
         (None, _) | (Some(ScenarioDefinition { payload_read: false, .. }), _) => {
-            ScriptDiff { note: with_note("le script n'a pas pu être lu ici".into(), a), ..Default::default() }
+            ScriptDiff { note: with_note(tr("the script could not be read here", "le script n'a pas pu être lu ici").into(), a), ..Default::default() }
         }
         (_, None) | (_, Some(ScenarioDefinition { payload_read: false, .. })) => {
-            ScriptDiff { note: with_note(format!("le script n'a pas pu être lu sur {there}"), b), ..Default::default() }
+            ScriptDiff { note: with_note(tr(format!("the script could not be read on {there}"), format!("le script n'a pas pu être lu sur {there}")), b), ..Default::default() }
         }
         (Some(a), Some(b)) if a.payload == b.payload => ScriptDiff { identical: true, ..Default::default() },
         (Some(a), Some(b)) => {
@@ -359,40 +360,44 @@ impl ScenarioDiff {
     pub fn summary(&self, here: &str, there: &str) -> String {
         let mut parts = Vec::new();
         if self.here_active != self.there_active {
-            parts.push(if self.here_active { "actif ici, désactivé là-bas" } else { "désactivé ici, actif là-bas" }.to_string());
+            parts.push(if self.here_active { tr("active here, disabled there", "actif ici, désactivé là-bas") } else { tr("disabled here, active there", "désactivé ici, actif là-bas") }.to_string());
         }
         if self.here_type != self.there_type {
-            parts.push("type différent".into());
+            parts.push(tr("different type", "type différent").into());
         }
-        parts.extend(part_words(&self.triggers, "déclencheur", "modifié"));
-        parts.extend(part_words(&self.steps, "étape", "modifiée"));
+        parts.extend(part_words(&self.triggers, ("trigger", "déclencheur"), "modifié"));
+        parts.extend(part_words(&self.steps, ("step", "étape"), "modifiée"));
         let n = self.settings.len();
         if n > 0 {
-            parts.push(format!("{n} réglage{} différent{}", plural(n), plural(n)));
+            parts.push(tr(format!("{n} different setting{}", plural(n)), format!("{n} réglage{} différent{}", plural(n), plural(n))));
         }
         if let Some(s) = self.script.as_ref().filter(|s| !s.identical) {
-            parts.push(if s.note.is_empty() { "script différent" } else { "script non comparé" }.into());
+            parts.push(if s.note.is_empty() { tr("different script", "script différent") } else { tr("script not compared", "script non comparé") }.into());
         }
         if parts.is_empty() {
-            return format!("{here} → {there} · identiques");
+            return format!("{here} → {there} · {}", tr("identical", "identiques"));
         }
         format!("{here} → {there} · {}", parts.join(", "))
     }
 }
 
-/// One list's differences counted; `changed` agrees with the noun's gender.
-fn part_words<T>(parts: &[PartDiff<T>], noun: &str, changed: &str) -> Vec<String> {
+/// One list's differences counted; `noun` in English and in French, and
+/// `changed` agrees with the French noun's gender.
+fn part_words<T>(parts: &[PartDiff<T>], (en, noun): (&str, &str), changed: &str) -> Vec<String> {
     let count = |k: &str| parts.iter().filter(|p| p.kind == k).count();
     let (added, removed, modified) = (count("+"), count("-"), count("~"));
     let mut out = Vec::new();
     if added > 0 {
-        out.push(format!("{added} {noun}{} de plus ici", plural(added)));
+        let s = plural(added);
+        out.push(tr(format!("{added} more {en}{s} here"), format!("{added} {noun}{s} de plus ici")));
     }
     if removed > 0 {
-        out.push(format!("{removed} {noun}{} de plus là-bas", plural(removed)));
+        let s = plural(removed);
+        out.push(tr(format!("{removed} more {en}{s} there"), format!("{removed} {noun}{s} de plus là-bas")));
     }
     if modified > 0 {
-        out.push(format!("{modified} {noun}{} {changed}{}", plural(modified), plural(modified)));
+        let s = plural(modified);
+        out.push(tr(format!("{modified} {en}{s} changed"), format!("{modified} {noun}{s} {changed}{s}")));
     }
     out
 }

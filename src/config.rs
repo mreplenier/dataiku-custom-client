@@ -239,6 +239,9 @@ pub struct Config {
     /// whichever was last chosen with the toggle.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub theme: String,
+    /// The interface language: "fr", or empty for English.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub language: String,
     /// How « Formater » writes SQL's words: "upper", "lower", or empty.
     #[serde(rename = "sqlKeywords", default, skip_serializing_if = "String::is_empty")]
     pub sql_keywords: String,
@@ -357,13 +360,18 @@ pub fn load() -> Result<Config> {
             // settings window also stores the API key, while `dku init` writes a
             // file that can be edited or version-controlled.
             bail!(
-                "aucune configuration dans {} — lancez `dku settings` pour la créer dans la fenêtre, ou `dku init` pour un fichier à éditer",
-                path.display()
+                "{}",
+                crate::i18n::tr(
+                    format!("no configuration in {} — run `dku settings` to create it in the window, or `dku init` for a file to edit", path.display()),
+                    format!("aucune configuration dans {} — lancez `dku settings` pour la créer dans la fenêtre, ou `dku init` pour un fichier à éditer", path.display())
+                )
             )
         }
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
     let mut c: Config = serde_json::from_slice(&raw).with_context(|| format!("parsing {}", path.display()))?;
+    // Before validating, so that what is wrong is said in the chosen language.
+    crate::i18n::set(&c.language);
     c.validate()?;
     if c.mirror_root.is_empty() {
         c.mirror_root = default_mirror_root().to_string_lossy().into_owned();

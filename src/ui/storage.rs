@@ -3,6 +3,7 @@
 //! datasets are about to become is read before anything is written, and the
 //! write then does exactly what the plan named.
 
+use crate::i18n::tr;
 use std::collections::HashSet;
 
 use axum::body::Bytes;
@@ -57,14 +58,14 @@ pub(crate) async fn handle_storage_plan(State(s): State<Server>, method: Method,
     let project = param(&q, "project").trim();
     let objects = split_list(param(&q, "objects"));
     if project.is_empty() || objects.is_empty() {
-        return bad("paramètres project et objects requis");
+        return bad(tr("project and objects parameters required", "paramètres project et objects requis"));
     }
     let mut edits: Vec<StorageEdit> = vec![];
     let raw = param(&q, "edits");
     if !raw.is_empty() {
         match serde_json::from_str::<Option<Vec<StorageEdit>>>(raw) {
             Ok(e) => edits = e.unwrap_or_default(),
-            Err(e) => return bad(format!("modifications illisibles : {e}")),
+            Err(e) => return bad(tr(format!("unreadable changes: {e}"), format!("modifications illisibles : {e}"))),
         }
     }
     let client = match s.client(param(&q, "instance")) {
@@ -85,7 +86,7 @@ pub(crate) async fn handle_storage(State(s): State<Server>, method: Method, raw:
     };
     req.project = req.project.trim().to_string();
     if req.project.is_empty() || req.writes.is_empty() {
-        return bad("champs project et writes requis");
+        return bad(tr("project and writes fields required", "champs project et writes requis"));
     }
     let client = match s.client(&req.instance) {
         Ok(c) => c,
@@ -132,10 +133,10 @@ impl Server {
         let mut seen = HashSet::new();
         for w in writes {
             if !own.contains(w.name.as_str()) {
-                return said(StatusCode::BAD_REQUEST, format!("{} n'est pas un dataset de ce projet", w.name));
+                return said(StatusCode::BAD_REQUEST, tr(format!("{} is not a dataset of this project", w.name), format!("{} n'est pas un dataset de ce projet", w.name)));
             }
             if !seen.insert(&w.name) || w.fields.is_empty() {
-                return said(StatusCode::BAD_REQUEST, format!("{} : écriture vide ou en double", w.name));
+                return said(StatusCode::BAD_REQUEST, tr(format!("{}: empty or duplicate write", w.name), format!("{} : écriture vide ou en double", w.name)));
             }
         }
 
@@ -148,7 +149,7 @@ impl Server {
         // that is gone.
         if !done.is_empty() {
             self.forget(&project_key(client, project));
-            crate::journal!("ui: stockage modifié sur {}/{}: {}", client.instance().name, project, done.join(", "));
+            crate::journal!("ui: storage changed on {}/{}: {}", client.instance().name, project, done.join(", "));
         }
         let done = done.len();
         Ok(StorageResultResponse { project: project.to_string(), results, done })

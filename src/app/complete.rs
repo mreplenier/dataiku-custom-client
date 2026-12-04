@@ -3,6 +3,7 @@
 //! scope the moment a word is being typed, after `:` or `::`, after a
 //! keyword and a space, or on Ctrl+Space.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Stroke, pos2, vec2};
 
 use super::fuzzy::{self, Tier};
@@ -45,14 +46,14 @@ pub struct Completion {
     pub typed: String,
 }
 
-/// `SCOPES`.
+/// `SCOPES`: in French, what follows « variable ».
 fn scope_word(s: &str) -> &str {
     match s {
-        "local" => "locale au projet",
-        "standard" => "standard du projet",
-        "instance" => "de l'instance",
-        "declared" => "déclarée dans les réglages",
-        "builtin" => "fournie par DSS",
+        "local" => tr("project-local", "locale au projet"),
+        "standard" => tr("project standard", "standard du projet"),
+        "instance" => tr("instance", "de l'instance"),
+        "declared" => tr("declared in the settings", "déclarée dans les réglages"),
+        "builtin" => tr("provided by DSS", "fournie par DSS"),
         other => other,
     }
 }
@@ -129,8 +130,8 @@ fn offer(scope: &Scope, span: (usize, usize), word: &str, k: bool, plain: bool, 
                     label: c.name.clone(),
                     tail: String::new(),
                     insert: if rel.prefix.is_empty() { c.name.clone() } else { format!("{}.{}", rel.prefix, c.name) },
-                    group: format!("Colonnes · {}", rel.label),
-                    side: if !c.r#type.is_empty() { c.r#type.clone() } else if c.derived { "calculée".into() } else { String::new() },
+                    group: format!("{} · {}", tr("Columns", "Colonnes"), rel.label),
+                    side: if !c.r#type.is_empty() { c.r#type.clone() } else if c.derived { tr("computed", "calculée").into() } else { String::new() },
                     about,
                     alias: false,
                 }
@@ -168,7 +169,7 @@ fn table_item(t: &ScopeTable) -> Item {
             insert: String::new(),
             group: "CTE".into(),
             side: "CTE".into(),
-            about: vec![("CTE ".into(), false), (t.name.clone(), true), (" déclarée plus haut dans cette requête".into(), false)],
+            about: vec![("CTE ".into(), false), (t.name.clone(), true), (tr(" declared earlier in this query", " déclarée plus haut dans cette requête").into(), false)],
             alias: false,
         };
     }
@@ -181,9 +182,9 @@ fn table_item(t: &ScopeTable) -> Item {
         group: "Tables".into(),
         side: if reads { t.dataset.clone() } else { "dataset".into() },
         about: if reads {
-            vec![("table du dataset ".into(), false), (t.dataset.clone(), true)]
+            vec![(tr("table of dataset ", "table du dataset ").into(), false), (t.dataset.clone(), true)]
         } else {
-            vec![("dataset ".into(), false), (t.dataset.clone(), true), (" : aucun nom de table lisible".into(), false)]
+            vec![("dataset ".into(), false), (t.dataset.clone(), true), (tr(": no readable table name", " : aucun nom de table lisible").into(), false)]
         },
         alias: false,
     }
@@ -230,7 +231,7 @@ fn aliased(scope: &Scope) -> Vec<Item> {
             label: a.name.clone(),
             tail: a.target.clone(),
             insert: format!("{}.", a.name),
-            group: "Sous-requêtes".into(),
+            group: tr("Subqueries", "Sous-requêtes").into(),
             side: a.label.clone(),
             about: alias_about(&a.target, false),
             alias: true,
@@ -242,7 +243,7 @@ fn aliased(scope: &Scope) -> Vec<Item> {
 fn alias_about(target: &str, cte: bool) -> Vec<(String, bool)> {
     let mut v = vec![("alias".to_string(), false)];
     if !target.is_empty() {
-        v.push((" de ".into(), false));
+        v.push((tr(" of ", " de ").into(), false));
         v.push((target.to_string(), true));
     }
     if cte {
@@ -252,9 +253,11 @@ fn alias_about(target: &str, cte: bool) -> Vec<(String, bool)> {
 }
 
 fn var_item(r: &VarRow) -> Item {
-    let mut about = vec![("= ".to_string(), false), (r.value.clone(), true), (format!(" · variable {}", scope_word(&r.scope)), false)];
+    let scope = scope_word(&r.scope);
+    let mut about = vec![("= ".to_string(), false), (r.value.clone(), true), (tr(format!(" · {scope} variable"), format!(" · variable {scope}")), false)];
     if !r.shadows.is_empty() {
-        about.push((format!(" · masque {}", r.shadows.iter().map(|s| scope_word(&s.scope)).collect::<Vec<_>>().join(", ")), false));
+        let hidden = r.shadows.iter().map(|s| scope_word(&s.scope)).collect::<Vec<_>>().join(", ");
+        about.push((tr(format!(" · hides {hidden}"), format!(" · masque {hidden}")), false));
     }
     Item { kind: Kind::Variable, label: r.name.clone(), tail: String::new(), insert: String::new(), group: "Variables".into(), side: r.value.clone(), about, alias: false }
 }
@@ -442,7 +445,7 @@ impl Completion {
         }
         painter.hline(r.x_range(), fy, Stroke::new(1.0, p.border));
         let mid = fy + 1.0 + 5.0 + 8.7;
-        let keys = if self.items.is_empty() { "esc fermer" } else { "↵ insérer · esc fermer" };
+        let keys = if self.items.is_empty() { tr("esc close", "esc fermer") } else { tr("↵ insert · esc close", "↵ insérer · esc fermer") };
         let kg = painter.layout_no_wrap(keys.into(), sans(11.0, 400), p.text_faint);
         let kw = kg.size().x;
         painter.galley(pos2(r.right() - 9.0 - kw, mid - kg.size().y / 2.0), kg, p.text_faint);
@@ -468,7 +471,7 @@ impl Completion {
             // The footer, on one line: what the item is, then the keys.
             .chain(std::iter::once({
                 let about = self.items.get(self.cursor).map_or(0.0, |it| painter.layout_job(about_job(it, p)).size().x);
-                let keys = painter.layout_no_wrap(if self.items.is_empty() { "esc fermer" } else { "↵ insérer · esc fermer" }.into(), sans(11.0, 400), p.text).size().x;
+                let keys = painter.layout_no_wrap(if self.items.is_empty() { tr("esc close", "esc fermer") } else { tr("↵ insert · esc close", "↵ insérer · esc fermer") }.into(), sans(11.0, 400), p.text).size().x;
                 9.0 + about + 12.0 + keys + 9.0 + 2.0
             }))
             .fold(0.0, f32::max)

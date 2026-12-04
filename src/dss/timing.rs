@@ -5,6 +5,7 @@
 //! wrote and when it started and ended — and, on an explicit request, from each
 //! dataset's own metrics, which reach the objects the job history does not.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use anyhow::Result;
@@ -258,26 +259,30 @@ impl Timing {
     pub fn describe(&mut self, datasets: usize) {
         let timed = self.objects.len();
         self.coverage = if timed == 0 {
-            "aucun build lu : ce projet n'a pas d'historique, et aucun de ses objets ne porte de métrique de durée.".into()
+            tr(
+                "no build read: this project has no history, and none of its objects carries a duration metric.",
+                "aucun build lu : ce projet n'a pas d'historique, et aucun de ses objets ne porte de métrique de durée.",
+            )
+            .into()
         } else if self.from_metrics > 0 {
-            let mut s = format!(
-                "{timed} objets datés : {} par les {} derniers builds, {} par leurs métriques.",
-                timed - self.from_metrics,
-                self.jobs,
-                self.from_metrics
+            let (builds, jobs, metrics) = (timed - self.from_metrics, self.jobs, self.from_metrics);
+            let mut s = tr(
+                format!("{timed} objects timed: {builds} by the last {jobs} builds, {metrics} by their metrics."),
+                format!("{timed} objets datés : {builds} par les {jobs} derniers builds, {metrics} par leurs métriques."),
             );
             if self.unread > 0 {
-                s += &format!(" {} n'ont jamais été construits ou ne portent pas de métrique.", self.unread);
+                let n = self.unread;
+                s += &tr(format!(" {n} were never built or carry no metric."), format!(" {n} n'ont jamais été construits ou ne portent pas de métrique."));
             }
             s
         } else if datasets > timed {
-            format!(
-                "{timed} objets datés, ceux que les {} derniers builds ont touchés. Le reste du projet — {} objets — n'y était pas : ce total ne couvre pas un run complet.",
-                self.jobs,
-                datasets - timed
+            let (jobs, rest) = (self.jobs, datasets - timed);
+            tr(
+                format!("{timed} objects timed, those the last {jobs} builds touched. The rest of the project — {rest} objects — was not in them: this total does not cover a full run."),
+                format!("{timed} objets datés, ceux que les {jobs} derniers builds ont touchés. Le reste du projet — {rest} objets — n'y était pas : ce total ne couvre pas un run complet."),
             )
         } else {
-            format!("{timed} objets datés, sur les {} derniers builds.", self.jobs)
+            tr(format!("{timed} objects timed, over the last {} builds.", self.jobs), format!("{timed} objets datés, sur les {} derniers builds.", self.jobs))
         };
     }
 }

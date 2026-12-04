@@ -23,6 +23,8 @@ use super::{Caches, ErrorResponse, Server, bad, ok, plain};
 use crate::config::{self, Config, GITLAB_SECRET_NAME, Instance, Role, SNOWFLAKE_SECRET_NAME, SQL_KEYWORD_CASES, THEMES};
 use crate::dss::sqlrules::{FORMAT_STEPS, FormatStep, LINT_RULES, SqlRule, known_format_step, known_lint_rule};
 use crate::dss::{self, Client};
+use crate::i18n::LANGUAGES;
+
 use crate::{secret, snowflake};
 
 /// A secret, without its value.
@@ -113,6 +115,7 @@ pub(crate) struct SettingsResponse {
     /// Leaves the user a scenario runs as out of every comparison.
     pub(crate) ignore_run_as: bool,
     pub(crate) theme: String,
+    pub(crate) language: String,
     /// How the formatter writes SQL's words, and the case names are shown in.
     pub(crate) sql_keywords: String,
     pub(crate) sql_names: String,
@@ -182,6 +185,7 @@ impl Server {
             storage: self.storage_info(),
             ignore_run_as: cfg.compare.ignore_run_as,
             theme: cfg.theme.clone(),
+            language: cfg.language.clone(),
             sql_keywords: cfg.sql_keywords.clone(),
             sql_names: cfg.sql_names.clone(),
             sql_format: FORMAT_STEPS.iter().map(|st| Switch { item: st, on: !format_off.contains(st.id) }).collect(),
@@ -237,6 +241,8 @@ pub(crate) struct SettingsUpdate {
     pub(crate) ignore_run_as: Option<bool>,
     #[serde(default)]
     pub(crate) theme: Option<String>,
+    #[serde(default)]
+    pub(crate) language: Option<String>,
     #[serde(default)]
     pub(crate) sql_keywords: Option<String>,
     #[serde(default)]
@@ -337,6 +343,7 @@ impl Server {
             compare: cur.compare.clone(),
             snowflake: cur.snowflake.clone(),
             theme: cur.theme.clone(),
+            language: cur.language.clone(),
             sql_keywords: cur.sql_keywords.clone(),
             sql_names: cur.sql_names.clone(),
             sql_format_off: cur.sql_format_off.clone(),
@@ -355,6 +362,7 @@ impl Server {
             None => Ok(()),
         };
         if let Err(r) = pick(&body.theme, &THEMES, "thème", &mut next.theme)
+            .and_then(|_| pick(&body.language, &LANGUAGES, "langue", &mut next.language))
             .and_then(|_| pick(&body.sql_keywords, &SQL_KEYWORD_CASES, "casse", &mut next.sql_keywords))
             .and_then(|_| pick(&body.sql_names, &SQL_KEYWORD_CASES, "casse", &mut next.sql_names))
         {
@@ -475,6 +483,7 @@ impl Server {
             }
         }
 
+        crate::i18n::set(&next.language);
         c.cfg = next;
         c.clients.clear();
         let snapshot = self.settings_snapshot(&c.cfg);

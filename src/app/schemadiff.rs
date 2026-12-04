@@ -1,9 +1,10 @@
-//! A dataset's schema on another instance, as dataset.js's Comparer view
+//! A dataset's schema on another instance, as dataset.js's Compare view
 //! has it: the same rows as a code diff — gutter, marks, tints — one per
-//! column, its name, « déplacée » when both sides have it elsewhere, and its
+//! column, its name, « moved » when both sides have it elsewhere, and its
 //! type at the end. What is true of the dataset as a whole goes above: a
 //! schema that matches on another table is not a match.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Rect, Stroke, Vec2, pos2, vec2};
 
 use super::Task;
@@ -39,7 +40,7 @@ impl SchemaDiff {
                     let summary = d.summary(&h, &t);
                     Ok((d, summary))
                 }
-                Err(e) if is_not_found(&e) => Err(format!("le dataset {n} est introuvable sur {t}")),
+                Err(e) if is_not_found(&e) => Err(tr(format!("dataset {n} cannot be found on {t}"), format!("le dataset {n} est introuvable sur {t}"))),
                 Err(e) => Err(failure(&e, format!("{e:#}")).1.said()),
             }
         });
@@ -54,8 +55,8 @@ impl SchemaDiff {
     /// What the footer says of it, once it is known.
     pub fn note(&self) -> Option<(String, bool)> {
         Some(match self.got.as_ref()? {
-            Err(_) => (format!("Comparaison à {} impossible.", self.instance), true),
-            Ok((d, summary)) => (format!("{summary} · lecture seule."), !d.identical),
+            Err(_) => (tr(format!("Comparison with {} impossible.", self.instance), format!("Comparaison à {} impossible.", self.instance)), true),
+            Ok((d, summary)) => (format!("{summary} · {}.", tr("read-only", "lecture seule")), !d.identical),
         })
     }
 
@@ -72,7 +73,7 @@ impl SchemaDiff {
         let note = |top: f32, text: &str, warn: bool| kit::note(&painter, p, left + 14.0, top, w - 28.0, text, warn);
         let (d, _) = match &self.got {
             None => {
-                note(area.top() + 12.0, &format!("Lecture de {name} sur {other}…"), false);
+                note(area.top() + 12.0, &tr(format!("Reading {name} on {other}…"), format!("Lecture de {name} sur {other}…")), false);
                 return;
             }
             Some(Err(e)) => {
@@ -99,10 +100,10 @@ impl SchemaDiff {
         let mut y = region.top() + 12.0 - self.scroll.y;
         let mut head = vec![];
         if d.here_type != d.there_type {
-            head.push(format!("type {} ici, {} sur {other}", or_q(&d.here_type), or_q(&d.there_type)));
+            head.push(tr(format!("type {} here, {} on {other}", or_q(&d.here_type), or_q(&d.there_type)), format!("type {} ici, {} sur {other}", or_q(&d.here_type), or_q(&d.there_type))));
         }
         if d.here_address != d.there_address {
-            head.push(format!("adresse {} ici, {} sur {other}", or_q(&d.here_address), or_q(&d.there_address)));
+            head.push(tr(format!("address {} here, {} on {other}", or_q(&d.here_address), or_q(&d.there_address)), format!("adresse {} ici, {} sur {other}", or_q(&d.here_address), or_q(&d.there_address))));
         }
         if !d.note.is_empty() {
             head.push(d.note.clone());
@@ -119,7 +120,7 @@ impl SchemaDiff {
             y += 12.0 + h + 12.0;
         }
         if d.columns.is_empty() {
-            note(y, "Aucune colonne déclarée d'un côté comme de l'autre.", false);
+            note(y, tr("No column declared on either side.", "Aucune colonne déclarée d'un côté comme de l'autre."), false);
             return;
         }
         let cw = painter.layout_no_wrap("0".into(), mono(13.0, 400), p.text).size().x;
@@ -156,7 +157,7 @@ impl SchemaDiff {
             let tg = rows.layout_no_wrap(ty, mono(13.0, 400), p.text_faint);
             let tw = tg.size().x;
             rows.galley(pos2(end - tw, mid - tg.size().y / 2.0), tg, p.text_faint);
-            let moved = c.moved.then(|| rows.layout_no_wrap("déplacée".into(), sans(11.0, 400), p.warn));
+            let moved = c.moved.then(|| rows.layout_no_wrap(tr("moved", "déplacée").into(), sans(11.0, 400), p.warn));
             let room = end - tw - 12.0 - name_x - moved.as_ref().map_or(0.0, |g| 10.0 + g.size().x);
             let font = mono(13.0, 400);
             let shown = super::canvas::truncate(&col_name(&c.name, case), room, |t| rows.layout_no_wrap(t.into(), font.clone(), p.text).size().x);

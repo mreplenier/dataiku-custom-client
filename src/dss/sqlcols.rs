@@ -14,6 +14,7 @@
 //! CTEs — which matter more than they look, because a query written with `WITH`
 //! is a query whose final SELECT names none of the real tables.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -151,7 +152,7 @@ impl QueryMemo {
 fn read_query(sql: &str, depth: usize, memo: &mut QueryMemo) -> QueryColumns {
     let clean = without_session_preamble(&strip_comments(sql));
     if clean.trim().is_empty() {
-        return QueryColumns { reason: "requête vide".into(), ..Default::default() };
+        return QueryColumns { reason: tr("empty query", "requête vide").into(), ..Default::default() };
     }
 
     // `INSERT INTO cible (a, b) SELECT x, y FROM …` is how a SQL script recipe
@@ -176,7 +177,7 @@ fn read_query(sql: &str, depth: usize, memo: &mut QueryMemo) -> QueryColumns {
     }
 
     let Some(sel) = parse_select(body) else {
-        return QueryColumns { reason: "aucun SELECT lisible dans cette requête".into(), ..Default::default() };
+        return QueryColumns { reason: tr("no readable SELECT in this query", "aucun SELECT lisible dans cette requête").into(), ..Default::default() };
     };
 
     let mut out = QueryColumns { parsed: true, ..Default::default() };
@@ -522,10 +523,10 @@ fn merge_branches(ctes: &BTreeMap<String, String>, branches: &[&str], depth: usi
     }
     out.from = dedupe_from(std::mem::take(&mut out.from));
     if !unread.is_empty() {
-        out.reason = format!("une branche de l'union n'a pas pu être lue : {}", unread.join(" ; "));
+        out.reason = tr(format!("a branch of the union could not be read: {}", unread.join("; ")), format!("une branche de l'union n'a pas pu être lue : {}", unread.join(" ; ")));
     }
     if !out.parsed && out.reason.is_empty() {
-        out.reason = "aucune branche lisible dans cette union".into();
+        out.reason = tr("no readable branch in this union", "aucune branche lisible dans cette union").into();
     }
     out
 }
@@ -675,12 +676,12 @@ pub(crate) fn read_item(item: &str) -> SelectItem {
     for sub in &scan.subs {
         let q = read_query(&sub.text, MAX_NESTING - 3, &mut QueryMemo::default());
         if !q.parsed || q.columns.len() != 1 || q.star {
-            origin.unread = format!("sous-requête dans l'expression, non suivie : ({})", shorten(&sub.text));
+            origin.unread = tr(format!("subquery in the expression, not followed: ({})", shorten(&sub.text)), format!("sous-requête dans l'expression, non suivie : ({})", shorten(&sub.text)));
         } else {
             refs.extend(q.columns[0].sources.iter().map(|s| q.unalias(s.clone())));
             if q.columns[0].sources.is_empty() {
                 origin.unread =
-                    format!("sous-requête dans l'expression qui ne lit aucune colonne : ({})", shorten(&sub.text));
+                    tr(format!("subquery in the expression that reads no column: ({})", shorten(&sub.text)), format!("sous-requête dans l'expression qui ne lit aucune colonne : ({})", shorten(&sub.text)));
             }
             origin.unread = non_empty(&origin.unread, &q.columns[0].unread);
         }

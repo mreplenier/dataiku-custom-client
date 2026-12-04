@@ -3,6 +3,7 @@
 //! projects — narrowed by a sigil or the row of kinds, ranked by fuzzy.js,
 //! and a pinned last line that lights everything that answers.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, epaint::ClippedShape, pos2, vec2};
 
 use super::fuzzy::{self, Tier};
@@ -10,16 +11,22 @@ use super::kit;
 use super::motion::{self, Look};
 use super::theme::{Palette as Colors, mono, sans};
 
-/// `KINDS`: sigil, label, what to say when nothing answers.
-pub const KINDS: [(&str, &str, &str, &str); 7] = [
-    ("command", ">", "Commandes", "Aucune commande ne correspond"),
-    ("dataset", "@", "Datasets", "Aucun dataset ne correspond"),
-    ("recipe", "!", "Recipes", "Aucune recipe ne correspond"),
-    ("column", ":", "Colonnes", "Aucune colonne ne correspond"),
-    ("project", "#", "Projets", "Aucun projet ne correspond"),
-    ("scenario", "*", "Scénarios", "Aucun scénario ne correspond"),
-    ("code", "$", "Code", "Aucune recipe ne contient ça"),
+/// `KINDS`: sigil, label, what to say when nothing answers — each in
+/// English and in French.
+pub const KINDS: [(&str, &str, [&str; 2], [&str; 2]); 7] = [
+    ("command", ">", ["Commands", "Commandes"], ["No command matches", "Aucune commande ne correspond"]),
+    ("dataset", "@", ["Datasets", "Datasets"], ["No dataset matches", "Aucun dataset ne correspond"]),
+    ("recipe", "!", ["Recipes", "Recipes"], ["No recipe matches", "Aucune recipe ne correspond"]),
+    ("column", ":", ["Columns", "Colonnes"], ["No column matches", "Aucune colonne ne correspond"]),
+    ("project", "#", ["Projects", "Projets"], ["No project matches", "Aucun projet ne correspond"]),
+    ("scenario", "*", ["Scenarios", "Scénarios"], ["No scenario matches", "Aucun scénario ne correspond"]),
+    ("code", "$", ["Code", "Code"], ["No recipe contains that", "Aucune recipe ne contient ça"]),
 ];
+
+/// One of the `KINDS` pairs in the interface language.
+fn said([en, fr]: [&'static str; 2]) -> &'static str {
+    tr(en, fr)
+}
 
 /// One line the palette may offer, and what choosing it does.
 pub struct Entry<A> {
@@ -189,7 +196,7 @@ impl PaletteState {
                     }
                 }
                 rows.sort_by_key(|r| order.iter().position(|k| *k == r.0.kind));
-                let notice = rows.is_empty().then(|| KINDS.iter().find(|k| Some(k.0) == kind).map_or("Rien ne correspond", |k| k.3).to_string());
+                let notice = rows.is_empty().then(|| KINDS.iter().find(|k| Some(k.0) == kind).map_or(tr("Nothing matches", "Rien ne correspond"), |k| said(k.3)).to_string());
                 (rows, pinned, notice)
             }
         };
@@ -257,8 +264,8 @@ impl PaletteState {
         let tw = |t: &str, f: &egui::FontId| measure.layout_no_wrap(t.to_string(), f.clone(), p.text).size().x;
         // `.palette-sigil`: 14 px at least, border included, as Chrome lays it out.
         let sigil_w = |s: &str| (3.0 + tw(s, &mono(11.0, 400)) + 3.0).max(14.5);
-        let mut seg_widths = vec![7.0 + tw("Tout", &seg_font) + 7.0];
-        seg_widths.extend(KINDS.iter().map(|k| 7.0 + sigil_w(k.1) + 4.0 + tw(k.2, &seg_font) + 7.0));
+        let mut seg_widths = vec![7.0 + tw(tr("All", "Tout"), &seg_font) + 7.0];
+        seg_widths.extend(KINDS.iter().map(|k| 7.0 + sigil_w(k.1) + 4.0 + tw(said(k.2), &seg_font) + 7.0));
         // The row's own width: its buttons, 2 apart, in 2 of padding and a border.
         let kinds_w = 3.0 + seg_widths.iter().sum::<f32>() + 2.0 * (seg_widths.len() - 1) as f32 + 3.0;
         let w = (kinds_w + 26.0 + seg_widths.len() as f32).max(560.0).min(full.width() - 32.0);
@@ -338,7 +345,7 @@ impl PaletteState {
             .frame(egui::Frame::NONE)
             .font(sans(14.0, 400))
             .text_color(p.text)
-            .hint_text(egui::RichText::new("Un dataset, une recipe, une colonne, un projet, un scénario, une commande…").font(sans(14.0, 400)).color(p.text_faint))
+            .hint_text(egui::RichText::new(tr("A dataset, a recipe, a column, a project, a scenario, a command…", "Un dataset, une recipe, une colonne, un projet, un scénario, une commande…")).font(sans(14.0, 400)).color(p.text_faint))
             .align(egui::Align2::LEFT_CENTER)
             .desired_width(field.width() - 28.0);
         let mut resp = child.put(field.shrink2(vec2(14.0, 0.0)), edit);
@@ -376,7 +383,7 @@ impl PaletteState {
                 painter.text(sr.center(), Align2::CENTER_CENTER, s, mono(11.0, 400), p.text_faint);
                 tx += sw + 4.0;
             }
-            painter.text(pos2(tx, r.center().y), Align2::LEFT_CENTER, if k == 0 { "Tout" } else { KINDS[k - 1].2 }, seg_font.clone(), color);
+            painter.text(pos2(tx, r.center().y), Align2::LEFT_CENTER, if k == 0 { tr("All", "Tout") } else { said(KINDS[k - 1].2) }, seg_font.clone(), color);
             if b.clicked() {
                 self.set_kind(this);
             }
@@ -398,7 +405,7 @@ impl PaletteState {
             if e.kind != group {
                 let first = group.is_empty();
                 group = e.kind;
-                let label = KINDS.iter().find(|k| k.0 == e.kind).map_or("", |k| k.2).to_uppercase();
+                let label = KINDS.iter().find(|k| k.0 == e.kind).map_or("", |k| said(k.2)).to_uppercase();
                 let gy = y + if first { 4.0 } else { 9.0 };
                 let mut job = egui::text::LayoutJob::default();
                 job.append(&label, 0.0, egui::TextFormat { font_id: sans(11.0, 550), color: p.text_faint, extra_letter_spacing: 0.33, ..Default::default() });
@@ -433,7 +440,7 @@ impl PaletteState {
             y += 33.0;
         }
 
-        // `.palette-foot`: the pinned line, ⇧ Entrée.
+        // `.palette-foot`: the pinned line, ⇧ Enter.
         if let Some(e) = &pinned {
             let fr = Rect::from_min_max(pos2(inner.left() + 1.0, inner.bottom() - 1.0 - foot_h + 1.0), inner.max - vec2(1.0, 1.0));
             painter.hline(inner.x_range(), fr.top() - 1.0, Stroke::new(1.0, p.border));
@@ -442,7 +449,7 @@ impl PaletteState {
             let lw = tw(&e.label, &sans(13.0, 400));
             painter.text(pos2(fr.left() + 14.0, fr.center().y), Align2::LEFT_CENTER, &e.label, sans(13.0, 400), p.text);
             painter.text(pos2(fr.left() + 14.0 + lw + 9.0, fr.center().y + 0.5), Align2::LEFT_CENTER, &e.sub, sans(12.0, 400), p.text_dim);
-            kbd(&painter, p, pos2(fr.right() - 14.0, fr.center().y), "⇧ Entrée");
+            kbd(&painter, p, pos2(fr.right() - 14.0, fr.center().y), tr("⇧ Enter", "⇧ Entrée"));
             if fresp.clicked() {
                 chosen = Some(e.action.clone());
             }

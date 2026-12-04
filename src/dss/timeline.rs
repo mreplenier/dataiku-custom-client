@@ -8,6 +8,7 @@
 //! The timeline is read with a count, not a date, so the window asked for may
 //! reach further back than the items read. When it does, that is said.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::{Result, bail};
@@ -33,7 +34,7 @@ impl Client {
         let info: super::Obj = self.get("/auth/info", &[]).await?;
         let who = first_string(&info, &["authIdentifier", "login", "userLogin"]);
         if who.is_empty() {
-            bail!("/auth/info ne nomme personne");
+            bail!("{}", tr("/auth/info names nobody", "/auth/info ne nomme personne"));
         }
         Ok(who.into())
     }
@@ -202,10 +203,10 @@ pub fn read_timeline(raw: &Value, w: &TimelineWindow, count: usize) -> Changes {
     out.contributors.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.login.cmp(&b.login)));
     if out.read >= count && out.oldest > cut {
         out.partial = true;
-        out.note = format!(
-            "L'historique lu s'arrête au {} ({} actions lues) : ce qui a changé avant n'est pas compté.",
-            local(out.oldest).format("%d/%m %H:%M"),
-            out.read
+        let (at, read) = (local(out.oldest), out.read);
+        out.note = tr(
+            format!("The history read stops at {} ({read} actions read): what changed before is not counted.", at.format("%m/%d %H:%M")),
+            format!("L'historique lu s'arrête au {} ({read} actions lues) : ce qui a changé avant n'est pas compté.", at.format("%d/%m %H:%M")),
         );
     }
     out.buckets = buckets(&kept, cut, until, out.partial, out.oldest);
@@ -353,10 +354,17 @@ const FR_MONTHS: [&str; 13] =
 pub fn day_label(t: DateTime<Local>, now: DateTime<Local>) -> String {
     let days = (now.date_naive() - t.date_naive()).num_days();
     if days <= 0 {
-        return "Aujourd'hui".into();
+        return tr("Today", "Aujourd'hui").into();
     }
     if days == 1 {
-        return "Hier".into();
+        return tr("Yesterday", "Hier").into();
+    }
+    if !crate::i18n::french() {
+        let mut label = t.format("%A, %B %-d").to_string();
+        if t.year() != now.year() {
+            label += &format!(", {}", t.year());
+        }
+        return label;
     }
     let mut label =
         format!("{} {} {}", FR_WEEKDAYS[t.weekday().num_days_from_sunday() as usize], t.day(), FR_MONTHS[t.month() as usize]);
@@ -436,14 +444,14 @@ pub fn timeline_people(raw: &Value) -> BTreeMap<String, String> {
     timeline_items(raw).1
 }
 
-/// An action in French; one never met keeps DSS's own word, in lower case.
+/// An action in words; one never met keeps DSS's own word, in lower case.
 fn action_word(action: &str) -> String {
     match action {
-        "CREATE" => "créé".into(),
-        "EDIT" | "MODIFY" | "SAVE" | "UPDATE" => "modifié".into(),
-        "DELETE" => "supprimé".into(),
-        "RENAME" => "renommé".into(),
-        "COMMENT" => "commenté".into(),
+        "CREATE" => tr("created", "créé").into(),
+        "EDIT" | "MODIFY" | "SAVE" | "UPDATE" => tr("changed", "modifié").into(),
+        "DELETE" => tr("deleted", "supprimé").into(),
+        "RENAME" => tr("renamed", "renommé").into(),
+        "COMMENT" => tr("commented", "commenté").into(),
         "" => String::new(),
         a => a.replace('_', " ").to_lowercase(),
     }

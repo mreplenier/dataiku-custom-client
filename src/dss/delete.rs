@@ -13,6 +13,7 @@
 //!   a dataset that merely reads someone else's table would destroy data this
 //!   project does not own, so the option is withheld there.
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{Result, anyhow, bail};
@@ -59,7 +60,7 @@ pub struct RemovalItem {
     /// dataset, recipe
     #[serde(default)]
     pub kind: String,
-    /// Whether DSS owns the data, and where it is: "supprimer aussi la table"
+    /// Whether DSS owns the data, and where it is: "also delete the table"
     /// should name the table.
     #[serde(default, skip_serializing_if = "is_false")]
     pub managed: bool,
@@ -115,7 +116,7 @@ impl Client {
     pub async fn plan_removal(&self, project_key: &str, refs: &[String]) -> Result<Removal> {
         let refs = unique_names(refs);
         if refs.is_empty() {
-            bail!("aucun objet à supprimer");
+            bail!("{}", tr("no object to delete", "aucun objet à supprimer"));
         }
         let graph = self.flow_graph(project_key).await?;
         let (up, down) = adjacency(&graph);
@@ -125,12 +126,12 @@ impl Client {
         let mut set: HashSet<String> = HashSet::new();
         let mut asked: Vec<String> = Vec::new();
         for r in &refs {
-            let node = graph.node(r).ok_or_else(|| anyhow!("{r} n'est pas dans le flow de ce projet"))?;
+            let node = graph.node(r).ok_or_else(|| anyhow!("{}", tr(format!("{r} is not in this project's flow"), format!("{r} n'est pas dans le flow de ce projet"))))?;
             if node.foreign() {
-                bail!("{} appartient au projet {} : il se supprime depuis là-bas", node.name, node.foreign_project);
+                bail!("{}", tr(format!("{} belongs to project {}: it is deleted from there", node.name, node.foreign_project), format!("{} appartient au projet {} : il se supprime depuis là-bas", node.name, node.foreign_project)));
             }
             if kind_of(node.kind).is_empty() {
-                bail!("ce client ne sait supprimer que des datasets et des recipes ; {} est un {}", node.name, node.kind);
+                bail!("{}", tr(format!("this client can only delete datasets and recipes; {} is a {}", node.name, node.kind), format!("ce client ne sait supprimer que des datasets et des recipes ; {} est un {}", node.name, node.kind)));
             }
             set.insert(r.clone());
             asked.push(r.clone());
@@ -166,7 +167,7 @@ impl Client {
                     ..Default::default()
                 };
                 if !asked.contains(&node.id) {
-                    item.why = "sans lui, plus rien n'écrirait ce qui est supprimé".into();
+                    item.why = tr("without it, nothing would write what is deleted any more", "sans lui, plus rien n'écrirait ce qui est supprimé").into();
                 }
                 if let Some(s) = settings.get(&node.name).filter(|_| node.kind == NodeKind::Dataset) {
                     item.managed = s.managed;
@@ -218,7 +219,7 @@ impl Client {
             let res = match item.kind.as_str() {
                 "recipe" => self.delete_recipe(project_key, &item.name).await,
                 "dataset" => self.delete_dataset(project_key, &item.name, drop_data && item.managed).await,
-                _ => Err(anyhow!("{} : ce client ne sait supprimer que des datasets et des recipes", item.name)),
+                _ => Err(anyhow!("{}", tr(format!("{}: this client can only delete datasets and recipes", item.name), format!("{} : ce client ne sait supprimer que des datasets et des recipes", item.name)))),
             };
             match res {
                 // Not found is the state that was being asked for.

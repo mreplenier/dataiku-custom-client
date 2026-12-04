@@ -3,6 +3,7 @@
 //! when the window comes back to the front and every two minutes while it
 //! stays there. The dock offers the reload once there is something.
 
+use crate::i18n::tr;
 use eframe::egui;
 
 use super::Task;
@@ -70,7 +71,8 @@ impl Stale {
         let r = self.answer.as_ref().filter(|r| !r.objects.is_empty())?;
         let n = r.objects.len();
         let s = if n > 1 { "s" } else { "" };
-        Some(format!("{n}{} objet{s} modifié{s} par d'autres", if r.more { "+" } else { "" }))
+        let more = if r.more { "+" } else { "" };
+        Some(tr(format!("{n}{more} object{s} changed by others"), format!("{n}{more} objet{s} modifié{s} par d'autres")))
     }
 
     /// What it was, by whom: the pill's `title`.
@@ -84,12 +86,13 @@ impl Stale {
             .map(|o| format!("{} ({}) · {} · {}", o.name, o.r#type.to_lowercase(), o.actions.join(", "), o.users.iter().map(who).collect::<Vec<_>>().join(", ")))
             .collect();
         if r.objects.len() > lines.len() {
-            lines.push(format!("… et {} autres", r.objects.len() - lines.len()));
+            let n = r.objects.len() - lines.len();
+            lines.push(tr(format!("… and {n} more"), format!("… et {n} autres")));
         }
         if !r.me_unread.is_empty() {
-            lines.push(format!("Vos propres actions sont comptées : {}.", r.me_unread));
+            lines.push(tr(format!("Your own actions are counted: {}.", r.me_unread), format!("Vos propres actions sont comptées : {}.", r.me_unread)));
         }
-        lines.push("Clic : recharger le flow depuis DSS (R).".into());
+        lines.push(tr("Click: reload the flow from DSS (R).", "Clic : recharger le flow depuis DSS (R).").into());
         lines.join("\n")
     }
 }

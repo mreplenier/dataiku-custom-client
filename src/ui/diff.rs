@@ -8,6 +8,7 @@
 //! Nothing here is cached. A diff is asked when someone is about to deploy,
 //! which is exactly when a five-minute-old answer is worse than none.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use axum::extract::State;
@@ -82,7 +83,7 @@ impl Server {
         let (h, t) = (here.instance().name.clone(), there.instance().name.clone());
         match within(60, scenariodiff::compare_scenario(here, there, project, id, self.diff_options())).await {
             Ok(d) => Ok(Verdict { summary: d.summary(&h, &t), diff: d, here: h, there: t }),
-            Err(e) if is_not_found(&e) => Err((StatusCode::NOT_FOUND, ErrorResponse { error: format!("le scénario {id} est introuvable sur {t}"), hint: String::new() })),
+            Err(e) if is_not_found(&e) => Err((StatusCode::NOT_FOUND, ErrorResponse { error: tr(format!("scenario {id} cannot be found on {t}"), format!("le scénario {id} est introuvable sur {t}")), hint: String::new() })),
             Err(e) => Err(failed(e)),
         }
     }
@@ -99,7 +100,7 @@ impl Server {
             // The instance that could not be read is named: "the project does not
             // exist on prod" is the most common answer here, and it is an answer.
             let b = b.map_err(|e| match is_not_found(&e) {
-                true => (StatusCode::NOT_FOUND, ErrorResponse { error: format!("le projet {project} est introuvable sur {}", there.instance().name), hint: String::new() }),
+                true => (StatusCode::NOT_FOUND, ErrorResponse { error: tr(format!("project {project} cannot be found on {}", there.instance().name), format!("le projet {project} est introuvable sur {}", there.instance().name)), hint: String::new() }),
                 false => failed(e),
             })?;
             let opts = self.diff_options();
@@ -113,20 +114,24 @@ impl Server {
                 waived: String::new(),
             };
             if opts.ignore_run_as {
-                resp.waived = "L'utilisateur d'exécution des scénarios n'est pas comparé (réglages).".into();
+                resp.waived = tr("The scenarios' run-as user is not compared (settings).", "L'utilisateur d'exécution des scénarios n'est pas comparé (réglages).").into();
             }
             if let Some(missing) = side_without_schemas(&a, &b) {
                 resp.partial = true;
-                resp.note = format!("Les datasets de {missing} n'ont pas pu être lus : ni les schémas ni les adresses ne sont comparés.");
+                resp.note = tr(
+                    format!("The datasets of {missing} could not be read: neither schemas nor addresses are compared."),
+                    format!("Les datasets de {missing} n'ont pas pu être lus : ni les schémas ni les adresses ne sont comparés."),
+                );
             }
             for snap in [&a, &b] {
                 if snap.types_unread.is_empty() {
                     continue;
                 }
                 resp.partial = true;
-                resp.note = format!(
-                    "{} La liste des recipes de {} n'a pas pu être lue ({}) : leurs types ne sont pas connus, et leur code n'est pas comparé.",
-                    resp.note, snap.instance, snap.types_unread
+                let (note, instance, why) = (&resp.note, &snap.instance, &snap.types_unread);
+                resp.note = tr(
+                    format!("{note} The recipe list of {instance} could not be read ({why}): their types are not known, and their code is not compared."),
+                    format!("{note} La liste des recipes de {instance} n'a pas pu être lue ({why}) : leurs types ne sont pas connus, et leur code n'est pas comparé."),
                 )
                 .trim()
                 .to_string();
@@ -160,14 +165,14 @@ pub(crate) async fn handle_diff(State(s): State<Server>, method: Method, q: Para
     }
     let project = param(&q, "project").trim();
     if project.is_empty() || param(&q, "against").trim().is_empty() {
-        return bad("paramètres project et against requis");
+        return bad(tr("project and against parameters required", "paramètres project et against requis"));
     }
     let (here, there) = match s.both(&q) {
         Ok(c) => c,
         Err(r) => return r,
     };
     if here.instance().name == there.instance().name {
-        return bad("comparer une instance à elle-même ne dit rien");
+        return bad(tr("comparing an instance with itself says nothing", "comparer une instance à elle-même ne dit rien"));
     }
 
     answer(s.project_diff(&here, &there, project).await)
@@ -203,7 +208,7 @@ fn side_without_schemas<'a>(a: &'a Snapshot, b: &'a Snapshot) -> Option<&'a str>
 fn drill_down<'a>(q: &'a HashMap<String, String>, key: &str) -> Result<(&'a str, &'a str), Response> {
     let (project, id) = (param(q, "project").trim(), param(q, key).trim());
     if project.is_empty() || id.is_empty() || param(q, "against").trim().is_empty() {
-        return Err(bad(format!("paramètres project, {key} et against requis")));
+        return Err(bad(tr(format!("project, {key} and against parameters required"), format!("paramètres project, {key} et against requis"))));
     }
     Ok((project, id))
 }
@@ -238,7 +243,7 @@ pub(crate) async fn handle_dataset_diff(State(s): State<Server>, method: Method,
     let (h, t) = (here.instance().name.clone(), there.instance().name.clone());
     match within(60, schema::compare_dataset(&here, &there, project, name)).await {
         Ok(d) => ok(&Verdict { summary: d.summary(&h, &t), diff: d, here: h, there: t }),
-        Err(e) if is_not_found(&e) => refuse(StatusCode::NOT_FOUND, format!("le dataset {name} est introuvable sur {t}")),
+        Err(e) if is_not_found(&e) => refuse(StatusCode::NOT_FOUND, tr(format!("dataset {name} cannot be found on {t}"), format!("le dataset {name} est introuvable sur {t}"))),
         Err(e) => fail(&e),
     }
 }

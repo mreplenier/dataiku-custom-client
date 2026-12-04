@@ -4,6 +4,7 @@
 //! line, its other settings, and what was not compared. Everything is
 //! computed in dss (`Server::scenario_diff`); this draws it.
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
@@ -59,7 +60,7 @@ impl Diff {
             self.read = None;
         }
         let d = match &self.got {
-            None => return paint(painter, pos2(x, top), w, &[(format!("Lecture de {id} sur {}…", self.instance), sans(12.0, 400), p.text_faint)], 18.0),
+            None => return paint(painter, pos2(x, top), w, &[(tr(format!("Reading {id} on {}…", self.instance), format!("Lecture de {id} sur {}…", self.instance)), sans(12.0, 400), p.text_faint)], 18.0),
             Some(Err(e)) => return paint(painter, pos2(x, top), w, &[(e.clone(), sans(12.0, 400), p.warn)], LINE),
             Some(Ok(v)) => v,
         };
@@ -71,12 +72,12 @@ impl Diff {
         y += 7.0;
         let words = |t: &str| (t.to_string(), sans(11.0, 400), p.text_faint);
         let mark = |t: &str, c: Color32| (t.to_string(), mono(11.0, 400), c);
-        let legend = [mark("+", p.ok), words(&format!(" {} · ", d.here)), mark("−", p.danger), words(&format!(" {} · ", d.there)), mark("~", p.warn), words(" sur les deux, différent")];
+        let legend = [mark("+", p.ok), words(&format!(" {} · ", d.here)), mark("−", p.danger), words(&format!(" {} · ", d.there)), mark("~", p.warn), words(tr(" on both, different", " sur les deux, différent"))];
         y += paint(painter, pos2(x, y), w, &legend, LINE_2XS);
 
         let mut ctx = Ctx { ui, painter, p, x, w, body, folded: &mut self.folded, side: &mut self.side, here: &d.here, there: &d.there };
         let s = &d.diff;
-        let on_off = |on: bool| if on { "actif" } else { "inactif" }.to_string();
+        let on_off = |on: bool| if on { tr("active", "actif") } else { tr("inactive", "inactif") }.to_string();
         let mut state = vec![];
         if s.here_active != s.there_active {
             state.push(FieldDiff { kind: "~".into(), path: "active".into(), here: on_off(s.here_active), there: on_off(s.there_active), lines: vec![] });
@@ -87,17 +88,17 @@ impl Diff {
         }
         if !state.is_empty() {
             y += 13.0;
-            y = ctx.section(y, "État", None, &[], |c, y| c.fields(y, &state, c.x, c.w, "state"));
+            y = ctx.section(y, tr("State", "État"), None, &[], |c, y| c.fields(y, &state, c.x, c.w, "state"));
         }
 
         y += 13.0;
         let trig: Vec<Part> = s.triggers.iter().enumerate().map(|(i, t)| Part::trigger(t, i)).collect();
-        y = ctx.section(y, "Quand", Some(s.triggers.len()), &trig, |c, y| if trig.is_empty() { c.empty(y, "Aucun déclencheur d'un côté comme de l'autre.") } else { c.parts(y, &trig) });
+        y = ctx.section(y, tr("When", "Quand"), Some(s.triggers.len()), &trig, |c, y| if trig.is_empty() { c.empty(y, tr("No trigger on either side.", "Aucun déclencheur d'un côté comme de l'autre.")) } else { c.parts(y, &trig) });
 
         if !s.steps.is_empty() || s.script.is_none() {
             y += 13.0;
             let steps: Vec<Part> = s.steps.iter().enumerate().map(|(i, t)| Part::step(t, i)).collect();
-            y = ctx.section(y, "Étapes", Some(s.steps.len()), &steps, |c, y| if steps.is_empty() { c.empty(y, "Aucune étape d'un côté comme de l'autre.") } else { c.parts(y, &steps) });
+            y = ctx.section(y, tr("Steps", "Étapes"), Some(s.steps.len()), &steps, |c, y| if steps.is_empty() { c.empty(y, tr("No step on either side.", "Aucune étape d'un côté comme de l'autre.")) } else { c.parts(y, &steps) });
         }
         if let Some(sc) = &s.script {
             y += 13.0;
@@ -105,16 +106,16 @@ impl Diff {
         }
         if !s.settings.is_empty() {
             y += 13.0;
-            y = ctx.section(y, "Réglages", Some(s.settings.len()), &[], |c, y| c.fields(y, &s.settings, c.x, c.w, "settings"));
+            y = ctx.section(y, tr("Settings", "Réglages"), Some(s.settings.len()), &[], |c, y| c.fields(y, &s.settings, c.x, c.w, "settings"));
         }
         // What "identiques" did not look at, said rather than implied.
         if !s.ignored.is_empty() {
             y += 13.0;
-            y = ctx.empty(y, &format!("Non comparé : {} — l'historique que chaque instance tient de sa propre copie.", s.ignored.join(", ")));
+            y = ctx.empty(y, &tr(format!("Not compared: {} — the history each instance keeps of its own copy.", s.ignored.join(", ")), format!("Non comparé : {} — l'historique que chaque instance tient de sa propre copie.", s.ignored.join(", "))));
         }
         if !s.waived.is_empty() {
             y += 13.0;
-            y = ctx.empty(y, &format!("Écarté dans les réglages : {} — l'utilisateur sous lequel le scénario s'exécute.", s.waived.join(", ")));
+            y = ctx.empty(y, &tr(format!("Left out in the settings: {} — the user the scenario runs as.", s.waived.join(", ")), format!("Écarté dans les réglages : {} — l'utilisateur sous lequel le scénario s'exécute.", s.waived.join(", "))));
         }
         y - top
     }
@@ -135,7 +136,7 @@ impl<'a> Part<'a> {
     fn trigger(t: &'a PartDiff<crate::dss::scenarios::TriggerView>, i: usize) -> Part<'a> {
         let v = t.here.as_ref().or(t.there.as_ref());
         let title = v.map_or(String::new(), |v| if v.summary.is_empty() { v.r#type.clone() } else { v.summary.clone() });
-        let sub = if v.is_some_and(|v| !v.active) { "inactif".into() } else { String::new() };
+        let sub = if v.is_some_and(|v| !v.active) { tr("inactive", "inactif").into() } else { String::new() };
         Part { kind: &t.kind, key: format!("triggers:{i}"), title, sub, num: String::new(), fields: &t.fields }
     }
 
@@ -166,7 +167,7 @@ struct Ctx<'a, 'u> {
 }
 
 impl Ctx<'_, '_> {
-    /// `section`: its head — the count, and Tout replier / Tout déplier when
+    /// `section`: its head — the count, and Collapse all / Expand all when
     /// two rows or more fold — then its body. Answers where it ends.
     fn section(&mut self, y: f32, title: &str, count: Option<usize>, parts: &[Part], body: impl FnOnce(&mut Self, f32) -> f32) -> f32 {
         let (p, painter) = (self.p, self.painter);
@@ -175,7 +176,7 @@ impl Ctx<'_, '_> {
         super::scenarios::sec_head(painter, p, self.x, y + (head_h - LINE_2XS) / 2.0, title, count);
         if foldable.len() >= 2 {
             let open = foldable.iter().any(|r| !self.folded.contains(&r.key));
-            let word = if open { "Tout replier" } else { "Tout déplier" };
+            let word = if open { tr("Collapse all", "Tout replier") } else { tr("Expand all", "Tout déplier") };
             let bw = kit::tiny_width(painter, p, word);
             let r = Rect::from_min_size(pos2(self.x + self.w - bw, y), vec2(bw, 20.0));
             if kit::tiny(self.ui, painter, p, r.intersect(self.body), self.ui.scope_id().with(("scen-fold-all", title)), word, false) {
@@ -278,11 +279,11 @@ impl Ctx<'_, '_> {
         // The side and the count sit at the right; the words keep what is left.
         let mut tail = vec![];
         if n > 0 {
-            tail.push((format!("{n} champ{}", if n > 1 { "s" } else { "" }), p.text_faint));
+            tail.push((format!("{n} {}{}", tr("field", "champ"), if n > 1 { "s" } else { "" }), p.text_faint));
         }
         match r.kind {
-            "+" => tail.insert(0, (format!("seulement sur {}", self.here), p.ok)),
-            "-" => tail.insert(0, (format!("seulement sur {}", self.there), p.danger)),
+            "+" => tail.insert(0, (format!("{} {}", tr("only on", "seulement sur"), self.here), p.ok)),
+            "-" => tail.insert(0, (format!("{} {}", tr("only on", "seulement sur"), self.there), p.danger)),
             _ => {}
         }
         let mut tx = right;
@@ -350,10 +351,10 @@ impl Ctx<'_, '_> {
             return say(self, &s.note, true);
         }
         if s.identical {
-            return say(self, "Le même script des deux côtés, ligne pour ligne.", false);
+            return say(self, tr("The same script on both sides, line for line.", "Le même script des deux côtés, ligne pour ligne."), false);
         }
         if s.too_long {
-            return say(self, "Les deux scripts diffèrent, mais sont trop longs pour être comparés ligne à ligne.", true);
+            return say(self, tr("The two scripts differ, but are too long to be compared line by line.", "Les deux scripts diffèrent, mais sont trop longs pour être comparés ligne à ligne."), true);
         }
         let (x, w) = (self.x, self.w);
         self.code(y, x, w, &rows_of(&s.lines), "python", true, "script")

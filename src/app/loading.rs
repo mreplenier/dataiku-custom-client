@@ -1,10 +1,11 @@
 //! What the project is still reading in the background, beside the zoom
 //! (loading.js): the server's own readings, counted as they go and asked
 //! every 400 ms while something runs, and the window's (`trackLoading`).
-//! The box is there while something runs, says « Chargé » a moment once
+//! The box is there while something runs, says « Loaded » a moment once
 //! all went well, and stays when part could not be read; a click opens the
 //! detail upwards, `.jobs-panel` rows as the builds' list has them.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
 
 use super::Task;
@@ -101,7 +102,7 @@ impl Loading {
         if let Some(got) = self.poll.as_mut().and_then(|t| t.ready()) {
             match std::mem::replace(got, Err(String::new())) {
                 Ok(tasks) => self.server = tasks,
-                Err(e) => self.error = format!("État des lectures illisible : {e}"),
+                Err(e) => self.error = tr(format!("Reading state unreadable: {e}"), format!("État des lectures illisible : {e}")),
             }
             self.poll = None;
             self.next_at = now + POLL_S;
@@ -149,7 +150,7 @@ impl Loading {
 
     /// The box's word and its width in the dock, `None` while there is
     /// nothing to say: a project reopened from the cache has nothing left
-    /// to read, and « Chargé » goes LINGER after the end unless the detail
+    /// to read, and « Loaded » goes LINGER after the end unless the detail
     /// is open.
     pub fn label(&mut self, now: f64) -> Option<String> {
         let rows = self.rows(now);
@@ -166,10 +167,10 @@ impl Loading {
         }
         let (done, total) = fraction(&rows);
         Some(match state {
-            State::Running if total > 0 => format!("Chargement {} %", (done as f64 / total as f64 * 100.0).floor()),
-            State::Running => "Chargement".into(),
-            State::Done => "Chargé".into(),
-            _ => "Lecture incomplète".into(),
+            State::Running if total > 0 => format!("{} {} %", tr("Loading", "Chargement"), (done as f64 / total as f64 * 100.0).floor()),
+            State::Running => tr("Loading", "Chargement").into(),
+            State::Done => tr("Loaded", "Chargé").into(),
+            _ => tr("Incomplete reading", "Lecture incomplète").into(),
         })
     }
 
@@ -243,7 +244,7 @@ impl Loading {
             }
         }
         if rows.is_empty() {
-            painter.text(pos2(inner.left() + 4.0, y + 8.0 + line / 2.0), Align2::LEFT_CENTER, "Rien n'a été lancé pour ce projet.", font.clone(), p.text_faint);
+            painter.text(pos2(inner.left() + 4.0, y + 8.0 + line / 2.0), Align2::LEFT_CENTER, tr("Nothing was started for this project.", "Rien n'a été lancé pour ce projet."), font.clone(), p.text_faint);
         }
         for t in &rows {
             let row = Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), row_h(t)));
@@ -260,7 +261,7 @@ impl Loading {
             } else {
                 (p.ok, p.ok)
             };
-            let said = format!("{} · {}", count(t), if t.waiting.is_empty() { duration(t.elapsed_ms) } else { format!("après {}", t.waiting) });
+            let said = format!("{} · {}", count(t), if t.waiting.is_empty() { duration(t.elapsed_ms) } else { format!("{} {}", tr("after", "après"), t.waiting) });
             let sw = painter.layout_no_wrap(said.clone(), font.clone(), state_ink).size().x;
             painter.text(pos2(row.right() - 5.0, mid), Align2::RIGHT_CENTER, said, font.clone(), state_ink);
             let label = super::canvas::truncate(&t.label, row.width() - 10.0 - sw - 8.0, |s| painter.layout_no_wrap(s.into(), font.clone(), p.text).size().x);
@@ -292,10 +293,11 @@ fn fraction(rows: &[Row]) -> (i64, i64) {
 /// `count`.
 fn count(t: &Row) -> String {
     if t.running {
-        return if t.total > 1 { format!("{} / {}", t.done, t.total) } else { "en cours".into() };
+        return if t.total > 1 { format!("{} / {}", t.done, t.total) } else { tr("running", "en cours").into() };
     }
-    let bad = if t.failed > 0 { format!(" · {} illisible{}", t.failed, if t.failed > 1 { "s" } else { "" }) } else { String::new() };
-    format!("{}{bad}", if t.total > 1 { format!("{} / {}", t.done, t.total) } else { "lu".into() })
+    let bad = if t.failed > 0 { tr(format!(" · {} unreadable", t.failed), format!(" · {} illisible{}", t.failed, if t.failed > 1 { "s" } else { "" })) } else { String::new() };
+    format!("{}{bad}", if t.total > 1 { format!("{} / {}", t.done, t.total) } else { tr("read", "lu").into() })
+
 }
 
 /// `duration`.

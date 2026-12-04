@@ -11,6 +11,7 @@
 //! that turned out to be an object where a string was expected must cost that
 //! field, never the reading of everything around it.
 
+use crate::i18n::tr;
 use std::sync::LazyLock;
 
 use anyhow::{Result, anyhow, bail};
@@ -132,14 +133,14 @@ impl Client {
     /// wait: a build of anything real outlasts an HTTP request.
     pub async fn start_build(&self, project_key: &str, targets: &[BuildTarget], mode: BuildMode) -> Result<String> {
         if targets.is_empty() {
-            bail!("rien à construire");
+            bail!("{}", tr("nothing to build", "rien à construire"));
         }
         let path = format!("/projects/{}/jobs/", escape(project_key));
         let body = serde_json::json!({"type": mode, "outputs": targets});
         let resp: Value = self.post(&path, &[], Some(&body)).await?;
         let id = first_non_empty(&[sv(&resp, "id"), sv(&resp, "jobId")]);
         if id.is_empty() {
-            bail!("DSS a accepté le build sans renvoyer d'identifiant de job");
+            bail!("{}", tr("DSS accepted the build without returning a job id", "DSS a accepté le build sans renvoyer d'identifiant de job"));
         }
         Ok(id.into())
     }
@@ -150,7 +151,7 @@ impl Client {
         let path = format!("/projects/{}/jobs/{}/", escape(project_key), escape(job_id));
         let raw: Value = self.get(&path, &[]).await?;
         if !raw.is_object() {
-            bail!("réponse du job {job_id} illisible");
+            bail!("{}", tr(format!("unreadable answer for job {job_id}"), format!("réponse du job {job_id} illisible")));
         }
         let base = raw.get("baseStatus").cloned().unwrap_or(Value::Null);
         let state = first_non_empty(&[state_of(&base, "state"), state_of(&raw, "state")]).to_uppercase();
@@ -302,9 +303,10 @@ fn failure_text(v: Option<&Value>) -> String {
 fn read_activities(raw: &Value, project_key: &str) -> (Vec<Activity>, String) {
     let (blobs, fields) = find_activities(raw);
     if blobs.is_empty() {
-        let mut note = "DSS n'a pas détaillé ce build en étapes : seul son état est suivi.".to_string();
+        let mut note = tr("DSS did not break this build down into steps: only its state is followed.", "DSS n'a pas détaillé ce build en étapes : seul son état est suivi.").to_string();
         if !fields.is_empty() {
-            note += &format!(" La réponse ne portait que : {}.", fields.join(", "));
+            let fields = fields.join(", ");
+            note += &tr(format!(" The answer only carried: {fields}."), format!(" La réponse ne portait que : {fields}."));
         }
         return (Vec::new(), note);
     }
@@ -337,7 +339,10 @@ fn read_activities(raw: &Value, project_key: &str) -> (Vec<Activity>, String) {
         let n = out.len();
         return (
             out,
-            format!("DSS ne dit pas ce que les {n} étapes de ce build écrivent : la progression est suivie, pas sa place sur le flow."),
+            tr(
+                format!("DSS does not say what the {n} steps of this build write: the progress is followed, not its place on the flow."),
+                format!("DSS ne dit pas ce que les {n} étapes de ce build écrivent : la progression est suivie, pas sa place sur le flow."),
+            ),
         );
     }
     (out, String::new())
@@ -407,7 +412,7 @@ impl Client {
         match self.job_log(project_key, &job.id, &f.activity).await {
             Err(e) => {
                 if f.message.is_empty() {
-                    f.note = format!("DSS n'a pas dit pourquoi ce build a échoué, et son log n'a pas pu être lu : {e:#}");
+                    f.note = tr(format!("DSS did not say why this build failed, and its log could not be read: {e:#}"), format!("DSS n'a pas dit pourquoi ce build a échoué, et son log n'a pas pu être lu : {e:#}"));
                 }
             }
             Ok(log) => {
@@ -417,7 +422,7 @@ impl Client {
                     f.source = "log".into();
                 }
                 if f.message.is_empty() && tail.is_empty() {
-                    f.note = "DSS n'a pas dit pourquoi ce build a échoué, et son log est vide.".into();
+                    f.note = tr("DSS did not say why this build failed, and its log is empty.", "DSS n'a pas dit pourquoi ce build a échoué, et son log est vide.").into();
                 }
                 f.log = tail;
             }
@@ -541,7 +546,7 @@ impl Client {
         let resp: Value = match self.get(&path, &[]).await {
             Ok(v) => v,
             Err(e) => {
-                return DatasetMetrics { note: format!("métriques illisibles : {e:#}"), unreadable: true, ..Default::default() };
+                return DatasetMetrics { note: tr(format!("unreadable metrics: {e:#}"), format!("métriques illisibles : {e:#}")), unreadable: true, ..Default::default() };
             }
         };
         let mut out = DatasetMetrics::default();
@@ -572,7 +577,11 @@ impl Client {
             }
         }
         if out.is_empty() {
-            out.note = "aucune métrique de build : cet objet n'a jamais été construit depuis cette instance, ou ses métriques ne sont pas calculées.".into();
+            out.note = tr(
+                "no build metric: this object was never built from this instance, or its metrics are not computed.",
+                "aucune métrique de build : cet objet n'a jamais été construit depuis cette instance, ou ses métriques ne sont pas calculées.",
+            )
+            .into();
         }
         out
     }

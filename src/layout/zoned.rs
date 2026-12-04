@@ -12,6 +12,7 @@
 //! other; what crosses between two zones is drawn once, as one link, the
 //! individual edges kept in the result marked `cross`.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap};
 
 use super::lanes::{fit_lane_headers, lane_boxes, lane_zones};
@@ -92,10 +93,10 @@ impl ZoneGroup {
     /// The line flow.js writes under the title (zoneHolds there).
     fn holds(&self) -> String {
         if self.nodes.is_empty() {
-            return "zone vide".into();
+            return tr("empty zone", "zone vide").into();
         }
         let (d, r, o) = self.counts();
-        [(d, "dataset"), (r, "recipe"), (o, "objet")]
+        [(d, "dataset"), (r, "recipe"), (o, tr("object", "objet"))]
             .iter()
             .filter(|(n, _)| *n > 0)
             .map(|(n, w)| format!("{n} {w}{}", if *n > 1 { "s" } else { "" }))

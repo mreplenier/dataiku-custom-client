@@ -2,8 +2,9 @@
 //! app.js): asked of the server's index of the whole instance, and asked
 //! again every 1.2 s while that index fills, since the answer grows. The
 //! last answer stays on screen while the next is asked, where the page went
-//! back to « Lecture du code… » at every ask.
+//! back to « Reading the code… » at every ask.
 
+use crate::i18n::tr;
 use eframe::egui;
 
 use super::Task;
@@ -55,16 +56,16 @@ impl CodeSearch {
             }
         }
         match &self.got {
-            None => Some("Lecture du code de l'instance…".into()),
+            None => Some(tr("Reading the instance's code…", "Lecture du code de l'instance…").into()),
             Some(Err(e)) => Some(e.clone()),
             Some(Ok(r)) => {
                 let p = r.progress;
                 if p.done || (p.total > 0 && p.read >= p.total) {
                     None
                 } else if p.total == 0 {
-                    Some("Lecture du code de l'instance…".into())
+                    Some(tr("Reading the instance's code…", "Lecture du code de l'instance…").into())
                 } else {
-                    Some(format!("Indexation en cours : {} recipes sur {} lues…", p.read, p.total))
+                    Some(tr(format!("Indexing: {} of {} recipes read…", p.read, p.total), format!("Indexation en cours : {} recipes sur {} lues…", p.read, p.total)))
                 }
             }
         }

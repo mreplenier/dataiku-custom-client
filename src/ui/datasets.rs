@@ -1,5 +1,6 @@
 //! A dataset's settings, and the renames of datasets and recipes.
 
+use crate::i18n::tr;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{Method, StatusCode};
@@ -62,10 +63,10 @@ struct Rename {
 /// build and a recipe save.
 pub(crate) fn dataset_read_only(inst: &Instance) -> Option<String> {
     (!inst.writable()).then(|| {
-        format!(
-            "L'instance {} est en lecture seule (rôle {}) : ses objets se modifient depuis le nœud de design.",
-            inst.name,
-            inst.role.as_str()
+        let (name, role) = (&inst.name, inst.role.as_str());
+        tr(
+            format!("Instance {name} is read-only (role {role}): its objects are changed from the design node."),
+            format!("L'instance {name} est en lecture seule (rôle {role}) : ses objets se modifient depuis le nœud de design."),
         )
     })
 }
@@ -82,7 +83,7 @@ async fn read_dataset(s: Server, q: Params) -> Response {
     let project = param(&q, "project").trim();
     let name = param(&q, "name").trim();
     if project.is_empty() || name.is_empty() {
-        return bad("paramètres project et name requis");
+        return bad(tr("project and name parameters required", "paramètres project et name requis"));
     }
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -113,7 +114,7 @@ async fn write_dataset(s: Server, raw: Bytes) -> Response {
     };
     let (project, name) = (req.project.trim(), req.name.trim());
     if project.is_empty() || name.is_empty() {
-        return bad("champs project et name requis");
+        return bad(tr("project and name fields required", "champs project et name requis"));
     }
     let client = match s.client(&req.instance) {
         Ok(c) => c,
@@ -128,10 +129,10 @@ fn rename_request(raw: &Bytes) -> Result<Rename, Response> {
     req.name = req.name.trim().to_string();
     req.new_name = req.new_name.trim().to_string();
     if req.project.is_empty() || req.name.is_empty() || req.new_name.is_empty() {
-        return Err(bad("champs project, name et newName requis"));
+        return Err(bad(tr("project, name and newName fields required", "champs project, name et newName requis")));
     }
     if req.new_name == req.name {
-        return Err(bad("le nouveau nom est le nom actuel"));
+        return Err(bad(tr("the new name is the current name", "le nouveau nom est le nom actuel")));
     }
     Ok(req)
 }
@@ -212,7 +213,7 @@ impl Server {
         // describes the project it came from.
         self.forget(&project_key(client, project));
         let settings = within(30, client.dataset_settings(project, name)).await.map_err(failed)?;
-        crate::journal!("ui: réglages de {project}/{name} enregistrés sur {}", client.instance().name);
+        crate::journal!("ui: settings of {project}/{name} saved on {}", client.instance().name);
         Ok(saved_response(project, settings))
     }
 
@@ -229,7 +230,7 @@ impl Server {
         self.forget(&key);
         self.forget_columns(&key);
         let settings = within(30, client.dataset_settings(project, new_name)).await.map_err(failed)?;
-        crate::journal!("ui: {project}/{name} renommé en {new_name} sur {}", client.instance().name);
+        crate::journal!("ui: {project}/{name} renamed to {new_name} on {}", client.instance().name);
         Ok(saved_response(project, settings))
     }
 
@@ -238,7 +239,7 @@ impl Server {
         client.rename_recipe(project, name, new_name).await?;
         // The graph names the recipe by id; the column index does not, and stays.
         self.forget(&project_key(client, project));
-        crate::journal!("ui: recipe {project}/{name} renommée en {new_name} sur {}", client.instance().name);
+        crate::journal!("ui: recipe {project}/{name} renamed to {new_name} on {}", client.instance().name);
         Ok(())
     }
 }

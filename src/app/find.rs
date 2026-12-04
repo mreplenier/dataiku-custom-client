@@ -1,11 +1,12 @@
 //! Find and replace in the code field, as find.js has it: Ctrl+F, Ctrl+H, a
 //! bar in the field's top right corner, every match lit behind the text.
 //! Replacing is an edit of the field like any other: Ctrl+Z takes it back,
-//! and "Tout" is one edit, so one Ctrl+Z.
+//! and "All" is one edit, so one Ctrl+Z.
 //!
 //! The regular expressions are the `regex` crate's, not JavaScript's: no
 //! look-around nor back-references, which say "Expression invalide".
 
+use crate::i18n::tr;
 use std::ops::Range;
 
 use eframe::egui::{self, Align2, Color32, Event, Key, Modifiers, Rect, Sense, Stroke, pos2, vec2};
@@ -25,7 +26,7 @@ const OPTIONS: [(&str, Key); 3] = [("Aa", Key::C), ("ab", Key::W), (".*", Key::R
 /// with the case on in the editor wants it on in the next one.
 #[derive(Clone, Default)]
 struct Shared {
-    /// Respecter la casse, mot entier, expression régulière.
+    /// Match case, whole word, regular expression.
     opts: [bool; 3],
     last: String,
 }
@@ -39,7 +40,7 @@ pub struct Find {
     matches: Vec<Range<usize>>,
     current: Option<usize>,
     error: bool,
-    /// "n remplacés", in place of the count until the next search.
+    /// "n replaced", in place of the count until the next search.
     said: Option<String>,
     /// What the matches were found in: the text, the query and the options.
     searched: u64,
@@ -205,7 +206,7 @@ impl Find {
         field.replace((first, last), &out);
         self.search(&field.text, first, opts);
         self.searched = self.key(&field.text, opts);
-        self.said = Some(format!("{n} remplacé{}", if n > 1 { "s" } else { "" }));
+        self.said = Some(tr(format!("{n} replaced"), format!("{n} remplacé{}", if n > 1 { "s" } else { "" })));
     }
 
     /// The keys, the bar over the field's `area`, and the matches handed to
@@ -242,7 +243,7 @@ impl Find {
             } else if ui.input_mut(|i| take(i, Key::Enter, |m| mod_(m) && m.alt)).is_some() {
                 self.replace_all(field, sh.opts);
             } else if ui.input_mut(|i| take(i, Key::Enter, |m| m.alt)).is_some() {
-                // Alt+Entrée: the matches as selections of their own.
+                // Alt+Enter: the matches as selections of their own.
                 if !self.matches.is_empty() {
                     let picked: Vec<Range<usize>> = self.matches.iter().take(MAX_COUNTED).cloned().collect();
                     self.close(field);
@@ -282,23 +283,26 @@ impl Find {
         let tw = |t: &str, f: egui::FontId| painter.layout_no_wrap(t.to_string(), f, Color32::WHITE).size().x;
         let n = self.matches.len();
         let count = if self.error {
-            "Expression invalide".to_string()
+            tr("Invalid expression", "Expression invalide").to_string()
         } else if let Some(s) = &self.said {
             s.clone()
         } else if self.query.is_empty() {
             String::new()
         } else if n == 0 {
-            "Aucun résultat".into()
+            tr("No results", "Aucun résultat").into()
         } else if n > MAX_COUNTED {
-            format!("{} sur plus de {MAX_COUNTED}", self.current.unwrap_or(0) + 1)
+            let at = self.current.unwrap_or(0) + 1;
+            tr(format!("{at} of more than {MAX_COUNTED}"), format!("{at} sur plus de {MAX_COUNTED}"))
         } else {
-            format!("{} sur {n}", self.current.unwrap_or(0) + 1)
+            let at = self.current.unwrap_or(0) + 1;
+            tr(format!("{at} of {n}"), format!("{at} sur {n}"))
         };
         let opt_w: Vec<f32> = OPTIONS.iter().map(|(l, _)| (tw(l, mono(11.0, 400)) + 8.0 + 2.0).max(22.0)).collect();
         let count_w = (tw(&count, sans(11.0, 400)) + 8.0).max(64.0);
         let tiny = |t: &str| 1.0 + 7.0 + tw(t, sans(12.0, 450)) + 7.0 + 1.0;
         let row1_fixed = opt_w.iter().sum::<f32>() + count_w + 3.0 * 24.0 + 7.0 * 2.0;
-        let row2_fixed = tiny("Remplacer") + tiny("Tout") + 2.0 * 2.0;
+        let (replace, all_label) = (tr("Replace", "Remplacer"), tr("All", "Tout"));
+        let row2_fixed = tiny(replace) + tiny(all_label) + 2.0 * 2.0;
         let fixed = if self.replacing { row1_fixed.max(row2_fixed) } else { row1_fixed };
         let natural = (row1_fixed + 180.0).max(if self.replacing { row2_fixed + 180.0 } else { 0.0 });
         let chrome = 1.0 + 3.0 + 24.0 + 2.0 + 3.0 + 1.0;
@@ -355,7 +359,7 @@ impl Find {
         };
         let top1 = inner.top();
         let q_rect = Rect::from_min_size(pos2(x, top1), vec2(input_w, 24.0));
-        let typed = input(ui, q_rect, 0, &mut self.query, "Rechercher", &mut self.focus);
+        let typed = input(ui, q_rect, 0, &mut self.query, tr("Find", "Rechercher"), &mut self.focus);
         x = q_rect.right() + 2.0;
         let mut toggled = false;
         for (k, (label, _)) in OPTIONS.iter().enumerate() {
@@ -398,9 +402,9 @@ impl Find {
         if self.replacing {
             let top2 = top1 + 24.0 + 3.0;
             let r_rect = Rect::from_min_size(pos2(x0, top2), vec2(rows_w - row2_fixed, 24.0));
-            input(ui, r_rect, 1, &mut self.with, "Remplacer par", &mut self.focus);
+            input(ui, r_rect, 1, &mut self.with, tr("Replace with", "Remplacer par"), &mut self.focus);
             let mut bx = r_rect.right() + 2.0;
-            for (label, hit) in [("Remplacer", &mut one), ("Tout", &mut all)] {
+            for (label, hit) in [(replace, &mut one), (all_label, &mut all)] {
                 let r = Rect::from_min_size(pos2(bx, row(top2) - 10.0), vec2(tiny(label), 20.0));
                 let (c, yes) = clicked(ui, r, label, none);
                 painter.text(r.center(), Align2::CENTER_CENTER, label, sans(12.0, 450), c);

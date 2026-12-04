@@ -47,6 +47,7 @@ pub(crate) fn render(page: &PageData) -> String {
         MODULES.iter().map(|m| format!("<link rel=\"modulepreload\" href=\"/static/{}\">\n", attr(m))).collect();
     INDEX
         .replace(MODULE_LOOP, &modules)
+        .replace("{{.Lang}}", crate::i18n::tr("en", "fr"))
         .replace("{{.Theme}}", &attr(page.theme))
         .replace("{{.Prefs}}", &js_value(&page.prefs))
         .replace("{{.Token}}", &js_string(page.token))

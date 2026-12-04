@@ -7,6 +7,7 @@
 //!
 //! One zone only: several, selected together on the map, are not ported.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
 
 use super::Task;
@@ -69,7 +70,7 @@ pub fn members<'a>(f: &'a FlowResponse, id: &str) -> impl Iterator<Item = &'a Fl
 impl ZonePanel {
     pub fn open(f: &FlowResponse, id: &str, serial: u32) -> Option<ZonePanel> {
         let z = f.zones.iter().find(|z| z.id == id)?;
-        let name = if z.name.is_empty() { if z.id.is_empty() { "Zone par défaut".into() } else { z.id.clone() } } else { z.name.clone() };
+        let name = if z.name.is_empty() { if z.id.is_empty() { tr("Default zone", "Zone par défaut").into() } else { z.id.clone() } } else { z.name.clone() };
         let mut panel = ZonePanel {
             id: id.into(),
             serial,
@@ -129,10 +130,10 @@ impl ZonePanel {
         }
         let name = self.field.trim().to_string();
         if name.is_empty() {
-            self.note = Some(("Une zone a besoin d'un nom.".into(), inspector::Tone::Failed));
+            self.note = Some((tr("A zone needs a name.", "Une zone a besoin d'un nom.").into(), inspector::Tone::Failed));
             return;
         }
-        self.note = Some(("Enregistrement…".into(), inspector::Tone::Running));
+        self.note = Some((tr("Saving…", "Enregistrement…").into(), inspector::Tone::Running));
         let (s, i, p, ids, color) = (server.clone(), instance.to_string(), project.to_string(), vec![self.id.clone()], self.chosen.clone());
         self.saving = Some(Task::spawn(ctx, async move {
             let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
@@ -146,13 +147,17 @@ impl ZonePanel {
             self.armed_at = Some(now);
             let s = if held > 1 { "s" } else { "" };
             self.del_note = Some((
-                if held > 0 { format!("La zone disparaît ; leurs {held} objet{s} rejoignent la zone par défaut, sans être supprimé{s}.") } else { "La zone disparaît : elle est vide, rien d'autre ne change.".into() },
+                if held > 0 {
+                    tr(format!("The zone goes; its {held} object{s} join the default zone, without being deleted."), format!("La zone disparaît ; leurs {held} objet{s} rejoignent la zone par défaut, sans être supprimé{s}."))
+                } else {
+                    tr("The zone goes: it is empty, nothing else changes.", "La zone disparaît : elle est vide, rien d'autre ne change.").into()
+                },
                 inspector::Tone::Failed,
             ));
             return;
         }
         self.armed_at = None;
-        self.del_note = Some(("Suppression…".into(), inspector::Tone::Running));
+        self.del_note = Some((tr("Deleting…", "Suppression…").into(), inspector::Tone::Running));
         let (s, i, p, ids) = (server.clone(), instance.to_string(), project.to_string(), vec![self.id.clone()]);
         self.deleting = Some(Task::spawn(ctx, async move {
             let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
@@ -166,7 +171,7 @@ impl ZonePanel {
         // The zone as the flow has it now: a reload after a save renames it
         // here too, and a zone gone from the flow closes the panel.
         let Some(z) = f.zones.iter().find(|z| z.id == self.id) else { return Some(Ask::Close) };
-        self.name = if z.name.is_empty() { if z.id.is_empty() { "Zone par défaut".into() } else { z.id.clone() } } else { z.name.clone() };
+        self.name = if z.name.is_empty() { if z.id.is_empty() { tr("Default zone", "Zone par défaut").into() } else { z.id.clone() } } else { z.name.clone() };
         self.color = z.color.clone();
         if let Some(got) = self.saving.as_mut().and_then(|t| t.ready()) {
             match std::mem::replace(got, Err(String::new())) {
@@ -208,7 +213,7 @@ impl ZonePanel {
         }
         let writable = server.client(instance).map(|c| (c.instance().writable(), c.instance().name.clone()));
         let (can, why) = match writable {
-            Ok((false, name)) => (false, format!("L'instance {name} est en lecture seule : ses zones se modifient depuis le nœud de design.")),
+            Ok((false, name)) => (false, tr(format!("Instance {name} is read-only: its zones are changed from the design node."), format!("L'instance {name} est en lecture seule : ses zones se modifient depuis le nœud de design."))),
             _ => (true, String::new()),
         };
         let reachable = can && self.editable();
@@ -227,26 +232,26 @@ impl ZonePanel {
         }
         kinds.sort_by(|a, b| b.1.cmp(&a.1));
         let parts: Vec<String> = kinds.iter().map(|(k, n)| format!("{n} {}{}", k.replace('_', " "), if *n > 1 { "s" } else { "" })).collect();
-        let mut summary = if held.is_empty() { "Aucun objet.".to_string() } else { parts.join(" · ") };
+        let mut summary = if held.is_empty() { tr("No object.", "Aucun objet.").to_string() } else { parts.join(" · ") };
         if !self.editable() {
-            summary += " — la zone des objets rangés nulle part : elle ne se renomme ni ne se supprime.";
+            summary += tr(" — the zone of objects put nowhere: it is neither renamed nor deleted.", " — la zone des objets rangés nulle part : elle ne se renomme ni ne se supprime.");
         }
         let g = super::sample::wrapped(&painter, summary, sans(12.0, 400), p.text_dim, w, LINE);
         let h = g.size().y;
         painter.galley(pos2(x, y), g, p.text_dim);
         y += h;
 
-        // `.zone-box`: the name, the colours, Enregistrer.
+        // `.zone-box`: the name, the colours, Save.
         y += 14.0;
         painter.hline(x..=x + w, y + 0.5, Stroke::new(1.0, p.border));
         y += 1.0 + 13.0;
-        form::label(&painter, p, x, y, "Nom");
+        form::label(&painter, p, x, y, tr("Name", "Nom"));
         y += LINE + 5.0;
         let id = ui.make_persistent_id("zn-name");
         let resp = kit::input(ui, &painter, p, Rect::from_min_size(pos2(x, y), vec2(w, 29.0)), id, &mut self.field, "", sans(13.0, 400), vec2(10.0, 0.0), reachable, None);
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         y += 29.0 + 11.0;
-        form::label(&painter, p, x, y, "Couleur");
+        form::label(&painter, p, x, y, tr("Colour", "Couleur"));
         y += LINE + 5.0;
         // `.zn-colors`: 22 px swatches 6 apart, wrapping, the free choice last.
         let mut sx = x;
@@ -288,7 +293,7 @@ impl ZonePanel {
             self.picking = false;
             self.offer(f);
         }
-        // « Autre couleur » : the page's colour input, as a picker under it.
+        // « Other colour »: the page's colour input, as a picker under it.
         if self.picking {
             let mut c = hex(if self.chosen.is_empty() { "#8a8f98" } else { &self.chosen }).unwrap_or(p.text_faint);
             let area = egui::Area::new(ui.scope_id().with("zn-picker")).fixed_pos(pos2(custom.left(), custom.bottom() + 4.0)).order(egui::Order::Foreground);
@@ -306,7 +311,7 @@ impl ZonePanel {
         y += 22.0 + 8.0;
         let save = Rect::from_min_size(pos2(x, y), vec2(w, 26.0));
         let look = if can && self.dirty() && self.saving.is_none() { ButtonLook::Primary } else { ButtonLook::PrimaryOff };
-        let clicked = inspector::button(ui, &painter, p, save, "Enregistrer", look, 12.0).clicked() && look == ButtonLook::Primary;
+        let clicked = inspector::button(ui, &painter, p, save, tr("Save", "Enregistrer"), look, 12.0).clicked() && look == ButtonLook::Primary;
         if clicked || (enter && reachable) {
             self.save(server, ui.ctx(), instance, project);
         }
@@ -318,10 +323,11 @@ impl ZonePanel {
         y += 14.0;
         painter.hline(x..=x + w, y + 0.5, Stroke::new(1.0, p.border));
         y += 1.0 + 13.0;
-        painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, "Contenu", sans(12.0, 400), p.text_faint);
+        painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, tr("Content", "Contenu"), sans(12.0, 400), p.text_faint);
         y += LINE + 6.0 + 6.0 + 8.0;
         let n = held.len();
-        let label = if n > 0 { format!("Sélectionner ses {n} objet{}", if n > 1 { "s" } else { "" }) } else { "Aucun objet à sélectionner".into() };
+        let s = if n > 1 { "s" } else { "" };
+        let label = if n > 0 { tr(format!("Select its {n} object{s}"), format!("Sélectionner ses {n} objet{s}")) } else { tr("No object to select", "Aucun objet à sélectionner").into() };
         // `.btn.multi-go`: no border, its word at the start, its hover in
         // over --dur.
         let select = Rect::from_min_size(pos2(x, y), vec2(w, 26.0));
@@ -346,10 +352,10 @@ impl ZonePanel {
         let del = Rect::from_min_size(pos2(x, y), vec2(w, 29.0));
         let default = self.id == crate::model::DEFAULT_ZONE_ID;
         let open = reachable && !default && self.deleting.is_none();
-        let word = if self.armed_at.is_some() { "Confirmer la suppression" } else { "Supprimer la zone…" };
+        let word = if self.armed_at.is_some() { tr("Confirm the deletion", "Confirmer la suppression") } else { tr("Delete the zone…", "Supprimer la zone…") };
         let resp = inspector::button(ui, &painter, p, del, word, if open { ButtonLook::Danger } else { ButtonLook::Disabled }, 13.0);
         if default {
-            resp.clone().on_hover_text("La zone par défaut ne se supprime pas : ses objets n'auraient nulle part où aller.");
+            resp.clone().on_hover_text(tr("The default zone cannot be deleted: its objects would have nowhere to go.", "La zone par défaut ne se supprime pas : ses objets n'auraient nulle part où aller."));
         }
         if resp.clicked() && open {
             self.remove(server, ui.ctx(), instance, project, n, now);

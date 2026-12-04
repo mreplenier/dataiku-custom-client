@@ -4,6 +4,7 @@
 //! place DSS is written to. It stays put while the seat's occupant changes:
 //! its right edge is the seat's left edge, wherever that is.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Rect, Stroke, pos2, vec2};
 
 use super::Task;
@@ -32,7 +33,7 @@ pub struct Reference {
 /// What the reference asks of the flow.
 pub enum Ask {
     Close,
-    /// "Éditer": this recipe into the editor, the editor's beside.
+    /// "Edit": this recipe into the editor, the editor's beside.
     Swap,
 }
 
@@ -43,7 +44,7 @@ impl Reference {
         let now = ctx.input(|i| i.time);
         let read = read(server, ctx, instance, project, name);
         match was {
-            Some(r) => Reference { instance: instance.into(), project: project.into(), name: name.into(), kind: kind.into(), read, note: ("Lecture…".into(), false), ..r },
+            Some(r) => Reference { instance: instance.into(), project: project.into(), name: name.into(), kind: kind.into(), read, note: (tr("Reading…", "Lecture…").into(), false), ..r },
             None => Reference {
                 instance: instance.into(),
                 project: project.into(),
@@ -52,7 +53,7 @@ impl Reference {
                 read,
                 field: None,
                 find: Default::default(),
-                note: ("Lecture…".into(), false),
+                note: (tr("Reading…", "Lecture…").into(), false),
                 since: now,
                 right: (f32::NAN, 0.0, now),
             },
@@ -62,7 +63,7 @@ impl Reference {
     /// `refreshReference`: the same recipe, read again.
     fn refresh(&mut self, server: &Server, ctx: &egui::Context) {
         self.read = read(server, ctx, &self.instance, &self.project, &self.name);
-        self.note = ("Lecture…".into(), false);
+        self.note = (tr("Reading…", "Lecture…").into(), false);
     }
 
     /// `.reference` against `seat`, the seat's width with its edges (0 when
@@ -78,7 +79,8 @@ impl Reference {
                     self.kind = if r.r#type.is_empty() { "recipe".into() } else { r.r#type.clone() };
                     // Another project's recipe says where it is from.
                     let from = if self.project != project { format!("{} · ", self.project) } else { String::new() };
-                    self.note = (format!("{from}lue à {} · lecture seule", chrono::Local::now().format("%H:%M")), false);
+                    let at = chrono::Local::now().format("%H:%M");
+                    self.note = (tr(format!("{from}read at {at} · read-only"), format!("{from}lue à {at} · lecture seule")), false);
                 }
                 Err(e) if !e.is_empty() => {
                     self.field = None;
@@ -126,13 +128,14 @@ impl Reference {
         let _ = ui.interact(panel, ui.make_persistent_id("reference"), egui::Sense::click_and_drag());
         let mut asked = None;
 
-        // `.editor-head`: the badge, the name, Éditer and the two buttons,
+        // `.editor-head`: the badge, the name, Edit and the two buttons,
         // shrunk as flex shrinks them when the name is long: the name and the
         // icons give way in proportion, the button keeps its word.
         let inner = Rect::from_min_max(panel.min + vec2(1.0 + 12.0, 1.0 + 10.0), pos2(panel.right() - 1.0 - 10.0, panel.bottom()));
         let badge = kit::Badge { text: self.kind.clone(), ground: p.bg_active, ink: p.text_dim, dot: p.text_faint };
         let badge_w = badge.width(&painter);
-        let swap_w = kit::tiny_width(&painter, p, "Éditer");
+        let edit = tr("Edit", "Éditer");
+        let swap_w = kit::tiny_width(&painter, p, edit);
         let font = sans(13.0, 550);
         let measure = |t: &str| {
             let mut job = egui::text::LayoutJob::single_section(t.into(), egui::TextFormat { font_id: font.clone(), extra_letter_spacing: -0.13, ..Default::default() });
@@ -165,10 +168,10 @@ impl Reference {
         let close = Rect::from_min_size(pos2(inner.right() - icon, mid - 12.0), vec2(icon, 24.0));
         let refresh = close.translate(vec2(-icon - 9.0, 0.0));
         let swap = Rect::from_min_size(pos2(refresh.left() - 9.0 - swap_w, mid - 10.0), vec2(swap_w, 20.0));
-        if self.field.is_some() && kit::tiny(ui, &painter, p, swap, ui.make_persistent_id("ref-swap"), "Éditer", false) {
+        if self.field.is_some() && kit::tiny(ui, &painter, p, swap, ui.make_persistent_id("ref-swap"), edit, false) {
             asked = Some(Ask::Swap);
         } else if self.field.is_none() {
-            painter.text(swap.center(), Align2::CENTER_CENTER, "Éditer", sans(12.0, 450), p.text_faint);
+            painter.text(swap.center(), Align2::CENTER_CENTER, edit, sans(12.0, 450), p.text_faint);
         }
         if super::editor::icon_button(ui, &painter, p, refresh, "ref-refresh", |pt, c, k| {
             // The page's arc and its arrow head.

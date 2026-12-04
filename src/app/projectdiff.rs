@@ -1,9 +1,10 @@
-//! « Comparer », as diff.js shows it: the project against another instance.
+//! « Compare », as diff.js shows it: the project against another instance.
 //! The flow is painted by the verdict — only here in green, different in
 //! amber, the rest receding — and the list the island turns into holds the
 //! differences, filtered by kind, with the objects only the other instance
 //! has, which have no card to paint.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
@@ -25,10 +26,10 @@ const LINE_15: f32 = 12.0 * 1.5;
 /// `WORDS`.
 fn word(status: &str) -> &str {
     match status {
-        DIFF_CHANGED => "modifié",
-        DIFF_ONLY_HERE => "seulement ici",
-        DIFF_ONLY_THERE => "seulement là-bas",
-        DIFF_SAME => "identique",
+        DIFF_CHANGED => tr("changed", "modifié"),
+        DIFF_ONLY_HERE => tr("only here", "seulement ici"),
+        DIFF_ONLY_THERE => tr("only there", "seulement là-bas"),
+        DIFF_SAME => tr("identical", "identique"),
         s => s,
     }
 }
@@ -38,11 +39,11 @@ fn kind_word(k: &str) -> &str {
     match k {
         "dataset" => "Datasets",
         "recipe" => "Recipes",
-        "managed_folder" => "Dossiers",
-        "saved_model" => "Modèles",
-        "streaming_endpoint" => "Flux",
-        "model_evaluation_store" => "Évaluations",
-        "scenario" => "Scénarios",
+        "managed_folder" => tr("Folders", "Dossiers"),
+        "saved_model" => tr("Models", "Modèles"),
+        "streaming_endpoint" => tr("Streams", "Flux"),
+        "model_evaluation_store" => tr("Evaluations", "Évaluations"),
+        "scenario" => tr("Scenarios", "Scénarios"),
         k => k,
     }
 }
@@ -83,8 +84,8 @@ impl ProjectDiff {
             Some(d) => {
                 let c = d.diff.counts;
                 match c.changed + c.only_here + c.only_there {
-                    0 => format!("{} → {} · identiques", d.diff.here, d.diff.there),
-                    n => format!("{} → {} · {n} écart{}", d.diff.here, d.diff.there, if n > 1 { "s" } else { "" }),
+                    0 => format!("{} → {} · {}", d.diff.here, d.diff.there, tr("identical", "identiques")),
+                    n => format!("{} → {} · {n} {}{}", d.diff.here, d.diff.there, tr("difference", "écart"), if n > 1 { "s" } else { "" }),
                 }
             }
             _ => format!("{} → {}", self.pair.0, self.pair.1),
@@ -185,8 +186,8 @@ impl ProjectDiff {
         let empty = |y: f32, text: &str| y + paint(&painter, pos2(x, y), w, &[(text.to_string(), sans(12.0, 400), p.text_faint)], LINE_15);
         let Some(d) = &self.current else {
             let text = match &self.failed {
-                Some(e) => format!("Comparaison impossible : {e}"),
-                None => "Lecture des deux instances…".into(),
+                Some(e) => tr(format!("Comparison impossible: {e}"), format!("Comparaison impossible : {e}")),
+                None => tr("Reading both instances…", "Lecture des deux instances…").into(),
             };
             y = empty(y, &text);
             motion::end(ui, pic);
@@ -215,7 +216,7 @@ impl ProjectDiff {
             self.kind = None;
         }
         if counts.len() >= 2 {
-            let mut labels = vec![("Tout", rows.len())];
+            let mut labels = vec![(tr("All", "Tout"), rows.len())];
             labels.extend(counts.iter().map(|&(k, n)| (kind_word(k), n)));
             let pressed = match &self.kind {
                 None => 0,
@@ -229,13 +230,13 @@ impl ProjectDiff {
         }
 
         if rows.is_empty() {
-            y = empty(y, "Les deux instances portent le même projet, code des recipes compris.");
+            y = empty(y, tr("Both instances hold the same project, recipe code included.", "Les deux instances portent le même projet, code des recipes compris."));
             motion::end(ui, pic);
             return y;
         }
         let shown: Vec<&DiffObject> = rows.into_iter().filter(|o| self.kind.as_ref().is_none_or(|k| *k == o.kind)).collect();
         if shown.is_empty() {
-            y = empty(y, "Aucun écart de ce type.");
+            y = empty(y, tr("No difference of this kind.", "Aucun écart de ce type."));
         }
         for (k, o) in shown.iter().enumerate() {
             // `.diff-item`: 7 px, the row, its reasons, 7 px.
@@ -290,12 +291,19 @@ fn code_note(d: &DiffResponse) -> String {
     if d.code_read == 0 && d.code_unread == 0 && d.code_skipped == 0 {
         return String::new();
     }
-    let mut out = vec![format!("Code comparé sur {} recipe{}.", d.code_read, if d.code_read > 1 { "s" } else { "" })];
+    let s = if d.code_read > 1 { "s" } else { "" };
+    let mut out = vec![tr(format!("Code compared on {} recipe{s}.", d.code_read), format!("Code comparé sur {} recipe{s}.", d.code_read))];
     if d.code_unread > 0 {
-        out.push(format!("{} dont le code n'a pas pu être lu des deux côtés — c'est dit sur la ligne de l'objet.", d.code_unread));
+        out.push(tr(
+                format!("{} whose code could not be read on both sides — it is said on the object's line.", d.code_unread),
+                format!("{} dont le code n'a pas pu être lu des deux côtés — c'est dit sur la ligne de l'objet.", d.code_unread),
+            ));
     }
     if d.code_skipped > 0 {
-        out.push(format!("{} de plus n'ont pas été ouvertes : au-delà, la lecture est un tir de requêtes que personne n'a demandé.", d.code_skipped));
+        out.push(tr(
+                format!("{} more were not opened: beyond that, reading is a volley of requests nobody asked for.", d.code_skipped),
+                format!("{} de plus n'ont pas été ouvertes : au-delà, la lecture est un tir de requêtes que personne n'a demandé.", d.code_skipped),
+            ));
     }
     out.join(" ")
 }

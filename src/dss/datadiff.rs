@@ -5,8 +5,9 @@
 //! matches them by a key column. A key read on one side and not the other is not
 //! yet a missing row: it is asked about on the other side directly, and only a
 //! key that side then says it does not have is reported missing. Until then the
-//! row is « non vérifiée », never « absente ».
+//! row is « unchecked », never « missing ».
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{Result, bail};
@@ -74,13 +75,13 @@ struct Side<'a> {
 
 fn index_rows<'a>(header: &'a [String], rows: &'a [Vec<String>], key: &str) -> Result<Side<'a>> {
     let Some(k) = header.iter().rposition(|h| h == key) else {
-        bail!("la colonne {key} n'a pas été lue");
+        bail!("{}", tr(format!("column {key} was not read"), format!("la colonne {key} n'a pas été lue")));
     };
     let mut s = Side { header, rows: HashMap::new(), order: Vec::new() };
     for row in rows {
         let v = at(row, k);
         if s.rows.insert(v, row).is_some() {
-            bail!("la clé {key} n'identifie pas les lignes : « {v} » y est deux fois");
+            bail!("{}", tr(format!("key {key} does not identify the rows: « {v} » is in it twice"), format!("la clé {key} n'identifie pas les lignes : « {v} » y est deux fois")));
         }
         s.order.push(v);
     }
@@ -192,14 +193,14 @@ impl DataDiff {
                 parts.push(format!("{n} {}", if n > 1 { many } else { one }));
             }
         };
-        add(self.same, "identique", "identiques");
-        add(self.changed, "modifiée", "modifiées");
-        let (h, t) = (format!("seulement sur {here}"), format!("seulement sur {there}"));
+        add(self.same, tr("identical", "identique"), tr("identical", "identiques"));
+        add(self.changed, tr("changed", "modifiée"), tr("changed", "modifiées"));
+        let (h, t) = (tr(format!("only on {here}"), format!("seulement sur {here}")), tr(format!("only on {there}"), format!("seulement sur {there}")));
         add(self.here_only, &h, &h);
         add(self.there_only, &t, &t);
-        add(self.unknown, "non vérifiée", "non vérifiées");
+        add(self.unknown, tr("unchecked", "non vérifiée"), tr("unchecked", "non vérifiées"));
         if parts.is_empty() {
-            return "Aucune ligne lue d'un côté comme de l'autre".into();
+            return tr("No row read on either side", "Aucune ligne lue d'un côté comme de l'autre").into();
         }
         parts.join(" · ")
     }

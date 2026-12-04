@@ -2,6 +2,7 @@
 //! out: a section's legend, a field's label, the name with its own button,
 //! a hint, and the description with the tags under it.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, pos2, vec2};
 
 use super::kit;
@@ -44,12 +45,13 @@ pub fn hint(painter: &egui::Painter, p: &Palette, x: f32, y: f32, w: f32, text: 
 /// by the button or by Enter.
 #[allow(clippy::too_many_arguments)]
 pub fn name_row(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32, y: f32, w: f32, name: &mut String, editable: bool, id: &str) -> (f32, bool) {
-    let tiny = kit::tiny_width(painter, p, "Renommer");
+    let label = tr("Rename", "Renommer");
+    let tiny = kit::tiny_width(painter, p, label);
     let field = Rect::from_min_size(pos2(x, y), vec2(w - 6.0 - tiny, 29.0));
     let resp = kit::input(ui, painter, p, field, ui.make_persistent_id(id), name, "", mono(12.0, 400), vec2(10.0, 0.0), editable, None);
     let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
     let rename = Rect::from_min_size(pos2(field.right() + 6.0, field.center().y - 10.0), vec2(tiny, 20.0));
-    let clicked = kit::tiny(ui, painter, p, rename, ui.make_persistent_id((id, "rename")), "Renommer", false);
+    let clicked = kit::tiny(ui, painter, p, rename, ui.make_persistent_id((id, "rename")), label, false);
     (field.bottom(), clicked || enter)
 }
 

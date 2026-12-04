@@ -9,6 +9,7 @@
 //! There is no "file at revision" call, so a version is never shown whole: what
 //! is shown is a patch, read back into the lines the instance comparison draws.
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
@@ -108,29 +109,29 @@ static RENAMED: LazyLock<Regex> =
 /// The messages DSS writes itself, worded; one it does not recognise is kept.
 fn summary(message: &str) -> String {
     if message.starts_with("Saved ") {
-        return "enregistrement".into();
+        return tr("save", "enregistrement").into();
     }
     if message.starts_with("Created ") {
-        return "création".into();
+        return tr("creation", "création").into();
     }
     if message.starts_with("Deleted ") {
-        return "suppression".into();
+        return tr("deletion", "suppression").into();
     }
     if message.starts_with("Updated dataset ") && message.ends_with(" schema") {
-        return "schéma mis à jour".into();
+        return tr("schema updated", "schéma mis à jour").into();
     }
     // Written when the recipe is changed for it rather than saved by someone.
     if message.starts_with("Updated recipe ") {
-        return "mise à jour par DSS".into();
+        return tr("updated by DSS", "mise à jour par DSS").into();
     }
     if let Some(m) = REVERTED.captures(message) {
-        return format!("projet restauré à {}", &m[1][..m[1].len().min(8)]);
+        return format!("{} {}", tr("project reverted to", "projet restauré à"), &m[1][..m[1].len().min(8)]);
     }
     // Which object was renamed is said: a recipe's file changes when the dataset
     // it writes is renamed, and its list shows that commit too.
     if let Some(m) = RENAMED.captures(message) {
-        let word = if &m[1] == "recipe" { "recipe renommée" } else { "dataset renommé" };
-        return format!("{word} : {} → {}", &m[2], &m[3]);
+        let word = if &m[1] == "recipe" { tr("recipe renamed", "recipe renommée") } else { tr("dataset renamed", "dataset renommé") };
+        return format!("{word}{} {} → {}", tr(":", " :"), &m[2], &m[3]);
     }
     message.trim().into()
 }
@@ -261,7 +262,7 @@ pub struct GitPatch {
 pub fn read_git_patch(project_key: &str, raw: &Value) -> Result<GitPatch> {
     let read = |k: &str| -> Option<RawCommit> { raw.get(k).filter(|v| !v.is_null()).and_then(|v| serde_json::from_value(v.clone()).ok()) };
     if !raw.is_object() {
-        bail!("diff illisible : réponse inattendue");
+        bail!("{}", tr("unreadable diff: unexpected answer", "diff illisible : réponse inattendue"));
     }
     let mut out = GitPatch {
         from: read("commitFrom").map(|c| c.commit(project_key)),
@@ -348,7 +349,7 @@ fn read_patch(patch: &[String]) -> Vec<DiffLine> {
 /// version off a file that has drifted would give a text nobody ever saved.
 pub fn reverse_file(current: &str, f: &FilePatch) -> Result<String> {
     if f.change_type == "ADD" {
-        bail!("ce fichier n'existait pas encore dans cette version");
+        bail!("{}", tr("this file did not exist yet in this version", "ce fichier n'existait pas encore dans cette version"));
     }
     let ends_with_eol = current.ends_with('\n');
     let cur: Vec<&str> = if current.is_empty() { Vec::new() } else { current.strip_suffix('\n').unwrap_or(current).split('\n').collect() };
@@ -367,12 +368,12 @@ pub fn reverse_file(current: &str, f: &FilePatch) -> Result<String> {
             _ => {}
         }
         if l.here < 1 || l.here - 1 < at || l.here > cur.len() {
-            return Err(anyhow!("la ligne {} du patch n'existe pas dans le fichier lu", l.here));
+            return Err(anyhow!("{}", tr(format!("line {} of the patch does not exist in the file read", l.here), format!("la ligne {} du patch n'existe pas dans le fichier lu", l.here))));
         }
         old.extend_from_slice(&cur[at..l.here - 1]);
         at = l.here - 1;
         if cur[at] != l.text {
-            bail!("la ligne {} n'est pas celle que le dépôt Git a gardée", l.here);
+            bail!("{}", tr(format!("line {} is not the one the Git repository kept", l.here), format!("la ligne {} n'est pas celle que le dépôt Git a gardée", l.here)));
         }
         at += 1;
         if l.kind == " " {
@@ -392,7 +393,7 @@ pub fn reverse_file(current: &str, f: &FilePatch) -> Result<String> {
 }
 
 fn fold_text(n: usize) -> String {
-    if n == 1 { "… 1 ligne identique".into() } else { format!("… {n} lignes identiques") }
+    if n == 1 { tr("… 1 identical line", "… 1 ligne identique").into() } else { tr(format!("… {n} identical lines"), format!("… {n} lignes identiques")) }
 }
 
 /// The files of the project's repository an object lives in. A recipe is two:
@@ -411,12 +412,15 @@ pub fn object_files(kind: &str, name: &str, recipe_type: &str) -> (Vec<String>, 
             if is_code_recipe(recipe_type) {
                 return (
                     files,
-                    format!("l'extension du code d'une recipe {recipe_type} n'est pas connue ici : seuls ses réglages sont suivis"),
+                    tr(
+                        format!("the code extension of a {recipe_type} recipe is not known here: only its settings are followed"),
+                        format!("l'extension du code d'une recipe {recipe_type} n'est pas connue ici : seuls ses réglages sont suivis"),
+                    ),
                 );
             }
             (files, String::new())
         }
-        _ => (Vec::new(), "cet objet n'a pas de fichier connu dans l'historique du projet".into()),
+        _ => (Vec::new(), tr("this object has no known file in the project's history", "cet objet n'a pas de fichier connu dans l'historique du projet").into()),
     }
 }
 

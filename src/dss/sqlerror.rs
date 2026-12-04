@@ -7,6 +7,7 @@
 //! steps, and where one of them cannot be crossed the answer says so instead of
 //! marking the nearest word.
 
+use crate::i18n::tr;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
@@ -118,7 +119,7 @@ pub fn locate_error(rt: &RunText, message: &str) -> Option<ErrorPlace> {
     };
     if cands.is_empty() {
         return Some(ErrorPlace {
-            note: "La position donnée par la base est hors du texte envoyé : elle n'est pas marquée.".into(),
+            note: tr("The position the database gives is outside the text sent: it is not marked.", "La position donnée par la base est hors du texte envoyé : elle n'est pas marquée.").into(),
             ..Default::default()
         });
     }
@@ -144,18 +145,29 @@ pub fn locate_error(rt: &RunText, message: &str) -> Option<ErrorPlace> {
     }
     if hits.len() == 1 {
         let (mark, n) = &hits[0];
-        let mut note = format!("Ligne {}", mark.line);
+        let mut note = format!("{} {}", tr("Line", "Ligne"), mark.line);
         if !n.is_empty() {
             note += &format!(", {n}");
         }
         return Some(ErrorPlace { marks: vec![*mark], note: note + "." });
     }
     let note = if hits.len() > 1 {
-        "La base donne une ligne sans dire de quelle instruction du script elle compte : plusieurs places sont possibles, aucune n'est marquée.".to_string()
+        tr(
+            "The database gives a line without saying which statement of the script it counts from: several places are possible, none is marked.",
+            "La base donne une ligne sans dire de quelle instruction du script elle compte : plusieurs places sont possibles, aucune n'est marquée.",
+        )
+        .to_string()
     } else if outside {
-        "La base désigne ce que dku ajoute autour de la requête pour en limiter les lignes, pas le texte tapé : rien n'est marqué.".to_string()
+        tr(
+            "The database points at what dku adds around the query to limit its rows, not at the typed text: nothing is marked.",
+            "La base désigne ce que dku ajoute autour de la requête pour en limiter les lignes, pas le texte tapé : rien n'est marqué.",
+        )
+        .to_string()
     } else if mismatch {
-        format!("À la position donnée par la base, le texte envoyé ne porte pas « {look} » : la place n'est pas marquée.")
+        tr(
+            format!("At the position the database gives, the text sent does not hold « {look} »: the place is not marked."),
+            format!("À la position donnée par la base, le texte envoyé ne porte pas « {look} » : la place n'est pas marquée."),
+        )
     } else {
         return None;
     };
@@ -257,7 +269,9 @@ struct SentMap<'a> {
     vars: Vec<(usize, usize)>,
 }
 
-const LOST: &str = "Le texte envoyé ne se relit pas sur le texte tapé : la place n'est pas marquée.";
+fn lost() -> &'static str {
+    tr("The text sent does not read back onto the typed text: the place is not marked.", "Le texte envoyé ne se relit pas sur le texte tapé : la place n'est pas marquée.")
+}
 
 /// Rebuilds what was sent from what was typed, keeping where every byte came
 /// from, and checks the rebuilt text against the real one: a step of the run
@@ -276,7 +290,7 @@ fn read_back(rt: &RunText) -> Result<SentMap<'_>, &'static str> {
         // passes of `substitute` only ever work inside a value.
         let (value, _, missing) = substitute(m.as_str(), &rt.vars);
         if !missing.is_empty() {
-            return Err(LOST);
+            return Err(lost());
         }
         let k = vars.len() as i64;
         vars.push((m.start(), m.end()));
@@ -287,7 +301,7 @@ fn read_back(rt: &RunText) -> Result<SentMap<'_>, &'static str> {
     from.extend((at..rt.typed.len()).map(|i| i as i64));
     sub.push_str(&rt.typed[at..]);
     if sub != rt.substituted {
-        return Err(LOST);
+        return Err(lost());
     }
     let (cut, idx) = strip_comments_at(&rt.substituted, true);
     let mut sm = SentMap {
@@ -303,14 +317,14 @@ fn read_back(rt: &RunText) -> Result<SentMap<'_>, &'static str> {
     let mut cut_starts = Vec::with_capacity(stmts.len());
     let mut pos = 0;
     for st in &stmts {
-        let i = cut[pos..].find(&st.sql).ok_or(LOST)?;
+        let i = cut[pos..].find(&st.sql).ok_or_else(lost)?;
         cut_starts.push(pos + i);
         pos += i + st.sql.len();
     }
     pos = 0;
     for &k in &rt.sent {
-        let st = stmts.get(k).ok_or(LOST)?;
-        let i = rt.sql[pos..].find(&st.sql).ok_or(LOST)?;
+        let st = stmts.get(k).ok_or_else(lost)?;
+        let i = rt.sql[pos..].find(&st.sql).ok_or_else(lost)?;
         sm.sql_at.push(pos + i);
         sm.sql_end.push(pos + i + st.sql.len());
         sm.cut_at.push(cut_starts[k]);
@@ -385,11 +399,11 @@ impl SentMap<'_> {
             let span = self.vars[(-1 - v) as usize];
             a = span.0 as i64;
             b = span.1 as i64 - 1;
-            note = format!("dans la valeur de {}", &self.rt.typed[span.0..span.1]);
+            note = format!("{} {}", tr("in the value of", "dans la valeur de"), &self.rt.typed[span.0..span.1]);
         } else if b < a {
             return None;
         } else if at_end {
-            note = "à la fin de l'instruction, qui s'arrête avant d'être complète".into();
+            note = tr("at the end of the statement, which stops before it is complete", "à la fin de l'instruction, qui s'arrête avant d'être complète").into();
         }
         let (a, b) = (a as usize, b as usize);
         Some((ErrorMark { line: self.typed.line(a), from: self.typed.off(a), to: self.typed.off(b + 1) }, note))
@@ -428,14 +442,21 @@ fn find_name(typed: &str, name: &str) -> ErrorPlace {
         }
     }
     let note = match marks.len() {
-        0 => format!(
-            "« {name} » ne figure pas tel quel dans le texte tapé, et la base ne donne pas de position : rien n'est marqué."
+        0 => tr(
+            format!("« {name} » does not appear as such in the typed text, and the database gives no position: nothing is marked."),
+            format!("« {name} » ne figure pas tel quel dans le texte tapé, et la base ne donne pas de position : rien n'est marqué."),
         ),
-        1 => format!(
-            "Ligne {} : la base ne donne pas de position, « {name} » n'est écrit qu'à cet endroit.",
-            marks[0].line
+        1 => {
+            let line = marks[0].line;
+            tr(
+                format!("Line {line}: the database gives no position, « {name} » is written only there."),
+                format!("Ligne {line} : la base ne donne pas de position, « {name} » n'est écrit qu'à cet endroit."),
+            )
+        }
+        n => tr(
+            format!("The database gives no position: the {n} places where « {name} » is written are marked."),
+            format!("La base ne donne pas de position : les {n} endroits où « {name} » est écrit sont marqués."),
         ),
-        n => format!("La base ne donne pas de position : les {n} endroits où « {name} » est écrit sont marqués."),
     };
     ErrorPlace { marks, note }
 }

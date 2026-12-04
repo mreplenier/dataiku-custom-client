@@ -17,27 +17,42 @@ use super::Task;
 use super::kit::{self, Icon, Item};
 use super::motion::{self, Look};
 use super::theme::{Palette, mono, sans};
+use crate::i18n::tr;
 use crate::ui::Server;
 use crate::ui::history::Answer;
 use crate::ui::settings::{GitLabUpdate, InstanceUpdate, SecretState, SettingsResponse, SettingsUpdate, SnowflakeTest, SnowflakeUpdate, TestResult};
 
 /// The tabs, in the page's order.
-const TABS: [(Icon, &str); 6] = [
-    (Icon::TabInstances, "Instances"),
-    (Icon::TabRepo, "GitLab"),
-    (Icon::TabSnowflake, "Snowflake"),
-    (Icon::TabAppearance, "Apparence"),
-    (Icon::TabSql, "Éditeur SQL"),
-    (Icon::TabStorage, "Stockage"),
+const TABS: [(Icon, &str, &str); 6] = [
+    (Icon::TabInstances, "Instances", "Instances"),
+    (Icon::TabRepo, "GitLab", "GitLab"),
+    (Icon::TabSnowflake, "Snowflake", "Snowflake"),
+    (Icon::TabAppearance, "Appearance", "Apparence"),
+    (Icon::TabSql, "SQL editor", "Éditeur SQL"),
+    (Icon::TabStorage, "Storage", "Stockage"),
 ];
 
 /// `line-height: 1.45` at --fs-xs, and at --fs-sm.
 const LINE: f32 = 12.0 * 1.45;
 const LINE_SM: f32 = 13.0 * 1.45;
 
-const THEMES: [(&str, &str); 4] = [("", "Le dernier choisi"), ("light", "Clair"), ("dark", "Sombre"), ("system", "Celui du système")];
-const NAME_CASES: [(&str, &str); 3] = [("", "Tels que le schéma les écrit"), ("upper", "En MAJUSCULES"), ("lower", "En minuscules")];
-const KEYWORD_CASES: [(&str, &str); 3] = [("", "Tels qu'écrits"), ("upper", "En MAJUSCULES"), ("lower", "En minuscules")];
+/// Each choice: its value, then its words in English and in French.
+type Choice = (&'static str, &'static str, &'static str);
+const THEMES: [Choice; 4] = [("", "The last chosen", "Le dernier choisi"), ("light", "Light", "Clair"), ("dark", "Dark", "Sombre"), ("system", "The system's", "Celui du système")];
+const NAME_CASES: [Choice; 3] = [("", "As the schema writes them", "Tels que le schéma les écrit"), ("upper", "In UPPERCASE", "En MAJUSCULES"), ("lower", "In lowercase", "En minuscules")];
+const KEYWORD_CASES: [Choice; 3] = [("", "As written", "Tels qu'écrits"), ("upper", "In UPPERCASE", "En MAJUSCULES"), ("lower", "In lowercase", "En minuscules")];
+/// Each language is named in itself.
+const LANGUAGES: [Choice; 2] = [("", "English", "English"), ("fr", "Français", "Français")];
+
+/// The words of `choices`, in the interface language.
+fn shown(choices: &[Choice]) -> Vec<&'static str> {
+    choices.iter().map(|c| tr(c.1, c.2)).collect()
+}
+
+/// The words of the choice whose value is `value`.
+fn shown_of(choices: &[Choice], value: &str) -> &'static str {
+    choices.iter().find(|c| c.0 == value).map_or("", |c| tr(c.1, c.2))
+}
 const ROLES: [&str; 2] = ["design", "automation"];
 const DOTS: &str = "••••••••••••••••";
 
@@ -53,7 +68,7 @@ enum Tone {
 type Line = Vec<(String, bool)>;
 
 /// The two secrets do not share a gender in French — une clé, un jeton —
-/// and every sentence agrees with its subject.
+/// and every French sentence agrees with its subject.
 struct Words {
     noun: &'static str,
     none: &'static str,
@@ -64,6 +79,13 @@ struct Words {
 
 const KEY_WORDS: Words = Words { noun: "clé", none: "Aucune", given: "Fournie", set: "Configurée", it: "la" };
 const TOKEN_WORDS: Words = Words { noun: "jeton", none: "Aucun", given: "Fourni", set: "Configuré", it: "le" };
+
+impl Words {
+    /// The noun in English.
+    fn noun_en(&self) -> &'static str {
+        if self.noun == "clé" { "key" } else { "token" }
+    }
+}
 
 /// A secret's field: what is typed, whether it was, and what the server
 /// said of the value it has.
@@ -93,13 +115,20 @@ fn secret_line(s: &SecretState, w: &Words) -> (Line, Tone) {
     let t = |x: String| (x, false);
     let env = (s.env_var.clone(), true);
     if s.from_env {
-        (vec![t(format!("{} par ", w.given)), env, t(" : ce champ reste sans effet tant que la variable est définie.".into())], Tone::Warn)
+        (vec![t(tr("Given by ".into(), format!("{} par ", w.given))), env, t(tr(": this field has no effect while the variable is set.", " : ce champ reste sans effet tant que la variable est définie.").into())], Tone::Warn)
     } else if s.configured && s.in_file {
-        (vec![t("En clair dans ".into()), ("config.json".into(), true), t(format!(" — le prochain enregistrement {} déplacera dans le trousseau.", w.it))], Tone::Warn)
+        (vec![t(tr("In plain text in ", "En clair dans ").into()), ("config.json".into(), true), t(tr(" — the next save will move it into the keychain.".into(), format!(" — le prochain enregistrement {} déplacera dans le trousseau.", w.it)))], Tone::Warn)
     } else if s.configured {
-        (vec![t(format!("{} ({}).", w.set, s.source))], Tone::Ok)
+        (vec![t(format!("{} ({}).", tr("Configured", w.set), s.source))], Tone::Ok)
     } else {
-        (vec![t(format!("{} {}. Saisissez-{} ici, ou exportez ", w.none, w.noun, w.it)), env, t(format!(" pour {} garder hors du disque.", w.it))], Tone::Plain)
+        (
+            vec![
+                t(tr(format!("No {}. Enter it here, or export ", w.noun_en()), format!("{} {}. Saisissez-{} ici, ou exportez ", w.none, w.noun, w.it))),
+                env,
+                t(tr(" to keep it off the disk.".into(), format!(" pour {} garder hors du disque.", w.it))),
+            ],
+            Tone::Plain,
+        )
     }
 }
 
@@ -138,6 +167,7 @@ struct Form {
     gl_token: Secret,
     ignore_run_as: bool,
     theme: String,
+    language: String,
     sql_keywords: String,
     sql_names: String,
     format: Vec<Rule>,
@@ -167,6 +197,7 @@ enum Menu {
     Role(u64),
     Default,
     Theme,
+    Language,
     Names,
     Keywords,
 }
@@ -256,7 +287,7 @@ impl Settings {
         f.touched || f.removed || f.cards.iter().any(|c| c.fresh) || Some(f.default.as_str()) != self.held.as_ref().map(|h| h.default_instance.as_str())
     }
 
-    /// `markDirty`: a change takes "Enregistré." away.
+    /// `markDirty`: a change takes "Saved." away.
     fn changed(&mut self) {
         if let Some(f) = &mut self.form {
             f.touched = true;
@@ -296,6 +327,7 @@ impl Settings {
             gl_token: Secret::of(&h.gitlab.token, &TOKEN_WORDS),
             ignore_run_as: h.ignore_run_as,
             theme: h.theme.clone(),
+            language: h.language.clone(),
             sql_keywords: h.sql_keywords.clone(),
             sql_names: h.sql_names.clone(),
             format: h.sql_format.iter().map(|s| rule(s.item.id, s.item.title, s.item.detail, "", false, s.on)).collect(),
@@ -329,7 +361,7 @@ impl Settings {
     fn save(&mut self, server: &Server) -> Option<Saved> {
         let f = self.form.as_ref()?;
         if f.cards.is_empty() {
-            self.status = Some(("Au moins une instance est nécessaire.".into(), Tone::Error));
+            self.status = Some((tr("At least one instance is needed.", "Au moins une instance est nécessaire.").into(), Tone::Error));
             return None;
         }
         let off = |rules: &[Rule]| rules.iter().filter(|r| !r.on).map(|r| r.id.to_string()).collect();
@@ -344,6 +376,7 @@ impl Settings {
             mirror_root: self.held.as_ref().map(|h| h.mirror_root.clone()).unwrap_or_default(),
             ignore_run_as: Some(f.ignore_run_as),
             theme: Some(f.theme.clone()),
+            language: Some(f.language.clone()),
             sql_keywords: Some(f.sql_keywords.clone()),
             sql_names: Some(f.sql_names.clone()),
             snowflake: Some(Self::snowflake_form(f)),
@@ -353,7 +386,7 @@ impl Settings {
         match server.save_settings(body) {
             Ok(h) => {
                 self.render(&h);
-                self.status = Some(("Enregistré.".into(), Tone::Ok));
+                self.status = Some((tr("Saved.", "Enregistré.").into(), Tone::Ok));
                 let saved = Saved { theme: h.theme.clone(), usable: h.instances.iter().filter(|i| i.key.configured).map(|i| i.name.clone()).collect() };
                 self.held = Some(h);
                 Some(saved)
@@ -501,7 +534,7 @@ impl Settings {
 
         // `.sheet-head`: the title, and × 13 px in.
         let head_b = inner.top() + 50.0;
-        let mut title = egui::text::LayoutJob::single_section("Réglages".into(), egui::TextFormat { font_id: sans(14.0, 550), color: p.text, extra_letter_spacing: -0.012 * 14.0, ..Default::default() });
+        let mut title = egui::text::LayoutJob::single_section(tr("Settings", "Réglages").into(), egui::TextFormat { font_id: sans(14.0, 550), color: p.text, extra_letter_spacing: -0.012 * 14.0, ..Default::default() });
         title.wrap.max_width = f32::INFINITY;
         let g = painter.layout_job(title);
         painter.galley(pos2(inner.left() + 16.0, inner.top() + 25.0 - g.size().y / 2.0), g, p.text);
@@ -521,7 +554,8 @@ impl Settings {
         let nav = Rect::from_min_max(split.min, pos2(split.left() + 190.0, split.bottom()));
         painter.rect_filled(nav.with_max_x(nav.right() - 1.0), 0.0, p.bg_panel);
         painter.vline(nav.right() - 0.5, nav.y_range(), Stroke::new(1.0, p.border));
-        for (k, (icon, label)) in TABS.iter().enumerate() {
+        for (k, (icon, en, fr)) in TABS.iter().enumerate() {
+            let label = tr(*en, *fr);
             let r = Rect::from_min_size(pos2(nav.left() + 10.0, nav.top() + 10.0 + k as f32 * 32.0), vec2(nav.width() - 1.0 - 20.0, 30.0));
             let id = ui.scope_id().with(("sheet-tab", k));
             let resp = ui.interact(r, id, Sense::click());
@@ -531,7 +565,7 @@ impl Settings {
             painter.rect_filled(r, kit::RADIUS, kit::mix(p.bg_hover.gamma_multiply(hover), p.bg_active, lit));
             let ink = kit::mix(p.text_dim, p.text, hover.max(lit));
             icon.paint(ui, pos2(r.left() + 9.0 + 7.5, r.center().y), ink);
-            painter.text(pos2(r.left() + 9.0 + 15.0 + 9.0, r.center().y), Align2::LEFT_CENTER, *label, sans(13.0, if on { 500 } else { 400 }), ink);
+            painter.text(pos2(r.left() + 9.0 + 15.0 + 9.0, r.center().y), Align2::LEFT_CENTER, label, sans(13.0, if on { 500 } else { 400 }), ink);
             if resp.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
@@ -557,11 +591,12 @@ impl Settings {
         self.scroll = self.scroll.clamp(0.0, (content - body.height()).max(0.0));
         ui.set_clip_rect(clip);
 
-        // The foot: the status, then Annuler and Enregistrer.
+        // The foot: the status, then Cancel and Save.
         let mid = foot.center().y;
-        let save_w = btn_width(&painter, "Enregistrer", 13.0, true);
+        let (save, cancel) = (tr("Save", "Enregistrer"), tr("Cancel", "Annuler"));
+        let save_w = btn_width(&painter, save, 13.0, true);
         let save_r = Rect::from_min_size(pos2(foot.right() - 13.0 - save_w, mid - 14.5), vec2(save_w, 29.0));
-        let cancel_w = btn_width(&painter, "Annuler", 13.0, false);
+        let cancel_w = btn_width(&painter, cancel, 13.0, false);
         let cancel_r = Rect::from_min_size(pos2(save_r.left() - 8.0 - cancel_w, mid - 14.5), vec2(cancel_w, 29.0));
         if let Some((text, tone)) = &self.status {
             let font = sans(12.0, 400);
@@ -573,10 +608,10 @@ impl Settings {
         }
         let mut saved = None;
         let live = self.open && self.confirm.is_none();
-        if button(ui, &painter, p, cancel_r, ui.scope_id().with("sheet-cancel"), "Annuler", Btn::Quiet, live) {
+        if button(ui, &painter, p, cancel_r, ui.scope_id().with("sheet-cancel"), cancel, Btn::Quiet, live) {
             self.request_close(now);
         }
-        if button(ui, &painter, p, save_r, ui.scope_id().with("sheet-save"), "Enregistrer", Btn::Primary, live) {
+        if button(ui, &painter, p, save_r, ui.scope_id().with("sheet-save"), save, Btn::Primary, live) {
             saved = self.save(server);
         }
         painter.rect_stroke(card, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
@@ -597,20 +632,21 @@ impl Settings {
         let mut y = y + 16.0;
         match self.tab {
             0 => {
-                // `Instances DSS`, with « + Ajouter » on its row.
-                let add_w = btn_width(painter, "+ Ajouter", 9.0, false);
+                // `DSS instances`, with « + Add » on its row.
+                let add_label = tr("+ Add", "+ Ajouter");
+                let add_w = btn_width(painter, add_label, 9.0, false);
                 let add = Rect::from_min_size(pos2(x + w - add_w, y), vec2(add_w, 27.0));
-                h3(painter, p, x, y + (27.0 - LINE_SM) / 2.0, "Instances DSS");
-                if button(ui, painter, p, add, ui.scope_id().with("instance-add"), "+ Ajouter", Btn::Quiet, live) {
+                h3(painter, p, x, y + (27.0 - LINE_SM) / 2.0, tr("DSS instances", "Instances DSS"));
+                if button(ui, painter, p, add, ui.scope_id().with("instance-add"), add_label, Btn::Quiet, live) {
                     self.next_uid += 1;
-                    let key = SecretState { configured: false, source: String::new(), env_var: "DKU_<NOM>_API_KEY".into(), from_env: false, in_file: false };
+                    let key = SecretState { configured: false, source: String::new(), env_var: tr("DKU_<NAME>_API_KEY", "DKU_<NOM>_API_KEY").into(), from_env: false, in_file: false };
                     f.cards.push(Card { uid: self.next_uid, name: String::new(), url: String::new(), role: "design".into(), insecure: false, key: Secret::of(&key, &KEY_WORDS), vars: String::new(), fresh: true, test: None });
                     ui.memory_mut(|m| m.request_focus(ui.make_persistent_id(("set-name", self.next_uid))));
                     self.reveal = Some(self.next_uid);
                     changed = true;
                 }
                 y += 27.0 + 4.0;
-                y += note(painter, p, x, y, w, "Seule une instance *design* est modifiable. Les instances *automation* (int, rec, prod) sont traitées en lecture seule, pour qu'une écriture accidentelle y soit impossible et pas seulement déconseillée.") + 12.0;
+                y += note(painter, p, x, y, w, tr("Only a *design* instance can be changed. *Automation* instances (int, rec, prod) are treated as read-only, so that an accidental write there is impossible and not merely discouraged.", "Seule une instance *design* est modifiable. Les instances *automation* (int, rec, prod) sont traitées en lecture seule, pour qu'une écriture accidentelle y soit impossible et pas seulement déconseillée.")) + 12.0;
                 let mut remove = None;
                 for c in &mut f.cards {
                     if self.reveal == Some(c.uid) {
@@ -638,33 +674,33 @@ impl Settings {
                 if !names.contains(&f.default) {
                     f.default.clear();
                 }
-                let mut options = vec!["(première instance design)".to_string()];
+                let mut options = vec![tr("(first design instance)", "(première instance design)").to_string()];
                 options.extend(names);
                 let shown = if f.default.is_empty() { options[0].clone() } else { f.default.clone() };
                 y += 13.0;
-                inline_select(ui, painter, p, x, y, w, "Instance par défaut", &shown, &options.iter().map(String::as_str).collect::<Vec<_>>(), None, Menu::Default, &mut self.menu, live);
+                inline_select(ui, painter, p, x, y, w, tr("Default instance", "Instance par défaut"), &shown, &options.iter().map(String::as_str).collect::<Vec<_>>(), None, Menu::Default, &mut self.menu, live);
                 y += 27.0 + 16.0;
                 section_rule(painter, p, x, y, w);
                 y += 1.0 + 16.0;
 
-                h3(painter, p, x, y, "Comparaison");
+                h3(painter, p, x, y, tr("Comparison", "Comparaison"));
                 y += LINE_SM + 4.0;
-                y += note(painter, p, x, y, w, "Une instance *automation* exécute d'ordinaire ses scénarios sous un compte de service : l'utilisateur d'exécution y diffère alors partout, sans rien dire de ce que fait le scénario.") + 12.0;
-                changed |= check_row(ui, painter, p, x, y, ("run-as", 0), "Ne pas comparer l'utilisateur d'exécution des scénarios («\u{a0}run as\u{a0}»)", &mut f.ignore_run_as, live);
+                y += note(painter, p, x, y, w, tr("An *automation* instance usually runs its scenarios under a service account: the run-as user then differs everywhere, without saying anything about what the scenario does.", "Une instance *automation* exécute d'ordinaire ses scénarios sous un compte de service : l'utilisateur d'exécution y diffère alors partout, sans rien dire de ce que fait le scénario.")) + 12.0;
+                changed |= check_row(ui, painter, p, x, y, ("run-as", 0), tr("Do not compare the scenarios' run-as user", "Ne pas comparer l'utilisateur d'exécution des scénarios («\u{a0}run as\u{a0}»)"), &mut f.ignore_run_as, live);
                 y += LINE + 4.0;
             }
             1 => {
                 h3(painter, p, x, y, "GitLab");
                 y += LINE_SM + 4.0;
-                y += note(painter, p, x, y, w, "Dépôt miroir par projet, pour travailler à plusieurs en parallèle sans se voler la branche courante côté DSS.") + 12.0;
+                y += note(painter, p, x, y, w, tr("A mirror repository per project, so that several people can work in parallel without stealing each other's current branch on the DSS side.", "Dépôt miroir par projet, pour travailler à plusieurs en parallèle sans se voler la branche courante côté DSS.")) + 12.0;
                 let half = (w - 11.0) / 2.0;
                 label(painter, p, x, y, "URL", None);
-                label(painter, p, x + half + 11.0, y, "Groupe", None);
+                label(painter, p, x + half + 11.0, y, tr("Group", "Groupe"), None);
                 let r = Rect::from_min_size(pos2(x, y + LINE + 5.0), vec2(half, 29.0));
                 changed |= text_field(ui, painter, p, r, "set-gl-url", &mut f.gl_url, "https://gitlab.example.com", false, live);
                 changed |= text_field(ui, painter, p, r.translate(vec2(half + 11.0, 0.0)), "set-gl-group", &mut f.gl_group, "dataiku", false, live);
                 y = r.bottom() + 11.0;
-                let lh = label(painter, p, x, y, "Jeton d'accès personnel", Some("scope api"));
+                let lh = label(painter, p, x, y, tr("Personal access token", "Jeton d'accès personnel"), Some("scope api"));
                 let r = Rect::from_min_size(pos2(x, y + lh + 5.0), vec2(w, 29.0));
                 let hint = if f.gl_token.configured { DOTS } else { "glpat-…" };
                 changed |= secret_field(ui, painter, p, r, "set-gl-token", &mut f.gl_token, hint, live);
@@ -674,56 +710,63 @@ impl Settings {
             2 => {
                 h3(painter, p, x, y, "Snowflake direct");
                 y += LINE_SM + 4.0;
-                y += note(painter, p, x, y, w, "Lire les datasets des connexions DSS nommées ici directement dans Snowflake, avec votre jeton, plutôt qu'à travers DSS : aperçu, filtres, tris, comptages et exécution des recipes. Lecture seule ; les droits sont ceux du jeton.");
+                y += note(painter, p, x, y, w, tr("Read the datasets of the DSS connections named here directly in Snowflake, with your token, rather than through DSS: preview, filters, sorts, counts and recipe runs. Read-only; the rights are the token's.", "Lire les datasets des connexions DSS nommées ici directement dans Snowflake, avec votre jeton, plutôt qu'à travers DSS : aperçu, filtres, tris, comptages et exécution des recipes. Lecture seule ; les droits sont ceux du jeton."));
                 let half = (w - 11.0) / 2.0;
                 // `.field-group`: 18 px above, its title, 11 px between.
                 y += 18.0;
-                group_title(painter, p, x, y, "Connexion");
+                group_title(painter, p, x, y, tr("Connection", "Connexion"));
                 y += 11.0 * 1.45 + 11.0;
-                label(painter, p, x, y, "Compte", None);
+                label(painter, p, x, y, tr("Account", "Compte"), None);
                 let r = Rect::from_min_size(pos2(x, y + LINE + 5.0), vec2(w, 29.0));
                 changed |= text_field(ui, painter, p, r, "set-sf-account", &mut f.sf_account, "xy12345.eu-west-1", true, live);
                 y = r.bottom() + 11.0;
-                label(painter, p, x, y, "Entrepôt (warehouse)", None);
-                let lh = label(painter, p, x + half + 11.0, y, "Rôle", Some("facultatif"));
+                label(painter, p, x, y, tr("Warehouse", "Entrepôt (warehouse)"), None);
+                let lh = label(painter, p, x + half + 11.0, y, tr("Role", "Rôle"), Some(tr("optional", "facultatif")));
                 let r = Rect::from_min_size(pos2(x, y + LINE + 5.0), vec2(half, 29.0));
                 changed |= text_field(ui, painter, p, r, "set-sf-warehouse", &mut f.sf_warehouse, "", true, live);
                 let r2 = Rect::from_min_size(pos2(x + half + 11.0, y + lh + 5.0), vec2(half, 29.0));
                 changed |= text_field(ui, painter, p, r2, "set-sf-role", &mut f.sf_role, "", true, live);
                 y = r2.bottom() + 18.0;
-                group_title(painter, p, x, y, "Emplacement par défaut");
+                group_title(painter, p, x, y, tr("Default location", "Emplacement par défaut"));
                 y += 11.0 * 1.45 + 11.0;
-                let lh = label(painter, p, x, y, "Base", Some("facultatif"));
-                label(painter, p, x + half + 11.0, y, "Schéma", Some("facultatif"));
+                let lh = label(painter, p, x, y, tr("Database", "Base"), Some(tr("optional", "facultatif")));
+                label(painter, p, x + half + 11.0, y, tr("Schema", "Schéma"), Some(tr("optional", "facultatif")));
                 let r = Rect::from_min_size(pos2(x, y + lh + 5.0), vec2(half, 29.0));
                 changed |= text_field(ui, painter, p, r, "set-sf-database", &mut f.sf_database, "", true, live);
                 changed |= text_field(ui, painter, p, r.translate(vec2(half + 11.0, 0.0)), "set-sf-schema", &mut f.sf_schema, "", true, live);
                 y = r.bottom() + 18.0;
-                group_title(painter, p, x, y, "Lecture");
+                group_title(painter, p, x, y, tr("Reading", "Lecture"));
                 y += 11.0 * 1.45 + 11.0;
-                label(painter, p, x, y, "Connexions DSS lues directement", None);
+                label(painter, p, x, y, tr("DSS connections read directly", "Connexions DSS lues directement"), None);
                 let r = Rect::from_min_size(pos2(x, y + LINE + 5.0), vec2(w, 29.0));
                 changed |= text_field(ui, painter, p, r, "set-sf-connections", &mut f.sf_connections, "snowflake_prod, snowflake_rec", true, live);
                 y = r.bottom() + 5.0;
-                y += state_line(painter, p, x, y, w, &[("Séparées par des virgules.".into(), false)], Tone::Plain) + 11.0;
-                label(painter, p, x, y, "Jeton d'accès programmatique (PAT)", None);
+                y += state_line(painter, p, x, y, w, &[(tr("Comma-separated.", "Séparées par des virgules.").into(), false)], Tone::Plain) + 11.0;
+                label(painter, p, x, y, tr("Programmatic access token (PAT)", "Jeton d'accès programmatique (PAT)"), None);
                 // `.sf-pair`: the token and its test, 6 px apart.
-                let test_w = btn_width(painter, "Tester", 9.0, false);
+                let test_w = btn_width(painter, tr("Test", "Tester"), 9.0, false);
                 let r = Rect::from_min_size(pos2(x, y + LINE + 5.0), vec2(w - 6.0 - test_w, 29.0));
                 let hint = if f.sf_token.configured { DOTS } else { "" };
                 changed |= secret_field(ui, painter, p, r, "set-sf-token", &mut f.sf_token, hint, live);
                 let testing = f.sf_test.as_mut().is_some_and(|t| t.ready().is_none());
-                let tr = Rect::from_min_size(pos2(r.right() + 6.0, r.top()), vec2(test_w, 29.0));
-                if button(ui, painter, p, tr, ui.scope_id().with("set-sf-test"), "Tester", Btn::Outline, live && !testing) {
+                let test_r = Rect::from_min_size(pos2(r.right() + 6.0, r.top()), vec2(test_w, 29.0));
+                if button(ui, painter, p, test_r, ui.scope_id().with("set-sf-test"), tr("Test", "Tester"), Btn::Outline, live && !testing) {
                     let (s, u) = (server.clone(), Self::snowflake_form(&f));
                     f.sf_test = Some(Task::spawn(ui.ctx(), async move { s.test_snowflake(u).await }));
                 }
                 y = r.bottom() + 5.0;
                 // `testSnowflake`: who Snowflake says the token is.
                 let (line, tone) = match f.sf_test.as_mut().map(|t| t.ready()) {
-                    Some(None) => (vec![("Connexion en cours…".into(), false)], Tone::Plain),
+                    Some(None) => (vec![(tr("Connecting…", "Connexion en cours…").into(), false)], Tone::Plain),
                     Some(Some(Ok(r))) => (
-                        vec![(format!("Connecté : {}, rôle {}, entrepôt {}.", r.user, if r.role.is_empty() { "—" } else { &r.role }, if r.warehouse.is_empty() { "aucun" } else { &r.warehouse }), false)],
+                        vec![(
+                            {
+                                let role = if r.role.is_empty() { "—" } else { &r.role };
+                                let warehouse = if r.warehouse.is_empty() { tr("none", "aucun") } else { &r.warehouse };
+                                tr(format!("Connected: {}, role {role}, warehouse {warehouse}.", r.user), format!("Connecté : {}, rôle {role}, entrepôt {warehouse}.", r.user))
+                            },
+                            false,
+                        )],
                         Tone::Ok,
                     ),
                     Some(Some(Err((_, e)))) => (vec![(e.error.clone(), false)], Tone::Warn),
@@ -732,26 +775,26 @@ impl Settings {
                 y += state_line(painter, p, x, y, w, &line, tone) + 4.0;
             }
             3 => {
-                h3(painter, p, x, y, "Apparence");
+                h3(painter, p, x, y, tr("Appearance", "Apparence"));
                 y += LINE_SM;
                 y += 13.0;
-                let shown = THEMES.iter().find(|t| t.0 == f.theme).map_or("", |t| t.1);
-                inline_select(ui, painter, p, x, y, w, "Thème à l'ouverture", shown, &THEMES.map(|t| t.1), None, Menu::Theme, &mut self.menu, live);
+                inline_select(ui, painter, p, x, y, w, tr("Language", "Langue"), shown_of(&LANGUAGES, &f.language), &shown(&LANGUAGES), None, Menu::Language, &mut self.menu, live);
                 y += 27.0;
-                y += note(painter, p, x, y, w, "Le bouton de la barre (ou `T`) change le thème de la fenêtre ouverte ; ce réglage dit lequel elle prend en s'ouvrant.") + 13.0;
-                let shown = NAME_CASES.iter().find(|t| t.0 == f.sql_names).map_or("", |t| t.1);
-                inline_select(ui, painter, p, x, y, w, "Noms de colonnes", shown, &NAME_CASES.map(|t| t.1), None, Menu::Names, &mut self.menu, live);
+                y += note(painter, p, x, y, w, tr("The language of the whole interface, from the save on.", "La langue de toute l'interface, dès l'enregistrement.")) + 13.0;
+                inline_select(ui, painter, p, x, y, w, tr("Theme on opening", "Thème à l'ouverture"), shown_of(&THEMES, &f.theme), &shown(&THEMES), None, Menu::Theme, &mut self.menu, live);
                 y += 27.0;
-                y += note(painter, p, x, y, w, "Partout où une colonne s'affiche : schémas, lignes, lineage, console SQL. La complétion les écrit ainsi, et les tables avec. Un nom entre guillemets garde sa casse, et ce qui est envoyé à DSS reste le nom exact.") + 12.0;
+                y += note(painter, p, x, y, w, tr("The bar's button (or `T`) changes the open window's theme; this setting says which one it takes on opening.", "Le bouton de la barre (ou `T`) change le thème de la fenêtre ouverte ; ce réglage dit lequel elle prend en s'ouvrant.")) + 13.0;
+                inline_select(ui, painter, p, x, y, w, tr("Column names", "Noms de colonnes"), shown_of(&NAME_CASES, &f.sql_names), &shown(&NAME_CASES), None, Menu::Names, &mut self.menu, live);
+                y += 27.0;
+                y += note(painter, p, x, y, w, tr("Wherever a column shows: schemas, rows, lineage, SQL console. Completion writes them this way, and tables too. A quoted name keeps its case, and what is sent to DSS stays the exact name.", "Partout où une colonne s'affiche : schémas, lignes, lineage, console SQL. La complétion les écrit ainsi, et les tables avec. Un nom entre guillemets garde sa casse, et ce qui est envoyé à DSS reste le nom exact.")) + 12.0;
                 y -= 12.0 - 4.0;
             }
             4 => {
-                h3(painter, p, x, y, "Éditeur SQL");
+                h3(painter, p, x, y, tr("SQL editor", "Éditeur SQL"));
                 y += LINE_SM + 13.0;
-                let shown = KEYWORD_CASES.iter().find(|t| t.0 == f.sql_keywords).map_or("", |t| t.1);
-                inline_select(ui, painter, p, x, y, w, "Mots-clés à « Formater »", shown, &KEYWORD_CASES.map(|t| t.1), Some(232.0), Menu::Keywords, &mut self.menu, live);
+                inline_select(ui, painter, p, x, y, w, tr("Keywords on « Format »", "Mots-clés à « Formater »"), shown_of(&KEYWORD_CASES, &f.sql_keywords), &shown(&KEYWORD_CASES), Some(232.0), Menu::Keywords, &mut self.menu, live);
                 y += 27.0;
-                y += note(painter, p, x, y, w, "« Formater » (ou `Ctrl`+`Maj`+`F` dans l'éditeur) ne fait que ce qui est coché ici : rien qu'une base lirait autrement. Les chaînes, les noms entre guillemets, les commentaires et les variables restent tels quels.") + 12.0;
+                y += note(painter, p, x, y, w, tr("« Format » (or `Ctrl`+`Shift`+`F` in the editor) only does what is ticked here: nothing a database would read differently. Strings, quoted names, comments and variables stay as they are.", "« Formater » (ou `Ctrl`+`Maj`+`F` dans l'éditeur) ne fait que ce qui est coché ici : rien qu'une base lirait autrement. Les chaînes, les noms entre guillemets, les commentaires et les variables restent tels quels.")) + 12.0;
                 for (k, r) in f.format.iter_mut().enumerate() {
                     let (h, ch) = rule_row(ui, painter, p, x, y, w, r, ("fmt", k), live);
                     y += h + 2.0;
@@ -760,20 +803,21 @@ impl Settings {
                 y += -2.0 + 16.0;
                 section_rule(painter, p, x, y, w);
                 y += 1.0 + 16.0;
-                // `Remarques du linter SQL`, with the bulk switches on its row.
-                h3(painter, p, x, y + (20.0 - LINE_SM) / 2.0 + 0.58, "Remarques du linter SQL");
-                let none_w = kit::tiny_width(painter, p, "Tout décocher");
-                let all_w = kit::tiny_width(painter, p, "Tout cocher");
+                // `SQL linter remarks`, with the bulk switches on its row.
+                h3(painter, p, x, y + (20.0 - LINE_SM) / 2.0 + 0.58, tr("SQL linter remarks", "Remarques du linter SQL"));
+                let (none, all) = (tr("Untick all", "Tout décocher"), tr("Tick all", "Tout cocher"));
+                let none_w = kit::tiny_width(painter, p, none);
+                let all_w = kit::tiny_width(painter, p, all);
                 let none_r = Rect::from_min_size(pos2(x + w - none_w, y), vec2(none_w, 20.0));
                 let all_r = Rect::from_min_size(pos2(none_r.left() - 2.0 - all_w, y), vec2(all_w, 20.0));
-                for (r, label, on) in [(all_r, "Tout cocher", true), (none_r, "Tout décocher", false)] {
+                for (r, label, on) in [(all_r, all, true), (none_r, none, false)] {
                     if live && kit::tiny(ui, painter, p, r, ui.scope_id().with(label), label, false) {
                         f.lint.iter_mut().for_each(|r| r.on = on);
                         changed = true;
                     }
                 }
                 y += 20.0 + 4.0;
-                y += note(painter, p, x, y, w, "Soulignées dans le code pendant la frappe, pour ce qui s'exécute mais n'est probablement pas voulu. Une règle décochée ne souligne plus rien, ni dans l'éditeur ni dans la console.") + 12.0;
+                y += note(painter, p, x, y, w, tr("Underlined in the code while typing, for what runs but is probably not meant. An unticked rule underlines nothing any more, neither in the editor nor in the console.", "Soulignées dans le code pendant la frappe, pour ce qui s'exécute mais n'est probablement pas voulu. Une règle décochée ne souligne plus rien, ni dans l'éditeur ni dans la console.")) + 12.0;
                 for (k, r) in f.lint.iter_mut().enumerate() {
                     let (h, ch) = rule_row(ui, painter, p, x, y, w, r, ("lint", k), live);
                     y += h + 2.0;
@@ -782,7 +826,7 @@ impl Settings {
                 y += -2.0 + 4.0;
             }
             _ => {
-                h3(painter, p, x, y, "Stockage");
+                h3(painter, p, x, y, tr("Storage", "Stockage"));
                 y += LINE_SM + 4.0;
                 if let Some(h) = &self.held {
                     y = storage(painter, p, x, y, h) + 4.0;
@@ -801,6 +845,7 @@ impl Settings {
                 (Menu::Default, 0) => f.default.clear(),
                 (Menu::Default, i) => f.default = f.cards.iter().map(|c| c.name.trim()).filter(|n| !n.is_empty()).nth(i - 1).unwrap_or("").into(),
                 (Menu::Theme, i) => f.theme = THEMES[i].0.into(),
+                (Menu::Language, i) => f.language = LANGUAGES[i].0.into(),
                 (Menu::Names, i) => f.sql_names = NAME_CASES[i].0.into(),
                 (Menu::Keywords, i) => f.sql_keywords = KEYWORD_CASES[i].0.into(),
             }
@@ -820,11 +865,12 @@ impl Settings {
             Menu::Default => {
                 let names: Vec<String> = f.cards.iter().map(|c| c.name.trim().to_string()).filter(|n| !n.is_empty()).collect();
                 let at = names.iter().position(|n| *n == f.default).map_or(0, |i| i + 1);
-                (std::iter::once("(première instance design)".to_string()).chain(names).collect(), at)
+                (std::iter::once(tr("(first design instance)", "(première instance design)").to_string()).chain(names).collect(), at)
             }
-            Menu::Theme => (THEMES.map(|t| t.1.to_string()).to_vec(), THEMES.iter().position(|t| t.0 == f.theme).unwrap_or(0)),
-            Menu::Names => (NAME_CASES.map(|t| t.1.to_string()).to_vec(), NAME_CASES.iter().position(|t| t.0 == f.sql_names).unwrap_or(0)),
-            Menu::Keywords => (KEYWORD_CASES.map(|t| t.1.to_string()).to_vec(), KEYWORD_CASES.iter().position(|t| t.0 == f.sql_keywords).unwrap_or(0)),
+            Menu::Theme => choices(&THEMES, &f.theme),
+            Menu::Language => choices(&LANGUAGES, &f.language),
+            Menu::Names => choices(&NAME_CASES, &f.sql_names),
+            Menu::Keywords => choices(&KEYWORD_CASES, &f.sql_keywords),
         };
         let Some(at) = ui.data(|d| d.get_temp::<Rect>(ui.make_persistent_id(("set-select", m_key(m))))) else { return };
         let entries: Vec<kit::Entry> = options.iter().enumerate().map(|(i, o)| kit::Entry::item(if i == current { format!("✓ {o}") } else { o.clone() })).collect();
@@ -841,6 +887,11 @@ impl Settings {
     }
 }
 
+/// A select's options and which of them `value` is.
+fn choices(c: &[Choice], value: &str) -> (Vec<String>, usize) {
+    (shown(c).into_iter().map(String::from).collect(), c.iter().position(|t| t.0 == value).unwrap_or(0))
+}
+
 fn m_key(m: Menu) -> (u8, u64) {
     match m {
         Menu::Role(uid) => (0, uid),
@@ -848,6 +899,7 @@ fn m_key(m: Menu) -> (u8, u64) {
         Menu::Theme => (2, 0),
         Menu::Names => (3, 0),
         Menu::Keywords => (4, 0),
+        Menu::Language => (5, 0),
     }
 }
 
@@ -863,10 +915,10 @@ fn tone_color(p: &Palette, t: Tone) -> Color32 {
 /// What a confirmation says, as the page's `confirm()` asks it.
 fn what_said(what: Confirm, f: Option<&Form>) -> String {
     match what {
-        Confirm::Close => "Des modifications non enregistrées seront perdues. Fermer quand même ?".into(),
+        Confirm::Close => tr("Unsaved changes will be lost. Close anyway?", "Des modifications non enregistrées seront perdues. Fermer quand même ?").into(),
         Confirm::Remove(uid) => {
-            let name = f.and_then(|f| f.cards.iter().find(|c| c.uid == uid)).map(|c| c.name.trim()).filter(|n| !n.is_empty()).unwrap_or("cette instance");
-            format!("Retirer {name} ? Sa clé d'API sera supprimée du trousseau à l'enregistrement.")
+            let name = f.and_then(|f| f.cards.iter().find(|c| c.uid == uid)).map(|c| c.name.trim()).filter(|n| !n.is_empty()).unwrap_or(tr("this instance", "cette instance"));
+            tr(format!("Remove {name}? Its API key will be deleted from the keychain on save."), format!("Retirer {name} ? Sa clé d'API sera supprimée du trousseau à l'enregistrement."))
         }
     }
 }
@@ -899,12 +951,12 @@ fn confirm(ui: &mut Ui, p: &Palette, full: Rect, text: String, since: f64) -> Op
     painter.rect_stroke(card, kit::RADIUS_LG, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
     let ok_w = btn_width(&painter, "OK", 13.0, true);
     let ok_r = Rect::from_min_size(pos2(foot.right() - 13.0 - ok_w, foot.center().y - 14.5), vec2(ok_w, 29.0));
-    let no_w = btn_width(&painter, "Annuler", 13.0, false);
+    let no_w = btn_width(&painter, tr("Cancel", "Annuler"), 13.0, false);
     let no_r = Rect::from_min_size(pos2(ok_r.left() - 8.0 - no_w, ok_r.top()), vec2(no_w, 29.0));
     if button(ui, &painter, p, ok_r, ui.scope_id().with("confirm-ok"), "OK", Btn::Primary, true) || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
         return Some(true);
     }
-    button(ui, &painter, p, no_r, ui.scope_id().with("confirm-no"), "Annuler", Btn::Quiet, true).then_some(false)
+    button(ui, &painter, p, no_r, ui.scope_id().with("confirm-no"), tr("Cancel", "Annuler"), Btn::Quiet, true).then_some(false)
 }
 
 /// `.instance-card`: the name, the URL, the role and ×; the key and its
@@ -936,16 +988,16 @@ fn card_ui(ui: &mut Ui, server: &Server, painter: &egui::Painter, p: &Palette, x
     let removed = icon_button(ui, painter, p, x_r, ui.make_persistent_id(("set-remove", c.uid)), Glyph::Times) && live;
     iy += 29.0 + 11.0;
 
-    // `Clé d'API`, with Tester beside it.
-    label(painter, p, ix, iy, "Clé d'API", None);
+    // `API key`, with Test beside it.
+    label(painter, p, ix, iy, tr("API key", "Clé d'API"), None);
     iy += LINE + 5.0;
-    let test_w = btn_width(painter, "Tester", 9.0, false);
+    let test_w = btn_width(painter, tr("Test", "Tester"), 9.0, false);
     let testing = c.test.as_mut().is_some_and(|t| t.ready().is_none());
     let key_r = Rect::from_min_size(pos2(ix, iy), vec2(iw - 8.0 - test_w, 29.0));
     let hint = if c.key.configured { DOTS } else { "dkuapi-…" };
     changed |= secret_field(ui, painter, p, key_r, &format!("set-key-{}", c.uid), &mut c.key, hint, live);
     let test_r = Rect::from_min_size(pos2(key_r.right() + 8.0, iy), vec2(test_w, 29.0));
-    if button(ui, painter, p, test_r, ui.make_persistent_id(("set-test", c.uid)), if testing { "…" } else { "Tester" }, Btn::Boxed, live && !testing) {
+    if button(ui, painter, p, test_r, ui.make_persistent_id(("set-test", c.uid)), if testing { "…" } else { tr("Test", "Tester") }, Btn::Boxed, live && !testing) {
         // The form's values, not the saved ones: a URL is checked before
         // it is kept.
         let u = InstanceUpdate { name: c.name.trim().into(), url: c.url.trim().into(), role: c.role.clone(), insecure_skip_verify: c.insecure, api_key: c.key.sent(), variables: None };
@@ -954,7 +1006,7 @@ fn card_ui(ui: &mut Ui, server: &Server, painter: &egui::Painter, p: &Palette, x
     }
     iy += 29.0 + 5.0;
     let (line, tone) = match c.test.as_mut().map(|t| t.ready()) {
-        Some(None) => (vec![("Connexion en cours…".to_string(), false)], Tone::Plain),
+        Some(None) => (vec![(tr("Connecting…", "Connexion en cours…").to_string(), false)], Tone::Plain),
         Some(Some(r)) => {
             let timing = if r.latency_ms > 0 { format!(" ({} ms)", r.latency_ms) } else { String::new() };
             let hint = if r.hint.is_empty() { String::new() } else { format!(" {}", r.hint) };
@@ -964,19 +1016,19 @@ fn card_ui(ui: &mut Ui, server: &Server, painter: &egui::Painter, p: &Palette, x
     };
     iy += state_line(painter, p, ix, iy, iw, &line, tone) + 11.0;
 
-    // `Variables d'instance déclarées`: two lines of mono at --fs-sm.
-    label(painter, p, ix, iy, "Variables d'instance déclarées", None);
+    // `Declared instance variables`: two lines of mono at --fs-sm.
+    label(painter, p, ix, iy, tr("Declared instance variables", "Variables d'instance déclarées"), None);
     iy += LINE + 5.0;
     let vars_r = Rect::from_min_size(pos2(ix, iy), vec2(iw, 55.0));
     changed |= kit::input(ui, painter, p, vars_r, ui.make_persistent_id(("set-vars", c.uid)), &mut c.vars, "snowflake_env = DEV", mono(13.0, 400), vec2(10.0, 8.0), live, Some(13.0 * 1.5)).changed();
     iy += 55.0 + 5.0;
     let vars_note = [
-        ("Une par ligne, ".to_string(), false),
-        ("nom = valeur".to_string(), true),
-        (". Pour ce que la clé ne peut pas lire (réservé aux administrateurs). Jamais écrit dans DSS.".to_string(), false),
+        (tr("One per line, ", "Une par ligne, ").to_string(), false),
+        (tr("name = value", "nom = valeur").to_string(), true),
+        (tr(". For what the key cannot read (reserved to administrators). Never written to DSS.", ". Pour ce que la clé ne peut pas lire (réservé aux administrateurs). Jamais écrit dans DSS.").to_string(), false),
     ];
     iy += state_line(painter, p, ix, iy, iw, &vars_note, Tone::Plain) + 11.0;
-    changed |= check_row(ui, painter, p, ix, iy, ("insecure", c.uid), "Ignorer la vérification du certificat TLS", &mut c.insecure, live);
+    changed |= check_row(ui, painter, p, ix, iy, ("insecure", c.uid), tr("Skip TLS certificate verification", "Ignorer la vérification du certificat TLS"), &mut c.insecure, live);
     iy += LINE;
     let bottom = iy + 11.0 + 1.0;
 
@@ -1014,7 +1066,7 @@ fn storage(painter: &egui::Painter, p: &Palette, x: f32, y: f32, h: &SettingsRes
         h
     };
     let dt = |iy: f32, text: &str, line: f32| painter.text(pos2(ix, iy + line / 2.0), Align2::LEFT_CENTER, text, sans(12.0, 400), p.text_faint);
-    let rows = [("Configuration", &s.config_path), ("Secrets", &s.secrets_path)];
+    let rows = [("Configuration", &s.config_path), (tr("Secrets", "Secrets"), &s.secrets_path)];
     let mut paint = vec![];
     for (name, path) in rows {
         let hgt = dd(painter, iy, path);
@@ -1025,13 +1077,13 @@ fn storage(painter: &egui::Painter, p: &Palette, x: f32, y: f32, h: &SettingsRes
         dt(*ry, name, LINE);
     }
     dt(iy, "Protection", 18.0);
-    let (word, tone) = if s.encrypted { ("chiffré", p.ok) } else { ("non chiffré", p.warn) };
+    let (word, tone) = if s.encrypted { (tr("encrypted", "chiffré"), p.ok) } else { (tr("not encrypted", "non chiffré"), p.warn) };
     let tag = format!("{word} · {}", s.scheme);
     let g = painter.layout_no_wrap(tag, mono(11.0, 500), tone);
-    let tr = Rect::from_min_size(pos2(ix + 92.0 + 9.0, iy), vec2(7.0 + 5.0 + 5.0 + g.size().x + 7.0, 18.0));
-    painter.rect_filled(tr, 4.0, p.bg_active);
-    painter.circle_filled(pos2(tr.left() + 7.0 + 2.5, tr.center().y), 2.5, tone);
-    painter.galley(pos2(tr.left() + 7.0 + 5.0 + 5.0, tr.center().y - g.size().y / 2.0), g, tone);
+    let tag_r = Rect::from_min_size(pos2(ix + 92.0 + 9.0, iy), vec2(7.0 + 5.0 + 5.0 + g.size().x + 7.0, 18.0));
+    painter.rect_filled(tag_r, 4.0, p.bg_active);
+    painter.circle_filled(pos2(tag_r.left() + 7.0 + 2.5, tag_r.center().y), 2.5, tone);
+    painter.galley(pos2(tag_r.left() + 7.0 + 5.0 + 5.0, tag_r.center().y - g.size().y / 2.0), g, tone);
     iy += 18.0 + 7.0;
     painter.hline(ix..=ix + iw, iy + 0.5, Stroke::new(1.0, p.border));
     iy += 1.0 + 7.0;
@@ -1208,7 +1260,7 @@ fn check_row(ui: &mut Ui, painter: &egui::Painter, p: &Palette, x: f32, y: f32, 
 fn rule_row(ui: &mut Ui, painter: &egui::Painter, p: &Palette, x: f32, y: f32, w: f32, r: &mut Rule, key: (&str, usize), live: bool) -> (f32, bool) {
     let tx = x + 13.0 + 9.0;
     let tw = w - 13.0 - 9.0;
-    let detail = format!("{}{}", r.detail, if r.recipe { " Recettes seulement, pas dans la console." } else { "" });
+    let detail = format!("{}{}", r.detail, if r.recipe { tr(" Recipes only, not in the console.", " Recettes seulement, pas dans la console.") } else { "" });
     let g = para(painter, &[(detail.as_str(), sans(12.0, 400), p.text_faint)], tw, 18.0);
     let h = 6.0 + LINE + 2.0 + g.size().y + 6.0;
     let row = Rect::from_min_size(pos2(x - 7.0, y), vec2(w + 14.0, h));
@@ -1221,11 +1273,11 @@ fn rule_row(ui: &mut Ui, painter: &egui::Painter, p: &Palette, x: f32, y: f32, w
     let title = para(painter, &[(r.title, sans(12.0, 400), p.text)], tw, LINE);
     let title_w = title.size().x;
     painter.galley(pos2(tx, y + 6.0), title, p.text);
-    // `erreur probable` in the warning's dot, `à peser` in the faint one.
+    // `likely error` in the warning's dot, `to weigh` in the faint one.
     let badge = match r.level {
-        "warn" => Some(("erreur probable", p.warn)),
+        "warn" => Some((tr("likely error", "erreur probable"), p.warn)),
         "" => None,
-        _ => Some(("à peser", p.text_faint)),
+        _ => Some((tr("to weigh", "à peser"), p.text_faint)),
     };
     if let Some((word, dot)) = badge {
         let job = egui::text::LayoutJob::single_section(word.into(), egui::TextFormat { font_id: sans(11.0, 500), color: p.text_dim, extra_letter_spacing: 0.11, ..Default::default() });

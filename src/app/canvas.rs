@@ -4,6 +4,7 @@
 //! selected or hovered. Constants and colours are flow.js's and app.css's;
 //! each function says which method it follows.
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, Shadow, Shape, Stroke, epaint::CubicBezierShape, pos2, vec2};
@@ -116,8 +117,8 @@ pub fn labels(ctx: &egui::Context, f: &FlowResponse, p: &Palette, marks: bool) -
             let name = of.map_or(x.of.as_str(), |n| if n.name.is_empty() { &n.id } else { &n.name });
             let home = of.and_then(|n| f.zones.iter().find(|z| z.id == n.zone));
             let where_ = match home {
-                Some(z) if !z.name.is_empty() || !z.id.is_empty() => format!("dans {}", if z.name.is_empty() { &z.id } else { &z.name }),
-                _ => "dans la zone par défaut".to_string(),
+                Some(z) if !z.name.is_empty() || !z.id.is_empty() => format!("{} {}", tr("in", "dans"), if z.name.is_empty() { &z.id } else { &z.name }),
+                _ => tr("in the default zone", "dans la zone par défaut").to_string(),
             };
             Labels {
                 label: truncate_middle(name, x.w as f32 - CARD_TEXT_X - 14.0, |s| width(s, &name_font)),
@@ -453,7 +454,7 @@ fn lanes(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
             continue;
         }
         let held = ((y - natural) / 8.0).clamp(0.0, 1.0);
-        let label = if lane.name.is_empty() { format!("Étape {}", lane.index + 1) } else { lane.name.clone() };
+        let label = if lane.name.is_empty() { format!("{} {}", tr("Step", "Étape"), lane.index + 1) } else { lane.name.clone() };
         lane_header(painter, p, x, y, w, held, &label, lane.zones, &lane.color);
     }
 }
@@ -769,17 +770,17 @@ fn zone_name(z: &ZoneBox) -> &str {
     } else if !z.id.is_empty() {
         &z.id
     } else {
-        "Zone par défaut"
+        tr("Default zone", "Zone par défaut")
     }
 }
 
 /// `zoneHoldParts`.
 fn hold_parts(z: &ZoneBox, short: bool) -> Vec<String> {
     if z.empty {
-        return vec!["zone vide".into()];
+        return vec![tr("empty zone", "zone vide").into()];
     }
     let mut out = vec![];
-    for (n, word, abbr) in [(z.datasets, "dataset", "ds"), (z.recipes, "recipe", "rec"), (z.others, "objet", "obj")] {
+    for (n, word, abbr) in [(z.datasets, "dataset", "ds"), (z.recipes, "recipe", "rec"), (z.others, tr("object", "objet"), "obj")] {
         if n > 0 {
             let w = if short { abbr.to_string() } else if n > 1 { format!("{word}s") } else { word.to_string() };
             out.push(format!("{n} {w}"));
@@ -957,7 +958,7 @@ fn zones(painter: &egui::Painter, p: &Palette, s: &Scene, label_amount: f32) {
         let first = lerp(baseline + sub * 1.2, (baseline + sub * 1.4).max((baseline + sub * 2.0).min(by + bh - pad.max(sub * 0.6))), held);
         // During a build, how much of the zone is written.
         if let Some((done, total, _)) = build {
-            let l = truncate(&format!("{done}/{total} construits"), room, |t| width_of(painter, t, &sub_font));
+            let l = truncate(&format!("{done}/{total} {}", tr("built", "construits")), room, |t| width_of(painter, t, &sub_font));
             text(painter, sx(text_x), sy(first), &l, sub_font, faint, 0.0);
             continue;
         }

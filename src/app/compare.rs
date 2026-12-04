@@ -4,6 +4,7 @@
 //! The answer keeps the text it is about, so a code changed since is read
 //! again rather than shown an older comparison.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Rect, Vec2, pos2};
 
 use super::Task;
@@ -70,12 +71,12 @@ impl Compare {
     pub fn note(&self, here: &str) -> Option<(String, bool)> {
         let other = &self.instance;
         Some(match self.got.as_ref()? {
-            Err(_) => (format!("Comparaison à {other} impossible."), true),
-            Ok(d) if d.identical => (format!("Identique à {other}."), false),
-            Ok(d) if d.too_long => (format!("Différent de {other}."), true),
+            Err(_) => (tr(format!("Comparison with {other} impossible."), format!("Comparaison à {other} impossible.")), true),
+            Ok(d) if d.identical => (tr(format!("Identical to {other}."), format!("Identique à {other}.")), false),
+            Ok(d) if d.too_long => (tr(format!("Different from {other}."), format!("Différent de {other}.")), true),
             Ok(d) => {
                 let (added, removed) = (d.lines.iter().filter(|l| l.kind == "+").count(), d.lines.iter().filter(|l| l.kind == "-").count());
-                (format!("{here} → {other} · +{added} ici, −{removed} là-bas · lecture seule."), false)
+                (tr(format!("{here} → {other} · +{added} here, −{removed} there · read-only."), format!("{here} → {other} · +{added} ici, −{removed} là-bas · lecture seule.")), false)
             }
         })
     }
@@ -90,10 +91,16 @@ impl Compare {
         let note = |text: &str, warn: bool| kit::note(&painter, p, left + 14.0, area.top() + 12.0, w - 28.0, text, warn);
         let other = &self.instance;
         let said = match &self.got {
-            None => Some((format!("Lecture de {name} sur {other}…"), false)),
+            None => Some((tr(format!("Reading {name} on {other}…"), format!("Lecture de {name} sur {other}…")), false)),
             Some(Err(e)) => Some((e.clone(), true)),
-            Some(Ok(d)) if d.identical => Some((format!("Ce code est le même sur {other}, ligne pour ligne."), false)),
-            Some(Ok(d)) if d.too_long => Some((format!("Le code diffère de celui de {other}, mais les deux sont trop longs pour être comparés ligne à ligne."), true)),
+            Some(Ok(d)) if d.identical => Some((tr(format!("This code is the same on {other}, line for line."), format!("Ce code est le même sur {other}, ligne pour ligne.")), false)),
+            Some(Ok(d)) if d.too_long => Some((
+                tr(
+                    format!("The code differs from {other}'s, but both are too long to be compared line by line."),
+                    format!("Le code diffère de celui de {other}, mais les deux sont trop longs pour être comparés ligne à ligne."),
+                ),
+                true,
+            )),
             Some(Ok(_)) => None,
         };
         if let Some((text, warn)) = said {
@@ -133,10 +140,10 @@ impl Compare {
     }
 }
 
-/// `openInstanceMenu`, for "Comparer ce code à": the instances under `under`,
+/// `openInstanceMenu`, for "Compare this code with": the instances under `under`,
 /// `Some(None)` when the menu was left.
 pub fn menu(ui: &egui::Ui, p: &Palette, under: Rect, targets: &[String]) -> Option<Option<String>> {
-    let mut entries = vec![kit::Entry::Head("Comparer ce code à".into())];
+    let mut entries = vec![kit::Entry::Head(tr("Compare this code with", "Comparer ce code à").into())];
     entries.extend(targets.iter().map(kit::Entry::item));
     let picked = kit::menu(ui, p, ui.make_persistent_id("compare-menu"), pos2(under.left(), under.bottom() + 6.0), &entries)?;
     Some(picked.map(|i| targets[i - 1].clone()))

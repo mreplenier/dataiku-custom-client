@@ -4,6 +4,7 @@
 //! the panel stays for the flow's life, so that a closed one opens again on
 //! its last export, and an export left running still lands.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, pos2, vec2};
 
 use super::Task;
@@ -22,19 +23,25 @@ enum State {
     Error,
 }
 
-/// `FORMATS`: the key, the button, and what the format is for.
-const FORMATS: [(&str, &str, &str); 2] = [
-    ("html", "Page HTML", "Une seule page, polices et images comprises : à envoyer, archiver ou imprimer."),
-    ("markdown", "Markdown", "Un README.md et ses images dans img/ : ce qu'un dépôt Git affiche tel quel, et qu'un wiki reprend."),
+/// `FORMATS`: the key, the button, and what the format is for, each in
+/// English and in French.
+const FORMATS: [(&str, [&str; 2], [&str; 2]); 2] = [
+    ("html", ["HTML page", "Page HTML"], ["A single page, fonts and images included: to send, archive or print.", "Une seule page, polices et images comprises : à envoyer, archiver ou imprimer."]),
+    ("markdown", ["Markdown", "Markdown"], ["A README.md and its images in img/: what a Git repository shows as is, and a wiki takes up.", "Un README.md et ses images dans img/ : ce qu'un dépôt Git affiche tel quel, et qu'un wiki reprend."]),
 ];
 
 /// What the document holds, the same in both formats.
-const CONTENTS: [(&str, &str); 4] = [
-    ("Vue d'ensemble", "ce que le projet contient, la carte des zones et le flow complet"),
-    ("Zones", "une par zone : son flow, ce qu'elle reçoit, ce qu'elle alimente"),
-    ("Recipes", "chacune avec ce qu'elle lit et ce qu'elle écrit"),
-    ("Dictionnaire de données", "chaque dataset : stockage, description, colonnes et leurs commentaires"),
+const CONTENTS: [([&str; 2], [&str; 2]); 4] = [
+    (["Overview", "Vue d'ensemble"], ["what the project holds, the map of zones and the whole flow", "ce que le projet contient, la carte des zones et le flow complet"]),
+    (["Zones", "Zones"], ["one per zone: its flow, what it receives, what it feeds", "une par zone : son flow, ce qu'elle reçoit, ce qu'elle alimente"]),
+    (["Recipes", "Recipes"], ["each with what it reads and what it writes", "chacune avec ce qu'elle lit et ce qu'elle écrit"]),
+    (["Data dictionary", "Dictionnaire de données"], ["every dataset: storage, description, columns and their comments", "chaque dataset : stockage, description, colonnes et leurs commentaires"]),
 ];
+
+/// An English and French pair in the interface language.
+fn said([en, fr]: [&'static str; 2]) -> &'static str {
+    tr(en, fr)
+}
 
 const PREF: &str = "dku.docs.format";
 
@@ -98,7 +105,7 @@ impl Docs {
             return;
         }
         let (s, i, pr, f) = (server.clone(), instance.to_string(), self.project.clone(), FORMATS[self.format].0);
-        self.status = (State::Plain, "Lecture du projet…".into());
+        self.status = (State::Plain, tr("Reading the project…", "Lecture du projet…").into());
         self.note = (String::new(), false);
         self.running = Some((self.format, Task::spawn(ctx, async move { s.doc_export(&i, &pr, f).await.map_err(|(_, e)| e.said()) })));
     }
@@ -112,11 +119,11 @@ impl Docs {
         match got {
             Ok(r) => {
                 let n = r.files.len();
-                self.status = (State::Saved, if n > 1 { format!("{n} fichiers écrits") } else { "Écrit".into() });
+                self.status = (State::Saved, if n > 1 { tr(format!("{n} files written"), format!("{n} fichiers écrits")) } else { tr("Written", "Écrit").into() });
                 self.written = Some((asked, r));
             }
             Err(e) => {
-                self.status = (State::Error, "Échec".into());
+                self.status = (State::Error, tr("Failed", "Échec").into());
                 self.note = (e, true);
             }
         }
@@ -159,7 +166,7 @@ impl Docs {
 
         // `.editor-foot`: the note and Exporter, off while an export runs.
         let shown = self.written.as_ref().is_some_and(|w| w.0 == self.format);
-        let label = if shown { "Exporter à nouveau" } else { "Exporter" };
+        let label = if shown { tr("Export again", "Exporter à nouveau") } else { tr("Export", "Exporter") };
         let bw = painter.layout_no_wrap(label.into(), sans(13.0, 500), p.text).size().x + 20.0;
         let inner = panel.width() - 2.0 - 20.0;
         let note_color = if self.note.1 { p.warn } else { p.text_faint };
@@ -201,20 +208,20 @@ impl Docs {
         y += 13.0;
         form::legend(&painter, p, x, y, "Format", "");
         y += LINE + 9.0;
-        let labels = FORMATS.map(|f| f.1);
+        let labels = FORMATS.map(|f| said(f.1));
         if let Some(k) = form::seg(ui, &painter, p, pos2(x, y), ui.make_persistent_id("docs-formats"), &labels, self.format, Some(w))
             && self.running.is_none()
             && k != self.format
         {
             self.format = k;
             if let Err(e) = server.prefs.set(PREF, Some(FORMATS[k].0.into())) {
-                crate::journal!("app: format de documentation non retenu : {e:#}");
+                crate::journal!("app: documentation format not kept: {e:#}");
             }
             self.status = (State::Plain, String::new());
             self.note = (String::new(), false);
         }
         y += 30.0 + 6.0;
-        y += form::hint(&painter, p, x, y, w, FORMATS[self.format].2, false).max(2.0 * LINE);
+        y += form::hint(&painter, p, x, y, w, said(FORMATS[self.format].2), false).max(2.0 * LINE);
         y += 13.0;
         rule(y);
         y += 1.0;
@@ -225,10 +232,10 @@ impl Docs {
         y += LINE + 9.0;
         for (k, (name, what)) in CONTENTS.iter().enumerate() {
             y += 5.0;
-            painter.text(pos2(x, y + 13.0 * 1.45 / 2.0), Align2::LEFT_CENTER, *name, sans(13.0, 400), p.text);
+            painter.text(pos2(x, y + 13.0 * 1.45 / 2.0), Align2::LEFT_CENTER, said(*name), sans(13.0, 400), p.text);
             y += 13.0 * 1.45;
             // The galley's height is whole pixels; the page's line is 17.4.
-            y += form::hint(&painter, p, x, y, w, what, false).max(LINE);
+            y += form::hint(&painter, p, x, y, w, said(*what), false).max(LINE);
             y += 5.0;
             if k + 1 < CONTENTS.len() {
                 rule(y);
@@ -241,11 +248,11 @@ impl Docs {
         rule(y);
         y += 1.0;
 
-        // `Écrit dans`: the folder, what could not be included, and the
+        // `Written to`: the folder, what could not be included, and the
         // buttons that show it when the system can.
         if let Some((_, r)) = self.written.as_ref().filter(|w| w.0 == self.format) {
             y += 13.0;
-            form::legend(&painter, p, x, y, "Écrit dans", "");
+            form::legend(&painter, p, x, y, tr("Written to", "Écrit dans"), "");
             y += LINE + 9.0;
             let at = super::sample::wrapped(&painter, r.dir.clone(), mono(12.0, 400), p.text, w, LINE);
             let h = at.size().y;
@@ -261,7 +268,7 @@ impl Docs {
             if r.can_open {
                 y += 12.0;
                 let mut bx = x;
-                for (word, path) in [("Ouvrir", &r.main), ("Ouvrir le dossier", &r.dir)] {
+                for (word, path) in [(tr("Open", "Ouvrir"), &r.main), (tr("Open the folder", "Ouvrir le dossier"), &r.dir)] {
                     let bw = painter.layout_no_wrap(word.into(), sans(13.0, 450), p.text).size().x + 20.0;
                     if inspector::button(ui, &painter, p, Rect::from_min_size(pos2(bx, y), vec2(bw, 27.0)), word, ButtonLook::Quiet, 13.0).clicked() {
                         open = Some(path.clone());

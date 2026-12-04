@@ -1,10 +1,11 @@
+use crate::i18n::tr;
 use std::collections::HashMap;
 use std::fmt::Write;
 
 use base64::Engine;
 
 use super::svg::{SVG_DARK, SVG_LIGHT, esc, kind_icon, num, plural};
-use super::{Block, Document, Field, GAP_COMMENTS, GAP_DESCRIPTION, Inline, Section, Share, Table, french_date, meter_text};
+use super::{Block, Document, Field, GAP_COMMENTS, GAP_DESCRIPTION, Inline, Section, Share, Table, read_date, meter_text};
 
 /// A face the HTML page carries inside itself.
 #[derive(Clone, Debug, Default)]
@@ -23,6 +24,31 @@ const PAGE_SCRIPT: &str = include_str!("page.js");
 /// Where a picture opens at the size of the window, and the way back up.
 const VIEWER: &str = include_str!("viewer.html");
 const THEME_BUTTON: &str = include_str!("theme.html");
+/// The script and the two snippets are written in English; these are their
+/// words in French.
+const SNIPPETS_FR: [(&str, &str); 13] = [
+    (r#"{g:"Columns","#, r#"{g:"Colonnes","#),
+    (r#"["Recipes","Columns"]"#, r#"["Recipes","Colonnes"]"#),
+    (r#""and "+(l.length-LIMIT)+" more: narrow the search.""#, r#""et "+(l.length-LIMIT)+" autres : précisez la recherche.""#),
+    (r#""<span>Full screen</span>";b.title="Open the picture full screen""#, r#""<span>Plein écran</span>";b.title="Ouvrir l'image en plein écran""#),
+    (r#""Copy « "+t+" »""#, r#""Copier « "+t+" »""#),
+    (r#"aria-label="Flow picture""#, r#"aria-label="Image du flow""#),
+    (r#"aria-label="Zoom out" title="Zoom out (−)""#, r#"aria-label="Dézoomer" title="Dézoomer (−)""#),
+    (r#"title="Fit to the window (0)""#, r#"title="Ajuster à la fenêtre (0)""#),
+    (r#"aria-label="Zoom in" title="Zoom in (+)""#, r#"aria-label="Zoomer" title="Zoomer (+)""#),
+    (r#"aria-label="Close" title="Close (Esc)""#, r#"aria-label="Fermer" title="Fermer (Échap)""#),
+    ("Drag to move · wheel to zoom · a click on an object opens its entry", "Glisser pour se déplacer · molette pour zoomer · un clic sur un objet ouvre sa fiche"),
+    (r#"aria-label="Back to top" title="Back to top""#, r#"aria-label="Haut de page" title="Haut de page""#),
+    (r#"aria-label="Light or dark theme" title="Light or dark theme""#, r#"aria-label="Thème clair ou sombre" title="Thème clair ou sombre""#),
+];
+
+/// A snippet in the interface language.
+fn snippet(s: &str) -> String {
+    if !crate::i18n::french() {
+        return s.into();
+    }
+    SNIPPETS_FR.iter().fold(s.to_string(), |s, (en, fr)| s.replace(en, fr))
+}
 /// A flow in three dots, so that a page passed along says where it came from.
 const MARK_GLYPH: &str = include_str!("mark.svg");
 
@@ -35,7 +61,7 @@ impl Document {
     /// cards in the pictures were sized for them.
     pub fn html(&self, fonts: &[Font]) -> Vec<u8> {
         let mut b = String::new();
-        b.push_str("<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n");
+        let _ = write!(b, "<!doctype html>\n<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n", tr("en", "fr"));
         b.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
         b.push_str("<meta name=\"generator\" content=\"dku\">\n");
         let _ = writeln!(b, "<title>{} · documentation</title>", esc(&self.title));
@@ -68,23 +94,24 @@ impl Document {
         for (i, s) in self.sections.iter().enumerate() {
             write_chapter(&mut b, s, i + 1);
         }
+        let (instance, date) = (esc(&self.instance), esc(&read_date(self.read_at)));
         let _ = write!(
             b,
-            r##"<footer><span>Écrit par <b>dku</b> à partir de {}, le {}.</span><a href="#top">Haut de page ↑</a></footer>"##,
-            esc(&self.instance),
-            esc(&french_date(self.read_at))
+            r##"<footer><span>{}</span><a href="#top">{}</a></footer>"##,
+            tr(format!("Written by <b>dku</b> from {instance}, on {date}."), format!("Écrit par <b>dku</b> à partir de {instance}, le {date}.")),
+            tr("Back to top ↑", "Haut de page ↑")
         );
         b.push_str("\n</main>\n");
-        b.push_str(THEME_BUTTON);
-        b.push_str(VIEWER);
+        b.push_str(&snippet(THEME_BUTTON));
+        b.push_str(&snippet(VIEWER));
         b.push_str("<script>\n");
-        b.push_str(PAGE_SCRIPT);
+        b.push_str(&snippet(PAGE_SCRIPT));
         b.push_str("</script>\n</body>\n</html>\n");
         b.into_bytes()
     }
 
     fn write_toc(&self, b: &mut String) {
-        b.push_str(r#"<nav class="toc" aria-label="Sommaire">"#);
+        let _ = write!(b, r#"<nav class="toc" aria-label="{}">"#, tr("Contents", "Sommaire"));
         let _ = write!(
             b,
             r##"<a class="toc-project" href="#top"><span class="mark">{MARK_GLYPH}</span><span><b>{}</b><small>{}</small></span></a>"##,
@@ -92,7 +119,12 @@ impl Document {
             esc(&self.key)
         );
         b.push_str(r#"<label class="toc-filter"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>"#);
-        b.push_str(r#"<input id="toc-q" type="search" placeholder="Dataset, colonne, recipe…" autocomplete="off" spellcheck="false" aria-label="Rechercher dans la documentation"><kbd>/</kbd></label>"#);
+        let _ = write!(
+            b,
+            r#"<input id="toc-q" type="search" placeholder="{}" autocomplete="off" spellcheck="false" aria-label="{}"><kbd>/</kbd></label>"#,
+            tr("Dataset, column, recipe…", "Dataset, colonne, recipe…"),
+            tr("Search the documentation", "Rechercher dans la documentation")
+        );
         b.push_str(r#"<ol class="toc-list">"#);
         for (i, s) in self.sections.iter().enumerate() {
             let _ = write!(b, r##"<li><a href="#{}"><span class="n">{:02}</span><span class="t">{}</span>"##, s.id, i + 1, esc(&s.title));
@@ -115,24 +147,24 @@ impl Document {
         }
         // The hits are filled by the script as the reader types: the recipes
         // and the columns, which the contents do not list.
-        b.push_str("</ol><div class=\"toc-hits\" hidden></div><p class=\"toc-none\" hidden>Rien ne correspond.</p></nav>\n");
+        let _ = writeln!(b, "</ol><div class=\"toc-hits\" hidden></div><p class=\"toc-none\" hidden>{}</p></nav>", tr("Nothing matches.", "Rien ne correspond."));
     }
 
     fn write_hero(&self, b: &mut String) {
         b.push_str(r#"<header id="top" class="hero">"#);
-        let _ = write!(b, r#"<p class="eyebrow"><span>Documentation du projet</span><code>{}</code></p>"#, esc(&self.key));
+        let _ = write!(b, r#"<p class="eyebrow"><span>{}</span><code>{}</code></p>"#, tr("Project documentation", "Documentation du projet"), esc(&self.key));
         let _ = write!(b, "<h1>{}</h1>", esc(&self.title));
         if !self.description.is_empty() {
             let _ = write!(b, r#"<p class="lede">{}</p>"#, esc(&self.description));
         } else {
-            b.push_str(r#"<p class="lede quiet">Le projet n'a pas de description dans DSS.</p>"#);
+            let _ = write!(b, r#"<p class="lede quiet">{}</p>"#, tr("The project has no description in DSS.", "Le projet n'a pas de description dans DSS."));
         }
         b.push_str(r#"<div class="meta">"#);
         let mut meta = vec![format!("Instance <b>{}</b>", esc(&self.instance))];
         if !self.owner.is_empty() {
-            meta.push(format!("Propriétaire <b>{}</b>", esc(&self.owner)));
+            meta.push(format!("{} <b>{}</b>", tr("Owner", "Propriétaire"), esc(&self.owner)));
         }
-        meta.push(format!("Lu le <b>{}</b>", esc(&french_date(self.read_at))));
+        meta.push(format!("{} <b>{}</b>", tr("Read on", "Lu le"), esc(&read_date(self.read_at))));
         let _ = write!(b, "<span>{}</span>", meta.join("</span><span>"));
         for t in &self.tags {
             let _ = write!(b, r#"<span class="tag">{}</span>"#, esc(t));
@@ -149,7 +181,7 @@ impl Document {
                 if !s.r#ref.is_empty() {
                     let _ = write!(b, r##"<a class="{cls}" href="#{}""##, s.r#ref);
                     if !s.gap.is_empty() {
-                        let _ = write!(b, r#" data-gap="{}" title="Voir ce qui reste à documenter""#, s.gap);
+                        let _ = write!(b, r#" data-gap="{}" title="{}""#, s.gap, tr("See what is left to document", "Voir ce qui reste à documenter"));
                     }
                     b.push('>');
                 } else {
@@ -197,9 +229,14 @@ fn write_gap_filter(b: &mut String, subs: &[Section]) {
     if counts.is_empty() {
         return;
     }
-    b.push_str(r#"<div class="gapf" hidden><span class="gapf-l">Afficher</span><div class="seg" role="group" aria-label="Filtrer les fiches">"#);
-    let _ = write!(b, r#"<button type="button" class="seg-btn" data-gap="" aria-pressed="true">Toutes<b>{}</b></button>"#, subs.len());
-    for (key, label) in [(GAP_DESCRIPTION, "Sans description"), (GAP_COMMENTS, "Colonnes à commenter")] {
+    let _ = write!(
+        b,
+        r#"<div class="gapf" hidden><span class="gapf-l">{}</span><div class="seg" role="group" aria-label="{}">"#,
+        tr("Show", "Afficher"),
+        tr("Filter the entries", "Filtrer les fiches")
+    );
+    let _ = write!(b, r#"<button type="button" class="seg-btn" data-gap="" aria-pressed="true">{}<b>{}</b></button>"#, tr("All", "Toutes"), subs.len());
+    for (key, label) in [(GAP_DESCRIPTION, tr("Without a description", "Sans description")), (GAP_COMMENTS, tr("Columns to comment", "Colonnes à commenter"))] {
         if let Some(&c) = counts.get(key).filter(|c| **c > 0) {
             let _ = write!(b, r#"<button type="button" class="seg-btn" data-gap="{key}" aria-pressed="false">{label}<b>{c}</b></button>"#);
         }
@@ -236,7 +273,7 @@ fn write_card(b: &mut String, s: &Section) {
         let _ = write!(b, r#"<span class="badge">{}</span>"#, esc(&s.badge));
     }
     if s.count > 0 {
-        let unit = if s.kind == "dataset" { "colonne" } else { "objet" };
+        let unit = if s.kind == "dataset" { tr("column", "colonne") } else { tr("object", "objet") };
         let _ = write!(b, r#"<span class="c">{}</span>"#, esc(&plural(s.count, unit)));
     }
     b.push_str(r#"</header><div class="card-body">"#);
@@ -281,8 +318,9 @@ fn write_block(b: &mut String, blk: &Block) {
             if f.wide {
                 let _ = write!(
                     b,
-                    r#"<details class="frame wide"><summary><span>{}</span><span class="hint">Afficher</span></summary><div class="fig">{}</div></details>"#,
+                    r#"<details class="frame wide"><summary><span>{}</span><span class="hint">{}</span></summary><div class="fig">{}</div></details>"#,
                     esc(&f.caption),
+                    tr("Show", "Afficher"),
                     String::from_utf8_lossy(&f.svg)
                 );
                 return;
@@ -321,7 +359,7 @@ fn write_shares(b: &mut String, shares: &[Share]) {
         return;
     }
     let colour = |i: usize| SHARE_COLOURS[i.min(SHARE_COLOURS.len() - 1)];
-    b.push_str(r#"<div class="shares"><div class="shares-head">Stockage des datasets</div><div class="stack">"#);
+    let _ = write!(b, r#"<div class="shares"><div class="shares-head">{}</div><div class="stack">"#, tr("Dataset storage", "Stockage des datasets"));
     for (i, s) in shares.iter().enumerate() {
         let _ = write!(b, r#"<span style="flex:{};background:var({})" title="{} · {}"></span>"#, s.count, colour(i), esc(&s.label), s.count);
     }

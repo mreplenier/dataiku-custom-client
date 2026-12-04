@@ -3,6 +3,7 @@
 //! graph, so that each object that has a card says which, and the key's owner,
 //! so that "without mine" can be asked.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
@@ -38,7 +39,9 @@ impl Server {
     }
 }
 
-const ME_UNREAD: &str = "l'instance ne dit pas à qui appartient la clé d'API";
+fn me_unread() -> String {
+    tr("the instance does not say whom the API key belongs to", "l'instance ne dit pas à qui appartient la clé d'API").into()
+}
 
 /// The grouped timeline of one window.
 #[derive(Serialize)]
@@ -62,7 +65,7 @@ pub(crate) fn split_list(s: &str) -> Vec<String> {
 pub(crate) async fn handle_changes(State(s): State<Server>, q: Params) -> Response {
     let project = param(&q, "project").trim();
     if project.is_empty() {
-        return bad("paramètre project requis");
+        return bad(tr("project parameter required", "paramètre project requis"));
     }
     let days = param(&q, "days").parse::<i64>().ok().filter(|d| *d > 0).unwrap_or(7);
     let client = match s.client(param(&q, "instance")) {
@@ -89,7 +92,7 @@ impl Server {
         place_on_flow(&mut changes, self.graph_for_names(&project_key(client, project)).as_deref());
         let (me, me_unread) = match me {
             Ok(me) => (me, String::new()),
-            Err(_) => (String::new(), ME_UNREAD.to_string()),
+            Err(_) => (String::new(), me_unread()),
         };
         Ok(ChangesResponse { changes, days, me, me_unread })
     }
@@ -170,7 +173,7 @@ pub(crate) struct StaleResponse {
 pub(crate) async fn handle_flow_stale(State(s): State<Server>, q: Params) -> Response {
     let project = param(&q, "project").trim();
     if project.is_empty() {
-        return bad("paramètre project requis");
+        return bad(tr("project parameter required", "paramètre project requis"));
     }
     let since: i64 = param(&q, "since").parse().unwrap_or(0);
     let client = match s.client(param(&q, "instance")) {
@@ -202,7 +205,7 @@ impl Server {
         let mut window = TimelineWindow { since: since + 1, ..Default::default() };
         match me {
             Ok(me) => window.hide = vec![me],
-            Err(_) => resp.me_unread = ME_UNREAD.into(),
+            Err(_) => resp.me_unread = me_unread(),
         }
         let mut changes = timeline::read_timeline(&raw, &window, STALE_COUNT);
         place_on_flow(&mut changes, self.graph_for_names(&project_key(client, project)).as_deref());

@@ -6,6 +6,7 @@
 //! called that" and "the instance's variables could not be looked at" lead to
 //! different conclusions about a `${…}` nobody defines.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -67,9 +68,9 @@ fn editability(inst: &Instance) -> (bool, bool, String) {
         return (
             false,
             true,
-            format!(
-                "Sur {} (automation), les variables standard viennent du bundle et seront remplacées au prochain déploiement : seules les locales se modifient ici.",
-                inst.name
+            tr(
+                format!("On {} (automation), standard variables come from the bundle and will be replaced at the next deployment: only local ones are changed here.", inst.name),
+                format!("Sur {} (automation), les variables standard viennent du bundle et seront remplacées au prochain déploiement : seules les locales se modifient ici.", inst.name),
             ),
         );
     }
@@ -112,7 +113,7 @@ impl Server {
         let mut src = vars::sources_of(project, &raw);
         match inst {
             Ok(v) => src.instance = v,
-            Err(e) if dss::is_forbidden(&e) => src.instance_unread = "réservées aux administrateurs".into(),
+            Err(e) if dss::is_forbidden(&e) => src.instance_unread = tr("reserved to administrators", "réservées aux administrateurs").into(),
             Err(e) => src.instance_unread = format!("{e:#}"),
         }
         let mut e = CachedVars { src, raw, fetched: Instant::now() };
@@ -136,7 +137,7 @@ impl Server {
         match self.variable_sources(client, project, false).await {
             Ok(e) => vars::used_variables(payload, &e.src),
             Err(e) => {
-                crate::journal!("ui: variables de {project} illisibles: {e:#}");
+                crate::journal!("ui: variables of {project} unreadable: {e:#}");
                 vec![]
             }
         }
@@ -177,7 +178,7 @@ pub(crate) async fn handle_variables(State(s): State<Server>, method: Method, q:
 async fn read_variables(s: Server, q: Params) -> Response {
     let project = param(&q, "project").trim();
     if project.is_empty() {
-        return bad("paramètre project requis");
+        return bad(tr("project parameter required", "paramètre project requis"));
     }
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -190,7 +191,12 @@ async fn read_variables(s: Server, q: Params) -> Response {
 }
 
 fn scope_word(scope: &str) -> &'static str {
-    if scope == SCOPE_LOCAL { "variables locales" } else { "variables standard" }
+    match (scope == SCOPE_LOCAL, crate::i18n::french()) {
+        (true, false) => "local variables",
+        (false, false) => "standard variables",
+        (true, true) => "variables locales",
+        (false, true) => "variables standard",
+    }
 }
 
 async fn write_variables(s: Server, raw: Bytes) -> Response {
@@ -200,7 +206,7 @@ async fn write_variables(s: Server, raw: Bytes) -> Response {
     };
     let project = req.project.trim();
     if project.is_empty() || (req.standard.is_none() && req.local.is_none()) {
-        return bad("champs project et au moins une portée requis");
+        return bad(tr("project field and at least one scope required", "champs project et au moins une portée requis"));
     }
     let client = match s.client(&req.instance) {
         Ok(c) => c,
@@ -233,10 +239,10 @@ impl Server {
             let Some(text) = text else { continue };
             let parsed = match vars::parse_scope(text) {
                 Ok(p) => p,
-                Err(e) => return said(StatusCode::BAD_REQUEST, format!("Variables {} : {e:#}", scope_word(scope).trim_start_matches("variables "))),
+                Err(e) => return said(StatusCode::BAD_REQUEST, tr(format!("{}: {e:#}", scope_word(scope)), format!("Variables {} : {e:#}", scope_word(scope).trim_start_matches("variables ")))),
             };
             if !base.contains_key(scope) {
-                return said(StatusCode::BAD_REQUEST, format!("portée {scope} envoyée sans la version lue"));
+                return said(StatusCode::BAD_REQUEST, tr(format!("scope {scope} sent without the version read"), format!("portée {scope} envoyée sans la version lue")));
             }
             edits.push((scope, parsed));
         }
@@ -245,8 +251,11 @@ impl Server {
             for (scope, _) in &edits {
                 if !vars::same_scope(&vars::scope_text(&raw, scope), &base[*scope]) {
                     return Ok(Err(ErrorResponse {
-                        error: format!("Les {} ont changé dans DSS depuis l'ouverture du panneau : rien n'a été écrit.", scope_word(scope)),
-                        hint: "Rouvrez le panneau pour partir de la version actuelle.".into(),
+                        error: tr(
+                            format!("The {} changed in DSS since the panel was opened: nothing was written.", scope_word(scope)),
+                            format!("Les {} ont changé dans DSS depuis l'ouverture du panneau : rien n'a été écrit.", scope_word(scope)),
+                        ),
+                        hint: tr("Reopen the panel to start from the current version.", "Rouvrez le panneau pour partir de la version actuelle.").into(),
                     }));
                 }
             }
@@ -262,7 +271,7 @@ impl Server {
             }
             if changed {
                 client.save_project_variables(project, &raw).await?;
-                crate::journal!("ui: variables de {project} enregistrées sur {}", client.instance().name);
+                crate::journal!("ui: variables of {project} saved on {}", client.instance().name);
             }
             self.drop_vars(&project_key(client, project));
             let e = self.variable_sources(client, project, true).await?;

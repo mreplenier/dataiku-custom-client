@@ -1,7 +1,8 @@
+use crate::i18n::tr;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use super::{Block, Document, Inline, Section, french_date, meter_text};
+use super::{Block, Document, Inline, Section, read_date, meter_text};
 
 impl Document {
     /// The document as a README.md with its pictures in img/ — the shape a Git
@@ -19,16 +20,16 @@ impl Document {
         } else {
             b.push_str("*Le projet n'a pas de description dans DSS.*\n\n");
         }
-        let _ = write!(b, "- **Projet** : {}\n- **Instance** : {}\n", md_code(&self.key), md_text(&self.instance));
+        let _ = write!(b, "- **{}**{} {}\n- **Instance**{} {}\n", tr("Project", "Projet"), colon(), md_code(&self.key), colon(), md_text(&self.instance));
         if !self.owner.is_empty() {
-            let _ = writeln!(b, "- **Propriétaire** : {}", md_text(&self.owner));
+            let _ = writeln!(b, "- **{}**{} {}", tr("Owner", "Propriétaire"), colon(), md_text(&self.owner));
         }
         if !self.tags.is_empty() {
             let _ = writeln!(b, "- **Tags** : {}", md_text(&self.tags.join(", ")));
         }
-        let _ = write!(b, "- **Lu le** : {}\n\n", md_text(&french_date(self.read_at)));
+        let _ = write!(b, "- **{}**{} {}\n\n", tr("Read on", "Lu le"), colon(), md_text(&read_date(self.read_at)));
         for n in &self.notes {
-            let _ = write!(b, "> **À noter** : {}\n\n", md_text(n));
+            let _ = write!(b, "> **{}**{} {}\n\n", tr("Note", "À noter"), colon(), md_text(n));
         }
         if !self.stats.is_empty() {
             b.push('|');
@@ -62,7 +63,8 @@ impl Document {
         for s in &self.sections {
             write_section(&mut b, s, 2, &mut files);
         }
-        let _ = writeln!(b, "---\n\n*Écrit par dku à partir de {}, le {}.*", md_text(&self.instance), md_text(&french_date(self.read_at)));
+        let (instance, date) = (md_text(&self.instance), md_text(&read_date(self.read_at)));
+        let _ = writeln!(b, "---\n\n*{}*", tr(format!("Written by dku from {instance}, on {date}."), format!("Écrit par dku à partir de {instance}, le {date}.")));
         files.insert("README.md".into(), b.into_bytes());
         files
     }
@@ -89,11 +91,11 @@ fn write_block(b: &mut String, blk: &Block, files: &mut BTreeMap<String, Vec<u8>
             let _ = write!(b, "*{}*\n\n", md_inlines(v));
         }
         Block::Note(v) => {
-            let _ = write!(b, "> **À noter** : {}\n\n", md_inlines(v));
+            let _ = write!(b, "> **{}**{} {}\n\n", tr("Note", "À noter"), colon(), md_inlines(v));
         }
         Block::Shares(v) => {
             let parts: Vec<String> = v.iter().map(|sh| format!("{} ({})", md_text(&sh.label), sh.count)).collect();
-            let _ = write!(b, "- **Stockage des datasets** : {}\n\n", parts.join(", "));
+            let _ = write!(b, "- **{}**{} {}\n\n", tr("Dataset storage", "Stockage des datasets"), colon(), parts.join(", "));
         }
         Block::Meter(m) => {
             let _ = write!(b, "*{}*\n\n", md_text(&meter_text(*m)));
@@ -140,6 +142,11 @@ fn write_block(b: &mut String, blk: &Block, files: &mut BTreeMap<String, Vec<u8>
             }
         }
     }
+}
+
+/// A label's colon: French typography puts a space before it.
+fn colon() -> &'static str {
+    tr(":", " :")
 }
 
 fn md_inlines(v: &[Inline]) -> String {

@@ -1,5 +1,6 @@
 //! Pictures of the flow, as finished SVG files.
 
+use crate::i18n::tr;
 use std::fmt::Write;
 
 use crate::layout::{self, Edge, LayoutResult, Node as LNode, Point, Proxy, ZoneBox, ZoneLink};
@@ -218,7 +219,7 @@ impl<'a> Picture<'a> {
 
     fn lanes(&mut self) {
         for h in self.lane_heads() {
-            let name = if h.lane.name.is_empty() { format!("Étape {}", h.lane.index + 1) } else { h.lane.name.clone() };
+            let name = if h.lane.name.is_empty() { format!("{} {}", tr("Step", "Étape"), h.lane.index + 1) } else { h.lane.name.clone() };
             let label = name.to_uppercase();
             let count = h.lane.zones.to_string();
             let (u, size) = (self.unit, LANE_FONT * self.unit);
@@ -357,7 +358,7 @@ impl<'a> Picture<'a> {
             }
         }
         let width = if self.unit != 1.0 { format!(r#" style="stroke-width:{}""#, num(1.5 * self.unit)) } else { String::new() };
-        let _ = write!(self.b, r#"<path class="zl" d="{d}"{width}><title>{}</title></path>"#, esc(&plural(l.count, "dépendance")));
+        let _ = write!(self.b, r#"<path class="zl" d="{d}"{width}><title>{}</title></path>"#, esc(&tr(if l.count > 1 { format!("{} dependencies", l.count) } else { "1 dependency".into() }, plural(l.count, "dépendance"))));
     }
 
     /// The dependencies the filter keeps, and the proxies' own wiring in the
@@ -412,9 +413,9 @@ impl<'a> Picture<'a> {
         for px in self.proxies(zone) {
             let n = g.node(&px.of).cloned().unwrap_or_else(|| Node { id: px.of.clone(), name: px.of.clone(), ..Default::default() });
             let where_ = match g.zone(&n.zone) {
-                Some(zn) if !zn.name.is_empty() => format!("dans {}", zn.name),
-                _ if !n.zone.is_empty() => format!("dans {}", n.zone),
-                _ => "dans la zone par défaut".to_string(),
+                Some(zn) if !zn.name.is_empty() => format!("{} {}", tr("in", "dans"), zn.name),
+                _ if !n.zone.is_empty() => format!("{} {}", tr("in", "dans"), n.zone),
+                _ => tr("in the default zone", "dans la zone par défaut").to_string(),
             };
             self.card(px.x, px.y, px.w, px.h, &n, true, &where_);
         }
@@ -484,7 +485,7 @@ impl<'a> Picture<'a> {
 /// What a zone holds, worded as the client's zone cards word it.
 pub(crate) fn hold_parts(z: &ZoneBox) -> Vec<String> {
     if z.empty {
-        return vec!["zone vide".into()];
+        return vec![tr("empty zone", "zone vide").into()];
     }
     let mut parts = Vec::new();
     if z.datasets > 0 {
@@ -494,7 +495,7 @@ pub(crate) fn hold_parts(z: &ZoneBox) -> Vec<String> {
         parts.push(plural(z.recipes, "recipe"));
     }
     if z.others > 0 {
-        parts.push(plural(z.others, "objet"));
+        parts.push(plural(z.others, tr("object", "objet")));
     }
     parts
 }
@@ -507,7 +508,7 @@ pub(crate) fn zone_name(z: &ZoneBox) -> String {
     if !z.name.is_empty() {
         z.name.clone()
     } else if z.id.is_empty() {
-        "Zone par défaut".into()
+        tr("Default zone", "Zone par défaut").into()
     } else {
         z.id.clone()
     }
@@ -528,7 +529,7 @@ fn title(n: &Node) -> String {
         parts.push(n.sub_type.clone());
     }
     if !n.foreign_project.is_empty() {
-        parts.push(format!("projet {}", n.foreign_project));
+        parts.push(format!("{} {}", tr("project", "projet"), n.foreign_project));
     }
     parts.join(" · ")
 }

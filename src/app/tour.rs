@@ -8,6 +8,7 @@
 //! where the card goes and when it moves on. The window tells the tour what
 //! it is showing each frame (`Scene`), by the page's selectors.
 
+use crate::i18n::tr;
 use std::sync::Arc;
 
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
@@ -310,8 +311,8 @@ impl Tour {
             // `.tour-head`: the count, the bar, the ×.
             let mid = y + 12.0;
             let count = match at {
-                Some(k) => format!("{} sur {}", k + 1, counted.len()),
-                None => "Pour commencer".into(),
+                Some(k) => tr(format!("{} of {}", k + 1, counted.len()), format!("{} sur {}", k + 1, counted.len())),
+                None => tr("To begin", "Pour commencer").into(),
             };
             // `font-variant-numeric: tabular-nums`: every digit as wide as 0.
             let font = sans(11.0, 400);
@@ -368,7 +369,7 @@ impl Tour {
                 let mh = 1.0 + 7.0 + 11.0 * 1.5 + 3.0 + m.size().y + 7.0 + 1.0;
                 let r = Rect::from_min_size(pos2(x, y), vec2(inner_w, mh));
                 dashed(&painter, r, kit::RADIUS_SM, p.border_strong);
-                let job = egui::text::LayoutJob::single_section("PAS SUR CE PROJET".into(), egui::TextFormat { font_id: sans(11.0, 500), color: p.text_faint, extra_letter_spacing: 0.04 * 11.0, ..Default::default() });
+                let job = egui::text::LayoutJob::single_section(tr("NOT ON THIS PROJECT", "PAS SUR CE PROJET").into(), egui::TextFormat { font_id: sans(11.0, 500), color: p.text_faint, extra_letter_spacing: 0.04 * 11.0, ..Default::default() });
                 let lg = painter.layout_job(job);
                 painter.galley(pos2(x + 11.0, y + 8.0 + (11.0 * 1.5 - lg.size().y) / 2.0), lg, p.text_faint);
                 painter.galley(pos2(x + 11.0, y + 8.0 + 11.0 * 1.5 + 3.0), m, p.text_dim);
@@ -380,7 +381,7 @@ impl Tour {
             let foot = Rect::from_min_max(pos2(x, y), pos2(right, y + foot_h));
             let mut bx = foot.right();
             if !waits {
-                let label = if last { "Terminer" } else { "Suivant" };
+                let label = if last { tr("Finish", "Terminer") } else { tr("Next", "Suivant") };
                 let bw = 1.0 + 9.0 + painter.layout_no_wrap(label.into(), sans(13.0, 500), p.text).size().x + 9.0 + 1.0;
                 let b = Rect::from_min_size(pos2(bx - bw, foot.top()), vec2(bw, 27.0));
                 let r = ui.interact(b, ui.scope_id().with("tour-next"), Sense::click());
@@ -407,7 +408,7 @@ impl Tour {
                 next |= r.clicked();
             }
             let ok = kit::fade(ui, ui.scope_id().with("tour-ok"), self.done.is_some());
-            let wait = if self.done.is_some() { "C'est ça." } else if waits { "À vous." } else { "" };
+            let wait = if self.done.is_some() { tr("That's it.", "C'est ça.") } else if waits { tr("Your turn.", "À vous.") } else { "" };
             painter.text(pos2(x, foot.center().y), Align2::LEFT_CENTER, wait, sans(12.0, 400), kit::mix(p.text_faint, p.ok, ok));
         });
         (close, next)

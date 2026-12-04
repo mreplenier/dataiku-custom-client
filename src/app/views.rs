@@ -1,9 +1,10 @@
-//! The painted views of the top bar's island: « Comparer »
-//! (projectdiff.rs), « Durées » (timing.rs) and « Changements »
+//! The painted views of the top bar's island: « Compare »
+//! (projectdiff.rs), « Durations » (timing.rs) and « Changes »
 //! (changes.rs). Each paints every card of the flow and opens a list hung
 //! from the island (`morphPop`, `openOnAnswer`); only one of them paints at
 //! a time (`startCompare`, `showTimings`, `showChanges`).
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use eframe::egui::{self, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
@@ -142,12 +143,12 @@ pub struct Views {
     pub diff: ProjectDiff,
     pub timing: Timing,
     pub changes: Changes,
-    /// « Comparer ce projet à », under the island, and the instances in it.
+    /// « Compare this project with », under the island, and the instances in it.
     menu: Option<Vec<String>>,
 }
 
 impl Views {
-    /// A press on the island's button `k` (0: Comparer, 1: Durées,
+    /// A press on the island's button `k` (0: Compare, 1: Durations,
     /// 2: Changements): `openCompareMenu` / `showTimings` / `showChanges`
     /// with `toggle`. The button toggles the list, not the painting; another
     /// view's painting is cleared first. Answers a toast.
@@ -161,7 +162,7 @@ impl Views {
             0 => {
                 let others = server.comparable(instance);
                 if others.is_empty() {
-                    return Some("Aucune autre instance configurée avec une clé utilisable.".into());
+                    return Some(tr("No other instance configured with a usable key.", "Aucune autre instance configurée avec une clé utilisable.").into());
                 }
                 self.menu = Some(others);
             }
@@ -230,7 +231,7 @@ impl Views {
     pub fn ui(&mut self, ui: &mut Ui, p: &Palette, island: Rect, items: &[Item], full: Rect) -> (Option<Ask>, Option<String>) {
         let mut picked = None;
         if let Some(others) = &self.menu {
-            let mut entries = vec![kit::Entry::Head("Comparer ce projet à".into())];
+            let mut entries = vec![kit::Entry::Head(tr("Compare this project with", "Comparer ce projet à").into())];
             entries.extend(others.iter().map(kit::Entry::item));
             match kit::menu(ui, p, ui.make_persistent_id("diff-menu"), pos2(island.left(), island.bottom() + 6.0), &entries) {
                 Some(Some(i)) => picked = Some(others[i - 1].clone()),
@@ -299,28 +300,28 @@ impl Views {
     /// `renderLegend` for the painted view: the ramp, or the marks present.
     pub fn legend(&self, p: &Palette) -> Option<Vec<Key>> {
         if self.timing.on() {
-            return Some(vec![Key::Word("rapide"), Key::Ramp, Key::Word("lent"), Key::Dot("chemin le plus long", p.accent)]);
+            return Some(vec![Key::Word(tr("fast", "rapide")), Key::Ramp, Key::Word(tr("slow", "lent")), Key::Dot(tr("longest path", "chemin le plus long"), p.accent)]);
         }
         // What only the other instance has is in the key though no card
         // carries it: the list holds more than the picture.
         if let Some(states) = self.diff.states() {
             let mut keys = vec![];
             if states.values().any(|&h| h) {
-                keys.push(Key::Dot("Seulement ici", p.ok));
+                keys.push(Key::Dot(tr("Only here", "Seulement ici"), p.ok));
             }
             if states.values().any(|&h| !h) {
-                keys.push(Key::Dot("Différent", p.warn));
+                keys.push(Key::Dot(tr("Different", "Différent"), p.warn));
             }
-            keys.push(Key::Ring("Seulement là-bas", p.text_faint));
+            keys.push(Key::Ring(tr("Only there", "Seulement là-bas"), p.text_faint));
             return Some(keys);
         }
         let states = self.changes.states()?;
         let mut keys = vec![];
         if states.values().any(|&c| c) {
-            keys.push(Key::Dot("Créé", p.ok));
+            keys.push(Key::Dot(tr("Created", "Créé"), p.ok));
         }
         if states.values().any(|&c| !c) {
-            keys.push(Key::Dot("Modifié", p.warn));
+            keys.push(Key::Dot(tr("Changed", "Modifié"), p.warn));
         }
         Some(keys)
     }

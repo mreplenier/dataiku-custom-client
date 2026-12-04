@@ -12,6 +12,7 @@
 //! the flow, and a second ask while it runs waits on the same reading rather
 //! than starting another five hundred requests.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -151,7 +152,7 @@ impl DetailsJob {
                     Some(t)
                 }
                 Err(e) => {
-                    self.prog.set_note(format!("historique des builds illisible : {e:#}"));
+                    self.prog.set_note(tr(format!("build history unreadable: {e:#}"), format!("historique des builds illisible : {e:#}")));
                     None
                 }
             }
@@ -193,13 +194,13 @@ impl DetailsJob {
         if n.details.is_none() {
             match self.client.dataset_settings(owner, &name).await {
                 Ok(settings) => details = Some(settings.details()),
-                Err(e) => unread = format!("illisible : {e:#}"),
+                Err(e) => unread = tr(format!("unreadable: {e:#}"), format!("illisible : {e:#}")),
             }
         }
         self.prog.step(unread.is_empty() && !metrics.unreadable);
         // The first one is named, the inspector says the rest object by object.
         if !unread.is_empty() {
-            self.prog.set_note(format!("{name} : définition {unread}"));
+            self.prog.set_note(tr(format!("{name}: definition {unread}"), format!("{name} : définition {unread}")));
         } else if metrics.unreadable {
             self.prog.set_note(format!("{name} : {}", metrics.note));
         }
@@ -325,7 +326,7 @@ pub(crate) async fn handle_flow_details(State(s): State<Server>, method: Method,
     }
     let project = param(&q, "project").trim().to_string();
     if project.is_empty() {
-        return bad("paramètre project requis");
+        return bad(tr("project parameter required", "paramètre project requis"));
     }
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,

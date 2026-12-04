@@ -4,6 +4,7 @@
 //! the page cannot save anything in a native window, and because everything
 //! the document says is computed here anyway.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
@@ -84,7 +85,7 @@ pub(crate) async fn handle_doc_export(State(s): State<Server>, method: Method, r
     };
     let project = req.project.trim();
     if project.is_empty() {
-        return bad("champ project requis");
+        return bad(tr("project field required", "champ project requis"));
     }
     answer(s.doc_export(&req.instance, project, &req.format).await)
 }
@@ -99,7 +100,7 @@ impl Server {
     /// folder per project and per format.
     pub(crate) async fn doc_export(&self, instance: &str, project: &str, format: &str) -> Answer<ExportResponse> {
         let Some(root) = self.exports.0.lock().unwrap().dir.clone() else {
-            return refused(StatusCode::SERVICE_UNAVAILABLE, "aucun dossier d'export n'est configuré pour ce serveur");
+            return refused(StatusCode::SERVICE_UNAVAILABLE, tr("no export folder is configured for this server", "aucun dossier d'export n'est configuré pour ce serveur"));
         };
         if format != "html" && format != "markdown" {
             return refused(StatusCode::BAD_REQUEST, format!("format {format:?} inconnu"));
@@ -119,7 +120,7 @@ impl Server {
         let info = match projects {
             Ok(list) => list.into_iter().find(|p| p.key == project),
             Err(_) => {
-                notes.push("La liste des projets n'a pas pu être lue : la description et le propriétaire manquent.".to_string());
+                notes.push(tr("The project list could not be read: the description and the owner are missing.", "La liste des projets n'a pas pu être lue : la description et le propriétaire manquent.").to_string());
                 None
             }
         };
@@ -150,7 +151,7 @@ impl Server {
 
         // One folder per format, so that exporting one never removes another.
         let dir = root.join(safe_name(project)).join(format);
-        let written = write_export(&dir, &files).or_else(|e| refused(StatusCode::INTERNAL_SERVER_ERROR, format!("écriture impossible : {e}")))?;
+        let written = write_export(&dir, &files).or_else(|e| refused(StatusCode::INTERNAL_SERVER_ERROR, tr(format!("cannot write: {e}"), format!("écriture impossible : {e}"))))?;
         let dir = dir.to_string_lossy().into_owned();
         let mut kept = self.exports.0.lock().unwrap();
         kept.written.extend(written.iter().cloned());
@@ -166,13 +167,13 @@ impl Server {
     pub(crate) fn doc_open(&self, path: &str) -> Answer<()> {
         let kept = self.exports.0.lock().unwrap();
         if !kept.written.contains(path) {
-            return refused(StatusCode::FORBIDDEN, "ce fichier n'a pas été écrit par un export de cette session");
+            return refused(StatusCode::FORBIDDEN, tr("this file was not written by an export of this session", "ce fichier n'a pas été écrit par un export de cette session"));
         }
         let Some(open) = kept.opener else {
-            return refused(StatusCode::SERVICE_UNAVAILABLE, "ce serveur n'ouvre pas de fichiers");
+            return refused(StatusCode::SERVICE_UNAVAILABLE, tr("this server does not open files", "ce serveur n'ouvre pas de fichiers"));
         };
         drop(kept);
-        open(path).or_else(|e| refused(StatusCode::INTERNAL_SERVER_ERROR, format!("ouverture impossible : {e:#}")))
+        open(path).or_else(|e| refused(StatusCode::INTERNAL_SERVER_ERROR, tr(format!("cannot open: {e:#}"), format!("ouverture impossible : {e:#}"))))
     }
 }
 

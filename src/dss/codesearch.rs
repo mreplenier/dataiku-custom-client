@@ -7,6 +7,7 @@
 //! thousand round trips, which is why the index is built once, in the
 //! background, and says how far it has got rather than blocking until whole.
 
+use crate::i18n::tr;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -25,12 +26,13 @@ pub const DEFAULT_MAX_PROJECTS: usize = 80;
 /// differently kept apart.
 pub fn read_failure(err: &anyhow::Error) -> String {
     if is_forbidden(err) {
-        return "cette clé d'API n'a pas le droit de lire ce projet".into();
+        return tr("this API key is not allowed to read this project", "cette clé d'API n'a pas le droit de lire ce projet").into();
     }
     if is_not_found(err) {
-        return "projet listé mais sans flow lisible".into();
+        return tr("project listed but without a readable flow", "projet listé mais sans flow lisible").into();
     }
-    format!("flow illisible : {err:#}")
+    tr(format!("unreadable flow: {err:#}"), format!("flow illisible : {err:#}"))
+
 }
 
 /// One recipe to read.
@@ -293,7 +295,7 @@ impl Client {
             let n = projects.len();
             lost.extend(projects[max..].iter().map(|p| Unread {
                 r#ref: p.key.clone(),
-                reason: format!("au-delà du plafond de {max} projets : cette instance en a {n}"),
+                reason: tr(format!("beyond the ceiling of {max} projects: this instance has {n}"), format!("au-delà du plafond de {max} projets : cette instance en a {n}")),
             }));
             projects.truncate(max);
         }

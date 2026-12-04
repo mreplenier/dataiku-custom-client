@@ -9,6 +9,7 @@
 //! and, when they can change more than the session, has asked first. A text of
 //! several statements is one request and so one session.
 
+use crate::i18n::tr;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
@@ -162,10 +163,10 @@ impl Client {
     /// `token_type` says.
     pub fn new(mut cfg: Config, token: &str) -> Result<Client> {
         if cfg.account.trim().is_empty() {
-            bail!("compte Snowflake non renseigné");
+            bail!("{}", tr("Snowflake account not filled in", "compte Snowflake non renseigné"));
         }
         if token.is_empty() {
-            bail!("aucun jeton Snowflake");
+            bail!("{}", tr("no Snowflake token", "aucun jeton Snowflake"));
         }
         let mut base = cfg.account.trim().trim_end_matches('/').to_string();
         if !base.contains("://") {
@@ -297,20 +298,20 @@ impl Client {
         if let Some(b) = body {
             req = req.json(b);
         }
-        let res = req.send().await.map_err(|e| anyhow::anyhow!("Snowflake injoignable : {}", crate::dss::with_cause(&e)))?;
+        let res = req.send().await.map_err(|e| anyhow::anyhow!("{} {}", tr("Snowflake unreachable:", "Snowflake injoignable :"), crate::dss::with_cause(&e)))?;
         let status = res.status().as_u16();
         let raw = crate::dss::read_capped(res, 64 << 20).await?;
         let read = serde_json::from_slice::<StatementResponse>(&raw);
         // An answer that does not read is said, never taken for no rows.
         if matches!(status, 200 | 202) {
-            return read.map_err(|e| anyhow::anyhow!("réponse de Snowflake illisible : {e}"));
+            return read.map_err(|e| anyhow::anyhow!("{}", tr(format!("unreadable answer from Snowflake: {e}"), format!("réponse de Snowflake illisible : {e}"))));
         }
         let out = read.unwrap_or_default();
         match status {
             401 | 403 => Err(Error {
                 status,
                 code: out.code,
-                message: non_empty(out.message, "jeton refusé ou sans droit — Réglages → Snowflake direct"),
+                message: non_empty(out.message, tr("token refused or without rights — Settings → Snowflake direct", "jeton refusé ou sans droit — Réglages → Snowflake direct")),
             }
             .into()),
             _ => Err(Error {

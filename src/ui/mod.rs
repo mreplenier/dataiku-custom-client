@@ -34,6 +34,7 @@ pub(crate) mod timing;
 pub(crate) mod tour;
 pub(crate) mod variables;
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 use std::future::Future;
 use std::net::SocketAddr;
@@ -352,7 +353,7 @@ pub(crate) fn bad(msg: impl Into<String>) -> Response {
 }
 
 pub(crate) fn not_allowed(allow: &'static str) -> Response {
-    let mut resp = refuse(StatusCode::METHOD_NOT_ALLOWED, "méthode non autorisée");
+    let mut resp = refuse(StatusCode::METHOD_NOT_ALLOWED, tr("method not allowed", "méthode non autorisée"));
     resp.headers_mut().insert(header::ALLOW, HeaderValue::from_static(allow));
     resp
 }
@@ -398,7 +399,7 @@ pub(crate) fn dss_message(err: &anyhow::Error) -> String {
 
 /// A request body, or the refusal to send for one that does not parse.
 pub(crate) fn body<T: DeserializeOwned>(raw: &Bytes) -> std::result::Result<T, Response> {
-    serde_json::from_slice(raw).map_err(|e| bad(format!("corps de requête illisible: {e}")))
+    serde_json::from_slice(raw).map_err(|e| bad(tr(format!("unreadable request body: {e}"), format!("corps de requête illisible: {e}"))))
 }
 
 /// `f`, given up on after `secs`: what a request context's deadline was to the

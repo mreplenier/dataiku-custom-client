@@ -9,6 +9,7 @@ pub mod config;
 pub mod doc;
 pub mod dss;
 pub mod gojson;
+pub mod i18n;
 pub mod journal;
 pub mod layout;
 pub mod model;

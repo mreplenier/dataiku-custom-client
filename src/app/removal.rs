@@ -2,6 +2,7 @@
 //! what goes, what breaks, what is left without a producer, whether the
 //! tables go too, and a button that arms before it deletes.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
 
 use super::Task;
@@ -127,11 +128,11 @@ impl RemovalPanel {
         let w = WIDTH - 2.0;
         let plan = self.plan.ready().cloned();
         let (title, status) = match &plan {
-            None => (String::new(), Some(("Analyse…", p.text_faint))),
-            Some(Err(_)) => (String::new(), Some(("Erreur", p.danger))),
-            Some(Ok((r, _))) => (if r.objects.len() == 1 { r.objects[0].name.clone() } else { format!("{} objets", r.objects.len()) }, None),
+            None => (String::new(), Some((tr("Analysing…", "Analyse…"), p.text_faint))),
+            Some(Err(_)) => (String::new(), Some((tr("Error", "Erreur"), p.danger))),
+            Some(Ok((r, _))) => (if r.objects.len() == 1 { r.objects[0].name.clone() } else { format!("{} {}", r.objects.len(), tr("objects", "objets")) }, None),
         };
-        let status = if self.running.is_some() { Some(("Suppression…", p.text_dim)) } else if self.error.is_some() { Some(("Échec", p.danger)) } else { status };
+        let status = if self.running.is_some() { Some((tr("Deleting…", "Suppression…"), p.text_dim)) } else if self.error.is_some() { Some((tr("Failed", "Échec"), p.danger)) } else { status };
 
         // The body, measured before it is drawn: the panel is as tall as it.
         let body: Vec<Block> = match &plan {
@@ -213,21 +214,28 @@ impl RemovalPanel {
         } else if let Some(Err(e)) = &plan {
             (e.clone(), p.danger)
         } else if self.armed_at.is_some() {
-            (if self.drop_data { format!("{n} objet{s} et leurs tables. C'est définitif.") } else { format!("{n} objet{s}. Les tables restent.") }, p.danger)
+            (
+                if self.drop_data {
+                    tr(format!("{n} object{s} and their tables. This is final."), format!("{n} objet{s} et leurs tables. C'est définitif."))
+                } else {
+                    tr(format!("{n} object{s}. The tables stay."), format!("{n} objet{s}. Les tables restent."))
+                },
+                p.danger,
+            )
         } else if let Some(Ok((r, reason))) = &plan {
             if !reason.is_empty() {
                 (reason.clone(), p.warn)
             } else if r.breaks.len() > 1 {
-                (format!("{} recipes continueront de lire ce qui part.", r.breaks.len()), p.warn)
+                (tr(format!("{} recipes will keep reading what goes.", r.breaks.len()), format!("{} recipes continueront de lire ce qui part.", r.breaks.len())), p.warn)
             } else if r.breaks.len() == 1 {
-                ("1 recipe continuera de lire ce qui part.".into(), p.warn)
+                (tr("1 recipe will keep reading what goes.", "1 recipe continuera de lire ce qui part.").into(), p.warn)
             } else {
                 (String::new(), p.text_faint)
             }
         } else {
             (String::new(), p.text_faint)
         };
-        let label = if self.armed_at.is_some() { "Confirmer" } else { "Supprimer" };
+        let label = if self.armed_at.is_some() { tr("Confirm", "Confirmer") } else { tr("Delete", "Supprimer") };
         let gw = painter.layout_no_wrap(label.into(), sans(13.0, 500), Color32::WHITE).size().x + 20.0;
         let go = Rect::from_min_size(pos2(foot.right() - 10.0 - gw, foot.center().y - 13.5), vec2(gw, 27.0));
         painter.text(pos2(foot.left() + 10.0, foot.center().y), Align2::LEFT_CENTER, note, sans(12.0, 400), color);
@@ -281,33 +289,33 @@ enum Block {
 }
 
 fn blocks(r: &Removal) -> Vec<Block> {
-    let mut out = vec![Block::Legend("Ce qui part", r.objects.len().to_string())];
+    let mut out = vec![Block::Legend(tr("What goes", "Ce qui part"), r.objects.len().to_string())];
     let n = r.objects.len();
     for (i, o) in r.objects.iter().enumerate() {
         out.push(Block::Item { kind: o.kind.clone(), name: o.name.clone(), why: o.why.clone(), last: i + 1 == n });
     }
-    out.push(Block::Hint("Maj+clic sur le flow pour en ajouter ou en retirer."));
+    out.push(Block::Hint(tr("Shift+click on the flow to add or remove some.", "Maj+clic sur le flow pour en ajouter ou en retirer.")));
     out.push(Block::End(false));
     if !r.breaks.is_empty() {
-        out.push(Block::Legend("Ce qui casse", r.breaks.len().to_string()));
+        out.push(Block::Legend(tr("What breaks", "Ce qui casse"), r.breaks.len().to_string()));
         let n = r.breaks.len();
         for (i, b) in r.breaks.iter().enumerate() {
-            out.push(Block::Item { kind: String::new(), name: b.name.clone(), why: format!("lit {}", b.reads.join(", ")), last: i + 1 == n });
+            out.push(Block::Item { kind: String::new(), name: b.name.clone(), why: format!("{} {}", tr("reads", "lit"), b.reads.join(", ")), last: i + 1 == n });
         }
-        out.push(Block::Hint("Ces recipes liront quelque chose qui n'existera plus. Elles restent en place."));
+        out.push(Block::Hint(tr("These recipes will read something that will no longer exist. They stay in place.", "Ces recipes liront quelque chose qui n'existera plus. Elles restent en place.")));
         out.push(Block::End(false));
     }
     if !r.orphans.is_empty() {
-        out.push(Block::Legend("Ce qui n'aura plus de producteur", String::new()));
+        out.push(Block::Legend(tr("What will have no producer any more", "Ce qui n'aura plus de producteur"), String::new()));
         let n = r.orphans.len();
         for (i, o) in r.orphans.iter().enumerate() {
             out.push(Block::Item { kind: String::new(), name: o.clone(), why: String::new(), last: i + 1 == n });
         }
-        out.push(Block::Hint("Ces datasets gardent leurs données ; plus rien ne les réécrira."));
+        out.push(Block::Hint(tr("These datasets keep their data; nothing will rewrite them any more.", "Ces datasets gardent leurs données ; plus rien ne les réécrira.")));
         out.push(Block::End(false));
     }
     if !r.data.is_empty() {
-        out.push(Block::Legend("Les données", String::new()));
+        out.push(Block::Legend(tr("The data", "Les données"), String::new()));
         out.push(Block::Choices);
         let n = r.data.len();
         for (i, t) in r.data.iter().enumerate() {
@@ -324,10 +332,13 @@ fn blocks(r: &Removal) -> Vec<Block> {
 /// A radio button's margins (3 px each side), its 13 px, then the 8 px gap.
 const RADIO_TEXT: f32 = 3.0 + 13.0 + 3.0 + 8.0;
 
-const CHOICES: [(&str, &str); 2] = [
-    ("Garder les tables.", " Seules les définitions partent de DSS ; les tables restent là où elles sont."),
-    ("Supprimer aussi les tables.", " Les données partent avec l'objet, et ne reviennent pas."),
-];
+/// The two choices for the data, in the interface language.
+fn choices() -> [(&'static str, &'static str); 2] {
+    [
+        (tr("Keep the tables.", "Garder les tables."), tr(" Only the definitions leave DSS; the tables stay where they are.", " Seules les définitions partent de DSS ; les tables restent là où elles sont.")),
+        (tr("Also delete the tables.", "Supprimer aussi les tables."), tr(" The data goes with the object, and does not come back.", " Les données partent avec l'objet, et ne reviennent pas.")),
+    ]
+}
 
 /// Lines of `text` in `font`, wrapped at `room`.
 fn wrap(painter: &egui::Painter, text: &str, font: egui::FontId, color: Color32, room: f32) -> std::sync::Arc<egui::Galley> {
@@ -352,7 +363,7 @@ impl Block {
                 4.0 + content + 4.0 + if *last { 0.0 } else { 1.0 }
             }
             Block::Hint(t) => 6.0 + LINE * wrap(painter, t, sans(12.0, 400), p.text_faint, w).rows.len() as f32,
-            Block::Choices => CHOICES.iter().map(|(a, b)| 7.0 + choice_galley(painter, p, a, b, w - RADIO_TEXT).size().y + 7.0).sum::<f32>() + 8.0,
+            Block::Choices => choices().iter().map(|(a, b)| 7.0 + choice_galley(painter, p, a, b, w - RADIO_TEXT).size().y + 7.0).sum::<f32>() + 8.0,
             Block::End(last) => 13.0 + if *last { 0.0 } else { 1.0 },
         }
     }
@@ -411,7 +422,7 @@ impl Block {
             Block::Choices => {
                 let mut cy = y;
                 let mut picked = None;
-                for (k, (a, b)) in CHOICES.iter().enumerate() {
+                for (k, (a, b)) in choices().iter().enumerate() {
                     let g = choice_galley(painter, p, a, b, w - RADIO_TEXT);
                     let h = 7.0 + g.size().y + 7.0;
                     let r = Rect::from_min_size(pos2(x, cy), vec2(w, h));

@@ -148,8 +148,9 @@ pub struct StorageResult {
 }
 
 fn storage_field(key: &str) -> Option<(&'static str, &'static str, bool)> {
-    STORAGE_FIELDS.iter().find(|(k, _, _)| *k == key).copied()
+    STORAGE_FIELDS.iter().find(|(k, _, _)| *k == key).map(|&(k, label, wide)| (k, super::datasets::storage_label(label), wide))
 }
+
 
 /// Refuses what cannot be meant: a table set whole across a set would give
 /// forty datasets the same table, so the object fields only take a replacement;
@@ -251,6 +252,7 @@ pub fn plan_storage(
     // The survey: each field, in the order the address reads, with the values
     // it takes across the set — most frequent first.
     for &(key, label, wide) in STORAGE_FIELDS {
+        let label = super::datasets::storage_label(label);
         let mut counts: HashMap<&str, usize> = HashMap::new();
         let mut carried = 0;
         for (_, _, def) in &members {

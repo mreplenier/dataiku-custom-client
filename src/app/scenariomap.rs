@@ -5,6 +5,7 @@
 //! to the panel down to 0.9, past which the box scrolls. A node picked lights
 //! what sets it off and what it sets off, and dims the rest.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 
 use super::canvas;
@@ -55,15 +56,18 @@ impl Map {
         if !m.alone.is_empty() {
             let s = if m.alone.len() > 1 { "s" } else { "" };
             notes.push(vec![(
-                format!("{} scénario{s} sans lien avec un autre — ni lancé{s}, ni lançant, ni déclenché{s} par ce qu'un autre construit : {}.", m.alone.len(), m.alone.join(", ")),
+                tr(
+                    format!("{} scenario{s} with no link to another — neither run, nor running, nor triggered by what another builds: {}.", m.alone.len(), m.alone.join(", ")),
+                    format!("{} scénario{s} sans lien avec un autre — ni lancé{s}, ni lançant, ni déclenché{s} par ce qu'un autre construit : {}.", m.alone.len(), m.alone.join(", ")),
+                ),
                 sans(12.0, 400),
                 p.text_faint,
             )]);
         }
         notes.push(vec![
-            ("Seuls les liens déclarés sont tracés : une étape en code (".into(), sans(12.0, 400), p.text_faint),
+            (tr("Only declared links are drawn: a code step (", "Seuls les liens déclarés sont tracés : une étape en code (").into(), sans(12.0, 400), p.text_faint),
             ("≈".into(), sans(12.0, 600), p.warn),
-            (") peut lancer d'autres scénarios sans le dire, et une construction récursive peut reconstruire en amont un dataset qu'un déclencheur surveille.".into(), sans(12.0, 400), p.text_faint),
+            (tr(") can run other scenarios without saying so, and a recursive build can rebuild upstream a dataset a trigger watches.", ") peut lancer d'autres scénarios sans le dire, et une construction récursive peut reconstruire en amont un dataset qu'un déclencheur surveille.").into(), sans(12.0, 400), p.text_faint),
         ]);
         let notes_h = |painter: &egui::Painter, y: f32| -> f32 {
             let mut h = 0.0;
@@ -79,7 +83,7 @@ impl Map {
         if m.nodes.is_empty() {
             // `.diff-empty`, a paragraph with its 12 px above and below.
             let mut y = top + 12.0;
-            y += paint(painter, pos2(x, y), w, &[("Aucun scénario n'en lance un autre ni n'en déclenche un autre ici.".into(), sans(12.0, 400), p.text_faint)], 18.0);
+            y += paint(painter, pos2(x, y), w, &[(tr("No scenario runs or triggers another here.", "Aucun scénario n'en lance un autre ni n'en déclenche un autre ici.").into(), sans(12.0, 400), p.text_faint)], 18.0);
             y += 12.0 + 8.0;
             y += notes_h(painter, y);
             return (y - top, None);
@@ -88,7 +92,7 @@ impl Map {
         // `.scen-map-legend`: a key per kind of line.
         let mut lx = x + 4.0;
         let mid = top + LINE / 2.0;
-        for (word, color, dashed) in [("lance", p.accent, false), ("construit / déclenche", p.text_faint, false), ("éteint", p.text_faint, true)] {
+        for (word, color, dashed) in [(tr("runs", "lance"), p.accent, false), (tr("builds / triggers", "construit / déclenche"), p.text_faint, false), (tr("off", "éteint"), p.text_faint, true)] {
             let stroke = Stroke::new(1.5, color);
             if dashed {
                 painter.extend(egui::Shape::dashed_line(&[pos2(lx, mid), pos2(lx + 18.0, mid)], stroke, 3.0, 2.0));
@@ -188,7 +192,7 @@ impl Map {
                     let pts = canvas::rounded_rect_points(r, 6.0 * k);
                     svg.extend(egui::Shape::dashed_line(&pts, Stroke::new(width, edge(p.warn)), 4.0 * k, 3.0 * k));
                     text(pos2(x0 + 14.0, y0 + 18.0), &n.label, 12.0, 500, p.text, false);
-                    text(pos2(x0 + 14.0, y0 + 33.0), "introuvable ici", 11.0, 450, p.warn, false);
+                    text(pos2(x0 + 14.0, y0 + 33.0), tr("not found here", "introuvable ici"), 11.0, 450, p.warn, false);
                 }
                 _ => {
                     svg.rect_filled(r, 6.0 * k, p.bg_elevated.gamma_multiply(alpha));

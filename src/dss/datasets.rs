@@ -8,6 +8,7 @@
 //! parameters, custom flags and whatever the instance's version adds; a save
 //! built from the six fields this client shows would quietly delete the rest.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use anyhow::{Result, bail};
@@ -73,6 +74,7 @@ pub struct DatasetField {
 /// rather than everything the params carry: modes, quoting and flags are
 /// settings, not an address.
 pub const STORAGE_FIELDS: &[(&str, &str, bool)] = &[
+    // Each label is French: `storage_label` gives it in the interface language.
     // The connection comes first and takes a row of its own: every other field
     // is relative to it.
     ("connection", "Connexion", true),
@@ -91,7 +93,24 @@ pub const STORAGE_FIELDS: &[(&str, &str, bool)] = &[
     ("prefix", "Préfixe", true),
 ];
 
+/// A `STORAGE_FIELDS` label in the interface language.
+pub fn storage_label(fr: &'static str) -> &'static str {
+    let en = match fr {
+        "Connexion" => "Connection",
+        "Base (catalog)" => "Database (catalog)",
+        "Base" => "Database",
+        "Projet" => "Project",
+        "Conteneur" => "Container",
+        "Schéma" => "Schema",
+        "Chemin" => "Path",
+        "Préfixe" => "Prefix",
+        same => same,
+    };
+    tr(en, fr)
+}
+
 /// One declared column.
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DatasetColumn {
     pub name: String,
@@ -134,7 +153,7 @@ impl Client {
     pub async fn rename_dataset(&self, project_key: &str, name: &str, new_name: &str) -> Result<()> {
         let new_name = new_name.trim();
         if new_name.is_empty() || new_name == name {
-            bail!("nouveau nom vide ou identique");
+            bail!("{}", tr("new name empty or unchanged", "nouveau nom vide ou identique"));
         }
         let body = serde_json::json!({"oldName": name, "newName": new_name});
         let path = format!("/projects/{}/actions/renameDataset", escape(project_key));
@@ -175,6 +194,7 @@ pub fn read_dataset_settings(name: &str, def: &Obj) -> DatasetSettings {
     }
     if let Some(params) = obj_of(def, "params") {
         for &(key, label, wide) in STORAGE_FIELDS {
+            let label = storage_label(label);
             // Present but not a string — a nested object under the same name on
             // some connector — is not an address this panel can edit.
             if let Some(Value::String(text)) = params.get(key) {

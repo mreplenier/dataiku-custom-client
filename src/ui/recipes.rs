@@ -1,6 +1,7 @@
 //! A recipe's code, its labels, its inputs, and the output-schema question a
 //! save raises.
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 
 use axum::body::Bytes;
@@ -90,7 +91,7 @@ pub(crate) fn uneditable(inst: &Instance, recipe_type: &str) -> Option<String> {
         return Some(reason);
     }
     (!is_code_recipe(recipe_type))
-        .then(|| format!("Une recipe {recipe_type} n'a pas de code : son payload est un réglage JSON, à modifier dans DSS."))
+        .then(|| tr(format!("A {recipe_type} recipe has no code: its payload is a JSON setting, to change in DSS."), format!("Une recipe {recipe_type} n'a pas de code : son payload est un réglage JSON, à modifier dans DSS.")))
 }
 
 impl Server {
@@ -127,7 +128,7 @@ async fn read_recipe(s: Server, q: Params) -> Response {
     let project = param(&q, "project").trim();
     let name = param(&q, "name").trim();
     if project.is_empty() || name.is_empty() {
-        return bad("paramètres project et name requis");
+        return bad(tr("project and name parameters required", "paramètres project et name requis"));
     }
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -196,7 +197,7 @@ async fn write_recipe(s: Server, raw: Bytes) -> Response {
     };
     let (project, name) = (req.project.trim(), req.name.trim());
     if project.is_empty() || name.is_empty() {
-        return bad("champs project et name requis");
+        return bad(tr("project and name fields required", "champs project et name requis"));
     }
     let client = match s.client(&req.instance) {
         Ok(c) => c,
@@ -304,7 +305,7 @@ impl Server {
             // successful as it was.
             match client.output_schema_updates(project, name).await {
                 Ok(updates) => resp.schema = updates,
-                Err(e) => crate::journal!("ui: schéma de sortie de {project}/{name} illisible: {e:#}"),
+                Err(e) => crate::journal!("ui: output schema of {project}/{name} unreadable: {e:#}"),
             }
             Ok(Saved::Done(resp))
         })
@@ -345,11 +346,12 @@ fn is_zero(n: &i64) -> bool {
 
 async fn recipe_conflict(client: &Client, project: &str, name: &str, code: &str) -> RecipeConflict {
     let (by, at) = last_hand(client, project, name).await;
-    let mut error = format!("Le code de {name} a changé dans DSS depuis que vous l'avez ouvert");
+    let mut error = tr(format!("The code of {name} changed in DSS since you opened it"), format!("Le code de {name} a changé dans DSS depuis que vous l'avez ouvert"));
     if !by.is_empty()
         && let Some(t) = chrono::DateTime::from_timestamp_millis(at)
     {
-        error.push_str(&format!(" — dernière action de {by} à {}", t.with_timezone(&chrono::Local).format("%H:%M")));
+        let at = t.with_timezone(&chrono::Local).format("%H:%M");
+        error.push_str(&tr(format!(" — last action by {by} at {at}"), format!(" — dernière action de {by} à {at}")));
     }
     error.push('.');
     RecipeConflict { error, conflict: true, payload: code.into(), by, at }
@@ -398,7 +400,7 @@ pub(crate) async fn handle_recipe_settings(State(s): State<Server>, method: Meth
     };
     let (project, name) = (req.project.trim(), req.name.trim());
     if project.is_empty() || name.is_empty() {
-        return bad("champs project et name requis");
+        return bad(tr("project and name fields required", "champs project et name requis"));
     }
     let client = match s.client(&req.instance) {
         Ok(c) => c,
@@ -451,7 +453,7 @@ pub(crate) async fn handle_recipe_schema(State(s): State<Server>, method: Method
                 Err(e) => return bad(format!("{e:#}")),
             };
             if project.is_empty() || name.is_empty() {
-                return bad("paramètres project et name requis");
+                return bad(tr("project and name parameters required", "paramètres project et name requis"));
             }
             match within(30, client.output_schema_updates(project, name)).await {
                 Ok(pending) => ok(&SchemaResponse { updated: vec![], pending }),
@@ -465,7 +467,7 @@ pub(crate) async fn handle_recipe_schema(State(s): State<Server>, method: Method
             };
             let (project, name) = (req.project.trim(), req.name.trim());
             if project.is_empty() || name.is_empty() {
-                return bad("champs project et name requis");
+                return bad(tr("project and name fields required", "champs project et name requis"));
             }
             let client = match s.client(&req.instance) {
                 Ok(c) => c,
@@ -492,7 +494,7 @@ pub(crate) async fn handle_recipe_schema(State(s): State<Server>, method: Method
                     resp.updated.push(u.object);
                 }
                 if !resp.updated.is_empty() {
-                    crate::journal!("ui: schéma mis à jour sur {}/{project}: {}", client.instance().name, resp.updated.join(", "));
+                    crate::journal!("ui: schema updated on {}/{project}: {}", client.instance().name, resp.updated.join(", "));
                 }
                 Ok(resp)
             })
@@ -539,7 +541,7 @@ pub(crate) async fn handle_recipe_inputs(State(s): State<Server>, method: Method
     };
     let (project, name) = (req.project.trim(), req.name.trim());
     if project.is_empty() || name.is_empty() || req.add.len() + req.remove.len() == 0 {
-        return bad("champs project, name et add ou remove requis");
+        return bad(tr("project, name and add or remove fields required", "champs project, name et add ou remove requis"));
     }
     let client = match s.client(&req.instance) {
         Ok(c) => c,
@@ -563,7 +565,7 @@ impl Server {
             if let Ok(graph) = self.graph_for(client, project).await
                 && let Some(lp) = downstream_of(&graph, name, add)
             {
-                return Ok(refused(StatusCode::UNPROCESSABLE_ENTITY, format!("{lp} est en aval de {name} : le lire ferait une boucle dans le flow.")));
+                return Ok(refused(StatusCode::UNPROCESSABLE_ENTITY, tr(format!("{lp} is downstream of {name}: reading it would make a loop in the flow."), format!("{lp} est en aval de {name} : le lire ferait une boucle dans le flow."))));
             }
             let mut current = client.recipe(project, name).await?;
             let changed = match edit_recipe_inputs(&mut current.recipe, add, remove) {
@@ -615,12 +617,12 @@ fn code_notes(rp: &RecipeAndPayload, add: &[String], remove: &[String]) -> Vec<S
     let mut notes = vec![];
     for a in add {
         if !code.contains(&bare(a)) {
-            notes.push(format!("{a} est une entrée, mais son nom n'apparaît pas dans le code : il reste à l'y lire."));
+            notes.push(tr(format!("{a} is an input, but its name does not appear in the code: it is still to be read there."), format!("{a} est une entrée, mais son nom n'apparaît pas dans le code : il reste à l'y lire.")));
         }
     }
     for r in remove {
         if code.contains(&bare(r)) {
-            notes.push(format!("{r} n'est plus une entrée, mais son nom apparaît toujours dans le code."));
+            notes.push(tr(format!("{r} is no longer an input, but its name still appears in the code."), format!("{r} n'est plus une entrée, mais son nom apparaît toujours dans le code.")));
         }
     }
     notes

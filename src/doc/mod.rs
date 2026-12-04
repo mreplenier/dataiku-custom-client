@@ -10,6 +10,7 @@ mod html;
 mod markdown;
 mod svg;
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, Datelike, FixedOffset, Timelike};
@@ -170,10 +171,10 @@ fn field(label: &str, v: Vec<Inline>) -> Field {
 /// A Meter in words, for a format that has no bar to draw.
 fn meter_text(m: Meter) -> String {
     match m {
-        Meter { done: 0, .. } => "Aucune colonne n'a de commentaire.".into(),
-        Meter { done, total } if done == total => "Toutes les colonnes ont un commentaire.".into(),
-        Meter { done: 1, total } => format!("1 colonne sur {total} a un commentaire."),
-        Meter { done, total } => format!("{done} colonnes sur {total} ont un commentaire."),
+        Meter { done: 0, .. } => tr("No column has a comment.", "Aucune colonne n'a de commentaire.").into(),
+        Meter { done, total } if done == total => tr("Every column has a comment.", "Toutes les colonnes ont un commentaire.").into(),
+        Meter { done: 1, total } => tr(format!("1 column of {total} has a comment."), format!("1 colonne sur {total} a un commentaire.")),
+        Meter { done, total } => tr(format!("{done} columns of {total} have a comment."), format!("{done} colonnes sur {total} ont un commentaire.")),
     }
 }
 
@@ -267,7 +268,7 @@ impl Builder<'_> {
             out.push(stat(z, "zone", ZONES_ID));
         }
         if datasets > 0 {
-            out.push(ratio_stat("Datasets décrits", described, datasets, GAP_DESCRIPTION));
+            out.push(ratio_stat(tr("Datasets described", "Datasets décrits"), described, datasets, GAP_DESCRIPTION));
         }
         if self.input.schemas.is_some() {
             let (mut cols, mut commented) = (0, 0);
@@ -283,7 +284,7 @@ impl Builder<'_> {
                 }
             }
             if cols > 0 {
-                out.push(ratio_stat("Colonnes commentées", commented, cols, GAP_COMMENTS));
+                out.push(ratio_stat(tr("Columns commented", "Colonnes commentées"), commented, cols, GAP_COMMENTS));
             }
         }
         out
@@ -292,7 +293,7 @@ impl Builder<'_> {
     /// The project's picture — the map for a project with zones, the flow
     /// itself for one without — and where its data is stored.
     fn overview(&self) -> Section {
-        let mut s = Section { id: "vue-d-ensemble".into(), title: "Vue d'ensemble".into(), ..Default::default() };
+        let mut s = Section { id: "vue-d-ensemble".into(), title: tr("Overview", "Vue d'ensemble").into(), ..Default::default() };
         let mut conns: BTreeMap<&str, usize> = BTreeMap::new();
         for n in &self.g.nodes {
             if n.kind == NodeKind::Dataset && !n.foreign() && !n.sub_type.is_empty() {
@@ -307,10 +308,10 @@ impl Builder<'_> {
         let figure = |name: &str, svg: Vec<u8>, caption: &str| Figure { name: name.into(), svg, caption: caption.into(), ..Default::default() };
         match map_svg(self.res) {
             Some(m) => {
-                s.blocks.push(Block::Figure(Figure { natural: true, ..figure("carte.svg", m, "Les zones et ce qui circule entre elles") }));
-                s.blocks.push(Block::Figure(Figure { wide: true, ..figure("flow.svg", flow_svg(self.g, self.res), "Le flow complet") }));
+                s.blocks.push(Block::Figure(Figure { natural: true, ..figure("carte.svg", m, tr("The zones and what flows between them", "Les zones et ce qui circule entre elles")) }));
+                s.blocks.push(Block::Figure(Figure { wide: true, ..figure("flow.svg", flow_svg(self.g, self.res), tr("The whole flow", "Le flow complet")) }));
             }
-            None => s.blocks.push(Block::Figure(figure("flow.svg", flow_svg(self.g, self.res), "Le flow du projet"))),
+            None => s.blocks.push(Block::Figure(figure("flow.svg", flow_svg(self.g, self.res), tr("The project's flow", "Le flow du projet")))),
         }
         s
     }
@@ -359,23 +360,23 @@ impl Builder<'_> {
                     to.push(zone_chip(&self.zone_box(&l.to), l.count));
                 }
             }
-            let mut rel = vec![field("Contenu", vec![text(&hold_parts(z).join(" · "))])];
+            let mut rel = vec![field(tr("Content", "Contenu"), vec![text(&hold_parts(z).join(" · "))])];
             if !from.is_empty() {
-                rel.push(field("Reçoit de", from));
+                rel.push(field(tr("Receives from", "Reçoit de"), from));
             }
             if !to.is_empty() {
-                rel.push(field("Alimente", to));
+                rel.push(field(tr("Feeds", "Alimente"), to));
             }
             sec.blocks.push(Block::Fields(rel));
             if z.empty {
-                sec.blocks.push(Block::Quiet(plain("La zone est vide.")));
+                sec.blocks.push(Block::Quiet(plain(tr("The zone is empty.", "La zone est vide."))));
                 s.sections.push(sec);
                 continue;
             }
             if let Some(svg) = zone_svg(self.g, self.res, &z.id) {
                 sec.blocks.push(Block::Figure(Figure { name: file_for(z), svg, ..Default::default() }));
             }
-            let mut t = table(&["Objet", "Type", "Description"], &["name", "text", "text"]);
+            let mut t = table(&[tr("Object", "Objet"), "Type", "Description"], &["name", "text", "text"]);
             for n in self.sorted_nodes(|n| n.zone == z.id && n.kind != NodeKind::Recipe) {
                 t.rows.push(vec![vec![self.r#ref(n)], plain(&kind_label(n)), or_dash(description(n))]);
             }
@@ -393,9 +394,9 @@ impl Builder<'_> {
         let mut s = Section { id: RECIPES_ID.into(), title: "Recipes".into(), ..Default::default() };
         let zoned = named_zones(self.res) > 0;
         let mut t = if zoned {
-            table(&["Recipe", "Opération", "Lit", "Écrit", "Zone"], &["name", "op", "name", "name", "text"])
+            table(&["Recipe", tr("Operation", "Opération"), tr("Reads", "Lit"), tr("Writes", "Écrit"), "Zone"], &["name", "op", "name", "name", "text"])
         } else {
-            table(&["Recipe", "Opération", "Lit", "Écrit"], &["name", "op", "name", "name"])
+            table(&["Recipe", tr("Operation", "Opération"), tr("Reads", "Lit"), tr("Writes", "Écrit")], &["name", "op", "name", "name"])
         };
         for n in self.sorted_nodes(|n| n.kind == NodeKind::Recipe) {
             let mut row = vec![
@@ -411,7 +412,7 @@ impl Builder<'_> {
         }
         s.count = t.rows.len();
         if t.rows.is_empty() {
-            s.blocks.push(Block::Quiet(plain("Le projet n'a pas de recipe.")));
+            s.blocks.push(Block::Quiet(plain(tr("The project has no recipe.", "Le projet n'a pas de recipe."))));
             return s;
         }
         s.blocks.push(Block::Table(t));
@@ -421,9 +422,9 @@ impl Builder<'_> {
     /// Every dataset of the project: where it lives, what it is for, what
     /// writes it and reads it, and its columns.
     fn dictionary(&self) -> Section {
-        let mut s = Section { id: DICTIONARY_ID.into(), title: "Dictionnaire de données".into(), ..Default::default() };
+        let mut s = Section { id: DICTIONARY_ID.into(), title: tr("Data dictionary", "Dictionnaire de données").into(), ..Default::default() };
         if self.input.schemas.is_none() {
-            s.blocks.push(Block::Note(plain("La liste des datasets n'a pas pu être lue : les schémas manquent ci-dessous.")));
+            s.blocks.push(Block::Note(plain(tr("The dataset list could not be read: the schemas are missing below.", "La liste des datasets n'a pas pu être lue : les schémas manquent ci-dessous."))));
         }
         let zoned = named_zones(self.res) > 0;
         for n in self.sorted_nodes(|n| n.kind == NodeKind::Dataset && !n.foreign()) {
@@ -449,26 +450,26 @@ impl Builder<'_> {
             }
             let ins = self.inputs(&n.id);
             if !ins.is_empty() {
-                fields.push(field("Écrit par", self.refs(ins)));
+                fields.push(field(tr("Written by", "Écrit par"), self.refs(ins)));
             }
             let outs = self.outputs(&n.id);
             if !outs.is_empty() {
-                fields.push(field("Lu par", self.refs(outs)));
+                fields.push(field(tr("Read by", "Lu par"), self.refs(outs)));
             }
             if !desc.is_empty() {
                 sec.blocks.push(Block::Para(vec![text(desc)]));
             } else {
-                sec.blocks.push(Block::Quiet(plain("Pas de description.")));
+                sec.blocks.push(Block::Quiet(plain(tr("No description.", "Pas de description."))));
                 sec.gaps.push(GAP_DESCRIPTION.into());
             }
             sec.blocks.push(Block::Fields(fields));
             let schema = self.schemas.get(n.name.as_str());
             match schema {
                 _ if self.input.schemas.is_none() => {}
-                None => sec.blocks.push(Block::Note(plain("DSS ne connaît pas le schéma de ce dataset."))),
-                Some(sc) if sc.columns.is_empty() => sec.blocks.push(Block::Note(plain("DSS ne connaît pas le schéma de ce dataset."))),
+                None => sec.blocks.push(Block::Note(plain(tr("DSS does not know this dataset's schema.", "DSS ne connaît pas le schéma de ce dataset.")))),
+                Some(sc) if sc.columns.is_empty() => sec.blocks.push(Block::Note(plain(tr("DSS does not know this dataset's schema.", "DSS ne connaît pas le schéma de ce dataset.")))),
                 Some(sc) => {
-                    let mut t = table(&["Colonne", "Type", "Commentaire"], &["name", "type", "text"]);
+                    let mut t = table(&[tr("Column", "Colonne"), "Type", tr("Comment", "Commentaire")], &["name", "type", "text"]);
                     let mut documented = 0;
                     let mut seen: HashMap<String, usize> = HashMap::new();
                     for c in &sc.columns {
@@ -496,7 +497,7 @@ impl Builder<'_> {
         }
         s.count = s.sections.len();
         if s.sections.is_empty() {
-            s.blocks.push(Block::Quiet(plain("Le projet n'a pas de dataset.")));
+            s.blocks.push(Block::Quiet(plain(tr("The project has no dataset.", "Le projet n'a pas de dataset."))));
         }
         s
     }
@@ -548,7 +549,7 @@ fn ratio_stat(label: &str, done: usize, total: usize, gap: &str) -> Stat {
     Stat {
         value: format!("{} %", (r * 100.0).round() as i64),
         label: label.into(),
-        sub: format!("{done} sur {total}"),
+        sub: tr(format!("{done} of {total}"), format!("{done} sur {total}")),
         ratio: r,
         has_ratio: true,
         r#ref: DICTIONARY_ID.into(),
@@ -588,18 +589,18 @@ pub(crate) fn node_ref(n: &Node) -> String {
 fn kind_label(n: &Node) -> String {
     let mut kind = match n.kind {
         NodeKind::Dataset => "Dataset",
-        NodeKind::ManagedFolder => "Dossier",
-        NodeKind::SavedModel => "Modèle",
-        NodeKind::ModelEvaluationStore => "Évaluations",
-        NodeKind::StreamingEndpoint => "Flux",
-        _ => "Objet",
+        NodeKind::ManagedFolder => tr("Folder", "Dossier"),
+        NodeKind::SavedModel => tr("Model", "Modèle"),
+        NodeKind::ModelEvaluationStore => tr("Evaluations", "Évaluations"),
+        NodeKind::StreamingEndpoint => tr("Stream", "Flux"),
+        _ => tr("Object", "Objet"),
     }
     .to_string();
     if !n.sub_type.is_empty() {
         kind += &format!(" · {}", n.sub_type);
     }
     if n.foreign() {
-        kind += &format!(" · projet {}", n.foreign_project);
+        kind += &format!(" · {} {}", tr("project", "projet"), n.foreign_project);
     }
     kind
 }
@@ -680,12 +681,15 @@ fn file_slug(s: &str) -> String {
 
 const FRENCH_MONTHS: [&str; 12] = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 
-fn french_date(t: Option<DateTime<FixedOffset>>) -> String {
+/// When the project was read, in the interface language.
+fn read_date(t: Option<DateTime<FixedOffset>>) -> String {
     match t {
         None => "—".into(),
-        Some(t) => format!("{} {} {} à {:02}:{:02}", t.day(), FRENCH_MONTHS[t.month0() as usize], t.year(), t.hour(), t.minute()),
+        Some(t) if crate::i18n::french() => format!("{} {} {} à {:02}:{:02}", t.day(), FRENCH_MONTHS[t.month0() as usize], t.year(), t.hour(), t.minute()),
+        Some(t) => t.format("%B %-d, %Y at %H:%M").to_string(),
     }
 }
+
 
 #[cfg(test)]
 mod tests;
