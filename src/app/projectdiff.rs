@@ -92,6 +92,18 @@ impl ProjectDiff {
     }
 
     /// `clearDiff`.
+    /// For the reading box (`openOnAnswer` tracks it): out (`None`), or
+    /// in, with why it failed; nothing before the first read.
+    pub fn reading(&self) -> Option<Option<Result<(), String>>> {
+        if self.read.is_some() {
+            Some(None)
+        } else if let Some(e) = &self.failed {
+            Some(Some(Err(e.clone())))
+        } else {
+            self.current.as_ref().map(|_| Some(Ok(())))
+        }
+    }
+
     pub fn clear(&mut self, now: f64) {
         self.read = None;
         self.current = None;

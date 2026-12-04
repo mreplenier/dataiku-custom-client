@@ -19,9 +19,9 @@ const LINGER_S: f64 = 2.2;
 
 /// One of the window's own readings: running (`None`), or ended, with why
 /// it failed if it did.
-pub(crate) struct Local {
+pub(crate) struct Local<'a> {
     pub id: &'static str,
-    pub label: &'static str,
+    pub label: &'a str,
     pub state: Option<Result<(), String>>,
 }
 
@@ -33,7 +33,7 @@ pub(crate) struct Loading {
     /// The counters themselves unreadable: said, and the polling stops.
     error: String,
     /// The window's readings seen running: since when, and until when.
-    local: Vec<(&'static str, &'static str, f64, Option<(f64, String)>)>,
+    local: Vec<(&'static str, String, f64, Option<(f64, String)>)>,
     seen_running: bool,
     /// When everything had ended well, for LINGER.
     done_at: Option<f64>,
@@ -85,10 +85,18 @@ impl Loading {
         for l in local {
             let at = self.local.iter().position(|x| x.0 == l.id);
             match (&l.state, at) {
-                (None, None) => self.local.push((l.id, l.label, now, None)),
+                (None, None) => self.local.push((l.id, l.label.to_string(), now, None)),
+                // Read again, or another dataset's columns: the same id
+                // starts over, as `trackLoading` replaces it.
+                (None, Some(k)) if self.local[k].3.is_some() || self.local[k].1 != l.label => self.local[k] = (l.id, l.label.to_string(), now, None),
                 (Some(end), Some(k)) if self.local[k].3.is_none() => self.local[k].3 = Some((now, end.clone().err().unwrap_or_default())),
                 _ => {}
             }
+        }
+        // A reading dropped before its answer (the list cleared, the
+        // project left) ends there: nothing will come to say otherwise.
+        for x in self.local.iter_mut().filter(|x| x.3.is_none() && !local.iter().any(|l| l.id == x.0)) {
+            x.3 = Some((now, String::new()));
         }
         if let Some(got) = self.poll.as_mut().and_then(|t| t.ready()) {
             match std::mem::replace(got, Err(String::new())) {
@@ -122,7 +130,7 @@ impl Loading {
         for (_, label, since, end) in &self.local {
             let ms = ((end.as_ref().map_or(now, |e| e.0) - since) * 1000.0).round() as i64;
             let note = end.as_ref().map_or(String::new(), |e| e.1.clone());
-            out.push(Row { label: label.to_string(), done: end.is_some() as i64, total: 1, failed: !note.is_empty() as i64, running: end.is_none(), note, waiting: String::new(), elapsed_ms: ms });
+            out.push(Row { label: label.clone(), done: end.is_some() as i64, total: 1, failed: !note.is_empty() as i64, running: end.is_none(), note, waiting: String::new(), elapsed_ms: ms });
         }
         out
     }

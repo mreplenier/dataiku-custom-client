@@ -117,6 +117,9 @@ pub(crate) struct FlowView {
     /// one being read.
     col_lineage: Option<super::columns::Columns>,
     col_read: Option<(String, LineageRead)>,
+    /// The last lineage read, for the reading box: « Colonnes de … », and
+    /// how it ended once it has.
+    col_track: Option<(String, Option<Result<(), String>>)>,
     /// What the dock's lens, I or the palette asked, done once the dock is
     /// drawn.
     dock_ask: Option<DockAsk>,
@@ -386,6 +389,7 @@ impl FlowView {
             swap_after_leave: false,
             col_lineage: None,
             col_read: None,
+            col_track: None,
             dock_ask: None,
             console: super::console::Console::new(server),
             console_click: false,
@@ -601,11 +605,21 @@ impl FlowView {
         }
         if let Some(l) = &mut self.loading {
             // The window's own readings (`trackLoading`): the scenarios read
-            // right after the flow.
+            // right after the flow, the lists opened on their answer, a
+            // dataset's columns.
             let mut local = vec![];
             if self.scenarios.started() {
                 let state = self.scenarios.list().map(|r| r.as_ref().map(|_| ()).map_err(|e| e.clone()));
                 local.push(super::loading::Local { id: "scenarios", label: "Scénarios", state });
+            }
+            let v = &self.views;
+            for (id, label, state) in [("list-Durées", "Durées", v.timing.reading()), ("list-Changements", "Changements", v.changes.reading()), ("list-Comparaison", "Comparaison", v.diff.reading())] {
+                if let Some(state) = state {
+                    local.push(super::loading::Local { id, label, state });
+                }
+            }
+            if let Some((label, state)) = &self.col_track {
+                local.push(super::loading::Local { id: "column-lineage", label, state: state.clone() });
             }
             l.tick(server, ui.ctx(), &self.instance, &self.project, &local);
         }
@@ -2975,6 +2989,7 @@ impl FlowView {
             s.column_lineage(&client, &p, &d, "").await.map_err(|e| format!("{e:#}"))
         });
         self.col_read = Some((n.id.clone(), task));
+        self.col_track = Some((format!("Colonnes de {}", n.name), None));
     }
 
     /// The lineage read: said when there is nothing to draw, drawn otherwise
@@ -2987,10 +3002,16 @@ impl FlowView {
         let data = match got {
             Ok(Ok(d)) => d,
             Ok(Err(why)) | Err(why) => {
+                if let Some(t) = &mut self.col_track {
+                    t.1 = Some(Err(why.clone()));
+                }
                 self.toast = Some(why);
                 return;
             }
         };
+        if let Some(t) = &mut self.col_track {
+            t.1 = Some(Ok(()));
+        }
         // Nothing to start from — no declared schema — is said, not drawn as
         // a table with no rows.
         if !data.reason.is_empty() && data.links.is_empty() {

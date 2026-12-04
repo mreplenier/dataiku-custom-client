@@ -40,6 +40,18 @@ impl Timing {
         self.read.as_ref().is_some_and(|r| !r.1)
     }
 
+    /// For the reading box (`openOnAnswer` tracks it): out (`None`), or
+    /// in, with why it failed; nothing before the first read.
+    pub fn reading(&self) -> Option<Option<Result<(), String>>> {
+        if self.read.is_some() {
+            Some(None)
+        } else if let Some(e) = &self.failed {
+            Some(Some(Err(e.clone())))
+        } else {
+            self.current.as_ref().map(|_| Some(Ok(())))
+        }
+    }
+
     pub fn heat(&self) -> Option<&HashMap<String, f32>> {
         (!self.heat.is_empty()).then_some(&self.heat)
     }
