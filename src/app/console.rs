@@ -8,6 +8,7 @@
 //! completion, and what is kept between two openings (in ui.json, under the
 //! page's own keys).
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, pos2, vec2};
 use serde::{Deserialize, Serialize};
 
@@ -35,7 +36,9 @@ const RUN_W: &str = "dku.consoleRunW";
 const MAX_ENTRIES: usize = 25;
 const MAX_ENTRY: usize = 8000;
 const MAX_DRAFT: usize = 50000;
-const PLACEHOLDER: &str = "SELECT …   (Ctrl+Entrée pour exécuter, la sélection seule si elle existe)";
+fn placeholder() -> &'static str {
+    tr("SELECT …   (Ctrl+Enter to run, the selection alone if there is one)", "SELECT …   (Ctrl+Entrée pour exécuter, la sélection seule si elle existe)")
+}
 
 /// A query of the history, as the page writes it.
 #[derive(Serialize, Deserialize)]
@@ -85,7 +88,7 @@ pub(crate) struct Console {
 
 /// What the console asks of the flow.
 pub(crate) enum Ask {
-    /// « Ouvrir les réglages ».
+    /// « Open the settings ».
     Settings,
 }
 
@@ -307,7 +310,7 @@ impl Console {
             let marks = place
                 .marks
                 .iter()
-                .map(|m| code::Mark { from: from + code::byte_of_utf16(of, m.from), to: from + code::byte_of_utf16(of, m.to), level: 2, blank: false, rule: "refusé par la base".into(), message: error.clone() })
+                .map(|m| code::Mark { from: from + code::byte_of_utf16(of, m.from), to: from + code::byte_of_utf16(of, m.to), level: 2, blank: false, rule: tr("refused by the database", "refusé par la base").into(), message: error.clone() })
                 .collect();
             self.assist.run_marks = Some((value.clone(), marks));
             self.assist.linted = None;
@@ -389,29 +392,34 @@ impl Console {
             let g = painter.layout_no_wrap(who, font, p.text_faint);
             let r = Rect::from_min_size(pos2(close.left() - 9.0 - g.size().x, row - g.size().y / 2.0), g.size());
             painter.galley(r.min, g, p.text_faint);
-            let base = if info.database.is_empty() { String::new() } else if info.schema.is_empty() { format!(" · base {}", info.database) } else { format!(" · base {}.{}", info.database, info.schema) };
-            let tip = format!(
-                "Compte {} · rôle {} · entrepôt {}{base}\nLes lignes sont lues avec les droits du jeton, pas ceux de la connexion DSS.\nChaque exécution ouvre sa propre session : un USE ne survit pas à la suivante.",
-                info.account,
-                if info.role.is_empty() { "par défaut du jeton" } else { &info.role },
-                if info.warehouse.is_empty() { "par défaut" } else { &info.warehouse },
+            let db = tr("database", "base");
+            let base = if info.database.is_empty() { String::new() } else if info.schema.is_empty() { format!(" · {db} {}", info.database) } else { format!(" · {db} {}.{}", info.database, info.schema) };
+            let (account, role, warehouse) = (
+                &info.account,
+                if info.role.is_empty() { tr("the token's default", "par défaut du jeton") } else { &info.role },
+                if info.warehouse.is_empty() { tr("default", "par défaut") } else { &info.warehouse },
+            );
+            let tip = tr(
+                format!("Account {account} · role {role} · warehouse {warehouse}{base}\nRows are read with the token's rights, not the DSS connection's.\nEach run opens its own session: a USE does not survive to the next."),
+                format!("Compte {account} · rôle {role} · entrepôt {warehouse}{base}\nLes lignes sont lues avec les droits du jeton, pas ceux de la connexion DSS.\nChaque exécution ouvre sa propre session : un USE ne survit pas à la suivante."),
             );
             ui.interact(r, ui.scope_id().with("who"), Sense::hover()).on_hover_text(tip);
         }
 
-        // `.editor-foot`: the note, then Historique, Formater, Résultat and
-        // Exécuter — the two that need a Snowflake not there without one.
-        let mut actions: Vec<&str> = vec!["Historique"];
+        // `.editor-foot`: the note, then History, Format, Result and
+        // Run — the two that need a Snowflake not there without one. Each
+        // action: what it does, and its words.
+        let mut actions: Vec<(&str, &str)> = vec![("history", tr("History", "Historique"))];
         if !self.off() {
-            actions.push("Formater");
+            actions.push(("format", tr("Format", "Formater")));
         }
         if self.run.answer.is_some() && !self.run.shown {
-            actions.push("Résultat");
+            actions.push(("result", tr("Result", "Résultat")));
         }
         if !self.off() {
-            actions.push(self.run.label());
+            actions.push(("run", self.run.label()));
         }
-        let widths: Vec<f32> = actions.iter().map(|l| painter.layout_no_wrap(l.to_string(), sans(13.0, 450), p.text).size().x + 20.0).collect();
+        let widths: Vec<f32> = actions.iter().map(|(_, l)| painter.layout_no_wrap(l.to_string(), sans(13.0, 450), p.text).size().x + 20.0).collect();
         let acts_w = widths.iter().sum::<f32>() + 6.0 * (widths.len() as f32 - 1.0);
         let inner = panel.width() - 2.0 - 20.0;
         let note_color = if self.note.1 { p.warn } else { p.text_faint };
@@ -424,21 +432,21 @@ impl Console {
         painter.galley(pos2(foot.left() + 10.0, foot.center().y - note.size().y / 2.0), note, note_color);
         let mut ax = foot.right() - 10.0;
         let mut hist_at = Rect::NOTHING;
-        for (label, w) in actions.iter().zip(&widths).rev() {
+        for ((key, label), w) in actions.iter().zip(&widths).rev() {
             let r = Rect::from_min_size(pos2(ax - w, foot.center().y - 13.5), vec2(*w, 27.0));
             ax = r.left() - 6.0;
-            let armed = label.starts_with("Exécuter") && self.run.armed();
-            if *label == "Historique" {
+            let armed = *key == "run" && self.run.armed();
+            if *key == "history" {
                 hist_at = r;
             }
-            if foot_button(ui, &painter, p, r, ui.scope_id().with(("act", *label)), label, false, armed, false) {
-                match *label {
-                    "Historique" => {
+            if foot_button(ui, &painter, p, r, ui.scope_id().with(("act", *key)), label, false, armed, false) {
+                match *key {
+                    "history" => {
                         self.hist_open = !self.hist_open;
                         self.hist_scroll = 0.0;
                     }
-                    "Formater" => self.format(server),
-                    "Résultat" => {
+                    "format" => self.format(server),
+                    "result" => {
                         self.run.show(now);
                         if let Some(n) = self.run.note() {
                             self.note = n;
@@ -458,7 +466,7 @@ impl Console {
             job.wrap.max_width = 520.0f32.min(work.width() - 32.0);
             job.halign = egui::Align::Center;
             let g = painter.layout_job(job);
-            let label = "Ouvrir les réglages";
+            let label = tr("Open the settings", "Ouvrir les réglages");
             let bw = painter.layout_no_wrap(label.into(), sans(13.0, 450), p.text).size().x + 20.0;
             let top = work.center().y - (g.size().y + 10.0 + 27.0) / 2.0;
             let gh = g.size().y;
@@ -509,9 +517,9 @@ impl Console {
         let cw = ui.painter().layout_no_wrap("0".into(), mono(13.0, 400), p.text).size().x;
         let clip = ui.painter_at(area);
         if self.field.text.is_empty() {
-            clip.text(pos2(area.left() + digits * cw + 26.0, area.top() + 12.0 + code::LINE / 2.0), Align2::LEFT_CENTER, PLACEHOLDER, mono(13.0, 400), p.text_faint);
+            clip.text(pos2(area.left() + digits * cw + 26.0, area.top() + 12.0 + code::LINE / 2.0), Align2::LEFT_CENTER, placeholder(), mono(13.0, 400), p.text_faint);
         }
-        // `.console-mark`: the statement Ctrl+Entrée would send, as a bar
+        // `.console-mark`: the statement Ctrl+Enter would send, as a bar
         // between the numbers and the code — not for a selection, which is
         // its own cue, nor for a text of one statement.
         if out.focused && self.field.collapsed() {
@@ -554,7 +562,7 @@ impl Console {
         if loading {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
         }
-        let running = format!("Exécution sur {}…{}", self.connection(), if s >= 2 { format!(" {s} s") } else { String::new() });
+        let running = format!("{} {}…{}", tr("Running on", "Exécution sur"), self.connection(), if s >= 2 { format!(" {s} s") } else { String::new() });
         // A band over the rows rather than a line among them: the text
         // changes with every keystroke, and the table is not redrawn for it.
         let stale = self.run.answer.as_ref().is_some_and(|(_, of)| !self.field.text.contains(of.as_str())).then_some("Résultat du texte tel qu'il était à l'exécution : il a changé depuis.");
@@ -602,7 +610,7 @@ impl Console {
             return;
         }
         if !self.ready() {
-            self.note = ("La console se prépare : un instant.".into(), false);
+            self.note = (tr("The console is getting ready: a moment.", "La console se prépare : un instant.").into(), false);
             return;
         }
         if !self.run.armed() {
@@ -610,7 +618,7 @@ impl Console {
             self.pinned = (text.to_string(), self.field.text.clone(), from);
         }
         if self.pinned.0.trim().is_empty() {
-            self.note = ("Rien à exécuter : le texte est vide.".into(), true);
+            self.note = (tr("Nothing to run: the text is empty.", "Rien à exécuter : le texte est vide.").into(), true);
             return;
         }
         // A new run is a new answer: the last refusal's marks go now.
@@ -627,13 +635,13 @@ impl Console {
         }
         let (code, changes) = crate::dss::sqlformat::format_sql(&self.field.text, &server.format_options());
         if changes == 0 {
-            self.note = ("Déjà formaté : rien à changer.".into(), false);
+            self.note = (tr("Already formatted: nothing to change.", "Déjà formaté : rien à changer.").into(), false);
             return;
         }
         self.field.replace_all(code);
         self.run.disarm();
         self.draft_due = Some(0.0);
-        self.note = (format!("{changes} changement{} de forme. Ctrl+Z pour revenir.", if changes > 1 { "s" } else { "" }), false);
+        self.note = ({ let s = if changes > 1 { "s" } else { "" }; tr(format!("{changes} change{s} of form. Ctrl+Z to go back."), format!("{changes} changement{s} de forme. Ctrl+Z pour revenir.")) }, false);
     }
 
     /// `setText`: replaced as one step undo takes back; with `keep`, what was
@@ -660,7 +668,7 @@ impl Console {
         } else if text.encode_utf16().count() <= MAX_DRAFT {
             Some(text.clone())
         } else {
-            self.note = (format!("Ce texte est trop long pour être gardé entre deux ouvertures ({MAX_DRAFT} caractères au plus)."), true);
+            self.note = (tr(format!("This text is too long to be kept between two openings ({MAX_DRAFT} characters at most)."), format!("Ce texte est trop long pour être gardé entre deux ouvertures ({MAX_DRAFT} caractères au plus).")), true);
             return;
         };
         let _ = server.prefs.set(DRAFT, kept);
@@ -673,7 +681,7 @@ impl Console {
             return;
         }
         if sql.encode_utf16().count() > MAX_ENTRY {
-            self.note = (format!("Cette requête est trop longue pour l'historique ({MAX_ENTRY} caractères au plus) : elle n'y est pas gardée."), true);
+            self.note = (tr(format!("This query is too long for the history ({MAX_ENTRY} characters at most): it is not kept there."), format!("Cette requête est trop longue pour l'historique ({MAX_ENTRY} caractères au plus) : elle n'y est pas gardée.")), true);
             return;
         }
         self.history.retain(|h| h.sql != sql);
@@ -710,14 +718,14 @@ impl Console {
             let clip = ui.painter_at(r.shrink(1.0));
             let mut y = inner.top() - self.hist_scroll;
             if self.history.is_empty() {
-                clip.text(pos2(inner.left() + 6.0, y + 8.0 + 12.0 * 1.45 / 2.0), Align2::LEFT_CENTER, "Rien d'exécuté pour l'instant.", sans(12.0, 400), p.text_dim);
+                clip.text(pos2(inner.left() + 6.0, y + 8.0 + 12.0 * 1.45 / 2.0), Align2::LEFT_CENTER, tr("Nothing run yet.", "Rien d'exécuté pour l'instant."), sans(12.0, 400), p.text_dim);
                 return;
             }
-            // `.jobs-head`: the word, and "Vider".
+            // `.jobs-head`: the word, and "Clear".
             let mid = y + 2.0 + 10.0;
-            clip.text(pos2(inner.left() + 4.0, mid), Align2::LEFT_CENTER, "Historique", sans(12.0, 500), p.text_dim);
-            let vw = kit::tiny_width(&clip, p, "Vider");
-            if kit::tiny(ui, &clip, p, Rect::from_min_size(pos2(inner.right() - 4.0 - vw, mid - 10.0), vec2(vw, 20.0)), id.with("clear"), "Vider", false) {
+            clip.text(pos2(inner.left() + 4.0, mid), Align2::LEFT_CENTER, tr("History", "Historique"), sans(12.0, 500), p.text_dim);
+            let vw = kit::tiny_width(&clip, p, tr("Clear", "Vider"));
+            if kit::tiny(ui, &clip, p, Rect::from_min_size(pos2(inner.right() - 4.0 - vw, mid - 10.0), vec2(vw, 20.0)), id.with("clear"), tr("Clear", "Vider"), false) {
                 clear = true;
             }
             y += head_h;
@@ -739,7 +747,7 @@ impl Console {
                     meta += &format!(" · {}", e.connection);
                 }
                 if !e.ran {
-                    meta += " · pas exécutée";
+                    meta += tr(" · not run", " · pas exécutée");
                 }
                 let y_meta = row.top() + 6.0 + 12.0 * 1.45 + 2.0 + 11.0 * 1.45 / 2.0;
                 clip.text(pos2(row.left() + 7.0, y_meta), Align2::LEFT_CENTER, meta, sans(11.0, 400), if e.ran { p.text_faint } else { p.warn });
@@ -757,19 +765,20 @@ impl Console {
             self.hist_open = false;
             let sql = self.history[k].sql.clone();
             self.set_text(server, sql, true);
-            self.note = ("Requête remise dans le champ ; le texte d'avant est dans l'historique.".into(), false);
+            self.note = (tr("Query put back in the field; the text before is in the history.", "Requête remise dans le champ ; le texte d'avant est dans l'historique.").into(), false);
         } else if outside {
             self.hist_open = false;
         }
     }
 }
 
-/// `toLocaleString("fr-FR", { day, month: "short", hour, minute })`.
+/// `toLocaleString(lang, { day, month: "short", hour, minute })`.
 fn when(ms: i64) -> String {
     use chrono::{Datelike, TimeZone, Timelike};
     const MONTHS: [&str; 12] = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
     match chrono::Local.timestamp_millis_opt(ms).single() {
-        Some(t) => format!("{} {}, {:02}:{:02}", t.day(), MONTHS[t.month0() as usize], t.hour(), t.minute()),
+        Some(t) if crate::i18n::french() => format!("{} {}, {:02}:{:02}", t.day(), MONTHS[t.month0() as usize], t.hour(), t.minute()),
+        Some(t) => t.format("%b %-d, %H:%M").to_string(),
         None => String::new(),
     }
 }

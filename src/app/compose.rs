@@ -2,11 +2,12 @@
 //! dataset, opened already proposed — the selection as the input, the output
 //! named and addressed, a query over the inputs' columns — and corrected
 //! rather than filled in. Re-drafting never overwrites a field someone has
-//! touched, and nothing exists in DSS until « Créer ».
+//! touched, and nothing exists in DSS until « Create ».
 //!
 //! What is about to exist is drawn on the flow too (`setGhosts`): the recipe
 //! and its dataset, dashed, one column right of what they read.
 
+use crate::i18n::tr;
 use std::collections::HashSet;
 
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, pos2, vec2};
@@ -156,7 +157,7 @@ impl Compose {
     }
 
     fn title(&self) -> &'static str {
-        if self.kind == "recipe" { "Nouvelle recipe" } else { "Nouveau dataset" }
+        if self.kind == "recipe" { tr("New recipe", "Nouvelle recipe") } else { tr("New dataset", "Nouveau dataset") }
     }
 
     /// The badge and the title, cut short of the state and the cross.
@@ -164,7 +165,7 @@ impl Compose {
         let panel = rect(full);
         let row = panel.top() + 1.0 + 10.0 + 12.0;
         let x = panel.left() + 1.0 + 12.0;
-        let b = kit::Badge { text: "nouveau".into(), ground: p.bg_active, ink: p.text_dim, dot: p.text_faint };
+        let b = kit::Badge { text: tr("new", "nouveau").into(), ground: p.bg_active, ink: p.text_dim, dot: p.text_faint };
         let nx = x + b.width(painter) + 9.0;
         kit::Head { badge: Some((pos2(x, row), b)), name: (pos2(nx, row), vec![self.title().into()], 13.0, p.text, 0.0) }
     }
@@ -279,7 +280,7 @@ impl Compose {
                     self.connections = r.connections;
                     self.apply(Some(&r.draft));
                     if !r.editable {
-                        self.note = (if r.reason.is_empty() { "Lecture seule.".into() } else { r.reason }, true);
+                        self.note = (if r.reason.is_empty() { tr("Read-only.", "Lecture seule.").into() } else { r.reason }, true);
                         self.editable = false;
                     } else {
                         self.editable = true;
@@ -289,7 +290,7 @@ impl Compose {
                     self.status = (State::Plain, String::new());
                 }
                 Err(e) => {
-                    self.status = (State::Error, "Erreur".into());
+                    self.status = (State::Error, tr("Error", "Erreur").into());
                     self.note = (e, false);
                 }
             }
@@ -303,16 +304,16 @@ impl Compose {
         }
         let name = self.name.trim().to_string();
         if name.is_empty() {
-            self.note = ("Donnez un nom à la sortie.".into(), false);
+            self.note = (tr("Give the output a name.", "Donnez un nom à la sortie.").into(), false);
             self.focus_name = true;
             return;
         }
         if self.kind == "recipe" && self.inputs.is_empty() {
-            self.note = ("Une recipe se crée à partir de ce qu'elle lit : ajoutez au moins une entrée.".into(), false);
+            self.note = (tr("A recipe is created from what it reads: add at least one input.", "Une recipe se crée à partir de ce qu'elle lit : ajoutez au moins une entrée.").into(), false);
             return;
         }
         if let Some((_, by)) = self.found().filter(|f| !f.1.is_empty()) {
-            self.note = (format!("{name} est déjà écrit par {by} : un dataset n'a qu'un producteur."), false);
+            self.note = (tr(format!("{name} is already written by {by}: a dataset has only one producer."), format!("{name} est déjà écrit par {by} : un dataset n'a qu'un producteur.")), false);
             return;
         }
         let recipe = self.kind == "recipe";
@@ -331,7 +332,7 @@ impl Compose {
             reuse_output: self.found().is_some(),
             zone: output_zone(flow, &ins).map_or(String::new(), |z| z.0.to_string()),
         };
-        self.status = (State::Saving, "Création…".into());
+        self.status = (State::Saving, tr("Creating…", "Création…").into());
         self.note = (String::new(), false);
         let s = server.clone();
         self.creating = Some(Task::spawn(ctx, async move {
@@ -359,16 +360,16 @@ impl Compose {
             self.creating = None;
             match got {
                 Ok(r) => {
-                    self.status = (State::Saved, "Créé".into());
+                    self.status = (State::Saved, tr("Created", "Créé").into());
                     asked = Some(Ask::Created(r));
                 }
                 Err(e) => {
-                    self.status = (State::Error, "Échec".into());
+                    self.status = (State::Error, tr("Failed", "Échec").into());
                     self.note = (e, false);
                 }
             }
         }
-        // Ctrl+Entrée creates from anywhere in the panel, the code included.
+        // Ctrl+Enter creates from anywhere in the panel, the code included.
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)) {
             self.create(server, ui.ctx(), instance, flow);
         }
@@ -415,8 +416,8 @@ impl Compose {
             self.switch(server, ui.ctx(), instance, if k == 0 { "recipe" } else { "dataset" });
         }
 
-        // `.editor-foot`: the note and Créer.
-        let label = if self.kind == "recipe" { "Créer la recipe" } else { "Créer le dataset" };
+        // `.editor-foot`: the note and Create.
+        let label = if self.kind == "recipe" { tr("Create the recipe", "Créer la recipe") } else { tr("Create the dataset", "Créer le dataset") };
         let bw = painter.layout_no_wrap(label.into(), sans(13.0, 500), p.text).size().x + 20.0;
         let inner = panel.width() - 2.0 - 20.0;
         let note_color = if self.note.1 { p.warn } else { p.text_faint };
@@ -437,7 +438,7 @@ impl Compose {
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        // Disabled while read-only or creating; Ctrl+Entrée is not.
+        // Disabled while read-only or creating; Ctrl+Enter is not.
         if resp.clicked() && self.editable && self.creating.is_none() {
             self.create(server, ui.ctx(), instance, flow);
         }
@@ -450,7 +451,7 @@ impl Compose {
         asked
     }
 
-    /// `.ds-body`, scrolling: Entrées, Sortie, Code — the code taking what
+    /// `.ds-body`, scrolling: Inputs, Output, Code — the code taking what
     /// the others leave, 240 px at least.
     fn body(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, instance: &str, flow: &FlowResponse, body: Rect) {
         let painter = ui.painter_at(body);
@@ -461,14 +462,14 @@ impl Compose {
         let recipe = self.kind == "recipe";
         let mut redraft = false;
 
-        // `Entrées`: a chip per input, its × taking it out.
+        // `Inputs`: a chip per input, its × taking it out.
         if recipe {
             y += 13.0;
             let count = if self.inputs.is_empty() { String::new() } else { self.inputs.len().to_string() };
-            form::legend(&painter, p, x, y, "Entrées", &count);
+            form::legend(&painter, p, x, y, tr("Inputs", "Entrées"), &count);
             y += LINE + 9.0;
             if self.inputs.is_empty() {
-                painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, "Aucune entrée — Maj+clic sur un dataset du flow.", sans(12.0, 400), p.text_faint);
+                painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, tr("No input — Shift+click on a dataset of the flow.", "Aucune entrée — Maj+clic sur un dataset du flow."), sans(12.0, 400), p.text_faint);
                 y += LINE;
             } else {
                 let mut cx = x;
@@ -506,7 +507,7 @@ impl Compose {
                 }
             }
             y += 6.0;
-            y += form::hint(&painter, p, x, y, w, "Maj+clic sur un dataset du flow pour l'ajouter ou l'enlever.", false);
+            y += form::hint(&painter, p, x, y, w, tr("Shift+click on a dataset of the flow to add or remove it.", "Maj+clic sur un dataset du flow pour l'ajouter ou l'enlever."), false);
             y += 13.0;
             rule(y);
             y += 1.0;
@@ -517,11 +518,11 @@ impl Compose {
         y += 13.0;
         form::legend_in(&painter, x, y, "Sortie", "", if found.is_some() { p.text_faint } else { p.text_dim }, p.text_faint);
         y += LINE + 9.0;
-        form::label(&painter, p, x, y, "Nom");
+        form::label(&painter, p, x, y, tr("Name", "Nom"));
         y += LINE + 5.0;
         let field = Rect::from_min_size(pos2(x, y), vec2(w, 29.0));
         let id = ui.make_persistent_id("cp-name");
-        let resp = kit::input(ui, &painter, p, field, id, &mut self.name, "nom_du_dataset", mono(12.0, 400), vec2(10.0, 0.0), true, None);
+        let resp = kit::input(ui, &painter, p, field, id, &mut self.name, tr("dataset_name", "nom_du_dataset"), mono(12.0, 400), vec2(10.0, 0.0), true, None);
         let before = self.name.clone();
         kit::suggest(ui, &painter, p, &resp, field, &mut self.name, &self.names);
         if resp.changed() || self.name != before {
@@ -545,17 +546,17 @@ impl Compose {
         let name = self.name.trim();
         // `renderOutputState`.
         let state = match &found {
-            Some((_, by)) if !by.is_empty() => Some((format!("{name} existe déjà et est écrit par {by} — DSS n'accepte qu'une recipe par dataset. Supprimez {by} d'abord, ou choisissez un autre nom."), true)),
-            Some(_) => Some((format!("{name} existe déjà : cette recipe l'écrira, et son adresse n'est pas touchée."), false)),
+            Some((_, by)) if !by.is_empty() => Some((tr(format!("{name} already exists and is written by {by} — DSS accepts only one recipe per dataset. Delete {by} first, or pick another name."), format!("{name} existe déjà et est écrit par {by} — DSS n'accepte qu'une recipe par dataset. Supprimez {by} d'abord, ou choisissez un autre nom.")), true)),
+            Some(_) => Some((tr(format!("{name} already exists: this recipe will write it, and its address is not touched."), format!("{name} existe déjà : cette recipe l'écrira, et son adresse n'est pas touchée.")), false)),
             None if recipe && !name.is_empty() => {
                 let ins: Vec<&FlowNode> = self.inputs.iter().filter_map(|id| flow.nodes.iter().find(|n| n.id == *id)).collect();
                 Some((
                     match output_zone(flow, &ins) {
                         Some((id, mixed)) => {
                             let zone = flow.zones.iter().find(|z| z.id == id).map_or(id, |z| if z.name.is_empty() { id } else { z.name.as_str() });
-                            format!("{name} sera créé dans la zone {zone}{}", if mixed { " — les entrées viennent de plusieurs zones, celle-ci est la plus représentée." } else { "." })
+                            tr(format!("{name} will be created in zone {zone}{}", if mixed { " — the inputs come from several zones, this one has the most." } else { "." }), format!("{name} sera créé dans la zone {zone}{}", if mixed { " — les entrées viennent de plusieurs zones, celle-ci est la plus représentée." } else { "." }))
                         }
-                        None => format!("{name} sera créé."),
+                        None => tr(format!("{name} will be created."), format!("{name} sera créé.")),
                     },
                     false,
                 ))
@@ -621,7 +622,7 @@ impl Compose {
         }
         if !recipe {
             y += 6.0;
-            y += form::hint(&painter, p, x, y, w, "La table doit déjà exister sur la connexion : ce dataset la déclare, il ne la crée pas.", false);
+            y += form::hint(&painter, p, x, y, w, tr("The table must already exist on the connection: this dataset declares it, it does not create it.", "La table doit déjà exister sur la connexion : ce dataset la déclare, il ne la crée pas."), false);
         }
         y += 13.0;
 
