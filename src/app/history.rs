@@ -141,7 +141,7 @@ impl History {
         let Some(Ok(h)) = &self.h else { return None };
         if let Some(id) = &self.selected {
             let c = h.commits.iter().find(|c| &c.id == id)?;
-            return Some((c.id.clone(), format!("{} de {}", when(c.time), who(h, &c.author))));
+            return Some((c.id.clone(), tr(format!("{} by {}", when(c.time), who(h, &c.author)), format!("{} de {}", when(c.time), who(h, &c.author)))));
         }
         self.bundle.as_ref().map(|b| (b.commit.clone(), format!("{} (bundle {})", when(b.time), b.id)))
     }

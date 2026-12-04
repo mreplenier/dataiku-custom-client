@@ -182,7 +182,7 @@ export async function queryTable(name) {
   if (!ctx.project) return;
   try {
     const res = await api("/api/console/table", { instance: ctx.instance, project: ctx.project, name });
-    openConsole({ sql: res.sql, connection: res.connection, note: { text: `Table de ${name}.` } });
+    openConsole({ sql: res.sql, connection: res.connection, note: { text: tr(`The table of ${name}.`, `Table de ${name}.`) } });
   } catch (err) {
     openConsole({ note: { text: err.message, kind: "warn" } });
   }

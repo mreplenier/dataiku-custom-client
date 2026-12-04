@@ -606,7 +606,7 @@ impl Columns {
         let kind_color = if ins.iter().any(|l| l.derived) || (!ins.is_empty() && ins.iter().all(|l| l.by_name)) { p.warn } else { p.accent };
         for l in ins.iter().take(4) {
             let mut j = LayoutJob::default();
-            j.append(&format!("de {}.", l.from), 0.0, fmt(mono(12.0, 400), p.text_dim));
+            j.append(&format!("{} {}.", tr("from", "de"), l.from), 0.0, fmt(mono(12.0, 400), p.text_dim));
             j.append(&name(&l.from_col), 0.0, fmt(mono(12.0, 550), p.text));
             // The space between is the markup's, in the line's own face.
             j.append(" ", 0.0, fmt(mono(12.0, 400), p.text_dim));

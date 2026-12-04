@@ -60,7 +60,7 @@ pub enum Ask {
     Settings,
     /// Into this zone, or a new one by that name.
     MoveZone { zone: String, new_zone: String },
-    /// "Modifier" beside it: the zone panel.
+    /// "Change" beside it: the zone panel.
     EditZone,
     /// The name typed in the heading's field (`inspRename`).
     Rename(String),
@@ -569,7 +569,7 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
     let current = f.zones.iter().find(|z| z.id == n.zone && !z.id.is_empty());
     let label = current.map_or(tr("Default zone", "Zone par défaut").to_string(), |z| if z.name.is_empty() { z.id.clone() } else { z.name.clone() });
     let edit_w = if current.is_some() {
-        let tw = painter.layout_no_wrap("Modifier".into(), sans(12.0, 450), p.text_dim).size().x;
+        let tw = painter.layout_no_wrap(tr("Change", "Modifier").into(), sans(12.0, 450), p.text_dim).size().x;
         1.0 + 7.0 + tw + 7.0 + 1.0
     } else {
         0.0
@@ -599,7 +599,7 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
     }
     if edit_w > 0.0 {
         let r = Rect::from_min_size(pos2(x + w - edit_w, select.center().y - 10.0), vec2(edit_w, 20.0));
-        if button(ui, painter, p, r, "Modifier", ButtonLook::Quiet, 12.0).clicked() {
+        if button(ui, painter, p, r, tr("Change", "Modifier"), ButtonLook::Quiet, 12.0).clicked() {
             asked = Some(Ask::EditZone);
         }
     }

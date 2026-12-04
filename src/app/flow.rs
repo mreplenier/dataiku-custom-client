@@ -1740,7 +1740,7 @@ impl FlowView {
         .map(|(_, l, c, h)| if h { Key::Ring(l, c) } else { Key::Dot(l, c) })
         .collect();
         if !items.is_empty() {
-            items.push(Key::Dot("En construction", p.accent));
+            items.push(Key::Dot(tr("Building", "En construction"), p.accent));
         }
         // `COVERAGE_LEGEND`, in the states' place while the flow is painted;
         // then a painted view's.
@@ -1811,12 +1811,12 @@ impl FlowView {
             // So is a selection's of several.
             None if self.multi.is_some() && self.lineage.is_some() => {
                 let text = format!("Lineage · {} {}", self.multi.as_ref().map_or(0, |m| m.ids.len()), tr("objects", "objets"));
-                vec![(text.clone(), (10.0 + width(&text, &font) + 10.0).max(124.0 - 2.0)), ("Isoler".into(), 10.0 + width("Isoler", &font) + 10.0)]
+                vec![(text.clone(), (10.0 + width(&text, &font) + 10.0).max(124.0 - 2.0)), (tr("Isolate", "Isoler").into(), 10.0 + width(tr("Isolate", "Isoler"), &font) + 10.0)]
             }
             // A zone's lineage is its answer, dismissed with the zone.
             None if self.zone.is_some() && self.lineage.is_some() => {
                 let text = format!("Lineage · zone {}", self.zone.as_ref().map_or("", |z| z.name()));
-                vec![(text.clone(), (10.0 + width(&text, &font) + 10.0).max(124.0 - 2.0)), ("Isoler".into(), 10.0 + width("Isoler", &font) + 10.0)]
+                vec![(text.clone(), (10.0 + width(&text, &font) + 10.0).max(124.0 - 2.0)), (tr("Isolate", "Isoler").into(), 10.0 + width(tr("Isolate", "Isoler"), &font) + 10.0)]
             }
             // What a filter lit wins over the selection it leaves in place.
             _ if self.filter.is_some() => {
@@ -1824,7 +1824,7 @@ impl FlowView {
                 let text = self.filter.clone().unwrap_or_default();
                 let mut v = vec![(text.clone(), (10.0 + width(&text, &font) + 7.0 + 9.0 + 10.0).max(124.0 - 2.0))];
                 if self.lineage.as_ref().is_some_and(|l| l.len() >= 2) {
-                    v.push(("Isoler".into(), 10.0 + width("Isoler", &font) + 10.0));
+                    v.push((tr("Isolate", "Isoler").into(), 10.0 + width(tr("Isolate", "Isoler"), &font) + 10.0));
                 }
                 if self.selected.map(|i| &flow.nodes[i]).is_some_and(|n| n.kind == "dataset" && n.foreign.is_empty()) {
                     v.push((tr("Columns", "Colonnes").into(), 10.0 + width(tr("Columns", "Colonnes"), &font) + 10.0));
@@ -1836,7 +1836,7 @@ impl FlowView {
                 let n = &flow.nodes[i];
                 let text = format!("Lineage · {}", if n.name.is_empty() { &n.id } else { &n.name });
                 let mut v = vec![(text.clone(), (10.0 + width(&text, &font) + 10.0).max(124.0 - 2.0))];
-                v.push(("Isoler".into(), 10.0 + width("Isoler", &font) + 10.0));
+                v.push((tr("Isolate", "Isoler").into(), 10.0 + width(tr("Isolate", "Isoler"), &font) + 10.0));
                 if n.kind == "dataset" && n.foreign.is_empty() {
                     v.push((tr("Columns", "Colonnes").into(), 10.0 + width(tr("Columns", "Colonnes"), &font) + 10.0));
                 }
@@ -2048,7 +2048,7 @@ impl FlowView {
             if resp.clicked() && t == tr("Columns", "Colonnes") {
                 self.dock_ask = Some(DockAsk::Columns);
             }
-            if resp.clicked() && t == "Isoler" {
+            if resp.clicked() && t == tr("Isolate", "Isoler") {
                 self.dock_ask = Some(DockAsk::Isolate);
             }
             // `#columns-lost`, in the amber of a reading that stopped.

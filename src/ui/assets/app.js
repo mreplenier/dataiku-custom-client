@@ -2065,7 +2065,7 @@ function showColCard(info) {
   if (word) html += `<span class="cc-kind ${kind}">${word}</span>`;
   html += `</div>`;
   for (const l of ins.slice(0, 4)) {
-    html += `<div class="cc-hop"><div class="cc-from">de ${softBreak(l.from)}.<b>${softBreak(colName(l.fromCol))}</b>
+    html += `<div class="cc-hop"><div class="cc-from">${tr("from", "de")} ${softBreak(l.from)}.<b>${softBreak(colName(l.fromCol))}</b>
       <span class="cc-via">· ${escapeHTML(l.recipe)}${ins.length > 1 ? " · " + hopWord(l) : ""}</span></div>`;
     if (l.expr) html += `<pre class="cc-expr">${escapeHTML(l.expr)}</pre>`;
     if (l.note) html += `<div class="cc-note">${escapeHTML(l.note)}</div>`;
@@ -2508,7 +2508,7 @@ function renderLegend() {
   const items = LEGEND.filter((it) => present.has(it.state));
   // "En construction" is not a state the instance reports — it is one this
   // window knows — so it belongs in the key whenever the key is shown at all.
-  if (items.length) items.push({ token: "--accent", label: "En construction" });
+  if (items.length) items.push({ token: "--accent", label: tr("Building", "En construction") });
 
   el.legend.hidden = !items.length;
   el.legend.innerHTML = items

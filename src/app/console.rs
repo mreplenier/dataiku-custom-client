@@ -280,7 +280,7 @@ impl Console {
                 Ok(t) => {
                     self.set_text(server, t.sql, true);
                     self.raise(server, ctx, instance, project, Some(t.connection));
-                    self.note = (format!("Table de {name}."), false);
+                    self.note = (tr(format!("The table of {name}."), format!("Table de {name}.")), false);
                 }
                 Err(e) => {
                     self.raise(server, ctx, instance, project, None);
