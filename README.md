@@ -170,11 +170,21 @@ Progress, decisions and known gaps are tracked in
 over memory and rendering.
 
 ```
-src/
-├── dss/      DSS API client and pure logic: flow, SQL, column tracing, diffs…
-├── layout/   flow layout: layered graph, zones, colour lanes, column tables
-├── app/      native UI (egui on wgpu): canvas, panels, code editor, motion
-└── ui/       local HTTP server, kept as the reference for the port
+├── src/
+│   ├── bin/dku/        the command line and the window's entry point
+│   ├── dss/            DSS API client and pure logic: flow, SQL, column tracing, diffs…
+│   ├── layout/         flow layout: layered graph, zones, colour lanes, column tables
+│   ├── app/            native UI (egui on wgpu): canvas, panels, code editor, motion
+│   ├── doc/            project documentation: pictures of the flow, HTML and Markdown
+│   ├── ui/             local HTTP server, kept as the reference for the port
+│   ├── model.rs        Dataiku objects, independent of the REST payloads
+│   ├── config.rs       instances and settings; secret.rs keeps the API keys
+│   └── snowflake.rs    the SQL console's Snowflake client
+├── testdata/golden/    outputs recorded from the Go client
+├── tools/compare/      pixel comparison with the web page, the README's GIFs
+├── packaging/          icons, macOS signing, Linux installer
+├── vendor/             the patched egui-wgpu
+└── build.sh            release builds for every platform into dist/
 ```
 
 <details>
