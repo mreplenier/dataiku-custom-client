@@ -1345,7 +1345,7 @@ function armBuild(btn, node) {
   disarmBuild();
   btn.dataset.armed = "true";
   btn.dataset.label = btn.textContent;
-  btn.textContent = "Confirmer";
+  btn.textContent = tr("Confirm", "Confirmer");
   // Worded for both ways in: the button is clicked, the shortcut is pressed, and
   // the note is the same note.
   setBuildNote(tr(`Will rebuild all upstream of ${node.name}, up to date or not. Confirm to start.`, `Reconstruira tout l'amont de ${node.name}, à jour ou non. Confirmez pour lancer.`), "failed");
@@ -2696,7 +2696,7 @@ function renderJobPanel() {
   // stage headings does not claim an order it cannot vouch for.
   const dag = jobGraph(job);
   el.jobActs.innerHTML = !acts.length
-    ? `<li class="jobs-empty">${escapeHTML(job.note || "L'instance ne détaille pas les étapes de ce job.")}</li>`
+    ? `<li class="jobs-empty">${escapeHTML(job.note || tr("The instance does not detail this job's steps.", "L'instance ne détaille pas les étapes de ce job."))}</li>`
     : dag
       ? dag.stages.map((stage, i) => stageHTML(stage, i, job)).join("") +
         dag.loose.map((a) => actHTML(a, job)).join("")

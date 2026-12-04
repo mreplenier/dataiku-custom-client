@@ -312,7 +312,7 @@ function arm(btn) {
   disarm();
   btn.dataset.armed = "true";
   btn.dataset.label = btn.textContent;
-  btn.textContent = "Confirmer";
+  btn.textContent = tr("Confirm", "Confirmer");
   const n = nodes().filter((x) => !x.foreign).length;
   setNote(el.buildNote,
     tr(`Will build ${BUILD_WORDS[btn.dataset.mode]} for ${n} object${n > 1 ? "s" : ""}, in a single job. Confirm to start.`, `Construira ${BUILD_WORDS[btn.dataset.mode]} pour ${n} objet${n > 1 ? "s" : ""}, en un seul job. Confirmez pour lancer.`),

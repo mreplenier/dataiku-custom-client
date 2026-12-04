@@ -929,8 +929,8 @@ function renderCompareControl() {
   el.modeDiff.setAttribute("aria-pressed", String(diffOn));
   el.modeResult.setAttribute("aria-pressed", String(resultOn));
   // The second segment names the instance once one is chosen, because from then
-  // on "Comparer" is no longer what it does — it shows a comparison to prod.
-  el.modeDiff.textContent = compare ? compare.instance : "Comparer";
+  // on "Compare" is no longer what it does — it shows a comparison to prod.
+  el.modeDiff.textContent = compare ? compare.instance : tr("Compare", "Comparer");
 }
 
 // askForComparison: one other instance is not a choice, and a menu to make it

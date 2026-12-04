@@ -205,9 +205,9 @@ function countText() {
 function toolsHTML() {
   if (!shape) return "";
   return `<span class="smp-tools">` +
-    `<form class="smp-search" data-rows-search><input class="input" data-rows-search-val placeholder="Chercher…"
-      spellcheck="false" autocomplete="off" title="Dans toutes les colonnes texte, sur tout le dataset (Entrée)"></form>` +
-    `<button class="btn btn-tiny" type="button" data-rows="filter" title="Un filtre évalué sur tout le dataset">+ Filtre</button>` +
+    `<form class="smp-search" data-rows-search><input class="input" data-rows-search-val placeholder="${tr("Search…", "Chercher…")}"
+      spellcheck="false" autocomplete="off" title="${tr("In every text column, over the whole dataset (Enter)", "Dans toutes les colonnes texte, sur tout le dataset (Entrée)")}"></form>` +
+    `<button class="btn btn-tiny" type="button" data-rows="filter" title="${tr("A filter evaluated on the whole dataset", "Un filtre évalué sur tout le dataset")}">${tr("+ Filter", "+ Filtre")}</button>` +
     `<button class="btn btn-tiny smp-more" type="button" data-rows="more" aria-label="Plus d'actions sur les lignes">⋯</button>` +
     `</span>`;
 }
@@ -452,7 +452,7 @@ function refreshHead() {
   const res = read.res;
   const rows = res.rows || [];
   const n = rows.length
-    ? `${rows.length} ligne${rows.length > 1 ? "s" : ""}${res.more ? ", et d'autres après" : ""}`
+    ? `${rows.length} ${tr("row", "ligne")}${rows.length > 1 ? "s" : ""}${res.more ? tr(", and more after", ", et d'autres après") : ""}`
     : tr("No rows", "Aucune ligne");
   el.textContent = [headText(res), n, countText()].filter(Boolean).join(" · ");
 }

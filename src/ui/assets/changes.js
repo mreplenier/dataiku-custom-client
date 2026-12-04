@@ -278,7 +278,7 @@ function object(o) {
       <span class="diff-name">${escapeHTML(o.name)}</span>
       <span class="diff-status">${escapeHTML(status + where)}</span>
       ${history ? `<button class="btn btn-quiet btn-tiny tl-hist" type="button" data-act="history"
-        title="Voir ce qui a changé">Historique</button>` : ""}
+        title="${tr("See what changed", "Voir ce qui a changé")}">${tr("History", "Historique")}</button>` : ""}
     </li>`;
 }
 

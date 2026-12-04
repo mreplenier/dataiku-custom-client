@@ -45,7 +45,7 @@ export function sampleHTML(s, { head = "", sort = null, tools = "", pinned = "",
   const cols = s.columns || [];
   const rows = s.rows || [];
   const count = rows.length
-    ? `${rows.length} ligne${rows.length > 1 ? "s" : ""}${s.more ? ", et d'autres après" : ""}`
+    ? `${rows.length} ${tr("row", "ligne")}${rows.length > 1 ? "s" : ""}${s.more ? tr(", and more after", ", et d'autres après") : ""}`
     : tr("No rows", "Aucune ligne");
   const top = [head, count, tail].filter(Boolean).join(" · ");
   const th = cols.map((c, j) => headHTML(s, c, j, sort, pinned)).join("");
@@ -92,7 +92,7 @@ function profileHTML(s, c, p) {
   if (p.empty === n) fig = tr("always empty", "toujours vide");
   else if (p.bins && p.bins.length) fig = `${p.min} … ${p.max}`;
   else if (p.unique) fig = tr("all different", "toutes différentes");
-  else fig = `${p.distinct} valeur${p.distinct > 1 ? "s" : ""}`;
+  else fig = tr(`${p.distinct} value${p.distinct > 1 ? "s" : ""}`, `${p.distinct} valeur${p.distinct > 1 ? "s" : ""}`);
   if (p.empty && p.empty < n) fig += ` · ${p.empty} vide${p.empty > 1 ? "s" : ""}`;
   return `<span class="smp-prof">${p.empty === n ? "" : graph}<span class="smp-fig">${escapeHTML(fig)}</span></span>`;
 }

@@ -340,7 +340,7 @@ function render(res) {
   const v = res.view || {};
   el.name.innerHTML = softBreak(v.name || res.id);
   el.run.hidden = !res.editable;
-  el.run.textContent = "Lancer";
+  el.run.textContent = tr("Run", "Lancer");
   el.run.disabled = false;
 
   el.head.innerHTML = [
@@ -720,7 +720,7 @@ function renderRuns(runs, note) {
   if (!runs.length) {
     // An empty list and an unreadable history are not the same thing.
     el.runs.innerHTML = head +
-      `<p class="scen-empty">${escapeHTML(note || "Aucune exécution connue.")}</p>`;
+      `<p class="scen-empty">${escapeHTML(note || tr("No known run.", "Aucune exécution connue."))}</p>`;
     return;
   }
   const rows = runs.slice(0, 6).map((r) => {
@@ -751,7 +751,7 @@ async function runScenario() {
     }
   } catch (err) {
     el.run.disabled = false;
-    el.run.textContent = "Lancer";
+    el.run.textContent = tr("Run", "Lancer");
     el.note.hidden = false;
     el.note.textContent = err.message;
   }
@@ -793,7 +793,7 @@ function renderCompareControl() {
   el.modeRead.setAttribute("aria-pressed", String(!diff && !history));
   el.modeDiff.setAttribute("aria-pressed", String(diff));
   el.modeHistory.setAttribute("aria-pressed", String(history));
-  el.modeDiff.textContent = compare ? compare.instance : "Comparer";
+  el.modeDiff.textContent = compare ? compare.instance : tr("Compare", "Comparer");
 }
 
 function askForComparison() {

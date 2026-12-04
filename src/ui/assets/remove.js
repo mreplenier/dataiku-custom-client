@@ -256,7 +256,7 @@ function arm() {
   if (!state.plan) return;
   el.go.dataset.armed = "1";
   const n = state.plan.objects.length;
-  el.go.textContent = "Confirmer";
+  el.go.textContent = tr("Confirm", "Confirmer");
   setNote(
     dropData()
       ? tr(`${n} object${n > 1 ? "s" : ""} and their tables. This is final.`, `${n} objet${n > 1 ? "s" : ""} et leurs tables. C'est définitif.`)

@@ -626,7 +626,7 @@ function renderHistory() {
       const first = h.sql.trim().split("\n").find((l) => l.trim()) || "";
       return `<button class="ch-item" type="button" data-i="${i}" title="${escapeHTML(h.sql.slice(0, 600))}">` +
         `<span class="ch-sql">${escapeHTML(first)}</span>` +
-        `<span class="ch-meta${h.ran ? "" : " draft"}">${escapeHTML(when(h.at))}${h.connection ? " · " + escapeHTML(h.connection) : ""}${h.ran ? "" : " · pas exécutée"}</span>` +
+        `<span class="ch-meta${h.ran ? "" : " draft"}">${escapeHTML(when(h.at))}${h.connection ? " · " + escapeHTML(h.connection) : ""}${h.ran ? "" : tr(" · not run", " · pas exécutée")}</span>` +
         `</button>`;
     }).join("");
 }
