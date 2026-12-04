@@ -13,6 +13,7 @@
 //! No deadline is laid over a write here: each request has the client's own,
 //! and a write cut short could not say what had already gone through.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use axum::body::Bytes;
@@ -71,7 +72,7 @@ pub(crate) async fn handle_removal_plan(State(s): State<Server>, method: Method,
     }
     let project = param(&q, "project").trim();
     if project.is_empty() {
-        return bad("paramètre project requis");
+        return bad(tr("project parameter required", "paramètre project requis"));
     }
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -97,7 +98,7 @@ pub(crate) async fn handle_remove(State(s): State<Server>, method: Method, raw: 
     };
     req.project = req.project.trim().to_string();
     if req.project.is_empty() || req.objects.is_empty() {
-        return bad("champs project et objects requis");
+        return bad(tr("project and objects fields required", "champs project et objects requis"));
     }
     let client = match s.client(&req.instance) {
         Ok(c) => c,
@@ -123,7 +124,7 @@ impl Server {
         if !deleted.is_empty() {
             let key = project_key(client, project);
             self.invalidate(&key);
-            crate::journal!("ui: supprimé sur {}: {} (données: {})", key, deleted.join(", "), drop_data);
+            crate::journal!("ui: deleted on {}: {} (data: {})", key, deleted.join(", "), drop_data);
         }
         res?;
         Ok(RemoveResult { project: project.into(), deleted, drop_data })
@@ -169,10 +170,10 @@ pub(crate) async fn handle_zone_move(State(s): State<Server>, method: Method, ra
     let (project, zone, new_zone) = (req.project.trim(), req.zone.trim(), req.new_zone.trim());
     let objects = unique_non_empty(&req.objects);
     if project.is_empty() || objects.is_empty() {
-        return bad("champs project et objects requis");
+        return bad(tr("project and objects fields required", "champs project et objects requis"));
     }
     if zone.is_empty() && new_zone.is_empty() {
-        return bad("aucune zone cible");
+        return bad(tr("no target zone", "aucune zone cible"));
     }
     let client = match s.client(&req.instance) {
         Ok(c) => c,
@@ -201,7 +202,7 @@ impl Server {
         let mut refs: Vec<ZoneRef> = Vec::with_capacity(objects.len());
         for id in objects {
             let Some(node) = by_ref.get(id.as_str()) else {
-                return Err(Refusal(anyhow::anyhow!("{id} n'est pas dans le flow de ce projet")).into());
+                return Err(Refusal(anyhow::anyhow!("{}", tr(format!("{id} is not in this project's flow"), format!("{id} n'est pas dans le flow de ce projet")))).into());
             };
             refs.push(zones::zone_ref_for(project, node).map_err(Refusal)?);
         }
@@ -219,7 +220,7 @@ impl Server {
         let key = project_key(client, project);
         self.forget(&key);
         res?;
-        crate::journal!("ui: {} déplacé(s) vers la zone {} de {}", result.moved.join(", "), result.zone, key);
+        crate::journal!("ui: {} moved to zone {} of {}", result.moved.join(", "), result.zone, key);
         Ok(result)
     }
 }
@@ -233,7 +234,7 @@ pub(crate) async fn handle_zone_plan(State(s): State<Server>, method: Method, q:
     let project = param(&q, "project").trim();
     let objects = split_list(param(&q, "objects"));
     if project.is_empty() || objects.is_empty() {
-        return bad("paramètres project et objects requis");
+        return bad(tr("project and objects parameters required", "paramètres project et objects requis"));
     }
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -296,10 +297,10 @@ pub(crate) async fn handle_zone(State(s): State<Server>, method: Method, raw: By
     let project = req.project.trim();
     let ids = unique_non_empty(&[&[req.zone.trim().to_string()], req.zones.as_slice()].concat());
     if project.is_empty() || ids.is_empty() {
-        return bad("champs project et zone requis");
+        return bad(tr("project and zone fields required", "champs project et zone requis"));
     }
     if ids.len() > 1 && !req.name.trim().is_empty() {
-        return bad("un nom ne se donne qu'à une zone à la fois");
+        return bad(tr("a name is given to one zone at a time", "un nom ne se donne qu'à une zone à la fois"));
     }
     let client = match s.client(&req.instance) {
         Ok(c) => c,
@@ -353,14 +354,15 @@ impl Server {
                 Ok(Err(refused)) => return said(StatusCode::BAD_REQUEST, refused),
                 Err(e) => {
                     self.forget(&key);
-                    let msg = format!("zone {id} : {e:#} ({} enregistrée(s) avant)", result.done.len());
+                    let n = result.done.len();
+                    let msg = tr(format!("zone {id}: {e:#} ({n} saved before)"), format!("zone {id} : {e:#} ({n} enregistrée(s) avant)"));
                     return Err(failure(&e, msg));
                 }
             }
         }
         if result.changed {
             self.forget(&key);
-            crate::journal!("ui: zone(s) {} de {} enregistrée(s)", result.done.join(", "), key);
+            crate::journal!("ui: zone(s) {} of {} saved", result.done.join(", "), key);
         }
         Ok(result)
     }
@@ -372,20 +374,21 @@ impl Server {
             return said(StatusCode::FORBIDDEN, reason);
         }
         if ids.iter().any(|id| id == DEFAULT_ZONE_ID) {
-            return said(StatusCode::BAD_REQUEST, "la zone par défaut ne se supprime pas : ses objets n'auraient nulle part où aller".into());
+            return said(StatusCode::BAD_REQUEST, tr("the default zone cannot be deleted: its objects would have nowhere to go", "la zone par défaut ne se supprime pas : ses objets n'auraient nulle part où aller").into());
         }
         let key = project_key(client, project);
         let mut result = ZoneEditResult { zone: ids[0].clone(), name: String::new(), color: String::new(), changed: false, done: vec![] };
         for id in ids {
             if let Err(e) = within(60, client.delete_zone(project, id)).await {
                 self.forget(&key);
-                let msg = format!("zone {id} : {e:#} ({} supprimée(s) avant)", result.done.len());
+                let n = result.done.len();
+                let msg = tr(format!("zone {id}: {e:#} ({n} deleted before)"), format!("zone {id} : {e:#} ({n} supprimée(s) avant)"));
                 return Err(failure(&e, msg));
             }
             result.done.push(id.clone());
         }
         self.forget(&key);
-        crate::journal!("ui: zone(s) {} supprimée(s) de {}", result.done.join(", "), key);
+        crate::journal!("ui: zone(s) {} deleted from {}", result.done.join(", "), key);
         Ok(result)
     }
 }

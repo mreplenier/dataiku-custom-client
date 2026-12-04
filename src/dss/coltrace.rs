@@ -19,6 +19,7 @@
 //! made one round trip at a time — and each ring of recipes beyond the first
 //! wave costs one round trip in all rather than one per recipe.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -67,7 +68,7 @@ pub struct TrailStep {
     pub from_column: String,
     pub to_dataset: String,
     pub to_column: String,
-    /// The column was computed rather than copied. "ca vient de montant, agrégé"
+    /// The column was computed rather than copied. "it comes from amount, aggregated"
     /// is a different fact from "id vient de client_id".
     #[serde(skip_serializing_if = "is_false")]
     pub derived: bool,
@@ -226,7 +227,7 @@ impl Client {
                     return (name, kept.q.unwrap_or_default(), kept.code);
                 }
                 let (q, code, ok) = match self.recipe(&project, &name).await {
-                    Err(e) => (QueryColumns { reason: format!("recipe illisible : {e:#}"), ..Default::default() }, String::new(), false),
+                    Err(e) => (QueryColumns { reason: tr(format!("unreadable recipe: {e:#}"), format!("recipe illisible : {e:#}")), ..Default::default() }, String::new(), false),
                     Ok(rp) => {
                         let (q, code) = query_of(rp.r#type(), &rp.payload);
                         (q, code, true)
@@ -263,11 +264,11 @@ impl Client {
 /// otherwise; with the code the sites are located in.
 pub(crate) fn query_of(ty: &str, payload: &str) -> (QueryColumns, String) {
     if !is_code_recipe(ty) {
-        let reason = format!("recipe {ty} : son paramétrage n'est pas une requête");
+        let reason = tr(format!("{ty} recipe: its settings are not a query"), format!("recipe {ty} : son paramétrage n'est pas une requête"));
         return (QueryColumns { reason, ..Default::default() }, String::new());
     }
     if !ty.to_lowercase().contains("sql") {
-        return (QueryColumns { reason: format!("recipe {ty} : ce n'est pas du SQL"), ..Default::default() }, String::new());
+        return (QueryColumns { reason: tr(format!("{ty} recipe: it is not SQL"), format!("recipe {ty} : ce n'est pas du SQL")), ..Default::default() }, String::new());
     }
     (read_query_columns(payload), payload.to_string())
 }
@@ -405,7 +406,7 @@ impl Tracer {
                         dataset: dataset.into(),
                         column: column.into(),
                         recipe: recipe.clone(),
-                        reason: "cette requête ne produit pas de colonne de ce nom".into(),
+                        reason: tr("this query produces no column of this name", "cette requête ne produit pas de colonne de ce nom").into(),
                         origin: false,
                     });
                     continue;
@@ -432,7 +433,7 @@ impl Tracer {
                         dataset: dataset.into(),
                         column: column.into(),
                         recipe: recipe.clone(),
-                        reason: format!("née ici, calculée sans lire de colonne : {}", shorten(&origin.expr)),
+                        reason: tr(format!("born here, computed without reading a column: {}", shorten(&origin.expr)), format!("née ici, calculée sans lire de colonne : {}", shorten(&origin.expr))),
                         origin: true,
                     });
                 }
@@ -446,9 +447,9 @@ impl Tracer {
                 }
                 for from in froms {
                     if self.lacks(&from, &src.column) {
-                        let why = format!(
-                            "la requête lit « {} » dans {}, dont le schéma déclaré n'a pas cette colonne",
-                            src.column, from
+                        let why = tr(
+                            format!("the query reads « {} » in {from}, whose declared schema does not have this column", src.column),
+                            format!("la requête lit « {} » dans {from}, dont le schéma déclaré n'a pas cette colonne", src.column),
                         );
                         self.cross_up(trail, &recipe, dataset, column, &src.column, std::slice::from_ref(&from), &why, depth);
                         continue;
@@ -519,7 +520,7 @@ impl Tracer {
     /// and only the named ones under `a.*`.
     fn star_covers(&self, q: &QueryColumns, inputs: &[String]) -> (Vec<String>, String) {
         if inputs.is_empty() {
-            return (Vec::new(), "cette recipe ne lit aucun dataset de ce projet".into());
+            return (Vec::new(), tr("this recipe reads no dataset of this project", "cette recipe ne lit aucun dataset de ce projet").into());
         }
         if q.star_bare || q.star_qualifiers.is_empty() {
             return (inputs.to_vec(), String::new());
@@ -536,7 +537,10 @@ impl Tracer {
         if out.is_empty() {
             return (
                 Vec::new(),
-                format!("« {}.* » ne correspond à aucun des datasets que cette recipe lit", missed.join(", ")),
+                {
+                    let missed = missed.join(", ");
+                    tr(format!("« {missed}.* » matches none of the datasets this recipe reads"), format!("« {missed}.* » ne correspond à aucun des datasets que cette recipe lit"))
+                },
             );
         }
         (out, String::new())
@@ -550,7 +554,10 @@ impl Tracer {
             if self.lacks(&covered[0], column) {
                 return (
                     Vec::new(),
-                    format!("colonne portée par « * » : le schéma déclaré de {} n'a pas cette colonne", covered[0]),
+                    tr(
+                        format!("column carried by « * »: the declared schema of {} does not have this column", covered[0]),
+                        format!("colonne portée par « * » : le schéma déclaré de {} n'a pas cette colonne", covered[0]),
+                    ),
                 );
             }
             return (covered.to_vec(), String::new());
@@ -563,19 +570,22 @@ impl Tracer {
         let all = covered.join(", ");
         match declared.len() {
             1 => {
-                let note = format!("colonne portée par « * » : de {all}, seul {} la déclare", declared[0]);
+                let note = tr(format!("column carried by « * »: of {all}, only {} declares it", declared[0]), format!("colonne portée par « * » : de {all}, seul {} la déclare", declared[0]));
                 (declared, note)
             }
             n if n > 1 => {
-                let note = format!(
-                    "colonne portée par « * » : {} la déclarent, les deux chemins sont montrés",
-                    declared.join(" et ")
+                let note = tr(
+                    format!("column carried by « * »: {} declare it, both paths are shown", declared.join(" and ")),
+                    format!("colonne portée par « * » : {} la déclarent, les deux chemins sont montrés", declared.join(" et ")),
                 );
                 (declared, note)
             }
             // No schema says anything: a link to each input would put the
             // column in tables that do not have it.
-            _ => (Vec::new(), format!("colonne portée par « * » : aucun schéma déclaré ne dit laquelle de {all} la porte")),
+            _ => (
+                Vec::new(),
+                tr(format!("column carried by « * »: no declared schema says which of {all} carries it"), format!("colonne portée par « * » : aucun schéma déclaré ne dit laquelle de {all} la porte")),
+            ),
         }
     }
 
@@ -657,7 +667,7 @@ impl Tracer {
                                 dataset: dataset.into(),
                                 column: column.into(),
                                 recipe: recipe.clone(),
-                                reason: format!("la requête produit « {name} », que le schéma déclaré de {out} n'a pas"),
+                                reason: tr(format!("the query produces « {name} », which the declared schema of {out} does not have"), format!("la requête produit « {name} », que le schéma déclaré de {out} n'a pas")),
                                 origin: false,
                             });
                         }
@@ -757,7 +767,7 @@ impl Tracer {
                 dataset: dataset.into(),
                 column: column.into(),
                 recipe: recipe.into(),
-                reason: format!("{why}{NO_NAME_NOTE}"),
+                reason: format!("{why}{}", no_name_note()),
                 origin: false,
             });
             return;
@@ -793,7 +803,7 @@ impl Tracer {
                 dataset: dataset.into(),
                 column: column.into(),
                 recipe: recipe.into(),
-                reason: format!("{why}{NO_NAME_NOTE}"),
+                reason: format!("{why}{}", no_name_note()),
                 origin: false,
             });
             return;
@@ -837,7 +847,7 @@ impl Tracer {
         }
         if r.qualifier.is_empty() {
             if inputs.is_empty() {
-                return (Vec::new(), String::new(), "cette recipe ne lit aucun dataset de ce projet".into());
+                return (Vec::new(), String::new(), tr("this recipe reads no dataset of this project", "cette recipe ne lit aucun dataset de ce projet").into());
             }
             return self.resolve_by_schema(q, inputs, &r.column);
         }
@@ -846,7 +856,7 @@ impl Tracer {
             return (
                 Vec::new(),
                 String::new(),
-                format!("« {table} » ne correspond à aucun des datasets que cette recipe lit"),
+                tr(format!("« {table} » matches none of the datasets this recipe reads"), format!("« {table} » ne correspond à aucun des datasets que cette recipe lit")),
             );
         }
         (vec![name], String::new(), String::new())
@@ -858,7 +868,7 @@ impl Tracer {
     fn resolve_by_schema(&self, q: &QueryColumns, inputs: &[String], column: &str) -> (Vec<String>, String, String) {
         let (read, elsewhere) = self.read_datasets(q, inputs);
         let all = read.join(", ");
-        let fail = format!("colonne « {column} » sans préfixe dans une requête qui lit {all}");
+        let fail = tr(format!("column « {column} » without a prefix in a query that reads {all}"), format!("colonne « {column} » sans préfixe dans une requête qui lit {all}"));
         let (mut declared, mut unknown) = (Vec::new(), Vec::new());
         for name in &read {
             match self.tables.get(name) {
@@ -874,18 +884,21 @@ impl Tracer {
             return (
                 Vec::new(),
                 String::new(),
-                format!("{fail} : le schéma de {} n'est pas déclaré, impossible de dire laquelle la porte", unknown.join(", ")),
+                {
+                    let unknown = unknown.join(", ");
+                    tr(format!("{fail}: the schema of {unknown} is not declared, impossible to say which carries it"), format!("{fail} : le schéma de {unknown} n'est pas déclaré, impossible de dire laquelle la porte"))
+                },
             );
         }
         match declared.len() {
             1 => {
-                let note = format!("colonne sans préfixe : de {all}, seul {} la déclare", declared[0]);
+                let note = tr(format!("column without a prefix: of {all}, only {} declares it", declared[0]), format!("colonne sans préfixe : de {all}, seul {} la déclare", declared[0]));
                 return (declared, note, String::new());
             }
             n if n > 1 => {
-                let note = format!(
-                    "colonne sans préfixe : {} la déclarent (jointure USING ?), les deux chemins sont montrés",
-                    declared.join(" et ")
+                let note = tr(
+                    format!("column without a prefix: {} declare it (a USING join?), both paths are shown", declared.join(" and ")),
+                    format!("colonne sans préfixe : {} la déclarent (jointure USING ?), les deux chemins sont montrés", declared.join(" et ")),
                 );
                 return (declared, note, String::new());
             }
@@ -895,13 +908,16 @@ impl Tracer {
             return (
                 Vec::new(),
                 String::new(),
-                format!(
-                    "{fail} : aucun de leurs schémas ne la déclare, elle peut venir de « {} », qui n'est pas un dataset de cette recipe",
-                    elsewhere.join(" », « ")
-                ),
+                {
+                    let elsewhere = elsewhere.join(" », « ");
+                    tr(
+                        format!("{fail}: none of their schemas declares it, it may come from « {elsewhere} », which is not a dataset of this recipe"),
+                        format!("{fail} : aucun de leurs schémas ne la déclare, elle peut venir de « {elsewhere} », qui n'est pas un dataset de cette recipe"),
+                    )
+                },
             );
         }
-        (Vec::new(), String::new(), format!("{fail} : aucun de leurs schémas ne la déclare"))
+        (Vec::new(), String::new(), tr(format!("{fail}: none of their schemas declares it"), format!("{fail} : aucun de leurs schémas ne la déclare")))
     }
 
     /// The inputs the final FROM names, or all of them when the FROM cannot be
@@ -982,18 +998,21 @@ struct NameMatch {
 /// What a hop by name says about itself: that it was not read, why, and what it
 /// jumps over.
 fn by_name_note(why: &str, m: &NameMatch, matches: usize) -> String {
-    let mut note = format!("≈ relié par le nom, sans lecture : {why}");
+    let mut note = tr(format!("≈ linked by name, without reading: {why}"), format!("≈ relié par le nom, sans lecture : {why}"));
     if !m.through.is_empty() {
-        note += &format!(" ; la colonne ne réapparaît qu'après {}", m.through.join(", "));
+        let through = m.through.join(", ");
+        note += &tr(format!("; the column only reappears after {through}"), format!(" ; la colonne ne réapparaît qu'après {through}"));
     }
     if matches > 1 {
-        note += &format!(" ; {matches} datasets ont une colonne de ce nom, tous montrés");
+        note += &tr(format!("; {matches} datasets have a column of this name, all shown"), format!(" ; {matches} datasets ont une colonne de ce nom, tous montrés"));
     }
     note
 }
 
 /// What an impasse adds when nothing near it has the name.
-const NO_NAME_NOTE: &str = " — et aucun dataset à moins de quatre recipes n'a de colonne de ce nom";
+fn no_name_note() -> &'static str {
+    tr(" — and no dataset within four recipes has a column of this name", " — et aucun dataset à moins de quatre recipes n'a de colonne de ce nom")
+}
 
 /// The query's account of one of its output columns.
 fn find_origin(q: &QueryColumns, column: &str) -> Option<ColumnOrigin> {
@@ -1090,13 +1109,13 @@ impl Client {
     pub async fn trace_dataset(&self, project_key: &str, graph: Option<&Graph>, dataset: &str) -> Result<DatasetLineage> {
         let mut out = DatasetLineage { project: project_key.into(), dataset: dataset.into(), ..Default::default() };
         let Some(graph) = graph else {
-            out.reason = "le flow du projet n'a pas pu être lu".into();
+            out.reason = tr("the project's flow could not be read", "le flow du projet n'a pas pu être lu").into();
             return Ok(out);
         };
         let mut t = self.new_tracer(project_key, graph, dataset, MAX_LINEAGE_STEPS).await;
         let Some(start) = t.tables.get(dataset).filter(|s| !s.columns.is_empty()).cloned() else {
             out.tables = vec![LineageTable { name: dataset.into(), undeclared: true, ..Default::default() }];
-            out.reason = format!("le schéma de {dataset} n'est pas déclaré : il n'y a pas de colonne d'où partir");
+            out.reason = tr(format!("the schema of {dataset} is not declared: there is no column to start from"), format!("le schéma de {dataset} n'est pas déclaré : il n'y a pas de colonne d'où partir"));
             return Ok(out);
         };
         let empty = ColumnTrail { project: project_key.into(), dataset: dataset.into(), ..Default::default() };
@@ -1109,7 +1128,7 @@ impl Client {
             }, empty)
             .await;
         if t.steps > t.limit {
-            out.partial = format!("lineage coupé après {} étapes : le reste n'est pas montré", t.limit);
+            out.partial = tr(format!("lineage cut after {} steps: the rest is not shown", t.limit), format!("lineage coupé après {} étapes : le reste n'est pas montré", t.limit));
         }
         Ok(assemble_lineage(out, &trail, &t, &start))
     }
@@ -1286,7 +1305,7 @@ mod tests {
                 let got = match t.tables.get(ds).filter(|s| !s.columns.is_empty()).cloned() {
                     None => {
                         out.tables = vec![LineageTable { name: ds.into(), undeclared: true, ..Default::default() }];
-                        out.reason = format!("le schéma de {ds} n'est pas déclaré : il n'y a pas de colonne d'où partir");
+                        out.reason = tr(format!("the schema of {ds} is not declared: there is no column to start from"), format!("le schéma de {ds} n'est pas déclaré : il n'y a pas de colonne d'où partir"));
                         out
                     }
                     Some(start) => {
@@ -1298,7 +1317,7 @@ mod tests {
                             }
                         }, empty);
                         if t.steps > t.limit {
-                            out.partial = format!("lineage coupé après {} étapes : le reste n'est pas montré", t.limit);
+                            out.partial = tr(format!("lineage cut after {} steps: the rest is not shown", t.limit), format!("lineage coupé après {} étapes : le reste n'est pas montré", t.limit));
                         }
                         assemble_lineage(out, &trail, &t, &start)
                     }

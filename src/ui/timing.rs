@@ -6,6 +6,7 @@
 //! the timings of a project that is on screen costs the job history and
 //! nothing else.
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -78,7 +79,7 @@ pub(crate) async fn handle_timing(State(s): State<Server>, method: Method, q: Pa
     }
     let project = param(&q, "project").trim();
     if project.is_empty() {
-        return bad("paramètre project requis");
+        return bad(tr("project parameter required", "paramètre project requis"));
     }
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,

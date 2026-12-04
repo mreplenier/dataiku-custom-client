@@ -63,7 +63,7 @@ pub static DATE_PARTS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
 });
 
 /// Functions that collapse several rows into one value. A column that is
-/// "agrégé" is a different fact from one that is "calculé": it no longer has
+/// "aggregated" is a different fact from one that is "computed": it no longer has
 /// the grain of the table it was read from.
 pub static AGGREGATE_FUNCTIONS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     word_set(

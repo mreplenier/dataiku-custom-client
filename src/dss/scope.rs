@@ -13,6 +13,7 @@
 //! Everything works on positions in one text, comments blanked, so the span of
 //! a CTE's body and the span of the caret's SELECT are comparable.
 
+use crate::i18n::tr;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -261,15 +262,16 @@ pub fn scope_at(a: &ScopeAsk) -> Scope {
         return scope;
     }
     if scope.open && scope.want == "columns" {
-        scope.notes.push("Pas de FROM ici : les colonnes de toutes les entrées et CTE à portée.".into());
+        scope.notes.push(tr("No FROM here: the columns of every input and CTE in scope.", "Pas de FROM ici : les colonnes de toutes les entrées et CTE à portée.").into());
     }
     if !qualifier.is_empty() {
         let named: Vec<Rc<Relation>> = rels.iter().filter(|r| r.answers_to(&qualifier)).cloned().collect();
         if !named.is_empty() {
             rels = named;
         } else {
-            scope.notes.push(format!(
-                "« {qualifier} » n'est ni un alias ni une table de cette requête : toutes les colonnes à portée."
+            scope.notes.push(tr(
+                format!("« {qualifier} » is neither an alias nor a table of this query: every column in scope."),
+                format!("« {qualifier} » n'est ni un alias ni une table de cette requête : toutes les colonnes à portée."),
             ));
         }
     }
@@ -818,13 +820,13 @@ impl<'a> Resolver<'a> {
                 if self.starts_query(inn) {
                     r.sub = Some(inn);
                 } else {
-                    r.unread = "une parenthèse du FROM qui n'est pas une sous-requête".into();
+                    r.unread = tr("a parenthesis in the FROM that is not a subquery", "une parenthèse du FROM qui n'est pas une sous-requête").into();
                 }
             } else {
                 r.table = last_segment(text);
                 r.written = last_written(text).to_string();
                 if r.table.is_empty() {
-                    r.unread = "un nom de table illisible".into();
+                    r.unread = tr("an unreadable table name", "un nom de table illisible").into();
                 }
                 if let Some(c) = self.caret {
                     if t.s < c && c <= t.e {
@@ -865,10 +867,10 @@ impl<'a> Resolver<'a> {
             if !r.unread.is_empty() {
                 rel.label = "?".into();
                 rel.kind = "unknown".into();
-                rel.notes.push(format!("Le FROM contient {} : ses colonnes ne sont pas lues.", r.unread));
+                rel.notes.push(tr(format!("The FROM holds {}: its columns are not read.", r.unread), format!("Le FROM contient {} : ses colonnes ne sont pas lues.", r.unread)));
             } else if let Some(sub) = r.sub {
                 rel.kind = "subquery".into();
-                rel.label = "sous-requête".into();
+                rel.label = tr("subquery", "sous-requête").into();
                 if !r.alias.is_empty() {
                     rel.label += &format!(" {}", r.alias);
                     rel.names = vec![r.alias.clone()];
@@ -892,14 +894,14 @@ impl<'a> Resolver<'a> {
                     rel.cols = input_columns(input);
                     if rel.cols.is_empty() {
                         rel.notes
-                            .push(format!("{} : {}.", input.dataset, non_empty(&input.note, "aucune colonne connue")));
+                            .push(format!("{}{} {}.", input.dataset, tr(":", " :"), non_empty(&input.note, tr("no known column", "aucune colonne connue"))));
                     }
                 } else {
                     rel.kind = "unknown".into();
                     rel.label = r.table.clone();
-                    rel.notes.push(format!(
-                        "« {} » n'est ni une entrée de la recipe ni une CTE : ses colonnes sont inconnues.",
-                        r.table
+                    rel.notes.push(tr(
+                        format!("« {} » is neither an input of the recipe nor a CTE: its columns are unknown.", r.table),
+                        format!("« {} » n'est ni une entrée de la recipe ni une CTE : ses colonnes sont inconnues.", r.table),
                     ));
                 }
                 if !r.alias.is_empty() {
@@ -936,7 +938,7 @@ impl<'a> Resolver<'a> {
                 ..Default::default()
             };
             if rel.cols.is_empty() {
-                rel.notes.push(format!("{} : {}.", input.dataset, non_empty(&input.note, "aucune colonne connue")));
+                rel.notes.push(format!("{}{} {}.", input.dataset, tr(":", " :"), non_empty(&input.note, tr("no known column", "aucune colonne connue"))));
             }
             out.push(Rc::new(rel));
         }
@@ -968,7 +970,7 @@ impl<'a> Resolver<'a> {
                 CteState::Reading => {
                     return (
                         Vec::new(),
-                        vec![format!("CTE {} : elle se lit elle-même, ses colonnes ne sont pas suivies.", n.name)],
+                        vec![tr(format!("CTE {}: it reads itself, its columns are not followed.", n.name), format!("CTE {} : elle se lit elle-même, ses colonnes ne sont pas suivies.", n.name))],
                     );
                 }
                 CteState::Unread => {}
@@ -979,10 +981,10 @@ impl<'a> Resolver<'a> {
         let (mut cols, mut notes) = self.output_of(n.body, env, depth);
         if !n.cols.is_empty() {
             if n.cols.len() != cols.len() {
-                notes.push(format!(
-                    "la liste de colonnes de la CTE en donne {} et sa requête {}.",
-                    n.cols.len(),
-                    cols.len()
+                let (listed, queried) = (n.cols.len(), cols.len());
+                notes.push(tr(
+                    format!("the CTE's column list gives {listed} and its query {queried}."),
+                    format!("la liste de colonnes de la CTE en donne {listed} et sa requête {queried}."),
                 ));
             }
             for (c, name) in cols.iter_mut().zip(&n.cols) {
@@ -1003,7 +1005,7 @@ impl<'a> Resolver<'a> {
     /// `clients`.
     fn output_of(&self, body: Span, mut env: Env, depth: usize) -> (Vec<ScopeColumn>, Vec<String>) {
         if depth > MAX_SCOPE_DEPTH {
-            return (Vec::new(), vec!["requêtes trop imbriquées pour être suivies.".into()]);
+            return (Vec::new(), vec![tr("queries too deeply nested to be followed.", "requêtes trop imbriquées pour être suivies.").into()]);
         }
         let sh = self.shape_of(body);
         for d in &sh.ctes {
@@ -1014,7 +1016,7 @@ impl<'a> Resolver<'a> {
             return self.output_of(p, env, depth + 1);
         }
         if !b.has_select {
-            return (Vec::new(), vec!["aucun SELECT lisible.".into()]);
+            return (Vec::new(), vec![tr("no readable SELECT.", "aucun SELECT lisible.").into()]);
         }
         let rels = self.relations_of(b, &env, depth);
         let mut cols = Vec::new();
@@ -1036,25 +1038,26 @@ impl<'a> Resolver<'a> {
                     cols.extend(rel.cols.iter().cloned());
                 }
                 if !it.star_qualifier.is_empty() && matched == 0 {
-                    notes.push(format!("« {}.* » ne correspond à aucune table du FROM.", it.star_qualifier));
+                    notes.push(tr(format!("« {}.* » matches no table of the FROM.", it.star_qualifier), format!("« {}.* » ne correspond à aucune table du FROM.", it.star_qualifier)));
                 }
                 continue;
             }
             let o = it.origin;
             if o.name.is_empty() {
-                notes.push(format!(
-                    "une expression sans alias (« {} ») : son nom n'est connu que de la base.",
-                    shorten(&o.expr)
+                let expr = shorten(&o.expr);
+                notes.push(tr(
+                    format!("an expression without an alias (« {expr} »): only the database knows its name."),
+                    format!("une expression sans alias (« {expr} ») : son nom n'est connu que de la base."),
                 ));
                 continue;
             }
             let mut col = ScopeColumn { name: o.name.clone(), ..Default::default() };
             if o.derived {
                 col.derived = true;
-                col.via = "calculée".into();
+                col.via = tr("computed", "calculée").into();
                 let names = source_names(&o.sources);
                 if !names.is_empty() {
-                    col.via += &format!(" à partir de {names}");
+                    col.via += &tr(format!(" from {names}"), format!(" à partir de {names}"));
                 }
             } else if o.sources.len() == 1 {
                 let r = &o.sources[0];
@@ -1065,7 +1068,7 @@ impl<'a> Resolver<'a> {
                     col.via = src.via.clone();
                 }
                 if !eq_fold(&r.column, &o.name) {
-                    col.via = format!("renommée de {}", join_ref(r));
+                    col.via = tr(format!("renamed from {}", join_ref(r)), format!("renommée de {}", join_ref(r)));
                 }
             }
             cols.push(col);

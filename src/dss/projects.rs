@@ -1,5 +1,6 @@
 //! Projects, recipes, datasets as objects, and the listings that type them.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use anyhow::{Result, bail};
@@ -138,7 +139,7 @@ impl Client {
     pub async fn rename_recipe(&self, project_key: &str, name: &str, new_name: &str) -> Result<()> {
         let new_name = new_name.trim();
         if new_name.is_empty() || new_name == name {
-            bail!("nouveau nom vide ou identique");
+            bail!("{}", tr("new name empty or unchanged", "nouveau nom vide ou identique"));
         }
         super::create::valid_name(new_name)?;
         let body = serde_json::json!({"oldName": name, "newName": new_name});

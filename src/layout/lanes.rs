@@ -6,6 +6,7 @@
 //! colour a run of adjacent columns of its own, under one header. Lanes only
 //! replace ranks: ordering, placement and routing run as they do without them.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -23,7 +24,7 @@ pub struct Lane {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
     /// The lane's place among the project's lanes, kept by a subflow so the
-    /// default header goes on saying "Étape 3".
+    /// default header goes on saying "Step 3".
     #[serde(default)]
     pub index: usize,
     #[serde(default)]
@@ -217,7 +218,7 @@ fn lane_header_px(l: &LaneGroup, groups: &[ZoneGroup], given: &HashMap<String, S
         name = lane_name(groups, &l.zones);
     }
     if name.is_empty() {
-        name = format!("Étape {}", l.index + 1);
+        name = format!("{} {}", tr("Step", "Étape"), l.index + 1);
     }
     let em = LANE_FONT * (0.61 + LANE_TRACK);
     let chars = name.chars().count() + l.zones.len().to_string().len();

@@ -260,7 +260,7 @@ impl Rows {
         }
         let op = self.ops_for(&t.column).iter().find(|o| o.op == t.op);
         let value = if op.is_some_and(|o| o.no_value) { String::new() } else { format!(" {}", t.value) };
-        format!("{} {}{value}", col_name(&t.column, case), op.map_or(t.op.as_str(), |o| o.label))
+        format!("{} {}{value}", col_name(&t.column, case), op.map_or(t.op.as_str(), |o| o.label()))
     }
 
     /// The view over `area`.
@@ -486,7 +486,7 @@ impl Rows {
                     *column = self.all.first().map(|c| c.name.clone()).unwrap_or_default();
                 }
                 let ops = self.ops_for(column);
-                let labels: Vec<&str> = ops.iter().map(|o| o.label).collect();
+                let labels: Vec<&str> = ops.iter().map(|o| o.label()).collect();
                 let no_value = ops.get(*op).is_some_and(|o| o.no_value);
                 let mut items = vec![(140.0, 1.0, 26.0), (kit::select_width(painter, p, &labels, 9.0), 0.0, 26.0)];
                 if !no_value {
@@ -530,7 +530,7 @@ impl Rows {
                 if let Some((which, at)) = self.list {
                     let (entries, chosen): (Vec<Entry>, Vec<usize>) = match which {
                         List::Column => self.all.iter().enumerate().map(|(i, c)| (Entry::Item { label: col_name(&c.name, case), hint: if c.name == *column { "✓".into() } else { String::new() }, disabled: false }, i)).unzip(),
-                        List::Op => ops.iter().enumerate().map(|(i, o)| (Entry::Item { label: o.label.into(), hint: if i == *op { "✓".into() } else { String::new() }, disabled: false }, i)).unzip(),
+                        List::Op => ops.iter().enumerate().map(|(i, o)| (Entry::Item { label: o.label().into(), hint: if i == *op { "✓".into() } else { String::new() }, disabled: false }, i)).unzip(),
                     };
                     if let Some(picked) = kit::menu(ui, p, id("list"), at, &entries) {
                         self.list = None;

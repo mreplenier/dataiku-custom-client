@@ -27,7 +27,7 @@ use super::{ErrorResponse, Params, Server, bad, body, dss_message, fail, not_all
 use crate::dss::create::{NewDataset, NewDerivation};
 use crate::dss::datasets::DatasetField;
 use crate::dss::draft::Draft;
-use crate::dss::schema::{SCHEMA_MOVED, SchemaRefresh};
+use crate::dss::schema::{SchemaRefresh, schema_moved};
 use crate::dss::variables::VarSources;
 use crate::dss::zones::ZoneRef;
 use crate::dss::{Client, Column};
@@ -340,7 +340,7 @@ impl Server {
             match within(60, client.replace_schema(project, name, &vars, token)).await {
                 Ok(r) if !r.identical => self.invalidate(&key),
                 Ok(_) => {}
-                Err(e) if e.to_string() == SCHEMA_MOVED => return Err((StatusCode::CONFLICT, ErrorResponse { error: SCHEMA_MOVED.into(), hint: String::new() })),
+                Err(e) if e.to_string() == schema_moved() => return Err((StatusCode::CONFLICT, ErrorResponse { error: schema_moved().into(), hint: String::new() })),
                 Err(e) => return Err(unreadable(e)),
             }
         } else {

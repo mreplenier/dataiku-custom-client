@@ -12,6 +12,7 @@
 //! the same terms: a DSS that ignored the parameter would otherwise hand back
 //! unfiltered rows under a filtered heading.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use anyhow::{Result, bail};
@@ -40,8 +41,10 @@ pub struct FilterTerm {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct FilterOp {
     pub op: &'static str,
-    pub label: &'static str,
-    /// The operators that take no value: « est vide ».
+    /// In English and in French.
+    #[serde(serialize_with = "crate::i18n::said")]
+    pub label: [&'static str; 2],
+    /// The operators that take no value: « is empty ».
     #[serde(rename = "noValue", skip_serializing_if = "is_false")]
     pub no_value: bool,
 }
@@ -50,28 +53,34 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-const fn op(op: &'static str, label: &'static str, no_value: bool) -> FilterOp {
+const fn op(op: &'static str, label: [&'static str; 2], no_value: bool) -> FilterOp {
     FilterOp { op, label, no_value }
 }
 
+impl FilterOp {
+    pub fn label(&self) -> &'static str {
+        tr(self.label[0], self.label[1])
+    }
+}
+
 const TEXT_OPS: &[FilterOp] = &[
-    op("eq", "=", false),
-    op("ne", "≠", false),
-    op("contains", "contient", false),
-    op("starts", "commence par", false),
-    op("empty", "est vide", true),
-    op("nonempty", "n'est pas vide", true),
+    op("eq", ["=", "="], false),
+    op("ne", ["≠", "≠"], false),
+    op("contains", ["contains", "contient"], false),
+    op("starts", ["starts with", "commence par"], false),
+    op("empty", ["is empty", "est vide"], true),
+    op("nonempty", ["is not empty", "n'est pas vide"], true),
 ];
 
 const NUM_OPS: &[FilterOp] = &[
-    op("eq", "=", false),
-    op("ne", "≠", false),
-    op("gt", ">", false),
-    op("ge", "≥", false),
-    op("lt", "<", false),
-    op("le", "≤", false),
-    op("empty", "est vide", true),
-    op("nonempty", "n'est pas vide", true),
+    op("eq", ["=", "="], false),
+    op("ne", ["≠", "≠"], false),
+    op("gt", [">", ">"], false),
+    op("ge", ["≥", "≥"], false),
+    op("lt", ["<", "<"], false),
+    op("le", ["≤", "≤"], false),
+    op("empty", ["is empty", "est vide"], true),
+    op("nonempty", ["is not empty", "n'est pas vide"], true),
 ];
 
 /// What each kind of column can be filtered with. A number is compared as a
@@ -109,27 +118,27 @@ pub fn filter_formula(terms: &[FilterTerm], schema: &[Column]) -> Result<String>
                 .map(|c| format!("contains(toLowercase(strval({})), {})", quote_formula(&c.name), needle))
                 .collect();
             if ors.is_empty() {
-                bail!("aucune colonne texte où chercher");
+                bail!("{}", tr("no text column to search in", "aucune colonne texte où chercher"));
             }
             if t.value.trim().is_empty() {
-                bail!("rien à chercher");
+                bail!("{}", tr("nothing to search for", "rien à chercher"));
             }
             parts.push(format!("({})", ors.join(" || ")));
             continue;
         }
         let Some(&is_num) = numeric.get(t.column.as_str()) else {
-            bail!("la colonne {} n'est pas dans le schéma du dataset", t.column);
+            bail!("{}", tr(format!("column {} is not in the dataset's schema", t.column), format!("la colonne {} n'est pas dans le schéma du dataset", t.column)));
         };
         let col = quote_formula(&t.column);
         if t.op == "in" {
             if t.values.is_empty() {
-                bail!("aucune valeur à chercher dans {}", t.column);
+                bail!("{}", tr(format!("no value to search for in {}", t.column), format!("aucune valeur à chercher dans {}", t.column)));
             }
             let mut ors = Vec::with_capacity(t.values.len());
             for v in &t.values {
                 if is_num {
                     let n = parse_number(v)
-                        .map_err(|_| anyhow::anyhow!("{} est numérique : « {} » n'est pas un nombre", t.column, v))?;
+                        .map_err(|_| anyhow::anyhow!("{}", tr(format!("{} is numeric: « {v} » is not a number", t.column), format!("{} est numérique : « {v} » n'est pas un nombre", t.column))))?;
                     ors.push(format!("numval({}) == {}", col, format_number(n)));
                 } else {
                     ors.push(format!("strval({}) == {}", col, quote_formula(v)));
@@ -139,7 +148,7 @@ pub fn filter_formula(terms: &[FilterTerm], schema: &[Column]) -> Result<String>
             continue;
         }
         let Some(o) = op_of(&t.op, is_num) else {
-            bail!("l'opérateur {:?} ne s'applique pas à la colonne {}", t.op, t.column);
+            bail!("{}", tr(format!("operator {:?} does not apply to column {}", t.op, t.column), format!("l'opérateur {:?} ne s'applique pas à la colonne {}", t.op, t.column)));
         };
         if o.no_value {
             let f = if t.op == "nonempty" { "isNonBlank" } else { "isBlank" };
@@ -148,7 +157,7 @@ pub fn filter_formula(terms: &[FilterTerm], schema: &[Column]) -> Result<String>
         }
         if is_num {
             let n = parse_number(&t.value)
-                .map_err(|_| anyhow::anyhow!("{} est numérique : « {} » n'est pas un nombre", t.column, t.value))?;
+                .map_err(|_| anyhow::anyhow!("{}", tr(format!("{} is numeric: « {} » is not a number", t.column, t.value), format!("{} est numérique : « {} » n'est pas un nombre", t.column, t.value))))?;
             parts.push(format!("numval({}) {} {}", col, num_symbol(&t.op), format_number(n)));
             continue;
         }

@@ -11,6 +11,7 @@
 //! a settings blob it has been holding: the one place it does is the raw
 //! editor, where the blob *is* the user's edit.
 
+use crate::i18n::tr;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{Method, StatusCode};
@@ -54,7 +55,7 @@ pub(crate) struct ScenarioListResponse {
 pub(crate) async fn handle_scenarios(State(s): State<Server>, q: Params) -> Response {
     let project = param(&q, "project").trim();
     if project.is_empty() {
-        return bad("paramètre project requis");
+        return bad(tr("project parameter required", "paramètre project requis"));
     }
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -81,7 +82,7 @@ impl Server {
             for (sc, def) in list.iter().zip(defs) {
                 match def {
                     Ok(def) => scenarios.push(read_scenario(Some(&def.settings))),
-                    Err(e) => lost.push(Unread { r#ref: sc.id.clone(), reason: format!("définition illisible : {e:#}") }),
+                    Err(e) => lost.push(Unread { r#ref: sc.id.clone(), reason: tr(format!("unreadable definition: {e:#}"), format!("définition illisible : {e:#}")) }),
                 }
             }
             // The graph, for the half of the coverage the scenarios cannot
@@ -90,7 +91,7 @@ impl Server {
             let graph = match self.graph_for(client, project).await {
                 Ok(g) => Some(g),
                 Err(e) => {
-                    crate::journal!("ui: flow de {project} indisponible, couverture sans orphelins: {e:#}");
+                    crate::journal!("ui: flow of {project} unavailable, coverage without orphans: {e:#}");
                     None
                 }
             };
@@ -125,7 +126,7 @@ impl Server {
         // complete: failing to read it costs the runs, not the scenario.
         match runs {
             Ok(runs) => resp.runs = runs,
-            Err(e) => resp.runs_note = format!("historique illisible : {e:#}"),
+            Err(e) => resp.runs_note = tr(format!("unreadable history: {e:#}"), format!("historique illisible : {e:#}")),
         }
         Ok(resp)
     }
@@ -136,15 +137,15 @@ impl Server {
         // that moment, so the same rule as a build: an automation node is
         // where deployed things run on their own schedule.
         if !client.instance().writable() {
-            return Err((StatusCode::FORBIDDEN, ErrorResponse { error: "Cette instance est en lecture seule : ses scénarios s'y déclenchent seuls.".into(), hint: String::new() }));
+            return Err((StatusCode::FORBIDDEN, ErrorResponse { error: tr("This instance is read-only: its scenarios trigger on their own there.", "Cette instance est en lecture seule : ses scénarios s'y déclenchent seuls.").into(), hint: String::new() }));
         }
         let run_id = within(30, client.run_scenario(project, id)).await.map_err(failed)?;
         let note = if run_id.is_empty() {
-            "Scénario lancé, mais l'instance n'a pas nommé l'exécution : son avancement se lit dans l'historique.".into()
+            tr("Scenario started, but the instance did not name the run: its progress reads in the history.", "Scénario lancé, mais l'instance n'a pas nommé l'exécution : son avancement se lit dans l'historique.").into()
         } else {
             String::new()
         };
-        crate::journal!("ui: scénario {project}/{id} lancé sur {} (run {run_id:?})", client.instance().name);
+        crate::journal!("ui: scenario {project}/{id} started on {} (run {run_id:?})", client.instance().name);
         Ok(ScenarioRunResponse { project: project.into(), id: id.into(), run_id, note })
     }
 }
@@ -180,7 +181,7 @@ pub(crate) struct ScenarioResponse {
 /// automation node holds what was deployed, and editing it there is how the
 /// next deployment silently loses the change.
 fn uneditable(inst: &Instance) -> Option<&'static str> {
-    (!inst.writable()).then_some("Cette instance est en lecture seule : un scénario s'y modifie par déploiement, pas à la main.")
+    (!inst.writable()).then(|| tr("This instance is read-only: a scenario is changed there by deployment, not by hand.", "Cette instance est en lecture seule : un scénario s'y modifie par déploiement, pas à la main."))
 }
 
 pub(crate) async fn handle_scenario(State(s): State<Server>, method: Method, q: Params, raw: Bytes) -> Response {
@@ -195,7 +196,7 @@ async fn read_one(s: Server, q: Params) -> Response {
     let project = param(&q, "project").trim();
     let id = param(&q, "id").trim();
     if project.is_empty() || id.is_empty() {
-        return bad("paramètres project et id requis");
+        return bad(tr("project and id parameters required", "paramètres project et id requis"));
     }
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -344,15 +345,17 @@ fn refusal(msg: String) -> Refused {
     Refused::Bad(msg)
 }
 
-const REOPEN: &str = "Rouvrez le scénario pour repartir de ce que DSS contient.";
+fn reopen() -> &'static str {
+    tr("Reopen the scenario to start again from what DSS holds.", "Rouvrez le scénario pour repartir de ce que DSS contient.")
+}
 
 async fn write_one(s: Server, raw: Bytes) -> Response {
     let req: ScenarioUpdate = match serde_json::from_slice(&raw) {
         Ok(b) => b,
-        Err(e) => return bad(format!("corps de requête illisible : {e}")),
+        Err(e) => return bad(tr(format!("unreadable request body: {e}"), format!("corps de requête illisible : {e}"))),
     };
     if req.project.trim().is_empty() || req.id.trim().is_empty() {
-        return bad("champs project et id requis");
+        return bad(tr("project and id fields required", "champs project et id requis"));
     }
     let client = match s.client(&req.instance) {
         Ok(c) => c,
@@ -382,7 +385,11 @@ impl Server {
             let mut script_in_settings = false;
             if let Some(payload) = &req.payload {
                 if !current.payload_read {
-                    let mut msg = "le script de ce scénario n'a pas pu être relu : enregistrer écraserait quelque chose qui n'a pas été vu.".to_string();
+                    let mut msg = tr(
+                        "this scenario's script could not be read again: saving would overwrite something that was not seen.",
+                        "le script de ce scénario n'a pas pu être relu : enregistrer écraserait quelque chose qui n'a pas été vu.",
+                    )
+                    .to_string();
                     if !current.payload_note.is_empty() {
                         msg.push_str(&format!(" ({})", current.payload_note));
                     }
@@ -392,7 +399,7 @@ impl Server {
                     && *was != current.payload
                     && *payload != current.payload
                 {
-                    return Ok(said(StatusCode::CONFLICT, "le script a été modifié dans DSS depuis son ouverture : enregistrer écraserait ce changement.".into(), REOPEN));
+                    return Ok(said(StatusCode::CONFLICT, tr("the script was changed in DSS since it was opened: saving would overwrite that change.", "le script a été modifié dans DSS depuis son ouverture : enregistrer écraserait ce changement.").into(), reopen()));
                 }
                 if *payload != current.payload {
                     if current.payload_from == SCRIPT_IN_SETTINGS {
@@ -417,7 +424,7 @@ impl Server {
                 let mut settings = current.settings;
                 match apply_change(&mut settings, req) {
                     Ok(named) => changed |= named,
-                    Err(Refused::Stale(msg)) => return Ok(said(StatusCode::CONFLICT, msg, REOPEN)),
+                    Err(Refused::Stale(msg)) => return Ok(said(StatusCode::CONFLICT, msg, reopen())),
                     Err(Refused::Bad(msg)) => return Ok(said(StatusCode::BAD_REQUEST, msg, "")),
                 }
                 settings
@@ -449,7 +456,7 @@ impl Server {
         }
         // Said by its outermost words, which already carry the rest.
         within(30, client.new_scenario(project, from, id, name)).await.map_err(|e| super::failure(&e, e.to_string()))?;
-        crate::journal!("ui: scénario {project}/{id} créé sur {}, copié de {from}", client.instance().name);
+        crate::journal!("ui: scenario {project}/{id} created on {}, copied from {from}", client.instance().name);
         // Re-read rather than echo what was posted: what the instance kept is the
         // only account of the new scenario worth showing, and it is what the panel
         // will be editing a second later.
@@ -469,7 +476,7 @@ impl Server {
                 project: project.into(),
                 id: id.into(),
                 editable: true,
-                reason: "Scénario créé, mais sa relecture a échoué : rouvrez-le depuis la liste.".into(),
+                reason: tr("Scenario created, but reading it back failed: reopen it from the list.", "Scénario créé, mais sa relecture a échoué : rouvrez-le depuis la liste.").into(),
                 ..Default::default()
             },
         })
@@ -478,11 +485,11 @@ impl Server {
 
 /// The steps of a definition, every one of them an object.
 fn steps_of(settings: &mut Obj) -> Result<&mut Vec<Value>, Refused> {
-    let unreadable = || refusal("ce scénario n'a pas d'étapes lisibles".into());
+    let unreadable = || refusal(tr("this scenario has no readable steps", "ce scénario n'a pas d'étapes lisibles").into());
     let steps = settings.get_mut("params").and_then(Value::as_object_mut).ok_or_else(unreadable)?;
     let steps = steps.get_mut("steps").and_then(Value::as_array_mut).ok_or_else(unreadable)?;
     if steps.iter().any(|s| !s.is_object()) {
-        return Err(refusal("une étape de ce scénario est illisible".into()));
+        return Err(refusal(tr("a step of this scenario is unreadable", "une étape de ce scénario est illisible").into()));
     }
     Ok(steps)
 }
@@ -490,7 +497,7 @@ fn steps_of(settings: &mut Obj) -> Result<&mut Vec<Value>, Refused> {
 /// The position of step `index` (1-based, as the panel shows them).
 fn step_index(steps: &[Value], index: i64) -> Result<usize, Refused> {
     if index < 1 || index as usize > steps.len() {
-        return Err(refusal(format!("étape {index} : ce scénario en a {}", steps.len())));
+        return Err(refusal(tr(format!("step {index}: this scenario has {}", steps.len()), format!("étape {index} : ce scénario en a {}", steps.len()))));
     }
     Ok(index as usize - 1)
 }
@@ -508,7 +515,7 @@ fn step_at(settings: &mut Obj, index: i64) -> Result<&mut Obj, Refused> {
 fn step_params(step: &mut Obj, index: i64) -> Result<&mut Obj, Refused> {
     step.get_mut("params")
         .and_then(Value::as_object_mut)
-        .ok_or_else(|| refusal(format!("étape {index} : ses paramètres n'ont pas été lus, ils ne peuvent pas être modifiés d'ici")))
+        .ok_or_else(|| refusal(tr(format!("step {index}: its parameters were not read, they cannot be changed from here"), format!("étape {index} : ses paramètres n'ont pas été lus, ils ne peuvent pas être modifiés d'ici"))))
 }
 
 /// Replaces one field of a definition that was just read.
@@ -531,9 +538,9 @@ fn apply_change(settings: &mut Obj, body: &ScenarioUpdate) -> Result<bool, Refus
             // The step has no on/off field of its own, and writing one in
             // would be writing a field this instance does not read: the switch
             // would appear to work and do nothing.
-            return Err(refusal(format!(
-                "étape {} : cette instance ne porte pas d'état activé/désactivé sur ses étapes, il ne peut pas être écrit d'ici",
-                t.index
+            return Err(refusal(tr(
+                format!("step {}: this instance carries no on/off state on its steps, it cannot be written from here", t.index),
+                format!("étape {} : cette instance ne porte pas d'état activé/désactivé sur ses étapes, il ne peut pas être écrit d'ici", t.index),
             )));
         }
         // Both are kept in step when both are there: a stale "disabled" beside
@@ -571,7 +578,7 @@ fn apply_change(settings: &mut Obj, body: &ScenarioUpdate) -> Result<bool, Refus
         let (from, to) = (m.index - 1, m.to - 1);
         let n = steps.len() as i64;
         if from < 0 || from >= n || to < 0 || to >= n {
-            return Err(refusal(format!("étape {} → {} : ce scénario en a {n}", m.index, m.to)));
+            return Err(refusal(tr(format!("step {} → {}: this scenario has {n}", m.index, m.to), format!("étape {} → {} : ce scénario en a {n}", m.index, m.to))));
         }
         if from == to {
             return Ok(false);
@@ -608,7 +615,7 @@ fn apply_change(settings: &mut Obj, body: &ScenarioUpdate) -> Result<bool, Refus
         let steps = steps_of(settings)?;
         let i = step_index(steps, r.index)?;
         let Some(step) = &r.step else {
-            return Err(refusal(format!("étape {} : définition vide", r.index)));
+            return Err(refusal(tr(format!("step {}: empty definition", r.index), format!("étape {} : définition vide", r.index))));
         };
         steps[i] = Value::Object(step.clone());
         return Ok(true);
@@ -618,10 +625,10 @@ fn apply_change(settings: &mut Obj, body: &ScenarioUpdate) -> Result<bool, Refus
         // Where the text goes is where a read found it, asked of the same
         // reading the page was shown — never a key chosen here.
         let Some(code) = read_step_code(step) else {
-            return Err(refusal(format!("étape {} : ce n'est pas une étape de code", c.index)));
+            return Err(refusal(tr(format!("step {}: it is not a code step", c.index), format!("étape {} : ce n'est pas une étape de code", c.index))));
         };
         if code.field.is_empty() {
-            return Err(refusal(format!("étape {} : {}", c.index, code.note)));
+            return Err(refusal(format!("{} {}{} {}", tr("step", "étape"), c.index, tr(":", " :"), code.note)));
         }
         if code.text == c.text {
             return Ok(false);
@@ -629,9 +636,9 @@ fn apply_change(settings: &mut Obj, body: &ScenarioUpdate) -> Result<bool, Refus
         if let Some(was) = &c.was
             && *was != code.text
         {
-            return Err(Refused::Stale(format!(
-                "étape {} : son code a été modifié dans DSS depuis son ouverture — enregistrer écraserait ce changement.",
-                c.index
+            return Err(Refused::Stale(tr(
+                format!("step {}: its code was changed in DSS since it was opened — saving would overwrite that change.", c.index),
+                format!("étape {} : son code a été modifié dans DSS depuis son ouverture — enregistrer écraserait ce changement.", c.index),
             )));
         }
         step_params(step, c.index)?.insert(code.field, c.text.clone().into());
@@ -641,22 +648,22 @@ fn apply_change(settings: &mut Obj, body: &ScenarioUpdate) -> Result<bool, Refus
         let triggers = settings.get_mut("triggers").and_then(Value::as_array_mut);
         let n = triggers.as_ref().map_or(0, |t| t.len());
         if t.index < 1 || t.index as usize > n {
-            return Err(refusal(format!("déclencheur {} : ce scénario en a {n}", t.index)));
+            return Err(refusal(tr(format!("trigger {}: this scenario has {n}", t.index), format!("déclencheur {} : ce scénario en a {n}", t.index))));
         }
         let Some(trigger) = triggers.and_then(|ts| ts[t.index as usize - 1].as_object_mut()) else {
-            return Err(refusal(format!("déclencheur {} illisible", t.index)));
+            return Err(refusal(tr(format!("trigger {} unreadable", t.index), format!("déclencheur {} illisible", t.index))));
         };
         let Some(params) = trigger.get_mut("params").and_then(Value::as_object_mut) else {
             // No params to reach into: the hour would have to be written into
             // a shape that was never read, which is how a trigger of a kind
             // this client does not know gets quietly rewritten.
-            return Err(refusal(format!("déclencheur {} : sa forme n'a pas été lue, son heure ne peut pas être changée d'ici", t.index)));
+            return Err(refusal(tr(format!("trigger {}: its shape was not read, its hour cannot be changed from here", t.index), format!("déclencheur {} : sa forme n'a pas été lue, son heure ne peut pas être changée d'ici", t.index))));
         };
         params.insert("hour".into(), t.hour.into());
         params.insert("minute".into(), t.minute.into());
         return Ok(true);
     }
-    Err(refusal("aucune modification demandée".into()))
+    Err(refusal(tr("no change asked for", "aucune modification demandée").into()))
 }
 
 /// Adds or drops one object from a build step.
@@ -672,20 +679,20 @@ fn change_builds(params: &mut Obj, want: &StepObjects) -> Result<bool, Refused> 
         let before = items.len();
         items.retain(|raw| raw.as_object().is_none_or(|item| build_item_ref(item) != want.drop));
         if items.len() == before {
-            return Err(refusal(format!("{} n'est pas construit par cette étape", want.drop)));
+            return Err(refusal(tr(format!("{} is not built by this step", want.drop), format!("{} n'est pas construit par cette étape", want.drop))));
         }
         params.insert("builds".into(), Value::Array(items));
         return Ok(true);
     }
     if want.add.is_empty() {
-        return Err(refusal("aucun objet à ajouter ni à retirer".into()));
+        return Err(refusal(tr("no object to add or remove", "aucun objet à ajouter ni à retirer").into()));
     }
     if items.iter().filter_map(Value::as_object).any(|item| build_item_ref(item) == want.add) {
         return Ok(false);
     }
     let Some(model) = items.iter().find_map(Value::as_object) else {
         return Err(refusal(
-            "cette étape ne construit encore rien : ajoutez le premier objet depuis DSS, les suivants s'en inspireront".into(),
+            tr("this step builds nothing yet: add the first object from DSS, the next ones will follow it", "cette étape ne construit encore rien : ajoutez le premier objet depuis DSS, les suivants s'en inspireront").into(),
         ));
     };
     let mut item = model.clone();
@@ -746,13 +753,13 @@ struct ScenarioTarget {
 }
 
 fn scenario_target(raw: &Bytes) -> Result<ScenarioTarget, Response> {
-    let mut req: ScenarioTarget = serde_json::from_slice(raw).map_err(|e| bad(format!("corps de requête illisible : {e}")))?;
+    let mut req: ScenarioTarget = serde_json::from_slice(raw).map_err(|e| bad(tr(format!("unreadable request body: {e}"), format!("corps de requête illisible : {e}"))))?;
     req.project = req.project.trim().into();
     req.id = req.id.trim().into();
     req.from = req.from.trim().into();
     req.name = req.name.trim().into();
     if req.project.is_empty() || req.id.is_empty() {
-        return Err(bad("champs project et id requis"));
+        return Err(bad(tr("project and id fields required", "champs project et id requis")));
     }
     Ok(req)
 }

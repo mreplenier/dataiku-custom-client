@@ -4,8 +4,8 @@
 //! Both are about the rows on screen and nothing else. A hundred rows of a
 //! million-row table have a shape — a column that is always empty, one whose
 //! values are all different, the range a number moves in — worth seeing at a
-//! glance, as long as it is never read as the table's. The page says « sur N
-//! lignes lues » next to every figure; this only counts.
+//! glance, as long as it is never read as the table's. The page says « of N
+//! rows read » next to every figure; this only counts.
 //!
 //! The orders are computed here rather than in the page because sorting is
 //! where a table quietly lies: "10" before "9", an empty cell first, a number

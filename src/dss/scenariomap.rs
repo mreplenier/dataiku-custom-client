@@ -9,6 +9,7 @@
 //! Python step running any scenario it likes — is not drawn, and the scenarios
 //! where it is possible carry their own mark.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::Serialize;
@@ -246,18 +247,19 @@ fn when_words(v: &ScenarioView, d: Option<&ScenarioDeps>) -> String {
     let mut out = v.triggers.iter().find(|t| t.active && !t.summary.is_empty()).map(|t| t.summary.clone()).unwrap_or_default();
     if out.is_empty() {
         if let Some(first) = d.and_then(|d| d.called_by.first()) {
-            out = format!("lancé par {}", first.name);
+            out = format!("{} {}", tr("run by", "lancé par"), first.name);
             let n = d.unwrap().called_by.len() - 1;
             if n > 0 {
-                out += &format!(" et {n} autre{}", if n > 1 { "s" } else { "" });
+                let s = if n > 1 { "s" } else { "" };
+                out += &tr(format!(" and {n} other{s}"), format!(" et {n} autre{s}"));
             }
         }
     }
     if out.is_empty() {
-        out = "sans déclencheur".into();
+        out = tr("no trigger", "sans déclencheur").into();
     }
     if !v.active {
-        out = format!("inactif · {out}");
+        out = format!("{} · {out}", tr("inactive", "inactif"));
     }
     out
 }

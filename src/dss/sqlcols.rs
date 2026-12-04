@@ -39,7 +39,7 @@ pub struct ColumnOrigin {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<ColumnRef>,
     /// The column is not a copy of its source but something computed from it —
-    /// a SUM, a CASE, a concatenation. "montant_total vient de montant, agrégé"
+    /// a SUM, a CASE, a concatenation. "total_amount comes from amount, aggregated"
     /// is a different fact from "id vient de client_id".
     #[serde(default, skip_serializing_if = "is_false")]
     pub derived: bool,

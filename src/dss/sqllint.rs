@@ -7,6 +7,7 @@
 //! text, so that the page can underline it. What it cannot decide it stays
 //! quiet about: a rule that guessed would be believed.
 
+use crate::i18n::tr;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -299,7 +300,10 @@ fn lint_statement(o: &mut LintOut, toks: &[LintTok], ctx: LintContext) {
             o.add_toks(
                 "not-in-null",
                 "info",
-                "NOT IN (SELECT …) ne rend aucune ligne dès que la sous-requête contient un NULL ; NOT EXISTS n'a pas ce piège.",
+                tr(
+                    "NOT IN (SELECT …) returns no row as soon as the subquery holds a NULL; NOT EXISTS has no such trap.",
+                    "NOT IN (SELECT …) ne rend aucune ligne dès que la sous-requête contient un NULL ; NOT EXISTS n'a pas ce piège.",
+                ),
                 t,
                 &toks[i + 1],
             );
@@ -309,7 +313,10 @@ fn lint_statement(o: &mut LintOut, toks: &[LintTok], ctx: LintContext) {
             o.add_toks(
                 "union-distinct",
                 "info",
-                "UNION retire les doublons, ce qui coûte un tri ; UNION ALL les garde. À choisir exprès (UNION DISTINCT le dit).",
+                tr(
+                    "UNION removes duplicates, which costs a sort; UNION ALL keeps them. To be chosen on purpose (UNION DISTINCT says so).",
+                    "UNION retire les doublons, ce qui coûte un tri ; UNION ALL les garde. À choisir exprès (UNION DISTINCT le dit).",
+                ),
                 t,
                 t,
             );
@@ -326,7 +333,10 @@ fn lint_select_star(o: &mut LintOut, b: &LintBlock) {
         o.add_toks(
             "select-star",
             "info",
-            "SELECT * en sortie : le schéma de la sortie suit celui des entrées sans qu'on le voie, et une colonne ajoutée en amont arrive sans prévenir.",
+            tr(
+                "SELECT * in an output: the output's schema follows the inputs' without anyone seeing it, and a column added upstream arrives without warning.",
+                "SELECT * en sortie : le schéma de la sortie suit celui des entrées sans qu'on le voie, et une colonne ajoutée en amont arrive sans prévenir.",
+            ),
             &b.toks[h],
             &b.toks[h],
         );
@@ -359,7 +369,7 @@ fn lint_joins(o: &mut LintOut, b: &LintBlock) {
             o.add_toks(
                 "join-without-on",
                 "warn",
-                "JOIN sans ON ni USING : chaque ligne d'un côté est associée à chaque ligne de l'autre.",
+                tr("JOIN with neither ON nor USING: every row of one side is paired with every row of the other.", "JOIN sans ON ni USING : chaque ligne d'un côté est associée à chaque ligne de l'autre."),
                 &b.toks[first],
                 &b.toks[p],
             );
@@ -424,7 +434,7 @@ fn lint_comma_join(o: &mut LintOut, b: &LintBlock) {
         o.add_toks(
             "comma-join",
             "warn",
-            "FROM a, b sans WHERE : chaque ligne d'une table est associée à chaque ligne de l'autre.",
+            tr("FROM a, b without WHERE: every row of one table is paired with every row of the other.", "FROM a, b sans WHERE : chaque ligne d'une table est associée à chaque ligne de l'autre."),
             t,
             t,
         );
@@ -440,7 +450,10 @@ fn lint_distinct_join(o: &mut LintOut, b: &LintBlock) {
     o.add_toks(
         "distinct-join",
         "info",
-        "SELECT DISTINCT avec JOIN : le DISTINCT retire aussi les doublons que la jointure a créés, ce qui cache une clé non unique d'un côté.",
+        tr(
+            "SELECT DISTINCT with JOIN: the DISTINCT also removes the duplicates the join created, which hides a non-unique key on one side.",
+            "SELECT DISTINCT avec JOIN : le DISTINCT retire aussi les doublons que la jointure a créés, ce qui cache une clé non unique d'un côté.",
+        ),
         &b.toks[b.from + 1],
         &b.toks[b.from + 1],
     );
@@ -453,7 +466,7 @@ fn lint_limit_without_order(o: &mut LintOut, b: &LintBlock) {
             o.add_toks(
                 "limit-without-order",
                 "info",
-                "LIMIT sans ORDER BY : les lignes gardées ne sont pas toujours les mêmes d'une exécution à l'autre.",
+                tr("LIMIT without ORDER BY: the rows kept are not always the same from one run to the next.", "LIMIT sans ORDER BY : les lignes gardées ne sont pas toujours les mêmes d'une exécution à l'autre."),
                 &b.toks[l],
                 &b.toks[l],
             );
@@ -476,7 +489,7 @@ fn lint_order_in_output(o: &mut LintOut, b: &LintBlock) {
     o.add_toks(
         "order-in-output",
         "info",
-        "ORDER BY final sans LIMIT : une table n'a pas d'ordre, et la base peut ne pas le garder en l'écrivant.",
+        tr("Final ORDER BY without LIMIT: a table has no order, and the database may not keep it when writing it.", "ORDER BY final sans LIMIT : une table n'a pas d'ordre, et la base peut ne pas le garder en l'écrivant."),
         &b.toks[at],
         &b.toks[at + 1],
     );
@@ -503,9 +516,9 @@ fn lint_null_comparison(o: &mut LintOut, toks: &[LintTok]) {
         o.add_toks(
             "null-comparison",
             "warn",
-            format!(
-                "{} NULL n'est ni vrai ni faux, quel que soit l'autre côté : la ligne n'est jamais gardée. IS NULL / IS NOT NULL font la comparaison.",
-                t.text
+            tr(
+                format!("{} NULL is neither true nor false, whatever the other side: the row is never kept. IS NULL / IS NOT NULL make the comparison.", t.text),
+                format!("{} NULL n'est ni vrai ni faux, quel que soit l'autre côté : la ligne n'est jamais gardée. IS NULL / IS NOT NULL font la comparaison.", t.text),
             ),
             first,
             last,
@@ -526,7 +539,7 @@ fn lint_write_without_where(o: &mut LintOut, toks: &[LintTok]) {
     o.add_toks(
         "write-without-where",
         "warn",
-        format!("{} sans WHERE : toutes les lignes de la table sont concernées.", verb.to_uppercase()),
+        tr(format!("{} without WHERE: every row of the table is affected.", verb.to_uppercase()), format!("{} sans WHERE : toutes les lignes de la table sont concernées.", verb.to_uppercase())),
         &toks[0],
         &toks[0],
     );
@@ -545,10 +558,10 @@ fn lint_blanks(o: &mut LintOut, s: &str, f: &FormatOptions) {
         }
         if i + 1 == toks.len() || toks[i + 1].kind == TokKind::Newline {
             if f.on("trailing-space") {
-                o.add("whitespace", "info", "Espaces en fin de ligne : « Formater » les retire.".into(), start, at);
+                o.add("whitespace", "info", tr("Trailing spaces: « Format » removes them.", "Espaces en fin de ligne : « Formater » les retire.").into(), start, at);
             }
         } else if t.text.contains('\t') && f.on("tabs") {
-            o.add("whitespace", "info", "Tabulation : « Formater » la remplace par des espaces.".into(), start, at);
+            o.add("whitespace", "info", tr("Tab: « Format » replaces it with spaces.", "Tabulation : « Formater » la remplace par des espaces.").into(), start, at);
         }
     }
 }
@@ -593,15 +606,18 @@ fn lint_select_list(o: &mut LintOut, b: &LintBlock) {
             o.add_toks(
                 "trailing-comma",
                 "warn",
-                format!(
-                    "Virgule en trop : elle attend une colonne de plus, et le {} qui suit ne l'est pas.",
-                    b.toks[end].text.to_uppercase()
-                ),
+                {
+                    let next = b.toks[end].text.to_uppercase();
+                    tr(
+                        format!("Extra comma: it expects one more column, and the {next} that follows is not one."),
+                        format!("Virgule en trop : elle attend une colonne de plus, et le {next} qui suit ne l'est pas."),
+                    )
+                },
                 t,
                 t,
             );
         } else if i + 1 < end && b.toks[i + 1].depth == b.depth && b.toks[i + 1].text == "," {
-            o.add_toks("double-comma", "warn", "Deux virgules de suite : il manque une colonne entre les deux.", t, &b.toks[i + 1]);
+            o.add_toks("double-comma", "warn", tr("Two commas in a row: a column is missing between the two.", "Deux virgules de suite : il manque une colonne entre les deux."), t, &b.toks[i + 1]);
         }
     }
     let mut item_start = start;
@@ -639,10 +655,13 @@ fn lint_item_operands(o: &mut LintOut, b: &LintBlock, from: usize, to: usize) {
         let (level, msg) = if sure {
             (
                 "warn",
-                format!("Virgule oubliée ? Deux colonnes se suivent sans virgule, et « {} » ne peut pas être un alias.", z.text),
+                tr(
+                    format!("Missing comma? Two columns follow each other without a comma, and « {} » cannot be an alias.", z.text),
+                    format!("Virgule oubliée ? Deux colonnes se suivent sans virgule, et « {} » ne peut pas être un alias.", z.text),
+                ),
             )
         } else {
-            ("info", format!("Virgule oubliée ? « {} » est lu comme l'alias de « {} ».", z.text, first.text))
+            ("info", tr(format!("Missing comma? « {} » is read as the alias of « {} ».", z.text, first.text), format!("Virgule oubliée ? « {} » est lu comme l'alias de « {} ».", z.text, first.text)))
         };
         o.add_toks("missing-comma", level, msg, first, z);
     };
@@ -984,13 +1003,14 @@ impl ColumnScope<'_, '_> {
             Some(q) => vec![q.clone()],
             None => self.rels.clone(),
         };
-        let mut msg = format!("« {} » n'est pas une colonne de {}.", name, describe_rels(&cols));
+        let rels = describe_rels(&cols);
+        let mut msg = tr(format!("« {name} » is not a column of {rels}."), format!("« {name} » n'est pas une colonne de {rels}."));
         if q.is_none() && cols.len() > 1 {
-            msg = format!("« {} » n'est une colonne d'aucune des tables lues ici ({}).", name, describe_rels(&cols));
+            msg = tr(format!("« {name} » is a column of none of the tables read here ({rels})."), format!("« {name} » n'est une colonne d'aucune des tables lues ici ({rels})."));
         }
         let near = nearest_column(&name, &cols);
         if !near.is_empty() {
-            msg += &format!(" Peut-être « {near} » ?");
+            msg += &tr(format!(" Maybe « {near} »?"), format!(" Peut-être « {near} » ?"));
         }
         // The mark is on the column's own name, not on its qualifier.
         let (at, to) = if segs.len() > 1 { segs[1] } else { (start, end) };

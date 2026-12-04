@@ -29,3 +29,8 @@ pub fn french() -> bool {
 pub fn tr<T>(en: T, fr: T) -> T {
     if french() { fr } else { en }
 }
+
+/// Serializes a pair in English and in French as the interface speaks.
+pub fn said<S: serde::Serializer>(&[en, fr]: &[&'static str; 2], s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(tr(en, fr))
+}

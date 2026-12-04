@@ -7,6 +7,7 @@
 //! Values are strings the frontend encodes itself — the server has no opinion
 //! on what a width or a recents list looks like.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -111,7 +112,7 @@ pub(crate) async fn handle_prefs(State(s): State<Server>, method: Method, raw: B
     }
     let update = (raw.len() <= 64 << 10).then(|| serde_json::from_slice::<PrefUpdate>(&raw).ok()).flatten();
     let Some(update) = update.filter(|u| !u.key.is_empty()) else {
-        return bad("Requête invalide : clé manquante.");
+        return bad(tr("Invalid request: missing key.", "Requête invalide : clé manquante."));
     };
     if let Err(e) = s.prefs.set(&update.key, update.value) {
         // Not worth failing the gesture over: the value holds for this session.

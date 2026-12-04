@@ -9,6 +9,7 @@
 //! what counts as a difference can be tested exhaustively. A recipe's *code* is
 //! a second pass, `compare_code`, run over the recipes found on both sides.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::Result;
@@ -71,7 +72,7 @@ pub struct ObjectState {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<String>,
     /// The definition a scenario's words were read from, for what words cannot
-    /// carry: two SQL steps both read "Exécute du SQL" and differ in the query.
+    /// carry: two SQL steps both read "Runs SQL" and differ in the query.
     #[serde(skip)]
     pub(crate) scenario: Option<ScenarioDefinition>,
 }
@@ -256,7 +257,7 @@ fn scenario_state(id: &str, v: &ScenarioView) -> ObjectState {
             .iter()
             .map(|t| if t.reason.is_empty() { t.summary.clone() } else { format!("{} ({})", t.summary, t.reason) })
             .collect(),
-        steps: v.steps.iter().map(|s| if s.enabled { s.summary.clone() } else { format!("{} [désactivée]", s.summary) }).collect(),
+        steps: v.steps.iter().map(|s| if s.enabled { s.summary.clone() } else { format!("{} [{}]", s.summary, tr("disabled", "désactivée")) }).collect(),
         ..Default::default()
     }
 }
@@ -268,18 +269,25 @@ fn compare_scenario(a: &ObjectState, b: &ObjectState, there: &str, opts: DiffOpt
         // First, and in these words: the difference a deployment does not carry
         // and that neither flow shows.
         if x != y {
-            reasons.push(if x { format!("actif ici, désactivé sur {there}") } else { format!("désactivé ici, actif sur {there}") });
+            reasons.push(if x {
+                tr(format!("active here, disabled on {there}"), format!("actif ici, désactivé sur {there}"))
+            } else {
+                tr(format!("disabled here, active on {there}"), format!("désactivé ici, actif sur {there}"))
+            });
         }
     }
     if a.schedule.join(" | ") != b.schedule.join(" | ") {
-        reasons.push(format!("déclencheur « {} » ici, « {} » sur {there}", join_or_none(&a.schedule), join_or_none(&b.schedule)));
+        let (x, y) = (join_or_none(&a.schedule), join_or_none(&b.schedule));
+        reasons.push(tr(format!("trigger « {x} » here, « {y} » on {there}"), format!("déclencheur « {x} » ici, « {y} » sur {there}")));
     }
     if a.steps.len() != b.steps.len() {
-        reasons.push(format!("{} étapes ici, {} sur {there}", a.steps.len(), b.steps.len()));
+        let (x, y) = (a.steps.len(), b.steps.len());
+        reasons.push(tr(format!("{x} steps here, {y} on {there}"), format!("{x} étapes ici, {y} sur {there}")));
     } else {
         for (i, (x, y)) in a.steps.iter().zip(&b.steps).enumerate() {
             if x != y {
-                reasons.push(format!("étape {} : « {x} » ici, « {y} » sur {there}", i + 1));
+                let n = i + 1;
+                reasons.push(tr(format!("step {n}: « {x} » here, « {y} » on {there}"), format!("étape {n} : « {x} » ici, « {y} » sur {there}")));
             }
         }
     }
@@ -296,29 +304,31 @@ fn unworded_reasons(d: &ScenarioDiff) -> Vec<String> {
     for p in &d.triggers {
         if let (Some(h), Some(t)) = (&p.here, &p.there) {
             if p.kind == "~" && h.summary == t.summary && h.reason == t.reason {
-                out.push(format!("déclencheur « {} » : {}", h.summary, field_paths(&p.fields)));
+                let (s, f) = (&h.summary, field_paths(&p.fields));
+                out.push(tr(format!("trigger « {s} »: {f}"), format!("déclencheur « {s} » : {f}")));
             }
         }
     }
     for p in &d.steps {
         if let (Some(h), Some(t)) = (&p.here, &p.there) {
             if p.kind == "~" && h.summary == t.summary && h.enabled == t.enabled {
-                out.push(format!("étape {} « {} » : {}", h.index, h.name, field_paths(&p.fields)));
+                let (i, n, f) = (h.index, &h.name, field_paths(&p.fields));
+                out.push(tr(format!("step {i} « {n} »: {f}"), format!("étape {i} « {n} » : {f}")));
             }
         }
     }
     if !d.settings.is_empty() {
-        out.push(format!("réglages : {}", field_paths(&d.settings)));
+        out.push(format!("{} {}", tr("settings:", "réglages :"), field_paths(&d.settings)));
     }
     if let Some(s) = d.script.as_ref().filter(|s| !s.identical) {
         if !s.note.is_empty() {
             out.push(s.note.clone());
         } else if s.too_long {
-            out.push("script différent (trop long pour être compté ligne à ligne)".into());
+            out.push(tr("different script (too long to be counted line by line)", "script différent (trop long pour être compté ligne à ligne)").into());
         } else {
             let added = s.lines.iter().filter(|l| l.kind == "+").count();
             let removed = s.lines.iter().filter(|l| l.kind == "-").count();
-            out.push(format!("script différent : +{added} ici, −{removed} là-bas"));
+            out.push(tr(format!("different script: +{added} here, −{removed} there"), format!("script différent : +{added} ici, −{removed} là-bas")));
         }
     }
     out
@@ -329,14 +339,14 @@ fn field_paths(fields: &[FieldDiff]) -> String {
     let mut names: Vec<String> = fields.iter().take(3).map(|f| f.path.clone()).collect();
     if fields.len() > 3 {
         let n = fields.len() - 3;
-        names.push(format!("et {n} autre{}", plural(n)));
+        names.push(tr(format!("and {n} other{}", plural(n)), format!("et {n} autre{}", plural(n))));
     }
-    let verb = if fields.len() > 1 { " diffèrent" } else { " diffère" };
+    let verb = if fields.len() > 1 { tr(" differ", " diffèrent") } else { tr(" differs", " diffère") };
     format!("{}{verb}", names.join(", "))
 }
 
 fn join_or_none(words: &[String]) -> String {
-    if words.is_empty() { "aucun".into() } else { words.join(", ") }
+    if words.is_empty() { tr("none", "aucun").into() } else { words.join(", ") }
 }
 
 /// The whole definition of "different", deliberately short: everything it
@@ -344,27 +354,27 @@ fn join_or_none(words: &[String]) -> String {
 fn compare(a: &ObjectState, b: &ObjectState, there: &str, opts: DiffOptions) -> Vec<String> {
     if a.kind != b.kind {
         // Two kinds of object sharing a name have nothing else worth comparing.
-        return vec![format!("{} ici, {} là-bas", a.kind, b.kind)];
+        return vec![tr(format!("{} here, {} there", a.kind, b.kind), format!("{} ici, {} là-bas", a.kind, b.kind))];
     }
     if a.kind == "scenario" {
         return compare_scenario(a, b, there, opts);
     }
     let mut reasons = Vec::new();
     if a.sub_type != b.sub_type && !a.sub_type.is_empty() && !b.sub_type.is_empty() {
-        reasons.push(format!("type {} ici, {} sur {there}", a.sub_type, b.sub_type));
+        reasons.push(tr(format!("type {} here, {} on {there}", a.sub_type, b.sub_type), format!("type {} ici, {} sur {there}", a.sub_type, b.sub_type)));
     }
     if !a.address.is_empty() && !b.address.is_empty() && a.address != b.address {
-        reasons.push(format!("adresse {} ici, {} sur {there}", a.address, b.address));
+        reasons.push(tr(format!("address {} here, {} on {there}", a.address, b.address), format!("adresse {} ici, {} sur {there}", a.address, b.address)));
     }
     if a.producer != b.producer {
         reasons.push(match (a.producer.is_empty(), b.producer.is_empty()) {
-            (true, _) => format!("écrit par {} sur {there}, par rien ici", b.producer),
-            (_, true) => format!("écrit par {} ici, par rien sur {there}", a.producer),
-            _ => format!("écrit par {} ici, par {} sur {there}", a.producer, b.producer),
+            (true, _) => tr(format!("written by {} on {there}, by nothing here", b.producer), format!("écrit par {} sur {there}, par rien ici", b.producer)),
+            (_, true) => tr(format!("written by {} here, by nothing on {there}", a.producer), format!("écrit par {} ici, par rien sur {there}", a.producer)),
+            _ => tr(format!("written by {} here, by {} on {there}", a.producer, b.producer), format!("écrit par {} ici, par {} sur {there}", a.producer, b.producer)),
         });
     }
     // Only where both sides declare a schema: a dataset never built on one side
-    // declares nothing, and "toutes les colonnes ont disparu" would bury the
+    // declares nothing, and "every column is gone" would bury the
     // differences that are real.
     if !a.columns.is_empty() && !b.columns.is_empty() {
         let (added, removed) = column_delta(&a.columns, &b.columns);
@@ -385,12 +395,12 @@ fn column_delta(here: &[String], there: &[String]) -> (usize, usize) {
 fn schema_sentence(added: usize, removed: usize, there: &str) -> String {
     let mut parts = Vec::new();
     if added > 0 {
-        parts.push(format!("{added} de plus ici"));
+        parts.push(tr(format!("{added} more here"), format!("{added} de plus ici")));
     }
     if removed > 0 {
-        parts.push(format!("{removed} de plus sur {there}"));
+        parts.push(tr(format!("{removed} more on {there}"), format!("{removed} de plus sur {there}")));
     }
-    format!("schéma différent : {}", parts.join(", "))
+    format!("{} {}", tr("different schema:", "schéma différent :"), parts.join(", "))
 }
 
 /// The drill-down: the same recipe's code on both sides, each with its type —
@@ -495,7 +505,7 @@ fn fold(lines: Vec<DiffLine>) -> Vec<DiffLine> {
     let mut run = 0;
     let flush = |out: &mut Vec<DiffLine>, run: &mut usize| {
         if *run > 0 {
-            let word = if *run == 1 { "ligne identique" } else { "lignes identiques" };
+            let word = if *run == 1 { tr("identical line", "ligne identique") } else { tr("identical lines", "lignes identiques") };
             out.push(DiffLine::new("@", &format!("… {run} {word}"), 0, 0));
             *run = 0;
         }
@@ -544,9 +554,10 @@ pub async fn compare_code(here: &Client, there: &Client, project_key: &str, name
 async fn code_verdict(here: &Client, there: &Client, project_key: &str, name: &str) -> CodeVerdict {
     let (a, b) = tokio::join!(here.recipe(project_key, name), there.recipe(project_key, name));
     let (a, b) = match (a, b) {
-        (Err(e), _) => return CodeVerdict { note: format!("code non lu ici : {e:#}"), ..Default::default() },
+        (Err(e), _) => return CodeVerdict { note: tr(format!("code not read here: {e:#}"), format!("code non lu ici : {e:#}")), ..Default::default() },
         (_, Err(e)) => {
-            return CodeVerdict { note: format!("code non lu sur {} : {e:#}", there.instance().name), ..Default::default() };
+            let there = &there.instance().name;
+            return CodeVerdict { note: tr(format!("code not read on {there}: {e:#}"), format!("code non lu sur {there} : {e:#}")), ..Default::default() };
         }
         (Ok(a), Ok(b)) => (a.payload, b.payload),
     };
@@ -556,7 +567,7 @@ async fn code_verdict(here: &Client, there: &Client, project_key: &str, name: &s
     let mut v = CodeVerdict { differs: true, ..Default::default() };
     let (left, right): (Vec<String>, Vec<String>) = (a.split('\n').map(String::from).collect(), b.split('\n').map(String::from).collect());
     if left.len() > MAX_DIFF_LINES || right.len() > MAX_DIFF_LINES {
-        v.note = "trop long pour être compté ligne à ligne".into();
+        v.note = tr("too long to be counted line by line", "trop long pour être compté ligne à ligne").into();
         return v;
     }
     for l in diff_lines(&left, &right) {
@@ -583,11 +594,11 @@ pub fn add_code_diff(d: &mut FlowDiff, verdicts: &HashMap<String, CodeVerdict>) 
             o.reasons.push(v.note.clone());
         } else if v.differs {
             let reason = if v.added > 0 || v.removed > 0 {
-                format!("code différent : +{} ici, −{} là-bas", v.added, v.removed)
+                tr(format!("different code: +{} here, −{} there", v.added, v.removed), format!("code différent : +{} ici, −{} là-bas", v.added, v.removed))
             } else if !v.note.is_empty() {
-                format!("code différent ({})", v.note)
+                format!("{} ({})", tr("different code", "code différent"), v.note)
             } else {
-                "code différent".into()
+                tr("different code", "code différent").into()
             };
             o.reasons.push(reason);
             if o.status == DIFF_SAME {

@@ -8,6 +8,7 @@
 //! compute_schema_updates() and apply()), so their payload is handed back
 //! rather than modelled field by field.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap};
 
 use anyhow::{Result, anyhow, bail};
@@ -103,7 +104,7 @@ impl Client {
     /// cannot be altered in place everywhere, so it is dropped and rebuilt empty
     /// — which destroys its data, hence a parameter the caller has said aloud.
     pub async fn apply_output_schema(&self, project_key: &str, recipe: &str, u: &SchemaUpdate, drop_and_recreate: bool) -> Result<()> {
-        let schema = u.schema.as_ref().ok_or_else(|| anyhow!("schéma manquant pour {}: l'analyse doit être refaite", u.object))?;
+        let schema = u.schema.as_ref().ok_or_else(|| anyhow!("{}", tr(format!("schema missing for {}: the analysis must be run again", u.object), format!("schéma manquant pour {}: l'analyse doit être refaite", u.object))))?;
         let body = json!({
             "computableType": u.r#type,
             "computableId": u.object,
@@ -168,12 +169,15 @@ pub struct SchemaRefresh {
 }
 
 /// A replace whose comparison is no longer true.
-pub const SCHEMA_MOVED: &str = "le schéma ou la table ont changé depuis la lecture : relire avant de remplacer";
+pub fn schema_moved() -> &'static str {
+    tr("the schema or the table changed since they were read: read again before replacing", "le schéma ou la table ont changé depuis la lecture : relire avant de remplacer")
+}
 
 fn refuse_untyped(cols: &[Column]) -> Result<()> {
     let untyped: Vec<&str> = cols.iter().filter(|c| c.r#type.is_empty()).map(|c| c.name.as_str()).collect();
     if !untyped.is_empty() {
-        bail!("la base n'a pas donné le type de {} : le schéma n'est pas écrit", untyped.join(", "));
+        let untyped = untyped.join(", ");
+        bail!("{}", tr(format!("the database did not give the type of {untyped}: the schema is not written"), format!("la base n'a pas donné le type de {untyped} : le schéma n'est pas écrit")));
     }
     Ok(())
 }
@@ -186,7 +190,7 @@ impl Client {
     pub async fn infer_schema(&self, project_key: &str, name: &str, src: &VarSources) -> Result<Vec<Column>> {
         let mut def = self.dataset(project_key, name).await?;
         if !schema_of(&def).is_empty() {
-            bail!("{name} déclare déjà un schéma : il n'est pas remplacé par celui de la table");
+            bail!("{}", tr(format!("{name} already declares a schema: it is not replaced by the table's"), format!("{name} déclare déjà un schéma : il n'est pas remplacé par celui de la table")));
         }
         let mut plan = plan_table(&def, src).map_err(|why| anyhow!(why))?;
         let cols = self.table_columns(project_key, &mut plan).await?;
@@ -211,7 +215,7 @@ impl Client {
     pub async fn replace_schema(&self, project_key: &str, name: &str, src: &VarSources, token: &str) -> Result<SchemaRefresh> {
         let (mut def, table, r) = self.read_schema_refresh(project_key, name, src).await?;
         if r.token != token {
-            bail!(SCHEMA_MOVED);
+            bail!(schema_moved());
         }
         if r.identical {
             return Ok(r);
@@ -227,7 +231,7 @@ impl Client {
         // A recipe declares a managed dataset's schema on every build, and would
         // put back over whatever was read here.
         if bool_of(&def, "managed") {
-            bail!("{name} est managé : son schéma est celui que calcule la recipe qui l'écrit");
+            bail!("{}", tr(format!("{name} is managed: its schema is the one the recipe writing it computes"), format!("{name} est managé : son schéma est celui que calcule la recipe qui l'écrit")));
         }
         let mut plan = plan_table(&def, src).map_err(|why| anyhow!(why))?;
         let table = self.table_columns(project_key, &mut plan).await?;
@@ -252,10 +256,10 @@ fn refresh_summary(cols: &[ColumnDiff]) -> String {
     let moved = cols.iter().filter(|c| c.moved).count();
     let mut parts = Vec::new();
     for (n, one, many) in [
-        (count("+"), "colonne ajoutée", "colonnes ajoutées"),
-        (count("-"), "retirée", "retirées"),
-        (count("~"), "type changé", "types changés"),
-        (moved, "déplacée", "déplacées"),
+        (count("+"), tr("column added", "colonne ajoutée"), tr("columns added", "colonnes ajoutées")),
+        (count("-"), tr("removed", "retirée"), tr("removed", "retirées")),
+        (count("~"), tr("type changed", "type changé"), tr("types changed", "types changés")),
+        (moved, tr("moved", "déplacée"), tr("moved", "déplacées")),
     ] {
         match n {
             0 => {}
@@ -374,9 +378,13 @@ pub fn diff_schemas(name: &str, a: &DatasetSettings, b: &DatasetSettings, there:
     // A side that declares nothing is a dataset never built, not one that lost
     // its columns.
     out.note = match (a.columns.is_empty(), b.columns.is_empty()) {
-        (true, true) => "aucun des deux côtés ne déclare de schéma : ces datasets n'ont jamais été construits.".into(),
-        (true, false) => "ce dataset ne déclare aucune colonne ici : il n'a pas encore été construit, ce qui n'est pas la même chose qu'un schéma vide.".into(),
-        (false, true) => format!("ce dataset ne déclare aucune colonne sur {there} : il n'y a pas encore été construit."),
+        (true, true) => tr("neither side declares a schema: these datasets were never built.", "aucun des deux côtés ne déclare de schéma : ces datasets n'ont jamais été construits.").into(),
+        (true, false) => tr(
+            "this dataset declares no column here: it has not been built yet, which is not the same thing as an empty schema.",
+            "ce dataset ne déclare aucune colonne ici : il n'a pas encore été construit, ce qui n'est pas la même chose qu'un schéma vide.",
+        )
+        .into(),
+        (false, true) => tr(format!("this dataset declares no column on {there}: it has not been built there yet."), format!("ce dataset ne déclare aucune colonne sur {there} : il n'y a pas encore été construit.")),
         _ => String::new(),
     };
     out.columns = line_up_columns(&plain_columns(&a.columns), &plain_columns(&b.columns));
@@ -434,19 +442,19 @@ impl DatasetDiff {
         let moved = self.columns.iter().filter(|c| c.moved).count();
         let mut parts = Vec::new();
         if count("+") > 0 {
-            parts.push(format!("+{} ici", count("+")));
+            parts.push(format!("+{} {}", count("+"), tr("here", "ici")));
         }
         if count("-") > 0 {
-            parts.push(format!("−{} là-bas", count("-")));
+            parts.push(format!("−{} {}", count("-"), tr("there", "là-bas")));
         }
         if count("~") > 0 {
-            parts.push(format!("{} de type différent", count("~")));
+            parts.push(tr(format!("{} of a different type", count("~")), format!("{} de type différent", count("~"))));
         }
         if moved > 0 {
-            parts.push(format!("{moved} déplacée{}", plural(moved)));
+            parts.push(tr(format!("{moved} moved"), format!("{moved} déplacée{}", plural(moved))));
         }
         if parts.is_empty() {
-            return format!("{here} → {there} · mêmes colonnes");
+            return format!("{here} → {there} · {}", tr("same columns", "mêmes colonnes"));
         }
         format!("{here} → {there} · {}", parts.join(", "))
     }
@@ -465,7 +473,7 @@ impl DatasetDiff {
 pub fn edit_recipe_inputs(recipe: &mut Obj, add: &[String], remove: &[String]) -> Result<bool> {
     let outputs = recipe_outputs(recipe);
     if let Some(a) = add.iter().find(|a| outputs.contains(a)) {
-        bail!("{a} est une sortie de cette recipe : elle ne peut pas aussi le lire");
+        bail!("{}", tr(format!("{a} is an output of this recipe: it cannot also read it"), format!("{a} est une sortie de cette recipe : elle ne peut pas aussi le lire")));
     }
     let drop: std::collections::HashSet<&str> = remove.iter().map(|r| r.trim()).collect();
     let mut blocks = obj_of(recipe, "inputs").cloned().unwrap_or_default();
@@ -522,7 +530,7 @@ pub fn edit_recipe_inputs(recipe: &mut Obj, add: &[String], remove: &[String]) -
         changed = true;
     }
     if remaining == 0 {
-        bail!("une recipe garde au moins une entrée : elle se définit par ce qu'elle lit");
+        bail!("{}", tr("a recipe keeps at least one input: it is defined by what it reads", "une recipe garde au moins une entrée : elle se définit par ce qu'elle lit"));
     }
     recipe.insert("inputs".into(), Value::Object(blocks));
     Ok(changed)

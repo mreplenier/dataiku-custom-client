@@ -8,6 +8,7 @@
 //! the result to be corrected: the boilerplate someone would have typed before
 //! they could start writing.
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{Result, bail};
@@ -56,11 +57,11 @@ impl Client {
     pub async fn draft_derivation(&self, project_key: &str, inputs: &[String]) -> Result<Draft> {
         let inputs = unique_names(inputs);
         if inputs.is_empty() {
-            bail!("aucune entrée : une recipe se crée à partir de ce qu'elle lit");
+            bail!("{}", tr("no input: a recipe is created from what it reads", "aucune entrée : une recipe se crée à partir de ce qu'elle lit"));
         }
         let (known, order) = self.project_datasets(project_key).await?;
         if let Some(missing) = inputs.iter().find(|i| !known.contains_key(*i)) {
-            bail!("{missing} n'est pas un dataset de ce projet");
+            bail!("{}", tr(format!("{missing} is not a dataset of this project"), format!("{missing} n'est pas un dataset de ce projet")));
         }
         Ok(draft_derivation(&known, &order, inputs))
     }
@@ -81,17 +82,19 @@ impl Client {
                 from = f;
             }
             let Some(home) = home else {
-                d.note = format!(
-                    "Aucun dataset sur {connection} à copier, ni ici ni dans les autres projets lisibles : il se crée une première fois dans DSS."
+                d.note = tr(
+                    format!("No dataset on {connection} to copy, neither here nor in the other readable projects: one is created a first time in DSS."),
+                    format!("Aucun dataset sur {connection} à copier, ni ici ni dans les autres projets lisibles : il se crée une première fois dans DSS."),
                 );
                 return Ok(d);
             };
             d.r#type = home.r#type.clone();
             d.storage = address_for(&home, "");
             if from != project_key {
-                d.note = format!(
-                    "Adresse calquée sur {from}.{}, un dataset de {connection} dans un autre projet.",
-                    home.name
+                let name = &home.name;
+                d.note = tr(
+                    format!("Address modelled on {from}.{name}, a dataset of {connection} in another project."),
+                    format!("Adresse calquée sur {from}.{name}, un dataset de {connection} dans un autre projet."),
                 );
             }
             return Ok(d);
@@ -108,14 +111,19 @@ impl Client {
                 let (elsewhere, from, conns) = home_elsewhere(&self.datasets_elsewhere(project_key).await);
                 d.connections = conns;
                 let Some(e) = elsewhere else {
-                    d.note = "Ni ce projet ni les autres projets lisibles de l'instance n'ont de dataset à copier : le premier se crée dans DSS.".into();
+                    d.note = tr(
+                        "Neither this project nor the instance's other readable projects have a dataset to copy: the first one is created in DSS.",
+                        "Ni ce projet ni les autres projets lisibles de l'instance n'ont de dataset à copier : le premier se crée dans DSS.",
+                    )
+                    .into();
                     return Ok(d);
                 };
                 d.r#type = e.r#type.clone();
                 d.storage = address_for(&e, "");
-                d.note = format!(
-                    "Premier dataset du projet : l'adresse est calquée sur {from}.{}, et la définition sera copiée d'un dataset de la connexion choisie dans un autre projet.",
-                    e.name
+                let name = &e.name;
+                d.note = tr(
+                    format!("First dataset of the project: the address is modelled on {from}.{name}, and the definition will be copied from a dataset of the chosen connection in another project."),
+                    format!("Premier dataset du projet : l'adresse est calquée sur {from}.{name}, et la définition sera copiée d'un dataset de la connexion choisie dans un autre projet."),
                 );
             }
         }
@@ -270,8 +278,10 @@ fn sql_draft(recipe: &str, known: &Known, inputs: &[String]) -> (String, String)
     let single = inputs.len() == 1;
     let alias = aliases(inputs, single);
     b += &format!("-- {recipe}\n--\n");
-    b += "-- Brouillon : les colonnes déclarées des entrées, telles qu'elles sont\n";
-    b += "-- aujourd'hui. Tout est à couper, rien n'est à garder par défaut.\n";
+    b += tr(
+        "-- Draft: the inputs' declared columns, as they are\n-- today. Everything is to cut, nothing is kept by default.\n",
+        "-- Brouillon : les colonnes déclarées des entrées, telles qu'elles sont\n-- aujourd'hui. Tout est à couper, rien n'est à garder par défaut.\n",
+    );
 
     // The first input brings its columns; the others the ones not already
     // there, because a join's shared key is the same column twice.
@@ -281,7 +291,7 @@ fn sql_draft(recipe: &str, known: &Known, inputs: &[String]) -> (String, String)
     for i in inputs {
         let s = &known[i];
         if s.columns.is_empty() {
-            notes.push(format!("{i} ne déclare aucune colonne (jamais construit ?) : la requête la lit en entier"));
+            notes.push(tr(format!("{i} declares no column (never built?): the query reads it whole"), format!("{i} ne déclare aucune colonne (jamais construit ?) : la requête la lit en entier")));
             items.push(qualify(&alias[i], "*", single));
             continue;
         }
@@ -297,7 +307,7 @@ fn sql_draft(recipe: &str, known: &Known, inputs: &[String]) -> (String, String)
         }
     }
     if truncated {
-        notes.push(format!("les colonnes sont coupées à {MAX_DRAFT_COLUMNS} : ajoutez les manquantes"));
+        notes.push(tr(format!("the columns are cut at {MAX_DRAFT_COLUMNS}: add the missing ones"), format!("les colonnes sont coupées à {MAX_DRAFT_COLUMNS} : ajoutez les manquantes")));
     }
     b += "SELECT\n";
     for (i, item) in items.iter().enumerate() {
@@ -320,8 +330,8 @@ fn sql_draft(recipe: &str, known: &Known, inputs: &[String]) -> (String, String)
         let key = join_key(Some(first), Some(s));
         b += &format!("LEFT JOIN   {} AS {}\n", table_ref(s, i), alias[i]);
         if key.is_empty() {
-            notes.push(format!("aucune colonne commune entre {} et {i} : la jointure est à écrire", inputs[0]));
-            b += "       ON   1 = 1   -- à remplacer : rien ne relie ces deux tables\n";
+            notes.push(tr(format!("no column in common between {} and {i}: the join is to write", inputs[0]), format!("aucune colonne commune entre {} et {i} : la jointure est à écrire", inputs[0])));
+            b += tr("       ON   1 = 1   -- to replace: nothing links these two tables\n", "       ON   1 = 1   -- à remplacer : rien ne relie ces deux tables\n");
             continue;
         }
         b += &format!("       ON   {}.{} = {}.{}\n", alias[i], quote_ident(&key), alias[&inputs[0]], quote_ident(&key));
@@ -339,7 +349,7 @@ fn python_draft(known: &Known, inputs: &[String], out: &str) -> (String, String)
     let mut b = String::new();
     let mut notes = Vec::new();
     b += "# -*- coding: utf-8 -*-\n";
-    b += "# Brouillon : les entrées sont lues, la sortie est écrite, le milieu est à écrire.\n";
+    b += tr("# Draft: the inputs are read, the output is written, the middle is to write.\n", "# Brouillon : les entrées sont lues, la sortie est écrite, le milieu est à écrire.\n");
     b += "import dataiku\n";
     if inputs.len() > 1 {
         b += "import pandas as pd\n";
@@ -355,8 +365,11 @@ fn python_draft(known: &Known, inputs: &[String], out: &str) -> (String, String)
     } else {
         let key = join_key(known.get(&inputs[0]), known.get(&inputs[1]));
         if key.is_empty() {
-            notes.push(format!("aucune colonne commune entre {} et {} : la fusion est à écrire", inputs[0], inputs[1]));
-            b += &format!("df = {}  # à compléter : rien ne relie ces entrées\n", vars[0]);
+            notes.push(tr(
+                format!("no column in common between {} and {}: the merge is to write", inputs[0], inputs[1]),
+                format!("aucune colonne commune entre {} et {} : la fusion est à écrire", inputs[0], inputs[1]),
+            ));
+            b += &format!("df = {}  # {}\n", vars[0], tr("to complete: nothing links these inputs", "à compléter : rien ne relie ces entrées"));
         } else {
             b += &format!("df = {}.merge({}, on={}, how=\"left\")\n", vars[0], vars[1], go_quote(&key));
             for v in &vars[2..] {

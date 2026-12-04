@@ -12,6 +12,7 @@
 //! Writes follow the round-trip rule: the object read is kept whole, and a save
 //! replaces only the scope that was edited.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 
@@ -146,7 +147,7 @@ impl VarSources {
         // building. There is no value to give before that.
         if name.starts_with("DKU_DST_") || name.starts_with("DKU_SRC_") {
             r.scope = SCOPE_PARTITION.into();
-            r.note = "variable de partition : sa valeur dépend de la partition construite".into();
+            r.note = tr("partition variable: its value depends on the partition being built", "variable de partition : sa valeur dépend de la partition construite").into();
             return r;
         }
         let declared: Obj = self.declared.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
@@ -173,11 +174,12 @@ impl VarSources {
         }
         r.unknown = true;
         r.note = if self.instance_unread.is_empty() {
-            "définie nulle part : ni dans le projet, ni dans l'instance".into()
+            tr("defined nowhere: neither in the project nor in the instance", "définie nulle part : ni dans le projet, ni dans l'instance").into()
         } else {
-            format!(
-                "ni locale ni standard ; les variables d'instance n'ont pas pu être lues ({}) : elle peut en être une, à déclarer dans les réglages de l'instance",
-                self.instance_unread
+            let unread = &self.instance_unread;
+            tr(
+                format!("neither local nor standard; the instance variables could not be read ({unread}): it may be one, to declare in the instance's settings"),
+                format!("ni locale ni standard ; les variables d'instance n'ont pas pu être lues ({unread}) : elle peut en être une, à déclarer dans les réglages de l'instance"),
             )
         };
         r
@@ -192,8 +194,8 @@ fn render(v: &Value) -> (String, &'static str) {
         Value::String(s) => (s.clone(), ""),
         Value::Number(n) => (n.as_f64().map(go_format_float).unwrap_or_else(|| n.to_string()), ""),
         Value::Bool(b) => (b.to_string(), ""),
-        Value::Null => (String::new(), "valeur nulle : remplacée par du vide"),
-        _ => (crate::gojson::to_string(v), "valeur non textuelle, écrite en JSON"),
+        Value::Null => (String::new(), tr("null value: replaced by nothing", "valeur nulle : remplacée par du vide")),
+        _ => (crate::gojson::to_string(v), tr("non-text value, written as JSON", "valeur non textuelle, écrite en JSON")),
     }
 }
 
@@ -294,16 +296,16 @@ pub fn parse_scope(text: &str) -> Result<Obj> {
         // serde points at the byte it stopped on; the Go client counted that
         // byte as read and said the column after it, and the panel has always
         // shown its number.
-        Err(e) if e.is_eof() => bail!("JSON illisible : unexpected EOF"),
-        Err(e) if e.line() > 0 => bail!("JSON illisible ligne {}, colonne {}", e.line(), e.column() + 1),
-        Err(e) => bail!("JSON illisible : {e}"),
+        Err(e) if e.is_eof() => bail!("{} unexpected EOF", tr("unreadable JSON:", "JSON illisible :")),
+        Err(e) if e.line() > 0 => bail!("{}", tr(format!("unreadable JSON line {}, column {}", e.line(), e.column() + 1), format!("JSON illisible ligne {}, colonne {}", e.line(), e.column() + 1))),
+        Err(e) => bail!("{} {e}", tr("unreadable JSON:", "JSON illisible :")),
     };
     if de.end().is_err() {
-        bail!("JSON illisible : du texte après la fin de l'objet");
+        bail!("{}", tr("unreadable JSON: text after the end of the object", "JSON illisible : du texte après la fin de l'objet"));
     }
     match normalise(v) {
         Value::Object(m) => Ok(m),
-        _ => bail!("une portée de variables est un objet JSON {{ … }}, pas une valeur seule"),
+        _ => bail!("{}", tr("a variables scope is a JSON object { … }, not a single value", "une portée de variables est un objet JSON { … }, pas une valeur seule")),
     }
 }
 

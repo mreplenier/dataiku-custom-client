@@ -13,6 +13,7 @@
 //! and dropping the response is hanging up: a stream of a million rows is left
 //! after a hundred without reading the rest.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 use std::time::Instant;
@@ -169,7 +170,7 @@ impl Client {
     ) -> Result<DatasetRead> {
         let limit = if limit == 0 { SAMPLE_LIMIT } else { limit };
         if spec.sort.is_some() {
-            bail!("l'endpoint de données de DSS ne trie pas");
+            bail!("{}", tr("DSS's data endpoint does not sort", "l'endpoint de données de DSS ne trie pas"));
         }
         let formula = if spec.filter.is_empty() { String::new() } else { filter_formula(&spec.filter, schema)? };
         let mut src = ReadSource { kind: "dss".into(), formula: formula.clone(), ..Default::default() };
@@ -195,17 +196,17 @@ impl Client {
             let note = match self.data_rows(project_key, name, &q, limit).await {
                 Err(_) => {
                     out.random = true;
-                    "Tirées au hasard par DSS (non vérifié : la relecture des premières lignes a échoué)."
+                    tr("Drawn at random by DSS (not checked: reading the first rows again failed).", "Tirées au hasard par DSS (non vérifié : la relecture des premières lignes a échoué).")
                 }
                 Ok(head) if !head.more => {
-                    "Le dataset tient en moins de lignes que l'aperçu : l'échantillon est le dataset entier."
+                    tr("The dataset holds fewer rows than the preview: the sample is the whole dataset.", "Le dataset tient en moins de lignes que l'aperçu : l'échantillon est le dataset entier.")
                 }
                 Ok(head) if same_rows(&head, &got) => {
-                    "DSS a rendu les premières lignes : cette instance n'a pas appliqué l'échantillonnage demandé."
+                    tr("DSS returned the first rows: this instance did not apply the sampling asked for.", "DSS a rendu les premières lignes : cette instance n'a pas appliqué l'échantillonnage demandé.")
                 }
                 Ok(_) => {
                     out.random = true;
-                    "Tirées au hasard par DSS parmi tout le dataset : un autre tirage donnera d'autres lignes."
+                    tr("Drawn at random by DSS from the whole dataset: another draw will give other rows.", "Tirées au hasard par DSS parmi tout le dataset : un autre tirage donnera d'autres lignes.")
                 }
             };
             out.sample.notes.insert(0, note.into());
@@ -249,8 +250,11 @@ impl Client {
         if spec.random {
             out.sample.notes.insert(
                 0,
-                "Tirées au hasard par la base parmi les lignes qui passent le filtre : un autre tirage donnera d'autres lignes."
-                    .into(),
+                tr(
+                    "Drawn at random by the database from the rows that pass the filter: another draw will give other rows.",
+                    "Tirées au hasard par la base parmi les lignes qui passent le filtre : un autre tirage donnera d'autres lignes.",
+                )
+                .into(),
             );
         }
         Ok(out)
@@ -315,7 +319,7 @@ fn plural(n: usize) -> &'static str {
 /// check, and says what the rows are.
 pub fn finish_read(got: Rows, limit: usize, schema: &[Column], spec: &ReadSpec, src: ReadSource) -> DatasetRead {
     let Rows { mut header, mut rows, more, .. } = got;
-    // Checked before `build_sample` cuts the long values: a « contient » can
+    // Checked before `build_sample` cuts the long values: a « contains » can
     // match past the cut.
     let ignored = if spec.filter.is_empty() { 0 } else { unfiltered(&header, schema, &rows, &spec.filter) };
     if !spec.columns.is_empty() {
@@ -333,13 +337,13 @@ pub fn finish_read(got: Rows, limit: usize, schema: &[Column], spec: &ReadSpec, 
         ..Default::default()
     };
     let sql = src.kind == "sql";
-    let wh = if sql { "évalué par la base" } else { "évalué par DSS" };
+    let wh = if sql { tr("evaluated by the database", "évalué par la base") } else { tr("evaluated by DSS", "évalué par DSS") };
     let mut first = String::new();
     if !spec.random && spec.filter.is_empty() {
         first = match (spec.sort.is_none(), sql) {
-            (true, true) => "Les premières lignes, dans l'ordre où la base les rend : ce n'est pas un échantillon.",
-            (true, false) => "Les premières lignes, dans l'ordre où DSS les lit : ce n'est pas un échantillon.",
-            (false, _) => "Les premières lignes de tout le dataset dans cet ordre, triées par la base.",
+            (true, true) => tr("The first rows, in the order the database returns them: this is not a sample.", "Les premières lignes, dans l'ordre où la base les rend : ce n'est pas un échantillon."),
+            (true, false) => tr("The first rows, in the order DSS reads them: this is not a sample.", "Les premières lignes, dans l'ordre où DSS les lit : ce n'est pas un échantillon."),
+            (false, _) => tr("The first rows of the whole dataset in this order, sorted by the database.", "Les premières lignes de tout le dataset dans cet ordre, triées par la base."),
         }
         .into();
     }
@@ -347,20 +351,21 @@ pub fn finish_read(got: Rows, limit: usize, schema: &[Column], spec: &ReadSpec, 
         out.sample.filter = Some(SampleFilter { terms: spec.filter.clone(), ignored });
         if ignored > 0 {
             let verb = if ignored > 1 { "ne le passent pas" } else { "ne le passe pas" };
-            first = format!(
-                "Le filtre n'a pas été appliqué : {ignored} ligne{} sur {nrows} {verb}. Ces lignes ne sont pas filtrées.",
-                plural(ignored)
+            let s = plural(ignored);
+            first = tr(
+                format!("The filter was not applied: {ignored} row{s} of {nrows} {}. These rows are not filtered.", if ignored > 1 { "do not pass it" } else { "does not pass it" }),
+                format!("Le filtre n'a pas été appliqué : {ignored} ligne{s} sur {nrows} {verb}. Ces lignes ne sont pas filtrées."),
             );
         } else if spec.random {
         } else if nrows == 0 {
-            first = format!("Aucune ligne du dataset ne passe ce filtre, {wh} sur toutes.");
+            first = tr(format!("No row of the dataset passes this filter, {wh} on all of them."), format!("Aucune ligne du dataset ne passe ce filtre, {wh} sur toutes."));
         } else if more {
-            first = format!("Les premières lignes qui passent le filtre, {wh} sur tout le dataset.");
+            first = tr(format!("The first rows that pass the filter, {wh} on the whole dataset."), format!("Les premières lignes qui passent le filtre, {wh} sur tout le dataset."));
             if src.kind == "dss" {
-                first += " Pour en trouver cent, DSS a pu en lire beaucoup plus.";
+                first += tr(" To find a hundred, DSS may have read many more.", " Pour en trouver cent, DSS a pu en lire beaucoup plus.");
             }
         } else {
-            first = format!("Toutes les lignes du dataset qui passent le filtre, {wh}.");
+            first = tr(format!("Every row of the dataset that passes the filter, {wh}."), format!("Toutes les lignes du dataset qui passent le filtre, {wh}."));
         }
     }
     if !first.is_empty() {
@@ -411,10 +416,10 @@ pub fn build_sample(header: &[String], schema: &[Column], rows: Vec<Vec<String>>
         }
     }
     if empty {
-        out.notes.push("Une cellule vide peut être une chaîne vide ou un NULL : l'export de DSS ne les distingue pas.".into());
+        out.notes.push(tr("An empty cell may be an empty string or a NULL: DSS's export does not tell them apart.", "Une cellule vide peut être une chaîne vide ou un NULL : l'export de DSS ne les distingue pas.").into());
     }
     if cut {
-        out.notes.push(format!("Les valeurs de plus de {CELL_LIMIT} caractères sont coupées."));
+        out.notes.push(tr(format!("Values longer than {CELL_LIMIT} characters are cut."), format!("Les valeurs de plus de {CELL_LIMIT} caractères sont coupées.")));
     }
     out
 }
@@ -599,19 +604,25 @@ pub fn recipe_outputs(recipe: &Obj) -> Vec<String> {
 pub fn query_target_of(inputs: &[String], outputs: &[String], defs: &HashMap<String, Obj>) -> Result<QueryTarget> {
     let names = if inputs.is_empty() { outputs } else { inputs };
     if names.is_empty() {
-        bail!("la recipe ne déclare ni entrée ni sortie : aucune connexion où l'exécuter");
+        bail!("{}", tr("the recipe declares neither input nor output: no connection to run it on", "la recipe ne déclare ni entrée ni sortie : aucune connexion où l'exécuter"));
     }
     let mut target: Option<(String, QueryTarget)> = None;
     let empty = Obj::new();
     for name in names {
         let Some(def) = defs.get(name) else {
-            bail!("définition de {name} illisible : sa connexion est inconnue");
+            bail!("{}", tr(format!("unreadable definition of {name}: its connection is unknown"), format!("définition de {name} illisible : sa connexion est inconnue")));
         };
         let params = obj_of(def, "params").unwrap_or(&empty);
         let (conn, typ) = (str_of(params, "connection"), str_of(def, "type"));
         if conn.is_empty() || str_of(params, "table").is_empty() {
-            let t = if typ.is_empty() { "inconnue" } else { typ };
-            bail!("{name} est sur une connexion {t}, pas dans une base : la requête ne peut pas s'exécuter telle quelle");
+            let t = if typ.is_empty() { tr("unknown", "inconnue") } else { typ };
+            bail!(
+                "{}",
+                tr(
+                    format!("{name} is on a {t} connection, not in a database: the query cannot run as is"),
+                    format!("{name} est sur une connexion {t}, pas dans une base : la requête ne peut pas s'exécuter telle quelle")
+                )
+            );
         }
         match &target {
             None => {
@@ -621,7 +632,14 @@ pub fn query_target_of(inputs: &[String], outputs: &[String], defs: &HashMap<Str
                 ))
             }
             Some((first, t)) if t.connection != conn => {
-                bail!("{first} est sur {} et {name} sur {conn} : pas de connexion unique où exécuter la requête", t.connection)
+                let other = &t.connection;
+                bail!(
+                    "{}",
+                    tr(
+                        format!("{first} is on {other} and {name} on {conn}: no single connection to run the query on"),
+                        format!("{first} est sur {other} et {name} sur {conn} : pas de connexion unique où exécuter la requête")
+                    )
+                )
             }
             _ => {}
         }
@@ -697,13 +715,13 @@ pub fn prepare_query(sql: &str, db_type: &str, limit: usize) -> Result<PreparedQ
         clean = c.trim();
     }
     if clean.is_empty() {
-        bail!("la requête est vide");
+        bail!("{}", tr("the query is empty", "la requête est vide"));
     }
     if split_top_level(clean, b';').iter().filter(|p| !p.trim().is_empty()).count() > 1 {
-        bail!("plusieurs instructions séparées par « ; » : seule une requête de lecture s'exécute ici");
+        bail!("{}", tr("several statements separated by « ; »: only one reading query runs here", "plusieurs instructions séparées par « ; » : seule une requête de lecture s'exécute ici"));
     }
     if !has_word_prefix(clean, "select") && !has_word_prefix(clean, "with") {
-        bail!("la requête ne commence ni par SELECT ni par WITH : seule une lecture s'exécute ici");
+        bail!("{}", tr("the query starts with neither SELECT nor WITH: only a read runs here", "la requête ne commence ni par SELECT ni par WITH : seule une lecture s'exécute ici"));
     }
     if let Some(m) = WRITE_WORDS.find(&blank_literals(clean)) {
         bail!("la requête contient {} : seule une lecture s'exécute ici", m.as_str().to_uppercase());
@@ -738,16 +756,17 @@ pub fn prepare_query(sql: &str, db_type: &str, limit: usize) -> Result<PreparedQ
         "top" if with || order_by => PreparedQuery {
             sql: clean.into(),
             bounded: false,
-            why: format!("sur {db_type}, une requête avec WITH ou ORDER BY ne se limite pas sans être réécrite"),
+            why: tr(format!("on {db_type}, a query with WITH or ORDER BY is not limited without being rewritten"), format!("sur {db_type}, une requête avec WITH ou ORDER BY ne se limite pas sans être réécrite")),
         },
         "top" => bounded(format!("SELECT TOP {n} * FROM (\n{clean}\n) dku_apercu")),
         _ => PreparedQuery {
             sql: clean.into(),
             bounded: false,
-            why: format!(
-                "la façon de limiter une requête sur {} n'est pas connue ici",
-                if db_type.is_empty() { "cette base" } else { db_type }
-            ),
+            why: if db_type.is_empty() {
+                tr("how to limit a query on this database is not known here", "la façon de limiter une requête sur cette base n'est pas connue ici").into()
+            } else {
+                tr(format!("how to limit a query on {db_type} is not known here"), format!("la façon de limiter une requête sur {db_type} n'est pas connue ici"))
+            },
         },
     })
 }
@@ -824,7 +843,7 @@ impl Client {
         let body = json!({"query": sql, "connection": target.connection, "type": "sql", "projectKey": project_key});
         let started: Started = self.post("/sql/queries/", &[], Some(&body)).await?;
         if started.query_id.is_empty() {
-            bail!("DSS n'a pas rendu d'identifiant pour la requête");
+            bail!("{}", tr("DSS returned no id for the query", "DSS n'a pas rendu d'identifiant pour la requête"));
         }
         let id = escape(&started.query_id);
         let limit = limit.max(0) as usize;

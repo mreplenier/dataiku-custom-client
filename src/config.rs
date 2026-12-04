@@ -102,15 +102,17 @@ impl Instance {
             return Ok((v, format!("${env}")));
         }
         if let Some(v) = store.and_then(|s| s.get(&self.secret_name())) {
-            return Ok((v, "trousseau local".into()));
+            return Ok((v, crate::i18n::tr("local keychain", "trousseau local").into()));
         }
         if !self.api_key.is_empty() {
-            return Ok((self.api_key.clone(), "fichier de configuration".into()));
+            return Ok((self.api_key.clone(), crate::i18n::tr("configuration file", "fichier de configuration").into()));
         }
         bail!(
-            "l'instance {:?} n'a pas de clé d'API : renseignez-la dans les réglages ou exportez {}",
-            self.name,
-            env
+            "{}",
+            crate::i18n::tr(
+                format!("instance {:?} has no API key: fill it in the settings or export {env}", self.name),
+                format!("l'instance {:?} n'a pas de clé d'API : renseignez-la dans les réglages ou exportez {env}", self.name)
+            )
         )
     }
 
@@ -139,12 +141,12 @@ impl GitLab {
             return Ok((v, "$DKU_GITLAB_TOKEN".into()));
         }
         if let Some(v) = store.and_then(|s| s.get(GITLAB_SECRET_NAME)) {
-            return Ok((v, "trousseau local".into()));
+            return Ok((v, crate::i18n::tr("local keychain", "trousseau local").into()));
         }
         if !self.token.is_empty() {
-            return Ok((self.token.clone(), "fichier de configuration".into()));
+            return Ok((self.token.clone(), crate::i18n::tr("configuration file", "fichier de configuration").into()));
         }
-        bail!("aucun jeton GitLab : renseignez-le dans les réglages ou exportez DKU_GITLAB_TOKEN")
+        bail!("{}", crate::i18n::tr("no GitLab token: fill it in the settings or export DKU_GITLAB_TOKEN", "aucun jeton GitLab : renseignez-le dans les réglages ou exportez DKU_GITLAB_TOKEN"))
     }
 }
 
@@ -197,12 +199,12 @@ impl Snowflake {
             return Ok((v, "$DKU_SNOWFLAKE_TOKEN".into()));
         }
         if let Some(v) = store.and_then(|s| s.get(SNOWFLAKE_SECRET_NAME)) {
-            return Ok((v, "trousseau local".into()));
+            return Ok((v, crate::i18n::tr("local keychain", "trousseau local").into()));
         }
         if !self.token.is_empty() {
-            return Ok((self.token.clone(), "fichier de configuration".into()));
+            return Ok((self.token.clone(), crate::i18n::tr("configuration file", "fichier de configuration").into()));
         }
-        bail!("aucun jeton Snowflake : renseignez-le dans les réglages ou exportez DKU_SNOWFLAKE_TOKEN")
+        bail!("{}", crate::i18n::tr("no Snowflake token: fill it in the settings or export DKU_SNOWFLAKE_TOKEN", "aucun jeton Snowflake : renseignez-le dans les réglages ou exportez DKU_SNOWFLAKE_TOKEN"))
     }
 
     fn is_empty(&self) -> bool {
@@ -242,7 +244,7 @@ pub struct Config {
     /// The interface language: "fr", or empty for English.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub language: String,
-    /// How « Formater » writes SQL's words: "upper", "lower", or empty.
+    /// How « Format » writes SQL's words: "upper", "lower", or empty.
     #[serde(rename = "sqlKeywords", default, skip_serializing_if = "String::is_empty")]
     pub sql_keywords: String,
     /// The case column names are shown in throughout the app, and the case the
@@ -459,11 +461,11 @@ pub fn parse_declared(text: &str) -> Result<Option<BTreeMap<String, String>>> {
             continue;
         }
         let Some((name, value)) = line.split_once('=') else {
-            bail!("ligne {} : « nom = valeur » attendu", i + 1);
+            bail!("{}", crate::i18n::tr(format!("line {}: « name = value » expected", i + 1), format!("ligne {} : « nom = valeur » attendu", i + 1)));
         };
         let name = name.trim();
         if name.is_empty() || name.contains([' ', '\t', '$', '{', '}']) {
-            bail!("ligne {} : « nom = valeur » attendu", i + 1);
+            bail!("{}", crate::i18n::tr(format!("line {}: « name = value » expected", i + 1), format!("ligne {} : « nom = valeur » attendu", i + 1)));
         }
         out.insert(name.to_string(), value.trim().to_string());
     }

@@ -2,6 +2,7 @@
 //! index searches run against; and the one thing this client asks Dataiku to
 //! *do* from the flow: build.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
@@ -190,7 +191,7 @@ pub(crate) async fn read_graph(client: &Client, instance: &str, project: &str) -
     let mut graph = graph?;
     // What each object is, which the flow graph does not carry on the
     // instances probed so far; failing costs the types, not the flow.
-    let types = types.map_err(|e| crate::journal!("ui: types de {instance}/{project} indisponibles: {e:#}")).ok();
+    let types = types.map_err(|e| crate::journal!("ui: types of {instance}/{project} unavailable: {e:#}")).ok();
     if let Some(t) = &types {
         t.attach_types(&mut graph);
     }
@@ -200,7 +201,7 @@ pub(crate) async fn read_graph(client: &Client, instance: &str, project: &str) -
     // difference between a plainer flow and no flow at all.
     match zones {
         Ok((zones, by_ref)) => graph.attach_zones(zones, &by_ref),
-        Err(e) => crate::journal!("ui: zones de {instance}/{project} indisponibles: {e:#}"),
+        Err(e) => crate::journal!("ui: zones of {instance}/{project} unavailable: {e:#}"),
     }
     Ok((graph, types))
 }
@@ -408,7 +409,7 @@ pub(crate) async fn handle_subflow(State(s): State<Server>, method: Method, raw:
     };
     let project = req.project.trim();
     if project.is_empty() || req.only.is_empty() {
-        return bad("champs project et only requis");
+        return bad(tr("project and only fields required", "champs project et only requis"));
     }
     let client = match client_or_bad(&s, &req.instance) {
         Ok(c) => c,
@@ -621,13 +622,13 @@ pub(crate) fn unbuildable(inst: &Instance) -> Option<String> {
 /// built at all is refused by name, because "nothing happened" is the worst
 /// possible answer to a button that was supposed to start work.
 pub(crate) fn build_targets(g: &Graph, project: &str, r: &str) -> Result<Vec<BuildTarget>> {
-    let node = g.node(r).ok_or_else(|| anyhow!("objet {r:?} absent du flow"))?;
+    let node = g.node(r).ok_or_else(|| anyhow!("{}", tr(format!("object {r:?} missing from the flow"), format!("objet {r:?} absent du flow"))))?;
     let mut refs: Vec<&Node> = vec![node];
     if node.kind == NodeKind::Recipe {
         let successors = g.successors();
         refs = g.index(r).map(|i| successors[i].iter().map(|&j| &g.nodes[j]).collect()).unwrap_or_default();
         if refs.is_empty() {
-            return Err(anyhow!("la recipe {} n'écrit rien dans ce flow", node.name));
+            return Err(anyhow!("{}", tr(format!("recipe {} writes nothing in this flow", node.name), format!("la recipe {} n'écrit rien dans ce flow", node.name))));
         }
     }
     let mut targets = Vec::new();
@@ -643,7 +644,7 @@ pub(crate) fn build_targets(g: &Graph, project: &str, r: &str) -> Result<Vec<Bui
         targets.push(BuildTarget { project_key: owner.to_string(), id: name.to_string(), r#type: kind.to_string(), partition: String::new() });
     }
     if targets.is_empty() {
-        return Err(anyhow!("{} n'est pas un objet que DSS sait construire", node.name));
+        return Err(anyhow!("{}", tr(format!("{} is not an object DSS can build", node.name), format!("{} n'est pas un objet que DSS sait construire", node.name))));
     }
     Ok(targets)
 }
@@ -676,14 +677,14 @@ async fn refresh_output_schemas(client: &Client, project: &str, recipes: &[Strin
         let updates = match client.output_schema_updates(project, recipe).await {
             Ok(u) => u,
             Err(e) => {
-                notes.push(format!("schéma de {recipe} non vérifié : {e:#}"));
+                notes.push(tr(format!("schema of {recipe} not checked: {e:#}"), format!("schéma de {recipe} non vérifié : {e:#}")));
                 continue;
             }
         };
         for u in updates {
             match client.apply_output_schema(project, recipe, &u, false).await {
                 Ok(()) => updated.push(u.object),
-                Err(e) => notes.push(format!("schéma de {} non mis à jour : {e:#}", u.object)),
+                Err(e) => notes.push(tr(format!("schema of {} not updated: {e:#}", u.object), format!("schéma de {} non mis à jour : {e:#}", u.object))),
             }
         }
     }
@@ -713,7 +714,7 @@ pub(crate) async fn handle_build(State(s): State<Server>, method: Method, raw: B
     }
     let refs = unique_non_empty(&refs);
     if project.is_empty() || refs.is_empty() {
-        return bad("champs project et object requis");
+        return bad(tr("project and object fields required", "champs project et object requis"));
     }
     let mode = match BuildMode::parse(&req.mode) {
         Ok(m) => m,
@@ -759,7 +760,7 @@ impl Server {
             }
             let (updated, notes) = refresh_output_schemas(client, project, &unique_non_empty(&producers)).await;
             if !updated.is_empty() {
-                crate::journal!("ui: schéma mis à jour avant build sur {}/{project}: {}", client.instance().name, updated.join(", "));
+                crate::journal!("ui: schema updated before build on {}/{project}: {}", client.instance().name, updated.join(", "));
             }
             let job_id = client.start_build(project, &targets, mode).await?;
             Ok((job_id, targets, updated, notes))
@@ -800,7 +801,7 @@ pub(crate) async fn handle_job(State(s): State<Server>, q: Params) -> Response {
     let project = param(&q, "project").trim();
     let job_id = param(&q, "job").trim();
     if project.is_empty() || job_id.is_empty() {
-        return bad("paramètres project et job requis");
+        return bad(tr("project and job parameters required", "paramètres project et job requis"));
     }
     let client = match client_or_bad(&s, param(&q, "instance")) {
         Ok(c) => c,
@@ -826,9 +827,10 @@ impl Server {
         if let Some(g) = self.graph_for_names(&key) {
             let placed = align_targets(&g, project, &mut job.activities);
             if placed == 0 && !job.activities.is_empty() && job.note.is_empty() {
-                job.note = format!(
-                    "Aucune des {} étapes de ce build ne porte le nom d'un objet de ce flow : il ne peut pas être posé dessus.",
-                    job.activities.len()
+                let n = job.activities.len();
+                job.note = tr(
+                    format!("None of the {n} steps of this build carries the name of an object of this flow: it cannot be laid on it."),
+                    format!("Aucune des {n} étapes de ce build ne porte le nom d'un objet de ce flow : il ne peut pas être posé dessus."),
                 );
             }
         }

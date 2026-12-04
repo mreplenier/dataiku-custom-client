@@ -17,7 +17,7 @@ use super::text::mono_width;
 // downwards and its name does not move.
 const COL_HEADER: f64 = 46.0;
 const COL_ROW: f64 = 24.0;
-/// The "+ N autres colonnes" line.
+/// The "+ N more columns" line.
 const COL_FOOT: f64 = 22.0;
 const COL_PAD_END: f64 = 6.0;
 const COL_WIDTH_MIN: f64 = 210.0;

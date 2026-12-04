@@ -7,6 +7,7 @@
 //! every network log, for no gain, since a field nobody can read is exactly as
 //! editable as one they can.
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -129,7 +130,7 @@ pub(crate) struct SettingsResponse {
 /// A body read as Go's decoder with DisallowUnknownFields reads it: a field
 /// this side does not know is refused rather than dropped.
 fn strict<T: DeserializeOwned>(raw: &Bytes) -> Result<T, Response> {
-    serde_json::from_slice(raw).map_err(|e| bad(format!("corps de requête invalide : {e}")))
+    serde_json::from_slice(raw).map_err(|e| bad(tr(format!("invalid request body: {e}"), format!("corps de requête invalide : {e}"))))
 }
 
 fn method_not_allowed(allow: &'static str) -> Response {
@@ -205,11 +206,20 @@ impl Server {
     fn storage_info(&self) -> StorageInfo {
         let encrypted = secret::encrypted();
         let detail = if self.store.is_none() {
-            "Trousseau indisponible : les clés saisies ici ne seront pas conservées. Utilisez les variables d'environnement."
+            tr(
+                "Keychain unavailable: the keys entered here will not be kept. Use environment variables.",
+                "Trousseau indisponible : les clés saisies ici ne seront pas conservées. Utilisez les variables d'environnement.",
+            )
         } else if encrypted {
-            "Chiffré par DPAPI avec votre compte Windows : le fichier est illisible sur une autre machine ou sous un autre compte."
+            tr(
+                "Encrypted by DPAPI with your Windows account: the file is unreadable on another machine or under another account.",
+                "Chiffré par DPAPI avec votre compte Windows : le fichier est illisible sur une autre machine ou sous un autre compte.",
+            )
         } else {
-            "Non chiffré sur cette plateforme : le fichier est lisible par votre compte seul. Pour éviter tout stockage sur disque, utilisez les variables d'environnement."
+            tr(
+                "Not encrypted on this platform: the file is readable by your account alone. To avoid any storage on disk, use environment variables.",
+                "Non chiffré sur cette plateforme : le fichier est lisible par votre compte seul. Pour éviter tout stockage sur disque, utilisez les variables d'environnement.",
+            )
         };
         StorageInfo {
             config_path: config::path().to_string_lossy().into_owned(),
@@ -309,7 +319,7 @@ fn known_ids(ids: &[String], known: fn(&str) -> bool, what: &str) -> Result<Vec<
     let mut out: Vec<String> = vec![];
     for id in ids {
         if !known(id) {
-            return Err(format!("{what} inconnue : {id:?}"));
+            return Err(format!("{what}{} {id:?}", tr(":", " :")));
         }
         if !out.contains(id) {
             out.push(id.clone());
@@ -354,28 +364,29 @@ impl Server {
             next.compare.ignore_run_as = v;
         }
         let pick = |v: &Option<String>, allowed: &[&str], what: &str, into: &mut String| match v {
-            Some(v) if !allowed.contains(&v.as_str()) => Err(refused(StatusCode::BAD_REQUEST, format!("{what} inconnu{} : {v:?}", if what == "casse" { "e" } else { "" }))),
+            Some(v) if !allowed.contains(&v.as_str()) => Err(refused(StatusCode::BAD_REQUEST, format!("{what}{} {v:?}", tr(":", " :")))),
             Some(v) => {
                 *into = v.clone();
                 Ok(())
             }
             None => Ok(()),
         };
-        if let Err(r) = pick(&body.theme, &THEMES, "thème", &mut next.theme)
-            .and_then(|_| pick(&body.language, &LANGUAGES, "langue", &mut next.language))
-            .and_then(|_| pick(&body.sql_keywords, &SQL_KEYWORD_CASES, "casse", &mut next.sql_keywords))
-            .and_then(|_| pick(&body.sql_names, &SQL_KEYWORD_CASES, "casse", &mut next.sql_names))
+        let case = tr("unknown case", "casse inconnue");
+        if let Err(r) = pick(&body.theme, &THEMES, tr("unknown theme", "thème inconnu"), &mut next.theme)
+            .and_then(|_| pick(&body.language, &LANGUAGES, tr("unknown language", "langue inconnue"), &mut next.language))
+            .and_then(|_| pick(&body.sql_keywords, &SQL_KEYWORD_CASES, case, &mut next.sql_keywords))
+            .and_then(|_| pick(&body.sql_names, &SQL_KEYWORD_CASES, case, &mut next.sql_names))
         {
             return Err(r);
         }
         if let Some(ids) = &body.sql_format_off {
-            match known_ids(ids, known_format_step, "étape de formatage") {
+            match known_ids(ids, known_format_step, tr("unknown formatting step", "étape de formatage inconnue")) {
                 Ok(off) => next.sql_format_off = off,
                 Err(e) => return Err(refused(StatusCode::BAD_REQUEST, e)),
             }
         }
         if let Some(ids) = &body.sql_lint_off {
-            match known_ids(ids, known_lint_rule, "règle du linter") {
+            match known_ids(ids, known_lint_rule, tr("unknown linter rule", "règle du linter inconnue")) {
                 Ok(off) => next.sql_lint_off = off,
                 Err(e) => return Err(refused(StatusCode::BAD_REQUEST, e)),
             }
@@ -405,7 +416,7 @@ impl Server {
             if let Some(text) = &u.variables {
                 match config::parse_declared(text) {
                     Ok(vars) => inst.variables = vars,
-                    Err(e) => return Err(refused(StatusCode::BAD_REQUEST, format!("Variables d'instance de {} : {e:#}", inst.name))),
+                    Err(e) => return Err(refused(StatusCode::BAD_REQUEST, tr(format!("Instance variables of {}: {e:#}", inst.name), format!("Variables d'instance de {} : {e:#}", inst.name)))),
                 }
             }
             match &u.api_key {
@@ -458,7 +469,7 @@ impl Server {
                 StatusCode::BAD_REQUEST,
                 ErrorResponse {
                     error: format!("{e:#}"),
-                    hint: "Chaque instance a besoin d'un nom, d'une URL en http(s) et d'un rôle design ou automation.".into(),
+                    hint: tr("Each instance needs a name, an http(s) URL and a design or automation role.", "Chaque instance a besoin d'un nom, d'une URL en http(s) et d'un rôle design ou automation.").into(),
                 },
             ));
         }
@@ -479,7 +490,7 @@ impl Server {
                 }
             }
             if let Err(e) = store.save() {
-                return Err(refused(StatusCode::INTERNAL_SERVER_ERROR, format!("configuration enregistrée mais le trousseau a échoué : {e:#}")));
+                return Err(refused(StatusCode::INTERNAL_SERVER_ERROR, tr(format!("configuration saved but the keychain failed: {e:#}"), format!("configuration enregistrée mais le trousseau a échoué : {e:#}"))));
             }
         }
 
@@ -566,7 +577,7 @@ impl Server {
             ..Default::default()
         };
         if inst.url.is_empty() {
-            return TestResult { message: "Renseignez l'URL de l'instance avant de tester.".into(), ..Default::default() };
+            return TestResult { message: tr("Fill in the instance's URL before testing.", "Renseignez l'URL de l'instance avant de tester.").into(), ..Default::default() };
         }
         let mut key = u.api_key.as_deref().map(str::trim).unwrap_or("").to_string();
         if key.is_empty()
@@ -576,8 +587,8 @@ impl Server {
         }
         if key.is_empty() {
             return TestResult {
-                message: "Aucune clé d'API à tester.".into(),
-                hint: format!("Saisissez une clé dans le champ, ou exportez {}.", inst.api_key_env_var()),
+                message: tr("No API key to test.", "Aucune clé d'API à tester.").into(),
+                hint: tr(format!("Enter a key in the field, or export {}.", inst.api_key_env_var()), format!("Saisissez une clé dans le champ, ou exportez {}.", inst.api_key_env_var())),
                 ..Default::default()
             };
         }
@@ -597,11 +608,17 @@ impl Server {
             Err(e) => TestResult {
                 message: format!("{e:#}"),
                 hint: if dss::is_forbidden(&e) {
-                    "L'instance a répondu, mais la clé est refusée ou sans droits. Vérifiez qu'elle est active et personnelle."
+                    tr(
+                        "The instance answered, but the key is refused or has no rights. Check that it is active and personal.",
+                        "L'instance a répondu, mais la clé est refusée ou sans droits. Vérifiez qu'elle est active et personnelle.",
+                    )
                 } else if dss::is_not_found(&e) {
-                    "URL joignable mais /public/api absent : l'URL pointe peut-être sur un reverse proxy ou un autre service."
+                    tr(
+                        "URL reachable but /public/api missing: the URL may point to a reverse proxy or another service.",
+                        "URL joignable mais /public/api absent : l'URL pointe peut-être sur un reverse proxy ou un autre service.",
+                    )
                 } else {
-                    "Vérifiez l'URL, le VPN, et le certificat TLS de l'instance."
+                    tr("Check the URL, the VPN, and the instance's TLS certificate.", "Vérifiez l'URL, le VPN, et le certificat TLS de l'instance.")
                 }
                 .into(),
                 latency_ms,
@@ -609,12 +626,12 @@ impl Server {
             },
             Ok(p) if p.is_empty() => TestResult {
                 ok: true,
-                message: "Authentification réussie, mais aucun projet visible.".into(),
-                hint: "La clé fonctionne ; il lui manque des droits de lecture sur les projets.".into(),
+                message: tr("Authentication succeeded, but no project is visible.", "Authentification réussie, mais aucun projet visible.").into(),
+                hint: tr("The key works; it lacks read rights on the projects.", "La clé fonctionne ; il lui manque des droits de lecture sur les projets.").into(),
                 latency_ms,
                 projects: 0,
             },
-            Ok(p) => TestResult { ok: true, message: format!("Connecté — {} projet(s) visible(s).", p.len()), latency_ms, projects: p.len(), ..Default::default() },
+            Ok(p) => TestResult { ok: true, message: tr(format!("Connected — {} project(s) visible.", p.len()), format!("Connecté — {} projet(s) visible(s).", p.len())), latency_ms, projects: p.len(), ..Default::default() },
         }
     }
 
@@ -646,7 +663,7 @@ impl Server {
         let r = asked.map_err(|e| refused(StatusCode::BAD_GATEWAY, format!("{e:#}")))?;
         match r.rows.first().filter(|row| row.len() >= 3) {
             Some(row) if r.rows.len() == 1 => Ok(SnowflakeTest { user: row[0].clone(), role: row[1].clone(), warehouse: row[2].clone() }),
-            _ => Err(refused(StatusCode::BAD_GATEWAY, "Snowflake a répondu sans dire qui il voyait")),
+            _ => Err(refused(StatusCode::BAD_GATEWAY, tr("Snowflake answered without saying whom it saw", "Snowflake a répondu sans dire qui il voyait"))),
         }
     }
 }

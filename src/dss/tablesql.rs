@@ -12,6 +12,7 @@
 //! how to quote and limit. Anything outside them is not guessed at: the plan
 //! says why it cannot be made, and the read goes through DSS's endpoint.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use anyhow::{Result, anyhow, bail};
@@ -106,17 +107,17 @@ pub fn plan_table(def: &Obj, src: &VarSources) -> std::result::Result<TablePlan,
     let dialect = typ.to_lowercase();
     if sql_dialect(&dialect).is_none() {
         let t = if typ.is_empty() { "de type inconnu" } else { typ };
-        return Err(format!("un dataset {t} ne s'interroge pas directement ici"));
+        return Err(tr(format!("a {t} dataset is not queried directly here"), format!("un dataset {t} ne s'interroge pas directement ici")));
     }
     let empty = Obj::new();
     let params = obj_of(def, "params").unwrap_or(&empty);
     let mode = str_of(params, "mode");
     if !mode.is_empty() && mode != "table" {
-        return Err("ce dataset est défini par une requête, pas par une table".into());
+        return Err(tr("this dataset is defined by a query, not by a table", "ce dataset est défini par une requête, pas par une table").into());
     }
     let conn = str_of(params, "connection");
     if conn.is_empty() || str_of(params, "table").is_empty() {
-        return Err("la définition ne nomme pas de table".into());
+        return Err(tr("the definition names no table", "la définition ne nomme pas de table").into());
     }
     let mut parts = Vec::new();
     for key in ["catalog", "schema", "table"] {
@@ -126,9 +127,11 @@ pub fn plan_table(def: &Obj, src: &VarSources) -> std::result::Result<TablePlan,
         }
         let (text, _, missing) = substitute(v, src);
         if !missing.is_empty() {
-            let mut why = format!("le {key} de la table utilise ${{{}}}, sans valeur ici", missing.join("}, ${"));
+            let vars = missing.join("}, ${");
+            let mut why = tr(format!("the table's {key} uses ${{{vars}}}, with no value here"), format!("le {key} de la table utilise ${{{vars}}}, sans valeur ici"));
             if !src.instance_unread.is_empty() {
-                why += &format!(" (les variables d'instance n'ont pas pu être lues : {})", src.instance_unread);
+                let unread = &src.instance_unread;
+                why += &tr(format!(" (the instance variables could not be read: {unread})"), format!(" (les variables d'instance n'ont pas pu être lues : {unread})"));
             }
             return Err(why);
         }
@@ -150,7 +153,7 @@ pub fn plan_table(def: &Obj, src: &VarSources) -> std::result::Result<TablePlan,
 /// means two things is not sent.
 fn quote_sql(s: &str) -> Result<String> {
     if s.contains('\\') {
-        bail!("une valeur contient une barre oblique inverse, que les bases ne lisent pas toutes de la même façon");
+        bail!("{}", tr("a value holds a backslash, which databases do not all read the same way", "une valeur contient une barre oblique inverse, que les bases ne lisent pas toutes de la même façon"));
     }
     Ok(format!("'{}'", s.replace('\'', "''")))
 }
@@ -193,11 +196,13 @@ impl TablePlan {
                 continue;
             }
             let Some(&typ) = types.get(t.column.as_str()) else {
-                bail!("la colonne {} n'est pas dans le schéma du dataset", t.column);
+                bail!("{}", tr(format!("column {} is not in the dataset's schema", t.column), format!("la colonne {} n'est pas dans le schéma du dataset", t.column)));
             };
             let numeric = numeric_type(typ);
-            let not_comparable = || anyhow!("{} est de type {}, que les bases ne comparent pas toutes de la même façon", t.column, typ);
-            let not_number = |v: &str| anyhow!("{} est numérique : « {} » n'est pas un nombre", t.column, v);
+            let not_comparable = || {
+                anyhow!("{}", tr(format!("{} is of type {typ}, which databases do not all compare the same way", t.column), format!("{} est de type {typ}, que les bases ne comparent pas toutes de la même façon", t.column)))
+            };
+            let not_number = |v: &str| anyhow!("{}", tr(format!("{} is numeric: « {v} » is not a number", t.column), format!("{} est numérique : « {v} » n'est pas un nombre", t.column)));
             if t.op == "in" {
                 let mut lits = Vec::with_capacity(t.values.len());
                 for v in &t.values {
@@ -208,7 +213,7 @@ impl TablePlan {
                     }
                 }
                 if lits.is_empty() {
-                    bail!("aucune valeur à chercher dans {}", t.column);
+                    bail!("{}", tr(format!("no value to search for in {}", t.column), format!("aucune valeur à chercher dans {}", t.column)));
                 }
                 if !numeric && !text_type(typ) {
                     return Err(not_comparable());
@@ -220,7 +225,7 @@ impl TablePlan {
                 return Err(not_comparable());
             }
             if op_of(&t.op, numeric).is_none() {
-                bail!("l'opérateur {:?} ne s'applique pas à la colonne {}", t.op, t.column);
+                bail!("{}", tr(format!("operator {:?} does not apply to column {}", t.op, t.column), format!("l'opérateur {:?} ne s'applique pas à la colonne {}", t.op, t.column)));
             }
             let col = quote_ident(&t.column);
             match t.op.as_str() {
@@ -262,7 +267,7 @@ impl TablePlan {
             .map(|c| format!("LOWER({}) LIKE {} ESCAPE '!'", quote_ident(&c.name), lit))
             .collect();
         if ors.is_empty() {
-            bail!("aucune colonne texte où chercher");
+            bail!("{}", tr("no text column to search in", "aucune colonne texte où chercher"));
         }
         Ok(format!("({})", ors.join(" OR ")))
     }
@@ -327,7 +332,7 @@ impl Client {
             schema = rows.header.into_iter().map(|h| Column::new(h, "")).collect();
         }
         if schema.is_empty() {
-            bail!("la table {} n'a rendu aucune colonne", p.table);
+            bail!("{}", tr(format!("table {} returned no column", p.table), format!("la table {} n'a rendu aucune colonne", p.table)));
         }
         p.schema = schema.clone();
         Ok(schema)
@@ -347,9 +352,9 @@ impl Client {
         };
         let got = match res.sample.rows.first().and_then(|r| r.first()) {
             Some(v) if res.sample.rows.len() == 1 => v.trim().parse::<i64>().map_err(|_| {
-                anyhow!("le comptage a rendu « {} », qui n'est pas un nombre", v)
+                anyhow!("{}", tr(format!("the count returned « {v} », which is not a number"), format!("le comptage a rendu « {v} », qui n'est pas un nombre")))
             }),
-            _ => Err(anyhow!("le comptage n'a pas rendu une seule valeur")),
+            _ => Err(anyhow!("{}", tr("the count did not return a single value", "le comptage n'a pas rendu une seule valeur"))),
         };
         (got, sql)
     }

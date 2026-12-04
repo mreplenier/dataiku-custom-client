@@ -1,5 +1,6 @@
 //! What the editor can offer to complete about the inputs of a recipe.
 
+use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use super::projects::Column;
@@ -37,12 +38,12 @@ pub fn input_schemas(
         .map(|r| {
             let mut input = InputSchema { dataset: r.clone(), ..Default::default() };
             let Some(def) = defs.get(r) else {
-                input.note = "définition illisible".into();
+                input.note = tr("unreadable definition", "définition illisible").into();
                 return input;
             };
             input.columns = super::tablesql::schema_of(def);
             if input.columns.is_empty() {
-                input.note = "aucun schéma déclaré".into();
+                input.note = tr("no declared schema", "aucun schéma déclaré").into();
             }
             input.written = super::obj_of(def, "params").map(|p| super::str_of(p, "table")).unwrap_or("").into();
             if let Ok(plan) = super::tablesql::plan_table(def, src) {

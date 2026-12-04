@@ -17,6 +17,7 @@
 //! log, where the bundles are, and who is who are read again each session: a
 //! bundle is a tag, and tagging moves no commit.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -29,7 +30,7 @@ use axum::response::Response;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 
-use super::loading::{DETAILS_LABEL, Progress};
+use super::loading::{Progress, details_label};
 use super::recipes::uneditable;
 use super::{ErrorResponse, Params, Server, bad, failure, json, ok, param, project_key, safe_name, within};
 use crate::dss::history::{Commit, FilePatch, GitPatch, object_files, reverse_file};
@@ -202,7 +203,7 @@ impl Server {
                 let snap = match s.sync_history(&key, &client, &project, "").await {
                     Ok(snap) => snap,
                     Err(e) => {
-                        prog.set_note(format!("dépôt Git du projet illisible : {e:#}"));
+                        prog.set_note(tr(format!("project's Git repository unreadable: {e:#}"), format!("dépôt Git du projet illisible : {e:#}")));
                         return None;
                     }
                 };
@@ -219,7 +220,7 @@ impl Server {
                     .collect();
                 match client.list_scenarios(&project).await {
                     Ok(list) => targets.extend(list.into_iter().map(|sc| ("scenario".into(), sc.id, String::new()))),
-                    Err(e) => prog.set_note(format!("scénarios illisibles, leur historique sera lu à l'ouverture : {e:#}")),
+                    Err(e) => prog.set_note(tr(format!("scenarios unreadable, their history will be read on opening: {e:#}"), format!("scénarios illisibles, leur historique sera lu à l'ouverture : {e:#}"))),
                 }
                 Some((snap.head, targets))
             });
@@ -249,7 +250,7 @@ impl Server {
     /// what every click shows — the tab reads its object on demand meanwhile.
     async fn read_histories(&self, key: &str, client: &Client, project: &str, head: &str, targets: Vec<(String, String, String)>, prog: &Progress) {
         if let Some(job) = self.recent_details(key) {
-            prog.wait(DETAILS_LABEL);
+            prog.wait(details_label());
             job.finished().await;
             prog.resume();
         }
@@ -268,7 +269,7 @@ impl Server {
         });
         let reads = futures::stream::iter(reads).buffer_unordered(dss::DEFAULT_CONCURRENCY).collect::<Vec<()>>();
         if tokio::time::timeout(Duration::from_secs(300), reads).await.is_err() {
-            prog.set_note("lecture arrêtée au bout de cinq minutes ; le reste sera lu à l'ouverture de chaque historique".into());
+            prog.set_note(tr("reading stopped after five minutes; the rest will be read when each history opens", "lecture arrêtée au bout de cinq minutes ; le reste sera lu à l'ouverture de chaque historique").into());
         }
     }
 
@@ -292,7 +293,7 @@ impl Server {
             Ok(s) => s,
             Err(e) => {
                 if e.kind() != std::io::ErrorKind::NotFound {
-                    crate::journal!("ui: historique gardé de {key} illisible, relu en entier: {e}");
+                    crate::journal!("ui: kept history of {key} unreadable, read again whole: {e}");
                 }
                 return;
             }
@@ -327,7 +328,7 @@ impl Server {
         if let Some(stored) = stored
             && let Err(e) = write_stored(&path, &stored)
         {
-            crate::journal!("ui: historique de {key} non gardé: {e:#}");
+            crate::journal!("ui: history of {key} not kept: {e:#}");
         }
     }
 }
@@ -427,7 +428,7 @@ fn history_target(q: &HashMap<String, String>) -> Option<(&str, &str, &str, &str
 
 pub(crate) async fn handle_history(State(s): State<Server>, q: Params) -> Response {
     let Some((project, kind, name, recipe_type)) = history_target(&q) else {
-        return bad("paramètres project, kind et name requis");
+        return bad(tr("project, kind and name parameters required", "paramètres project, kind et name requis"));
     };
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -495,13 +496,13 @@ impl Server {
             uncommitted: status.is_some_and(|st| st.has_uncommitted_changes),
         };
         match &snap.log {
-            _ if !snap.log_err.is_empty() => resp.bundle_note = format!("le journal du projet n'a pas pu être lu : {}", snap.log_err),
+            _ if !snap.log_err.is_empty() => resp.bundle_note = tr(format!("the project's log could not be read: {}", snap.log_err), format!("le journal du projet n'a pas pu être lu : {}", snap.log_err)),
             log => {
                 let log = log.as_deref().map(Vec::as_slice).unwrap_or_default();
                 resp.bundles = bundle_points(log, &obj.commits);
                 match resp.bundles.first() {
                     Some(b) => resp.last_bundle = Some(b.clone()),
-                    None => resp.bundle_note = format!("aucun bundle dans les {} derniers commits du projet", log.len()),
+                    None => resp.bundle_note = tr(format!("no bundle in the project's last {} commits", log.len()), format!("aucun bundle dans les {} derniers commits du projet", log.len())),
                 }
             }
         }
@@ -541,7 +542,7 @@ pub(crate) struct HistoryDiffResponse {
 pub(crate) async fn handle_history_diff(State(s): State<Server>, q: Params) -> Response {
     let from = param(&q, "from").trim();
     let Some((project, kind, name, recipe_type)) = history_target(&q).filter(|_| !from.is_empty()) else {
-        return bad("paramètres project, kind, name et from requis");
+        return bad(tr("project, kind, name and from parameters required", "paramètres project, kind, name et from requis"));
     };
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -590,7 +591,7 @@ pub(crate) struct RestoreResponse {
 pub(crate) async fn handle_history_restore(State(s): State<Server>, q: Params) -> Response {
     let (project, name, version) = (param(&q, "project").trim(), param(&q, "name").trim(), param(&q, "version").trim());
     if project.is_empty() || name.is_empty() || version.is_empty() {
-        return bad("paramètres project, name et version requis");
+        return bad(tr("project, name and version parameters required", "paramètres project, name et version requis"));
     }
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -606,20 +607,24 @@ pub(crate) async fn restore_version(client: &Client, project: &str, name: &str, 
     }
     let (files, _) = object_files("recipe", name, recipe_type);
     let [settings_file, code_file] = files.as_slice() else {
-        return unprocessable(format!(
-            "Le fichier de code d'une recipe {recipe_type} n'est pas connu ici : sa version ne peut pas être cherchée dans le dépôt."
+        return unprocessable(tr(
+            format!("The code file of a {recipe_type} recipe is not known here: its version cannot be looked for in the repository."),
+            format!("Le fichier de code d'une recipe {recipe_type} n'est pas connu ici : sa version ne peut pas être cherchée dans le dépôt."),
         ));
     };
     match within(30, client.git_status(project)).await {
-        Err(_) => return unprocessable("L'état Git du projet n'a pas pu être lu : rien ne garantit que le dépôt est ce qui est à l'écran."),
+        Err(_) => return unprocessable(tr("The project's Git state could not be read: nothing guarantees the repository is what is on screen.", "L'état Git du projet n'a pas pu être lu : rien ne garantit que le dépôt est ce qui est à l'écran.")),
         Ok(st) if st.has_uncommitted_changes => {
-            return unprocessable("Le projet a des modifications pas encore commitées : une version lue dans l'historique ne se reconstruit pas à partir d'un état qui n'y est pas.");
+            return unprocessable(tr(
+                "The project has changes not committed yet: a version read in the history is not rebuilt from a state that is not in it.",
+                "Le projet a des modifications pas encore commitées : une version lue dans l'historique ne se reconstruit pas à partir d'un état qui n'y est pas.",
+            ));
         }
         Ok(_) => {}
     }
     let (newest, _) = within(30, client.git_log(project, "", "", 1)).await.map_err(failed)?;
     let Some(newest) = newest.first() else {
-        return unprocessable("Le dépôt du projet est vide.");
+        return unprocessable(tr("The project's repository is empty.", "Le dépôt du projet est vide."));
     };
     let recipe = within(30, client.recipe(project, name)).await.map_err(failed)?;
     let mut resp = RestoreResponse { code: recipe.payload.clone(), unchanged: true, settings_changed: false };
@@ -637,8 +642,8 @@ pub(crate) async fn restore_version(client: &Client, project: &str, name: &str, 
                     return Err((
                         StatusCode::UNPROCESSABLE_ENTITY,
                         ErrorResponse {
-                            error: format!("Cette version ne peut pas être reconstruite : {e:#}."),
-                            hint: "Le code lu dans DSS n'est pas celui du dépôt Git à la dernière sauvegarde.".into(),
+                            error: tr(format!("This version cannot be rebuilt: {e:#}."), format!("Cette version ne peut pas être reconstruite : {e:#}.")),
+                            hint: tr("The code read in DSS is not the Git repository's at the last save.", "Le code lu dans DSS n'est pas celui du dépôt Git à la dernière sauvegarde.").into(),
                         },
                     ));
                 }

@@ -11,6 +11,7 @@
 //! are set whole. The object itself — a table, a path — is each dataset's own,
 //! and is changed by replacing a part of it ("/sandbox/" by "/shared/").
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use anyhow::{Result, anyhow, bail};
@@ -161,20 +162,26 @@ fn check_edits(edits: &[StorageEdit]) -> Result<Vec<StorageEdit>> {
     for e in edits {
         let mut e = e.clone();
         e.key = e.key.trim().to_string();
-        let (key, label, wide) = storage_field(&e.key).ok_or_else(|| anyhow!("champ inconnu : {:?}", e.key))?;
+        let (key, label, wide) = storage_field(&e.key).ok_or_else(|| anyhow!("{} {:?}", tr("unknown field:", "champ inconnu :"), e.key))?;
         if !seen.insert(key) {
-            bail!("{label} demandé deux fois");
+            bail!("{}", tr(format!("{label} asked for twice"), format!("{label} demandé deux fois")));
         }
         e.value = e.value.trim().to_string();
         if wide && key != "connection" {
             if e.find.is_empty() {
-                bail!("{label} : indiquez ce qu'il faut remplacer — un même nom donné à tous les datasets ne désignerait qu'un seul objet");
+                bail!(
+                    "{}",
+                    tr(
+                        format!("{label}: say what to replace — one name given to every dataset would point to a single object"),
+                        format!("{label} : indiquez ce qu'il faut remplacer — un même nom donné à tous les datasets ne désignerait qu'un seul objet")
+                    )
+                );
             }
         } else if !e.find.is_empty() {
-            bail!("{label} se remplace en entier");
+            bail!("{}", tr(format!("{label} is replaced whole"), format!("{label} se remplace en entier")));
         }
         if key == "connection" && e.value.is_empty() {
-            bail!("une connexion ne peut pas être vide");
+            bail!("{}", tr("a connection cannot be empty", "une connexion ne peut pas être vide"));
         }
         out.push(e);
     }
@@ -227,7 +234,7 @@ pub fn plan_storage(
         }
         let skip = |name: &str, reason: String| StorageSkip { r#ref: r.clone(), name: name.into(), reason, already: false };
         let Some(node) = g.node(r) else {
-            plan.refused.push(skip(r, "n'est plus dans le flow".into()));
+            plan.refused.push(skip(r, tr("is no longer in the flow", "n'est plus dans le flow").into()));
             continue;
         };
         if node.kind != NodeKind::Dataset {
@@ -237,12 +244,18 @@ pub fn plan_storage(
         if node.foreign() {
             plan.refused.push(skip(
                 &node.name,
-                format!("appartient au projet {} : son stockage se règle depuis là-bas", node.foreign_project),
+                tr(
+                    format!("belongs to project {}: its storage is set from there", node.foreign_project),
+                    format!("appartient au projet {} : son stockage se règle depuis là-bas", node.foreign_project),
+                ),
             ));
             continue;
         }
         let Some(def) = by_name.get(node.name.as_str()) else {
-            plan.refused.push(skip(&node.name, "absent de la liste des datasets du projet : sa définition n'a pas pu être lue".into()));
+            plan.refused.push(skip(
+                &node.name,
+                tr("missing from the project's dataset list: its definition could not be read", "absent de la liste des datasets du projet : sa définition n'a pas pu être lue").into(),
+            ));
             continue;
         };
         members.push((r.clone(), node.name.clone(), def));
@@ -287,13 +300,13 @@ pub fn plan_storage(
         for e in &edits {
             let (_, label, _) = storage_field(&e.key).unwrap();
             let Some(Value::String(from)) = params.get(&e.key) else {
-                change.skipped.push(format!("pas de champ « {} » dans sa définition", label.to_lowercase()));
+                change.skipped.push(tr(format!("no « {} » field in its definition", label.to_lowercase()), format!("pas de champ « {} » dans sa définition", label.to_lowercase())));
                 continue;
             };
             let mut to = e.value.clone();
             if !e.find.is_empty() {
                 if !from.contains(&e.find) {
-                    change.skipped.push(format!("« {} » absent de {}", e.find, from));
+                    change.skipped.push(tr(format!("« {} » not in {}", e.find, from), format!("« {} » absent de {}", e.find, from)));
                     continue;
                 }
                 to = from.replace(&e.find, &e.value);
@@ -326,19 +339,20 @@ pub fn plan_storage(
         } else if !change.skipped.is_empty() {
             plan.unchanged.push(skip(change.skipped.join(" · "), false));
         } else {
-            plan.unchanged.push(skip("déjà ainsi".into(), true));
+            plan.unchanged.push(skip(tr("already so", "déjà ainsi").into(), true));
         }
     }
     for conn in unverified {
-        plan.notes.push(format!(
-            "{conn} : type non vérifié — aucun dataset de ce projet n'y est, et l'instance ne l'a pas listée. Si ce n'est pas une connexion du même type que les datasets qui y vont, le premier build échouera."
+        plan.notes.push(tr(
+            format!("{conn}: type not checked — no dataset of this project is on it, and the instance did not list it. If it is not a connection of the same type as the datasets going there, the first build will fail."),
+            format!("{conn} : type non vérifié — aucun dataset de ce projet n'y est, et l'instance ne l'a pas listée. Si ce n'est pas une connexion du même type que les datasets qui y vont, le premier build échouera."),
         ));
     }
     if managed > 0 {
-        plan.notes.push(format!(
-            "{managed} dataset{} managé{} : les données déjà écrites restent à l'ancienne adresse, le prochain build écrira à la nouvelle.",
-            plural(managed),
-            plural(managed)
+        let s = plural(managed);
+        plan.notes.push(tr(
+            format!("{managed} managed dataset{s}: the data already written stays at the old address, the next build will write to the new one."),
+            format!("{managed} dataset{s} managé{s} : les données déjà écrites restent à l'ancienne adresse, le prochain build écrira à la nouvelle."),
         ));
     }
     Ok(plan)
@@ -369,27 +383,28 @@ fn connection_fits(
     if listed.iter().any(|n| n == conn) {
         return Fit::Confirmed;
     }
-    let what = if ty.is_empty() { "d'un type inconnu" } else { ty };
+    let what = if ty.is_empty() { tr("of an unknown type", "d'un type inconnu") } else { ty };
     if !seen.is_empty() {
-        let others: Vec<&str> = seen.iter().map(String::as_str).collect();
-        return Fit::Refused(format!(
-            "{conn} est une connexion {} et ce dataset est {what} : changer de type se fait dans DSS",
-            others.join("/")
+        let others = seen.iter().map(String::as_str).collect::<Vec<_>>().join("/");
+        return Fit::Refused(tr(
+            format!("{conn} is a {others} connection and this dataset is {what}: changing type is done in DSS"),
+            format!("{conn} est une connexion {others} et ce dataset est {what} : changer de type se fait dans DSS"),
         ));
     }
     // The instance was asked for every type in the set, so a connection it
     // listed under another one is known to be of that one.
     for (other, names) in instance {
         if other != ty && names.iter().any(|n| n == conn) {
-            return Fit::Refused(format!(
-                "{conn} est une connexion {other} et ce dataset est {what} : changer de type se fait dans DSS"
+            return Fit::Refused(tr(
+                format!("{conn} is a {other} connection and this dataset is {what}: changing type is done in DSS"),
+                format!("{conn} est une connexion {other} et ce dataset est {what} : changer de type se fait dans DSS"),
             ));
         }
     }
     // An instance that listed connections of this type, and not this one, has
     // answered: it is not one of them.
     if !listed.is_empty() {
-        return Fit::Refused(format!("l'instance ne connaît aucune connexion {ty} nommée {conn}"));
+        return Fit::Refused(tr(format!("the instance knows no {ty} connection named {conn}"), format!("l'instance ne connaît aucune connexion {ty} nommée {conn}")));
     }
     Fit::Unverified
 }
@@ -486,15 +501,15 @@ impl Client {
 /// refused dataset is left whole rather than half changed.
 pub fn apply_fields(def: &mut Obj, fields: &[FieldChange]) -> Result<()> {
     let Some(params) = def.get_mut("params").and_then(Value::as_object_mut) else {
-        bail!("définition sans paramètres de stockage");
+        bail!("{}", tr("definition without storage parameters", "définition sans paramètres de stockage"));
     };
     for f in fields {
-        let (_, label, _) = storage_field(&f.key).ok_or_else(|| anyhow!("champ inconnu : {:?}", f.key))?;
+        let (_, label, _) = storage_field(&f.key).ok_or_else(|| anyhow!("{} {:?}", tr("unknown field:", "champ inconnu :"), f.key))?;
         let Some(Value::String(cur)) = params.get(&f.key) else {
-            bail!("pas de champ « {} » dans sa définition", label.to_lowercase());
+            bail!("{}", tr(format!("no « {} » field in its definition", label.to_lowercase()), format!("pas de champ « {} » dans sa définition", label.to_lowercase())));
         };
         if *cur != f.from {
-            bail!("modifié depuis le plan : {} vaut maintenant {:?}", label.to_lowercase(), cur);
+            bail!("{} {} {:?}", tr("changed since the plan:", "modifié depuis le plan :"), tr(format!("{} is now", label.to_lowercase()), format!("{} vaut maintenant", label.to_lowercase())), cur);
         }
     }
     for f in fields {

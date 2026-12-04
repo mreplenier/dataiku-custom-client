@@ -14,6 +14,7 @@
 //! The settings travel as a JSON object for the usual reason: a write is what a
 //! read returned with only the changed fields replaced.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::{Result, bail};
@@ -142,7 +143,7 @@ impl Client {
             return Ok(def);
         }
         match self.get::<Value>(&format!("{base}/payload"), SCRIPT_QUERY).await {
-            Err(e) => def.payload_note = format!("script illisible : {e:#}"),
+            Err(e) => def.payload_note = tr(format!("unreadable script: {e:#}"), format!("script illisible : {e:#}")),
             Ok(raw) => {
                 (def.payload, def.payload_from, def.payload_note) = read_payload(&raw);
                 def.payload_read = !def.payload_from.is_empty();
@@ -164,7 +165,7 @@ impl Client {
         match from {
             SCRIPT_ENDPOINT_TEXT => self.put::<Value>(&path, SCRIPT_QUERY, &payload).await.map(|_| ()),
             SCRIPT_ENDPOINT_OBJECT => self.put::<Value>(&path, SCRIPT_QUERY, &json!({"script": payload})).await.map(|_| ()),
-            _ => bail!("le script n'a pas été lu sur l'endpoint payload : il ne peut pas y être écrit"),
+            _ => bail!("{}", tr("the script was not read from the payload endpoint: it cannot be written there", "le script n'a pas été lu sur l'endpoint payload : il ne peut pas y être écrit")),
         }
     }
 }
@@ -198,14 +199,14 @@ fn read_payload(raw: &Value) -> (String, String, String) {
                 (
                     String::new(),
                     String::new(),
-                    format!(
-                        "script introuvable : l'instance a répondu un objet sans champ script ({})",
-                        keys.join(", ")
-                    ),
+                    {
+                        let keys = keys.join(", ");
+                        tr(format!("script not found: the instance answered an object without a script field ({keys})"), format!("script introuvable : l'instance a répondu un objet sans champ script ({keys})"))
+                    },
                 )
             }
         },
-        _ => (String::new(), String::new(), "script illisible : réponse de l'instance dans une forme inconnue".into()),
+        _ => (String::new(), String::new(), tr("unreadable script: the instance answered in an unknown shape", "script illisible : réponse de l'instance dans une forme inconnue").into()),
     }
 }
 
@@ -244,7 +245,7 @@ pub struct StepView {
     pub effect: StepEffect,
     /// The step in one line of French.
     pub summary: String,
-    /// The verb alone — "Construit", "Lance", "Vide": the inspector lays a step
+    /// The verb alone — "Builds", "Runs", "Clears": the inspector lays a step
     /// out rather than printing it.
     pub action: String,
     /// The build mode in French, when this client can name it.
@@ -311,7 +312,11 @@ pub fn read_step_code(raw: &Obj) -> Option<StepCode> {
         }
     }
     if code.field.is_empty() {
-        code.note = "le code de cette étape n'a pas été trouvé dans ses paramètres : il ne peut pas être lu ni modifié d'ici".into();
+        code.note = tr(
+            "this step's code was not found in its parameters: it can be neither read nor changed from here",
+            "le code de cette étape n'a pas été trouvé dans ses paramètres : il ne peut pas être lu ni modifié d'ici",
+        )
+        .into();
         return Some(code);
     }
     if language == "sql" {
@@ -371,7 +376,7 @@ pub fn read_scenario(settings: Option<&Obj>) -> ScenarioView {
         ..Default::default()
     };
     if settings.is_none() {
-        v.note = "scénario illisible : aucune définition n'a été rendue.".into();
+        v.note = tr("unreadable scenario: no definition was returned.", "scénario illisible : aucune définition n'a été rendue.").into();
         return v;
     }
     v.triggers = maps_at(Some(s), &["triggers"]).into_iter().enumerate().map(|(i, t)| read_trigger(t, i)).collect();
@@ -379,7 +384,7 @@ pub fn read_scenario(settings: Option<&Obj>) -> ScenarioView {
     if params.is_none() && !scenario_has_script(s) {
         // A script-bodied scenario has no steps, and that is not a gap. One that
         // should have had them and did not is.
-        v.note = "aucun paramètre lisible dans ce scénario : ni étapes, ni rapporteurs.".into();
+        v.note = tr("no readable parameter in this scenario: neither steps nor reporters.", "aucun paramètre lisible dans ce scénario : ni étapes, ni rapporteurs.").into();
     }
     let mut seen = HashSet::new();
     for (i, raw) in maps_at(params, &["steps"]).into_iter().enumerate() {
@@ -402,7 +407,11 @@ pub fn read_scenario(settings: Option<&Obj>) -> ScenarioView {
         // A script declares nothing it writes: a fact about the reading.
         v.partial = true;
         if v.note.is_empty() {
-            v.note = "scénario écrit en code : ce qu'il construit n'est pas déclaré et ne peut pas être lu d'ici.".into();
+            v.note = tr(
+                "scenario written as code: what it builds is not declared and cannot be read from here.",
+                "scénario écrit en code : ce qu'il construit n'est pas déclaré et ne peut pas être lu d'ici.",
+            )
+            .into();
         }
     }
     v
@@ -413,15 +422,15 @@ pub fn read_scenario(settings: Option<&Obj>) -> ScenarioView {
 /// costs a step its reading forever, silently.
 fn known_idle_step(ty: &str) -> Option<&'static str> {
     Some(match ty {
-        "send_report" => "Envoie un rapport",
-        "compute_metrics" => "Calcule des métriques",
-        "check_dataset" => "Exécute des contrôles",
-        "check_consistency" => "Vérifie la cohérence du flow",
-        "set_project_vars" => "Modifie des variables de projet",
-        "define_vars" => "Définit des variables de scénario",
-        "kill_scenario" => "Arrête un scénario",
-        "create_bundle" => "Crée un bundle",
-        "package_api_service" => "Paquette un service d'API",
+        "send_report" => tr("Sends a report", "Envoie un rapport"),
+        "compute_metrics" => tr("Computes metrics", "Calcule des métriques"),
+        "check_dataset" => tr("Runs checks", "Exécute des contrôles"),
+        "check_consistency" => tr("Checks the flow's consistency", "Vérifie la cohérence du flow"),
+        "set_project_vars" => tr("Changes project variables", "Modifie des variables de projet"),
+        "define_vars" => tr("Defines scenario variables", "Définit des variables de scénario"),
+        "kill_scenario" => tr("Stops a scenario", "Arrête un scénario"),
+        "create_bundle" => tr("Creates a bundle", "Crée un bundle"),
+        "package_api_service" => tr("Packages an API service", "Paquette un service d'API"),
         _ => return None,
     })
 }
@@ -430,9 +439,9 @@ fn known_idle_step(ty: &str) -> Option<&'static str> {
 /// declared nowhere.
 fn code_step(ty: &str) -> Option<&'static str> {
     Some(match ty {
-        "custom_python" | "exec_python" => "Exécute du Python",
-        "exec_sql" => "Exécute du SQL",
-        "custom_step" => "Exécute une étape personnalisée",
+        "custom_python" | "exec_python" => tr("Runs Python", "Exécute du Python"),
+        "exec_sql" => tr("Runs SQL", "Exécute du SQL"),
+        "custom_step" => tr("Runs a custom step", "Exécute une étape personnalisée"),
         _ => return None,
     })
 }
@@ -440,9 +449,9 @@ fn code_step(ty: &str) -> Option<&'static str> {
 /// The build modes in the words the rest of this window uses for them.
 fn build_mode_words(mode: &str) -> &'static str {
     match mode.to_uppercase().as_str() {
-        "RECURSIVE_BUILD" | "RECURSIVE_MISSING_ONLY" => "ce qui manque en amont",
-        "RECURSIVE_FORCED_BUILD" => "tout l'amont, de force",
-        "NON_RECURSIVE_FORCED_BUILD" => "cet objet seul",
+        "RECURSIVE_BUILD" | "RECURSIVE_MISSING_ONLY" => tr("what is missing upstream", "ce qui manque en amont"),
+        "RECURSIVE_FORCED_BUILD" => tr("all of upstream, forced", "tout l'amont, de force"),
+        "NON_RECURSIVE_FORCED_BUILD" => tr("this object alone", "cet objet seul"),
         _ => "",
     }
 }
@@ -466,7 +475,7 @@ fn read_step(raw: &Obj, i: usize) -> StepView {
     if ty == "build_flowitem" || ty == "build" {
         step.effect = StepEffect::Builds;
         step.builds = build_refs(params);
-        step.action = "Construit".into();
+        step.action = tr("Builds", "Construit").into();
         // jobType is what a real instance calls it; buildMode costs nothing.
         let mode = first_string(p, &["jobType", "buildMode"]);
         step.mode = build_mode_words(mode).into();
@@ -475,21 +484,24 @@ fn read_step(raw: &Obj, i: usize) -> StepView {
             // A build that named nothing resolvable is a gap, not a build of
             // nothing.
             step.effect = StepEffect::Unread;
-            step.reason = "étape de construction dont les objets n'ont pas pu être lus".into();
+            step.reason = tr("build step whose objects could not be read", "étape de construction dont les objets n'ont pas pu être lus").into();
         }
     } else if ty == "run_scenario" {
         step.effect = StepEffect::NoBuild;
-        step.action = "Lance".into();
+        step.action = tr("Runs", "Lance").into();
         step.scenarios = scenario_refs(p);
-        step.summary =
-            if step.scenarios.is_empty() { "Lance un autre scénario".into() } else { format!("Lance {}", step.scenarios.join(", ")) };
+        step.summary = if step.scenarios.is_empty() {
+            tr("Runs another scenario", "Lance un autre scénario").into()
+        } else {
+            format!("{} {}", tr("Runs", "Lance"), step.scenarios.join(", "))
+        };
     } else if ty == "clear_items" {
         // Emptying is a write, and the opposite of a build: these refs in
         // `builds` would let coverage say a scenario builds a table it empties.
         step.effect = StepEffect::NoBuild;
-        step.action = "Vide".into();
+        step.action = tr("Clears", "Vide").into();
         step.clears = build_refs(params);
-        step.summary = format!("Vide {}", human_refs(&step.clears));
+        step.summary = format!("{} {}", tr("Clears", "Vide"), human_refs(&step.clears));
     } else if let Some(words) = known_idle_step(&ty) {
         step.effect = StepEffect::NoBuild;
         step.action = words.into();
@@ -498,13 +510,13 @@ fn read_step(raw: &Obj, i: usize) -> StepView {
         step.effect = StepEffect::Unread;
         step.action = words.into();
         step.summary = words.into();
-        step.reason = "ce que ce code écrit n'est déclaré nulle part et ne peut pas être lu d'ici".into();
+        step.reason = tr("what this code writes is declared nowhere and cannot be read from here", "ce que ce code écrit n'est déclaré nulle part et ne peut pas être lu d'ici").into();
         step.code = read_step_code(raw);
     } else {
         step.effect = StepEffect::Unread;
-        step.action = format!("Étape {ty}");
-        step.summary = format!("Étape {ty}");
-        step.reason = format!("étape {ty} : ce qu'elle écrit n'est pas déclaré");
+        step.action = format!("{} {ty}", tr("Step", "Étape"));
+        step.summary = step.action.clone();
+        step.reason = tr(format!("{ty} step: what it writes is not declared"), format!("étape {ty} : ce qu'elle écrit n'est pas déclaré"));
     }
     step
 }
@@ -543,7 +555,7 @@ fn scenario_refs(params: &Obj) -> Vec<String> {
 }
 
 fn build_summary(refs: &[String], mode: &str) -> String {
-    let mut out = format!("Construit {}", human_refs(refs));
+    let mut out = format!("{} {}", tr("Builds", "Construit"), human_refs(refs));
     let words = build_mode_words(mode);
     if !words.is_empty() {
         out += &format!(" — {words}");
@@ -555,9 +567,9 @@ fn build_summary(refs: &[String], mode: &str) -> String {
 /// datasets has a name worth reading and thirty-nine that are not.
 fn human_refs(refs: &[String]) -> String {
     match refs.len() {
-        0 => "des objets non nommés".into(),
+        0 => tr("unnamed objects", "des objets non nommés").into(),
         1 => refs[0].clone(),
-        n => format!("{} et {} autre(s)", refs[0], n - 1),
+        n => tr(format!("{} and {} other(s)", refs[0], n - 1), format!("{} et {} autre(s)", refs[0], n - 1)),
     }
 }
 
@@ -578,103 +590,105 @@ fn read_trigger(raw: &Obj, i: usize) -> TriggerView {
                 t.datasets = strings_at(params, &["datasetsRefs", "datasets"]);
             }
             if t.datasets.is_empty() {
-                t.summary = "Quand un dataset change".into();
-                t.reason = "déclencheur sur changement dont les datasets n'ont pas pu être lus".into();
+                t.summary = tr("When a dataset changes", "Quand un dataset change").into();
+                t.reason = tr("change trigger whose datasets could not be read", "déclencheur sur changement dont les datasets n'ont pas pu être lus").into();
             } else {
-                t.summary = format!("Quand {} change", human_refs(&t.datasets));
+                let what = human_refs(&t.datasets);
+                t.summary = tr(format!("When {what} changes"), format!("Quand {what} change"));
             }
         }
         "" => {
-            t.r#type = format!("déclencheur {}", i + 1);
-            t.reason = "déclencheur sans type lisible".into();
+            t.r#type = format!("{} {}", tr("trigger", "déclencheur"), i + 1);
+            t.reason = tr("trigger without a readable type", "déclencheur sans type lisible").into();
         }
         other => {
             // Named, not phrased: no schedule is invented for a type never seen.
-            t.summary = format!("Déclencheur {other}");
-            t.reason = format!("déclencheur {other} : sa période n'est pas lue ici");
+            t.summary = format!("{} {other}", tr("Trigger", "Déclencheur"));
+            t.reason = tr(format!("{other} trigger: its period is not read here"), format!("déclencheur {other} : sa période n'est pas lue ici"));
         }
     }
     t
 }
 
-/// A time trigger in words, refused when its fields do not add up to one. "Tous
-/// les jours à 02:00" is the sort of sentence nobody re-checks, so only the
+/// A time trigger in words, refused when its fields do not add up to one.
+/// "Every day at 02:00" is the sort of sentence nobody re-checks, so only the
 /// shapes whose fields are all present and unambiguous are phrased.
 fn temporal_words(params: &Obj) -> (String, String) {
     let hour = int_at(params, &["hour", "startHour"]);
     let minute = int_at(params, &["minute", "startMinute"]).unwrap_or(0);
     let unit = first_string(params, &["repeatFrequencyUnit", "unit", "frequency"]).to_uppercase();
     let every = int_at(params, &["repeatFrequency", "every"]);
-    let at = format!("{:02}h{:02}", hour.unwrap_or(0), minute);
+    let (h, m) = (hour.unwrap_or(0), minute);
+    let at = tr(format!("{h:02}:{m:02}"), format!("{h:02}h{m:02}"));
     let s = |a: String, b: &str| (a, b.to_string());
     match unit.as_str() {
         "DAILY" | "DAY" | "DAYS" => {
             if hour.is_none() {
-                return s("Tous les jours".into(), "heure du déclencheur quotidien non lue");
+                return s(tr("Every day", "Tous les jours").into(), tr("daily trigger's hour not read", "heure du déclencheur quotidien non lue"));
             }
             match every {
-                Some(e) if e > 1 => s(format!("Tous les {e} jours à {at}"), ""),
-                _ => s(format!("Tous les jours à {at}"), ""),
+                Some(e) if e > 1 => s(tr(format!("Every {e} days at {at}"), format!("Tous les {e} jours à {at}")), ""),
+                _ => s(tr(format!("Every day at {at}"), format!("Tous les jours à {at}")), ""),
             }
         }
         "HOURLY" | "HOUR" | "HOURS" => match every {
-            Some(e) if e > 1 => s(format!("Toutes les {e} heures"), ""),
-            _ => s("Toutes les heures".into(), ""),
+            Some(e) if e > 1 => s(tr(format!("Every {e} hours"), format!("Toutes les {e} heures")), ""),
+            _ => s(tr("Every hour", "Toutes les heures").into(), ""),
         },
         "WEEKLY" | "WEEK" | "WEEKS" => {
             let days = strings_at(params, &["daysOfWeek", "days"]);
             if days.is_empty() {
-                return s("Toutes les semaines".into(), "jours de la semaine non lus");
+                return s(tr("Every week", "Toutes les semaines").into(), tr("days of the week not read", "jours de la semaine non lus"));
             }
-            let fr = days_in_french(&days).join(", ");
+            let named = day_names(&days).join(", ");
             if hour.is_none() {
-                return s(format!("Le {fr}"), "heure du déclencheur hebdomadaire non lue");
+                return s(tr(format!("On {named}"), format!("Le {named}")), tr("weekly trigger's hour not read", "heure du déclencheur hebdomadaire non lue"));
             }
-            s(format!("Le {fr} à {at}"), "")
+            s(tr(format!("On {named} at {at}"), format!("Le {named} à {at}")), "")
         }
         "MONTHLY" | "MONTH" | "MONTHS" => {
             let when = monthly_words(first_string(params, &["monthlyRunOn"]));
             if when.is_empty() {
-                return s("Tous les mois".into(), "jour du mois non lu");
+                return s(tr("Every month", "Tous les mois").into(), tr("day of the month not read", "jour du mois non lu"));
             }
             if hour.is_none() {
-                return s(format!("Tous les mois, {when}"), "heure du déclencheur mensuel non lue");
+                return s(tr(format!("Every month, {when}"), format!("Tous les mois, {when}")), tr("monthly trigger's hour not read", "heure du déclencheur mensuel non lue"));
             }
-            s(format!("Tous les mois, {when} à {at}"), "")
+            s(tr(format!("Every month, {when} at {at}"), format!("Tous les mois, {when} à {at}")), "")
         }
         _ if hour.is_some() => {
             // An hour and no period: worth showing, and explicitly not a schedule.
-            s(format!("À {at}"), "période du déclencheur non lue : seule l'heure a pu être lue")
+            s(tr(format!("At {at}"), format!("À {at}")), tr("trigger's period not read: only the hour could be read", "période du déclencheur non lue : seule l'heure a pu être lue"))
         }
-        _ => s("Déclencheur temporel".into(), "période du déclencheur non lue"),
+        _ => s(tr("Time trigger", "Déclencheur temporel").into(), tr("trigger's period not read", "période du déclencheur non lue")),
     }
 }
 
 /// Which part of the month, in the spellings a real instance answers with.
 fn monthly_words(v: &str) -> &'static str {
     match v.to_uppercase().as_str() {
-        "FIRST_WEEK" => "la première semaine",
-        "SECOND_WEEK" => "la deuxième semaine",
-        "THIRD_WEEK" => "la troisième semaine",
-        "FOURTH_WEEK" => "la quatrième semaine",
-        "LAST_WEEK" => "la dernière semaine",
-        "LAST_DAY" => "le dernier jour",
-        "ON_THE_DAY" => "le jour dit",
+        "FIRST_WEEK" => tr("the first week", "la première semaine"),
+        "SECOND_WEEK" => tr("the second week", "la deuxième semaine"),
+        "THIRD_WEEK" => tr("the third week", "la troisième semaine"),
+        "FOURTH_WEEK" => tr("the fourth week", "la quatrième semaine"),
+        "LAST_WEEK" => tr("the last week", "la dernière semaine"),
+        "LAST_DAY" => tr("the last day", "le dernier jour"),
+        "ON_THE_DAY" => tr("on the day set", "le jour dit"),
         _ => "",
     }
 }
 
-fn days_in_french(days: &[String]) -> Vec<String> {
+fn day_names(days: &[String]) -> Vec<String> {
     days.iter()
         .map(|d| {
             match d.to_uppercase().as_str() {
-                "MONDAY" => "lundi",
-                "TUESDAY" => "mardi",
-                "WEDNESDAY" => "mercredi",
-                "THURSDAY" => "jeudi",
-                "FRIDAY" => "vendredi",
-                "SATURDAY" => "samedi",
-                "SUNDAY" => "dimanche",
+                "MONDAY" => tr("Monday", "lundi"),
+                "TUESDAY" => tr("Tuesday", "mardi"),
+                "WEDNESDAY" => tr("Wednesday", "mercredi"),
+                "THURSDAY" => tr("Thursday", "jeudi"),
+                "FRIDAY" => tr("Friday", "vendredi"),
+                "SATURDAY" => tr("Saturday", "samedi"),
+                "SUNDAY" => tr("Sunday", "dimanche"),
                 _ => d.as_str(),
             }
             .to_string()
@@ -815,12 +829,12 @@ impl Client {
     /// it refuses and says why — that is the answer, not a gap.
     pub async fn new_scenario(&self, project_key: &str, from: &str, id: &str, name: &str) -> Result<Obj> {
         if from.is_empty() {
-            bail!("aucun scénario à copier : le premier scénario d'un projet se crée dans DSS, les suivants s'en inspireront");
+            bail!("{}", tr("no scenario to copy: a project's first scenario is created in DSS, the next ones will follow it", "aucun scénario à copier : le premier scénario d'un projet se crée dans DSS, les suivants s'en inspireront"));
         }
         // The read's own error stays underneath: a model that is not there is
         // a 404, with its hint, not a gateway failure.
         let source = self.scenario_def(project_key, from).await.map_err(|e| {
-            let said = format!("modèle {from} illisible : {e:#}");
+            let said = tr(format!("unreadable model {from}: {e:#}"), format!("modèle {from} illisible : {e:#}"));
             e.context(said)
         })?;
         let def = clean_scenario(&source.settings, id, name);

@@ -2,6 +2,7 @@
 //! can be completed at the caret. Nothing here reads from or writes to DSS:
 //! the answers follow the keystrokes.
 
+use crate::i18n::tr;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{Method, StatusCode};
@@ -25,7 +26,7 @@ pub(crate) fn is_sql_type(recipe_type: &str) -> bool {
 /// A request body of at most `max` bytes.
 fn bounded<T: serde::de::DeserializeOwned>(raw: &Bytes, max: usize) -> Result<T, Response> {
     if raw.len() > max {
-        return Err(bad("corps de requête illisible: http: request body too large"));
+        return Err(bad(tr("unreadable request body: http: request body too large", "corps de requête illisible: http: request body too large")));
     }
     super::body(raw)
 }
@@ -68,7 +69,7 @@ pub(crate) async fn handle_format(State(s): State<Server>, method: Method, raw: 
         Err(r) => return r,
     };
     if !is_sql_type(&req.r#type) {
-        return refuse(StatusCode::UNPROCESSABLE_ENTITY, "Seul le SQL se formate ici.");
+        return refuse(StatusCode::UNPROCESSABLE_ENTITY, tr("Only SQL is formatted here.", "Seul le SQL se formate ici."));
     }
     let (code, changes) = format_sql(&req.code, &s.format_options());
     ok(&FormatResponse { code, changes })

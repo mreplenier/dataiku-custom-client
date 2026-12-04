@@ -7,6 +7,7 @@
 //! anything the database path refuses or fails on, goes through DSS's data
 //! endpoint, and the answer says which one it was and why.
 
+use crate::i18n::tr;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -64,8 +65,12 @@ pub(crate) struct DatasetSource {
 }
 
 /// A read of a dataset whose schema was never computed.
-const NO_SCHEMA_NOTE: &str =
-    "Ce dataset n'a pas de schéma dans DSS (jamais calculé) : les colonnes et les lignes viennent directement de la table.";
+fn no_schema_note() -> &'static str {
+    tr(
+        "This dataset has no schema in DSS (never computed): the columns and rows come straight from the table.",
+        "Ce dataset n'a pas de schéma dans DSS (jamais calculé) : les colonnes et les lignes viennent directement de la table.",
+    )
+}
 
 fn has_column(schema: &[Column], name: &str) -> bool {
     schema.iter().any(|c| c.name == name)
@@ -119,7 +124,7 @@ impl Server {
                         src.schema = cols;
                         src.from_table = true;
                     }
-                    Err(e) => src.no_schema = format!("la table n'a pas pu être interrogée : {}", dss_message(&e)),
+                    Err(e) => src.no_schema = tr(format!("the table could not be queried: {}", dss_message(&e)), format!("la table n'a pas pu être interrogée : {}", dss_message(&e))),
                 },
             }
         }
@@ -137,7 +142,7 @@ impl Server {
         }
         let missing = spec.sort.iter().map(|s| &s.column).chain(&spec.columns).find(|c| !has_column(&src.schema, c));
         if let Some(c) = missing {
-            return Err(RowsError::Refused(StatusCode::BAD_REQUEST, format!("la colonne {c} n'est pas dans le schéma du dataset")));
+            return Err(RowsError::Refused(StatusCode::BAD_REQUEST, tr(format!("column {c} is not in the dataset's schema"), format!("la colonne {c} n'est pas dans le schéma du dataset"))));
         }
 
         // Without a schema in DSS, its data endpoint has nothing to read
@@ -163,18 +168,18 @@ impl Server {
             Some(p) if wants_db && fallback.is_empty() => match client.dataset_table_sample(project, p, SAMPLE_LIMIT, spec).await {
                 Ok(mut res) => {
                     if src.from_table {
-                        res.sample.notes.insert(0, NO_SCHEMA_NOTE.into());
+                        res.sample.notes.insert(0, no_schema_note().into());
                     }
                     return Ok(res);
                 }
                 Err(e) => {
                     if dss::is_forbidden(&e) {
-                        fallback = format!("la clé n'a pas le droit d'interroger la connexion {}", p.target.connection);
+                        fallback = tr(format!("the key is not allowed to query connection {}", p.target.connection), format!("la clé n'a pas le droit d'interroger la connexion {}", p.target.connection));
                         self.sql_refused.lock().unwrap().insert(refused_key.clone().unwrap(), fallback.clone());
                     } else {
-                        fallback = format!("la base n'a pas pu être interrogée directement : {}", dss_message(&e));
+                        fallback = tr(format!("the database could not be queried directly: {}", dss_message(&e)), format!("la base n'a pas pu être interrogée directement : {}", dss_message(&e)));
                     }
-                    crate::journal!("ui: lecture directe de {project}/{name} refusée, lue par DSS: {e:#}");
+                    crate::journal!("ui: direct read of {project}/{name} refused, read through DSS: {e:#}");
                 }
             },
             None if wants_db => fallback = src.why.clone(),
@@ -189,7 +194,10 @@ impl Server {
         if spec.random && !spec.filter.is_empty() {
             return Err(RowsError::Refused(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                format!("Tirage au hasard et filtre ensemble : seulement quand la base peut être interrogée directement ({fallback})."),
+                tr(
+                    format!("Random draw and filter together: only when the database can be queried directly ({fallback})."),
+                    format!("Tirage au hasard et filtre ensemble : seulement quand la base peut être interrogée directement ({fallback})."),
+                ),
             ));
         }
         let mut res = match client.dataset_sample(project, name, &src.schema, SAMPLE_LIMIT, &dss_spec).await {
@@ -198,10 +206,13 @@ impl Server {
                 let why = if src.no_schema.is_empty() { &fallback } else { &src.no_schema };
                 return Err(RowsError::Refused(
                     StatusCode::UNPROCESSABLE_ENTITY,
-                    format!(
-                        "Ce dataset n'a pas de schéma dans DSS — il n'a jamais été calculé — et sa table ne s'est pas laissé lire directement ({why}) : DSS n'en lit pas les lignes ({}). Calculer le schéma depuis la recipe qui l'écrit, ou dans DSS, le rendra lisible.",
-                        dss_message(&e)
-                    ),
+                    {
+                        let said = dss_message(&e);
+                        tr(
+                            format!("This dataset has no schema in DSS — it was never computed — and its table could not be read directly ({why}): DSS does not read its rows ({said}). Computing the schema from the recipe that writes it, or in DSS, will make it readable."),
+                            format!("Ce dataset n'a pas de schéma dans DSS — il n'a jamais été calculé — et sa table ne s'est pas laissé lire directement ({why}) : DSS n'en lit pas les lignes ({said}). Calculer le schéma depuis la recipe qui l'écrit, ou dans DSS, le rendra lisible."),
+                        )
+                    },
                 ));
             }
             Err(e) => return Err(e.into()),
@@ -209,7 +220,11 @@ impl Server {
         if src.schema.is_empty() && !res.sample.columns.is_empty() {
             res.sample.notes.insert(
                 0,
-                "Ce dataset n'a pas de schéma dans DSS : les colonnes sont celles que DSS a rendues avec les lignes, sans leur type.".into(),
+                tr(
+                    "This dataset has no schema in DSS: the columns are those DSS returned with the rows, without their type.",
+                    "Ce dataset n'a pas de schéma dans DSS : les colonnes sont celles que DSS a rendues avec les lignes, sans leur type.",
+                )
+                .into(),
             );
         }
         res.source.fallback = fallback.clone();
@@ -217,7 +232,7 @@ impl Server {
             res.source.why = match &src.plan {
                 None => src.why.clone(),
                 Some(_) if !fallback.is_empty() => fallback.clone(),
-                Some(p) => format!("la connexion {} n'est pas dans les réglages de lecture directe", p.target.connection),
+                Some(p) => tr(format!("connection {} is not in the direct-read settings", p.target.connection), format!("la connexion {} n'est pas dans les réglages de lecture directe", p.target.connection)),
             };
         }
         res.queryable = src.plan.is_some() && fallback.is_empty();
@@ -229,7 +244,7 @@ impl Server {
         if spec.sort.is_some() {
             res.sample
                 .notes
-                .insert(0, format!("Le tri n'a pas pu être fait par la base ({fallback}) : ce sont les lignes lues qui sont triées, à l'écran."));
+                .insert(0, tr(format!("The database could not sort ({fallback}): the rows read are sorted, on screen."), format!("Le tri n'a pas pu être fait par la base ({fallback}) : ce sont les lignes lues qui sont triées, à l'écran.")));
         }
         Ok(res)
     }
@@ -246,7 +261,7 @@ fn read_spec_of(q: &Params) -> Result<ReadSpec, RowsError> {
 pub(crate) async fn handle_dataset_data(State(s): State<Server>, q: Params) -> Response {
     let (project, name) = (param(&q, "project").trim(), param(&q, "name").trim());
     if project.is_empty() || name.is_empty() {
-        return bad("paramètres project et name requis");
+        return bad(tr("project and name parameters required", "paramètres project et name requis"));
     }
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -292,7 +307,7 @@ impl Server {
         let src = within(120, self.dataset_source(client, project, name)).await.map_err(failed)?;
         let refuse = |status, error| Err((status, ErrorResponse { error, hint: String::new() }));
         let Some(plan) = &src.plan else {
-            return refuse(StatusCode::UNPROCESSABLE_ENTITY, format!("Comptage impossible : {}.", src.why));
+            return refuse(StatusCode::UNPROCESSABLE_ENTITY, tr(format!("Count impossible: {}.", src.why), format!("Comptage impossible : {}.", src.why)));
         };
         if let Err(e) = filter_formula(filter, &src.schema) {
             return refuse(StatusCode::BAD_REQUEST, format!("{e:#}"));
@@ -301,7 +316,7 @@ impl Server {
         match n {
             Ok(count) => Ok(CountResponse { count, sql }),
             Err(e) if dss::is_forbidden(&e) => Err(failed(e)),
-            Err(e) => Err((StatusCode::BAD_GATEWAY, ErrorResponse { error: format!("Le comptage a échoué : {}", dss_message(&e)), hint: sql })),
+            Err(e) => Err((StatusCode::BAD_GATEWAY, ErrorResponse { error: tr(format!("The count failed: {}", dss_message(&e)), format!("Le comptage a échoué : {}", dss_message(&e))), hint: sql })),
         }
     }
 }
@@ -322,12 +337,12 @@ pub(crate) struct DataDiffResponse {
 
 /// Reads the same rows of one dataset on two instances and matches them by
 /// key. The rows read on one side only are then asked of the other directly,
-/// so that « absente » is said only of a row the other side, asked, did not
+/// so that « missing » is said only of a row the other side, asked, did not
 /// have.
 pub(crate) async fn handle_data_diff(State(s): State<Server>, q: Params) -> Response {
     let (project, name, against) = (param(&q, "project").trim(), param(&q, "name").trim(), param(&q, "against").trim());
     if project.is_empty() || name.is_empty() || against.is_empty() {
-        return bad("paramètres project, name et against requis");
+        return bad(tr("project, name and against parameters required", "paramètres project, name et against requis"));
     }
     let here = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -389,7 +404,7 @@ async fn diff_rows(
     let there_src = match there_src {
         Ok(src) => src,
         Err(e) if dss::is_not_found(&e) => {
-            return Err(RowsError::Refused(StatusCode::NOT_FOUND, format!("le dataset {name} est introuvable sur {}", there.instance().name)));
+            return Err(RowsError::Refused(StatusCode::NOT_FOUND, tr(format!("dataset {name} cannot be found on {}", there.instance().name), format!("le dataset {name} est introuvable sur {}", there.instance().name))));
         }
         Err(e) => return Err(e.into()),
     };
@@ -400,7 +415,7 @@ async fn diff_rows(
     let at = Ctx { s, project, name, spec: &spec, both_tables };
     let (here_rows, there_rows) = if !key.is_empty() {
         if !has_column(&here_src.schema, &key) || !has_column(&there_src.schema, &key) {
-            return Err(RowsError::Refused(StatusCode::BAD_REQUEST, format!("la clé {key} n'est pas une colonne des deux côtés")));
+            return Err(RowsError::Refused(StatusCode::BAD_REQUEST, tr(format!("key {key} is not a column on both sides"), format!("la clé {key} n'est pas une colonne des deux côtés"))));
         }
         at.read_both(here, &here_src, there, &there_src, &key).await?
     } else {
@@ -411,14 +426,18 @@ async fn diff_rows(
         let Some(k) = candidates.first() else {
             return Err(RowsError::Refused(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                "Aucune colonne n'identifie les lignes lues (toujours remplie, jamais deux fois la même valeur) : choisir une clé.".into(),
+                tr(
+                    "No column identifies the rows read (always filled, never the same value twice): pick a key.",
+                    "Aucune colonne n'identifie les lignes lues (toujours remplie, jamais deux fois la même valeur) : choisir une clé.",
+                )
+                .into(),
             ));
         };
         key = k.clone();
         if !has_column(&there_src.schema, &key) {
             return Err(RowsError::Refused(
                 StatusCode::BAD_REQUEST,
-                format!("la clé {key} n'est pas une colonne sur {} : en choisir une autre", there.instance().name),
+                tr(format!("key {key} is not a column on {}: pick another", there.instance().name), format!("la clé {key} n'est pas une colonne sur {} : en choisir une autre", there.instance().name)),
             ));
         }
         if both_tables {
@@ -429,34 +448,37 @@ async fn diff_rows(
     };
 
     let candidates = key_candidates(&here_rows.sample);
-    let (hh, mut hr) = (header_of(&here_rows.sample), here_rows.sample.rows.clone());
-    let (th, mut tr) = (header_of(&there_rows.sample), there_rows.sample.rows.clone());
+    let (hh, mut hrows) = (header_of(&here_rows.sample), here_rows.sample.rows.clone());
+    let (th, mut trows) = (header_of(&there_rows.sample), there_rows.sample.rows.clone());
     let (ask_there, ask_here) =
-        missing_keys(&hh, &hr, &th, &tr, &key).map_err(|e| RowsError::Refused(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")))?;
+        missing_keys(&hh, &hrows, &th, &trows, &key).map_err(|e| RowsError::Refused(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")))?;
 
     // The lookups: unfiltered, since a row that fails the filter on one side
     // only is a row that changed, not one that is missing.
     let ((found_there, ok_there), (found_here, ok_here)) =
         tokio::join!(at.lookup(there, &there_src, &key, ask_there), at.lookup(here, &here_src, &key, ask_here));
     if let Some((h, rows)) = found_there {
-        tr.extend(reorder(&h, rows, &th));
+        trows.extend(reorder(&h, rows, &th));
     }
     if let Some((h, rows)) = found_here {
-        hr.extend(reorder(&h, rows, &hh));
+        hrows.extend(reorder(&h, rows, &hh));
     }
-    let diff = compare_rows(&hh, &hr, &th, &tr, &key, &here_src.schema, ok_here, ok_there)
+    let diff = compare_rows(&hh, &hrows, &th, &trows, &key, &here_src.schema, ok_here, ok_there)
         .map_err(|e| RowsError::Refused(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")))?;
     let mut notes = vec![];
     if !ok_there || !ok_here {
-        notes.push("Les lignes lues d'un seul côté n'ont pas pu être cherchées de l'autre : elles restent non vérifiées.".into());
+        notes.push(tr("The rows read on one side only could not be looked for on the other: they stay unchecked.", "Les lignes lues d'un seul côté n'ont pas pu être cherchées de l'autre : elles restent non vérifiées.").into());
     }
     if !here_rows.sample.cut.is_empty() || !there_rows.sample.cut.is_empty() {
-        notes.push("Les valeurs coupées à l'affichage sont comparées sur leur début seulement.".into());
+        notes.push(tr("Values cut for display are compared on their start only.", "Les valeurs coupées à l'affichage sont comparées sur leur début seulement.").into());
     }
     if !spec.filter.is_empty() {
         notes.push(
-            "Les lignes comparées sont celles qui passent le filtre ; une ligne qui ne le passe plus que d'un côté apparaît comme modifiée."
-                .into(),
+            tr(
+                "The rows compared are those that pass the filter; a row that passes it on one side only shows as changed.",
+                "Les lignes comparées sont celles qui passent le filtre ; une ligne qui ne le passe plus que d'un côté apparaît comme modifiée.",
+            )
+            .into(),
         );
     }
     let (here_name, there_name) = (here.instance().name.clone(), there.instance().name.clone());
@@ -521,7 +543,7 @@ impl Ctx<'_> {
             Err(RowsError::Dss(e)) => format!("{e:#}"),
             Err(RowsError::Refused(_, m)) => m,
         };
-        crate::journal!("ui: recherche des clés de {}/{} sur {} impossible: {why}", self.project, self.name, client.instance().name);
+        crate::journal!("ui: looking up the keys of {}/{} on {} impossible: {why}", self.project, self.name, client.instance().name);
         (None, false)
     }
 }

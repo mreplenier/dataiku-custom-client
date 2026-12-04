@@ -7,6 +7,7 @@
 //! other half is saying so when the project has none. The page only places the
 //! card and waits for the gesture.
 
+use crate::i18n::tr;
 use std::collections::HashSet;
 use std::time::Instant;
 
@@ -21,9 +22,9 @@ use crate::dss::projects::DatasetSchema;
 use crate::dss::projects::is_code_recipe;
 use crate::model::{Graph, NodeKind};
 
-/// One stop of the tour. Title and body are French text with two marks the
-/// page renders: [Ctrl+K] is a chord, drawn as keys; {NAME} is an object of
-/// the flow, drawn as a name.
+/// One stop of the tour. Title and body are text in the interface language
+/// with two marks the page renders: [Ctrl+K] is a chord, drawn as keys;
+/// {NAME} is an object of the flow, drawn as a name.
 #[derive(Serialize, Default, Debug)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TourStep {
@@ -63,8 +64,12 @@ pub(crate) struct TourResponse {
 fn open_step() -> TourStep {
     TourStep {
         id: "open",
-        title: "Ouvrir un projet",
-        body: "Tout part du flow d'un projet. Cherchez-en un ici, ou choisissez-le dans la liste : un clic, ou [↑] [↓] puis [Entrée].".into(),
+        title: tr("Open a project", "Ouvrir un projet"),
+        body: tr(
+            "Everything starts from a project's flow. Search for one here, or pick it in the list: a click, or [↑] [↓] then [Enter].",
+            "Tout part du flow d'un projet. Cherchez-en un ici, ou choisissez-le dans la liste : un clic, ou [↑] [↓] puis [Entrée].",
+        )
+        .into(),
         target: "#home-search",
         r#await: "flow",
         ..Default::default()
@@ -87,7 +92,7 @@ impl Server {
         // cache whatever its age: which object makes a good example does not go
         // stale in a minute the way a build state does.
         let Some(graph) = self.graph_for_names(&key) else {
-            return Err((StatusCode::CONFLICT, ErrorResponse { error: "Le flow de ce projet n'est pas encore lu : ouvrez-le avant la visite.".into(), hint: String::new() }));
+            return Err((StatusCode::CONFLICT, ErrorResponse { error: tr("This project's flow is not read yet: open it before the tour.", "Le flow de ce projet n'est pas encore lu : ouvrez-le avant la visite.").into(), hint: String::new() }));
         };
         // The schemas are read with the flow and kept a minute; past that they are
         // read again, since the column step is the one choice they decide.
@@ -100,7 +105,7 @@ impl Server {
                     Ok(schemas) => {
                         self.store_columns(&key, project, &client.instance().name, schemas.clone(), elapsed_ms(start));
                     }
-                    Err(e) => crate::journal!("ui: schémas de {key} indisponibles pour la visite: {e:#}"),
+                    Err(e) => crate::journal!("ui: schemas of {key} unavailable for the tour: {e:#}"),
                 }
                 read
             }
@@ -118,26 +123,41 @@ fn plan_tour(g: &Graph, schemas: Result<&[DatasetSchema], String>) -> Vec<TourSt
 
     let mut steps = vec![TourStep {
         id: "canvas",
-        title: "Le flow du projet",
-        body: "Il se lit de gauche à droite, dans l'ordre où tout se calcule. De loin, ce sont ses zones ; la molette zoome jusqu'aux datasets et aux recipes, un glisser déplace. Appuyez sur [F] pour tout remettre à l'écran.".into(),
+        title: tr("The project's flow", "Le flow du projet"),
+        body: tr(
+            "It reads from left to right, in the order everything is computed. From afar, these are its zones; the wheel zooms down to datasets and recipes, a drag moves. Press [F] to put everything back on screen.",
+            "Il se lit de gauche à droite, dans l'ordre où tout se calcule. De loin, ce sont ses zones ; la molette zoome jusqu'aux datasets et aux recipes, un glisser déplace. Appuyez sur [F] pour tout remettre à l'écran.",
+        )
+        .into(),
         r#await: "fit",
         ..Default::default()
     }];
 
-    let click = "Un clic sélectionne un objet : ce qu'il lit et ce qui le lit restent allumés, le reste s'efface.";
-    let mut sel = TourStep { id: "select", title: "Choisir un objet", r#await: "select", ..Default::default() };
+    let click = tr(
+        "A click selects an object: what it reads and what reads it stay lit, the rest fades.",
+        "Un clic sélectionne un objet : ce qu'il lit et ce qui le lit restent allumés, le reste s'efface.",
+    );
+    let mut sel = TourStep { id: "select", title: tr("Pick an object", "Choisir un objet"), r#await: "select", ..Default::default() };
     match &example {
-        _ if g.nodes.is_empty() => (sel.body, sel.missing) = (click.into(), "Ce projet est vide : il n'a encore rien à sélectionner.".into()),
-        None => (sel.body, sel.missing) = (click.into(), "Ce projet n'a aucun dataset à lui : cliquez sur n'importe quelle carte.".into()),
+        _ if g.nodes.is_empty() => (sel.body, sel.missing) = (click.into(), tr("This project is empty: it has nothing to select yet.", "Ce projet est vide : il n'a encore rien à sélectionner.").into()),
+        None => (sel.body, sel.missing) = (click.into(), tr("This project has no dataset of its own: click any card.", "Ce projet n'a aucun dataset à lui : cliquez sur n'importe quelle carte.").into()),
         Some(id) => {
-            sel.body = format!("Cliquez sur {}. Ce qu'il lit et ce qui le lit restent allumés, le reste s'efface : c'est son lineage.", name_mark(g, id));
+            let name = name_mark(g, id);
+            sel.body = tr(
+                format!("Click {name}. What it reads and what reads it stay lit, the rest fades: that is its lineage."),
+                format!("Cliquez sur {name}. Ce qu'il lit et ce qui le lit restent allumés, le reste s'efface : c'est son lineage."),
+            );
             sel.node = id.clone();
         }
     }
     let lineage = TourStep {
         id: "lineage",
-        title: "Cadrer le lineage",
-        body: "[L] ajuste l'écran à tout ce que la sélection allume, [I] l'isole dans une mise en page à lui. La pastille en bas dit toujours ce qui est allumé.".into(),
+        title: tr("Frame the lineage", "Cadrer le lineage"),
+        body: tr(
+            "[L] fits the screen to everything the selection lights, [I] isolates it in a layout of its own. The pill at the bottom always says what is lit.",
+            "[L] ajuste l'écran à tout ce que la sélection allume, [I] l'isole dans une mise en page à lui. La pastille en bas dit toujours ce qui est allumé.",
+        )
+        .into(),
         node: example.clone().unwrap_or_default(),
         on_selection: true,
         r#await: "lineage",
@@ -147,23 +167,28 @@ fn plan_tour(g: &Graph, schemas: Result<&[DatasetSchema], String>) -> Vec<TourSt
     steps.push(sel);
     steps.push(TourStep {
         id: "inspector",
-        title: "L'inspecteur",
-        body: "Ce que DSS dit de l'objet, sans rien ouvrir : où il vit, son dernier build, sa zone, ses colonnes. [B] le construit, [Maj+B] construit d'abord ce qui manque en amont.".into(),
+        title: tr("The inspector", "L'inspecteur"),
+        body: tr(
+            "What DSS says of the object, without opening anything: where it lives, its last build, its zone, its columns. [B] builds it, [Shift+B] first builds what is missing upstream.",
+            "Ce que DSS dit de l'objet, sans rien ouvrir : où il vit, son dernier build, sa zone, ses colonnes. [B] le construit, [Maj+B] construit d'abord ce qui manque en amont.",
+        )
+        .into(),
         target: "#inspector",
         ..Default::default()
     });
     steps.push(lineage);
 
-    let mut col = TourStep { id: "columns", title: "Suivre les colonnes", r#await: "shown:#columns", ..Default::default() };
+    let mut col = TourStep { id: "columns", title: tr("Follow the columns", "Suivre les colonnes"), r#await: "shown:#columns", ..Default::default() };
     match &columns {
         Err(why) => {
-            col.body = "[Maj+L] ouvre le lineage des colonnes d'un dataset : d'où vient chacune, par quelle recipe.".into();
+            col.body = tr("[Shift+L] opens a dataset's column lineage: where each comes from, through which recipe.", "[Maj+L] ouvre le lineage des colonnes d'un dataset : d'où vient chacune, par quelle recipe.").into();
             col.missing = why.clone();
         }
         Ok(id) => {
-            col.body = format!(
-                "Sélectionnez {} et appuyez sur [Maj+L] : chacune de ses colonnes, d'où elle vient et par quelle recipe. Ce que la lecture du SQL n'a pas pu trancher est dit, pas deviné.",
-                name_mark(g, id)
+            let name = name_mark(g, id);
+            col.body = tr(
+                format!("Select {name} and press [Shift+L]: each of its columns, where it comes from and through which recipe. What reading the SQL could not settle is said, not guessed."),
+                format!("Sélectionnez {name} et appuyez sur [Maj+L] : chacune de ses colonnes, d'où elle vient et par quelle recipe. Ce que la lecture du SQL n'a pas pu trancher est dit, pas deviné."),
             );
             col.node = id.clone();
         }
@@ -172,22 +197,23 @@ fn plan_tour(g: &Graph, schemas: Result<&[DatasetSchema], String>) -> Vec<TourSt
     if columns.is_ok() {
         steps.push(TourStep {
             id: "columns-out",
-            title: "Revenir au flow",
-            body: "Survolez une colonne pour lire son chemin, puis [Échap] pour revenir au flow, sur le même dataset.".into(),
+            title: tr("Back to the flow", "Revenir au flow"),
+            body: tr("Hover a column to read its path, then [Esc] to go back to the flow, on the same dataset.", "Survolez une colonne pour lire son chemin, puis [Échap] pour revenir au flow, sur le même dataset.").into(),
             target: "#lineage-pill",
             r#await: "hidden:#columns",
             ..Default::default()
         });
     }
 
-    let mut edit = TourStep { id: "edit", title: "Ouvrir le code", r#await: "shown:#editor", ..Default::default() };
+    let mut edit = TourStep { id: "edit", title: tr("Open the code", "Ouvrir le code"), r#await: "shown:#editor", ..Default::default() };
     match &recipe {
         None => {
-            edit.body = "[E] ouvre le code de la recipe sélectionnée.".into();
-            edit.missing = "Ce projet n'a aucune recipe de code : l'éditeur n'a rien à y montrer.".into();
+            edit.body = tr("[E] opens the selected recipe's code.", "[E] ouvre le code de la recipe sélectionnée.").into();
+            edit.missing = tr("This project has no code recipe: the editor has nothing to show there.", "Ce projet n'a aucune recipe de code : l'éditeur n'a rien à y montrer.").into();
         }
         Some(id) => {
-            edit.body = format!("Sélectionnez {} et appuyez sur [E].", name_mark(g, id));
+            let name = name_mark(g, id);
+            edit.body = tr(format!("Select {name} and press [E]."), format!("Sélectionnez {name} et appuyez sur [E]."));
             edit.node = id.clone();
         }
     }
@@ -195,8 +221,12 @@ fn plan_tour(g: &Graph, schemas: Result<&[DatasetSchema], String>) -> Vec<TourSt
     if recipe.is_some() {
         steps.push(TourStep {
             id: "editor",
-            title: "L'éditeur",
-            body: "Le code est coloré, complété, et le SQL vérifié au fil de la frappe. [Ctrl+Entrée] montre le résultat de la requête, [Ctrl+S] enregistre dans DSS — jamais tout seul. [Échap] referme.".into(),
+            title: tr("The editor", "L'éditeur"),
+            body: tr(
+                "The code is coloured, completed, and the SQL checked as you type. [Ctrl+Enter] shows the query's result, [Ctrl+S] saves to DSS — never on its own. [Esc] closes.",
+                "Le code est coloré, complété, et le SQL vérifié au fil de la frappe. [Ctrl+Entrée] montre le résultat de la requête, [Ctrl+S] enregistre dans DSS — jamais tout seul. [Échap] referme.",
+            )
+            .into(),
             target: "#editor",
             r#await: "hidden:#editor",
             ..Default::default()
@@ -206,16 +236,24 @@ fn plan_tour(g: &Graph, schemas: Result<&[DatasetSchema], String>) -> Vec<TourSt
     steps.extend([
         TourStep {
             id: "palette",
-            title: "Tout chercher",
-            body: "[Ctrl+K] ouvre la palette : un objet, une colonne, un projet, un scénario, du code ou une commande. Chaque commande y montre son raccourci.".into(),
+            title: tr("Search everything", "Tout chercher"),
+            body: tr(
+                "[Ctrl+K] opens the palette: an object, a column, a project, a scenario, code or a command. Each command shows its shortcut there.",
+                "[Ctrl+K] ouvre la palette : un objet, une colonne, un projet, un scénario, du code ou une commande. Chaque commande y montre son raccourci.",
+            )
+            .into(),
             target: "#search-btn",
             r#await: "shown:#palette",
             ..Default::default()
         },
         TourStep {
             id: "palette-kinds",
-            title: "Chercher par type",
-            body: "Tapez [:] puis un nom de colonne pour trouver les datasets qui la portent, [$] pour chercher dans le code de toute l'instance. [Tab] passe d'un type à l'autre, [Échap] referme.".into(),
+            title: tr("Search by kind", "Chercher par type"),
+            body: tr(
+                "Type [:] then a column name to find the datasets that carry it, [$] to search the code of the whole instance. [Tab] goes from one kind to the next, [Esc] closes.",
+                "Tapez [:] puis un nom de colonne pour trouver les datasets qui la portent, [$] pour chercher dans le code de toute l'instance. [Tab] passe d'un type à l'autre, [Échap] referme.",
+            )
+            .into(),
             // The whole palette rather than its row of types: a card laid
             // beside the row covers the results it is about.
             target: "#palette .palette-inner",
@@ -224,15 +262,23 @@ fn plan_tour(g: &Graph, schemas: Result<&[DatasetSchema], String>) -> Vec<TourSt
         },
         TourStep {
             id: "project",
-            title: "Le reste du projet",
-            body: "Dans la barre : comparer à une autre instance, les durées des builds, les changements récents [H], les scénarios [A]. [V] ouvre les variables du projet, [Q] la console SQL.".into(),
+            title: tr("The rest of the project", "Le reste du projet"),
+            body: tr(
+                "In the bar: compare with another instance, the build durations, the recent changes [H], the scenarios [A]. [V] opens the project's variables, [Q] the SQL console.",
+                "Dans la barre : comparer à une autre instance, les durées des builds, les changements récents [H], les scénarios [A]. [V] ouvre les variables du projet, [Q] la console SQL.",
+            )
+            .into(),
             target: "#compare-btn, #timing-btn, #changes-btn, #scenarios-btn",
             ..Default::default()
         },
         TourStep {
             id: "end",
-            title: "Vous avez fait le tour",
-            body: "Tous les raccourcis sont derrière ce bouton [Ctrl+Maj+?], et cette visite aussi, pour la refaire sur un autre projet.".into(),
+            title: tr("You have done the tour", "Vous avez fait le tour"),
+            body: tr(
+                "Every shortcut is behind this button [Ctrl+Shift+?], and so is this tour, to take it again on another project.",
+                "Tous les raccourcis sont derrière ce bouton [Ctrl+Maj+?], et cette visite aussi, pour la refaire sur un autre projet.",
+            )
+            .into(),
             target: "#shortcuts-btn",
             ..Default::default()
         },
@@ -355,10 +401,10 @@ fn recipe_example(g: &Graph, r: &Reach, near: Option<&str>) -> Option<String> {
 /// written by SQL first: a SQL recipe is what the column lineage reads
 /// expressions from. The error is why there is none.
 fn columns_example(g: &Graph, r: &Reach, schemas: Result<&[DatasetSchema], String>, prefer: Option<&str>) -> Result<String, String> {
-    let schemas = schemas.map_err(|e| format!("Les schémas de ce projet n'ont pas pu être lus : {e}"))?;
+    let schemas = schemas.map_err(|e| tr(format!("This project's schemas could not be read: {e}"), format!("Les schémas de ce projet n'ont pas pu être lus : {e}")))?;
     let has_cols: HashSet<&str> = schemas.iter().filter(|d| !d.columns.is_empty()).map(|d| d.name.as_str()).collect();
     if has_cols.is_empty() {
-        return Err("Aucun dataset de ce projet n'a de schéma connu : le lineage des colonnes n'a rien à suivre.".into());
+        return Err(tr("No dataset of this project has a known schema: the column lineage has nothing to follow.", "Aucun dataset de ce projet n'a de schéma connu : le lineage des colonnes n'a rien à suivre.").into());
     }
     // The datasets with a schema one recipe away, and whether one of those
     // recipes is SQL.
@@ -397,7 +443,11 @@ fn columns_example(g: &Graph, r: &Reach, schemas: Result<&[DatasetSchema], Strin
         }
     }
     best.map(|(i, ..)| g.nodes[i].id.clone()).ok_or_else(|| {
-        "Aucun dataset de ce projet n'a de schéma de part et d'autre d'une recipe : le lineage des colonnes n'a rien à relier.".into()
+        tr(
+            "No dataset of this project has a schema on both sides of a recipe: the column lineage has nothing to link.",
+            "Aucun dataset de ce projet n'a de schéma de part et d'autre d'une recipe : le lineage des colonnes n'a rien à relier.",
+        )
+        .into()
     })
 }
 

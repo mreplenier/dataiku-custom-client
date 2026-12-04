@@ -9,6 +9,7 @@
 //! those counters alone: asking costs no request to DSS, so the page can ask
 //! often.
 
+use crate::i18n::tr;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
@@ -152,7 +153,9 @@ fn is_zero(n: &i64) -> bool {
 }
 
 /// Also what the history says it waits behind.
-pub(crate) const DETAILS_LABEL: &str = "Métriques et durées";
+pub(crate) fn details_label() -> &'static str {
+    tr("Metrics and durations", "Métriques et durées")
+}
 
 /// Every background reading of one project.
 #[derive(Serialize)]
@@ -167,7 +170,7 @@ pub(crate) async fn handle_flow_loading(State(s): State<Server>, method: Method,
     }
     let project = param(&q, "project").trim();
     if project.is_empty() {
-        return bad("paramètre project requis");
+        return bad(tr("project parameter required", "paramètre project requis"));
     }
     let client = match s.client(param(&q, "instance")) {
         Ok(c) => c,
@@ -184,10 +187,10 @@ impl Server {
         let key = project_key(client, project);
         let mut tasks = vec![];
         if let Some(job) = self.details_job(&key) {
-            tasks.push(job.prog.task("details", DETAILS_LABEL));
+            tasks.push(job.prog.task("details", details_label()));
         }
         if let Some(prog) = self.history_progress(&key) {
-            tasks.push(prog.task("history", "Historique Git"));
+            tasks.push(prog.task("history", tr("Git history", "Historique Git")));
         }
         tasks
     }

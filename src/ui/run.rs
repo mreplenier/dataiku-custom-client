@@ -11,6 +11,7 @@
 //! that behaved like that for some connections and like a session for others
 //! would be two tools under one name.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use axum::body::Bytes;
@@ -125,8 +126,9 @@ struct TypedText {
 /// statements, and a Spark or Hive query does not run on a connection.
 fn unrunnable(recipe_type: &str) -> Option<String> {
     (recipe_type != "sql_query").then(|| {
-        format!(
-            "Une recipe {recipe_type} ne s'exécute pas ici : seules les recipes sql_query, qui sont une seule lecture, ont un résultat à montrer."
+        tr(
+            format!("A {recipe_type} recipe does not run here: only sql_query recipes, which are a single read, have a result to show."),
+            format!("Une recipe {recipe_type} ne s'exécute pas ici : seules les recipes sql_query, qui sont une seule lecture, ont un résultat à montrer."),
         )
     })
 }
@@ -134,7 +136,13 @@ fn unrunnable(recipe_type: &str) -> Option<String> {
 fn missing_values(missing: &[String], what: &str) -> (StatusCode, RunError) {
     no(
         StatusCode::UNPROCESSABLE_ENTITY,
-        format!("Sans valeur pour ${{{}}}, {what} n'est pas celle que DSS exécuterait : elle n'est pas envoyée.", missing.join("}, ${")),
+        {
+            let vars = missing.join("}, ${");
+            tr(
+                format!("Without a value for ${{{vars}}}, {what} is not the one DSS would run: it is not sent."),
+                format!("Sans valeur pour ${{{vars}}}, {what} n'est pas celle que DSS exécuterait : elle n'est pas envoyée."),
+            )
+        },
     )
 }
 
@@ -179,7 +187,7 @@ impl Server {
             let vars = self.variable_sources(client, project, false).await?;
             let (text, refs, missing) = substitute(&recipe.payload, &vars.src);
             if !missing.is_empty() {
-                return Ok(Err(missing_values(&missing, "la requête")));
+                return Ok(Err(missing_values(&missing, tr("the query", "la requête"))));
             }
             let tt = TypedText { typed: recipe.payload.clone(), vars: vars.src, text };
             Ok(run_text(client, project, name, target, tt, refs, &req, false).await)
@@ -232,15 +240,16 @@ async fn run_text(
             // question "do you want to?" would offer what it must not do.
             let inst = client.instance();
             if wrote && !inst.writable() {
-                let names: Vec<String> = writes.iter().map(|st| format!("n° {}", st.index)).collect();
+                let names: Vec<String> = writes.iter().map(|st| format!("{} {}", tr("no.", "n°"), st.index)).collect();
                 return Err(no(
                     StatusCode::FORBIDDEN,
-                    format!(
-                        "L'instance {} est en lecture seule (rôle {}) : ce texte contient des instructions qui modifient des données ({}), et n'est pas exécuté.",
-                        inst.name,
-                        inst.role.as_str(),
-                        names.join(", ")
-                    ),
+                    {
+                        let (name, role, which) = (&inst.name, inst.role.as_str(), names.join(", "));
+                        tr(
+                            format!("Instance {name} is read-only (role {role}): this text holds statements that change data ({which}), and is not run."),
+                            format!("L'instance {name} est en lecture seule (rôle {role}) : ce texte contient des instructions qui modifient des données ({which}), et n'est pas exécuté."),
+                        )
+                    },
                 ));
             }
             if wrote && !req.writes {
@@ -253,7 +262,11 @@ async fn run_text(
                 return Ok(RunResponse {
                     statements: stmts,
                     variables: refs,
-                    why: "Par DSS, une requête s'exécute seule, sur une connexion qu'on ne choisit pas : les instructions ne peuvent pas partager une session. La lecture directe de Snowflake (Réglages) les exécute à la suite, dans la même.".into(),
+                    why: tr(
+                        "Through DSS, a query runs alone, on a connection nobody picks: the statements cannot share a session. Snowflake direct reading (Settings) runs them one after the other, in the same one.",
+                        "Par DSS, une requête s'exécute seule, sur une connexion qu'on ne choisit pas : les instructions ne peuvent pas partager une session. La lecture directe de Snowflake (Réglages) les exécute à la suite, dans la même.",
+                    )
+                    .into(),
                     ..Default::default()
                 });
             }
@@ -275,13 +288,13 @@ async fn run_text(
     match client.run_query(project, target.clone(), prepared, SAMPLE_LIMIT).await {
         Ok(res) => Ok(RunResponse { result: Some(res), variables: refs, steps, wrote, ..Default::default() }),
         Err(e) => {
-            crate::journal!("ui: requête de {project}/{label} refusée sur {}: {e:#}", target.connection);
+            crate::journal!("ui: query of {project}/{label} refused on {}: {e:#}", target.connection);
             if dss::is_forbidden(&e) {
                 return Err(failed(&e));
             }
             let msg = dss_message(&e);
             let place = locate_error(&RunText { typed: tt.typed, vars: tt.vars, substituted: tt.text, sql, sent }, &msg);
-            Err((StatusCode::BAD_GATEWAY, RunError { error: format!("La requête a échoué : {msg}"), hint: String::new(), place }))
+            Err((StatusCode::BAD_GATEWAY, RunError { error: tr(format!("The query failed: {msg}"), format!("La requête a échoué : {msg}")), hint: String::new(), place }))
         }
     }
 }
@@ -333,9 +346,9 @@ impl Server {
     fn console_config(&self) -> (Snowflake, String) {
         let cfg = self.config().snowflake;
         let why = if cfg.account.trim().is_empty() {
-            "Aucun compte Snowflake : renseignez-le dans les réglages.".to_string()
+            tr("No Snowflake account: fill it in the settings.", "Aucun compte Snowflake : renseignez-le dans les réglages.").to_string()
         } else if cfg.connections.is_empty() {
-            "Aucune connexion DSS n'est lue en direct dans Snowflake : nommez-en une dans les réglages.".to_string()
+            tr("No DSS connection is read directly in Snowflake: name one in the settings.", "Aucune connexion DSS n'est lue en direct dans Snowflake : nommez-en une dans les réglages.").to_string()
         } else {
             cfg.resolve_token(self.secrets()).err().map(|e| format!("{e:#}")).unwrap_or_default()
         };
@@ -390,23 +403,27 @@ impl Server {
                 e.src
             }
             Err(e) => {
-                resp.notes.push(format!("Les variables du projet n'ont pas pu être lues : {}", dss_message(&e)));
+                resp.notes.push(tr(format!("The project's variables could not be read: {}", dss_message(&e)), format!("Les variables du projet n'ont pas pu être lues : {}", dss_message(&e))));
                 VarSources::default()
             }
         };
         let listing = match within(30, client.list_datasets(project)).await {
             Ok(l) => l,
             Err(e) => {
-                resp.notes.push(format!(
-                    "Les datasets du projet n'ont pas pu être lus : la complétion ne connaît pas leurs tables ({}).",
-                    dss_message(&e)
+                let said = dss_message(&e);
+                resp.notes.push(tr(
+                    format!("The project's datasets could not be read: completion does not know their tables ({said})."),
+                    format!("Les datasets du projet n'ont pas pu être lus : la complétion ne connaît pas leurs tables ({said})."),
                 ));
                 return Ok(resp);
             }
         };
         resp.inputs = console_inputs(&listing, &resp.connection, &vars);
         if resp.inputs.is_empty() {
-            resp.notes.push(format!("Aucun dataset de ce projet n'est une table de {} : la complétion n'offre que les mots du SQL.", resp.connection));
+            resp.notes.push(tr(
+                format!("No dataset of this project is a table of {}: completion offers only SQL's words.", resp.connection),
+                format!("Aucun dataset de ce projet n'est une table de {} : la complétion n'offre que les mots du SQL.", resp.connection),
+            ));
         }
         Ok(resp)
     }
@@ -450,7 +467,7 @@ pub(crate) async fn handle_console_run(State(s): State<Server>, method: Method, 
         return not_allowed("POST");
     }
     if raw.len() > 8 << 20 {
-        return bad("corps de requête illisible: http: request body too large");
+        return bad(tr("unreadable request body: http: request body too large", "corps de requête illisible: http: request body too large"));
     }
     let req: ConsoleRunRequest = match body(&raw) {
         Ok(b) => b,
@@ -466,10 +483,10 @@ impl Server {
     pub(crate) async fn run_console(&self, instance: &str, project: &str, connection: &str, sql: &str, unbounded: bool, writes: bool) -> Ran {
         let (project, connection) = (project.trim(), connection.trim());
         if project.is_empty() || connection.is_empty() {
-            return Err(no(StatusCode::BAD_REQUEST, "champs project et connection requis"));
+            return Err(no(StatusCode::BAD_REQUEST, tr("project and connection fields required", "champs project et connection requis")));
         }
         if sql.trim().is_empty() {
-            return Err(no(StatusCode::UNPROCESSABLE_ENTITY, "Rien à exécuter : le texte est vide."));
+            return Err(no(StatusCode::UNPROCESSABLE_ENTITY, tr("Nothing to run: the text is empty.", "Rien à exécuter : le texte est vide.")));
         }
         let client = self.client(instance).map_err(|e| no(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
         let (_, why) = self.console_config();
@@ -483,7 +500,10 @@ impl Server {
         if client.direct_name(&target).is_empty() {
             return Err(no(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                format!("La connexion {connection} n'est pas lue en direct dans Snowflake (réglages) : la console ne s'adresse qu'à celles-là."),
+                tr(
+                    format!("Connection {connection} is not read directly in Snowflake (settings): the console only talks to those."),
+                    format!("La connexion {connection} n'est pas lue en direct dans Snowflake (réglages) : la console ne s'adresse qu'à celles-là."),
+                ),
             ));
         }
         let ran = within(120, async {
@@ -492,7 +512,13 @@ impl Server {
             if !missing.is_empty() {
                 return Ok(Err(no(
                     StatusCode::UNPROCESSABLE_ENTITY,
-                    format!("Sans valeur pour ${{{}}}, le texte n'est pas celui que DSS enverrait : il n'est pas envoyé.", missing.join("}, ${")),
+                    {
+                        let vars = missing.join("}, ${");
+                        tr(
+                            format!("Without a value for ${{{vars}}}, the text is not the one DSS would send: it is not sent."),
+                            format!("Sans valeur pour ${{{vars}}}, le texte n'est pas celui que DSS enverrait : il n'est pas envoyé."),
+                        )
+                    },
                 )));
             }
             let run = RunRequest { unbounded, writes, ..Default::default() };
@@ -532,7 +558,7 @@ impl Server {
         let said = |status, error: String| (status, ErrorResponse { error, hint: String::new() });
         let (project, name) = (project.trim(), name.trim());
         if project.is_empty() || name.is_empty() {
-            return Err(said(StatusCode::BAD_REQUEST, "paramètres project et name requis".into()));
+            return Err(said(StatusCode::BAD_REQUEST, tr("project and name parameters required", "paramètres project et name requis").into()));
         }
         let client = self.client(instance).map_err(|e| said(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
         let (cfg, why) = self.console_config();
@@ -547,17 +573,20 @@ impl Server {
         .await;
         let (defs, vars) = read.map_err(|e| failure(&e, format!("{e:#}")))?;
         let Some(def) = defs.get(name) else {
-            return Err(said(StatusCode::UNPROCESSABLE_ENTITY, format!("La définition de {name} n'a pas pu être lue.")));
+            return Err(said(StatusCode::UNPROCESSABLE_ENTITY, tr(format!("The definition of {name} could not be read."), format!("La définition de {name} n'a pas pu être lue."))));
         };
-        let plan = plan_table(def, &vars.src).map_err(|reason| said(StatusCode::UNPROCESSABLE_ENTITY, format!("{name} n'a pas de table à interroger : {reason}.")))?;
+        let plan = plan_table(def, &vars.src).map_err(|reason| said(StatusCode::UNPROCESSABLE_ENTITY, tr(format!("{name} has no table to query: {reason}."), format!("{name} n'a pas de table à interroger : {reason}."))))?;
         let named = cfg.connections.iter().any(|c| c.trim().eq_ignore_ascii_case(&plan.target.connection));
         if !plan.target.r#type.eq_ignore_ascii_case("Snowflake") || !named {
             return Err(said(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                format!(
-                    "{name} est sur la connexion {} ({}), qui n'est pas lue en direct dans Snowflake : la console ne s'y adresse pas.",
-                    plan.target.connection, plan.target.r#type
-                ),
+                {
+                    let (conn, ty) = (&plan.target.connection, &plan.target.r#type);
+                    tr(
+                        format!("{name} is on connection {conn} ({ty}), which is not read directly in Snowflake: the console does not talk to it."),
+                        format!("{name} est sur la connexion {conn} ({ty}), qui n'est pas lue en direct dans Snowflake : la console ne s'y adresse pas."),
+                    )
+                },
             ));
         }
         Ok(ConsoleTable { connection: plan.target.connection, sql: format!("SELECT *\nFROM {}", plan.table) })
