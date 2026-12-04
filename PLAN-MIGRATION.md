@@ -14,10 +14,45 @@ Updated: 2026-12-04. Tick as we go.
    `git tag go 66026fa` (the last Go commit, from which `setup.sh` takes the demo;
    `git worktree add ../dku-go go` to keep the Go beside).
 2. `sh tools/compare/setup.sh`: Go demo, venv, debug build.
-3. `cargo test`: everything passes (176 + 3 on 2026-11-23). On macOS, Rust through
+3. `cargo test`: everything passes (183 + 3 on 2026-12-04). On macOS, Rust through
    `brew install rustup` then `rustup default stable` (cargo in
    `/opt/homebrew/opt/rustup/bin`).
-4. Next step: the English captures of 4.1bis still listed (scenarios, composer, columns, storage, zone, history, durations/changes, comparison, tour, documentation, home page), then the dark films.
+4. Before building, `df -h .`: the disk is often nearly full. `target/debug/incremental`
+   grows by gigabytes (7.5 GB on 2026-12-04) and can be deleted whole; the stale
+   `target/debug/build/dku/*/out/*.rcgu.o` too.
+5. To compare a screen: `sh tools/compare/fresh.sh`, the page through `cdp.py`
+   (English labels to click; a key through
+   `document.dispatchEvent(new KeyboardEvent("keydown", {key, code, ctrlKey: true, metaKey: true, bubbles: true}))`),
+   the window through `native.sh`; on a Retina Mac the window's capture is 2800×1800,
+   brought down to 1400×900 with Pillow before pairing. To measure the page rather than
+   guess, `cdp.py` prints what the last JS returns (`getBoundingClientRect` of the
+   elements: that is how the palette's row heights were found). For blinks, a release
+   build filmed with `DKU_SNAPSHOT_FILM=1 DKU_SNAPSHOT_HOLD=1` then `blink.py`: what it
+   flags must be looked at frame by frame, a fast motion (camera, layout tween, morph)
+   is flagged too.
+
+### Where the port stands (2026-12-04)
+Done: all the pure logic, every HTTP route, and every screen of the page in the native
+window (see 4.2). What is left, in the order to take it:
+1. **English captures (4.1bis)**: compared in English so far — dataset panel (Settings,
+   Data), landing on a recipe, palette, editor, settings, console. Still to do:
+   scenarios (list, map, seat), composer, columns, storage, zone, history, durations and
+   changes, project comparison, tour, documentation, home page. The page itself may
+   still hold French leftovers (tooltips mostly: a scan of the JS literals with accents
+   outside `tr(` finds them); fix them on the way, they skew the comparison.
+2. **Dark films (4.1ter)**: the gestures filmed in light on 2026-12-04, again in dark;
+   and a real drag and drop of cards onto a zone.
+3. **French by eye** on every screen (`language: "fr"`), no capture taken since the
+   language setting.
+4. **The gaps listed in each line of 4.2** (`[~]`), the notable ones: lane header
+   double-click (`editLane`), several zones selected, `prefers-reduced-motion`, the
+   builds' BEAM light, hover on zones of the map, a reload not coming back to its place.
+5. **Window contract and other systems**: custom title bar on Windows/macOS, closing;
+   Windows and macOS corners never checked; accessibility, DPI, IME, paste from another
+   application; Windows executable icon.
+6. **Tests**: the Go tests not ported (77 against 671), sqllint, scope, coltrace first.
+7. **Endgame (4.3)**: delete `assets/`, decide on `dku serve`, remove `--browser`.
+8. **Optimisation leads** (« Goal to keep in mind »): none taken yet; measure first.
 
 ## Goal to keep in mind
 A **fully native Rust** app, to control memory better and gain performance, above all on the front end (no more WebView nor JS). So it is not a mere Go → Rust rewrite: every step is a chance to optimise with what Rust allows. Functional parity first, but without reproducing by reflex the choices Go or the web imposed.
