@@ -1,6 +1,6 @@
 #!/bin/sh
 # readme-gifs.sh: films the README's GIFs (docs/*.gif) in the native window
-# on a fresh demo (fresh.sh first), release build, 1400×900. Each gesture is
+# on a fresh demo with its Snowflake (SF=1 fresh.sh first), release build, 1400×900. Each gesture is
 # filmed on the fixed clock (DKU_SNAPSHOT_FILM), then gif.py draws the
 # pointer and the keys over it. The pointer is moved by wheel turns of 0,0.
 . "$(dirname "$0")/env.sh"
@@ -58,4 +58,20 @@ $PY tools/compare/gif.py "$W/gif/palette/f.png" docs/palette.gif 7 \
 P="7:560,420;7.8:560,420;8.6:1229,27;9.4:1229,27;10:900,600;11.4:900,600;12:1229,27;12.8:1229,27;13.4:900,600"
 film theme contrats_enrichis 1.4 "DKU_SNAPSHOT_WHEEL=$(wheel 7.0 560,420 12);$(glide "$P")" "DKU_SNAPSHOT_CLICKS=8.8:1229,27;12.2:1229,27"
 $PY tools/compare/gif.py "$W/gif/theme/f.png" docs/theme.gif 7 --path "$P"
+
+# The editor: a condition typed with the completion (a column, then a
+# project variable), then the recipe compared with prod's.
+P="7.4:1300,700;8:1150,564;13.2:1150,564;13.8:960,114;16.5:960,114"
+TYPE=$(python3 -c "
+a = [(8.9 + 0.09 * k, c) for k, c in enumerate('AND     t.mon')] + [(11.6 + 0.09 * k, c) for k, c in enumerate(' >= seuil')]
+print(';'.join(f'{t:.2f}:{c}' for t, c in a))")
+film editor compute_contrats_enrichis 2.5 "DKU_SNAPSHOT_WHEEL=$(glide "$P")" "DKU_SNAPSHOT_KEYS=7:E;8.6:Enter;10.9:Enter;13:Enter" \
+  "DKU_SNAPSHOT_CLICKS=8.2:1150,564;14:960,114" "DKU_SNAPSHOT_TYPE=$TYPE"
+$PY tools/compare/gif.py "$W/gif/editor/f.png" docs/editor.gif 7 --path "$P" \
+  --keys "7:E · edit the recipe;10.9:Enter · complete;13:Enter · a project variable;14:Compare · against prod"
+
+# The console: a Snowflake dataset's table queried and run.
+film console contrats_enrichis 3 "DKU_SNAPSHOT_KEYS=7:Shift+Q;8.6:Ctrl+Enter"
+$PY tools/compare/gif.py "$W/gif/console/f.png" docs/console.gif 7 \
+  --keys "7:⇧ Shift + Q · query its table;8.6:Ctrl + Enter · run it on Snowflake"
 rm -f "$W/rscfg/ui.json"

@@ -53,18 +53,29 @@ Start with `$` to search the code of every recipe on the instance.
 
 ![The command palette: a dataset found and flown to, then COUNT(DISTINCT searched in the code](docs/palette.gif)
 
+### An editor that knows your project
+
+Completion offers the columns of the tables you read and the project's
+variables, a linter checks as you type, a formatter tidies on demand. Then
+compare what you wrote with the same recipe in prod, before saving anything.
+
+![The compute_contrats_enrichis recipe edited: a column, then a project variable completed, then the recipe compared with prod's](docs/editor.gif)
+
+### Snowflake, straight from the flow
+
+`Shift`+`Q` on a dataset opens the SQL console on its table; `Ctrl`+`Enter`
+runs it on Snowflake with your own token, each column profiled at a glance.
+
+![The SQL console opened on contrats_enrichis's Snowflake table and run, its columns profiled](docs/console.gif)
+
 ### Light or dark
 
 ![The theme switched to dark and back, the wipe spreading from its button](docs/theme.gif)
 
 ### And also
 
-- ✍️ **SQL editor**: multiple cursors, completion that knows your aliases, CTEs
-  and project variables, live linting, formatting, find and replace.
-- ❄️ **Snowflake direct**: preview data, profile columns and run SQL straight
-  against Snowflake, with your own token.
-- 🔍 **Compare**: diff a recipe or a whole project between two instances
-  (dev ↔ prod).
+- 🔍 **Compare whole projects**: the flow painted by what differs between two
+  instances (dev ↔ prod), down to its scenarios.
 - 🕒 **History**: who changed what over the last day, week or month, build
   times on the flow, and a badge when a colleague edits the project you are
   looking at.
