@@ -105,7 +105,7 @@
   /* Node colours, also read by the canvas renderer through getComputedStyle so
      that the graph and the chrome can never drift apart. They share their
      values with the status colours and the syntax colours below — recipe is
-     warn, model is ok — and move together: a recipe chip and a "périmé" dot
+     warn, model is ok — and move together: a recipe chip and an "out of date" dot
      that differ by a shade look like a mistake, not a choice. */
   --node-dataset:   #5b9bff;
   --node-recipe:    #ecb24f;
@@ -770,7 +770,7 @@ body {
 }
 
 /* And below that, the actions that carry a word rather than a glyph —
-   Comparer, Durées, Changements — move into a menu.
+   Compare, Durations, Changes — move into a menu.
    
    They are 200 px of the bar between them, which is the difference between a
    window that holds its right-hand end and one that pushes it off the screen.
@@ -784,7 +784,7 @@ body {
   #more-btn { display: inline-flex; }
   /* Their wrappers stay, empty, because the list still hangs from them when
      the ⋯ menu presses the hidden button. The island has no buttons left to
-     hold and so no box either — unless Scénarios, which stays a button at any
+     hold and so no box either — unless Scenarios, which stays a button at any
      width, is there to fill it; the negative margin hands back the gap. */
   .island-views { gap: 0; }
   .island-views:not(:has(#scenarios-btn:not([hidden]))) {
@@ -1614,11 +1614,11 @@ body.on-home .topbar-right { margin-left: auto; }
 .inspector {
   position: absolute;
   top: 10px; right: 10px; bottom: 10px;
-  /* Ce que le contenu demande vraiment tient dans 248 px — la rangée des trois
-     portées de build est ce qu'il y a de plus large. Les 62 px de marge sont du
-     confort, et il y a un endroit où ils rendent : un nom de colonne de vrai
-     projet (`montant_prime_annuelle_ttc`) coupait dans la liste, là où le démo
-     n'a que des noms courts. */
+  /* What the content really asks for fits in 248 px — the row of the three
+     build scopes is the widest thing there. The 62 px of margin are comfort,
+     and there is one place where they pay: a real project's column name
+     (`montant_prime_annuelle_ttc`) was cut in the list, where the demo only
+     has short names. */
   width: 310px;
   display: flex;
   flex-direction: column;
@@ -1633,10 +1633,10 @@ body.on-home .topbar-right { margin-left: auto; }
      between them carries it, so without one here it flashed on and off. */
   box-shadow: var(--shadow-md);
   animation: morph-open var(--dur-morph) var(--ease-morph);
-  /* Le dernier recours, et un seul pour tout le panneau : les champs ne
-     défilent plus et la liste de colonnes a un plancher, donc sur une fenêtre
-     courte il reste un moment où rien ne tient. Mieux vaut une barre sur le
-     panneau entier que du contenu qui déborde de sa bordure arrondie. */
+  /* The last resort, and a single one for the whole panel: the fields no
+     longer scroll and the list of columns has a floor, so on a short window
+     there remains a moment where nothing fits. Better a bar on the whole panel
+     than content overflowing its rounded border. */
   overflow-y: auto;
 }
 @keyframes slide-in {
@@ -1651,12 +1651,12 @@ body.on-home .topbar-right { margin-left: auto; }
   gap: 8px;
   margin-bottom: 9px;
 }
-/* Ce qui suit le badge — la bascule d'un scénario, la croix — est poussé à
-   droite, qu'il y ait une bascule ou non. */
+/* What follows the badge — a scenario's toggle, the cross — is pushed to the
+   right, whether there is a toggle or not. */
 .inspector-head .badge { margin-right: auto; }
 .inspector-head > * { flex: 0 0 auto; }
-/* Un fil d'Ariane plutôt qu'un bouton : il dit d'où l'on vient, et un clic
-   y retourne. Même corps que le texte qu'il précède, un cran plus discret. */
+/* A breadcrumb rather than a button: it says where one comes from, and a click
+   goes back there. The same body as the text it precedes, a notch quieter. */
 .insp-back {
   display: flex;
   align-items: baseline;
@@ -1708,10 +1708,10 @@ body.on-home .topbar-right { margin-left: auto; }
   word-break: break-word;
 }
 
-/* Pas de barre de défilement ici : un panneau n'a qu'une zone qui défile, et
-   c'est la liste de colonnes, qui peut en compter cinquante. Ces champs-là se
-   comptent sur une main et se lisent d'un coup — les faire défiler cachait la
-   moitié de ce qu'on venait chercher derrière une barre de quinze pixels. */
+/* No scrollbar here: a panel has only one scrolling area, and it is the list
+   of columns, which can count fifty. These fields count on one hand and read
+   at once — scrolling them hid half of what one came for behind a
+   fifteen-pixel bar. */
 .fields {
   flex: 0 0 auto;
   margin: 0;
@@ -1730,22 +1730,22 @@ body.on-home .topbar-right { margin-left: auto; }
   color: var(--text);
   font-family: var(--mono);
   font-size: var(--fs-xs);
-  /* `break-word` et pas `break-all` : la coupure se fait aux points que
-     softBreak() a marqués — les underscores d'un nom DSS — et seulement à
-     défaut au milieu d'un mot, pour un segment qui ne tiendrait toujours pas.
-     `break-all` coupait là où la ligne finissait, d'où `…REFEREN` puis `T`. */
+  /* `break-word` and not `break-all`: the break happens at the points softBreak()
+     marked — the underscores of a DSS name — and only failing that in the middle
+     of a word, for a segment that still would not fit. `break-all` broke where
+     the line ended, hence `…REFEREN` then `T`. */
   overflow-wrap: break-word;
 }
-/* Une absence, pas une valeur : « non rendu par cette instance » se lit dans la
-   couleur des choses qu'on n'a pas pu lire, pas dans celle d'une réponse. */
+/* An absence, not a value: « not returned by this instance » reads in the
+   colour of what could not be read, not in that of an answer. */
 .fields dd.note {
   font-family: var(--font);
   font-size: var(--fs-xs);
   color: var(--text-faint);
 }
 
-/* Une description est une phrase, pas un identifiant : elle se lit dans la
-   fonte du reste de la fenêtre. Le mono est là pour ce qu'on recopie. */
+/* A description is a sentence, not an identifier: it reads in the face of the
+   rest of the window. The mono is there for what gets copied. */
 .fields dd.prose {
   font-family: var(--font);
   font-size: var(--fs-xs);
@@ -1809,10 +1809,10 @@ body.on-home .topbar-right { margin-left: auto; }
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  /* Le plancher est ici, sur l'enfant direct de la colonne flex du panneau, et
-     pas sur la liste : posé sur la liste, c'est elle qui refusait de descendre
-     pendant que son conteneur, lui, était écrasé — et elle débordait par-dessus
-     le lineage. Environ six lignes, plus l'en-tête. */
+  /* The floor is here, on the direct child of the panel's flex column, and not
+     on the list: set on the list, the list refused to shrink while its container
+     was crushed — and it overflowed over the lineage. About six rows, plus the
+     header. */
   min-height: 164px;
   margin-top: 12px;
 }
@@ -1874,7 +1874,7 @@ body.on-home .topbar-right { margin-left: auto; }
 #jobs-pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .pill > svg { flex: 0 0 auto; }
 /* Doubled class: `.pill` is defined further down and would otherwise win with
-   its accent wash, which put green "build réussi" on a violet ground. */
+   its accent wash, which put green "build succeeded" on a violet ground. */
 .pill.pill-quiet {
   background: var(--bg-elevated);
   border-color: var(--border);
@@ -2178,11 +2178,11 @@ body.on-home .topbar-right { margin-left: auto; }
 .editor {
   position: absolute;
   top: 10px; right: 10px; bottom: 10px;
-  /* La largeur tirée à la main quand il y en a une, sinon celle d'origine. Une
-     variable sur :root et pas une largeur par panneau : c'est ce qui la rend
-     partagée entre l'éditeur et les réglages, qui portent le même genre de
-     contenu. Le `max-width` borne une valeur retenue sur un plus grand écran,
-     sans qu'aucun écouteur ait à s'en occuper. */
+  /* The width dragged by hand when there is one, otherwise the original one. A
+     variable on :root and not a width per panel: that is what makes it shared
+     between the editor and the settings, which carry the same kind of content.
+     The `max-width` bounds a value kept from a bigger screen, without any
+     listener having to deal with it. */
   width: var(--slot-w, min(52vw, 660px));
   max-width: calc(100vw - 360px);
   display: flex;
@@ -3986,8 +3986,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .inspector-name + .inline-rename { margin: 0 0 12px; height: 29px; }
 
 /* The recipe's settings take the code's place, as its history does. The
-   footer is the code's except for its save: Formater and Exécuter belong to
-   the code, Enregistrer here to the settings. */
+   footer is the code's except for its save: Format and Run belong to
+   the code, Save here to the settings. */
 .editor-settings.ds-body { position: absolute; inset: 0; background: var(--bg-panel); }
 #editor:not(.settings-on) #rs-save,
 #editor.settings-on #editor-format,
@@ -4091,9 +4091,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    under the header says so, in the one place a user looks to know which of three
    identical panels is open. */
 .compose {
-  /* Pas de `--slot-w` ici ni sur `.removal` : ce sont des formulaires ajustés à
-     ce qu'ils contiennent, et leur geste est un clic sur le canvas — ni l'un ni
-     l'autre n'a de raison de suivre la largeur de l'éditeur. */
+  /* No `--slot-w` here nor on `.removal`: they are forms fitted to what they
+     hold, and their gesture is a click on the canvas — neither has a reason to
+     follow the editor's width. */
   width: min(52vw, 620px);
 }
 /* Full height like every other panel in the seat, so switching to it does not
@@ -4495,19 +4495,19 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   font-size: var(--fs-xs);
 }
 .timing-summary b { color: var(--text); font-weight: 550; }
-/* ---------- un scénario dans l'inspecteur ---------- */
+/* ---------- a scenario in the inspector ---------- */
 
-/* L'inspecteur porte deux contenus : un objet du flow, ou un scénario.
-   `display: contents` parce que le corps « objet » doit garder exactement la
-   mise en page qu'il avait quand il était seul — un vrai conteneur aurait avalé
-   le `margin-top: auto` du lineage, qui est ce qui le colle en bas. */
+/* The inspector carries two contents: a flow object, or a scenario.
+   `display: contents` because the « object » body must keep exactly the
+   layout it had when it was alone — a real container would have swallowed the
+   lineage's `margin-top: auto`, which is what sticks it to the bottom. */
 #insp-node { display: contents; }
 #insp-node[hidden] { display: none; }
 
-/* Plus large pour un scénario, et le nombre est mesuré : à `max-content`, le
-   corps d'un scénario demande 386 px. En dessous, les puces d'objets se
-   replient sur une ligne de plus — rien n'est coupé, mais le rail se lit moins
-   bien. La largeur suit le contenu plutôt que l'inverse. */
+/* Wider for a scenario, and the number is measured: at `max-content`, a
+   scenario's body asks for 386 px. Below that, the object chips wrap onto one
+   more line — nothing is cut, but the rail reads less well. The width follows
+   the content rather than the reverse. */
 .inspector.inspector-wide { width: 386px; }
 
 .insp-scen {
@@ -4574,14 +4574,13 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .scen-trigger.off { color: var(--text-faint); }
 .scen-why { flex: 0 0 auto; color: var(--warn); font-size: var(--fs-2xs); }
 
-/* Le rail. Une suite ordonnée se montre comme une suite : le trait vertical est
-   ce qui dit que l'étape 3 vient après la 2, et une liste de cartes posées les
-   unes sous les autres ne le dit pas.
-   Le trait est porté par chaque étape *sauf la dernière*, et pas par la liste :
-   un seul trait tiré sur toute la hauteur dépasse sous la dernière pastille dès
-   qu'elle est plus haute que les autres — une étape illisible porte sa raison
-   sur deux lignes — et ce bout de trait qui ne mène nulle part se lit comme une
-   étape manquante. */
+/* The rail. An ordered sequence is shown as a sequence: the vertical line is
+   what says step 3 comes after 2, and a list of cards laid one under the other
+   does not say it.
+   The line is carried by each step *except the last*, and not by the list: a
+   single line drawn the whole height goes past the last dot as soon as it is
+   taller than the others — an unreadable step carries its reason on two lines
+   — and that bit of line leading nowhere reads as a missing step. */
 .scen-rail {
   display: flex;
   flex-direction: column;
@@ -4593,8 +4592,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .scen-step:not(:last-child)::before {
   content: "";
   position: absolute;
-  /* De la base de cette pastille au sommet de la suivante : 2 px d'écart entre
-     les lignes plus les 5 px de retrait du haut de l'étape. */
+  /* From the bottom of this dot to the top of the next: a 2 px gap between the
+     rows plus the step's 5 px top inset. */
   top: 24px;
   bottom: -7px;
   left: 9px;
@@ -4625,13 +4624,13 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   color: var(--text-dim);
   font: 500 10px var(--mono);
 }
-/* La couleur de la pastille est la seule chose qui distingue une étape qui
-   écrit dans le flow d'une étape dont personne ne sait ce qu'elle écrit. Elle
-   n'est pas décorative : l'ambre est un aveu, pas un avertissement. */
+/* The dot's colour is the only thing telling a step that writes in the flow
+   from a step nobody knows what it writes. It is not decorative: the amber is
+   an admission, not a warning. */
 .scen-step.builds .scen-n { border-color: var(--accent); color: var(--accent); }
 .scen-step.unread .scen-n { border-color: var(--warn); color: var(--warn); }
-/* Une étape éteinte reste lisible : elle est dans la liste parce que quelqu'un
-   peut la rallumer, pas comme une trace de ce qui n'existe plus. */
+/* A step that is off stays readable: it is in the list because someone can
+   turn it back on, not as a trace of what no longer exists. */
 .scen-step.off { opacity: 0.55; }
 
 .scen-step-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
@@ -4650,9 +4649,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 
 .scen-tag-mono { font-family: var(--mono); }
 
-/* Le code d'une étape. Le bouton reste à sa taille — une colonne flex rétrécit
-   ce qui ne le refuse pas — et l'éditeur prend ensuite toute la largeur du corps
-   de l'étape, que l'inspecteur élargit à celle des panneaux de code. */
+/* A step's code. The button keeps its size — a flex column shrinks what does
+   not refuse it — and the editor then takes the whole width of the step's
+   body, which the inspector widens to that of the code panels. */
 .scen-code-btn { flex: 0 0 auto; align-self: flex-start; gap: 6px; }
 .scen-code-lines { color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .scen-code { display: flex; flex-direction: column; gap: 5px; flex: 0 0 auto; min-width: 0; }
@@ -4660,9 +4659,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .scen-code-bar { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .scen-code-note { min-width: 0; color: var(--text-faint); font-size: var(--fs-xs); line-height: 1.45; }
 .scen-code-note.warn { color: var(--warn); }
-/* La hauteur suit le code, entre quatre et vingt-six lignes : une purge de trois
-   lignes ne s'ouvre pas dans un demi-écran de champ vide. Les mêmes métriques que
-   l'éditeur du compositeur, à qui cette boîte est empruntée. */
+/* The height follows the code, between four and twenty-six lines: a three-line
+   purge does not open in half a screen of empty field. The same metrics as the
+   composer's editor, from which this box is borrowed. */
 .scen-code-wrap {
   flex: 0 0 auto;
   height: calc(var(--code-rows, 8) * 12px * 1.55 + 24px);
@@ -4687,8 +4686,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   cursor: pointer;
 }
 .scen-chip:hover { border-color: var(--accent); color: var(--text); }
-/* Un scénario appelé n'est pas un objet du flow : il ne s'allumera pas sur le
-   canvas, et la puce doit le dire avant le clic. */
+/* A called scenario is not a flow object: it will not light up on the canvas,
+   and the chip must say so before the click. */
 .scen-chip-scenario { border-style: dashed; }
 
 .scen-runs-list { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; }
@@ -4710,10 +4709,10 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 
 .scen-note { margin: 0; color: var(--warn); font-size: var(--fs-xs); line-height: 1.45; }
 
-/* ---------- plusieurs objets sélectionnés ---------- */
+/* ---------- several objects selected ---------- */
 
-/* Le troisième contenu de l'inspecteur. Ses propres actions remplacent celles du
-   pied, qui parlent d'un objet et pas d'un ensemble. */
+/* The inspector's third content. Its own actions replace the footer's, which
+   speak of one object and not of a set. */
 .insp-multi {
   display: flex;
   flex: 1 1 auto;
@@ -4767,8 +4766,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   color: var(--text-faint);
   font-size: var(--fs-2xs);
 }
-/* Présent au survol seulement : une croix sur chaque ligne ferait de la liste
-   une colonne de croix, et on la parcourt bien plus qu'on ne la taille. */
+/* Present on hover only: a cross on every row would make the list a column of
+   crosses, and it is gone through far more than it is trimmed. */
 .multi-drop { flex: 0 0 auto; width: 20px; height: 20px; opacity: 0; }
 .multi-item:hover .multi-drop, .multi-drop:focus-visible { opacity: 1; }
 .multi-sec { flex: 0 0 auto; }
@@ -4787,7 +4786,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .multi-plan b { color: var(--text); font-weight: 550; }
 .multi-go { width: 100%; height: 26px; margin-top: 8px; font-size: var(--fs-xs); }
 .multi-go[hidden] { display: none; }
-/* Même retrait que les boutons de build : un bouton qui ne ferait rien le dit. */
+/* The same inset as the build buttons: a button that would do nothing says so. */
 .multi-go:disabled { opacity: 0.45; cursor: not-allowed; }
 #insp-multi .build { flex: 0 0 auto; }
 /* The inspector's own "Supprimer" hides on these panels, so theirs stands in
@@ -4806,9 +4805,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
    selection reads as a button, not as a label. */
 #multi-storage { margin-top: 0; }
 
-/* Les couleurs d'une zone, en pastilles : une palette courte qui reprend celle
-   des objets du flow, plus un choix libre pour une zone qui porte déjà la
-   sienne. */
+/* A zone's colours, as dots: a short palette taking up that of the flow's
+   objects, plus a free choice for a zone that already carries its own. */
 .zn-colors { display: flex; flex-wrap: wrap; gap: 6px; }
 .zn-swatch {
   width: 22px;
@@ -4842,11 +4840,11 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 #inputs-box .build-note { margin-top: 6px; }
 #inputs-box .zone-row[hidden] { display: none; }
 
-/* ---------- un scénario comparé à une autre instance ---------- */
+/* ---------- a scenario compared with another instance ---------- */
 
-/* La comparaison porte du code — une requête, un script — et prend donc la
-   largeur des panneaux de code, poignée comprise, plutôt que les 386 px qu'un
-   rail d'étapes demande. */
+/* The comparison carries code — a query, a script — and so takes the width of
+   the code panels, handle included, rather than the 386 px a rail of steps
+   asks for. */
 .inspector.inspector-code {
   width: var(--slot-w, min(52vw, 660px));
   max-width: calc(100vw - 360px);
@@ -4862,9 +4860,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .scen-lmark.del { color: var(--danger); }
 .scen-lmark.changed { color: var(--warn); }
 
-/* Une étape par ligne, dans l'ordre aligné des deux côtés. Le côté est dit par
-   la marque et le filet à gauche, pas par un fond : un fond teinté passerait
-   sous les blocs de code de la ligne et les lirait comme ajoutés eux aussi. */
+/* One step per row, in the order aligned on both sides. The side is told by
+   the mark and the rule on the left, not by a background: a tinted background
+   would go under the row's code blocks and read them as added too. */
 .scen-dparts { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .scen-dpart {
   display: flex;
@@ -4878,7 +4876,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .scen-dpart.add { border-left-color: var(--ok); }
 .scen-dpart.del { border-left-color: var(--danger); }
 .scen-dpart.changed { border-left-color: var(--warn); }
-/* Gardée mais estompée : une étape se lit entre celles qui l'encadrent. */
+/* Kept but faded: a step is read between those around it. */
 .scen-dpart.same { color: var(--text-faint); }
 .scen-dpart.same .scen-action { color: var(--text-dim); font-weight: 400; }
 .scen-dmark { flex: 0 0 auto; width: 8px; font-family: var(--mono); }
@@ -4935,8 +4933,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   font: 400 10.5px var(--mono);
   overflow-wrap: break-word;
 }
-/* Les mêmes lignes qu'un diff de recipe — gouttière, marques, teintes — dans
-   une boîte à elle, qui défile de côté sans emporter le reste du panneau. */
+/* The same lines as a recipe diff — gutter, marks, tints — in a box of its
+   own, which scrolls sideways without taking the rest of the panel along. */
 .scen-dcode {
   overflow-x: auto;
   padding: 4px 14px;
@@ -4978,8 +4976,8 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   cursor: pointer;
 }
 .scen-orphans:hover { text-decoration: underline; }
-/* Le bouton armé : il dit ce qui va partir, il ne part pas encore. Même
-   vocabulaire que le rebuild complet et la suppression. */
+/* The armed button: it says what will go, it does not go yet. The same
+   vocabulary as the full rebuild and the deletion. */
 .btn.armed { border-color: var(--warn); color: var(--warn); }
 
 .timing-critical-box {
@@ -5473,9 +5471,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   overflow-wrap: break-word;
 }
 
-/* Le bord qu'on tire. Dix pixels de prise et une petite pastille, la même que
-   celle des poignées du résultat (`.run-grip-v`) : elle dit que le bord se tire,
-   et passe à l'accent au survol. */
+/* The edge one drags. Ten pixels of grip and a small dot, the same as the
+   result's handles (`.run-grip-v`): it says the edge can be dragged, and
+   turns to the accent on hover. */
 .slot-grip {
   position: absolute;
   top: 0; bottom: 0; left: 0;
@@ -5500,8 +5498,9 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .slot-grip:hover::after,
 .slot-dragging .slot-grip::after { background: var(--accent); }
 
-/* Pendant le glissement : sans ça, tirer sélectionne le code sous le curseur, et
-   le curseur repasse en barre de texte dès qu'il quitte les six pixels. */
+/* While dragging: without this, dragging selects the code under the cursor,
+   and the cursor turns back into a text bar as soon as it leaves the six
+   pixels. */
 .slot-dragging, .slot-dragging * { cursor: ew-resize !important; user-select: none !important; }
 
 /* ---------- command palette ---------- */
@@ -5521,11 +5520,10 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 .palette-inner {
-  /* Un repli, pas la largeur : c'est la rangée de puces qui la décide, mesurée
-     à l'ouverture par fitToKinds() dans palette.js. Ce nombre-ci avait été
-     réglé en headless, où il tenait ; ailleurs, avec une autre police, il
-     mettait les huit libellés en points de suspension. Il ne sert plus qu'au
-     cas où la mesure ne donne rien. */
+  /* A fallback, not the width: the row of chips decides it, measured on opening
+     by fitToKinds() in palette.js. This number had been tuned headless, where
+     it held; elsewhere, with another font, it put the eight labels in ellipses.
+     It only serves in case the measure gives nothing. */
   width: min(640px, calc(100vw - 32px));
   max-height: 62vh;
   display: flex;
@@ -6013,7 +6011,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   color: var(--text-dim);
   font-family: var(--mono);
   font-size: var(--fs-2xs);
-  /* Un chemin se coupe à ses séparateurs, que softBreak() a marqués. */
+  /* A path breaks at its separators, which softBreak() marked. */
   overflow-wrap: break-word;
 }
 .storage-note {
@@ -6089,12 +6087,12 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
   to   { opacity: 1; transform: translateX(-50%); }
 }
 
-/* ---------- la carte des scénarios ---------- */
+/* ---------- the scenarios map ---------- */
 
-/* La carte élargit le panneau des scénarios plutôt que d'en ouvrir un autre :
-   c'est la même question — ce qui tourne tout seul — vue par ses liens. Elle
-   laisse à droite la place de l'inspecteur, où un clic sur une boîte ouvre le
-   scénario. */
+/* The map widens the scenarios panel rather than opening another: it is the
+   same question — what runs on its own — seen through its links. It leaves
+   room on the right for the inspector, where a click on a box opens the
+   scenario. */
 /* Fixed to the window rather than hung from its button: hung there, a panel as
    wide as this one ran under the inspector it is meant to sit beside. Spelled
    with the bar's own selectors: `.topbar .pill-wrap .jobs-panel` hangs a list
@@ -6160,14 +6158,14 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 .scen-map-node.missing text.sub { fill: var(--warn); }
 .scen-map-node:hover rect { stroke: var(--accent); }
 
-/* Un nœud choisi allume tout ce qui le lance et tout ce qu'il lance ; le reste
-   s'efface sans disparaître — il faut encore voir où l'on est. */
+/* A chosen node lights everything that runs it and everything it runs; the
+   rest fades without disappearing — one still needs to see where one is. */
 .scen-map-svg.picking .scen-map-node:not(.lit),
 .scen-map-svg.picking .scen-map-link:not(.lit) { opacity: 0.18; }
 .scen-map-node.picked rect { stroke: var(--accent); stroke-width: 2; }
 
-/* Les dépendances d'un scénario, dans l'inspecteur : une ligne par sens, le
-   libellé à gauche comme les champs d'un objet. */
+/* A scenario's dependencies, in the inspector: one row per direction, the
+   label on the left like an object's fields. */
 .scen-deps-map { margin-left: auto; }
 .scen-dep { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: var(--fs-xs); }
 .scen-dep-label { flex: 0 0 86px; color: var(--text-faint); font-size: var(--fs-xs); }
@@ -6350,7 +6348,7 @@ textarea.editor-code[readonly]:not(.coloured) { color: var(--text-dim); }
 /* Less than the recipe editor's 140 px: the result is what the console is for,
    and a three-line query does not need the room. */
 .console-code { min-height: 84px; }
-/* The statement Ctrl+Entrée would send, as a bar between the numbers and the
+/* The statement Ctrl+Enter would send, as a bar between the numbers and the
    code. A strip clipped like the gutter, with the bar moved by the text area's
    scroll, for the same reason the gutter is. */
 .console-mark {

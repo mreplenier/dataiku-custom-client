@@ -217,7 +217,7 @@ fn write_chapter(b: &mut String, s: &Section, n: usize) {
 }
 
 /// Narrows a chapter's entries to those still to document: the question a
-/// reader of "14 % des datasets décrits" asks next is which ones. Hidden until
+/// reader of "14 % of datasets described" asks next is which ones. Hidden until
 /// the script shows it, since without the script it would filter nothing.
 fn write_gap_filter(b: &mut String, subs: &[Section]) {
     let mut counts: HashMap<&str, usize> = HashMap::new();

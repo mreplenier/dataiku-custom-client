@@ -1544,7 +1544,7 @@ async function watchJob(job) {
       return;
     }
     toast(tr(`Build finished: ${job.targets.map((ref) => objectLabel(job, ref)).join(", ")}`, `Build terminé : ${job.targets.map((ref) => objectLabel(job, ref)).join(", ")}`));
-    // The inspector stays open across the refresh below, and « lancé » would
+    // The inspector stays open across the refresh below, and « started » would
     // outlive the build it was about.
     if (view.selected && job.targets.includes(view.selected.id)) setBuildNote(tr("Build finished.", "Build terminé."), "");
     // The flow's states have just stopped being true; the server dropped its
@@ -3395,8 +3395,8 @@ function closeInspector() {
 // dropObjectChrome hides what the inspector shows for flow objects outside the
 // body a scenario swaps out: the action buttons sit in the shared footer, and
 // the zone and multi-selection panels are siblings of that body, not inside it.
-// Left alone, a scenario opened over a selected recipe kept its « Éditer le
-// code » and « Supprimer » under the steps.
+// Left alone, a scenario opened over a selected recipe kept its « Edit the
+// code » and « Delete » under the steps.
 function dropObjectChrome() {
   el.inspEdit.hidden = true;
   el.inspSettings.hidden = true;
