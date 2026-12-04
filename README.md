@@ -109,7 +109,8 @@ through the flow, lineage, columns, code and palette on one of your projects.
 | `dku serve` | Local HTTP server only (used for testing) |
 
 Environment variables override everything: `DKU_<INSTANCE>_API_KEY`,
-`DKU_GITLAB_TOKEN`, `DKU_CONFIG_DIR`. The interface itself is in French.
+`DKU_GITLAB_TOKEN`, `DKU_CONFIG_DIR`. The interface is in English, or in French when the settings
+say so.
 
 ## Under the hood
 
@@ -156,14 +157,41 @@ A rewrite is only useful if nothing regresses. Three safety nets:
    ([`tools/compare`](tools/compare/README.md)). Remaining differences are
    written down, never hidden.
 
+## Roadmap
+
+`dku` began as a better window onto Dataiku. Where it is heading: a data
+workbench that no longer needs Dataiku at all — the flow, the lineage and the
+editor on top of **your own warehouse and your own git repository**.
+
+```
+  ●───────────────●───────────────○───────────────○
+  Go + WebView    Native Rust     Open back ends  Beyond DSS
+  Sep 2026        now             next            later
+```
+
+**✅ Where it comes from — Go + web** · *Sep → Nov 2026*\
+A Go server and a JavaScript front end in a WebView, with DSS as the only
+source. Frozen at the local `go` tag, and still the oracle the port is checked
+against.
+
+**🔵 Where it is — fully native Rust** · *since Nov 2026*\
+One binary, painted on the GPU, the native window by default. Left: a few
+screens (recipe history, renaming), the Windows packaging, the Go tests still
+to port.
+
+**○ Next — DSS becomes one back end among others**
+- **Data**: read and run against a warehouse directly — DuckDB locally,
+  Snowflake, and others.
+- **Code, scheduling and settings in git**: recipes, scenarios and project
+  settings as plain files in a repository, versioned and reviewed like code.
+
+**○ Later — beyond Dataiku**
+- **dbt**: open a dbt project as a flow — models as recipes, `ref()` as links,
+  column lineage from the compiled SQL.
+- Dataiku optional: the same window, whatever runs underneath.
+
 Progress, decisions and known gaps are tracked in
-[`PLAN-MIGRATION.md`](PLAN-MIGRATION.md) (in French).
-
-## Status
-
-Actively developed. The native window is the default, and most screens of the
-Go client are ported; a few (recipe history, renaming…) are still in progress.
-The Go client remains available at the local `go` tag.
+[`PLAN-MIGRATION.md`](PLAN-MIGRATION.md).
 
 ## License
 
