@@ -1,138 +1,142 @@
-# Comparer le portage au client Go
+# Comparing the port with the Go client
 
-Deux vérifications, sur le DSS synthétique de la démo Go (`cmd/dku-demo` du tag
-`go`) :
+Two checks, on the Go demo's synthetic DSS (`cmd/dku-demo` at the `go` tag):
 
-- **serveur HTTP** : les mêmes requêtes au serveur Go (7799) et à `dku serve`
-  (7800), réponses JSON comparées ;
-- **front natif** : la page web (Chrome headless sur `dku serve`) et la fenêtre
-  native (`DKU_SNAPSHOT`) capturées au même endroit, à 1400×900, puis
-  regardées côte à côte. Aucune régression visuelle n'est acceptée : tailles et
-  couleurs se prennent dans `src/ui/assets` (app.css, *.js), jamais inventées.
+- **HTTP server**: the same requests to the Go server (7799) and to `dku serve`
+  (7800), JSON answers compared;
+- **native front end**: the web page (headless Chrome on `dku serve`) and the
+  native window (`DKU_SNAPSHOT`) captured at the same place, at 1400×900, then
+  looked at side by side. No visual regression is accepted: sizes and colours
+  are taken from `src/ui/assets` (app.css, *.js), never invented.
 
-Tout ce que les scripts produisent va dans `$W` (par défaut
-`target/compare`, donc hors git).
+Both sides open in English unless the configuration says `"language": "fr"`:
+compare them in the same language.
 
-## Une fois par machine
+Everything the scripts produce goes into `$W` (by default `target/compare`, so
+out of git).
 
-Il faut Rust (cargo), Go, Python 3, Chrome et une session graphique
-(la fenêtre native s'ouvre vraiment pour se photographier). Linux ou macOS :
-`cdp.py` prend `google-chrome`, ou l'application sur macOS (`CHROME=` pour un
-autre chemin) ; les scripts n'utilisent ni `sed -i` ni `timeout` de GNU. Sur un
-écran Retina la capture native fait 2800×1800 : la ramener à 1400×900 avant de
-la comparer.
+## Once per machine
+
+Rust (cargo), Go, Python 3, Chrome and a graphical session are needed (the
+native window really opens to photograph itself). Linux or macOS: `cdp.py`
+takes `google-chrome`, or the application on macOS (`CHROME=` for another
+path); the scripts use neither GNU's `sed -i` nor `timeout`. On a Retina
+screen the native capture is 2800×1800: bring it down to 1400×900 before
+comparing it.
 
     sh tools/compare/setup.sh
 
-`setup.sh` sort la démo du tag `go` (`git archive`), la patche pour qu'elle
-affiche ses adresses (`DSS dev=… prod=…`, `SNOWFLAKE …`), la compile dans
-`$W/demo`, crée `$W/venv` avec Pillow et compile `dku` en debug. À relancer
-après un déplacement du tag `go`.
+`setup.sh` takes the demo out of the `go` tag (`git archive`), patches it to
+print its addresses (`DSS dev=… prod=…`, `SNOWFLAKE …`), builds it in
+`$W/demo`, creates `$W/venv` with Pillow and builds `dku` in debug. Run it
+again after the `go` tag moves.
 
-## À chaque comparaison
+## At every comparison
 
-Plusieurs worktrees peuvent comparer en même temps : chacun a son `$W`, et
-ses ports (`GO_PORT`, `RS_PORT`, `CDP_PORT`, par défaut 7799, 7800, 9333) ;
-`fresh.sh` n'arrête que les processus de son `$W`.
+Several worktrees can compare at once: each has its `$W`, and its ports
+(`GO_PORT`, `RS_PORT`, `CDP_PORT`, by default 7799, 7800, 9333); `fresh.sh`
+only stops the processes of its own `$W`.
 
-    sh tools/compare/fresh.sh          # démo neuve + dku serve + $W/rscfg
-    SF=1 sh tools/compare/fresh.sh     # avec le Snowflake synthétique
-    DEMO_FLAGS=-latency\ 1500ms sh tools/compare/fresh.sh   # états de chargement
+    sh tools/compare/fresh.sh          # fresh demo + dku serve + $W/rscfg
+    SF=1 sh tools/compare/fresh.sh     # with the synthetic Snowflake
+    DEMO_FLAGS=-latency\ 1500ms sh tools/compare/fresh.sh   # loading states
 
-Serveur : une requête par ligne (`MÉTHODE chemin [corps JSON]`) :
+Server: one request per line (`METHOD path [JSON body]`):
 
     echo 'GET /api/flow?project=SINISTRES&instance=dev' | python3 tools/compare/compare.py
 
-Les champs de durée sont ignorés, `null` vaut `[]`. Les horodatages de la démo
-(`modifiedOn`, `lastBuilt`, `builtAt`) diffèrent d'une requête à l'autre : ce
-n'est pas un écart. Pour une écriture, rejouer la même suite sur une démo neuve
-par Go (`replay.py http://127.0.0.1:7799 go.jsonl < suite`), relancer
-`fresh.sh`, puis par Rust (7800), et comparer. Les valeurs des requêtes doivent
-être encodées comme le fait `URLSearchParams`, sinon hyper refuse.
-Particularité connue : le Snowflake synthétique répond un nom de table partagé
-par plusieurs projets (SINISTRES/clients) au hasard des maps Go, des deux
-côtés ; comparer des distributions, pas une réponse.
+Duration fields are ignored, `null` equals `[]`. The demo's timestamps
+(`modifiedOn`, `lastBuilt`, `builtAt`) differ from one request to the next:
+that is not a gap. For a write, replay the same sequence on a fresh demo
+through Go (`replay.py http://127.0.0.1:7799 go.jsonl < suite`), run
+`fresh.sh` again, then through Rust (7800), and compare. The requests' values
+must be encoded as `URLSearchParams` does, otherwise hyper refuses them.
+Known quirk: the synthetic Snowflake answers a table name shared by several
+projects (SINISTRES/clients) at the whim of Go's maps, on both sides; compare
+distributions, not one answer.
 
-Front : la page, puis la fenêtre native, au même état :
+Front end: the page, then the native window, in the same state:
 
-    sh tools/compare/web_ds.sh $W/web.png [JS…]        # panneau dataset (OBJ=, PROJ=, WAIT=)
-    sh tools/compare/web_rows.sh $W/web.png [JS…]      # sa vue Données
-    sh tools/compare/web_hist.sh / web_find.sh / web_err.sh / web_morph.sh   # éditeur de recette
+    sh tools/compare/web_ds.sh $W/web.png [JS…]        # dataset panel (OBJ=, PROJ=, WAIT=)
+    sh tools/compare/web_rows.sh $W/web.png [JS…]      # its Data view
+    sh tools/compare/web_hist.sh / web_find.sh / web_err.sh / web_morph.sh   # recipe editor
     OBJ=contrats_enrichis sh tools/compare/native.sh $W/n.png "6:1235,828" 9
 
-`cdp.py URL OUT.png [JS…]` est le pilote commun (cliquer `#fit` d'abord, comme
-les scripts web : la première mise en page headless cadre faux) : chaque JS est évalué
-(promesses attendues) à 600 ms d'intervalle, la capture vient en dernier.
-Pour les différences au pixel, recadrer et assembler les deux PNG avec Pillow
+The web scripts click buttons by their English label.
+
+`cdp.py URL OUT.png [JS…]` is the shared driver (click `#fit` first, as the
+web scripts do: the first headless layout frames wrongly): each JS is
+evaluated (promises awaited) 600 ms apart, the capture comes last. For
+pixel differences, crop and assemble both PNGs with Pillow
 (`$W/venv/bin/python`).
 
-### La fenêtre native pilotée (src/app/snapshot.rs)
+### Driving the native window (src/app/snapshot.rs)
 
-- `DKU_SNAPSHOT=out.png` : capture `DKU_SNAPSHOT_AFTER` secondes (entières
-  seulement : « 16.2 » retombe sur 3 s) après le lancement, et jamais avant
-  le dernier événement injecté : pour voir la réponse à un clic à 11 s,
-  donner 13 ou plus.
-- `DKU_SNAPSHOT_CLICKS="5:1235,828;7:1042,115"` : clics, `secondes:x,y` (`5:r600,400` : clic droit).
-- `DKU_SNAPSHOT_TYPE="2.5:contr"` : frappe (`;` est le séparateur, il ne peut
-  pas être tapé : enregistrer un tel texte par la page d'abord).
-- `DKU_SNAPSHOT_KEYS="3:Ctrl+S;4:Enter"` : touches.
-- `DKU_SNAPSHOT_WHEEL="5:1200,400:-300,0"` : molette (dx négatif défile à
-  droite).
-- `DKU_SNAPSHOT_SIZE=1400x700` : la taille de la fenêtre (1400×900 sinon) ;
-  côté page, `SIZE=1400x700` devant `cdp.py`.
-- `DKU_SNAPSHOT_HOLD=0.15` : horloge à pas fixe après le dernier événement,
-  pour figer une animation à un instant ; côté page,
+- `DKU_SNAPSHOT=out.png`: capture `DKU_SNAPSHOT_AFTER` seconds (whole only:
+  « 16.2 » falls back to 3 s) after launch, and never before the last event
+  injected: to see the answer to a click at 11 s, give 13 or more.
+- `DKU_SNAPSHOT_CLICKS="5:1235,828;7:1042,115"`: clicks, `seconds:x,y`
+  (`5:r600,400`: right click).
+- `DKU_SNAPSHOT_TYPE="2.5:contr"`: typing (`;` is the separator, it cannot be
+  typed: save such a text through the page first).
+- `DKU_SNAPSHOT_KEYS="3:Ctrl+S;4:Enter"`: keys.
+- `DKU_SNAPSHOT_WHEEL="5:1200,400:-300,0"`: wheel (a negative dx scrolls
+  right).
+- `DKU_SNAPSHOT_SIZE=1400x700`: the window's size (1400×900 otherwise); on the
+  page's side, `SIZE=1400x700` in front of `cdp.py`.
+- `DKU_SNAPSHOT_HOLD=0.15`: a fixed-step clock after the last event, to freeze
+  an animation at an instant; on the page's side,
   `document.getAnimations().forEach(a => { a.pause(); a.currentTime = MS })`.
-  Les captures au temps près demandent le build release (une image debug
-  prend ~275 ms).
+  Captures to the exact time need the release build (a debug frame takes
+  ~275 ms).
 
-- `DKU_SNAPSHOT_FILM=1` (avec `DKU_SNAPSHOT_HOLD`) : chaque image aussi,
-  du premier événement à la capture, `out-000.png`, `out-001.png`… (un
-  glissé se filme ainsi, en une suite de petits glissés) ; `blink.py out.png`
-  (`$W/venv/bin/python`) y cherche un clignotement : une partie de la
-  fenêtre qui change une image et revient la suivante. Aucune n'est
-  acceptée.
+- `DKU_SNAPSHOT_FILM=1` (with `DKU_SNAPSHOT_HOLD`): every frame too, from the
+  first event to the capture, `out-000.png`, `out-001.png`… (a drag is filmed
+  this way, as a run of small drags); `blink.py out.png`
+  (`$W/venv/bin/python`) looks for a blink there: a part of the window that
+  changes for one frame and comes back the next. None is accepted.
 
     sh tools/compare/native.sh $W/f.png "" 9 DKU_SNAPSHOT_KEYS=6:Ctrl+K DKU_SNAPSHOT_HOLD=0.5 DKU_SNAPSHOT_FILM=1
     $W/venv/bin/python tools/compare/blink.py $W/f.png
 
-### Mesurer la cadence
+### Measuring the frame pacing
 
-`DKU_FRAMES=out.tsv` écrit une ligne par image : secondes depuis le
-lancement, ms depuis l'image d'avant, ms de CPU et de GPU de l'image d'avant
-(le GPU d'après `/proc/self/fdinfo`, i915 et les pilotes DRM qui le disent ;
-0 ailleurs). `frames.py out.tsv DE À` en tire la cadence et les coûts. À
-mesurer en release, fenêtre au premier plan (sans le focus, elle attend le
-compositeur à chaque image, voir `vendor/README.md`), le reste de la machine
-au calme : 60 i/s et presque rien au-delà de 20 ms sur une transition, zéro
-image au repos (lire l'intervalle : il dit si quelque chose redemande des
-images sans raison). Lire le fichier ralentit chaque image d'environ 1 ms.
+`DKU_FRAMES=out.tsv` writes one line per frame: seconds since launch, ms
+since the previous frame, ms of CPU and GPU of the previous frame (the GPU
+from `/proc/self/fdinfo`, i915 and the DRM drivers that report it; 0
+elsewhere). `frames.py out.tsv FROM TO` draws the pacing and the costs from
+it. Measure in release, window in front (without the focus, it waits for the
+compositor at every frame, see `vendor/README.md`), the rest of the machine
+quiet: 60 fps and almost nothing beyond 20 ms on a transition, zero frames at
+rest (read the interval: it says whether something asks for frames for no
+reason). Reading the file slows each frame by about 1 ms.
 
     cargo build --release
     timeout 12 env DKU_CONFIG_DIR=$W/rscfg DKU_DEV_API_KEY=demo HOME=$W DKU_FRAMES=$W/f.tsv \
       DKU_SNAPSHOT=$W/x.png DKU_SNAPSHOT_AFTER=6 DKU_SNAPSHOT_KEYS=3:Ctrl+K target/release/dku native SINISTRES
     python3 tools/compare/frames.py $W/f.tsv 3 3.6
 
-Coordonnées utiles (fenêtre 1400×900, objet sélectionné à l'ouverture) :
-« Éditer le code » / « Réglages et données » 1235,828 ; dans le panneau
-dataset, segments Données 1042,115 et Comparer 1179,115 ; « + Filtre »
-1316,156, « ⋯ » 1361,156 ; dans le menu ⋯ (x 1250) : Colonnes y 220, Tirer
-247, Compter 274, Copier 301, Comparer 340.
+Useful coordinates (window 1400×900, object selected on opening, English
+labels): « Edit the code » / « Settings and data » 1235,828; in the dataset
+panel, segments Data 1042,115 and Compare 1179,115; « + Filter » 1316,156,
+« ⋯ » 1361,156; in the ⋯ menu (x 1250): Columns y 220, Draw 247, Count 274,
+Copy 301, Compare 340. The English labels are not the French ones' width:
+check these coordinates again before relying on them.
 
-### Pièges
+### Traps
 
-- Le premier lancement à froid est lent : un clic trop tôt tombe avant que le
-  flow ait atterri sur l'objet. Donner ≥ 6 s au premier clic, et relancer une
-  fois si l'objet n'est pas sélectionné.
-- Si `DKU_SNAPSHOT` n'écrit rien (timeout, `$W/native.log` vide), la session
-  graphique est peut-être verrouillée (`loginctl show-session <id> -p
-  LockedHint`) : plus aucune image n'est rendue. Vérifier l'heure des PNG, un
-  ancien fichier passe pour un résultat.
-- `dku` sans argument ouvre un vrai navigateur, et `POST /api/doc/open` lance
-  vraiment `xdg-open` : jamais dans une boucle de comparaison. Les scripts
-  mettent `HOME=$W`, car `dku serve` écrit dans le HOME (exports, historiques).
-- Objets utiles de la démo : SINISTRES/compute_contrats_par_client (plusieurs
-  sauvegardes et un bundle, pour Historique) ; SINISTRES/compute_export_bi et
-  TARIFICATION/compute_modele_tarif diffèrent entre dev et prod
-  (`cmd/dku-demo/drift.go`) ; contrats_enrichis, contrats_par_agence,
-  sinistres_scores, portefeuille_tarife ont des schémas différents sur prod.
+- The first cold launch is slow: a click too early lands before the flow has
+  settled on the object. Give the first click ≥ 6 s, and launch once more if
+  the object is not selected.
+- If `DKU_SNAPSHOT` writes nothing (timeout, empty `$W/native.log`), the
+  graphical session may be locked (`loginctl show-session <id> -p
+  LockedHint`): no frame is rendered any more. Check the PNGs' time, an old
+  file passes for a result.
+- `dku` without arguments opens a real browser, and `POST /api/doc/open`
+  really runs `xdg-open`: never in a comparison loop. The scripts set
+  `HOME=$W`, because `dku serve` writes into HOME (exports, histories).
+- Useful demo objects: SINISTRES/compute_contrats_par_client (several saves
+  and a bundle, for History); SINISTRES/compute_export_bi and
+  TARIFICATION/compute_modele_tarif differ between dev and prod
+  (`cmd/dku-demo/drift.go`); contrats_enrichis, contrats_par_agence,
+  sinistres_scores, portefeuille_tarife have different schemas on prod.

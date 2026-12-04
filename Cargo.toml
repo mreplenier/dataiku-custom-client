@@ -3,7 +3,7 @@ name = "dku"
 version = "0.1.0"
 edition = "2024"
 license-file = "LICENSE"
-description = "Client de remplacement pour l'interface web de Dataiku DSS"
+description = "A replacement client for the Dataiku DSS web interface"
 default-run = "dku"
 
 [lib]

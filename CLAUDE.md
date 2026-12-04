@@ -1,46 +1,52 @@
-# Travailler sur ce dépôt
+# Working on this repository
 
-`dku` est un client de remplacement pour l'interface web de Dataiku DSS, porté
-depuis le client Go (figé au tag local `go` de ce dépôt ; le portage vit sur `main`). Le but est une appli **full native Rust** : meilleure maîtrise de la
-mémoire, plus de performance, surtout côté front. Ce n'est pas une simple réécriture : chaque portage est
-l'occasion d'optimiser avec ce que Rust permet.
+`dku` is a replacement client for the Dataiku DSS web interface, ported from
+the Go client (frozen at this repository's local `go` tag; the port lives on
+`main`). The goal is a **fully native Rust** app: better control of memory,
+more performance, above all on the front end. It is not a mere rewrite: every
+port is a chance to optimise with what Rust allows.
 
-## Code minimal
+## Minimal code
 
-- Le moins de code possible, lisible d'un coup d'œil.
-- Pas de boilerplate incompréhensible : pas de macros maison opaques, pas de
-  couches d'abstraction ni de génériques sans besoin réel, pas de trait à une
-  seule implémentation.
-- Un module doit se comprendre sans connaître le framework qui l'entoure.
-- Écrire comme le code voisin : même densité de commentaires, mêmes noms, mêmes
-  idiomes.
-- Éviter les copies inutiles (`&str`, `Cow`, `Arc`) et les allocations
-  intermédiaires, mais mesurer avant d'optimiser.
+- As little code as possible, readable at a glance.
+- No incomprehensible boilerplate: no opaque home-made macros, no layers of
+  abstraction or generics without a real need, no trait with a single
+  implementation.
+- A module must be understandable without knowing the framework around it.
+- Write like the neighbouring code: same density of comments, same names,
+  same idioms.
+- Avoid needless copies (`&str`, `Cow`, `Arc`) and intermediate allocations,
+  but measure before optimising.
 
-## Règles du portage
+## Porting rules
 
-- Écritures en aller-retour : ne jamais perdre un champ que le code ne connaît pas.
-- « Ne jamais deviner » : si une donnée du DSS est absente ou ambiguë, le dire
-  plutôt que d'inventer.
-- Commentaires en anglais, texte d'interface en français.
-- Commits sur `main`, seule branche, messages préfixés `feat:` / `fix:` ; le Go
-  reste lisible au tag `go`.
-- Logique pure vérifiée par golden files (`testdata/golden`, enregistrés depuis
-  Go) ; serveur HTTP vérifié par diff JSON Go/Rust sur le DSS de démo.
-- rustfmt et clippy ne sont pas installés.
+- Round-trip writes: never lose a field the code does not know.
+- « Never guess »: if a piece of DSS data is missing or ambiguous, say so
+  rather than invent.
+- Code, comments and docs in English. The interface is in English by default
+  and in French when the settings say so (`language: "fr"`): every text
+  carries both, `tr("Delete", "Supprimer")` (`src/i18n.rs`, `i18n.js` for the
+  web page). Tests run in French, the language the golden files were recorded
+  in.
+- Commits on `main`, the only branch, messages prefixed `feat:` / `fix:`; the
+  Go stays readable at the `go` tag.
+- Pure logic checked by golden files (`testdata/golden`, recorded from Go);
+  HTTP server checked by a Go/Rust JSON diff on the demo DSS.
+- rustfmt and clippy are not installed.
 
-## Front
+## Front end
 
-Natif uniquement, pas de web (ni WebView ni HTML/JS embarqué) à terme. Toolkit :
-egui/eframe (wgpu), choisi sur prototypes contre iced (raisons et mesures dans le
-plan). L'interface appelle `dss`/`layout` en processus, sans HTTP ni JSON entre
-calcul et rendu ; l'éditeur de code est un widget maison sur le `Painter`. Le plan de migration
-est dans `PLAN-MIGRATION.md` : ce qui est fait, ce qui reste, la prochaine étape.
+Native only, no web (neither WebView nor embedded HTML/JS) in the end.
+Toolkit: egui/eframe (wgpu), chosen on prototypes against iced (reasons and
+measures in the plan). The interface calls `dss`/`layout` in process, with no
+HTTP nor JSON between computing and rendering; the code editor is a home-made
+widget on the `Painter`. The migration plan is in `PLAN-MIGRATION.md`: what is
+done, what is left, the next step.
 
-- Aucune régression visuelle : un écran natif n'est fini qu'une fois sa
-  capture comparée à celle de la page sur la démo (`tools/compare/README.md`).
-  Tailles et couleurs viennent de `src/ui/assets` (app.css, *.js), jamais
-  inventées ; un écart qui reste est dit et noté dans le plan.
-- Les animations se portent aussi : `transition`/`animation` d'app.css sur les
-  sélecteurs de l'écran, morphs de motion.js (`--dur` 130 ms, `--dur-morph`
-  420 ms) ; aides communes dans `src/app/kit.rs`.
+- No visual regression: a native screen is only done once its capture has
+  been compared with the page's on the demo (`tools/compare/README.md`).
+  Sizes and colours come from `src/ui/assets` (app.css, *.js), never
+  invented; a remaining gap is said and noted in the plan.
+- Animations are ported too: app.css's `transition`/`animation` on the
+  screen's selectors, motion.js's morphs (`--dur` 130 ms, `--dur-morph`
+  420 ms); shared helpers in `src/app/kit.rs`.
