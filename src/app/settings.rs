@@ -646,7 +646,7 @@ impl Settings {
                     changed = true;
                 }
                 y += 27.0 + 4.0;
-                y += note(painter, p, x, y, w, tr("Only a *design* instance can be changed. *Automation* instances (int, rec, prod) are treated as read-only, so that an accidental write there is impossible and not merely discouraged.", "Seule une instance *design* est modifiable. Les instances *automation* (int, rec, prod) sont traitées en lecture seule, pour qu'une écriture accidentelle y soit impossible et pas seulement déconseillée.")) + 12.0;
+                y += note(painter, p, x, y, w, tr("Only a *design* instance can be changed. The *automation* instances (int, rec, prod) are treated as read-only, so that an accidental write there is impossible and not merely discouraged.", "Seule une instance *design* est modifiable. Les instances *automation* (int, rec, prod) sont traitées en lecture seule, pour qu'une écriture accidentelle y soit impossible et pas seulement déconseillée.")) + 12.0;
                 let mut remove = None;
                 for c in &mut f.cards {
                     if self.reveal == Some(c.uid) {
