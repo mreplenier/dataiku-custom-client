@@ -226,8 +226,8 @@ impl Changes {
         // `.jobs-head`.
         let mid = y + 2.0 + 10.0;
         painter.text(pos2(x + 4.0, mid), Align2::LEFT_CENTER, self.title(), sans(12.0, 500), p.text_dim);
-        let cw = kit::tiny_width(&painter, p, "Effacer");
-        if kit::tiny(ui, &painter, p, Rect::from_min_size(pos2(x + w - 4.0 - cw, y + 2.0), vec2(cw, 20.0)), ui.scope_id().with("changes-clear"), "Effacer", false) {
+        let cw = kit::tiny_width(&painter, p, tr("Clear", "Effacer"));
+        if kit::tiny(ui, &painter, p, Rect::from_min_size(pos2(x + w - 4.0 - cw, y + 2.0), vec2(cw, 20.0)), ui.scope_id().with("changes-clear"), tr("Clear", "Effacer"), false) {
             self.clear(now);
         }
         y += 29.0;

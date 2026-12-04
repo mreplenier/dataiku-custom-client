@@ -135,11 +135,11 @@ impl Timing {
         let x = r.left() + 1.0 + 8.0;
         let w = r.width() - 2.0 - 16.0;
 
-        // `.jobs-head`: the title against Effacer.
+        // `.jobs-head`: the title against Clear.
         let mid = y + 2.0 + 10.0;
         painter.text(pos2(x + 4.0, mid), Align2::LEFT_CENTER, self.title(), sans(12.0, 500), p.text_dim);
-        let cw = kit::tiny_width(&painter, p, "Effacer");
-        if kit::tiny(ui, &painter, p, Rect::from_min_size(pos2(x + w - 4.0 - cw, y + 2.0), vec2(cw, 20.0)), ui.scope_id().with("timing-clear"), "Effacer", false) {
+        let cw = kit::tiny_width(&painter, p, tr("Clear", "Effacer"));
+        if kit::tiny(ui, &painter, p, Rect::from_min_size(pos2(x + w - 4.0 - cw, y + 2.0), vec2(cw, 20.0)), ui.scope_id().with("timing-clear"), tr("Clear", "Effacer"), false) {
             self.clear(ui.input(|i| i.time));
         }
         y += 29.0;

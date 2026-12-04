@@ -226,9 +226,9 @@ impl Docs {
         rule(y);
         y += 1.0;
 
-        // `Contenu`: a row each, its name and in the faint what it says.
+        // `Content`: a row each, its name and in the faint what it says.
         y += 13.0;
-        form::legend(&painter, p, x, y, "Contenu", "");
+        form::legend(&painter, p, x, y, tr("Content", "Contenu"), "");
         y += LINE + 9.0;
         for (k, (name, what)) in CONTENTS.iter().enumerate() {
             y += 5.0;

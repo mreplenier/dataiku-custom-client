@@ -513,10 +513,10 @@ impl Compose {
             y += 1.0;
         }
 
-        // `Sortie`: the name, what it will do, the address.
+        // `Output`: the name, what it will do, the address.
         let found = self.found().cloned();
         y += 13.0;
-        form::legend_in(&painter, x, y, "Sortie", "", if found.is_some() { p.text_faint } else { p.text_dim }, p.text_faint);
+        form::legend_in(&painter, x, y, tr("Output", "Sortie"), "", if found.is_some() { p.text_faint } else { p.text_dim }, p.text_faint);
         y += LINE + 9.0;
         form::label(&painter, p, x, y, tr("Name", "Nom"));
         y += LINE + 5.0;

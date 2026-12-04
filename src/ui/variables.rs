@@ -74,7 +74,7 @@ fn editability(inst: &Instance) -> (bool, bool, String) {
             ),
         );
     }
-    (false, false, format!("L'instance {} est en lecture seule (rôle {}).", inst.name, inst.role.as_str()))
+    (false, false, tr(format!("The instance {} is read-only (role {}).", inst.name, inst.role.as_str()), format!("L'instance {} est en lecture seule (rôle {}).", inst.name, inst.role.as_str())))
 }
 
 /// What a lookup needs, kept for a minute, so that a recipe saved ten times in

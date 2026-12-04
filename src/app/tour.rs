@@ -197,7 +197,7 @@ impl Tour {
     }
 
     /// The ring on the target and the card beside it; answers the tour put
-    /// away (×, or the last step's Terminer).
+    /// away (×, or the last step's Finish).
     fn card(&mut self, ui: &mut Ui, server: &Server, p: &Palette, scene: &Scene, now: f64) -> bool {
         let steps = std::mem::take(&mut self.steps);
         let (close, next) = self.draw(ui, p, scene, now, &steps);
@@ -205,7 +205,7 @@ impl Tour {
         close || (next && self.advance(server, &scene.shown, now))
     }
 
-    /// Answers × and Suivant / Passer pressed.
+    /// Answers × and Next / Skip pressed.
     fn draw(&mut self, ui: &mut Ui, p: &Palette, scene: &Scene, now: f64, steps: &[TourStep]) -> (bool, bool) {
         let Some(s) = steps.get(self.i) else { return (false, false) };
         let painter = ui.painter().clone();
@@ -376,7 +376,7 @@ impl Tour {
                 y += mh;
             }
 
-            // `.tour-foot`: what the step waits for, Passer, Suivant.
+            // `.tour-foot`: what the step waits for, Skip, Next.
             y += 12.0;
             let foot = Rect::from_min_max(pos2(x, y), pos2(right, y + foot_h));
             let mut bx = foot.right();
@@ -396,12 +396,12 @@ impl Tour {
             }
             // Choosing a project is the one gesture there is no tour without.
             if skip {
-                let bw = 1.0 + 9.0 + painter.layout_no_wrap("Passer".into(), sans(13.0, 450), p.text).size().x + 9.0 + 1.0;
+                let bw = 1.0 + 9.0 + painter.layout_no_wrap(tr("Skip", "Passer").into(), sans(13.0, 450), p.text).size().x + 9.0 + 1.0;
                 let b = Rect::from_min_size(pos2(bx - bw, foot.top()), vec2(bw, 27.0));
                 let r = ui.interact(b, ui.scope_id().with("tour-skip"), Sense::click());
                 let hh = kit::hover(ui, &r);
                 painter.rect_filled(b, kit::RADIUS_SM, if r.is_pointer_button_down_on() { p.bg_active } else { p.bg_hover.gamma_multiply(hh) });
-                painter.text(b.center(), Align2::CENTER_CENTER, "Passer", sans(13.0, 450), kit::mix(p.text_dim, p.text, hh));
+                painter.text(b.center(), Align2::CENTER_CENTER, tr("Skip", "Passer"), sans(13.0, 450), kit::mix(p.text_dim, p.text, hh));
                 if r.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }

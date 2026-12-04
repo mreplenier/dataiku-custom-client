@@ -724,7 +724,8 @@ pub fn prepare_query(sql: &str, db_type: &str, limit: usize) -> Result<PreparedQ
         bail!("{}", tr("the query starts with neither SELECT nor WITH: only a read runs here", "la requête ne commence ni par SELECT ni par WITH : seule une lecture s'exécute ici"));
     }
     if let Some(m) = WRITE_WORDS.find(&blank_literals(clean)) {
-        bail!("la requête contient {} : seule une lecture s'exécute ici", m.as_str().to_uppercase());
+        let word = m.as_str().to_uppercase();
+        bail!("{}", tr(format!("the query contains {word}: only a read runs here"), format!("la requête contient {word} : seule une lecture s'exécute ici")));
     }
 
     let n = limit + 1; // one more than shown, to know whether there are more

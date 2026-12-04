@@ -642,9 +642,9 @@ impl Jobs {
             let inner = r.shrink(8.0);
             let head_mid = inner.top() + 2.0 + 8.7;
             painter.text(pos2(inner.left() + 4.0, head_mid), Align2::LEFT_CENTER, "Builds", sans(12.0, 500), p.text_dim);
-            let cw = painter.layout_no_wrap("Effacer".into(), sans(12.0, 450), p.text_dim).size().x + 16.0;
+            let cw = painter.layout_no_wrap(tr("Clear", "Effacer").into(), sans(12.0, 450), p.text_dim).size().x + 16.0;
             let cr = Rect::from_min_size(pos2(inner.right() - 4.0 - cw, head_mid - 10.0), vec2(cw, 20.0));
-            clear = kit::tiny(ui, &painter, p, cr, ui.scope_id().with("jobs-clear"), "Effacer", false);
+            clear = kit::tiny(ui, &painter, p, cr, ui.scope_id().with("jobs-clear"), tr("Clear", "Effacer"), false);
             let mut y = inner.top() + 2.0 + 17.0 + 7.0;
             for j in &self.list {
                 let row = Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), row_h));

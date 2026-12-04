@@ -86,7 +86,7 @@ impl SchemaDiff {
         if !d.columns.is_empty() {
             // Which number is which instance, in the panel's chrome.
             let mut job = egui::text::LayoutJob::default();
-            for (text, b) in [("Position de la colonne : ", false), (here, true), (", puis ", false), (other.as_str(), true)] {
+            for (text, b) in [(tr("Column position: ", "Position de la colonne : "), false), (here, true), (tr(", then ", ", puis "), false), (other.as_str(), true)] {
                 let (weight, color) = if b { (550, p.text_dim) } else { (400, p.text_faint) };
                 job.append(text, 0.0, egui::TextFormat { font_id: sans(11.0, weight), color, ..Default::default() });
             }

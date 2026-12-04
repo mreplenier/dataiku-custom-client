@@ -661,11 +661,11 @@ impl Dataset {
         rule(y);
         y += 1.0;
 
-        // `Stockage`: the fields the dataset has, in the server's order, two
+        // `Storage`: the fields the dataset has, in the server's order, two
         // to a row unless one is wide; the grid's 11 px margin is the
         // legend's 9 collapsed into it.
         y += 13.0;
-        form::legend(painter, p, x, y, "Stockage", "");
+        form::legend(painter, p, x, y, tr("Storage", "Stockage"), "");
         y += LINE + 11.0;
         let half = (w - 11.0) / 2.0;
         let mut col = 0;

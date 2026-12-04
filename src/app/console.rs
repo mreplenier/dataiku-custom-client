@@ -565,7 +565,7 @@ impl Console {
         let running = format!("{} {}…{}", tr("Running on", "Exécution sur"), self.connection(), if s >= 2 { format!(" {s} s") } else { String::new() });
         // A band over the rows rather than a line among them: the text
         // changes with every keystroke, and the table is not redrawn for it.
-        let stale = self.run.answer.as_ref().is_some_and(|(_, of)| !self.field.text.contains(of.as_str())).then_some("Résultat du texte tel qu'il était à l'exécution : il a changé depuis.");
+        let stale = self.run.answer.as_ref().is_some_and(|(_, of)| !self.field.text.contains(of.as_str())).then_some(tr("Result of the text as it was when run: it has changed since.", "Résultat du texte tel qu'il était à l'exécution : il a changé depuis."));
         match self.run.sheet_ui(ui, p, work, sheet, &running, stale, true, &case) {
             Some(run::Act::Close) => {
                 self.run.hide(now);

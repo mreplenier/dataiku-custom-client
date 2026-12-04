@@ -610,7 +610,10 @@ pub(crate) struct JobResponse {
 /// merely wrong.
 pub(crate) fn unbuildable(inst: &Instance) -> Option<String> {
     (!inst.writable()).then(|| {
-        format!("L'instance {} est en lecture seule (rôle {}) : les builds s'y déclenchent par scénario.", inst.name, inst.role.as_str())
+        tr(
+            format!("The instance {} is read-only (role {}): builds run there through scenarios.", inst.name, inst.role.as_str()),
+            format!("L'instance {} est en lecture seule (rôle {}) : les builds s'y déclenchent par scénario.", inst.name, inst.role.as_str()),
+        )
     })
 }
 

@@ -144,7 +144,7 @@ impl<'a> Part<'a> {
         let v = s.here.as_ref().or(s.there.as_ref());
         let title = v.map_or(String::new(), |v| [&v.name, &v.summary, &v.r#type].into_iter().find(|t| !t.is_empty()).cloned().unwrap_or_default());
         let sub = v.map_or(String::new(), |v| {
-            let parts = [if !v.summary.is_empty() && v.summary != v.name { v.summary.as_str() } else { "" }, if v.enabled { "" } else { "désactivée" }];
+            let parts = [if !v.summary.is_empty() && v.summary != v.name { v.summary.as_str() } else { "" }, if v.enabled { "" } else { tr("disabled", "désactivée") }];
             parts.into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ")
         });
         let (a, b) = (s.here.as_ref().map_or(0, |v| v.index), s.there.as_ref().map_or(0, |v| v.index));

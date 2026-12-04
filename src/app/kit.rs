@@ -460,6 +460,10 @@ impl Icon {
 /// Makes the icons known to egui's loaders, once.
 pub fn install(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
+    // A box that learns its size while drawing (a panel switching what it
+    // shows) may need a pass to place itself and one to measure: neither
+    // is shown.
+    ctx.options_mut(|o| o.max_passes = std::num::NonZeroUsize::new(3).unwrap());
     for i in Icon::ALL {
         let svg = i.svg().0.replace("currentColor", "#ffffff");
         ctx.include_bytes(i.uri(), svg.into_bytes());

@@ -193,6 +193,11 @@ impl Panel {
             asked = self.content(ui, p, target, full.height() - 72.0);
             motion::end(ui, pic);
         });
+        // The box takes the height the content just measured: a pass placed
+        // with another one is not shown.
+        if self.pop.is_none() && (self.target(island, full).height() - target.height()).abs() > 0.5 {
+            ui.ctx().request_discard("scenarios: height");
+        }
         // A list being put away hears nothing more.
         if !self.open {
             asked = None;
@@ -226,7 +231,7 @@ impl Panel {
         if kit::tiny(ui, &painter, p, fr, ui.scope_id().with("scen-close"), tr("Close", "Fermer"), false) {
             self.set_open(false, ui.input(|i| i.time));
         }
-        let modes = ["Liste", "Carte"];
+        let modes = [tr("List", "Liste"), tr("Map", "Carte")];
         let sw = kit::seg_width(&painter, p, &modes);
         // `.scen-map-mode .jobs-head { gap: 8px }`.
         let gap = if self.map_mode { 8.0 } else { 0.0 };
@@ -234,6 +239,8 @@ impl Panel {
         if let Some(m) = mode {
             self.map_mode = m == 1;
             self.scroll = 0.0;
+            // The box was placed for the other mode: this pass is not shown.
+            ui.ctx().request_discard("scenarios: mode");
         }
         y += 2.0 + 28.0 + 7.0;
 
@@ -1173,10 +1180,10 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
     y += 13.0;
 
     // `renderDeps`: who runs it and what its builds set off, from the map.
-    let carte = kit::tiny_width(painter, p, "Carte");
+    let carte = kit::tiny_width(painter, p, tr("Map", "Carte"));
     let head_h = 20.0;
     sec_head(painter, p, x, y + (head_h - 11.0 * 1.45) / 2.0, tr("Dependencies", "Dépendances"), None);
-    if kit::tiny(ui, painter, p, Rect::from_min_size(pos2(x + w - carte, y), vec2(carte, 20.0)), ui.scope_id().with("scen-map"), "Carte", false) {
+    if kit::tiny(ui, painter, p, Rect::from_min_size(pos2(x + w - carte, y), vec2(carte, 20.0)), ui.scope_id().with("scen-map"), tr("Map", "Carte"), false) {
         asked = Some(Ask::Map(res.id.clone()));
     }
     y += head_h + 6.0;
