@@ -277,15 +277,15 @@ impl PaletteState {
             let mut group = "";
             for (e, ..) in &rows {
                 if e.kind != group {
-                    h += if group.is_empty() { 27.0 } else { 32.0 };
+                    h += if group.is_empty() { 27.0 } else { GROUP_H };
                     group = e.kind;
                 }
-                h += 33.0;
+                h += row_h(e.kind);
             }
             if rows.is_empty() { 18.0 * 2.0 + 18.9 } else { h }
         };
         let foot_h = if pinned.is_some() { 1.0 + 8.0 + 18.9 + 8.0 } else { 0.0 };
-        let head_h = 1.0 + 42.0 + 1.0 + 8.0 + 28.0 + 3.0;
+        let head_h = 1.0 + 42.0 + 8.0 + 28.0 + 3.0;
         let h = (head_h + 5.0 + list_rows + 5.0 + foot_h + 1.0).min(max_h);
         let mut inner = Rect::from_min_size(pos2(full.center().x - w / 2.0, top), vec2(w, h));
         let mut child = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(inner));
@@ -337,7 +337,8 @@ impl PaletteState {
 
         // `.palette-input`.
         let field = Rect::from_min_size(inner.min + vec2(1.0, 1.0), vec2(w - 2.0, 42.0));
-        painter.hline(inner.x_range(), field.bottom(), Stroke::new(1.0, p.border));
+        // Its border-bottom is the field's last pixel row, inside its 42 px.
+        painter.hline(inner.x_range(), field.bottom() - 0.5, Stroke::new(1.0, p.border));
         let id = ui.make_persistent_id("palette-input");
         let cased = kit::case_keys(ui, id, &mut self.input);
         let edit = egui::TextEdit::singleline(&mut self.input)
@@ -362,7 +363,7 @@ impl PaletteState {
 
         // `.palette-kinds`: Tout, then each kind with its sigil.
         // Stretched to the box, 12 px in from each side.
-        let seg = Rect::from_min_size(pos2(inner.left() + 12.0, field.bottom() + 1.0 + 8.0), vec2(w - 26.0, 28.0));
+        let seg = Rect::from_min_size(pos2(inner.left() + 12.0, field.bottom() + 8.0), vec2(w - 26.0, 28.0));
         painter.rect(seg, kit::RADIUS, p.bg_elevated, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
         let mut x = seg.left() + 3.0;
         for (k, bw) in seg_widths.iter().enumerate() {
@@ -410,9 +411,9 @@ impl PaletteState {
                 let mut job = egui::text::LayoutJob::default();
                 job.append(&label, 0.0, egui::TextFormat { font_id: sans(11.0, 550), color: p.text_faint, extra_letter_spacing: 0.33, ..Default::default() });
                 clip.galley(pos2(list.left() + 4.0 + 12.0, gy), clip.layout_job(job), p.text_faint);
-                y += if first { 27.0 } else { 32.0 };
+                y += if first { 27.0 } else { GROUP_H };
             }
-            let r = Rect::from_min_size(pos2(list.left() + 5.0, y), vec2(list.width() - 10.0, 33.0));
+            let r = Rect::from_min_size(pos2(list.left() + 5.0, y), vec2(list.width() - 10.0, row_h(e.kind)));
             let resp = child.interact(r.intersect(list), ui.scope_id().with(("palette-row", i)), Sense::click());
             if i == self.index {
                 clip.rect_filled(r, kit::RADIUS_SM, p.accent_soft);
@@ -437,7 +438,7 @@ impl PaletteState {
             if resp.clicked() {
                 chosen = Some(e.action.clone());
             }
-            y += 33.0;
+            y += row_h(e.kind);
         }
 
         // `.palette-foot`: the pinned line, ⇧ Enter.
@@ -500,4 +501,15 @@ fn kbd(painter: &egui::Painter, p: &Colors, right_mid: egui::Pos2, text: &str) -
 pub fn answers(text: &str, q: &str) -> bool {
     let m = fuzzy::matches(text, q);
     m.score > 0.0 && m.tier != Some(Tier::Scattered)
+}
+
+/// `.palette-group` after the first: 9 + 3 px of padding around its line,
+/// 29.94 px in Chrome.
+const GROUP_H: f32 = 29.94;
+
+/// `.palette-list li`: 7 px of padding above and below a line, which a
+/// command's label (Inter at --fs-sm) makes 32.84 px high in Chrome and a
+/// name (JetBrains Mono at --fs-xs) 32.39 px.
+fn row_h(kind: &str) -> f32 {
+    if kind == "command" { 32.84 } else { 32.39 }
 }

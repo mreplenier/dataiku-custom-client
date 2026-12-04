@@ -221,7 +221,7 @@ function renderKinds(rows) {
     `<button class="seg-btn" type="button" data-kind="${escapeHTML(value)}"
        aria-pressed="${value === kind}">${escapeHTML(label)} <span class="ds-count">${n}</span></button>`;
   el.kinds.innerHTML =
-    button("all", "Tout", rows.length) +
+    button("all", tr("All", "Tout"), rows.length) +
     [...counts]
       .sort((a, b) => b[1] - a[1])
       .map(([k, n]) => button(k, KINDS[k] || k, n))

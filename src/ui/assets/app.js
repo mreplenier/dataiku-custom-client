@@ -698,8 +698,8 @@ function renderStats(s) {
   // rest goes first. The CSS does the dropping, by width.
   const parts = [
     tr(`<span class="stat"><b>${s.nodeCount}</b> objects</span>`, `<span class="stat"><b>${s.nodeCount}</b> objets</span>`),
-    `<span class="stat"><b>${s.edgeCount}</b> liens</span>`,
-    `<span class="stat stat-minor"><b>${s.layerCount}</b> niveaux</span>`,
+    tr(`<span class="stat"><b>${s.edgeCount}</b> links</span>`, `<span class="stat"><b>${s.edgeCount}</b> liens</span>`),
+    tr(`<span class="stat stat-minor"><b>${s.layerCount}</b> levels</span>`, `<span class="stat stat-minor"><b>${s.layerCount}</b> niveaux</span>`),
   ];
   if (s.zoneCount) parts.push(`<span class="stat stat-minor"><b>${s.zoneCount}</b> zones</span>`);
   // Surfacing the timing is not vanity: it is the claim this tool makes, and

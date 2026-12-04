@@ -560,7 +560,7 @@ function renderCompareControl() {
   el.modeSettings.setAttribute("aria-pressed", String(!diffOn && !dataOn && !historyOn));
   el.modeDiff.setAttribute("aria-pressed", String(diffOn));
   el.modeData.setAttribute("aria-pressed", String(dataOn));
-  el.modeDiff.textContent = compare ? compare.instance : "Comparer";
+  el.modeDiff.textContent = compare ? compare.instance : tr("Compare", "Comparer");
 }
 
 function askForComparison() {

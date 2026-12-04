@@ -1063,7 +1063,8 @@ fn search(ui: &mut egui::Ui, p: &Palette, r: Rect) -> bool {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     Icon::Search.paint(ui, pos2(r.left() + 13.0 + 6.5, r.center().y), p.text_faint);
-    let kbd = ui.painter().layout_no_wrap("Ctrl K".into(), theme::sans(11.0, 400), p.text_faint);
+    // The key the machine has: ⌘ where there is one, Ctrl elsewhere.
+    let kbd = ui.painter().layout_no_wrap((if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl K" }).into(), theme::sans(11.0, 400), p.text_faint);
     let kr = Rect::from_min_size(pos2(r.right() - 11.0 - kbd.size().x - 8.0, r.center().y - 8.0), vec2(kbd.size().x + 8.0, 16.0));
     let room = kr.left() - 4.0 - (r.left() + 34.0);
     let font = theme::sans(13.0, 400);
