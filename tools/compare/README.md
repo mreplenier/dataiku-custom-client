@@ -1,7 +1,7 @@
 # Comparer le portage au client Go
 
-Deux vérifications, sur le DSS synthétique de la démo Go (`cmd/dku-demo` de la
-branche `main`) :
+Deux vérifications, sur le DSS synthétique de la démo Go (`cmd/dku-demo` du tag
+`go`) :
 
 - **serveur HTTP** : les mêmes requêtes au serveur Go (7799) et à `dku serve`
   (7800), réponses JSON comparées ;
@@ -24,10 +24,10 @@ la comparer.
 
     sh tools/compare/setup.sh
 
-`setup.sh` sort la démo de `main` (`git archive`), la patche pour qu'elle
+`setup.sh` sort la démo du tag `go` (`git archive`), la patche pour qu'elle
 affiche ses adresses (`DSS dev=… prod=…`, `SNOWFLAKE …`), la compile dans
 `$W/demo`, crée `$W/venv` avec Pillow et compile `dku` en debug. À relancer
-après un changement de la démo sur `main`.
+après un déplacement du tag `go`.
 
 ## À chaque comparaison
 

@@ -1,8 +1,8 @@
 # Travailler sur ce dépôt
 
 `dku` est un client de remplacement pour l'interface web de Dataiku DSS, porté
-depuis le client Go (branche `main` de ce dépôt ; ce portage est la branche
-`rust`). Le but est une appli **full native Rust** : meilleure maîtrise de la
+depuis le client Go (figé au tag `go` de ce dépôt ; ce portage vit sur `rust`, fusionné
+sur `main`). Le but est une appli **full native Rust** : meilleure maîtrise de la
 mémoire, plus de performance, surtout côté front. Ce n'est pas une simple réécriture : chaque portage est
 l'occasion d'optimiser avec ce que Rust permet.
 
@@ -25,7 +25,8 @@ l'occasion d'optimiser avec ce que Rust permet.
   plutôt que d'inventer.
 - Commentaires en anglais, texte d'interface en français.
 - Commits sur la branche `rust` du dépôt Go (ce dossier en est un worktree),
-  messages préfixés `feat:` / `fix:`. `main` reste le client Go.
+  messages préfixés `feat:` / `fix:`. `main` suit `rust` en avance rapide ; le Go
+  reste lisible au tag `go`.
 - Logique pure vérifiée par golden files (`testdata/golden`, enregistrés depuis
   Go) ; serveur HTTP vérifié par diff JSON Go/Rust sur le DSS de démo.
 - rustfmt et clippy ne sont pas installés.

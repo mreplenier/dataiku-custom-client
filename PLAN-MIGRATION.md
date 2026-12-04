@@ -1,17 +1,18 @@
 # Plan de migration Go → Rust
 
-Source : le client Go, branche `main` de ce dépôt (671 tests). Cible : la
+Source : le client Go, figé au tag `go` de ce dépôt (671 tests ; `main` jusqu'au
+2026-12-04, qui porte depuis le Rust). Cible : la
 branche `rust`, qui en part (le premier commit Rust remplace l'arbre Go).
 Règle de vérification : logique pure = golden files (testdata/golden, enregistrés
 depuis Go) ; serveur HTTP = diff JSON Go vs Rust sur le DSS de démo ; front
 natif = captures page / fenêtre comparées (méthode et outils :
 `tools/compare/README.md`).
-Mis à jour : 2026-11-29. Cocher au fil de l'eau.
+Mis à jour : 2026-12-04. Cocher au fil de l'eau.
 
 ## Reprendre ailleurs
 1. `git clone git@github.com:mreplenier/dataiku-custom-client.git` puis
-   `git switch rust` (ou un worktree : `git worktree add ../dku-rs rust`, pour
-   garder `main` — le Go — à côté).
+   `git switch rust` (ou un worktree : `git worktree add ../dku-rs rust`, et `git worktree add ../dku-go go`
+   pour garder le Go à côté).
 2. `sh tools/compare/setup.sh` : démo Go, venv, build debug.
 3. `cargo test` : tout passe (176 + 3 au 2026-11-23). Sur macOS, Rust par
    `brew install rustup` puis `rustup default stable` (cargo dans
