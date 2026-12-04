@@ -1,10 +1,11 @@
-//! A dataset's rows, in the dataset panel's Données view, as datarows.js
+//! A dataset's rows, in the dataset panel's Data view, as datarows.js
 //! has them. What is on screen is always the answer to one read, and the
 //! read is what the chips above the table describe: the filter, the order,
 //! the columns left out. Every change to it is a new read — the server
 //! decides where it goes and says which — and this keeps the spec, draws
 //! the answer, and offers what can be asked next.
 
+use crate::i18n::tr;
 use std::collections::BTreeMap;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Stroke, pos2, vec2};
@@ -187,9 +188,9 @@ impl Rows {
         let asked = key(&ReadSpec { filter: self.spec.filter.clone(), ..Default::default() });
         let Some((_, c)) = self.count.as_ref().filter(|(k, _)| *k == asked) else { return String::new() };
         match c {
-            Count::Reading(_) => "comptage…".into(),
-            Count::Failed => "comptage impossible".into(),
-            Count::Got(n) => format!("{} {}", thousands(*n), if self.spec.filter.is_empty() { "au total" } else { "passent le filtre" }),
+            Count::Reading(_) => tr("counting…", "comptage…").into(),
+            Count::Failed => tr("count impossible", "comptage impossible").into(),
+            Count::Got(n) => format!("{} {}", thousands(*n), if self.spec.filter.is_empty() { tr("in all", "au total") } else { tr("pass the filter", "passent le filtre") }),
         }
     }
 
@@ -221,17 +222,17 @@ impl Rows {
         let Some((_, got)) = &self.got else { return };
         let asked = !self.spec.filter.is_empty() || self.spec.random || self.spec.sort.is_some();
         self.note = match got {
-            Err(_) => (if asked { "Lecture impossible : retirer ou corriger ce qui est demandé." } else { "Lecture impossible." }.into(), true),
-            Ok(r) if r.sample.filter.as_ref().is_some_and(|f| f.ignored > 0) => ("Filtre non appliqué par cette instance.".into(), true),
+            Err(_) => (if asked { tr("Reading impossible: remove or fix what is asked.", "Lecture impossible : retirer ou corriger ce qui est demandé.") } else { tr("Reading impossible.", "Lecture impossible.") }.into(), true),
+            Ok(r) if r.sample.filter.as_ref().is_some_and(|f| f.ignored > 0) => (tr("Filter not applied by this instance.", "Filtre non appliqué par cette instance.").into(), true),
             Ok(r) => {
                 let s = &r.source;
                 (
                     if s.kind == "sql" {
-                        if s.direct.is_empty() { format!("Lecture seule · lu dans la base, sur {}.", s.connection) } else { format!("Lecture seule · lu par {}, à la place de {} dans DSS.", s.direct, s.connection) }
+                        if s.direct.is_empty() { tr(format!("Read-only · read in the database, on {}.", s.connection), format!("Lecture seule · lu dans la base, sur {}.", s.connection)) } else { tr(format!("Read-only · read by {}, instead of {} in DSS.", s.direct, s.connection), format!("Lecture seule · lu par {}, à la place de {} dans DSS.", s.direct, s.connection)) }
                     } else if s.why.is_empty() {
-                        "Lecture seule · lu par DSS.".into()
+                        tr("Read-only · read through DSS.", "Lecture seule · lu par DSS.").into()
                     } else {
-                        format!("Lecture seule · lu par DSS (pas en direct : {}).", s.why)
+                        tr(format!("Read-only · read through DSS (not directly: {}).", s.why), format!("Lecture seule · lu par DSS (pas en direct : {}).", s.why))
                     },
                     false,
                 )
@@ -243,20 +244,20 @@ impl Rows {
     fn loading_text(&self) -> String {
         let name = &self.name;
         if self.spec.random {
-            format!("Tirage de lignes de {name} au hasard…")
+            tr(format!("Drawing rows of {name} at random…"), format!("Tirage de lignes de {name} au hasard…"))
         } else if !self.spec.filter.is_empty() {
-            format!("Lecture des premières lignes de {name} qui passent le filtre…")
+            tr(format!("Reading the first rows of {name} that pass the filter…"), format!("Lecture des premières lignes de {name} qui passent le filtre…"))
         } else if let Some(s) = &self.spec.sort {
-            format!("Lecture de {name} trié par {}…", s.column)
+            tr(format!("Reading {name} sorted by {}…", s.column), format!("Lecture de {name} trié par {}…", s.column))
         } else {
-            format!("Lecture des premières lignes de {name}…")
+            tr(format!("Reading the first rows of {name}…"), format!("Lecture des premières lignes de {name}…"))
         }
     }
 
     /// `termLabel`: a term as the operators the read offered name it.
     fn term_label(&self, t: &FilterTerm, case: &str) -> String {
         if t.op == "search" {
-            return format!("« {} » dans le texte", t.value);
+            return tr(format!("« {} » in the text", t.value), format!("« {} » dans le texte", t.value));
         }
         let op = self.ops_for(&t.column).iter().find(|o| o.op == t.op);
         let value = if op.is_some_and(|o| o.no_value) { String::new() } else { format!(" {}", t.value) };
@@ -289,7 +290,7 @@ impl Rows {
             self.count.as_mut().unwrap().1 = match got {
                 Ok(n) => Count::Got(n),
                 Err(e) => {
-                    self.note = (format!("Comptage impossible : {e}"), true);
+                    self.note = (tr(format!("Count impossible: {e}"), format!("Comptage impossible : {e}")), true);
                     Count::Failed
                 }
             };
@@ -323,15 +324,15 @@ impl Rows {
             chips.extend(self.spec.filter.iter().enumerate().map(|(i, t)| (self.term_label(t, case), Unset::Filter(i))));
         }
         if let Some(s) = &self.spec.sort {
-            chips.push((format!("trié par {} {}", col_name(&s.column, case), if s.desc { "↓" } else { "↑" }), Unset::Sort));
+            chips.push((format!("{} {} {}", tr("sorted by", "trié par"), col_name(&s.column, case), if s.desc { "↓" } else { "↑" }), Unset::Sort));
         }
         if self.spec.random {
-            chips.push(("au hasard".into(), Unset::Random));
+            chips.push((tr("at random", "au hasard").into(), Unset::Random));
         }
         if !self.spec.columns.is_empty() {
             let hidden = self.all.len().saturating_sub(self.spec.columns.len());
             let s = if hidden > 1 { "s" } else { "" };
-            chips.push((format!("{hidden} colonne{s} masquée{s}"), Unset::Columns));
+            chips.push((tr(format!("{hidden} column{s} hidden"), format!("{hidden} colonne{s} masquée{s}")), Unset::Columns));
         }
         let mut unset = None;
         let mut fill = None;
@@ -371,21 +372,21 @@ impl Rows {
                         y = kit::note(&painter, p, left, y, w, first, true);
                     }
                     if !r.source.fallback.is_empty() && asked {
-                        y = kit::note(&painter, p, left, y, w, &format!("Lu par DSS plutôt que dans la base : {}.", r.source.fallback), true);
+                        y = kit::note(&painter, p, left, y, w, &tr(format!("Read through DSS rather than in the database: {}.", r.source.fallback), format!("Lu par DSS plutôt que dans la base : {}.", r.source.fallback)), true);
                     }
                     let mut shown = r.sample.clone();
                     if ignored && !shown.notes.is_empty() {
                         shown.notes.remove(0);
                     }
                     let head = if r.random {
-                        "Au hasard"
+                        tr("At random", "Au hasard")
                     } else if let Some(f) = &r.sample.filter {
                         if f.ignored > 0 {
-                            "Non filtrées"
+                            tr("Not filtered", "Non filtrées")
                         } else if r.source.kind == "sql" {
-                            "Filtrées par la base"
+                            tr("Filtered by the database", "Filtrées par la base")
                         } else {
-                            "Filtrées par DSS"
+                            tr("Filtered by DSS", "Filtrées par DSS")
                         }
                     } else {
                         ""
@@ -393,7 +394,7 @@ impl Rows {
                     // `sentHTML`: what went to the source, folded under the rows.
                     let (summary, pre) = if r.source.kind == "sql" {
                         let to = if r.source.direct.is_empty() { format!("{} ({})", r.source.connection, r.source.r#type) } else { r.source.direct.clone() };
-                        (format!("Requête envoyée à {to}"), r.source.sql.clone())
+                        (tr(format!("Query sent to {to}"), format!("Requête envoyée à {to}")), r.source.sql.clone())
                     } else {
                         let mut parts = vec![];
                         if !r.source.formula.is_empty() {
@@ -402,7 +403,7 @@ impl Rows {
                         if !r.source.sampling.is_empty() {
                             parts.push(format!("sampling = {}", r.source.sampling));
                         }
-                        ("Paramètres envoyés à DSS".into(), parts.join("\n"))
+                        (tr("Parameters sent to DSS", "Paramètres envoyés à DSS").into(), parts.join("\n"))
                     };
                     let sent_h = super::run::details_height(self.sent_open, &pre, &[]);
                     self.sample.offer = Offer { filter: true, server_sort: r.queryable, hide: true, pin: true };
@@ -411,13 +412,13 @@ impl Rows {
                     let rows = Rect::from_min_max(pos2(left, y), pos2(area.right(), (area.bottom() - sent_h).max(y)));
                     // `.smp-more`: ⋯ is not in the fonts here; the page's fallback draws
                     // it 11 px wide, three dots 3.75 apart, its 1 px spacing after.
-                    let (fw, mw) = (kit::tiny_width(&painter, p, "+ Filtre"), 27.0);
+                    let (fw, mw) = (kit::tiny_width(&painter, p, tr("+ Filter", "+ Filtre")), 27.0);
                     let tail = self.count_text();
                     let mut said = self.sample.ui(ui, &painter, p, rows, &shown, head, &tail, 130.0 + 4.0 + fw + 4.0 + mw, case);
                     // `toolsHTML`: the search, a filter, the rest under ⋯.
                     let t = self.sample.tools_at;
                     let field = Rect::from_min_size(t.min, vec2(130.0, 22.0));
-                    let resp = kit::input(ui, &painter, p, field, ui.make_persistent_id("smp-search"), &mut self.search, "Chercher…", sans(12.0, 400), vec2(8.0, 0.0), true, None);
+                    let resp = kit::input(ui, &painter, p, field, ui.make_persistent_id("smp-search"), &mut self.search, tr("Search…", "Chercher…"), sans(12.0, 400), vec2(8.0, 0.0), true, None);
                     if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         let v = std::mem::take(&mut self.search).trim().to_string();
                         if !v.is_empty() {
@@ -425,7 +426,7 @@ impl Rows {
                         }
                     }
                     let add = Rect::from_min_size(pos2(field.right() + 4.0, t.center().y - 10.0), vec2(fw, 20.0));
-                    if kit::tiny(ui, &painter, p, add, ui.make_persistent_id("smp-add"), "+ Filtre", false) {
+                    if kit::tiny(ui, &painter, p, add, ui.make_persistent_id("smp-add"), tr("+ Filter", "+ Filtre"), false) {
                         self.open_form(Form::Filter { column: String::new(), op: 0, value: String::new() });
                     }
                     let more = Rect::from_min_size(pos2(add.right() + 4.0, add.top()), vec2(mw, 20.0));
@@ -492,7 +493,7 @@ impl Rows {
                 if !no_value {
                     items.push((140.0, 2.0, 26.0));
                 }
-                items.extend([(primary_w("Filtrer"), 0.0, 20.0), (kit::tiny_width(painter, p, "Annuler"), 0.0, 20.0)]);
+                items.extend([(primary_w(tr("Filter", "Filtrer")), 0.0, 20.0), (kit::tiny_width(painter, p, tr("Cancel", "Annuler")), 0.0, 20.0)]);
                 let (r, bottom) = flex(x, top, w, &items);
                 if kit::select(ui, painter, p, r[0], id("col"), &col_name(column, case), 9.0).clicked() {
                     self.list = Some((List::Column, r[0].left_bottom() + vec2(0.0, 4.0)));
@@ -506,7 +507,7 @@ impl Rows {
                     if std::mem::take(&mut self.focus) {
                         ui.memory_mut(|m| m.request_focus(vid));
                     }
-                    let resp = kit::input(ui, painter, p, r[2], vid, value, "valeur", mono(12.0, 400), vec2(10.0, 0.0), true, None);
+                    let resp = kit::input(ui, painter, p, r[2], vid, value, tr("value", "valeur"), mono(12.0, 400), vec2(10.0, 0.0), true, None);
                     let top = self.top.iter().find(|(c, _)| c == column).map_or(&[][..], |(_, t)| t.as_slice());
                     let listed = kit::suggest(ui, painter, p, &resp, r[2], value, top);
                     let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
@@ -516,8 +517,8 @@ impl Rows {
                     submit = resp.lost_focus() && enter && !listed;
                 }
                 let k = r.len() - 2;
-                submit |= kit::tiny_primary(ui, painter, p, r[k], id("filter"), "Filtrer");
-                if kit::tiny(ui, painter, p, r[k + 1], id("cancel"), "Annuler", false) {
+                submit |= kit::tiny_primary(ui, painter, p, r[k], id("filter"), tr("Filter", "Filtrer"));
+                if kit::tiny(ui, painter, p, r[k + 1], id("cancel"), tr("Cancel", "Annuler"), false) {
                     fill = Some(Fill::Close);
                 }
                 if submit && !no_value && value.is_empty() {
@@ -584,22 +585,22 @@ impl Rows {
                     clip.text(at + vec2(19.0, 3.0 + 12.0 * 1.45 / 2.0), Align2::LEFT_CENTER, name, font, p.text);
                     clip.text(pos2(pick.right(), at.y + 4.0 + 11.0 * 1.45 / 2.0), Align2::RIGHT_CENTER, &c.r#type, sans(11.0, 400), p.text_faint);
                 }
-                let note = "Seules les colonnes cochées sont lues : la lecture est plus légère.";
+                let note = tr("Only the ticked columns are read: the reading is lighter.", "Seules les colonnes cochées sont lues : la lecture est plus légère.");
                 let g = super::sample::wrapped(painter, kit::unbreakable(note), sans(11.0, 400), p.text_faint, w, 11.0 * 1.45);
-                let items = [(primary_w("Lire ces colonnes"), 0.0, 20.0), (kit::tiny_width(painter, p, "Toutes"), 0.0, 20.0), (kit::tiny_width(painter, p, "Annuler"), 0.0, 20.0), (g.size().x, 0.0, g.size().y)];
+                let items = [(primary_w(tr("Read these columns", "Lire ces colonnes")), 0.0, 20.0), (kit::tiny_width(painter, p, tr("All", "Toutes")), 0.0, 20.0), (kit::tiny_width(painter, p, tr("Cancel", "Annuler")), 0.0, 20.0), (g.size().x, 0.0, g.size().y)];
                 let (r, bottom) = flex(x, view.bottom() + 6.0, w, &items);
-                if kit::tiny_primary(ui, painter, p, r[0], id("read"), "Lire ces colonnes") {
+                if kit::tiny_primary(ui, painter, p, r[0], id("read"), tr("Read these columns", "Lire ces colonnes")) {
                     let names: Vec<String> = self.all.iter().zip(ticked.iter()).filter(|(_, t)| **t).map(|(c, _)| c.name.clone()).collect();
                     if names.is_empty() {
-                        self.note = ("Au moins une colonne.".into(), true);
+                        self.note = (tr("At least one column.", "Au moins une colonne.").into(), true);
                     } else {
                         fill = Some(Fill::Columns(names));
                     }
                 }
-                if kit::tiny(ui, painter, p, r[1], id("all"), "Toutes", false) {
+                if kit::tiny(ui, painter, p, r[1], id("all"), tr("All", "Toutes"), false) {
                     fill = Some(Fill::Columns(self.all.iter().map(|c| c.name.clone()).collect()));
                 }
-                if kit::tiny(ui, painter, p, r[2], id("cancel"), "Annuler", false) {
+                if kit::tiny(ui, painter, p, r[2], id("cancel"), tr("Cancel", "Annuler"), false) {
                     fill = Some(Fill::Close);
                 }
                 painter.galley(r[3].min, g, p.text_faint);
@@ -611,12 +612,13 @@ impl Rows {
             Form::Random => {
                 let filtered = !self.spec.filter.is_empty();
                 let (text, warn) = if !self.queryable && filtered {
-                    let why = if self.query_note.is_empty() { "la base ne peut pas être interrogée directement" } else { &self.query_note };
-                    (format!("Tirage au hasard impossible avec un filtre ici : {why}, et DSS ne dit pas s'il tire avant ou après avoir filtré."), true)
+                    let why = if self.query_note.is_empty() { tr("the database cannot be queried directly", "la base ne peut pas être interrogée directement") } else { &self.query_note };
+                    (tr(format!("A random draw is impossible with a filter here: {why}, and DSS does not say whether it draws before or after filtering."), format!("Tirage au hasard impossible avec un filtre ici : {why}, et DSS ne dit pas s'il tire avant ou après avoir filtré.")), true)
                 } else if self.queryable {
-                    (format!("La base va trier {} au hasard pour en garder cent. Sur une grosse table, c'est long.", if filtered { "toutes les lignes qui passent le filtre" } else { "toute la table" }), false)
+                    let what = if filtered { tr("every row that passes the filter", "toutes les lignes qui passent le filtre") } else { tr("the whole table", "toute la table") };
+                    (tr(format!("The database will sort {what} at random to keep a hundred. On a big table, it is long."), format!("La base va trier {what} au hasard pour en garder cent. Sur une grosse table, c'est long.")), false)
                 } else {
-                    ("DSS va lire tout le dataset pour en tirer cent lignes. Sur une grosse table, c'est long.".into(), false)
+                    (tr("DSS will read the whole dataset to draw a hundred rows from it. On a big table, it is long.", "DSS va lire tout le dataset pour en tirer cent lignes. Sur une grosse table, c'est long.").into(), false)
                 };
                 let color = if warn { p.warn } else { p.text_dim };
                 let mut job = egui::text::LayoutJob::single_section(kit::unbreakable(&text), egui::TextFormat { font_id: sans(12.0, 400), color, line_height: Some(18.0), extra_letter_spacing: kit::TRACK, ..Default::default() });
@@ -624,21 +626,21 @@ impl Rows {
                 let g = painter.layout_job(job);
                 let mut items = vec![(g.size().x, 0.0, g.size().y)];
                 if warn {
-                    items.push((kit::tiny_width(painter, p, "Fermer"), 0.0, 20.0));
+                    items.push((kit::tiny_width(painter, p, tr("Close", "Fermer")), 0.0, 20.0));
                 } else {
-                    items.extend([(primary_w("Tirer au hasard"), 0.0, 20.0), (kit::tiny_width(painter, p, "Annuler"), 0.0, 20.0)]);
+                    items.extend([(primary_w(tr("Draw at random", "Tirer au hasard")), 0.0, 20.0), (kit::tiny_width(painter, p, tr("Cancel", "Annuler")), 0.0, 20.0)]);
                 }
                 let (r, bottom) = flex(x, top, w, &items);
                 painter.galley(r[0].min, g, color);
                 if warn {
-                    if kit::tiny(ui, painter, p, r[1], id("cancel"), "Fermer", false) {
+                    if kit::tiny(ui, painter, p, r[1], id("cancel"), tr("Close", "Fermer"), false) {
                         fill = Some(Fill::Close);
                     }
                 } else {
-                    if kit::tiny_primary(ui, painter, p, r[1], id("draw"), "Tirer au hasard") {
+                    if kit::tiny_primary(ui, painter, p, r[1], id("draw"), tr("Draw at random", "Tirer au hasard")) {
                         fill = Some(Fill::Draw);
                     }
-                    if kit::tiny(ui, painter, p, r[2], id("cancel"), "Annuler", false) {
+                    if kit::tiny(ui, painter, p, r[2], id("cancel"), tr("Cancel", "Annuler"), false) {
                         fill = Some(Fill::Close);
                     }
                 }
@@ -652,7 +654,7 @@ impl Rows {
     /// offers to compare with.
     fn more_ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette) {
         if let Some(at) = self.against {
-            let entries: Vec<Entry> = std::iter::once(Entry::Head("Comparer les lignes à".into())).chain(self.targets.iter().map(Entry::item)).collect();
+            let entries: Vec<Entry> = std::iter::once(Entry::Head(tr("Compare the rows with", "Comparer les lignes à").into())).chain(self.targets.iter().map(Entry::item)).collect();
             if let Some(picked) = kit::menu(ui, p, ui.make_persistent_id("smp-against"), at, &entries) {
                 self.against = None;
                 if let Some(i) = picked {
@@ -667,17 +669,17 @@ impl Rows {
         let all = self.all.len();
         let shown = if self.spec.columns.is_empty() { all } else { self.spec.columns.len() };
         let entries = [
-            Entry::Head("Lignes de ce dataset".into()),
-            Entry::Item { label: "Colonnes affichées…".into(), hint: format!("{shown}/{all}"), disabled: false },
-            Entry::item(if self.spec.random { "Nouveau tirage au hasard" } else { "Tirer au hasard…" }),
-            Entry::Item { label: "Compter les lignes".into(), hint: String::new(), disabled: !self.queryable },
-            Entry::Item { label: "Copier les lignes (TSV)".into(), hint: String::new(), disabled: rows.is_none_or(|r| r.sample.rows.is_empty()) },
+            Entry::Head(tr("This dataset's rows", "Lignes de ce dataset").into()),
+            Entry::Item { label: tr("Columns shown…", "Colonnes affichées…").into(), hint: format!("{shown}/{all}"), disabled: false },
+            Entry::item(if self.spec.random { tr("New random draw", "Nouveau tirage au hasard") } else { tr("Draw at random…", "Tirer au hasard…") }),
+            Entry::Item { label: tr("Count the rows", "Compter les lignes").into(), hint: String::new(), disabled: !self.queryable },
+            Entry::Item { label: tr("Copy the rows (TSV)", "Copier les lignes (TSV)").into(), hint: String::new(), disabled: rows.is_none_or(|r| r.sample.rows.is_empty()) },
         ]
         .into_iter()
         .chain(match &self.targets[..] {
             [] => vec![],
-            [one] => vec![Entry::Sep, Entry::item(format!("Comparer les données à {one}"))],
-            _ => vec![Entry::Sep, Entry::item("Comparer les données à…")],
+            [one] => vec![Entry::Sep, Entry::item(tr(format!("Compare the data with {one}"), format!("Comparer les données à {one}")))],
+            _ => vec![Entry::Sep, Entry::item(tr("Compare the data with…", "Comparer les données à…"))],
         })
         .collect::<Vec<_>>();
         let Some(picked) = kit::menu(ui, p, ui.make_persistent_id("smp-more-menu"), at, &entries) else { return };
@@ -700,10 +702,10 @@ impl Rows {
                 let Some(r) = rows else { return };
                 let (n, cut) = (r.sample.rows.len(), r.sample.cut.len());
                 let s = |k: usize| if k > 1 { "s" } else { "" };
-                let mut said = format!("{n} ligne{} copiée{}", s(n), s(n));
+                let mut said = tr(format!("{n} row{} copied", s(n)), format!("{n} ligne{} copiée{}", s(n), s(n)));
                 if cut > 0 {
                     let c = s(cut);
-                    said += &format!(" — {cut} valeur{c} coupée{c} à l'affichage, copiée{c} telle{c} quelle{c}");
+                    said += &tr(format!(" — {cut} value{c} cut for display, copied as is"), format!(" — {cut} valeur{c} coupée{c} à l'affichage, copiée{c} telle{c} quelle{c}"));
                 }
                 ctx.copy_text(self.sample.tsv(&r.sample));
                 self.note = (said + ".", false);
@@ -723,7 +725,7 @@ enum Unset {
     Columns,
 }
 
-/// `.smp-chips`, wrapping, "Tout retirer" after more than one; answers
+/// `.smp-chips`, wrapping, "Remove all" after more than one; answers
 /// where they end and which cross was pressed.
 fn chip_bar(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, left: f32, top: f32, w: f32, chips: &[(String, Unset)]) -> (f32, Option<Unset>) {
     let (x0, right) = (left, left + w);
@@ -759,7 +761,7 @@ fn chip_bar(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, left: f32, 
         }
     }
     if chips.len() > 1 {
-        let label = "Tout retirer";
+        let label = tr("Remove all", "Tout retirer");
         let bw = kit::tiny_width(painter, p, label);
         let r = Rect::from_min_size(place(bw), vec2(bw, 20.0));
         if kit::tiny(ui, painter, p, r, ui.make_persistent_id("smp-unset-all"), label, false) {

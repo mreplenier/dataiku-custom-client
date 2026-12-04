@@ -3,6 +3,7 @@
 //! kind's badge, the name, the fields, the columns, the zone, the builds and
 //! the actions, these last three held to the bottom.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Stroke, pos2, vec2};
 
 use super::canvas::truncate;
@@ -26,7 +27,7 @@ pub struct Extra<'a> {
     pub details_error: Option<&'a str>,
     /// Why nothing may be built here, as the server would refuse it.
     pub unbuildable: Option<&'a str>,
-    /// "Tout l'amont" pressed once, waiting for the confirmation.
+    /// "All upstream" pressed once, waiting for the confirmation.
     pub armed: bool,
     /// The note under the builds: what the last one did.
     pub note: Option<(&'a str, Tone)>,
@@ -50,12 +51,12 @@ pub enum Tone {
 pub enum Ask {
     Close,
     Build(BuildMode),
-    /// The first press of "Tout l'amont", which arms it.
+    /// The first press of "All upstream", which arms it.
     Arm,
     OpenInDss,
     Remove,
     Edit,
-    /// "Réglages et données": the dataset's panel.
+    /// "Settings and data": the dataset's panel.
     Settings,
     /// Into this zone, or a new one by that name.
     MoveZone { zone: String, new_zone: String },
@@ -67,7 +68,7 @@ pub enum Ask {
     Inputs { add: Vec<String>, remove: Vec<String> },
     /// An input's name clicked: the card brought to the middle.
     Focus(String),
-    /// « Copier » beside the columns: their names, one a line, and how many.
+    /// « Copy » beside the columns: their names, one a line, and how many.
     CopyColumns(String, usize),
 }
 
@@ -190,7 +191,7 @@ pub fn ui(ui: &mut egui::Ui, p: &Palette, f: &FlowResponse, n: &FlowNode, extra:
     }
     let next = (-spare).max(0.0);
     if (next - over).abs() > 0.5 {
-        ui.ctx().request_discard("inspecteur : défilement");
+        ui.ctx().request_discard("inspector: scroll");
     }
     ui.data_mut(|d| d.insert_temp(sid, (scroll.min(next), next)));
     ui.set_clip_rect(was_clip);
@@ -237,17 +238,17 @@ fn fields(n: &FlowNode, extra: &Extra) -> Vec<(String, String, Kind)> {
     let mut out: Vec<(String, String, Kind)> = vec![];
     let read = extra.details.and_then(|d| d.nodes.get(&n.id));
     if n.id != n.name {
-        out.push(("Identifiant".into(), n.id.clone(), Kind::Plain));
+        out.push((tr("Id", "Identifiant").into(), n.id.clone(), Kind::Plain));
     }
     if !n.sub_type.is_empty() {
         out.push(("Type".into(), n.sub_type.clone(), Kind::Plain));
     }
     if !n.foreign.is_empty() {
-        out.push(("Projet".into(), n.foreign.clone(), Kind::Plain));
+        out.push((tr("Project", "Projet").into(), n.foreign.clone(), Kind::Plain));
     }
     if n.kind == "dataset" {
         match read {
-            Some(r) if !r.unread.is_empty() => out.push(("Définition".into(), r.unread.clone(), Kind::Note)),
+            Some(r) if !r.unread.is_empty() => out.push((tr("Definition", "Définition").into(), r.unread.clone(), Kind::Note)),
             _ => {
                 let lines = if n.details.is_empty() { read.and_then(|r| r.details.clone()).unwrap_or_default() } else { n.details.clone() };
                 for d in lines {
@@ -265,41 +266,41 @@ fn fields(n: &FlowNode, extra: &Extra) -> Vec<(String, String, Kind)> {
     let timing = read.and_then(|r| r.timing.as_ref());
     if !n.state.is_empty() {
         let word = match n.state.as_str() {
-            "built" => "À jour",
-            "out_of_date" => "Périmé",
-            "empty" => "Jamais construit",
-            "failed" => "Dernier build en échec",
+            "built" => tr("Up to date", "À jour"),
+            "out_of_date" => tr("Out of date", "Périmé"),
+            "empty" => tr("Never built", "Jamais construit"),
+            "failed" => tr("Last build failed", "Dernier build en échec"),
             other => other,
         };
-        out.push(("État".into(), word.to_string(), Kind::Plain));
+        out.push((tr("State", "État").into(), word.to_string(), Kind::Plain));
     }
     let built_at = metrics.map(|m| m.built_at).filter(|&t| t > 0).or((n.last_built > 0).then_some(n.last_built)).or(timing.map(|t| t.last_at).filter(|&t| t > 0));
     if let Some(at) = built_at {
         let outcome = match metrics.map(|m| m.built.as_str()) {
-            Some("failed") => " · en échec",
-            Some("ok") => " · réussi",
+            Some("failed") => tr(" · failed", " · en échec"),
+            Some("ok") => tr(" · succeeded", " · réussi"),
             _ => "",
         };
-        out.push(("Dernier build".into(), format!("{} · {}{outcome}", stamp(at), since(at)), Kind::Plain));
+        out.push((tr("Last build", "Dernier build").into(), format!("{} · {}{outcome}", stamp(at), since(at)), Kind::Plain));
     }
     if let Some(m) = metrics.filter(|m| m.build_ms > 0) {
-        out.push(("Durée".into(), human_ms(m.build_ms), Kind::Plain));
+        out.push((tr("Duration", "Durée").into(), human_ms(m.build_ms), Kind::Plain));
     } else if let Some(t) = timing.filter(|t| t.last_ms > 0) {
-        let mean = if t.runs > 1 { format!(" · moy. {} sur {} builds", human_ms(t.mean_ms), t.runs) } else { String::new() };
-        out.push(("Durée".into(), human_ms(t.last_ms) + &mean, Kind::Plain));
+        let mean = if t.runs > 1 { tr(format!(" · avg. {} over {} builds", human_ms(t.mean_ms), t.runs), format!(" · moy. {} sur {} builds", human_ms(t.mean_ms), t.runs)) } else { String::new() };
+        out.push((tr("Duration", "Durée").into(), human_ms(t.last_ms) + &mean, Kind::Plain));
     }
     if let Some(m) = metrics.filter(|m| m.records_present) {
-        out.push(("Lignes".into(), thousands(m.records), Kind::Plain));
+        out.push((tr("Rows", "Lignes").into(), thousands(m.records), Kind::Plain));
     }
     if let Some(m) = metrics.filter(|m| m.warnings_present && m.warnings > 0) {
-        out.push(("Avertissements".into(), m.warnings.to_string(), Kind::Note));
+        out.push((tr("Warnings", "Avertissements").into(), m.warnings.to_string(), Kind::Note));
     }
     if extra.details.is_none() && (n.kind == "dataset" || n.kind == "recipe") {
         let text = match extra.details_error {
-            Some(e) => format!("illisibles : {e}"),
-            None => "lecture en cours…".to_string(),
+            Some(e) => tr(format!("unreadable: {e}"), format!("illisibles : {e}")),
+            None => tr("reading…", "lecture en cours…").to_string(),
         };
-        out.push(("Mesures".into(), text, Kind::Note));
+        out.push((tr("Metrics", "Mesures").into(), text, Kind::Note));
     }
     out
 }
@@ -348,29 +349,29 @@ pub fn soft_wrap(painter: &egui::Painter, s: &str, font: &FontId, room: f32) -> 
     lines
 }
 
-/// `.columns`: "Colonnes n", then a row per column, its type on the right;
-/// « Copier » at the end of the heading takes the names.
+/// `.columns`: "Columns n", then a row per column, its type on the right;
+/// « Copy » at the end of the heading takes the names.
 #[allow(clippy::too_many_arguments)]
 fn columns(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, n: &FlowNode, index: Option<&ColumnsResponse>, case: &str, x: f32, w: f32, top: f32, bottom: f32) -> Option<Ask> {
     let index = index?;
     let cols = index.datasets.iter().find(|d| d.name == n.name).map(|d| d.columns.as_slice()).unwrap_or(&[]);
     let font = sans(12.0, 400);
-    let head = painter.layout_no_wrap("Colonnes".into(), font.clone(), p.text_faint);
+    let head = painter.layout_no_wrap(tr("Columns", "Colonnes").into(), font.clone(), p.text_faint);
     let hw = head.size().x;
     painter.galley(pos2(x, top + LINE / 2.0 - head.size().y / 2.0), head, p.text_faint);
     painter.text(pos2(x + hw + 6.0, top + LINE / 2.0), Align2::LEFT_CENTER, cols.len().to_string(), font, p.text_faint);
     let mut asked = None;
     if let Some((names, count)) = column_list(index, n, case) {
-        let tw = kit::tiny_width(painter, p, "Copier");
+        let tw = kit::tiny_width(painter, p, tr("Copy", "Copier"));
         let r = Rect::from_min_size(pos2(x + w - tw, top + LINE / 2.0 - 10.0), vec2(tw, 20.0));
-        if kit::tiny(ui, painter, p, r, ui.scope_id().with("copy-columns"), "Copier", false) {
+        if kit::tiny(ui, painter, p, r, ui.scope_id().with("copy-columns"), tr("Copy", "Copier"), false) {
             asked = Some(Ask::CopyColumns(names, count));
         }
     }
     let mut y = top + LINE + 6.0;
     let clip = painter.with_clip_rect(Rect::from_min_max(pos2(x, y), pos2(x + w, bottom)));
     if cols.is_empty() {
-        clip.text(pos2(x + 6.0, y + 4.0 + LINE / 2.0), Align2::LEFT_CENTER, "Schéma inconnu", mono(12.0, 400), p.text);
+        clip.text(pos2(x + 6.0, y + 4.0 + LINE / 2.0), Align2::LEFT_CENTER, tr("Unknown schema", "Schéma inconnu"), mono(12.0, 400), p.text);
         return asked;
     }
     for c in cols {
@@ -440,7 +441,7 @@ fn inputs(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespo
     let note_h = if note_lines.is_empty() { 0.0 } else { 6.0 + LINE * note_lines.len() as f32 };
     // The label's margin and the list's collapse into the larger, 7.
     let top = bottom - (14.0 + 1.0 + 13.0 + LINE + 7.0 + list_h + add_h + note_h);
-    section(painter, p, x, w, top + 14.0, "Entrées");
+    section(painter, p, x, w, top + 14.0, tr("Inputs", "Entrées"));
     let mut y = top + 14.0 + 1.0 + 13.0 + LINE + 7.0;
     let mut asked = None;
     for (r, node, lines, row_h) in &rows {
@@ -488,7 +489,7 @@ fn inputs(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespo
                 asked = Some(Ask::Inputs { add: vec![], remove: vec![r.to_string()] });
             } else if d.clicked() {
                 edit.armed = Some((r.to_string(), now));
-                edit.note = Some((format!("Cliquer encore sur × pour retirer {r} des entrées de la recipe. Son code n'est pas modifié."), Tone::Failed));
+                edit.note = Some((tr(format!("Click × again to remove {r} from the recipe's inputs. Its code is not changed."), format!("Cliquer encore sur × pour retirer {r} des entrées de la recipe. Son code n'est pas modifié.")), Tone::Failed));
             }
         }
         y += row_h + 1.0;
@@ -500,7 +501,7 @@ fn inputs(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespo
     if writable {
         y += 7.0;
         let field = Rect::from_min_size(pos2(x, y), vec2(w, 29.0));
-        let resp = kit::input(ui, painter, p, field, ui.make_persistent_id("inputs-add"), &mut edit.text, "Ajouter un dataset, puis Entrée", sans(13.0, 400), vec2(10.0, 0.0), true, None);
+        let resp = kit::input(ui, painter, p, field, ui.make_persistent_id("inputs-add"), &mut edit.text, tr("Add a dataset, then Enter", "Ajouter un dataset, puis Entrée"), sans(13.0, 400), vec2(10.0, 0.0), true, None);
         let below = downstream(f, &n.id);
         let options: Vec<String> = f.nodes.iter().filter(|m| m.kind == "dataset" && !refs.contains(&m.id.as_str()) && !below.contains(m.id.as_str())).map(|m| m.id.clone()).collect();
         let listed = kit::suggest(ui, painter, p, &resp, field, &mut edit.text, &options);
@@ -508,7 +509,7 @@ fn inputs(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespo
             let r = edit.text.trim().to_string();
             if r.is_empty() {
             } else if !f.nodes.iter().any(|m| m.id == r) {
-                edit.note = Some((format!("{r} n'est pas un dataset de ce flow."), Tone::Failed));
+                edit.note = Some((tr(format!("{r} is not a dataset of this flow."), format!("{r} n'est pas un dataset de ce flow.")), Tone::Failed));
             } else {
                 asked = Some(Ask::Inputs { add: vec![r], remove: vec![] });
             }
@@ -547,10 +548,10 @@ fn downstream<'a>(f: &'a FlowResponse, id: &str) -> std::collections::HashSet<&'
 pub struct ZoneEdit {
     /// The select's list is open.
     pub menu: bool,
-    /// "Nouvelle zone…" was picked: the row to name it is shown.
+    /// "New zone…" was picked: the row to name it is shown.
     pub naming: bool,
     pub name: String,
-    /// `#zone-note`: "Déplacement…", or why the move failed (`warn`).
+    /// `#zone-note`: "Moving…", or why the move failed (`warn`).
     pub note: Option<(String, bool)>,
 }
 
@@ -566,7 +567,7 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
     section(painter, p, x, w, top + 14.0, "Zone");
     let row = top + 14.0 + 1.0 + 13.0 + LINE + 7.0;
     let current = f.zones.iter().find(|z| z.id == n.zone && !z.id.is_empty());
-    let label = current.map_or("Zone par défaut".to_string(), |z| if z.name.is_empty() { z.id.clone() } else { z.name.clone() });
+    let label = current.map_or(tr("Default zone", "Zone par défaut").to_string(), |z| if z.name.is_empty() { z.id.clone() } else { z.name.clone() });
     let edit_w = if current.is_some() {
         let tw = painter.layout_no_wrap("Modifier".into(), sans(12.0, 450), p.text_dim).size().x;
         1.0 + 7.0 + tw + 7.0 + 1.0
@@ -577,7 +578,7 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
     // `renderZoneBox`'s options, in the select's list.
     let mut options: Vec<(String, String)> = vec![];
     if current.is_none() {
-        options.push((String::new(), "Zone par défaut".into()));
+        options.push((String::new(), tr("Default zone", "Zone par défaut").into()));
     }
     options.extend(f.zones.iter().filter(|z| !z.id.is_empty()).map(|z| (z.id.clone(), if z.name.is_empty() { z.id.clone() } else { z.name.clone() })));
     let mut asked = None;
@@ -603,11 +604,11 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
         }
     }
 
-    // `#zone-new-row`: the new zone's name, and "Créer" (Enter too).
+    // `#zone-new-row`: the new zone's name, and "Create" (Enter too).
     let mut y = row + 27.0;
     if edit.naming {
         y += 7.0;
-        let tw = painter.layout_no_wrap("Créer".into(), sans(12.0, 450), p.text_dim).size().x;
+        let tw = painter.layout_no_wrap(tr("Create", "Créer").into(), sans(12.0, 450), p.text_dim).size().x;
         let create_w = 1.0 + 7.0 + tw + 7.0 + 1.0;
         let input = Rect::from_min_size(pos2(x, y), vec2(w - create_w - 6.0, 29.0));
         let id = ui.make_persistent_id("zone-new");
@@ -619,7 +620,7 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
             .frame(egui::Frame::NONE)
             .font(sans(13.0, 400))
             .text_color(p.text)
-            .hint_text(egui::RichText::new("Nom de la nouvelle zone").color(p.text_faint).font(sans(13.0, 400)))
+            .hint_text(egui::RichText::new(tr("Name of the new zone", "Nom de la nouvelle zone")).color(p.text_faint).font(sans(13.0, 400)))
             .align(egui::Align2::LEFT_CENTER)
             .desired_width(input.width() - 18.0);
         let mut resp = ui.put(input.shrink2(vec2(9.0, 0.0)), field);
@@ -631,7 +632,7 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
         }
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let r = Rect::from_min_size(pos2(x + w - create_w, input.center().y - 10.0), vec2(create_w, 20.0));
-        let create = button(ui, painter, p, r, "Créer", ButtonLook::Bordered, 12.0).clicked();
+        let create = button(ui, painter, p, r, tr("Create", "Créer"), ButtonLook::Bordered, 12.0).clicked();
         if (create || enter) && !edit.name.trim().is_empty() {
             asked = Some(Ask::MoveZone { zone: String::new(), new_zone: edit.name.trim().to_string() });
         }
@@ -646,7 +647,7 @@ fn zone(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, f: &FlowRespons
 }
 
 /// What the zone picker answers: a zone of the flow, by id, or a new one
-/// by its name — empty when « Nouvelle zone… » was picked without one.
+/// by its name — empty when « New zone… » was picked without one.
 pub enum Picked {
     Zone(String),
     New(String),
@@ -694,7 +695,7 @@ pub fn zone_select(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, sele
     let needle = typed.to_lowercase();
     let shown: Vec<&(String, String)> = options.iter().filter(|o| o.0 != "__new__" && (o.1.to_lowercase().contains(&needle) || o.0.to_lowercase().contains(&needle))).collect();
     let exact = options.iter().any(|o| o.1.eq_ignore_ascii_case(&typed) || o.0.eq_ignore_ascii_case(&typed));
-    let create = if typed.is_empty() { Some("Nouvelle zone…".to_string()) } else if exact { None } else { Some(format!("Créer la zone « {typed} »")) };
+    let create = if typed.is_empty() { Some(tr("New zone…", "Nouvelle zone…").to_string()) } else if exact { None } else { Some(tr(format!("Create the zone « {typed} »"), format!("Créer la zone « {typed} »"))) };
     let rows = shown.len() + create.is_some() as usize;
 
     // Under the select, or over it when there is no room under it.
@@ -741,7 +742,7 @@ pub fn zone_select(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, sele
         let field = Rect::from_min_size(r.min + vec2(pad, pad), vec2(w - pad * 2.0, field_h));
         let fid = id.with("field");
         let before = q.clone();
-        let resp = kit::input(ui, &pt, p, field, fid, &mut q, "Chercher ou nommer une zone", sans(13.0, 400), vec2(9.0, 0.0), true, None);
+        let resp = kit::input(ui, &pt, p, field, fid, &mut q, tr("Search or name a zone", "Chercher ou nommer une zone"), sans(13.0, 400), vec2(9.0, 0.0), true, None);
         if first {
             resp.request_focus();
         }
@@ -762,7 +763,7 @@ pub fn zone_select(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, sele
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             if rows == 0 {
                 let (rr, _) = ui.allocate_exact_size(vec2(list.width(), row_h), Sense::hover());
-                ui.painter().text(pos2(rr.left() + 9.0, rr.center().y), Align2::LEFT_CENTER, "Aucune zone ne correspond", sans(13.0, 400), p.text_faint);
+                ui.painter().text(pos2(rr.left() + 9.0, rr.center().y), Align2::LEFT_CENTER, tr("No zone matches", "Aucune zone ne correspond"), sans(13.0, 400), p.text_faint);
             }
             for k in 0..rows {
                 let (rr, row) = ui.allocate_exact_size(vec2(list.width(), row_h), Sense::click());
@@ -791,7 +792,7 @@ pub fn zone_select(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, sele
                 ui.painter().rect_filled(dot, 2.3, colour);
                 let on = o.0 == current;
                 let held = z.map_or_else(|| f.nodes.iter().filter(|n| n.zone == o.0).count(), |z| z.datasets + z.recipes + z.others);
-                let count = if o.0.is_empty() && z.is_none() && !f.nodes.iter().any(|n| n.zone.is_empty()) { String::new() } else { format!("{held} objet{}", if held > 1 { "s" } else { "" }) };
+                let count = if o.0.is_empty() && z.is_none() && !f.nodes.iter().any(|n| n.zone.is_empty()) { String::new() } else { format!("{held} {}{}", tr("object", "objet"), if held > 1 { "s" } else { "" }) };
                 let cw = ui.painter().layout_no_wrap(count.clone(), sans(12.0, 400), p.text_faint).size().x;
                 ui.painter().text(pos2(rr.right() - 9.0, rr.center().y), Align2::RIGHT_CENTER, count, sans(12.0, 400), p.text_faint);
                 let room = rr.width() - 9.0 - 7.0 - 8.0 - cw - 9.0 - if on { 18.0 } else { 0.0 } - 8.0;
@@ -825,7 +826,7 @@ pub fn zone_select(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, sele
 fn build(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32, w: f32, bottom: f32, n: &FlowNode, extra: &Extra) -> (f32, Option<Ask>) {
     // `renderBuild` and `armBuild`: the reason nothing may be built, or the
     // warning of the armed button, or the last build's news.
-    let armed_text = format!("Reconstruira tout l'amont de {}, à jour ou non. Confirmez pour lancer.", n.name);
+    let armed_text = tr(format!("Will rebuild all upstream of {}, up to date or not. Confirm to start.", n.name), format!("Reconstruira tout l'amont de {}, à jour ou non. Confirmez pour lancer.", n.name));
     let note: Option<(String, Color32)> = if let Some(why) = extra.unbuildable {
         Some((why.to_string(), p.text_dim))
     } else if extra.armed {
@@ -840,18 +841,18 @@ fn build(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32, w: f32
             (t.to_string(), color)
         })
         // `buildability`'s word for a recipe, until a build says more.
-        .or_else(|| (n.kind == "recipe").then(|| ("Construit ce que cette recipe écrit.".to_string(), p.text_dim)))
+        .or_else(|| (n.kind == "recipe").then(|| (tr("Builds what this recipe writes.", "Construit ce que cette recipe écrit.").to_string(), p.text_dim)))
     };
     let note_lines = note.as_ref().map(|(t, _)| soft_wrap(painter, t, &sans(12.0, 400), w)).unwrap_or_default();
     let note_h = if note_lines.is_empty() { 0.0 } else { 6.0 + LINE * note_lines.len() as f32 };
     // The label's margin and the column's gap, 6 each, before the row.
     let top = bottom - (14.0 + 1.0 + 13.0 + LINE + 12.0 + 26.0 + note_h);
-    section(painter, p, x, w, top + 14.0, "Construire");
+    section(painter, p, x, w, top + 14.0, tr("Build", "Construire"));
     let row = top + 14.0 + 1.0 + 13.0 + LINE + 12.0;
     let modes = [
-        ("Cet objet", BuildMode::Only),
-        ("Ce qui manque", BuildMode::Missing),
-        ("Tout l'amont", BuildMode::All),
+        (tr("This object", "Cet objet"), BuildMode::Only),
+        (tr("What is missing", "Ce qui manque"), BuildMode::Missing),
+        (tr("All upstream", "Tout l'amont"), BuildMode::All),
     ];
     let armed = extra.armed.then_some(2);
     let asked = build_row(ui, painter, p, x, w, row, [modes[0].0, modes[1].0, modes[2].0], armed, extra.unbuildable.is_none())
@@ -865,7 +866,7 @@ fn build(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32, w: f32
 }
 
 /// `.build-row` at `row`: three `.build-btn`s, `flex: 1` each, the widest word
-/// taking what it needs, the one `armed` saying « Confirmer ». Answers the
+/// taking what it needs, the one `armed` saying « Confirm ». Answers the
 /// one pressed.
 #[allow(clippy::too_many_arguments)]
 pub fn build_row(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32, w: f32, row: f32, labels: [&str; 3], armed: Option<usize>, enabled: bool) -> Option<usize> {
@@ -881,7 +882,7 @@ pub fn build_row(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32
     for i in 0..3 {
         let bw = if fixed[i] { need[i] } else { (room - taken) / free };
         let r = Rect::from_min_size(pos2(bx, row), vec2(bw, 26.0));
-        let (label, look) = if armed == Some(i) { ("Confirmer", ButtonLook::Armed) } else { (labels[i], ButtonLook::Bordered) };
+        let (label, look) = if armed == Some(i) { (tr("Confirm", "Confirmer"), ButtonLook::Armed) } else { (labels[i], ButtonLook::Bordered) };
         if button(ui, painter, p, r, label, if enabled { look } else { ButtonLook::Disabled }, 12.0).clicked() && enabled {
             pressed = Some(i);
         }
@@ -893,8 +894,8 @@ pub fn build_row(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, x: f32
 /// `.inspector-actions`: the main action across, then two side by side.
 fn actions(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, n: &FlowNode, x: f32, w: f32, bottom: f32) -> (f32, Option<Ask>) {
     let primary = match n.kind.as_str() {
-        "recipe" => Some("Éditer le code"),
-        "dataset" if n.foreign.is_empty() => Some("Réglages et données"),
+        "recipe" => Some(tr("Edit the code", "Éditer le code")),
+        "dataset" if n.foreign.is_empty() => Some(tr("Settings and data", "Réglages et données")),
         _ => None,
     };
     let rows = if primary.is_some() { 2.0 } else { 1.0 };
@@ -908,10 +909,10 @@ fn actions(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, n: &FlowNode
         y += 29.0 + 6.0;
     }
     let half = (w - 6.0) / 2.0;
-    let open = button(ui, painter, p, Rect::from_min_size(pos2(x, y), vec2(half, 29.0)), "Ouvrir dans DSS", ButtonLook::Bordered, 13.0).clicked();
+    let open = button(ui, painter, p, Rect::from_min_size(pos2(x, y), vec2(half, 29.0)), tr("Open in DSS", "Ouvrir dans DSS"), ButtonLook::Bordered, 13.0).clicked();
     let mut remove = false;
     if n.foreign.is_empty() {
-        remove = button(ui, painter, p, Rect::from_min_size(pos2(x + half + 6.0, y), vec2(half, 29.0)), "Supprimer", ButtonLook::Danger, 13.0).clicked();
+        remove = button(ui, painter, p, Rect::from_min_size(pos2(x + half + 6.0, y), vec2(half, 29.0)), tr("Delete", "Supprimer"), ButtonLook::Danger, 13.0).clicked();
     }
     let ask = if edit && n.kind == "dataset" {
         Some(Ask::Settings)
@@ -986,17 +987,17 @@ fn stamp(ms: i64) -> String {
 pub fn since(ms: i64) -> String {
     let minutes = (chrono::Utc::now().timestamp_millis() - ms).max(0) as f64 / 60000.0;
     if minutes < 1.0 {
-        return "à l'instant".into();
+        return tr("just now", "à l'instant").into();
     }
     if minutes < 60.0 {
-        return format!("il y a {} min", minutes.round());
+        return tr(format!("{} min ago", minutes.round()), format!("il y a {} min", minutes.round()));
     }
     let hours = minutes / 60.0;
     if hours < 24.0 {
-        return format!("il y a {} h", hours.round());
+        return tr(format!("{} h ago", hours.round()), format!("il y a {} h", hours.round()));
     }
     let days = (hours / 24.0).round();
-    if days == 1.0 { "hier".into() } else { format!("il y a {days} jours") }
+    if days == 1.0 { tr("yesterday", "hier").into() } else { tr(format!("{days} days ago"), format!("il y a {days} jours")) }
 }
 
 /// `humanMS` (app.js).

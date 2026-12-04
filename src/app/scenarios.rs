@@ -1,9 +1,10 @@
 //! What a project builds by itself, as scenarios.js and scenario.js show it:
-//! the list the top bar's « Scénarios » island turns into (morphPop), and one
+//! the list the top bar's « Scenarios » island turns into (morphPop), and one
 //! scenario read in the seat — when it runs, what it does step by step, who
 //! runs it, how its last runs went. The list is read once, right after the
 //! flow, and shared by the panel, the seat and the palette.
 
+use crate::i18n::tr;
 use std::sync::Arc;
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
@@ -218,11 +219,11 @@ impl Panel {
         // `.jobs-head`: the title, then Liste / Carte against Fermer.
         let mid = y + 2.0 + 14.0;
         if let Some(l) = &loaded {
-            painter.text(pos2(x + 4.0, mid), Align2::LEFT_CENTER, format!("Scénarios de {}", l.project), sans(12.0, 500), p.text_dim);
+            painter.text(pos2(x + 4.0, mid), Align2::LEFT_CENTER, tr(format!("Scenarios of {}", l.project), format!("Scénarios de {}", l.project)), sans(12.0, 500), p.text_dim);
         }
-        let fw = kit::tiny_width(&painter, p, "Fermer");
+        let fw = kit::tiny_width(&painter, p, tr("Close", "Fermer"));
         let fr = Rect::from_min_size(pos2(x + w - 4.0 - fw, mid - 10.0), vec2(fw, 20.0));
-        if kit::tiny(ui, &painter, p, fr, ui.scope_id().with("scen-close"), "Fermer", false) {
+        if kit::tiny(ui, &painter, p, fr, ui.scope_id().with("scen-close"), tr("Close", "Fermer"), false) {
             self.set_open(false, ui.input(|i| i.time));
         }
         let modes = ["Liste", "Carte"];
@@ -240,9 +241,9 @@ impl Panel {
         y += 4.0;
         if let Some(l) = &loaded {
             let active = l.scenarios.iter().filter(|s| s.active).count();
-            let line1 = [(active.to_string(), sans(12.0, 550), p.text), (format!(" actif(s) sur {}", l.scenarios.len()), sans(12.0, 400), p.text_dim)];
+            let line1 = [(active.to_string(), sans(12.0, 550), p.text), (tr(format!(" active of {}", l.scenarios.len()), format!(" actif(s) sur {}", l.scenarios.len())), sans(12.0, 400), p.text_dim)];
             y += paint(&painter, pos2(x + 4.0, y), w - 8.0, &line1, LINE) + 2.0;
-            let line2 = [(format!("{} objets construits par un scénario", l.coverage.by_object.len()), sans(12.0, 400), p.text_dim)];
+            let line2 = [(tr(format!("{} objects built by a scenario", l.coverage.by_object.len()), format!("{} objets construits par un scénario", l.coverage.by_object.len())), sans(12.0, 400), p.text_dim)];
             y += paint(&painter, pos2(x + 4.0, y), w - 8.0, &line2, LINE);
         }
         y += 9.0;
@@ -271,9 +272,9 @@ impl Panel {
             let mut bits: Vec<Vec<(String, FontId, Color32)>> = vec![];
             if !cov.unsure.is_empty() {
                 bits.push(vec![
-                    ("Sous réserve de ".into(), sans(12.0, 400), p.text),
+                    (tr("Subject to ", "Sous réserve de ").into(), sans(12.0, 400), p.text),
                     (cov.unsure.join(", "), sans(12.0, 700), p.text),
-                    (" : une de leurs étapes n'a pas pu être lue, et elle écrit peut-être certains de ces objets.".into(), sans(12.0, 400), p.text),
+                    (tr(": one of their steps could not be read, and it may write some of these objects.", " : une de leurs étapes n'a pas pu être lue, et elle écrit peut-être certains de ces objets.").into(), sans(12.0, 400), p.text),
                 ]);
             }
             for lost in &l.lost {
@@ -285,7 +286,7 @@ impl Panel {
                 let mut first = true;
                 if !cov.orphans.is_empty() {
                     // `.scen-orphans`: a button that reads as a link.
-                    let text = format!("{} objet(s) qu'aucun scénario actif ne construit", cov.orphans.len());
+                    let text = tr(format!("{} object(s) no active scenario builds", cov.orphans.len()), format!("{} objet(s) qu'aucun scénario actif ne construit", cov.orphans.len()));
                     let g = painter.layout_no_wrap(text, sans(11.5, 550), p.warn);
                     let b = Rect::from_min_size(pos2(x + 4.0, y + LINE / 2.0 - g.size().y / 2.0), g.size());
                     let resp = ui.interact(b, ui.scope_id().with("scen-orphans"), Sense::click());
@@ -315,10 +316,10 @@ impl Panel {
 
         // `#scenarios-list`: a row per scenario, or why there is none.
         match &list {
-            None => y += paint(&painter, pos2(x, y), w, &[("Lecture des scénarios…".into(), sans(12.0, 400), p.text_faint)], LINE_15),
+            None => y += paint(&painter, pos2(x, y), w, &[(tr("Reading the scenarios…", "Lecture des scénarios…").into(), sans(12.0, 400), p.text_faint)], LINE_15),
             Some(Err(e)) => y += paint(&painter, pos2(x, y), w, &[(e.clone(), sans(12.0, 400), p.text_faint)], LINE_15),
             Some(Ok(l)) if l.scenarios.is_empty() => {
-                y += paint(&painter, pos2(x, y), w, &[("Ce projet n'a aucun scénario : rien n'y tourne tout seul.".into(), sans(12.0, 400), p.text_faint)], LINE_15);
+                y += paint(&painter, pos2(x, y), w, &[(tr("This project has no scenario: nothing runs there on its own.", "Ce projet n'a aucun scénario : rien n'y tourne tout seul.").into(), sans(12.0, 400), p.text_faint)], LINE_15);
             }
             Some(Ok(l)) => {
                 for (k, s) in l.scenarios.iter().enumerate() {
@@ -326,13 +327,13 @@ impl Panel {
                     let trigger = s.triggers.first().map(|t| if t.summary.is_empty() { t.r#type.clone() } else { t.summary.clone() });
                     let n = s.builds.len();
                     let what = if n > 0 {
-                        format!("{n} objet(s){}", if s.partial { " + ce qui n'a pas pu être lu" } else { "" })
+                        format!("{n} {}{}", tr("object(s)", "objet(s)"), if s.partial { tr(" + what could not be read", " + ce qui n'a pas pu être lu") } else { "" })
                     } else if s.partial {
-                        "rien de lisible".into()
+                        tr("nothing readable", "rien de lisible").into()
                     } else {
-                        "aucune construction".into()
+                        tr("no build", "aucune construction").into()
                     };
-                    let reason = format!("{} · {what}", trigger.unwrap_or_else(|| "Sans déclencheur".into()));
+                    let reason = format!("{} · {what}", trigger.unwrap_or_else(|| tr("No trigger", "Sans déclencheur").into()));
                     // `.diff-row`: the dot, the name in mono, the count.
                     let row_mid = y + 7.0 + 13.0 * 1.45 / 2.0;
                     painter.circle_filled(pos2(x + 4.0 + 3.0, row_mid), 3.0, if s.active { p.ok } else { p.text_faint });
@@ -371,12 +372,12 @@ impl Panel {
 
         // `.scenarios-foot`: Nouveau… on the left, the coverage on the right.
         y += 8.0;
-        let nw = kit::tiny_width(&painter, p, "Nouveau…");
-        if kit::tiny(ui, &painter, p, Rect::from_min_size(pos2(x, y), vec2(nw, 20.0)), ui.scope_id().with("scen-new"), "Nouveau…", false) {
+        let nw = kit::tiny_width(&painter, p, tr("New…", "Nouveau…"));
+        if kit::tiny(ui, &painter, p, Rect::from_min_size(pos2(x, y), vec2(nw, 20.0)), ui.scope_id().with("scen-new"), tr("New…", "Nouveau…"), false) {
             self.toggle_new(loaded.as_deref());
         }
         if loaded.as_ref().is_none_or(|l| !l.scenarios.is_empty()) {
-            let word = if self.painting { "Arrêter la couverture" } else { "Peindre la couverture" };
+            let word = if self.painting { tr("Stop the coverage", "Arrêter la couverture") } else { tr("Paint the coverage", "Peindre la couverture") };
             let cw = kit::tiny_width(&painter, p, word);
             if kit::tiny(ui, &painter, p, Rect::from_min_size(pos2(x + w - cw, y), vec2(cw, 20.0)), ui.scope_id().with("scen-cov"), word, false) && loaded.is_some() {
                 self.painting = !self.painting;
@@ -405,7 +406,7 @@ impl Panel {
     /// a field to fill in later.
     fn toggle_new(&mut self, list: Option<&ScenarioListResponse>) {
         if list.is_none_or(|l| l.scenarios.is_empty()) {
-            let note = "Ce projet n'a aucun scénario : le premier se crée dans DSS, les suivants s'en inspireront.".into();
+            let note = tr("This project has no scenario: the first one is created in DSS, the next ones will follow it.", "Ce projet n'a aucun scénario : le premier se crée dans DSS, les suivants s'en inspireront.").into();
             self.new = Some(NewForm { note, ..Default::default() });
             return;
         }
@@ -415,7 +416,7 @@ impl Panel {
         };
     }
 
-    /// `#scenarios-new`, from `y`: Copier, Identifiant, the note and Créer.
+    /// `#scenarios-new`, from `y`: Copy, Id, the note and Create.
     /// Answers its height, and the new scenario to open once it is made.
     #[allow(clippy::too_many_arguments)]
     fn new_form(&mut self, ui: &mut Ui, painter: &egui::Painter, p: &Palette, list: Option<&ScenarioListResponse>, x: f32, y: f32, w: f32) -> (f32, Option<Ask>) {
@@ -445,7 +446,7 @@ impl Panel {
         let (fx, fw) = (x + 4.0, w - 8.0);
         let label_h = 13.0 * 1.45;
         let mut fy = y + 1.0 + 9.0;
-        painter.text(pos2(fx, fy + label_h / 2.0), Align2::LEFT_CENTER, "Copier", sans(13.0, 400), p.text);
+        painter.text(pos2(fx, fy + label_h / 2.0), Align2::LEFT_CENTER, tr("Copy", "Copier"), sans(13.0, 400), p.text);
         fy += label_h + 5.0;
         let sel = Rect::from_min_size(pos2(fx, fy), vec2(fw, 29.0));
         let shown = models.get(form.from).map_or("", |m| m.1);
@@ -465,7 +466,7 @@ impl Panel {
         }
         // `.scen-new`'s gap, then `.field + .field`.
         fy += 29.0 + 7.0 + 11.0;
-        painter.text(pos2(fx, fy + label_h / 2.0), Align2::LEFT_CENTER, "Identifiant", sans(13.0, 400), p.text);
+        painter.text(pos2(fx, fy + label_h / 2.0), Align2::LEFT_CENTER, tr("Id", "Identifiant"), sans(13.0, 400), p.text);
         fy += label_h + 5.0;
         let id = ui.scope_id().with("scen-new-id");
         if std::mem::take(&mut form.focus) {
@@ -476,8 +477,8 @@ impl Panel {
         fy += 29.0 + 7.0;
 
         // `.scen-new-actions`: the note (`.ds-hint`, its 6 px on top) and
-        // Créer, centred on one another.
-        let gw = kit::tiny_width(painter, p, "Créer");
+        // Create, centred on one another.
+        let gw = kit::tiny_width(painter, p, tr("Create", "Créer"));
         let note = (!form.note.is_empty()).then(|| layout(painter, fw - gw - 8.0, &[(form.note.clone(), sans(12.0, 400), p.text_faint)], LINE));
         let note_h = note.as_ref().map_or(0.0, |g| g.size().y);
         let row = (6.0 + note_h).max(20.0);
@@ -485,15 +486,15 @@ impl Panel {
             painter.galley(pos2(fx, fy + (row - 6.0 - note_h) / 2.0 + 6.0), g, p.text_faint);
         }
         let go = Rect::from_min_size(pos2(fx + fw - gw, fy + (row - 20.0) / 2.0), vec2(gw, 20.0));
-        let clicked = kit::tiny_primary(ui, painter, p, go, ui.scope_id().with("scen-new-go"), "Créer");
-        // `create`, Créer being disabled while there is nothing to copy or
+        let clicked = kit::tiny_primary(ui, painter, p, go, ui.scope_id().with("scen-new-go"), tr("Create", "Créer"));
+        // `create`, Create being disabled while there is nothing to copy or
         // a creation is on its way.
         if (clicked || enter) && !models.is_empty() && form.creating.is_none() {
             let new_id = form.id.trim().to_string();
             if new_id.is_empty() {
-                form.note = "Donnez un identifiant au nouveau scénario.".into();
+                form.note = tr("Give the new scenario an id.", "Donnez un identifiant au nouveau scénario.").into();
             } else if let Some((s, i, pr)) = self.source.clone() {
-                form.note = "Création…".into();
+                form.note = tr("Creating…", "Création…").into();
                 let from = models[form.from].0.to_string();
                 form.creating = Some(Task::spawn(ui.ctx(), async move {
                     let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
@@ -534,7 +535,7 @@ pub struct Scenario {
     pub id: String,
     read: Task<Result<ScenarioResponse, String>>,
     run: Option<Task<Result<ScenarioRunResponse, String>>>,
-    /// `#insp-run` said « Lancé »: one press, one run.
+    /// `#insp-run` said « Started »: one press, one run.
     launched: bool,
     /// `#scen-note` as a run left it: its note, or why it failed.
     note: Option<String>,
@@ -545,14 +546,14 @@ pub struct Scenario {
     /// The badge and the name are travelling (motion.rs).
     pub hide_head: bool,
     project: String,
-    /// Scénario, Historique or Comparer; the one before and since when, for
+    /// Scenario, History or Compare; the one before and since when, for
     /// the box changing width and the two bodies trading places.
     mode: Mode,
     was: Option<(Mode, f64, f32)>,
     /// Read once per scenario opened, kept across the modes.
     history: Option<History>,
     diff: Option<Diff>,
-    /// « Comparer ce scénario à », where it opens.
+    /// « Compare this scenario with », where it opens.
     menu: Option<Pos2>,
     /// `editing`: the code open under its entry, one at a time.
     code: Option<Code>,
@@ -581,8 +582,13 @@ enum State {
     Error,
 }
 
-const UNSAVED: &str = "Non enregistré";
-const HINT: &str = "Ctrl+S enregistre.";
+fn unsaved() -> &'static str {
+    tr("Not saved", "Non enregistré")
+}
+
+fn hint() -> &'static str {
+    tr("Ctrl+S saves.", "Ctrl+S enregistre.")
+}
 
 /// The code open for editing: a step's query or script, or the script of
 /// a script-bodied scenario.
@@ -715,9 +721,9 @@ impl Scenario {
         let mut field = CodeField::new(text.clone(), !editable);
         field.size = 12.0;
         field.focus = editable;
-        let status = if editable { (State::Saved, "À jour".into()) } else { (State::Plain, "Lecture seule".into()) };
+        let status = if editable { (State::Saved, tr("Up to date", "À jour").into()) } else { (State::Plain, tr("Read-only", "Lecture seule").into()) };
         // Read-only says why once, at the foot of the scenario, not again here.
-        let note = (if editable { HINT } else { "" }.into(), false);
+        let note = (if editable { hint() } else { "" }.into(), false);
         self.code = Some(Code { index, lang, field, was: text, editable, status, note, save: false, reveal: true, at: (0.0, 0.0) });
     }
 
@@ -740,7 +746,7 @@ impl Scenario {
         let save = self.send(c.index, c.field.text.clone(), c.was.clone());
         self.saves.push(save);
         if let Some(c) = &mut self.code {
-            c.status = (State::Saving, "Enregistrement…".into());
+            c.status = (State::Saving, tr("Saving…", "Enregistrement…").into());
         }
     }
 
@@ -764,7 +770,7 @@ impl Scenario {
                 Err(e) => Err(format!("{e:#}")),
             };
             if let Err(Err(e)) = tx.send(got) {
-                crate::journal!("app: code du scénario {}/{} non enregistré : {e}", req.project, req.id);
+                crate::journal!("app: code of scenario {}/{} not saved: {e}", req.project, req.id);
             }
             ctx.request_repaint();
         });
@@ -783,7 +789,7 @@ impl Scenario {
                     k += 1;
                     continue;
                 }
-                Err(oneshot::error::TryRecvError::Closed) => Err("enregistrement interrompu".into()),
+                Err(oneshot::error::TryRecvError::Closed) => Err(tr("save interrupted", "enregistrement interrompu").into()),
             };
             let s = self.saves.remove(k);
             let open = self.code.as_mut().filter(|c| c.index == s.index);
@@ -801,10 +807,10 @@ impl Scenario {
                     if let Some(c) = open {
                         c.was = s.sent.clone();
                         if c.field.text != s.sent {
-                            c.status = (State::Dirty, UNSAVED.into());
+                            c.status = (State::Dirty, unsaved().into());
                         } else {
-                            c.status = (State::Saved, format!("Enregistré à {}", chrono::Local::now().format("%H:%M:%S")));
-                            c.note = (HINT.into(), false);
+                            c.status = (State::Saved, format!("{} {}", tr("Saved at", "Enregistré à"), chrono::Local::now().format("%H:%M:%S")));
+                            c.note = (hint().into(), false);
                         }
                     }
                 }
@@ -812,10 +818,10 @@ impl Scenario {
                 // scenario's, which is on screen, says it instead.
                 Err(e) => match open {
                     Some(c) => {
-                        c.status = (State::Error, "Échec — Ctrl+S pour réessayer".into());
+                        c.status = (State::Error, tr("Failed — Ctrl+S to retry", "Échec — Ctrl+S pour réessayer").into());
                         c.note = (e, true);
                     }
-                    None => self.note = Some(format!("Code non enregistré : {e}")),
+                    None => self.note = Some(tr(format!("Code not saved: {e}"), format!("Code non enregistré : {e}"))),
                 },
             }
         }
@@ -842,7 +848,7 @@ impl Scenario {
     /// The badge and the name, under the head's 28 px row.
     pub fn head(&mut self, painter: &egui::Painter, p: &Palette, full: Rect) -> kit::Head {
         let inner = self.rect(full, painter.ctx().input(|i| i.time)).shrink(PAD);
-        let badge = kit::Badge { text: "scénario".into(), ground: p.bg_active, ink: p.text_dim, dot: p.accent };
+        let badge = kit::Badge { text: tr("scenario", "scénario").into(), ground: p.bg_active, ink: p.text_dim, dot: p.accent };
         let name = self.name();
         let lines = inspector::soft_wrap(painter, &name, &sans(14.0, 550), inner.width());
         let top = inner.top() + 28.0 + 9.0 + self.back_h();
@@ -866,7 +872,7 @@ impl Scenario {
         let (x, w) = (inner.left(), inner.width());
         let mut asked = None;
 
-        // `.inspector-head`: the badge, Scénario / Historique / Comparer, ×.
+        // `.inspector-head`: the badge, Scenario / History / Compare, ×.
         let named = self.head(&painter, p, full);
         if !self.hide_head {
             named.paint(&painter);
@@ -879,8 +885,8 @@ impl Scenario {
             // The history is always offered; the comparison only when there
             // is another instance, and it then says which.
             let targets = server.comparable(instance);
-            let against = self.diff.as_ref().map_or("Comparer", |d| d.instance.as_str()).to_string();
-            let mut modes = vec!["Scénario", "Historique"];
+            let against = self.diff.as_ref().map_or(tr("Compare", "Comparer"), |d| d.instance.as_str()).to_string();
+            let mut modes = vec![tr("Scenario", "Scénario"), tr("History", "Historique")];
             if !targets.is_empty() {
                 modes.push(&against);
             }
@@ -910,7 +916,7 @@ impl Scenario {
                 _ => {}
             }
             if let Some(at) = self.menu {
-                let entries: Vec<kit::Entry> = std::iter::once(kit::Entry::Head("Comparer ce scénario à".into())).chain(targets.iter().map(kit::Entry::item)).collect();
+                let entries: Vec<kit::Entry> = std::iter::once(kit::Entry::Head(tr("Compare this scenario with", "Comparer ce scénario à").into())).chain(targets.iter().map(kit::Entry::item)).collect();
                 if let Some(picked) = kit::menu(ui, p, ui.make_persistent_id("scen-compare-menu"), at, &entries) {
                     self.menu = None;
                     if let Some(i) = picked {
@@ -923,7 +929,7 @@ impl Scenario {
         // `#insp-back`: ← the scenario followed from, and how deep.
         if let Some((_, name, _)) = self.trail.last() {
             let y = inner.top() + 28.0 + 9.0 - 3.0;
-            let depth = if self.trail.len() > 1 { format!(" · {} niveaux", self.trail.len()) } else { String::new() };
+            let depth = if self.trail.len() > 1 { format!(" · {} {}", self.trail.len(), tr("levels", "niveaux")) } else { String::new() };
             let text = format!("←  {name}{depth}");
             let font = sans(12.0, 400);
             let tw = painter.layout_no_wrap(text.clone(), font.clone(), p.text).size().x.min(w);
@@ -959,9 +965,9 @@ impl Scenario {
                 self.run = None;
             }
             let (word, look) = match (&self.run, self.launched) {
-                (Some(_), _) => ("Lancement…", ButtonLook::PrimaryOff),
-                (None, true) => ("Lancé", ButtonLook::PrimaryOff),
-                _ => ("Lancer", ButtonLook::Primary),
+                (Some(_), _) => (tr("Starting…", "Lancement…"), ButtonLook::PrimaryOff),
+                (None, true) => (tr("Started", "Lancé"), ButtonLook::PrimaryOff),
+                _ => (tr("Run", "Lancer"), ButtonLook::Primary),
             };
             if inspector::button(ui, &painter, p, Rect::from_min_size(pos2(x, by), vec2(w, 29.0)), word, look, 13.0).clicked() && look == ButtonLook::Primary {
                 let (s, i, pr, id) = (server.clone(), instance.to_string(), String::new(), self.id.clone());
@@ -977,7 +983,7 @@ impl Scenario {
             }
             by += 29.0 + 6.0;
         }
-        if inspector::button(ui, &painter, p, Rect::from_min_size(pos2(x, by), vec2((w - 6.0) / 2.0, 29.0)), "Ouvrir dans DSS", ButtonLook::Bordered, 13.0).clicked() {
+        if inspector::button(ui, &painter, p, Rect::from_min_size(pos2(x, by), vec2((w - 6.0) / 2.0, 29.0)), tr("Open in DSS", "Ouvrir dans DSS"), ButtonLook::Bordered, 13.0).clicked() {
             asked = Some(Ask::OpenInDss);
         }
 
@@ -1011,7 +1017,7 @@ impl Scenario {
             let mut said = None;
             match self.read.ready() {
                 None => {
-                    y += paint(&clip, pos2(x, y), w, &[("Lecture…".into(), sans(12.0, 400), p.text_faint)], LINE_15);
+                    y += paint(&clip, pos2(x, y), w, &[(tr("Reading…", "Lecture…").into(), sans(12.0, 400), p.text_faint)], LINE_15);
                 }
                 Some(Err(e)) => {
                     y += paint(&clip, pos2(x, y), w, &[(e.clone(), sans(12.0, 400), p.text_faint)], LINE_15);
@@ -1088,7 +1094,7 @@ impl Drop for Scenario {
 fn state_line(painter: &egui::Painter, p: &Palette, res: &ScenarioResponse, x: f32, y: f32, w: f32) -> f32 {
     let Some(v) = &res.view else { return 0.0 };
     let mid = y + LINE / 2.0;
-    let (word, color) = if v.active { ("Actif", p.ok) } else { ("Inactif", p.text_faint) };
+    let (word, color) = if v.active { (tr("Active", "Actif"), p.ok) } else { (tr("Inactive", "Inactif"), p.text_faint) };
     painter.circle_filled(pos2(x + 3.0, mid), 3.0, color);
     let g = painter.layout_no_wrap(word.into(), sans(12.0, 500), color);
     let ww = g.size().x;
@@ -1100,7 +1106,7 @@ fn state_line(painter: &egui::Painter, p: &Palette, res: &ScenarioResponse, x: f
     LINE + 13.0
 }
 
-/// `render`: Quand, Étapes (or the script), Dépendances, Exécutions, then
+/// `render`: When, Steps (or the script), Dependencies, Runs, then
 /// the note. Answers the height.
 #[allow(clippy::too_many_arguments)]
 fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioResponse, list: Option<&List>, x: f32, top: f32, w: f32, body: Rect, extra_note: Option<&str>, code: &mut Option<Code>, toggle: &mut Option<usize>) -> (f32, Option<Ask>) {
@@ -1111,7 +1117,7 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
     // `renderWhen`: no trigger is not a broken scenario, and is said so.
     y += sec_head(painter, p, x, y, "Quand", None);
     if v.triggers.is_empty() {
-        y += empty(painter, p, x, y, w, "Aucun déclencheur : ce scénario ne part que lancé à la main, ou appelé par un autre.");
+        y += empty(painter, p, x, y, w, tr("No trigger: this scenario only starts when run by hand, or called by another.", "Aucun déclencheur : ce scénario ne part que lancé à la main, ou appelé par un autre."));
     } else {
         for (k, t) in v.triggers.iter().enumerate() {
             if k > 0 {
@@ -1122,12 +1128,12 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
             let (gw, gh) = (g.size().x, g.size().y);
             painter.galley(pos2(x, y), g, p.text);
             if !t.reason.is_empty() {
-                painter.text(pos2(x + gw + 7.0, y + LINE / 2.0 + 0.5), Align2::LEFT_CENTER, "période non lue", sans(11.0, 400), p.warn);
+                painter.text(pos2(x + gw + 7.0, y + LINE / 2.0 + 0.5), Align2::LEFT_CENTER, tr("period not read", "période non lue"), sans(11.0, 400), p.warn);
             }
             y += gh;
         }
         if !v.active {
-            y += empty(painter, p, x, y, w, "Le scénario est inactif : ces déclencheurs ne partent pas.");
+            y += empty(painter, p, x, y, w, tr("The scenario is inactive: these triggers do not fire.", "Le scénario est inactif : ces déclencheurs ne partent pas."));
         }
     }
     y += 13.0;
@@ -1138,7 +1144,7 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
         y += sec_head(painter, p, x, y, "Script", None);
         if !res.payload_read {
             let why = if res.payload_note.is_empty() { String::new() } else { format!(" ({})", res.payload_note) };
-            y += why_line(painter, p, x, y, w, &format!("Le script de ce scénario n'a pas pu être lu{why} : il ne peut être ni montré ni modifié d'ici."));
+            y += why_line(painter, p, x, y, w, &tr(format!("This scenario's script could not be read{why}: it can be neither shown nor changed from here."), format!("Le script de ce scénario n'a pas pu être lu{why} : il ne peut être ni montré ni modifié d'ici.")));
         } else {
             let open = code.as_mut().filter(|c| c.index == 0);
             if code_button(ui, painter, p, x, y, "script", "python", lines(&res.payload), res.editable, open.is_some()) {
@@ -1150,9 +1156,9 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
             }
         }
     } else {
-        y += sec_head(painter, p, x, y, "Étapes", Some(v.steps.len()));
+        y += sec_head(painter, p, x, y, tr("Steps", "Étapes"), Some(v.steps.len()));
         if v.steps.is_empty() {
-            y += empty(painter, p, x, y, w, "Aucune étape lisible : ce scénario est peut-être écrit en code.");
+            y += empty(painter, p, x, y, w, tr("No readable step: this scenario may be written as code.", "Aucune étape lisible : ce scénario est peut-être écrit en code."));
         }
         for (k, s) in v.steps.iter().enumerate() {
             if k > 0 {
@@ -1169,25 +1175,25 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
     // `renderDeps`: who runs it and what its builds set off, from the map.
     let carte = kit::tiny_width(painter, p, "Carte");
     let head_h = 20.0;
-    sec_head(painter, p, x, y + (head_h - 11.0 * 1.45) / 2.0, "Dépendances", None);
+    sec_head(painter, p, x, y + (head_h - 11.0 * 1.45) / 2.0, tr("Dependencies", "Dépendances"), None);
     if kit::tiny(ui, painter, p, Rect::from_min_size(pos2(x + w - carte, y), vec2(carte, 20.0)), ui.scope_id().with("scen-map"), "Carte", false) {
         asked = Some(Ask::Map(res.id.clone()));
     }
     y += head_h + 6.0;
     match list {
-        None => y += empty(painter, p, x, y, w, "Lecture des autres scénarios…"),
+        None => y += empty(painter, p, x, y, w, tr("Reading the other scenarios…", "Lecture des autres scénarios…")),
         Some(Err(e)) => y += why_line(painter, p, x, y, w, e),
         Some(Ok(l)) => match l.map.deps.get(&res.id) {
-            None => y += empty(painter, p, x, y, w, "Ce scénario n'est pas dans la liste lue du projet."),
+            None => y += empty(painter, p, x, y, w, tr("This scenario is not in the project's list as read.", "Ce scénario n'est pas dans la liste lue du projet.")),
             Some(d) => {
                 let scen = |dep: &crate::dss::scenariomap::Dep| Chip { text: dep.name.clone(), dashed: true, off: dep.off, warn: false, ask: Some(Ask::Follow(dep.scenario.clone())) };
                 let via = |dep: &crate::dss::scenariomap::Dep| vec![Piece::Chip(scen(dep)), Piece::Word("via"), Piece::Chip(Chip::lights(&dep.via))];
                 let rows: Vec<(&str, Vec<Vec<Piece>>)> = vec![
-                    ("Lancé par", d.called_by.iter().map(|dep| vec![Piece::Chip(scen(dep))]).collect()),
-                    ("Déclenché par", d.triggered_by.iter().map(via).collect()),
-                    ("Surveille", d.sources.iter().map(|r| vec![Piece::Chip(Chip::lights(r))]).collect()),
-                    ("Déclenche", d.triggers.iter().map(via).collect()),
-                    ("Introuvable", d.missing.iter().map(|m| vec![Piece::Chip(Chip { text: m.clone(), dashed: true, off: false, warn: true, ask: None })]).collect()),
+                    (tr("Run by", "Lancé par"), d.called_by.iter().map(|dep| vec![Piece::Chip(scen(dep))]).collect()),
+                    (tr("Triggered by", "Déclenché par"), d.triggered_by.iter().map(via).collect()),
+                    (tr("Watches", "Surveille"), d.sources.iter().map(|r| vec![Piece::Chip(Chip::lights(r))]).collect()),
+                    (tr("Triggers", "Déclenche"), d.triggers.iter().map(via).collect()),
+                    (tr("Not found", "Introuvable"), d.missing.iter().map(|m| vec![Piece::Chip(Chip { text: m.clone(), dashed: true, off: false, warn: true, ask: None })]).collect()),
                 ];
                 let mut any = false;
                 for (label, units) in rows.into_iter().filter(|(_, u)| !u.is_empty()) {
@@ -1199,10 +1205,10 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
                     y = at + h + 3.0;
                 }
                 if !any {
-                    y += empty(painter, p, x, y, w, "Aucun autre scénario ne le lance ni n'est déclenché par ce qu'il construit.");
+                    y += empty(painter, p, x, y, w, tr("No other scenario runs it or is triggered by what it builds.", "Aucun autre scénario ne le lance ni n'est déclenché par ce qu'il construit."));
                 }
                 if d.partial {
-                    y += why_line(painter, p, x, y, w, "Une étape en code peut lancer d'autres scénarios sans le déclarer : ces liens sont peut-être incomplets.");
+                    y += why_line(painter, p, x, y, w, tr("A code step can run other scenarios without declaring it: these links may be incomplete.", "Une étape en code peut lancer d'autres scénarios sans le déclarer : ces liens sont peut-être incomplets."));
                 }
             }
         },
@@ -1210,9 +1216,9 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
     y += 13.0;
 
     // `renderRuns`: the last six, how they ended, how long they took.
-    y += sec_head(painter, p, x, y, "Exécutions", None);
+    y += sec_head(painter, p, x, y, tr("Runs", "Exécutions"), None);
     if res.runs.is_empty() {
-        let note = if res.runs_note.is_empty() { "Aucune exécution connue." } else { &res.runs_note };
+        let note = if res.runs_note.is_empty() { tr("No known run.", "Aucune exécution connue.") } else { &res.runs_note };
         y += empty(painter, p, x, y, w, note);
     }
     for (k, r) in res.runs.iter().take(6).enumerate() {
@@ -1220,15 +1226,15 @@ fn read_view(ui: &mut Ui, painter: &egui::Painter, p: &Palette, res: &ScenarioRe
             y += 3.0;
         }
         let (dot, word) = match r.outcome.as_str() {
-            "SUCCESS" => (p.ok, "Réussi".to_string()),
-            "WARNING" => (p.warn, "Avertissement".into()),
-            "FAILED" => (p.danger, "Échec".into()),
-            "ABORTED" => (p.danger, "Interrompu".into()),
-            "" => (p.text_faint, "issue inconnue".into()),
+            "SUCCESS" => (p.ok, tr("Succeeded", "Réussi").to_string()),
+            "WARNING" => (p.warn, tr("Warning", "Avertissement").into()),
+            "FAILED" => (p.danger, tr("Failed", "Échec").into()),
+            "ABORTED" => (p.danger, tr("Aborted", "Interrompu").into()),
+            "" => (p.text_faint, tr("unknown outcome", "issue inconnue").into()),
             other => (p.text_faint, other.to_string()),
         };
-        let when = if r.start > 0 { since(r.start) } else { "date inconnue".into() };
-        let how = if r.start > 0 && r.end > 0 { human_ms(r.end - r.start) } else if r.start > 0 { "en cours".into() } else { String::new() };
+        let when = if r.start > 0 { since(r.start) } else { tr("unknown date", "date inconnue").into() };
+        let how = if r.start > 0 && r.end > 0 { human_ms(r.end - r.start) } else if r.start > 0 { tr("running", "en cours").into() } else { String::new() };
         let mid = y + LINE / 2.0;
         painter.circle_filled(pos2(x + 2.5, mid), 2.5, dot);
         let g = painter.layout_no_wrap(when, mono(11.0, 400), p.text);
@@ -1293,7 +1299,7 @@ fn step(ui: &mut Ui, painter: &egui::Painter, p: &Palette, s: &StepView, x: f32,
         tags.push((c.connection.clone(), true, p.text_dim));
     }
     if !s.enabled {
-        tags.push(("désactivée".into(), false, p.warn));
+        tags.push((tr("disabled", "désactivée").into(), false, p.warn));
     }
     let head = layout(painter, bw, &[(action.clone(), sans(12.0, 500), p.text.gamma_multiply(alpha))], LINE);
     let tag_w = |t: &(String, bool, Color32)| painter.layout_no_wrap(t.0.clone(), if t.1 { mono(11.0, 400) } else { sans(11.0, 400) }, t.2).size().x + 12.0;
@@ -1330,7 +1336,7 @@ fn step(ui: &mut Ui, painter: &egui::Painter, p: &Palette, s: &StepView, x: f32,
     if let Some(g) = &why {
         inner_h += 5.0 + g.size().y;
     }
-    let code_note = s.code.as_ref().filter(|c| c.field.is_empty()).map(|c| layout(painter, bw, &[(if c.note.is_empty() { "code introuvable".into() } else { c.note.clone() }, sans(12.0, 400), p.warn.gamma_multiply(alpha))], LINE));
+    let code_note = s.code.as_ref().filter(|c| c.field.is_empty()).map(|c| layout(painter, bw, &[(if c.note.is_empty() { tr("code not found", "code introuvable").into() } else { c.note.clone() }, sans(12.0, 400), p.warn.gamma_multiply(alpha))], LINE));
     if let Some(g) = &code_note {
         inner_h += 5.0 + g.size().y;
     } else if s.code.is_some() {
@@ -1399,7 +1405,7 @@ fn step(ui: &mut Ui, painter: &egui::Painter, p: &Palette, s: &StepView, x: f32,
         }
     }
     if asked.is_none() && resp.clicked() && !on_flow.is_empty() {
-        asked = Some(Ask::Light(Lit::Step(format!("étape {}", s.index)), on_flow));
+        asked = Some(Ask::Light(Lit::Step(format!("{} {}", tr("step", "étape"), s.index)), on_flow));
     }
     (h, asked)
 }
@@ -1408,8 +1414,8 @@ fn lines(text: &str) -> usize {
     text.matches('\n').count() + 1
 }
 
-/// `entryHTML`: « Modifier le SQL » or « Voir le script », and its lines;
-/// « Fermer » alone while it is open, the gutter counting instead.
+/// `entryHTML`: « Edit the SQL » or « See the script », and its lines;
+/// « Close » alone while it is open, the gutter counting instead.
 #[allow(clippy::too_many_arguments)]
 fn code_button(ui: &mut Ui, painter: &egui::Painter, p: &Palette, x: f32, y: f32, key: &str, lang: &str, n: usize, editable: bool, open: bool) -> bool {
     let what = if key == "script" {
@@ -1421,8 +1427,8 @@ fn code_button(ui: &mut Ui, painter: &egui::Painter, p: &Palette, x: f32, y: f32
             _ => "code",
         }
     };
-    let label = if open { "Fermer".into() } else { format!("{} le {what}", if editable { "Modifier" } else { "Voir" }) };
-    let count = if open { String::new() } else { format!("{n} ligne{}", if n > 1 { "s" } else { "" }) };
+    let label = if open { tr("Close", "Fermer").into() } else { tr(format!("{} the {what}", if editable { "Edit" } else { "See" }), format!("{} le {what}", if editable { "Modifier" } else { "Voir" })) };
+    let count = if open { String::new() } else { format!("{n} {}{}", tr("line", "ligne"), if n > 1 { "s" } else { "" }) };
     let font = sans(12.0, 450);
     let lw = painter.layout_no_wrap(label.clone(), font.clone(), p.text).size().x;
     let cw = if open { 0.0 } else { 6.0 + painter.layout_no_wrap(count.clone(), font.clone(), p.text).size().x };
@@ -1492,7 +1498,7 @@ fn code_box(ui: &mut Ui, painter: &egui::Painter, p: &Palette, c: &mut Code, x: 
         .inner;
     c.save |= out.focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
     if out.changed && c.editable {
-        c.status = if c.dirty() { (State::Dirty, UNSAVED.into()) } else { (State::Saved, "À jour".into()) };
+        c.status = if c.dirty() { (State::Dirty, unsaved().into()) } else { (State::Saved, tr("Up to date", "À jour").into()) };
     }
     c.at = (y, wrap.bottom());
     bar_h + 5.0 + wrap.height()
@@ -1624,20 +1630,20 @@ fn dashed_pill(painter: &egui::Painter, r: Rect, stroke: Stroke) {
 fn since(ms: i64) -> String {
     let d = chrono::Utc::now().timestamp_millis() - ms;
     if d < 0 {
-        return "à venir".into();
+        return tr("upcoming", "à venir").into();
     }
     let min = (d as f64 / 60000.0).round();
     if min < 1.0 {
-        return "à l'instant".into();
+        return tr("just now", "à l'instant").into();
     }
     if min < 60.0 {
-        return format!("il y a {min} min");
+        return tr(format!("{min} min ago"), format!("il y a {min} min"));
     }
     let h = (min / 60.0).round();
     if h < 24.0 {
-        return format!("il y a {h} h");
+        return tr(format!("{h} h ago"), format!("il y a {h} h"));
     }
-    format!("il y a {} j", (h / 24.0).round())
+    tr(format!("{} d ago", (h / 24.0).round()), format!("il y a {} j", (h / 24.0).round()))
 }
 
 /// `humanMS` (scenario.js): a run's length, to the second under a minute.

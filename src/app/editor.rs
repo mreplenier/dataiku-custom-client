@@ -1,12 +1,13 @@
 //! The recipe editor, as editor.js and app.css's `.editor` have it: the
 //! recipe's type and name, its save state, the code, and the footer's
 //! actions. Ctrl+S saves, against the code read, so that someone else's save
-//! meanwhile is said rather than overwritten. "Réglages" puts the recipe's
+//! meanwhile is said rather than overwritten. "Settings" puts the recipe's
 //! name, description and tags in the code's place (recipe_settings.rs),
-//! "Historique" the saves that touched it (history.rs), "Comparer" the same
-//! recipe on another instance (compare.rs). Exécuter raises the query's
+//! "History" the saves that touched it (history.rs), "Compare" the same
+//! recipe on another instance (compare.rs). Run raises the query's
 //! result under the code (run.rs).
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
 
 use super::Task;
@@ -23,10 +24,18 @@ use crate::ui::Server;
 use crate::ui::history::{RestoreResponse, restore_version};
 use crate::ui::recipes::{RecipeResponse, Saved};
 
-/// `UNSAVED`, `CONFLICT`.
-const UNSAVED: &str = "Non enregistré";
-const CONFLICT: &str = "Modifiée ailleurs — Ctrl+S écrase";
-const HINT: &str = "Ctrl+S enregistre. : colonnes · :: tables.";
+/// `unsaved()`, `conflict()`.
+fn unsaved() -> &'static str {
+    tr("Not saved", "Non enregistré")
+}
+
+fn conflict() -> &'static str {
+    tr("Changed elsewhere — Ctrl+S overwrites", "Modifiée ailleurs — Ctrl+S écrase")
+}
+
+fn hint() -> &'static str {
+    tr("Ctrl+S saves. : columns · :: tables.", "Ctrl+S enregistre. : colonnes · :: tables.")
+}
 
 /// `.save-state`'s classes.
 #[derive(Clone, Copy, PartialEq)]
@@ -80,7 +89,7 @@ pub(crate) struct Editor {
     /// The other instances with a key, and the comparison asked of one.
     targets: Vec<String>,
     compare: Option<Compare>,
-    /// "Comparer ce code à", open under the button.
+    /// "Compare this code with", open under the button.
     compare_menu: Option<Rect>,
     run: Run,
     /// The sheet's height as pulled, remembered under `RUN_H`.
@@ -127,7 +136,7 @@ enum Leave {
     No,
     /// The sheet is up; "stay" is offered when the leaving can be called off.
     Asking { cancellable: bool },
-    /// "Enregistrer" was chosen: the panel goes once DSS holds the code.
+    /// "Save" was chosen: the panel goes once DSS holds the code.
     /// `again` when a save was already in flight: what was typed since goes
     /// in a second one.
     Saving { again: bool },
@@ -140,16 +149,15 @@ const SETTLE_S: f64 = 0.35;
 pub(crate) enum Ask {
     Close,
     OpenInDss,
-    Toast(String),
     /// The unsaved code is settled, saved or given up on: the panel can go.
     Left,
-    /// "Continuer à éditer", or a save that failed: the panel stays.
+    /// "Keep editing", or a save that failed: the panel stays.
     Stayed,
     /// DSS now knows the recipe by another name.
     Renamed { was: String, now: String },
-    /// "Garder à côté": this recipe, read-only, beside the next one.
+    /// "Keep beside": this recipe, read-only, beside the next one.
     KeepBeside,
-    /// "Colonnes": the lineage of what it writes, or back to the flow.
+    /// "Columns": the lineage of what it writes, or back to the flow.
     Columns,
 }
 
@@ -168,8 +176,8 @@ impl Editor {
             base: String::new(),
             conflict: None,
             saving: None,
-            status: (State::Plain, "Chargement…".into()),
-            note: (HINT.into(), false),
+            status: (State::Plain, tr("Loading…", "Chargement…").into()),
+            note: (hint().into(), false),
             assist: Assist::default(),
             leave: Leave::No,
             leave_since: 0.0,
@@ -276,7 +284,7 @@ impl Editor {
     pub fn ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, instance: &str, project: &str, full: Rect) -> Option<Ask> {
         let mut asked = None;
         // The keys behind the sheet do nothing while it is up: Escape is
-        // "stay", Enter the focused "Enregistrer".
+        // "stay", Enter the focused "Save".
         if let Leave::Asking { cancellable } = self.leave {
             let (esc, enter) = ui.input_mut(|i| {
                 let keys = (i.key_pressed(egui::Key::Escape), i.key_pressed(egui::Key::Enter));
@@ -303,13 +311,13 @@ impl Editor {
                     self.editable = r.editable;
                     self.reason = r.reason.clone();
                     self.settings = Some(Settings::new(r));
-                    self.status = if r.editable { (State::Saved, "À jour".into()) } else { (State::Plain, "Lecture seule".into()) };
+                    self.status = if r.editable { (State::Saved, tr("Up to date", "À jour").into()) } else { (State::Plain, tr("Read-only", "Lecture seule").into()) };
                     if !r.editable {
                         self.note = (r.reason.clone(), true);
                     }
                 }
                 Err(e) => {
-                    self.status = (State::Error, "Échec".into());
+                    self.status = (State::Error, tr("Failed", "Échec").into());
                     self.note = (e.clone(), true);
                 }
             }
@@ -397,13 +405,13 @@ impl Editor {
         // `#editor-compare`: the views of the recipe; the code is the one here.
         // The comparison's, only where there is another instance, names it
         // once chosen.
-        let mut views = vec!["Code", "Réglages", "Historique"];
+        let mut views = vec!["Code", tr("Settings", "Réglages"), tr("History", "Historique")];
         if !self.targets.is_empty() {
-            views.push(self.compare.as_ref().map_or("Comparer", |c| c.instance.as_str()));
+            views.push(self.compare.as_ref().map_or(tr("Compare", "Comparer"), |c| c.instance.as_str()));
         }
         // The result has its own sheet; the button brings it back once closed.
         let result_at = (self.run.answer.is_some() && !self.run.shown).then(|| {
-            views.push("Résultat");
+            views.push(tr("Result", "Résultat"));
             views.len() - 1
         });
         let pressed = match self.view {
@@ -415,7 +423,7 @@ impl Editor {
         let loaded = self.settings.is_some();
         let (seg, view) = kit::seg(ui, &painter, p, pos2(head.left() + 12.0, head.top() + 10.0 + 24.0 + 8.0), ui.scope_id().with("editor-view"), &views, Some(pressed));
         let compare_k = if result_at.is_some() { views.len() - 2 } else { views.len() - 1 };
-        let right = if result_at.is_some() { seg.right() - 3.0 - 18.0 - painter.layout_no_wrap("Résultat".into(), sans(12.0, 500), p.text).size().x - 2.0 + 3.0 } else { seg.right() };
+        let right = if result_at.is_some() { seg.right() - 3.0 - 18.0 - painter.layout_no_wrap(tr("Result", "Résultat").into(), sans(12.0, 500), p.text).size().x - 2.0 + 3.0 } else { seg.right() };
         let last = Rect::from_min_max(pos2(right - 3.0 - 18.0 - painter.layout_no_wrap(views[compare_k].into(), sans(12.0, 500), p.text).size().x, seg.top()), pos2(right, seg.bottom()));
         let view = view.or_else(|| if loaded { self.open_on.take() } else { None });
         if let Some(k) = view.filter(|_| loaded) {
@@ -443,26 +451,27 @@ impl Editor {
         }
 
         // `.editor-foot`: the note, and the actions.
-        // As editor.js shows them: Formater for code it can tidy, Exécuter
-        // for a query, Colonnes for any recipe; the settings have their own
-        // "Enregistrer" in place of the code's two.
+        // As editor.js shows them: Format for code it can tidy, Run
+        // for a query, Columns for any recipe; the settings have their own
+        // "Save" in place of the code's two.
         let settings_on = self.view == View::Settings;
         let tidy = ["sql", "hive", "impala"].iter().any(|k| self.recipe_type.to_lowercase().contains(k));
-        let mut actions: Vec<(&str, Look2)> = vec![];
+        // Each action: what it does, its words, its look.
+        let mut actions: Vec<(&str, &str, Look2)> = vec![];
         if self.editable && tidy && !settings_on {
-            actions.push(("Formater", Look2::Quiet));
+            actions.push(("format", tr("Format", "Formater"), Look2::Quiet));
         }
         if loaded {
-            actions.push(("Colonnes", Look2::Quiet));
+            actions.push(("columns", tr("Columns", "Colonnes"), Look2::Quiet));
         }
         if self.recipe_type == "sql_query" && !settings_on {
-            actions.push((self.run.label(), Look2::Quiet));
+            actions.push(("run", self.run.label(), Look2::Quiet));
         }
-        actions.push(("Ouvrir dans DSS", Look2::Quiet));
+        actions.push(("open", tr("Open in DSS", "Ouvrir dans DSS"), Look2::Quiet));
         if settings_on {
-            actions.push(("Enregistrer", Look2::Primary));
+            actions.push(("save", tr("Save", "Enregistrer"), Look2::Primary));
         }
-        let widths: Vec<f32> = actions.iter().map(|(label, look)| painter.layout_no_wrap(label.to_string(), sans(13.0, if *look == Look2::Primary { 500 } else { 450 }), p.text).size().x + 20.0).collect();
+        let widths: Vec<f32> = actions.iter().map(|(_, label, look)| painter.layout_no_wrap(label.to_string(), sans(13.0, if *look == Look2::Primary { 500 } else { 450 }), p.text).size().x + 20.0).collect();
         let acts_w = widths.iter().sum::<f32>() + 6.0 * (widths.len() as f32 - 1.0);
         // The note wraps beside the buttons, which drop under it when that
         // would leave it less than its 14em.
@@ -480,31 +489,31 @@ impl Editor {
         painter.galley(pos2(foot.left() + 10.0, note_y), note, note_color);
         let mut ax = foot.right() - 10.0;
         let mut rects = vec![];
-        for ((label, look), w) in actions.iter().zip(&widths).rev() {
+        for ((key, label, look), w) in actions.iter().zip(&widths).rev() {
             let r = Rect::from_min_size(pos2(ax - w, acts_y), vec2(*w, 27.0));
-            rects.push((*label, *look, r));
+            rects.push((*key, *label, *look, r));
             ax = r.left() - 6.0;
         }
-        for (label, look, r) in rects {
-            let id = ui.scope_id().with(("editor-act", label));
-            // "Ouvrir dans DSS" is an `<a>`: underlined, as the page leaves it.
-            if foot_button(ui, &painter, p, r, id, label, look == Look2::Primary, label.starts_with("Exécuter") && self.run.armed(), label == "Ouvrir dans DSS") {
-                asked = match label {
-                    "Ouvrir dans DSS" => Some(Ask::OpenInDss),
-                    "Formater" => {
+        for (key, label, look, r) in rects {
+            let id = ui.scope_id().with(("editor-act", key));
+            // "Open in DSS" is an `<a>`: underlined, as the page leaves it.
+            if foot_button(ui, &painter, p, r, id, label, look == Look2::Primary, key == "run" && self.run.armed(), key == "open") {
+                asked = match key {
+                    "open" => Some(Ask::OpenInDss),
+                    "format" => {
                         self.format(server);
                         None
                     }
-                    "Enregistrer" => {
+                    "save" => {
                         self.save_settings(server, ui.ctx(), instance, project);
                         None
                     }
-                    "Colonnes" => Some(Ask::Columns),
-                    l if l.starts_with("Exécuter") => {
+                    "columns" => Some(Ask::Columns),
+                    "run" => {
                         self.run_query(0, server, ui.ctx(), instance, project);
                         None
                     }
-                    other => Some(Ask::Toast(format!("{other} n'est pas encore dans la fenêtre native."))),
+                    _ => None,
                 };
             }
         }
@@ -605,7 +614,7 @@ impl Editor {
             let sql = crate::ui::editor::is_sql_type(&self.recipe_type);
             let (out, run_key) = self.assist.ui(ui, server, p, field, area, &self.recipe_type, sql.then_some(LintContext::Recipe), self.recipe_type == "sql_query");
             if out.changed {
-                self.status = if self.conflict.is_some() { (State::Error, CONFLICT.into()) } else if field.text != self.base { (State::Dirty, UNSAVED.into()) } else { (State::Saved, "À jour".into()) };
+                self.status = if self.conflict.is_some() { (State::Error, conflict().into()) } else if field.text != self.base { (State::Dirty, unsaved().into()) } else { (State::Saved, tr("Up to date", "À jour").into()) };
             }
             if out.focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
                 self.save(server, ui.ctx(), instance, project);
@@ -622,11 +631,11 @@ impl Editor {
     /// `unsavedStatus`.
     fn unsaved_status(&mut self) {
         self.status = if self.dirty() && self.conflict.is_some() {
-            (State::Error, CONFLICT.into())
+            (State::Error, conflict().into())
         } else if self.dirty() {
-            (State::Dirty, UNSAVED.into())
+            (State::Dirty, unsaved().into())
         } else {
-            (State::Saved, "À jour".into())
+            (State::Saved, tr("Up to date", "À jour").into())
         };
     }
 
@@ -641,11 +650,11 @@ impl Editor {
         if self.dirty() {
             self.unsaved_status();
         } else if editable && changed {
-            self.status = (State::Dirty, "Modifié".into());
+            self.status = (State::Dirty, tr("Changed", "Modifié").into());
         } else if editable {
-            self.status = (State::Saved, "À jour".into());
+            self.status = (State::Saved, tr("Up to date", "À jour").into());
         } else {
-            self.status = (State::Plain, "Lecture seule".into());
+            self.status = (State::Plain, tr("Read-only", "Lecture seule").into());
         }
     }
 
@@ -656,7 +665,7 @@ impl Editor {
             self.view_was = (self.view, now);
             self.view = View::Settings;
         }
-        self.note = if st.editable { ("Le nom se change par Renommer, le reste par Enregistrer.".into(), false) } else { (format!("L'instance {instance} est en lecture seule."), true) };
+        self.note = if st.editable { (tr("The name changes with Rename, the rest with Save.", "Le nom se change par Renommer, le reste par Enregistrer.").into(), false) } else { (tr(format!("Instance {instance} is read-only."), format!("L'instance {instance} est en lecture seule.")), true) };
         self.refresh_settings();
     }
 
@@ -668,15 +677,15 @@ impl Editor {
         }
         if self.editable {
             if !(self.dirty() && self.conflict.is_some()) {
-                self.note = (HINT.into(), false);
+                self.note = (hint().into(), false);
             }
             self.unsaved_status();
             if let Some(f) = &mut self.field {
                 f.focus = true;
             }
         } else {
-            self.note = (if self.reason.is_empty() { "Lecture seule.".into() } else { self.reason.clone() }, true);
-            self.status = (State::Plain, "Lecture seule".into());
+            self.note = (if self.reason.is_empty() { tr("Read-only.", "Lecture seule.").into() } else { self.reason.clone() }, true);
+            self.status = (State::Plain, tr("Read-only", "Lecture seule").into());
         }
     }
 
@@ -688,7 +697,7 @@ impl Editor {
             self.view = View::History;
         }
         self.status = (State::Plain, String::new());
-        self.note = ("Lu dans l'historique Git du projet · lecture seule.".into(), false);
+        self.note = (tr("Read from the project's Git history · read-only.", "Lu dans l'historique Git du projet · lecture seule.").into(), false);
         if self.history.as_ref().is_none_or(|h| h.name != self.name) {
             self.history = Some(History::open(server, ctx, instance, project, "recipe", &self.name, &self.recipe_type));
         }
@@ -725,7 +734,7 @@ impl Editor {
             self.view_was = (self.view, now);
             self.view = View::Compare;
         }
-        self.status = (State::Plain, "Comparaison".into());
+        self.status = (State::Plain, tr("Comparison", "Comparaison").into());
         if let Some(note) = self.compare.as_ref().and_then(|c| c.note(instance)) {
             self.note = note;
         }
@@ -739,7 +748,7 @@ impl Editor {
         if c.loading() && !c.reading() && self.saving.is_none() {
             c.read(server, ctx, instance, project, &self.name, text, false);
             if self.view == View::Compare {
-                self.status = (State::Plain, "Comparaison".into());
+                self.status = (State::Plain, tr("Comparison", "Comparaison").into());
             }
         } else if saved && !c.loading() {
             c.read(server, ctx, instance, project, &self.name, text, true);
@@ -777,7 +786,7 @@ impl Editor {
         self.note = note;
         self.assist.run_marks = None;
         if let Some((Answer::Failed { error, place: Some(place) }, of)) = &self.run.answer {
-            let marks = place.marks.iter().map(|m| super::code::Mark { from: super::code::byte_of_utf16(of, m.from), to: super::code::byte_of_utf16(of, m.to), level: 2, blank: false, rule: "refusé par la base".into(), message: error.clone() }).collect();
+            let marks = place.marks.iter().map(|m| super::code::Mark { from: super::code::byte_of_utf16(of, m.from), to: super::code::byte_of_utf16(of, m.to), level: 2, blank: false, rule: tr("refused by the database", "refusé par la base").into(), message: error.clone() }).collect();
             self.assist.run_marks = Some((of.clone(), marks));
         }
         // Read again with them, or without the last ones.
@@ -790,8 +799,8 @@ impl Editor {
         let text = self.field.as_ref().map_or(String::new(), |f| f.text.clone());
         let case = server.config().sql_names;
         let now = ui.input(|i| i.time);
-        let stale = self.run.answer.as_ref().is_some_and(|(_, of)| *of != text).then_some("Résultat du code tel qu'il était à l'exécution : il a changé depuis.");
-        match self.run.sheet_ui(ui, p, work, sheet, &format!("Exécution de {}…", self.name), stale, false, &case) {
+        let stale = self.run.answer.as_ref().is_some_and(|(_, of)| *of != text).then_some(tr("Result of the code as it was when run: it has changed since.", "Résultat du code tel qu'il était à l'exécution : il a changé depuis."));
+        match self.run.sheet_ui(ui, p, work, sheet, &tr(format!("Running {}…", self.name), format!("Exécution de {}…", self.name)), stale, false, &case) {
             Some(run::Act::Close) => self.run.hide(now),
             Some(run::Act::Note(said)) => self.note = (said, false),
             Some(run::Act::Layout) => {
@@ -852,7 +861,7 @@ impl Editor {
         // Unchanged is about what DSS holds: the field may have been edited
         // since, and then the version is still worth putting back.
         if r.unchanged && self.field.as_ref().is_some_and(|f| f.text == r.code) {
-            self.note = ("Le code de cette recipe est déjà celui de cette version : rien à restaurer.".into(), false);
+            self.note = (tr("This recipe's code is already this version's: nothing to restore.", "Le code de cette recipe est déjà celui de cette version : rien à restaurer.").into(), false);
             return;
         }
         self.show_code(now);
@@ -861,9 +870,9 @@ impl Editor {
             f.reveal(0..0);
         }
         self.unsaved_status();
-        let then = if self.dirty() { "pas encore enregistrée : Ctrl+S l'enregistre, Ctrl+Z revient." } else { "c'est le code enregistré dans DSS." };
-        let settings = if r.settings_changed { " Les réglages de la recipe (entrées, sorties, paramètres) ont aussi changé depuis : ils ne sont pas restaurés." } else { "" };
-        self.note = (format!("Version du {label} remise dans l'éditeur, {then}{settings}"), r.settings_changed);
+        let then = if self.dirty() { tr("not saved yet: Ctrl+S saves it, Ctrl+Z goes back.", "pas encore enregistrée : Ctrl+S l'enregistre, Ctrl+Z revient.") } else { tr("it is the code saved in DSS.", "c'est le code enregistré dans DSS.") };
+        let settings = if r.settings_changed { tr(" The recipe's settings (inputs, outputs, parameters) have also changed since: they are not restored.", " Les réglages de la recipe (entrées, sorties, paramètres) ont aussi changé depuis : ils ne sont pas restaurés.") } else { "" };
+        self.note = (tr(format!("Version of {label} put back in the editor, {then}{settings}"), format!("Version du {label} remise dans l'éditeur, {then}{settings}")), r.settings_changed);
     }
 
     /// `rsSave`: the description and the tags, together.
@@ -873,7 +882,7 @@ impl Editor {
             return;
         }
         let (s, i, p, n, desc, tags) = (server.clone(), instance.to_string(), project.to_string(), self.name.clone(), st.desc.clone(), st.tags());
-        self.status = (State::Saving, "Enregistrement…".into());
+        self.status = (State::Saving, tr("Saving…", "Enregistrement…").into());
         self.settings_saving = Some(Task::spawn(ctx, async move {
             let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
             s.recipe_settings(&client, &p, &n, &desc, &tags).await.map_err(|e| format!("{e:#}"))
@@ -906,11 +915,11 @@ impl Editor {
                     let changed = self.settings.as_ref().is_some_and(|st| st.changed());
                     if !self.dirty() && !changed {
                         let at = chrono::DateTime::parse_from_rfc3339(&r.saved_at).ok().map(|t| t.with_timezone(&chrono::Local).format("%H:%M:%S").to_string());
-                        self.status = (State::Saved, at.map_or("À jour".into(), |t| format!("Enregistré à {t}")));
+                        self.status = (State::Saved, at.map_or(tr("Up to date", "À jour").into(), |t| tr(format!("Saved at {t}"), format!("Enregistré à {t}"))));
                     }
                 }
                 Err(e) => {
-                    self.status = (State::Error, "Échec".into());
+                    self.status = (State::Error, tr("Failed", "Échec").into());
                     self.note = (e, true);
                 }
             }
@@ -919,10 +928,10 @@ impl Editor {
             && let Some(to) = self.rename_to.take()
         {
             if self.dirty() {
-                self.note = ("Renommage annulé : le code n'a pas pu être enregistré avant.".into(), true);
+                self.note = (tr("Rename cancelled: the code could not be saved first.", "Renommage annulé : le code n'a pas pu être enregistré avant.").into(), true);
             } else {
                 let (s, i, p, n, t) = (server.clone(), instance.to_string(), project.to_string(), self.name.clone(), to.clone());
-                self.status = (State::Saving, "Renommage…".into());
+                self.status = (State::Saving, tr("Renaming…", "Renommage…").into());
                 self.renaming = Some((
                     to,
                     Task::spawn(ctx, async move {
@@ -951,13 +960,13 @@ impl Editor {
                     self.unsaved_status();
                 }
                 if !self.dirty() && !self.settings.as_ref().is_some_and(|st| st.changed()) {
-                    self.status = (State::Saved, "Renommée".into());
+                    self.status = (State::Saved, tr("Renamed", "Renommée").into());
                 }
-                self.note = (format!("{was} est désormais {to}."), false);
+                self.note = (tr(format!("{was} is now {to}."), format!("{was} est désormais {to}.")), false);
                 Some(Ask::Renamed { was, now: to })
             }
             Err(e) => {
-                self.status = (State::Error, "Échec".into());
+                self.status = (State::Error, tr("Failed", "Échec").into());
                 self.note = (e, true);
                 None
             }
@@ -1002,7 +1011,7 @@ impl Editor {
             painter.multiply_opacity(pic.fade());
             // `.leave-card`: 480 wide, a head, the note, the buttons.
             let w = 480.0f32.min(full.width() - 48.0);
-            let note = format!("Le code de {} n'est pas enregistré dans DSS. Enregistrer crée une version dans l'historique du projet.", self.name);
+            let note = tr(format!("The code of {} is not saved in DSS. Saving creates a version in the project's history.", self.name), format!("Le code de {} n'est pas enregistré dans DSS. Enregistrer crée une version dans l'historique du projet.", self.name));
             let mut job = egui::text::LayoutJob::single_section(note, egui::TextFormat { font_id: sans(13.0, 400), color: p.text_dim, line_height: Some(13.0 * 1.55), ..Default::default() });
             job.wrap.max_width = w - 2.0 - 32.0;
             let note = painter.layout_job(job);
@@ -1018,7 +1027,7 @@ impl Editor {
             }
             painter.rect_filled(card, kit::RADIUS_LG, p.bg_elevated);
             let head_b = card.top() + 1.0 + head_h;
-            painter.text(pos2(card.left() + 1.0 + 16.0, card.top() + 1.0 + head_h / 2.0), Align2::LEFT_CENTER, "Code non enregistré", sans(14.0, 550), p.text);
+            painter.text(pos2(card.left() + 1.0 + 16.0, card.top() + 1.0 + head_h / 2.0), Align2::LEFT_CENTER, tr("Code not saved", "Code non enregistré"), sans(14.0, 550), p.text);
             painter.hline(card.x_range(), head_b + 0.5, Stroke::new(1.0, p.border));
             painter.galley(pos2(card.left() + 1.0 + 16.0, head_b + 1.0 + 16.0), note, p.text_dim);
             // `.sheet-foot`, on the panel's ground.
@@ -1045,9 +1054,9 @@ impl Editor {
                 painter.text(r.center(), Align2::CENTER_CENTER, label, font, fg);
                 (r, resp.clicked())
             };
-            let (save_r, save) = button(foot.right() - 13.0, true, "Enregistrer", true);
-            let (_, discard) = button(save_r.left() - 8.0, true, "Ne pas enregistrer", false);
-            let stay = cancellable && button(foot.left() + 13.0, false, "Continuer à éditer", false).1;
+            let (save_r, save) = button(foot.right() - 13.0, true, tr("Save", "Enregistrer"), true);
+            let (_, discard) = button(save_r.left() - 8.0, true, tr("Don't save", "Ne pas enregistrer"), false);
+            let stay = cancellable && button(foot.left() + 13.0, false, tr("Keep editing", "Continuer à éditer"), false).1;
             pic.end(ui.ctx());
             answer = if stay {
                 Some(None)
@@ -1071,7 +1080,7 @@ impl Editor {
         let sent = field.text.clone();
         let base = self.conflict.clone().unwrap_or_else(|| self.base.clone());
         let (s, i, p, n, payload) = (server.clone(), instance.to_string(), project.to_string(), self.name.clone(), sent.clone());
-        self.status = (State::Saving, "Enregistrement…".into());
+        self.status = (State::Saving, tr("Saving…", "Enregistrement…").into());
         self.saving = Some((
             sent,
             Task::spawn(ctx, async move {
@@ -1096,26 +1105,26 @@ impl Editor {
                 // A new commit: the history read before it is one short.
                 self.history = None;
                 if self.dirty() {
-                    self.status = (State::Dirty, UNSAVED.into());
+                    self.status = (State::Dirty, unsaved().into());
                 } else {
                     let at = chrono::DateTime::parse_from_rfc3339(&r.saved_at).ok().map(|t| t.with_timezone(&chrono::Local).format("%H:%M:%S").to_string());
-                    self.status = (State::Saved, at.map_or("À jour".into(), |t| format!("Enregistré à {t}")));
+                    self.status = (State::Saved, at.map_or(tr("Up to date", "À jour").into(), |t| tr(format!("Saved at {t}"), format!("Enregistré à {t}"))));
                 }
-                if self.note.0.contains("a changé dans DSS") {
-                    self.note = (HINT.into(), false);
+                if self.note.0.contains(tr("changed in DSS", "a changé dans DSS")) {
+                    self.note = (hint().into(), false);
                 }
             }
             Ok(Saved::Conflict(c)) => {
                 self.conflict = Some(c.payload.clone());
-                self.status = (State::Error, CONFLICT.into());
-                self.note = (format!("{} Historique : ce qu'ils ont changé. Ctrl+S de nouveau écrase leur version.", c.error), true);
+                self.status = (State::Error, conflict().into());
+                self.note = (tr(format!("{} History: what they changed. Ctrl+S again overwrites their version.", c.error), format!("{} Historique : ce qu'ils ont changé. Ctrl+S de nouveau écrase leur version.", c.error)), true);
             }
             Ok(Saved::Refused(reason)) => {
-                self.status = (State::Error, "Échec — Ctrl+S pour réessayer".into());
+                self.status = (State::Error, tr("Failed — Ctrl+S to retry", "Échec — Ctrl+S pour réessayer").into());
                 self.note = (reason, true);
             }
             Err(e) => {
-                self.status = (State::Error, "Échec — Ctrl+S pour réessayer".into());
+                self.status = (State::Error, tr("Failed — Ctrl+S to retry", "Échec — Ctrl+S pour réessayer").into());
                 self.note = (e, true);
             }
         }
@@ -1131,14 +1140,14 @@ impl Editor {
         let (code, _) = crate::dss::sqlformat::format_sql(&field.text, &server.format_options());
         if code != field.text {
             field.replace_all(code);
-            self.status = (State::Dirty, UNSAVED.into());
+            self.status = (State::Dirty, unsaved().into());
         }
     }
 }
 
 impl Assist {
     /// The field in `area`, linted in `lint`'s context when it is SQL;
-    /// answers what it did, and whether Ctrl+Entrée was pressed in it
+    /// answers what it did, and whether Ctrl+Enter was pressed in it
     /// (taken only when `run`).
     #[allow(clippy::too_many_arguments)]
     pub fn ui(&mut self, ui: &mut egui::Ui, server: &Server, p: &Palette, field: &mut CodeField, area: Rect, kind: &str, lint: Option<LintContext>, run: bool) -> (super::code::Outcome, bool) {
@@ -1209,7 +1218,7 @@ impl Assist {
             }
         }
         let space = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Space));
-        // Ctrl+Entrée: Exécuter, before the field takes it for a line.
+        // Ctrl+Enter: Run, before the field takes it for a line.
         let run_key = run && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
         let mut out = field.ui(ui, p, area, kind);
         // Ctrl+F, Ctrl+H: in any recipe's code, finding is not only for SQL.

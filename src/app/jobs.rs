@@ -2,6 +2,7 @@
 //! every three seconds until it ends, said in the top bar's pill and its
 //! list, and on the cards being written.
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
@@ -95,13 +96,13 @@ impl Job {
     /// `jobState`.
     fn state(&self) -> &'static str {
         if self.lost {
-            "suivi perdu"
+            tr("tracking lost", "suivi perdu")
         } else if self.done && self.failed {
-            "en échec"
+            tr("failed", "en échec")
         } else if self.done {
-            "réussi"
+            tr("succeeded", "réussi")
         } else {
-            "en cours"
+            tr("running", "en cours")
         }
     }
 }
@@ -128,16 +129,16 @@ pub(crate) enum Pick {
     Dss(String, String, String),
     /// A step's object, brought to the middle and selected.
     Step(String),
-    /// « Voir sur le flow »: the job, by id, laid out on its own.
+    /// « See on the flow »: the job, by id, laid out on its own.
     Flow(String),
 }
 
 /// `JOB_MODES`.
 fn mode_words(m: BuildMode) -> &'static str {
     match m {
-        BuildMode::Only => "cet objet seul",
-        BuildMode::Missing => "ce qui manque en amont",
-        BuildMode::All => "tout l'amont",
+        BuildMode::Only => tr("this object alone", "cet objet seul"),
+        BuildMode::Missing => tr("what is missing upstream", "ce qui manque en amont"),
+        BuildMode::All => tr("all of upstream", "tout l'amont"),
     }
 }
 
@@ -183,7 +184,7 @@ pub(crate) struct JobStates {
 pub(crate) struct Dag<'a> {
     pub stages: Vec<Vec<&'a Activity>>,
     pub loose: Vec<&'a Activity>,
-    /// Its steps and what the flow puts between them: what « Voir sur le
+    /// Its steps and what the flow puts between them: what « See on the
     /// flow » lays out on its own.
     pub nodes: HashSet<&'a str>,
 }
@@ -389,7 +390,7 @@ impl Jobs {
         let j = &self.list[k];
         let objects = if j.refs.is_empty() { j.targets.clone() } else { j.refs.clone() };
         if objects.is_empty() {
-            return Some("Ce build ne dit pas sur quoi il portait : relancez-le depuis l'objet.".into());
+            return Some(tr("This build does not say what it was about: start it again from the object.", "Ce build ne dit pas sur quoi il portait : relancez-le depuis l'objet.").into());
         }
         let (instance, project, mode, id) = (j.instance.clone(), j.project.clone(), j.mode, j.id.clone());
         self.spawn(server, ctx, &instance, &project, objects, mode, Some(id));
@@ -422,27 +423,27 @@ impl Jobs {
             match got {
                 Ok(res) if s.retry_of.is_some() => {
                     let named = res.targets.iter().map(|t| name(&s.project, t)).collect::<Vec<_>>().join(", ");
-                    events.push(Event::Toast(format!("Build relancé : {named}"), false));
+                    events.push(Event::Toast(tr(format!("Build started again: {named}"), format!("Build relancé : {named}")), false));
                     // The panel follows the new job, open as it was.
                     self.panel = Some((res.job_id.clone(), self.panel.as_ref().map_or(now, |p| p.1)));
                     self.list.insert(0, Job::new(res, s, now));
                 }
                 Ok(res) => {
                     let named = if res.targets.len() > 4 {
-                        format!("{} objets", res.targets.len())
+                        format!("{} {}", res.targets.len(), tr("objects", "objets"))
                     } else {
                         res.targets.iter().map(|t| name(&s.project, t)).collect::<Vec<_>>().join(", ")
                     };
                     let mut schema = vec![];
                     if !res.schema_updated.is_empty() {
-                        schema.push(format!("schéma mis à jour : {}", res.schema_updated.join(", ")));
+                        schema.push(format!("{} {}", tr("schema updated:", "schéma mis à jour :"), res.schema_updated.join(", ")));
                     }
                     if !res.schema_notes.is_empty() {
                         schema.push(res.schema_notes.join(" ; "));
                     }
                     let extra = if schema.is_empty() { String::new() } else { format!(" — {}", schema.join(" — ")) };
-                    events.push(Event::Toast(format!("Build lancé : {named}{extra}"), false));
-                    events.push(Event::Note { object: s.object.clone(), text: format!("Build de {named} lancé."), tone: Tone::Running });
+                    events.push(Event::Toast(tr(format!("Build started: {named}{extra}"), format!("Build lancé : {named}{extra}")), false));
+                    events.push(Event::Note { object: s.object.clone(), text: tr(format!("Build of {named} started."), format!("Build de {named} lancé.")), tone: Tone::Running });
                     self.list.insert(0, Job::new(res, s, now));
                 }
                 Err(e) if s.retry_of.is_some() => events.push(Event::Toast(e, true)),
@@ -474,15 +475,15 @@ impl Jobs {
                             let why = failure_line(j);
                             if j.failed {
                                 let tail = if why.is_empty() { String::new() } else { format!(" — {why}") };
-                                events.push(Event::Toast(format!("Build en échec : {targets}{tail}"), false));
+                                events.push(Event::Toast(tr(format!("Build failed: {targets}{tail}"), format!("Build en échec : {targets}{tail}")), false));
                                 for t in &j.targets {
-                                    let text = if why.is_empty() { "Le build a échoué.".to_string() } else { format!("Le build a échoué : {why}") };
+                                    let text = if why.is_empty() { tr("The build failed.", "Le build a échoué.").to_string() } else { tr(format!("The build failed: {why}"), format!("Le build a échoué : {why}")) };
                                     events.push(Event::Note { object: t.clone(), text, tone: Tone::Failed });
                                 }
                             } else {
-                                events.push(Event::Toast(format!("Build terminé : {targets}"), false));
+                                events.push(Event::Toast(tr(format!("Build finished: {targets}"), format!("Build terminé : {targets}")), false));
                                 for t in &j.targets {
-                                    events.push(Event::Note { object: t.clone(), text: "Build terminé.".into(), tone: Tone::Plain });
+                                    events.push(Event::Note { object: t.clone(), text: tr("Build finished.", "Build terminé.").into(), tone: Tone::Plain });
                                 }
                                 events.push(Event::Finished { instance: j.instance.clone(), project: j.project.clone() });
                             }
@@ -493,7 +494,7 @@ impl Jobs {
                         j.error = e.clone();
                         if j.errors >= RETRIES {
                             j.lost = true;
-                            events.push(Event::Toast(format!("Suivi du build perdu : {e}"), false));
+                            events.push(Event::Toast(tr(format!("Build tracking lost: {e}"), format!("Suivi du build perdu : {e}")), false));
                         }
                     }
                 }
@@ -525,9 +526,9 @@ impl Jobs {
         } else if last.lost {
             ("build : suivi perdu".into(), p.warn, false)
         } else if last.failed {
-            ("build en échec".into(), p.danger, false)
+            (tr("build failed", "build en échec").into(), p.danger, false)
         } else {
-            ("build réussi".into(), p.ok, false)
+            (tr("build succeeded", "build réussi").into(), p.ok, false)
         })
     }
 
@@ -659,15 +660,15 @@ impl Jobs {
                 painter.hline(row.x_range(), row.top(), Stroke::new(1.0, p.border));
                 let x = row.left() + 5.0;
                 let (state_text, state_color, bar_color) = if j.lost {
-                    ("suivi perdu".to_string(), p.text_dim, p.accent)
+                    (tr("tracking lost", "suivi perdu").to_string(), p.text_dim, p.accent)
                 } else if j.done && j.failed {
-                    ("en échec".into(), p.danger, p.danger)
+                    (tr("failed", "en échec").into(), p.danger, p.danger)
                 } else if j.done {
-                    ("réussi".into(), p.ok, p.ok)
+                    (tr("succeeded", "réussi").into(), p.ok, p.ok)
                 } else if j.total > 0 {
                     (format!("{}/{}", j.finished, j.total), p.accent, p.accent)
                 } else {
-                    ("en cours".into(), p.accent, p.accent)
+                    (tr("running", "en cours").into(), p.accent, p.accent)
                 };
                 let mid = row.top() + 7.0 + 8.7;
                 let sw = painter.layout_no_wrap(state_text.clone(), sans(12.0, 400), state_color).size().x;
@@ -679,16 +680,16 @@ impl Jobs {
                 painter.text(pos2(x, mid), Align2::LEFT_CENTER, targets, font.clone(), p.text);
                 let now = writing(j);
                 let line = if j.lost {
-                    format!("Ce build tourne toujours sur l'instance : {}", j.error)
+                    tr(format!("This build is still running on the instance: {}", j.error), format!("Ce build tourne toujours sur l'instance : {}", j.error))
                 } else if j.done {
                     let why = failure_line(j);
-                    if j.failed { if why.is_empty() { "En échec".into() } else { format!("En échec : {why}") } } else { "Réussi".into() }
+                    if j.failed { if why.is_empty() { tr("Failed", "En échec").into() } else { tr(format!("Failed: {why}"), format!("En échec : {why}")) } } else { tr("Succeeded", "Réussi").into() }
                 } else if !now.is_empty() {
-                    format!("En cours : {}", now.iter().map(|t| name(&j.project, t)).collect::<Vec<_>>().join(", "))
+                    format!("{} {}", tr("Running:", "En cours :"), now.iter().map(|t| name(&j.project, t)).collect::<Vec<_>>().join(", "))
                 } else if !j.note.is_empty() {
-                    "Étapes non détaillées par l'instance".into()
+                    tr("Steps not detailed by the instance", "Étapes non détaillées par l'instance").into()
                 } else {
-                    "Démarrage…".into()
+                    tr("Starting…", "Démarrage…").into()
                 };
                 let line = super::canvas::truncate(&line, row.width() - 10.0, |s| painter.layout_no_wrap(s.into(), font.clone(), p.text_dim).size().x);
                 let now_mid = mid + 8.7 + 2.0 + 8.7;
@@ -703,7 +704,7 @@ impl Jobs {
                 // row is for, then `.jobs-link`, 12 px apart.
                 let mut lx = x;
                 if placeable(j, flow) {
-                    let g = painter.layout_no_wrap("Voir sur le flow".into(), font.clone(), p.accent);
+                    let g = painter.layout_no_wrap(tr("See on the flow", "Voir sur le flow").into(), font.clone(), p.accent);
                     let r = Rect::from_min_size(pos2(lx, bar.bottom() + 5.0), vec2(g.size().x, 17.4));
                     let fr = ui.interact(r, ui.scope_id().with(("job-flow", &j.id)), Sense::click());
                     if fr.hovered() {
@@ -718,17 +719,17 @@ impl Jobs {
                     lx = r.right() + 12.0;
                 }
                 // `.jobs-link`: the job in DSS.
-                let lw = painter.layout_no_wrap("Ouvrir dans DSS".into(), font.clone(), p.text_dim).size().x;
+                let lw = painter.layout_no_wrap(tr("Open in DSS", "Ouvrir dans DSS").into(), font.clone(), p.text_dim).size().x;
                 let link = Rect::from_min_size(pos2(lx, bar.bottom() + 5.0), vec2(lw, 17.4));
                 let lr = ui.interact(link, ui.scope_id().with(("job-link", &j.id)), Sense::click());
-                painter.text(pos2(lx, link.center().y), Align2::LEFT_CENTER, "Ouvrir dans DSS", font, if lr.hovered() { p.accent } else { p.text_dim });
+                painter.text(pos2(lx, link.center().y), Align2::LEFT_CENTER, tr("Open in DSS", "Ouvrir dans DSS"), font, if lr.hovered() { p.accent } else { p.text_dim });
                 if lr.clicked() {
                     open = Some(Pick::Dss(j.instance.clone(), j.project.clone(), j.id.clone()));
                 }
                 y += row_h;
             }
             if self.list.is_empty() {
-                painter.text(pos2(inner.left() + 5.0, y + 15.0), Align2::LEFT_CENTER, "Aucun build lancé depuis cette fenêtre.", sans(12.0, 400), p.text_faint);
+                painter.text(pos2(inner.left() + 5.0, y + 15.0), Align2::LEFT_CENTER, tr("No build started from this window.", "Aucun build lancé depuis cette fenêtre."), sans(12.0, 400), p.text_faint);
             }
             motion::end(ui, pic);
         });
@@ -798,16 +799,16 @@ impl Jobs {
             let mut y = inner.top() + 24.0 + 9.0 + 20.0 * n_lines + 12.0;
 
             // `#job-fields`.
-            let mut fields = vec![("État", j.state().to_string()), ("Portée", mode_words(j.mode).to_string()), ("Lancé", inspector::since(j.at))];
+            let mut fields = vec![(tr("State", "État"), j.state().to_string()), (tr("Scope", "Portée"), mode_words(j.mode).to_string()), (tr("Started", "Lancé"), inspector::since(j.at))];
             if !j.error.is_empty() {
                 fields.push(("Suivi", j.error.clone()));
             }
             if j.total > 0 {
-                fields.push(("Étapes", format!("{}/{}", j.finished, j.total)));
+                fields.push((tr("Steps", "Étapes"), format!("{}/{}", j.finished, j.total)));
             }
             let now_writing = if j.done { vec![] } else { writing(j) };
             if !now_writing.is_empty() {
-                fields.push(("En cours", now_writing.iter().map(|t| name(t)).collect::<Vec<_>>().join(", ")));
+                fields.push((tr("Running", "En cours"), now_writing.iter().map(|t| name(t)).collect::<Vec<_>>().join(", ")));
             }
             for (label, value) in &fields {
                 y = inspector::field_row(&painter, p, x, inner.right(), y, label, value, mono(12.0, 400), p.text);
@@ -833,10 +834,10 @@ impl Jobs {
                 y += 1.0 + 11.0;
                 let f = j.failure.as_ref();
                 let step = f.filter(|f| !f.target.is_empty()).map_or(String::new(), |f| format!(" · {}", name(&flow_ref(j, flow, &f.target))));
-                painter.text(pos2(x, y + line / 2.0), Align2::LEFT_CENTER, format!("Erreur{step}"), sans(12.0, 400), p.text_faint);
+                painter.text(pos2(x, y + line / 2.0), Align2::LEFT_CENTER, format!("{}{step}", tr("Error", "Erreur")), sans(12.0, 400), p.text_faint);
                 y += line + 2.0 + 4.0;
                 let said = f.map_or("", |f| if f.message.is_empty() { f.note.as_str() } else { f.message.as_str() });
-                let said = if said.is_empty() { "DSS n'a pas dit pourquoi ce build a échoué." } else { said };
+                let said = if said.is_empty() { tr("DSS did not say why this build failed.", "DSS n'a pas dit pourquoi ce build a échoué.") } else { said };
                 let quiet = f.is_none_or(|f| f.message.is_empty());
                 let (font, color) = if quiet { (sans(12.0, 400), p.text_dim) } else { (mono(12.0, 400), p.danger) };
                 for l in said.lines().flat_map(|l| inspector::soft_wrap(&painter, l, &font, w)) {
@@ -844,8 +845,8 @@ impl Jobs {
                     y += line;
                 }
                 let src = match f.map(|f| f.source.as_str()) {
-                    Some("job") => "Message de DSS pour cette étape",
-                    Some("log") => "Dernière ligne du log qui ressemble à une erreur",
+                    Some("job") => tr("DSS's message for this step", "Message de DSS pour cette étape"),
+                    Some("log") => tr("Last line of the log that looks like an error", "Dernière ligne du log qui ressemble à une erreur"),
                     _ => "",
                 };
                 if !src.is_empty() {
@@ -884,7 +885,7 @@ impl Jobs {
 
             // `.job-acts-head`.
             y += 12.0;
-            let head = painter.layout_no_wrap("Activités".into(), sans(12.0, 500), p.text_dim);
+            let head = painter.layout_no_wrap(tr("Activities", "Activités").into(), sans(12.0, 500), p.text_dim);
             let hw = head.size().x;
             painter.galley(pos2(x, y + line / 2.0 - head.size().y / 2.0), head, p.text_dim);
             if !j.activities.is_empty() {
@@ -892,7 +893,7 @@ impl Jobs {
             }
             y += line + 6.0;
 
-            // `.inspector-actions`, held to the foot: « Voir sur le flow »
+            // `.inspector-actions`, held to the foot: « See on the flow »
             // across the row once there is a DAG to show, then Relancer
             // once the job has stopped, the link out across the row while
             // it runs.
@@ -902,7 +903,7 @@ impl Jobs {
             painter.hline(x..=x + w, (foot + 14.0).round() + 0.5, Stroke::new(1.0, p.border));
             let mut by = foot + 14.0 + 1.0 + 13.0;
             if dag.is_some() {
-                if inspector::button(ui, &painter, p, Rect::from_min_size(pos2(x, by), vec2(w, 29.0)), "Voir sur le flow", ButtonLook::Primary, 13.0).clicked() {
+                if inspector::button(ui, &painter, p, Rect::from_min_size(pos2(x, by), vec2(w, 29.0)), tr("See on the flow", "Voir sur le flow"), ButtonLook::Primary, 13.0).clicked() {
                     pick = Some(Pick::Flow(j.id.clone()));
                 }
                 by += first;
@@ -911,9 +912,9 @@ impl Jobs {
             let open_r = if j.done { Rect::from_min_size(pos2(x + half + 6.0, by), vec2(half, 29.0)) } else { Rect::from_min_size(pos2(x, by), vec2(w, 29.0)) };
             if j.done {
                 let look = if retrying { ButtonLook::Disabled } else { ButtonLook::Bordered };
-                retry = inspector::button(ui, &painter, p, Rect::from_min_size(pos2(x, by), vec2(half, 29.0)), "Relancer", look, 13.0).clicked() && !retrying;
+                retry = inspector::button(ui, &painter, p, Rect::from_min_size(pos2(x, by), vec2(half, 29.0)), tr("Run again", "Relancer"), look, 13.0).clicked() && !retrying;
             }
-            if inspector::button(ui, &painter, p, open_r, "Ouvrir dans DSS", ButtonLook::Bordered, 13.0).clicked() {
+            if inspector::button(ui, &painter, p, open_r, tr("Open in DSS", "Ouvrir dans DSS"), ButtonLook::Bordered, 13.0).clicked() {
                 pick = Some(Pick::Dss(j.instance.clone(), j.project.clone(), j.id.clone()));
             }
 
@@ -925,7 +926,7 @@ impl Jobs {
             let known = |t: &str| !t.is_empty() && j.project == project && flow.is_some_and(|f| f.nodes.iter().any(|n| n.id == t));
             let mut rows: Vec<Row> = vec![];
             match &dag {
-                _ if j.activities.is_empty() => rows.push(Row::Empty(if j.note.is_empty() { "L'instance ne détaille pas les étapes de ce job.".into() } else { j.note.clone() })),
+                _ if j.activities.is_empty() => rows.push(Row::Empty(if j.note.is_empty() { tr("The instance does not detail this job's steps.", "L'instance ne détaille pas les étapes de ce job.").into() } else { j.note.clone() })),
                 Some(d) => {
                     for (i, stage) in d.stages.iter().enumerate() {
                         rows.push(Row::Stage(i, stage.len(), stage.iter().any(|a| act_state(a) == Step::Running)));
@@ -950,16 +951,16 @@ impl Jobs {
                         }
                         ry += 8.0;
                     }
-                    // `.job-stage`: « Étape n », and how many run together;
+                    // `.job-stage`: « Step n », and how many run together;
                     // the wave being written now in the accent.
                     Row::Stage(i, n, live) => {
                         ry += if k == 0 { 2.0 } else { 10.0 };
                         let c = if *live { p.accent } else { p.text_dim };
                         let mut job = egui::text::LayoutJob::default();
-                        job.append(&format!("ÉTAPE {}", i + 1), 0.0, egui::TextFormat { font_id: sans(11.0, 600), color: c, extra_letter_spacing: 11.0 * 0.04, ..Default::default() });
+                        job.append(&format!("{} {}", tr("STEP", "ÉTAPE"), i + 1), 0.0, egui::TextFormat { font_id: sans(11.0, 600), color: c, extra_letter_spacing: 11.0 * 0.04, ..Default::default() });
                         if *n > 1 {
                             let par = if *live { p.accent.gamma_multiply(0.75) } else { p.text_faint };
-                            job.append(&format!("{n} en parallèle"), 8.0, egui::TextFormat { font_id: sans(11.0, 500), color: par, ..Default::default() });
+                            job.append(&tr(format!("{n} in parallel"), format!("{n} en parallèle")), 8.0, egui::TextFormat { font_id: sans(11.0, 500), color: par, ..Default::default() });
                         }
                         let g = lp.layout_job(job);
                         lp.galley(pos2(x, ry + pitch2 / 2.0 - g.size().y / 2.0), g, c);

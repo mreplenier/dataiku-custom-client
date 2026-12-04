@@ -1,9 +1,10 @@
-//! A press of Exécuter and what it answers, as runner.js and runresult.js
+//! A press of Run and what it answers, as runner.js and runresult.js
 //! have them: the rows, or the question asked before any were read — a text
 //! of several statements, one that would write, a query the database cannot
 //! limit — each of the last two arming the button for a second press. The
 //! answer keeps the text it is about, and says so once that has changed.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, pos2, vec2};
 
 use super::Task;
@@ -35,7 +36,7 @@ enum Armed {
 pub enum Act {
     Close,
     Statement(usize),
-    /// "Voir dans le code": the caret on the first mark.
+    /// "See in the code": the caret on the first mark.
     Place,
     /// What the table says of its own gestures: a copy.
     Note(String),
@@ -73,9 +74,9 @@ impl Run {
     /// The button's word: what the next press does.
     pub fn label(&self) -> &'static str {
         match self.armed {
-            None => "Exécuter",
-            Some((Armed::Whole, _)) => "Exécuter en entier",
-            Some((Armed::Writes, _)) => "Exécuter et écrire",
+            None => tr("Run", "Exécuter"),
+            Some((Armed::Whole, _)) => tr("Run whole", "Exécuter en entier"),
+            Some((Armed::Writes, _)) => tr("Run and write", "Exécuter et écrire"),
         }
     }
 
@@ -181,18 +182,18 @@ impl Run {
         let warn = |t: &str| Some((t.to_string(), true));
         match &self.answer.as_ref()?.0 {
             Answer::Loading => None,
-            Answer::Failed { .. } => warn("Exécution impossible."),
-            Answer::Ran(r) if !r.statements.is_empty() || !r.will_write.is_empty() || r.needs_confirm => warn("Rien n'a été exécuté."),
+            Answer::Failed { .. } => warn(tr("Run impossible.", "Exécution impossible.")),
+            Answer::Ran(r) if !r.statements.is_empty() || !r.will_write.is_empty() || r.needs_confirm => warn(tr("Nothing was run.", "Rien n'a été exécuté.")),
             Answer::Ran(r) => {
                 let res = r.result.as_ref()?;
                 let conn = &res.target.connection;
                 Some((
                     if r.wrote {
-                        format!("Exécuté tel quel : ce texte pouvait modifier des données dans {conn}.")
+                        tr(format!("Run as is: this text could change data in {conn}."), format!("Exécuté tel quel : ce texte pouvait modifier des données dans {conn}."))
                     } else if r.steps.len() > 1 {
-                        format!("Rien n'a été écrit durablement dans {conn} : la session n'a laissé que des tables temporaires.")
+                        tr(format!("Nothing was written durably in {conn}: the session left only temporary tables."), format!("Rien n'a été écrit durablement dans {conn} : la session n'a laissé que des tables temporaires."))
                     } else {
-                        format!("Lecture seule : rien n'a été écrit dans {conn}.")
+                        tr(format!("Read-only: nothing was written in {conn}."), format!("Lecture seule : rien n'a été écrit dans {conn}."))
                     },
                     false,
                 ))
@@ -219,7 +220,7 @@ impl Run {
         // `.run-head`: 12 px, the label and the two buttons, 4 px.
         let row = sheet.top() + 12.0 + 12.0;
         let label = egui::text::LayoutJob::single_section(
-            "RÉSULTAT".into(),
+            tr("RESULT", "RÉSULTAT").into(),
             egui::TextFormat { font_id: sans(12.0, 550), color: p.text_dim, extra_letter_spacing: 0.24, ..Default::default() },
         );
         let g = painter.layout_job(label);
@@ -231,7 +232,7 @@ impl Run {
         }) {
             act = Some(Act::Close);
         }
-        // `#editor-layout`: "Code à gauche, résultat à droite", in accent
+        // `#editor-layout`: "Code on the left, result on the right", in accent
         // while it is so.
         let layout = close.translate(vec2(-26.0, 0.0));
         let side = self.side;
@@ -269,7 +270,7 @@ impl Run {
                     if place.marks.is_empty() {
                         y = kit::note(&bp, p, left, y - 12.0, w, &place.note, false);
                     } else {
-                        let label = "Voir dans le code";
+                        let label = tr("See in the code", "Voir dans le code");
                         let r = Rect::from_min_size(pos2(left + 14.0, y), vec2(kit::tiny_width(&bp, p, label), 20.0));
                         if kit::tiny(ui, &bp, p, r, ui.make_persistent_id("run-place"), label, false) {
                             act = Some(Act::Place);
@@ -285,9 +286,10 @@ impl Run {
             }
             Answer::Ran(r) if !r.statements.is_empty() => {
                 let n = r.statements.len();
-                let said = format!(
-                    "Ce texte contient {n} instructions. {} Une seule s'exécute ici, et les autres ne sont pas lancées : si l'une dépend d'une instruction qui crée ou règle quelque chose, son résultat ne sera pas celui de la recipe. Choisissez laquelle lire.",
-                    r.why
+                let why = &r.why;
+                let said = tr(
+                    format!("This text holds {n} statements. {why} Only one runs here, and the others are not started: if one depends on a statement that creates or sets something, its result will not be the recipe's. Pick which one to read."),
+                    format!("Ce texte contient {n} instructions. {why} Une seule s'exécute ici, et les autres ne sont pas lancées : si l'une dépend d'une instruction qui crée ou règle quelque chose, son résultat ne sera pas celui de la recipe. Choisissez laquelle lire."),
                 );
                 y = kit::note(&bp, p, left, y, w, &said, true);
                 // `.ed-stmts`: one button a statement, those that are not a
@@ -302,14 +304,14 @@ impl Run {
                 content_end = y - 6.0 + 12.0;
             }
             Answer::Ran(r) if !r.will_write.is_empty() => {
-                let these = if r.will_write.len() > 1 { "ces instructions peuvent" } else { "cette instruction peut" };
-                y = kit::note(&bp, p, left, y, w, &format!("Ce texte change plus que sa session : {these} modifier des données qui lui survivent. Appuyez de nouveau sur « Exécuter et écrire » pour le lancer tel quel."), true);
+                let (these, these_en) = if r.will_write.len() > 1 { ("ces instructions peuvent", "these statements can") } else { ("cette instruction peut", "this statement can") };
+                y = kit::note(&bp, p, left, y, w, &tr(format!("This text changes more than its session: {these_en} change data that outlives it. Press « Run and write » again to start it as is."), format!("Ce texte change plus que sa session : {these} modifier des données qui lui survivent. Appuyez de nouveau sur « Exécuter et écrire » pour le lancer tel quel.")), true);
                 // `.smp-steps.ed-writes`: 6 px of padding under, then 8 of margin.
                 y = steps(&bp, p, left + 14.0, y, w - 28.0, &r.will_write, None) + 6.0 + 8.0;
                 content_end = sent(ui, &bp, p, &mut self.sent_open, left, y, w, &r.pending, &r.variables, &[]);
             }
             Answer::Ran(r) if r.needs_confirm => {
-                y = kit::note(&bp, p, left, y, w, &format!("Cette requête ne peut pas être limitée côté base ({}) : elle s'exécuterait en entier, pour n'en lire que les premières lignes. Appuyez de nouveau sur « Exécuter en entier » pour la lancer quand même.", r.why), true);
+                y = kit::note(&bp, p, left, y, w, &tr(format!("This query cannot be limited on the database side ({}): it would run whole, to read only its first rows. Press « Run whole » again to start it anyway.", r.why), format!("Cette requête ne peut pas être limitée côté base ({}) : elle s'exécuterait en entier, pour n'en lire que les premières lignes. Appuyez de nouveau sur « Exécuter en entier » pour la lancer quand même.", r.why)), true);
                 content_end = sent(ui, &bp, p, &mut self.sent_open, left, y, w, &r.pending, &r.variables, &[]);
             }
             Answer::Ran(r) => {
@@ -317,14 +319,14 @@ impl Run {
                 // Said when DSS was bypassed: the rows came with the token's
                 // rights, not with the connection's.
                 let t = &res.target;
-                let mut head = if t.direct.is_empty() { format!("{} ({})", t.connection, t.r#type) } else { format!("{}, pour {}", t.direct, t.connection) };
+                let mut head = if t.direct.is_empty() { format!("{} ({})", t.connection, t.r#type) } else { format!("{}, {} {}", t.direct, tr("for", "pour"), t.connection) };
                 head += &format!(" · {}", human_ms(res.elapsed_ms));
                 if r.steps.len() > 1 {
-                    head += &format!(" · {} instructions, une session", r.steps.len());
+                    head += &tr(format!(" · {} statements, one session", r.steps.len()), format!(" · {} instructions, une session", r.steps.len()));
                 }
                 let mut shown = res.sample.clone();
                 if !res.sent.bounded {
-                    shown.notes.insert(0, format!("Requête exécutée en entier : {}.", res.sent.why));
+                    shown.notes.insert(0, tr(format!("Query run whole: {}.", res.sent.why), format!("Requête exécutée en entier : {}.", res.sent.why)));
                 }
                 let sent_h = sent_height(self.sent_open, &res.sent, &r.steps);
                 let rows = Rect::from_min_max(pos2(left, y), pos2(body.right(), (body.bottom() - sent_h).max(y)));
@@ -393,7 +395,7 @@ fn sent(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, open: &mut bool
         return top;
     }
     let known: Vec<String> = vars.iter().filter(|v| !v.unknown).map(|v| format!("${{{}}} = {}", v.name, v.value)).collect();
-    let mut summary = if steps.len() > 1 { format!("Session de {} instructions, exécutées dans l'ordre", steps.len()) } else { "Requête envoyée".into() };
+    let mut summary = if steps.len() > 1 { tr(format!("Session of {} statements, run in order", steps.len()), format!("Session de {} instructions, exécutées dans l'ordre", steps.len())) } else { tr("Query sent", "Requête envoyée").into() };
     if !known.is_empty() {
         summary += &format!(" · {}", known.join(" · "));
     }
@@ -454,7 +456,7 @@ fn steps(painter: &egui::Painter, p: &Palette, x: f32, top: f32, w: f32, list: &
         let b = painter.text(pos2(x, mid), Align2::LEFT_CENTER, st.index.to_string(), sans(12.0, 550), p.text_dim);
         let mut tail = String::new();
         if last == Some(st.index) {
-            tail = " (le résultat)".into();
+            tail = tr(" (the result)", " (le résultat)").into();
         }
         let tail_w = if tail.is_empty() { 0.0 } else { painter.layout_no_wrap(tail.clone(), sans(12.0, 400), p.text_faint).size().x };
         let cx = b.right() + 8.0;
@@ -476,7 +478,7 @@ fn steps_list(painter: &egui::Painter, p: &Palette, x: f32, top: f32, w: f32, li
     steps(painter, p, x, top, w, list, Some(list.len()))
 }
 
-/// `.ed-stmts .btn`: "n · dernière", the statement's first words, and why
+/// `.ed-stmts .btn`: "n · last", the statement's first words, and why
 /// one that is not a read cannot be chosen.
 fn statement_button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: Rect, st: &Statement, n: usize) -> bool {
     let id = ui.make_persistent_id(("run-stmt", st.index));
@@ -487,9 +489,9 @@ fn statement_button(ui: &mut egui::Ui, painter: &egui::Painter, p: &Palette, r: 
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     let ink = if st.read { kit::mix(p.text_dim, p.text, hover) } else { p.text_faint };
-    let head = format!("{}{}", st.index, if st.index == n { " · dernière" } else { "" });
+    let head = format!("{}{}", st.index, if st.index == n { tr(" · last", " · dernière") } else { "" });
     let b = painter.text(pos2(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, head, sans(13.0, 550), ink);
-    let why = if st.read { "" } else { " (n'est pas une lecture)" };
+    let why = if st.read { "" } else { tr(" (not a read)", " (n'est pas une lecture)") };
     let why_w = if why.is_empty() { 0.0 } else { painter.layout_no_wrap(why.into(), sans(13.0, 400), ink).size().x };
     let font = mono(12.0, 400);
     let code = super::canvas::truncate(&st.preview, r.right() - 10.0 - why_w - (b.right() + 8.0), |t| painter.layout_no_wrap(t.into(), font.clone(), ink).size().x);

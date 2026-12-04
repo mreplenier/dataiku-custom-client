@@ -1385,7 +1385,6 @@ impl FlowView {
                         crate::journal!("app: browser unreachable: {e:#}");
                     }
                 }
-                Some(super::editor::Ask::Toast(t)) => self.toast = Some(t),
                 Some(super::editor::Ask::Renamed { was, now }) => {
                     self.toast = Some(tr(format!("{was} renamed to {now}"), format!("{was} renommée en {now}")));
                     self.select_after = Some(now);
