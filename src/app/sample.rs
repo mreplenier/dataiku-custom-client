@@ -5,6 +5,7 @@
 //! value copied, its row as a card read down), a row's number the card.
 //! One table for a query's result and, later, a dataset's first lines.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 
 use super::kit::{self, Entry};
@@ -153,8 +154,8 @@ impl Sample {
         let (left, w) = (area.left(), area.width());
         let n = s.rows.len();
         let count = match n {
-            0 => "Aucune ligne".to_string(),
-            _ => format!("{n} ligne{}{}", if n > 1 { "s" } else { "" }, if s.more { ", et d'autres après" } else { "" }),
+            0 => tr("No rows", "Aucune ligne").to_string(),
+            _ => format!("{n} {}{}{}", tr("row", "ligne"), if n > 1 { "s" } else { "" }, if s.more { tr(", and more after", ", et d'autres après") } else { "" }),
         };
         let top = [head, &count, tail].iter().filter(|t| !t.is_empty()).copied().collect::<Vec<_>>().join(" · ");
 
@@ -245,7 +246,7 @@ impl Sample {
         if button(ui, &mut x, "← Tableau", true) {
             self.card = None;
         }
-        let right_w = ["↑", "↓", "Copier en JSON"].iter().map(|l| kit::tiny_width(painter, p, l) + 6.0).sum::<f32>() - 6.0;
+        let right_w = ["↑", "↓", tr("Copy as JSON", "Copier en JSON")].iter().map(|l| kit::tiny_width(painter, p, l) + 6.0).sum::<f32>() - 6.0;
         let pos_x = x;
         let mut rx = view.right() - 14.0 - right_w;
         if button(ui, &mut rx, "↑", at > 0) {
@@ -254,10 +255,10 @@ impl Sample {
         if button(ui, &mut rx, "↓", at + 1 < order.len()) {
             step = Some(1);
         }
-        if button(ui, &mut rx, "Copier en JSON", true) {
-            said = Some(copy(ui, &row_json(s, row), Some("Ligne copiée en JSON.")));
+        if button(ui, &mut rx, tr("Copy as JSON", "Copier en JSON"), true) {
+            said = Some(copy(ui, &row_json(s, row), Some(tr("Row copied as JSON.", "Ligne copiée en JSON."))));
         }
-        painter.text(pos2(pos_x, by + 10.0), Align2::LEFT_CENTER, format!("Ligne {} · {} sur {}", row + 1, at + 1, order.len()), sans(12.0, 400), p.text_dim);
+        painter.text(pos2(pos_x, by + 10.0), Align2::LEFT_CENTER, tr(format!("Row {} · {} of {}", row + 1, at + 1, order.len()), format!("Ligne {} · {} sur {}", row + 1, at + 1, order.len())), sans(12.0, 400), p.text_dim);
         let head_b = by + 20.0 + 6.0;
         painter.hline(view.x_range(), head_b + 0.5, Stroke::new(1.0, p.border));
         if ui.rect_contains_pointer(view) {
@@ -301,7 +302,7 @@ impl Sample {
                 h
             };
             if cut.contains(&j) {
-                bp.text(pos2(val_x, y + 5.0 + val_h + 2.0 + SMALL / 2.0), Align2::LEFT_CENTER, "valeur coupée à l'affichage", sans(11.0, 400), p.text_faint);
+                bp.text(pos2(val_x, y + 5.0 + val_h + 2.0 + SMALL / 2.0), Align2::LEFT_CENTER, tr("value cut for display", "valeur coupée à l'affichage"), sans(11.0, 400), p.text_faint);
                 val_h += 2.0 + SMALL;
             }
             y += 5.0 + key_h.max(val_h) + 5.0 + 1.0;
@@ -493,7 +494,7 @@ impl Sample {
 fn column_menu(s: &DataSample, j: usize, sort: Option<(usize, bool)>, offer: Offer, pinned: &str, case: &str, at: Pos2) -> (Pos2, Vec<Entry>, Vec<Pick>) {
     let c = &s.columns[j];
     let on = sort.filter(|(k, _)| *k == j).map(|(_, asc)| asc);
-    let (up, down) = if c.numeric { ("du plus petit au plus grand", "du plus grand au plus petit") } else { ("de A à Z", "de Z à A") };
+    let (up, down) = if c.numeric { (tr("from smallest to largest", "du plus petit au plus grand"), tr("from largest to smallest", "du plus grand au plus petit")) } else { (tr("from A to Z", "de A à Z"), tr("from Z to A", "de Z à A")) };
     let check = |b: bool| if b { "✓".to_string() } else { String::new() };
     let head = col_name(&c.name, case) + &if c.r#type.is_empty() { String::new() } else { format!(" · {}", c.r#type) };
     let mut entries = vec![Entry::Head(head)];
@@ -505,16 +506,16 @@ fn column_menu(s: &DataSample, j: usize, sort: Option<(usize, bool)>, offer: Off
     if offer.server_sort {
         // Sorted by the database, over the whole dataset: the first rows of
         // that order, not the rows already read rearranged.
-        add(Entry::Item { label: format!("Trier tout le dataset {up}"), hint: check(on == Some(true)), disabled: false }, Pick::Ask(Said::ServerSort(Some((c.name.clone(), false)))));
-        add(Entry::Item { label: format!("Trier tout le dataset {down}"), hint: check(on == Some(false)), disabled: false }, Pick::Ask(Said::ServerSort(Some((c.name.clone(), true)))));
+        add(Entry::Item { label: tr(format!("Sort the whole dataset {up}"), format!("Trier tout le dataset {up}")), hint: check(on == Some(true)), disabled: false }, Pick::Ask(Said::ServerSort(Some((c.name.clone(), false)))));
+        add(Entry::Item { label: tr(format!("Sort the whole dataset {down}"), format!("Trier tout le dataset {down}")), hint: check(on == Some(false)), disabled: false }, Pick::Ask(Said::ServerSort(Some((c.name.clone(), true)))));
         if sort.is_some() {
-            add(Entry::item("Ordre de lecture"), Pick::Ask(Said::ServerSort(None)));
+            add(Entry::item(tr("Reading order", "Ordre de lecture")), Pick::Ask(Said::ServerSort(None)));
         }
     } else {
-        add(Entry::Item { label: format!("Trier les lignes lues {up}"), hint: check(on == Some(true)), disabled: false }, Pick::Sort(Some((j, true))));
-        add(Entry::Item { label: format!("Trier les lignes lues {down}"), hint: check(on == Some(false)), disabled: false }, Pick::Sort(Some((j, false))));
+        add(Entry::Item { label: tr(format!("Sort the rows read {up}"), format!("Trier les lignes lues {up}")), hint: check(on == Some(true)), disabled: false }, Pick::Sort(Some((j, true))));
+        add(Entry::Item { label: tr(format!("Sort the rows read {down}"), format!("Trier les lignes lues {down}")), hint: check(on == Some(false)), disabled: false }, Pick::Sort(Some((j, false))));
         if sort.is_some() {
-            add(Entry::item("Ordre de lecture"), Pick::Sort(None));
+            add(Entry::item(tr("Reading order", "Ordre de lecture")), Pick::Sort(None));
         }
     }
     if offer.pin || offer.hide {
@@ -522,27 +523,27 @@ fn column_menu(s: &DataSample, j: usize, sort: Option<(usize, bool)>, offer: Off
     }
     if offer.pin {
         if pinned == c.name {
-            add(Entry::item("Ne plus épingler"), Pick::Ask(Said::Pin(String::new())));
+            add(Entry::item(tr("Unpin", "Ne plus épingler")), Pick::Ask(Said::Pin(String::new())));
         } else {
-            add(Entry::item("Épingler à gauche"), Pick::Ask(Said::Pin(c.name.clone())));
+            add(Entry::item(tr("Pin to the left", "Épingler à gauche")), Pick::Ask(Said::Pin(c.name.clone())));
         }
     }
     if offer.hide {
-        add(Entry::Item { label: "Masquer cette colonne".into(), hint: String::new(), disabled: s.columns.len() < 2 }, Pick::Ask(Said::Hide(c.name.clone())));
+        add(Entry::Item { label: tr("Hide this column", "Masquer cette colonne").into(), hint: String::new(), disabled: s.columns.len() < 2 }, Pick::Ask(Said::Hide(c.name.clone())));
     }
     if offer.filter {
         // The most frequent values are at most three, so the menu stays
         // short; their counts are about the rows read, and the heading says so.
         let p = s.profiles.get(j);
         add(Entry::Sep, Pick::None);
-        add(Entry::Head(format!("Filtrer · fréquences sur {} lignes lues", s.rows.len())), Pick::None);
+        add(Entry::Head(tr(format!("Filter · frequencies over {} rows read", s.rows.len()), format!("Filtrer · fréquences sur {} lignes lues", s.rows.len()))), Pick::None);
         for t in p.map_or(&[][..], |p| p.top.as_slice()) {
             add(Entry::Item { label: format!("= {}", short(&t.value)), hint: t.count.to_string(), disabled: false }, Pick::Ask(Said::Filter(term(&c.name, "eq", &t.value))));
         }
         if let Some(p) = p.filter(|p| p.empty > 0) {
-            add(Entry::Item { label: "est vide".into(), hint: p.empty.to_string(), disabled: false }, Pick::Ask(Said::Filter(term(&c.name, "empty", ""))));
+            add(Entry::Item { label: tr("is empty", "est vide").into(), hint: p.empty.to_string(), disabled: false }, Pick::Ask(Said::Filter(term(&c.name, "empty", ""))));
         }
-        add(Entry::item("Autre filtre sur cette colonne…"), Pick::Ask(Said::Compose(c.name.clone())));
+        add(Entry::item(tr("Other filter on this column…", "Autre filtre sur cette colonne…")), Pick::Ask(Said::Compose(c.name.clone())));
     }
     (at, entries, picks)
 }
@@ -557,7 +558,7 @@ fn cell_menu(s: &DataSample, i: usize, j: usize, offer: Offer, case: &str, at: P
     let v = s.rows[i].get(j).map_or("", String::as_str);
     let cut = s.cut.contains(&[i, j]);
     let start = v.strip_suffix('…').unwrap_or(v);
-    let mut entries = vec![Entry::Head(format!("{} · ligne {}", col_name(&c.name, case), i + 1))];
+    let mut entries = vec![Entry::Head(format!("{} · {} {}", col_name(&c.name, case), tr("row", "ligne"), i + 1))];
     let mut picks = vec![Pick::None];
     let mut add = |e: Entry, p: Pick| {
         entries.push(e);
@@ -566,13 +567,13 @@ fn cell_menu(s: &DataSample, i: usize, j: usize, offer: Offer, case: &str, at: P
     if offer.filter {
         let f = |op: &str, value: &str| Pick::Ask(Said::Filter(term(&c.name, op, value)));
         if v.is_empty() {
-            add(Entry::item("Filtrer : est vide"), f("empty", ""));
-            add(Entry::item("Exclure : n'est pas vide"), f("nonempty", ""));
+            add(Entry::item(tr("Filter: is empty", "Filtrer : est vide")), f("empty", ""));
+            add(Entry::item(tr("Exclude: is not empty", "Exclure : n'est pas vide")), f("nonempty", ""));
         } else if cut {
             // What is on screen is not the value: = would look for another
-            // one. The beginning shown is exact, and « commence par » says
+            // one. The beginning shown is exact, and « starts with » says
             // only that.
-            add(Entry::item(format!("Commence par « {} »", short(start))), f("starts", start));
+            add(Entry::item(tr(format!("Starts with « {} »", short(start)), format!("Commence par « {} »", short(start)))), f("starts", start));
         } else {
             add(Entry::item(format!("= {}", short(v))), f("eq", v));
             add(Entry::item(format!("≠ {}", short(v))), f("ne", v));
@@ -583,8 +584,8 @@ fn cell_menu(s: &DataSample, i: usize, j: usize, offer: Offer, case: &str, at: P
         }
         add(Entry::Sep, Pick::None);
     }
-    add(Entry::Item { label: if cut { "Copier le début affiché" } else { "Copier la valeur" }.into(), hint: String::new(), disabled: v.is_empty() }, Pick::Copy(if cut { start } else { v }.into()));
-    add(Entry::item("Voir la ligne en fiche"), Pick::Card(i));
+    add(Entry::Item { label: if cut { tr("Copy the start shown", "Copier le début affiché") } else { tr("Copy the value", "Copier la valeur") }.into(), hint: String::new(), disabled: v.is_empty() }, Pick::Copy(if cut { start } else { v }.into()));
+    add(Entry::item(tr("See the row as a card", "Voir la ligne en fiche")), Pick::Card(i));
     (at, entries, picks)
 }
 
@@ -610,7 +611,7 @@ fn row_json(s: &DataSample, row: usize) -> String {
 /// `copy`: to the clipboard, and what is said of it.
 fn copy(ui: &egui::Ui, text: &str, said: Option<&str>) -> String {
     ui.ctx().copy_text(text.into());
-    said.map_or_else(|| format!("Copié : {}", short(text)), str::to_string)
+    said.map_or_else(|| tr(format!("Copied: {}", short(text)), format!("Copié : {}", short(text))), str::to_string)
 }
 
 fn short(v: &str) -> String {
@@ -621,16 +622,16 @@ fn short(v: &str) -> String {
 fn figure(pr: &ColumnProfile, n: usize) -> String {
     let plural = |k: usize| if k > 1 { "s" } else { "" };
     let mut fig = if pr.empty == n {
-        "toujours vide".to_string()
+        tr("always empty", "toujours vide").to_string()
     } else if !pr.bins.is_empty() {
         format!("{} … {}", pr.min, pr.max)
     } else if pr.unique {
-        "toutes différentes".into()
+        tr("all different", "toutes différentes").into()
     } else {
-        format!("{} valeur{}", pr.distinct, plural(pr.distinct))
+        tr(format!("{} value{}", pr.distinct, plural(pr.distinct)), format!("{} valeur{}", pr.distinct, plural(pr.distinct)))
     };
     if pr.empty > 0 && pr.empty < n {
-        fig += &format!(" · {} vide{}", pr.empty, plural(pr.empty));
+        fig += &tr(format!(" · {} empty", pr.empty), format!(" · {} vide{}", pr.empty, plural(pr.empty)));
     }
     fig
 }

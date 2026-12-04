@@ -1066,7 +1066,7 @@ fn storage(painter: &egui::Painter, p: &Palette, x: f32, y: f32, h: &SettingsRes
         h
     };
     let dt = |iy: f32, text: &str, line: f32| painter.text(pos2(ix, iy + line / 2.0), Align2::LEFT_CENTER, text, sans(12.0, 400), p.text_faint);
-    let rows = [("Configuration", &s.config_path), (tr("Secrets", "Secrets"), &s.secrets_path)];
+    let rows = [("Configuration", &s.config_path), ("Secrets", &s.secrets_path)];
     let mut paint = vec![];
     for (name, path) in rows {
         let hgt = dd(painter, iy, path);

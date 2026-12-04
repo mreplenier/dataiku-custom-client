@@ -3,6 +3,7 @@
 //! every pause in the typing asks the server what the edits would do,
 //! dataset by dataset, and the button writes what the plan named.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
 
 use super::Task;
@@ -75,7 +76,7 @@ pub(crate) enum Ask {
 impl StoragePanel {
     /// `openStorageFor`: the panel on the datasets of a selection.
     pub fn open(server: &Server, ctx: &egui::Context, instance: &str, project: &str, refs: Vec<String>) -> StoragePanel {
-        let title = format!("{} objets", refs.len());
+        let title = format!("{} {}", refs.len(), tr("objects", "objets"));
         let mut s = StoragePanel {
             refs,
             held: None,
@@ -165,7 +166,7 @@ impl StoragePanel {
             return;
         }
         let writes: Vec<StorageWrite> = h.plan.changing.iter().map(|c| StorageWrite { name: c.name.clone(), fields: c.fields.clone() }).collect();
-        self.status = (State::Saving, "Écriture…".into());
+        self.status = (State::Saving, tr("Writing…", "Écriture…").into());
         let (s, i, p) = (server.clone(), instance.to_string(), project.to_string());
         self.writing = Some(Task::spawn(ctx, async move {
             let client = s.client(&i).map_err(|e| format!("{e:#}"))?;
@@ -184,9 +185,9 @@ impl StoragePanel {
                     self.status = (State::Plain, String::new());
                     self.title = if plan.plan.survey.datasets == 1 { "1 dataset".into() } else { format!("{} datasets", plan.plan.survey.datasets) };
                     self.note = if !plan.editable {
-                        (if plan.reason.is_empty() { "Lecture seule.".into() } else { plan.reason.clone() }, true)
+                        (if plan.reason.is_empty() { tr("Read-only.", "Lecture seule.").into() } else { plan.reason.clone() }, true)
                     } else if plan.plan.edits.is_empty() {
-                        ("Indiquez une nouvelle valeur pour voir ce qui changera.".into(), false)
+                        (tr("Give a new value to see what will change.", "Indiquez une nouvelle valeur pour voir ce qui changera.").into(), false)
                     } else {
                         (String::new(), false)
                     };
@@ -197,7 +198,7 @@ impl StoragePanel {
                 }
                 Err(e) => {
                     self.failed_plan = true;
-                    self.status = (State::Error, "Erreur".into());
+                    self.status = (State::Error, tr("Error", "Erreur").into());
                     self.note = (e, true);
                 }
             }
@@ -209,19 +210,19 @@ impl StoragePanel {
                 Ok(r) => {
                     self.failed = r.results.into_iter().filter(|r| !r.error.is_empty()).collect();
                     let complete = self.failed.is_empty();
-                    self.status = if complete { (State::Saved, "Enregistré".into()) } else { (State::Error, "Incomplet".into()) };
+                    self.status = if complete { (State::Saved, tr("Saved", "Enregistré").into()) } else { (State::Error, tr("Incomplete", "Incomplet").into()) };
                     // The fields stay as typed: asked again, the plan shows
                     // what went through as done, the rest under its reason.
                     if !complete {
                         let (d, f) = (r.done, self.failed.len());
-                        self.after = Some(format!("{d} écrit{}, {f} refusé{}.", if d > 1 { "s" } else { "" }, if f > 1 { "s" } else { "" }));
+                        self.after = Some(tr(format!("{d} written, {f} refused."), format!("{d} écrit{}, {f} refusé{}.", if d > 1 { "s" } else { "" }, if f > 1 { "s" } else { "" })));
                         self.replan(server, ctx, instance, project);
                     }
                     return Some(Ask::Applied { done: r.done, complete });
                 }
                 Err(e) => {
                     self.replan(server, ctx, instance, project);
-                    self.status = (State::Error, "Échec".into());
+                    self.status = (State::Error, tr("Failed", "Échec").into());
                     self.note = (e, true);
                 }
             }
@@ -301,11 +302,11 @@ impl StoragePanel {
         painter.hline(inner.x_range(), foot.top() + 0.5, Stroke::new(1.0, p.border));
         let changing = self.held.as_ref().map_or(0, |h| h.plan.changing.len());
         let label = match changing {
-            0 => "Appliquer".to_string(),
-            1 => "Modifier le dataset".to_string(),
-            n => format!("Modifier les {n} datasets"),
+            0 => tr("Apply", "Appliquer").to_string(),
+            1 => tr("Change the dataset", "Modifier le dataset").to_string(),
+            n => tr(format!("Change the {n} datasets"), format!("Modifier les {n} datasets")),
         };
-        let label = if self.held.as_ref().is_some_and(|h| !h.editable) { "Appliquer".to_string() } else { label };
+        let label = if self.held.as_ref().is_some_and(|h| !h.editable) { tr("Apply", "Appliquer").to_string() } else { label };
         let bw = painter.layout_no_wrap(label.clone(), sans(13.0, 500), Color32::WHITE).size().x + 20.0;
         let go = Rect::from_min_size(pos2(foot.right() - 10.0 - bw, foot.top() + 1.0 + 9.0), vec2(bw, 27.0));
         let note_color = if self.note.1 { p.warn } else { p.text_faint };
@@ -354,8 +355,8 @@ impl StoragePanel {
     }
 
     /// The body: the fields, then what changes, what does not, and what to
-    /// know. Answers its height, whether anything was typed, a Ctrl+Entrée
-    /// and an Échap in a field.
+    /// know. Answers its height, whether anything was typed, a Ctrl+Enter
+    /// and an Esc in a field.
     fn body(&mut self, ui: &mut egui::Ui, p: &Palette, body: Rect) -> (f32, bool, bool, bool) {
         let painter = ui.painter().with_clip_rect(body.intersect(ui.clip_rect()));
         let x = body.left() + 14.0;
@@ -367,19 +368,22 @@ impl StoragePanel {
         let held = self.held.take();
         let editable = held.as_ref().is_some_and(|h| h.editable) && self.writing.is_none();
 
-        // `Nouvelle adresse`.
+        // `New address`.
         y += 13.0;
-        form::legend(&painter, p, x, y, "Nouvelle adresse", "");
+        form::legend(&painter, p, x, y, tr("New address", "Nouvelle adresse"), "");
         y += LINE + 9.0;
         if let Some(h) = &held {
             let others = h.plan.survey.others;
             if others > 0 {
                 let s = others > 1;
-                let text = format!(
-                    "{others} objet{} de la sélection n'{} pas de stockage et {} de côté.",
-                    if s { "s" } else { "" },
-                    if s { "ont" } else { "a" },
-                    if s { "sont laissés" } else { "est laissé" }
+                let text = tr(
+                    format!("{others} object{} of the selection {} no storage and {} aside.", if s { "s" } else { "" }, if s { "have" } else { "has" }, if s { "are left" } else { "is left" }),
+                    format!(
+                        "{others} objet{} de la sélection n'{} pas de stockage et {} de côté.",
+                        if s { "s" } else { "" },
+                        if s { "ont" } else { "a" },
+                        if s { "sont laissés" } else { "est laissé" }
+                    ),
                 );
                 y += form::hint(&painter, p, x, y, w, &text, false) + 8.0;
             }
@@ -393,7 +397,7 @@ impl StoragePanel {
                 self.typed = fields.iter().map(|f| before.iter().find(|t| t.0 == f.key).cloned().unwrap_or_else(|| (f.key.clone(), String::new(), String::new()))).collect();
             }
             if fields.is_empty() {
-                painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, "Aucun champ d'adresse à modifier sur ces datasets.", sans(12.0, 400), p.text_faint);
+                painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, tr("No address field to change on these datasets.", "Aucun champ d'adresse à modifier sur ces datasets."), sans(12.0, 400), p.text_faint);
                 y += LINE;
             }
             let names: Vec<String> = h.plan.survey.connections.iter().map(|c| c.name.clone()).collect();
@@ -429,16 +433,16 @@ impl StoragePanel {
                 };
                 if f.wide && f.key != "connection" {
                     // `.st-replace`: a part of each one's own, replaced.
-                    let by = painter.layout_no_wrap("par".into(), sans(12.0, 400), p.text_faint);
+                    let by = painter.layout_no_wrap(tr("with", "par").into(), sans(12.0, 400), p.text_faint);
                     let iw = (w - by.size().x - 12.0) / 2.0;
                     let a = Rect::from_min_size(pos2(x, iy), vec2(iw, 29.0));
                     let b = Rect::from_min_size(pos2(a.right() + 6.0 + by.size().x + 6.0, iy), vec2(iw, 29.0));
                     painter.galley(pos2(a.right() + 6.0, a.center().y - by.size().y / 2.0), by, p.text_faint);
-                    field(ui, a, "find", &mut slot.1, "remplacer…");
+                    field(ui, a, "find", &mut slot.1, tr("replace…", "remplacer…"));
                     field(ui, b, "value-wide", &mut slot.2, "…");
                 } else {
                     let r = Rect::from_min_size(pos2(fx, iy), vec2(fw, 29.0));
-                    let resp = field(ui, r, "value", &mut slot.2, "inchangé");
+                    let resp = field(ui, r, "value", &mut slot.2, tr("unchanged", "inchangé"));
                     if f.key == "connection" && editable {
                         kit::suggest(ui, &painter, p, &resp, r, &mut slot.2, &names);
                     }
@@ -460,21 +464,21 @@ impl StoragePanel {
             }
         }
         y += 6.0;
-        y += form::hint(&painter, p, x, y, w, "Un champ laissé vide ne change pas. Une table ou un chemin est propre à chaque dataset : on en remplace un morceau.", false);
+        y += form::hint(&painter, p, x, y, w, tr("A field left empty does not change. A table or a path is each dataset's own: a piece of it is replaced.", "Un champ laissé vide ne change pas. Une table ou un chemin est propre à chaque dataset : on en remplace un morceau."), false);
         y += 13.0;
         rule(y);
         y += 1.0;
 
         if let Some(h) = &held {
             let asked = !h.plan.edits.is_empty();
-            // `Ce qui change`: a dataset per item, its changes under its name.
+            // `What changes`: a dataset per item, its changes under its name.
             if asked && !self.failed_plan {
                 let changing = &h.plan.changing;
                 y += 13.0;
-                form::legend(&painter, p, x, y, "Ce qui change", &if changing.is_empty() { String::new() } else { changing.len().to_string() });
+                form::legend(&painter, p, x, y, tr("What changes", "Ce qui change"), &if changing.is_empty() { String::new() } else { changing.len().to_string() });
                 y += LINE + 9.0;
                 if changing.is_empty() {
-                    painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, "Rien ne change avec ces valeurs.", sans(12.0, 400), p.text_faint);
+                    painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, tr("Nothing changes with these values.", "Rien ne change avec ces valeurs."), sans(12.0, 400), p.text_faint);
                     y += LINE;
                 }
                 for (k, c) in changing.iter().enumerate() {
@@ -502,7 +506,7 @@ impl StoragePanel {
                 y += 1.0;
             }
 
-            // `Ce qui ne change pas`: those already there in one line, the
+            // `What does not change`: those already there in one line, the
             // others grouped by reason, a refusal in the warning colour.
             let already = h.plan.unchanged.iter().filter(|u| u.already).count();
             let mut groups: Vec<(String, bool, Vec<String>)> = vec![];
@@ -517,18 +521,18 @@ impl StoragePanel {
                 group(u.reason.clone(), false, &u.name);
             }
             for f in &self.failed {
-                group(format!("non écrit : {}", f.error), true, &f.name);
+                group(format!("{} {}", tr("not written:", "non écrit :"), f.error), true, &f.name);
             }
             let rows = groups.len() + usize::from(already > 0);
             if asked && rows > 0 {
                 let count = h.plan.refused.len() + h.plan.unchanged.len() + self.failed.len();
                 y += 13.0;
-                form::legend(&painter, p, x, y, "Ce qui ne change pas", &count.to_string());
+                form::legend(&painter, p, x, y, tr("What does not change", "Ce qui ne change pas"), &count.to_string());
                 y += LINE + 9.0;
                 let mut k = 0;
                 if already > 0 {
                     y += 5.0;
-                    painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, format!("{already} {}", if already > 1 { "y sont déjà" } else { "y est déjà" }), sans(12.0, 400), p.text_faint);
+                    painter.text(pos2(x, y + LINE / 2.0), Align2::LEFT_CENTER, format!("{already} {}", if already > 1 { tr("are already there", "y sont déjà") } else { tr("is already there", "y est déjà") }), sans(12.0, 400), p.text_faint);
                     y += LINE + 5.0;
                     k += 1;
                     if k < rows {
@@ -553,10 +557,10 @@ impl StoragePanel {
                 y += 1.0;
             }
 
-            // `À savoir`: a bullet per note, in the warning colour.
+            // `Worth knowing`: a bullet per note, in the warning colour.
             if !h.plan.notes.is_empty() {
                 y += 13.0;
-                form::legend(&painter, p, x, y, "À savoir", "");
+                form::legend(&painter, p, x, y, tr("Worth knowing", "À savoir"), "");
                 y += LINE + 9.0;
                 for (k, t) in h.plan.notes.iter().enumerate() {
                     if k > 0 {
@@ -602,10 +606,10 @@ fn summarize(painter: &egui::Painter, p: &Palette, f: &StorageFieldSummary, tota
     let more = f.values.len().saturating_sub(3);
     if more > 0 {
         job.append(" · ", 0.0, dim.clone());
-        job.append(&if more > 1 { format!("{more} autres valeurs") } else { "une autre valeur".into() }, 0.0, faint.clone());
+        job.append(&if more > 1 { tr(format!("{more} other values"), format!("{more} autres valeurs")) } else { tr("one other value", "une autre valeur").into() }, 0.0, faint.clone());
     }
     if f.carried < total {
-        job.append(&format!(" — sur {} des {total} datasets", f.carried), 0.0, faint);
+        job.append(&tr(format!(" — on {} of the {total} datasets", f.carried), format!(" — sur {} des {total} datasets", f.carried)), 0.0, faint);
     }
     painter.layout_job(job)
 }

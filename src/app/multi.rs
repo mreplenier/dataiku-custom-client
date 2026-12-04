@@ -5,6 +5,7 @@
 //! happens and moves exactly what the plan named; a build of several arms,
 //! whatever its mode; deleting opens the removal panel on the whole set.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
 use eframe::egui::text::{LayoutJob, TextFormat};
 
@@ -24,10 +25,11 @@ use crate::ui::remove::ZoneMoveResult;
 const ARM_S: f64 = 6.0;
 
 /// The three builds, as `#multi-build` lists them, and `BUILD_WORDS`.
-const BUILDS: [(&str, BuildMode, &str); 3] = [
-    ("Ces objets", BuildMode::Only, "ces objets seuls"),
-    ("Ce qui manque", BuildMode::Missing, "ce qui manque en amont"),
-    ("Tout l'amont", BuildMode::All, "tout leur amont"),
+/// Each word in English and in French.
+const BUILDS: [([&str; 2], BuildMode, [&str; 2]); 3] = [
+    (["These objects", "Ces objets"], BuildMode::Only, ["these objects alone", "ces objets seuls"]),
+    (["What is missing", "Ce qui manque"], BuildMode::Missing, ["what is missing upstream", "ce qui manque en amont"]),
+    (["All upstream", "Tout l'amont"], BuildMode::All, ["all of their upstream", "tout leur amont"]),
 ];
 
 #[derive(Default)]
@@ -103,8 +105,8 @@ impl Multi {
             Tone::Failed => (text, Tone::Failed),
             _ => {
                 let s = if n > 1 { "s" } else { "" };
-                let tail = if left > 0 { format!(" — {left} d'un autre projet laissé{} de côté", if left > 1 { "s" } else { "" }) } else { String::new() };
-                (format!("Build de {n} objet{s} lancé{tail}."), Tone::Running)
+                let tail = if left > 0 { tr(format!(" — {left} from another project left aside"), format!(" — {left} d'un autre projet laissé{} de côté", if left > 1 { "s" } else { "" })) } else { String::new() };
+                (tr(format!("Build of {n} object{s} started{tail}."), format!("Build de {n} objet{s} lancé{tail}.")), Tone::Running)
             }
         });
     }
@@ -117,14 +119,15 @@ impl Multi {
         let local: Vec<String> = self.nodes(f).iter().filter(|n| n.foreign.is_empty()).map(|n| n.id.clone()).collect();
         if self.armed.is_some_and(|(k, _)| k == i) {
             self.armed = None;
-            self.build_note = Some(("Démarrage du build…".into(), Tone::Running));
+            self.build_note = Some((tr("Starting the build…", "Démarrage du build…").into(), Tone::Running));
             let left = self.ids.len() - local.len();
             self.starting = local.first().map(|o| (o.clone(), local.len(), left));
             return Some(Ask::Build(BUILDS[i].1, local));
         }
         let n = local.len();
         self.armed = Some((i, now));
-        self.build_note = Some((format!("Construira {} pour {n} objet{}, en un seul job. Confirmez pour lancer.", BUILDS[i].2, if n > 1 { "s" } else { "" }), Tone::Failed));
+        let ([en, fr], s) = (BUILDS[i].2, if n > 1 { "s" } else { "" });
+        self.build_note = Some((tr(format!("Will build {en} for {n} object{s}, in a single job. Confirm to start."), format!("Construira {fr} pour {n} objet{s}, en un seul job. Confirmez pour lancer.")), Tone::Failed));
         None
     }
 
@@ -136,7 +139,7 @@ impl Multi {
             self.asking = None;
             return;
         }
-        self.zone_note = Some(("Calcul du déplacement…".into(), Tone::Plain));
+        self.zone_note = Some((tr("Working out the move…", "Calcul du déplacement…").into(), Tone::Plain));
         let zone = if self.target == "__new__" { String::new() } else { self.target.clone() };
         let (s, i, p, ids) = (server.clone(), instance.to_string(), project.to_string(), self.ids.clone());
         self.asking = Some(Task::spawn(ctx, async move {
@@ -148,7 +151,7 @@ impl Multi {
     /// `move`: exactly what the plan named.
     fn go(&mut self, server: &Server, ctx: &egui::Context, instance: &str, project: &str) {
         let Some(plan) = self.plan.take().filter(|p| !p.moving.is_empty()) else { return };
-        self.zone_note = Some(("Déplacement…".into(), Tone::Running));
+        self.zone_note = Some((tr("Moving…", "Déplacement…").into(), Tone::Running));
         let (zone, new_zone) = if plan.create { (String::new(), plan.zone_name.clone()) } else { (plan.zone.clone(), String::new()) };
         let refs: Vec<String> = plan.moving.iter().map(|m| m.r#ref.clone()).collect();
         let (s, i, p) = (server.clone(), instance.to_string(), project.to_string());
@@ -162,9 +165,9 @@ impl Multi {
     pub fn head(&self, painter: &egui::Painter, p: &Palette, full: Rect) -> kit::Head {
         let inner = inspector::rect(full).shrink(13.0);
         let mid = inner.top() + 12.0;
-        let name = format!("{} objets", self.ids.len());
+        let name = format!("{} {}", self.ids.len(), tr("objects", "objets"));
         let lines = soft_wrap(painter, &name, &sans(14.0, 550), inner.width());
-        let badge = kit::Badge { text: "sélection".into(), ground: p.bg_active, ink: p.text_dim, dot: p.accent };
+        let badge = kit::Badge { text: tr("selection", "sélection").into(), ground: p.bg_active, ink: p.text_dim, dot: p.accent };
         kit::Head { badge: Some((pos2(inner.left(), mid), badge)), name: (pos2(inner.left(), mid + 12.0 + 9.0 + 10.0), lines, 14.0, p.text, 20.0) }
     }
 
@@ -221,7 +224,7 @@ impl Multi {
         }
         let writable = server.client(instance).map(|c| (c.instance().writable(), c.instance().name.clone()));
         let (can, why) = match writable {
-            Ok((false, name)) => (false, format!("L'instance {name} est en lecture seule : ses objets se modifient depuis le nœud de design.")),
+            Ok((false, name)) => (false, tr(format!("Instance {name} is read-only: its objects are changed from the design node."), format!("L'instance {name} est en lecture seule : ses objets se modifient depuis le nœud de design."))),
             _ => (true, String::new()),
         };
 
@@ -234,7 +237,7 @@ impl Multi {
         }
         let mut y = top - self.scroll;
         let list = self.nodes(f);
-        let zone_name = |id: &str| if id.is_empty() { "Zone par défaut".to_string() } else { f.zones.iter().find(|z| z.id == id).map_or(id.to_string(), |z| if z.name.is_empty() { id.to_string() } else { z.name.clone() }) };
+        let zone_name = |id: &str| if id.is_empty() { tr("Default zone", "Zone par défaut").to_string() } else { f.zones.iter().find(|z| z.id == id).map_or(id.to_string(), |z| if z.name.is_empty() { id.to_string() } else { z.name.clone() }) };
         let font = sans(12.0, 400);
         let format = |c: Color32| TextFormat { font_id: font.clone(), color: c, line_height: Some(LINE), extra_letter_spacing: kit::TRACK, ..Default::default() };
 
@@ -261,7 +264,7 @@ impl Multi {
         }
         let foreign = list.iter().filter(|n| !n.foreign.is_empty()).count();
         if foreign > 0 {
-            bits.push((format!("{foreign} d'un autre projet"), p.warn));
+            bits.push((tr(format!("{foreign} from another project"), format!("{foreign} d'un autre projet")), p.warn));
         }
         let mut job = LayoutJob::default();
         for (k, (t, c)) in bits.iter().enumerate() {
@@ -280,11 +283,11 @@ impl Multi {
         y += 14.0;
         section(&painter, p, x, w, y, "Zone");
         y += 1.0 + 13.0 + LINE + 7.0;
-        let mut options = vec![(String::new(), "Choisir une zone…".to_string())];
+        let mut options = vec![(String::new(), tr("Pick a zone…", "Choisir une zone…").to_string())];
         options.extend(f.zones.iter().map(|z| (z.id.clone(), if z.name.is_empty() { z.id.clone() } else { z.name.clone() })));
-        let label = if self.target == "__new__" { "Nouvelle zone…".to_string() } else { options.iter().find(|o| o.0 == self.target).map_or(options[0].1.clone(), |o| o.1.clone()) };
+        let label = if self.target == "__new__" { tr("New zone…", "Nouvelle zone…").to_string() } else { options.iter().find(|o| o.0 == self.target).map_or(options[0].1.clone(), |o| o.1.clone()) };
         let select = Rect::from_min_size(pos2(x, y.round()), vec2(w, 27.0));
-        // « Choisir une zone… » is the select's word, not a zone to pick.
+        // « Pick a zone… » is the select's word, not a zone to pick.
         if let Some(v) = inspector::zone_select(ui, &painter, p, select, "multi-zone", &label, &mut self.menu, &options[1..], &self.target, can && self.moving.is_none(), f) {
             let (target, naming) = match v {
                 inspector::Picked::Zone(id) => (id, String::new()),
@@ -301,7 +304,7 @@ impl Multi {
             y += 7.0;
             let id = ui.make_persistent_id("multi-zone-new");
             let r = Rect::from_min_size(pos2(x, y.round()), vec2(w, 29.0));
-            let resp = kit::input(ui, &painter, p, r, id, &mut self.naming, "Nom de la nouvelle zone, puis Entrée", sans(13.0, 400), vec2(10.0, 0.0), can, None);
+            let resp = kit::input(ui, &painter, p, r, id, &mut self.naming, tr("Name of the new zone, then Enter", "Nom de la nouvelle zone, puis Entrée"), sans(13.0, 400), vec2(10.0, 0.0), can, None);
             if self.naming.is_empty() && !resp.has_focus() && self.plan.is_none() && self.asking.is_none() {
                 resp.request_focus();
             }
@@ -324,14 +327,14 @@ impl Multi {
                         None => from.push((&m.from_name, 1)),
                     }
                 }
-                let origins: Vec<String> = from.iter().map(|(z, n)| format!("{n} depuis {z}")).collect();
+                let origins: Vec<String> = from.iter().map(|(z, n)| tr(format!("{n} from {z}"), format!("{n} depuis {z}"))).collect();
                 rows.push(vec![
                     (plan.moving.len().to_string(), p.text, true),
-                    (format!(" vont dans {}{} — {}", plan.zone_name, if plan.create { " (créée)" } else { "" }, origins.join(", ")), p.text_dim, false),
+                    (tr(format!(" go to {}{} — {}", plan.zone_name, if plan.create { " (created)" } else { "" }, origins.join(", ")), format!(" vont dans {}{} — {}", plan.zone_name, if plan.create { " (créée)" } else { "" }, origins.join(", "))), p.text_dim, false),
                 ]);
             }
             if !plan.already.is_empty() {
-                rows.push(vec![(format!("{} y sont déjà", plan.already.len()), p.text_faint, false)]);
+                rows.push(vec![(tr(format!("{} are already there", plan.already.len()), format!("{} y sont déjà", plan.already.len())), p.text_faint, false)]);
             }
             for r in &plan.refused {
                 rows.push(vec![(r.reason.clone(), p.warn, false)]);
@@ -350,7 +353,7 @@ impl Multi {
             // `#multi-zone-go`.
             y += 8.0;
             let n = plan.moving.len();
-            let word = if n > 1 { format!("Déplacer les {n} objets") } else if n == 1 { "Déplacer l'objet".into() } else { "Rien à déplacer".into() };
+            let word = if n > 1 { tr(format!("Move the {n} objects"), format!("Déplacer les {n} objets")) } else if n == 1 { tr("Move the object", "Déplacer l'objet").into() } else { tr("Nothing to move", "Rien à déplacer").into() };
             let on = n > 0 && self.moving.is_none();
             let r = Rect::from_min_size(pos2(x, y.round()), vec2(w, 26.0));
             if inspector::button(ui, &painter, p, r, &word, if on { ButtonLook::Primary } else { ButtonLook::PrimaryOff }, 12.0).clicked() && on {
@@ -366,9 +369,9 @@ impl Multi {
         // `#multi-build`: three builds, each armed first.
         let buildable = list.iter().filter(|n| n.foreign.is_empty() && n.kind != "streaming_endpoint").count();
         y += 14.0;
-        section(&painter, p, x, w, y, "Construire");
+        section(&painter, p, x, w, y, tr("Build", "Construire"));
         y += 1.0 + 13.0 + LINE + 12.0;
-        let labels = [BUILDS[0].0, BUILDS[1].0, BUILDS[2].0];
+        let labels = BUILDS.map(|b| tr(b.0[0], b.0[1]));
         if let Some(i) = inspector::build_row(ui, &painter, p, x, w, y.round(), labels, self.armed.map(|a| a.0), can && buildable > 0) {
             asked = self.press(i, f, now).or(asked);
         }
@@ -384,9 +387,9 @@ impl Multi {
         let datasets = list.iter().filter(|n| n.foreign.is_empty() && n.kind == "dataset").count();
         if datasets > 0 {
             y += 14.0;
-            section(&painter, p, x, w, y, "Créer");
+            section(&painter, p, x, w, y, tr("Create", "Créer"));
             y += 1.0 + 13.0 + LINE + 6.0 + 6.0 + 8.0;
-            let word = if datasets > 1 { format!("Nouvelle recipe sur ces {datasets} datasets…") } else { "Nouvelle recipe sur ce dataset…".into() };
+            let word = if datasets > 1 { tr(format!("New recipe on these {datasets} datasets…"), format!("Nouvelle recipe sur ces {datasets} datasets…")) } else { tr("New recipe on this dataset…", "Nouvelle recipe sur ce dataset…").into() };
             if quiet_button(ui, &painter, p, Rect::from_min_size(pos2(x, y.round()), vec2(w, 26.0)), "multi-compose", &word, can) {
                 asked = Some(Ask::Compose);
             }
@@ -394,7 +397,7 @@ impl Multi {
             y += 14.0;
             section(&painter, p, x, w, y, "Stockage");
             y += 1.0 + 13.0 + LINE + 6.0 + 6.0;
-            let word = if datasets > 1 { format!("Changer le stockage des {datasets} datasets…") } else { "Changer le stockage du dataset…".into() };
+            let word = if datasets > 1 { tr(format!("Change the storage of the {datasets} datasets…"), format!("Changer le stockage des {datasets} datasets…")) } else { tr("Change the dataset's storage…", "Changer le stockage du dataset…").into() };
             let r = Rect::from_min_size(pos2(x, y.round()), vec2(w, 29.0));
             if inspector::button(ui, &painter, p, r, &word, if can { ButtonLook::Bordered } else { ButtonLook::Disabled }, 12.0).clicked() && can {
                 asked = Some(Ask::Storage);
@@ -407,7 +410,7 @@ impl Multi {
         y += 14.0;
         painter.hline(x..=x + w, y.round() + 0.5, Stroke::new(1.0, p.border));
         y += 1.0 + 13.0;
-        let word = if local.len() > 1 { format!("Supprimer les {} objets…", local.len()) } else { "Supprimer l'objet…".into() };
+        let word = if local.len() > 1 { tr(format!("Delete the {} objects…", local.len()), format!("Supprimer les {} objets…", local.len())) } else { tr("Delete the object…", "Supprimer l'objet…").into() };
         let on = can && !local.is_empty();
         let r = Rect::from_min_size(pos2(x, y.round()), vec2(w, 29.0));
         if inspector::button(ui, &painter, p, r, &word, if on { ButtonLook::Danger } else { ButtonLook::Disabled }, 13.0).clicked() && on {
@@ -418,7 +421,7 @@ impl Multi {
         // The list after the actions: forty objects would push them under
         // the fold otherwise.
         y += 14.0;
-        section(&painter, p, x, w, y, "Objets");
+        section(&painter, p, x, w, y, tr("Objects", "Objets"));
         y += 1.0 + 13.0 + LINE + 6.0 + 6.0;
         let name_font = mono(11.5, 400);
         let pitch = 11.5 * 1.32;
@@ -480,7 +483,7 @@ impl Multi {
         }
         // `.multi-list`'s margin, the column's gap and `.ds-hint`'s margin.
         y += -1.0 + 6.0 + 6.0 + 6.0;
-        let g = super::sample::wrapped(&painter, "Maj+clic ajoute ou retire · Maj+glisser encadre · Échap vide la sélection.".into(), font.clone(), p.text_faint, w, LINE);
+        let g = super::sample::wrapped(&painter, tr("Shift+click adds or removes · Shift+drag frames · Esc clears the selection.", "Maj+clic ajoute ou retire · Maj+glisser encadre · Échap vide la sélection.").into(), font.clone(), p.text_faint, w, LINE);
         let h = g.size().y;
         painter.galley(pos2(x, y), g, p.text_faint);
         y += h;
