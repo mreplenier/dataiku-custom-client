@@ -16,8 +16,9 @@
 //! an animation photographed at a set instant, however long frames take;
 //! with `DKU_SNAPSHOT_FILM=1`, every frame from the first event to it as
 //! well (`out-007.png` for the seventh), to look for a frame where
-//! something blinks — a drag too, on the clock of the window until the
-//! last event.
+//! something blinks. Filmed, the clock steps from the first event on, and
+//! the events come on it: an even film of a whole gesture, a drag too,
+//! however long frames take.
 
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -38,11 +39,13 @@ pub(crate) struct Snapshot {
     keys: Vec<(f32, egui::Key, egui::Modifiers)>,
     wheel: Vec<(f32, egui::Pos2, egui::Vec2)>,
     hold: Option<f64>,
-    /// The clock from the last event on: when it came, and the frames since.
-    held: Option<(f64, u32)>,
+    /// The fixed clock: egui's time and the second since launch it began
+    /// at, and the frames since.
+    held: Option<(f64, f32, u32)>,
     /// `DKU_SNAPSHOT_FILM=1`: each frame photographed too, from the first
-    /// event on — when it comes, and the frames shot since.
-    film: Option<(f32, u32)>,
+    /// event on — when it comes, when the last one does, and the frames
+    /// shot since.
+    film: Option<(f32, f32, u32)>,
 }
 
 /// `DKU_SNAPSHOT_SIZE=1400x700`: the window's size, for a screen as a short
@@ -125,8 +128,8 @@ impl Snapshot {
         let hold = std::env::var("DKU_SNAPSHOT_HOLD").ok().and_then(|s| s.parse().ok());
         let mut s = Snapshot { path: path.into(), at: Instant::now() + Duration::from_secs(wait), asked: false, start: Instant::now(), clicks, release: None, shift: false, typing, keys, wheel, hold, held: None, film: None };
         if std::env::var_os("DKU_SNAPSHOT_FILM").is_some() {
-            let first = s.clicks.iter().map(|c| c.0).chain(s.typing.iter().map(|t| t.0)).chain(s.keys.iter().map(|k| k.0)).chain(s.wheel.iter().map(|w| w.0)).fold(f32::INFINITY, f32::min);
-            s.film = Some((first, 0));
+            let times = || s.clicks.iter().map(|c| c.0).chain(s.typing.iter().map(|t| t.0)).chain(s.keys.iter().map(|k| k.0)).chain(s.wheel.iter().map(|w| w.0));
+            s.film = Some((times().fold(f32::INFINITY, f32::min), times().fold(0.0, f32::max), 0));
         }
         Some(s)
     }
@@ -140,11 +143,18 @@ impl Snapshot {
         use egui::Event;
         // Stopped once the picture is asked for: it comes a frame or more
         // later, and must show the instant asked.
-        if let Some((t0, n)) = &mut self.held {
+        let mut now = self.start.elapsed().as_secs_f32();
+        if self.held.is_none() && self.film.is_some_and(|(first, ..)| now >= first) {
+            self.held = Some((raw.time.unwrap_or(0.0), now, 0));
+        }
+        if let Some((t0, s0, n)) = &mut self.held {
             if !self.asked {
                 *n += 1;
             }
             raw.time = Some(*t0 + *n as f64 / 60.0);
+            if self.film.is_some() {
+                now = *s0 + *n as f32 / 60.0;
+            }
         }
         let held = egui::Modifiers { shift: self.shift, ..Default::default() };
         // Maj is let go the frame after the button, which the click is read on.
@@ -165,7 +175,6 @@ impl Snapshot {
             }
             None => {}
         }
-        let now = self.start.elapsed().as_secs_f32();
         if let Some(i) = self.typing.iter().position(|(t, _)| *t <= now) {
             let (_, text) = self.typing.remove(i);
             raw.events.push(Event::Text(text));
@@ -173,6 +182,12 @@ impl Snapshot {
         if let Some(i) = self.keys.iter().position(|(t, ..)| *t <= now) {
             let (_, key, modifiers) = self.keys.remove(i);
             let modifiers = egui::Modifiers { ctrl: modifiers.command, ..modifiers };
+            // Held for this frame too, let go on the next like Maj after a
+            // click: some shortcuts read the input's modifiers, not the event's.
+            if modifiers.any() {
+                raw.events.push(Event::ModifiersChanged(modifiers));
+                self.shift = true;
+            }
             raw.events.push(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
             // What egui-winit makes of these, the system's clipboard behind.
             match key {
@@ -200,7 +215,7 @@ impl Snapshot {
             self.release = Some((pos, button, to));
         }
         if self.hold.is_some() && self.held.is_none() && !self.pending() {
-            self.held = Some((raw.time.unwrap_or(0.0), 0));
+            self.held = Some((raw.time.unwrap_or(0.0), now, 0));
         }
     }
 
@@ -214,7 +229,7 @@ impl Snapshot {
         }
         if let Some(hold) = self.hold {
             // Every frame of the way too, numbered: a blink is a frame.
-            if let Some((first, n)) = &mut self.film
+            if let Some((first, _, n)) = &mut self.film
                 && self.start.elapsed().as_secs_f32() >= *first
             {
                 *n += 1;
@@ -226,7 +241,9 @@ impl Snapshot {
                     }
                 });
             }
-            if !self.held.is_some_and(|(_, n)| n as f64 / 60.0 >= hold) {
+            // Filmed, `hold` counts from the last event, on the fixed clock.
+            let hold = hold + self.film.zip(self.held).map_or(0.0, |((_, last, _), (_, s0, _))| (last - s0).max(0.0) as f64);
+            if self.pending() || !self.held.is_some_and(|(_, _, n)| n as f64 / 60.0 >= hold) {
                 ctx.request_repaint_after(Duration::from_millis(if self.held.is_some() { 0 } else { 50 }));
                 return;
             }
