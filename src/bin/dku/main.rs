@@ -19,6 +19,7 @@ use dku::config::{self, Config, Instance, Secrets};
 use dku::dss::projects::DuplicateOptions;
 use dku::dss::{self, Client};
 use dku::secret::Store;
+use dku::i18n::tr;
 use dku::{journal, ui};
 
 fn main() {
@@ -32,6 +33,9 @@ fn main() {
     // Errors are reported here rather than by each subcommand so that exit
     // codes and message formatting stay consistent.
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Read once for the language alone, so that the usage and the errors of a
+    // command are in the one chosen; a missing or broken file leaves English.
+    let _ = config::load();
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
     // The window wants the main thread, so it is not run inside block_on: the
     // runtime is only entered, for the window's tasks to be spawned on it.
@@ -93,7 +97,34 @@ async fn run(args: Vec<String>) -> Result<()> {
 
 fn usage() {
     eprint!(
-        "dku — client rapide pour Dataiku DSS
+        "{}",
+        tr(
+            "dku — a fast client for Dataiku DSS
+
+Usage:
+  dku                   Opens the native window (as a double-click does)
+  dku native [project[/object]]  Opens the native window on a project
+  dku flow [project[/object]]  Opens the flow in the browser
+  dku settings          Opens the settings (instances, API keys, GitLab)
+  dku serve             Starts the local server only
+  dku init              Creates a configuration file
+  dku instances         Lists the configured instances and their keys' state
+  dku projects          Lists the reachable projects
+  dku check             Checks API access and duplication rights
+
+Common options:
+  -instance <name>      Instance to use (default: defaultInstance)
+  -port <n>             Local port (default: 0, picked by the OS)
+
+API keys are entered in the settings; they are kept outside config.json,
+encrypted by DPAPI on Windows. Environment variables still win over
+everything else:
+
+  DKU_<INSTANCE>_API_KEY   API key, to keep it off the disk
+  DKU_GITLAB_TOKEN         GitLab token
+  DKU_CONFIG_DIR           Other configuration directory
+",
+            "dku — client rapide pour Dataiku DSS
 
 Usage:
   dku                   Ouvre la fenêtre native (comme un double-clic)
@@ -118,6 +149,7 @@ restent prioritaires sur tout le reste :
   DKU_GITLAB_TOKEN         Jeton GitLab
   DKU_CONFIG_DIR           Répertoire de configuration alternatif
 "
+        )
     );
 }
 
@@ -186,7 +218,7 @@ fn open_store() -> Option<Store> {
     match Store::open(&config::dir()) {
         Ok(s) => Some(s),
         Err(e) => {
-            eprintln!("dku: trousseau illisible ({e:#}) — les clés devront venir de l'environnement");
+            eprintln!("dku: {}", tr(format!("keychain unreadable ({e:#}) — the keys will have to come from the environment"), format!("trousseau illisible ({e:#}) — les clés devront venir de l'environnement")));
             None
         }
     }
@@ -296,10 +328,10 @@ async fn cmd_serve(args: &[String]) -> Result<()> {
     let ln = ui::listen(flags.port()?).await?;
     let url = start_fragment(&format!("http://{}/", ln.local_addr()?), first_run, "", "");
     if first_run {
-        println!("Aucune configuration utilisable : la page s'ouvrira sur les réglages.");
+        println!("{}", tr("No usable configuration: the page will open on the settings.", "Aucune configuration utilisable : la page s'ouvrira sur les réglages."));
     }
-    println!("Serveur local : {url}");
-    println!("Ctrl+C pour arrêter.");
+    println!("{} {url}", tr("Local server:", "Serveur local :"));
+    println!("{}", tr("Ctrl+C to stop.", "Ctrl+C pour arrêter."));
     srv.serve(ln, interrupted()).await
 }
 
@@ -314,7 +346,7 @@ async fn cmd_flow(args: &[String]) -> Result<()> {
     let flags = Flags::parse("flow", args, &["port", "instance"], &["browser", "chromium", "window", "settings"])?;
     // A project named on the command line opens straight onto its flow, which
     // is what a desktop shortcut per project needs. PROJET/objet lands on one
-    // of its objects: what "Copier le lien dku" puts in the clipboard.
+    // of its objects: what "Copy the dku link" puts in the clipboard.
     let target = flags.args.first().map(|s| s.trim()).unwrap_or("");
     let (project, object) = target.split_once('/').unwrap_or((target, ""));
 
@@ -334,7 +366,7 @@ async fn cmd_flow(args: &[String]) -> Result<()> {
     let left = srv.abandoned(FIRST_PAGE_WAIT, LAST_PAGE_GRACE);
     let opened = ui::open_in_browser(&url);
     if let Err(e) = &opened {
-        eprintln!("dku: impossible d'ouvrir le navigateur ({e:#})");
+        eprintln!("dku: {}", tr(format!("cannot open the browser ({e:#})"), format!("impossible d'ouvrir le navigateur ({e:#})")));
         println!("Ouvrez manuellement : {url}");
     }
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
@@ -347,7 +379,7 @@ async fn cmd_flow(args: &[String]) -> Result<()> {
         // Pasting an address by hand can take longer than the wait for a first
         // page, and this was started from a terminal that has Ctrl+C.
         _ = left.wait(), if opened.is_ok() => {
-            journal!("dku: plus aucune page ouverte, arrêt du serveur local");
+            journal!("dku: no page open any more, stopping the local server");
         }
     }
     let _ = stop_tx.send(());
@@ -379,15 +411,20 @@ fn cmd_init(args: &[String]) -> Result<()> {
     let flags = Flags::parse("init", args, &[], &["force"])?;
     let path = config::path();
     if path.exists() && !flags.bool("force") {
-        bail!("{} existe déjà (utilisez -force pour l'écraser)", path.display());
+        bail!("{}", tr(format!("{} already exists (use -force to overwrite it)", path.display()), format!("{} existe déjà (utilisez -force pour l'écraser)", path.display())));
     }
     config::save(&config::example())?;
-    println!("Configuration créée : {}\n", path.display());
-    println!("Éditez-la pour renseigner les URL de vos instances, puis exportez vos clés :");
+    println!("{} {}\n", tr("Configuration created:", "Configuration créée :"), path.display());
+    println!("{}", tr("Edit it to fill in your instances' URLs, then export your keys:", "Éditez-la pour renseigner les URL de vos instances, puis exportez vos clés :"));
     println!("  export DKU_DEV_API_KEY=…");
     println!();
-    println!("Utilisez une clé personnelle plutôt qu'une clé projet : elle apparaît sous");
-    println!("votre nom dans le log Git et hérite exactement de vos permissions.");
+    println!(
+        "{}",
+        tr(
+            "Use a personal key rather than a project key: it shows under\nyour name in the Git log and inherits exactly your permissions.",
+            "Utilisez une clé personnelle plutôt qu'une clé projet : elle apparaît sous\nvotre nom dans le log Git et hérite exactement de vos permissions."
+        )
+    );
     Ok(())
 }
 
@@ -413,14 +450,14 @@ fn cmd_instances(args: &[String]) -> Result<()> {
     Flags::parse("instances", args, &[], &[])?;
     let cfg = config::load()?;
     let store = open_store();
-    let mut rows = vec![["NOM", "RÔLE", "ÉCRITURE", "CLÉ", "URL"].map(String::from).to_vec()];
+    let mut rows = vec![tr(["NAME", "ROLE", "WRITE", "KEY", "URL"], ["NOM", "RÔLE", "ÉCRITURE", "CLÉ", "URL"]).map(String::from).to_vec()];
     for inst in &cfg.instances {
-        let key = inst.resolve_api_key(store.as_ref().map(|s| s as &dyn Secrets)).map(|(_, source)| source).unwrap_or_else(|_| "absente".into());
+        let key = inst.resolve_api_key(store.as_ref().map(|s| s as &dyn Secrets)).map(|(_, source)| source).unwrap_or_else(|_| tr("missing", "absente").into());
         let mut name = inst.name.clone();
         if name == cfg.default_instance {
             name.push_str(" *");
         }
-        let writable = if inst.writable() { "oui" } else { "non" };
+        let writable = if inst.writable() { tr("yes", "oui") } else { tr("no", "non") };
         rows.push(vec![name, inst.role.as_str().into(), writable.into(), key, inst.url.clone()]);
     }
     print!("{}", table(&rows));
@@ -436,10 +473,10 @@ async fn cmd_projects(args: &[String]) -> Result<()> {
         p = client.list_projects() => p?,
         _ = interrupted() => return Ok(()),
     };
-    let mut rows = vec![["CLÉ", "NOM", "PROPRIÉTAIRE"].map(String::from).to_vec()];
+    let mut rows = vec![tr(["KEY", "NAME", "OWNER"], ["CLÉ", "NOM", "PROPRIÉTAIRE"]).map(String::from).to_vec()];
     rows.extend(projects.iter().map(|p| vec![p.key.clone(), p.name.clone(), p.owner_login.clone()]));
     print!("{}", table(&rows));
-    println!("\n{} projet(s) sur {}", projects.len(), inst.name);
+    println!("\n{}", tr(format!("{} project(s) on {}", projects.len(), inst.name), format!("{} projet(s) sur {}", projects.len(), inst.name)));
     Ok(())
 }
 
@@ -455,11 +492,11 @@ async fn cmd_check(args: &[String]) -> Result<()> {
     let projects = match client.list_projects().await {
         Ok(p) => p,
         Err(e) => {
-            println!("  ✗ accès API : {e:#}");
+            println!("  ✗ {} {e:#}", tr("API access:", "accès API :"));
             return Err(e);
         }
     };
-    println!("  ✓ accès API : {} projet(s) lisibles", projects.len());
+    println!("  ✓ {}", tr(format!("API access: {} readable project(s)", projects.len()), format!("accès API : {} projet(s) lisibles", projects.len())));
 
     let mut target = flags.str("project").to_string();
     if target.is_empty()
@@ -471,8 +508,8 @@ async fn cmd_check(args: &[String]) -> Result<()> {
         return Ok(());
     }
     match client.flow_graph(&target).await {
-        Ok(_) => println!("  ✓ lecture du flow de {target}"),
-        Err(e) => println!("  ✗ lecture du flow de {target} : {e:#}"),
+        Ok(_) => println!("  ✓ {}", tr(format!("reading the flow of {target}"), format!("lecture du flow de {target}"))),
+        Err(e) => println!("  ✗ {}", tr(format!("reading the flow of {target}: {e:#}"), format!("lecture du flow de {target} : {e:#}"))),
     }
 
     // The duplication right is gated on project ADMIN, which is a different
@@ -483,12 +520,18 @@ async fn cmd_check(args: &[String]) -> Result<()> {
     match client.duplicate(&target, &DuplicateOptions::default()).await {
         // Should not happen with an empty target key, but if DSS accepts it
         // the permission is plainly there.
-        Ok(_) => println!("  ✓ duplication de {target} autorisée"),
+        Ok(_) => println!("  ✓ {}", tr(format!("duplication of {target} allowed"), format!("duplication de {target} autorisée"))),
         Err(e) if dss::is_forbidden(&e) => {
-            println!("  ✗ duplication de {target} refusée : il manque ADMIN sur le projet");
-            println!("    → sans ce droit, il faut un projet sandbox permanent par développeur");
+            println!("  ✗ {}", tr(format!("duplication of {target} refused: ADMIN on the project is missing"), format!("duplication de {target} refusée : il manque ADMIN sur le projet")));
+            println!("    → {}", tr("without this right, a permanent sandbox project per developer is needed", "sans ce droit, il faut un projet sandbox permanent par développeur"));
         }
-        Err(_) => println!("  ✓ duplication de {target} autorisée (la requête sonde a été rejetée sur le fond, pas sur les droits)"),
+        Err(_) => println!(
+            "  ✓ {}",
+            tr(
+                format!("duplication of {target} allowed (the probe request was rejected on its content, not on the rights)"),
+                format!("duplication de {target} autorisée (la requête sonde a été rejetée sur le fond, pas sur les droits)")
+            )
+        ),
     }
     Ok(())
 }
@@ -523,9 +566,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dku-journal-{}", std::process::id()));
         let path = dir.join("private/dku.log");
         journal::divert(&path);
-        journal!("ui: build lancé");
+        journal!("ui: build started");
         let raw = std::fs::read_to_string(&path).unwrap();
-        assert!(raw.contains("ui: build lancé"), "{raw}");
+        assert!(raw.contains("ui: build started"), "{raw}");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
